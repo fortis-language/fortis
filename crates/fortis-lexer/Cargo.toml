@@ -1,0 +1,7 @@
+[package]
+name = "fortis-lexer"
+version.workspace = true
+edition.workspace = true
+
+[dependencies]
+fortis-diagnostics = { workspace = true }

@@ -1,0 +1,1142 @@
+import Formal.Spec.Contracts
+import Formal.Spec.Graph
+import Formal.Spec.Decimal
+import Formal.Spec.Trap
+import Formal.Spec.Layout
+import Formal.Spec.Freeing
+import Formal.Spec.Capabilities
+import Formal.Spec.Moves
+import Formal.Spec.LostCost
+import Formal.Spec.Arena
+import Formal.Spec.ConstSpec
+import Formal.Spec.LayoutRec
+import Formal.Spec.WriteProof
+import Formal.Spec.FreeingViews
+import Formal.Spec.FreeingReg
+import Formal.Spec.UserContracts
+import Formal.Spec.MachineLayout
+import Formal.Spec.Match
+import Formal.Spec.Rollback
+import Formal.Spec.Cells
+
+namespace Formal.Diff
+
+open Formal.Contracts Formal.Graph Formal.Decimal Formal.Trap Formal.Layout Formal.Freeing
+
+private def fields (line : String) : List String :=
+  (line.toList.map (fun c =>
+    if c == ' ' || ('\t' ≤ c && c ≤ '\r' && c != '\x0B') then ' ' else c)
+    |> String.ofList |>.splitOn " ").filter (· != "")
+
+private def items (s sep : String) : List String :=
+  if s == "-" then [] else s.splitOn sep
+
+private def csv [ToString α] (xs : List α) : String :=
+  if xs.isEmpty then "-" else String.intercalate "," (xs.map toString)
+
+private def flag (s : String) : Except String Bool :=
+  match s with
+  | "0" => .ok false
+  | "1" => .ok true
+  | _ => .error s!"invalid flag: {s}"
+
+private def digit (b : Bool) : String :=
+  if b then "1" else "0"
+
+private def number (s : String) : Except String Nat := do
+  let unsigned := if s.startsWith "+" then (s.drop 1).toString else s
+  let some n := unsigned.toNat? | throw s!"invalid integer: {s}"
+  unless n < 2^32 do throw s!"integer out of range: {s}"
+  return n
+
+private def param (n : Nat) : EffectParamId :=
+  ⟨0, 0, n⟩
+
+private def parseParam (s : String) : Except String EffectParamId := do
+  match s.splitOn "." with
+  | [index] => return param (← number index)
+  | [file, start, index] => return ⟨← number file, ← number start, ← number index⟩
+  | _ => throw s!"invalid parameter identity: {s}"
+
+private def showParam (id : EffectParamId) : String :=
+  if id.file == 0 && id.start == 0 then toString id.index
+  else s!"{id.file}.{id.start}.{id.index}"
+
+private def spec (hasList words : String) : Except String ContractSpec := do
+  let hasList ← flag hasList
+  -- A word list can carry its own scope as words|name=id,name=id.
+  let (words, scope) ← match words.splitOn "|" with
+    | [words] => pure (words, [("E0", param 0), ("E1", param 1)])
+    | [words, scope] => do
+      let entries ← (items scope ",").mapM fun entry => do
+        let [name, id] := entry.splitOn "=" | throw s!"invalid effect scope entry: {entry}"
+        return (name, ← parseParam id)
+      pure (words, entries)
+    | _ => throw s!"invalid scoped effect list: {words}"
+  return ContractSpec.fromEffects (if hasList then some (items words ",") else none) scope
+
+private def boundary (s : ContractSpec) : String :=
+  let b := s.boundary
+  s!"{b.mask.toNat} {csv (b.vars.map showParam)} {digit b.settled}"
+
+private def parseSubstEntry (entry : String) : Except String (EffectParamId × EffectSet) := do
+  let [id, mask, vars, settled] := entry.splitOn ":" | throw s!"invalid substitution: {entry}"
+  let id ← parseParam id
+  let bits ← number mask
+  unless bits < 2^21 do throw s!"effect mask out of range: {mask}"
+  let vars ← (items vars ",").mapM parseParam
+  let vars := EffectParamId.unionSorted [] vars
+  return (id, ⟨BitVec.ofNat 21 bits, vars, ← flag settled⟩)
+
+private def contractReply (query : String) : Except String String := do
+  match fields query with
+  | ["C", "BOUND", hasList, words] => return boundary (← spec hasList words)
+  | ["C", "PERMITS", hasList, words, effect] =>
+    return digit ((← spec hasList words).permits effect)
+  | ["C", "ACCEPTS", ah, aw, bh, bw] =>
+    return digit ((← spec ah aw).accepts (← spec bh bw))
+  | ["C", "COMMON", ah, aw, bh, bw] =>
+    let common := (← spec ah aw).common (← spec bh bw)
+    return s!"{csv common.words} {digit common.trace.isSome} {boundary common}"
+  | ["C", "SUBST", hasList, words, pairs] =>
+    let entries ← (items pairs ";").mapM parseSubstEntry
+    let subst id := (entries.reverse.find? (fun entry => entry.1 == id)).map Prod.snd
+    return boundary ((← spec hasList words).substituted subst)
+  | _ => throw s!"invalid contract query: {query}"
+
+private def parseInstr (token : String) : Except String SimpleInstr := do
+  if token == "O" then return .other
+  let id ← number (token.drop 1).toString
+  match token.toList.head? with
+  | some 'L' => return .load id
+  | some 'S' => return .store id
+  | _ => throw s!"invalid instruction: {token}"
+
+private def parseBlock (count regionCount : Nat) (block : String) : Except String Block := do
+  let [region, succs, instrs] := block.splitOn ":" | throw s!"invalid block: {block}"
+  let region ← number region
+  let succs ← (items succs ",").mapM number
+  unless region < regionCount && succs.length ≤ 2 && succs.all (· < count) do
+    throw s!"invalid region or successors: {block}"
+  return ⟨region, succs, ← (items instrs ",").mapM parseInstr⟩
+
+private def parseRegion (entry : Nat × String) : Except String (Option RegionId) := do
+  let (index, parent) := entry
+  if index == 0 then
+    unless parent == "-" do throw "invalid root region"
+    return none
+  let parent ← number parent
+  unless parent < index do throw s!"invalid parent for region {index}"
+  return some parent
+
+private def parseGraph (query : String) : Except String Graph := do
+  let header :: rawBlocks := query.splitOn " | " | throw s!"missing graph header: {query}"
+  let ["G", "RUN", count, regions] := fields header | throw s!"invalid graph header: {header}"
+  let count ← number count
+  unless count > 0 && count == rawBlocks.length do throw "invalid block count"
+  let regions ← ((regions.splitOn ",").zipIdx.map Prod.swap).mapM parseRegion
+  let blocks ← rawBlocks.mapM (parseBlock count regions.length)
+  return ⟨blocks.toArray, regions.toArray⟩
+
+private def sortedIds (ids : List Nat) : List Nat :=
+  ids.mergeSort (· ≤ ·)
+
+private def graphReply (query : String) : Except String String := do
+  let graph ← parseGraph query
+  let reach := reachable graph
+  let ids := graph.blocks.toList.flatMap (fun block => block.instrs.filterMap (fun
+    | .load id | .store id => some id
+    | .other => none))
+  let bindings := sortedIds ids.eraseDups
+  let live (sets : Array (List BindingId)) :=
+    String.intercalate ";" (sets.toList.map (fun ids => csv (sortedIds ids)))
+  let last := bindings.flatMap (fun id =>
+    let points := (lastNeeded graph reach [id]).mergeSort (fun a b =>
+      a.1 < b.1 || (a.1 == b.1 && a.2 ≤ b.2))
+    points.map (fun (block, index) => s!"{id}@{block}:{index}"))
+  let edges := (List.range graph.blocks.size).flatMap (fun source =>
+    let ends := (endsOnEdge graph reach source).mergeSort (fun a b => a.1 ≤ b.1)
+    ends.map (fun (to, ids) => s!"{source}->{to}:{csv (sortedIds ids)}"))
+  let escapes := (leaves graph reach).map (fun l => s!"{l.binding}:{l.fromReg}->{l.toReg}")
+  return s!"IN {live reach.into} | OUT {live reach.out} | LAST {csv last} | EDGE {csv edges} | LEAVES {csv escapes}"
+
+private def parseSignedInt (s : String) : Except String Int := do
+  if s.startsWith "-" then
+    let some n := (s.drop 1).toString.toNat? | throw s!"invalid signed int: {s}"
+    return -(Int.ofNat n)
+  else
+    let unsigned := if s.startsWith "+" then (s.drop 1).toString else s
+    let some n := unsigned.toNat? | throw s!"invalid signed int: {s}"
+    return Int.ofNat n
+
+private def parseDecimal (u s : String) : Except String Decimal := do
+  let units ← parseSignedInt u
+  let scale ← number s
+  return ⟨units, scale⟩
+
+private def showOptDecimal : Option Decimal → String
+  | none => "NONE"
+  | some d => s!"SOME {d.units} {d.scale}"
+
+private def decimalReply (query : String) : Except String String := do
+  match fields query with
+  | ["D", "OP", op, u1, s1, u2, s2] =>
+    let a ← parseDecimal u1 s1
+    let b ← parseDecimal u2 s2
+    match op with
+    | "add" => return showOptDecimal (a.add b)
+    | "sub" => return showOptDecimal (a.sub b)
+    | "mul" => return showOptDecimal (a.mul b)
+    | "rem" => return showOptDecimal (a.rem b)
+    | "div" => return showOptDecimal (a.div b)
+    | _ => throw s!"invalid decimal op: {op}"
+  | ["D", "EQ", u1, s1, u2, s2] =>
+    let a ← parseDecimal u1 s1
+    let b ← parseDecimal u2 s2
+    match a.checkedEq b with
+    | none => return "NONE"
+    | some eq => return digit eq
+  | ["D", "CMP", u1, s1, u2, s2] =>
+    let a ← parseDecimal u1 s1
+    let b ← parseDecimal u2 s2
+    match a.checkedCmp b with
+    | none => return "NONE"
+    | some .lt => return "LT"
+    | some .eq => return "EQ"
+    | some .gt => return "GT"
+  | _ => throw s!"invalid decimal query: {query}"
+
+private def trapReply (query : String) : Except String String := do
+  match fields query with
+  | ["T", "FROM_CODE", codeStr] =>
+    let code ← number codeStr
+    match Reason.fromCode code with
+    | none => return "NONE"
+    | some r => return s!"SOME {r.id} {r.name} {r.channel.name}"
+  | ["T", "CAUSE", codeStr, siteStr, recsStr] =>
+    let code ← number codeStr
+    let site ← number siteStr
+    let recs ← (items recsStr ",").mapM number
+    match Reason.fromCode code with
+    | none => return "NONE"
+    | some r =>
+      match Cause.new r site with
+      | none => return "NONE"
+      | some c0 =>
+        let c := recs.foldl Cause.receivedAt c0
+        let recStr := match c.received? with | none => "-" | some n => toString n
+        let rId := match c.reason with | none => "-" | some rr => rr.id
+        return s!"SOME {c.code} {c.site} {recStr} {rId}"
+  | _ => throw s!"invalid trap query: {query}"
+
+private def parseSize (s : String) : Except String Formal.Layout.Size := do
+  if s == "D" then return .dynamic
+  if s == "U" then return .unknown
+  let some n := s.toNat? | throw s!"invalid size: {s}"
+  return .fixed n
+
+private def showSize : Formal.Layout.Size → String
+  | .fixed n => toString n
+  | .dynamic => "D"
+  | .unknown => "U"
+
+private def layoutReply (query : String) : Except String String := do
+  match fields query with
+  | ["L", "TAG", variantsStr] =>
+    let some v := variantsStr.toNat? | throw s!"invalid variant count: {variantsStr}"
+    return toString (tagBytes v)
+  | ["L", "OPT", sizeStr] =>
+    let sz ← parseSize sizeStr
+    return showSize (optionalSize sz)
+  | ["L", "OFFSETS", sizesStr] =>
+    let sizes ← (items sizesStr ",").mapM parseSize
+    let offsets := fieldOffsets sizes
+    let rendered := offsets.map (fun | none => "-" | some n => toString n)
+    return csv rendered
+  | _ => throw s!"invalid layout query: {query}"
+
+section
+open Formal.LayoutRec
+
+mutual
+  private def layoutTy : Nat → List String → Except String (TyDesc × List String)
+    | fuel + 1, "O" :: rest => do
+      let (inner, rest) ← layoutTy fuel rest
+      return (.optional inner, rest)
+    | fuel + 1, "S" :: count :: rest => do
+      let (fs, rest) ← layoutFields fuel (← number count) rest
+      return (.record fs, rest)
+    | fuel + 1, "E" :: count :: rest => do
+      let (vs, rest) ← layoutVariants fuel (← number count) rest
+      return (.enumTy vs, rest)
+    | _ + 1, "I" :: n :: rest => return (.int (← number n), rest)
+    | _ + 1, "F" :: n :: rest => return (.float (← number n), rest)
+    | _ + 1, tag :: rest => do
+      let ty ← match tag with
+        | "U" => pure TyDesc.unit
+        | "B" => pure .bool
+        | "C" => pure .char
+        | "D" => pure .decimal
+        | "H" => pure .handle
+        | "R" => pure .resource
+        | "K" => pure .cause
+        | "Y" => pure .dynamic
+        | "X" => pure .unknown
+        | _ => throw s!"invalid layout type: {tag}"
+      return (ty, rest)
+    | _, _ => throw "missing layout type"
+  private def layoutFields : Nat → Nat → List String → Except String (List TyDesc × List String)
+    | _, 0, rest => pure ([], rest)
+    | fuel + 1, count + 1, rest => do
+      let (ty, rest) ← layoutTy fuel rest
+      let (fs, rest) ← layoutFields fuel count rest
+      return (ty :: fs, rest)
+    | _, _, _ => throw "missing layout fields"
+  private def layoutVariants : Nat → Nat → List String →
+      Except String (List (List TyDesc) × List String)
+    | _, 0, rest => pure ([], rest)
+    | fuel + 1, count + 1, size :: rest => do
+      let (fs, rest) ← layoutFields fuel (← number size) rest
+      let (vs, rest) ← layoutVariants fuel count rest
+      return (fs :: vs, rest)
+    | _, _, _ => throw "missing layout variants"
+end
+
+private def showRecSize : Size → String
+  | .fixed n => s!"fixed {n}"
+  | .dynamic => "dynamic"
+  | .unknown => "unknown"
+
+private def layoutRecReply (query : String) : Except String String := do
+  match fields query with
+  | "LR" :: "MEAS" :: "DOUBLE" :: count :: tokens =>
+    let count ← number count
+    unless count ≤ 64 do throw "too many layout doublings"
+    let (ty, []) ← layoutTy (tokens.length + 1) tokens | throw "trailing layout type tokens"
+    -- Each level is a record with two fields of the previous type. Share
+    -- the preceding measurement so the overflow case takes linear time.
+    return showRecSize ((List.range count).foldl (fun size _ => Size.add size size) (measureTy ty))
+  | "LR" :: "MEAS" :: tokens =>
+    let (ty, []) ← layoutTy (tokens.length + 1) tokens | throw "trailing layout type tokens"
+    return showRecSize (measureTy ty)
+  | "LR" :: "OFFSETS" :: count :: tokens =>
+    let (fs, []) ← layoutFields (tokens.length + 1) (← number count) tokens
+      | throw "trailing layout field tokens"
+    return match recordOffsets fs with
+      | none => "none"
+      | some os => String.intercalate " " ("some" :: os.map toString)
+  | _ => throw s!"invalid recursive layout query: {query}"
+end
+
+section
+open Formal.WriteProof
+
+private def writeOrigin (token : String) : Except String Origin := do
+  match token.splitOn "." with
+  | ["o", n] => return .owned (← number n)
+  | ["p", n] => return .borrowedParam (← number n)
+  | ["r"] => return .borrowedReceiver
+  | ["x"] => return .unknownExternal
+  | _ => throw s!"invalid write origin: {token}"
+
+private def writeOrigins (token : String) : Except String OriginSet :=
+  (items token "+").mapM writeOrigin
+
+private def writeCall (token : String) : Except String CallSite := do
+  let [callee, recv, args] := token.splitOn ":" | throw s!"invalid call site: {token}"
+  let callee ← if callee == "-" then pure none else some <$> number callee
+  let recv ← if recv == "-" then pure none else some <$> writeOrigins recv
+  return ⟨callee, recv, ← (items args ",").mapM writeOrigins⟩
+
+private def writeBody (token : String) : Except String FnBody := do
+  let direct :: calls := token.splitOn ";" | throw "missing write body"
+  return ⟨recordWriteOrigins WriteSummary.empty (← writeOrigins direct), ← calls.mapM writeCall⟩
+
+private def bindingScope (token : String) : Except String BindingScope := do
+  match token.splitOn ":" with
+  | ["g"] => return .globalConst
+  | ["e"] => return .enumSymbol
+  | ["t"] => return .temporary
+  | ["s", n] => return .lexical (← number n)
+  | _ => throw s!"invalid binding scope: {token}"
+
+private def writeProofReply (query : String) : Except String String := do
+  match fields query with
+  | "WP" :: "WRITE" :: target :: params :: rawBodies =>
+    let target ← number target
+    let params ← (items params ",").mapM number
+    let bodies ← rawBodies.mapM writeBody
+    unless target < bodies.length do throw "write target outside call graph"
+    unless bodies.all (fun b => b.calls.all (fun c => c.callee.all (· < bodies.length))) do
+      throw "callee outside write graph"
+    let summaries := propagateFuel bodies ((bodies.length + 1) * (query.length + 1))
+      (bodies.map (fun _ => WriteSummary.empty))
+    return digit (pureAllows (listGetD summaries target WriteSummary.empty) params.contains)
+  | ["WP", "INV", root, parents, refs] =>
+    let parents ← (parents.splitOn ",").zipIdx.mapM fun (parent, index) =>
+      if parent == "-" then pure none else parseRegion (index, parent)
+    let root ← number root
+    unless root < parents.length do throw "invariant root outside scope tree"
+    let refs ← (items refs ",").mapM bindingScope
+    unless refs.all (fun | .lexical s => s < parents.length | _ => true) do
+      throw "binding outside scope tree"
+    return digit (invariantValid ⟨parents.toArray⟩ root refs)
+  | _ => throw s!"invalid write/proof query: {query}"
+end
+
+private def parseGivenPoint (token : String) : Except String (BlockId × Nat) := do
+  let [blkStr, idxStr] := token.splitOn ":" | throw s!"invalid given point: {token}"
+  return (← number blkStr, ← number idxStr)
+
+private def showWhere : Formal.Freeing.Where → String
+  | .entry => "E"
+  | .after blk idx => s!"A{blk}:{idx}"
+  | .onEdge fromBlk toBlk => s!"O{fromBlk}->{toBlk}"
+
+private def freeingReply (query : String) : Except String String := do
+  let header :: rest := query.splitOn " | " | throw s!"missing freeing header: {query}"
+  let ["F", "RUN", ownerStr, givenStr] := fields header | throw s!"invalid freeing header: {header}"
+  let owner ← number ownerStr
+  let given ← (items givenStr ",").mapM parseGivenPoint
+  let graph ← parseGraph ("G RUN " ++ String.intercalate " | " rest)
+  let reach := reachable graph
+  let points := Formal.Freeing.freeing graph reach owner given
+  return csv (points.map (fun p => showWhere p.atPlace))
+
+private def freeingViewsReply (query : String) : Except String String := do
+  let header :: rest := query.splitOn " | " | throw s!"missing freeing header: {query}"
+  let ["FV", "RUN", owner, given, views] := fields header
+    | throw s!"invalid freeing/views header: {header}"
+  let owner ← number owner
+  let given ← (items given ",").mapM parseGivenPoint
+  let views ← (items views ",").mapM parseGivenPoint
+  let graph ← parseGraph ("G RUN " ++ String.intercalate " | " rest)
+  let points := Formal.FreeingViews.freeingWithViews graph (reachable graph) views owner given
+  return csv (points.map (fun p => showWhere p.atPlace))
+
+private def parseRegInstr (token : String) : Except String Formal.FreeingReg.RegInstr := do
+  let [simple, dest, operands, views] := token.splitOn "~"
+    | throw s!"invalid register instruction: {token}"
+  let dest ← if dest == "-" then pure none else some <$> number dest
+  return ⟨← parseInstr simple, dest, ← (items operands ".").mapM number,
+    ← (items views ".").mapM number⟩
+
+private def parseRegBlock (count regionCount : Nat) (token : String) :
+    Except String Formal.FreeingReg.RegBlock := do
+  let [region, succs, instrs] := token.splitOn ":" | throw s!"invalid block: {token}"
+  let block ← parseBlock count regionCount s!"{region}:{succs}:-"
+  return ⟨block.region, block.succs, ← (items instrs ",").mapM parseRegInstr⟩
+
+private def freeingRegReply (query : String) : Except String String := do
+  let header :: graphHeader :: rawBlocks := query.splitOn " | " | throw "missing register graph header"
+  let ["FR", "RUN", owner, given, views] := fields header
+    | throw s!"invalid register graph header: {header}"
+  let [count, regions] := fields graphHeader | throw s!"invalid graph header: {graphHeader}"
+  let owner ← number owner
+  let given ← (items given ",").mapM parseGivenPoint
+  let views ← (items views ",").mapM parseGivenPoint
+  let count ← number count
+  unless count > 0 && count == rawBlocks.length do throw "invalid block count"
+  let regions ← ((regions.splitOn ",").zipIdx.map Prod.swap).mapM parseRegion
+  let blocks ← rawBlocks.mapM (parseRegBlock count regions.length)
+  let graph : Formal.FreeingReg.RegGraph := ⟨blocks.toArray, regions.toArray⟩
+  let reach := reachable (Formal.FreeingReg.eraseRegs graph)
+  let points := Formal.FreeingReg.freeingReg graph reach views owner given
+  return csv (points.map (fun p => showWhere p.atPlace))
+
+section
+open Formal.UserContracts
+
+private def parseUserBinOp : String → Except String BinOp
+  | "add" => pure .add
+  | "sub" => pure .sub
+  | "mul" => pure .mul
+  | "tdiv" => pure .tdiv
+  | "tmod" => pure .tmod
+  | "add64" => pure .add64
+  | "sub64" => pure .sub64
+  | "mul64" => pure .mul64
+  | "tdiv64" => pure .tdiv64
+  | "tmod64" => pure .tmod64
+  | "eq" => pure .eq
+  | "ne" => pure .ne
+  | "lt" => pure .lt
+  | "le" => pure .le
+  | "gt" => pure .gt
+  | "ge" => pure .ge
+  | "and" => pure .and
+  | "or" => pure .or
+  | tok => throw s!"invalid user contract op: {tok}"
+
+private def parsePureExpr : Nat → List String → Except String (PureExpr × List String)
+  | 0, _ => throw "user contract expression too deep"
+  | _ + 1, "I" :: n :: rest => return (.intLit (← parseSignedInt n), rest)
+  | _ + 1, "B" :: b :: rest => return (.boolLit (← flag b), rest)
+  | _ + 1, "V" :: x :: rest => return (.var (← number x), rest)
+  | fuel + 1, "NEG" :: rest => do
+    let (e, rest) ← parsePureExpr fuel rest
+    return (.neg e, rest)
+  | fuel + 1, "NEG64" :: rest => do
+    let (e, rest) ← parsePureExpr fuel rest
+    return (.neg64 e, rest)
+  | fuel + 1, "NOT" :: rest => do
+    let (e, rest) ← parsePureExpr fuel rest
+    return (.not e, rest)
+  | fuel + 1, "OP" :: op :: rest => do
+    let op ← parseUserBinOp op
+    let (l, rest) ← parsePureExpr fuel rest
+    let (r, rest) ← parsePureExpr fuel rest
+    return (.binOp op l r, rest)
+  | fuel + 1, "IF" :: rest => do
+    let (c, rest) ← parsePureExpr fuel rest
+    let (t, rest) ← parsePureExpr fuel rest
+    let (e, rest) ← parsePureExpr fuel rest
+    return (.ite c t e, rest)
+  | fuel + 1, "LET" :: x :: rest => do
+    let x ← number x
+    let (rhs, rest) ← parsePureExpr fuel rest
+    let (body, rest) ← parsePureExpr fuel rest
+    return (.letIn x rhs body, rest)
+  | _, toks => throw s!"invalid user contract expression: {String.intercalate " " toks}"
+
+private def parseEnvEntry (tok : String) : Except String (VarId × Val) := do
+  match tok.splitOn "=" with
+  | [x, val] =>
+    let id ← number x
+    if val == "true" then return (id, .bool true)
+    else if val == "false" then return (id, .bool false)
+    else return (id, .int (← parseSignedInt val))
+  | _ => throw s!"invalid env entry: {tok}"
+
+private def showOptVal : Option Val → String
+  | none => "none"
+  | some (.int n) => s!"int {n}"
+  | some (.bool b) => s!"bool {digit b}"
+
+private def userContractsReply (query : String) : Except String String := do
+  match query.splitOn " | " with
+  | [header, exprPart] =>
+    let ["UC", "EVAL", envTok] := fields header | throw s!"invalid UC EVAL header: {header}"
+    let env ← (items envTok ",").mapM parseEnvEntry
+    let toks := fields exprPart
+    let (expr, []) ← parsePureExpr (toks.length + 1) toks | throw "trailing UC expr tokens"
+    return showOptVal (eval env expr)
+  | [single] =>
+    match fields single with
+    | ["UC", "SAFEDIV", nStr] =>
+      let n ← parseSignedInt nStr
+      return showOptVal (eval [(0, .int n)] (safeDivReq 0))
+    | ["UC", "EVEN", nStr] =>
+      let n ← parseSignedInt nStr
+      return showOptVal (eval [(0, .int n)] (evenReq 0))
+    | _ => throw s!"invalid UC query: {query}"
+  | _ => throw s!"invalid UC query: {query}"
+end
+
+section
+open Formal.Capabilities
+
+private def capTypeGo : Nat → List String → Except String (Ty × List String)
+  | fuel + 1, "map" :: rest => do
+    let (k, rest) ← capTypeGo fuel rest
+    let (v, rest) ← capTypeGo fuel rest
+    return (.map k v, rest)
+  | fuel + 1, "list" :: rest => do
+    let (t, rest) ← capTypeGo fuel rest
+    return (.list t, rest)
+  | fuel + 1, "opt" :: rest => do
+    let (t, rest) ← capTypeGo fuel rest
+    return (.opt t, rest)
+  | fuel + 1, "ref" :: rest => do
+    let (t, rest) ← capTypeGo fuel rest
+    return (.ref t, rest)
+  | fuel + 1, "ptr" :: rest => do
+    let (t, rest) ← capTypeGo fuel rest
+    return (.ptr t, rest)
+  | fuel + 1, "span" :: rest => do
+    let (t, rest) ← capTypeGo fuel rest
+    return (.span t, rest)
+  | fuel + 1, "mutspan" :: rest => do
+    let (t, rest) ← capTypeGo fuel rest
+    return (.mutSpan t, rest)
+  | _ + 1, tag :: rest => do
+    let t ← match tag with
+      | "int" => pure Ty.int
+      | "float" => pure .float
+      | "bool" => pure .bool
+      | "char" => pure .char
+      | "str" => pure .str
+      | "decimal" => pure .decimal
+      | "unit" => pure .unit
+      | "cell" => pure .cell
+      | "arena" => pure .arena
+      | "resource" => pure .resource
+      | "T" => pure (.var 0)
+      | "U" => pure (.var 1)
+      | _ => throw s!"invalid capability type: {tag}"
+    return (t, rest)
+  | _, _ => throw "missing capability type"
+
+private def capType (wire : String) : Except String Ty := do
+  let tokens := wire.splitOn ":"
+  let (t, []) ← capTypeGo tokens.length tokens | throw s!"trailing type tokens: {wire}"
+  return t
+
+private def capability : String → Except String Capability
+  | "ordered" => pure .ordered
+  | "equatable" => pure .equatable
+  | "copyable" => pure .copyable
+  | "printable" => pure .printable
+  | word => throw s!"invalid capability: {word}"
+
+private def capReply (query : String) : Except String String := do
+  match fields query with
+  | ["CAP", "REF", wire] =>
+    return match refIssue (← capType wire) with
+      | none => "none"
+      | some .kept => "kept"
+      | some .pointer => "pointer"
+      | some .cellOwner => "cell"
+      | some .copied => "copied"
+  | ["CAP", "PTR", wire] => return digit (ptrAllowed (← capType wire))
+  | ["CAP", "ORD", wire] => return digit (← capType wire).isOrdered
+  | ["CAP", "SUBST", wire, t, u, expected] =>
+    let t ← capType t
+    let u ← capType u
+    return digit ((← capType wire).subst (fun i => if i == 0 then t else u) == (← capType expected))
+  | ["CAP", op, word, wire, bounds] =>
+    let caps ← (items bounds ",").foldlM
+      (fun caps word => return Caps.withCap caps (← capability word)) Caps.none
+    let env := fun _ => caps
+    let t ← capType wire
+    let cap ← capability word
+    match op, cap with
+    | "HAS", _ => return digit (t.hasCapability cap env)
+    | "PRED", .equatable => return digit (t.isEquatable env)
+    | "PRED", .copyable => return digit (t.isCopyable env)
+    | "PRED", .printable => return digit (t.isPrintable env)
+    | _, _ => throw s!"invalid capability operation: {query}"
+  | _ => throw s!"invalid capability query: {query}"
+end
+
+section
+open Formal.Moves
+
+private def fieldPath (s : String) : Except String FieldPath :=
+  if s == "root" then pure [] else (s.splitOn ",").mapM number
+
+private def loanPath (s : String) : Except String (List PathStep) :=
+  (items s ",").mapM fun step => do
+    match step.splitOn ":" with
+    | ["f", n] => return .field (← number n)
+    | ["n", n] => return .number (← number n)
+    | ["x"] => return .computed
+    | _ => throw s!"invalid loan path step: {step}"
+
+private def movesReply (query : String) : Except String String := do
+  match fields query with
+  | ["M", "FLOW", left, right, write, indexed, read] =>
+    let moved ← (items left ";").mapM fieldPath
+    let other ← (items right ";").mapM fieldPath
+    let merged := mergeMoved moved other
+    let after ← if write == "-" then pure (some merged)
+      else pure (assignField merged (← fieldPath write) (← flag indexed))
+    let path ← fieldPath read
+    return digit (after.any (fun s => !isBlocked s path))
+  | ["M", "LOAN", change, path, usePath, action] =>
+    let touch ← match action with
+      | "read" => pure Touch.read
+      | "write" => pure .write
+      | "replace" => pure .replace
+      | _ => throw s!"invalid loan touch: {action}"
+    return digit (!(loanConflicts (← flag change) (← loanPath path) (← loanPath usePath) touch))
+  | _ => throw s!"invalid moves query: {query}"
+end
+
+section
+open Formal.LostCost
+
+private def lostTy : String → Except String LostTy
+  | "i" => pure .nonUnit
+  | "u" => pure .unit
+  | "I" => pure (.optional .nonUnit)
+  | "U" => pure (.optional .unit)
+  | "II" => pure (.optional (.optional .nonUnit))
+  | word => throw s!"invalid lost type: {word}"
+
+private def lostStatement (token : String) : Except String LStmt := do
+  let reads := fun s => (items s ",").mapM number
+  match token.splitOn ":" with
+  | ["E", ty, tail, leaving, vars] =>
+    return .exprStmt (← lostTy ty) (← flag tail) (← flag leaving) (← reads vars)
+  | ["L", id, ty, vars] => return .letStmt (← number id) (← lostTy ty) (← reads vars)
+  | ["W", id, ty, sub, compound, vars] =>
+    return .assignStmt (← number id) (← lostTy ty) (← flag sub) (← flag compound) (← reads vars)
+  | ["O", vars] => return .otherStmt (← reads vars)
+  | _ => throw s!"invalid lost statement: {token}"
+
+private def costSpends (tokens : List String) : Except String (List SpendKind) := do
+  let spends ← tokens.mapM fun token =>
+    match token with
+    | "scalar" => pure (placeReadSpend .scalar)
+    | "str" => pure (placeReadSpend .str)
+    | "list" => pure (placeReadSpend .list)
+    | "opt-list" => pure (placeReadSpend (.optional .list))
+    | "alloc" => pure (some SpendKind.allocation)
+    | "copy" => pure (some SpendKind.copy)
+    | _ => throw s!"invalid cost token: {token}"
+  return spends.filterMap id
+
+private def lostCostReply (query : String) : Except String String := do
+  match fields query with
+  | "LC" :: "LOST" :: rest => return toString (countLostErrors (← rest.mapM lostStatement))
+  | "LC" :: "COST" :: rest => return digit (noAllocOk (← costSpends rest))
+  | "LC" :: "SPEND" :: rest =>
+    let spends ← costSpends rest
+    return csv ([SpendKind.allocation, .copy, .indirection].map fun k =>
+      (spends.filter (· == k)).length)
+  | _ => throw s!"invalid lost/cost query: {query}"
+end
+
+section
+open Formal.Arena
+
+-- The stack holds reversed blocks. A '[' opens a child; a branch or loop
+-- consumes its child blocks and adds the compound statement to its parent.
+private def arenaStep (stack : List (List AStmt)) (token : String) :
+    Except String (List (List AStmt)) := do
+  match token.splitOn ":", stack with
+  | ["["], _ => return [] :: stack
+  | ["alloc", n], top :: rest => return (.alloc (← number n) :: top) :: rest
+  | ["exit", n], top :: rest => return (.exit (← number n) :: top) :: rest
+  | ["if", "dyn", n], no :: yes :: top :: rest =>
+    return (.ifDyn (← number n) yes.reverse no.reverse :: top) :: rest
+  | ["if", b, n], no :: yes :: top :: rest =>
+    return (.ifKnown (← flag b) (← number n) yes.reverse no.reverse :: top) :: rest
+  | ["while", n], body :: top :: rest =>
+    return (.whileStmt (← number n) body.reverse :: top) :: rest
+  | ["undo"], body :: top :: rest => return (.undoStmt body.reverse :: top) :: rest
+  | _, _ => throw s!"invalid arena token or nesting: {token}"
+
+private def arenaReply (query : String) : Except String String := do
+  let "A" :: cap :: tokens := fields query | throw s!"invalid arena query: {query}"
+  let [block] ← tokens.foldlM arenaStep [[]] | throw "unclosed arena block"
+  return digit (lowerBlock block.reverse > (← number cap))
+end
+
+section
+open Formal.ConstSpec
+
+private def constSpecReply (query : String) : Except String String := do
+  match fields query with
+  | ["CS", "CONST", idx, deps, nonPure, nonConst] =>
+    let decl : ConstDecl := ⟨← number idx, ← (items deps ",").mapM number,
+      ← flag nonPure, ← flag nonConst⟩
+    if constAllowed decl then return "-"
+    return csv ((if constOrderValid decl && !decl.usesNonConstName then [] else ["E9007"]) ++
+      (if decl.usesNonPure then ["E9008"] else []))
+  | ["CS", "STEP", seen, checked, next] =>
+    let key (n : Nat) : SpecKey := ⟨n, [0]⟩
+    let state : SpecState := ⟨(List.range (← number seen)).map key,
+      (List.range (← number checked)).map key⟩
+    let next := key (← number next)
+    match stepSpec state ⟨next, next⟩ with
+    | .limitReached => return "E4043"
+    | .accepted _ | .skipped _ => return "-"
+  | ["CS", "VIS", target, vis, site] =>
+    let vis ← match vis with
+      | "private" => pure Vis.priv
+      | "unspecified" => pure Vis.unspecified
+      | "public" => pure Vis.pub
+      | _ => throw s!"invalid visibility: {vis}"
+    let site ← match site with
+      | "same" => pure AccessSite.sameModule
+      | "entry-scenario" => pure AccessSite.sameModuleScenarioEntry
+      | "imported-scenario" => pure AccessSite.sameModuleScenarioImported
+      | "external" => pure AccessSite.external
+      | _ => throw s!"invalid access site: {site}"
+    let visible ← match target with
+      | "name" => pure (canSee vis site)
+      | "field" => pure (FieldDecl.visibleAt ⟨vis, false⟩ site)
+      | "cell-field" => pure (FieldDecl.visibleAt ⟨vis, true⟩ site)
+      | _ => throw s!"invalid visibility target: {target}"
+    return if visible then "-" else "E8003"
+  | _ => throw s!"invalid const/specialization/visibility query: {query}"
+end
+
+section
+open Formal.MachineLayout
+
+private def splitTopLevel (sep : Char) (s : String) : List String := Id.run do
+  if s.isEmpty then return []
+  let mut parts : List String := []
+  let mut cur : List Char := []
+  let mut depth : Nat := 0
+  for c in s.toList do
+    if c == '(' then
+      depth := depth + 1
+      cur := c :: cur
+    else if c == ')' then
+      depth := depth - 1
+      cur := c :: cur
+    else if c == sep && depth == 0 then
+      parts := String.ofList cur.reverse :: parts
+      cur := []
+    else
+      cur := c :: cur
+  parts := String.ofList cur.reverse :: parts
+  return parts.reverse
+
+private partial def parseMachineKind (tok : String) : Except String MachineKind := do
+  if tok.startsWith "opt(" && tok.endsWith ")" then
+    let inner := ((tok.drop 4).dropEnd 1).toString
+    return .maybe (← parseMachineKind inner)
+  if tok.startsWith "rec:" then
+    return .record (← number (tok.drop 4).toString)
+  if tok.startsWith "var:" then
+    return .variant (← number (tok.drop 4).toString)
+  match tok with
+  | "i8" => return .int 8 true
+  | "i16" => return .int 16 true
+  | "i32" => return .int 32 true
+  | "i64" => return .int 64 true
+  | "i128" => return .int 128 true
+  | "u8" => return .int 8 false
+  | "u16" => return .int 16 false
+  | "u32" => return .int 32 false
+  | "u64" => return .int 64 false
+  | "f32" => return .float 32
+  | "f64" => return .float 64
+  | "dec" => return .decimal
+  | "bool" => return .bool
+  | "handle" => return .handle
+  | "closure" => return .closure
+  | "text" => return .text
+  | "range" => return .range
+  | "view" => return .view
+  | "unit" => return .unit
+  | "other" => return .other
+  | _ => throw s!"invalid machine kind: {tok}"
+
+private def parseMachineShape (tok : String) : Except String MachineShape := do
+  let parts := splitTopLevel '/' tok
+  match parts with
+  | ["R", fieldsStr, boxedStr] =>
+    let fields ← if fieldsStr == "-" then pure [] else (splitTopLevel ',' fieldsStr).mapM parseMachineKind
+    let boxed ← if boxedStr == "-" then pure [] else (splitTopLevel ',' boxedStr).mapM flag
+    return { fields, boxed, variants := [], payloadBytes := 0 }
+  | ["V", countStr, payloadStr] =>
+    let count ← number countStr
+    let payloadBytes ← number payloadStr
+    return { fields := [], boxed := [], variants := List.replicate count [], payloadBytes }
+  | _ => throw s!"invalid machine shape: {tok}"
+
+private def parseMachineShapes (s : String) : Except String (List MachineShape) :=
+  if s == "-" then pure [] else (splitTopLevel ';' s).mapM parseMachineShape
+
+private def machineLayoutReply (query : String) : Except String String := do
+  match fields query with
+  | ["ML", "SIZE", shapesStr, kindStr] =>
+    let shapes ← parseMachineShapes shapesStr
+    let kind ← parseMachineKind kindStr
+    return toString (kindSize shapes kind)
+  | ["ML", "RECORD", shapesStr, idStr] =>
+    let shapes ← parseMachineShapes shapesStr
+    let id ← number idStr
+    let some shape := Formal.Layout.listAt? shapes id | throw s!"unknown shape id: {id}"
+    return s!"{recordSize shapes shape} {csv (fieldOffsets shapes shape)}"
+  | ["ML", "WRITE", shapesStr, idStr, idxStr, valStr, boxStr] =>
+    let shapes ← parseMachineShapes shapesStr
+    let id ← number idStr
+    let idx ← number idxStr
+    let valKind ← parseMachineKind valStr
+    let didBox ← flag boxStr
+    let (off, slotB, valB, safe) := queryWrite shapes id idx valKind didBox
+    return s!"{off} {slotB} {valB} {digit safe}"
+  | _ => throw s!"invalid machine layout query: {query}"
+end
+
+section
+open Formal.Match
+
+private partial def parseMatchTy (tok : String) : Except String MatchTy := do
+  if tok.startsWith "rec(" && tok.endsWith ")" then
+    let inner := ((tok.drop 4).dropEnd 1).toString
+    let fs ← if inner == "-" || inner.isEmpty then pure [] else (splitTopLevel ',' inner).mapM parseMatchTy
+    return .record fs
+  if tok.startsWith "enum(" && tok.endsWith ")" then
+    let inner := ((tok.drop 5).dropEnd 1).toString
+    let vs ← if inner.isEmpty then pure [] else
+      (splitTopLevel ';' inner).mapM fun v =>
+        if v == "-" || v.isEmpty then pure [] else (splitTopLevel ',' v).mapM parseMatchTy
+    return .enumTy vs
+  match tok with
+  | "bool" => return .bool
+  | "inf" => return .infinite
+  | _ => throw s!"invalid match type: {tok}"
+
+private partial def parseMatchPat (tok : String) : Except String Pat := do
+  if tok == "_" then return .wild
+  if tok == "true" then return .boolLit true
+  if tok == "false" then return .boolLit false
+  if tok.startsWith "i:" then
+    return .intLit (← parseSignedInt (tok.drop 2).toString)
+  if tok.startsWith "c:" then
+    return .constRef (← number (tok.drop 2).toString)
+  if tok.startsWith "r:" then
+    let body := (tok.drop 2).toString
+    let [loStr, hiStr] := body.splitOn ".." | throw s!"invalid range pattern: {tok}"
+    let lo ← parseSignedInt loStr
+    let hi ← if hiStr.isEmpty then pure none else pure (some (← parseSignedInt hiStr))
+    return .range lo hi
+  if tok.startsWith "rec(" && tok.endsWith ")" then
+    let inner := ((tok.drop 4).dropEnd 1).toString
+    let fs ← if inner == "-" || inner.isEmpty then pure [] else (splitTopLevel ',' inner).mapM parseMatchPat
+    return .record fs
+  if tok.startsWith "v:" then
+    let body := (tok.drop 2).toString
+    match body.splitOn "(" with
+    | [tagStr] =>
+      return .variant (← number tagStr) []
+    | tagStr :: rest =>
+      let joined := String.intercalate "(" rest
+      if !joined.endsWith ")" then throw s!"unclosed variant pattern: {tok}"
+      let inner := (joined.dropEnd 1).toString
+      let args ← if inner == "-" || inner.isEmpty then pure [] else (splitTopLevel ',' inner).mapM parseMatchPat
+      return .variant (← number tagStr) args
+    | [] => throw s!"invalid variant pattern: {tok}"
+  throw s!"invalid match pattern: {tok}"
+
+private def matchReply (query : String) : Except String String := do
+  match fields query with
+  | "MC" :: "CHECK" :: tyStr :: armStrs =>
+    let ty ← parseMatchTy tyStr
+    let arms ← match armStrs with
+      | ["-"] => pure []
+      | xs => xs.mapM parseMatchPat
+    let exh := digit (isExhaustive ty arms)
+    let dead := match firstUnreachableArm ty arms with
+      | none => "-"
+      | some idx => toString idx
+    return s!"{exh} {dead}"
+  | _ => throw s!"invalid match query: {query}"
+end
+
+section
+open Formal.Rollback
+
+private partial def parseRbOp (tok : String) : Except String RbOp := do
+  if tok.startsWith "push:" then
+    match (tok.drop 5).toString.splitOn ":" with
+    | [idStr, vStr] => return .push (← number idStr) (← parseSignedInt vStr)
+    | _ => throw s!"invalid rb push: {tok}"
+  if tok.startsWith "put:" then
+    match (tok.drop 4).toString.splitOn ":" with
+    | [idStr, kStr, vStr] =>
+      return .put (← number idStr) (← number kStr) (← parseSignedInt vStr)
+    | _ => throw s!"invalid rb put: {tok}"
+  if tok.startsWith "scope:" then
+    let body := (tok.drop 6).toString
+    match body.splitOn "(" with
+    | abStr :: rest =>
+      let joined := String.intercalate "(" rest
+      if !joined.endsWith ")" then throw s!"unclosed rb scope: {tok}"
+      let inner := (joined.dropEnd 1).toString
+      let ops ← if inner == "-" || inner.isEmpty then pure [] else
+        (splitTopLevel ',' inner).mapM parseRbOp
+      return .scope ops (← flag abStr)
+    | [] => throw s!"invalid rb scope: {tok}"
+  throw s!"invalid rb op: {tok}"
+
+private def parseRbInit (s : String) : Except String Store := do
+  if s == "-" then return emptyStore
+  let mut st := emptyStore
+  for entry in splitTopLevel ';' s do
+    if entry.startsWith "L:" then
+      match (entry.drop 2).toString.splitOn "=" with
+      | [idStr, valsStr] =>
+        let id ← number idStr
+        let vals ← if valsStr == "-" || valsStr.isEmpty then pure [] else
+          (valsStr.splitOn ",").mapM parseSignedInt
+        st := listSet st id vals
+      | _ => throw s!"invalid rb init list: {entry}"
+    else if entry.startsWith "M:" then
+      match (entry.drop 2).toString.splitOn "=" with
+      | [idKey, vStr] =>
+        match idKey.splitOn ":" with
+        | [idStr, kStr] =>
+          st := mapSet st (← number idStr) (← number kStr) (← parseSignedInt vStr)
+        | _ => throw s!"invalid rb init map key: {entry}"
+      | _ => throw s!"invalid rb init map: {entry}"
+    else
+      throw s!"invalid rb init entry: {entry}"
+  return st
+
+private def showRbList (xs : List Int) : String :=
+  if xs.isEmpty then "-" else String.intercalate "," (xs.map toString)
+
+private def showRbOpt (v : Option Int) : String :=
+  match v with
+  | none => "-"
+  | some n => toString n
+
+private def rollbackReply (query : String) : Except String String := do
+  match fields query with
+  | "RB" :: "RUN" :: abortedStr :: initStr :: probeLists :: probeMaps :: opToks =>
+    let aborted ← flag abortedStr
+    let initStore ← parseRbInit initStr
+    let ops ← match opToks with
+      | ["-"] => pure []
+      | xs => xs.mapM parseRbOp
+    let finalStore := runRollback initStore ops aborted
+    let listOut ← if probeLists == "-" then pure "-" else do
+      let ids ← (probeLists.splitOn ",").mapM number
+      pure (String.intercalate ";" (ids.map fun id => showRbList (listGet finalStore id)))
+    let mapOut ← if probeMaps == "-" then pure "-" else do
+      let pairs ← (probeMaps.splitOn ",").mapM fun tok => do
+        match tok.splitOn ":" with
+        | [idStr, kStr] => pure (← number idStr, ← number kStr)
+        | _ => throw s!"invalid rb probe map: {tok}"
+      pure (String.intercalate "," (pairs.map fun (id, k) => showRbOpt (mapLookup finalStore id k)))
+    return s!"{listOut} | {mapOut}"
+  | _ => throw s!"invalid rollback query: {query}"
+end
+
+section
+open Formal.Cells
+
+private def showCellError : CellError → String
+  | .E4012 => "E4012"
+  | .E5005 => "E5005"
+  | .E5010 => "E5010"
+  | .E5013 => "E5013"
+  | .E5015 => "E5015"
+  | .E5018 => "E5018"
+  | .E5019 => "E5019"
+  | .E6001 => "E6001"
+  | .E6003 => "E6003"
+  | .E6006 => "E6006"
+  | .E6007 => "E6007"
+  | .E6009 => "E6009"
+  | .E6010 => "E6010"
+  | .E6012 => "E6012"
+  | .E6013 => "E6013"
+
+private def showCellErrors (es : List CellError) : String :=
+  let strs := es.map showCellError
+  let sorted := strs.mergeSort (· ≤ ·)
+  let dedup := sorted.foldr (fun s acc =>
+    match acc with
+    | [] => [s]
+    | h :: _ => if h == s then acc else s :: acc) []
+  csv dedup
+
+private def parseOwnerPlacement : String → Except String OwnerPlacement
+  | "local" => pure .localBind
+  | "move" => pure .sameBlockMove
+  | "copy" => pure .copy
+  | "reassign" => pure .reassign
+  | "escape" => pure .escapeOrContainer
+  | "ref" => pure .refOrPtr
+  | "field" => pure .externalField
+  | tok => throw s!"invalid owner placement: {tok}"
+
+private def parsePayloadKind : String → Except String PayloadKind
+  | "plain" => pure .plain
+  | "addr" => pure .addr
+  | "nocap" => pure .noCaptureFn
+  | "ref" => pure .refOrPtr
+  | "view" => pure .arenaView
+  | "cap" => pure .capturingFn
+  | "unclassified" => pure .unclassified
+  | "movedfield" => pure .movedStateField
+  | tok => throw s!"invalid payload kind: {tok}"
+
+private def parseReceiverKind : String → Except String ReceiverKind
+  | "owner" => pure .owner
+  | "addr" => pure .addr
+  | tok => throw s!"invalid receiver kind: {tok}"
+
+private def parseMsgOp : String → Except String MsgOp
+  | "post" => pure .post
+  | "ask" => pure .ask
+  | "emit" => pure .emit
+  | "drain" => pure .drain
+  | tok => throw s!"invalid msg op: {tok}"
+
+private def parseHandlerKind : String → Except String HandlerKind
+  | "missing" => pure .missing
+  | "void" => pure .void
+  | "answer" => pure .hasAnswer
+  | tok => throw s!"invalid handler kind: {tok}"
+
+private def cellsReply (query : String) : Except String String := do
+  match fields query with
+  | ["CELL", "BOUNDARY", opStr, pkStr] =>
+    return showCellErrors (boundaryErrors (← parseOwnerPlacement opStr) (← parsePayloadKind pkStr))
+  | ["CELL", "MESSAGE", recvStr, opStr, hStr, inAtStr, concStr, panicStr, waitStr, allocStr] =>
+    let decl : DeclaredEffects := {
+      hasConc := ← flag concStr
+      hasPanic := ← flag panicStr
+      hasWait := ← flag waitStr
+      hasAlloc := ← flag allocStr
+    }
+    return showCellErrors (messageFullErrors
+      (← parseReceiverKind recvStr)
+      (← parseMsgOp opStr)
+      (← parseHandlerKind hStr)
+      (← flag inAtStr)
+      decl)
+  | ["CELL", "ATOMIC", onCell, hasAsk, hasPost, hasDrain, hasForb, hasUnpure, hasEmitIo] =>
+    let facts : AtomicBodyFacts := {
+      onCellHandler := ← flag onCell
+      hasAsk := ← flag hasAsk
+      hasImmediatePost := ← flag hasPost
+      hasImmediateDrain := ← flag hasDrain
+      hasForbiddenImmediateEffect := ← flag hasForb
+      hasUnpureFnValueCall := ← flag hasUnpure
+      hasDeferredEmitWithRecipientIo := ← flag hasEmitIo
+    }
+    return showCellErrors (atomicErrors facts)
+  | _ => throw s!"invalid cells query: {query}"
+end
+
+def run : IO Unit := do
+  let stdin ← IO.getStdin
+  let stdout ← IO.getStdout
+  repeat
+    let line ← stdin.getLine
+    if line.isEmpty then break
+    let query := if line.endsWith "\n" then (line.dropEnd 1).toString else line
+    let query := if query.endsWith "\r" then (query.dropEnd 1).toString else query
+    let result :=
+      match (fields query).head? with
+      | some "G" => graphReply query
+      | some "F" => freeingReply query
+      | some "FV" => freeingViewsReply query
+      | some "FR" => freeingRegReply query
+      | some "UC" => userContractsReply query
+      | some "LR" => layoutRecReply query
+      | some "WP" => writeProofReply query
+      | some "D" => decimalReply query
+      | some "T" => trapReply query
+      | some "L" => layoutReply query
+      | some "CAP" => capReply query
+      | some "M" => movesReply query
+      | some "LC" => lostCostReply query
+      | some "A" => arenaReply query
+      | some "CS" => constSpecReply query
+      | some "ML" => machineLayoutReply query
+      | some "MC" => matchReply query
+      | some "RB" => rollbackReply query
+      | some "CELL" => cellsReply query
+      | _ => contractReply query
+    match result with
+    | .error message => throw (IO.userError message)
+    | .ok reply =>
+      stdout.write ((reply ++ "\n").toUTF8)
+      stdout.flush
+
+end Formal.Diff
+
+def main : IO Unit := Formal.Diff.run

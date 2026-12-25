@@ -1,0 +1,766 @@
+//! Bindings that own heap values: only these are freed.
+//!
+//! The graph tracks slots and the checker tracks value kinds; this module
+//! combines both answers.
+use std::collections::{BTreeSet, HashMap, HashSet};
+
+use fortis_check::Ty;
+use fortis_diagnostics::Span;
+use fortis_graph::{BlockId, End, Graph, Instr, Op, Reg};
+use fortis_tree::{BindingId, BindingKind, Resolution};
+
+/// Graph bindings backed by an owning heap value.
+///
+/// Only these require freeing (scalars do not). Kinds come from the written
+/// expression rather than the assignment span. View bindings (`looking_names`)
+/// never own memory even when referring to an owning value.
+pub fn owning_names(
+    graph: &Graph,
+    held: &HashSet<(u32, u32, u32)>,
+    params: &[BindingId],
+    looking: &BTreeSet<BindingId>,
+) -> Vec<BindingId> {
+    let mut out = holding_names(graph, held, params);
+    out.retain(|b| !looking.contains(b));
+    out
+}
+
+/// Bindings assigned a heap-backed value, whether owning or viewing.
+fn holding_names(
+    graph: &Graph,
+    held: &HashSet<(u32, u32, u32)>,
+    params: &[BindingId],
+) -> Vec<BindingId> {
+    let mut out = Vec::new();
+    for p in params {
+        if !out.contains(p) {
+            out.push(*p);
+        }
+    }
+    for block in &graph.blocks {
+        for i in &block.instrs {
+            let Instr::Store {
+                binding,
+                value,
+                name,
+                ..
+            } = i
+            else {
+                continue;
+            };
+            if name == "place" && graph.is_minted(*binding) {
+                continue;
+            }
+            if matches!(op_of(graph, *value), Some(Op::Replace { .. })) {
+                continue;
+            }
+            let Some(at) = made_at(block, *value) else {
+                continue;
+            };
+            if held.contains(&key(at)) && !out.contains(binding) {
+                out.push(*binding);
+            }
+        }
+    }
+    out
+}
+
+/// Bindings that view another value without owning it.
+///
+/// Two cases arise from step lowering: `.when` parameters (which inspect the
+/// value stored in the answer binding) and branch/argument/iteration/`.find`
+/// bindings that only read an owning binding or its part without moving it.
+/// The owner frees the memory; views keep the owner alive via `views_of`.
+pub fn looking_names(
+    graph: &Graph,
+    held: &HashSet<(u32, u32, u32)>,
+    params: &[BindingId],
+    resolution: &Resolution,
+) -> BTreeSet<BindingId> {
+    let mut out = when_params(graph, resolution);
+    let holding = holding_names(graph, held, params);
+    let empty = fortis_graph::placeholders(graph);
+    let forks: BTreeSet<BindingId> = graph
+        .blocks
+        .iter()
+        .flat_map(|b| b.instrs.iter())
+        .filter_map(|i| match i {
+            Instr::Store { binding, name, value, .. }
+                if graph.is_minted(*binding)
+                    && (name == "branch"
+                        || name == "walk"
+                        || name == fortis_graph::PARKED)
+                    || found_param(
+                        graph, *binding, *value, resolution,
+                    ) =>
+            {
+                Some(*binding)
+            }
+            _ => None,
+        })
+        .collect();
+    let mut kept = forks.clone();
+    let mut borrowed_base: BTreeSet<BindingId> = holding
+        .iter()
+        .filter(|b| !forks.contains(b))
+        .copied()
+        .collect();
+    for i in graph.blocks.iter().flat_map(|b| b.instrs.iter()) {
+        if let Instr::Set {
+            op: Op::Load { binding, .. },
+            ..
+        } = i
+            && !forks.contains(binding)
+        {
+            borrowed_base.insert(*binding);
+        }
+    }
+    loop {
+        let sources: BTreeSet<BindingId> = borrowed_base
+            .iter()
+            .chain(kept.iter())
+            .copied()
+            .collect();
+        let mut seen = out.clone();
+        seen.extend(kept.iter().copied());
+        let gone = kept.iter().copied().find(|f| {
+            !borrowed_only(graph, *f, &sources, &empty)
+                || reads_give(graph, *f, held, &seen)
+        });
+        match gone {
+            Some(f) => {
+                kept.remove(&f);
+            }
+            None => break,
+        }
+    }
+    out.extend(kept);
+    out
+}
+
+/// Reference bindings (`Ref`/`MutRef`) taken from a record or enum field:
+/// they own no memory themselves but keep their owner alive.
+pub fn ref_bindings(
+    graph: &Graph,
+    types: &HashMap<(u32, u32, u32), Ty>,
+) -> BTreeSet<BindingId> {
+    let mut out = BTreeSet::new();
+    for block in &graph.blocks {
+        for instr in &block.instrs {
+            let Instr::Store { binding, value, .. } = instr else {
+                continue;
+            };
+            if !matches!(op_of(graph, *value), Some(Op::Field { .. })) {
+                continue;
+            }
+            let Some(at) = made_at(block, *value) else {
+                continue;
+            };
+            if matches!(
+                types.get(&key(at)),
+                Some(Ty::Ref(_) | Ty::MutRef(_))
+            ) {
+                out.insert(*binding);
+            }
+        }
+    }
+    out
+}
+
+/// `.when` parameters that borrow the receiver already stored in the answer
+/// binding. (For `.then`/`.with` the answer holds a placeholder until the
+/// branch, and `.or_else` reads the answer binding instead.)
+fn when_params(
+    graph: &Graph,
+    resolution: &Resolution,
+) -> BTreeSet<BindingId> {
+    let empty = fortis_graph::placeholders(graph);
+    let mut out = BTreeSet::new();
+    for (no, block) in graph.blocks.iter().enumerate() {
+        let End::Branch { cond, .. } = &block.end else {
+            continue;
+        };
+        let Some(asked) = has_value_of(block, *cond) else {
+            continue;
+        };
+        let kept = block.instrs.iter().enumerate().any(|(at, i)| {
+            matches!(i, Instr::Store { value, .. } if *value == asked)
+                && !empty.contains(&(BlockId(no as u32), at))
+        });
+        if !kept {
+            continue;
+        }
+        for i in &block.instrs {
+            let Instr::Store { binding, value, .. } = i else {
+                continue;
+            };
+            let inside = block.instrs.iter().any(|j| {
+                matches!(j, Instr::Set {
+                    dest,
+                    op: Op::Inside(of),
+                    ..
+                } if dest == value && *of == asked)
+            });
+            let param = resolution
+                .binding(*binding)
+                .is_some_and(|b| b.kind == BindingKind::BlockParam);
+            if inside && param {
+                out.insert(*binding);
+            }
+        }
+    }
+    out
+}
+
+/// `.find` block parameter receiving the matched element. (In `for` loops
+/// the element binding is not a block parameter and iteration transfers
+/// ownership.)
+fn found_param(
+    graph: &Graph,
+    binding: BindingId,
+    value: Reg,
+    resolution: &Resolution,
+) -> bool {
+    let param = resolution
+        .binding(binding)
+        .is_some_and(|b| b.kind == BindingKind::BlockParam);
+    param && matches!(op_of(graph, value), Some(Op::Next { .. }))
+}
+
+/// Slot tested by a branch condition (`has_value r`).
+fn has_value_of(block: &fortis_graph::Block, cond: Reg) -> Option<Reg> {
+    block.instrs.iter().find_map(|i| match i {
+        Instr::Set {
+            dest,
+            op: Op::Present(of),
+            ..
+        } if *dest == cond => Some(*of),
+        _ => None,
+    })
+}
+
+/// Whether every write to a binding comes from an owning binding (read,
+/// field, element, or unwrapped `~T`) or from `empty`.
+fn borrowed_only(
+    graph: &Graph,
+    binding: BindingId,
+    sources: &BTreeSet<BindingId>,
+    empty: &BTreeSet<(BlockId, usize)>,
+) -> bool {
+    graph.blocks.iter().enumerate().all(|(no, block)| {
+        block.instrs.iter().enumerate().all(|(at, i)| match i {
+            Instr::Store {
+                binding: to, value, ..
+            } if *to == binding => {
+                empty.contains(&(BlockId(no as u32), at))
+                    || taken_from(graph, *value, sources)
+                    || matches!(
+                        op_of(graph, *value),
+                        Some(Op::Const(c)) if c == "empty"
+                    )
+            }
+            _ => true,
+        })
+    })
+}
+
+/// Whether a slot comes from reading one of the given bindings or its part.
+fn taken_from(
+    graph: &Graph,
+    reg: Reg,
+    sources: &BTreeSet<BindingId>,
+) -> bool {
+    match op_of(graph, reg) {
+        Some(Op::Load { binding, .. }) => sources.contains(binding),
+        Some(
+            Op::Inside(base)
+            | Op::Field { base, .. }
+            | Op::Index { base, .. }
+            | Op::Next { source: base, .. },
+        ) => taken_from(graph, *base, sources),
+        _ => false,
+    }
+}
+
+/// Whether any read of a binding transfers ownership onward.
+///
+/// Reads that flow directly into `return` also transfer ownership to the
+/// caller, ensuring the owner is not kept alive until exit or leaked.
+fn reads_give(
+    graph: &Graph,
+    binding: BindingId,
+    held: &HashSet<(u32, u32, u32)>,
+    looking: &BTreeSet<BindingId>,
+) -> bool {
+    let returned = returned_regs(graph);
+    let to = Taker {
+        held,
+        returned: &returned,
+        looking,
+    };
+    graph.blocks.iter().flat_map(|b| b.instrs.iter()).any(|i| {
+        matches!(i, Instr::Set {
+            dest,
+            op: Op::Load { binding: read, .. },
+            ..
+        } if *read == binding
+            && (returned.contains(dest)
+                || is_given_reg(graph, *dest, binding, &to)))
+    })
+}
+
+/// Instruction that computed a slot.
+fn op_of(graph: &Graph, reg: Reg) -> Option<&Op> {
+    graph.blocks.iter().flat_map(|b| b.instrs.iter()).find_map(
+        |i| match i {
+            Instr::Set { dest, op, .. } if *dest == reg => Some(op),
+            _ => None,
+        },
+    )
+}
+
+/// Function parameters whose type carries heap memory.
+pub fn owning_params(
+    program: &fortis_tree::Program,
+    f: &fortis_tree::Function,
+    resolution: &fortis_tree::Resolution,
+) -> Vec<BindingId> {
+    owning_params_of(program, &f.params, resolution)
+}
+
+/// Owning parameters of any body. A method receiver belongs to the caller
+/// and is excluded.
+pub fn owning_params_of(
+    program: &fortis_tree::Program,
+    params: &[fortis_tree::Param],
+    resolution: &fortis_tree::Resolution,
+) -> Vec<BindingId> {
+    let mut out = Vec::new();
+    for p in params {
+        if fortis_check::owns_param(program, &p.ty) {
+            if let Some(id) =
+                resolution.declared_at(p.name_span, &p.name)
+            {
+                out.push(id);
+            }
+        }
+    }
+    out
+}
+
+/// Binding reads that transfer ownership onward.
+///
+/// Transferred reads are not freed at the read site; writes to viewing
+/// bindings never transfer ownership.
+pub fn given_reads(
+    graph: &Graph,
+    held: &HashSet<(u32, u32, u32)>,
+    looking: &BTreeSet<BindingId>,
+) -> BTreeSet<(BlockId, usize)> {
+    let mut out = BTreeSet::new();
+    let returned = returned_regs(graph);
+    let to = Taker {
+        held,
+        returned: &returned,
+        looking,
+    };
+    let replaced: BTreeSet<Reg> = graph
+        .blocks
+        .iter()
+        .flat_map(|b| b.instrs.iter())
+        .filter_map(|i| match i {
+            Instr::Set {
+                op: Op::Replace { base, .. },
+                ..
+            } => Some(*base),
+            _ => None,
+        })
+        .collect();
+
+    for (no, block) in graph.blocks.iter().enumerate() {
+        let block_id = BlockId(no as u32);
+        for (idx, instr) in block.instrs.iter().enumerate() {
+            let Instr::Set {
+                dest,
+                op: Op::Load { binding, .. },
+                span,
+            } = instr
+            else {
+                continue;
+            };
+
+            if replaced.contains(dest) {
+                out.insert((block_id, idx));
+                continue;
+            }
+            if !held.contains(&key(*span)) {
+                continue;
+            }
+
+            if is_given_reg(graph, *dest, *binding, &to) {
+                out.insert((block_id, idx));
+            }
+        }
+    }
+    out.extend(given_step_answers(graph, held, looking));
+    out
+}
+
+/// `.or` with a fallback takes ownership of the step's own answer even when
+/// read-only afterward; the branch binding remains a view until that handoff.
+fn given_step_answers(
+    graph: &Graph,
+    held: &HashSet<(u32, u32, u32)>,
+    looking: &BTreeSet<BindingId>,
+) -> BTreeSet<(BlockId, usize)> {
+    let mut out = BTreeSet::new();
+    for (no, block) in graph.blocks.iter().enumerate() {
+        for (at, instr) in block.instrs.iter().enumerate() {
+            let Instr::Set {
+                dest,
+                op: Op::Load { binding, .. },
+                ..
+            } = instr
+            else {
+                continue;
+            };
+            let mut seen = BTreeSet::new();
+            if !step_answer_owned(
+                graph, *binding, held, looking, &mut seen,
+            ) {
+                continue;
+            }
+            let taken = graph
+                .blocks
+                .iter()
+                .flat_map(|b| &b.instrs)
+                .any(|i| match i {
+                    Instr::Set {
+                        op:
+                            Op::MethodCall {
+                                base,
+                                name,
+                                args,
+                            },
+                        ..
+                    } if *base == *dest && name == "or" => args
+                        .first()
+                        .is_some_and(|r| new_value(graph, *r)),
+                    _ => false,
+                },
+            );
+            if taken {
+                out.insert((BlockId(no as u32), at));
+            }
+        }
+    }
+    out
+}
+
+/// Whether a step owns its receiver value, tracing through chained viewing
+/// branch bindings to the real origin.
+fn step_answer_owned(
+    graph: &Graph,
+    binding: BindingId,
+    held: &HashSet<(u32, u32, u32)>,
+    looking: &BTreeSet<BindingId>,
+    seen: &mut BTreeSet<BindingId>,
+) -> bool {
+    if !seen.insert(binding) {
+        return false;
+    }
+    graph.stepped.iter().any(|s| {
+        s.binding == binding
+            && s.layer == fortis_graph::Layer::Carried
+            && source_owned(graph, s.value, held, looking, seen)
+    })
+}
+
+/// A step receiver is owned when it is an owning binding or freshly created
+/// value; field reads, indexing, and presence queries remain views.
+fn source_owned(
+    graph: &Graph,
+    reg: Reg,
+    held: &HashSet<(u32, u32, u32)>,
+    looking: &BTreeSet<BindingId>,
+    seen: &mut BTreeSet<BindingId>,
+) -> bool {
+    let Some((op, span)) = placed_op(graph, reg) else {
+        return false;
+    };
+    match op {
+        Op::Load { binding, .. } => {
+            if !held.contains(&key(span)) {
+                return false;
+            }
+            if looking.contains(binding) {
+                step_answer_owned(graph, *binding, held, looking, seen)
+            } else {
+                true
+            }
+        }
+        _ => new_value(graph, reg),
+    }
+}
+
+/// Whether a slot holds a freshly constructed value rather than a borrow.
+fn new_value(graph: &Graph, reg: Reg) -> bool {
+    match op_of(graph, reg) {
+        Some(Op::Call { callee, .. }) => callee != "print",
+        Some(Op::CallValue { .. } | Op::FnValue { .. }) => true,
+        Some(
+            Op::Join(_) | Op::Record { .. } | Op::Variant { .. }
+            | Op::List(_),
+        ) => true,
+        Some(Op::MethodCall { name, .. }) => !matches!(
+            name.as_str(),
+            "ref"
+                | "mut_ref"
+                | "get"
+                | "first"
+                | "last"
+                | "at"
+                | "len"
+                | "is_empty"
+                | "has"
+                | "push"
+                | "put"
+                | "find~"
+                | "cut~"
+                | "back~"
+        ),
+        _ => false,
+    }
+}
+
+/// Operation that computed a slot together with its span.
+fn placed_op(graph: &Graph, reg: Reg) -> Option<(&Op, Span)> {
+    graph.blocks.iter().flat_map(|b| &b.instrs).find_map(|i| match i {
+        Instr::Set { dest, op, span }
+            if *dest == reg =>
+        {
+            Some((op, *span))
+        }
+        _ => None,
+    })
+}
+
+/// Slots of extracted parts (elements, fields, map entries) moved out of
+/// their enclosing value. Codegen zeroes the source slot so the owner's
+/// cleanup skips it.
+pub fn given_parts(
+    graph: &Graph,
+    held: &HashSet<(u32, u32, u32)>,
+    looking: &BTreeSet<BindingId>,
+) -> HashSet<u32> {
+    let mut out = HashSet::new();
+    let returned = returned_regs(graph);
+    let to = Taker {
+        held,
+        returned: &returned,
+        looking,
+    };
+    for block in &graph.blocks {
+        for instr in &block.instrs {
+            let Instr::Set { dest, op, .. } = instr else {
+                continue;
+            };
+            let part = match op {
+                Op::Field { .. }
+                | Op::Index { .. }
+                | Op::Next { .. } => true,
+                Op::MethodCall { name, .. } => matches!(
+                    name.as_str(),
+                    "get" | "first" | "last" | "at"
+                ),
+                _ => false,
+            };
+            if part && flows_out(graph, *dest, &to) {
+                out.insert(dest.0);
+            }
+        }
+    }
+    out
+}
+
+/// Slots returned from the function.
+fn returned_regs(graph: &Graph) -> BTreeSet<Reg> {
+    graph
+        .blocks
+        .iter()
+        .filter_map(|b| match b.end {
+            fortis_graph::End::Return(Some(r)) => Some(r),
+            _ => None,
+        })
+        .collect()
+}
+
+/// Whether a slot's value escapes into a binding, argument, or return.
+///
+/// `.or` itself does not cause an escape (e.g. `seen.at(x).or([]).at(y)`
+/// only reads); it escapes only if the `.or` result escapes.
+fn flows_out(graph: &Graph, reg: Reg, to: &Taker<'_>) -> bool {
+    if to.returned.contains(&reg) {
+        return true;
+    }
+    for block in &graph.blocks {
+        for instr in &block.instrs {
+            if let Instr::Set {
+                dest,
+                op: Op::MethodCall { base, name, .. },
+                ..
+            } = instr
+            {
+                let asks = matches!(name.as_str(), "or" | "or_stop");
+                if *base == reg && asks {
+                    return flows_out(graph, *dest, to);
+                }
+            }
+        }
+    }
+    let nobody = BindingId(u32::MAX);
+    is_given_reg(graph, reg, nobody, to)
+}
+
+/// Context for deciding ownership transfer: value kinds, return slots,
+/// and viewing bindings.
+struct Taker<'a> {
+    held: &'a HashSet<(u32, u32, u32)>,
+    returned: &'a BTreeSet<Reg>,
+    looking: &'a BTreeSet<BindingId>,
+}
+
+/// Whether a step's write to its binding carries only the absence of a
+/// borrowed part.
+///
+/// Steps with an answer (`?.`, `.then`, `.find`, `.with`) pre-fill their
+/// binding before branching. When the receiver is a borrowed part
+/// (`head.next`), only its absence reaches the binding and the part stays
+/// owned by its host. `.when` never writes a separate answer.
+fn carries_only_absence(graph: &Graph, binding: BindingId, reg: Reg) -> bool {
+    let part = matches!(
+        op_of(graph, reg),
+        Some(Op::Field { .. } | Op::Index { .. })
+    );
+    if !part {
+        return false;
+    }
+    let carried = graph.stepped.iter().any(|s| {
+        s.binding == binding
+            && s.value == reg
+            && s.layer == fortis_graph::Layer::Carried
+    });
+    carried
+        && graph.stepped.iter().any(|s| {
+            s.binding == binding && s.layer == fortis_graph::Layer::Produced
+        })
+}
+
+fn is_given_reg(
+    graph: &Graph,
+    reg: Reg,
+    src_binding: BindingId,
+    to: &Taker<'_>,
+) -> bool {
+    for b in &graph.blocks {
+        for i in &b.instrs {
+            match i {
+                Instr::Store { binding, value, .. }
+                    if *value == reg
+                        && *binding != src_binding
+                        && !to.looking.contains(binding)
+                        && !carries_only_absence(graph, *binding, reg) =>
+                {
+                    return true;
+                }
+                Instr::Set { dest, op, span } => match op {
+                    Op::Call { callee, args }
+                        if args.iter().enumerate().any(|(i, r)| {
+                            *r == reg
+                                && !fortis_check::builtin_reads(callee, i)
+                        }) =>
+                    {
+                        return true;
+                    }
+                    Op::CallValue { args, .. } if args.contains(&reg) => return true,
+                    Op::MethodCall { base, name, args } => {
+                        if (*base == reg || args.contains(&reg))
+                            && matches!(
+                                name.as_str(),
+                                "or" | "or_stop"
+                            )
+                        {
+                            return flows_out(graph, *dest, to);
+                        }
+                        if args.contains(&reg) {
+                            if !matches!(
+                                name.as_str(),
+                                "len"
+                                    | "is_empty"
+                                    | "get"
+                                    | "keys"
+                                    | "copy"
+                                    | "ref"
+                                    | "mut_ref"
+                                    | "find~"
+                                    | "cut~"
+                            ) {
+                                return true;
+                            }
+                        }
+                    }
+                    Op::List(elements) if elements.contains(&reg) => {
+                        return true;
+                    }
+                    Op::Create { args, .. } | Op::Message { args, .. }
+                        if args.contains(&reg) =>
+                    {
+                        return true;
+                    }
+                    Op::FnValue { captured, .. }
+                        if captured.contains(&reg) =>
+                    {
+                        return true;
+                    }
+                    Op::Record { fields, .. }
+                    | Op::Variant { fields, .. }
+                        if fields.iter().any(|(_, r)| *r == reg) =>
+                    {
+                        return true;
+                    }
+                    Op::Replace { value, path, .. }
+                        if *value == reg
+                            || path.contains(
+                                &fortis_graph::Part::Index(reg),
+                            ) =>
+                    {
+                        return true;
+                    }
+                    Op::Inside(base)
+                        if *base == reg
+                            && to.held.contains(&key(*span))
+                            && flows_out(graph, *dest, to) =>
+                    {
+                        return true;
+                    }
+                    _ => {}
+                },
+                _ => {}
+            }
+        }
+    }
+    false
+}
+
+/// Span of the expression that wrote a value into this slot.
+fn made_at(block: &fortis_graph::Block, place: Reg) -> Option<Span> {
+    block.instrs.iter().find_map(|i| match i {
+        Instr::Set { dest, span, .. } if *dest == place => Some(*span),
+        _ => None,
+    })
+}
+
+/// Span key matching the format used by the checker's type table.
+fn key(at: Span) -> (u32, u32, u32) {
+    (at.file, at.start, at.end)
+}

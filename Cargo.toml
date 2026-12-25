@@ -1,0 +1,33 @@
+[workspace]
+resolver = "2"
+members = [
+    "crates/fortis-diagnostics",
+    "crates/fortis-trap",
+    "crates/fortis-lexer",
+    "crates/fortis-tree",
+    "crates/fortis-parser",
+    "crates/fortis-check",
+    "crates/fortis-lint",
+    "crates/fortis-interp",
+    "crates/fortis-graph",
+    "crates/fortis-codegen",
+    "crates/fortis-runtime",
+    "crates/fortis",
+]
+
+[workspace.package]
+version = "0.1.17"
+edition = "2024"
+
+[workspace.dependencies]
+fortis-diagnostics = { path = "crates/fortis-diagnostics" }
+fortis-trap = { path = "crates/fortis-trap" }
+fortis-lexer = { path = "crates/fortis-lexer" }
+fortis-tree = { path = "crates/fortis-tree" }
+fortis-parser = { path = "crates/fortis-parser" }
+fortis-check = { path = "crates/fortis-check" }
+fortis-lint = { path = "crates/fortis-lint" }
+fortis-interp = { path = "crates/fortis-interp" }
+fortis-graph = { path = "crates/fortis-graph" }
+fortis-codegen = { path = "crates/fortis-codegen" }
+fortis-runtime = { path = "crates/fortis-runtime" }

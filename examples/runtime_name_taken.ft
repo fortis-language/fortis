@@ -1,0 +1,8 @@
+//@ отвергается: name `fortis_free` is taken: the `fortis_` prefix belongs to the runtime
+fortis_free(n as int) as int {
+    return n;
+}
+
+main() {
+    print(fortis_free(1));
+}

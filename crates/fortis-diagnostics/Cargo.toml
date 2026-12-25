@@ -1,0 +1,6 @@
+[package]
+name = "fortis-diagnostics"
+version.workspace = true
+edition.workspace = true
+
+[dependencies]

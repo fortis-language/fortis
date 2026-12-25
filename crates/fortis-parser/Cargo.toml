@@ -1,0 +1,9 @@
+[package]
+name = "fortis-parser"
+version.workspace = true
+edition.workspace = true
+
+[dependencies]
+fortis-diagnostics = { workspace = true }
+fortis-lexer = { workspace = true }
+fortis-tree = { workspace = true }

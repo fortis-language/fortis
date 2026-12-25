@@ -1,0 +1,15 @@
+[workspace]
+
+[package]
+name = "diff-rust"
+version = "0.1.17"
+edition = "2024"
+
+[dependencies]
+fortis-check = { path = "../../crates/fortis-check" }
+fortis-graph = { path = "../../crates/fortis-graph" }
+fortis-tree = { path = "../../crates/fortis-tree" }
+fortis-diagnostics = { path = "../../crates/fortis-diagnostics" }
+fortis-trap = { path = "../../crates/fortis-trap" }
+fortis-lexer = { path = "../../crates/fortis-lexer" }
+fortis-parser = { path = "../../crates/fortis-parser" }

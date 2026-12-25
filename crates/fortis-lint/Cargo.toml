@@ -1,0 +1,13 @@
+[package]
+name = "fortis-lint"
+version.workspace = true
+edition.workspace = true
+
+[dependencies]
+fortis-check = { workspace = true }
+fortis-diagnostics = { workspace = true }
+fortis-tree = { workspace = true }
+
+[dev-dependencies]
+fortis-lexer = { workspace = true }
+fortis-parser = { workspace = true }

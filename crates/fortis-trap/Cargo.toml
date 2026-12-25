@@ -1,0 +1,6 @@
+[package]
+name = "fortis-trap"
+version.workspace = true
+edition.workspace = true
+
+[dependencies]

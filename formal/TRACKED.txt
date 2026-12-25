@@ -1,0 +1,27 @@
+# Tracked compiler sources (review models in formal when edited)
+crates/fortis-check/src/capabilities.rs
+crates/fortis-check/src/const_rules.rs
+crates/fortis-check/src/contracts.rs
+crates/fortis-check/src/cost.rs
+crates/fortis-check/src/cost_walk.rs
+crates/fortis-check/src/decimal.rs
+crates/fortis-check/src/lib.rs
+crates/fortis-check/src/lost.rs
+crates/fortis-check/src/moves.rs
+crates/fortis-check/src/proof_lifetimes.rs
+crates/fortis-check/src/specializations.rs
+crates/fortis-check/src/static_arena.rs
+crates/fortis-check/src/type_sizes.rs
+crates/fortis-check/src/visibility.rs
+crates/fortis-check/src/write_analysis.rs
+crates/fortis-codegen/src/body.rs
+crates/fortis-codegen/src/lib.rs
+crates/fortis-graph/src/freeing.rs
+crates/fortis-graph/src/ir.rs
+crates/fortis-graph/src/liveness.rs
+crates/fortis-graph/src/lifetimes.rs
+crates/fortis-graph/src/lower.rs
+crates/fortis-graph/src/regions.rs
+crates/fortis-interp/src/const_eval.rs
+crates/fortis-interp/src/lib.rs
+crates/fortis-trap/src/lib.rs

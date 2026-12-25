@@ -1,0 +1,18 @@
+# Rust build outputs
+/target/
+/formal/diff-rust/target/
+*.o
+*.obj
+*.exe
+*.pdb
+
+# Temporary and test directories
+/tmp/
+/build/
+
+# Python
+__pycache__/
+*.pyc
+
+# Lean 4 build cache
+/formal/.lake/

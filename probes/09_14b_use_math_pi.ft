@@ -1,0 +1,8 @@
+//@ expect: check-fail
+//@ stderr: contains "math.ft was not found"
+use math;
+
+main() {
+    p as float = math.pi;
+    print("pi = {p}");
+}

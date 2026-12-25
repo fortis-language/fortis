@@ -1,0 +1,25 @@
+[package]
+name = "fortis"
+version.workspace = true
+edition.workspace = true
+
+[lib]
+name = "fortis"
+path = "src/lib.rs"
+
+[[bin]]
+name = "fortis"
+path = "src/main.rs"
+
+[dependencies]
+fortis-diagnostics = { workspace = true }
+fortis-lexer = { workspace = true }
+fortis-tree = { workspace = true }
+fortis-parser = { workspace = true }
+fortis-check = { workspace = true }
+fortis-lint = { workspace = true }
+fortis-interp = { workspace = true }
+fortis-graph = { workspace = true }
+fortis-codegen = { workspace = true }
+fortis-runtime = { workspace = true }
+fortis-trap = { workspace = true }

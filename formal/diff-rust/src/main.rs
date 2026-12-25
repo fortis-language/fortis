@@ -1,0 +1,4920 @@
+use std::cmp::Ordering;
+use std::collections::{BTreeMap, BTreeSet};
+use std::error::Error;
+use std::ffi::{OsStr, OsString};
+use std::fmt::Write as _;
+use std::fs;
+use std::io::{BufRead, BufReader, Write};
+use std::path::{Path, PathBuf};
+use std::process::{Command, Stdio};
+use std::time::Instant;
+
+use fortis_check::{
+    CONTRACT_WORDS, ContractSpec, Decimal, EffectMask, EffectParamId, EffectScope, EffectSet,
+    EffectSubst, Layout, OBSERVABLE, Size, Ty, WRITE, effect_scope, tag_bytes,
+};
+use fortis_diagnostics::{Code, Diagnostic, Severity, Sink, SourceFile, Span, codes};
+use fortis_graph::{
+    Block, BlockId, End, Freed, Graph, Instr, Op, Reach, Reg, RegionId, Where, ends_on_edge,
+    freeing, last_needed, leaves, placeholders, reachable, returned_reads,
+};
+use fortis_lexer::Lexer;
+use fortis_trap::{Cause, Channel, Reason};
+use fortis_tree::{BindingId, ExprKind, Function, Param, Program, Stmt, TypeKind};
+
+mod ir {
+    pub use fortis_graph::{Block, BlockId, End, Graph, Instr, Op, Reg};
+}
+mod liveness {
+    pub use fortis_graph::Reach;
+}
+#[path = "../../../crates/fortis-graph/src/lifetimes.rs"]
+mod lifetimes;
+#[allow(dead_code)]
+#[path = "../../../crates/fortis-graph/src/freeing.rs"]
+mod graph_freeing;
+use graph_freeing::views_of;
+#[cfg(test)]
+use fortis_graph::lower;
+
+#[cfg(not(test))]
+#[path = "../../../crates/fortis/src/link.rs"]
+mod link;
+#[cfg(not(test))]
+#[path = "../../../crates/fortis/src/source.rs"]
+mod source;
+#[allow(dead_code)]
+#[path = "../../../crates/fortis/src/owning.rs"]
+mod owning;
+
+type Failure = Box<dyn Error + Send + Sync>;
+type LeanCommand<'a> = (&'a Path, &'a [OsString]);
+
+fn list(s: &str, separator: char) -> impl Iterator<Item = &str> {
+    s.split(separator).filter(move |_| s != "-")
+}
+
+fn csv(items: impl IntoIterator<Item = impl ToString>) -> String {
+    let items: Vec<_> = items.into_iter().map(|item| item.to_string()).collect();
+    if items.is_empty() { "-".into() } else { items.join(",") }
+}
+
+fn flag(s: &str) -> bool {
+    match s {
+        "0" => false,
+        "1" => true,
+        _ => panic!("invalid flag: {s}"),
+    }
+}
+
+fn param(index: u32) -> EffectParamId {
+    EffectParamId { file: 0, start: 0, index }
+}
+
+fn parse_param(token: &str) -> EffectParamId {
+    let parts: Vec<_> = token.split('.').collect();
+    match parts.as_slice() {
+        [index] => param(index.parse().unwrap()),
+        [file, start, index] => EffectParamId {
+            file: file.parse().unwrap(),
+            start: start.parse().unwrap(),
+            index: index.parse().unwrap(),
+        },
+        _ => panic!("invalid parameter identity: {token}"),
+    }
+}
+
+fn show_param(id: &EffectParamId) -> String {
+    if id.file == 0 && id.start == 0 {
+        id.index.to_string()
+    } else {
+        format!("{}.{}.{}", id.file, id.start, id.index)
+    }
+}
+
+fn spec(has_list: &str, items: &str, scope: &EffectScope) -> ContractSpec {
+    let effects: Vec<_> = list(items, ',')
+        .map(|word| (word.to_owned(), Span::new(0, 0, 0)))
+        .collect();
+    ContractSpec::from_effects(flag(has_list).then_some(effects.as_slice()), scope)
+}
+
+fn mask_bits(scope: &EffectScope) -> [EffectMask; 21] {
+    std::array::from_fn(|index| {
+        if let Some(effect) = OBSERVABLE.get(index) {
+            spec("1", effect, scope).trace.unwrap().mask
+        } else {
+            spec("1", "-", scope).boundary().mask
+        }
+    })
+}
+
+fn encode_mask(mask: EffectMask, bits: &[EffectMask]) -> u32 {
+    bits.iter().enumerate().map(|(i, bit)| u32::from(mask.contains(*bit)) << i).sum()
+}
+
+fn boundary(spec: &ContractSpec, bits: &[EffectMask]) -> String {
+    let set = spec.boundary();
+    format!(
+        "{} {} {}",
+        encode_mask(set.mask, bits),
+        csv(set.vars.iter().map(show_param)),
+        u8::from(set.settled),
+    )
+}
+
+fn contract_reply(query: &str, scope: &EffectScope, bits: &[EffectMask]) -> String {
+    let scoped_spec = |has, words: &str| {
+        if let Some((words, entries)) = words.split_once('|') {
+            let scope: Vec<_> = list(entries, ',').map(|entry| {
+                let (name, id) = entry.split_once('=').unwrap();
+                (name.to_owned(), parse_param(id))
+            }).collect();
+            spec(has, words, &scope)
+        } else {
+            spec(has, words, scope)
+        }
+    };
+    let fields: Vec<_> = query.split_ascii_whitespace().collect();
+    match fields.as_slice() {
+        ["C", "BOUND", has, items] => boundary(&scoped_spec(has, items), bits),
+        ["C", "PERMITS", has, items, effect] => {
+            u8::from(scoped_spec(has, items).permits(effect)).to_string()
+        }
+        ["C", "ACCEPTS", h1, items1, h2, items2] => {
+            u8::from(scoped_spec(h1, items1).accepts(&scoped_spec(h2, items2))).to_string()
+        }
+        ["C", "COMMON", h1, items1, h2, items2] => {
+            let common = scoped_spec(h1, items1).common(&scoped_spec(h2, items2));
+            format!(
+                "{} {} {}",
+                csv(common.words()),
+                u8::from(common.trace.is_some()),
+                boundary(&common, bits),
+            )
+        }
+        ["C", "SUBST", has, items, pairs] => {
+            let subst: EffectSubst = list(pairs, ';')
+                .map(|pair| {
+                    let fields: Vec<_> = pair.split(':').collect();
+                    let [index, mask, vars, settled] = fields.as_slice() else {
+                        panic!("invalid substitution: {pair}");
+                    };
+                    let mask: u32 = mask.parse().unwrap();
+                    assert!(mask < (1 << bits.len()));
+                    let mask = bits.iter().enumerate()
+                        .filter(|(i, _)| mask & (1 << i) != 0)
+                        .fold(EffectMask::EMPTY, |mask, (_, bit)| mask.union(*bit));
+                    let vars = list(vars, ',').map(parse_param).collect();
+                    let set = EffectSet { mask, vars, settled: flag(settled) };
+                    (parse_param(index), set)
+                })
+                .collect();
+            boundary(&scoped_spec(has, items).substituted(&subst), bits)
+        }
+        _ => panic!("invalid contract query: {query}"),
+    }
+}
+
+fn parse_graph(body: &str) -> (Graph, BTreeSet<BindingId>) {
+    let mut fields = body.split(" | ");
+    let header: Vec<_> = fields.next().unwrap().split_ascii_whitespace().collect();
+    let [count, regions] = header.as_slice() else {
+        panic!("invalid graph header: {body}");
+    };
+    let count: u32 = count.parse().unwrap();
+    assert!(count > 0);
+    let regions: Vec<_> = regions.split(',').enumerate().map(|(i, parent)| {
+        if i == 0 {
+            assert_eq!(parent, "-");
+            None
+        } else {
+            let parent: u32 = parent.parse().unwrap();
+            assert!((parent as usize) < i);
+            Some(RegionId(parent))
+        }
+    }).collect();
+
+    let mut bindings = BTreeSet::new();
+    let mut next_reg = 1;
+    let blocks: Vec<_> = fields.map(|block| {
+        let parts: Vec<_> = block.split(':').collect();
+        let [region, succs, instrs] = parts.as_slice() else {
+            panic!("invalid block: {block}");
+        };
+        let region = RegionId(region.parse().unwrap());
+        assert!((region.0 as usize) < regions.len());
+        let succs: Vec<_> = list(succs, ',').map(|succ| {
+            let succ: u32 = succ.parse().unwrap();
+            assert!(succ < count);
+            BlockId(succ)
+        }).collect();
+        let end = match succs.as_slice() {
+            [] => End::Stop,
+            [to] => End::Goto(*to),
+            [then, other] => End::Branch { cond: Reg(0), then: *then, other: *other },
+            _ => panic!("too many successors: {block}"),
+        };
+        let instrs = list(instrs, ',').map(|token| {
+            let span = Span::new(0, 0, 0);
+            let op = if token == "O" {
+                Op::Const("0".into())
+            } else {
+                let (kind, id) = token.split_at(1);
+                let binding = BindingId(id.parse().unwrap());
+                let name = format!("b{}", binding.0);
+                bindings.insert(binding);
+                match kind {
+                    "S" => return Instr::Store { binding, name, value: Reg(0), span },
+                    "L" => Op::Load { binding, name },
+                    _ => panic!("invalid instruction: {token}"),
+                }
+            };
+            let dest = Reg(next_reg);
+            next_reg += 1;
+            Instr::Set { dest, op, span }
+        }).collect();
+        Block { region, end, instrs }
+    }).collect();
+    assert_eq!(blocks.len(), count as usize);
+    let graph = Graph {
+        kind: "function",
+        name: "diff".into(),
+        blocks,
+        regions,
+        stepped: Vec::new(),
+        minted_from: u32::MAX,
+        condition_calls: Default::default(),
+    };
+    (graph, bindings)
+}
+
+fn graph_reply(query: &str) -> String {
+    let (graph, bindings) = parse_graph(query.strip_prefix("G RUN ").unwrap());
+    let reach = reachable(&graph);
+    show_graph(&graph, &reach, &bindings)
+}
+
+fn show_graph(graph: &Graph, reach: &Reach, bindings: &BTreeSet<BindingId>) -> String {
+    let live = |sets: &[BTreeSet<BindingId>]| {
+        sets.iter().map(|set| csv(set.iter().map(|id| id.0))).collect::<Vec<_>>().join(";")
+    };
+    let mut last = Vec::new();
+    for &id in bindings {
+        let mut points = last_needed(graph, reach, &BTreeSet::from([id]));
+        points.sort_unstable();
+        last.extend(points.into_iter().map(|(block, index)| format!("{}@{}:{index}", id.0, block.0)));
+    }
+    let mut edges = Vec::new();
+    for from in 0..graph.blocks.len() as u32 {
+        let mut ends = ends_on_edge(graph, reach, BlockId(from));
+        ends.sort_unstable_by_key(|(to, _)| *to);
+        edges.extend(ends.into_iter().map(|(to, ids)| {
+            format!("{from}->{}:{}", to.0, csv(ids.iter().map(|id| id.0)))
+        }));
+    }
+    let escapes = leaves(graph, reach).into_iter().map(|l| {
+        format!("{}:{}->{}", l.binding.0, l.from.0, l.to.0)
+    });
+    format!(
+        "IN {} | OUT {} | LAST {} | EDGE {} | LEAVES {}",
+        live(&reach.into), live(&reach.out), csv(last), csv(edges), csv(escapes),
+    )
+}
+
+fn freeing_reply(query: &str) -> String {
+    let (header, body) = query.split_once(" | ").unwrap();
+    let fields: Vec<_> = header.split_ascii_whitespace().collect();
+    let ["F", "RUN", owner, given] = fields.as_slice() else {
+        panic!("invalid freeing header: {query}");
+    };
+    let owner = BindingId(owner.parse().unwrap());
+    let given = list(given, ',').map(|point| {
+        let (block, index) = point.split_once(':').unwrap();
+        (BlockId(block.parse().unwrap()), index.parse().unwrap())
+    }).collect();
+    let (graph, _) = parse_graph(body);
+    let reach = reachable(&graph);
+    show_freeing(freeing(&graph, &reach, owner, &BTreeSet::new(), &given), owner)
+}
+
+fn show_freeing(points: Vec<Freed>, owner: BindingId) -> String {
+    csv(points.into_iter().map(|point| {
+        assert_eq!(point.binding, owner);
+        match point.at {
+            Where::Entry => "E".into(),
+            Where::After(block, index) => format!("A{}:{index}", block.0),
+            Where::OnEdge(from, to) => format!("O{}->{}", from.0, to.0),
+        }
+    }))
+}
+
+fn parse_decimal(units: &str, scale: &str) -> Decimal {
+    let units: i128 = units.parse().unwrap();
+    let scale: u32 = scale.parse().unwrap();
+    if scale == 0 {
+        return Decimal::from_int(units);
+    }
+    let sign = if units < 0 { "-" } else { "" };
+    let digits = units.unsigned_abs().to_string();
+    let width = scale as usize + 1;
+    let digits = format!("{digits:0>width$}");
+    let (whole, fraction) = digits.split_at(digits.len() - scale as usize);
+    let decimal = Decimal::parse(&format!("{sign}{whole}.{fraction}")).unwrap();
+    assert_eq!(decimal.parts(), (units, scale));
+    decimal
+}
+
+fn decimal_reply(query: &str) -> String {
+    let fields: Vec<_> = query.split_ascii_whitespace().collect();
+    match fields.as_slice() {
+        ["D", "OP", op, u1, s1, u2, s2] => {
+            let (a, b) = (parse_decimal(u1, s1), parse_decimal(u2, s2));
+            let result = match *op {
+                "add" => a.add(b),
+                "sub" => a.sub(b),
+                "mul" => a.mul(b),
+                "rem" => a.rem(b),
+                "div" => a.div(b),
+                _ => panic!("invalid decimal operation: {op}"),
+            };
+            result.map_or_else(|| "NONE".into(), |value| {
+                let (units, scale) = value.parts();
+                format!("SOME {units} {scale}")
+            })
+        }
+        ["D", "EQ", u1, s1, u2, s2] => {
+            let (a, b) = (parse_decimal(u1, s1), parse_decimal(u2, s2));
+            match a.checked_eq(b) {
+                None => "NONE",
+                Some(false) => "0",
+                Some(true) => "1",
+            }.into()
+        }
+        ["D", "CMP", u1, s1, u2, s2] => {
+            let (a, b) = (parse_decimal(u1, s1), parse_decimal(u2, s2));
+            match a.partial_cmp(&b) {
+                None => "NONE",
+                Some(Ordering::Less) => "LT",
+                Some(Ordering::Equal) => "EQ",
+                Some(Ordering::Greater) => "GT",
+            }.into()
+        }
+        _ => panic!("invalid decimal query: {query}"),
+    }
+}
+
+fn trap_reply(query: &str) -> String {
+    let fields: Vec<_> = query.split_ascii_whitespace().collect();
+    let result = match fields.as_slice() {
+        ["T", "FROM_CODE", code] => Reason::from_code(code.parse().unwrap()).map(|reason| {
+            let channel = match reason.channel() {
+                Channel::Cause => "Cause",
+                Channel::Trap => "Trap",
+                Channel::Both => "Both",
+            };
+            format!("SOME {} {} {channel}", reason.id(), reason.name())
+        }),
+        ["T", "CAUSE", code, site, sites] => {
+            let code = code.parse().unwrap();
+            let site = site.parse().unwrap();
+            Reason::from_code(code).and_then(|reason| Cause::new(reason, site)).map(|cause| {
+                let cause = list(sites, ',').fold(cause, |cause, site| {
+                    cause.received_at(site.parse().unwrap())
+                });
+                let received = cause.received().map_or_else(|| "-".into(), |site| site.to_string());
+                format!("SOME {} {} {received} {}", cause.code(), cause.site(), cause.reason().unwrap().id())
+            })
+        }
+        _ => panic!("invalid trap query: {query}"),
+    };
+    result.unwrap_or_else(|| "NONE".into())
+}
+
+fn contract_cases() -> Vec<String> {
+    let words: Vec<_> = CONTRACT_WORDS.iter().map(|&(word, _)| word)
+        .chain(["no_capture"]).collect();
+    let mut sample = vec!["0 -".into(), "1 -".into()];
+    sample.extend(words.iter().copied().chain(["E0", "E1"]).chain(OBSERVABLE)
+        .map(|word| format!("1 {word}")));
+    sample.extend(["E0,E1", "pure,io", "ffi,no_alloc,E0", "parallel,thread_safe",
+        "io,no_capture", "no_alloc,no_capture"]
+        .map(|items| format!("1 {items}")));
+
+    let mut cases = Vec::new();
+    for a in &sample {
+        cases.push(format!("C BOUND {a}"));
+        for fact in OBSERVABLE.into_iter().chain([WRITE]) {
+            cases.push(format!("C PERMITS {a} {fact}"));
+        }
+        for b in &sample {
+            cases.push(format!("C ACCEPTS {a} {b}"));
+            cases.push(format!("C COMMON {a} {b}"));
+        }
+    }
+    for (i, a) in words.iter().enumerate() {
+        for b in &words[i + 1..] {
+            cases.push(format!("C BOUND 1 {a},{b}"));
+        }
+    }
+    for effect in OBSERVABLE {
+        for item in ["no_alloc", "stateless", "thread_safe", "pure", "E0", "E1"] {
+            cases.push(format!("C BOUND 1 {effect},{item}"));
+        }
+    }
+    let bit = |name| 1u32 << OBSERVABLE.iter().position(|&word| word == name).unwrap();
+    let alloc = bit("alloc");
+    let io = bit("io");
+    let ffi_no_alloc = bit("ffi") | io | bit("fs") | bit("net") | bit("panic");
+    let write = 1u32 << OBSERVABLE.len();
+    cases.extend([
+        "C SUBST 0 - -".into(),
+        "C SUBST 1 - -".into(),
+        "C SUBST 1 E0,E1 -".into(),
+        "C SUBST 1 E0,E1 1:0:-:1".into(),
+        "C SUBST 1 io,E0 0:0:-:1".into(),
+        "C SUBST 1 ffi,no_alloc,E0 0:0:-:1".into(),
+        format!("C SUBST 1 E0 0:{alloc}:1:1"),
+        format!("C SUBST 1 E0 0:{alloc}:1:1;1:{io}:-:1"),
+        format!("C SUBST 1 E0 0:{io}:-:0"),
+        format!("C SUBST 1 E0 0:{io}:-:1"),
+        format!("C SUBST 1 E0 0:{write}:-:1"),
+        format!("C SUBST 1 E0 0:{}:-:0", ffi_no_alloc | write),
+        format!("C SUBST 1 E0,E1 0:{alloc}:1:1;1:{io}:-:0"),
+        "C BOUND 1 E,F,G|E=2.5.0,F=2.5.1,G=2.5.2".into(),
+        "C BOUND 1 E0|-".into(),
+        "C PERMITS 1 E|E=2.5.0 write".into(),
+        "C ACCEPTS 1 E|E=2.5.0 1 F|F=2.5.0".into(),
+        "C ACCEPTS 1 E|E=2.5.0 1 E|E=2.6.0".into(),
+        "C SUBST 1 E|E=2.5.2 2.5.2:0:3.5.2,2.5.3:1".into(),
+    ]);
+    cases
+}
+
+fn graph_cases() -> Vec<String> {
+    let mut cases = Vec::new();
+    let mut add = |regions, blocks: &[&str]| {
+        cases.push(format!("G RUN {} {regions} | {}", blocks.len(), blocks.join(" | ")));
+    };
+    add("-", &["0:-:-"]);
+
+    for instrs in ["-", "L0", "S0,L0", "L0,S0", "S1,L0,L1", "L1,S2", "O,L2", "S0,S1"] {
+        add("-", &["0:1:O,S0,S1", &format!("0:2:{instrs}"), "0:-:L0,L1"]);
+    }
+
+    for left in ["L0", "S0", "S0,L0", "L1,S0"] {
+        for right in ["L1", "S1,L0"] {
+            add("-,0,0", &[
+                "0:2,1:O,S0,S1", &format!("1:3:{left}"), &format!("2:3:{right}"), "0:-:L0",
+            ]);
+        }
+    }
+
+    for body in ["-", "S0", "L1", "S0,L0", "S1,L1", "L0,S2"] {
+        add("-,0", &[
+            "0:1:O,S0,S1", "0:2,3:L0", &format!("1:1:{body}"), "0:-:L1",
+        ]);
+    }
+    for body in ["L0", "S0,L1", "L2,S1", "S2,L2"] {
+        add("-,0,1", &[
+            "0:1:O,S0,S1,S2", "0:2,5:L0", "1:3,4:L1", &format!("2:2:{body}"),
+            "1:1:L2", "0:-:L1",
+        ]);
+    }
+
+    for dead in ["L1", "S0,L1", "S2,L2", "L10,L2"] {
+        add("-,0", &["0:1:O,S0", "0:-:L0", &format!("1:1:{dead}")]);
+    }
+
+    add("-,0,1,2,3", &["0:1:O", "4:2:S0", "3:3:L0", "2:4:L0", "1:5:L0", "0:-:L0"]);
+    add("-,0,1,2,3", &["0:1:O", "4:2:S0,S0,S1", "3:3:L0", "2:-:L1,L0"]);
+    add("-,0,0,0", &["0:1:O", "1:2,3:S0", "2:-:L0", "3:-:L0"]);
+    add("-,0,0,0", &["0:1:O", "1:3,2:S0", "3:-:L0", "2:-:L0"]);
+    add("-,0,0,1,2", &["0:1:O", "3:2:S10,S2", "4:3:L2,L10", "2:-:L10"]);
+    add("-,0,0,1", &["0:1:O", "3:2:S0", "2:3:L0,S1", "1:-:L0,L1"]);
+    cases
+}
+
+fn freeing_cases(graphs: &[String]) -> Vec<String> {
+    let focused = [
+        "1 - | 0:-:L0,S0",
+        "1 - | 0:-:S0,S0",
+        "1 - | 0:-:S0,L0,S0",
+        "1 - | 0:-:S0,L0,S0,L0",
+        "1 - | 0:-:L0,O,S1,S0,L0",
+        "3 - | 0:1:S0 | 0:1,2:L0 | 0:-:-",
+        "2 - | 0:1,1:S0 | 0:-:L0",
+    ];
+    let mut cases = Vec::new();
+    for body in graphs.iter().map(|query| query.strip_prefix("G RUN ").unwrap()).chain(focused) {
+        let (graph, mut owners) = parse_graph(body);
+        owners.insert(BindingId(99));
+        let mut given = BTreeSet::from(["-".to_owned()]);
+        let mut loads = Vec::new();
+        for (block, blk) in graph.blocks.iter().enumerate() {
+            for (index, instr) in blk.instrs.iter().enumerate() {
+                let point = format!("{block}:{index}");
+                match instr {
+                    Instr::Set { op: Op::Load { .. }, .. } => {
+                        given.insert(point.clone());
+                        loads.push(point);
+                    }
+                    Instr::Store { .. } => { given.insert(point); }
+                    _ => {}
+                }
+            }
+        }
+        given.insert(csv(loads));
+        for owner in owners {
+            for points in &given {
+                cases.push(format!("F RUN {} {points} | {body}", owner.0));
+            }
+        }
+    }
+    cases
+}
+
+fn decimal_cases() -> Vec<String> {
+    let mut cases = Vec::new();
+    let mut add_pair = |(u1, s1), (u2, s2)| {
+        let operands = format!("{u1} {s1} {u2} {s2}");
+        for op in ["add", "sub", "mul", "rem", "div"] {
+            cases.push(format!("D OP {op} {operands}"));
+        }
+        cases.push(format!("D EQ {operands}"));
+        cases.push(format!("D CMP {operands}"));
+    };
+
+    for scale in 0..=28 {
+        add_pair((17, scale), (-3, 28 - scale));
+        add_pair((-9, 0), (2, scale));
+    }
+    for (a, b) in [
+        ((0, 0), (0, 28)),
+        ((0, 2), (1999, 2)),
+        ((1999, 2), (0, 0)),
+        ((1, 0), (-1, 0)),
+        ((10, 2), (20, 2)),
+        ((10, 2), (1, 1)),
+        ((1999, 2), (20, 2)),
+        ((1000, 2), (300, 2)),
+        ((5, 1), (-5, 1)),
+        ((15, 1), (-15, 1)),
+        ((5, 0), (2, 0)),
+        ((-5, 0), (2, 0)),
+        ((3, 0), (2, 0)),
+        ((-3, 0), (2, 0)),
+        ((3, 0), (-2, 0)),
+        ((-3, 0), (-2, 0)),
+        ((1, 20), (2, 20)),
+        ((i128::MAX, 0), (1, 0)),
+        ((i128::MAX, 0), (-1, 0)),
+        ((i128::MIN, 0), (1, 0)),
+        ((i128::MIN, 0), (-1, 0)),
+        ((i128::MIN + 1, 0), (-1, 0)),
+        ((1, 0), (i128::MIN, 0)),
+        ((1, 28), (i128::MIN, 28)),
+        ((i128::MIN, 28), (i128::MIN + 1, 28)),
+        ((i128::MAX, 0), (1, 28)),
+        ((1, 28), (i128::MIN, 0)),
+    ] {
+        add_pair(a, b);
+    }
+
+    let twice_factor = 2 * 10i128.pow(28);
+    for units in [1, -1, 3, -3, 5, -5] {
+        for divisor in [twice_factor - 1, twice_factor, twice_factor + 1, -twice_factor] {
+            add_pair((units, 20), (divisor, 20));
+        }
+    }
+    cases
+}
+
+fn trap_cases() -> Vec<String> {
+    let mut cases: Vec<_> = (1000..=1025).chain([0, u16::MAX])
+        .map(|code| format!("T FROM_CODE {code}"))
+        .collect();
+    for reason in Reason::ALL {
+        let code = reason.code();
+        for site in [0, 1, 65534, 65535, 65536, u32::MAX] {
+            for received in ["-", "0", "7", "65534", "65535", "65536", "7,99", "65535,12,34", "0,0"] {
+                cases.push(format!("T CAUSE {code} {site} {received}"));
+            }
+        }
+    }
+    for code in [0, 1013, 1025, u16::MAX] {
+        cases.push(format!("T CAUSE {code} 0 -"));
+    }
+    cases
+}
+
+fn fortis_type_for_size(token: &str) -> &'static str {
+    match token {
+        "1" => "bool",
+        "2" => "i16",
+        "4" => "i32",
+        "8" => "int",
+        "16" => "i128",
+        "20" => "decimal",
+        "D" => "string",
+        _ => panic!("unsupported layout size token: {token}"),
+    }
+}
+
+fn show_size(size: Size) -> String {
+    match size {
+        Size::Fixed(n) => n.to_string(),
+        Size::Dynamic => "D".into(),
+        Size::Unknown => "U".into(),
+    }
+}
+
+fn show_rec_size(size: Size) -> String {
+    match size {
+        Size::Fixed(bytes) => format!("fixed {bytes}"),
+        Size::Dynamic => "dynamic".into(),
+        Size::Unknown => "unknown".into(),
+    }
+}
+
+fn layout_desc(
+    program: &Program, layout: &Layout, ty: &Ty, active: &mut Vec<(Ty, String)>,
+) -> String {
+    let key = format!("{ty:?}");
+    if active.iter().any(|(previous, previous_key)| {
+        previous_key == &key || matches!((previous, ty), (Ty::Data(a, _), Ty::Data(b, _))
+            if a == b && key.len() >= previous_key.len())
+    }) {
+        return "X".into();
+    }
+    active.push((ty.clone(), key));
+    let mut fields = |fields: Vec<(String, Ty)>| {
+        let mut wire = fields.len().to_string();
+        for (_, field) in fields {
+            wire.push(' ');
+            wire.push_str(&layout_desc(program, layout, &field, active));
+        }
+        wire
+    };
+    let wire = match ty {
+        Ty::Unit => "U".into(),
+        Ty::Bool => "B".into(),
+        Ty::Char => "C".into(),
+        Ty::Int(width)
+            if matches!(width.bits, 8 | 16 | 32 | 64) || width.bits == 128 && width.signed =>
+        {
+            format!("I {}", width.bits / 8)
+        }
+        Ty::Float(bits) if matches!(bits, 32 | 64) => format!("F {}", bits / 8),
+        Ty::Decimal => "D".into(),
+        Ty::Resource => "R".into(),
+        Ty::Cause => "K".into(),
+        Ty::Str | Ty::Span(_) | Ty::MutSpan(_) => "Y".into(),
+        Ty::List(_) | Ty::Map(_, _) | Ty::Cell(_) | Ty::Addr(_) | Ty::Ref(_) | Ty::MutRef(_)
+        | Ty::Ptr(_) | Ty::MutPtr(_) => "H".into(),
+        Ty::Fn(_) => "S 2 H H".into(),
+        Ty::Optional(inner) => format!("O {}", layout_desc(program, layout, inner, active)),
+        Ty::Data(name, args) => match program.types.iter().find(|decl| &decl.name == name) {
+            Some(decl) if args.len() == decl.generics.len() => match decl.kind {
+                TypeKind::Entity | TypeKind::Cell => "H".into(),
+                _ => layout.field_types(ty).map_or_else(|| "X".into(), |fs| format!("S {}", fields(fs))),
+            },
+            _ => "X".into(),
+        },
+        Ty::Enum(name) => match program.enums.iter().find(|decl| &decl.name == name) {
+            Some(decl) => {
+                let mut wire = format!("E {}", decl.variants.len());
+                for variant in &decl.variants {
+                    let Some(fs) = layout.variant_types(name, &variant.name) else {
+                        active.pop();
+                        return "X".into();
+                    };
+                    wire.push(' ');
+                    wire.push_str(&fields(fs));
+                }
+                wire
+            }
+            None => "X".into(),
+        },
+        _ => "X".into(),
+    };
+    active.pop();
+    wire
+}
+
+fn layout_rec_cases_for_ty(program: &Program, layout: &Layout, ty: &Ty) -> Vec<(String, String)> {
+    let desc = layout_desc(program, layout, ty, &mut Vec::new());
+    let size = show_rec_size(layout.size_of(ty));
+    let mut cases = vec![(format!("LR MEAS {desc}"), size)];
+    if let Some(fields) = layout.field_types(ty) {
+        let mut wire = format!("LR OFFSETS {}", fields.len());
+        for (_, field) in &fields {
+            wire.push(' ');
+            wire.push_str(&layout_desc(program, layout, field, &mut Vec::new()));
+        }
+        let offsets = layout.offsets(ty).filter(|places| places.len() == fields.len());
+        let offsets = offsets.map_or_else(|| "none".into(), |places| {
+            let mut reply = "some".to_owned();
+            for place in places {
+                write!(reply, " {}", place.at).unwrap();
+            }
+            reply
+        });
+        cases.push((wire, offsets));
+    }
+    cases
+}
+
+fn layout_reply(query: &str) -> String {
+    let fields: Vec<_> = query.split_ascii_whitespace().collect();
+    match fields.as_slice() {
+        ["L", "TAG", variants] => {
+            let v: usize = variants.parse().unwrap();
+            tag_bytes(v).to_string()
+        }
+        ["L", "OPT", token] => {
+            let ty_name = fortis_type_for_size(token);
+            let src = "main() {}";
+            let file = SourceFile::new(0, "layout", src);
+            let mut sink = Sink::new();
+            let tokens = Lexer::new(&file, &mut sink).tokenize();
+            let program = fortis_parser::parse(tokens, &mut sink);
+            assert!(sink.diagnostics().is_empty());
+            let layout = Layout::new(&program);
+            let inner = layout.resolve(ty_name).unwrap();
+            show_size(layout.size_of(&Ty::Optional(Box::new(inner))))
+        }
+        ["L", "OFFSETS", sizes] => {
+            let field_tokens: Vec<_> = list(sizes, ',').collect();
+            let mut body = String::new();
+            for (i, token) in field_tokens.iter().enumerate() {
+                body.push_str(&format!("    f{i} as {};\n", fortis_type_for_size(token)));
+            }
+            let src = format!("entity S {{\n{body}}}\nmain() {{}}");
+            let file = SourceFile::new(0, "layout", &src);
+            let mut sink = Sink::new();
+            let tokens = Lexer::new(&file, &mut sink).tokenize();
+            let program = fortis_parser::parse(tokens, &mut sink);
+            assert!(sink.diagnostics().is_empty(), "{:?}", sink.diagnostics());
+            let layout = Layout::new(&program);
+            let ty = layout.resolve("S").unwrap();
+            let places = layout.offsets(&ty).unwrap();
+            let mut rendered = Vec::with_capacity(field_tokens.len());
+            for i in 0..field_tokens.len() {
+                if let Some(p) = places.get(i) {
+                    rendered.push(p.at.to_string());
+                } else {
+                    rendered.push("-".into());
+                }
+            }
+            csv(rendered)
+        }
+        _ => panic!("invalid layout query: {query}"),
+    }
+}
+
+fn layout_cases() -> Vec<String> {
+    let mut cases = Vec::new();
+    for v in [0usize, 1, 2, 3, 128, 255, 256, 257, 1000, 65_535, 65_536, 65_537, 100_000] {
+        cases.push(format!("L TAG {v}"));
+    }
+    for token in ["1", "2", "4", "8", "16", "20", "D"] {
+        cases.push(format!("L OPT {token}"));
+    }
+    for fields in [
+        "-",
+        "1",
+        "8",
+        "D",
+        "8,1,8",
+        "1,2,4,8,16,20",
+        "8,D,8",
+        "D,1,8",
+        "1,2,D,4,8",
+        "20,20,16,1",
+    ] {
+        cases.push(format!("L OFFSETS {fields}"));
+    }
+    cases
+}
+
+fn with_lean<T>(
+    (exe, extra_args): LeanCommand<'_>,
+    run: impl FnOnce(&mut dyn FnMut(&str) -> Result<String, Failure>) -> Result<T, Failure>,
+) -> Result<T, Failure> {
+    let mut child = Command::new(exe)
+        .args(extra_args)
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .spawn()
+        .map_err(|err| format!("cannot start {}: {err}", exe.display()))?;
+    let result = (|| {
+        let mut input = child.stdin.take().unwrap();
+        let mut output = BufReader::new(child.stdout.take().unwrap());
+        let result = run(&mut |query| {
+            writeln!(input, "{query}")?;
+            input.flush()?;
+            let mut actual = String::new();
+            if output.read_line(&mut actual)? == 0 {
+                return Err("Lean closed stdout before answering".into());
+            }
+            Ok(actual)
+        })?;
+        drop(input);
+        if !output.fill_buf()?.is_empty() {
+            return Err("unexpected stdout after the last response".into());
+        }
+        let status = child.wait()?;
+        if !status.success() {
+            return Err(format!("{} exited with {status}", exe.display()).into());
+        }
+        Ok(result)
+    })();
+    if result.is_err() {
+        let _ = child.kill();
+        let _ = child.wait();
+    }
+    result
+}
+
+#[derive(Default)]
+struct FrontEndCases {
+    cases: Vec<(String, String, String)>,
+}
+
+impl FrontEndCases {
+    fn api(&mut self, query: String, actual: bool) {
+        self.cases.push((query, u8::from(actual).to_string(), String::new()));
+    }
+
+    fn snippet(
+        &mut self,
+        query: String,
+        src: &str,
+        allowed: &[Code],
+        observe: impl FnOnce(&Program, &[&Diagnostic]) -> Result<String, Failure>,
+    ) -> Result<(), Failure> {
+        self.snippet_with_module(query, src, None, allowed, observe)
+    }
+
+    fn snippet_with_module(
+        &mut self,
+        query: String,
+        src: &str,
+        module: Option<&str>,
+        allowed: &[Code],
+        observe: impl FnOnce(&Program, &[&Diagnostic]) -> Result<String, Failure>,
+    ) -> Result<(), Failure> {
+        let mut files = vec![SourceFile::new(0, "<entry>", src)];
+        let mut sink = Sink::new();
+        let tokens = Lexer::new(&files[0], &mut sink).tokenize();
+        let mut program = fortis_parser::parse(tokens, &mut sink);
+        if let Some(module) = module {
+            let file = SourceFile::new(1, "<module>", module);
+            let tokens = Lexer::new(&file, &mut sink).tokenize();
+            let mut part = fortis_parser::parse(tokens, &mut sink);
+            program.functions.append(&mut part.functions);
+            program.types.append(&mut part.types);
+            program.consts.append(&mut part.consts);
+            program.tests.append(&mut part.tests);
+            program.imported_files.push(file.id);
+            files.push(file);
+        }
+        let source = module.map_or_else(|| src.to_owned(), |module| format!("<entry>\n{src}\n<module>\n{module}"));
+        if sink.has_errors() {
+            return Err(format!("{query}: invalid differential input\n{source}\n{}",
+                fortis_diagnostics::render_files(&files, sink.diagnostics())).into());
+        }
+        fortis_check::check(&program, &mut sink);
+        let errors: Vec<_> = sink.diagnostics().iter()
+            .filter(|d| matches!(d.severity, Severity::Error)).collect();
+        let diagnostics = fortis_diagnostics::render_files(&files, sink.diagnostics());
+        if errors.iter().any(|d| !allowed.contains(&d.code)) {
+            return Err(format!("{query}: unexpected checker error\n{source}\n{diagnostics}").into());
+        }
+        let value = observe(&program, &errors).map_err(|err| format!("{query}: {err}\n{source}\n{diagnostics}"))?;
+        self.cases.push((query, value, format!("{source}\n{diagnostics}")));
+        Ok(())
+    }
+
+    fn acceptance(&mut self, query: String, src: &str, allowed: &[Code]) -> Result<(), Failure> {
+        self.snippet(query, src, allowed, |_, errors| Ok(digit(errors.is_empty())))
+    }
+
+    fn lost(&mut self, model: &str, src: &str) -> Result<(), Failure> {
+        self.snippet(format!("LC LOST {model}"), src, &[codes::E7010],
+            |_, errors| Ok(errors.len().to_string()))
+    }
+
+    fn arena(&mut self, capacity: usize, model: &str, src: &str) -> Result<(), Failure> {
+        self.snippet(format!("A {capacity} {model}"), src, &[codes::E5009],
+            |_, errors| Ok(digit(!errors.is_empty())))
+    }
+}
+
+fn digit(value: bool) -> String {
+    u8::from(value).to_string()
+}
+
+fn capability_cases(cases: &mut FrontEndCases) -> Result<(), Failure> {
+    let atoms = [("int", "int"), ("bool", "bool"), ("char", "char"),
+        ("str", "string"), ("float", "float"), ("decimal", "decimal")];
+    for (wire, spelling) in atoms {
+        cases.api(format!("CAP ORD {wire}"), Ty::from_name(spelling).unwrap().is_ordered());
+    }
+    for (wire, ty) in [
+        ("unit", Ty::Unit), ("arena", Ty::Arena), ("resource", Ty::Resource),
+        ("list:int", Ty::List(Box::new(Ty::from_name("int").unwrap()))),
+        ("ref:str", Ty::Ref(Box::new(Ty::Str))),
+        ("opt:str", Ty::Optional(Box::new(Ty::Str))),
+    ] {
+        cases.api(format!("CAP ORD {wire}"), ty.is_ordered());
+    }
+
+    let structural = [
+        ("list:int", "List<int>"), ("list:str", "List<string>"),
+        ("list:list:int", "List<List<int>>"), ("map:int:str", "Map<int, string>"),
+        ("map:int:opt:str", "Map<int, ~string>"), ("opt:int", "~int"),
+        ("opt:str", "~string"), ("opt:list:int", "~List<int>"),
+    ];
+    let caps = ["ordered", "equatable", "copyable", "printable"];
+    let cap_errors = [codes::E4019, codes::E5016, codes::E4006];
+    for cap in caps {
+        let bound = format!("need<T: {cap}>(x as T) {{}}");
+        for (wire, spelling) in atoms.into_iter().chain(structural) {
+            let src = format!("{bound} probe(x as {spelling}) {{ need(x); }} main() {{}}");
+            cases.acceptance(format!("CAP HAS {cap} {wire} -"), &src, &cap_errors)?;
+            let predicate = match cap {
+                "equatable" => format!("probe(x as {spelling}, y as {spelling}) as bool {{ x == y }}"),
+                "printable" => format!("probe(x as {spelling}) {{ print(x); }}"),
+                "copyable" => format!("{bound} probe(x as {spelling}) {{ need(x); }}"),
+                _ => continue,
+            };
+            cases.acceptance(format!("CAP PRED {cap} {wire} -"),
+                &format!("{predicate} main() {{}}"), &cap_errors)?;
+        }
+        for given in ["-", "ordered", "equatable", "copyable", "printable"] {
+            let parameter = if given == "-" { "T".into() } else { format!("T: {given}") };
+            for (wire, spelling) in [("T", "T"), ("list:T", "List<T>"), ("opt:T", "~T")] {
+                let src = format!("{bound} probe<{parameter}>(x as {spelling}) {{ need(x); }} main() {{}}");
+                cases.acceptance(format!("CAP HAS {cap} {wire} {given}"), &src, &cap_errors)?;
+            }
+        }
+    }
+
+    for (wire, spelling) in atoms.into_iter().chain(structural).chain([
+        ("ref:str", "Ref<string>"), ("ptr:int", "*int"), ("cell", "Cell<Worker>"),
+    ]) {
+        for reference in ["Ref", "MutRef"] {
+            let src = format!("cell Worker {{ n as int = 0; }} probe(x as {reference}<{spelling}>) {{}} main() {{}}");
+            cases.snippet(format!("CAP REF {wire}"), &src, &[codes::E5018, codes::E5019], |_, errors| {
+                for error in errors {
+                    let message = &error.message;
+                    for (fragment, issue) in [("would keep it", "kept"), ("reference to a pointer", "pointer"),
+                        ("reference to cell owner", "cell"), ("copied by reading", "copied")] {
+                        if message.contains(fragment) {
+                            return Ok(issue.into());
+                        }
+                    }
+                }
+                if errors.is_empty() { Ok("none".into()) } else { Err("unrecognized reference issue".into()) }
+            })?;
+        }
+    }
+    for (wire, spelling) in atoms.into_iter().chain(structural).chain([
+        ("ref:str", "Ref<string>"), ("ptr:int", "*int"), ("cell", "Cell<Worker>"),
+        ("span:int", "Span<int>"), ("arena", "Arena"), ("resource", "Resource"),
+    ]) {
+        for pointer in ["*", "*mut "] {
+            let src = format!("cell Worker {{ n as int = 0; }} probe(x as {pointer}{spelling}) {{}} main() {{}}");
+            cases.acceptance(format!("CAP PTR {wire}"), &src, &[codes::E5018, codes::E5019])?;
+        }
+    }
+
+    for (t, ty) in [("int", Ty::from_name("int").unwrap()), ("str", Ty::Str), ("bool", Ty::Bool)] {
+        for (u, other) in [("int", Ty::from_name("int").unwrap()), ("str", Ty::Str), ("bool", Ty::Bool)] {
+            let bindings = [("T".into(), ty.clone()), ("U".into(), other.clone())].into_iter().collect();
+            let template = Ty::Map(Box::new(Ty::Var("T".into())), Box::new(Ty::Optional(
+                Box::new(Ty::List(Box::new(Ty::Var("U".into())))))));
+            let actual = fortis_check::substituted(&template, &bindings);
+            for (candidate, inner) in [(u, other.clone()), ("decimal", Ty::Decimal)] {
+                let expected = Ty::Map(Box::new(ty.clone()),
+                    Box::new(Ty::Optional(Box::new(Ty::List(Box::new(inner))))));
+                cases.api(format!("CAP SUBST map:T:opt:list:U {t} {u} map:{t}:opt:list:{candidate}"),
+                    actual == expected);
+            }
+        }
+    }
+    cases.acceptance("CAP PRED printable mutspan:int -".into(),
+        include_str!("../../../probes/arena_methods/12_span_not_formattable/main.ft"),
+        &[codes::E4027])
+}
+
+fn moves_cases(cases: &mut FrontEndCases) -> Result<(), Failure> {
+    const PAIR: &str = "struct Pair { a as mut string; b as mut string; }
+        struct Outer { p as mut Pair; }
+        pair() as Pair { Pair { a = \"a\", b = \"b\" } }
+        outer() as Outer { Outer { p = pair() } }";
+    let moved = [
+        ("-", ""), ("0,0", "_a as string = x.p.a;"),
+        ("0,1", "_b as string = x.p.b;"), ("0", "_p as Pair = x.p;"),
+        ("root", "_x as Outer = x;"),
+        ("0,0;0,1", "_a as string = x.p.a; _b as string = x.p.b;"),
+    ];
+    let writes = [
+        ("-", ""), ("0,0", "x.p.a = \"new\";"), ("0,1", "x.p.b = \"new\";"),
+        ("0", "x.p = pair();"), ("root", "x = outer();"),
+    ];
+    let reads = [("0,0", "x.p.a"), ("0,1", "x.p.b"), ("0", "x.p"), ("root", "x")];
+    for (left, yes) in moved {
+        for (right, no) in moved {
+            for (write, assign) in writes {
+                for (read, place) in reads {
+                    let src = format!("{PAIR} probe(c as bool) {{ x as mut Outer = outer();
+                        if c {{ {yes} }} else {{ {no} }} {assign} print({place}); }} main() {{}}");
+                    cases.acceptance(format!("M FLOW {left} {right} {write} 0 {read}"), &src, &[codes::E5001])?;
+                }
+            }
+        }
+    }
+    for (path, give) in [("-", ""), ("0", "_items as List<int> = data.items;"),
+        ("root", "_data as Bucket = data;")] {
+        let src = format!("struct Bucket {{ items as mut List<int>; }}
+            main() {{ data as mut Bucket = Bucket {{ items = [1, 2] }}; {give}
+            data.items[0] = 5; print(data.items); }}");
+        cases.acceptance(format!("M FLOW {path} - 0 1 0"), &src, &[codes::E5001])?;
+    }
+
+    const BOX: &str = "struct Box { n as mut int; }
+        struct Duo { a as mut Box; b as mut Box; }
+        box() as Box { Box { n = 1 } }";
+    for (change, ty, method) in [(0, "Ref", "ref"), (1, "MutRef", "mut_ref")] {
+        for (loan, loan_wire) in [("a", "f:0"), ("b", "f:1")] {
+            for (touched, touch_wire) in [("a", "f:0"), ("b", "f:1")] {
+                for (action, touch, extra) in [
+                    ("read", format!("print(p.{touched}.n);"), ",f:0"),
+                    ("write", format!("p.{touched}.n = 5;"), ",f:0"),
+                    ("replace", format!("p.{touched} = box();"), ""),
+                ] {
+                    let src = format!("{BOX} main() {{
+                        p as mut Duo = Duo {{ a = box(), b = box() }};
+                        view as {ty}<Box> = p.{loan}.{method}(); {touch} print(view.n);
+                    }}");
+                    cases.acceptance(format!("M LOAN {change} {loan_wire} {touch_wire}{extra} {action}"),
+                        &src, &[codes::E5020])?;
+                }
+            }
+        }
+        for (loan, loan_wire) in [("0", "n:0"), ("1", "n:1"), ("i", "x")] {
+            for (touched, touch_wire) in [("0", "n:0"), ("1", "n:1"), ("i", "x")] {
+                let src = format!("{BOX} probe(i as int) {{
+                    xs as mut List<Box> = [box(), box()];
+                    view as {ty}<Box> = xs[{loan}].{method}();
+                    xs[{touched}] = box(); print(view.n);
+                }} main() {{}}");
+                cases.acceptance(format!("M LOAN {change} {loan_wire} {touch_wire} replace"),
+                    &src, &[codes::E5020])?;
+            }
+        }
+    }
+    cases.acceptance("M LOAN 1 - f:0 read".into(),
+        include_str!("../../../examples/ref_lent.ft"), &[codes::E5020])
+}
+
+fn lost_cost_cases(cases: &mut FrontEndCases) -> Result<(), Failure> {
+    const OPTIONAL: &str = "value() as ~int { return 1; }
+        nested() as ~(~int) { return value(); }";
+    for (ty, call) in [("I", "value()"), ("U", "buf.set(0, 1)"), ("II", "nested()")] {
+        for repetitions in 1..=3 {
+            let model = vec![format!("E:{ty}:0:0:-"); repetitions].join(" ");
+            let body = format!("{call}; ").repeat(repetitions);
+            let src = if ty == "U" {
+                format!("main() {{ arena(bytes(8), \"t\") {{ |a|
+                    buf as MutSpan<int> = a.alloc_zeroed(1); {body}
+                }}; }}")
+            } else {
+                format!("{OPTIONAL} main() {{ {body} }}")
+            };
+            cases.lost(&model, &src)?;
+        }
+    }
+    for (defn, model) in [
+        ("probe() as ~int { value() }", "E:I:1:0:-"),
+        ("probe() { x as ~int = arena(bytes(8), \"t\") { |a| value() }; x~; }", "E:I:1:0:-"),
+        ("probe() as ~int { value().or_return(); return 0; }", "E:i:0:1:- O:-"),
+        ("probe() { value().or_stop(\"value\"); }", "E:i:0:1:-"),
+        ("probe() { x as ~int = value(); x~; }", "L:0:I:- O:0"),
+    ] {
+        let src = format!("{OPTIONAL} {defn} main() {{}}");
+        cases.lost(model, &src)?;
+    }
+    for (inside, model) in [
+        ("", ""), ("seen as int = x.or(0); print(seen);", " L:1:i:0 O:1"),
+        ("x~;", " O:0"), ("elsewhere as ~int = value(); elsewhere~;", " L:1:I:- O:1"),
+    ] {
+        for (rhs, reads) in [("value()", "-"), ("x.or(0)", "0")] {
+            for repeats in 1..=3 {
+                let src = format!("{OPTIONAL} main() {{ x as mut ~int = value(); {inside} {} x~; }}",
+                    format!("x = {rhs}; ").repeat(repeats));
+                let writes = format!(" W:0:I:0:0:{reads}").repeat(repeats);
+                cases.lost(&format!("L:0:I:-{model}{writes} O:0"), &src)?;
+            }
+        }
+    }
+    for (params, body, model) in [
+        ("n as int", "_x as int = n;", "scalar"),
+        ("s as string", "_n as int = s.len();", "str"),
+        ("xs as Ref<List<int>>", "_n as int = xs.len();", "list"),
+        ("xs as Ref<~List<int>>", "xs.then { |ys| _n as int = ys.len(); };", "opt-list"),
+        ("xs as List<int>", "_ys as List<int> = xs.copy();", "list copy"),
+        ("", "_xs as List<int> = [1, 2];", "alloc"),
+        ("xs as List<int>", "_ys as List<int> = xs.copy(); _zs as List<int> = [1];", "list copy alloc"),
+    ] {
+        let src = format!("probe({params}) (no_alloc) {{ {body} }} main() {{}}");
+        cases.snippet(format!("LC COST {model}"), &src, &[codes::E6001, codes::E6002], |_, errors| {
+            if errors.iter().all(|d| d.message.contains("contract `no_alloc`")) {
+                Ok(digit(errors.is_empty()))
+            } else {
+                Err("unexpected contract violation".into())
+            }
+        })?;
+    }
+    use fortis_check::SpendKind;
+    for (params, body, model) in [
+        ("x as int", "_y as int = x;", "scalar"),
+        ("x as string", "_y as string = x;", "str"),
+        ("x as List<int>", "_y as List<int> = x;", "list"),
+        ("x as ~List<int>", "_y as ~List<int> = x;", "opt-list"),
+        ("x as List<int>", "_y as List<int> = x.copy();", "list copy"),
+        ("", "_x as List<int> = [1];", "alloc"),
+    ] {
+        let src = format!("probe({params}) {{ {body} }} main() {{}}");
+        cases.snippet(format!("LC SPEND {model}"), &src, &[], |program, _| {
+            let spends = fortis_check::spending(program);
+            Ok(csv([SpendKind::Allocation, SpendKind::Copy, SpendKind::Indirection]
+                .map(|kind| spends.iter().filter(|spend| spend.kind == kind).count())))
+        })?;
+    }
+    cases.lost("E:I:0:0:- O:-",
+        include_str!("../../../probes/01_absence_thrown_away.ft"))?;
+    cases.acceptance("LC COST list copy".into(),
+        include_str!("../../../probes/41_no_alloc_rejects_copy.ft"),
+        &[codes::E6001, codes::E6002])?;
+    Ok(())
+}
+
+fn arena_cases(cases: &mut FrontEndCases) -> Result<(), Failure> {
+    let put = |n| format!("_v{n} as MutSpan<u8> = a.alloc_zeroed({n});");
+    let check = |cases: &mut FrontEndCases, capacity, body: &str, model: &str| {
+        let src = format!("probe(c as bool) {{ arena(bytes({capacity}), \"t\") {{ |a| {body} }}; }} main() {{}}");
+        cases.arena(capacity, model, &src)
+    };
+    for (cond, tag) in [("true", "1"), ("false", "0"), ("c", "dyn")] {
+        for (yes, no) in [(1, 8), (8, 1), (4, 4), (16, 3), (3, 16)] {
+            let body = format!("if {cond} {{ {} }} else {{ {} }} {}", put(yes), put(no), put(2));
+            let model = format!("[ alloc:{yes} [ alloc:{no} if:{tag}:0 alloc:2");
+            for cap in [0, 1, 2, 3, 4, 5, 6, 9, 10, 11, 15, 16, 17, 18, 19] {
+                check(cases, cap, &body, &model)?;
+            }
+        }
+    }
+    for (body, model) in [
+        (format!("{} while true {{ {} return; }} {}", put(2), put(4), put(8)),
+            "alloc:2 [ alloc:4 exit:0 while:0 alloc:8"),
+        (format!("{} while c {{ {} break; }} {}", put(2), put(4), put(8)),
+            "alloc:2 [ alloc:4 while:0 alloc:8"),
+        (format!("{} if c {{ return; }} else {{ {} }} {}", put(2), put(4), put(8)),
+            "alloc:2 [ exit:0 [ alloc:4 if:dyn:0 alloc:8"),
+        (format!("{} arena(bytes(64), \"inner\") {{ |b| _inner as Span<int> = b.alloc(1); return; }}; {}",
+            put(2), put(8)), "alloc:2 exit:0 alloc:8"),
+        (format!("{} arena(bytes(64), \"inner\") {{ |b| _inner as Span<int> = b.alloc(1); {} }}; {}",
+            put(2), put(4), put(8)), "alloc:2 alloc:4 alloc:8"),
+    ] {
+        for cap in [0, 1, 2, 3, 9, 10, 11, 13, 14, 15] {
+            check(cases, cap, &body, model)?;
+        }
+    }
+    for cap in [1, 2, 3, 9, 10, 11] {
+        let src = format!("probe(c as bool) as ~int {{
+            arena(bytes({cap}), \"t\") {{ |a| {} ~{{ {} }} }};
+            return 0;
+        }} main() {{}}", put(2), put(8));
+        cases.snippet(format!("A {cap} alloc:2 [ alloc:8 undo"), &src,
+            &[codes::E5009, codes::E5023], |_, errors| {
+                if !errors.iter().any(|d| d.code == codes::E5023) {
+                    return Err("expected the arena-local undo placement error".into());
+                }
+                Ok(digit(errors.iter().any(|d| d.code == codes::E5009)))
+            })?;
+        let src = format!("probe(c as bool) as ~int {{
+            ~{{ arena(bytes({cap}), \"t\") {{ |a| {} }}; }}
+            return 0;
+        }} main() {{}}", put(8));
+        cases.arena(cap, "alloc:8", &src)?;
+    }
+    cases.arena(16, "alloc:5000",
+        include_str!("../../../probes/arena_methods/07_exhausted/main.ft"))?;
+    cases.arena(64, "alloc:8 alloc:32", include_str!("../../../examples/arena_basics.ft"))?;
+    Ok(())
+}
+
+fn checker_codes(_: &Program, errors: &[&Diagnostic]) -> Result<String, Failure> {
+    let mut codes: Vec<_> = errors.iter().map(|d| d.code.to_string()).collect();
+    codes.sort_unstable();
+    Ok(csv(codes))
+}
+
+fn layout_rec_cases(cases: &mut FrontEndCases) -> Result<(), Failure> {
+    let mut src = "
+        struct Inner { n as i16; d as decimal; }
+        struct Outer { first as bool; inner as Inner; after as ~Inner; }
+        struct Tail { a as int; text as string; z as char; }
+        struct Box<T> { value as T; }
+        struct Loop { next as ~Loop; }
+        enum Payload { Empty, Data(item as Outer), Marker(ch as char) }
+        enum Cycle { End, Next(tail as ~Cycle) }
+        main() {}
+        struct Double0 { value as i128; }
+    ".to_owned();
+    for n in 1..=60 {
+        let prev = n - 1;
+        writeln!(src, "struct Double{n} {{ left as Double{prev}; right as Double{prev}; }}")?;
+    }
+    let file = SourceFile::new(0, "<recursive layout>", &src);
+    let mut sink = Sink::new();
+    let program = fortis_parser::parse(Lexer::new(&file, &mut sink).tokenize(), &mut sink);
+    if sink.has_errors() {
+        return Err(fortis_diagnostics::render_files(&[file], sink.diagnostics()).into());
+    }
+    let layout = Layout::new(&program);
+    let mut types = vec![Ty::Unit, Ty::Resource, Ty::Cause];
+    for name in [
+        "bool", "char", "i8", "u16", "i32", "int", "i128", "f32", "f64", "decimal",
+        "string", "List<int>", "Ref<Inner>", "Inner", "Outer", "Tail", "Box<Box<int>>",
+        "Box<~Inner>", "Loop", "Payload", "Cycle", "~Payload",
+    ] {
+        types.push(layout.resolve(name).ok_or_else(|| format!("unresolved layout fixture: {name}"))?);
+    }
+    for ty in types {
+        for (query, expected) in layout_rec_cases_for_ty(&program, &layout, &ty) {
+            cases.cases.push((query, expected, format!("{ty:?}")));
+        }
+    }
+    for n in [59, 60] {
+        let name = format!("Double{n}");
+        let ty = layout.resolve(&name).ok_or_else(|| format!("unresolved layout fixture: {name}"))?;
+        let expected = show_rec_size(layout.size_of(&ty));
+        cases.cases.push((format!("LR MEAS DOUBLE {n} I 16"), expected, name));
+    }
+    Ok(())
+}
+
+fn write_proof_cases(cases: &mut FrontEndCases) -> Result<(), Failure> {
+    let writes = &[codes::E6002];
+    let short = &[codes::E5004];
+    cases.acceptance("WP WRITE 0 0 -;1:-:p.0 -;2:-:p.0 p.0".into(), "
+        struct Box { n as mut int; }
+        top(b as MutRef<Box>) (pure) { mid(b); }
+        mid(b as MutRef<Box>) { leaf(b); }
+        leaf(b as MutRef<Box>) { b.n = b.n + 1; }
+        main() {}
+    ", writes)?;
+    for (direct, statement) in [("-", ""), ("p.0", "b.n = 1;")] {
+        cases.acceptance(format!("WP WRITE 0 0 -;1:-:p.0,o.0 {direct};0:-:p.0,o.0"),
+            &format!("
+                struct Box {{ n as mut int; }}
+                first(b as MutRef<Box>, n as int) (pure) {{
+                    if n > 0 {{ second(b, n - 1); }}
+                }}
+                second(b as MutRef<Box>, n as int) {{
+                    if n <= 0 {{ {statement} return; }}
+                    first(b, n - 1);
+                }}
+                main() {{}}
+            "), writes)?;
+    }
+    cases.acceptance("WP WRITE 0 0 o.0;1:-:o.0 p.0".into(), "
+        struct Box { n as mut int; }
+        leaf(b as MutRef<Box>) { b.n = b.n + 1; }
+        local(ext as MutRef<Box>) (pure) {
+            b as mut Box = Box { n = ext.n };
+            b.n = 1;
+            view as MutRef<Box> = b.mut_ref();
+            leaf(view);
+        }
+        main() {}
+    ", writes)?;
+    cases.acceptance("WP WRITE 0 0 -;1:p.0:- r".into(), "
+        take_last(xs as MutRef<List<int>>) as ~int (pure) { return xs.pop(); }
+        main() {}
+    ", writes)?;
+    cases.acceptance("WP INV 1 -,0,1 s:2".into(), "
+        scenario inner {
+            if true {
+                n as int = 1;
+                invariant n == 1;
+            }
+        }
+    ", short)?;
+    cases.acceptance("WP INV 1 -,0 s:1".into(), "
+        scenario root {
+            n as int = 1;
+            invariant n == 1;
+        }
+    ", short)?;
+    cases.acceptance("WP INV 1 -,0 g".into(), "
+        const LIMIT as int = 1;
+        scenario global { invariant LIMIT == 1; }
+    ", short)?;
+    cases.acceptance("WP INV 1 -,0,1 s:1,t".into(), "
+        scenario temporary {
+            value as ~int = 1;
+            invariant match value { n as int => n == 1, ~ => false };
+        }
+    ", short)?;
+    for (scope, condition) in [(1, false), (2, true)] {
+        let invariant = "invariant accepts(capture(x) (n as int) as bool { n == x });";
+        let body = format!("x as int = 1; {invariant}");
+        let body = if condition { format!("if true {{ {body} }}") } else { body };
+        cases.acceptance(format!("WP INV 1 -,0,1 s:{scope}"), &format!("
+            accepts(f as (int) as bool) as bool (pure) {{ return true; }}
+            scenario captured {{ {body} }}
+        "), short)?;
+    }
+    Ok(())
+}
+
+fn freeing_views_cases(cases: &mut FrontEndCases) -> Result<(), Failure> {
+    for (owner, views, given, body) in [
+        (0, "1:0,2:0", "-", "3 - | 0:1:S0,S1,S2 | 0:1,2:L2 | 0:-:-"),
+        (0, "1:0", "-", "1 - | 0:-:S0,S1,L1,S0"),
+        (0, "1:0", "0:2", "1 - | 0:-:S0,S1,L1"),
+    ] {
+        let query = format!("FV RUN {owner} {given} {views} | {body}");
+        let expected = local_reply(&query)?.trim_end().to_owned();
+        cases.cases.push((query, expected, String::new()));
+    }
+    for (method, reference) in [("ref", "Ref"), ("mut_ref", "MutRef")] {
+        let src = format!("
+            struct Box {{ values as mut List<int>; }}
+            borrow() {{
+                owner as mut Box = Box {{ values = [1] }};
+                first as {reference}<Box> = owner.{method}();
+                second as {reference}<List<int>> = first.values.{method}();
+            }}
+            main() {{}}
+        ");
+        let file = SourceFile::new(0, "<views>", &src);
+        let mut sink = Sink::new();
+        let program = fortis_parser::parse(Lexer::new(&file, &mut sink).tokenize(), &mut sink);
+        let resolution = fortis_check::check(&program, &mut sink);
+        if sink.has_errors() {
+            return Err(fortis_diagnostics::render_files(&[file], sink.diagnostics()).into());
+        }
+        let graph = fortis_graph::lower(&program.functions[0], &resolution)
+            .map_err(|_| "cannot lower view fixture")?;
+        let binding = |name| resolution.bindings.iter().find(|b| b.name == name).unwrap().id;
+        let owner = binding("owner");
+        let looking = BTreeSet::new();
+        let given = BTreeSet::new();
+        let views = views_of(&graph, owner, &looking, &given);
+        assert_eq!(views, BTreeSet::from([binding("first"), binding("second")]));
+        let body = graph_wire(&graph, &well_formed(&graph)?, None);
+        let query = freeing_views_query(owner, &views, "-", &body);
+        let expected = show_freeing(freeing(&graph, &reachable(&graph), owner, &looking, &given), owner);
+        assert_eq!(local_reply(&query)?.trim_end(), expected, "{src}");
+        cases.cases.push((query, expected, src));
+    }
+    Ok(())
+}
+
+fn freeing_reg_cases(cases: &mut FrontEndCases) -> Result<(), Failure> {
+    let list_basics = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../examples/list_basics.ft");
+    let mut sink = Sink::new();
+    let (sources, program) = load_program(&list_basics, &mut sink)?;
+    let resolution = fortis_check::check(&program, &mut sink);
+    if sink.has_errors() {
+        return Err(fortis_diagnostics::render_files(&sources, sink.diagnostics()).into());
+    }
+    let checked = fortis_check::check_artifact(&program, &mut Sink::new());
+    let held = fortis_check::held_places(&program, &checked.types);
+    let main_fn = program.functions.iter().find(|f| f.name == "main").unwrap();
+    let graph = fortis_graph::lower(main_fn, &resolution)
+        .map_err(|_| "cannot lower list_basics::main")?;
+    let successors = well_formed(&graph)?;
+    let params = owning::owning_params_of(&program, &main_fn.params, &resolution);
+    let mut looking = owning::looking_names(&graph, &held, &params, &resolution);
+    looking.extend(owning::ref_bindings(&graph, &checked.types));
+    let owners = owning::owning_names(&graph, &held, &params, &looking);
+    let mut given = owning::given_reads(&graph, &held, &looking);
+    given.extend(returned_reads(&graph));
+    given.extend(placeholders(&graph));
+    let reach = reachable(&graph);
+    let reg_body = reg_graph_wire(&graph, &successors);
+    let points = csv(given.iter().map(|(b, i)| format!("{}:{i}", b.0)));
+    for owner in owners {
+        let views = views_of(&graph, owner, &looking, &given);
+        let expected = show_freeing(freeing(&graph, &reach, owner, &looking, &given), owner);
+        let query = freeing_reg_query(owner, &views, &points, &reg_body);
+        cases.cases.push((query, expected, format!("list_basics.ft owner {}", owner.0)));
+    }
+    let interp_src = "main() {\n    g as string = \"hello\";\n    print(\"{g} {g.len()}\");\n}\n";
+    let file = SourceFile::new(0, "<reg-interp>", interp_src);
+    let mut sink = Sink::new();
+    let program = fortis_parser::parse(Lexer::new(&file, &mut sink).tokenize(), &mut sink);
+    let resolution = fortis_check::check(&program, &mut sink);
+    if sink.has_errors() {
+        return Err(fortis_diagnostics::render_files(&[file], sink.diagnostics()).into());
+    }
+    let graph = fortis_graph::lower(&program.functions[0], &resolution)
+        .map_err(|_| "cannot lower reg-interp")?;
+    let successors = well_formed(&graph)?;
+    let owner = resolution.bindings.iter().find(|b| b.name == "g").unwrap().id;
+    let looking = BTreeSet::new();
+    let given = BTreeSet::new();
+    let views = views_of(&graph, owner, &looking, &given);
+    let expected = show_freeing(freeing(&graph, &reachable(&graph), owner, &looking, &given), owner);
+    let query = freeing_reg_query(owner, &views, "-", &reg_graph_wire(&graph, &successors));
+    cases.cases.push((query, expected, interp_src.into()));
+    Ok(())
+}
+
+fn user_contracts_cases(cases: &mut FrontEndCases) -> Result<(), Failure> {
+    for (query, expected) in [
+        ("UC EVAL 0=10,1=2 | OP gt OP add V 0 V 1 I 10", "bool 1"),
+        ("UC EVAL 0=3,1=3 | OP eq V 0 V 1", "bool 1"),
+        ("UC EVAL 0=3,1=4 | OP ne V 0 V 1", "bool 1"),
+        ("UC EVAL 0=5 | LET 0 I 9 OP eq V 0 I 9", "bool 1"),
+        ("UC EVAL - | IF B 0 I 1 I 2", "int 2"),
+        ("UC EVAL 0=0 | OP and OP ne V 0 I 0 OP gt V 0 I 1", "bool 0"),
+        ("UC SAFEDIV 0", "bool 0"),
+        ("UC SAFEDIV 5", "bool 1"),
+        ("UC SAFEDIV -3", "bool 1"),
+    ] {
+        cases.cases.push((query.into(), expected.into(), "UserContracts eval".into()));
+    }
+    let show_opt_i64 = |v: Option<i64>| match v {
+        Some(n) => format!("int {n}"),
+        None => "none".into(),
+    };
+    for (a, b) in [
+        (7i64, 2i64),
+        (-7, 2),
+        (7, -2),
+        (-7, -2),
+        (i64::MAX, 1),
+        (i64::MIN, -1),
+        (i64::MIN, 1),
+        (10, 0),
+    ] {
+        cases.cases.push((
+            format!("UC EVAL - | OP add64 I {a} I {b}"),
+            show_opt_i64(a.checked_add(b)),
+            "i64 checked_add".into(),
+        ));
+        cases.cases.push((
+            format!("UC EVAL - | OP sub64 I {a} I {b}"),
+            show_opt_i64(a.checked_sub(b)),
+            "i64 checked_sub".into(),
+        ));
+        cases.cases.push((
+            format!("UC EVAL - | OP mul64 I {a} I {b}"),
+            show_opt_i64(a.checked_mul(b)),
+            "i64 checked_mul".into(),
+        ));
+        cases.cases.push((
+            format!("UC EVAL - | OP tdiv64 I {a} I {b}"),
+            show_opt_i64(a.checked_div(b)),
+            "i64 checked_div".into(),
+        ));
+        let rem = if b == 0 { None } else { Some(a.wrapping_rem(b)) };
+        cases.cases.push((
+            format!("UC EVAL - | OP tmod64 I {a} I {b}"),
+            show_opt_i64(rem),
+            "i64 tmod".into(),
+        ));
+    }
+    for a in [0i64, 5, -5, i64::MAX, i64::MIN] {
+        cases.cases.push((
+            format!("UC EVAL - | NEG64 I {a}"),
+            show_opt_i64(a.checked_neg()),
+            "i64 checked_neg".into(),
+        ));
+    }
+    for n in [8i64, 6, 7, 3, -4, -3, i64::MIN] {
+        cases.cases.push((
+            format!("UC EVEN {n}"),
+            format!("bool {}", u8::from(n % 2 == 0)),
+            "evenReq".into(),
+        ));
+    }
+    Ok(())
+}
+
+fn machine_layout_cases(cases: &mut FrontEndCases) -> Result<(), Failure> {
+    let src = "
+        struct Inner { flag as bool; n as i16; d as decimal; }
+        struct Pair { a as i64; b as i8; c as f64; }
+        struct Nested { p as Pair; inner as Inner; opt as ~Inner; ptr as List<int>; }
+        main() {}
+    ";
+    let file = SourceFile::new(0, "<machine layout>", src);
+    let mut sink = Sink::new();
+    let program = fortis_parser::parse(Lexer::new(&file, &mut sink).tokenize(), &mut sink);
+    if sink.has_errors() {
+        return Err(fortis_diagnostics::render_files(&[file], sink.diagnostics()).into());
+    }
+    let layout = Layout::new(&program);
+    let shapes = "R/bool,i16,dec/0,0,0;R/i64,i8,f64/0,0,0;R/rec:1,rec:0,opt(rec:0),handle/0,0,0,0";
+    for (fortis_ty, ml_kind) in [
+        ("bool", "bool"),
+        ("i8", "i8"),
+        ("u16", "u16"),
+        ("i32", "i32"),
+        ("int", "i64"),
+        ("i128", "i128"),
+        ("f32", "f32"),
+        ("f64", "f64"),
+        ("decimal", "dec"),
+        ("List<int>", "handle"),
+        ("~bool", "opt(bool)"),
+        ("~decimal", "opt(dec)"),
+        ("~(~int)", "opt(opt(i64))"),
+        ("Inner", "rec:0"),
+        ("Pair", "rec:1"),
+        ("Nested", "rec:2"),
+        ("~Inner", "opt(rec:0)"),
+    ] {
+        let ty = layout.resolve(fortis_ty).ok_or_else(|| format!("missing {fortis_ty}"))?;
+        let Size::Fixed(total) = layout.size_of(&ty) else {
+            return Err(format!("expected fixed size for {fortis_ty}").into());
+        };
+        cases.cases.push((
+            format!("ML SIZE {shapes} {ml_kind}"),
+            total.to_string(),
+            format!("Layout vs MachineLayout size {fortis_ty}"),
+        ));
+    }
+    for (name, id) in [("Inner", 0usize), ("Pair", 1), ("Nested", 2)] {
+        let ty = layout.resolve(name).ok_or_else(|| format!("missing {name}"))?;
+        let Size::Fixed(total) = layout.size_of(&ty) else {
+            return Err(format!("expected fixed size for {name}").into());
+        };
+        let offsets = layout.offsets(&ty).ok_or_else(|| format!("missing offsets for {name}"))?;
+        let off_vals: Vec<u64> = offsets.into_iter().map(|p| p.at).collect();
+        cases.cases.push((
+            format!("ML RECORD {shapes} {id}"),
+            format!("{total} {}", csv(off_vals)),
+            format!("Layout vs MachineLayout record {name}"),
+        ));
+    }
+    Ok(())
+}
+
+fn match_result(program: &Program, errors: &[&Diagnostic]) -> Result<String, Failure> {
+    let exhaustive = !errors.iter().any(|d| d.code == codes::E7001);
+    let mut arm_spans: Vec<Span> = Vec::new();
+    for f in &program.functions {
+        if f.name == "probe" {
+            for stmt in &f.body.statements {
+                let expr = match stmt {
+                    Stmt::Return(r) => r.value.as_ref(),
+                    Stmt::Expr(e) => Some(e),
+                    _ => None,
+                };
+                if let Some(expr) = expr
+                    && let ExprKind::Match(m) = &expr.kind
+                {
+                    arm_spans = m.arms.iter().map(|a| a.span).collect();
+                }
+            }
+        }
+    }
+    let first_dead = errors
+        .iter()
+        .filter(|d| d.code == codes::E7002)
+        .filter_map(|d| d.span().and_then(|sp| arm_spans.iter().position(|a| *a == sp)))
+        .min();
+    let dead_str = first_dead.map_or_else(|| "-".into(), |i| i.to_string());
+    Ok(format!("{} {dead_str}", digit(exhaustive)))
+}
+
+fn match_cases(cases: &mut FrontEndCases) -> Result<(), Failure> {
+    let match_codes = &[codes::E7001, codes::E7002];
+
+    for (arms_wire, arms_src) in [
+        ("true false", "true => 1, false => 2"),
+        ("true", "true => 1"),
+        ("false", "false => 2"),
+        ("_", "_ => 0"),
+        ("true true false", "true => 1, true => 2, false => 3"),
+        ("_ true", "_ => 0, true => 1"),
+    ] {
+        let src = format!("probe(b as bool) as int {{ return match b {{ {arms_src} }}; }} main() {{}}");
+        cases.snippet(format!("MC CHECK bool {arms_wire}"), &src, match_codes, match_result)?;
+    }
+
+    let prelude = "
+        struct Pair { x as bool; y as int; }
+        enum Inner { X, Y }
+        enum BoolE { A(b as bool), B }
+        enum RecE { A(p as Pair), B }
+        enum MultiE { A(a as bool, b as bool), B }
+        enum WrapE { W(i as Inner), Empty }
+    ";
+    for (ty_lang, ty_wire, arms_wire, arms_src) in [
+        ("BoolE", "enum(bool;-)", "v:0(true) v:0(false) v:1",
+            "BoolE::A(true) => 1, BoolE::A(false) => 2, BoolE::B => 3"),
+        ("BoolE", "enum(bool;-)", "v:0(true) v:1",
+            "BoolE::A(true) => 1, BoolE::B => 3"),
+        ("BoolE", "enum(bool;-)", "v:0(true) v:0(true) v:0(false) v:1",
+            "BoolE::A(true) => 1, BoolE::A(true) => 2, BoolE::A(false) => 3, BoolE::B => 4"),
+        ("BoolE", "enum(bool;-)", "v:0(_) v:0(true) v:1",
+            "BoolE::A(_) => 1, BoolE::A(true) => 2, BoolE::B => 3"),
+        ("BoolE", "enum(bool;-)", "v:0(_) v:1 v:1",
+            "BoolE::A(_) => 1, BoolE::B => 2, BoolE::B => 3"),
+        ("RecE", "enum(rec(bool,inf);-)", "v:0(rec(_,_)) v:1",
+            "RecE::A(Pair { x, y }) => 1, RecE::B => 2"),
+        ("RecE", "enum(rec(bool,inf);-)", "v:0(rec(true,_)) v:0(rec(false,_)) v:1",
+            "RecE::A(Pair { x = true, y = _ }) => 1, RecE::A(Pair { x = false, y = _ }) => 2, RecE::B => 3"),
+        ("RecE", "enum(rec(bool,inf);-)", "v:0(rec(true,_)) v:1",
+            "RecE::A(Pair { x = true, y = _ }) => 1, RecE::B => 2"),
+        ("MultiE", "enum(bool,bool;-)", "v:0(true,true) v:0(true,false) v:0(false,_) v:1",
+            "MultiE::A(true, true) => 1, MultiE::A(true, false) => 2, MultiE::A(false, _) => 3, MultiE::B => 4"),
+        ("MultiE", "enum(bool,bool;-)", "v:0(true,true) v:0(false,_) v:1",
+            "MultiE::A(true, true) => 1, MultiE::A(false, _) => 3, MultiE::B => 4"),
+        ("WrapE", "enum(enum(-;-);-)", "v:0(v:0) v:0(v:1) v:1",
+            "WrapE::W(Inner::X) => 1, WrapE::W(Inner::Y) => 2, WrapE::Empty => 3"),
+        ("WrapE", "enum(enum(-;-);-)", "v:0(v:0) v:1",
+            "WrapE::W(Inner::X) => 1, WrapE::Empty => 3"),
+    ] {
+        let src = format!(
+            "{prelude}\nprobe(e as {ty_lang}) as int {{ return match e {{ {arms_src} }}; }} main() {{}}"
+        );
+        cases.snippet(format!("MC CHECK {ty_wire} {arms_wire}"), &src, match_codes, match_result)?;
+    }
+
+    let consts = "const MAX as int = 10;\nconst OTHER as int = 20;\n";
+    for (arms_wire, arms_src) in [
+        ("c:0 _", "MAX => 1, _ => 0"),
+        ("c:0 c:0 _", "MAX => 1, MAX => 2, _ => 0"),
+        ("c:0 c:1 _", "MAX => 1, OTHER => 2, _ => 0"),
+        ("i:1 i:1 _", "1 => 1, 1 => 2, _ => 0"),
+        ("i:-5 i:-5 _", "-5 => 1, -5 => 2, _ => 0"),
+        ("r:0..5 r:0..5 _", "0..5 => 1, 0..5 => 2, _ => 0"),
+        ("r:0..5 _", "0..5 => 1, _ => 0"),
+        ("r:0..5", "0..5 => 1"),
+        ("c:0", "MAX => 1"),
+    ] {
+        let src = format!(
+            "{consts}probe(n as int) as int {{ return match n {{ {arms_src} }}; }} main() {{}}"
+        );
+        cases.snippet(format!("MC CHECK inf {arms_wire}"), &src, match_codes, match_result)?;
+    }
+    Ok(())
+}
+
+fn unique_checker_codes(_: &Program, errors: &[&Diagnostic]) -> Result<String, Failure> {
+    let mut codes: Vec<_> = errors.iter().map(|d| d.code.to_string()).collect();
+    codes.sort_unstable();
+    codes.dedup();
+    Ok(csv(codes))
+}
+
+fn cells_cases(cases: &mut FrontEndCases) -> Result<(), Failure> {
+    let cell_codes = &[
+        codes::E4012, codes::E5005, codes::E5010, codes::E5013, codes::E5015,
+        codes::E5018, codes::E5019, codes::E6001, codes::E6003, codes::E6006,
+        codes::E6007, codes::E6009, codes::E6010, codes::E6012, codes::E6013,
+    ];
+
+    let base_cell = "cell Worker {
+        n as mut int = 0;
+        hit(x as int) mut { state.n = state.n + x; }
+        get() as int { return state.n; }
+    }";
+    for (query, src) in [
+        (
+            "CELL BOUNDARY local plain",
+            format!("{base_cell}\nmain() {{ c as Cell<Worker> = create Worker(); c.post().hit(1); }}"),
+        ),
+        (
+            "CELL BOUNDARY move plain",
+            format!("{base_cell}\nmain() {{ c as Cell<Worker> = create Worker(); d as Cell<Worker> = c; d.post().hit(1); }}"),
+        ),
+        (
+            "CELL BOUNDARY escape plain",
+            format!("{base_cell}\nmain() {{ c as Cell<Worker> = create Worker(); xs as List<Cell<Worker>> = [c]; print(xs.len()); }}"),
+        ),
+        (
+            "CELL BOUNDARY ref plain",
+            format!("{base_cell}\nmain() {{ c as Cell<Worker> = create Worker(); r as Ref<Cell<Worker>> = c.ref(); print(0); }}"),
+        ),
+        (
+            "CELL BOUNDARY field plain",
+            format!("{base_cell}\nmain() {{ c as Cell<Worker> = create Worker(); print(c.n); }}"),
+        ),
+        (
+            "CELL BOUNDARY local addr",
+            "cell Peer { ping() {} }
+             cell Worker { relay(a as Addr<Peer>) { a.post().ping(); } }
+             main() { p as Cell<Peer> = create Peer(); w as Cell<Worker> = create Worker(); w.post().relay(&p); }".into(),
+        ),
+        (
+            "CELL BOUNDARY local nocap",
+            "cell Worker { run(f as (int) as int (no_capture)) { print(f(1)); } }
+             main() { w as Cell<Worker> = create Worker(); w.post().run((x as int) as int { x + 1 }); }".into(),
+        ),
+        (
+            "CELL BOUNDARY local ref",
+            "cell Worker { bad(r as Ref<int>) {} } main() {}".into(),
+        ),
+        (
+            "CELL BOUNDARY local view",
+            "cell Worker { bad(v as Span<int>) {} } main() {}".into(),
+        ),
+        (
+            "CELL BOUNDARY local cap",
+            "cell Worker { bad(f as (int) as int) {} } main() {}".into(),
+        ),
+        (
+            "CELL BOUNDARY local movedfield",
+            "cell Worker { xs as List<int> = [1]; take() as List<int> { return state.xs; } } main() {}".into(),
+        ),
+    ] {
+        cases.snippet(query.into(), &src, cell_codes, unique_checker_codes)?;
+    }
+
+    for (query, src) in [
+        (
+            "CELL MESSAGE owner post void 0 1 1 0 0",
+            format!("{base_cell}\nrun_ok() (conc, panic, wait, alloc) {{ c as Cell<Worker> = create Worker(); c.post().hit(1); }} main() {{}}"),
+        ),
+        (
+            "CELL MESSAGE addr post void 0 1 1 0 0",
+            format!("{base_cell}\nrun_ok(a as Addr<Worker>) (conc, panic) {{ a.post().hit(1); }} main() {{}}"),
+        ),
+        (
+            "CELL MESSAGE addr post void 0 0 0 0 0",
+            format!("{base_cell}\nrun_bad(a as Addr<Worker>) () {{ a.post().hit(1); }} main() {{}}"),
+        ),
+        (
+            "CELL MESSAGE addr post void 0 0 0 0 0",
+            format!("{base_cell}\nrun_bad(a as Addr<Worker>) () {{ match true {{ true => {{ a.post().hit(1); }}, false => {{}} }}; }} main() {{}}"),
+        ),
+        (
+            "CELL MESSAGE owner drain void 0 1 1 1 0",
+            format!("{base_cell}\nrun_ok() (conc, panic, wait, alloc) {{ c as Cell<Worker> = create Worker(); c.drain(); }} main() {{}}"),
+        ),
+        (
+            "CELL MESSAGE addr drain void 0 1 1 1 0",
+            format!("{base_cell}\nrun_bad(a as Addr<Worker>) (conc, panic, wait) {{ a.drain(); }} main() {{}}"),
+        ),
+        (
+            "CELL MESSAGE addr ask answer 0 1 1 1 1",
+            format!("{base_cell}\nrun_ok(a as Addr<Worker>) as int (conc, panic, wait, alloc) {{ return a.ask().get(); }} main() {{}}"),
+        ),
+        (
+            "CELL MESSAGE addr ask answer 0 1 1 0 1",
+            format!("{base_cell}\nrun_bad(a as Addr<Worker>) as int (conc, panic, alloc) {{ return a.ask().get(); }} main() {{}}"),
+        ),
+        (
+            "CELL MESSAGE addr ask answer 0 1 1 1 0",
+            format!("{base_cell}\nrun_bad(a as Addr<Worker>) as int (conc, panic, wait) {{ return a.ask().get(); }} main() {{}}"),
+        ),
+        (
+            "CELL MESSAGE addr ask void 0 1 1 1 1",
+            format!("{base_cell}\nrun_bad(a as Addr<Worker>) as int (conc, panic, wait, alloc) {{ return a.ask().hit(1); }} main() {{}}"),
+        ),
+        (
+            "CELL MESSAGE addr post answer 0 1 1 0 0",
+            format!("{base_cell}\nrun_bad(a as Addr<Worker>) (conc, panic) {{ a.post().get(); }} main() {{}}"),
+        ),
+        (
+            "CELL MESSAGE addr post missing 0 1 1 0 0",
+            format!("{base_cell}\nrun_bad(a as Addr<Worker>) (conc, panic) {{ a.post().nope(); }} main() {{}}"),
+        ),
+        (
+            "CELL MESSAGE addr emit void 0 1 1 0 0",
+            format!("{base_cell}\nrun_bad(a as Addr<Worker>) (conc, panic) {{ emit a.hit(1); }} main() {{}}"),
+        ),
+    ] {
+        cases.snippet(query.into(), &src, cell_codes, unique_checker_codes)?;
+    }
+
+    let log_cell = "cell Log {
+        n as mut int = 0;
+        hit() mut { state.n = state.n + 1; }
+        say() { print(\"ok\"); }
+    }";
+    for (query, src) in [
+        (
+            "CELL ATOMIC 0 0 0 0 0 0 0",
+            "struct S { n as int = 0; atomic bad() {} } main() {}".into(),
+        ),
+        (
+            "CELL ATOMIC 1 1 0 0 0 0 0",
+            format!("{base_cell}\ncell Caller {{ atomic t(a as Addr<Worker>) as ~int {{ return a.ask().get(); }} }} main() {{}}"),
+        ),
+        (
+            "CELL ATOMIC 1 0 1 0 0 0 0",
+            format!("{log_cell}\ncell Caller {{ atomic t(a as Addr<Log>) as ~int {{ a.post().hit(); return 1; }} }} main() {{}}"),
+        ),
+        (
+            "CELL ATOMIC 1 0 1 0 0 0 0",
+            format!("{log_cell}\ncell Caller {{ atomic t(a as Addr<Log>) as ~int {{ match true {{ true => {{ a.post().hit(); }}, false => {{}} }}; return 1; }} }} main() {{}}"),
+        ),
+        (
+            "CELL ATOMIC 1 0 0 0 0 0 1",
+            format!("{log_cell}\ncell Caller {{ atomic t(a as Addr<Log>) as ~int {{ emit a.say(); return 1; }} }} main() {{}}"),
+        ),
+        (
+            "CELL ATOMIC 1 0 0 0 0 0 1",
+            format!("{log_cell}\ncell Caller {{ atomic t(a as Addr<Log>) as ~int {{ match true {{ true => {{ emit a.say(); }}, false => {{}} }}; return 1; }} }} main() {{}}"),
+        ),
+        (
+            "CELL ATOMIC 1 0 0 0 1 0 0",
+            "cell Caller { atomic t() as ~int { print(1); return 1; } } main() {}".into(),
+        ),
+    ] {
+        cases.snippet(query.into(), &src, cell_codes, unique_checker_codes)?;
+    }
+    Ok(())
+}
+
+fn const_spec_cases(cases: &mut FrontEndCases) -> Result<(), Failure> {
+    let requires = "ok() as ~int (pure) { return 1; }\n\
+                    f() as ~int (pure, requires(LIMIT > 0)) { return 1; }";
+    let requires_const = "const ANSWER as ~int = match true { true => ok(), false => f() };";
+    let method = "struct Box {
+                      value as int;
+                      get() as int (pure) { if false { return LIMIT; } return state.value; }
+                  }
+                  read(box as Box) as int (pure) { return box.get(); }";
+    let method_const = "const ANSWER as int = read(Box { value = 1 });";
+    let limit = "const LIMIT as int = 7;";
+    for (model, source) in [
+        ("1 0 0 0", "const BASE as int = 3; const ANSWER as int = BASE; main() {}".into()),
+        ("0 1 0 0", "const ANSWER as int = BASE; const BASE as int = 3; main() {}".into()),
+        ("0 0 0 0", "const ANSWER as int = ANSWER; main() {}".into()),
+        ("0 - 1 0", "read() as int { return 1; } const ANSWER as int = read(); main() {}".into()),
+        ("1 0 0 0", format!("{requires}\n{limit}\n{requires_const}\nmain() {{}}")),
+        ("0 1 0 0", format!("{requires}\n{requires_const}\n{limit}\nmain() {{}}")),
+        ("1 0 0 0", format!("{method}\n{limit}\n{method_const}\nmain() {{}}")),
+        ("0 1 0 0", format!("{method}\n{method_const}\n{limit}\nmain() {{}}")),
+    ] {
+        cases.snippet(format!("CS CONST {model}"), &source, &[codes::E9007, codes::E9008], checker_codes)?;
+    }
+
+    for field_default in [false, true] {
+        for (prior, next) in [(254, 254), (255, 255), (256, 256), (256, 0)] {
+            let mut source = String::new();
+            for index in 0..prior.max(next + 1) {
+                writeln!(source, "value{index}<T>(x as T) as int {{ return 1; }}")?;
+            }
+            if field_default {
+                writeln!(source, "struct Box {{ value as int = value{next}(1); }}")?;
+            }
+            writeln!(source, "main() {{")?;
+            for index in 0..prior {
+                writeln!(source, "    print(value{index}(1));")?;
+            }
+            if !field_default {
+                writeln!(source, "    print(value{next}(1));")?;
+            }
+            writeln!(source, "}}")?;
+            cases.snippet(format!("CS STEP {prior} {prior} {next}"), &source, &[codes::E4043], checker_codes)?;
+        }
+    }
+
+    for (vis, modifier) in [("private", "private "), ("unspecified", ""), ("public", "public ")] {
+        let decl = format!(
+            "public struct Box {{ {modifier}value as int = 9; }}\n\
+             public fresh() as Box {{ return Box {{}}; }}"
+        );
+        let main = "main() { print(fresh().value); }";
+        let scenario = "scenario client { assert fresh().value == 9; }";
+        let entry_scenario = format!("{decl}\n{scenario}\nmain() {{}}");
+        let imported_scenario = format!("{decl}\n{scenario}");
+        let same = format!("{decl}\n{main}");
+        for (site, entry, module) in [
+            ("same", same.as_str(), None),
+            ("entry-scenario", entry_scenario.as_str(), None),
+            ("imported-scenario", "main() {}", Some(imported_scenario.as_str())),
+            ("external", main, Some(decl.as_str())),
+        ] {
+            cases.snippet_with_module(
+                format!("CS VIS field {vis} {site}"), entry, module, &[codes::E8003], checker_codes,
+            )?;
+        }
+        let capture = format!("{modifier}const SECRET as int = 9;
+            scenario client {{
+                f as () as int = capture(SECRET) () as int {{ SECRET }};
+                assert f() == 9;
+            }}
+            main() {{}}");
+        cases.snippet(
+            format!("CS VIS name {vis} entry-scenario"), &capture, &[codes::E8003],
+            |program, errors| {
+                let start = capture.find("capture(SECRET)").unwrap() + "capture(".len();
+                if errors.iter().any(|d| d.span() != Some(Span::new(0, start as u32, (start + "SECRET".len()) as u32))) {
+                    return Err("visibility diagnostic should point to the capture".into());
+                }
+                checker_codes(program, errors)
+            },
+        )?;
+    }
+    Ok(())
+}
+
+fn synthetic(lean: Option<LeanCommand<'_>>) -> Result<(), Failure> {
+    let scope = [("E0".into(), param(0)), ("E1".into(), param(1))];
+    let bits = mask_bits(&scope);
+    for (index, bit) in bits.iter().enumerate() {
+        assert_eq!(encode_mask(*bit, &bits), 1 << index);
+    }
+    let contract = |query: &str| contract_reply(query, &scope, &bits);
+    assert_eq!(contract("C BOUND 0 -"), "2097151 - 0");
+    assert_eq!(contract("C BOUND 1 -"), "1048576 - 0");
+    assert_eq!(contract("C SUBST 1 E0,E1 1:0:-:1"), "0 0 1");
+    assert_eq!(
+        graph_reply("G RUN 4 -,0 | 0:1,2:O | 1:3:S0 | 0:3:- | 0:-:L0"),
+        "IN 0;-;0;0 | OUT 0;0;0;- | LAST 0@3:0 | EDGE 0->1:0 | LEAVES 0:1->0",
+    );
+    assert_eq!(freeing_reply("F RUN 99 - | 1 - | 0:-:S0,L0"), "E");
+    assert_eq!(freeing_reply("F RUN 0 - | 1 - | 0:-:L0,S0"), "A0:0,A0:1");
+    assert_eq!(freeing_reply("F RUN 0 - | 1 - | 0:-:S0,L0,S0,L0"), "A0:1,A0:3");
+    assert_eq!(freeing_reply("F RUN 0 0:1 | 1 - | 0:-:S0,L0,S0,L0"), "A0:3");
+    assert_eq!(freeing_reply("F RUN 0 0:1 | 1 - | 0:-:S0,L0"), "-");
+    assert_eq!(freeing_reply("F RUN 0 0:0 | 1 - | 0:-:S0,S0"), "A0:1");
+    assert_eq!(freeing_reply("F RUN 0 - | 3 - | 0:1:S0 | 0:1,2:L0 | 0:-:-"), "O1->2");
+    assert_eq!(freeing_reply("F RUN 0 1:0 | 3 - | 0:1:S0 | 0:1,2:L0 | 0:-:-"), "-");
+    assert_eq!(decimal_reply("D OP add 10 2 20 2"), "SOME 30 2");
+    assert_eq!(decimal_reply("D OP div -1 20 20000000000000000000000000000 20"), "SOME -1 28");
+    assert_eq!(decimal_reply("D EQ 10 2 1 1"), "1");
+    assert_eq!(decimal_reply("D CMP 1000 2 300 2"), "GT");
+    assert_eq!(trap_reply("T FROM_CODE 1013"), "NONE");
+    assert_eq!(trap_reply("T CAUSE 1015 0 7"), "NONE");
+    assert_eq!(trap_reply("T CAUSE 1004 4294967295 65535,7,99"), "SOME 1004 4294967295 7 R1004");
+    assert_eq!(layout_reply("L TAG 256"), "1");
+    assert_eq!(layout_reply("L TAG 257"), "2");
+    assert_eq!(layout_reply("L OPT 1"), "9");
+    assert_eq!(layout_reply("L OPT 20"), "21");
+    assert_eq!(layout_reply("L OPT D"), "D");
+    assert_eq!(layout_reply("L OFFSETS 8,D,8"), "0,8,-");
+
+    let contracts = contract_cases();
+    let graphs = graph_cases();
+    let freeings = freeing_cases(&graphs);
+    let freeing_count = freeings.len();
+    let decimals = decimal_cases();
+    let traps = trap_cases();
+    let layouts = layout_cases();
+    let (contract_count, graph_count) = (contracts.len(), graphs.len());
+    let (decimal_count, trap_count, layout_count) = (decimals.len(), traps.len(), layouts.len());
+    let cases: Vec<_> = contracts.into_iter().map(|query| {
+        let answer = contract(&query);
+        (query, answer)
+    }).chain(graphs.into_iter().map(|query| {
+        let answer = graph_reply(&query);
+        (query, answer)
+    })).chain(freeings.into_iter().map(|query| {
+        let answer = freeing_reply(&query);
+        (query, answer)
+    })).chain(decimals.into_iter().map(|query| {
+        let answer = decimal_reply(&query);
+        (query, answer)
+    })).chain(traps.into_iter().map(|query| {
+        let answer = trap_reply(&query);
+        (query, answer)
+    })).chain(layouts.into_iter().map(|query| {
+        let answer = layout_reply(&query);
+        (query, answer)
+    })).collect();
+    let mut front_end = FrontEndCases::default();
+    let mut counts = [0; 13];
+    for (count, generate) in counts.iter_mut().zip([
+        capability_cases, moves_cases, lost_cost_cases, arena_cases, const_spec_cases,
+        layout_rec_cases, write_proof_cases, freeing_views_cases,
+        freeing_reg_cases, user_contracts_cases, machine_layout_cases, match_cases,
+        cells_cases,
+    ]) {
+        let before = front_end.cases.len();
+        generate(&mut front_end)?;
+        *count = front_end.cases.len() - before;
+    }
+    if let Some(lean) = lean {
+        with_lean(lean, |reply| {
+            for (i, (query, expected)) in cases.iter().enumerate() {
+                let actual = reply(query).map_err(|err| format!("case {}: {query}: {err}", i + 1))?;
+                let expected = format!("{expected}\n");
+                if actual != expected {
+                    return Err(format!("case {}: {query}\nexpected {expected:?}\nreceived {actual:?}", i + 1).into());
+                }
+            }
+            let mut mismatches = 0;
+            for (query, expected, context) in &front_end.cases {
+                let actual = reply(query).map_err(|err| format!("{query}: {err}"))?;
+                let expected = format!("{expected}\n");
+                if actual != expected {
+                    mismatches += 1;
+                    eprintln!("{query}\nRust {expected:?}\nLean {actual:?}\n{context}");
+                }
+            }
+            if mismatches > 0 {
+                return Err(format!("{mismatches} mismatches in the extended protocol").into());
+            }
+            Ok(())
+        })?;
+    }
+    println!(
+        "ok: {contract_count} contract cases, {graph_count} graph cases, {freeing_count} freeing cases, \
+         {decimal_count} decimal cases, {trap_count} trap cases, \
+         {layout_count} layout cases ({} total)",
+        cases.len(),
+    );
+    println!("CAP={} M={} LC={} A={} CS={} LR={} WP={} FV={} FR={} UC={} ML={} MC={} CELL={} ({} extended cases, {} total)",
+        counts[0], counts[1], counts[2], counts[3], counts[4], counts[5], counts[6], counts[7],
+        counts[8], counts[9], counts[10], counts[11], counts[12],
+        front_end.cases.len(), cases.len() + front_end.cases.len());
+    Ok(())
+}
+
+#[derive(Default)]
+struct Counts {
+    files: usize,
+    valid: usize,
+    skipped_invalid: usize,
+    bodies: usize,
+    functions: usize,
+    functions_well_formed: usize,
+    graphs_well_formed: usize,
+    graphs_partial: usize,
+    bodies_untranslated: usize,
+    bindings_outside_fragment: usize,
+    contracts_outside_fragment: usize,
+    layouts_outside_fragment: usize,
+    queries: [usize; 12],
+    requests: [usize; 12],
+    matches: usize,
+    mismatches: usize,
+}
+
+type Reply<'a> = dyn FnMut(&str) -> Result<String, Failure> + 'a;
+
+struct Verification<'a> {
+    reply: &'a mut Reply<'a>,
+    counts: Counts,
+    cached: BTreeMap<String, String>,
+    has_lean: bool,
+}
+
+impl Verification<'_> {
+    fn compare(&mut self, at: &str, query: &str, expected: String) -> Result<(), Failure> {
+        let category = match query.split_ascii_whitespace().nth(1) {
+            Some("RUN") if query.starts_with("G ") => 0,
+            Some("RUN") if query.starts_with("FV ") => 10,
+            Some("RUN") if query.starts_with("FR ") => 11,
+            Some("RUN") => 1,
+            Some("BOUND") => 2,
+            Some("PERMITS") => 3,
+            Some("ACCEPTS") => 4,
+            Some("TAG") => 5,
+            Some("OPT") => 6,
+            Some("OFFSETS") if query.starts_with("LR ") => 9,
+            Some("OFFSETS") => 7,
+            Some("MEAS") => 8,
+            _ => unreachable!(),
+        };
+        let receive = |reply: &mut Reply<'_>| {
+            reply(query).map_err(|err| -> Failure { format!("{at}: {query}: {err}").into() })
+        };
+        let fresh;
+        let actual = if category < 2 || category >= 10 {
+            self.counts.requests[category] += 1;
+            fresh = receive(self.reply)?;
+            &fresh
+        } else {
+            match self.cached.entry(query.to_owned()) {
+                std::collections::btree_map::Entry::Occupied(entry) => entry.into_mut(),
+                std::collections::btree_map::Entry::Vacant(entry) => {
+                    self.counts.requests[category] += 1;
+                    entry.insert(receive(self.reply)?)
+                }
+            }
+        };
+        self.counts.queries[category] += 1;
+        let expected = format!("{expected}\n");
+        if actual == &expected {
+            self.counts.matches += 1;
+        } else {
+            self.counts.mismatches += 1;
+            eprintln!(
+                "{at}: differential mismatch\nquery {query}\nRust {expected:?}\nmodel {actual:?}"
+            );
+        }
+        Ok(())
+    }
+
+    fn contract(
+        &mut self,
+        at: &str,
+        effects: Option<&[(String, Span)]>,
+        scope: &EffectScope,
+    ) -> Result<(), Failure> {
+        let Some(effects) = effects else {
+            return Ok(());
+        };
+        let spec = ContractSpec::from_effects(Some(effects), scope);
+        let words = csv(effects.iter().map(|(word, _)| word));
+        let scope = csv(scope.iter().map(|(name, id)| format!("{name}={}", show_param(id))));
+        let words = format!("{words}|{scope}");
+        let bits = mask_bits(&[]);
+        self.compare(at, &format!("C BOUND 1 {words}"), boundary(&spec, &bits))?;
+        self.compare(
+            at,
+            &format!("C ACCEPTS 1 {words} 1 {words}"),
+            u8::from(spec.accepts(&spec)).to_string(),
+        )?;
+        for effect in OBSERVABLE.into_iter().chain([WRITE]) {
+            self.compare(
+                at,
+                &format!("C PERMITS 1 {words} {effect}"),
+                u8::from(spec.permits(effect)).to_string(),
+            )?;
+        }
+        Ok(())
+    }
+
+    fn graph(
+        &mut self,
+        at: &str,
+        graph: &Graph,
+        mut parameters: BTreeSet<BindingId>,
+    ) -> Result<(), Failure> {
+        let successors = well_formed(graph).map_err(|err| format!("{at}: WellFormed: {err}"))?;
+        self.counts.graphs_well_formed += 1;
+        self.counts.functions_well_formed += usize::from(graph.kind == "function");
+        let bindings: BTreeSet<_> = graph
+            .blocks
+            .iter()
+            .flat_map(|block| &block.instrs)
+            .filter_map(|instr| binding_touch(instr).map(|(_, binding)| binding))
+            .collect();
+        parameters.extend(&bindings);
+        if !graph_in_fragment(graph, &successors) {
+            self.counts.graphs_partial += 1;
+            self.counts.bindings_outside_fragment += parameters.len();
+            return Ok(());
+        }
+
+        let reach = reachable(graph);
+        let body = graph_wire(graph, &successors, None);
+        self.compare(
+            at,
+            &format!("G RUN {body}"),
+            show_graph(graph, &reach, &bindings),
+        )?;
+
+        let mut given = returned_reads(graph);
+        given.extend(placeholders(graph));
+        let points = csv(given
+            .iter()
+            .map(|(block, index)| format!("{}:{index}", block.0)));
+        let (erased, _) = parse_graph(&body);
+        let erased_reach = reachable(&erased);
+        let looking = BTreeSet::new();
+        let mut reg_body = None;
+        let mut partial = false;
+        for owner in parameters {
+            let views = views_of(graph, owner, &looking, &given);
+            let actual = freeing(graph, &reach, owner, &looking, &given);
+            let query = if actual != erased_freeing(&erased, &erased_reach, owner, &views, &given) {
+                if !self.has_lean {
+                    self.counts.bindings_outside_fragment += 1;
+                    partial = true;
+                    continue;
+                }
+                let reg_body = reg_body.get_or_insert_with(|| reg_graph_wire(graph, &successors));
+                freeing_reg_query(owner, &views, &points, reg_body)
+            } else if views.is_empty() {
+                let owner_body = graph_wire(graph, &successors, Some(owner));
+                format!("F RUN {} {points} | {owner_body}", owner.0)
+            } else {
+                freeing_views_query(owner, &views, &points, &body)
+            };
+            self.compare(
+                &format!("{at}, binding {}", owner.0),
+                &query,
+                show_freeing(actual, owner),
+            )?;
+        }
+        self.counts.graphs_partial += usize::from(partial);
+        Ok(())
+    }
+}
+
+fn binding_touch(instr: &Instr) -> Option<(char, BindingId)> {
+    match instr {
+        Instr::Set {
+            op: Op::Load { binding, .. },
+            ..
+        } => Some(('L', *binding)),
+        Instr::Store { binding, .. } => Some(('S', *binding)),
+        Instr::Set { .. } => None,
+    }
+}
+
+fn freeing_registers(instr: &Instr) -> (Option<Reg>, Vec<Reg>, Vec<Reg>) {
+    use fortis_tree::UnOp::{Addr, AddrMut, Deref};
+    match instr {
+        Instr::Set { dest, op, .. } => {
+            let views = match op {
+                Op::Field { base, .. } | Op::Index { base, .. } | Op::Inside(base) => vec![*base],
+                Op::Unary { op: Addr | AddrMut | Deref, value } => vec![*value],
+                Op::MethodCall { base, name, args }
+                    if matches!(name.as_str(), "or" | "or_stop" | "when" | "get" | "first" | "last" | "at") =>
+                {
+                    let mut views = vec![*base];
+                    if name == "or" {
+                        views.extend(args);
+                    }
+                    views
+                }
+                _ => Vec::new(),
+            };
+            (Some(*dest), op.operands(), views)
+        }
+        Instr::Store { value, .. } => (None, vec![*value], Vec::new()),
+    }
+}
+
+fn reg_graph_wire(graph: &Graph, successors: &[Vec<BlockId>]) -> String {
+    let regions = csv(graph.regions.iter().map(|parent| {
+        parent.map_or_else(|| "-".into(), |id| id.0.to_string())
+    }));
+    let mut wire = format!("{} {regions}", graph.blocks.len());
+    let registers = |regs: Vec<Reg>| {
+        if regs.is_empty() {
+            "-".into()
+        } else {
+            regs.iter().map(|r| r.0.to_string()).collect::<Vec<_>>().join(".")
+        }
+    };
+    for (block, succs) in graph.blocks.iter().zip(successors) {
+        let instrs = csv(block.instrs.iter().map(|instr| {
+            let simple = binding_touch(instr)
+                .map_or_else(|| "O".into(), |(kind, id)| format!("{kind}{}", id.0));
+            let (dest, operands, views) = freeing_registers(instr);
+            let dest = dest.map_or_else(|| "-".into(), |r| r.0.to_string());
+            format!("{simple}~{dest}~{}~{}", registers(operands), registers(views))
+        }));
+        let succs = csv(succs.iter().map(|id| id.0));
+        write!(wire, " | {}:{succs}:{instrs}", block.region.0).unwrap();
+    }
+    wire
+}
+
+fn freeing_reg_query(owner: BindingId, views: &BTreeSet<BindingId>, given: &str, body: &str) -> String {
+    let vm = csv(views.iter().map(|view| format!("{}:{}", view.0, owner.0)));
+    format!("FR RUN {} {given} {vm} | {body}", owner.0)
+}
+
+fn graph_in_fragment(graph: &Graph, successors: &[Vec<BlockId>]) -> bool {
+    !graph.blocks.is_empty()
+        && graph.regions.first() == Some(&None)
+        && !graph.regions.iter().skip(1).any(Option::is_none)
+        && successors.iter().all(|succs| succs.len() <= 2)
+}
+
+fn graph_wire(graph: &Graph, successors: &[Vec<BlockId>], owner: Option<BindingId>) -> String {
+    let regions = csv(graph
+        .regions
+        .iter()
+        .map(|parent| parent.map_or_else(|| "-".into(), |id| id.0.to_string())));
+    let mut wire = format!("{} {regions}", graph.blocks.len());
+    for (block, succs) in graph.blocks.iter().zip(successors) {
+        let instrs = csv(block.instrs.iter().map(|instr| {
+            binding_touch(instr)
+                .filter(|&(_, id)| owner.is_none_or(|owner| owner == id))
+                .map_or_else(|| "O".into(), |(kind, id)| format!("{kind}{}", id.0))
+        }));
+        let succs = csv(succs.iter().map(|id| id.0));
+        wire.push_str(&format!(" | {}:{succs}:{instrs}", block.region.0));
+    }
+    wire
+}
+
+fn well_formed(graph: &Graph) -> Result<Vec<Vec<BlockId>>, Failure> {
+    for (index, parent) in graph.regions.iter().enumerate() {
+        if let Some(parent) = parent
+            && parent.0 as usize >= index
+        {
+            return Err(format!(
+                "region {index} has parent {}, expected parent < {index} ({} regions)",
+                parent.0,
+                graph.regions.len()
+            )
+            .into());
+        }
+    }
+    let mut successors = Vec::new();
+    for (index, block) in graph.blocks.iter().enumerate() {
+        if block.region.0 as usize >= graph.regions.len() {
+            return Err(format!(
+                "block {index} has region {}, outside 0..{}",
+                block.region.0,
+                graph.regions.len()
+            )
+            .into());
+        }
+        let after = graph.after(BlockId(index as u32));
+        if let Some(to) = after.iter().find(|id| id.0 as usize >= graph.blocks.len()) {
+            return Err(format!(
+                "block {index} targets block {}, outside 0..{}",
+                to.0,
+                graph.blocks.len()
+            )
+            .into());
+        }
+        successors.push(after);
+    }
+    Ok(successors)
+}
+
+fn freeing_views_query(
+    owner: BindingId, views: &BTreeSet<BindingId>, given: &str, body: &str,
+) -> String {
+    let pairs = csv(views.iter().map(|view| format!("{}:{}", view.0, owner.0)));
+    format!("FV RUN {} {given} {pairs} | {body}", owner.0)
+}
+
+fn erased_freeing(
+    erased: &Graph,
+    reach: &Reach,
+    owner: BindingId,
+    views: &BTreeSet<BindingId>,
+    given: &BTreeSet<(BlockId, usize)>,
+) -> Vec<Freed> {
+    if views.is_empty() {
+        return freeing(erased, reach, owner, views, given);
+    }
+    let mut graph = erased.clone();
+    let seed = BlockId(graph.blocks.len() as u32);
+    let span = Span::new(0, 0, 0);
+    let reg = Reg(u32::MAX);
+    let mut instrs = vec![Instr::Set {
+        dest: reg, op: Op::Load { binding: owner, name: String::new() }, span,
+    }];
+    instrs.extend(views.iter().map(|&binding| Instr::Store {
+        binding, name: String::new(), value: reg, span,
+    }));
+    graph.blocks.push(Block { region: RegionId(0), end: End::Stop, instrs });
+    assert_eq!(&views_of(&graph, owner, views, given), views);
+    let mut points = freeing(&graph, &reachable(&graph), owner, views, given);
+    points.retain(|point| !matches!(point.at, Where::After(block, _) if block == seed));
+    if erased.blocks.iter().all(|block| block.instrs.iter().all(|instr| {
+        binding_touch(instr).is_none_or(|(_, id)| id != owner && !views.contains(&id))
+    })) {
+        points.push(Freed { binding: owner, at: Where::Entry });
+    }
+    points
+}
+
+fn verify_layout(
+    verification: &mut Verification<'_>,
+    files: &[SourceFile],
+    program: &Program,
+) -> Result<(), Failure> {
+    let layout = Layout::new(program);
+    if verification.has_lean {
+        verify_layout_rec(verification, files, program, &layout)?;
+    }
+    let optional = |at: &str, ty: &Ty, verification: &mut Verification<'_>| {
+        let mut ty = ty;
+        while let Ty::Optional(inner) = ty {
+            let size = show_size(layout.size_of(inner));
+            verification.compare(at, &format!("L OPT {size}"), show_size(layout.size_of(ty)))?;
+            ty = inner;
+        }
+        Ok::<_, Failure>(())
+    };
+    for decl in &program.enums {
+        let at = location(files, decl.name_span, &format!("enum {}", decl.name));
+        let count = decl.variants.len();
+        verification.compare(&at, &format!("L TAG {count}"), tag_bytes(count).to_string())?;
+        for field in decl.variants.iter().flat_map(|variant| &variant.fields) {
+            if let Some(ty) = layout.resolve_expr(&field.ty) {
+                optional(&at, &ty, verification)?;
+            }
+        }
+    }
+    for decl in program
+        .types
+        .iter()
+        .filter(|decl| decl.kind != TypeKind::Cell)
+    {
+        let at = location(
+            files,
+            decl.name_span,
+            &format!("{} {}", decl.kind.word(), decl.name),
+        );
+        let args = decl
+            .generics
+            .iter()
+            .map(|(name, _)| Ty::Var(name.clone()))
+            .collect();
+        let ty = Ty::Data(decl.name.clone(), args);
+        let (Some(fields), Some(offsets)) = (layout.field_types(&ty), layout.offsets(&ty)) else {
+            verification.counts.layouts_outside_fragment += 1;
+            continue;
+        };
+        let sizes = csv(fields.iter().map(|(_, ty)| show_size(layout.size_of(ty))));
+        let offsets = csv((0..fields.len()).map(|index| {
+            offsets
+                .get(index)
+                .map_or_else(|| "-".into(), |place| place.at.to_string())
+        }));
+        verification.compare(&at, &format!("L OFFSETS {sizes}"), offsets)?;
+        for (_, ty) in &fields {
+            optional(&at, ty, verification)?;
+        }
+    }
+    for f in &program.functions {
+        let at = location(files, f.name_span, &format!("function {}", f.name));
+        for ty in f.params.iter().map(|param| &param.ty).chain(&f.result) {
+            if let Some(ty) = layout.resolve_expr(ty) {
+                optional(&at, &ty, verification)?;
+            }
+        }
+    }
+    let mut locals = Vec::new();
+    fortis_tree::walk::blocks(program, &mut |block| {
+        locals.extend(block.statements.iter().filter_map(|stmt| match stmt {
+            Stmt::Let(local) if local.ty.optional_inner().is_some() => Some(local),
+            _ => None,
+        }));
+    });
+    for local in locals {
+        if let Some(ty) = layout.resolve_expr(&local.ty) {
+            let at = location(files, local.name_span, &format!("binding {}", local.name));
+            optional(&at, &ty, verification)?;
+        }
+    }
+    Ok(())
+}
+
+fn verify_layout_rec(
+    verification: &mut Verification<'_>,
+    files: &[SourceFile],
+    program: &Program,
+    layout: &Layout,
+) -> Result<(), Failure> {
+    let mut seen = BTreeSet::new();
+    let mut measure = |span: Span, ty: &Ty| -> Result<(), Failure> {
+        if seen.insert(format!("{ty:?}")) {
+            let at = location(files, span, &format!("layout of {ty:?}"));
+            for (query, expected) in layout_rec_cases_for_ty(program, layout, ty) {
+                verification.compare(&at, &query, expected)?;
+            }
+        }
+        Ok(())
+    };
+    for decl in &program.types {
+        let ty = Ty::Data(decl.name.clone(), decl.generics.iter()
+            .map(|(name, _)| Ty::Var(name.clone())).collect());
+        measure(decl.name_span, &ty)?;
+        if let Some(fields) = layout.field_types(&ty) {
+            for (_, field) in fields {
+                measure(decl.name_span, &field)?;
+            }
+        }
+    }
+    for decl in &program.enums {
+        measure(decl.name_span, &Ty::Enum(decl.name.clone()))?;
+        for variant in &decl.variants {
+            if let Some(fields) = layout.variant_types(&decl.name, &variant.name) {
+                for (_, field) in fields {
+                    measure(decl.name_span, &field)?;
+                }
+            }
+        }
+    }
+    for f in &program.functions {
+        for ty in f.params.iter().map(|param| &param.ty).chain(&f.result) {
+            if let Some(ty) = layout.resolve_expr(ty) {
+                measure(f.name_span, &ty)?;
+            }
+        }
+    }
+    for decl in &program.types {
+        for (params, result) in layout.constructor_types(&decl.name).into_iter()
+            .map(|(params, result)| (params, Some(result)))
+            .chain(decl.methods.iter().filter_map(|method| layout.method_types(&decl.name, &method.name)))
+        {
+            for ty in params.iter().chain(&result) {
+                measure(decl.name_span, ty)?;
+            }
+        }
+    }
+    for decl in &program.consts {
+        if let Some(ty) = layout.resolve_expr(&decl.ty) {
+            measure(decl.name_span, &ty)?;
+        }
+    }
+    let checked = fortis_check::check_artifact(program, &mut Sink::new());
+    for types in [&checked.types, &checked.injections] {
+        for (&(file, start, end), ty) in types.iter().collect::<BTreeMap<_, _>>() {
+            measure(Span::new(file, start, end), ty)?;
+        }
+    }
+    for (&(file, start, end), (_, args)) in checked.instances.iter().collect::<BTreeMap<_, _>>() {
+        for (_, ty) in args {
+            measure(Span::new(file, start, end), ty)?;
+        }
+    }
+    for (&(file, start, end), (params, result)) in checked.nested.iter().collect::<BTreeMap<_, _>>() {
+        for ty in params.iter().chain(result) {
+            measure(Span::new(file, start, end), ty)?;
+        }
+    }
+    Ok(())
+}
+
+fn location(files: &[SourceFile], span: Span, name: &str) -> String {
+    let file = &files[span.file as usize];
+    let (line, column) = file.line_col(span.start);
+    format!("{}:{line}:{column}: {name}", file.name)
+}
+
+fn verify_program(
+    verification: &mut Verification<'_>,
+    files: &[SourceFile],
+    program: &Program,
+    resolution: &fortis_tree::Resolution,
+) -> Result<(), Failure> {
+    visit_bodies(program, |kind: &'static str,
+                     name: &str,
+                     span: Span,
+                     body: &fortis_tree::Block,
+                     params: &[Param],
+                     effects,
+                     scope: &EffectScope|
+     -> Result<(), Failure> {
+        let at = location(files, span, &format!("{kind} {name}"));
+        verification.counts.bodies += 1;
+        verification.counts.functions += usize::from(kind == "function");
+        verification.contract(&at, effects, scope)?;
+        match fortis_graph::lower_body(kind, name, body, resolution) {
+            Ok(graph) => {
+                let params = params
+                    .iter()
+                    .filter_map(|p| resolution.declared_at(p.name_span, &p.name));
+                verification.graph(&at, &graph, params.collect())?;
+            }
+            Err(fortis_graph::Untranslated(span)) => {
+                verification.counts.bodies_untranslated += 1;
+                eprintln!(
+                    "{}: {kind} {name}: graph lowering returned Untranslated",
+                    location(files, span, "lowering stopped")
+                );
+            }
+        }
+        Ok(())
+    })?;
+    verify_layout(verification, files, program)
+}
+
+fn visit_bodies(
+    program: &Program,
+    mut visit: impl FnMut(
+        &'static str, &str, Span, &fortis_tree::Block, &[Param], Option<&[(String, Span)]>, &EffectScope,
+    ) -> Result<(), Failure>,
+) -> Result<(), Failure> {
+    let functions = &program.functions;
+    let mut nested = Vec::<&Function>::new();
+    fortis_tree::walk::blocks(program, &mut |block| {
+        for stmt in &block.statements {
+            if let Stmt::Fn(function) = stmt {
+                nested.push(function);
+            }
+        }
+    });
+    fortis_tree::walk::expressions(program, &mut |expr| {
+        if let ExprKind::Fn(function) = &expr.kind {
+            nested.push(&function.function);
+        }
+    });
+    for f in functions.iter().chain(nested) {
+        let outer = functions.iter().find(|outer| {
+            let span = outer.body.span;
+            span.file == f.body.span.file
+                && span.start <= f.body.span.start
+                && f.body.span.end <= span.end
+        });
+        let owner = if f.generics.is_empty() {
+            outer.unwrap_or(f)
+        } else {
+            f
+        };
+        let scope = effect_scope(&owner.generics, owner.name_span);
+        visit(
+            "function",
+            &f.name,
+            f.name_span,
+            &f.body,
+            &f.params,
+            f.effects.as_deref(),
+            &scope,
+        )?;
+    }
+    for decl in &program.types {
+        if let Some(make) = &decl.make {
+            visit(
+                "constructor",
+                &decl.name,
+                make.span,
+                &make.body,
+                &make.params,
+                make.effects.as_deref(),
+                &[],
+            )?;
+        }
+        for method in &decl.methods {
+            let name = format!("{}.{}", decl.name, method.name);
+            visit(
+                "method",
+                &name,
+                method.name_span,
+                &method.body,
+                &method.params,
+                method.effects.as_deref(),
+                &[],
+            )?;
+        }
+    }
+    for test in &program.tests {
+        visit(
+            test.kind.word(),
+            &test.name,
+            test.name_span,
+            &test.body,
+            &[],
+            None,
+            &[],
+        )?;
+    }
+    Ok(())
+}
+
+const CERTIFICATE_HEADER: &str = r#"import Formal
+import Formal.Proofs.FreeingReg
+
+/-!
+Lean 4 kernel certificate generated from `fortis-check` + `fortis-graph`.
+Scope:
+- Selected bodies lowered within the `G RUN` fragment (`WellFormed`,
+  liveness `IsFixpoint`, and `leaves_empty_sound` when `leaves = []`).
+- For owners in the `F RUN` and `FV RUN` fragments, computed freeing points, their
+  binding identity, and edge liveness.
+- Declared contract boundary computations (`contract_i_boundary`) and
+  reflexivity checks (`contract_i_accepts_refl`); body satisfaction of
+  contracts, AST -> Graph lowering, and LLVM codegen
+  remain outside this certificate.
+-/
+
+set_option warningAsError true
+set_option maxRecDepth 10000
+set_option maxHeartbeats 0
+
+open Formal.Graph
+
+private theorem checkedGraph (g : Graph)
+    (blocks : g.blocks.toList.all (fun block =>
+      decide (block.region < g.regions.size) &&
+        block.succs.all (fun s => decide (s < g.blocks.size))) = true)
+    (parents : (List.range g.regions.size).all (fun r =>
+      (g.regions[r]?.join).all (fun p => decide (p < r))) = true) :
+    WellFormed g := by
+  have validBlock (i : Nat) (hi : i < g.blocks.size) :=
+    Bool.and_eq_true_iff.mp
+      (List.all_eq_true.mp blocks _ (Array.mem_toList_iff.mpr (Array.getElem_mem hi)))
+  constructor
+  · intro i hi s hs
+    exact of_decide_eq_true (List.all_eq_true.mp (validBlock i hi).2 s hs)
+  · intro i hi
+    exact of_decide_eq_true (validBlock i hi).1
+  · intro r hr p hp
+    have h := List.all_eq_true.mp parents r (List.mem_range.mpr hr)
+    simp [getElem?_pos g.regions r hr, hp] at h
+    exact h
+
+"#;
+
+fn lean_list(items: impl IntoIterator<Item = impl ToString>) -> String {
+    let items: Vec<_> = items.into_iter().map(|item| item.to_string()).collect();
+    format!("[{}]", items.join(", "))
+}
+
+fn lean_effect_set(set: &EffectSet, bits: &[EffectMask]) -> String {
+    let vars = lean_list(set.vars.iter().map(|id| format!("⟨{}, {}, {}⟩", id.file, id.start, id.index)));
+    format!("⟨BitVec.ofNat 21 {}, {vars}, {}⟩", encode_mask(set.mask, bits), set.settled)
+}
+
+fn write_certificate_contract(
+    out: &mut String, index: usize, spec: &ContractSpec, bits: &[EffectMask],
+) -> Result<(), Failure> {
+    let explicit_words = spec.words();
+    let words = lean_list(CONTRACT_WORDS.iter().map(|(word, _)| *word)
+        .filter(|word| explicit_words.contains(word))
+        .map(|word| format!(".{word}")));
+    let trace = spec.trace.as_ref().map_or_else(
+        || "none".into(), |trace| format!("some {}", lean_effect_set(trace, bits)),
+    );
+    writeln!(out, "def contract_{index} : Formal.Contracts.ContractSpec :=")?;
+    writeln!(out, "  ⟨{words}, {}, {trace}⟩\n", spec.no_capture)?;
+    writeln!(out, "-- Spec reflexivity check (body compliance is verified by fortis-check).")?;
+    writeln!(out, "theorem contract_{index}_accepts_refl : contract_{index}.accepts contract_{index} = true :=")?;
+    writeln!(out, "  Formal.Proofs.Contracts.accepts_refl contract_{index}\n")?;
+    writeln!(out, "theorem contract_{index}_boundary : contract_{index}.boundary =\n  {} := rfl\n",
+        lean_effect_set(&spec.boundary(), bits))?;
+    Ok(())
+}
+
+fn write_certificate_graph(
+    out: &mut String, index: usize, graph: &Graph, successors: &[Vec<BlockId>],
+) -> Result<bool, Failure> {
+    let name = format!("graph_{index}");
+    writeln!(out, "def {name} : Formal.Graph.Graph where\n  blocks := #[")?;
+    for (index, (block, succs)) in graph.blocks.iter().zip(successors).enumerate() {
+        let instrs = lean_list(block.instrs.iter().map(|instr| match binding_touch(instr) {
+            Some(('L', id)) => format!(".load {}", id.0),
+            Some(('S', id)) => format!(".store {}", id.0),
+            _ => ".other".into(),
+        }));
+        let succs = lean_list(succs.iter().map(|id| id.0));
+        let comma = if index + 1 == graph.blocks.len() { "" } else { "," };
+        writeln!(out, "    ⟨{}, {succs}, {instrs}⟩{comma}", block.region.0)?;
+    }
+    let regions = lean_list(graph.regions.iter().map(|parent| {
+        parent.map_or_else(|| "none".into(), |id| format!("some {}", id.0))
+    }));
+    writeln!(out, "  ]\n  regions := #{regions}\n")?;
+    writeln!(out, "theorem {name}_wf : Formal.Graph.WellFormed {name} :=")?;
+    writeln!(out, "  checkedGraph {name} (by decide +kernel) (by decide +kernel)\n")?;
+    writeln!(out, "theorem {name}_reach_fixpoint : IsFixpoint {name} (reachable {name}) :=")?;
+    writeln!(out, "  Formal.Graph.reachable_is_fixpoint {name} {name}_wf\n")?;
+    let no_escapes = leaves(graph, &reachable(graph)).is_empty();
+    if no_escapes {
+        writeln!(out, "theorem {name}_no_escapes\n    (storeBlk : BlockId) (hs : storeBlk < {name}.blocks.size)")?;
+        writeln!(out, "    (b : BindingId) (hstore : .store b ∈ {name}.blocks[storeBlk].instrs)")?;
+        writeln!(out, "    (useBlk : BlockId) (hu : useBlk < {name}.blocks.size)")?;
+        writeln!(out, "    (hneed : blockNeeds (reachable {name}) {name} useBlk b = true) :")?;
+        writeln!(out, "    outlives {name} {name}.blocks[storeBlk].region {name}.blocks[useBlk].region = true :=")?;
+        writeln!(out, "  Formal.Graph.leaves_empty_sound {name} (reachable {name}) (by decide +kernel)")?;
+        writeln!(out, "    storeBlk hs (.store b) hstore b rfl useBlk hu hneed\n")?;
+    }
+    Ok(no_escapes)
+}
+
+fn write_certificate_freeing(
+    out: &mut String,
+    index: usize,
+    graph: &Graph,
+    successors: &[Vec<BlockId>],
+    owners: &[BindingId],
+    looking: &BTreeSet<BindingId>,
+    given: &BTreeSet<(BlockId, usize)>,
+    reply: &mut Option<&mut Reply<'_>>,
+) -> Result<(usize, usize), Failure> {
+    if owners.is_empty() {
+        return Ok((0, 0));
+    }
+    let name = format!("graph_{index}");
+    let reach = reachable(graph);
+    let body = graph_wire(graph, successors, None);
+    let (erased, _) = parse_graph(&body);
+    let erased_reach = reachable(&erased);
+    let reg_name = format!("reg_graph_{index}");
+    let mut reg_body = None;
+    let mut reg_written = false;
+    let given_wire = csv(given.iter().map(|(block, at)| format!("{}:{at}", block.0)));
+    let given_lean = lean_list(given.iter().map(|(block, at)| format!("({}, {at})", block.0)));
+    let (mut certified, mut skipped) = (0, 0);
+    for &owner in owners {
+        let views = views_of(graph, owner, looking, given);
+        let points = freeing(graph, &reach, owner, looking, given);
+        let erased_points = erased_freeing(&erased, &erased_reach, owner, &views, given);
+        let register_aware = points != erased_points;
+        if (register_aware || !views.is_empty()) && let Some(compare) = reply.as_deref_mut() {
+            let query = if register_aware {
+                let reg_body = reg_body.get_or_insert_with(|| reg_graph_wire(graph, successors));
+                freeing_reg_query(owner, &views, &given_wire, reg_body)
+            } else {
+                freeing_views_query(owner, &views, &given_wire, &body)
+            };
+            let expected = format!("{}\n", show_freeing(points.clone(), owner));
+            let actual = compare(&query)?;
+            if actual != expected {
+                eprintln!("{}: {query}\nRust {expected:?}\nLean {actual:?}", graph.name);
+                writeln!(out, "-- Binding {}: freeing differs from the Lean model.", owner.0)?;
+                skipped += 1;
+                continue;
+            }
+        }
+        let owner = owner.0;
+        let given = &given_lean;
+        let points = lean_list(points.iter().map(|point| {
+            let place = match point.at {
+                Where::Entry => ".entry".into(),
+                Where::After(block, index) => format!(".after {} {index}", block.0),
+                Where::OnEdge(from, to) => format!(".onEdge {} {}", from.0, to.0),
+            };
+            format!("⟨{}, {place}⟩", point.binding.0)
+        }));
+        if register_aware || !views.is_empty() {
+            let views = lean_list(views.iter().map(|view| format!("({}, {owner})", view.0)));
+            let (frees, model_graph) = if register_aware {
+                if !reg_written {
+                    write_certificate_reg_graph(out, &reg_name, graph, successors)?;
+                    reg_written = true;
+                }
+                (format!("freeing_reg_{index}_{owner}"), &reg_name)
+            } else {
+                (format!("freeing_{index}_{owner}"), &name)
+            };
+            write_certificate_freeing_views(
+                out, model_graph, &frees, owner, given, &points, &views, register_aware,
+            )?;
+            certified += 1;
+            continue;
+        }
+        let frees = format!("freeing_{index}_{owner}");
+        writeln!(out, "def {frees} : List Formal.Freeing.Freed :=")?;
+        writeln!(out, "  Formal.Freeing.freeing {name} (reachable {name}) {owner} {given}\n")?;
+        writeln!(out, "theorem {frees}_points : {frees} = {points} := by decide +kernel\n")?;
+        writeln!(out, "theorem {frees}_same_binding (f : Formal.Freeing.Freed) (h : f ∈ {frees}) :")?;
+        writeln!(out, "    f.binding = {owner} :=")?;
+        writeln!(out, "  Formal.Proofs.Freeing.freeing_all_same_binding (g := {name})")?;
+        writeln!(out, "    (r := reachable {name}) (givenPts := {given}) h\n")?;
+        writeln!(out, "theorem {frees}_edge_dead (fromBlk toBlk : BlockId)")?;
+        writeln!(out, "    (h : ⟨{owner}, .onEdge fromBlk toBlk⟩ ∈ {frees}) :")?;
+        writeln!(out, "    {owner} ∈ (reachable {name}).out.getD fromBlk [] ∧")?;
+        writeln!(out, "    {owner} ∉ (reachable {name}).into.getD toBlk [] :=")?;
+        writeln!(out, "  Formal.Proofs.Freeing.freeing_onEdge_dead_in_target (g := {name})")?;
+        writeln!(out, "    (r := reachable {name}) (givenPts := {given}) h\n")?;
+        certified += 1;
+    }
+    Ok((certified, skipped))
+}
+
+fn write_certificate_reg_graph(
+    out: &mut String, name: &str, graph: &Graph, successors: &[Vec<BlockId>],
+) -> Result<(), Failure> {
+    writeln!(out, "def {name} : Formal.FreeingReg.RegGraph where\n  blocks := #[")?;
+    for (index, (block, succs)) in graph.blocks.iter().zip(successors).enumerate() {
+        let succs = lean_list(succs.iter().map(|id| id.0));
+        writeln!(out, "    ⟨{}, {succs}, [", block.region.0)?;
+        for (index, instr) in block.instrs.iter().enumerate() {
+            let simple = match binding_touch(instr) {
+                Some(('L', id)) => format!(".load {}", id.0),
+                Some(('S', id)) => format!(".store {}", id.0),
+                _ => ".other".into(),
+            };
+            let (dest, operands, views) = freeing_registers(instr);
+            let dest = dest.map_or_else(|| "none".into(), |r| format!("some {}", r.0));
+            let operands = lean_list(operands.iter().map(|r| r.0));
+            let views = lean_list(views.iter().map(|r| r.0));
+            let comma = if index + 1 == block.instrs.len() { "" } else { "," };
+            writeln!(out, "      ⟨{simple}, {dest}, {operands}, {views}⟩{comma}")?;
+        }
+        let comma = if index + 1 == graph.blocks.len() { "" } else { "," };
+        writeln!(out, "    ]⟩{comma}")?;
+    }
+    let regions = lean_list(graph.regions.iter().map(|parent| {
+        parent.map_or_else(|| "none".into(), |id| format!("some {}", id.0))
+    }));
+    writeln!(out, "  ]\n  regions := #{regions}\n")?;
+    Ok(())
+}
+
+fn write_certificate_freeing_views(
+    out: &mut String, graph: &str, frees: &str, owner: u32, given: &str, points: &str, views: &str,
+    register_aware: bool,
+) -> Result<(), Failure> {
+    let (module, function, reach) = if register_aware {
+        ("FreeingReg", "freeingReg", format!("reachable (Formal.FreeingReg.eraseRegs {graph})"))
+    } else {
+        ("FreeingViews", "freeingWithViews", format!("reachable {graph}"))
+    };
+    let vm = format!("{frees}_views");
+    writeln!(out, "def {vm} : Formal.FreeingViews.ViewMap := {views}\n")?;
+    writeln!(out, "def {frees} : List Formal.Freeing.Freed :=")?;
+    writeln!(out, "  Formal.{module}.{function} {graph} ({reach}) {vm} {owner} {given}\n")?;
+    writeln!(out, "theorem {frees}_points : {frees} = {points} := by decide +kernel\n")?;
+    writeln!(out, "theorem {frees}_same_binding (f : Formal.Freeing.Freed) (h : f ∈ {frees}) :")?;
+    writeln!(out, "    f.binding = {owner} :=")?;
+    writeln!(out, "  Formal.Proofs.{module}.{function}_all_same_binding h\n")?;
+    writeln!(out, "theorem {frees}_edge_dead (fromBlk toBlk : BlockId)")?;
+    writeln!(out, "    (h : ⟨{owner}, .onEdge fromBlk toBlk⟩ ∈ {frees}) :")?;
+    let bindings = format!("Formal.FreeingViews.allBindingsWithViews {vm} {owner}");
+    writeln!(out, "    (∃ b ∈ {bindings}, b ∈ ({reach}).out.getD fromBlk []) ∧")?;
+    writeln!(out, "    (∀ b ∈ {bindings}, b ∉ ({reach}).into.getD toBlk []) :=")?;
+    writeln!(out, "  Formal.Proofs.{module}.{function}_onEdge_dead_owner_and_views h\n")?;
+    Ok(())
+}
+
+fn emit_certificate(
+    entry: &Path, output: &Path, include_imports: bool, mut reply: Option<&mut Reply<'_>>,
+) -> Result<u8, Failure> {
+    let mut sink = Sink::new();
+    let (sources, program) = load_program(entry, &mut sink)?;
+    let resolution = (!sink.has_errors()).then(|| fortis_check::check(&program, &mut sink));
+    if sink.has_errors() {
+        eprintln!("{}", fortis_diagnostics::render_files(&sources, sink.diagnostics()));
+        return Ok(2);
+    }
+    let resolution = resolution.unwrap();
+    let checked = fortis_check::check_artifact(&program, &mut Sink::new());
+    let held = fortis_check::held_places(&program, &checked.types);
+    let mut out = CERTIFICATE_HEADER.to_owned();
+    let bits = mask_bits(&[]);
+    let (mut bodies, mut graphs, mut no_escapes, mut escaped) = (0, 0, 0, 0);
+    let (mut outside_fragment, mut untranslated, mut contracts, mut imported_skipped) = (0, 0, 0, 0);
+    let (mut freeing_owners, mut freeing_skipped) = (0, 0);
+    visit_bodies(&program, |kind, name, span, body, params, effects, scope| {
+        if !matches!(kind, "function" | "constructor" | "method") {
+            return Ok(());
+        }
+        if !include_imports && span.file != 0 {
+            imported_skipped += 1;
+            return Ok(());
+        }
+        let index = bodies;
+        bodies += 1;
+        let source = &sources[span.file as usize];
+        let (line, column) = source.line_col(span.start);
+        writeln!(&mut out, "-- {kind} {name}, {:?}, line {line}, column {column}", source.name)?;
+        if let Some(effects) = effects {
+            let spec = ContractSpec::from_effects(Some(effects), scope);
+            write_certificate_contract(&mut out, index, &spec, &bits)?;
+            contracts += 1;
+        }
+        match fortis_graph::lower_body(kind, name, body, &resolution) {
+            Ok(graph) => {
+                let succs = well_formed(&graph)?;
+                if graph_in_fragment(&graph, &succs) {
+                    graphs += 1;
+                    if write_certificate_graph(&mut out, index, &graph, &succs)? {
+                        no_escapes += 1;
+                    } else {
+                        escaped += 1;
+                        writeln!(&mut out, "-- Graph has non-empty `leaves`; no_escapes omitted.\n")?;
+                    }
+                    let params = owning::owning_params_of(&program, params, &resolution);
+                    let mut looking = owning::looking_names(&graph, &held, &params, &resolution);
+                    looking.extend(owning::ref_bindings(&graph, &checked.types));
+                    let owners = owning::owning_names(&graph, &held, &params, &looking);
+                    let mut given = owning::given_reads(&graph, &held, &looking);
+                    given.extend(returned_reads(&graph));
+                    given.extend(placeholders(&graph));
+                    let (cert, skip) = write_certificate_freeing(
+                        &mut out, index, &graph, &succs, &owners, &looking, &given, &mut reply,
+                    )?;
+                    freeing_owners += cert;
+                    freeing_skipped += skip;
+                } else {
+                    outside_fragment += 1;
+                    writeln!(&mut out, "-- Graph outside the G RUN fragment.\n")?;
+                }
+            }
+            Err(_) => {
+                untranslated += 1;
+                writeln!(&mut out, "-- Body could not be lowered.\n")?;
+            }
+        }
+        Ok(())
+    })?;
+    fs::write(output, out).map_err(|err| format!("{}: {err}", output.display()))?;
+    let status = if escaped == 0 && outside_fragment == 0 && untranslated == 0 && freeing_skipped == 0 {
+        if include_imports { "complete-program" } else { "complete-entry" }
+    } else {
+        "partial"
+    };
+    println!(
+        "certificate ({status}): bodies={bodies} graphs={graphs} no_escapes={no_escapes} escaped={escaped} outside_fragment={outside_fragment} untranslated={untranslated} imported_skipped={imported_skipped} contracts={contracts} freeing_owners={freeing_owners} freeing_skipped={freeing_skipped}"
+    );
+    Ok(0)
+}
+
+fn collect_lang(dir: &Path, files: &mut BTreeSet<PathBuf>) -> Result<(), Failure> {
+    for entry in fs::read_dir(dir).map_err(|err| format!("{}: {err}", dir.display()))? {
+        let entry = entry?;
+        let kind = entry.file_type()?;
+        let path = entry.path();
+        if kind.is_dir() {
+            collect_lang(&path, files)?;
+        } else if kind.is_file() && path.extension() == Some(OsStr::new("ft")) {
+            files.insert(path);
+        }
+    }
+    Ok(())
+}
+
+#[cfg(not(test))]
+fn load_program(entry: &Path, sink: &mut Sink) -> Result<(Vec<SourceFile>, Program), Failure> {
+    use fortis_diagnostics::codes;
+    use std::collections::{BTreeMap, VecDeque};
+
+    let entry = std::path::absolute(entry)?;
+    let root = entry.parent().ok_or("entry file has no parent directory")?;
+    let mut queue = VecDeque::from([(entry.clone(), None, true)]);
+    let mut loaded = BTreeMap::new();
+    let mut files = Vec::new();
+    let mut program = Program::default();
+    let mut modules = link::Modules {
+        paths: Vec::new(),
+        links: Vec::new(),
+    };
+    while let Some((path, from, written)) = queue.pop_front() {
+        let from: Option<fortis_tree::UseDecl> = from;
+        let identity = if path.starts_with("std") {
+            path.clone()
+        } else {
+            fs::canonicalize(&path).unwrap_or_else(|_| path.clone())
+        };
+        let next = files.len() as u32;
+        let id = *loaded.entry(identity).or_insert(next);
+        if let Some(from) = &from {
+            modules.links.push(link::Link {
+                user: from.span.file,
+                name: if written {
+                    from.path.last().unwrap().clone()
+                } else {
+                    String::new()
+                },
+                path: from.path.join("::"),
+                target: id,
+                span: from.span,
+                written,
+            });
+        }
+        if id != next {
+            continue;
+        }
+        let src = match source::read_module(&path) {
+            Ok(src) => src,
+            Err(err) => {
+                let code = match (&from, err.problem) {
+                    (Some(_), source::ReadProblem::Missing) => codes::E8001,
+                    (Some(_), _) => codes::E8002,
+                    (None, source::ReadProblem::NotUtf8) => codes::E0002,
+                    (None, _) => codes::E0001,
+                };
+                sink.error(code, err.message, from.map(|u| u.span));
+                return Ok((files, program));
+            }
+        };
+        if src.len() > fortis_diagnostics::LONGEST_FILE {
+            sink.error(
+                codes::E0003,
+                format!("{}: source exceeds the byte limit", path.display()),
+                from.map(|u| u.span),
+            );
+            return Ok((files, program));
+        }
+        let file = SourceFile::new(id, path.display().to_string(), src);
+        let tokens = Lexer::new(&file, sink).tokenize();
+        let implicit = standard_imports(&tokens);
+        let mut part = fortis_parser::parse(tokens, sink);
+        files.push(file);
+        modules.paths.push(from.map(|u| u.path.join("::")));
+        if sink.has_errors() {
+            return Ok((files, program));
+        }
+        for (import, written) in part
+            .uses
+            .iter()
+            .cloned()
+            .map(|u| (u, true))
+            .chain(implicit.into_iter().map(|u| (u, false)))
+        {
+            let mut target = if import.path.first().is_some_and(|name| name == "std") {
+                PathBuf::new()
+            } else {
+                root.to_path_buf()
+            };
+            target.extend(&import.path);
+            target.set_extension("ft");
+            queue.push_back((target, Some(import), written));
+        }
+        program.functions.append(&mut part.functions);
+        program.enums.append(&mut part.enums);
+        program.types.append(&mut part.types);
+        program.uses.append(&mut part.uses);
+        program.tests.append(&mut part.tests);
+        program.consts.append(&mut part.consts);
+    }
+
+    fn order(
+        id: usize,
+        links: &[link::Link],
+        states: &mut [u8],
+        ranks: &mut [usize],
+        next_rank: &mut usize,
+    ) -> Result<(), Span> {
+        states[id] = 1;
+        for edge in links.iter().filter(|edge| edge.user as usize == id) {
+            let to = edge.target as usize;
+            if !edge.written && to == id {
+                continue;
+            }
+            match states[to] {
+                0 => order(to, links, states, ranks, next_rank)?,
+                1 => return Err(edge.span),
+                _ => {}
+            }
+        }
+        states[id] = 2;
+        ranks[id] = *next_rank;
+        *next_rank += 1;
+        Ok(())
+    }
+    let mut ranks = vec![0; files.len()];
+    let mut states = vec![0; files.len()];
+    let mut next_rank = 0;
+    if let Err(at) = order(0, &modules.links, &mut states, &mut ranks, &mut next_rank) {
+        sink.error(codes::E8016, "module cycle", Some(at));
+        return Ok((files, program));
+    }
+    program
+        .consts
+        .sort_by_key(|c| ranks[c.name_span.file as usize]);
+    program.imported_files = (1..files.len() as u32).collect();
+    link::link(&mut program, &modules, sink);
+    Ok((files, program))
+}
+
+#[cfg(not(test))]
+fn standard_imports(tokens: &[fortis_lexer::Token]) -> Vec<fortis_tree::UseDecl> {
+    use fortis_lexer::{Keyword, StrPart, TokenKind};
+
+    let mut imports = Vec::new();
+    for (index, token) in tokens.iter().enumerate() {
+        match &token.kind {
+            TokenKind::Ident(name) if name == "std" => {
+                if index > 0
+                    && matches!(
+                        tokens[index - 1].kind,
+                        TokenKind::Keyword(Keyword::Use) | TokenKind::ColonColon
+                    )
+                {
+                    continue;
+                }
+                let mut at = index;
+                let mut path = vec![name.clone()];
+                while let [colon, ident, ..] = &tokens[at + 1..] {
+                    let (TokenKind::ColonColon, TokenKind::Ident(name)) =
+                        (&colon.kind, &ident.kind)
+                    else {
+                        break;
+                    };
+                    path.push(name.clone());
+                    at += 2;
+                }
+                if path.len() <= 2 || path == ["std", "cell", "Addr"] {
+                    continue;
+                }
+                path.pop();
+                if path.len() > 2
+                    && !source::has_standard_module(&path)
+                    && source::has_standard_module(&path[..path.len() - 1])
+                {
+                    path.pop();
+                }
+                imports.push(fortis_tree::UseDecl {
+                    path,
+                    span: token.span.to(tokens[at].span),
+                });
+            }
+            TokenKind::Str(parts) => {
+                for part in parts {
+                    let StrPart::Expr(text, span) = part else {
+                        continue;
+                    };
+                    if !text.contains("std::") {
+                        continue;
+                    }
+                    let file = SourceFile::new(span.file, "", text.as_str());
+                    let tokens = Lexer::new(&file, &mut Sink::new()).tokenize();
+                    for mut import in standard_imports(&tokens) {
+                        import.span.start += span.start;
+                        import.span.end += span.start;
+                        imports.push(import);
+                    }
+                }
+            }
+            _ => {}
+        }
+    }
+    let mut seen = BTreeSet::new();
+    imports.retain(|import| seen.insert(import.path.clone()));
+    imports
+}
+
+#[cfg(test)]
+fn load_program(entry: &Path, sink: &mut Sink) -> Result<(Vec<SourceFile>, Program), Failure> {
+    let file = SourceFile::new(0, entry.display().to_string(), fs::read_to_string(entry)?);
+    let tokens = Lexer::new(&file, sink).tokenize();
+    let program = fortis_parser::parse(tokens, sink);
+    Ok((vec![file], program))
+}
+
+fn verify_files(
+    files: &BTreeSet<PathBuf>,
+    single: bool,
+    has_lean: bool,
+    reply: &mut Reply<'_>,
+) -> Result<(Counts, bool), Failure> {
+    let mut verification = Verification {
+        reply,
+        counts: Counts::default(),
+        cached: BTreeMap::new(),
+        has_lean,
+    };
+    for path in files {
+        verification.counts.files += 1;
+        let mut sink = Sink::new();
+        let (sources, program) = load_program(path, &mut sink)?;
+        let resolution = (!sink.has_errors()).then(|| fortis_check::check(&program, &mut sink));
+        if sink.has_errors() {
+            verification.counts.skipped_invalid += 1;
+            if single {
+                eprintln!(
+                    "{}: failed fortis check ({} errors)\n{}",
+                    path.display(),
+                    sink.error_count(),
+                    fortis_diagnostics::render_files(&sources, sink.diagnostics())
+                );
+                return Ok((verification.counts, true));
+            }
+            continue;
+        }
+        verification.counts.valid += 1;
+        verify_program(&mut verification, &sources, &program, &resolution.unwrap())?;
+    }
+    Ok((verification.counts, false))
+}
+
+fn local_reply(query: &str) -> Result<String, Failure> {
+    let fields: Vec<_> = query.split_ascii_whitespace().collect();
+    let answer = match fields.as_slice() {
+        ["C", ..] => contract_reply(
+            query,
+            &[("E0".into(), param(0)), ("E1".into(), param(1))],
+            &mask_bits(&[]),
+        ),
+        ["G", ..] => graph_reply(query),
+        ["F", ..] => freeing_reply(query),
+        ["FV", "RUN", owner, given, views, ..] => {
+            let owner = BindingId(owner.parse()?);
+            let given = list(given, ',').map(|point| {
+                let (block, index) = point.split_once(':').unwrap();
+                (BlockId(block.parse().unwrap()), index.parse().unwrap())
+            }).collect();
+            let views = list(views, ',').filter_map(|pair| {
+                let (view, source) = pair.split_once(':').unwrap();
+                (source.parse::<u32>().unwrap() == owner.0).then(|| BindingId(view.parse().unwrap()))
+            }).collect();
+            let (graph, _) = parse_graph(query.split_once(" | ").unwrap().1);
+            show_freeing(erased_freeing(&graph, &reachable(&graph), owner, &views, &given), owner)
+        }
+        ["L", "TAG", variants] => match variants.parse::<usize>()? {
+            0..=1 => "0",
+            2..=256 => "1",
+            257..=65536 => "2",
+            _ => "4",
+        }
+        .into(),
+        ["L", "OPT", size] => match *size {
+            "U" | "D" => (*size).into(),
+            bytes => bytes
+                .parse::<u64>()?
+                .max(8)
+                .checked_add(1)
+                .map_or_else(|| "U".into(), |n| n.to_string()),
+        },
+        ["L", "OFFSETS", sizes] => {
+            let mut offset = Some(0u64);
+            csv(list(sizes, ',').map(|size| {
+                let at = offset.map_or_else(|| "-".into(), |n| n.to_string());
+                offset = offset.and_then(|n| n.checked_add(size.parse().ok()?));
+                at
+            }))
+        }
+        _ => return Err(format!("unsupported local query: {query}").into()),
+    };
+    Ok(format!("{answer}\n"))
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+enum UserBinOp {
+    Add64, Sub64, Mul64, Tdiv64, Tmod64, Eq, Ne, Lt, Le, Gt, Ge, And, Or,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+enum UserExpr {
+    IntLit(i64),
+    BoolLit(bool),
+    Var(usize),
+    Neg64(Box<UserExpr>),
+    Not(Box<UserExpr>),
+    Bin(UserBinOp, Box<UserExpr>, Box<UserExpr>),
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum UserVal {
+    Int(i64),
+    Bool(bool),
+}
+
+impl UserExpr {
+    fn from_val(v: UserVal) -> Self {
+        match v {
+            UserVal::Int(n) => Self::IntLit(n),
+            UserVal::Bool(b) => Self::BoolLit(b),
+        }
+    }
+
+    fn is_closed(&self) -> bool {
+        match self {
+            Self::IntLit(_) | Self::BoolLit(_) => true,
+            Self::Var(_) => false,
+            Self::Neg64(e) | Self::Not(e) => e.is_closed(),
+            Self::Bin(_, l, r) => l.is_closed() && r.is_closed(),
+        }
+    }
+
+    fn eval_in(&self, env: &[(usize, UserVal)]) -> Option<UserVal> {
+        match self {
+            Self::IntLit(n) => Some(UserVal::Int(*n)),
+            Self::BoolLit(b) => Some(UserVal::Bool(*b)),
+            Self::Var(x) => env.iter().find(|(k, _)| k == x).map(|(_, v)| *v),
+            Self::Neg64(e) => match e.eval_in(env)? {
+                UserVal::Int(n) => n.checked_neg().map(UserVal::Int),
+                UserVal::Bool(_) => None,
+            },
+            Self::Not(e) => match e.eval_in(env)? {
+                UserVal::Bool(b) => Some(UserVal::Bool(!b)),
+                UserVal::Int(_) => None,
+            },
+            Self::Bin(op, l, r) => match op {
+                UserBinOp::And => match l.eval_in(env)? {
+                    UserVal::Bool(false) => Some(UserVal::Bool(false)),
+                    UserVal::Bool(true) => match r.eval_in(env)? {
+                        UserVal::Bool(b) => Some(UserVal::Bool(b)),
+                        _ => None,
+                    },
+                    _ => None,
+                },
+                UserBinOp::Or => match l.eval_in(env)? {
+                    UserVal::Bool(true) => Some(UserVal::Bool(true)),
+                    UserVal::Bool(false) => match r.eval_in(env)? {
+                        UserVal::Bool(b) => Some(UserVal::Bool(b)),
+                        _ => None,
+                    },
+                    _ => None,
+                },
+                UserBinOp::Eq | UserBinOp::Ne => {
+                    let eq = match (l.eval_in(env)?, r.eval_in(env)?) {
+                        (UserVal::Int(a), UserVal::Int(b)) => a == b,
+                        (UserVal::Bool(a), UserVal::Bool(b)) => a == b,
+                        _ => return None,
+                    };
+                    Some(UserVal::Bool(if matches!(op, UserBinOp::Eq) { eq } else { !eq }))
+                }
+                _ => match (l.eval_in(env)?, r.eval_in(env)?) {
+                    (UserVal::Int(a), UserVal::Int(b)) => match op {
+                        UserBinOp::Add64 => a.checked_add(b).map(UserVal::Int),
+                        UserBinOp::Sub64 => a.checked_sub(b).map(UserVal::Int),
+                        UserBinOp::Mul64 => a.checked_mul(b).map(UserVal::Int),
+                        UserBinOp::Tdiv64 => a.checked_div(b).map(UserVal::Int),
+                        UserBinOp::Tmod64 => (b != 0).then(|| UserVal::Int(a.wrapping_rem(b))),
+                        UserBinOp::Lt => Some(UserVal::Bool(a < b)),
+                        UserBinOp::Le => Some(UserVal::Bool(a <= b)),
+                        UserBinOp::Gt => Some(UserVal::Bool(a > b)),
+                        UserBinOp::Ge => Some(UserVal::Bool(a >= b)),
+                        _ => unreachable!(),
+                    },
+                    _ => None,
+                },
+            },
+        }
+    }
+
+    fn subst_vars(&self, params: &[usize], args: &[UserExpr]) -> UserExpr {
+        match self {
+            Self::IntLit(n) => Self::IntLit(*n),
+            Self::BoolLit(b) => Self::BoolLit(*b),
+            Self::Var(x) => params
+                .iter()
+                .position(|p| p == x)
+                .and_then(|i| args.get(i))
+                .cloned()
+                .unwrap_or(Self::Var(*x)),
+            Self::Neg64(e) => Self::Neg64(Box::new(e.subst_vars(params, args))),
+            Self::Not(e) => Self::Not(Box::new(e.subst_vars(params, args))),
+            Self::Bin(op, l, r) => Self::Bin(
+                op.clone(),
+                Box::new(l.subst_vars(params, args)),
+                Box::new(r.subst_vars(params, args)),
+            ),
+        }
+    }
+
+    fn to_lean(&self) -> String {
+        match self {
+            Self::IntLit(n) => {
+                if *n < 0 {
+                    format!("(.intLit ({n}))")
+                } else {
+                    format!("(.intLit {n})")
+                }
+            }
+            Self::BoolLit(b) => format!("(.boolLit {b})"),
+            Self::Var(x) => format!("(.var {x})"),
+            Self::Neg64(e) => format!("(.neg64 {})", e.to_lean()),
+            Self::Not(e) => format!("(.not {})", e.to_lean()),
+            Self::Bin(op, l, r) => {
+                let op_name = match op {
+                    UserBinOp::Add64 => ".add64",
+                    UserBinOp::Sub64 => ".sub64",
+                    UserBinOp::Mul64 => ".mul64",
+                    UserBinOp::Tdiv64 => ".tdiv64",
+                    UserBinOp::Tmod64 => ".tmod64",
+                    UserBinOp::Eq => ".eq",
+                    UserBinOp::Ne => ".ne",
+                    UserBinOp::Lt => ".lt",
+                    UserBinOp::Le => ".le",
+                    UserBinOp::Gt => ".gt",
+                    UserBinOp::Ge => ".ge",
+                    UserBinOp::And => ".and",
+                    UserBinOp::Or => ".or",
+                };
+                format!("(.binOp {op_name} {} {})", l.to_lean(), r.to_lean())
+            }
+        }
+    }
+}
+
+fn is_vc_scalar(ty: &fortis_tree::TypeExpr) -> bool {
+    matches!(ty.plain_name(), Some("int" | "bool"))
+}
+
+fn is_vc_scalar_list(ty: &fortis_tree::TypeExpr) -> bool {
+    match &ty.kind {
+        fortis_tree::TypeExprKind::Named { name, args, .. } if name == "List" && args.len() == 1 => {
+            is_vc_scalar(&args[0])
+        }
+        _ => false,
+    }
+}
+
+fn ty_may_alias(ty: &fortis_tree::TypeExpr) -> bool {
+    use fortis_tree::TypeExprKind;
+    match &ty.kind {
+        TypeExprKind::Ptr { mutable, inner } => *mutable || ty_may_alias(inner),
+        TypeExprKind::Named { name, args, .. } => {
+            name == "MutRef" || args.iter().any(ty_may_alias)
+        }
+        TypeExprKind::Optional(inner) | TypeExprKind::Group(inner) => ty_may_alias(inner),
+        TypeExprKind::Fn { .. } => false,
+    }
+}
+
+/// Translates the checked 64-bit scalar fragment (`int` = `i64`, `bool`,
+/// checked `+`/`-`/`*`/`/`/`%`/unary `-`, comparisons, and boolean connectives)
+/// matching `Formal.UserContracts` and `fortis-interp` overflow/truncation rules.
+fn translate_user_expr(
+    e: &fortis_tree::Expr,
+    vars: &BTreeMap<String, Option<usize>>,
+    consts: &BTreeMap<String, UserVal>,
+) -> Option<UserExpr> {
+    use fortis_tree::{BinOp, ExprKind, UnOp};
+    match &e.kind {
+        ExprKind::Int(raw) => {
+            let clean: String = raw.chars().filter(|&c| c != '_').collect();
+            Some(UserExpr::IntLit(clean.parse::<i64>().ok()?))
+        }
+        ExprKind::Bool(b) => Some(UserExpr::BoolLit(*b)),
+        ExprKind::Name(n) => match vars.get(n) {
+            Some(Some(id)) => Some(UserExpr::Var(*id)),
+            Some(None) => None,
+            None => consts.get(n).copied().map(UserExpr::from_val),
+        },
+        ExprKind::Unary { op: UnOp::Not, value } => {
+            Some(UserExpr::Not(Box::new(translate_user_expr(value, vars, consts)?)))
+        }
+        ExprKind::Unary { op: UnOp::Neg, value } => {
+            if let ExprKind::Int(raw) = &value.kind {
+                let clean: String = raw.chars().filter(|&c| c != '_').collect();
+                if let Ok(v) = format!("-{clean}").parse::<i64>() {
+                    return Some(UserExpr::IntLit(v));
+                }
+            }
+            Some(UserExpr::Neg64(Box::new(translate_user_expr(value, vars, consts)?)))
+        }
+        ExprKind::Binary { op, left, right } => {
+            let mapped = match op {
+                BinOp::Add => UserBinOp::Add64,
+                BinOp::Sub => UserBinOp::Sub64,
+                BinOp::Mul => UserBinOp::Mul64,
+                BinOp::Div => UserBinOp::Tdiv64,
+                BinOp::Rem => UserBinOp::Tmod64,
+                BinOp::Eq => UserBinOp::Eq,
+                BinOp::Ne => UserBinOp::Ne,
+                BinOp::Lt => UserBinOp::Lt,
+                BinOp::Le => UserBinOp::Le,
+                BinOp::Gt => UserBinOp::Gt,
+                BinOp::Ge => UserBinOp::Ge,
+                BinOp::And => UserBinOp::And,
+                BinOp::Or => UserBinOp::Or,
+                _ => return None,
+            };
+            Some(UserExpr::Bin(
+                mapped,
+                Box::new(translate_user_expr(left, vars, consts)?),
+                Box::new(translate_user_expr(right, vars, consts)?),
+            ))
+        }
+        _ => None,
+    }
+}
+
+enum ProofPlan {
+    Closed(Vec<(usize, UserVal)>),
+    FiniteCasesSingleVar {
+        param_idx: usize,
+        arg_var: usize,
+        assumption: UserExpr,
+        other_args: Vec<(usize, UserVal)>,
+    },
+    GuardedSingleVar { param_idx: usize, arg_var: usize, is_gt_zero: bool, is_lt_zero: bool },
+    ExactSingleVar { param_idx: usize, arg_var: usize },
+}
+
+fn extract_var_disjunction(e: &UserExpr, target: usize, out: &mut Vec<UserVal>) -> bool {
+    match e {
+        UserExpr::Bin(UserBinOp::Eq, l, r) => match (l.as_ref(), r.as_ref()) {
+            (UserExpr::Var(x), rhs) if *x == target && rhs.is_closed() => {
+                if let Some(v) = rhs.eval_in(&[]) {
+                    out.push(v);
+                    return true;
+                }
+                false
+            }
+            _ => false,
+        },
+        UserExpr::Bin(UserBinOp::Or, l, r) => {
+            extract_var_disjunction(l, target, out) && extract_var_disjunction(r, target, out)
+        }
+        _ => false,
+    }
+}
+
+fn classify_vc_proof(
+    assumptions: &[UserExpr],
+    params: &[usize],
+    args: &[UserExpr],
+    reqs: &[UserExpr],
+) -> Option<ProofPlan> {
+    if params.len() != args.len() {
+        return None;
+    }
+    if args.iter().all(UserExpr::is_closed) {
+        let mut env = Vec::new();
+        for (&p, arg) in params.iter().zip(args) {
+            env.push((p, arg.eval_in(&[])?));
+        }
+        if reqs.iter().all(|r| r.eval_in(&env) == Some(UserVal::Bool(true))) {
+            return Some(ProofPlan::Closed(env));
+        }
+        return None;
+    }
+    let var_positions: Vec<(usize, usize)> = args
+        .iter()
+        .enumerate()
+        .filter_map(|(i, a)| match a {
+            UserExpr::Var(v) => Some((i, *v)),
+            _ => None,
+        })
+        .collect();
+    if var_positions.len() == 1
+        && args.iter().enumerate().all(|(i, a)| i == var_positions[0].0 || a.is_closed())
+    {
+        let (param_idx, arg_var) = var_positions[0];
+        let mut other_args = Vec::new();
+        let mut others_ok = true;
+        for (i, (&p, a)) in params.iter().zip(args).enumerate() {
+            if i != param_idx {
+                if let Some(v) = a.eval_in(&[]) {
+                    other_args.push((p, v));
+                } else {
+                    others_ok = false;
+                    break;
+                }
+            }
+        }
+        if others_ok {
+            for ass in assumptions {
+                let mut vals = Vec::new();
+                if extract_var_disjunction(ass, arg_var, &mut vals) && !vals.is_empty() {
+                    let all_ok = vals.iter().all(|&v| {
+                        let mut env = Vec::with_capacity(params.len());
+                        for (i, &p) in params.iter().enumerate() {
+                            if i == param_idx {
+                                env.push((p, v));
+                            } else {
+                                let (_, ov) = other_args.iter().find(|(op, _)| *op == p).unwrap();
+                                env.push((p, *ov));
+                            }
+                        }
+                        reqs.iter().all(|r| r.eval_in(&env) == Some(UserVal::Bool(true)))
+                    });
+                    if all_ok {
+                        return Some(ProofPlan::FiniteCasesSingleVar {
+                            param_idx,
+                            arg_var,
+                            assumption: ass.clone(),
+                            other_args,
+                        });
+                    }
+                }
+            }
+        }
+    }
+    if reqs.len() == 1 {
+        let req = &reqs[0];
+        let substituted = req.subst_vars(params, args);
+        if let Some((param_idx, &UserExpr::Var(arg_var))) = args
+            .iter()
+            .enumerate()
+            .find(|(idx, a)| matches!(a, UserExpr::Var(_)) && req_only_uses(req, params[*idx]))
+        {
+            if assumptions.contains(&substituted) {
+                return Some(ProofPlan::ExactSingleVar { param_idx, arg_var });
+            }
+            let is_ne_zero = *req
+                == UserExpr::Bin(
+                    UserBinOp::Ne,
+                    Box::new(UserExpr::Var(params[param_idx])),
+                    Box::new(UserExpr::IntLit(0)),
+                );
+            if is_ne_zero {
+                let gt_zero = UserExpr::Bin(
+                    UserBinOp::Gt,
+                    Box::new(UserExpr::Var(arg_var)),
+                    Box::new(UserExpr::IntLit(0)),
+                );
+                let lt_zero = UserExpr::Bin(
+                    UserBinOp::Lt,
+                    Box::new(UserExpr::Var(arg_var)),
+                    Box::new(UserExpr::IntLit(0)),
+                );
+                if assumptions.contains(&gt_zero) {
+                    return Some(ProofPlan::GuardedSingleVar {
+                        param_idx,
+                        arg_var,
+                        is_gt_zero: true,
+                        is_lt_zero: false,
+                    });
+                }
+                if assumptions.contains(&lt_zero) {
+                    return Some(ProofPlan::GuardedSingleVar {
+                        param_idx,
+                        arg_var,
+                        is_gt_zero: false,
+                        is_lt_zero: true,
+                    });
+                }
+            }
+        }
+    }
+    None
+}
+
+fn req_only_uses(e: &UserExpr, target: usize) -> bool {
+    match e {
+        UserExpr::IntLit(_) | UserExpr::BoolLit(_) => true,
+        UserExpr::Var(x) => *x == target,
+        UserExpr::Neg64(inner) | UserExpr::Not(inner) => req_only_uses(inner, target),
+        UserExpr::Bin(_, l, r) => req_only_uses(l, target) && req_only_uses(r, target),
+    }
+}
+
+fn expr_uses_var(e: &UserExpr, target: usize) -> bool {
+    match e {
+        UserExpr::IntLit(_) | UserExpr::BoolLit(_) => false,
+        UserExpr::Var(x) => *x == target,
+        UserExpr::Neg64(inner) | UserExpr::Not(inner) => expr_uses_var(inner, target),
+        UserExpr::Bin(_, l, r) => expr_uses_var(l, target) || expr_uses_var(r, target),
+    }
+}
+
+const CONTRACTS_VC_HEADER: &str = r#"import Formal
+
+/-!
+Contour B user-contract verification conditions generated from `fortis-check`.
+Scope:
+- Entry-file calls (including functions, nested/anonymous functions, consts,
+  type defaults/make/methods, and tests) to functions declaring `requires(...)`
+  within the checked 64-bit scalar fragment (`int` = `i64`, `bool`, checked
+  `+`/`-`/`*`/`/`/`%`/unary `-`, comparisons `==`/`!=`/`<`/`<=`/`>`/`>=`,
+  boolean connectives `!`/`&&`/`||`, `let`-equalities, immutable scalar
+  list-literal `for` loops, and pure `if` branch guards).
+- Non-scalar types and calls without a static proof are reported honestly in
+  the summary and never admitted with `sorry`.
+-/
+
+set_option warningAsError true
+
+open Formal.UserContracts Formal.Proofs.UserContracts
+
+private theorem envLookup_bindValues_idx :
+    ∀ (params : List VarId) (vals : List Val) (env : Env) (i : Nat),
+      params.Nodup →
+      bindValues params vals = some env →
+      i < params.length →
+      ∀ (p : VarId) (v : Val),
+        params[i]? = some p → vals[i]? = some v →
+        envLookup env p = some v
+  | [], _, _, _, _, _, hi, _, _, _, _ => by cases hi
+  | p0 :: ps, [], _, _, _, hbind, _, _, _, _, _ => by simp [bindValues] at hbind
+  | p0 :: ps, v0 :: vs, env, 0, _, hbind, _, p, v, hp, hv => by
+    simp only [List.getElem?_cons_zero, Option.some.injEq] at hp hv
+    subst hp; subst hv
+    unfold bindValues at hbind
+    cases hr : bindValues ps vs with
+    | none => simp [hr] at hbind
+    | some rest =>
+      simp [hr] at hbind
+      rw [← hbind]
+      exact envLookup_bind_same rest p0 v0
+  | p0 :: ps, v0 :: vs, env, i + 1, hnd, hbind, hi, p, v, hp, hv => by
+    simp only [List.getElem?_cons_succ] at hp hv
+    have hnd' := List.nodup_cons.mp hnd
+    unfold bindValues at hbind
+    cases hr : bindValues ps vs with
+    | none => simp [hr] at hbind
+    | some rest =>
+      simp [hr] at hbind
+      rw [← hbind]
+      have hmem : p ∈ ps := List.mem_of_getElem? hp
+      have hne : p ≠ p0 := fun heq => hnd'.1 (heq ▸ hmem)
+      rw [envLookup_bind_ne rest v0 hne]
+      exact envLookup_bindValues_idx ps vs rest i hnd'.2 hr (Nat.lt_of_succ_lt_succ hi) p v hp hv
+
+private theorem evalArgs_var_idx :
+    ∀ (env : Env) (args : List PureExpr) (vals : List Val) (i : Nat) (x : VarId),
+      evalArgs env args = some vals →
+      args[i]? = some (.var x) →
+      ∃ v : Val, vals[i]? = some v ∧ envLookup env x = some v
+  | _, [], _, _, _, _, ha => by simp at ha
+  | env, a :: rest, vals, 0, x, heval, ha => by
+    simp only [List.getElem?_cons_zero, Option.some.injEq] at ha
+    subst ha
+    unfold evalArgs at heval
+    cases hv : eval env (.var x) with
+    | none => simp [hv] at heval
+    | some v =>
+      cases hrest : evalArgs env rest with
+      | none => simp [hv, hrest] at heval
+      | some vs =>
+        simp [hv, hrest] at heval
+        rw [← heval]
+        exact ⟨v, rfl, hv⟩
+  | env, a :: rest, vals, i + 1, x, heval, ha => by
+    simp only [List.getElem?_cons_succ] at ha
+    unfold evalArgs at heval
+    cases hv : eval env a with
+    | none => simp [hv] at heval
+    | some v =>
+      cases hrest : evalArgs env rest with
+      | none => simp [hv, hrest] at heval
+      | some vs =>
+        simp [hv, hrest] at heval
+        rw [← heval]
+        exact evalArgs_var_idx env rest vs i x hrest ha
+
+private theorem envLookup_of_eq_int {env : Env} {x : VarId} {c : Int}
+    (h : holds env (.binOp .eq (.var x) (.intLit c))) :
+    envLookup env x = some (.int c) := by
+  unfold holds at h
+  simp only [eval, evalBin] at h
+  cases hx : envLookup env x with
+  | none => simp [hx] at h
+  | some v =>
+    cases v with
+    | bool b => simp [hx, valEq] at h
+    | int n =>
+      simp only [hx, Option.bind_some, valEq, Option.map_some, Option.some.injEq,
+        Val.bool.injEq, decide_eq_true_eq] at h
+      subst h
+      rfl
+
+private theorem envLookup_of_eq_bool {env : Env} {x : VarId} {b : Bool}
+    (h : holds env (.binOp .eq (.var x) (.boolLit b))) :
+    envLookup env x = some (.bool b) := by
+  unfold holds at h
+  simp only [eval, evalBin] at h
+  cases hx : envLookup env x with
+  | none => simp [hx] at h
+  | some v =>
+    cases v with
+    | int n => simp [hx, valEq] at h
+    | bool b' =>
+      simp only [hx, Option.bind_some, valEq, Option.map_some, Option.some.injEq,
+        Val.bool.injEq, decide_eq_true_eq] at h
+      subst h
+      rfl
+
+private theorem holds_or_elim {env : Env} {a b : PureExpr}
+    (h : holds env (.binOp .or a b)) :
+    holds env a ∨ holds env b :=
+  match (eval_or_true_iff env a b).mp h with
+  | Or.inl ha => Or.inl ha
+  | Or.inr ⟨_, hb⟩ => Or.inr hb
+
+"#;
+
+struct VcEmitter<'a> {
+    sources: &'a [SourceFile],
+    consts: BTreeMap<String, UserVal>,
+    callees: BTreeMap<String, Option<(Vec<usize>, Vec<UserExpr>)>>,
+    out: String,
+    next_var: usize,
+    calls: usize,
+    proved: usize,
+    unproved: usize,
+    outside_fragment: usize,
+}
+
+fn emit_finite_cases_proof(
+    out: &mut String,
+    idx: usize,
+    hyp: &str,
+    expr: &UserExpr,
+    arg_var: usize,
+    params: &[usize],
+    param_idx: usize,
+    other_args: &[(usize, UserVal)],
+    indent: &str,
+) -> Result<(), Failure> {
+    match expr {
+        UserExpr::Bin(UserBinOp::Or, l, r) => {
+            let hl = format!("{hyp}l");
+            let hr = format!("{hyp}r");
+            writeln!(out, "{indent}rcases holds_or_elim {hyp} with {hl} | {hr}")?;
+            writeln!(out, "{indent}·")?;
+            emit_finite_cases_proof(
+                out,
+                idx,
+                &hl,
+                l,
+                arg_var,
+                params,
+                param_idx,
+                other_args,
+                &format!("{indent}  "),
+            )?;
+            writeln!(out, "{indent}·")?;
+            emit_finite_cases_proof(
+                out,
+                idx,
+                &hr,
+                r,
+                arg_var,
+                params,
+                param_idx,
+                other_args,
+                &format!("{indent}  "),
+            )?;
+        }
+        UserExpr::Bin(UserBinOp::Eq, _, rhs) => {
+            let val = rhs.eval_in(&[]).expect("closed finite case value");
+            let lemma = match val {
+                UserVal::Int(_) => "envLookup_of_eq_int",
+                UserVal::Bool(_) => "envLookup_of_eq_bool",
+            };
+            let mut env_vals = Vec::with_capacity(params.len());
+            for (i, &p) in params.iter().enumerate() {
+                if i == param_idx {
+                    env_vals.push((p, val));
+                } else {
+                    let (_, ov) = other_args.iter().find(|(op, _)| *op == p).unwrap();
+                    env_vals.push((p, *ov));
+                }
+            }
+            let val_list = lean_list(env_vals.iter().map(|(_, v)| match v {
+                UserVal::Int(n) => {
+                    if *n < 0 {
+                        format!("Val.int ({n})")
+                    } else {
+                        format!("Val.int {n}")
+                    }
+                }
+                UserVal::Bool(b) => format!("Val.bool {b}"),
+            }));
+            let env_list = lean_list(env_vals.iter().map(|(p, v)| match v {
+                UserVal::Int(n) => {
+                    if *n < 0 {
+                        format!("({p}, Val.int ({n}))")
+                    } else {
+                        format!("({p}, Val.int {n})")
+                    }
+                }
+                UserVal::Bool(b) => format!("({p}, Val.bool {b})"),
+            }));
+            writeln!(out, "{indent}have hlk := {lemma} {hyp}")?;
+            writeln!(
+                out,
+                "{indent}have hargs : evalArgs env call_{idx}_args = some {val_list} := by"
+            )?;
+            writeln!(
+                out,
+                "{indent}  simp only [call_{idx}_args, evalArgs, eval, hlk]; rfl"
+            )?;
+            writeln!(out, "{indent}unfold bindArgs at hbind")?;
+            writeln!(out, "{indent}rw [hargs] at hbind")?;
+            writeln!(out, "{indent}change some {env_list} = some calleeEnv at hbind")?;
+            writeln!(out, "{indent}cases hbind")?;
+            writeln!(out, "{indent}unfold call_{idx}_requires")?;
+            writeln!(out, "{indent}repeat (apply (allHold_cons _ _ _).mpr; refine ⟨rfl, ?_⟩)")?;
+            writeln!(out, "{indent}exact allHold_nil _")?;
+        }
+        _ => unreachable!("finite cases proof only receives Eq/Or tree"),
+    }
+    Ok(())
+}
+
+impl VcEmitter<'_> {
+    fn walk_params_body(
+        &mut self,
+        params: &[fortis_tree::Param],
+        requires: &[fortis_tree::Expr],
+        body: &fortis_tree::Block,
+    ) -> Result<(), Failure> {
+        let mut vars = BTreeMap::new();
+        let mut list_lits = BTreeMap::new();
+        let mut has_alias = false;
+        for p in params {
+            if ty_may_alias(&p.ty) {
+                has_alias = true;
+            }
+            if is_vc_scalar(&p.ty) {
+                let id = self.next_var;
+                self.next_var += 1;
+                vars.insert(p.name.clone(), Some(id));
+            } else {
+                vars.insert(p.name.clone(), None);
+            }
+        }
+        for req in requires {
+            let mut req_ass = Vec::new();
+            let mut req_alias = has_alias;
+            self.walk_expr(req, &vars, &mut req_ass, &mut req_alias)?;
+        }
+        let mut assumptions: Vec<UserExpr> = requires
+            .iter()
+            .filter_map(|r| translate_user_expr(r, &vars, &self.consts))
+            .collect();
+        self.walk_block(body, &mut vars, &mut list_lits, &mut assumptions, &mut has_alias)?;
+        Ok(())
+    }
+
+    /// Walks a block in evaluation order. Returns `true` if any statement or
+    /// subexpression may have mutated state or introduced aliasing.
+    fn walk_block(
+        &mut self,
+        block: &fortis_tree::Block,
+        vars: &mut BTreeMap<String, Option<usize>>,
+        list_lits: &mut BTreeMap<String, Vec<UserVal>>,
+        assumptions: &mut Vec<UserExpr>,
+        has_alias: &mut bool,
+    ) -> Result<bool, Failure> {
+        let mut mutated = false;
+        for stmt in &block.statements {
+            if self.walk_stmt(stmt, vars, list_lits, assumptions, has_alias)? {
+                mutated = true;
+            }
+        }
+        Ok(mutated)
+    }
+
+    fn walk_stmt(
+        &mut self,
+        stmt: &fortis_tree::Stmt,
+        vars: &mut BTreeMap<String, Option<usize>>,
+        list_lits: &mut BTreeMap<String, Vec<UserVal>>,
+        assumptions: &mut Vec<UserExpr>,
+        has_alias: &mut bool,
+    ) -> Result<bool, Failure> {
+        use fortis_tree::{ExprKind, Step, Stmt};
+        let mut mutated = false;
+        match stmt {
+            Stmt::Let(l) => {
+                mutated |= self.walk_expr(&l.value, vars, assumptions, has_alias)?;
+                if ty_may_alias(&l.ty) {
+                    *has_alias = true;
+                    assumptions.clear();
+                    list_lits.clear();
+                    mutated = true;
+                }
+                if is_vc_scalar(&l.ty) {
+                    let rhs_opt = translate_user_expr(&l.value, vars, &self.consts);
+                    let id = self.next_var;
+                    self.next_var += 1;
+                    vars.insert(l.name.clone(), Some(id));
+                    list_lits.remove(&l.name);
+                    if let Some(rhs) = rhs_opt {
+                        let rhs_norm = if rhs.is_closed() {
+                            rhs.eval_in(&[]).map(UserExpr::from_val)
+                        } else {
+                            Some(rhs)
+                        };
+                        if let Some(rhs_e) = rhs_norm {
+                            assumptions.push(UserExpr::Bin(
+                                UserBinOp::Eq,
+                                Box::new(UserExpr::Var(id)),
+                                Box::new(rhs_e),
+                            ));
+                        }
+                    }
+                } else {
+                    vars.insert(l.name.clone(), None);
+                    list_lits.remove(&l.name);
+                    if !l.is_mut
+                        && !*has_alias
+                        && is_vc_scalar_list(&l.ty)
+                        && let ExprKind::ListLit(elems) = &l.value.kind
+                    {
+                        let vals: Option<Vec<UserVal>> = elems
+                            .iter()
+                            .map(|el| {
+                                let ue = translate_user_expr(el, vars, &self.consts)?;
+                                if ue.is_closed() { ue.eval_in(&[]) } else { None }
+                            })
+                            .collect();
+                        if let Some(vals) = vals {
+                            list_lits.insert(l.name.clone(), vals);
+                        }
+                    }
+                }
+            }
+            Stmt::Assign(a) => {
+                if let Some(deref) = &a.deref {
+                    self.walk_expr(deref, vars, assumptions, has_alias)?;
+                }
+                for step in &a.path {
+                    if let Step::Index(idx) = step {
+                        self.walk_expr(idx, vars, assumptions, has_alias)?;
+                    }
+                }
+                self.walk_expr(&a.value, vars, assumptions, has_alias)?;
+                mutated = true;
+                if a.deref.is_some() || *has_alias {
+                    assumptions.clear();
+                    list_lits.clear();
+                } else {
+                    list_lits.remove(&a.name);
+                    if let Some(Some(id)) = vars.get(&a.name) {
+                        assumptions.retain(|e| !expr_uses_var(e, *id));
+                    }
+                }
+            }
+            Stmt::Expr(e) | Stmt::Discard(e) | Stmt::Post(e) | Stmt::Drain(e)
+            | Stmt::Emit(e) | Stmt::Assert(e) | Stmt::Invariant(e) => {
+                mutated |= self.walk_expr(e, vars, assumptions, has_alias)?;
+            }
+            Stmt::Return(r) => {
+                if let Some(e) = &r.value {
+                    mutated |= self.walk_expr(e, vars, assumptions, has_alias)?;
+                }
+            }
+            Stmt::Fn(f) => {
+                self.walk_params_body(&f.params, &f.requires, &f.body)?;
+            }
+            Stmt::If(i) => {
+                mutated |= self.walk_expr(&i.cond, vars, assumptions, has_alias)?;
+                let cond_pure = translate_user_expr(&i.cond, vars, &self.consts);
+                let mut then_ass = assumptions.clone();
+                if let Some(c) = &cond_pure {
+                    then_ass.push(c.clone());
+                }
+                let mut then_vars = vars.clone();
+                let mut then_lits = list_lits.clone();
+                let mut then_alias = *has_alias;
+                let then_mut = self.walk_block(
+                    &i.then_block,
+                    &mut then_vars,
+                    &mut then_lits,
+                    &mut then_ass,
+                    &mut then_alias,
+                )?;
+                let mut else_mut = false;
+                let mut else_alias = *has_alias;
+                if let Some(else_block) = &i.else_block {
+                    let mut else_ass = assumptions.clone();
+                    if let Some(c) = cond_pure {
+                        else_ass.push(UserExpr::Not(Box::new(c)));
+                    }
+                    let mut else_vars = vars.clone();
+                    let mut else_lits = list_lits.clone();
+                    else_mut = self.walk_block(
+                        else_block,
+                        &mut else_vars,
+                        &mut else_lits,
+                        &mut else_ass,
+                        &mut else_alias,
+                    )?;
+                }
+                if then_alias || else_alias {
+                    *has_alias = true;
+                    list_lits.clear();
+                }
+                if then_mut || else_mut {
+                    assumptions.clear();
+                    mutated = true;
+                }
+            }
+            Stmt::While(w) => {
+                assumptions.clear();
+                mutated |= self.walk_expr(&w.cond, vars, assumptions, has_alias)?;
+                let mut body_ass = assumptions.clone();
+                if let Some(c) = translate_user_expr(&w.cond, vars, &self.consts) {
+                    body_ass.push(c);
+                }
+                let mut body_vars = vars.clone();
+                let mut body_lits = list_lits.clone();
+                mutated |= self.walk_block(
+                    &w.body,
+                    &mut body_vars,
+                    &mut body_lits,
+                    &mut body_ass,
+                    has_alias,
+                )?;
+                assumptions.clear();
+            }
+            Stmt::For(f) => {
+                mutated |= self.walk_expr(&f.source, vars, assumptions, has_alias)?;
+                let known_vals: Option<Vec<UserVal>> = match &f.source.kind {
+                    ExprKind::Name(n) => list_lits.get(n).cloned(),
+                    ExprKind::ListLit(elems) => elems
+                        .iter()
+                        .map(|el| {
+                            let ue = translate_user_expr(el, vars, &self.consts)?;
+                            if ue.is_closed() { ue.eval_in(&[]) } else { None }
+                        })
+                        .collect(),
+                    _ => None,
+                };
+                assumptions.clear();
+                let mut body_vars = vars.clone();
+                let mut body_lits = list_lits.clone();
+                body_lits.remove(&f.name);
+                let mut body_ass = Vec::new();
+                if let Some(vals) = known_vals {
+                    let loop_id = self.next_var;
+                    self.next_var += 1;
+                    body_vars.insert(f.name.clone(), Some(loop_id));
+                    let mut disj: Option<UserExpr> = None;
+                    for v in vals {
+                        let eq = UserExpr::Bin(
+                            UserBinOp::Eq,
+                            Box::new(UserExpr::Var(loop_id)),
+                            Box::new(UserExpr::from_val(v)),
+                        );
+                        disj = Some(match disj {
+                            None => eq,
+                            Some(acc) => UserExpr::Bin(UserBinOp::Or, Box::new(acc), Box::new(eq)),
+                        });
+                    }
+                    if let Some(d) = disj {
+                        body_ass.push(d);
+                    }
+                } else {
+                    body_vars.insert(f.name.clone(), None);
+                }
+                mutated |= self.walk_block(
+                    &f.body,
+                    &mut body_vars,
+                    &mut body_lits,
+                    &mut body_ass,
+                    has_alias,
+                )?;
+                assumptions.clear();
+            }
+            Stmt::Undo(b) => {
+                let mut body_vars = vars.clone();
+                let mut body_lits = BTreeMap::new();
+                let mut body_ass = Vec::new();
+                let mut body_alias = *has_alias;
+                mutated |= self.walk_block(
+                    b,
+                    &mut body_vars,
+                    &mut body_lits,
+                    &mut body_ass,
+                    &mut body_alias,
+                )?;
+                if body_alias {
+                    *has_alias = true;
+                    list_lits.clear();
+                }
+            }
+            Stmt::Break(_) | Stmt::Continue(_) => {}
+        }
+        Ok(mutated)
+    }
+
+    fn walk_expr(
+        &mut self,
+        e: &fortis_tree::Expr,
+        vars: &BTreeMap<String, Option<usize>>,
+        assumptions: &mut Vec<UserExpr>,
+        has_alias: &mut bool,
+    ) -> Result<bool, Failure> {
+        use fortis_tree::{ExprKind, SearchHead, StrPart, UnOp};
+        let mut mutated = false;
+        match &e.kind {
+            ExprKind::Int(_)
+            | ExprKind::Dec(_)
+            | ExprKind::Float(_)
+            | ExprKind::Bool(_)
+            | ExprKind::Char(_)
+            | ExprKind::Name(_)
+            | ExprKind::Empty => {}
+            ExprKind::Call { callee, args, .. } => {
+                for arg in args {
+                    mutated |= self.walk_expr(arg, vars, assumptions, has_alias)?;
+                }
+                if let Some(spec_opt) = self.callees.get(callee).cloned() {
+                    let idx = self.calls;
+                    self.calls += 1;
+                    let (line, col) = self.sources[e.span.file as usize].line_col(e.span.start);
+                    let Some((params, reqs)) = spec_opt else {
+                        self.outside_fragment += 1;
+                        writeln!(
+                            self.out,
+                            "-- call_{idx} ({callee}, line {line}, col {col}): callee requires outside overflow-free PureExpr fragment\n"
+                        )?;
+                        if *has_alias {
+                            assumptions.clear();
+                            mutated = true;
+                        }
+                        return Ok(mutated);
+                    };
+                    let mut arg_exprs = Vec::with_capacity(args.len());
+                    for arg in args {
+                        let Some(ae) = translate_user_expr(arg, vars, &self.consts) else {
+                            self.outside_fragment += 1;
+                            writeln!(
+                                self.out,
+                                "-- call_{idx} ({callee}, line {line}, col {col}): call argument outside checked i64 PureExpr fragment\n"
+                            )?;
+                            if *has_alias {
+                                assumptions.clear();
+                                mutated = true;
+                            }
+                            return Ok(mutated);
+                        };
+                        arg_exprs.push(ae);
+                    }
+                    let Some(plan) = classify_vc_proof(assumptions, &params, &arg_exprs, &reqs) else {
+                        self.unproved += 1;
+                        writeln!(
+                            self.out,
+                            "-- call_{idx} ({callee}, line {line}, col {col}): unproved requires obligation\n"
+                        )?;
+                        if *has_alias {
+                            assumptions.clear();
+                            mutated = true;
+                        }
+                        return Ok(mutated);
+                    };
+                    self.proved += 1;
+                    let ass_list = lean_list(assumptions.iter().map(UserExpr::to_lean));
+                    let param_list = lean_list(params.iter());
+                    let arg_list = lean_list(arg_exprs.iter().map(UserExpr::to_lean));
+                    let req_list = lean_list(reqs.iter().map(UserExpr::to_lean));
+                    writeln!(self.out, "-- call_{idx}: {callee}, line {line}, column {col}")?;
+                    writeln!(self.out, "def call_{idx}_assumptions : List PureExpr := {ass_list}")?;
+                    writeln!(self.out, "def call_{idx}_params : List VarId := {param_list}")?;
+                    writeln!(self.out, "def call_{idx}_args : List PureExpr := {arg_list}")?;
+                    writeln!(self.out, "def call_{idx}_requires : List PureExpr := {req_list}\n")?;
+                    writeln!(
+                        self.out,
+                        "theorem call_{idx}_vc : callVC call_{idx}_assumptions call_{idx}_params call_{idx}_args call_{idx}_requires := by"
+                    )?;
+                    writeln!(
+                        self.out,
+                        "  apply (callVC_iff_obligations call_{idx}_assumptions ⟨call_{idx}_params, call_{idx}_requires⟩ call_{idx}_args).mpr"
+                    )?;
+                    match plan {
+                        ProofPlan::Closed(env_vals) => {
+                            let env_list = lean_list(env_vals.iter().map(|(p, v)| match v {
+                                UserVal::Int(n) => {
+                                    if *n < 0 {
+                                        format!("({p}, Val.int ({n}))")
+                                    } else {
+                                        format!("({p}, Val.int {n})")
+                                    }
+                                }
+                                UserVal::Bool(b) => format!("({p}, Val.bool {b})"),
+                            }));
+                            writeln!(self.out, "  intro env _ calleeEnv hbind")?;
+                            writeln!(self.out, "  change some {env_list} = some calleeEnv at hbind")?;
+                            writeln!(self.out, "  cases hbind")?;
+                            writeln!(self.out, "  unfold call_{idx}_requires")?;
+                            writeln!(self.out, "  repeat (apply (allHold_cons _ _ _).mpr; refine ⟨rfl, ?_⟩)")?;
+                            writeln!(self.out, "  exact allHold_nil _\n")?;
+                        }
+                        ProofPlan::FiniteCasesSingleVar {
+                            param_idx,
+                            arg_var,
+                            assumption,
+                            other_args,
+                        } => {
+                            let ass_lean = assumption.to_lean();
+                            writeln!(self.out, "  intro env hass calleeEnv hbind")?;
+                            writeln!(
+                                self.out,
+                                "  have hfin : holds env {ass_lean} := hass _ (by simp [call_{idx}_assumptions])"
+                            )?;
+                            emit_finite_cases_proof(
+                                &mut self.out,
+                                idx,
+                                "hfin",
+                                &assumption,
+                                arg_var,
+                                &params,
+                                param_idx,
+                                &other_args,
+                                "  ",
+                            )?;
+                            writeln!(self.out)?;
+                        }
+                        ProofPlan::ExactSingleVar { param_idx, arg_var } => {
+                            let req_sub = reqs[0].subst_vars(&params, &arg_exprs).to_lean();
+                            let p_id = params[param_idx];
+                            writeln!(self.out, "  intro env hass calleeEnv hbind p hp")?;
+                            writeln!(self.out, "  simp only [call_{idx}_requires, List.mem_cons, List.not_mem_nil, or_false] at hp")?;
+                            writeln!(self.out, "  subst hp")?;
+                            writeln!(self.out, "  have hguard : holds env {req_sub} := hass _ (by simp [call_{idx}_assumptions])")?;
+                            writeln!(self.out, "  unfold bindArgs at hbind")?;
+                            writeln!(self.out, "  cases hev : evalArgs env call_{idx}_args with")?;
+                            writeln!(self.out, "  | none => simp [hev] at hbind")?;
+                            writeln!(self.out, "  | some vals =>")?;
+                            writeln!(self.out, "    simp only [hev, Option.bind_some] at hbind")?;
+                            writeln!(self.out, "    obtain ⟨v, hvi, hvx⟩ := evalArgs_var_idx env call_{idx}_args vals {param_idx} {arg_var} hev rfl")?;
+                            writeln!(self.out, "    have hvp : envLookup calleeEnv {p_id} = some v :=")?;
+                            writeln!(self.out, "      envLookup_bindValues_idx call_{idx}_params vals calleeEnv {param_idx} (by decide) hbind (by decide) {p_id} v rfl hvi")?;
+                            writeln!(self.out, "    unfold holds at hguard ⊢")?;
+                            writeln!(self.out, "    simp only [eval, hvx, hvp] at hguard ⊢")?;
+                            writeln!(self.out, "    exact hguard\n")?;
+                        }
+                        ProofPlan::GuardedSingleVar { param_idx, arg_var, is_gt_zero, is_lt_zero } => {
+                            let op = if is_gt_zero { ".gt" } else if is_lt_zero { ".lt" } else { ".ne" };
+                            let hne_proof = if is_gt_zero {
+                                "Int.ne_of_gt hguard"
+                            } else if is_lt_zero {
+                                "Int.ne_of_lt hguard"
+                            } else {
+                                "hguard"
+                            };
+                            let p_id = params[param_idx];
+                            writeln!(self.out, "  intro env hass calleeEnv hbind p hp")?;
+                            writeln!(self.out, "  simp only [call_{idx}_requires, List.mem_cons, List.not_mem_nil, or_false] at hp")?;
+                            writeln!(self.out, "  subst hp")?;
+                            writeln!(
+                                self.out,
+                                "  have hguard : holds env (.binOp {op} (.var {arg_var}) (.intLit 0)) := hass _ (by simp [call_{idx}_assumptions])"
+                            )?;
+                            writeln!(self.out, "  unfold bindArgs at hbind")?;
+                            writeln!(self.out, "  cases hev : evalArgs env call_{idx}_args with")?;
+                            writeln!(self.out, "  | none => simp [hev] at hbind")?;
+                            writeln!(self.out, "  | some vals =>")?;
+                            writeln!(self.out, "    simp only [hev, Option.bind_some] at hbind")?;
+                            writeln!(self.out, "    obtain ⟨v, hvi, hvx⟩ := evalArgs_var_idx env call_{idx}_args vals {param_idx} {arg_var} hev rfl")?;
+                            writeln!(self.out, "    have hvp : envLookup calleeEnv {p_id} = some v :=")?;
+                            writeln!(self.out, "      envLookup_bindValues_idx call_{idx}_params vals calleeEnv {param_idx} (by decide) hbind (by decide) {p_id} v rfl hvi")?;
+                            writeln!(self.out, "    cases v with")?;
+                            writeln!(self.out, "    | bool b => simp [holds, eval, hvx, evalBin, evalIntBin, asInt] at hguard")?;
+                            writeln!(self.out, "    | int d =>")?;
+                            writeln!(self.out, "      simp only [holds, eval, hvx, evalBin, evalIntBin, asInt, Option.bind_some, Option.map_some, Option.some.injEq, Val.bool.injEq, decide_eq_true_eq] at hguard")?;
+                            writeln!(self.out, "      have hne : d ≠ 0 := {hne_proof}")?;
+                            writeln!(self.out, "      exact safeDivReq_iff.mpr ⟨d, hvp, hne⟩\n")?;
+                        }
+                    }
+                }
+                if *has_alias {
+                    assumptions.clear();
+                    mutated = true;
+                }
+            }
+            ExprKind::Unary { op, value } => {
+                mutated |= self.walk_expr(value, vars, assumptions, has_alias)?;
+                if matches!(op, UnOp::AddrMut) {
+                    *has_alias = true;
+                    assumptions.clear();
+                    mutated = true;
+                }
+            }
+            ExprKind::Ask(value)
+            | ExprKind::Member { base: value, .. }
+            | ExprKind::Maybe { base: value, .. }
+            | ExprKind::OrReturn { base: value } => {
+                mutated |= self.walk_expr(value, vars, assumptions, has_alias)?;
+            }
+            ExprKind::Binary { left, right, .. } => {
+                mutated |= self.walk_expr(left, vars, assumptions, has_alias)?;
+                mutated |= self.walk_expr(right, vars, assumptions, has_alias)?;
+            }
+            ExprKind::Chain { first, rest } => {
+                mutated |= self.walk_expr(first, vars, assumptions, has_alias)?;
+                for (_, x) in rest {
+                    mutated |= self.walk_expr(x, vars, assumptions, has_alias)?;
+                }
+            }
+            ExprKind::MethodCall { base, name, args, .. } => {
+                mutated |= self.walk_expr(base, vars, assumptions, has_alias)?;
+                for a in args {
+                    mutated |= self.walk_expr(a, vars, assumptions, has_alias)?;
+                }
+                if name == "mut_ref" {
+                    *has_alias = true;
+                    assumptions.clear();
+                    mutated = true;
+                } else if *has_alias {
+                    assumptions.clear();
+                    mutated = true;
+                }
+            }
+            ExprKind::CallValue { callee, args } => {
+                mutated |= self.walk_expr(callee, vars, assumptions, has_alias)?;
+                for a in args {
+                    mutated |= self.walk_expr(a, vars, assumptions, has_alias)?;
+                }
+                if *has_alias {
+                    assumptions.clear();
+                    mutated = true;
+                }
+            }
+            ExprKind::Create { args, .. } | ExprKind::ListLit(args) => {
+                for a in args {
+                    mutated |= self.walk_expr(a, vars, assumptions, has_alias)?;
+                }
+            }
+            ExprKind::Index { base, at } => {
+                mutated |= self.walk_expr(base, vars, assumptions, has_alias)?;
+                mutated |= self.walk_expr(at, vars, assumptions, has_alias)?;
+            }
+            ExprKind::Within { at, list } => {
+                mutated |= self.walk_expr(at, vars, assumptions, has_alias)?;
+                mutated |= self.walk_expr(list, vars, assumptions, has_alias)?;
+            }
+            ExprKind::Range { start, end } => {
+                mutated |= self.walk_expr(start, vars, assumptions, has_alias)?;
+                if let Some(end) = end {
+                    mutated |= self.walk_expr(end, vars, assumptions, has_alias)?;
+                }
+            }
+            ExprKind::StructLit { fields, .. } => {
+                for (_, _, x) in fields {
+                    mutated |= self.walk_expr(x, vars, assumptions, has_alias)?;
+                }
+            }
+            ExprKind::VariantLit { base, fields, .. } => {
+                mutated |= self.walk_expr(base, vars, assumptions, has_alias)?;
+                for (_, _, x) in fields {
+                    mutated |= self.walk_expr(x, vars, assumptions, has_alias)?;
+                }
+            }
+            ExprKind::Str(parts) => {
+                for p in parts {
+                    if let StrPart::Expr(x) = p {
+                        mutated |= self.walk_expr(x, vars, assumptions, has_alias)?;
+                    }
+                }
+            }
+            ExprKind::SearchCall { base, head, .. } => {
+                mutated |= self.walk_expr(base, vars, assumptions, has_alias)?;
+                match head.as_ref() {
+                    SearchHead::Arg(arg) => {
+                        mutated |= self.walk_expr(arg, vars, assumptions, has_alias)?;
+                    }
+                    SearchHead::Pattern { pattern, .. } => {
+                        let mut pat_ass = Vec::new();
+                        let mut pat_alias = *has_alias;
+                        let pat_mut = self.walk_pattern(pattern, vars, &mut pat_ass, &mut pat_alias)?;
+                        if pat_alias {
+                            *has_alias = true;
+                        }
+                        if pat_mut {
+                            assumptions.clear();
+                            mutated = true;
+                        }
+                    }
+                    SearchHead::Bind { pattern, cond, .. } => {
+                        let mut bind_ass = Vec::new();
+                        let mut bind_alias = *has_alias;
+                        let mut bind_mut =
+                            self.walk_pattern(pattern, vars, &mut bind_ass, &mut bind_alias)?;
+                        let mut bind_vars = vars.clone();
+                        for (name, _) in pattern.bindings() {
+                            bind_vars.insert(name, None);
+                        }
+                        bind_mut |=
+                            self.walk_expr(cond, &bind_vars, &mut bind_ass, &mut bind_alias)?;
+                        if bind_alias {
+                            *has_alias = true;
+                        }
+                        if bind_mut {
+                            assumptions.clear();
+                            mutated = true;
+                        }
+                    }
+                }
+            }
+            ExprKind::Match(m) => {
+                mutated |= self.walk_expr(&m.scrutinee, vars, assumptions, has_alias)?;
+                let mut any_arm_mut = false;
+                let mut any_arm_alias = *has_alias;
+                for arm in &m.arms {
+                    mutated |= self.walk_pattern(&arm.pattern, vars, assumptions, has_alias)?;
+                    any_arm_alias |= *has_alias;
+                    let mut arm_vars = vars.clone();
+                    for (name, _) in arm.pattern.bindings() {
+                        arm_vars.insert(name, None);
+                    }
+                    let mut arm_ass = assumptions.clone();
+                    let mut arm_alias = *has_alias;
+                    any_arm_mut |=
+                        self.walk_expr(&arm.value, &arm_vars, &mut arm_ass, &mut arm_alias)?;
+                    any_arm_alias |= arm_alias;
+                }
+                if any_arm_alias {
+                    *has_alias = true;
+                }
+                if any_arm_mut {
+                    assumptions.clear();
+                    mutated = true;
+                }
+            }
+            ExprKind::Block(b) => {
+                let mut local_vars = vars.clone();
+                let mut local_lits = BTreeMap::new();
+                if self.walk_block(b, &mut local_vars, &mut local_lits, assumptions, has_alias)? {
+                    mutated = true;
+                }
+            }
+            ExprKind::ChainCall { base, block, .. } => {
+                mutated |= self.walk_expr(base, vars, assumptions, has_alias)?;
+                let mut local_vars = vars.clone();
+                for (name, _) in &block.params {
+                    local_vars.insert(name.clone(), None);
+                }
+                let mut local_lits = BTreeMap::new();
+                let mut local_ass = assumptions.clone();
+                let mut local_alias = *has_alias;
+                if self.walk_block(
+                    &block.body,
+                    &mut local_vars,
+                    &mut local_lits,
+                    &mut local_ass,
+                    &mut local_alias,
+                )? {
+                    assumptions.clear();
+                    mutated = true;
+                }
+                if local_alias {
+                    *has_alias = true;
+                }
+            }
+            ExprKind::Arena(a) => {
+                mutated |= self.walk_expr(&a.cap, vars, assumptions, has_alias)?;
+                mutated |= self.walk_expr(&a.site, vars, assumptions, has_alias)?;
+                let mut local_vars = vars.clone();
+                local_vars.insert(a.binding.clone(), None);
+                let mut local_lits = BTreeMap::new();
+                if self.walk_block(&a.body, &mut local_vars, &mut local_lits, assumptions, has_alias)? {
+                    mutated = true;
+                }
+            }
+            ExprKind::Fn(anon) => {
+                self.walk_params_body(&anon.function.params, &anon.function.requires, &anon.function.body)?;
+            }
+        }
+        Ok(mutated)
+    }
+
+    fn walk_pattern(
+        &mut self,
+        pat: &fortis_tree::Pattern,
+        vars: &BTreeMap<String, Option<usize>>,
+        assumptions: &mut Vec<UserExpr>,
+        has_alias: &mut bool,
+    ) -> Result<bool, Failure> {
+        use fortis_tree::Pattern;
+        let mut mutated = false;
+        match pat {
+            Pattern::Literal(e) => {
+                mutated |= self.walk_expr(e, vars, assumptions, has_alias)?;
+            }
+            Pattern::Range { start, end, .. } => {
+                mutated |= self.walk_expr(start, vars, assumptions, has_alias)?;
+                if let Some(end) = end {
+                    mutated |= self.walk_expr(end, vars, assumptions, has_alias)?;
+                }
+            }
+            Pattern::Record { fields, .. } => {
+                for field in fields {
+                    mutated |= self.walk_pattern(&field.pattern, vars, assumptions, has_alias)?;
+                }
+            }
+            Pattern::VariantWith { base, args, .. } => {
+                mutated |= self.walk_expr(base, vars, assumptions, has_alias)?;
+                for arg in args {
+                    mutated |= self.walk_pattern(arg, vars, assumptions, has_alias)?;
+                }
+            }
+            Pattern::Wildcard
+            | Pattern::Bind { .. }
+            | Pattern::Absent(_)
+            | Pattern::Typed { .. } => {}
+        }
+        Ok(mutated)
+    }
+}
+
+fn prove_contracts(entry: &Path, output: &Path) -> Result<u8, Failure> {
+    let mut sink = Sink::new();
+    let (sources, program) = load_program(entry, &mut sink)?;
+    let _resolution = (!sink.has_errors()).then(|| fortis_check::check(&program, &mut sink));
+    if sink.has_errors() {
+        eprintln!("{}", fortis_diagnostics::render_files(&sources, sink.diagnostics()));
+        return Ok(2);
+    }
+    let mut consts = BTreeMap::new();
+    let empty_vars = BTreeMap::new();
+    for c in &program.consts {
+        if is_vc_scalar(&c.ty)
+            && let Some(ue) = translate_user_expr(&c.value, &empty_vars, &consts)
+            && ue.is_closed()
+            && let Some(val) = ue.eval_in(&[])
+        {
+            consts.insert(c.name.clone(), val);
+        }
+    }
+    let mut callees = BTreeMap::new();
+    for f in &program.functions {
+        if f.requires.is_empty() {
+            continue;
+        }
+        let all_scalar = f.params.iter().all(|p| is_vc_scalar(&p.ty));
+        let translated = if all_scalar {
+            let mut pvars = BTreeMap::new();
+            let mut pids = Vec::with_capacity(f.params.len());
+            for (i, p) in f.params.iter().enumerate() {
+                pvars.insert(p.name.clone(), Some(i));
+                pids.push(i);
+            }
+            f.requires
+                .iter()
+                .map(|r| translate_user_expr(r, &pvars, &consts))
+                .collect::<Option<Vec<UserExpr>>>()
+                .map(|reqs| (pids, reqs))
+        } else {
+            None
+        };
+        callees.insert(f.name.clone(), translated);
+    }
+    let mut emitter = VcEmitter {
+        sources: &sources,
+        consts,
+        callees,
+        out: CONTRACTS_VC_HEADER.to_owned(),
+        next_var: 0,
+        calls: 0,
+        proved: 0,
+        unproved: 0,
+        outside_fragment: 0,
+    };
+    let mut imported_skipped = 0usize;
+    for f in &program.functions {
+        if f.name_span.file != 0 {
+            imported_skipped += 1;
+            continue;
+        }
+        emitter.walk_params_body(&f.params, &f.requires, &f.body)?;
+    }
+    for c in &program.consts {
+        if c.name_span.file != 0 {
+            imported_skipped += 1;
+            continue;
+        }
+        let vars = BTreeMap::new();
+        let mut ass = Vec::new();
+        let mut has_alias = false;
+        emitter.walk_expr(&c.value, &vars, &mut ass, &mut has_alias)?;
+    }
+    for t in &program.types {
+        if t.name_span.file != 0 {
+            imported_skipped += 1;
+            continue;
+        }
+        for field in &t.fields {
+            if let Some(default) = &field.default {
+                let vars = BTreeMap::new();
+                let mut ass = Vec::new();
+                let mut has_alias = false;
+                emitter.walk_expr(default, &vars, &mut ass, &mut has_alias)?;
+            }
+        }
+        if let Some(make) = &t.make {
+            emitter.walk_params_body(&make.params, &[], &make.body)?;
+        }
+        for method in &t.methods {
+            emitter.walk_params_body(&method.params, &[], &method.body)?;
+        }
+    }
+    for e in &program.enums {
+        if e.name_span.file != 0 {
+            imported_skipped += 1;
+            continue;
+        }
+        for variant in &e.variants {
+            for field in &variant.fields {
+                if let Some(default) = &field.default {
+                    let vars = BTreeMap::new();
+                    let mut ass = Vec::new();
+                    let mut has_alias = false;
+                    emitter.walk_expr(default, &vars, &mut ass, &mut has_alias)?;
+                }
+            }
+        }
+    }
+    for test in &program.tests {
+        if test.name_span.file != 0 {
+            imported_skipped += 1;
+            continue;
+        }
+        let mut vars = BTreeMap::new();
+        let mut list_lits = BTreeMap::new();
+        let mut ass = Vec::new();
+        let mut has_alias = false;
+        emitter.walk_block(&test.body, &mut vars, &mut list_lits, &mut ass, &mut has_alias)?;
+    }
+    fs::write(output, &emitter.out).map_err(|err| format!("{}: {err}", output.display()))?;
+    let status = if emitter.unproved > 0 || emitter.outside_fragment > 0 {
+        "partial"
+    } else if imported_skipped > 0 {
+        "complete-entry"
+    } else {
+        "complete-program"
+    };
+    println!(
+        "contracts-vc ({status}): calls={} proved={} unproved={} outside_fragment={} imported_skipped={imported_skipped}",
+        emitter.calls, emitter.proved, emitter.unproved, emitter.outside_fragment
+    );
+    Ok(0)
+}
+
+fn run() -> Result<u8, Failure> {
+    let args: Vec<_> = std::env::args_os().skip(1).collect();
+    let usage = "usage: diff-rust [--verify-file <path.ft> | --verify-corpus <dir> ... | --emit-cert [--include-imports] <file.ft> <out.lean> | --prove-contracts <file.ft> <out.lean>] \
+                 [--lean-exe <command> [args...]]";
+    let (mode, lean) = match args.iter().position(|arg| arg == "--lean-exe") {
+        Some(index) => {
+            let [exe, extra @ ..] = &args[index + 1..] else {
+                return Err(usage.into());
+            };
+            if exe.is_empty() {
+                return Err(usage.into());
+            }
+            (&args[..index], Some((Path::new(exe), extra)))
+        }
+        None => (args.as_slice(), None),
+    };
+    if let [flag, input, output] = mode
+        && flag == "--prove-contracts"
+    {
+        let entry = Path::new(input);
+        let output = Path::new(output);
+        return on_verification_stack(|| prove_contracts(entry, output));
+    }
+    if let [flag, rest @ ..] = mode
+        && flag == "--emit-cert" {
+        let (input, output, include_imports) = match rest {
+            [input, output] if input != "--include-imports" => (input, output, false),
+            [option, input, output] if option == "--include-imports" => (input, output, true),
+            _ => return Err(usage.into()),
+        };
+        let entry = Path::new(input);
+        let output = Path::new(output);
+        return on_verification_stack(|| match lean {
+            Some(lean) => with_lean(lean, |reply| emit_certificate(entry, output, include_imports, Some(reply))),
+            None => emit_certificate(entry, output, include_imports, None),
+        });
+    }
+    let mut files = BTreeSet::new();
+    let single = match mode {
+        [] => {
+            on_verification_stack(|| synthetic(lean))?;
+            return Ok(0);
+        }
+        [flag, path] if flag == "--verify-file" => {
+            files.insert(PathBuf::from(path));
+            true
+        }
+        [flag, first, rest @ ..] if flag == "--verify-corpus" => {
+            for dir in std::iter::once(first).chain(rest) {
+                collect_lang(&std::path::absolute(dir)?, &mut files)?;
+            }
+            false
+        }
+        _ => return Err(usage.into()),
+    };
+    let started = Instant::now();
+    let (counts, invalid) = on_verification_stack(|| {
+        if let Some(lean) = lean {
+            with_lean(lean, |reply| verify_files(&files, single, true, reply))
+        } else {
+            verify_files(&files, single, false, &mut local_reply)
+        }
+    })?;
+    if invalid {
+        return Ok(2);
+    }
+    let [g, f, bound, permits, accepts, tag, opt, offsets, lr_meas, lr_offsets, fv, fr] = counts.queries;
+    let mode = if lean.is_some() {
+        "Lean 4"
+    } else {
+        "Rust self-check"
+    };
+    let status = if counts.mismatches == 0 {
+        "ok"
+    } else {
+        "failed"
+    };
+    println!("{status}: {mode}, {:.3}s", started.elapsed().as_secs_f64());
+    println!(
+        "files={} valid={} skipped_invalid={}",
+        counts.files, counts.valid, counts.skipped_invalid
+    );
+    println!(
+        "bodies={} functions={} functions_well_formed={} graphs_well_formed={} graphs_partial={} bodies_untranslated={} \
+        bindings_outside_fragment={} contracts_outside_fragment={} layouts_outside_fragment={}",
+        counts.bodies,
+        counts.functions,
+        counts.functions_well_formed,
+        counts.graphs_well_formed,
+        counts.graphs_partial,
+        counts.bodies_untranslated,
+        counts.bindings_outside_fragment,
+        counts.contracts_outside_fragment,
+        counts.layouts_outside_fragment
+    );
+    println!(
+        "G_RUN={g} F_RUN={f} C_BOUND={bound} C_PERMITS={permits} C_ACCEPTS={accepts} \
+        L_TAG={tag} L_OPT={opt} L_OFFSETS={offsets} LR_MEAS={lr_meas} LR_OFFSETS={lr_offsets} FV_RUN={fv} FR_RUN={fr} matches={} mismatches={}",
+        counts.matches, counts.mismatches
+    );
+    let [g, f, bound, permits, accepts, tag, opt, offsets, lr_meas, lr_offsets, fv, fr] = counts.requests;
+    println!("requests: G_RUN={g} F_RUN={f} C_BOUND={bound} C_PERMITS={permits} C_ACCEPTS={accepts} \
+        L_TAG={tag} L_OPT={opt} L_OFFSETS={offsets} LR_MEAS={lr_meas} LR_OFFSETS={lr_offsets} FV_RUN={fv} FR_RUN={fr}");
+    Ok(u8::from(counts.mismatches > 0))
+}
+
+fn on_verification_stack<T: Send>(
+    run: impl FnOnce() -> Result<T, Failure> + Send,
+) -> Result<T, Failure> {
+    std::thread::scope(|scope| {
+        std::thread::Builder::new()
+            .name("verify-fortis".into())
+            .stack_size(64 * 1024 * 1024)
+            .spawn_scoped(scope, run)?
+            .join()
+            .map_err(|_| "verification thread panicked")?
+    })
+}
+
+fn main() -> std::process::ExitCode {
+    match run() {
+        Ok(status) => status.into(),
+        Err(err) => {
+            eprintln!("diff-rust: {err}");
+            std::process::ExitCode::FAILURE
+        }
+    }
+}

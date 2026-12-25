@@ -1,0 +1,600 @@
+import Formal.Spec.UserContracts
+
+namespace Formal.Proofs.UserContracts
+
+open Formal.UserContracts
+
+set_option backward.match.sparseCases false
+
+theorem envLookup_bind_same (env : Env) (x : VarId) (v : Val) :
+    envLookup (envBind env x v) x = some v := by
+  simp [envBind, envLookup]
+
+theorem envLookup_bind_ne (env : Env) {x y : VarId} (v : Val) (h : x ≠ y) :
+    envLookup (envBind env y v) x = envLookup env x := by
+  simp [envBind, envLookup, h]
+
+theorem eval_three_valued_sound (env : Env) (e : PureExpr) :
+    (evalResult env e = .ok ↔ holds env e) ∧
+    (evalResult env e = .false ↔ eval env e = some (.bool false)) ∧
+    (evalResult env e = .fault ↔
+      (eval env e = none ∨ ∃ n, eval env e = some (.int n))) := by
+  unfold evalResult holds
+  cases hv : eval env e with
+  | none => simp
+  | some v =>
+      cases v with
+      | int n => simp
+      | bool b => cases b <;> simp
+
+theorem eval_intLit (env : Env) (n : Int) : eval env (.intLit n) = some (.int n) := rfl
+
+theorem eval_boolLit (env : Env) (b : Bool) : eval env (.boolLit b) = some (.bool b) := rfl
+
+theorem eval_ite_true {env : Env} {c t e : PureExpr} (h : holds env c) :
+    eval env (.ite c t e) = eval env t := by
+  unfold holds at h
+  simp [eval, asBool, h]
+
+theorem eval_ite_false {env : Env} {c t e : PureExpr} (h : eval env c = some (.bool false)) :
+    eval env (.ite c t e) = eval env e := by
+  simp [eval, asBool, h]
+
+theorem eval_letIn (env : Env) (x : VarId) (rhs body : PureExpr) :
+    eval env (.letIn x rhs body) = (eval env rhs).bind fun v => eval (envBind env x v) body :=
+  rfl
+
+theorem eval_and_true_iff (env : Env) (l r : PureExpr) :
+    holds env (.binOp .and l r) ↔ holds env l ∧ holds env r := by
+  unfold holds
+  cases hl : eval env l with
+  | none => simp [eval, evalBin, asBool, hl]
+  | some v =>
+    cases v with
+    | int n => simp [eval, evalBin, asBool, hl]
+    | bool b =>
+      cases b
+      · simp [eval, evalBin, asBool, hl]
+      · cases hr : eval env r with
+        | none => simp [eval, evalBin, asBool, hl, hr]
+        | some v => cases v <;> simp [eval, evalBin, asBool, hl, hr]
+
+theorem eval_or_true_iff (env : Env) (l r : PureExpr) :
+    holds env (.binOp .or l r) ↔ holds env l ∨ (eval env l = some (.bool false) ∧ holds env r) := by
+  unfold holds
+  cases hl : eval env l with
+  | none => simp [eval, evalBin, asBool, hl]
+  | some v =>
+    cases v with
+    | int n => simp [eval, evalBin, asBool, hl]
+    | bool b =>
+      cases b
+      · cases hr : eval env r with
+        | none => simp [eval, evalBin, asBool, hl, hr]
+        | some v => cases v <;> simp [eval, evalBin, asBool, hl, hr]
+      · simp [eval, evalBin, asBool, hl]
+
+theorem eval_not_true_iff (env : Env) (e : PureExpr) :
+    holds env (.not e) ↔ eval env e = some (.bool false) := by
+  unfold holds
+  cases h : eval env e with
+  | none => simp [eval, asBool, h]
+  | some v => cases v <;> simp [eval, asBool, h]
+
+theorem allHold_nil (env : Env) : allHold env [] := by
+  intro p hp
+  cases hp
+
+theorem allHold_cons (env : Env) (p : PureExpr) (ps : List PureExpr) :
+    allHold env (p :: ps) ↔ holds env p ∧ allHold env ps := by
+  constructor
+  · intro h
+    exact ⟨h p (List.mem_cons_self ..), fun q hq => h q (List.mem_cons_of_mem _ hq)⟩
+  · intro ⟨hp, hs⟩ q hq
+    rcases List.mem_cons.mp hq with rfl | hq
+    · exact hp
+    · exact hs q hq
+
+theorem allHold_append (env : Env) (ps qs : List PureExpr) :
+    allHold env (ps ++ qs) ↔ allHold env ps ∧ allHold env qs := by
+  constructor
+  · intro h
+    exact ⟨fun p hp => h p (List.mem_append.mpr (.inl hp)),
+      fun q hq => h q (List.mem_append.mpr (.inr hq))⟩
+  · intro ⟨hp, hq⟩ p h
+    exact (List.mem_append.mp h).elim (hp p) (hq p)
+
+theorem eval_letIn_shadow_sound {env : Env} {x : VarId} {rhs : PureExpr} {v : Val}
+    (h : eval env rhs = some v) : eval env (.letIn x rhs (.var x)) = some v := by
+  simp [eval, h, envLookup_bind_same]
+
+private theorem eval_congr_below {env other : Env} (e : PureExpr) (limit : Nat)
+    (hbound : exprBound e ≤ limit)
+    (hlookup : ∀ x, x < limit → envLookup env x = envLookup other x) :
+    eval env e = eval other e := by
+  induction e generalizing env other with
+  | intLit | boolLit => rfl
+  | var x => exact hlookup x hbound
+  | neg e ih => simp only [eval]; rw [ih hbound hlookup]
+  | neg64 e ih => simp only [eval]; rw [ih hbound hlookup]
+  | not e ih => simp only [eval]; rw [ih hbound hlookup]
+  | binOp op l r ihl ihr =>
+    obtain ⟨hl, hr⟩ := Nat.max_le.mp hbound
+    simp only [eval, ihl hl hlookup, ihr hr hlookup]
+  | ite c t e ihc iht ihe =>
+    obtain ⟨hc, hb⟩ := Nat.max_le.mp hbound
+    obtain ⟨ht, he⟩ := Nat.max_le.mp hb
+    simp only [eval, ihc hc hlookup, iht ht hlookup, ihe he hlookup]
+  | letIn y rhs body ihr ihb =>
+    have ⟨hr, hb⟩ := Nat.max_le.mp (Nat.max_le.mp hbound).2
+    simp only [eval, ihr hr hlookup]
+    congr 1
+    funext v
+    apply ihb hb
+    intro x hx
+    by_cases h : x = y
+    · subst x
+      rw [envLookup_bind_same, envLookup_bind_same]
+    · rw [envLookup_bind_ne _ _ h, envLookup_bind_ne _ _ h, hlookup x hx]
+
+private theorem eval_closeScope (scope : List VarId) (e : PureExpr) (env callee : Env)
+    (hinside : ∀ x, x ∈ scope → envLookup env x = envLookup callee x)
+    (houtside : ∀ x, x ∉ scope → envLookup callee x = none) :
+    eval env (closeScope scope e) = eval callee e := by
+  induction e generalizing scope env callee with
+  | intLit | boolLit => rfl
+  | var x =>
+    have hmem : scope.any (fun y => decide (x = y)) = true ↔ x ∈ scope := by
+      rw [List.any_eq_true]
+      constructor
+      · rintro ⟨y, hy, heq⟩
+        exact (of_decide_eq_true heq).symm ▸ hy
+      · intro hx
+        exact ⟨x, hx, decide_eq_true rfl⟩
+    cases hx : scope.any (fun y => decide (x = y)) with
+    | true =>
+      simp only [closeScope, hx]
+      exact hinside x (hmem.mp hx)
+    | false =>
+      have hn : x ∉ scope := fun hm => Bool.noConfusion (hx.symm.trans (hmem.mpr hm))
+      simp only [closeScope, hx]
+      exact (houtside x hn).symm
+  | neg e ih => simp only [closeScope, eval, ih scope env callee hinside houtside]
+  | neg64 e ih => simp only [closeScope, eval, ih scope env callee hinside houtside]
+  | not e ih => simp only [closeScope, eval, ih scope env callee hinside houtside]
+  | binOp op l r ihl ihr =>
+    simp only [closeScope, eval, ihl scope env callee hinside houtside,
+      ihr scope env callee hinside houtside]
+  | ite c t e ihc iht ihe =>
+    simp only [closeScope, eval, ihc scope env callee hinside houtside,
+      iht scope env callee hinside houtside, ihe scope env callee hinside houtside]
+  | letIn y rhs body ihr ihb =>
+    simp only [closeScope, eval, ihr scope env callee hinside houtside]
+    congr 1
+    funext v
+    apply ihb
+    · intro x hx
+      by_cases h : x = y
+      · subst x
+        rw [envLookup_bind_same, envLookup_bind_same]
+      · rw [envLookup_bind_ne _ _ h, envLookup_bind_ne _ _ h]
+        exact hinside x ((List.mem_cons.mp hx).resolve_left h)
+    · intro x hx
+      have hxy : x ≠ y := fun h => hx (List.mem_cons.mpr (.inl h))
+      rw [envLookup_bind_ne _ _ hxy]
+      exact houtside x (fun h => hx (List.mem_cons_of_mem _ h))
+
+private theorem eval_stageArgs (env : Env) (args : List PureExpr) (body : PureExpr)
+    (next : Nat) (hbound : argsBound args ≤ next) :
+    eval env (stageArgs next args body) =
+      (evalArgs env args).bind fun vs => eval (stageValues next vs env) body := by
+  induction args generalizing env next with
+  | nil => rfl
+  | cons arg args ih =>
+    have ⟨_, hb⟩ := Nat.max_le.mp hbound
+    cases ha : eval env arg with
+    | none => simp only [stageArgs, eval, evalArgs, ha]; rfl
+    | some v =>
+      simp only [stageArgs, eval_letIn, evalArgs, ha, Option.bind_some, Option.bind_eq_bind]
+      rw [ih (envBind env next v) (next + 1) (Nat.le_trans hb (Nat.le_succ _))]
+      have hargs : evalArgs (envBind env next v) args = evalArgs env args := by
+        clear ih ha hbound
+        induction args with
+        | nil => rfl
+        | cons a rest ihr =>
+          have ⟨hhead, htail⟩ := Nat.max_le.mp hb
+          have he := eval_congr_below a next hhead (fun x hx =>
+            envLookup_bind_ne env v (Nat.ne_of_lt hx))
+          simp only [evalArgs, he, ihr htail]
+      rw [hargs]
+      cases evalArgs env args <;> rfl
+
+private theorem envLookup_stageValues_lt (env : Env) (vs : List Val) {x next : Nat}
+    (h : x < next) : envLookup (stageValues next vs env) x = envLookup env x := by
+  induction vs generalizing env next with
+  | nil => rfl
+  | cons v vs ih =>
+    rw [stageValues, ih _ (Nat.lt_succ_of_lt h), envLookup_bind_ne _ _ (Nat.ne_of_lt h)]
+
+private theorem bindValues_scope {params : List VarId} {vs : List Val} {callee : Env}
+    (hb : bindValues params vs = some callee) (x : VarId) :
+    (∀ fallback, x ∈ params → envLookup (callee ++ fallback) x = envLookup callee x) ∧
+    (x ∉ params → envLookup callee x = none) := by
+  induction params generalizing vs callee with
+  | nil =>
+    cases vs with
+    | nil =>
+      cases hb
+      exact ⟨fun _ h => (List.not_mem_nil h).elim, fun _ => rfl⟩
+    | cons => cases hb
+  | cons p ps ih =>
+    cases vs with
+    | nil => cases hb
+    | cons v vs =>
+      cases hs : bindValues ps vs with
+      | none => simp [bindValues, hs] at hb
+      | some tail =>
+        simp only [bindValues, hs, Option.map_some, Option.some.injEq] at hb
+        subst callee
+        have ⟨hin, hout⟩ := ih hs
+        constructor
+        · intro fallback hx
+          rcases List.mem_cons.mp hx with h | h
+          · subst x
+            simp [envBind, envLookup]
+          · by_cases hp : x = p
+            · simp [envBind, envLookup, hp]
+            · simpa [envBind, envLookup, hp] using hin fallback h
+        · intro hx
+          have hp : x ≠ p := fun h => hx (List.mem_cons.mpr (.inl h))
+          rw [envLookup_bind_ne _ _ hp]
+          exact hout (fun h => hx (List.mem_cons_of_mem _ h))
+
+private theorem bindValues_length {params : List VarId} {vs : List Val} {callee : Env}
+    (h : bindValues params vs = some callee) : params.length = vs.length := by
+  induction params generalizing vs callee with
+  | nil => cases vs <;> simp_all [bindValues]
+  | cons p ps ih =>
+    cases vs with
+    | nil => cases h
+    | cons v vs =>
+      cases hs : bindValues ps vs with
+      | none => simp [bindValues, hs] at h
+      | some tail => simp [ih hs]
+
+private theorem evalArgs_length {env : Env} {args : List PureExpr} {vs : List Val}
+    (h : evalArgs env args = some vs) : args.length = vs.length := by
+  induction args generalizing vs with
+  | nil => cases h; rfl
+  | cons a args ih =>
+    cases ha : eval env a with
+    | none => simp [evalArgs, ha] at h
+    | some v =>
+      cases hs : evalArgs env args with
+      | none => simp [evalArgs, ha, hs] at h
+      | some tail =>
+        simp [evalArgs, ha, hs] at h
+        subst vs
+        simp [ih hs]
+
+private theorem mem_lt_paramsBound {x : VarId} {params : List VarId} (h : x ∈ params) :
+    x < paramsBound params := by
+  induction params with
+  | nil => cases h
+  | cons p ps ih =>
+    rcases List.mem_cons.mp h with rfl | h
+    · exact Nat.lt_of_lt_of_le (Nat.lt_succ_self _) (Nat.le_max_left ..)
+    · exact Nat.lt_of_lt_of_le (ih h) (Nat.le_max_right ..)
+
+private theorem envLookup_append_of_none {env : Env} {x : VarId}
+    (h : envLookup env x = none) (rest : Env) : envLookup (env ++ rest) x = envLookup rest x := by
+  induction env with
+  | nil => rfl
+  | cons entry env ih =>
+    obtain ⟨y, v⟩ := entry
+    by_cases hxy : x = y
+    · simp [envLookup, hxy] at h
+    · simp only [envLookup, ite_eq_right hxy] at h
+      simpa only [List.cons_append, envLookup, ite_eq_right hxy] using ih h
+
+private theorem eval_bindSlots (env : Env) (body : PureExpr) {next : Nat} {params : List VarId}
+    {vs : List Val} {callee : Env} (hbound : paramsBound params ≤ next)
+    (hb : bindValues params vs = some callee) :
+    eval (stageValues next vs env) (bindSlots next params body) =
+      eval (callee ++ stageValues next vs env) body := by
+  induction params generalizing env body next vs callee with
+  | nil => cases vs <;> cases hb <;> rfl
+  | cons p ps ih =>
+    cases vs with
+    | nil => cases hb
+    | cons v vs =>
+      cases hs : bindValues ps vs with
+      | none => simp [bindValues, hs] at hb
+      | some tail =>
+        simp only [bindValues, hs, Option.map_some, Option.some.injEq] at hb
+        subst callee
+        have ⟨_, hps⟩ := Nat.max_le.mp hbound
+        simp only [stageValues, bindSlots]
+        rw [ih _ _ (Nat.le_trans hps (Nat.le_succ _)) hs, eval_letIn]
+        have hscope : next ∉ ps := fun h => Nat.not_lt_of_ge hps (mem_lt_paramsBound h)
+        simp only [eval, envLookup_append_of_none ((bindValues_scope hs next).2 hscope),
+          envLookup_stageValues_lt _ _ (Nat.lt_succ_self _), envLookup_bind_same, Option.bind_some]
+        rfl
+
+/-- The syntactic obligation evaluates exactly as the callee expression after
+a successful argument evaluation, including ill-scoped or ill-typed bodies. -/
+theorem eval_wrapArgs {env callee : Env} {params : List VarId} {args : List PureExpr}
+    (body : PureExpr) (hb : bindArgs params args env = some callee) :
+    eval env (wrapArgs params args body) = eval callee body := by
+  cases hv : evalArgs env args with
+  | none => simp [bindArgs, hv] at hb
+  | some vs =>
+    have hbv : bindValues params vs = some callee := by simpa [bindArgs, hv] using hb
+    have harity := (bindValues_length hbv).trans (evalArgs_length hv).symm
+    simp only [wrapArgs, ite_eq_left harity]
+    rw [eval_stageArgs _ _ _ _ (Nat.le_max_left ..), hv, Option.bind_some,
+      eval_bindSlots _ _ (Nat.le_max_right ..) hbv]
+    exact eval_closeScope _ _ _ _ (fun x hx => (bindValues_scope hbv x).1 _ hx)
+      (fun x hx => (bindValues_scope hbv x).2 hx)
+
+theorem callVC_sound {env : Env} {callerAssumptions : List PureExpr} {callee : ContractFn}
+    {args : List PureExpr} (hvc : callVC callerAssumptions callee.params args callee.requires) :
+    CallObligation env callerAssumptions callee args := by
+  intro hassume calleeEnv hbind req hreq
+  have hwrapped := hvc env hassume ⟨calleeEnv, hbind⟩ _ (List.mem_map.mpr ⟨req, hreq, rfl⟩)
+  unfold holds at hwrapped ⊢
+  rw [eval_wrapArgs req hbind] at hwrapped
+  exact hwrapped
+
+theorem vc_sound {assumptions : List PureExpr} {callee : ContractFn} {args : List PureExpr}
+    (h : callVC assumptions callee.params args callee.requires) :
+    ∀ env, CallObligation env assumptions callee args := fun _ => callVC_sound h
+
+theorem callVC_iff_obligations (assumptions : List PureExpr) (callee : ContractFn)
+    (args : List PureExpr) :
+    callVC assumptions callee.params args callee.requires ↔
+      ∀ env, CallObligation env assumptions callee args := by
+  constructor
+  · exact vc_sound
+  · intro h env hassume ⟨calleeEnv, hb⟩ p hp
+    obtain ⟨req, hreq, rfl⟩ := List.mem_map.mp hp
+    unfold holds
+    rw [eval_wrapArgs req hb]
+    exact h env hassume calleeEnv hb req hreq
+
+theorem callVC_monotone_assumptions {assumptions extra : List PureExpr} {params : List VarId}
+    {args reqs : List PureExpr} (hvc : callVC assumptions params args reqs) :
+    callVC (extra ++ assumptions) params args reqs := by
+  intro env h hb
+  exact hvc env ((allHold_append env extra assumptions).mp h).2 hb
+
+theorem branch_guard_satisfies_requires (assumptions : List PureExpr) (params : List VarId)
+    (args : List PureExpr) (req : PureExpr) :
+    callVC (wrapArgs params args req :: assumptions) params args [req] := by
+  intro env h _ p hp
+  have heq : p = wrapArgs params args req := by simpa using hp
+  subst p
+  exact ((allHold_cons env _ _).mp h).1
+
+theorem safeDivReq_iff {env : Env} {p : VarId} :
+    holds env (safeDivReq p) ↔ ∃ d : Int, envLookup env p = some (.int d) ∧ d ≠ 0 := by
+  cases hv : envLookup env p with
+  | none => simp [holds, safeDivReq, eval, evalBin, hv]
+  | some v =>
+    cases v with
+    | bool b => simp [holds, safeDivReq, eval, evalBin, valEq, hv]
+    | int d => simp [holds, safeDivReq, eval, evalBin, valEq, hv]
+
+theorem safeDiv_nonzero_vc_sound {env calleeEnv : Env} {p : VarId} {arg : PureExpr} {d : Int}
+    (he : eval env arg = some (.int d)) (hne : d ≠ 0)
+    (hb : bindArgs [p] [arg] env = some calleeEnv) : holds calleeEnv (safeDivReq p) := by
+  have heq : [(p, Val.int d)] = calleeEnv := by simpa [bindArgs, evalArgs, bindValues, he, envBind] using hb
+  subst calleeEnv
+  exact safeDivReq_iff.mpr ⟨d, envLookup_bind_same [] _ _, hne⟩
+
+theorem divide_guarded_call_witness (a b : VarId) :
+    callVC [safeDivReq b] [0, 1] [.var a, .var b] [safeDivReq 1] := by
+  apply (callVC_iff_obligations _ ⟨[0, 1], [safeDivReq 1]⟩ _).mpr
+  intro env hguard calleeEnv hb
+  obtain ⟨d, hd, hne⟩ := safeDivReq_iff.mp ((allHold_cons env _ _).mp hguard).1
+  apply (allHold_cons calleeEnv _ _).mpr
+  refine ⟨?_, allHold_nil _⟩
+  cases ha : envLookup env a with
+  | none => simp [bindArgs, evalArgs, eval, ha] at hb
+  | some v =>
+    have hcallee : [(0, v), (1, Val.int d)] = calleeEnv := by
+      simpa [bindArgs, evalArgs, bindValues, eval, ha, hd, envBind] using hb
+    subst calleeEnv
+    exact safeDivReq_iff.mpr ⟨d, rfl, hne⟩
+
+theorem positive_sum_requires_witness (x y : VarId) :
+    callVC [.binOp .gt (.var x) (.intLit 0), .binOp .gt (.var y) (.intLit 0)]
+      [0, 1] [.var x, .var y] [.binOp .gt (.binOp .add (.var 0) (.var 1)) (.intLit 0)] := by
+  let req := PureExpr.binOp .gt (.binOp .add (.var 0) (.var 1)) (.intLit 0)
+  change callVC _ _ _ [req]
+  apply (callVC_iff_obligations _ ⟨[0, 1], [req]⟩ _).mpr
+  intro env hassume calleeEnv hb
+  have int_positive (p : VarId) (h : holds env (.binOp .gt (.var p) (.intLit 0))) :
+      ∃ n : Int, envLookup env p = some (.int n) ∧ 0 < n := by
+    cases hp : envLookup env p with
+    | none => simp [holds, eval, evalBin, evalIntBin, asInt, hp] at h
+    | some v =>
+      cases v with
+      | bool b => simp [holds, eval, evalBin, evalIntBin, asInt, hp] at h
+      | int n => exact ⟨n, rfl, by simpa [holds, eval, evalBin, evalIntBin, asInt, hp] using h⟩
+  have h := (allHold_cons env _ _).mp hassume
+  obtain ⟨m, hm, hmPos⟩ := int_positive x h.1
+  obtain ⟨n, hn, hnPos⟩ := int_positive y ((allHold_cons env _ _).mp h.2).1
+  have hcallee : [(0, Val.int m), (1, Val.int n)] = calleeEnv := by
+    simpa [bindArgs, evalArgs, bindValues, eval, hm, hn, envBind] using hb
+  subst calleeEnv
+  apply (allHold_cons _ _ _).mpr
+  refine ⟨?_, allHold_nil _⟩
+  change some (Val.bool (decide (0 < m + n))) = some (Val.bool true)
+  rw [decide_eq_true (Int.add_pos hmPos hnPos)]
+
+theorem wrapArgs_preserves_caller_reads :
+    eval [(0, .int 7)] (wrapArgs [0, 1] [.intLit 2, .var 0] (.var 1)) = some (.int 7) := rfl
+
+theorem wrapArgs_isolates_callee :
+    eval [(0, .int 7)] (wrapArgs [1] [.intLit 2] (.var 0)) = none := rfl
+
+theorem substOne_avoids_capture :
+    eval [(1, .int 7)] (substOne 0 (.var 1) (.letIn 1 (.intLit 2) (.var 0))) = some (.int 7) := rfl
+
+theorem inI64Bool_iff (n : Int) : inI64Bool n = true ↔ inI64 n := by
+  simp [inI64Bool, inI64]
+
+theorem i64CheckedAdd_in_bounds (a b r : Int)
+    (h : i64CheckedAdd a b = some r) : inI64 r := by
+  simp only [i64CheckedAdd] at h
+  split at h
+  · rename_i hb
+    injection h with hr
+    rw [← hr]
+    exact (inI64Bool_iff _).mp hb
+  · cases h
+
+theorem i64CheckedSub_in_bounds (a b r : Int)
+    (h : i64CheckedSub a b = some r) : inI64 r := by
+  simp only [i64CheckedSub] at h
+  split at h
+  · rename_i hb
+    injection h with hr
+    rw [← hr]
+    exact (inI64Bool_iff _).mp hb
+  · cases h
+
+theorem i64CheckedMul_in_bounds (a b r : Int)
+    (h : i64CheckedMul a b = some r) : inI64 r := by
+  simp only [i64CheckedMul] at h
+  split at h
+  · rename_i hb
+    injection h with hr
+    rw [← hr]
+    exact (inI64Bool_iff _).mp hb
+  · cases h
+
+theorem i64CheckedNeg_in_bounds (a r : Int)
+    (h : i64CheckedNeg a = some r) : inI64 r := by
+  simp only [i64CheckedNeg] at h
+  split at h
+  · rename_i hb
+    injection h with hr
+    rw [← hr]
+    exact (inI64Bool_iff _).mp hb
+  · cases h
+
+theorem i64CheckedDiv_in_bounds (a b r : Int)
+    (h : i64CheckedDiv a b = some r) : inI64 r := by
+  simp only [i64CheckedDiv] at h
+  split at h
+  · cases h
+  · split at h
+    · cases h
+    · split at h
+      · rename_i hb
+        injection h with hr
+        rw [← hr]
+        exact (inI64Bool_iff _).mp hb
+      · cases h
+
+theorem i64CheckedMod_in_bounds (a b r : Int)
+    (h : i64CheckedMod a b = some r) : inI64 r := by
+  simp only [i64CheckedMod] at h
+  split at h
+  · cases h
+  · split at h
+    · injection h with hr
+      rw [← hr]
+      exact ⟨by decide, by decide⟩
+    · split at h
+      · rename_i hb
+        injection h with hr
+        rw [← hr]
+        exact (inI64Bool_iff _).mp hb
+      · cases h
+
+theorem i64CheckedAdd_overflow_none : i64CheckedAdd i64Max 1 = none := by
+  decide
+
+theorem i64CheckedNeg_min_none : i64CheckedNeg i64Min = none := by
+  decide
+
+theorem i64CheckedDiv_zero_none (a : Int) : i64CheckedDiv a 0 = none := by
+  simp [i64CheckedDiv]
+
+theorem i64CheckedMod_zero_none (a : Int) : i64CheckedMod a 0 = none := by
+  simp [i64CheckedMod]
+
+theorem i64CheckedDiv_min_neg1_none : i64CheckedDiv i64Min (-1) = none := by
+  simp [i64CheckedDiv, i64Min]
+
+theorem i64CheckedMod_min_neg1_zero : i64CheckedMod i64Min (-1) = some 0 := by
+  simp [i64CheckedMod, i64Min]
+
+theorem eval_tdiv_neg_witness :
+    eval [] (.binOp .tdiv (.intLit (-7)) (.intLit 2)) = some (.int (-3)) := rfl
+
+theorem eval_tmod_neg_witness :
+    eval [] (.binOp .tmod (.intLit (-7)) (.intLit 2)) = some (.int (-1)) := rfl
+
+theorem i64CheckedAdd_eq_of_inI64 {a b : Int} (h : inI64 (a + b)) :
+    i64CheckedAdd a b = some (a + b) := by
+  simp [i64CheckedAdd, inI64Bool_iff, h]
+
+theorem i64CheckedSub_eq_of_inI64 {a b : Int} (h : inI64 (a - b)) :
+    i64CheckedSub a b = some (a - b) := by
+  simp [i64CheckedSub, inI64Bool_iff, h]
+
+theorem i64CheckedMul_eq_of_inI64 {a b : Int} (h : inI64 (a * b)) :
+    i64CheckedMul a b = some (a * b) := by
+  simp [i64CheckedMul, inI64Bool_iff, h]
+
+theorem eval_add64_eq_of_inI64 {env : Env} {l r : PureExpr} {a b : Int}
+    (hl : eval env l = some (.int a)) (hr : eval env r = some (.int b))
+    (h : inI64 (a + b)) :
+    eval env (.binOp .add64 l r) = some (.int (a + b)) := by
+  simp [eval, evalBin, evalIntBinOpt, asInt, hl, hr, i64CheckedAdd_eq_of_inI64 h]
+
+theorem eval_sub64_eq_of_inI64 {env : Env} {l r : PureExpr} {a b : Int}
+    (hl : eval env l = some (.int a)) (hr : eval env r = some (.int b))
+    (h : inI64 (a - b)) :
+    eval env (.binOp .sub64 l r) = some (.int (a - b)) := by
+  simp [eval, evalBin, evalIntBinOpt, asInt, hl, hr, i64CheckedSub_eq_of_inI64 h]
+
+theorem eval_mul64_eq_of_inI64 {env : Env} {l r : PureExpr} {a b : Int}
+    (hl : eval env l = some (.int a)) (hr : eval env r = some (.int b))
+    (h : inI64 (a * b)) :
+    eval env (.binOp .mul64 l r) = some (.int (a * b)) := by
+  simp [eval, evalBin, evalIntBinOpt, asInt, hl, hr, i64CheckedMul_eq_of_inI64 h]
+
+theorem eval_add64_overflow_none :
+    eval [] (.binOp .add64 (.intLit i64Max) (.intLit 1)) = none := by
+  decide
+
+theorem entry_condition_even_witness :
+    holds [(0, Val.int 8)] (evenReq 0) ∧
+    holds [(0, Val.int 6)] (evenReq 0) ∧
+    eval [(0, Val.int 7)] (evenReq 0) = some (.bool false) ∧
+    eval [(0, Val.int 3)] (evenReq 0) = some (.bool false) ∧
+    callVC [] [0] [.intLit 8] [evenReq 0] := by
+  have h8 : eval [(0, Val.int 8)] (evenReq 0) = some (.bool true) := rfl
+  have h6 : eval [(0, Val.int 6)] (evenReq 0) = some (.bool true) := rfl
+  have h7 : eval [(0, Val.int 7)] (evenReq 0) = some (.bool false) := rfl
+  have h3 : eval [(0, Val.int 3)] (evenReq 0) = some (.bool false) := rfl
+  refine ⟨?_, ?_, h7, h3, ?_⟩
+  · unfold holds
+    exact h8
+  · unfold holds
+    exact h6
+  · intro env hassume hb p hp
+    have hp' : p = wrapArgs [0] [.intLit 8] (evenReq 0) := by simpa using hp
+    subst p
+    have hbind : bindArgs [0] [.intLit 8] env = some [(0, Val.int 8)] := by
+      simp [bindArgs, evalArgs, bindValues, eval, envBind]
+    unfold holds
+    rw [eval_wrapArgs (evenReq 0) hbind]
+    exact h8
+
+end Formal.Proofs.UserContracts

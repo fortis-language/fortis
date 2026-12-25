@@ -1,0 +1,13 @@
+[package]
+name = "fortis-check"
+version.workspace = true
+edition.workspace = true
+
+[dependencies]
+fortis-diagnostics = { workspace = true }
+fortis-trap = { workspace = true }
+fortis-tree = { workspace = true }
+
+[dev-dependencies]
+fortis-lexer = { workspace = true }
+fortis-parser = { workspace = true }
