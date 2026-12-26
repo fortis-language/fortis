@@ -2,980 +2,1555 @@
 
 ## 2026/12/26 — 0.1.17
 
-- feat: standalone Fortis compiler workspace (`fortis` CLI, `.ft` source files, `fortis-*` crates, `fortis_*` runtime ABI).
-- chore: migrated test harness (`tools/`), snapshots (`spec/`), and Lean 4 formal proofs (`formal/`).
+- feat: standalone Fortis compiler workspace (`fortis` CLI, `.ft` source
+  files, `fortis_*` runtime ABI, and 12 `fortis-*` crates: `fortis`,
+  `fortis-diagnostics`, `fortis-trap`, `fortis-lexer`, `fortis-tree`,
+  `fortis-parser`, `fortis-check`, `fortis-lint`, `fortis-interp`,
+  `fortis-graph`, `fortis-codegen`, `fortis-runtime`).
+- chore: English `rustdoc` comments across all 12 workspace crates with
+  zero warnings.
+- chore: standalone test tooling (`tools/`), snapshot corpus (`spec/`),
+  and Lean 4 formal verification suite (`formal/`).
 
-## {2026/11/29}
+## 2026/12/25 — 0.1.16
 
-- fix: Строка и знак внутри составного значения показываются
-  в кавычках с управляющими парами литералов (1.6). Самостоятельный
-  текст по-прежнему выводится как есть; печать и подстановка
-  используют одинаковый показ. Изменение касается наблюдаемого
-  вывода, а не значения, его сравнения или владения. Структурный
-  отказ E4006 сохранён. Прямой машинный показ текстовых листьев
-  не требует новых блоков в куче; договор рантайма не расширен.
+- fix: `fortis-check` move diagnostics (`moves.rs`) for `Cell<C>` and
+  `~Cell<C>` owners no longer suggest invalid `.copy()` (`E4012`) or
+  `.ref()` (`E5019`); they now advise taking a copyable address `&w` of
+  type `Addr<C>` or extracting the owner first.
+- fix: Lean 4 formal model sync (`formal/`): `ContractSpec.common`
+  preserves `writeBit` when merging `()` and `(E)` (with proofs for
+  `valid_fromEffects`, `valid_substituted`, `valid_common`,
+  `forbids_disjoint_permits`, `common_accepts_left`/`right`,
+  `common_keeps_write_left`/`right`, and counterexample
+  `accepts_not_transitive_open`); `ContractSpec.words` matches Rust
+  alphabetical order (`no_alloc` before `no_capture`); `WriteProof`
+  models conditional writes via bit 20 (`writeBit = 1 <<< 20`) and the
+  fail-closed signature boundary (`summaryOfSignature`,
+  `applyForeignCall`, `applyCallWithBoundary`); `UserContracts` adds
+  three-valued `EvalResult` (`ok`, `false`/`R1020`, `fault`) and six
+  `i64` arithmetic agreement theorems (`*_eq_of_inI64`).
 
-- fix: Отказ E6001 на `(write)` объясняет, что запись — факт следа,
-  а не эффект каталога; право изменения задаётся подписью, а факт
-  записи устанавливается анализом происхождения места (1.5).
-  Прочие неизвестные слова получают прежнюю диагностику.
+## 2026/12/22 — 0.1.15
 
-- fix: Уточнена семантика `write` для обработчиков `cell`: ячейка владеет
-  памятью состояния на протяжении своего жизненного цикла, но отдельный
-  обработчик не владеет историей этого состояния, поэтому фактическая
-  запись в долговременное `state` (включая `+=`, вложенные коллекции,
-  помощников и `atomic`) считается `write` (`E6002` под `pure`,
-  `idempotent` и `parallel`). Чтение `state`, `mut` без фактических
-  записей, локальные/переданные по владению значения и построение нового
-  `State` в `make` (`alloc` и прочие эффекты учитываются отдельно) записи
-  не образуют.
-- fix: Консервативный разбор происхождения `MutRef`/`MutSpan` в `let`,
-  `match` и шагах цепочек гарантирует `UnknownExternal` при отсутствии
-  известного источника (инвариант S7); выбор кратчайшего пути свидетеля
-  детерминирован при равной длине и одинаковых именах целей; убран
-  линейный поиск по телам в вычислении SCC.
-- fix: Саморекурсия с перестановкой доводов больше не скрывает запись
-  от контрактов: ребро функции к самой себе сохраняется в графе
-  зависимостей, сводка саморекурсивной функции сходится локальной
-  неподвижной точкой так же, как взаимная рекурсия, и перенос записи
-  между параметрами через рекурсивный вызов доходит до вызывающего
-  (`E6002`). Запись на собственных местах под перестановкой и взаимной
-  рекурсией по-прежнему не внешняя.
-- fix: Запись через элемент обхода `for` по чужому списку больше не
-  скрыта от контрактов: элемент ссылки — ссылка того же рода (глава 38),
-  запись через него — внешняя, прямая или через цепочку вызовов
-  (`E6002`). Неизвестное происхождение привязки не доказывает владение:
-  неподдающаяся классификации привязка считается чужой.
-- chore: Сводки записи считаются по компонентам сильной связности в
-  топологическом порядке вместо пересчёта всех тел до стабилизации;
-  путь диагностики — кратчайший и не зависит от порядка вызовов в теле.
-  `lang check` на программе из 640 функций в цепочке вызовов: ~4,9 с →
-  ~0,22 с, рост времени линеен.
+- fix: `fortis-codegen` zero-extends unsigned integers (`u8`, `u16`,
+  `u32`) across indexing and sizing paths (`place_address`, `bytes`,
+  `list_ask::at`, `list_index`, `write_through`, `replace`,
+  `replace_nested`, `within`, `alloc_zeroed`), fixing `run` vs `jit`
+  divergence for values with the high bit set; list `within` drops
+  temporary operands to fix JIT internal error `I1004`.
+- fix: `fortis-check` aligns the static `least()` lower bound for empty
+  dynamic `~string` in arenas to `1` byte (matching interpreter and
+  native codegen); `fortis-graph` (`regions.rs`) traverses reachable
+  blocks from each store stopping at overwrites, removing false
+  positives on overwritten bindings (synced with constructive
+  `Formal.Spec.Graph` and `Formal.Proofs.Graph`).
+- fix: `fortis-diagnostics` aligns `E2015` guidance with the parser
+  (`ok`/`fail` trigger `E2015`, separate from `present`/`empty` history).
+- fix: `fortis-check` unifies body traversal (`walk_body`) across
+  expression blocks (`Block`, `Match`, `ChainCall`, `Arena`, `If`,
+  `While`, `For`, `Undo`, pattern expressions, `SearchCall`) while
+  stopping at nested and anonymous function boundaries: rejects immediate
+  `post`/`drain` inside `match`/blocks in `atomic` (`E6007`), requires
+  `conc`/`panic` (plus `wait` for `drain`) for `post`/`drain` inside
+  `match`/blocks under `()` (`E6001`), and recognizes deferred `emit`
+  inside `match`/blocks in `atomic` without spurious `E6007`.
+- fix: `fortis-check` fixes contracts, effects, field defaults, and
+  `atomic` checking: `callback_facts` preserves all conditional
+  `(word, Some(id))` sources across `match` merges; `struct` field
+  defaults are tracked in `own_effects`, `atomic` deal checks,
+  `requires`/`.when` purity, and `write_analysis` (with cycle guard,
+  `copy()` in `capture(s.copy())`, `receivers` collection, and
+  `Resolution`-aware lookup ignoring local callbacks/nested functions);
+  direct `create` in `atomic` fails with `E6007` and local
+  function-variable calls are checked via `cost.callback(e)`;
+  `ContractSpec::common` keeps the `write` bit when merging `()` with
+  `(E)`; specialization `full_key` uses `Ty::key()` preserving bounds
+  and `EffectParamId` on `FnType`; `Stmt::Assert` records `e.span` in
+  `panics`.
+- feat: Lean 4 formalization of `Rollback` (`~{}`/`push~`/`put~`
+  per-frame undo logs, inverse theorems, nested commit/abort
+  independence, shadowed map-key restoration, and differential tests
+  against `fortis-interp`), `Cells` and `atomic` (`Cell<C>` placement,
+  payload boundary, `post`/`ask`/`emit`/`drain` effect rules, `atomic`
+  isolation, `ready`/`busy`/`stopped` lifecycle, `R1008`/`R1009`
+  outcomes, and differential checks against `fortis-check`), and
+  `UserContracts` checked `i64` arithmetic (`tdiv`/`tmod`, `MIN / -1`
+  to `none`, `MIN % -1` to `some 0`, scalar `const`/`let` equalities,
+  literal-list `for` disjunctions); full contract-effect scope closed in
+  corpus verification (`contracts_outside_fragment = 0`).
 
-## {2026/11/28}
+## 2026/12/21 — 0.1.14
 
-- fix: Точный межпроцедурный анализ записи в чужое состояние (`write_analysis`):
-  контракты (`pure`, `idempotent`, `parallel`) и условия `requires(...)` и
-  `.when` отслеживают запись через `MutRef`, `MutSpan` и получателя `state`
-  во всех ветвях (`match`, `if`), циклах, шагах цепочек, блоках отката `~{}`,
-  сбросах `~;`, аренах и через цепочки вызовов (`E6002`). Устранены ложные
-  срабатывания при `shadow` поверх внешнего параметра, вызове `mut`-метода на
-  собственном аргументе (`as mut`), чтении через `MutRef` и записи в локальные
-  `MutRef`/`MutSpan`.
+- feat: standalone Lean 4 (v4.37.1, without Mathlib) formal
+  verification suite (`formal/`) with kernel-checked specs, constructive
+  proofs, TCB auditor (`Audit.lean`/`AuditTrap.lean` rejecting `sorry`,
+  `native_decide`, `unsafe`, `partial`, `extern`, and `implemented_by`,
+  verified by `leanchecker`), differential Rust checker (`diff-rust`),
+  drift guard (`check-drift.sh` against `TRACKED.txt`), standalone
+  certificate export (`--emit-cert` with `--include-imports`),
+  contract-obligation prover (`--prove-contracts`), and full-corpus
+  verification (`verify.sh --corpus`).
+- feat: formalized modules for `Contracts`, `Graph`, `Decimal`, `Trap`,
+  `Layout`, `Capabilities`, `Arena`, `Freeing`, `Moves`, `LostCost`,
+  `ConstSpec`, `WriteProof`, `LayoutRec` (separating `.dynamic` from
+  `.unknown`), `FreeingViews`, `MetaProperties`, `FreeingReg` (closing
+  `bindings_outside_fragment`), `MachineLayout`, `Match`, and
+  `UserContracts`.
+- fix: `fortis-check` soundness fixes found during formalization:
+  `List.pop` is registered as a built-in mutation in `write_analysis.rs`
+  so `(pure)` cannot mutate `MutRef<List<T>>`;
+  `ContractSpec::substituted` widens unclosed static `trace.mask`
+  before merging while preserving identity and avoiding double-widening
+  normalized callback bounds; `Layout::measure` for `Ty::Optional` uses
+  checked `Size::add` instead of `n.max(8) + 1`; `static_arena.rs`
+  tracks loop context (`exits_in`, `expression_exit_in`) so `return` in
+  `while`/`for`, `.or_return()`, `ChainCall`, `If` conditions, and
+  `Assign` paths stop lower-bound counting while `break`/`continue` do
+  not truncate statements after loops (fixing spurious `E5009`).
+- fix: `fortis-check` closes four static bypasses: `ConstScan` walks
+  `f.requires` and `make` constructors, with post-inference
+  `check_indirect_method_consts` catching forward `const` reads via
+  `pure` methods; `specializations.rs` enqueues `const` initializers,
+  struct field defaults, and omitted generic struct field defaults;
+  `visibility.rs` checks `capture(...)` names in `ExprKind::Fn` to
+  prevent `E8003` bypasses; `proof_lifetimes.rs` runs
+  `check_fn_captures` inside `Stmt::Invariant` so short-lived captures
+  fail checking instead of trapping with `I1001`.
+- fix: `fortis-codegen` (`body.rs`) fixes memory corruption when writing
+  through pointers to recursive boxed fields (`~Node`): frees the old
+  slot contents and writes an 8-byte `Handle` instead of an inline
+  `Maybe(Node)`, and preserves element types across nested list
+  indexing (`items[0][0].next = ...`) and destination layout selection
+  during deep replacement.
+- fix: `fortis-graph` (`lower.rs`) evaluates both bounds of `a..b`
+  range patterns left-to-right before comparing (matching interpreter
+  side effects and `R1002`) and limits `prepare_loop_cuts` to the
+  current function body so nested/anonymous functions no longer trigger
+  spurious `Cut` and `I1004`; `fortis-check` notes `ArithmeticOverflow`
+  on range upper bounds.
+- fix: `fortis-check` and `fortis-interp` `match`/`const` fixes:
+  `pattern_text` uses typed prefixes (`int:`, `name:`, `member:`,
+  `str:`, including `-CONST`) so duplicate constants and ranges report
+  `E7002` and duplicate enum variants report once; matrix
+  exhaustiveness/usefulness checking (`PatCell`, `variant_covered`,
+  `pattern_useful`) handles nested `bool`, records, tuple arguments, and
+  nested enums for `E7001`; `settle_entries` in `const_eval.rs` uses
+  `fortis_tree::walk::expressions` covering nested/anonymous functions,
+  field defaults, and `requires` expressions (`E6018`).
 
-- fix: Переменная цикла `for x`, параметр блока шага `|v|`, привязки
-  ветвей `match` и слот поиска `[n]` больше не перекрывают живое
-  внешнее имя (включая константу) молча — проверка выдаёт `E3004` с
-  подсказкой выбрать другое имя (`shadow` в этих местах не пишется).
-  Последовательные непересекающиеся циклы с одним именем по-прежнему
-  разрешены. Поправлено объяснение `E3004`.
-- fix: Запрещены выражения с операторами в позиции образца `match` (`1 | 2 =>`,
-  `n + 1 =>`, `!flag =>` — код `E7011`); для `|` подсказка предлагает
-  написать отдельные ветви. Литералы (включая `-1` и строки с
-  подстановками), имена констант, пути вариантов, диапазоны, привязки и
-  `_` сохранены.
-- fix: Прямое обращение `m.get(k)` к собственному `Map<K, V>`, когда `V`
-  владеет памятью (`string`, список, отображение, запись со строкой),
-  отвергается сразу на первом вызове кодом `E5028` с советом взять вид
-  `m.ref()` и вызывать `view.get(k)` (`~Ref<V>`). `Map<K, int>.get(k)` и
-  `Ref<Map<K, V>>.get(k)` работают по-прежнему.
-- fix: Ограничено условие входа `requires(...)`: внутри запрещены
-  `.or_return()`, `.or_stop(...)`, блоки и арены `{ ... }` и блочные
-  шаги (код `E6020`); возможные аварии и вызовы внутри `requires(...)`
-  учитываются в эффекте `panic` функции и её вызывающего (`E6001` при
-  списке эффектов без `panic`); статически ложное `requires(...)` в
-  инициализаторах `const` также отвергается по `E6018`.
-- fix: Отправка писем ячейке (`post`, `ask`, `emit`) и закрытие очереди
-  (`drain`) добавляют эффект `panic` (`R1008`, `R1009`) наряду с `conc`,
-  `alloc` и `wait`; вне `panic` остаётся только предел глубины стека
-  `R1003`.
+## 2026/12/18 — 0.1.13
 
-## {2026/11/23}
+- fix: `fortis-interp` and `fortis-graph` check list length on every
+  step and early exit in `find`/`any`/`count` so `R1010` matches across
+  `run`, `jit`, and `exe`.
+- fix: `fortis-interp` preserves write targets across `MutRef` alias
+  chains on `for` loop elements (`item -> q -> r`).
+- fix: `fortis-check` (`root_param`) tracks `.or(...)`,
+  `.or_else { ... }`, and `.or_stop(...)` inside `requires`, reporting
+  `E6019` instead of overflowing the stack in `jit`.
+- fix: `fortis-graph` (`operands`) and `fortis-check` (`moves`)
+  evaluate and park early arguments before branches under a synthetic
+  binding, eliminating `run` vs `jit` divergence when mutating via
+  `.or_else` or `&&`.
+- fix: `fortis-check` (`apart_note`) limits suggestions to swap a left
+  literal to the right side to commutative operations.
+- fix: `fortis-diagnostics` updates `--explain` guidance across 13
+  codes (`E4004`, `E4006`, `E4019`, `E5010`, `E5018`, `E5019`, `E5020`,
+  `E6003`, `E6006`, `E6007`, `E7001`, `E9003`, and related codes).
+- chore: removed dead `generatable`/`Unsupported` paths and unused
+  `signatures_of`/`kind_of` wrappers.
 
-- fix: Машинный код: обход элемента списка по номеру —
-  `for n in rows[0] { ... }` у `List<List<int>>` — освобождал обходимый
-  элемент на выходе из цикла, хотя тот оставался в списке, и конец
-  списка освобождал его второй раз: `jit` падал с `Segmentation fault`,
-  а `run` печатал верный ответ. Источник обхода, взятый у владеющего
-  имени, теперь только смотрит на элемент, освобождает его список;
-  обход временного значения (`for n in mk()`) по-прежнему владеет им.
-  Тот же корень давал переполнение стека у `for n in rows[idx()]` и
-  `rows[idx()].find` подряд.
+## 2026/12/17 — 0.1.12
 
-## {2026/11/22}
+- fix: nested patterns and `List`/`Map` handle fields in `match`
+  through `MutRef`/`Ref` work across `fortis-check`, `fortis-graph`,
+  `fortis-interp`, and `fortis-codegen`: nested `Pattern::Record` and
+  `Pattern::VariantWith` preserve reference kind; `Op::Field` yielding
+  `Ty::MutRef` produces `Kind::Handle`; `.ref()` dereferences slot
+  addresses without double indirection; `match_arm` and `bind_ref_paths`
+  support `Value::Entity`; `record_field` returns slot address `f_ptr`
+  for `MutRef` bindings of all kinds; variant fields are encoded as
+  `Variant.field` so identically named fields resolve to the matched
+  variant without wrong offsets, crashes, or spurious `E9005`.
+- fix: `fortis-check` (`moves.rs`) holds walked `MutRef<Map>` and
+  `MutRef<List<string>>` places across `for` and `SearchCall`
+  (`find`/`any`/`count`) via shared `hold_walk`/`loan_places`,
+  statically rejecting mutations (`put`, `put~`, indexed writes, and
+  `MutRef` passing, including aliases) with `E5020` instead of
+  reallocating live buffers in native code; `loans_in` tracks `match`
+  bindings through `Ref`/`MutRef` by exact field path (including nested
+  records and enum variants).
+- fix: Linux portability for native linking and tooling:
+  `test_backends_agree` compares full `stdout` from `lli` instead of
+  POSIX 8-bit exit codes and auto-builds the dynamic runtime; a shared
+  native linking helper uses `fortis object` + `cc -no-pie` +
+  `libfortis_runtime.a` on Linux with unique temporary directories;
+  removed Windows-only guards from 18 integration suites; `tools/`
+  scripts pick `fortis`/`fortis.exe` per OS and add `--compiler` and
+  `--no-build` to `baseline.py`.
 
-- fix: Обход держит своё место по пути, а не по имени. Замена поля, по
-  которому идёт `for`, — `box.items = [7, 8]` в теле
-  `for n in box.items` — и замена обходимого места в блоке `.find` —
-  `E5020` «`box.items` is walked: it is not replaced until the walk
-  ends». Прежде проверка их пропускала, а `run` и `jit` читали разное:
-  `1 2` и `1 8`. Блок `.find` держит место так же, как `for`. Запись
-  элемента и соседнего поля проходит. Места по номерам, записанным
-  разными числами, различаются: обход `rows[0]` не мешает заменить
-  `rows[1]`; замена по вычисленному номеру отвергается.
-- fix: Машинный код сверяет длину обходимого списка на каждом уходе из
-  обхода: `.or_return()`, `return` и `continue` из блока `.find`,
-  `break` — от ближнего обхода к дальнему, до откатов. Прежде после
-  роста списка `jit` уходил молча, а `run` останавливался `R1010
-  CollectionModifiedDuringIteration`.
-- fix: Авария внутри блока `.find` уходит своей причиной: рост списка и
-  деление на ноль в одном блоке — `R1002`, вложенный обход в блоке —
-  его `R1010`. Прежде `run` заменял её своей `R1010` на `.find`, и
-  ответ расходился с `jit`.
-- fix: Объяснение `E5020` (`lang --explain E5020`) называет обход
-  `for` и `.find`, путь к месту и правило номеров.
+## 2026/12/15 — 0.1.11
 
-## {2026/11/21}
+- feat: higher-order owning functions in `std::list`:
+  `map<T, U, (E)>`, `fold<T, R, (E)>`, `filter_map<T, U, (E)>`, and
+  `filter<T, (E)>`, forwarding callback effects `(E)` and declaring
+  `alloc` on list-building functions with no runtime ABI changes.
+- fix: `fortis-check` (`check_var_reach`) deduplicates `E6002`/`E6001`
+  when an effect such as `alloc` comes from both an explicit callee
+  contract and `(E)`, keeping separate `E6002` reports for `write`.
+- fix: `fortis-check` (`Layout::constructor_types`, `struct_lit`) and
+  `bodies.rs` specialize generic `make` results for `State`/`~State`,
+  unwrap `Ty::Optional` when inferring type arguments from `expected`
+  for empty `State { }` literals, and preserve the specialized layout ID
+  when boxing entity handles into `~State` (fixing JIT `I1004`).
+- fix: `fortis-tree`, `fortis-parser`, and `fortis-check` represent
+  `Make.effects` and `Method.effects` as `Option<Vec<(String, Span)>>`
+  so explicit empty contract boundaries `()` on methods and constructors
+  are preserved and checked for `E6001`/`E6005`.
+- fix: `fortis-check` checks `self.effect_scope` in `words_ok` for
+  explicit `::<(int) as int (E)>`; `check_effects` rejects direct calls
+  to unpermitted `(E)` callbacks inside `(pure)` with `E6002`;
+  `call_local` checks arguments in a single loop.
+- chore: simplified capability and contract helpers across
+  `fortis-check` (shared `data_fields`/`enum_parts` traversal, unified
+  `call_local`/`type_arity`/`cap_env`/`write_bit`/`type_names`/
+  `type_pairs`/`skip_capability_bounds`, and removed dead `Bound.span`,
+  `spec_of_nested`, and unused `VariantLit.generic_args` branches).
 
-- fix: Конец имени `xs~;` кончает его значение: имя выбыло, и чтение
-  после — `E5001`; конец имени, на которое смотрит ссылка, — `E5020`.
-  Прежде проход отдачи считал конец имени чтением, `xs~;
-  print(xs.len());` собиралось, а `run` и `jit` печатали `1`. У числа
-  памяти нет, его конец по-прежнему просто отбрасывает значение.
-- feat: Вариант перечисления пишется через `::`: `Color::Red`,
-  `Shape::Circle { r = 3 }`, образец `Shape::Circle(r) =>`; печатается
-  так же — `Color::Red`, `Shape::Circle { r = 3 }` — в `run`, `jit` и
-  `lang graph`. Запись через точку снята: `Color.Red`,
-  `Shape.Circle { … }` и `Shape.Circle(r) =>` — `E2015` с советом
-  `::`. Два имени через `::` у не-перечисления (`p::x`) — `E4011`.
-- fix: `Outcome<T, E>` — запись через запятую, привычная по другим
-  языкам, — получает `E2015` «`Outcome` was removed», как
-  `Outcome<T ! E>`; прежде — `E2001` «expected `!`».
+## 2026/12/14 — 0.1.10
 
-## {2026/11/20}
+- feat: explicit type arguments `::<...>` in expressions (calls,
+  `Map::<K, V>()`, constructors, struct literals) with no new keywords:
+  two-token `::<` disambiguation preserving comparisons and shifts, `>>`
+  closing nested `List<List<int>>`, postfix expressions such as
+  `Box::<int> { value = 1 }.value`, `E2001` when struct literals are
+  disallowed, `E3006` for `State::<...>`, arity checking (`E4004`),
+  `binding_fits` (`E5018`), phantom and nested `Map` key checks
+  (`E4005`), `E5029` boxed-place checks, and `E8003` visibility checks.
+- feat: contract polymorphism `<T, (E)>` and explicit empty boundary
+  `()` in `Function.effects` and `TypeExpr::Fn` with no new keywords:
+  `EffectParamId`, `EffectSet`, normalized `ContractSpec`, strict
+  incompatibility across distinct `EffectParamId`s, rejection of
+  `(pure) -> ()`, forbidding inference of `(E)` via `T` (`E4002`),
+  machine specialization keys preserving `no_capture` while erasing
+  trace, transitive `facts_of` for `atomic` and `requires`/`.when`,
+  preservation of `stateless`, `idempotent`, `thread_safe`, `parallel`,
+  and `reentrant`, conditional write propagation, and
+  `std::pool::inspect<T, R, (E)>` declared with `(panic, E)`.
+- feat: capability bounds `<T: ordered/equatable/copyable/printable>`
+  (`ordered` implies `equatable`) with no new keywords: `:` bound syntax
+  (`E3003` on duplicates, `E4002` on unknown capabilities, `E2001` on
+  type declarations and `(E)`), `has_capability`/`caps_of`/`check_bound`,
+  `Span`/`MutSpan` equality by offset and length, flat `copyable`,
+  recursion guards, specialization re-checks including `f.requires`, and
+  lazy `cond_checked`/`condition_calls` tracking in `fortis-graph` for
+  nested `requires`.
+- feat: generic `std::math::{min, max, clamp}<T: ordered>` (`clamp ->
+  ~T` with `requires(low <= high)`), delegating scalar wrappers while
+  keeping dedicated `min_f64`/`max_f64`/`clamp_f64`.
 
-- fix: `state.n += 1` в изменяющем методе: машинный код освобождал
-  получатель в теле метода — `jit` печатал мусор и падал с I1003
-  «freed twice»; `state.n = state.n + 1` работал. Составная запись
-  раскрывается в полную, и чтение левой части лежит на том же отрезке,
-  что и запись; анализ владения принимал замену поля за новое значение
-  с памятью. Замена части владения больше не даёт.
-- fix: `main<T>()` — `E3008`, как прочие подписи `main`, кроме
-  `main()`; прежде проверка принимала его, `run` исполнял, а `jit`
-  отвечал «no entry point».
-- fix: Повтор слова в списке контракта (`(io, io)`, `(pure, pure)`) —
-  `E3003` «`io` is already in the list»; прежде сообщение говорило о
-  лице модуля: «is in the face».
-- fix: Место задаёт тип и выражению из литералов: `x as i8 = 1 + 1;`,
-  `y as f64 = 1 + 2;`, вызов `f(2 * 3)` с параметром `i8` и
-  `a as ~i8 = 1 + 1;` прежде отвергались — `1 + 1` всегда было `int`.
-  Ожидание места получает левый операнд арифметического знака, если
-  место ждёт число; правый, как и прежде, берёт тип левого. Совет «a
-  literal on the left becomes `int`» остаётся там, где места с числом
-  нет: `print(200 + a)`, `200 + a > a`.
-- fix: Пустое отображение печатается `Map {}`, как пустой список `[]`;
-  прежде `Map {  }` — с двумя пробелами внутри. Так в `run` и в `jit`.
-- fix: Ключевое слово на месте имени переменной — `E2004` с этим
-  словом и в начале инструкции: `if as int = 1;`, `return as int = 1;`,
-  `shadow as int = 1;` прежде давали `E2001` или называли занятым `as`.
-- feat: У ответа вопроса через вид (`~Ref<string>`) запас `.or("нет")`
-  и ответ блока `.or_else { "нет" }` принимаются литералом без
-  подстановок: это вид на строку в образе программы, без выделения и
-  без имени. Литерал с подстановкой — `E4001` с замечанием, что строка
-  строится при выполнении.
-- feat: Слов `empty`, `discard` и `present` в языке нет: это обычные
-  имена; закрытый список — 25 слов: `as mut shadow true false if else
-  while for in break continue return match enum arena create atomic emit
-  use surface test scenario assert invariant`. Пустота рождается только
-  в точке решения, и у неё всегда есть
-  причина: контракт входа `requires(условие)` у функции с ответом `~T`
-  (ложное условие — тело не выполняется, ответ пустой, `R1020
-  ContractUnmet`; при ответе без `~` — `E6017`; условие, ложное при
-  сборке, — `E6018`), `.when` у любого значения с чистым условием
-  (`E6002`), вопросы к коллекциям, поле, названное без значения
-  (`Node { v = 1, next~ }`, `R1021 FieldUnset`), и конец места
-  (`node.next~;`, `R1022 LetGo`).
-- feat: Знак `~` после выражения — инструкция конца: `half(4)~;`
-  отбрасывает ответ нарочно, `место~;` делает место `~T` пустым и
-  освобождает значение. Пробел перед знаком — `E2018`; у части без
-  пустоты — `E4039`; у вставки без ответа — `E7009`.
-- feat: Брошенная пустота — ошибка `E7010` (было предупреждение
-  `W3003`); перезапись непрочитанной пустоты — тоже `E7010`.
-- feat: Причина говорит, почему значения нет: `не прошло: v > 10` у
-  `.when`, `нет x, где x > 5` у `.find`, `requires(n % 2 == 0) у half`
-  у контракта, `конец: next у Node` у поля, `отпущено: n.next` у конца
-  места. Хвост `; получено: файл:строка` называет первый вызов,
-  вернувший пустоту наружу.
-- feat: Типа причины в программе нет: `.or_else { ... }` без параметра
-  (`E4008`), причину показывает знак `{~}` в строке — в блоке
-  `.or_else`, в ветвях `~` и `b as ~T`, в откате и в сообщении
-  `.or_stop`; вне этих мест — `E4038`. Равенство у параметра типа
-  больше не запрещено.
-- feat: `match` над `~T` разбирает слои: `v as T`, `b as ~T`, `~`;
-  неполный разбор — `E7001`. Ветвь разбора — выражение или блок с
-  ответом.
-- feat: `.or_stop` принимает любую строку; сообщение строится только
-  на остановке, под аварией печатается `пусто из-за: …`. Рантайм
-  получил имя `lang_trap_because`.
-- feat: Откат `~{ ... }`: взводится на верхнем уровне тела функции с
-  ответом `~T` и выполняется на каждом выходе с пустотой ниже, в
-  обратном порядке (`E5022`, `E5023`, `E5026`). Обратимая вставка
-  `push~`, `put~` обращается компилятором (`E5024`, `E5025`, `E5027`).
-  `E5024` ловит и место, отданное после обратимой вставки другой
-  функции как `MutRef`: та может изменить его без `~`, и обращение на
-  выходе с пустотой сняло бы её изменение молча.
-- feat: `std::io::line` отвечает `~(~string)`: снаружи пусто — ввод
-  кончился, внутри — строка длиннее предела или не UTF-8.
-- feat: Вопрос через вид даёт вид: `get`, `at`, `first`, `last` у
-  `Ref<…>` с элементом, который держит память, — `~Ref<V>`; источник
-  одолжен, пока вид жив (`E5020`).
-- feat: Подсказки: `E4013` называет `next~` для пропущенного поля `~T`,
-  `E4001` на пустом `return;` в функции `~T` называет три места причины.
-- chore: Сняты коды `R1013 NoValue` и `E4031 empty_type_unclear`;
-  `E4017` больше не говорит о сравнении с пустотой.
-- fix: Вопрос через ссылку (`p.get(k)` у `Ref<Map<…>>`, `at`, `first`,
-  `last` у `Ref<List<…>>`) получает место причины, как вопрос к самому
-  значению. Раньше интерпретатор печатал «at an unknown place», а
-  машинный код — причину чужого места.
-- fix: Машинный код: пустое рекурсивное поле не выделяет памяти;
-  `?.` по полю `~Node` не забирает поле у хозяина; `put` через `MutRef`
-  не теряет прежнее значение; `.or_return()` уносит ту пустоту, что
-  пришла; имя под `.or(имя)` живо, пока читают ответ (раньше
-  `x.or(s).len()` читал освобождённое); ответ вопроса к самому хозяину
-  — взятая часть, а не вид (раньше `.or` над ним терял запас или
-  освобождал дважды).
-- fix: Умолчание поля, которое строит свой тип прямо или через
-  умолчания других записей (`next as ~Node = Node {}`), — ошибка
-  `E4040` на объявлении; считаются обе ветви развилки. Раньше `check`,
-  `cost`, `run` и `jit` на таком входе падали переполнением стека.
-- fix: `lang build` на Windows называет при компоновке
-  `synchronization.lib`: рантайм зовёт `WaitOnAddress` и
-  `WakeByAddress*`, и без неё компоновка давала `LNK1120`, если
-  библиотеку не подставляло окружение.
+## 2026/12/13 — 0.1.9
 
-## {2026/11/13}
+- fix: `fortis-graph` (`freeing.rs`) extends owner lifetimes across
+  borrowed pipeline steps: `views_of` tracks `Op::Inside` unpacking into
+  single-assignment `.then` parameters, empty-path placeholders from
+  `given` no longer keep owners alive past the read, and `overwritten`
+  tracks all view bindings and ownership transfer from `reach.into` so
+  overwritten owners are freed cleanly (including in loops).
+- fix: `fortis-codegen`, `fortis-interp`, and `fortis-check` fix
+  equality for arena views (`Span`/`MutSpan`) and nested views via
+  `Form::View`, `Inner::View`, `Leaf::View`, and shared `views_equal`
+  (comparing offset, length, and arena ID across direct comparisons,
+  lists, struct fields, maps, and optionals); arena allocation advances
+  by `size.max(1)`; `same_one` handles zero-sized types and text slots;
+  `checked.injections` fills `forms`/`map_types`/`list_types`/
+  `arena_costs` for `~Span<int>`; `carries_owned` tracks owning edges
+  across containers carrying views.
+- feat: `fortis-check` adds `E5029` (`boxed_field_no_place`) rejecting
+  address-taking (`.mut_ref()`, `&`/`&mut`, `match` through
+  `Ref`/`MutRef`, and post-specialization generics) on recursive boxed
+  fields via unified `Layout::is_boxed_field`; `fortis-codegen` reads
+  boxed fields through `MutRef<Node>` via `shape.boxed[idx]` with
+  explicit `unbox` rejection on non-`Maybe` types; `owning.rs` keeps
+  unbranched borrowed bindings in `looking_names`.
+- fix: `fortis-codegen` and `owning.rs` fix field addressing in `match`
+  through `MutRef<R>` over slot-backed `~T` fields (preventing LLVM
+  `phi` mismatches `I1004`), add `text_handle` for reading
+  `MutRef<~string>`/`MutRef<string>` while narrowing
+  `drop_temporary_if_needed` to `Kind::Text`, and add `ref_bindings`
+  (for `Op::Field` yielding `Ty::Ref`/`Ty::MutRef`) to avoid
+  prematurely freeing owners of heap-allocated strings inside `match`
+  branches.
 
-- chore: Выполнение по дереву (`lang run`) быстрее на вызовах и
-  циклах: рекурсия из 23,7 млн вызовов 29,0 → 21,4 с, цикл сложения
-  12,3 → 9,6 с. Кадр и области имён берутся из запаса, а не заводятся
-  на каждый вызов, ветку и виток; таблицы имён и типов прогона идут на
-  быстром хеше; вопрос о подстановке `~` не доходит до таблицы, если
-  подстановок в программе нет. Ответы и аварии те же.
-- feat: Машинный код `jit`, `object` и `build` LLVM доводит из модуля
-  генератора своими проходами `default<O2>`, как выбирает команды и
-  распределяет регистры. Ответы и аварии программ те же; `lang llvm`
-  печатает модуль генератора.
-- chore: Печать варианта перечисления берёт имя `Тип.Вариант` из
-  таблицы имён по пометке, а ветвь заводит только у варианта с данными.
-  Перечисление из 65 537 вариантов `lang jit` проходит за секунды.
-- fix: Чтение поля временного объекта освобождает объект:
-  `print("{Counter(7).n}")` у `jit` кончалось `I1004` «machine code left
-  1 blocks unfreed at exit» — блок объекта, построенного ради одного
-  чтения, оставался в куче. Прочтённое поле уходит читающему, его место
-  в блоке обнуляется, остаток объекта освобождается на чтении, как у
-  временной записи. Через имя утечки не было и прежде.
-- feat: Конструктор `make` — функция по уговору: объявляет ответ и
-  отдаёт литерал своего типа:
-  `make(id as int, name as string) as State { State { id = id, name = name } }`.
-  Ответ — свой тип или `~State`; иной ответ или его отсутствие — новый
-  код `E4037`. Литерал своего типа законен только ответом своего `make`
-  — хвостом тела или доводом `return`; в имени, доводе и где-либо ещё —
-  `E4034`, как прежде. Получателя в `make` нет: `state` там — `E3001` с
-  подсказкой собрать значение литералом. Полноту держит литерал: поле
-  без умолчания не названо — `E4013`, названо дважды — `E4014`; поле без
-  `mut` ставится литералом. Уйти пустотой (`.or_return()`) можно только
-  при `as ~State` — иначе `E4006`, как у функции; тип зова `T(...)`
-  виден в подписи, а не выводится из тела. Прежняя запись
-  `make(...) { state.f = ...; }` не принимается.
-- feat: Сняты правила заполнения полей в конструкторе: «the constructor
-  does not fill field», «field is not filled in (yet)» и право первой
-  записи в поле без `mut`. Их место занял литерал.
-- feat: Поле, которое литерал `make` назвал, своего умолчания не
-  вычисляет: прежде `make` получал поля уже с умолчаниями и
-  переписывал их. Умолчание неназванного поля по-прежнему считается на
-  каждой постройке, и его след приходит с зовом `T(...)`.
-- feat: Неявный возврат. Последнее выражение тела функции или метода с
-  объявленным результатом, записанное без `;`, — ответ:
-  `add(a as int, b as int) as int { a + b }`. Тип сверяется с `as`,
-  как у `return`; `return` остаётся для раннего выхода. Тело с
-  результатом, которое кончается `a + b;`, — по-прежнему `E4028`, теперь
-  с подсказкой снять `;`. У тела без результата выражение без `;` в
-  конце — `E2001` с подсказкой поставить `;` или объявить тип. Ветвь
-  `if` и тело цикла хвоста не берут: выражение без `;` в них — `E2001`.
-- fix: Ветвь `if` и тело цикла внутри блока шага или арены принимали
-  последнюю строку без `;` и молча её выполняли. Теперь это `E2001`, как
-  везде: право кончаться значением есть только у самого блока.
-- fix: Сообщение области последним в блоке шага или арены требует `;`:
-  `c.drain()` и `c.post()` перед `}` без неё — `E2001`. Прежде
-  точка с запятой молча пропускалась, хотя ответом блока сообщение не
-  становилось.
-- fix: `lang build` ищет статическую библиотеку рантайма
-  `lang_runtime.lib` вверх от каталога запущенного компилятора — в нём
-  самом и в его `deps`, — а не только рядом. Прежде компилятор, лежащий
-  глубже каталога профиля (так его кладёт cargo 1.100 для проверок),
-  библиотеки не находил, и сборка отказывала `E0006`.
-- feat: Получатель метода и конструктора называется `state`, а не
-  `receiver`: `state.n = state.n + 1;`. Свой тип внутри объявления
-  `struct`, `entity`, `cell` — `State`: в подписи (`as State`), типе поля
-  (`next as ~State`), литерале `State { ... }` и зове `State(...)`; у
-  обобщённого `Box<T>` это `Box<T>`. Сообщения называют настоящее имя
-  типа. `State` вне объявления — `E3006`, `State<T>` — `E3006`.
-- feat: `state` и `State` объявить нельзя нигде — ни функцией, ни
-  типом, ни полем, ни методом, ни доводом, ни переменной, ни параметром
-  шага: `E3006` с указанием, что именно не может так называться.
-  Прежде под запретом был только довод `receiver`.
-- chore: Машинный код копирует байты встроенной LLVM `llvm.memcpy`, а не
-  циклом по байту, обнуляет место арены `llvm.memset`, а знаки строки
-  для `.len()` считает по восемь байтов за виток (`ctpop`). Проверка
-  перед запуском больше не отвергает встроенные LLVM как функции без
-  тела: тело им даёт генератор кода. Ответы программ те же; склейка
-  строк под `jit` быстрее интерпретатора, `.len()` длинной строки — в
-  разы быстрее прежнего.
+## 2026/12/09 — 0.1.8
 
-## {2026/11/12}
+- feat: `std::pool` module with owning `Pool<T>` and generational
+  `Handle<T>` (16 bytes with private `pool_id` and packed `bits`),
+  private `Slot<T>`, `insert`/`remove`/`has`/`len`/`with_mut` (retiring
+  slots at generation `u32::MAX` to prevent overflow and ABA reuse), and
+  free function `inspect<T, R>` returning `~R` with `R1023 StaleHandle`
+  on stale or foreign handles.
+- feat: `R1023 StaleHandle` (`Channel::Cause`) in `fortis-trap` and
+  `std`-only primitives `pool_next_id() as u64` (atomic monotonic
+  counter with `nondet` effect: `E9008` in `const`, `E6002` under
+  `pure`/`stateless`/`idempotent`, `E6001` without declaration, `E6007`
+  in `atomic`) and `stale_handle() as ~bool` (restricted to `std::`,
+  `E8013` outside).
+- feat: generic type inference for empty constructors from expected type
+  (`p as mut Box<Node> = Box()`, `return Box();`, still `E4004` without
+  an expected type).
+- fix: `fortis-codegen` handles `.then` through `MutRef<~T>` on the
+  empty path by reading the cause behind the address (fixing `I1004`),
+  and treats `inside` directly from a borrow as a view onto the same
+  place so the owner lives until read and is freed once.
+- feat: `fortis-check` capability/property registry (`capabilities.rs`)
+  unifying `ref_issue`, `ptr_issue`, `arena_issue`, and `holds_fn`
+  before and after `<T>` specialization; rejects
+  `Ref`/`MutRef`/`Ptr`/`MutPtr` on `Ty::Fn` (unwrapping `~` layers so
+  `Ref<~Fn>` is rejected everywhere) and scalars; rejects heap owners
+  (including structs containing `string`) in `arena.alloc` while
+  allowing flat values, `string`, and `~string`; `std::pool::has` avoids
+  `Ref<~T>` so `Pool<int>.has` and `Pool<Fn>.has` work.
+- feat: `fortis-check` contract registry (`contracts.rs`) with
+  `EffectMask`, `ContractSpec`,
+  `effect_bit`/`is_effect_word`/`contract_forbids`, `FnType` storing
+  `ContractSpec`, and `E4002` for catalog effects in function types;
+  moved `copy_name` into `fortis-check`.
+- fix: `fortis-check` checks nested type nodes via `check_ty_refs`
+  (closing `~Ref<Fn>` from `Ref<List<Fn>>.at(0)`), checks field
+  defaults, `const` values, and `requires` in
+  `contracts::check_program`, checks all executable `CallValue` sites
+  (including `emit` arguments) in `check_deals` without entering
+  uncalled nested/anonymous bodies, adds `Layout::slot_size` matching
+  `fortis_codegen::kind_size`, includes `test` bodies in
+  `plain_bodies`, fixes `fortis cost` closure environment sizing
+  (`8 + sum of capture sizes`), stops `fortis-lint` from emitting false
+  `W2002` on shadowing parameters or local functions, and stops `E5016`
+  on `List<F>`/`Map<K, F>` from suggesting unavailable `.copy()`.
 
-- feat: Машинный код кладёт в арену строку и `~string`:
-  `w as Span<string> = a.alloc(name(i));`. Цена — как у
-  интерпретатора: байты строки, не меньше одного; у `~string` на байт
-  больше, пустота — 1; нехватка — `ArenaExhausted` с меткой в том же
-  месте. У строки свой блок в куче, блоки связаны списком арены и
-  освобождаются её концом. `get` и `copy_out` отдают копию: прочитанная
-  строка переживает арену. Прежде `jit` отказывал `E9005` «a value of
-  varying cost in an arena is not generated yet»; запись и вариант со
-  строкой в арене отказывают так и теперь.
-- feat: Обратная косая в строке и в символьном литерале: `\"`, `\'`,
-  `\\`, `\n`, `\t`, `\r`, `\0`, `\{`, `\}` — знак значения, `\u{…}` —
-  знак по номеру (`"100\u{A0}руб."`). Набор закрыт: неизвестная пара —
-  `E1007` (`"a\qb"`, `"\x41"`), номер вне Unicode или без скобок —
-  `E1008` (`\u{D800}`, `\u41`). Косая в конце строки записи продолжает
-  строку на следующей; перевод строки и отступ в значение не идут.
-  Прежде косая была обычным знаком: `"\u{41}"` читалось как `\u` и
-  подстановка `{41}`, `'\n'` было `E1005`.
-- fix: Кавычка за косой во вложенной строке подстановки подстановку не
-  обрывает: `"{f("a\"b")}"`.
-- feat: Окна `parse`, `graph`, `live`, `regions` и `free` печатают
-  по-английски, как сообщения, справка и окна `cost`, `const`: одно
-  правило — всё, что печатает компилятор, на одном языке. Было
-  «функция main», «блок 0», «идти в блок 1», «вернуть r7», «нужно»,
-  «кончается», «освободить» — стало «function main», «block 0»,
-  «goto block 1», «return r7», «needs», «ends», «free». Род тела
-  печатается как function, method, constructor, test, scenario.
-- fix: Служебные имена перевода (`place`, `parked`, `branch`)
-  узнаются по номеру, а не по написанию. Прежде имя программы с тем же
-  написанием принималось за служебное: строка `place` в машинном коде
-  считалась счётчиком обхода — `.len()` у неё отвергался, и
-  освобождать её было некому.
-- fix: Имя типа, перечисления или константы не делит
-  ни с чем во всей программе, и с функцией тоже: совпадение — `E3002` на
-  втором объявлении («`F` is already declared as a function»), первое
-  остаётся в силе. Род по месту не узнать — `F()` бывает постройкой
-  типа, `F.V` полем константы, — и лицо модуля держало одну запись на
-  имя: закрытая функция звалась через отданную одноимённую константу
-  соседа, а отданная функция отвергалась из-за скрытого перечисления.
-  Функции разных модулей по-прежнему могут совпадать. При совпадении
-  проверка лица не идёт: её сообщения были бы о следствии.
-- fix: Лицо модуля: чужой закрытый тип в данных варианта отданного
-  перечисления отвергается (`E8003` в файле перечисления), как в поле
-  записи; прежде он выходил наружу, и снаружи читалось его поле.
-- fix: Лицо модуля: имя закрытого перечисления в основании образца с
-  данными `Secret.X(n)` спрашивается, как без данных; голое имя
-  спрашивается всякое, что не разрешилось в местное.
-- fix: Лицо модуля: объявление переменной закрытого типа в теле арены и
-  в блоке шага цепочки отвергается, как в теле функции: `s as ~Secret =
-  empty;` — уже употребление закрытого имени, хоть значения и нет.
-- feat: Путь модуля пишется через `::` и в `use`:
-  `use shop::cart;`. Запись `use shop.cart;` снята — `E2015` с
-  подсказкой новой записи; модуль при этом подключается, и лавины
-  отказов нет. Точка в языке — только поле и метод значения.
-- feat: Модуль назван путём, короткое имя — последнее слово пути. Два
-  модуля с одним коротким именем законны: `shop::cart` и `bank::cart`.
-  `E8012` отвечает теперь на вызове по короткому имени, которое называет
-  два модуля, и советует полный путь; на `use` его больше нет.
-- feat: Путь к модулю в вызове любой длины: `shop::cart::total()`.
-  Последнее имя — функция, всё до него — путь.
-- feat: Стандартная библиотека `std`: модули на самом языке, вшитые в
-  компилятор. `use` ей не нужен — путь `std::…` называет модуль сам;
-  `use std::io;` даёт короткое имя `io`. Каталог `std/` рядом с
-  программой не читается.
-- feat: `std::io::line(bytes(N))` — строка ввода не длиннее `N` байтов
-  UTF-8, без перевода строки; ответ `~string`. Пустота — с причиной:
-  `R1017 EndOfInput`, `R1018 LineTooLong` (остаток строки бросается),
-  `R1019 NotUtf8`. `\r\n` срезается, пустая строка — значение.
-  Интерпретатор и машинный код читают одной функцией; договор с
-  рантаймом — семь имён, седьмое `lang_read_line`.
-- feat: Примитив `read_line` виден только из файлов `std`; вызов из
-  программы — `E8013`.
+## 2026/12/08 — 0.1.7
 
-## {2026/11/10}
+- feat: native LLVM codegen and runtime ABI for `cell` concurrency:
+  slot/generation table (`fortis_cell_open`, `fortis_cell_get`,
+  `fortis_cell_close`) with LIFO reuse, slot retirement at generation
+  `u32::MAX`, `live_cells`, and `reset_cells`; `Ty::Cell` as a 64-bit
+  address with copyable `&c`; `Op::Create` constructing state via
+  constructor (`State`/`~State`) or zeroed field defaults with mailbox;
+  `Op::Drain` closing the slot, dropping state/mailbox, and trapping
+  `R1009` on explicit double drain; `fortis-graph` distinguishes
+  explicit `drain` from block-exit closing and checks
+  `R1009`/`R1008`/`R1003` sites.
+- feat: native FIFO mailbox queue and typed alignment-1 message adapters
+  for `post` and `ask`: checks liveness and busy state before entering
+  handlers, drains queued messages before closing slots, preserves
+  depth-trap call sites, verifies handler bodies exist before JIT, and
+  displays `Addr<C>` with index and generation.
+- feat: native `atomic` transactions and `emit`: creates a
+  deferred-letter frame on every transaction entry (including direct
+  `state` calls), delivers queued letters in FIFO order on commit and
+  drops them on empty exit while preserving trap location and cause;
+  deep-clones state only for mutating `atomic` transactions returning
+  `~T` (copying back on commit, freeing clone and fields on rollback);
+  resets `in_atomic` inside nested/anonymous functions so `emit` there
+  fails with `E6009`.
+- fix: `fortis-codegen` internalizes user function linkage after
+  optimization passes (leaving only `main` and `fortis_main` external),
+  eliminating native linker collisions (`LNK2005`/`LNK1169`) with C
+  runtime symbols such as `connect`, `atoi`, `exit`, and `puts`.
+- fix: `fortis` CLI emits accumulated warnings via `before_run` right
+  before executing JIT code instead of after execution (preventing lost
+  warnings on runtime traps and misleading reports on pre-execution
+  failures such as `E9005`).
+- chore: removed unused `Body::Running`/`occupy`/`release`/`is_busy`
+  protocol from `fortis-interp`.
 
-- feat: Составное присваивание: `x += y`, `-=`, `*=`, `/=`, `%=`, `&=`,
-  `|=`, `^=`, `<<=`, `>>=` — ровно `x = x op y`. Разбор раскрывает запись
-  в обычное присваивание с операцией, поэтому типы, строгая арифметика,
-  право записи (`mut`) и машинный код — те же, что у полной записи;
-  левая часть считается дважды, как в полной записи. Прежде `x += 1`
-  отвечало `E2001 expected expression, found =`.
+## 2026/12/07 — 0.1.6
 
-## {2026/11/09}
+- feat: structural type records (`TypeExpr`) in `fortis-tree` with
+  source spans for named, optional, pointer, and grouped types,
+  decoupling `fortis-check` and `fortis-interp` from `fortis-parser`
+  outside tests and reporting closed-type `E8003` with a single span.
+- feat: first-class function values (without capture): function type
+  syntax `(T) as R` with contracts, postfix calls, call-site contract
+  compatibility (including `cell` constructors), `match`-arm signature
+  intersection, type-parameter substitution under `Span`/`MutSpan`,
+  16-byte `{ fn_ptr, env_ptr }` LLVM closure layout, private
+  trampolines, shared call-depth accounting, and environment freeing.
+- feat: nested functions inside blocks (without capture): block-scoped
+  visibility from declaration to block end, shadowing checks (`E3004`),
+  direct self-recursion bounded by `R1003`, `invariant` disallowed
+  inside nested bodies (`E5011`), unified effect/deal graph inclusion,
+  `Value::Nested` in `fortis-interp`, and lifted `{signature.name}${no}`
+  bodies with `Linkage::Private` in native codegen.
+- feat: anonymous functions without capture (`(x as int) as int { ... }`)
+  with lookahead distinguishing functions from grouped expressions and
+  calls; values carry `(no_capture)`, copy on read, and integrate across
+  `specializations`, `link`, `visibility`, `unused`, `recursion`,
+  `cost`, `moves`, `static_arena`, and `proof_lifetimes`.
+- feat: explicit closure capture lists (`capture(a, b.copy())`,
+  contextual keyword with trailing comma support): immutable captured
+  bindings (`E5005` on write, `E3004` on parameter clash), moves vs
+  `.copy()` (reusing `method_on`, `E5016` on non-copyable enums with
+  storage), forbidden capture of views/pointers/arenas/`Cell<C>`
+  (`E5018`), `Addr<C>` allowed as copyable handle, heap allocation
+  tracked as `closure` in `fortis cost` and checked by `no_alloc`/`pure`,
+  `Op::FnValue.captured` environment layout `[drop_fn, fields...]` with
+  alignment-1 loads/stores and single drop, and signature checks
+  (`check_ref_types`/`check_cell_types`/`check_ptr_types`) on nested and
+  anonymous functions.
+- fix: `fortis-codegen` (`body.rs`) checks `places[reg] == Kind::Handle`
+  in `handle_ref` so synthetic `i64` loop counters in `for` loops over
+  `MutRef<List<...>>` are not dereferenced as pointers (fixing `I1004`).
 
-- feat: `lang --help` и сообщение о пустом вызове печатают команды
-  столбцом: имя и однострочное описание того, что команда печатает или
-  делает. Перечень имён уступил место столбцу; состав команд не
-  изменился.
+## 2026/12/06 — 0.1.5
 
-## {2026/11/08}
+- feat: path-based borrowing for `Ref` and `MutRef`: extends owner
+  lifetime to the last use of a field reference (including reborrowing
+  through a record reference), takes addresses of inline fields for
+  `MutRef`, rejects addresses of tagged-pointer recursive fields, checks
+  all pairs of `MutRef` argument paths, and names the occupied path in
+  `E5020`.
+- feat: partial field moves along static paths (`Given` maps names to
+  moved path lists): reading or moving sibling fields is allowed while
+  moved paths report `E5001`, whole-name read/move after a partial move
+  reports `E5001`, assigning a moved field refills it, `+=` reads only
+  its path, branch/loop merges combine moved paths (`merge_given`),
+  indexing stops paths (`p.xs[0]` moves `xs`, `xs[i]` moves the whole
+  name), and `state`/reference receivers still report `E5015` (armed
+  rollbacks `E5022`).
+- fix: `fortis-check` (`static_field_path`) descends through nested
+  `ExprKind::Index` so `p.grid[i][j]` moves only field `grid` instead of
+  all of `p`, preserving sibling reads and `E5001` on `p.grid` or `p`
+  until refill.
+- fix: `fortis-codegen` separates assignment through `MutRef` from
+  reference binding: writes to the underlying slot address, frees the
+  previous value, preserves `~T` presence tags, passes handle-slot
+  addresses for lists/maps/entities, and safely rejects native
+  compilation for references to tagged-pointer recursive fields.
+- fix: native `.with` ownership and rollback fixes: records list
+  length at first insertion ordered against explicit rollbacks,
+  initializes `put~` flags and saved values at function entry, transfers
+  `.with` receiver values after both checks, frees remaining receivers
+  on empty paths, and initializes local owner slots whose declaration
+  may be bypassed.
+- feat: `fortis-check` enforces a static cap of 256 generic
+  function/method specializations per program via `E4043`
+  (`too_many_specializations`), stopping polymorphic recursion during
+  checking rather than hanging or dropping functions (`E9005`).
+- fix: `fortis-check` catches argument moves inside `requires` through
+  fields, elements, `~T` payloads, literals, and `.then` steps
+  (`E6019`), and resolves `MutRef`/`*mut T` alias chains and `(*p)` to
+  canonical places for `E5024` (with `List.pop` treated as mutation
+  alongside `push`).
 
-- feat: Сообщение области — звено цепочки, а не слово
-  перед выражением: `c.post().handler(args);` вместо
-  `post c.handler(args);`, `c.ask().query(args)` вместо
-  `ask c.query(args)`, `c.drain();` вместо `drain c;`. За запросом
-  цепочка продолжается без скобок: `acc.ask().take(30).or(0)`.
-  `post`, `ask` и `drain` больше не ключевые слова; прежняя запись
-  отвергается `E2015` с подсказкой, как писать теперь. Смысл сообщений
-  не изменился, и авария закрытой области называет операцию так, как
-  она написана: `w.post().bump()`.
-- chore: Рантайм затирает освобождаемый блок байтом `0xDD` по всей
-  длине: чтение после освобождения прежде давало старые байты и
-  проходило незамеченным, теперь ответ машины расходится с
-  интерпретатором. Учёт блоков помнит размер.
-- fix: Найденное во временном отображении машина забирает: `get` и `[]`
-  без имени читали значение уже освобождённого отображения, а `.or`
-  со своим запасом над найденным отказывал `E9005`. Место найденной
-  пары обнуляется до освобождения отображения, значение освобождает
-  читающий — печать, склейка, `.len()`, `.or`.
-- fix: Машинный код освобождал имя раньше, чем дочитано его значение:
-  `print("{g} {g.len()}")` — после `g.len()`, хотя склейка ещё брала
-  `{g}`; `print(x.or("нет"))` — до печати строки, которая лежит в `x`.
-  Имя теперь живо, пока отрабатывает любое его чтение после записи и
-  взгляды на них, в том числе ответы `.or`, `.or_stop`, `.when`,
-  `get`, `first`, `last` и `at`. Ответ был верным случайно: с
-  затиранием на этом падали пример `list_basics` и
-  `leetcode/0013_roman_to_integer`.
+## 2026/12/05 — 0.1.4
 
-## {2026/11/07} — 0.0.51
+- fix: `Ref`/`MutRef` copies (including `MutRef` parameter copies)
+  propagate the loan to the root place so passing two aliases of one
+  place to a call reports `E5020`.
+- fix: `statements_of` traverses step blocks, parsing blocks, arenas,
+  nested blocks, and all subexpressions.
+- fix: assignment (including `(*p) = rhs`) holds the target loan through
+  evaluation of the right-hand side.
+- fix: `r[0] = v` through `MutRef<List<T>>` (`replace` and
+  `replace_deep`) takes ownership from `behind` when `held_places` is
+  `Flat`, freeing replaced dynamic elements.
+- fix: early `return` inside `.then` no longer marks its owning
+  parameter as looking; `rewritten` stops at `.when` join blocks and
+  `placeholders` forwards `other` so unused `.when` blocks are no longer
+  misclassified as placeholders.
+- fix: `(*p)[0].field` and `(*p).f[i].field` resolve element layouts and
+  list-field kinds accurately.
+- fix: imported `public (pure)` functions carry `panic` as an upper
+  bound so callers omitting `panic` receive `E6001`.
+- fix: `first_abort` sees traps in compound assignments; conditional
+  bodies in steps, rollbacks, and search conditions are excluded from
+  static arena lower bounds.
+- fix: `MutRef<List<T>>.pop()` is permitted and frees the removed
+  element (`Ref<List<T>>.pop()` remains `E5015`); `E5007` message now
+  describes writing to a cell field rather than reassigning the owner.
 
-- feat: Перевод числа в другой род — методом у значения, названным
-  родом ответа: `to_i8` … `to_i128`, `to_u8` … `to_u64`, `to_f32`,
-  `to_f64`, `to_decimal`. Влезает всякое значение источника — ответ само
-  значение (`b.to_i64()` при `b as byte` — `int`); может не влезть —
-  `~T`, пустой с причиной переполнения (`n.to_i8()` при 200). Дробное и
-  десятичное в целое — отбрасыванием к нулю; целое и десятичное в
-  дробное — ближайшим числом; `f64` в `f32` — `~f32`. Из дробного и
-  десятичного в десятичное перевода нет: `E4012`. Оба пути — `run` и
-  машинный код — отвечают одинаково; шестнадцатибайтовые переводы
-  машина делает сама, без функций вроде `__floattidf`.
-- feat: Совет к `E4018` над двумя числами называет метод перевода,
-  который влезает всегда: «`.to_i64()` turns the `i32` one into `i64`:
-  it always fits»; если такого нет — оба выхода. Прежде: «the language
-  has no casts: declare both of one type». У прочих типов — «declare
-  both of one type». `E4001` в объявлении над двумя числами получает
-  второе замечание о методе перевода.
-- feat: Ключи отображения со своим равенством исполняет машина:
-  десятичные ключи равны по значению, списки, отображения, записи с
-  ними и `~T` — по содержимому. Строку, целое и правду ключ машина
-  сравнивает на месте, остальное — общим равенством из раздела о
-  `==`; десятичному ключу, как десятичному `==`, нужно место
-  аварии, и проверка отмечает его у вызова. Прежде `jit` отказывал
-  `E9005` «unsupported key type in map» на любом ключе, кроме
-  строки, целого, правды и записи из них.
-- fix: Забор имени в условии `while` отвергается
-  `E5001` «value was moved; name still needed», как забор в теле цикла:
-  условие считается перед каждым оборотом и на выходе из цикла.
-  Проверка проходит условие на каждом заходе вместе с телом. Прежде
-  проверка проходила условие один раз, а `jit` освобождал взятую
-  временную строку дважды (`I1003`).
-- fix: Забор внешнего имени внутри блока `.find`
-  отвергается `E5001` «value was moved; name still needed», как забор
-  в теле цикла: шаг спрашивает блок о каждом элементе, и взятого на
-  одном элементе имени на следующем уже нет. Проверка проходит блок
-  дважды, как тело цикла, и видит второй заход. Прежде проверка
-  забор пропускала.
-- fix: Вопрос к отображению освобождает временный ключ и временное
-  само отображение: `m.get("{1}к")`, `m["{1}к"]`, `"{1}к" within m` и
-  `mkm().get("к")` у `jit` кончались `I1004` «left blocks unfreed» —
-  ключ, посчитанный ради вопроса, оставался в куче, как и отображение.
-  `.is_empty()` над ответом вызова освобождает его, как `.len()`.
-- fix: `.or` над полем или элементом временного значения владеет тем,
-  что внутри, как над отданным `~T`: хозяин кончился на чтении. Прежде
-  строка внутри оставалась в куче (`I1004`): `mk()[0].or("no")` и
-  `mk().o.or("no")` над полем `~string` временной записи.
-- fix: Часть временной записи или временного списка освобождает
-  запись: чтение поля временной записи отдаёт прочтённое поле
-  читающему, а остальные поля со своей памятью освобождает само чтение
-  по виду из раскладки. `s as string = mk().y` больше не `E9005`
-  «taking a part of a part», а `print("{mk().y}")` и взятие элемента
-  временного списка `mk()[0]` больше не оставляют блок
-  неосвобождённым (`I1004`): место прочтённого элемента обнуляется, и
-  чтение освобождает весь список. Часть временного — тоже временное:
-  её освобождает прочитавший.
-- feat: Машинный код исполняет копию словом у варианта: с данными и без,
-  вложенного, в поле записи, в элементе списка, а значит и у записи с
-  таким полем и `~E`. Вариант, дошедший до машины, плоский: копия — те
-  же байты с той же пометкой. Вариант со своей памятью проверка
-  по-прежнему отвергает `E5016`. Прежде `jit` отказывал `E9005` «method
-  `copy` on this type is not generated yet».
-- feat: Машинный код исполняет копию словом через `MutRef<T>` у строки,
-  записи, варианта и `~T` над ними: значение читается по адресу и
-  копируется по своему виду владения. Прежде `jit` отказывал `E9005`
-  «list of unknown items».
+## 2026/12/04 — 0.1.3
 
-- fix: Запись поля через `MutRef<T>` освобождает прежнее значение поля:
-  `h.f = [3]` в функции с доводом `h as MutRef<H>` у `jit` кончалась
-  отказом `I1004` «left 2 blocks unfreed at exit» у всех родов поля со
-  своей памятью. Вид поля теперь берётся из раскладки записи, а не из
-  значения довода: за ссылкой у довода вида нет. Прямая запись `h.f = …`
-  не текла и прежде.
-- fix: Отказ шага освобождает значение источника и тогда, когда ответ сразу
-  уходит в следующий шаг или в `.or`: `m.when { |v| no() }.or(B)` у
-  `jit` кончался `I1004` — значение `m` на пути отказа никто не
-  освобождал. То же у цепочек из двух шагов с `.when` в любой позиции.
-  Врозь, через имя, путь отказа не тёк.
-- fix: Склейка в значение освобождает часть, посчитанную ради неё:
-  `s as string = "{name()}"` у `jit` кончался отказом `I1004` — блок ответа
-  `name()` оставался неосвобождённым к выходу. `print` с той же
-  подстановкой освобождал его и прежде.
+- feat: unified `StdPrimitive` table (`fortis-check/src/primitives.rs`)
+  with signatures, argument ownership, trap/cause reasons, effects, and
+  `E8013` guidance; `static_view` accepts flat string literals for
+  `Ref<string>`; `owning.rs::is_given_reg` checks argument indices via
+  `builtin_reads` so `utf8_from_bytes` does not double-free moved lists;
+  standard loader resolves `std/` modules directly and collects paths
+  inside `StrPart::Expr`.
+- feat: `std::text` and `std::parse` modules with UTF-8 primitives
+  (`utf8_byte_len`, `utf8_byte_at`, `utf8_char_at`, `utf8_from_bytes`),
+  byte slicing/split/replace/repeat/concat/join, strict and lossy
+  UTF-8/UTF-16/UTF-32 codecs, Unicode `White_Space` trimming, Unicode
+  17.0.0 case folding (`equals_ignore_case` without allocation), and
+  full-syntax `int`/`u64`/`float`/`decimal` parsing (bases 2–36, `R1012`
+  over `R1001` priority, rejecting `NaN`/`inf` on the short path and
+  normalizing up to 768 significant digits with sticky rounding).
+- feat: `std::math` and `std::list` modules with math constants (`PI`,
+  `E`, `INF`, `NAN`), IEEE `f64` primitives (`ieee_div_f64`,
+  `ieee_sqrt_f64`, `parse_f64` without fast-math), strict
+  integer/`decimal` math, pure `wrapping_*`/`saturating_*` ops,
+  `slice_u8`/`concat_u8`/`reverse_u8`/`compare_u8`, and built-in
+  `List<T>.pop()` (moving out the element with `E5005`/`E5015`/`E5020`
+  and `R1004` on empty lists).
+- feat: `std::io` expansion with primitives `stdin_byte`, `stdin_char`,
+  `write_text`, `ewrite_text`, and `resource_bytes` (RFC 3629
+  maximal-valid decoding, shared `INPUT` cursor for `line`/`byte`/`char`,
+  `Resource` `saturating_add(1)` limits, `fortis_read_line` clamping
+  negative lengths to zero), adding `byte`, `char`, `chunk`, `exact`,
+  `bytes_to_end`, `write`, `eprint`, and `eprintln`; runtime ABI expanded
+  for `fortis_utf8_char_at`, `fortis_utf8_from_bytes`,
+  `fortis_parse_f64`, `fortis_read_byte`, `fortis_read_char`, and
+  `fortis_write_err`.
+- fix: `fortis-graph` (`freeing.rs` `gives_binding`) treats `given`
+  placeholder stores as giving ownership only for `to == binding`, and
+  `bodies.rs` (`placed_frees`, `empty_inside_edges`) restricts
+  `Where::OnEdge` removal to the step's own empty branch — preventing
+  leaked blocks and `I1004` across nested `.then` chains.
 
-## {2026/11/06} — 0.0.50
+## 2026/12/02 — 0.1.2
 
-- feat: Команда `lang build файл.lang` собирает исполняемый файл рядом с
-  исходником: связывает объект со статической библиотекой
-  `lang_runtime.lib` того же профиля, что запущенный компилятор, и
-  программа запускается без `lang_runtime.dll`. Цель одна — Windows MSVC
-  под x64; компонует `link.exe` из Visual Studio 2022, библиотеки берутся
-  из неё и из Windows SDK. Нет их на машине или компоновщик отказал —
-  новый код `E0006` с советом или с выводом компоновщика, код выхода 1.
-  На прочих целях команда отказывает тем же кодом. `lang object` не
-  изменился.
-- feat: Машинный код исполняет `.or` над чужим значением с новым запасом,
-  ответ которого копируется словом: строка (`words.at(5).or("{k}б")`),
-  `~string`, отображение без своей памяти в ключах и значениях
-  (`mm.get(1).or(Map())`). Ответ — копия найденного, запас на этом
-  пути освобождается. Прежде `jit` отказывал `E9005` «`.or` with a
-  default of its own over a borrowed value»; копию байтами получал
-  только список без своей памяти в элементах.
-- feat: Машинный код исполняет копию словом у `~T`: `~string` (признак и
-  копия строки, если она есть), `~int`, `~Rect` и прочие без своей
-  памяти. Прежде `jit` отказывал `E9005` «method `copy` on this type
-  is not generated yet».
-- feat: `lang --version` и короткое `lang -V` печатают одной строкой `lang` и
-  номер версии (`lang 0.0.N`) и выходят с кодом 0. Номер берётся при
-  сборке из поля `version` раздела `[workspace.package]`. Как и
-  `--help`, флаг отвечает сразу, что бы ни стояло рядом в вызове.
-  Прежде такой вызов
-  отвергался как неизвестный флаг (`E0004`).
-- feat: Машинный код исполняет умолчание поля, которое надо вычислить
-  (`x as int = next();`): на поле заводится функция без доводов
-  `Тип.поле=`, и постройка зовёт её каждый раз, как интерпретатор
-  считает умолчание заново, — печать в умолчании повторяется столько
-  раз, сколько построено значений, у литерала записи и у
-  конструктора. Прежде `jit` отказывал `E9005` «this field default is
-  not generated yet». У обобщённого типа функция умолчания своя у
-  каждой копии (`Box<string>.n=`), и тип её ответа может держать `T`
-  (`slots as List<~T> = [empty, empty];`): копию собирает та же
-  очередь, что копии обобщённых функций. Умолчание-литерал у
-  обобщённого типа машина теперь тоже кладёт: прежде и оно отказывало
-  тем же `E9005`.
-- feat: Машинный код исполняет запись, которая держит себя через `~`
-  (`struct Node { v as int; next as ~Node; }`), и кольцо через другую
-  запись: поле лежит в блоке кучи, как поле варианта с тем же кольцом,
-  строится, читается, забирается, переписывается, сравнивается и
-  освобождается. Прежде `jit` отказывал `E9005` «values of type `Node`
-  are not generated yet».
-- feat: Машинный код исполняет `~` в любое число слоёв:
-  `~(~(~int))`, `~(~(~(~int)))`, `~(~(~string))`. Прежде третий слой
-  отказывал `E9005` «the result type is not generated».
+- feat: module visibility system replacing `surface`: contextual point
+  and section `public`/`private` modifiers, mandatory visibility markers
+  inside imported modules (`E8014`/`E8015`), member privacy, checking
+  public signatures for private types (`E8009`), qualified resolution of
+  functions/types/enums/constants, cross-module contract visibility
+  boundaries (`E6005`), and removing legacy `E8005`–`E8008`.
+- feat: `use` dependency DAG and deterministic `const` initialization
+  order: three-color DFS cycle detection (`E8016 module_cycle`,
+  including self-imports), mandatory `m::Name` qualification for
+  imported declarations (`E8017 unqualified_module_name`, replacing
+  retired `E3011`), stable `program.consts` sorting by dependency order,
+  and checking indirect forward `const` reads inside same-file `pure`
+  functions (`E9007`).
+- fix: `fortis-check` strips module prefixes before checking reserved
+  `state`/`State` names (`E3006`), allows `scenario` blocks in a single
+  standalone `.ft` file to see unmarked declarations while still
+  rejecting explicit `private` (`E8003`), and refines `const_rules.rs`
+  to use `resolution.use_at` (`BindingKind::Constant`), omit unnecessary
+  explicit `(pure)` requirements on same-file helpers in `reads_consts`,
+  and walk omitted `StructLit` field defaults with a cycle guard.
 
-- feat: Генератор машинного кода сам строит SSA для имён, которым адрес в
-  памяти не нужен: запись кладёт текущее значение, чтение берёт его,
-  а на слиянии путей ставится phi. Место в кадре остаётся у адресуемых
-  имён — всякий метод, поле, индекс и взятие изнутри читают источник
-  через его адрес, — и у получателя конструктора. Ответ `lang llvm`
-  печатает значения и phi вместо мест, чтений и записей; `run`, `jit`
-  и `object` отвечают прежнее.
-- feat: `fail` и `try` больше не ключевые слова. Закрытый список — 30 слов:
-  `as mut shadow true false if else while for in break continue return
-  match empty enum discard arena create post ask drain atomic emit use
-  surface test scenario assert invariant`. `fail` и `try` — обычные
-  имена: `fail as int = 1;` и `try as int = 1;` объявляют переменные
-  (прежде `E2015` и `E2004`). Снятые формы узнаются по значению сразу
-  за словом — `fail E.X;`, `fail` в ответе ветви, образец
-  `fail E.X =>`, `try { ... }`, `try f()` — и получают тот же `E2015`
-  с тем же текстом.
-  `try f()` получает одно сообщение вместо двух: прежде за `E2015` шло
-  `E2001` о недостающей `{`.
-- feat: Образец из одного имени `fail =>` сравнивает с
-  переменной `fail`, как всякое имя в образце; прежде он отвергался
+## 2026/12/02 — 0.1.1
+
+- feat: cell runtime slot/generation table (`CellAddr` packed `u64`
+  index/generation, `CellTable` with LIFO reuse, generation retirement
+  at `u32::MAX`, FIFO queue, and two-phase close, `OwnerStack` LIFO
+  closing preserving primary traps): `Cell<C>` is move-only, `Addr<C>`
+  is a copyable 8-byte non-owning handle (`&c` creates `Addr<C>` without
+  borrowing, `&mut c` is rejected), `create`/`drain`/closing carry
+  `conc`/`wait`/`alloc`/`panic`, and `fortis-graph` emits LIFO closing
+  across block exits and early exits (`return`, `break`, `continue`,
+  `.or_return()`, branches) plus temporary `create C()`, `Stmt::Drain`
+  from any frame, and branch-merged `cell_frames`.
+- feat: physical pointers `*T` and `*mut T` across parser, checker,
+  graph, interpreter, lint, and LLVM codegen: grammar rules for
+  `*T`/`*mut T`, unary `*`, and deref assignment LHS (`*p = v`,
+  `(*p).f = v`, `(*p)[i] = v`); affine 8-byte non-owning types with
+  escape restrictions (fields, returns, containers, `~(*T)`, generics,
+  nested `**T`, `*Cell<C>`, `*Addr<C>`, `*Ref<T>`, `Ref<*T>`, rebinding
+  `p = ...` rejected with `E5005`); unified `Loan` analysis (field
+  paths, conservative indexing, reborrows `&*p`/`&mut *p`);
+  `write_analysis` tracking writes through `*mut T` (`E6002`);
+  `Op::WriteThrough` in `fortis-graph`; symbolic pinned-cell
+  `Value::Ptr` in `fortis-interp`; stack `alloca` slots and
+  `write_through` in `fortis-codegen`.
+- fix: `fortis-graph` (`freeing.rs` `used_until`) treats unary `Addr`,
+  `AddrMut`, and `Deref` as views keeping pointees alive until last use,
+  fixing pointer use-after-free in native code.
+- fix: `fortis-interp` (`read_at`, `behind`, `pointed`, `lookup`) checks
+  list slots and returns `Outcome` (`IndexOutOfBounds`) instead of
+  panicking on stale reference paths; verifies `part_address` for
+  `Kind::Handle` loads entity handles from slots before GEPing fields.
+- fix: `fortis-interp` (`place_path`) collects and reverses
+  `Member`/`Index` steps before evaluating nested indices strictly
+  left-to-right (matching `eval` and `fortis jit`).
+- fix: compound assignment (`x += y`, `xs[next()] += 1`) stores
+  `op: Option<BinOp>` and path `ends` in AST so the left-hand side place
+  is evaluated once across `fortis-check`, `fortis-graph`,
+  `fortis-interp`, and `fortis-lint` (eliminating duplicate side effects
+  and spurious `W1003`).
+- fix: `fortis-graph` guards cells closed conditionally with a live-flag
+  set once per cell lifetime and clears join frames when all branches
+  return, eliminating spurious double-close `R1009` on conditional
+  `drain`.
+- fix: `fortis-check` rejects `E5005` on `mut` bindings/parameters of
+  `*T`/`*mut T` (mutability applies to `*mut T`'s pointee, not
+  rebinding the pointer variable).
+
+## 2026/11/29 — 0.1.0
+
+- fix: Strings and characters inside composite values are now
+  displayed in quotes with literal escape sequences. Standalone text
+  is still printed verbatim; `print` and string interpolation share
+  the same formatting. This changes observable output only, not
+  values, equality, or ownership. Structural rejection E4006 is
+  preserved. Direct native formatting of text leaves allocates no new
+  heap blocks; the runtime ABI is unchanged.
+
+- fix: E6001 on `(write)` now explains that `write` is a trace fact,
+  not a catalog effect; mutation permission is declared by the
+  signature, while actual writes are inferred by place-provenance
+  analysis. Other unknown words retain their previous diagnostics.
+
+- fix: Refined `write` semantics for `cell` handlers: a cell owns its
+  state memory across its lifetime, but an individual handler does
+  not own that state's history, so an actual write to persistent
+  `state` (including `+=`, nested collections, helpers, and `atomic`)
+  counts as `write` (`E6002` under `pure`, `idempotent`, and
+  `parallel`). Reading `state`, `mut` without actual writes, local or
+  moved-in values, and constructing a new `State` in `make` (`alloc`
+  and other effects are tracked separately) do not produce a `write`.
+- fix: Conservative provenance tracking for `MutRef`/`MutSpan` in
+  `let`, `match`, and pipeline steps guarantees `UnknownExternal`
+  when no known source exists (invariant S7); shortest witness-path
+  selection is now deterministic on ties in length and target names;
+  removed linear body scanning during SCC computation.
+- fix: Self-recursion with permuted arguments no longer hides writes
+  from contracts: a function's self-edge is preserved in the
+  dependency graph, its summary converges via a local fixed point
+  just like mutual recursion, and writes propagated between
+  parameters through recursive calls reach callers (`E6002`). Writes
+  to owned places under argument permutation and mutual recursion
+  remain non-external.
+- fix: Writes through a `for` loop element over a borrowed list are
+  no longer hidden from contracts: an element of a reference is a
+  reference of the same kind, so writing through it is external
+  whether direct or through a call chain (`E6002`). Unknown binding
+  provenance never proves ownership: unclassifiable bindings are
+  treated as external.
+- chore: Write summaries are computed over strongly connected
+  components in topological order instead of recomputing all bodies
+  until stability; diagnostic paths are shortest and independent of
+  call order in a body. `fortis check` on a 640-function call chain:
+  ~4.9 s → ~0.22 s, with linear scaling.
+
+## 2026/11/28
+
+- fix: Precise interprocedural write-to-external-state analysis
+  (`write_analysis`): contracts (`pure`, `idempotent`, `parallel`),
+  `requires(...)`, and `.when` track writes through `MutRef`, `MutSpan`,
+  and `state` receivers across all branches (`match`, `if`), loops,
+  pipeline steps, rollback blocks `~{}`, drops `~;`, arenas, and call
+  chains (`E6002`). Eliminated false positives from `shadow` over an outer
+  parameter, calling a `mut` method on an owned argument (`as mut`),
+  reading through `MutRef`, and writing to local `MutRef`/`MutSpan`.
+
+- fix: `for x` loop variables, step-block parameters `|v|`, `match` arm
+  bindings, and `.find` slots `[n]` no longer silently shadow a live outer
+  name (including constants) — checking reports `E3004` and suggests
+  choosing a different name (`shadow` is disallowed in these positions).
+  Consecutive non-overlapping loops reusing a name remain valid. Improved
+  the `E3004` explanation.
+- fix: Disallowed operator expressions in `match` pattern positions (`1 |
+  2 =>`, `n + 1 =>`, `!flag =>` — code `E7011`); for `|`, the hint
+  suggests writing separate arms. Literals (including `-1` and
+  interpolated strings), constant names, variant paths, ranges, bindings,
+  and `_` remain supported.
+- fix: Calling `m.get(k)` directly on an owned `Map<K, V>` when `V` owns
+  memory (`string`, list, map, struct with string) is now rejected at the
+  first call with `E5028`, advising taking a view `m.ref()` and calling
+  `view.get(k)` (`~Ref<V>`). `Map<K, int>.get(k)` and `Ref<Map<K,
+  V>>.get(k)` continue to work as before.
+- fix: Restricted `requires(...)` preconditions: `.or_return()`,
+  `.or_stop(...)`, blocks/arenas `{ ... }`, and block steps are forbidden
+  inside (code `E6020`); possible traps and calls inside `requires(...)`
+  propagate the `panic` effect to the function and its callers (`E6001`
+  when `panic` is omitted from the effect list); statically false
+  `requires(...)` in `const` initializers is also rejected with `E6018`.
+- fix: Cell messaging (`post`, `ask`, `emit`) and closing the queue
+  (`drain`) now add the `panic` effect (`R1008`, `R1009`) alongside
+  `conc`, `alloc`, and `wait`; only the stack-depth limit `R1003` remains
+  outside `panic`.
+
+## 2026/11/23
+
+- fix: Native codegen: iterating over an indexed list element — `for
+  n in rows[0] { ... }` on `List<List<int>>` — freed the iterated
+  element on loop exit even though it remained in the list, causing a
+  double free at list teardown: `jit` crashed with `Segmentation
+  fault`, while `run` printed the right result. An iteration source
+  taken from an owning name now only borrows the element, leaving the
+  list to free it; iterating over a temporary (`for n in mk()`) still
+  takes ownership. The same root cause triggered stack overflow in
+  `for n in rows[idx()]` followed by `rows[idx()].find`.
+
+## 2026/11/22
+
+- fix: Iteration tracks its target by place path, not just by name.
+  Replacing a field walked by `for` — `box.items = [7, 8]` inside `for n
+  in box.items` — or replacing the walked place inside `.find` fails with
+  `E5020` "`box.items` is walked: it is not replaced until the walk
+  ends". Previously this slipped through checks, causing `run` and `jit`
+  to diverge (`1 2` vs `1 8`). `.find` holds its place just like `for`.
+  Writing an element or sibling field is allowed. Places indexed by
+  distinct integer literals are distinguished: walking `rows[0]` does not
+  block replacing `rows[1]`; replacing via a computed index is rejected.
+- fix: Native codegen checks the iterated list length on every exit from
+  a loop: `.or_return()`, `return` and `continue` from `.find`, and
+  `break` — from innermost loop to outermost, before rollbacks.
+  Previously, after growing the list, `jit` exited silently while `run`
+  trapped with `R1010 CollectionModifiedDuringIteration`.
+- fix: A trap inside a `.find` block propagates with its own cause:
+  growing the list and dividing by zero in the same block reports
+  `R1002`; a nested walk inside the block reports its `R1010`. Previously
+  `run` overwrote it with `.find`'s own `R1010`, diverging from `jit`.
+- fix: `fortis --explain E5020` describes `for` and `.find` iteration,
+  place paths, and the indexing rule.
+
+## 2026/11/21
+
+- fix: Dropping a name with `xs~;` ends its value: the name is retired,
+  subsequent reads fail with `E5001`, and dropping a referenced name
+  fails with `E5020`. Previously the move pass treated `xs~;` as a read,
+  so `xs~; print(xs.len());` compiled and both `run` and `jit` printed
+  `1`. For numbers without memory, ending simply discards the value.
+- feat: Enum variants use `::`: `Color::Red`, `Shape::Circle { r = 3 }`,
+  pattern `Shape::Circle(r) =>`; formatting matches — `Color::Red`,
+  `Shape::Circle { r = 3 }` — in `run`, `jit`, and `fortis graph`. Dot
+  syntax is removed: `Color.Red`, `Shape.Circle { ... }`, and
+  `Shape.Circle(r) =>` emit `E2015` hinting `::`. Using `::` on a
+  non-enum (`p::x`) emits `E4011`.
+- fix: Comma-separated `Outcome<T, E>` (familiar from other languages)
+  now reports `E2015` "`Outcome` was removed", matching `Outcome<T !
+  E>`; previously it reported `E2001` "expected `!`".
+
+## 2026/11/20
+
+- fix: `state.n += 1` inside a mutating method: native codegen freed the
+  receiver inside the method body — `jit` printed garbage and crashed
+  with I1003 "freed twice", whereas `state.n = state.n + 1` worked.
+  Compound assignment expands to its full form, so the LHS read overlaps
+  the write; ownership analysis mistook field replacement for a new
+  owning value. Replacing a part no longer transfers ownership.
+- fix: `main<T>()` now reports `E3008`, like all `main` signatures other
+  than `main()`; previously checking accepted it, `run` executed it, and
+  `jit` reported "no entry point".
+- fix: Duplicate words in a contract list (`(io, io)`, `(pure, pure)`)
+  now report `E3003` "`io` is already in the list"; previously the
+  message referred to a module surface ("is in the face").
+- fix: Expected types now flow into literal expressions: `x as i8 = 1 +
+  1;`, `y as f64 = 1 + 2;`, calls `f(2 * 3)` taking `i8`, and `a as ~i8 =
+  1 + 1;` were previously rejected because `1 + 1` defaulted to `int`.
+  The left operand of an arithmetic operator now inherits the expected
+  numeric type; the right operand still takes the left's type. The hint
+  "a literal on the left becomes `int`" remains where no numeric
+  expectation exists: `print(200 + a)`, `200 + a > a`.
+- fix: Empty maps now print as `Map {}`, matching empty lists `[]`;
+  previously they printed `Map {  }` with two spaces, in `run` and `jit`.
+- fix: A keyword in variable-name position reports `E2004` naming that
+  keyword even at statement start: `if as int = 1;`, `return as int =
+  1;`, and `shadow as int = 1;` previously emitted `E2001` or blamed
+  `as`.
+- feat: On a view-query result (`~Ref<string>`), `.or("none")` and
+  `.or_else { "none" }` now accept a plain literal without interpolation:
+  it yields a view into the program image with no allocation and no
+  binding. An interpolated literal emits `E4001`, noting it is built at
+  runtime.
+- feat: `empty`, `discard`, and `present` are no longer keywords — they
+  are ordinary identifiers; the closed list now has 25 keywords: `as mut
+  shadow true false if else while for in break continue return match enum
+  arena create atomic emit use surface test scenario assert invariant`.
+  Absence arises only at a decision point, always with a cause: entry
+  precondition `requires(cond)` on a function returning `~T` (when false,
+  the body is skipped and `R1020 ContractUnmet` is returned; non-`~`
+  return gives `E6017`; statically false condition gives `E6018`),
+  `.when` on any value with a pure predicate (`E6002`), collection
+  queries, unset fields (`Node { v = 1, next~ }`, `R1021 FieldUnset`),
+  and explicit place release (`node.next~;`, `R1022 LetGo`).
+- feat: Trailing `~` after an expression is an end/drop statement:
+  `half(4)~;` intentionally discards the result; `place~;` empties a `~T`
+  place and frees its value. Space before `~` gives `E2018`; non-optional
+  targets give `E4039`; void calls give `E7009`.
+- feat: Discarded absence is now an error `E7010` (previously warning
+  `W3003`); overwriting an unread absence also triggers `E7010`.
+- feat: Causes explain why a value is absent: `failed: v > 10` for
+  `.when`, `no x where x > 5` for `.find`, `requires(n % 2 == 0) in half`
+  for preconditions, `unset: next on Node` for fields, and `released:
+  n.next` for dropped places. The suffix `; received: file:line` names
+  the first call that propagated the absence outward.
+- feat: There is no program-visible cause type: `.or_else { ... }` takes
+  no parameter (`E4008`); the cause is formatted with `{~}` in strings
+  inside `.or_else`, `~` / `b as ~T` arms, rollback blocks, and
+  `.or_stop` messages; outside those places it gives `E4038`. Equality on
+  type parameters is no longer prohibited.
+- feat: `match` on `~T` destructures layers: `v as T`, `b as ~T`, `~`;
+  incomplete matching gives `E7001`. Each arm is an expression or a block
+  yielding a value.
+- feat: `.or_stop` accepts any string; the message is evaluated only on
+  trap, printing `empty because: ...` alongside the cause. Runtime adds
+  the symbol `fortis_trap_because`.
+- feat: Rollback blocks `~{ ... }`: armed at the top level of a function
+  returning `~T` and run in reverse order on every subsequent empty exit
+  (`E5022`, `E5023`, `E5026`). Reversible inserts `push~` and `put~` are
+  automatically undone by the compiler (`E5024`, `E5025`, `E5027`).
+  `E5024` also catches a place passed as `MutRef` after a reversible
+  insert: the callee may mutate it without `~`, so undoing on an empty
+  exit would silently revert its change.
+- feat: `std::io::line` now returns `~(~string)`: outer absence means
+  EOF, inner absence means line exceeded the limit or invalid UTF-8.
+- feat: Querying through a view yields a view: `get`, `at`, `first`, and
+  `last` on `Ref<...>` with memory-owning elements return `~Ref<V>`; the
+  source stays borrowed while the view is alive (`E5020`).
+- feat: Better hints: `E4013` suggests `next~` for an omitted `~T` field;
+  `E4001` on bare `return;` in a `~T` function names the three absence
+  sources.
+- chore: Removed `R1013 NoValue` and `E4031 empty_type_unclear`; `E4017`
+  no longer mentions comparing against `empty`.
+- fix: Queries through references (`p.get(k)` on `Ref<Map<...>>`, and
+  `at`, `first`, `last` on `Ref<List<...>>`) now capture the cause
+  location just like owned queries. Previously the interpreter printed
+  "at an unknown place" and native codegen reported another site's cause.
+- fix: Native codegen: empty recursive fields allocate nothing; `?.` on a
+  `~Node` field does not steal it from the owner; `put` via `MutRef` does
+  not leak the old value; `.or_return()` propagates the actual incoming
+  absence; a name under `.or(name)` stays alive until the result is read
+  (`x.or(s).len()` previously read freed memory); querying an owned
+  receiver moves the element out rather than returning a view (previously
+  `.or` dropped the fallback or double-freed).
+- fix: Field defaults that construct their own type directly or via other
+  struct defaults (`next as ~Node = Node {}`) now fail with `E4040` at
+  declaration time, checking both branches of conditionals. Previously
+  `check`, `cost`, `run`, and `jit` overflowed the stack.
+- fix: `fortis build` on Windows links `synchronization.lib`: the runtime
+  calls `WaitOnAddress` and `WakeByAddress*`, and without it linking
+  failed with `LNK1120` when the environment did not supply the library.
+
+## 2026/11/13
+
+- chore: Tree-walking execution (`fortis run`) is faster on calls and
+  loops: 23.7M recursive calls 29.0 → 21.4 s, summation loop 12.3 → 9.6 s.
+  Frames and scopes are pooled instead of allocated per call, branch, and
+  iteration; runtime name/type tables use fast hashing; `~` substitution
+  lookup skips the table when the program has no substitutions. Results
+  and traps are unchanged.
+- feat: Native `jit`, `object`, and `build` run LLVM's `default<O2>`
+  pipeline before instruction selection and register allocation. Program
+  results and traps are unchanged; `fortis llvm` still prints the
+  unoptimized generated module.
+- chore: Printing an enum variant reads `Type.Variant` from the name table
+  by tag and emits branches only for payload variants. A 65,537-variant
+  enum now finishes in seconds under `fortis jit`.
+- fix: Reading a field of a temporary entity now frees the entity:
+  `print("{Counter(7).n}")` under `jit` ended with `I1004` "machine code
+  left 1 blocks unfreed at exit" — the temporary object block stayed in
+  the heap. The read field moves to the reader, its slot is zeroed, and
+  the remainder is freed immediately, matching temporary structs. Named
+  entities did not leak.
+- feat: Constructor `make` is a contract-bound function that declares its
+  return type and returns a literal of its own type: `make(id as int, name
+  as string) as State { State { id = id, name = name } }`. The return type
+  must be `State` or `~State`; any other or missing type gives `E4037`. A
+  self-type literal is valid only as the return value of its own `make`
+  (body tail or `return` argument); anywhere else it gives `E4034`. There
+  is no receiver in `make`: using `state` fails with `E3001`, hinting to
+  build the value with a literal. Completeness is enforced by the literal:
+  missing required field gives `E4013`, duplicate field gives `E4014`;
+  non-`mut` fields are set by the literal. Early empty exit
+  (`.or_return()`) requires `as ~State` — otherwise `E4006`, so the call
+  type `T(...)` is visible in the signature rather than inferred from the
+  body. The old `make(...) { state.f = ...; }` form is rejected.
+- feat: Removed constructor field-filling rules ("the constructor does not
+  fill field", "field is not filled in (yet)", and first-write permission
+  for non-`mut` fields), replaced by the literal rule.
+- feat: Fields explicitly listed in `make`'s literal no longer evaluate
+  their default expression; previously `make` received default-initialized
+  fields and overwrote them. Omitted fields still evaluate their default
+  on every construction, and their effects propagate to `T(...)`.
+- feat: Implicit return. The last expression of a function or method body
+  with a declared return type, written without `;`, is returned: `add(a as
+  int, b as int) as int { a + b }`. Its type is checked against `as`, just
+  like `return`; `return` remains for early exits. Ending a typed body
+  with `a + b;` still gives `E4028`, now hinting to drop `;`. In a void
+  body, a trailing expression without `;` gives `E2001` hinting to add `;`
+  or declare a return type. `if` branches and loop bodies do not take a
+  tail value: omitting `;` there gives `E2001`.
+- fix: `if` branches and loop bodies inside a step or arena block used to
+  accept a trailing expression without `;` and execute it silently. Now
+  this is `E2001`, matching elsewhere: only the block itself may end with
+  a value.
+- fix: A cell message as the last statement in a step or arena block now
+  requires `;`: `c.drain()` and `c.post()` before `}` without `;` give
+  `E2001`. Previously `;` was silently optional even though the message
+  did not become the block's result.
+- fix: `fortis build` searches for `fortis_runtime.lib` upward from the
+  running compiler directory — both in it and in its `deps/` — rather than
+  only next to the binary. Previously compilers placed deeper than the
+  profile directory (such as cargo test binaries) failed with `E0006`.
+- feat: Method and constructor receivers are named `state`, not
+  `receiver`: `state.n = state.n + 1;`. Inside `struct`, `entity`, and
+  `cell`, the self type is `State` (in signatures `as State`, field types
+  `next as ~State`, literals `State { ... }`, and calls `State(...)`); for
+  generic `Box<T>` it denotes `Box<T>`. Diagnostics display the actual
+  type name. Using `State` or `State<T>` outside a declaration gives
+  `E3006`.
+- feat: `state` and `State` cannot be declared anywhere — not as a
+  function, type, field, method, parameter, variable, or step parameter:
+  `E3006` names what may not use that identifier. Previously only a
+  `receiver` parameter was rejected.
+- chore: Native codegen copies bytes with LLVM's `llvm.memcpy` instead of
+  a byte loop, zeroes arena storage with `llvm.memset`, and counts UTF-8
+  characters for `.len()` eight bytes at a time (`ctpop`). Pre-run
+  verification no longer rejects LLVM intrinsics as bodyless functions.
+  Outputs are unchanged; string concatenation under `jit` beats the
+  interpreter, and `.len()` on long strings is several times faster.
+
+## 2026/11/12
+
+- feat: Native codegen allocates strings and `~string` in arenas: `w as
+  Span<string> = a.alloc(name(i));`. Cost matches the interpreter: string
+  bytes (minimum 1); `~string` adds 1 byte, empty costs 1; exhaustion traps
+  with `ArenaExhausted` at the same site. Each string owns a heap block
+  linked into the arena list and freed when the arena ends. `get` and
+  `copy_out` return copies so read strings outlive the arena. Previously
+  `jit` rejected this with `E9005` "a value of varying cost in an arena is
+  not generated yet"; structs and variants holding strings in arenas are
+  still rejected with `E9005`.
+- feat: Backslash escapes in string and char literals: `\"`, `\'`, `\\`,
+  `\n`, `\t`, `\r`, `\0`, `\{`, `\}` for literal chars, and `\u{...}` for
+  Unicode scalar values (`"100\u{A0}pts."`). The set is closed: unknown pairs
+  give `E1007` (`"a\qb"`, `"\x41"`); invalid or unbraced code points give
+  `E1008` (`\u{D800}`, `\u41`). A trailing backslash continues a line onto
+  the next, omitting the newline and leading indentation. Previously
+  backslashes were literal characters: `"\u{41}"` parsed as `\u` plus
+  interpolation `{41}`, and `'\n'` gave `E1005`.
+- fix: An escaped quote inside a nested string interpolation no longer
+  terminates the interpolation: `"{f("a\"b")}"`.
+- feat: Compiler inspection outputs (`parse`, `graph`, `live`, `regions`, and
+  `free`) now print in English, matching diagnostics, help, `cost`, and
+  `const`: one uniform language for all compiler output (`function main`,
+  `block 0`, `goto block 1`, `return r7`, `needs`, `ends`, `free`). Body
+  kinds print as `function`, `method`, `constructor`, `test`, and `scenario`.
+- fix: Internal lowering names (`place`, `parked`, `branch`) are now
+  identified by numeric ID rather than spelling. Previously a user variable
+  with the same name was mistaken for an internal slot: a string named
+  `place` was treated as a loop counter in native codegen, rejecting `.len()`
+  and leaking its memory.
+- fix: Type, enum, and constant names share no namespace with anything else
+  in the program, including functions: collisions report `E3002` on the
+  second declaration ("`F` is already declared as a function"), leaving the
+  first in effect. Usage sites cannot disambiguate kinds (`F()` may construct
+  a type, `F.V` may read a constant field), and module surfaces held one
+  entry per name: a private function could be called via an exported constant
+  of the same name, or an exported function blocked by a private enum.
+  Different modules may still share function names. On collision, surface
+  checking is skipped to avoid cascading errors.
+- fix: Module surface: a private type from another module inside an exported
+  enum variant payload is now rejected (`E8003` in the enum's file), matching
+  struct fields; previously it leaked out and its fields could be accessed
+  externally.
+- fix: Module surface: a private enum name at the base of a data-bearing
+  pattern `Secret.X(n)` is checked like a payloadless one; every unresolved
+  bare name is checked.
+- fix: Module surface: declaring a variable of a private type inside an arena
+  body or step block is now rejected just like in a function body: `s as
+  ~Secret = empty;` already references the private type even with no value.
+- feat: Module paths use `::` in `use` as well: `use shop::cart;`. `use
+  shop.cart;` is removed and emits `E2015` with a hint, while still loading
+  the module to prevent error cascades. Dots are now only for fields and
+  methods on values.
+- feat: Modules are identified by full path, with the last segment as their
+  short name. Two modules may share a short name (`shop::cart` and
+  `bank::cart`). `E8012` now fires at an ambiguous short-name call site and
+  suggests the full path; it no longer fires on `use`.
+- feat: Qualified module calls support arbitrary path depth:
+  `shop::cart::total()`. The last segment is the function; everything before
+  it is the module path.
+- feat: Built-in standard library `std`: modules written in Fortis and
+  embedded into the compiler. No `use` is required — `std::...` names the
+  module directly; `use std::io;` introduces the short name `io`. Any local
+  `std/` directory next to the program is ignored.
+- feat: `std::io::line(bytes(N))` reads a UTF-8 input line up to `N` bytes
+  without its newline, returning `~string`. Absence carries a cause: `R1017
+  EndOfInput`, `R1018 LineTooLong` (remaining line bytes are discarded),
+  `R1019 NotUtf8`. `\r\n` is trimmed; an empty line is a valid value.
+  Interpreter and native codegen share one implementation; the runtime ABI
+  grows to seven symbols, adding `fortis_read_line`.
+- feat: The `read_line` primitive is visible only inside `std` files; calling
+  it from user code gives `E8013`.
+
+## 2026/11/10
+
+- feat: Compound assignment operators: `x += y`, `-=`, `*=`, `/=`, `%=`,
+  `&=`, `|=`, `^=`, `<<=`, `>>=` — strictly `x = x op y`. The parser
+  desugars them to ordinary assignment with the operator, so types,
+  checked arithmetic, `mut` permissions, and native codegen match the
+  full form; the left-hand side is evaluated twice, just like the full
+  form. Previously `x += 1` gave `E2001 expected expression, found =`.
+
+## 2026/11/09
+
+- feat: `fortis --help` and bare invocations now print commands in a
+  column with a one-line description of what each command does or
+  prints. The flat list of names was replaced by the table; the
+  command set is unchanged.
+
+## 2026/11/08
+
+- feat: Cell messaging is now a pipeline link rather than a prefix
+  keyword: `c.post().handler(args);` instead of `post
+  c.handler(args);`, `c.ask().query(args)` instead of `ask
+  c.query(args)`, and `c.drain();` instead of `drain c;`. Chains
+  continue directly without parentheses: `acc.ask().take(30).or(0)`.
+  `post`, `ask`, and `drain` are no longer keywords; the old syntax
+  emits `E2015` with migration hints. Semantics are unchanged, and
+  closed-cell traps report the operation in its new spelling:
+  `w.post().bump()`.
+- chore: The runtime poisons freed blocks with `0xDD` across their full
+  size: use-after-free previously saw stale bytes and went unnoticed,
+  whereas now native output diverges from the interpreter. Block
+  tracking records allocation size.
+- fix: Native codegen moves values retrieved from temporary maps: `get`
+  and `[]` without a binding previously read from an already-freed map,
+  and `.or` with a fresh default rejected it with `E9005`. The found
+  entry's slot is zeroed before freeing the map, and the reader frees
+  the value (`print`, concatenation, `.len()`, `.or`).
+- fix: Native codegen used to free a binding before all reads finished:
+  `print("{g} {g.len()}")` freed `g` after `g.len()` while
+  interpolation still read `{g}`; `print(x.or("none"))` freed the
+  string inside `x` before printing. Bindings now stay live through
+  every subsequent read and view over them, including results of `.or`,
+  `.or_stop`, `.when`, `get`, `first`, `last`, and `at`. Earlier
+  outputs matched only by luck; poisoning caught regressions in
+  `list_basics` and `leetcode/0013_roman_to_integer`.
+
+## 2026/11/07 — 0.0.51
+
+- feat: Numeric conversions are methods named after the target type:
+  `to_i8` ... `to_i128`, `to_u8` ... `to_u64`, `to_f32`, `to_f64`,
+  and `to_decimal`. Infallible widening returns the value directly
+  (`b.to_i64()` on `byte` gives `int`); narrowing returns `~T`, empty
+  with an overflow cause (`n.to_i8()` for 200). Float/decimal to
+  integer truncates toward zero; integer/decimal to float rounds to
+  nearest; `f64` to `f32` returns `~f32`. No conversion exists from
+  float or decimal to decimal (`E4012`). Both `run` and native
+  codegen match; 128-bit conversions are emitted inline without
+  helpers like `__floattidf`.
+- feat: The `E4018` hint for two numeric types now names a lossless
+  conversion method: "`.to_i64()` turns the `i32` one into `i64`: it
+  always fits"; if none exists, both options are listed. Previously
+  it said "the language has no casts: declare both of one type".
+  Other types keep "declare both of one type". `E4001` in numeric
+  declarations gains a second note mentioning the conversion method.
+- feat: Map keys with custom equality are supported natively:
+  `decimal` keys compare by value; lists, maps, structs containing
+  them, and `~T` compare structurally. String, integer, and bool keys
+  compare inline; everything else uses the general `==` equality
+  helper. Decimal keys, like decimal `==`, require a trap site,
+  tracked at the call. Previously `jit` rejected any key beyond
+  string, int, bool, or plain structs of those with `E9005`
+  "unsupported key type in map".
+- fix: Moving a binding inside a `while` condition is now rejected
+  with `E5001` "value was moved; name still needed", just like inside
+  the loop body: the condition runs before every iteration and on
+  exit. Checking now walks the condition together with the body on
+  each pass. Previously it checked the condition once, and `jit`
+  double-freed a moved temporary string (`I1003`).
+- fix: Moving an outer binding inside a `.find` block is now rejected
+  with `E5001` "value was moved; name still needed", just like inside
+  a loop body: `.find` invokes the block for each element, so a
+  binding moved on one element is gone on the next. Checking now
+  visits the block twice like a loop body and catches the second
+  pass. Previously this move slipped past checking.
+- fix: Map queries free temporary keys and temporary maps:
+  `m.get("{1}k")`, `m["{1}k"]`, `"{1}k" within m`, and
+  `mkm().get("k")` under `jit` ended with `I1004` "left blocks
+  unfreed" — the temporary key and map stayed on the heap.
+  `.is_empty()` on a call result now frees it just like `.len()`.
+- fix: `.or` over a field or element of a temporary owns the inner
+  value, just like over a returned `~T`: the owner ended at the read.
+  Previously the inner string leaked (`I1004`) in `mk()[0].or("no")`
+  and `mk().o.or("no")` on a `~string` field of a temporary struct.
+- fix: Extracting a part of a temporary struct or list frees the
+  parent: reading a temporary struct field moves that field out and
+  frees the remaining owning fields using layout ownership info. `s
+  as string = mk().y` is no longer `E9005` "taking a part of a part",
+  and `print("{mk().y}")` and `mk()[0]` no longer leak (`I1004`): the
+  read element slot is zeroed and the read frees the entire list. A
+  part of a temporary is itself temporary, freed by its consumer.
+- feat: Native codegen implements shallow `.copy()` on enums: with or
+  without payloads, nested, in struct fields, in list elements, and
+  thus on structs containing them and `~E`. Enums reaching native
+  codegen are flat: copying reproduces the same bytes and tag. Owning
+  enums are still rejected with `E5016`. Previously `jit` failed with
+  `E9005` "method `copy` on this type is not generated yet".
+- feat: Native codegen implements shallow `.copy()` through
+  `MutRef<T>` for strings, structs, enums, and `~T` over them: the
+  value is loaded through the pointer and copied by its ownership
+  layout. Previously `jit` failed with `E9005` "list of unknown
+  items".
+
+- fix: Writing a field through `MutRef<T>` now frees the old field
+  value: `h.f = [3]` inside a function taking `h as MutRef<H>` ended
+  with `I1004` "left 2 blocks unfreed at exit" for every
+  memory-owning field kind. The field ownership kind now comes from
+  the struct layout rather than the argument value (a reference
+  argument has no kind). Direct `h.f = ...` writes did not leak.
+- fix: Step failure frees the source value even when the result flows
+  directly into another step or `.or`: `m.when { |v| no() }.or(B)`
+  under `jit` ended with `I1004` — nothing freed `m` along the
+  failure path. The same applied to two-step chains with `.when` in
+  either position. When bound to a name first, the failure path did
+  not leak.
+- fix: Interpolating into a value frees temporaries computed for it:
+  `s as string = "{name()}"` under `jit` ended with `I1004` — the
+  block returned by `name()` leaked at exit. `print` with the same
+  interpolation already freed it.
+
+## 2026/11/06 — 0.0.50
+
+- feat: `fortis build file.ft` builds an executable
+  alongside the source file, linking the object with the
+  static `fortis_runtime.lib` of the same profile as the
+  compiler so it runs without `fortis_runtime.dll`. Targets
+  Windows MSVC x64 only, invoking `link.exe` from Visual
+  Studio 2022 and its/Windows SDK libraries. Missing tools
+  or linker failure report `E0006` with a hint or linker
+  output (exit code 1). Other targets fail with the same
+  code. `fortis object` is unchanged.
+- feat: Native codegen implements `.or` over a borrowed value with a
+  fresh default whose result is shallow-copied: strings
+  (`words.at(5).or("{k}b")`), `~string`, and maps with non-owning
+  keys and values (`mm.get(1).or(Map())`). The result copies the
+  found value and frees the default on that path. Previously `jit`
+  failed with `E9005` "`.or` with a default of its own over a
+  borrowed value"; only lists without owning elements had byte
+  copying.
+- feat: Native codegen implements shallow `.copy()` on `~T`:
+  `~string` (tag plus string copy when present), `~int`, `~Rect`,
+  and other non-owning types. Previously `jit` failed with `E9005`
+  "method `copy` on this type is not generated yet".
+- feat: `fortis --version` and `-V` print `fortis` and the version
+  number (`fortis 0.0.N`) on one line and exit with code 0. The
+  version comes from `[workspace.package].version` at build time.
+  Like `--help`, the flag responds immediately regardless of other
+  arguments. Previously it failed as an unknown flag (`E0004`).
+- feat: Native codegen evaluates non-literal field defaults (`x as
+  int = next();`): each field gets a zero-argument function
+  `Type.field=` invoked on every construction so side effects repeat
+  just like in the interpreter, for both struct literals and
+  constructors. Previously `jit` failed with `E9005` "this field
+  default is not generated yet". Generic types instantiate one
+  default function per monomorphization (`Box<string>.n=`), and its
+  return type may contain `T` (`slots as List<~T> = [empty,
+  empty];`), queued alongside generic functions. Literal defaults on
+  generic types are also emitted now; previously they failed with
+  `E9005` too.
+- feat: Native codegen supports self-referential structs via `~`
+  (`struct Node { v as int; next as ~Node; }`) and mutual cycles
+  through other structs: fields reside in heap blocks like recursive
+  enum payloads and are built, read, moved, overwritten, compared,
+  and freed. Previously `jit` failed with `E9005` "values of type
+  `Node` are not generated yet".
+- feat: Native codegen supports arbitrary `~` nesting: `~(~(~int))`,
+  `~(~(~(~int)))`, `~(~(~string))`. Previously a third layer failed
+  with `E9005` "the result type is not generated".
+
+- feat: Native codegen builds SSA directly for bindings that do not
+  need a memory address: writes bind the current value, reads use
+  it, and phis are placed at merge points. Stack slots remain for
+  addressable bindings (any method, field, index, or inner take
+  reads through the address) and constructor receivers. `fortis
+  llvm` now prints values and phis instead of allocas, loads, and
+  stores; `run`, `jit`, and `object` behavior is unchanged.
+- feat: `fail` and `try` are no longer keywords. The closed list has
+  30 words: `as mut shadow true false if else while for in break
+  continue return match empty enum discard arena create post ask
+  drain atomic emit use surface test scenario assert invariant`.
+  `fail` and `try` are ordinary identifiers: `fail as int = 1;` and
+  `try as int = 1;` declare variables (previously `E2015` and
+  `E2004`). Removed forms are recognized by the token immediately
+  following — `fail E.X;`, `fail` as an arm result, pattern `fail
+  E.X =>`, `try { ... }`, `try f()` — and emit the same `E2015`
+  message. `try f()` emits one diagnostic instead of two (previously
+  `E2015` followed by `E2001` about a missing `{`).
+- feat: A single-name pattern `fail =>` compares against the
+  variable `fail` like any variable pattern; previously it emitted
   `E2015`.
-- feat: Раскладка в машинном коде совпадает с моделью
-  размеров (`lang layout`, `Layout`). Десятичное — 20 байтов:
-  `<{ i128, i8, [3 x i8] }>`, единицы, шкала и три байта добивки;
-  прежде 17. Пометка варианта до 256 вариантов — байт `i8`, данные за
-  ней с первого байта; прежде `i32` и данные с четвёртого (ширина
-  пометки у перечислений длиннее — ниже). У перечисления из одного
-  варианта пометки нет, данные лежат с нуля: `enum Only { One(n as
-  int) }` — `<{ [8 x i8] }>`, восемь байтов. Поле за десятичным и за
-  вариантом в записи, элемент списка и слот `~T` сдвигаются вместе с
-  ними. Объектные файлы прежней раскладки (`lang object`) с новыми не
-  стыкуются.
-- feat: Пометка варианта растёт с числом вариантов, в
-  модели размеров (`lang layout`, `Layout`) и в машинном коде
-  одинаково: один вариант — пометки нет, до 256 вариантов — 1 байт
-  (`i8`), до 65 536 — 2 байта (`i16`), больше — 4 байта (`i32`).
-  Раскладка перечисления больше чем из 256 вариантов меняется:
-  `lang layout` печатал для него байт пометки, теперь два или четыре,
-  и поле за таким перечислением в записи сдвигается. `lang llvm`,
-  `lang jit` и `lang object` такое перечисление раскладывают и
-  исполняют так же, как `lang run`; отказа `E9005` о нём больше нет.
+- feat: Native memory layout matches the sizing model (`fortis
+  layout`, `Layout`). `decimal` is 20 bytes: `<{ i128, i8, [3 x i8]
+  }>`, mantissa, scale, and 3 padding bytes (previously 17). Variant
+  tags up to 256 variants are `i8` with payload starting at byte 1
+  (previously `i32` with payload at byte 4; wider tags below).
+  Single-variant enums have no tag, payload at offset 0: `enum Only
+  { One(n as int) }` is `<{ [8 x i8] }>`, 8 bytes. Struct fields
+  after decimals or variants, list elements, and `~T` slots shift
+  accordingly. Old object files (`fortis object`) are incompatible
+  with the new layout.
+- feat: Variant tags scale with variant count identically in the
+  sizing model (`fortis layout`, `Layout`) and native codegen: 1
+  variant — no tag; up to 256 — 1 byte (`i8`); up to 65,536 — 2
+  bytes (`i16`); more — 4 bytes (`i32`). Layout changes for enums
+  with >256 variants: `fortis layout` previously printed 1 byte and
+  now prints 2 or 4, shifting subsequent struct fields. `fortis
+  llvm`, `fortis jit`, and `fortis object` lay out and execute these
+  enums just like `fortis run`; the `E9005` rejection is gone.
 
-- fix: Машинный код исполняет `.or` с новым запасом над собственным ответом
-  шага (`.when`, `.then`, `.with(...).then`, `?.`), даже если дальше
-  ответ только читают: список, строка, запись. Ответ шага передаётся
-  `.or` без копии; чужой ответ по-прежнему либо копируется байтами,
-  либо отвергается проверкой `E5016`, а запас-имя остаётся у хозяина.
-  У `.with` первый параметр освобождается и на пути пустого второго
-  приёмника; прежде такой путь оставлял его блоки в куче.
-- fix: Машинный код кладёт ответ шага в имя `~(~T)` слоем.
-  `found as ~(~int) = xs.find { |x| x.or(0) > 2 }` при
-  `xs = [1, empty, 3]` печатал через `.or(empty).or(-1)` `0` вместо
-  `3`, `r as ~(~int) = a.then { |v| b }` при `a = 5`, `b = empty`
-  через `.or(7).or(-1)` — `7` вместо `-1`: найденный элемент и ответ
-  блока шли той же дорогой, что пустота пропущенного приёмника, — от
-  значения оставались признак и восемь байтов слота. Так же ошибались
-  `.when`, `.or_else`, `.with`, `?.`, `.or_return()` и шаг, чей ответ
-  `~T` имя принимает в `~(~T)`; со строками к выходу оставались блоки
-  в куче (`I1004`). Граф помечает записи шага в его имя — ответ или
-  пропущенная пустота, с отрезком всего шага (`Graph::stepped`), —
-  и машина по пометке и роду шага оборачивает ответ в слой, а
-  пустоту переносит, как прежде. `.find` в имени `~(~(~T))` `jit`
-  отказывал `I1004` «is not an integer»: слой, записанный шагу,
-  получали позиция и вопрос обхода; больше не получают.
-- fix: Машинный код обходит список с элементом любого рода. Шаг позиции
-  обхода `for` стоит на отрезке имени элемента, и род суммы брался
-  оттуда: у `List<~int>`, `List<~string>`, `List<~(~int)>`,
-  `List<~P>` сумма складывалась как `~T`, позиция не сдвигалась, и
-  `jit` печатал первый элемент без конца — `for x in xs {
-  print("{x.or(0)}"); }` при `xs as List<~int> = [1, empty]` давал
-  `1` раз за разом вместо `1` и `0`. У `List<decimal>` `jit` отказывал
-  `I1004` «no site for R1001». Позиция и её шаг теперь целые при любом
-  элементе, и `jit` отвечает то же, что `run`, в том числе с `break`,
-  `continue`, `return` из обхода, во вложенном обходе и в аварии
-  `R1010`.
-- fix: Машинный код больше не освобождает дважды то, на что смотрят два
-  имени после шага. `x.when { |v| v.len() > 1 }` над `~List<string>`
-  и `b?.tags`, прочитанный дважды, `jit` останавливал `I1003` («freed
-  twice or never allocated»), а `run` печатал верный ответ. Параметр
-  `.when` и `.find`, развилка `?.`, ответ которой только читают, и
-  `довод` над ней теперь смотрят и ничем не владеют: освобождает
-  хозяин, а смотрящее держит его живым до своего последнего чтения.
-  Приёмник, записанный в имя ответа до развилки `.then` и `?.`, — это
-  пустота для пути без значения; на пути значения он больше не
-  освобождается (это делали `y as ~List<string> = x.then { |v| v }` и
-  `t as ~List<int> = b?.tags`). Взятое через `?.` поле обнуляется в
-  слоте приёмника, и приёмник освобождает остальное. `довод`, в
-  котором ждёт развилку посчитанное значение с памятью, освобождается:
-  `make()?.tags` оставлял остаток записи в куче (`I1004`). Временное,
-  записанное в имя, не освобождается прочитавшим: средний довод
-  `a < mid() < c` освобождался после первого сравнения и ещё раз
-  именем.
-- fix: Параметр `.when` и `.find` не отдаётся: блок
-  условия спрашивает о значении, а значение уходит в ответ шага.
-  `x.when { |v| take(v) }` отвергается `E5015` — «`v` only looks at
-  the value the step asks about: the value stays with the answer».
-  Прежде проверка пропускала такую запись, `run` её исполнял, а `jit`
-  освобождал отданное дважды (`I1003`). Чтение параметра и копия
-  словом проходят, как прежде.
-- fix: `.or` над чужим значением с новым запасом, ответ
-  которого только читают, отвергается `E5016`, если одно слово ответ
-  не копирует: `names.at(0).or(["б"]).len()` при
-  `names as List<List<string>>`, `m.get(k).or([...])`, поле или имя
-  `~List<string>`, `b?.tags`, `.find { ... }`, запись со строкой,
-  объект. Сообщение — «the answer of `.or` would be a copy: one word
-  does not copy `List<string>`», совет — «name the default,
-  `spare as List<string> = ...;`, and ask `.or(spare)`». Ответ был бы
-  то чужим значением, то своим запасом, и своим на обоих путях его
-  сделала бы только копия во всю глубину — та, которую не даёт
-  `.copy()`. Прежде проверка пропускала такую запись, интерпретатор
-  её исполнял, а `jit` отказывал `E9005`. Строка и список без своей
-  памяти в элементах копируются байтами и проходят, как прежде.
-- fix: Запас `.or` уходит туда же, куда ответ:
-  `got as List<string> = x.or(spare);` отдаёт и `spare`, и чтение
-  `spare` после этого — `E5001`. Прежде запас только читался:
-  интерпретатор давал `got` и `spare` одно хранилище, и `got.push(...)`
-  менял `spare`, а `jit` освобождал его дважды (`I1003`).
-- fix: Машинный код: запас-имя `.or`, ответ которого только читают
-  (`print(x.or(spare))` последним чтением `spare`), освобождает
-  хозяин. Прежде такое чтение считалось отдачей, список оставался в
-  куче, и `jit` отвечал `I1004`. Отданный запас освобождается на пути,
-  где значение нашлось.
-- fix: Совет `E5001` и `E5015` у `~List<int>` и `~Map<…>` — ссылка, а не
-  `.copy()`: копию словом под `~` получает только строка, и совет
-  `a.copy()` кончался отказом `E5016`.
-- fix: Проверка перечисления больше не квадратична по числу вариантов:
-  повтор имени ищется в множестве. Перечисление из 65 537 вариантов
-  `lang run` проходило около 25 секунд, `lang jit` — около 55; теперь
-  обе команды укладываются в несколько секунд.
-- fix: Машинный код: постройка записи, завёрнутая в `~`
-  (`r as ~P = P { x = 1 };`), кладёт умолчания неназванных полей.
-  Прежде поле оставалось без значения, и `jit` печатал не то, что
-  `run`.
-- fix: Машинный код: постоянная в месте `~T` (`return START;` из функции с
-  ответом `~int`) получает своё значение. Прежде `jit` отказывал
-  «constant START has no value».
-- fix: Машинный код: значение, посчитанное только ради сравнения
-  (`a == P { ... }`, `s == "{1}a"`), освобождается после ответа.
-  Прежде блок оставался в куче, и `jit` отвечал `I1004`.
-- fix: Машинный код: `x.or(...)`, ответ которого никуда не уходит
-  (`print(x.or(""))`), оставляет значение хозяину. Прежде чтение
-  считалось отдачей, и имя, прочитанное так дважды, освобождалось
-  дважды — `jit` останавливался `I1003`.
-- fix: Машинный код: освобождение поля в куче строит функцию по виду
-  владения из раскладки. Прежде у кольца через запись, чьего типа нет
-  ни у одного имени программы, функция освобождения оставалась без
-  тела, и модуль LLVM отвергался.
-- fix: Тип, лежащий в себе по значению, отвергается новым
-  кодом `E4036` (`type_holds_itself`): запись с полем своего типа
-  (`struct Node { next as Node; }`), кольцо через другие записи и
-  варианты, довод обобщённой записи (`Box<Node>` в `Node`) и вариант
-  `X(n as E)` в самом `E`. Прежде `check` пропускал такое объявление,
-  а `jit` отказывал `E9005`. За `~`, в списке и в объекте кольца нет.
-- fix: `.found()` и `.all()` над списком, элемент которого
-  держит своё хранилище (`List<~string>`, `List<~List<int>>`, список
-  необязательных объектов), отвергаются `E5016` — той же меркой, что
-  `.copy()`. Прежде проверка их пропускала, и интерпретатор отдавал
-  новому списку те же вложенные списки: правка через собранный список
-  меняла неизменяемый исходный.
-- fix: Копия словом записи с кольцом через `~`
-  (`struct Node { v as int; next as ~Node; }`, `b.copy()`) отвергается
-  `E5016`, как у перечисления с тем же кольцом. Прежде копия проходила
-  и делила продолжение с исходным значением.
-- fix: `discard` над шагом цепочки, блок которого ответа не даёт
-  (`discard x.then { |v| k = v; };`, с `.or_else` или без),
-  переводится в граф как шаг инструкцией. Прежде перевод вставал на
-  такой записи, и тело отвергалось `E5021`.
-- fix: `?.` и `.or_return()` над ссылкой на `~T`
-  (`view as Ref<~Rect> = f.ref(); view?.width`) отвергаются `E5015`:
-  «what is behind `view` stays with its owner», совет — `view.copy()`,
-  а если одно слово значение не копирует — шаг `view.then { |v| ... }`.
-  Прежде это был `E4007` о значении, которое есть всегда.
-- fix: Запись по номеру в вид на арену (`buf[1] = 7` при `buf as
-  MutSpan<int>`) отвергается `E4025` с замечанием «a view is written
-  with `.set(i, v)` and read with `.get(i)`» — и с `mut` у имени, и
-  без него. Прежде без `mut` это был `E5005` с советом написать `mut`,
-  который ничего не исправлял. Чтение `buf[1]` получает то же
-  замечание вместо «lists and maps have places».
-- fix: `E5016` у копии словом значения, которое держит свой тип
-  (`next as ~Node`, список таких записей), называет кольцо: «`Node`
-  holds a `Node` inside: one word would copy every link», совет —
-  «look at it through a reference, or build a new value from its
-  parts». Прежде совет предлагал копировать вложенные строки и списки
-  поштучно, а копия части упиралась в то же кольцо.
-- fix: Советы `E5001` и `E5015` не предлагают `.copy()` там, где копию
-  словом отвергла бы проверка — у значения со своим хранилищем внутри
-  или с кольцом: «one word does not copy `Holder`: look at it through
-  a reference, `view as Ref<Holder> = h.ref();`». За ссылкой совет —
-  шаг `.then`. На границе области ссылку не советуют: довод письма —
-  «build a new value for each letter», ответ обработчика — «build a
-  new value from its parts».
-- fix: Замечание `E5005` у `mut`-метода значения: «a method of a value only
-  reads it: return a new value, or make the type an `entity`». Прежде
-  оно говорило о копии, в которую метод будто бы пишет.
-- fix: `E4018` даёт совет по записи: `flags & mask > 0` — «`>` binds
-  tighter than `&`: put the `&` in parentheses, `(a & b) > c`»;
-  литерал слева, `200 + a` при `a as u8`, — «a literal on the left
-  becomes `int`: put it on the right, or name it, `k as u8 = 200;`».
-  Прежде в обоих случаях советовалось объявить оба одного типа.
-- fix: `E4029` в `test` и `scenario`: «a check gives no result», замечание
-  «drop the value: `return;`». Прежде совет написать тип после `as`
-  вёл к отказу разбора.
-- fix: `E5018` у параметра обработчика и конструктора области типа
-  `Ref<T>`: «a reference does not cross into a cell: `Ref<Shared>`
-  would reach the sender's place», замечание — объявить параметр
-  `Shared`. Прежде сообщение говорило, что ссылка пишется в
-  объявлении и параметре, — а это и был параметр.
+- fix: Native codegen implements `.or` with a fresh default over an
+  owned step result (`.when`, `.then`, `.with(...).then`, `?.`) even
+  when the result is only read: lists, strings, structs. Step
+  results pass to `.or` without copying; borrowed results are still
+  byte-copied or rejected by `E5016`, and named defaults stay with
+  their owner. For `.with`, the first argument is also freed when
+  the second receiver is empty; previously that path leaked its heap
+  blocks.
+- fix: Native codegen stores step results into `~(~T)` bindings as a
+  wrapped layer. `found as ~(~int) = xs.find { |x| x.or(0) > 2 }` on
+  `xs = [1, empty, 3]` printed `0` instead of `3` via
+  `.or(empty).or(-1)`, and `r as ~(~int) = a.then { |v| b }` with `a
+  = 5`, `b = empty` printed `7` instead of `-1` via `.or(7).or(-1)`:
+  the found element and block result took the same path as a skipped
+  receiver's absence, keeping only the tag and 8 bytes of payload.
+  `.when`, `.or_else`, `.with`, `?.`, `.or_return()`, and steps
+  whose `~T` result is stored into `~(~T)` failed similarly; strings
+  leaked heap blocks (`I1004`). The graph now marks step writes as
+  value vs propagated absence with the full step span
+  (`Graph::stepped`), so native codegen wraps values and forwards
+  absences. `.find` into `~(~(~T))` previously failed under `jit`
+  with `I1004` "is not an integer" because loop index/check received
+  the step's layer flag.
+- fix: Native codegen iterates lists of any element kind. The `for`
+  loop counter stepped on the element binding's span and took its
+  sum kind from there: for `List<~int>`, `List<~string>`,
+  `List<~(~int)>`, and `List<~P>`, addition ran as `~T`, leaving the
+  index stuck so `jit` printed the first element forever — `for x in
+  xs { print("{x.or(0)}"); }` on `[1, empty]` printed `1` repeatedly
+  instead of `1` then `0`. On `List<decimal>`, `jit` failed with
+  `I1004` "no site for R1001". The counter and step are now always
+  integers, matching `run` across `break`, `continue`, `return`,
+  nested loops, and `R1010`.
+- fix: Native codegen no longer double-frees values viewed by two
+  names after a step. `x.when { |v| v.len() > 1 }` on
+  `~List<string>` and `b?.tags` read twice trapped under `jit` with
+  `I1003` ("freed twice or never allocated") while `run` succeeded.
+  `.when`/`.find` parameters, read-only `?.` branches, and
+  `argument` over it now borrow without owning: the owner frees and
+  viewers keep it alive until last read. The receiver pre-written
+  into the result slot before `.then`/`?.` acts as the empty
+  fallback; on the present path it is no longer freed (fixing `y as
+  ~List<string> = x.then { |v| v }` and `t as ~List<int> =
+  b?.tags`). A field taken via `?.` is zeroed in the receiver slot
+  while the receiver frees the rest. An `argument` holding a
+  computed owning value awaiting `?.` is freed: `make()?.tags` used
+  to leak the rest of the struct (`I1004`). A temporary stored in a
+  binding is not freed by its reader: the middle operand of `a <
+  mid() < c` was previously freed after the first comparison and
+  again by the binding.
+- fix: `.when` and `.find` parameters cannot be moved: the predicate
+  inspects the value while the value flows to the step result.
+  `x.when { |v| take(v) }` fails with `E5015` — "`v` only looks at
+  the value the step asks about: the value stays with the answer".
+  Previously checking allowed it, `run` executed it, and `jit`
+  double-freed it (`I1003`). Reading and shallow copying the
+  parameter remain allowed.
+- fix: `.or` over a borrowed value with a fresh default whose result
+  is only read is rejected with `E5016` when a single word cannot
+  copy it: `names.at(0).or(["b"]).len()` on `List<List<string>>`,
+  `m.get(k).or([...])`, a `~List<string>` field or binding,
+  `b?.tags`, `.find { ... }`, a struct with a string, or an entity.
+  Message: "the answer of `.or` would be a copy: one word does not
+  copy `List<string>`"; hint: "name the default, `spare as
+  List<string> = ...;`, and ask `.or(spare)`". Otherwise the result
+  would be sometimes borrowed, sometimes owned, requiring a deep
+  copy that `.copy()` does not provide. Previously checking allowed
+  it, the interpreter ran it, and `jit` rejected it with `E9005`.
+  Strings and lists of non-owning elements are byte-copied and
+  remain allowed.
+- fix: `.or`'s default moves wherever the result moves: `got as
+  List<string> = x.or(spare);` also moves `spare`, so reading
+  `spare` afterward gives `E5001`. Previously `spare` was only read:
+  the interpreter aliased `got` and `spare` so `got.push(...)`
+  mutated `spare`, while `jit` double-freed it (`I1003`).
+- fix: Native codegen: a named default in `.or` whose result is only
+  read (`print(x.or(spare))` on the last read of `spare`) is freed
+  by its owner. Previously the read counted as a move, leaking the
+  list and failing `jit` with `I1004`. A moved default is freed on
+  the path where the value was found.
+- fix: The `E5001` and `E5015` hint for `~List<int>` and `~Map<...>`
+  now recommends a reference rather than `.copy()`: only strings
+  support shallow copy under `~`, so suggesting `a.copy()` led to
+  `E5016`.
+- fix: Enum checking is no longer quadratic in variant count:
+  duplicate names are tracked in a set. A 65,537-variant enum took
+  ~25 s in `fortis run` and ~55 s in `fortis jit`; now both finish
+  in a few seconds.
+- fix: Native codegen: a struct literal wrapped in `~` (`r as ~P = P
+  { x = 1 };`) initializes omitted field defaults. Previously the
+  field was uninitialized, so `jit` disagreed with `run`.
+- fix: Native codegen: a constant in a `~T` position (`return
+  START;` in a function returning `~int`) now receives its value.
+  Previously `jit` failed with "constant START has no value".
+- fix: Native codegen: a value computed solely for equality
+  comparison (`a == P { ... }`, `s == "{1}a"`) is freed after the
+  comparison. Previously the block leaked and `jit` failed with
+  `I1004`.
+- fix: Native codegen: `x.or(...)` whose result is not stored
+  (`print(x.or(""))`) leaves ownership with the owner. Previously
+  the read counted as a move, so reading the name twice double-freed
+  it and crashed `jit` with `I1003`.
+- fix: Native codegen: freeing a heap-allocated field builds its
+  helper from layout ownership info. Previously, for a struct cycle
+  whose type never appeared on a named binding, the free helper had
+  no body and the LLVM module was rejected.
+- fix: A type containing itself by value is rejected with new code
+  `E4036` (`type_holds_itself`): a struct field of its own type
+  (`struct Node { next as Node; }`), cycles through other structs
+  and enums, generic instantiations (`Box<Node>` inside `Node`), and
+  enum variants `X(n as E)` inside `E`. Previously `check` accepted
+  these declarations and `jit` failed with `E9005`. Indirection
+  through `~`, lists, or entities is not a cycle.
+- fix: `.found()` and `.all()` on lists whose elements own nested
+  storage (`List<~string>`, `List<~List<int>>`, optional entities)
+  are now rejected with `E5016`, matching `.copy()`. Previously
+  checking allowed them and the interpreter aliased nested lists, so
+  mutating the collected list mutated the immutable original.
+- fix: Shallow `.copy()` on a struct recursive through `~` (`struct
+  Node { v as int; next as ~Node; }`, `b.copy()`) is now rejected
+  with `E5016`, matching recursive enums. Previously copying
+  succeeded and shared the tail with the original.
+- fix: `discard` over a pipeline step whose block produces no value
+  (`discard x.then { |v| k = v; };`, with or without `.or_else`) now
+  lowers to the graph as a statement step. Previously lowering
+  stalled and rejected the body with `E5021`.
+- fix: `?.` and `.or_return()` over a reference to `~T` (`view as
+  Ref<~Rect> = f.ref(); view?.width`) are rejected with `E5015`:
+  "what is behind `view` stays with its owner", hinting
+  `view.copy()` or, when shallow copy is unsupported, `view.then {
+  |v| ... }`. Previously this emitted `E4007` about an
+  always-present value.
+- fix: Indexing into an arena span to write (`buf[1] = 7` on `buf as
+  MutSpan<int>`) now reports `E4025` with the note "a view is
+  written with `.set(i, v)` and read with `.get(i)`" whether or not
+  the binding is `mut`. Previously without `mut` it gave `E5005`
+  suggesting `mut`, which fixed nothing. Reading `buf[1]` gives the
+  same note instead of "lists and maps have places".
+- fix: `E5016` on shallow-copying a self-referential type (`next as
+  ~Node`, or lists of them) now calls out the cycle: "`Node` holds a
+  `Node` inside: one word would copy every link", hinting "look at
+  it through a reference, or build a new value from its parts".
+  Previously the hint advised copying nested strings and lists one
+  by one, hitting the same cycle.
+- fix: `E5001` and `E5015` hints no longer suggest `.copy()` where
+  shallow copying would be rejected (types with nested storage or
+  cycles): "one word does not copy `Holder`: look at it through a
+  reference, `view as Ref<Holder> = h.ref();`". Behind a reference,
+  they suggest `.then`. Across a cell boundary, references are not
+  suggested: arguments say "build a new value for each letter" and
+  handler replies say "build a new value from its parts".
+- fix: The `E5005` note on a `mut` method of a value type now reads:
+  "a method of a value only reads it: return a new value, or make
+  the type an `entity`". Previously it spoke of mutating a copy.
+- fix: `E4018` gives syntax-specific hints: `flags & mask > 0` says
+  "`>` binds tighter than `&`: put the `&` in parentheses, `(a & b)
+  > c`"; a left-hand literal `200 + a` with `a as u8` says "a
+  literal on the left becomes `int`: put it on the right, or name
+  it, `k as u8 = 200;`". Previously both advised declaring both
+  operands the same type.
+- fix: `E4029` in `test` and `scenario` now says "a check gives no
+  result", noting "drop the value: `return;`". Previously advising a
+  type after `as` caused a parse error.
+- fix: `E5018` on a `Ref<T>` parameter of a cell handler or
+  constructor now says: "a reference does not cross into a cell:
+  `Ref<Shared>` would reach the sender's place", noting to declare
+  the parameter `Shared`. Previously the message said references
+  belong in declarations and parameters — which it already was.
 
-## {2026/11/03} — 0.0.49
+## 2026/11/03 — 0.0.49
 
-Первая запись журнала: состояние языка и инструмента на эту дату. Более
-ранние состояния номеров не получали.
+First changelog entry: state of the language
+and tooling as of this date. Earlier snapshots
+were unnumbered.
 
-**Инструмент `lang`**
+**The `fortis` tool**
 
-- feat: Вызов `lang <команда> <файл.lang> [флаги]`. Команды: `lex`, `parse`,
-  `check`, `cost`, `run`, `test`, `graph`, `const`, `live`, `regions`,
-  `free`, `layout`, `llvm`, `jit`, `object`.
-- feat: `run` выполняет программу интерпретатором, `jit` — машинным кодом через
-  LLVM, `object` пишет объектный файл рядом с исходником (имена рантайма
-  в нём разрешает компоновщик).
-- feat: `test` прогоняет `test` и `scenario` файла и печатает итог по каждой
-  проверке; `run` их не выполняет.
-- feat: `cost` показывает, где программа просит память; `const` — что посчитано
-  до запуска; `live`, `regions`, `free` — где имя ещё нужно, где значение
-  выходит за свой срок и где освобождается память; `layout` — раскладку
-  объявленных типов; `graph` и `llvm` — граф потока управления и модуль
-  LLVM.
-- feat: Флаги пишутся в любом месте вызова: `--format human|short|json`,
-  `--allow`, `--warn`, `--deny`, `--forbid <правило>`, `--deny-warnings`,
-  `--config <путь>`, `--help`.
-- feat: `lang --explain <КОД>` печатает заголовок, объяснение и пример кода,
-  в том числе снятого.
-- feat: Коды выхода: 0 — успех, 1 — программа не собрана, 2 — неверный вызов,
-  101 — авария при выполнении.
-- feat: Каналы диагностики: `E` — ошибка, `W` — предупреждение, `I` — дефект
-  компилятора, `R` — причина при выполнении. У каждого кода есть
-  объяснение. Одна ошибка даёт одно сообщение; показывается не больше
-  100 ошибок и 100 предупреждений, остаток назван итоговой строкой.
-- feat: Предупреждения `W1001`–`W1004` (неиспользуемое), `W2001`–`W2002`
-  (недостижимое, безусловная рекурсия), `W3001`–`W3004` (постоянное
-  условие, сравнение с собой, потерянная пустота, безусловная авария).
-  Уровни правил задаются флагами и файлом `lang.lint`, который ищется от
-  каталога входного файла вверх. `unconditional_trap` (`W3004`, деление
-  на литерал ноль) по умолчанию — ошибка.
+- feat: Invocation `fortis <command> <file.ft> [flags]`. Commands:
+  `lex`, `parse`, `check`, `cost`, `run`, `test`, `graph`, `const`,
+  `live`, `regions`, `free`, `layout`, `llvm`, `jit`, `object`.
+- feat: `run` executes via the tree-walking interpreter, `jit` compiles
+  native code via LLVM, and `object` writes an object file next to the
+  source (runtime symbols are resolved by the linker).
+- feat: `test` runs `test` and `scenario` items in a file and prints a
+  summary per check; `run` skips them.
+- feat: `cost` shows where the program requests memory; `const` shows
+  compile-time evaluation results; `live`, `regions`, and `free` show
+  liveness, region lifetimes, and deallocation points; `layout` shows
+  declared type layouts; `graph` and `llvm` print the CFG and LLVM IR.
+- feat: Flags may appear anywhere: `--format human|short|json`,
+  `--allow`, `--warn`, `--deny`, `--forbid <rule>`, `--deny-warnings`,
+  `--config <path>`, `--help`.
+- feat: `fortis --explain <CODE>` prints the title, explanation, and a
+  code example (including for removed codes).
+- feat: Exit codes: 0 — success, 1 — compilation failed, 2 — invalid
+  invocation, 101 — runtime trap.
+- feat: Diagnostic channels: `E` — error, `W` — warning, `I` — internal
+  compiler error, `R` — runtime trap cause. Every code has an
+  explanation. One error produces one message; up to 100 errors and 100
+  warnings are shown, with a summary line for the remainder.
+- feat: Warnings `W1001`–`W1004` (unused), `W2001`–`W2002` (unreachable,
+  unconditional recursion), `W3001`–`W3004` (constant condition,
+  self-comparison, lost absence, unconditional trap). Rule levels are
+  set via flags or `fortis.lint`, discovered upward from the input
+  file's directory. `unconditional_trap` (`W3004`, literal division by
+  zero) defaults to an error.
 
-**Лексика и синтаксис**
+**Lexing and syntax**
 
-- feat: Закрытый список из 32 ключевых слов: `as mut shadow true false if else
+- feat: Closed set of 32 keywords: `as mut shadow true false if else
   while for in break continue return match empty enum fail try discard
   arena create post ask drain atomic emit use surface test scenario
-  assert invariant`. `fail` и `try` заняты, их формы сняты.
-- feat: Имена из букв Unicode, цифр и `_`. Вложенные блочные комментарии.
-  Разделитель разрядов `_` в числах, суффикс `d` у десятичного литерала.
-- feat: Строки с подстановкой `"{выражение}"`; в подстановке одно выражение и
-  без шага с блоком (`E2005`). Escape-последовательностей нет: `\n` в
-  строке — два знака.
-- feat: Объявление `имя as [mut] Тип = значение;`, повторное имя — только со
-  `shadow` (`E3004`).
-- feat: Инструкции: `if`/`else`, `while`, `for x in ...`, `break`, `continue`,
-  `return`, `discard`. Выражение-инструкция без следствия отвергается
-  (`E7009`).
-- feat: Цепочка сравнений в одну сторону: `0 <= i < n`; `a == b == c` —
-  `E2009`, `a < b > c` — `E2010`.
-- feat: `within`: `if i within xs` проверяет индекс списка или ключ
-  отображения.
-- feat: `match` по перечислениям, целым и `bool`; разбор обязан быть полным
-  (`E7001`), недостижимая ветвь — `E7002`.
-- feat: Именованные константы `const ИМЯ as Тип = значение;`, считаются до
-  запуска; имя пишется заглавными (`E9006`).
+  assert invariant`. `fail` and `try` are reserved; their forms are
+  removed.
+- feat: Unicode letter/digit/`_` identifiers. Nested block comments.
+  Numeric separator `_` and decimal suffix `d`.
+- feat: Interpolated strings `"{expr}"`; each interpolation holds one
+  expression with no block step (`E2005`). No escape sequences: `\n` is
+  two characters.
+- feat: Declarations `name as [mut] Type = value;`; redeclaration
+  requires `shadow` (`E3004`).
+- feat: Statements: `if`/`else`, `while`, `for x in ...`, `break`,
+  `continue`, `return`, `discard`. Expression statements without effect
+  are rejected (`E7009`).
+- feat: Monotonic comparison chains: `0 <= i < n`; `a == b == c` gives
+  `E2009`, `a < b > c` gives `E2010`.
+- feat: `within`: `if i within xs` tests a list index or map key.
+- feat: `match` on enums, integers, and `bool`; matching must be
+  exhaustive (`E7001`), unreachable arms give `E7002`.
+- feat: Named constants `const NAME as Type = value;`, evaluated at
+  compile time; names must be uppercase (`E9006`).
 
-**Типы**
+**Types**
 
-- feat: Целые `i8`…`i128`, `u8`…`u64`, `int` (= `i64`), `uint` (= `u64`),
-  `byte` (= `u8`); `f32`, `f64` (`float`); `decimal` до 28 цифр после
-  точки; `bool`, `char`, `string`; диапазон `Range<T>` (`a..b`, `a..`);
-  `List<T>`, `Map<K, V>`.
-- feat: Ширина целого литерала берётся из места; литерал, который не
-  помещается, — `E4003`. Неявных преобразований и приведений нет
-  (`E4001`, `E2001`); `u128` нет (`E4002`).
-- feat: Методы-вопросы арифметики `add`, `sub`, `mul`, `div`, `rem`, `neg`,
-  `shl`, `shr` отвечают `~T` вместо аварии.
-- feat: Список: `len`, `is_empty`, `push`, `copy`, `first`, `last`, `at`, а у
-  списка `~T` — `all` и `found`. Отображение: `len`, `is_empty`, `put`,
-  `get`, `keys`, `copy`. Индекс `xs[i]` за краем — авария `R1004`.
-- feat: Записи `struct` (значение, копия словом `.copy()`), `entity` (объект без
-  копии, изменяющий метод `mut` меняет его на месте), перечисления `enum`
-  с данными вариантов. Конструктор `make`, у типа он один (`E2017`);
-  запись без конструктора строится литералом `Point { x = 1, y = 2 }`.
-  Умолчания полей.
-- feat: Обобщённые функции и типы `<T>`; параметр выводится из доводов,
-  ограничений и письменных доводов нет.
-- feat: Подстановка печатает и составные значения: `Point { x = 1, y = 2 }`,
-  `[1, 2]`. Значение `~T` печатается только после снятия слоя
-  (`E4006`).
+- feat: Integers `i8`...`i128`, `u8`...`u64`, `int` (= `i64`), `uint` (=
+  `u64`), `byte` (= `u8`); `f32`, `f64` (`float`); `decimal` up to 28
+  fractional digits; `bool`, `char`, `string`; ranges `Range<T>`
+  (`a..b`, `a..`); `List<T>`, `Map<K, V>`.
+- feat: Integer literal width is inferred from context; out-of-range
+  literals give `E4003`. No implicit conversions or casts (`E4001`,
+  `E2001`); no `u128` (`E4002`).
+- feat: Checked arithmetic methods `add`, `sub`, `mul`, `div`, `rem`,
+  `neg`, `shl`, `shr` return `~T` instead of trapping.
+- feat: List: `len`, `is_empty`, `push`, `copy`, `first`, `last`, `at`,
+  and `all`/`found` on `List<~T>`. Map: `len`, `is_empty`, `put`, `get`,
+  `keys`, `copy`. Out-of-bounds indexing `xs[i]` traps with `R1004`.
+- feat: Structs (`struct`, value type, shallow `.copy()`), entities
+  (`entity`, non-copyable, `mut` methods mutate in place), enums (`enum`
+  with variant payloads). Single constructor `make` per type (`E2017`);
+  types without `make` use literals `Point { x = 1, y = 2 }`. Field
+  defaults supported.
+- feat: Generic functions and types `<T>`; type arguments are inferred
+  from arguments, with no trait bounds or explicit type arguments.
+- feat: Interpolation prints composite values too: `Point { x = 1, y = 2
+  }`, `[1, 2]`. `~T` values print only after unwrapping (`E4006`).
 
-**Отсутствие значения `~T`**
+**Absence `~T`**
 
-- feat: `~T` — значение типа `T` или его отсутствие `empty`; вложенный слой
-  пишется скобками `~(~T)`. Отсутствие там, где ждут значение, — `E4006`.
-- feat: Шаги цепочки: `.or(значение)`, `.then { |v| ... }`, `.when { |v| ... }`,
-  `.or_else { |why| ... }`, `.find { |v| ... }`, `.or_return()`,
-  `.or_stop("причина")`, `.with(другое)` с шагом на два параметра;
-  `x?.поле` читает поле сквозь отсутствие.
-- feat: Отсутствие несёт причину `Cause`: её показывают и передают в
-  `.or_else`, но не сравнивают.
-- feat: Причины выполнения `R1001`–`R1016`: одни едут в `~T` значением, другие
-  останавливают программу аварией с кодом выхода 101.
+- feat: `~T` represents a `T` value or its absence `empty`; nested
+  layers require parentheses `~(~T)`. Using `~T` where `T` is expected
+  gives `E4006`.
+- feat: Pipeline steps: `.or(value)`, `.then { |v| ... }`, `.when { |v|
+  ... }`, `.or_else { |why| ... }`, `.find { |v| ... }`, `.or_return()`,
+  `.or_stop("reason")`, `.with(other)` (two-parameter step), and
+  `x?.field` field propagation.
+- feat: Absence carries a `Cause`: printable and passed to `.or_else`,
+  not comparable.
+- feat: Runtime causes `R1001`–`R1016`: some propagate as values in
+  `~T`, others trap with exit code 101.
 
-**Владение и память**
+**Ownership and memory**
 
-- feat: Владеющее значение — строка, запись, объект, перечисление с данными,
-  список, отображение — отдаётся присваиванием, доводом, `return`,
-  `push`, `put`; имя после отдачи — `E5001`. Скаляры и диапазон
-  копируются чтением.
-- feat: Ссылки на место `Ref<T>` (`.ref()`) и `MutRef<T>` (`.mut_ref()`): не
-  уходят из блока (`E5018`), пока жива `MutRef`, место не трогают ничем
-  другим (`E5020`).
-- feat: Изменение требует изменяемого места: `as mut` у объявления, поля или
-  параметра, иначе `E5005`.
-- feat: Арены: `arena(bytes(N), "метка") { |a| ... }`, виды `Span<T>` и
-  `MutSpan<T>` живут только в теле (`E5003`). Ёмкость проверяется до
-  запуска (`E5008`, `E5009`); нехватка при выполнении — авария `R1006`.
+- feat: Owning values — strings, structs, entities, data-bearing enums,
+  lists, maps — move on assignment, argument passing, `return`, `push`,
+  and `put`; reading a moved name gives `E5001`. Scalars and ranges copy
+  on read.
+- feat: Place references `Ref<T>` (`.ref()`) and `MutRef<T>`
+  (`.mut_ref()`): cannot escape their block (`E5018`); while a `MutRef`
+  is live, nothing else may access the place (`E5020`).
+- feat: Mutation requires a mutable place: `as mut` on declarations,
+  fields, or parameters, otherwise `E5005`.
+- feat: Arenas: `arena(bytes(N), "label") { |a| ... }`; views `Span<T>`
+  and `MutSpan<T>` live only inside the body (`E5003`). Capacity is
+  checked statically (`E5008`, `E5009`); runtime exhaustion traps with
+  `R1006`.
 
-**Области `cell` и сделки**
+**Cells `cell` and transactions**
 
-- feat: `cell` — изолированное состояние, создаётся `create Имя(...)`, тип
-  `Cell<Имя>`. Состояние снаружи не читается (`E5013`).
-- feat: Сообщения: `post` — без ответа, `ask` — с ответом, `drain` — доделать
-  очередь и закрыть область; письмо самой себе ложится в очередь.
-- feat: `atomic` у обработчика `cell` — сделка: при пустом ответе состояние
-  откатывается целиком. В сделке нельзя `ask` (`E6003`) и следа наружу
-  (`E6007`); отложенное письмо — `emit`, только в сделке (`E6009`).
-  Сделка бывает только у `cell` (`E6006`).
+- feat: `cell` — isolated state created with `create Name(...)`, typed
+  `Cell<Name>`. State cannot be read from outside (`E5013`).
+- feat: Messages: `post` (fire-and-forget), `ask` (request-reply),
+  `drain` (finish queue and close cell); self-messages enter the queue.
+- feat: `atomic` on a `cell` handler runs as a transaction: returning
+  empty rolls back the entire state. Transactions forbid `ask` (`E6003`)
+  and external traces (`E6007`); deferred messages use `emit`, allowed
+  only in transactions (`E6009`). Only `cell` handlers may be `atomic`
+  (`E6006`).
 
-**Эффекты и контракты**
+**Effects and contracts**
 
-- feat: После подписи функции — список слов в скобках: контракты `pure`,
-  `no_alloc`, `stateless`, `idempotent`, `thread_safe`, `parallel`,
-  `reentrant` и эффекты из закрытого каталога (`io`, `alloc`, `fs`,
-  `net`, `panic` и другие).
-- feat: Тело проверяется по списку: нарушение контракта — `E6002`, эффект вне
-  списка — `E6001`, противоречивые слова (`pure` и `io`) — `E6014`.
-  Эффект покрывает свои частные случаи: `io` покрывает `fs` и `net`.
+- feat: Signatures may be followed by a parenthesized list of words:
+  contracts `pure`, `no_alloc`, `stateless`, `idempotent`,
+  `thread_safe`, `parallel`, `reentrant`, and effects from the closed
+  catalog (`io`, `alloc`, `fs`, `net`, `panic`, and others).
+- feat: Bodies are checked against the list: contract violation gives
+  `E6002`, undeclared effect gives `E6001`, contradictory words (`pure`
+  and `io`) give `E6014`. Coarser effects cover narrower ones (`io`
+  covers `fs` and `net`).
 
-**Проверки**
+**Checks**
 
-- feat: `test имя { ... }` и `scenario имя { ... }`, `assert` в точке,
-  `invariant` до конца сценария (только в `scenario`, `E5011`). В `run`
-  ложный `assert` — авария `R1016`.
+- feat: `test name { ... }` and `scenario name { ... }`, point-wise
+  `assert`, and scenario-long `invariant` (`scenario` only, `E5011`).
+  Under `run`, a false `assert` traps with `R1016`.
 
-**Модули**
+**Modules**
 
-- feat: Файл — модуль: `use shop.cart;` подключает `shop/cart.lang` от
-  каталога входного файла.
-- feat: Вызов через модуль `cart::total(5)`; одноимённые функции в разных
-  файлах разрешены, неоднозначный вызов без модуля — `E3011`.
-- feat: Лицо модуля `surface { имя; ... }`: снаружи видно только названное
-  (`E8003`).
+- feat: Each file is a module: `use shop.cart;` loads `shop/cart.ft`
+  relative to the entry file's directory.
+- feat: Qualified calls `cart::total(5)`; same-named functions in
+  different files are allowed, ambiguous unqualified calls give `E3011`.
+- feat: Module surface `surface { name; ... }`: only listed names are
+  visible externally (`E8003`).
 
-**Машинный код**
+**Native codegen**
 
-- feat: `jit` и `object` порождают код через LLVM 21 для x86. Машинный код
-  исполняет целые до `i128`, `f32`, `f64`, `decimal`, строки, списки,
-  отображения, записи, объекты, перечисления с данными, в том числе
-  держащие себя через `~` прямо или через другой тип, обобщённые функции
-  и типы, `~T` и `~(~T)` с шагами цепочки, ссылки `Ref`/`MutRef`, арены.
-  Составные значения и диапазоны сравниваются по содержимому, `decimal`
-  внутри — с приведением шкал (`1.50d` равно `1.5d`). Аварии — с теми же
-  кодами и выходом 101, что у `run`.
-- feat: Форма, для которой машинного кода нет, отвергается кодом `E9005` с
-  названием формы, а не подменяется. Среди таких форм — всё, что
-  связано с `cell` (создание, сообщения, `drain`), и умолчание поля,
-  заданное не литералом. `run` исполняет все формы.
+- feat: `jit` and `object` emit code via LLVM 21 for x86. Native code
+  supports integers up to `i128`, `f32`, `f64`, `decimal`, strings,
+  lists, maps, structs, entities, data-bearing enums (including
+  recursive types through `~`, direct or mutual), generic functions and
+  types, `~T` and `~(~T)` with pipeline steps, `Ref`/`MutRef`, and
+  arenas. Composite values and ranges compare by content, with `decimal`
+  scale normalization (`1.50d` equals `1.5d`). Traps use the same codes
+  and exit code 101 as `run`.
+- feat: Unsupported forms fail with `E9005` naming the form rather than
+  falling back. These include all `cell` operations (creation, messages,
+  `drain`) and non-literal field defaults. `run` executes all forms.
 
-- feat: Отсутствие значения выражается одним способом —
-  типом `~T` и шагами цепочки; модель `Outcome` с `fail` и `try`
-  заменена.
-- feat: Тип, чьё кольцо владения замыкается через `~`
-  (вариант одного перечисления держит `~` другого, а то держит первое),
-  владеет памятью и отдаётся при присваивании, как строка: чтение имени
-  после такого присваивания — `E5001`.
+- feat: Absence is now expressed uniformly via `~T` and pipeline steps;
+  the `Outcome` model with `fail` and `try` is replaced.
+- feat: Types whose ownership cycle closes through `~` (an enum variant
+  holding `~` of another enum that holds the first) own memory and move
+  on assignment like strings: reading a name afterward gives `E5001`.
 
-- feat: Записи прежней модели отсутствия отвергаются кодом
-  `E2015` с названием замены: `Outcome<...>`, `fail`, `try`, `present(...)`,
-  проверка `present`/`empty` в условии, `.or_value(...)`, `.or_fail()`,
-  `.or_return(значение)`, образцы `ok(...)`, `present(...)`, `empty`,
-  `fail` в `match`.
-- feat: Постфиксный `?` — `E2014`.
-- feat: Вызов метода через `?.` — `E2007`; через `?.` читается
-  только поле, метод зовётся шагом `.then { |v| v.m() }`.
-- feat: Сравнение с `empty` (`x == empty`) — `E4017`.
-- feat: `~~T` — `E2006`; вложенный слой пишется `~(~T)`.
-- feat: `const` перед функцией — `E2016`; функция, чей ответ
-  известен до запуска, объявляется обычной функцией с `pure`.
-- chore: Сняты коды `E4030`, `E5002`, `E5006`, `E6011`, `E7003`, `E7004`,
-  `E7007`, `W4001`; `lang --explain` называет их снятыми и, где есть,
-  код замены.
+- feat: Legacy absence syntax fails with `E2015` naming its replacement:
+  `Outcome<...>`, `fail`, `try`, `present(...)`, `present`/`empty`
+  checks in conditions, `.or_value(...)`, `.or_fail()`,
+  `.or_return(value)`, and `ok(...)`, `present(...)`, `empty`, `fail`
+  patterns in `match`.
+- feat: Postfix `?` gives `E2014`.
+- feat: Method calls through `?.` give `E2007`; `?.` accesses fields
+  only, while methods use `.then { |v| v.m() }`.
+- feat: Comparing against `empty` (`x == empty`) gives `E4017`.
+- feat: `~~T` gives `E2006`; nested layers require `~(~T)`.
+- feat: `const` before a function gives `E2016`; compile-time functions
+  are declared as ordinary functions with `pure`.
+- chore: Removed `E4030`, `E5002`, `E5006`, `E6011`, `E7003`, `E7004`,
+  `E7007`, and `W4001`; `fortis --explain` marks them removed and names
+  replacements where applicable.
 
-- fix: Изменяющий метод на результате вызова (`b.grow().grow()`) по-прежнему
-  отвергается кодом `E5005`, но замечание теперь говорит, что у
-  результата вызова нет ячейки; прежде оно советовало написать `as mut`
-  у объявления, которого у результата нет.
-- fix: Итоговая строка о скрытых сообщениях считает и ошибки внутри
-  подстановок строк; прежде счёт был занижен.
+- fix: Calling a mutating method on a call result (`b.grow().grow()`)
+  still fails with `E5005`, but the note now states that a call result
+  has no storage slot; previously it advised adding `as mut` to a
+  non-existent declaration.
+- fix: The hidden-diagnostics summary line now counts errors inside
+  string interpolations; previously the count was understated.
