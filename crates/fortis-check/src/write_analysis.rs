@@ -28,8 +28,8 @@ use std::collections::{BTreeSet, HashMap, VecDeque};
 use fortis_diagnostics::Span;
 use fortis_tree::{
     BindingId, BindingKind, Block, ChainOp, Expr, ExprKind, Function,
-    InlineBlock, Pattern, Program, Resolution, SearchHead, Step, Stmt,
-    TypeKind,
+    InlineBlock, NodeTable, Pattern, Program, Resolution, SearchHead, Step,
+    Stmt, TypeKind,
 };
 
 use crate::{
@@ -163,6 +163,7 @@ pub struct WriteAnalysis {
     receiver_owned: HashMap<String, bool>,
     receiver_kinds: HashMap<String, ReceiverKind>,
     interfaces: HashMap<String, (u32, Option<WriteSummary>)>,
+    resets: NodeTable<()>,
     /// Effect parameter `(E)` substitutions on call edges, needed to discharge conditional writes.
     substs: HashMap<(u32, u32, u32), EffectSubst>,
 }
@@ -183,6 +184,7 @@ struct Context<'a> {
     program: &'a Program,
     cost: &'a cost::Cost<'a>,
     resolution: &'a Resolution,
+    resets: &'a NodeTable<()>,
     functions: &'a HashMap<&'a str, Signature>,
     enums: &'a HashMap<String, Vec<String>>,
     types: &'a HashMap<String, TypeInfo>,
@@ -196,6 +198,7 @@ impl WriteAnalysis {
         program: &Program,
         cost: &cost::Cost,
         resolution: &Resolution,
+        resets: &NodeTable<()>,
         functions: &HashMap<&str, Signature>,
         enums: &HashMap<String, Vec<String>>,
         types: &HashMap<String, TypeInfo>,
@@ -222,6 +225,7 @@ impl WriteAnalysis {
                 program,
                 cost,
                 resolution,
+                resets,
                 functions,
                 enums,
                 types,
@@ -270,6 +274,7 @@ impl WriteAnalysis {
             program,
             cost,
             resolution,
+            resets,
             functions,
             enums,
             types,
@@ -308,6 +313,7 @@ impl WriteAnalysis {
             receiver_owned,
             receiver_kinds,
             interfaces,
+            resets: resets.clone(),
             substs: substs.clone(),
         }
     }
@@ -388,6 +394,7 @@ impl WriteAnalysis {
             program,
             cost,
             resolution,
+            resets: &self.resets,
             functions,
             enums,
             types,
@@ -437,6 +444,7 @@ impl WriteAnalysis {
             program,
             cost,
             resolution,
+            resets: &self.resets,
             functions,
             enums,
             types,
@@ -1021,7 +1029,7 @@ impl<'a> BodyWalker<'a> {
             }
             Stmt::Discard(e) => {
                 let target_origins = self.walk_expr(e);
-                if self.ctx.resolution.is_reset(e.span) {
+                if self.ctx.resets.contains(e.id) {
                     self.record_direct_write(&target_origins, e.span);
                 }
             }
@@ -1080,7 +1088,13 @@ impl<'a> BodyWalker<'a> {
         override_at: Option<Span>,
     ) -> Origins {
         self.walk_expr_at(callee, override_at);
-        let ty = self.ctx.cost.ty(callee);
+        let ty = if callee.id.is_dummy()
+            && let Some(id) = self.ctx.resolution.use_at(callee.span)
+        {
+            self.ctx.cost.binding_ty(id).unwrap_or_else(|| self.ctx.cost.ty(callee))
+        } else {
+            self.ctx.cost.ty(callee)
+        };
         let sig = match &ty {
             Ty::Fn(sig) => Some(sig),
             _ => None,
@@ -1153,7 +1167,7 @@ impl<'a> BodyWalker<'a> {
                     if !c.copy {
                         continue;
                     }
-                    let Some(source) = self.ctx.cost.ty_at(c.name_span)
+                    let Some(source) = self.ctx.cost.ty_id(c.id)
                     else {
                         continue;
                     };
@@ -1538,7 +1552,7 @@ impl<'a> BodyWalker<'a> {
                     self.walk_expr_at(end, override_at);
                 }
             }
-            Pattern::Bind { name, span }
+            Pattern::Bind { name, span, .. }
             | Pattern::Typed {
                 name,
                 name_span: span,
@@ -2100,8 +2114,9 @@ mod tests {
             tests: Vec::new(),
             consts: Vec::new(),
         };
-        let cost = cost::Cost::with_types(&program, HashMap::new());
+        let cost = cost::Cost::with_types(&program, NodeTable::new());
         let resolution = Resolution::default();
+        let resets = NodeTable::new();
         let functions = HashMap::new();
         let enums = HashMap::new();
         let types = HashMap::new();
@@ -2112,6 +2127,7 @@ mod tests {
             program: &program,
             cost: &cost,
             resolution: &resolution,
+            resets: &resets,
             functions: &functions,
             enums: &enums,
             types: &types,

@@ -25,11 +25,6 @@ fn statement(s: &Stmt, id: BindingId, r: &Resolution) -> bool {
                 })
                 || expression(&a.value, id, r)
         }
-        Stmt::Discard(e) if r.is_reset(e.span) => {
-            as_place(e)
-                .is_some_and(|(_, at, _)| r.use_at(at) == Some(id))
-                || expression(e, id, r)
-        }
         Stmt::Expr(e)
         | Stmt::Discard(e)
         | Stmt::Drain(e)

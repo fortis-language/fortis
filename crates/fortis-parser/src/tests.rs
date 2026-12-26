@@ -991,4 +991,39 @@ mod qualified_tests {
         };
         assert_eq!(callee, "a::b::c::f");
     }
+
+    #[test]
+    fn parsed_expr_ids_are_unique_and_dense() {
+        let src = r#"
+            enum Answer { Yes, Later(days as int) }
+            show(x as ~Answer) as int {
+                inner(n as int) as int { return n + 1; }
+                f as (int) as int = (k as int) as int { return k * 2; };
+                return match x {
+                    empty => 0,
+                    v as Answer => match v {
+                        Answer::Yes => inner(f(1)),
+                        Answer::Later(d) => {
+                            print("d={d + 1}");
+                            d
+                        },
+                    },
+                };
+            }
+        "#;
+        let (prog, errors) = build(src);
+        assert_eq!(errors, 0);
+        let count = fortis_tree::reassign_ids(&mut prog.clone());
+        assert!(count > 0);
+        let mut seen = std::collections::HashSet::new();
+        fortis_tree::walk::expressions(&prog, &mut |e| {
+            assert!(!e.id.is_dummy(), "dummy id on {:?}", e.kind);
+            assert!(
+                e.id.0 >= 1 && e.id.0 <= count,
+                "id {:?} out of 1..={count}",
+                e.id
+            );
+            assert!(seen.insert(e.id), "duplicate id {:?}", e.id);
+        });
+    }
 }

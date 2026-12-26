@@ -92,7 +92,7 @@ pub fn run(
     settings: &Settings,
     sink: &mut Sink,
 ) {
-    let facts = Facts::new(checked);
+    let facts = Facts::new(checked, program);
     let context = LintContext {
         program,
         resolution,

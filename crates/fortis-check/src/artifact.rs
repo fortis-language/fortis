@@ -4,23 +4,91 @@ use super::*;
 ///
 /// Built once and shared by execution, constant evaluation, cost analysis,
 /// ownership checking, and codegen so every pass agrees on a single check.
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, Default)]
 pub struct CheckArtifact {
     pub resolution: Resolution,
     pub types: Types,
-    /// Sites where a value is wrapped into `~T` by one layer: value span
+    /// Sites where a value is wrapped into `~T` by one layer: value `NodeId`
     /// mapped to the target optional type.
     pub injections: Types,
     /// Sites where emptiness or traps can occur. Each site's index is its row
     /// here, shared identically by the interpreter and native codegen.
     pub sites: SiteTable,
     /// Substituted type parameters at generic function calls, constructors,
-    /// and methods on generic types: call span mapped to callee name and
+    /// and methods on generic types: call `NodeId` mapped to callee name and
     /// `(param, type)` pairs in declaration order.
     pub instances: Instances,
-    /// Signatures of nested functions (parameters and return type) keyed by name span.
+    /// Signatures of nested functions (parameters and return type) keyed by `Function.id`.
     /// Their module-level symbol names are assigned during lifting.
-    pub nested: HashMap<(u32, u32, u32), (Vec<Ty>, Option<Ty>)>,
+    pub nested: NodeTable<(Vec<Ty>, Option<Ty>)>,
+    /// Previous optional value types (`~V`) for reversible `put~` calls, keyed by call `NodeId`.
+    pub undo_old: NodeTable<Ty>,
+    /// End statements (`place~;`) that reset a mutable `~T` place to empty,
+    /// keyed by the discarded `Expr.id`.
+    pub resets: NodeTable<()>,
+    /// Number of outer optional layers peeled by a `v as T` pattern,
+    /// keyed by `Pattern::Typed.id`.
+    pub peels: NodeTable<usize>,
+    /// Handler frames (`Arm.id`, `Block.id`, or `.or_stop` message `Expr.id`)
+    /// where `{~}` displays the active failure reason.
+    pub shown: NodeTable<()>,
+    /// `.or_stop` calls with computed messages, keyed by the message `Expr.id`.
+    pub lazy_stops: NodeTable<()>,
+    /// Search predicates passed by name, keyed by `SearchHead::Arg`'s `Expr.id`:
+    /// `true` if the predicate takes `Ref<T>`, `false` if it takes a value.
+    pub predicates: NodeTable<bool>,
+    /// Field names bound by `Pattern::VariantWith`, keyed by `Pattern::VariantWith.id`.
+    pub variant_fields: NodeTable<Vec<String>>,
+}
+
+impl CheckArtifact {
+    /// Resolves a generic call's bindings in the caller's type environment.
+    pub fn call_bound(&self, id: NodeId, outer: &HashMap<String, Ty>) -> Option<HashMap<String, Ty>> {
+        let (_, args) = self.instances.get(id)?;
+        Some(args.iter().map(|(name, ty)| (name.clone(), substituted(ty, outer))).collect())
+    }
+
+    /// Composes the type environments of inlined preconditions, from caller to callee.
+    pub fn condition_bound(&self, chain: &[NodeId], outer: &HashMap<String, Ty>) -> Option<HashMap<String, Ty>> {
+        let mut local = None;
+        for &id in chain {
+            if let Some(bound) = self.call_bound(id, local.as_ref().unwrap_or(outer)) {
+                local = Some(bound);
+            }
+        }
+        local
+    }
+
+    /// Returns whether the end statement with expression `id` resets a place to empty.
+    pub fn is_reset(&self, id: NodeId) -> bool {
+        self.resets.contains(id)
+    }
+
+    /// Returns how many optional layers are peeled by `Pattern::Typed` with `id`.
+    pub fn peel_at(&self, id: NodeId) -> Option<usize> {
+        self.peels.get(id).copied()
+    }
+
+    /// Returns whether handler frame `id` (`Arm.id`, `Block.id`, or `.or_stop` message `Expr.id`)
+    /// exposes the empty cause via `{~}`.
+    pub fn shows_reason(&self, id: NodeId) -> bool {
+        self.shown.contains(id)
+    }
+
+    /// Returns whether `.or_stop` message expression `id` is evaluated lazily.
+    pub fn is_lazy_stop(&self, id: NodeId) -> bool {
+        self.lazy_stops.contains(id)
+    }
+
+    /// Returns whether search predicate argument expression `id` takes `Ref<T>`.
+    pub fn predicate_at(&self, id: NodeId) -> Option<bool> {
+        self.predicates.get(id).copied()
+    }
+
+    /// Returns the field names bound by `Pattern::VariantWith` with `id`.
+    pub fn variant_fields(&self, id: NodeId) -> Option<&[String]> {
+        self.variant_fields.get(id).map(Vec::as_slice)
+    }
 }
 
 /// Type-parameter bindings recorded at generic call sites.
@@ -28,34 +96,38 @@ pub struct CheckArtifact {
 /// A generic body is checked once with `T` as a placeholder. Native codegen
 /// needs concrete types, which are known only at call sites where checking
 /// inferred them. Recording them avoids re-inferring and drifting apart.
-pub type Instances =
-    HashMap<(u32, u32, u32), (String, Vec<(String, Ty)>)>;
+pub type Instances = NodeTable<(String, Vec<(String, Ty)>)>;
 
 /// Side notes collected during the checker walk.
 #[derive(Debug, Clone, Default)]
 pub struct Notes {
     /// `.or_stop` calls with computed messages, evaluated only on the empty path.
-    pub lazy_stops: BTreeSet<(u32, u32, u32)>,
-    /// Match-arm spans where `{~}` displays the active failure reason.
-    pub shown: BTreeSet<(u32, u32, u32)>,
-    /// Patterns `v as T` inside `~...` matches: type span and the number of outer layers peeled.
-    pub peels: Vec<((u32, u32, u32), usize)>,
+    pub lazy_stops: NodeTable<()>,
+    /// Handler frame IDs (`Arm.id`, `Block.id`, `.or_stop` message `Expr.id`)
+    /// where `{~}` displays the active failure reason.
+    pub shown: NodeTable<()>,
+    /// Patterns `v as T` inside `~...` matches: `Pattern::Typed.id` and the number
+    /// of outer layers peeled.
+    pub peels: NodeTable<usize>,
     pub injections: Types,
     pub sites: SiteTable,
     pub instances: Instances,
     /// Effect parameter `(E)` substitutions on call edges, keyed by call span.
     pub subst: HashMap<(u32, u32, u32), EffectSubst>,
-    /// Reset statements `place~;` that write emptiness into a mutable optional place.
-    pub resets: BTreeSet<(u32, u32, u32)>,
+    /// Reset statements `place~;` that write emptiness into a mutable optional place,
+    /// keyed by the discarded `Expr.id`.
+    pub resets: NodeTable<()>,
     /// Struct-literal fields written without a value (`next~`), mapped to their
     /// descriptive owner label (e.g. `next` on `Node`).
     pub unset: BTreeMap<(u32, u32, u32), String>,
-    /// Search predicates passed by name: function name span and whether it takes `Ref<T>`.
-    pub predicates: BTreeMap<(u32, u32, u32), bool>,
-    /// Field names bound by `Pattern::VariantWith`, keyed by variant name span.
-    pub variant_fields: BTreeMap<(u32, u32, u32), Vec<String>>,
-    /// Signatures of nested functions keyed by name span.
-    pub nested: HashMap<(u32, u32, u32), (Vec<Ty>, Option<Ty>)>,
+    /// Search predicates passed by name: `Expr.id` and whether it takes `Ref<T>`.
+    pub predicates: NodeTable<bool>,
+    /// Field names bound by `Pattern::VariantWith`, keyed by `Pattern::VariantWith.id`.
+    pub variant_fields: NodeTable<Vec<String>>,
+    /// Signatures of nested functions keyed by `Function.id`.
+    pub nested: NodeTable<(Vec<Ty>, Option<Ty>)>,
+    /// Previous optional value types (`~V`) for reversible `put~` calls, keyed by call `NodeId`.
+    pub undo_old: NodeTable<Ty>,
 }
 
 /// A program site that may produce emptiness or a trap: operation span and reason.
@@ -75,7 +147,7 @@ pub struct Site {
 #[derive(Debug, Clone, Default)]
 pub struct SiteTable {
     pub(crate) entries: Vec<Site>,
-    pub(crate) keys: HashMap<((u32, u32, u32), u16), u32>,
+    keys: BTreeMap<(Span, u16), u32>,
     /// Resolved source locations: file name, line number, and operation text.
     /// Empty until source files are provided via `locate`.
     pub(crate) places: Vec<(String, u32, String)>,
@@ -84,7 +156,6 @@ pub struct SiteTable {
 impl SiteTable {
     /// Records a site and returns its index.
     pub fn note(&mut self, at: Span, reason: Reason) -> u32 {
-        let at = (at.file, at.start, at.end);
         let key = (at, reason.code());
         if let Some(index) = self.keys.get(&key) {
             return *index;
@@ -92,7 +163,7 @@ impl SiteTable {
         let index = self.entries.len() as u32;
         self.keys.insert(key, index);
         self.entries.push(Site {
-            at,
+            at: (at.file, at.start, at.end),
             reason,
             said: None,
         });
@@ -107,8 +178,14 @@ impl SiteTable {
 
     /// Returns the index of a previously recorded `(span, reason)` site.
     pub fn index_of(&self, at: Span, reason: Reason) -> Option<u32> {
-        let at = (at.file, at.start, at.end);
         self.keys.get(&(at, reason.code())).copied()
+    }
+
+    /// Returns the first site recorded at this source location.
+    pub fn first_at(&self, at: Span) -> Option<u32> {
+        self.keys.range((at, u16::MIN)..=(at, u16::MAX))
+            .map(|(_, &index)| index)
+            .min()
     }
 
     pub fn entries(&self) -> &[Site] {

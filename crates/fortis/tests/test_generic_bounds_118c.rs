@@ -691,6 +691,28 @@ main() {
 }
 
 #[test]
+fn anonymous_function_in_generic_requires_uses_the_callee_type_arguments() {
+    let source = r#"
+apply<T>(f as (T, T) as bool (pure), x as T, y as T) as bool (pure) {
+    return f(x, y);
+}
+pass<U: ordered>(value as U, high as U) as ~U
+(pure, requires(apply::<U>(
+    (x as U, y as U) as bool (pure) { x <= y }, value, high,
+))) {
+    return value;
+}
+main() {
+    x as int = 7;
+    y as string = "text";
+    print(pass(x, 8).or(0));
+    print(pass(y, "z").or("missing"));
+}
+"#;
+    two_lines(source, "7", "text");
+}
+
+#[test]
 fn finite_nested_generic_types_remain_equatable_and_printable() {
     let text = r#"
 struct A<T> { x as T; }

@@ -1,12 +1,11 @@
 //! Provable arena capacity overflows. Unproven overflows remain checked at
 //! runtime, where they terminate with a named trap.
-use crate::{ConstScalars, Layout, Size, Ty};
+use crate::{ConstScalars, Layout, Size, Ty, Types};
 use fortis_diagnostics::{codes, Sink, Span};
 use fortis_tree::{
     ArenaExpr, BindingId, Expr, ExprKind, Program, Resolution,
     SearchHead, Stmt, StrPart,
 };
-use std::collections::HashMap;
 
 pub(crate) fn integer(e: &Expr) -> Option<u64> {
     let ExprKind::Int(text) = &e.kind else {
@@ -23,15 +22,23 @@ pub(crate) fn integer(e: &Expr) -> Option<u64> {
 
 pub(crate) fn check(
     program: &Program,
-    typed: &HashMap<(u32, u32, u32), Ty>,
+    typed: &Types,
+    resolution: &Resolution,
     sink: &mut Sink,
 ) {
-    check_constants(program, typed, &ConstScalars::new(), sink);
+    check_constants(
+        program,
+        typed,
+        resolution,
+        &ConstScalars::new(),
+        sink,
+    );
 }
 
 pub fn check_constants(
     program: &Program,
-    typed: &HashMap<(u32, u32, u32), Ty>,
+    typed: &Types,
+    resolution: &Resolution,
     constants: &ConstScalars,
     sink: &mut Sink,
 ) {
@@ -39,7 +46,7 @@ pub fn check_constants(
         typed,
         constants,
         layout: Layout::new(program),
-        resolution: Resolution::resolve(program),
+        resolution,
     };
     let mut visit = |e: &Expr| {
         if let ExprKind::Arena(a) = &e.kind {
@@ -85,22 +92,22 @@ pub fn check_constants(
 }
 
 struct Capacity<'a> {
-    typed: &'a HashMap<(u32, u32, u32), Ty>,
+    typed: &'a Types,
     constants: &'a ConstScalars,
     layout: Layout,
-    resolution: Resolution,
+    resolution: &'a Resolution,
 }
 
 impl Capacity<'_> {
     fn ty(&self, e: &Expr) -> Option<&Ty> {
-        self.typed.get(&(e.span.file, e.span.start, e.span.end))
+        self.typed.get(e.id)
     }
 
     fn arena(&self, a: &ArenaExpr, span: Span, sink: &mut Sink) {
         let Some(cap) = crate::const_scalars::resource(
             &a.cap,
             self.constants,
-            &self.resolution,
+            self.resolution,
         ) else {
             return;
         };
@@ -212,7 +219,7 @@ impl Capacity<'_> {
                                     crate::const_scalars::integer(
                                         e,
                                         self.constants,
-                                        &self.resolution,
+                                        self.resolution,
                                     )
                                 }))
                                 .map(|(n, count)| {
@@ -324,7 +331,7 @@ impl Capacity<'_> {
             crate::const_scalars::known(
                 e,
                 self.constants,
-                &self.resolution,
+                self.resolution,
             )
         {
             return Some(*n);

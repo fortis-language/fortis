@@ -30,8 +30,7 @@ impl<'a> Checker<'a> {
         else {
             return None;
         };
-        let key = (base.span.file, base.span.start, base.span.end);
-        let owner = self.typed.get(&key)?.behind();
+        let owner = self.typed.get(base.id)?.behind();
         let fields = self.layout.field_types(owner)?;
         let (_, field_ty) = fields.iter().find(|(n, _)| n == name)?;
         self.layout
@@ -202,12 +201,7 @@ impl<'a> Checker<'a> {
                 op: UnOp::Deref,
                 value,
             } => {
-                let key = (
-                    value.span.file,
-                    value.span.start,
-                    value.span.end,
-                );
-                matches!(self.typed.get(&key), Some(Ty::Ptr(_)))
+                matches!(self.typed.get(value.id), Some(Ty::Ptr(_)))
             }
             _ => false,
         };
@@ -251,8 +245,8 @@ impl<'a> Checker<'a> {
             return self.then_step(source.behind(), at, block);
         };
         let param = self.through(source, *inner);
-        if let Some((_, s)) = block.params.first() {
-            self.name_ref(&param, *s);
+        if let Some(&pid) = block.param_ids.first() {
+            self.name_ref(&param, pid);
         }
         let wrapped = Ty::Optional(Box::new(param));
         let answer = self.then_step(&wrapped, at, block)?;
@@ -260,11 +254,11 @@ impl<'a> Checker<'a> {
         Some(answer)
     }
 
-    /// Records reference types at their binding spans so execution knows the binding
-    /// holds a reference rather than a direct value.
-    pub(crate) fn name_ref(&mut self, ty: &Ty, at: Span) {
+    /// Records reference types at their binding `NodeId` so downstream passes know
+    /// the binding holds a reference rather than a direct value.
+    pub(crate) fn name_ref(&mut self, ty: &Ty, id: NodeId) {
         if matches!(ty, Ty::Ref(_) | Ty::MutRef(_)) {
-            self.typed.insert((at.file, at.start, at.end), ty.clone());
+            self.typed.insert(id, ty.clone());
         }
     }
 
@@ -1002,8 +996,7 @@ impl<'a> Checker<'a> {
         }
         let mut cur = value;
         loop {
-            let key = (cur.span.file, cur.span.start, cur.span.end);
-            if let Some(ty) = self.typed.get(&key) {
+            if let Some(ty) = self.typed.get(cur.id) {
                 if matches!(
                     ty,
                     Ty::Ref(_)
@@ -1027,13 +1020,8 @@ impl<'a> Checker<'a> {
             match &cur.kind {
                 ExprKind::Member { base, .. } => cur = base,
                 ExprKind::Index { base, .. } => {
-                    let bk = (
-                        base.span.file,
-                        base.span.start,
-                        base.span.end,
-                    );
                     if matches!(
-                        self.typed.get(&bk).map(Ty::behind),
+                        self.typed.get(base.id).map(Ty::behind),
                         Some(Ty::Map(_, _))
                     ) {
                         self.sink.push(Diagnostic::error(

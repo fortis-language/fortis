@@ -102,14 +102,25 @@ pub struct TypedContext<'a> {
     pub result: Option<&'a fortis_check::Ty>,
     pub checked: &'a fortis_check::CheckArtifact,
     pub bound: &'a HashMap<String, fortis_check::Ty>,
+    pub program: Option<&'a fortis_tree::Program>,
+    pub nodes: &'a fortis_check::NodesBySpan,
+}
+
+/// A nested body and the call sites that determine its type arguments.
+pub struct Lifted {
+    pub name: String,
+    pub function: Function,
+    pub captures: Vec<Capture>,
+    pub condition_calls: Vec<fortis_tree::NodeId>,
 }
 
 /// Lowering state for a single function body.
 struct Lower<'a> {
     resolution: &'a Resolution,
+    checked: &'a fortis_check::CheckArtifact,
     mut_ref: &'a dyn Fn(Span) -> bool,
     typed: Option<&'a TypedContext<'a>>,
-    site_by_span: HashMap<(u32, u32, u32), u32>,
+    condition_bound: Option<HashMap<String, fortis_check::Ty>>,
     params: Vec<(BindingId, String, fortis_check::Ty)>,
     result: Option<fortis_check::Ty>,
     reg_types: Vec<Option<fortis_check::Ty>>,
@@ -122,8 +133,8 @@ struct Lower<'a> {
     base: String,
     /// Next sequence number for lifted nested bodies.
     next_lifted: u32,
-    /// Lifted declarations as `(body_name, function_ast, captures)`.
-    decls: Vec<(String, Function, Vec<Capture>)>,
+    /// Lifted declarations.
+    decls: Vec<Lifted>,
     blocks: Vec<Raw>,
     at: usize,
     next: u32,
@@ -153,9 +164,9 @@ struct Lower<'a> {
     /// `.then`, `match`), avoiding an extra temporary `$cell`.
     bound_create: Option<Span>,
     /// Stack of call sites whose `requires` conditions are currently being lowered.
-    in_condition: Vec<Span>,
+    in_condition: Vec<fortis_tree::NodeId>,
     /// Maps `(block, instr_index)` to the active stack of `requires` call sites.
-    condition_calls: HashMap<(u32, usize), Vec<Span>>,
+    condition_calls: HashMap<(u32, usize), Vec<fortis_tree::NodeId>>,
 }
 
 
@@ -175,16 +186,16 @@ fn deep_irrefutable(pattern: &Pattern) -> bool {
 
 /// Reports whether `e` lowers via multiple blocks or forks (such as branches or
 /// arenas).
-fn is_fork(e: &Expr, r: &Resolution) -> bool {
+fn is_fork(e: &Expr, checked: &fortis_check::CheckArtifact) -> bool {
     if let ExprKind::Call { callee, .. } = &e.kind {
-        if r.checks_entry(callee, e.span) {
+        if checked.resolution.checks_entry(callee, e.span) {
             return true;
         }
     }
     if let ExprKind::MethodCall { name, args, .. } = &e.kind
         && name == "or_stop"
         && let [message] = &args[..]
-        && r.is_lazy_stop(message.span)
+        && checked.is_lazy_stop(message.id)
     {
         return true;
     }
@@ -242,13 +253,6 @@ enum Armed {
     },
 }
 
-/// Zero-length span at the boundary of an action where type checking stores the
-/// saved value's type.
-fn edge(at: Span, end: bool) -> Span {
-    let p = if end { at.end } else { at.start };
-    Span::new(at.file, p, p)
-}
-
 /// Reports whether two expressions refer to the same binding and field path.
 fn same_place(resolution: &Resolution, a: &Expr, b: &Expr) -> bool {
     match (fortis_tree::as_place(a), fortis_tree::as_place(b)) {
@@ -291,39 +295,43 @@ fn compound_span(a: &AssignStmt) -> Span {
 }
 
 /// Reports whether `e` is or contains a fork expression.
-fn forks(e: &Expr, r: &Resolution) -> bool {
-    if is_fork(e, r) {
+fn forks(e: &Expr, checked: &fortis_check::CheckArtifact) -> bool {
+    if is_fork(e, checked) {
         return true;
     }
     match &e.kind {
-        ExprKind::Unary { value, .. } => forks(value, r),
+        ExprKind::Unary { value, .. } => forks(value, checked),
         ExprKind::Binary { left, right, .. } => {
-            forks(left, r) || forks(right, r)
+            forks(left, checked) || forks(right, checked)
         }
-        ExprKind::Within { at, list } => forks(at, r) || forks(list,
-        r),
-        ExprKind::Index { base, at } => forks(base, r) || forks(at, r),
-        ExprKind::Member { base, .. } => forks(base, r),
-        ExprKind::Ask(inner) => forks(inner, r),
+        ExprKind::Within { at, list } => {
+            forks(at, checked) || forks(list, checked)
+        }
+        ExprKind::Index { base, at } => {
+            forks(base, checked) || forks(at, checked)
+        }
+        ExprKind::Member { base, .. } => forks(base, checked),
+        ExprKind::Ask(inner) => forks(inner, checked),
         ExprKind::Call { args, .. }
         | ExprKind::ListLit(args)
-        | ExprKind::Create { args, .. } => args.iter().any(|x|
-        forks(x, r)),
+        | ExprKind::Create { args, .. } => {
+            args.iter().any(|x| forks(x, checked))
+        }
         ExprKind::CallValue { callee: base, args }
         | ExprKind::MethodCall { base, args, .. } => {
-            forks(base, r) || args.iter().any(|x| forks(x, r))
+            forks(base, checked) || args.iter().any(|x| forks(x, checked))
         }
         ExprKind::Range { start, end } => {
-            forks(start, r) || end.as_deref().is_some_and(|x| forks(x,
-            r))
+            forks(start, checked)
+                || end.as_deref().is_some_and(|x| forks(x, checked))
         }
         ExprKind::Str(parts) => parts.iter().any(|p| match p {
-            StrPart::Expr(x) => forks(x, r),
+            StrPart::Expr(x) => forks(x, checked),
             StrPart::Text(_) | StrPart::Why(_) => false,
         }),
         ExprKind::StructLit { fields, .. }
         | ExprKind::VariantLit { fields, .. } => {
-            fields.iter().any(|f| forks(&f.2, r))
+            fields.iter().any(|f| forks(&f.2, checked))
         }
         _ => false,
     }
@@ -332,9 +340,9 @@ fn forks(e: &Expr, r: &Resolution) -> bool {
 /// Lowers a single function into a [`Graph`].
 pub fn lower(
     f: &Function,
-    resolution: &Resolution,
+    checked: &fortis_check::CheckArtifact,
 ) -> Result<Graph, Untranslated> {
-    lower_body("function", &f.name, &f.body, resolution)
+    lower_body("function", &f.name, &f.body, checked)
 }
 
 /// Lowers any callable body (function, method, constructor, or test).
@@ -345,9 +353,9 @@ pub fn lower_body(
     kind: &'static str,
     name: &str,
     body: &TreeBlock,
-    resolution: &Resolution,
+    checked: &fortis_check::CheckArtifact,
 ) -> Result<Graph, Untranslated> {
-    lower_body_with_refs(kind, name, body, resolution, &|_| false)
+    lower_body_with_refs(kind, name, body, checked, &|_| false)
 }
 
 /// Lowers a body using assignment-target types recorded by the type checker.
@@ -355,10 +363,10 @@ pub fn lower_body_with_refs(
     kind: &'static str,
     name: &str,
     body: &TreeBlock,
-    resolution: &Resolution,
+    checked: &fortis_check::CheckArtifact,
     mut_ref: &dyn Fn(Span) -> bool,
 ) -> Result<Graph, Untranslated> {
-    let mut low = Lower::new(resolution, mut_ref, name, None);
+    let mut low = Lower::new(checked, mut_ref, name, None);
     low.lower_block(body)?;
     Ok(low.into_graph(kind, name.to_string()))
 }
@@ -371,12 +379,11 @@ pub fn lower_body_lifted(
     kind: &'static str,
     name: &str,
     body: &TreeBlock,
-    resolution: &Resolution,
+    checked: &fortis_check::CheckArtifact,
     mut_ref: &dyn Fn(Span) -> bool,
     binding: Option<BindingId>,
-) -> Result<(Graph, Vec<(String, Function, Vec<Capture>)>),
-Untranslated> {
-    let mut low = Lower::new(resolution, mut_ref, name, binding);
+) -> Result<(Graph, Vec<Lifted>), Untranslated> {
+    let mut low = Lower::new(checked, mut_ref, name, binding);
     low.lower_block(body)?;
     let decls = std::mem::take(&mut low.decls);
     Ok((low.into_graph(kind, name.to_string()), decls))
@@ -388,13 +395,10 @@ pub fn lower_body_typed<'a>(
     kind: &'static str,
     name: &str,
     body: &TreeBlock,
-    resolution: &'a Resolution,
-    mut_ref: &'a dyn Fn(Span) -> bool,
     binding: Option<BindingId>,
     typed: &'a TypedContext<'a>,
-) -> Result<(Graph, Vec<(String, Function, Vec<Capture>)>),
-Untranslated> {
-    let mut low = Lower::new(resolution, mut_ref, name, binding);
+) -> Result<(Graph, Vec<Lifted>), Untranslated> {
+    let mut low = Lower::new(typed.checked, &|_| false, name, binding);
     low.attach_typed(typed);
     low.lower_block(body)?;
     let decls = std::mem::take(&mut low.decls);
@@ -408,12 +412,9 @@ pub fn lower_stmt_typed<'a>(
     kind: &'static str,
     name: &str,
     stmt: &Stmt,
-    resolution: &'a Resolution,
-    mut_ref: &'a dyn Fn(Span) -> bool,
     typed: &'a TypedContext<'a>,
-) -> Result<(Graph, Vec<(String, Function, Vec<Capture>)>),
-Untranslated> {
-    let mut low = Lower::new(resolution, mut_ref, name, None);
+) -> Result<(Graph, Vec<Lifted>), Untranslated> {
+    let mut low = Lower::new(typed.checked, &|_| false, name, None);
     low.attach_typed(typed);
     low.lower_stmt(stmt)?;
     let decls = std::mem::take(&mut low.decls);

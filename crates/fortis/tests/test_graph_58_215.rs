@@ -76,6 +76,11 @@ fn check(text: &str, expected: &str) {
 }
 
 #[test]
+fn discard_resets_optional_through_mut_ref() {
+    check(include_str!("support/reset_mut_ref.ft"), "-1\n");
+}
+
+#[test]
 fn reversible_example() {
     check(
         include_str!("../../../examples/reversible.ft"),

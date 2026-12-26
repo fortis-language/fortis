@@ -5,10 +5,10 @@ use std::collections::{HashMap, HashSet};
 use fortis_check::{CheckArtifact, Ty, copy_name};
 use fortis_diagnostics::Span;
 use fortis_graph::{
-    Graph, Instr, Layer, Op, TypedContext, Untranslated, lower_body_typed, lower_stmt_typed,
+    Graph, Instr, Lifted, Op, TypedContext, Untranslated, lower_body_typed, lower_stmt_typed,
 };
 use fortis_tree::{
-    BindingId, Block as TreeBlock, Capture, Expr, ExprKind, Function, GenericParamKind, Param,
+    BindingId, Block as TreeBlock, Expr, ExprKind, Function, GenericParamKind, Param,
     Program, ReturnStmt, Stmt, StrPart, TestDecl, TestKind, TypeExpr,
 };
 
@@ -27,12 +27,6 @@ pub(crate) struct MirBody {
     /// Span of the original `Stmt` for scenario steps (used for `broke_after`).
     pub(crate) step_span: Option<Span>,
     pub(crate) is_invariant: bool,
-    /// Extra `Opt::Some` layers to wrap around `Instr::Store` values at `(block, instr)`.
-    pub(crate) store_wraps: HashMap<(u32, usize), usize>,
-    /// Target optional depth for `Instr::Store` where `stepped` is `Produced` and `val_ty` was unknown.
-    pub(crate) store_opt_depths: HashMap<(u32, usize), usize>,
-    /// Extra `Opt::Some` layers to wrap around `End::Return(Some(reg))` at `block`.
-    pub(crate) return_wraps: HashMap<u32, usize>,
     /// Specialized callee body name for generic `Op::MethodCall` sites at `(block, instr)`.
     pub(crate) method_targets: HashMap<(u32, usize), String>,
 }
@@ -45,7 +39,7 @@ pub(crate) struct MirUnit {
     pub(crate) tests: Vec<(String, TestKind, Vec<usize>, Option<usize>)>,
     pub(crate) field_defaults: HashMap<(String, String), usize>,
     pub(crate) variant_defaults: HashMap<(String, String, String), usize>,
-    pub(crate) why_spans: HashSet<(u32, u32, u32)>,
+    pub(crate) why_spans: HashSet<Span>,
 }
 
 impl MirUnit {
@@ -58,221 +52,11 @@ impl MirUnit {
     }
 }
 
-pub(crate) fn span_key(span: Span) -> (u32, u32, u32) {
-    (span.file, span.start, span.end)
-}
-
-fn mut_ref_fn(checked: &CheckArtifact) -> impl Fn(Span) -> bool + '_ {
-    move |span: Span| matches!(checked.types.get(&span_key(span)), Some(Ty::MutRef(_)))
-}
-
-fn copy_checked(checked: &CheckArtifact, bound: &HashMap<String, Ty>) -> CheckArtifact {
-    if bound.is_empty() {
-        return checked.clone();
-    }
-    let mut copy = checked.clone();
-    for ty in copy.types.values_mut().chain(copy.injections.values_mut()) {
-        *ty = fortis_check::substituted(ty, bound);
-    }
-    for (params, result) in copy.nested.values_mut() {
-        for ty in params.iter_mut() {
-            *ty = fortis_check::substituted(ty, bound);
-        }
-        if let Some(ty) = result {
-            *ty = fortis_check::substituted(ty, bound);
-        }
-    }
-    copy
-}
-
-fn condition_bound(
-    chain: &[Span],
-    instances: &fortis_check::Instances,
-    outer: &HashMap<String, Ty>,
-) -> HashMap<String, Ty> {
-    let mut cur = outer.clone();
-    for site in chain {
-        let Some((_, got)) = instances.get(&span_key(*site)) else {
-            continue;
-        };
-        cur = got
-            .iter()
-            .map(|(g, ty)| (g.clone(), fortis_check::substituted(ty, &cur)))
-            .collect();
-    }
-    cur
-}
-
-fn opt_depth(ty: &Ty) -> usize {
-    let mut depth = 0;
-    let mut cur = ty;
-    while let Ty::Optional(inner) = cur {
-        depth += 1;
-        cur = inner;
-    }
-    depth
-}
-
-fn field_opt_depth(
-    program: &Program,
-    base_ty: &Ty,
-    name: &str,
-    bound: &HashMap<String, Ty>,
-) -> Option<usize> {
-    if let Some((variant, field_name)) = name.split_once('.') {
-        let enum_name = match base_ty.behind() {
-            Ty::Data(n, _) => n,
-            _ => return None,
-        };
-        let decl = program.enums.iter().find(|e| e.name == *enum_name)?;
-        let var = decl.variants.iter().find(|v| v.name == variant)?;
-        let field = var.fields.iter().find(|f| f.name == field_name)?;
-        return Some(type_expr_opt_depth_bound(&field.ty, bound));
-    }
-    let (owner, args) = match base_ty.behind() {
-        Ty::Data(n, args) => (n, args.as_slice()),
-        Ty::Cell(n) => (n, &[][..]),
-        _ => return None,
-    };
-    let decl = program.types.iter().find(|t| t.name == *owner)?;
-    let field = decl.fields.iter().find(|f| f.name == name)?;
-    let mut local = bound.clone();
-    for ((g, _), ty) in decl.generics.iter().zip(args.iter()) {
-        local.insert(g.clone(), ty.clone());
-    }
-    Some(type_expr_opt_depth_bound(&field.ty, &local))
-}
-
-fn type_expr_opt_depth_bound(ty: &TypeExpr, bound: &HashMap<String, Ty>) -> usize {
-    let mut depth = 0;
-    let mut cur = ty;
-    while let Some(inner) = cur.optional_inner() {
-        depth += 1;
-        cur = inner;
-    }
-    if let Some(name) = cur.plain_name()
-        && let Some(sub) = bound.get(name)
-    {
-        depth += opt_depth(sub);
-    }
-    depth
-}
-
-fn compute_store_wraps(
-    program: &Program,
-    graph: &Graph,
-    checked: &CheckArtifact,
-    bound: &HashMap<String, Ty>,
-) -> (
-    HashMap<(u32, usize), usize>,
-    HashMap<(u32, usize), usize>,
-    HashMap<u32, usize>,
-) {
-    let stepped: HashMap<(u32, u32), (Layer, Span)> = graph
-        .stepped
-        .iter()
-        .map(|s| ((s.binding.0, s.value.0), (s.layer, s.step)))
-        .collect();
-    let mut out = HashMap::new();
-    let mut opt_depths = HashMap::new();
-    let mut ret_wraps = HashMap::new();
-    for (b_idx, block) in graph.blocks.iter().enumerate() {
-        for (i_idx, instr) in block.instrs.iter().enumerate() {
-            let Instr::Store { binding, value, .. } = instr else {
-                continue;
-            };
-            let def_op = graph.blocks.iter().flat_map(|b| &b.instrs).find_map(|i| match i {
-                Instr::Set { dest, op, .. } if *dest == *value => Some(op),
-                _ => None,
-            });
-            let field_depth = if let Some(Op::Field { base, name }) = def_op {
-                graph
-                    .reg_types
-                    .get(base.0 as usize)
-                    .and_then(Option::as_ref)
-                    .and_then(|bt| field_opt_depth(program, bt, name, bound))
-            } else {
-                None
-            };
-            let val_ty = graph
-                .reg_types
-                .get(value.0 as usize)
-                .and_then(Option::as_ref);
-            let val_depth = field_depth.or_else(|| val_ty.map(opt_depth));
-            let dest_ty = graph.binding_types.get(binding);
-            let mut wraps = 0usize;
-            if let Some(&(layer, step_span)) = stepped.get(&(binding.0, value.0)) {
-                let step_ty = checked
-                    .types
-                    .get(&span_key(step_span))
-                    .map(|t| fortis_check::substituted(t, bound));
-                if !matches!(def_op, Some(Op::WrapMaybe { .. })) {
-                    match (&step_ty, val_depth) {
-                        (Some(st), Some(vd)) => {
-                            if layer == Layer::Produced && opt_depth(st) == vd + 1 {
-                                wraps += 1;
-                            }
-                            if let Some(dt) = dest_ty
-                                && opt_depth(dt) == opt_depth(st) + 1
-                            {
-                                wraps += 1;
-                            }
-                        }
-                        (Some(st), None) if layer == Layer::Produced && opt_depth(st) > 0 => {
-                            opt_depths.insert((b_idx as u32, i_idx), opt_depth(st));
-                        }
-                        _ => {}
-                    }
-                }
-            } else if !matches!(def_op, Some(Op::WrapMaybe { .. }))
-                && let (Some(dt), Some(vd)) = (dest_ty, val_depth)
-                && opt_depth(dt) == vd + 1
-            {
-                wraps += 1;
-            }
-            if wraps > 0 {
-                out.insert((b_idx as u32, i_idx), wraps);
-            }
-        }
-        if let fortis_graph::End::Return(Some(reg)) = &block.end
-            && let Some(res_ty) = &graph.result
-        {
-            let def_load = block.instrs.iter().find_map(|i| match i {
-                Instr::Set {
-                    dest,
-                    op: Op::Load { binding, .. },
-                    ..
-                } if *dest == *reg => Some(*binding),
-                _ => None,
-            });
-            let from_step = def_load.and_then(|b| {
-                graph.stepped.iter().find(|s| s.binding == b).and_then(|s| {
-                    checked
-                        .types
-                        .get(&span_key(s.step))
-                        .map(|t| fortis_check::substituted(t, bound))
-                })
-            });
-            let val_ty = from_step.as_ref().or_else(|| {
-                graph
-                    .reg_types
-                    .get(reg.0 as usize)
-                    .and_then(Option::as_ref)
-            });
-            if let Some(vt) = val_ty
-                && opt_depth(res_ty.behind()) == opt_depth(vt.behind()) + 1
-            {
-                ret_wraps.insert(b_idx as u32, 1);
-            }
-        }
-    }
-    (out, opt_depths, ret_wraps)
-}
-
 fn rewrite_generic_calls(
     program: &Program,
     graph: &mut Graph,
-    instances: &fortis_check::Instances,
+    checked: &CheckArtifact,
+    nodes: &fortis_check::NodesBySpan,
     bound: &HashMap<String, Ty>,
     queue: &mut Vec<(String, Vec<(String, Ty)>)>,
 ) -> HashMap<(u32, usize), String> {
@@ -285,9 +69,9 @@ fn rewrite_generic_calls(
             let local = graph
                 .condition_calls
                 .get(&(b_idx as u32, i_idx))
-                .map(|chain| condition_bound(chain, instances, bound));
+                .and_then(|chain| checked.condition_bound(chain, bound));
             let active = local.as_ref().unwrap_or(bound);
-            let spec = if let Some((name, got)) = instances.get(&span_key(*span)) {
+            let spec = if let Some((name, got)) = nodes.get(&checked.instances, *span) {
                 let got: Vec<(String, Ty)> = got
                     .iter()
                     .map(|(g, ty)| (g.clone(), fortis_check::substituted(ty, active)))
@@ -310,7 +94,7 @@ fn rewrite_generic_calls(
                         .generics
                         .iter()
                         .zip(args.iter())
-                        .map(|((g, _), a)| (g.clone(), fortis_check::substituted(a, active)))
+                        .map(|((g, _), a)| (g.clone(), a.clone()))
                         .collect();
                     Some((name.clone(), got))
                 } else {
@@ -338,13 +122,13 @@ fn rewrite_generic_calls(
     method_targets
 }
 
-fn collect_why_spans(program: &Program) -> HashSet<(u32, u32, u32)> {
+fn collect_why_spans(program: &Program) -> HashSet<Span> {
     let mut out = HashSet::new();
     fortis_tree::walk::expressions(program, &mut |e| {
         if let ExprKind::Str(parts) = &e.kind {
             for p in parts {
                 if let StrPart::Why(at) = p {
-                    out.insert(span_key(*at));
+                    out.insert(*at);
                 }
             }
         }
@@ -354,6 +138,7 @@ fn collect_why_spans(program: &Program) -> HashSet<(u32, u32, u32)> {
 
 fn return_expr_block(expr: &Expr) -> TreeBlock {
     TreeBlock {
+        id: fortis_tree::NodeId::DUMMY,
         statements: vec![Stmt::Return(ReturnStmt {
             value: Some(expr.clone()),
             span: expr.span,
@@ -403,10 +188,12 @@ fn receiver_of_method(
 struct Builder<'a> {
     program: &'a Program,
     base_checked: &'a CheckArtifact,
+    nodes: &'a fortis_check::NodesBySpan,
     layout: fortis_check::Layout,
     unit: MirUnit,
     queue: Vec<(String, Vec<(String, Ty)>)>,
     seen_copies: HashSet<String>,
+    #[cfg(debug_assertions)]
     strict_verify: bool,
 }
 
@@ -450,18 +237,17 @@ impl<'a> Builder<'a> {
         requires_bodies: Vec<usize>,
         step_span: Option<Span>,
         is_invariant: bool,
-        nested: Vec<(String, Function, Vec<Capture>)>,
+        nested: Vec<Lifted>,
     ) -> Result<usize, Untranslated> {
         let method_targets = rewrite_generic_calls(
             self.program,
             &mut graph,
-            &checked.instances,
+            checked,
+            self.nodes,
             bound,
             &mut self.queue,
         );
         self.verify(&graph, &name);
-        let (store_wraps, store_opt_depths, return_wraps) =
-            compute_store_wraps(self.program, &graph, checked, bound);
         let idx = self.push_body(
             name,
             MirBody {
@@ -474,9 +260,6 @@ impl<'a> Builder<'a> {
                 requires_bodies,
                 step_span,
                 is_invariant,
-                store_wraps,
-                store_opt_depths,
-                return_wraps,
                 method_targets,
             },
         );
@@ -501,19 +284,18 @@ impl<'a> Builder<'a> {
         is_atomic: bool,
         requires_bodies: Vec<usize>,
     ) -> Result<usize, Untranslated> {
-        let mut_ref = mut_ref_fn(checked);
         let ctx = TypedContext {
             params: &typed_p,
             result: result_checked,
             checked,
             bound,
+            program: Some(self.program),
+            nodes: self.nodes,
         };
         let (graph, nested) = lower_body_typed(
             kind,
             &name,
             body,
-            &checked.resolution,
-            &mut_ref,
             binding,
             &ctx,
         )?;
@@ -536,22 +318,19 @@ impl<'a> Builder<'a> {
 
     fn lower_nested(
         &mut self,
-        nested: Vec<(String, Function, Vec<Capture>)>,
+        nested: Vec<Lifted>,
         checked: &CheckArtifact,
         bound: &HashMap<String, Ty>,
     ) -> Result<(), Untranslated> {
-        for (name, f, captures) in nested {
-            let key = span_key(f.name_span);
-            let (tys, result) = checked
-                .nested
-                .get(&key)
-                .cloned()
-                .unwrap_or_else(|| (Vec::new(), None));
-            let tys: Vec<Ty> = tys
-                .iter()
+        for Lifted { name, function: f, captures, condition_calls } in nested {
+            let local = checked.condition_bound(&condition_calls, bound);
+            let bound = local.as_ref().unwrap_or(bound);
+            let nested = checked.nested.get(f.id);
+            let tys: Vec<Ty> = nested.into_iter().flat_map(|(params, _)| params)
                 .map(|t| fortis_check::substituted(t, bound))
                 .collect();
-            let result = result.as_ref().map(|t| fortis_check::substituted(t, bound));
+            let result = nested.and_then(|(_, result)| result.as_ref())
+                .map(|t| fortis_check::substituted(t, bound));
             let binding = checked.resolution.declared_at(f.name_span, &f.name);
             let p_binds = param_bindings(&checked.resolution, &f.params);
             let t_params = typed_params(&checked.resolution, &f.params, &tys);
@@ -625,10 +404,7 @@ impl<'a> Builder<'a> {
                 };
                 let block = return_expr_block(def);
                 let name = format!("$field:{}.{}", d.name, f.name);
-                let res_ty = checked
-                    .types
-                    .get(&span_key(def.span))
-                    .cloned();
+                let res_ty = checked.types.get(def.id).cloned();
                 let idx = self.lower_and_push(
                     "default",
                     name,
@@ -658,10 +434,7 @@ impl<'a> Builder<'a> {
                     };
                     let block = return_expr_block(def);
                     let name = format!("$vfield:{}.{}.{}", e.name, v.name, f.name);
-                    let res_ty = checked
-                        .types
-                        .get(&span_key(def.span))
-                        .cloned();
+                    let res_ty = checked.types.get(def.id).cloned();
                     let idx = self.lower_and_push(
                         "default",
                         name,
@@ -717,19 +490,18 @@ impl<'a> Builder<'a> {
             let mut inv_count = 0usize;
             self.instrument_scenario(&d.name, &mut body, &mut inv_count)?;
             let name = format!("$test:{}", d.name);
-            let mut_ref = mut_ref_fn(checked);
             let ctx = TypedContext {
                 params: &[],
                 result: None,
                 checked,
                 bound: &empty_bound,
+                program: Some(self.program),
+                nodes: self.nodes,
             };
             let (mut graph, nested) = lower_body_typed(
                 "scenario",
                 &name,
                 &body,
-                &checked.resolution,
-                &mut_ref,
                 None,
                 &ctx,
             )?;
@@ -769,12 +541,13 @@ impl<'a> Builder<'a> {
             return Ok(());
         }
         let mut steps = Vec::new();
-        let mut_ref = mut_ref_fn(checked);
         let ctx = TypedContext {
             params: &[],
             result: None,
             checked,
             bound: &empty_bound,
+            program: Some(self.program),
+            nodes: self.nodes,
         };
         for (i, stmt) in d.body.statements.iter().enumerate() {
             let (is_invariant, span, name, graph, nested) = match stmt {
@@ -785,8 +558,6 @@ impl<'a> Builder<'a> {
                         "invariant",
                         &name,
                         &block,
-                        &checked.resolution,
-                        &mut_ref,
                         None,
                         &ctx,
                     )?;
@@ -798,8 +569,6 @@ impl<'a> Builder<'a> {
                         "step",
                         &name,
                         stmt,
-                        &checked.resolution,
-                        &mut_ref,
                         &ctx,
                     )?;
                     (false, stmt_span(stmt), name, g, n)
@@ -859,14 +628,14 @@ impl<'a> Builder<'a> {
                         true,
                         Vec::new(),
                     )?;
-                    out.push(Stmt::Expr(Expr {
-                        span: cond_span,
-                        kind: ExprKind::Call {
+                    out.push(Stmt::Expr(Expr::new(
+                        ExprKind::Call {
                             callee: format!("$inv_reg:{idx}"),
                             generic_args: Vec::new(),
                             args: Vec::new(),
                         },
-                    }));
+                        cond_span,
+                    )));
                 }
                 Stmt::If(i) => {
                     self.instrument_scenario(test_name, &mut i.then_block, inv_count)?;
@@ -879,14 +648,14 @@ impl<'a> Builder<'a> {
                     let sp = w.cond.span.to(w.body.span);
                     self.instrument_scenario(test_name, &mut w.body, inv_count)?;
                     out.push(stmt);
-                    out.push(Stmt::Expr(Expr {
-                        span: sp,
-                        kind: ExprKind::Call {
+                    out.push(Stmt::Expr(Expr::new(
+                        ExprKind::Call {
                             callee: "$inv_check".to_string(),
                             generic_args: Vec::new(),
                             args: Vec::new(),
                         },
-                    }));
+                        sp,
+                    )));
                 }
                 Stmt::For(f) => {
                     self.instrument_scenario(test_name, &mut f.body, inv_count)?;
@@ -904,14 +673,14 @@ impl<'a> Builder<'a> {
                 | Stmt::Emit(_) => {
                     let sp = stmt_span(&stmt);
                     out.push(stmt);
-                    out.push(Stmt::Expr(Expr {
-                        span: sp,
-                        kind: ExprKind::Call {
+                    out.push(Stmt::Expr(Expr::new(
+                        ExprKind::Call {
                             callee: "$inv_check".to_string(),
                             generic_args: Vec::new(),
                             args: Vec::new(),
                         },
-                    }));
+                        sp,
+                    )));
                 }
                 _ => out.push(stmt),
             }
@@ -922,7 +691,7 @@ impl<'a> Builder<'a> {
 
     fn drain_specializations(&mut self) -> Result<(), Untranslated> {
         let generic_sigs = fortis_check::generic_signatures(self.program);
-        for (name, got) in self.base_checked.instances.values() {
+        for (_, (name, got)) in self.base_checked.instances.iter() {
             if !name.contains('.')
                 && self
                     .program
@@ -935,7 +704,7 @@ impl<'a> Builder<'a> {
             }
         }
         // Also pick up generic struct types instantiated solely via struct literals.
-        for ty in self.base_checked.types.values() {
+        for (_, ty) in self.base_checked.types.iter() {
             let mut cur = ty;
             while let Ty::Optional(inner) = cur {
                 cur = inner;
@@ -968,7 +737,7 @@ impl<'a> Builder<'a> {
             }
             self.seen_copies.insert(copy.clone());
             let bound: HashMap<String, Ty> = got.into_iter().collect();
-            let checked = copy_checked(self.base_checked, &bound);
+            let checked = self.base_checked;
 
             if let Some(f) = self.program.functions.iter().find(|f| f.name == name) {
                 let declared = generic_sigs
@@ -983,12 +752,12 @@ impl<'a> Builder<'a> {
                     None => (Vec::new(), None),
                 };
                 let t_params = typed_params(&checked.resolution, &f.params, &p_tys);
-                let reqs = self.lower_requires(&copy, f, &checked, &bound, &t_params)?;
+                let reqs = self.lower_requires(&copy, f, checked, &bound, &t_params)?;
                 self.lower_and_push(
                     "function",
                     copy,
                     &f.body,
-                    &checked,
+                    checked,
                     &bound,
                     None,
                     param_bindings(&checked.resolution, &f.params),
@@ -1022,13 +791,16 @@ impl<'a> Builder<'a> {
                     } else {
                         &p_tys[..]
                     };
-                    let t_params = typed_params(&checked.resolution, &m.params, p_tys_no_recv);
+                    let mut t_params = typed_params(&checked.resolution, &m.params, p_tys_no_recv);
                     let recv = receiver_of_method(&checked.resolution, m);
+                    if let (Some(rid), Some(rty)) = (recv, p_tys.first()) {
+                        t_params.push((rid, "state".to_string(), rty.clone()));
+                    }
                     self.lower_and_push(
                         "method",
                         copy,
                         &m.body,
-                        &checked,
+                        checked,
                         &bound,
                         None,
                         param_bindings(&checked.resolution, &m.params),
@@ -1060,15 +832,13 @@ impl<'a> Builder<'a> {
                         }
                         let block = return_expr_block(def);
                         let f_name = format!("$field:{copy}.{}", f.name);
-                        let res_ty = checked
-                            .types
-                            .get(&span_key(def.span))
-                            .cloned();
+                        let res_ty = checked.types.get(def.id)
+                            .map(|ty| fortis_check::substituted(ty, &bound));
                         let idx = self.lower_and_push(
                             "default",
                             f_name,
                             &block,
-                            &checked,
+                            checked,
                             &bound,
                             None,
                             Vec::new(),
@@ -1101,7 +871,7 @@ impl<'a> Builder<'a> {
                         "constructor",
                         copy,
                         &make.body,
-                        &checked,
+                        checked,
                         &bound,
                         None,
                         param_bindings(&checked.resolution, &make.params),
@@ -1190,24 +960,26 @@ pub(crate) fn build_unit_with_verify(
         variant_defaults: HashMap::new(),
         why_spans: collect_why_spans(program),
     };
+    let nodes = fortis_check::NodesBySpan::new(program);
     let mut builder = Builder {
         program,
         base_checked: checked,
+        nodes: &nodes,
         layout,
         unit,
         queue: Vec::new(),
         seen_copies: HashSet::new(),
+        #[cfg(debug_assertions)]
         strict_verify,
     };
     let empty_bound = HashMap::new();
 
     for c in &program.consts {
         let block = return_expr_block(&c.value);
-        let key = span_key(c.value.span);
         let res_ty = checked
             .injections
-            .get(&key)
-            .or_else(|| checked.types.get(&key))
+            .get(c.value.id)
+            .or_else(|| checked.types.get(c.value.id))
             .cloned();
         let name = format!("$const:{}", c.name);
         let idx = builder.lower_and_push(
@@ -1301,8 +1073,11 @@ pub(crate) fn build_unit_with_verify(
             } else {
                 &p_tys[..]
             };
-            let t_params = typed_params(&checked.resolution, &m.params, p_tys_no_recv);
+            let mut t_params = typed_params(&checked.resolution, &m.params, p_tys_no_recv);
             let recv = receiver_of_method(&checked.resolution, m);
+            if let (Some(rid), Some(rty)) = (recv, p_tys.first()) {
+                t_params.push((rid, "state".to_string(), rty.clone()));
+            }
             builder.lower_and_push(
                 "method",
                 full,

@@ -1,16 +1,17 @@
 //! Typed inventory of language runtime costs. Host bookkeeping is excluded:
 //! this tracks costs of the program itself, not the compiler implementation.
+use std::borrow::Cow;
 use std::cell::RefCell;
 use std::collections::HashMap;
 
-use crate::{expression_types, ConstScalars, Layout, Size, Ty};
+use crate::{ConstScalars, Layout, Size, Ty, Types};
 
 #[path = "cost_walk.rs"]
 mod walk;
 use fortis_diagnostics::Span;
 use fortis_tree::{
-    walk as tree_walk, BindingKind, Expr, ExprKind, Program, Resolution,
-    SearchOp, Stmt, TypeDecl, TypeKind,
+    walk as tree_walk, BindingKind, Expr, ExprKind, NodeId, NodeTable,
+    Program, Resolution, SearchOp, Stmt, TypeDecl, TypeKind,
 };
 use walk::{spend_expr, spend_in};
 
@@ -77,9 +78,19 @@ pub struct Spend {
 }
 
 pub fn spending(program: &Program) -> Vec<Spend> {
+    let mut typed = NodeTable::new();
+    let resolution = crate::check_typed(
+        program,
+        &mut fortis_diagnostics::Sink::new(),
+        &mut typed,
+        &mut crate::Notes::default(),
+        false,
+        false,
+    );
     spending_with_constants(
         program,
-        &expression_types(program),
+        &typed,
+        &resolution,
         &ConstScalars::new(),
     )
 }
@@ -88,9 +99,10 @@ pub fn spending(program: &Program) -> Vec<Spend> {
 pub fn spending_with_constants(
     program: &Program,
     typed: &crate::Types,
+    resolution: &Resolution,
     constants: &ConstScalars,
 ) -> Vec<Spend> {
-    let mut ctx = Cost::with_types(program, typed.clone());
+    let mut ctx = Cost::with_refs(program, typed, resolution);
     ctx.constants = constants.clone();
     let mut out = Vec::new();
     for f in &program.functions {
@@ -138,11 +150,12 @@ pub(super) fn spending_in_with(
 }
 
 pub(super) struct Cost<'a> {
+    program: &'a Program,
     types: HashMap<&'a str, &'a TypeDecl>,
-    typed: HashMap<(u32, u32, u32), Ty>,
+    typed: Cow<'a, Types>,
     layout: Layout,
     constants: ConstScalars,
-    pub(super) resolution: Resolution,
+    pub(super) resolution: Cow<'a, Resolution>,
     /// Default expressions currently being unfolded. A self-referential default
     /// (`next as ~Node = Node {}`) would unfold forever; the checker rejects
     /// that cycle (`E4040`), and this guard prevents re-entering it here.
@@ -151,38 +164,163 @@ pub(super) struct Cost<'a> {
 
 impl<'a> Cost<'a> {
     fn of(program: &'a Program) -> Self {
-        Self::with_types(program, expression_types(program))
-    }
-
-    pub(super) fn with_types(
-        program: &'a Program,
-        typed: HashMap<(u32, u32, u32), Ty>,
-    ) -> Self {
+        let mut typed = NodeTable::new();
+        let resolution = crate::check_typed(
+            program,
+            &mut fortis_diagnostics::Sink::new(),
+            &mut typed,
+            &mut crate::Notes::default(),
+            false,
+            false,
+        );
         Self {
+            program,
             types: program
                 .types
                 .iter()
                 .map(|d| (d.name.as_str(), d))
                 .collect(),
-            typed,
+            typed: Cow::Owned(typed),
             layout: Layout::new(program),
             constants: ConstScalars::new(),
-            resolution: Resolution::resolve(program),
+            resolution: Cow::Owned(resolution),
+            unfolding: RefCell::new(Vec::new()),
+        }
+    }
+
+    pub(super) fn with_refs(
+        program: &'a Program,
+        typed: &'a Types,
+        resolution: &'a Resolution,
+    ) -> Self {
+        Self {
+            program,
+            types: program
+                .types
+                .iter()
+                .map(|d| (d.name.as_str(), d))
+                .collect(),
+            typed: Cow::Borrowed(typed),
+            layout: Layout::new(program),
+            constants: ConstScalars::new(),
+            resolution: Cow::Borrowed(resolution),
+            unfolding: RefCell::new(Vec::new()),
+        }
+    }
+
+    #[cfg(test)]
+    pub(super) fn with_types(
+        program: &'a Program,
+        typed: Types,
+    ) -> Self {
+        Self {
+            program,
+            types: program
+                .types
+                .iter()
+                .map(|d| (d.name.as_str(), d))
+                .collect(),
+            typed: Cow::Owned(typed),
+            layout: Layout::new(program),
+            constants: ConstScalars::new(),
+            resolution: Cow::Owned(Resolution::default()),
             unfolding: RefCell::new(Vec::new()),
         }
     }
 
     pub(super) fn ty(&self, e: &Expr) -> Ty {
         self.typed
-            .get(&(e.span.file, e.span.start, e.span.end))
+            .get(e.id)
             .cloned()
             .unwrap_or_else(|| Ty::Var("?".into()))
     }
 
-    pub(super) fn ty_at(&self, span: Span) -> Option<Ty> {
-        self.typed
-            .get(&(span.file, span.start, span.end))
-            .cloned()
+    pub(super) fn ty_id(&self, id: NodeId) -> Option<Ty> {
+        self.typed.get(id).cloned()
+    }
+
+    pub(super) fn binding_ty(&self, id: fortis_tree::BindingId) -> Option<Ty> {
+        let mut quiet = fortis_diagnostics::Sink::new();
+        let enums = crate::collect_enums(self.program, &mut quiet);
+        let types = crate::collect_types(self.program, &enums, &mut quiet);
+        let find_in_block = |b: &fortis_tree::Block| -> Option<Ty> {
+            let mut found = None;
+            fn visit_block(
+                b: &fortis_tree::Block,
+                target: fortis_tree::BindingId,
+                res: &Resolution,
+                typed: &Types,
+                out: &mut Option<Ty>,
+            ) {
+                if out.is_some() {
+                    return;
+                }
+                for s in &b.statements {
+                    match s {
+                        Stmt::Let(l)
+                            if res.declared_at(l.name_span, &l.name) == Some(target) =>
+                        {
+                            *out = typed.get(l.id).cloned();
+                            return;
+                        }
+                        Stmt::If(i) => {
+                            visit_block(&i.then_block, target, res, typed, out);
+                            if let Some(eb) = &i.else_block {
+                                visit_block(eb, target, res, typed, out);
+                            }
+                        }
+                        Stmt::While(w) => visit_block(&w.body, target, res, typed, out),
+                        Stmt::For(f) => visit_block(&f.body, target, res, typed, out),
+                        Stmt::Undo(u) => visit_block(u, target, res, typed, out),
+                        Stmt::Fn(f) => visit_block(&f.body, target, res, typed, out),
+                        _ => {}
+                    }
+                }
+            }
+            visit_block(b, id, &self.resolution, &self.typed, &mut found);
+            found
+        };
+        for f in &self.program.functions {
+            for p in &f.params {
+                if self.resolution.declared_at(p.name_span, &p.name) == Some(id) {
+                    let g: Vec<String> = crate::type_names(&f.generics);
+                    let e = crate::effect_scope(&f.generics, f.name_span);
+                    return crate::resolve_in(&p.ty, &enums, &types, &g, &e);
+                }
+            }
+            if let Some(ty) = find_in_block(&f.body) {
+                return Some(ty);
+            }
+        }
+        for d in &self.program.types {
+            let g: Vec<String> = d.generics.iter().map(|(g, _)| g.clone()).collect();
+            if let Some(m) = &d.make {
+                for p in &m.params {
+                    if self.resolution.declared_at(p.name_span, &p.name) == Some(id) {
+                        return crate::resolve_in(&p.ty, &enums, &types, &g, &[]);
+                    }
+                }
+                if let Some(ty) = find_in_block(&m.body) {
+                    return Some(ty);
+                }
+            }
+            for m in &d.methods {
+                for p in &m.params {
+                    if self.resolution.declared_at(p.name_span, &p.name) == Some(id) {
+                        return crate::resolve_in(&p.ty, &enums, &types, &g, &[]);
+                    }
+                }
+                if let Some(ty) = find_in_block(&m.body) {
+                    return Some(ty);
+                }
+            }
+        }
+        for t in &self.program.tests {
+            if let Some(ty) = find_in_block(&t.body) {
+                return Some(ty);
+            }
+        }
+        None
     }
 
     pub(super) fn callback(&self, e: &Expr) -> Option<crate::FnType> {
@@ -194,7 +332,7 @@ impl<'a> Cost<'a> {
                 if self.resolution.binding(id)?.kind == BindingKind::Function {
                     return None;
                 }
-                self.ty(&head)
+                self.binding_ty(id)?
             }
             _ => return None,
         };
@@ -284,18 +422,17 @@ impl<'a> Cost<'a> {
     /// Reads never copy implicitly—composite values move unless `.copy()` is
     /// written explicitly, which is accounted for at that call.
     fn place_read(&self, e: &Expr, out: &mut Vec<Spend>) {
-        self.place_read_at(e.span, out);
+        self.place_read_id(e.id, e.span, out);
     }
 
-    /// Same as `place_read`, keyed by span: compound assignments refer to a span
-    /// whose kind was recorded by the checker rather than an expression node.
-    fn place_read_at(
+    /// Same as `place_read`, keyed by `NodeId` and reporting span.
+    fn place_read_id(
         &self,
+        id: NodeId,
         span: fortis_diagnostics::Span,
         out: &mut Vec<Spend>,
     ) {
-        let key = (span.file, span.start, span.end);
-        let Some(ty) = self.typed.get(&key).cloned() else {
+        let Some(ty) = self.typed.get(id).cloned() else {
             return;
         };
         if self.shared(&ty) {

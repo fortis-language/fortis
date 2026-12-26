@@ -18,6 +18,101 @@ pub use resolution::{
 mod type_expr;
 pub use type_expr::{TypeExpr, TypeExprKind, parse_canonical};
 
+/// Stable dense identifier for an AST node within a [`Program`].
+///
+/// [`NodeId::DUMMY`] (`0`) marks synthetic nodes constructed outside parsing.
+#[derive(Copy, Clone, Debug, PartialEq, Eq, Hash, Default)]
+pub struct NodeId(pub u32);
+
+impl NodeId {
+    pub const DUMMY: NodeId = NodeId(0);
+
+    pub fn is_dummy(self) -> bool {
+        self.0 == 0
+    }
+
+    pub fn index(self) -> usize {
+        self.0 as usize
+    }
+}
+
+/// Compact dense table keyed by [`NodeId`].
+#[derive(Clone, Debug)]
+pub struct NodeTable<T>(Vec<Option<T>>);
+
+impl<T> Default for NodeTable<T> {
+    fn default() -> Self {
+        Self(Vec::new())
+    }
+}
+
+impl<T> NodeTable<T> {
+    pub fn new() -> Self {
+        Self(Vec::new())
+    }
+
+    pub fn with_capacity(cap: usize) -> Self {
+        Self(Vec::with_capacity(cap))
+    }
+
+    pub fn get(&self, id: NodeId) -> Option<&T> {
+        if id.is_dummy() {
+            return None;
+        }
+        self.0.get(id.index()).and_then(Option::as_ref)
+    }
+
+    pub fn get_mut(&mut self, id: NodeId) -> Option<&mut T> {
+        if id.is_dummy() {
+            return None;
+        }
+        self.0.get_mut(id.index()).and_then(Option::as_mut)
+    }
+
+    pub fn insert(&mut self, id: NodeId, val: T) {
+        if id.is_dummy() {
+            return;
+        }
+        let idx = id.index();
+        if self.0.len() <= idx {
+            self.0.resize_with(idx + 1, || None);
+        }
+        self.0[idx] = Some(val);
+    }
+
+    pub fn contains(&self, id: NodeId) -> bool {
+        self.get(id).is_some()
+    }
+
+    pub fn iter(&self) -> impl Iterator<Item = (NodeId, &T)> {
+        self.0.iter().enumerate().filter_map(|(i, slot)| {
+            if i == 0 {
+                None
+            } else {
+                slot.as_ref().map(|v| (NodeId(i as u32), v))
+            }
+        })
+    }
+
+    pub fn iter_mut(&mut self) -> impl Iterator<Item = (NodeId, &mut T)> {
+        self.0.iter_mut().enumerate().filter_map(|(i, slot)| {
+            if i == 0 {
+                None
+            } else {
+                slot.as_mut().map(|v| (NodeId(i as u32), v))
+            }
+        })
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.len() == 0
+    }
+
+    pub fn len(&self) -> usize {
+        self.0.iter().skip(1).filter(|slot| slot.is_some()).count()
+    }
+}
+
 /// Entire program: a list of top-level declarations.
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct Program {
@@ -312,8 +407,9 @@ pub struct Bound {
 ///
 /// Type annotations remain raw syntax until the type checker resolves
 /// them.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone)]
 pub struct Function {
+    pub id: NodeId,
     pub vis: Vis,
     pub name: String,
     /// Function contract clause (for example, `(pure, no_alloc)`).
@@ -336,6 +432,22 @@ pub struct Function {
     pub body: Block,
 }
 
+impl PartialEq for Function {
+    fn eq(&self, other: &Self) -> bool {
+        self.vis == other.vis
+            && self.name == other.name
+            && self.effects == other.effects
+            && self.requires == other.requires
+            && self.generics == other.generics
+            && self.name_span == other.name_span
+            && self.params == other.params
+            && self.result == other.result
+            && self.body == other.body
+    }
+}
+
+impl Eq for Function {}
+
 /// Anonymous function expression: `(x as int) as int { ... }`.
 ///
 /// Shares parameters, return type, and body with [`Function`], without
@@ -355,8 +467,9 @@ pub struct Anonymous {
 /// `copy` distinguishes `capture(s)` (moves `s` into the closure
 /// environment) from `capture(s.copy())` (leaves the caller with its
 /// own value).
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone)]
 pub struct Capture {
+    pub id: NodeId,
     /// Binding name inside the closure body (disambiguated by ID after
     /// resolution).
     pub name: String,
@@ -366,6 +479,18 @@ pub struct Capture {
     pub copy: bool,
     pub span: Span,
 }
+
+impl PartialEq for Capture {
+    fn eq(&self, other: &Self) -> bool {
+        self.name == other.name
+            && self.source == other.source
+            && self.name_span == other.name_span
+            && self.copy == other.copy
+            && self.span == other.span
+    }
+}
+
+impl Eq for Capture {}
 
 impl Anonymous {
     /// Returns the body cloned as a [`Function`] for lifting and
@@ -385,14 +510,25 @@ pub struct Param {
     pub ty: TypeExpr,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone)]
 pub struct Block {
+    pub id: NodeId,
     pub statements: Vec<Stmt>,
     pub span: Span,
     /// Whether the final expression is the block's result rather than
     /// a statement.
     pub tail: bool,
 }
+
+impl PartialEq for Block {
+    fn eq(&self, other: &Self) -> bool {
+        self.statements == other.statements
+            && self.span == other.span
+            && self.tail == other.tail
+    }
+}
+
+impl Eq for Block {}
 
 /// Statement node: variable binding, expression, control flow, or
 /// cell/transaction action.
@@ -447,8 +583,9 @@ pub enum Stmt {
 /// The type annotation is always explicit so the checker verifies the
 /// initializer against the author's stated intent rather than merely
 /// inferring whatever expression was written.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone)]
 pub struct LetStmt {
+    pub id: NodeId,
     pub name: String,
     pub name_span: Span,
     /// Whether reassignment/mutation is allowed (`false` by default).
@@ -460,11 +597,33 @@ pub struct LetStmt {
     pub value: Expr,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+impl PartialEq for LetStmt {
+    fn eq(&self, other: &Self) -> bool {
+        self.name == other.name
+            && self.name_span == other.name_span
+            && self.is_mut == other.is_mut
+            && self.is_shadow == other.is_shadow
+            && self.ty == other.ty
+            && self.value == other.value
+    }
+}
+
+impl Eq for LetStmt {}
+
+#[derive(Debug, Clone)]
 pub struct Expr {
+    pub id: NodeId,
     pub kind: ExprKind,
     pub span: Span,
 }
+
+impl PartialEq for Expr {
+    fn eq(&self, other: &Self) -> bool {
+        self.kind == other.kind && self.span == other.span
+    }
+}
+
+impl Eq for Expr {}
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ExprKind {
@@ -638,11 +797,23 @@ pub enum ExprKind {
 }
 
 impl Expr {
-    pub fn call_head(name: &str, span: Span) -> Self {
+    pub fn new(kind: ExprKind, span: Span) -> Self {
         Self {
-            kind: ExprKind::Name(name.to_owned()),
-            span: Span::new(span.file, span.start, span.start + name.len() as u32),
+            id: NodeId::DUMMY,
+            kind,
+            span,
         }
+    }
+
+    pub fn with_id(id: NodeId, kind: ExprKind, span: Span) -> Self {
+        Self { id, kind, span }
+    }
+
+    pub fn call_head(name: &str, span: Span) -> Self {
+        Self::new(
+            ExprKind::Name(name.to_owned()),
+            Span::new(span.file, span.start, span.start + name.len() as u32),
+        )
     }
 }
 
@@ -650,11 +821,20 @@ impl Expr {
 ///
 /// Parameters are untyped and inferred from the chain receiver. The
 /// final expression without `;` is the block's result.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone)]
 pub struct InlineBlock {
+    pub param_ids: Vec<NodeId>,
     pub params: Vec<(String, Span)>,
     pub body: Block,
 }
+
+impl PartialEq for InlineBlock {
+    fn eq(&self, other: &Self) -> bool {
+        self.params == other.params && self.body == other.body
+    }
+}
+
+impl Eq for InlineBlock {}
 
 /// Chain method names that accept a trailing inline block.
 ///
@@ -1285,10 +1465,7 @@ mod tests {
     fn hello() -> Program {
         let at = Span::new(0, 0, 0);
         let text = StrPart::Text("Привет".to_string());
-        let arg = Expr {
-            kind: ExprKind::Str(vec![text]),
-            span: at,
-        };
+        let arg = Expr::new(ExprKind::Str(vec![text]), at);
         let call = ExprKind::Call {
             callee: "print".to_string(),
             generic_args: Vec::new(),
@@ -1296,6 +1473,7 @@ mod tests {
         };
         Program {
             functions: vec![Function {
+                id: NodeId::DUMMY,
                 vis: Vis::Unspecified,
                 name: "main".to_string(),
                 effects: None,
@@ -1305,10 +1483,8 @@ mod tests {
                 params: Vec::new(),
                 result: None,
                 body: Block {
-                    statements: vec![Stmt::Expr(Expr {
-                        kind: call,
-                        span: at,
-                    })],
+                    id: NodeId::DUMMY,
+                    statements: vec![Stmt::Expr(Expr::new(call, at))],
                     span: at,
                     tail: false,
                 },
@@ -1418,8 +1594,10 @@ pub struct WhileStmt {
 ///
 /// For compound assignments (`x += y`), the target place is evaluated
 /// once.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone)]
 pub struct AssignStmt {
+    pub id: NodeId,
+    pub root_id: NodeId,
     pub name: String,
     pub name_span: Span,
     /// Dereferenced target pointer (`*p = v`, `(*p).x = v`). `None`
@@ -1438,6 +1616,20 @@ pub struct AssignStmt {
     pub ends: Vec<Span>,
     pub value: Expr,
 }
+
+impl PartialEq for AssignStmt {
+    fn eq(&self, other: &Self) -> bool {
+        self.name == other.name
+            && self.name_span == other.name_span
+            && self.deref == other.deref
+            && self.path == other.path
+            && self.op == other.op
+            && self.ends == other.ends
+            && self.value == other.value
+    }
+}
+
+impl Eq for AssignStmt {}
 
 impl AssignStmt {
     /// Span covering the full assigned place from start through the
@@ -1497,13 +1689,25 @@ pub fn as_place(e: &Expr) -> Option<(String, Span, Vec<Step>)> {
 ///
 /// The source is an arbitrary iterable expression (such as a range or
 /// list) rather than special loop syntax.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone)]
 pub struct ForStmt {
+    pub id: NodeId,
     pub name: String,
     pub name_span: Span,
     pub source: Expr,
     pub body: Block,
 }
+
+impl PartialEq for ForStmt {
+    fn eq(&self, other: &Self) -> bool {
+        self.name == other.name
+            && self.name_span == other.name_span
+            && self.source == other.source
+            && self.body == other.body
+    }
+}
+
+impl Eq for ForStmt {}
 
 /// `return` statement. The value is optional for functions with no
 /// return type; the span is stored explicitly for bare `return;`.
@@ -1522,29 +1726,43 @@ pub struct MatchExpr {
 }
 
 /// Match arm: pattern and result expression.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone)]
 pub struct Arm {
+    pub id: NodeId,
     pub pattern: Pattern,
     pub value: Expr,
     pub span: Span,
 }
 
+impl PartialEq for Arm {
+    fn eq(&self, other: &Self) -> bool {
+        self.pattern == other.pattern
+            && self.value == other.value
+            && self.span == other.span
+    }
+}
+
+impl Eq for Arm {}
+
 /// Match pattern: literal, wildcard, variant payload, or layered
 /// `~T` patterns (`empty` and typed value).
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone)]
 pub enum Pattern {
     Literal(Expr),
     Range {
+        id: NodeId,
         start: Box<Expr>,
         end: Option<Box<Expr>>,
         span: Span,
     },
     Wildcard,
     Bind {
+        id: NodeId,
         name: String,
         span: Span,
     },
     Record {
+        id: NodeId,
         name: String,
         name_span: Span,
         fields: Vec<FieldPattern>,
@@ -1553,6 +1771,7 @@ pub enum Pattern {
     },
     /// Variant pattern carrying bound names or nested patterns.
     VariantWith {
+        id: NodeId,
         base: Expr,
         variant: String,
         variant_span: Span,
@@ -1562,18 +1781,119 @@ pub enum Pattern {
     Absent(Span),
     /// Typed value pattern, e.g. `v as int`.
     Typed {
+        id: NodeId,
         name: String,
         name_span: Span,
         ty: TypeExpr,
     },
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+impl PartialEq for Pattern {
+    fn eq(&self, other: &Self) -> bool {
+        match (self, other) {
+            (Pattern::Literal(a), Pattern::Literal(b)) => a == b,
+            (
+                Pattern::Range {
+                    start: s1,
+                    end: e1,
+                    span: sp1,
+                    ..
+                },
+                Pattern::Range {
+                    start: s2,
+                    end: e2,
+                    span: sp2,
+                    ..
+                },
+            ) => s1 == s2 && e1 == e2 && sp1 == sp2,
+            (Pattern::Wildcard, Pattern::Wildcard) => true,
+            (
+                Pattern::Bind {
+                    name: n1, span: s1, ..
+                },
+                Pattern::Bind {
+                    name: n2, span: s2, ..
+                },
+            ) => n1 == n2 && s1 == s2,
+            (
+                Pattern::Record {
+                    name: n1,
+                    name_span: ns1,
+                    fields: f1,
+                    rest: r1,
+                    span: sp1,
+                    ..
+                },
+                Pattern::Record {
+                    name: n2,
+                    name_span: ns2,
+                    fields: f2,
+                    rest: r2,
+                    span: sp2,
+                    ..
+                },
+            ) => {
+                n1 == n2
+                    && ns1 == ns2
+                    && f1 == f2
+                    && r1 == r2
+                    && sp1 == sp2
+            }
+            (
+                Pattern::VariantWith {
+                    base: b1,
+                    variant: v1,
+                    variant_span: vs1,
+                    args: a1,
+                    ..
+                },
+                Pattern::VariantWith {
+                    base: b2,
+                    variant: v2,
+                    variant_span: vs2,
+                    args: a2,
+                    ..
+                },
+            ) => b1 == b2 && v1 == v2 && vs1 == vs2 && a1 == a2,
+            (Pattern::Absent(a), Pattern::Absent(b)) => a == b,
+            (
+                Pattern::Typed {
+                    name: n1,
+                    name_span: ns1,
+                    ty: t1,
+                    ..
+                },
+                Pattern::Typed {
+                    name: n2,
+                    name_span: ns2,
+                    ty: t2,
+                    ..
+                },
+            ) => n1 == n2 && ns1 == ns2 && t1 == t2,
+            _ => false,
+        }
+    }
+}
+
+impl Eq for Pattern {}
+
+#[derive(Debug, Clone)]
 pub struct FieldPattern {
+    pub id: NodeId,
     pub name: String,
     pub name_span: Span,
     pub pattern: Pattern,
 }
+
+impl PartialEq for FieldPattern {
+    fn eq(&self, other: &Self) -> bool {
+        self.name == other.name
+            && self.name_span == other.name_span
+            && self.pattern == other.pattern
+    }
+}
+
+impl Eq for FieldPattern {}
 
 /// Returns the span named directly by a pattern (literal, range, or
 /// arm label), or `None` for a bare wildcard `_`. Shared between
@@ -1603,7 +1923,7 @@ impl Pattern {
 
     pub fn collect_bindings(&self, out: &mut Vec<(String, Span)>) {
         match self {
-            Pattern::Bind { name, span } => {
+            Pattern::Bind { name, span, .. } => {
                 out.push((name.clone(), *span));
             }
             Pattern::Record { fields, .. } => {
@@ -1711,4 +2031,262 @@ pub struct ArenaExpr {
     pub binding: String,
     pub binding_span: Span,
     pub body: Block,
+}
+
+/// Assigns deterministic dense [`NodeId`] values (`1..=N`) to every
+/// ID-bearing node in `program` and returns `N`.
+pub fn reassign_ids(program: &mut Program) -> u32 {
+    let mut next = 1u32;
+    let mut bump = || {
+        let id = NodeId(next);
+        next = next.checked_add(1).expect("node id overflow");
+        id
+    };
+    for f in &mut program.functions {
+        assign_function(f, &mut bump);
+    }
+    for d in &mut program.types {
+        for field in &mut d.fields {
+            if let Some(e) = &mut field.default {
+                assign_expr(e, &mut bump);
+            }
+        }
+        if let Some(m) = &mut d.make {
+            assign_block(&mut m.body, &mut bump);
+        }
+        for m in &mut d.methods {
+            assign_block(&mut m.body, &mut bump);
+        }
+    }
+    for e in &mut program.enums {
+        for v in &mut e.variants {
+            for field in &mut v.fields {
+                if let Some(def) = &mut field.default {
+                    assign_expr(def, &mut bump);
+                }
+            }
+        }
+    }
+    for c in &mut program.consts {
+        assign_expr(&mut c.value, &mut bump);
+    }
+    for t in &mut program.tests {
+        assign_block(&mut t.body, &mut bump);
+    }
+    next - 1
+}
+
+fn assign_function(f: &mut Function, bump: &mut impl FnMut() -> NodeId) {
+    f.id = bump();
+    for req in &mut f.requires {
+        assign_expr(req, bump);
+    }
+    assign_block(&mut f.body, bump);
+}
+
+fn assign_block(b: &mut Block, bump: &mut impl FnMut() -> NodeId) {
+    b.id = bump();
+    for s in &mut b.statements {
+        assign_stmt(s, bump);
+    }
+}
+
+fn assign_stmt(s: &mut Stmt, bump: &mut impl FnMut() -> NodeId) {
+    match s {
+        Stmt::Let(l) => {
+            l.id = bump();
+            assign_expr(&mut l.value, bump);
+        }
+        Stmt::Fn(f) => assign_function(f, bump),
+        Stmt::Expr(e)
+        | Stmt::Discard(e)
+        | Stmt::Drain(e)
+        | Stmt::Emit(e)
+        | Stmt::Post(e)
+        | Stmt::Assert(e)
+        | Stmt::Invariant(e) => assign_expr(e, bump),
+        Stmt::If(i) => {
+            assign_expr(&mut i.cond, bump);
+            assign_block(&mut i.then_block, bump);
+            if let Some(b) = &mut i.else_block {
+                assign_block(b, bump);
+            }
+        }
+        Stmt::While(w) => {
+            assign_expr(&mut w.cond, bump);
+            assign_block(&mut w.body, bump);
+        }
+        Stmt::Undo(b) => assign_block(b, bump),
+        Stmt::For(f) => {
+            f.id = bump();
+            assign_expr(&mut f.source, bump);
+            assign_block(&mut f.body, bump);
+        }
+        Stmt::Assign(a) => {
+            a.id = bump();
+            a.root_id = bump();
+            if let Some(ptr) = &mut a.deref {
+                assign_expr(ptr, bump);
+            }
+            for step in &mut a.path {
+                if let Step::Index(e) = step {
+                    assign_expr(e, bump);
+                }
+            }
+            assign_expr(&mut a.value, bump);
+        }
+        Stmt::Return(r) => {
+            if let Some(e) = &mut r.value {
+                assign_expr(e, bump);
+            }
+        }
+        Stmt::Break(_) | Stmt::Continue(_) => {}
+    }
+}
+
+fn assign_pattern(p: &mut Pattern, bump: &mut impl FnMut() -> NodeId) {
+    match p {
+        Pattern::Literal(e) => assign_expr(e, bump),
+        Pattern::Range { id, start, end, .. } => {
+            *id = bump();
+            assign_expr(start, bump);
+            if let Some(end) = end {
+                assign_expr(end, bump);
+            }
+        }
+        Pattern::Record { id, fields, .. } => {
+            *id = bump();
+            for f in fields {
+                f.id = bump();
+                assign_pattern(&mut f.pattern, bump);
+            }
+        }
+        Pattern::VariantWith { id, base, args, .. } => {
+            *id = bump();
+            assign_expr(base, bump);
+            for arg in args {
+                assign_pattern(arg, bump);
+            }
+        }
+        Pattern::Typed { id, .. } | Pattern::Bind { id, .. } => {
+            *id = bump();
+        }
+        Pattern::Wildcard | Pattern::Absent(_) => {}
+    }
+}
+
+fn assign_expr(e: &mut Expr, bump: &mut impl FnMut() -> NodeId) {
+    e.id = bump();
+    match &mut e.kind {
+        ExprKind::Str(parts) => {
+            for part in parts {
+                if let StrPart::Expr(inner) = part {
+                    assign_expr(inner, bump);
+                }
+            }
+        }
+        ExprKind::Unary { value, .. } | ExprKind::Ask(value) => {
+            assign_expr(value, bump);
+        }
+        ExprKind::Member { base, .. }
+        | ExprKind::Maybe { base, .. }
+        | ExprKind::OrReturn { base } => assign_expr(base, bump),
+        ExprKind::Binary { left, right, .. } => {
+            assign_expr(left, bump);
+            assign_expr(right, bump);
+        }
+        ExprKind::Within { at, list } => {
+            assign_expr(at, bump);
+            assign_expr(list, bump);
+        }
+        ExprKind::Index { base, at } => {
+            assign_expr(base, bump);
+            assign_expr(at, bump);
+        }
+        ExprKind::Chain { first, rest } => {
+            assign_expr(first, bump);
+            for (_, item) in rest {
+                assign_expr(item, bump);
+            }
+        }
+        ExprKind::Call { args, .. }
+        | ExprKind::Create { args, .. }
+        | ExprKind::ListLit(args) => {
+            for item in args {
+                assign_expr(item, bump);
+            }
+        }
+        ExprKind::Range { start, end } => {
+            assign_expr(start, bump);
+            if let Some(end) = end {
+                assign_expr(end, bump);
+            }
+        }
+        ExprKind::CallValue { callee: base, args }
+        | ExprKind::MethodCall { base, args, .. } => {
+            assign_expr(base, bump);
+            for arg in args {
+                assign_expr(arg, bump);
+            }
+        }
+        ExprKind::VariantLit { base, fields, .. } => {
+            assign_expr(base, bump);
+            for (_, _, val) in fields {
+                assign_expr(val, bump);
+            }
+        }
+        ExprKind::StructLit { fields, .. } => {
+            for (_, _, val) in fields {
+                assign_expr(val, bump);
+            }
+        }
+        ExprKind::Arena(a) => {
+            assign_expr(&mut a.cap, bump);
+            assign_expr(&mut a.site, bump);
+            assign_block(&mut a.body, bump);
+        }
+        ExprKind::Fn(f) => {
+            for c in &mut f.captures {
+                c.id = bump();
+            }
+            assign_function(&mut f.function, bump);
+        }
+        ExprKind::Block(b) => assign_block(b, bump),
+        ExprKind::ChainCall { base, block, .. } => {
+            assign_expr(base, bump);
+            block.param_ids.resize(block.params.len(), NodeId::DUMMY);
+            for pid in &mut block.param_ids {
+                *pid = bump();
+            }
+            assign_block(&mut block.body, bump);
+        }
+        ExprKind::SearchCall { base, head, .. } => {
+            assign_expr(base, bump);
+            match &mut **head {
+                SearchHead::Arg(arg) => assign_expr(arg, bump),
+                SearchHead::Pattern { pattern, .. } => {
+                    assign_pattern(pattern, bump);
+                }
+                SearchHead::Bind { pattern, cond, .. } => {
+                    assign_pattern(pattern, bump);
+                    assign_expr(cond, bump);
+                }
+            }
+        }
+        ExprKind::Match(m) => {
+            assign_expr(&mut m.scrutinee, bump);
+            for arm in &mut m.arms {
+                arm.id = bump();
+                assign_pattern(&mut arm.pattern, bump);
+                assign_expr(&mut arm.value, bump);
+            }
+        }
+        ExprKind::Int(_)
+        | ExprKind::Dec(_)
+        | ExprKind::Float(_)
+        | ExprKind::Bool(_)
+        | ExprKind::Char(_)
+        | ExprKind::Name(_)
+        | ExprKind::Empty => {}
+    }
 }

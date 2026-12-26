@@ -18,7 +18,7 @@ pub fn prepare(
     if sink.has_errors() {
         return None;
     }
-    crate::proven(program, &checked.resolution, sink);
+    crate::proven(program, &checked, sink);
     if sink.has_errors() {
         return None;
     }
@@ -46,6 +46,7 @@ pub fn prepare(
     fortis_check::check_constants(
         program,
         &checked.types,
+        &checked.resolution,
         &constants.scalars(),
         sink,
     );
@@ -54,12 +55,11 @@ pub fn prepare(
             checked.resolution.mark_settled(*at);
             continue;
         }
-        let span = fortis_diagnostics::Span::new(at.0, at.1, at.2);
         sink.push(
             Diagnostic::error(
                 codes::E6018,
                 "the condition of `requires` is false for this call",
-                span,
+                *at,
             )
             .with_note(
                 "the arguments are known before the run, and so is \

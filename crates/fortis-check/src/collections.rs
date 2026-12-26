@@ -36,7 +36,7 @@ impl<'a> Checker<'a> {
                 let Some(t) = self.expr(one, Some(&want)) else {
                     continue;
                 };
-                if !self.takes(&t, &want, one.span) {
+                if !self.takes(&t, &want, one.id, one.span) {
                     self.sink.push(
                         Diagnostic::error(
                             codes::E4023,
@@ -222,8 +222,7 @@ impl<'a> Checker<'a> {
             return;
         };
         for arg in args {
-            let at = (arg.span.file, arg.span.start, arg.span.end);
-            if let Some(ty) = self.typed.get(&at).cloned() {
+            if let Some(ty) = self.typed.get(arg.id).cloned() {
                 self.escapes_arena(&ty, &root, arg.span);
             }
         }
@@ -328,7 +327,12 @@ pub(crate) fn check_map_instances(
     instances: &Instances,
     sink: &mut Sink,
 ) {
-    for ((file, start, end), (callee, bound)) in instances {
+    let spans = crate::node_spans(program);
+    for (id, (callee, bound)) in instances.iter() {
+        let Some(&span) = spans.get(id) else {
+            continue;
+        };
+        let (file, start, end) = (span.file, span.start, span.end);
         let Some(f) =
             program.functions.iter().find(|f| &f.name == callee)
         else {
@@ -367,7 +371,7 @@ pub(crate) fn check_map_instances(
             say_unfit_key(
                 sink,
                 &why,
-                Span::new(*file, *start, *end),
+                Span::new(file, start, end),
             );
         }
     }

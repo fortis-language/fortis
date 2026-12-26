@@ -461,7 +461,7 @@ main() {
 fn one_machine_copy_per_type_set() {
     let (_program, checked) = prepared(COPIES);
     let mut seen: Vec<String> = Vec::new();
-    for ((_, _, _), (name, got)) in &checked.instances {
+    for (_, (name, got)) in checked.instances.iter() {
         if name != "apply" {
             continue;
         }
@@ -1144,7 +1144,7 @@ fn one_machine_copy_ignores_the_contract_trace() {
     let (_program, checked) = prepared(MACHINE_COPIES);
     let mut full: Vec<String> = Vec::new();
     let mut keys: Vec<String> = Vec::new();
-    for ((_, _, _), (name, got)) in &checked.instances {
+    for (_, (name, got)) in checked.instances.iter() {
         if name != "id" {
             continue;
         }
@@ -1187,7 +1187,7 @@ main() {
     assert_eq!(defines(&ir, "@\"size<").len(), 2, "{ir}");
     let (_program, checked) = prepared(source);
     let mut keys: Vec<String> = Vec::new();
-    for ((_, _, _), (name, got)) in &checked.instances {
+    for (_, (name, got)) in checked.instances.iter() {
         if name != "size" {
             continue;
         }

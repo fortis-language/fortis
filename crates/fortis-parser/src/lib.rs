@@ -131,7 +131,7 @@ use fortis_tree::{
     ConstDecl,
     EnumDecl, Expr, ExprKind, Field, FieldPattern, ForStmt, Function,
     GenericParam, GenericParamKind,
-    IfStmt, InlineBlock, LetStmt, Make, MatchExpr, Method, Param,
+    IfStmt, InlineBlock, LetStmt, Make, MatchExpr, Method, NodeId, Param,
     Pattern, Program, ReturnStmt, SearchHead, SearchOp, Step, Stmt,
     StrPart, TestDecl, TestKind, TypeDecl, TypeExpr, TypeExprKind,
     TypeKind, UnOp, UseDecl, Variant, Vis, WhileStmt,
@@ -148,6 +148,7 @@ fn parser(tokens: Vec<Token>, sink: &mut Sink) -> Parser<'_> {
         sink,
         depth: 0,
         peak: 0,
+        next_id: 1,
         no_struct_lit: false,
         no_bare_block: false,
         in_substitution: false,
@@ -177,6 +178,8 @@ struct Parser<'a> {
     /// Maximum AST depth reached, including loop-built chains whose leading nodes
     /// nest further after parsing.
     peak: u32,
+    /// Next unique AST node id to assign (`0` is reserved for `NodeId::DUMMY`).
+    next_id: u32,
     /// Disables struct literals at the current position.
     ///
     /// `Point { x = 1 }` and `if p { ... }` start identically (identifier followed by
@@ -207,6 +210,12 @@ struct Parser<'a> {
 }
 
 impl<'a> Parser<'a> {
+    fn next_id(&mut self) -> NodeId {
+        let id = NodeId(self.next_id);
+        self.next_id = self.next_id.checked_add(1).expect("node id overflow");
+        id
+    }
+
     /// ```text
     /// program    = { test | use_decl
     ///              | [ visibility ] top_decl
@@ -531,6 +540,7 @@ impl<'a> Parser<'a> {
         let (effects, requires) = self.effects()?;
         let body = self.body(result.is_some())?;
         Some(Function {
+            id: self.next_id(),
             vis,
             name,
             name_span,
@@ -796,9 +806,11 @@ impl<'a> Parser<'a> {
         let body = self.body(result.is_some())?;
         let span = opening.to(body.span);
         Some(Expr {
+            id: self.next_id(),
             kind: ExprKind::Fn(Box::new(Anonymous {
                 captures: Vec::new(),
                 function: Function {
+                    id: self.next_id(),
                     vis: Vis::Unspecified,
                     name: "(anonymous)".to_string(),
                     name_span: span,
@@ -901,6 +913,7 @@ impl<'a> Parser<'a> {
                 );
             }
             captures.push(Capture {
+                id: self.next_id(),
                 name: name.clone(),
                 source: name,
                 name_span,
@@ -1137,6 +1150,7 @@ impl<'a> Parser<'a> {
         }
         let body = self.body(result.is_some())?;
         Some(Stmt::Fn(Box::new(Function {
+            id: self.next_id(),
             vis: Vis::Unspecified,
             name,
             name_span,
@@ -1203,6 +1217,7 @@ impl<'a> Parser<'a> {
             && self.tail_statement
             && matches!(statements.last(), Some(Stmt::Expr(_)));
         Some(Block {
+            id: self.next_id(),
             statements,
             span: open.to(close),
             tail,
@@ -1396,6 +1411,7 @@ impl<'a> Parser<'a> {
         }
         let span = left.span.to(right.span);
         Some(Expr {
+            id: self.next_id(),
             kind: ExprKind::Binary {
                 op,
                 left: Box::new(left),
@@ -1499,6 +1515,7 @@ impl<'a> Parser<'a> {
                     let right = right?;
                     let span = left.span.to(right.span);
                     left = Expr {
+                        id: self.next_id(),
                         kind: ExprKind::Binary {
                             op: *op,
                             left: Box::new(left),
@@ -1539,6 +1556,7 @@ impl<'a> Parser<'a> {
         let value = value?;
         let span = start.to(value.span);
         Some(Expr {
+            id: self.next_id(),
             kind: ExprKind::Unary {
                 op,
                 value: Box::new(value),
@@ -1564,6 +1582,7 @@ impl<'a> Parser<'a> {
             );
             let inner = self.primary()?;
             return Some(Expr {
+                id: self.next_id(),
                 span: start.to(inner.span),
                 kind: ExprKind::Ask(Box::new(inner)),
             });
@@ -1638,7 +1657,7 @@ impl<'a> Parser<'a> {
                 return None;
             }
         };
-        Some(Expr { kind, span })
+        Some(Expr::with_id(self.next_id(), kind, span))
     }
 
     /// ```text
@@ -1669,6 +1688,7 @@ impl<'a> Parser<'a> {
         self.restore(outer);
         let close = self.expect(&TokenKind::RBrace, "`}`")?;
         Some(Expr {
+            id: self.next_id(),
             kind: ExprKind::StructLit {
                 name,
                 generic_args,
@@ -1766,6 +1786,7 @@ impl<'a> Parser<'a> {
         }
         if !self.at(&TokenKind::LParen) {
             let base = Expr {
+                id: self.next_id(),
                 kind: ExprKind::Name(name),
                 span: name_span,
             };
@@ -1773,6 +1794,7 @@ impl<'a> Parser<'a> {
         }
         let (args, close) = self.call_args()?;
         let call = Expr {
+            id: self.next_id(),
             kind: ExprKind::Call {
                 callee: name,
                 generic_args: Vec::new(),
@@ -1870,6 +1892,7 @@ impl<'a> Parser<'a> {
                         at,
                         self.sink,
                         self.depth,
+                        &mut self.next_id,
                         self.enclosing.clone(),
                     ) {
                         Some((e, bottom)) => {
@@ -1882,6 +1905,7 @@ impl<'a> Parser<'a> {
             }
         }
         Some(Expr {
+            id: self.next_id(),
             kind: ExprKind::Str(out),
             span,
         })
@@ -2027,6 +2051,7 @@ impl<'a> Parser<'a> {
                 self.detached_tilde(tilde);
             }
             return Some(Expr {
+                id: self.next_id(),
                 kind: ExprKind::Empty,
                 span: field_span.to(tilde),
             });
@@ -2221,6 +2246,7 @@ impl<'a> Parser<'a> {
         let value = self.expression()?;
         self.end_statement();
         Some(Stmt::Let(LetStmt {
+            id: self.next_id(),
             name,
             name_span,
             is_mut,
@@ -2309,6 +2335,7 @@ impl<'a> Parser<'a> {
             let (op, right) = rest.pop().unwrap();
             let span = first.span.to(right.span);
             return Some(Expr {
+                id: self.next_id(),
                 kind: ExprKind::Binary {
                     op,
                     left: Box::new(first),
@@ -2319,6 +2346,7 @@ impl<'a> Parser<'a> {
         }
         let span = first.span.to(rest.last().unwrap().1.span);
         Some(Expr {
+            id: self.next_id(),
             kind: ExprKind::Chain {
                 first: Box::new(first),
                 rest,
@@ -2339,6 +2367,7 @@ fn parse_fragment(
     at: Span,
     sink: &mut Sink,
     depth: u32,
+    next_id: &mut u32,
     enclosing: Option<(String, Vec<String>)>,
 ) -> Option<(Expr, u32)> {
     let file = fortis_diagnostics::SourceFile::new(
@@ -2403,6 +2432,7 @@ fn parse_fragment(
         sink,
         depth,
         peak: depth,
+        next_id: *next_id,
         no_struct_lit: false,
         no_bare_block: false,
         in_substitution: true,
@@ -2439,6 +2469,7 @@ fn parse_fragment(
         );
     }
     let result = inner.expression()?;
+    *next_id = inner.next_id;
     if !inner.at(&TokenKind::Eof) {
         inner.sink.push(
             Diagnostic::error(
@@ -2474,6 +2505,7 @@ impl<'a> Parser<'a> {
                     let inner = inner?;
                     let span = inner.span();
                     Some(Block {
+                        id: self.next_id(),
                         statements: vec![inner],
                         span,
                         tail: false,
@@ -2513,6 +2545,7 @@ impl<'a> Parser<'a> {
         let source = self.header_expr(false)?;
         let body = self.block()?;
         Some(Stmt::For(ForStmt {
+            id: self.next_id(),
             name,
             name_span,
             source,
@@ -2734,6 +2767,8 @@ impl<'a> Parser<'a> {
             }
         };
         Some(Stmt::Assign(AssignStmt {
+            id: self.next_id(),
+            root_id: self.next_id(),
             name,
             name_span,
             deref,
@@ -2779,6 +2814,7 @@ impl<'a> Parser<'a> {
         };
         let last = end.as_ref().map_or(dots, |e| e.span);
         Some(Expr {
+            id: self.next_id(),
             span: start.span.to(last),
             kind: ExprKind::Range {
                 start: Box::new(start),
@@ -2891,6 +2927,7 @@ impl<'a> Parser<'a> {
         }
         let close = self.expect(&TokenKind::RBrace, "`}`")?;
         Some(Expr {
+            id: self.next_id(),
             kind: ExprKind::Match(MatchExpr {
                 scrutinee: Box::new(scrutinee),
                 arms,
@@ -2926,6 +2963,7 @@ impl<'a> Parser<'a> {
             self.bump();
             let ty = self.type_name("type of the value")?;
             Pattern::Typed {
+                id: self.next_id(),
                 name,
                 name_span,
                 ty,
@@ -2960,6 +2998,7 @@ impl<'a> Parser<'a> {
         let value = if self.at(&TokenKind::LBrace) {
             let block = self.braced(true)?;
             Expr {
+                id: self.next_id(),
                 span: block.span,
                 kind: ExprKind::Block(Box::new(block)),
             }
@@ -2968,6 +3007,7 @@ impl<'a> Parser<'a> {
         };
         let span = start.to(value.span);
         Some(Arm {
+            id: self.next_id(),
             pattern,
             value,
             span,
@@ -3287,6 +3327,7 @@ impl<'a> Parser<'a> {
             let list = self.expression()?;
             let span = subject.span.to(list.span);
             return Some(Expr {
+                id: self.next_id(),
                 kind: ExprKind::Within {
                     at: Box::new(subject),
                     list: Box::new(list),
@@ -3308,9 +3349,11 @@ impl<'a> Parser<'a> {
     fn inline_block(&mut self) -> Option<InlineBlock> {
         let open = self.expect(&TokenKind::LBrace, "`{`")?;
         let mut params = Vec::new();
+        let mut param_ids = Vec::new();
         if self.eat(&TokenKind::Pipe) {
             loop {
                 params.push(self.ident("block parameter name")?);
+                param_ids.push(self.next_id());
                 if !self.eat(&TokenKind::Comma) {
                     break;
                 }
@@ -3318,7 +3361,11 @@ impl<'a> Parser<'a> {
             self.expect(&TokenKind::Pipe, "`|`")?;
         }
         let body = self.block_body(open)?;
-        Some(InlineBlock { params, body })
+        Some(InlineBlock {
+            param_ids,
+            params,
+            body,
+        })
     }
 
     /// ```text
@@ -3348,6 +3395,7 @@ impl<'a> Parser<'a> {
         let block = self.inline_block()?;
         let span = base.span.to(block.body.span);
         Some(Expr {
+            id: self.next_id(),
             kind: ExprKind::ChainCall {
                 base: Box::new(base),
                 op,
@@ -3444,6 +3492,7 @@ impl<'a> Parser<'a> {
         let close = self.expect(&TokenKind::RParen, "`)`")?;
         let span = base.span.to(close);
         Some(Expr {
+            id: self.next_id(),
             kind: ExprKind::SearchCall {
                 base: Box::new(base),
                 op,
@@ -3491,6 +3540,7 @@ impl<'a> Parser<'a> {
         let close = self.expect(&TokenKind::RParen, "`)`")?;
         let span = base.span.to(close);
         Some(Expr {
+            id: self.next_id(),
             kind: ExprKind::SearchCall {
                 base: Box::new(base),
                 op,
@@ -3597,6 +3647,7 @@ impl<'a> Parser<'a> {
         let whole = at.to(close);
         match (name, value) {
             ("or_return", None) => Some(Expr {
+                id: self.next_id(),
                 kind: ExprKind::OrReturn {
                     base: Box::new(base),
                 },
@@ -3618,6 +3669,7 @@ impl<'a> Parser<'a> {
                     "the replacement is written `.or(...)`",
                 );
                 Some(Expr {
+                    id: self.next_id(),
                     kind: ExprKind::MethodCall {
                         base: Box::new(base),
                         name: "or".to_string(),
@@ -3901,6 +3953,7 @@ impl<'a> Parser<'a> {
         let close = self.expect(&TokenKind::RParen, "`)`")?;
         let span = base.span.to(close);
         Some(Expr {
+            id: self.next_id(),
             kind: ExprKind::MethodCall {
                 base: Box::new(base),
                 name,
@@ -3956,6 +4009,7 @@ impl<'a> Parser<'a> {
             if self.at(&TokenKind::LParen) {
                 let (args, close) = self.call_args()?;
                 base = Expr {
+                    id: self.next_id(),
                     span: base.span.to(close),
                     kind: ExprKind::CallValue {
                         callee: Box::new(base),
@@ -4078,6 +4132,7 @@ impl<'a> Parser<'a> {
             }
             let span = base.span.to(name_span);
             base = Expr {
+                id: self.next_id(),
                 kind: ExprKind::Member {
                     base: Box::new(base),
                     name,
@@ -4124,6 +4179,7 @@ impl<'a> Parser<'a> {
         }
         let span = base.span.to(name_span);
         Some(Expr {
+            id: self.next_id(),
             kind: ExprKind::Maybe {
                 base: Box::new(base),
                 name,
@@ -4251,7 +4307,9 @@ impl<'a> Parser<'a> {
             );
         }
         Some(Pattern::VariantWith {
+            id: self.next_id(),
             base: Expr {
+                id: self.next_id(),
                 kind: ExprKind::Name(head),
                 span: head_span,
             },
@@ -4319,11 +4377,13 @@ impl<'a> Parser<'a> {
                     );
                 }
                 Pattern::Bind {
+                    id: self.next_id(),
                     name: fname.clone(),
                     span: fspan,
                 }
             };
             fields.push(FieldPattern {
+                id: self.next_id(),
                 name: fname,
                 name_span: fspan,
                 pattern,
@@ -4335,6 +4395,7 @@ impl<'a> Parser<'a> {
         self.restore(outer);
         let close = self.expect(&TokenKind::RBrace, "`}`")?;
         Some(Pattern::Record {
+            id: self.next_id(),
             name,
             name_span,
             fields,
@@ -4381,11 +4442,16 @@ impl<'a> Parser<'a> {
             })
         {
             let (name, span) = self.ident("name")?;
-            return Some(Pattern::Bind { name, span });
+            return Some(Pattern::Bind {
+                id: self.next_id(),
+                name,
+                span,
+            });
         }
         let expr = self.expression()?;
         if let ExprKind::Range { start, end } = expr.kind {
             Some(Pattern::Range {
+                id: self.next_id(),
                 start,
                 end,
                 span: expr.span,
@@ -4486,6 +4552,7 @@ impl<'a> Parser<'a> {
         let close = self.expect(&TokenKind::RBrace, "`}`")?;
         let span = base.span.to(close);
         Some(Expr {
+            id: self.next_id(),
             kind: ExprKind::VariantLit {
                 base: Box::new(base),
                 variant,
@@ -4568,6 +4635,7 @@ impl<'a> Parser<'a> {
     ) -> Option<Expr> {
         let name = path.pop().unwrap();
         let base = Expr {
+            id: self.next_id(),
             kind: ExprKind::Name(path.join("::")),
             span: head_span,
         };
@@ -4577,6 +4645,7 @@ impl<'a> Parser<'a> {
             return self.members(lit);
         }
         let member = Expr {
+            id: self.next_id(),
             kind: ExprKind::Member {
                 base: Box::new(base),
                 name,
@@ -4628,6 +4697,7 @@ impl<'a> Parser<'a> {
         self.restore(outer);
         let close = self.expect(&TokenKind::RBracket, "`]`")?;
         Some(Expr {
+            id: self.next_id(),
             kind: ExprKind::ListLit(items),
             span: start.to(close),
         })
@@ -4646,6 +4716,7 @@ impl<'a> Parser<'a> {
         let close = self.expect(&TokenKind::RBracket, "`]`")?;
         let span = base.span.to(close);
         Some(Expr {
+            id: self.next_id(),
             kind: ExprKind::Index {
                 base: Box::new(base),
                 at: Box::new(at),
@@ -4751,6 +4822,7 @@ impl<'a> Parser<'a> {
         let body = self.block_body(binding_span)?;
         let close = body.span;
         Some(Expr {
+            id: self.next_id(),
             kind: ExprKind::Arena(Box::new(ArenaExpr {
                 cap,
                 site,
@@ -4786,6 +4858,7 @@ impl<'a> Parser<'a> {
         let tail = matches!(statements.last(), Some(Stmt::Expr(_)))
             && self.tail_statement;
         Some(Block {
+            id: self.next_id(),
             statements,
             span: from.to(close),
             tail,
@@ -4818,6 +4891,7 @@ impl<'a> Parser<'a> {
         }
         let close = self.expect(&TokenKind::RParen, "`)`")?;
         Some(Expr {
+            id: self.next_id(),
             kind: ExprKind::Create { name, args },
             span: start.to(close),
         })
@@ -4852,6 +4926,7 @@ impl<'a> Parser<'a> {
         } = &base.kind
         else {
             return Stmt::Expr(Expr {
+                id: expr.id,
                 kind: ExprKind::MethodCall {
                     base,
                     name,
@@ -4863,6 +4938,7 @@ impl<'a> Parser<'a> {
         };
         if link == "post" && none.is_empty() {
             return Stmt::Post(Expr {
+                id: expr.id,
                 span: cell.span.to(expr.span),
                 kind: ExprKind::MethodCall {
                     base: cell.clone(),
@@ -4873,6 +4949,7 @@ impl<'a> Parser<'a> {
             });
         }
         Stmt::Expr(Expr {
+            id: expr.id,
             kind: ExprKind::MethodCall {
                 base,
                 name,
@@ -4896,6 +4973,7 @@ impl<'a> Parser<'a> {
         let cell = (**base).clone();
         if !self.at(&TokenKind::Dot) {
             return Some(Expr {
+                id: self.next_id(),
                 span: asked.span,
                 kind: ExprKind::Ask(Box::new(cell)),
             });
@@ -4904,6 +4982,7 @@ impl<'a> Parser<'a> {
         let (name, name_span) = self.ident("handler after `.ask()`")?;
         let call = self.method_call(cell, name, name_span)?;
         Some(Expr {
+            id: self.next_id(),
             span: asked.span.to(call.span),
             kind: ExprKind::Ask(Box::new(call)),
         })
@@ -4973,6 +5052,7 @@ impl<'a> Parser<'a> {
         if self.at(&TokenKind::LParen) {
             let (args, close) = self.call_args()?;
             let call = Expr {
+                id: self.next_id(),
                 kind: ExprKind::Call {
                     callee: path.join("::"),
                     generic_args,
@@ -4993,6 +5073,7 @@ impl<'a> Parser<'a> {
                     .with_help("wrap the literal in parentheses"),
                 );
                 let base = Expr {
+                    id: self.next_id(),
                     kind: ExprKind::Name(path.join("::")),
                     span: head_span.to(last),
                 };

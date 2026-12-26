@@ -20,9 +20,9 @@ fn graph_shadow_declarations_have_distinct_identities() {
              if x == 1 { shadow x as int = 2; print(\"{x}\"); }
              print(\"{x}\"); }",
     );
-    let resolution = fortis_tree::Resolution::resolve(&p);
+    let checked = fortis_check::check_artifact(&p, &mut Sink::new());
     let graph =
-        fortis_graph::lower(&p.functions[0], &resolution).unwrap();
+        fortis_graph::lower(&p.functions[0], &checked).unwrap();
     let text = fortis_graph::print_graph(&graph);
     assert!(text.contains("x#1 <-"), "{text}");
     assert!(text.contains("x#2 <-"), "{text}");
@@ -31,7 +31,7 @@ fn graph_shadow_declarations_have_distinct_identities() {
 #[test]
 fn unresolved_names_and_declarations_refuse_at_source_span() {
     let p = program("main() { print(missing); }");
-    let r = Resolution::resolve(&p);
+    let checked = fortis_check::check_artifact(&p, &mut Sink::new());
     let Stmt::Expr(e) = &p.functions[0].body.statements[0] else {
         panic!()
     };
@@ -39,7 +39,7 @@ fn unresolved_names_and_declarations_refuse_at_source_span() {
         panic!()
     };
     assert_eq!(
-        fortis_graph::lower(&p.functions[0], &r).unwrap_err().0,
+        fortis_graph::lower(&p.functions[0], &checked).unwrap_err().0,
         args[0].span
     );
 
@@ -48,7 +48,7 @@ fn unresolved_names_and_declarations_refuse_at_source_span() {
         panic!()
     };
     assert_eq!(
-        fortis_graph::lower(&p.functions[0], &Resolution::default())
+        fortis_graph::lower(&p.functions[0], &fortis_check::CheckArtifact::default())
             .unwrap_err()
             .0,
         l.name_span
@@ -278,10 +278,11 @@ fn inner_store_cannot_end_the_outer_binding_lifetime() {
              if true { shadow x as int = 2; print(x); }
              print(x); }",
     );
-    let r = Resolution::resolve(&p);
+    let checked = fortis_check::check_artifact(&p, &mut Sink::new());
+    let r = &checked.resolution;
     let outer = r.bindings[0].id;
     let inner = r.bindings[1].id;
-    let graph = fortis_graph::lower(&p.functions[0], &r).unwrap();
+    let graph = fortis_graph::lower(&p.functions[0], &checked).unwrap();
     let reach = fortis_graph::reachable(&graph);
     assert!(reach.into[1].contains(&outer));
     assert!(reach.out[1].contains(&outer));

@@ -6,7 +6,7 @@ use fortis_graph::{
     reachable,
 };
 use fortis_lexer::Lexer;
-use fortis_tree::{BindingId, Resolution, UnOp};
+use fortis_tree::{BindingId, UnOp};
 
 const NONE: BTreeSet<BindingId> = BTreeSet::new();
 
@@ -16,13 +16,13 @@ fn graph_of(src: &str, func_name: &str) -> Graph {
     let tokens = Lexer::new(&file, &mut sink).tokenize();
     let program = fortis_parser::parse(tokens, &mut sink);
     assert!(sink.diagnostics().is_empty(), "{:?}", sink.diagnostics());
-    let resolution = Resolution::resolve(&program);
+    let checked = fortis_check::check_artifact(&program, &mut Sink::new());
     let f = program
         .functions
         .iter()
         .find(|f| f.name == func_name)
         .expect("функция должна быть");
-    fortis_graph::lower(f, &resolution).expect("граф должен строиться")
+    fortis_graph::lower(f, &checked).expect("граф должен строиться")
 }
 
 fn named(graph: &Graph, name: &str) -> BindingId {

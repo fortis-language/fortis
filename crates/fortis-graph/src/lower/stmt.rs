@@ -1,6 +1,15 @@
 use super::*;
+use super::core::{fits_shape, opt_depth};
 
 impl<'a> Lower<'a> {
+    fn assignment_is_mut_ref(&self, a: &AssignStmt) -> bool {
+        match self.active_bound() {
+            Some(bound) => self.checked.types.get(a.root_id)
+                .is_some_and(|ty| matches!(fortis_check::substituted(ty, bound), fortis_check::Ty::MutRef(_))),
+            None => (self.mut_ref)(a.name_span),
+        }
+    }
+
     /// Lowers a branch condition jumping directly to `yes` or `no`.
     ///
     /// `&&` and `||` short-circuit as control flow without materializing a boolean
@@ -62,20 +71,23 @@ impl<'a> Lower<'a> {
                     self.lifted.insert(id, name.clone());
                 }
             }
-            Stmt::Discard(e) if self.resolution.is_reset(e.span) => {
+            Stmt::Discard(e) if self.checked.is_reset(e.id) => {
                 let (name, name_span, path) = fortis_tree::as_place(e)
                     .ok_or(Untranslated(e.span))?;
                 let write = Stmt::Assign(fortis_tree::AssignStmt {
+                    id: fortis_tree::NodeId::DUMMY,
+                    root_id: if path.is_empty() {
+                        e.id
+                    } else {
+                        fortis_tree::NodeId::DUMMY
+                    },
                     name,
                     name_span,
                     deref: None,
                     path,
                     op: None,
                     ends: Vec::new(),
-                    value: Expr {
-                        kind: ExprKind::Empty,
-                        span: e.span,
-                    },
+                    value: Expr::new(ExprKind::Empty, e.span),
                 });
                 self.lower_stmt(&write)?;
             }
@@ -112,7 +124,7 @@ impl<'a> Lower<'a> {
             Stmt::Assign(a)
                 if !a.path.is_empty()
                     || (a.op.is_none()
-                        && (self.mut_ref)(a.name_span)) =>
+                        && self.assignment_is_mut_ref(a)) =>
             {
                 self.lower_part_write(a)?
             }
@@ -192,38 +204,53 @@ impl<'a> Lower<'a> {
                 let place = match &r.value {
                     Some(e) => {
                         let mut reg = self.lowered(e)?;
-                        if let Some(fortis_check::Ty::Optional(inner)) = self.result.clone() {
+                        if let Some(res_ty) = self.result.clone()
+                        {
                             let cur = self
                                 .reg_types
                                 .get(reg.0 as usize)
                                 .and_then(Option::as_ref)
-                                .cloned();
+                                .cloned()
+                                .or_else(|| {
+                                    let def_load = self.blocks[self.at].instrs.iter().find_map(|i| match i {
+                                        Instr::Set {
+                                            dest,
+                                            op: Op::Load { binding, .. },
+                                            ..
+                                        } if *dest == reg => Some(*binding),
+                                        _ => None,
+                                    });
+                                    def_load.and_then(|b| {
+                                        self.stepped.iter().find(|s| s.binding == b).and_then(|s| {
+                                            self.ty_at(s.step)
+                                        })
+                                    })
+                                });
                             if let Some(cur_ty) = cur {
-                                let mut depth = 0usize;
-                                let mut opt: &fortis_check::Ty = inner.as_ref();
-                                let mut target = None;
-                                loop {
-                                    if opt == &cur_ty {
-                                        target = Some(depth + 1);
-                                        break;
-                                    }
-                                    if let fortis_check::Ty::Optional(next) = opt {
-                                        depth += 1;
-                                        opt = next;
-                                    } else {
-                                        break;
+                                let res_behind = res_ty.behind();
+                                let cur_behind = cur_ty.behind();
+                                let mut need = None;
+                                if let fortis_check::Ty::Optional(inner) = res_behind {
+                                    let mut depth = 0usize;
+                                    let mut opt: &fortis_check::Ty = inner.as_ref();
+                                    loop {
+                                        if fits_shape(cur_behind, opt) {
+                                            need = Some(depth + 1);
+                                            break;
+                                        }
+                                        if let fortis_check::Ty::Optional(next) = opt {
+                                            depth += 1;
+                                            opt = next;
+                                        } else {
+                                            break;
+                                        }
                                     }
                                 }
-                                if let Some(n) = target {
-                                    for _ in 0..n {
-                                        let wrapped = self.fresh();
-                                        self.lay(Instr::Set {
-                                            dest: wrapped,
-                                            op: Op::WrapMaybe { value: reg },
-                                            span: e.span,
-                                        });
-                                        reg = wrapped;
-                                    }
+                                let wraps = need.unwrap_or_else(|| {
+                                    opt_depth(res_behind).saturating_sub(opt_depth(cur_behind))
+                                });
+                                if wraps > 0 {
+                                    reg = self.wrap_n(reg, wraps, e.span);
                                 }
                             }
                         }

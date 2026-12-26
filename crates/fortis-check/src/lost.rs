@@ -3,17 +3,15 @@
 //! An optional value carries either a result or the reason it is absent, so
 //! dropping it silently is rejected as a checker error. Explicit dismissal
 //! uses the end statement `e~;`.
-use std::collections::{HashMap, HashSet};
+use std::collections::HashSet;
 
 use fortis_diagnostics::{codes, Diagnostic, Sink};
 use fortis_tree::{walk, AssignStmt, Expr, ExprKind, Program, Resolution, Stmt};
 
-use crate::Ty;
+use crate::{Ty, Types};
 
-type Typed = HashMap<(u32, u32, u32), Ty>;
-
-fn ty_at<'a>(typed: &'a Typed, e: &Expr) -> Option<&'a Ty> {
-    typed.get(&(e.span.file, e.span.start, e.span.end))
+fn ty_at<'a>(typed: &'a Types, e: &Expr) -> Option<&'a Ty> {
+    typed.get(e.id)
 }
 
 /// Reports whether `ty` is `~T` with non-unit `T` (`~()` carries no value to lose).
@@ -23,7 +21,7 @@ fn carries(ty: &Ty) -> bool {
 
 pub(crate) fn check(
     program: &Program,
-    typed: &Typed,
+    typed: &Types,
     resolution: &Resolution,
     sink: &mut Sink,
 ) {
@@ -79,7 +77,7 @@ pub(crate) fn check(
 
 /// Reports whether `e` terminates control flow (early exit or stop), so its
 /// value is not considered lost.
-fn leaves(e: &Expr, typed: &Typed) -> bool {
+fn leaves(e: &Expr, typed: &Types) -> bool {
     match &e.kind {
         ExprKind::OrReturn { .. } => true,
         ExprKind::MethodCall { base, name, .. } => {
@@ -99,7 +97,7 @@ fn leaves(e: &Expr, typed: &Typed) -> bool {
 /// block by another write to `x`, with no reference to `x` between them or on
 /// the right-hand side of the second assignment.
 fn overwritten(
-    typed: &Typed,
+    typed: &Types,
     resolution: &Resolution,
     program: &Program,
     sink: &mut Sink,
@@ -177,7 +175,7 @@ fn overwritten(
 
 /// Returns the `~T` type carried by the initial write.
 fn written<'a>(
-    typed: &'a Typed,
+    typed: &'a Types,
     first: &Stmt,
     assign: &AssignStmt,
 ) -> Option<&'a Ty> {

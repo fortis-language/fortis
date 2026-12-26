@@ -55,8 +55,9 @@ impl<'a> Checker<'a> {
                     Pattern::Wildcard => ((0..=layers).collect(), None),
                     Pattern::Absent(_) => (vec![0], None),
                     Pattern::Typed {
+                        id,
                         name,
-                        name_span,
+                        name_span: _,
                         ty,
                     } => {
                         let ty_span = ty.span;
@@ -104,14 +105,8 @@ impl<'a> Checker<'a> {
                             );
                             continue;
                         }
-                        self.notes.peels.push((
-                            (ty_span.file, ty_span.start, ty_span.end),
-                            peel,
-                        ));
-                        self.typed.insert(
-                            (name_span.file, name_span.start, name_span.end),
-                            want.clone(),
-                        );
+                        self.notes.peels.insert(*id, peel);
+                        self.typed.insert(*id, want.clone());
                         ((peel..=layers).collect(), Some((name.clone(), want)))
                     }
                     Pattern::Literal(_)
@@ -165,7 +160,7 @@ impl<'a> Checker<'a> {
                 self.bind_here(&n, t, BindKind::Other);
             }
             self.frames.push(if empty_here {
-                Ok(arm.span)
+                Ok((arm.id, arm.span))
             } else {
                 Err("here the value may be present")
             });
@@ -1122,7 +1117,7 @@ impl<'a> Checker<'a> {
                     if let Some(actual) =
                         self.expr(value, Some(want))
                     {
-                        if !self.takes(&actual, want, value.span) {
+                        if !self.takes(&actual, want, value.id, value.span) {
                             self.sink.push(
                                 Diagnostic::error(
                                     codes::E4001,
@@ -1229,7 +1224,7 @@ impl<'a> Checker<'a> {
             Pattern::Wildcard | Pattern::Absent(_) | Pattern::Typed { .. } => {
                 Vec::new()
             }
-            Pattern::Bind { name, span } => {
+            Pattern::Bind { id, name, span } => {
                 if !bind_allowed {
                     return Vec::new();
                 }
@@ -1244,16 +1239,15 @@ impl<'a> Checker<'a> {
                             return Vec::new();
                         }
                         let t = self.through(src, subj.clone());
-                        self.name_ref(&t, *span);
+                        self.name_ref(&t, *id);
                         t
                     }
                     None => subj.clone(),
                 };
-                self.typed
-                    .insert((span.file, span.start, span.end), ty.clone());
+                self.typed.insert(*id, ty.clone());
                 vec![(name.clone(), ty, *span)]
             }
-            Pattern::Range { start, end, span } => {
+            Pattern::Range { id, start, end, span } => {
                 let r = self.range_value(
                     start,
                     end.as_deref(),
@@ -1261,10 +1255,7 @@ impl<'a> Checker<'a> {
                     *span,
                 );
                 if let Some(Ty::Range(w)) = r {
-                    self.typed.insert(
-                        (span.file, span.start, span.end),
-                        Ty::Range(w),
-                    );
+                    self.typed.insert(*id, Ty::Range(w));
                     if let Some(want) = subject
                         && *want != Ty::Int(w)
                     {
@@ -1289,12 +1280,14 @@ impl<'a> Checker<'a> {
                 Vec::new()
             }
             Pattern::Record {
+                id,
                 name,
                 name_span,
                 fields,
                 rest,
                 span,
             } => self.record_pattern(
+                *id,
                 name,
                 *name_span,
                 fields,
@@ -1305,11 +1298,13 @@ impl<'a> Checker<'a> {
                 bind_allowed,
             ),
             Pattern::VariantWith {
+                id,
                 base,
                 variant,
                 variant_span,
                 args,
             } => self.variant_pattern_with(
+                *id,
                 base,
                 variant,
                 *variant_span,
@@ -1413,6 +1408,7 @@ pub(crate) fn pattern_atom_ok(e: &Expr) -> bool {
 impl<'a> Checker<'a> {
     pub(crate) fn record_pattern(
         &mut self,
+        id: NodeId,
         name: &str,
         name_span: Span,
         fields: &[FieldPattern],
@@ -1468,8 +1464,7 @@ impl<'a> Checker<'a> {
         if let Some(want) = subject {
             let pattern_ty =
                 owner_through.as_ref().unwrap_or(want).clone();
-            self.typed
-                .insert((span.file, span.start, span.end), pattern_ty);
+            self.typed.insert(id, pattern_ty);
         }
         let subst: HashMap<String, Ty> = info
             .generics
@@ -1516,10 +1511,7 @@ impl<'a> Checker<'a> {
                 Some(src) => self.through(src, field_ty.clone()),
                 None => field_ty.clone(),
             };
-            self.typed.insert(
-                (f.name_span.file, f.name_span.start, f.name_span.end),
-                field_pat_ty,
-            );
+            self.typed.insert(f.id, field_pat_ty);
             let mut sub = self.check_pattern(
                 &f.pattern,
                 Some(field_ty),
@@ -1550,6 +1542,7 @@ impl<'a> Checker<'a> {
 
     pub(crate) fn variant_pattern_with(
         &mut self,
+        id: NodeId,
         base: &Expr,
         variant: &str,
         span: Span,
@@ -1607,9 +1600,7 @@ impl<'a> Checker<'a> {
         };
         let field_names: Vec<String> =
             declared.iter().map(|(n, _)| n.clone()).collect();
-        self.notes
-            .variant_fields
-            .insert((span.file, span.start, span.end), field_names);
+        self.notes.variant_fields.insert(id, field_names);
         if args.len() != declared.len() {
             self.sink.push(
                 Diagnostic::error(
@@ -1631,13 +1622,12 @@ impl<'a> Checker<'a> {
             _ => Ty::Ref(Box::new(enum_ty.clone())),
         });
         if let Some(t) = &variant_through {
-            self.typed
-                .insert((span.file, span.start, span.end), t.clone());
+            self.typed.insert(id, t.clone());
         }
         let mut bound = Vec::new();
         for (arg, (declared_name, ty)) in args.iter().zip(declared.iter()) {
             match arg {
-                Pattern::Bind { name, span: at } if bind_allowed => {
+                Pattern::Bind { id: arg_id, name, span: at } if bind_allowed => {
                     if name != declared_name {
                         self.sink.push(
                             Diagnostic::error(
@@ -1662,20 +1652,17 @@ impl<'a> Checker<'a> {
                                 continue;
                             }
                             let t = self.through(src, ty.clone());
-                            self.name_ref(&t, *at);
+                            self.name_ref(&t, *arg_id);
                             t
                         }
                         None => ty.clone(),
                     };
-                    self.typed.insert(
-                        (at.file, at.start, at.end),
-                        final_ty.clone(),
-                    );
+                    self.typed.insert(*arg_id, final_ty.clone());
                     bound.push((name.clone(), final_ty, *at));
                 }
                 _ => {
-                    if let Some(s) = arg_span_opt(arg) {
-                        self.typed.insert((s.file, s.start, s.end), ty.clone());
+                    if let Some(arg_id) = arg_node_id(arg) {
+                        self.typed.insert(arg_id, ty.clone());
                     }
                     let mut sub = self.check_pattern(
                         arg,
@@ -1691,16 +1678,15 @@ impl<'a> Checker<'a> {
     }
 }
 
-pub(crate) fn arg_span_opt(pattern: &Pattern) -> Option<Span> {
+pub(crate) fn arg_node_id(pattern: &Pattern) -> Option<NodeId> {
     match pattern {
-        Pattern::Literal(e) => Some(e.span),
-        Pattern::Range { span, .. }
-        | Pattern::Bind { span, .. }
-        | Pattern::Record { span, .. }
-        | Pattern::Absent(span) => Some(*span),
-        Pattern::VariantWith { variant_span, .. } => Some(*variant_span),
-        Pattern::Typed { name_span, .. } => Some(*name_span),
-        Pattern::Wildcard => None,
+        Pattern::Literal(e) => Some(e.id),
+        Pattern::Range { id, .. }
+        | Pattern::Bind { id, .. }
+        | Pattern::VariantWith { id, .. }
+        | Pattern::Record { id, .. }
+        | Pattern::Typed { id, .. } => Some(*id),
+        Pattern::Absent(_) | Pattern::Wildcard => None,
     }
 }
 

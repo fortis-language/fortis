@@ -52,6 +52,7 @@ pub(crate) fn link(
         c.name = names.canonical(c.name_span.file, &c.name);
     }
     rewrite(program, &names, sink);
+    fortis_tree::reassign_ids(program);
 }
 
 fn rewrite(program: &mut Program, names: &Names<'_>, sink: &mut Sink) {
@@ -454,6 +455,7 @@ impl Rewrite<'_, '_> {
                 fields,
                 rest,
                 span,
+                ..
             } => {
                 if !*rest
                     && let Some((head, variant)) =
@@ -475,19 +477,19 @@ impl Rewrite<'_, '_> {
                         })
                         .collect()
                 {
-                    let mut value = Expr {
-                        kind: ExprKind::VariantLit {
-                            base: Box::new(Expr {
-                                kind: ExprKind::Name(head.to_string()),
-                                span: *name_span,
-                            }),
+                    let mut value = Expr::new(
+                        ExprKind::VariantLit {
+                            base: Box::new(Expr::new(
+                                ExprKind::Name(head.to_string()),
+                                *name_span,
+                            )),
                             variant: variant.to_string(),
                             variant_span: *name_span,
                             generic_args: Vec::new(),
                             fields: written,
                         },
-                        span: *span,
-                    };
+                        *span,
+                    );
                     self.expr(&mut value);
                     *pattern = Pattern::Literal(value);
                     return;
@@ -686,10 +688,10 @@ impl Rewrite<'_, '_> {
                         expr.span,
                     );
                     expr.kind = ExprKind::VariantLit {
-                        base: Box::new(Expr {
-                            kind: ExprKind::Name(name),
-                            span: expr.span,
-                        }),
+                        base: Box::new(Expr::new(
+                            ExprKind::Name(name),
+                            expr.span,
+                        )),
                         variant,
                         variant_span: expr.span,
                         generic_args: Vec::new(),
@@ -1386,5 +1388,60 @@ mod tests {
             sink.diagnostics()[0].message,
             "`T` belongs to multiple modules"
         );
+    }
+
+    #[test]
+    fn private_field_writes_are_rejected_in_expression_blocks() {
+        let module = "public struct Entry {
+            private hidden as mut int = 0;
+        }
+        public make_entry() as Entry { return Entry {}; }";
+        let write = "s as mut m::Entry = m::make_entry(); s.hidden = 1;";
+        for body in [
+            format!(r#"arena(bytes(64), "test") {{ |a| {write} }};"#),
+            format!("value as int = match true {{ true => {{ {write} 0 }}, false => 1 }};"),
+            format!("f as () as int = () as int {{ {write} return 0; }};"),
+            format!("x as ~int = 1; x.then {{ |n| {write} n }}~;"),
+        ] {
+            let main = format!("use m; main() {{ {body} }}");
+            let (mut sink, p) =
+                load("private-write", &[("main.ft", &main), ("m.ft", module)]);
+            fortis_check::check(&p.unwrap(), &mut sink);
+            assert_eq!(codes(&sink), ["E8003"], "{body}\n{:?}", sink.diagnostics());
+            assert!(sink.diagnostics()[0].message.contains("hidden"));
+        }
+    }
+
+    #[test]
+    fn linked_expr_ids_are_unique_and_dense() {
+        let m = "public enum Opt { None, Some(n as int) }
+                 public add(x as int) as int { return x + 1; }";
+        let main = "use m;
+                    main() {
+                        v as m::Opt = m::Opt::Some(m::add(2));
+                        print(match v {
+                            m::Opt::None => 0,
+                            m::Opt::Some(n) => n,
+                        });
+                        print(match v {
+                            m::Opt::Some { n = 3 } => 1,
+                            _ => 0,
+                        });
+                    }";
+        let (sink, p) = load("ids", &[("main.ft", main), ("m.ft", m)]);
+        assert_eq!(codes(&sink), Vec::<String>::new());
+        let p = p.unwrap();
+        let count = fortis_tree::reassign_ids(&mut p.clone());
+        assert!(count > 0);
+        let mut seen = std::collections::HashSet::new();
+        fortis_tree::walk::expressions(&p, &mut |e| {
+            assert!(!e.id.is_dummy(), "dummy id on {:?}", e.kind);
+            assert!(
+                e.id.0 >= 1 && e.id.0 <= count,
+                "id {:?} out of 1..={count}",
+                e.id
+            );
+            assert!(seen.insert(e.id), "duplicate id {:?}", e.id);
+        });
     }
 }

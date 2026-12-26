@@ -306,7 +306,7 @@ impl Resolver {
                     self.expr(end);
                 }
             }
-            Pattern::Bind { name, span } => {
+            Pattern::Bind { name, span, .. } => {
                 self.declare(name, *span, kind);
             }
             Pattern::Record { fields, .. } => {

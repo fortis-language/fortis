@@ -16,7 +16,7 @@ pub use print::{print_graph, shown_end, shown_instr, shown_op, sign};
 mod lower;
 
 pub use lower::{
-    PARKED, TypedContext, Untranslated, lower, lower_body,
+    Lifted, PARKED, TypedContext, Untranslated, lower, lower_body,
     lower_body_lifted, lower_body_typed, lower_body_with_refs,
     lower_stmt_typed,
 };

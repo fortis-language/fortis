@@ -555,6 +555,7 @@ pub(crate) fn signed_bodies(program: &Program) -> Vec<Function> {
         let signed = d.make.as_ref().filter(|m| m.effects.is_some());
         if let Some(m) = signed {
             out.push(Function {
+                id: NodeId::DUMMY,
                 vis: m.vis,
                 name: format!("{}.make", d.name),
                 effects: m.effects.clone(),
@@ -568,6 +569,7 @@ pub(crate) fn signed_bodies(program: &Program) -> Vec<Function> {
         }
         for m in d.methods.iter().filter(|m| m.effects.is_some()) {
             out.push(Function {
+                id: NodeId::DUMMY,
                 vis: m.vis,
                 name: format!("{}.{}", d.name, m.name),
                 effects: m.effects.clone(),

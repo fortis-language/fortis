@@ -145,10 +145,9 @@ fn places_stay_in_their_block_and_regions_agree_with_the_graph() {
             path.file_name().unwrap().to_string_lossy().to_string();
 
         for r in fortis::routines(&program) {
-            let resolution = &prepared.checked.resolution;
             let function = r.kind == "function";
             let Ok(graph) = fortis_graph::lower_body(
-                r.kind, &r.name, r.body, resolution,
+                r.kind, &r.name, r.body, &prepared.checked,
             ) else {
                 refused += usize::from(function);
                 continue;

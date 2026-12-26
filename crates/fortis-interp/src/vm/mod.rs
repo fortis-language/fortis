@@ -189,30 +189,9 @@ impl<'a> Vm<'a> {
                         frame.set_reg(*dest, val);
                     }
                     Instr::Store { binding, value, .. } => {
-                        let mut val = frame.get_reg(*value);
+                        let val = frame.get_reg(*value);
                         if matches!(val, Value::Int(0, _)) {
                             frame.walk_lens.remove(binding);
-                        }
-                        if let Some(&wraps) = body.store_wraps.get(&(block_idx as u32, instr_idx)) {
-                            for _ in 0..wraps {
-                                val = Value::Opt(Opt::Some(Box::new(val)));
-                            }
-                        } else if let Some(&want) =
-                            body.store_opt_depths.get(&(block_idx as u32, instr_idx))
-                        {
-                            let mut cur = &val;
-                            let mut have = 0usize;
-                            while let Value::Opt(Opt::Some(inner)) = cur {
-                                have += 1;
-                                cur = inner;
-                            }
-                            if matches!(cur, Value::Opt(Opt::Empty(_))) {
-                                have = want;
-                            }
-                            while have < want {
-                                val = Value::Opt(Opt::Some(Box::new(val)));
-                                have += 1;
-                            }
                         }
                         frame.bindings.insert(*binding, val);
                     }
@@ -233,12 +212,7 @@ impl<'a> Vm<'a> {
                     }
                 }
                 End::Return(Some(reg)) => {
-                    let mut val = frame.get_reg(*reg);
-                    if let Some(&wraps) = body.return_wraps.get(&(block_idx as u32)) {
-                        for _ in 0..wraps {
-                            val = Value::Opt(Opt::Some(Box::new(val)));
-                        }
-                    }
+                    let val = frame.get_reg(*reg);
                     break 'exec Ok(val);
                 }
                 End::Return(None) | End::Stop => break 'exec Ok(Value::Unit),
@@ -613,7 +587,7 @@ fn settle_entries(
     unit: &MirUnit,
     consts: &HashMap<String, Value>,
     budget: u32,
-) -> Vec<((u32, u32, u32), bool)> {
+) -> Vec<(Span, bool)> {
     let mut calls: Vec<&fortis_tree::Expr> = Vec::new();
     fortis_tree::walk::expressions(program, &mut |e| {
         if let fortis_tree::ExprKind::Call { callee, args, .. } = &e.kind {
@@ -635,7 +609,7 @@ fn settle_entries(
         };
         let specialized = checked
             .instances
-            .get(&lower::span_key(call.span))
+            .get(call.id)
             .map(|(name, got)| fortis_check::copy_name(name, got));
         let body_name = specialized.as_deref().unwrap_or(callee.as_str());
         let Some(f_idx) = unit.body_index(body_name) else {
@@ -671,7 +645,7 @@ fn settle_entries(
             }
         }
         if ok {
-            out.push((lower::span_key(call.span), holds));
+            out.push((call.span, holds));
         }
     }
     out
@@ -686,7 +660,7 @@ fn eval_fixed_expr(
     use fortis_tree::{ExprKind, StrPart, UnOp};
     match &e.kind {
         ExprKind::Int(text) => {
-            let w = match checked.types.get(&lower::span_key(e.span)) {
+            let w = match checked.types.get(e.id) {
                 Some(fortis_check::Ty::Int(w)) => *w,
                 _ => fortis_check::IntWidth::signed(64),
             };
@@ -694,7 +668,7 @@ fn eval_fixed_expr(
         }
         ExprKind::Dec(text) => Some(Value::Dec(fortis_check::Decimal::parse(text)?)),
         ExprKind::Float(text) => {
-            let bits = match checked.types.get(&lower::span_key(e.span)) {
+            let bits = match checked.types.get(e.id) {
                 Some(fortis_check::Ty::Float(b)) => *b,
                 _ => 64,
             };
@@ -717,7 +691,7 @@ fn eval_fixed_expr(
             let ExprKind::Int(text) = &value.kind else {
                 return None;
             };
-            let w = match checked.types.get(&lower::span_key(e.span)) {
+            let w = match checked.types.get(e.id) {
                 Some(fortis_check::Ty::Int(w)) => *w,
                 _ => fortis_check::IntWidth::signed(64),
             };

@@ -173,9 +173,9 @@ pub(crate) fn assembled(
     Vec<fortis_codegen::Shape>,
 ) {
     let resolution = &checked.resolution;
-    let typed = &checked.types;
     let layout = Layout::new(program);
-    let held = fortis_check::held_places(program, typed);
+    let nodes = fortis_check::NodesBySpan::new(program);
+    let owns = fortis_check::ownership(program);
     let mut ctx =
         crate::codegen::ShapesContext::new(&layout, program);
     let plain = program.types.iter().filter(|d| d.generics.is_empty());
@@ -247,15 +247,10 @@ pub(crate) fn assembled(
                 .iter()
                 .find(|c| &c.name == name)
                 .and_then(|c| {
-                    let key = (
-                        c.value.span.file,
-                        c.value.span.start,
-                        c.value.span.end,
-                    );
                     checked
                         .injections
-                        .get(&key)
-                        .or_else(|| checked.types.get(&key))
+                        .get(c.value.id)
+                        .or_else(|| checked.types.get(c.value.id))
                 });
             if let Some(lit) = freeze_to_lit(val, ty, &mut ctx) {
                 constants.insert(name.clone(), lit);
@@ -299,15 +294,15 @@ pub(crate) fn assembled(
             crate::owning_params_of(program, r.params, resolution);
         let mut each = Each {
             checked,
-            bound: &none,
-            held: &held,
+            nodes: &nodes,
+            owns: &owns,
             ctx: &mut ctx,
             program,
             constants: &constants,
             queue: &mut queue,
             signatures: &mut signatures,
         };
-        match built(r, signature, params, &[], &mut each) {
+        match built(r, signature, params, &[], &none, &mut each) {
             Ok(mut bodies) => ready.append(&mut bodies),
             Err(why) => {
                 skipped.insert(r.name.clone(), why);
@@ -349,8 +344,6 @@ pub(crate) fn assembled(
             },
         };
         signatures.push(signature.clone());
-        let checked = copy_checked(checked, &bound);
-        let held = fortis_check::held_places(program, &checked.types);
         let skip = usize::from(r.kind == "method");
         let params = r
             .params
@@ -362,16 +355,16 @@ pub(crate) fn assembled(
             })
             .collect();
         let mut each = Each {
-            checked: &checked,
-            bound: &bound,
-            held: &held,
+            checked,
+            nodes: &nodes,
+            owns: &owns,
             ctx: &mut ctx,
             program,
             constants: &constants,
             queue: &mut queue,
             signatures: &mut signatures,
         };
-        match built(r, signature, params, &[], &mut each) {
+        match built(r, signature, params, &[], &bound, &mut each) {
             Ok(mut bodies) => ready.append(&mut bodies),
             Err(why) => {
                 skipped.insert(copy, why);
@@ -385,11 +378,11 @@ pub(crate) fn assembled(
 const COPIES: usize = 256;
 
 /// Context needed per body: shared assembly state plus the specialization's
-/// substituted checker table and type arguments.
+/// type arguments.
 struct Each<'a, 'p> {
     checked: &'a CheckArtifact,
-    bound: &'a HashMap<String, Ty>,
-    held: &'a HashSet<(u32, u32, u32)>,
+    nodes: &'a fortis_check::NodesBySpan,
+    owns: &'a dyn Fn(&Ty) -> bool,
     ctx: &'a mut crate::codegen::ShapesContext<'p>,
     program: &'a Program,
     constants: &'a HashMap<String, ConstLit>,
@@ -408,13 +401,14 @@ fn built(
     signature: Signature,
     params: Vec<fortis_tree::BindingId>,
     captures: &[Capture],
+    bound: &HashMap<String, Ty>,
     each: &mut Each<'_, '_>,
 ) -> Result<Vec<Ready>, Skipped> {
     let mut env: Vec<EnvField> = Vec::new();
     let mut env_tys: Vec<(u32, Ty)> = Vec::new();
     for c in captures {
         let key = (c.span.file, c.span.start, c.span.end);
-        let Some(ty) = each.checked.types.get(&key).cloned() else {
+        let Some(ty) = each.checked.types.get(c.id) else {
             return Err(Skipped {
                 why: format!("the captured name `{}` has no \
                               type", c.name),
@@ -432,7 +426,7 @@ fn built(
                 at: Some((c.name_span.file, c.name_span.start, c.name_span.end)),
                 kind: Refusal::Internal,
             })?;
-        let ty = fortis_check::substituted(&ty, each.bound);
+        let ty = fortis_check::substituted(ty, bound);
         let kind = each.ctx.kind_of(&ty);
         env.push(EnvField {
             binding: binding.0,
@@ -441,16 +435,19 @@ fn built(
         env_tys.push((binding.0, ty));
     }
     let resolution = &each.checked.resolution;
-    let held = each.held;
-    let mut_ref = |span: Span| {
-        let key = (span.file, span.start, span.end);
-        matches!(each.checked.types.get(&key), Some(Ty::MutRef(_)))
+    let type_at = |span| each.nodes.get(&each.checked.types, span)
+        .map(|ty| fortis_check::substituted(ty, bound));
+    let held = |span| {
+        each.nodes.at(span).filter_map(|id| each.checked.types.get(id))
+            .chain(each.nodes.undo_at(span).filter_map(|id| each.checked.undo_old.get(id)))
+            .any(|ty| (each.owns)(&fortis_check::substituted(ty, bound)))
     };
+    let mut_ref = |span| matches!(type_at(span), Some(Ty::MutRef(_)));
     let lowered = fortis_graph::lower_body_lifted(
         r.kind,
         &signature.name,
         r.body,
-        resolution,
+        each.checked,
         &mut_ref,
         r.binding,
     );
@@ -468,16 +465,19 @@ fn built(
     };
     copies_called(
         &mut graph,
-        &each.checked.instances,
-        each.bound,
+        each.checked,
+        each.nodes,
+        bound,
         each.queue,
     );
     let reach = fortis_graph::reachable(&graph);
     let mut looking =
-        crate::looking_names(&graph, held, &params, resolution);
-    looking.extend(crate::ref_bindings(&graph, &each.checked.types));
-    let owning = crate::owning_names(&graph, held, &params, &looking);
-    let given = crate::given_reads(&graph, held, &looking);
+        crate::looking_names(&graph, &held, &params, resolution);
+    looking.extend(crate::ref_bindings(&graph, &|span| {
+        matches!(type_at(span), Some(Ty::Ref(_) | Ty::MutRef(_)))
+    }));
+    let owning = crate::owning_names(&graph, &held, &params, &looking);
+    let given = crate::given_reads(&graph, &held, &looking);
     let freeing = fortis_graph::freeing_all(
         &graph, &reach, &owning, &looking, &given,
     );
@@ -495,26 +495,29 @@ fn built(
         }
     }
     let mut given = given_places(&graph, &given);
-    given.extend(crate::given_parts(&graph, held, &looking));
+    given.extend(crate::given_parts(&graph, &held, &looking));
     let one = prepared(
         r,
         signature,
         graph,
         each.checked,
+        each.nodes,
         each.ctx,
         freeing,
         given,
         each.program,
         each.constants,
-        each.bound,
+        bound,
         each.queue,
         &env,
         &env_tys,
     )?;
     let mut out = vec![one];
-    for (name, f, captures) in nested {
+    for fortis_graph::Lifted { name, function: f, captures, condition_calls } in nested {
+        let local = each.checked.condition_bound(&condition_calls, bound);
+        let bound = local.as_ref().unwrap_or(bound);
         let key = (f.name_span.file, f.name_span.start, f.name_span.end);
-        let Some((tys, result)) = each.checked.nested.get(&key).cloned()
+        let Some((tys, result)) = each.checked.nested.get(f.id)
         else {
             return Err(Skipped {
                 why: format!(
@@ -527,11 +530,11 @@ fn built(
         };
         let tys: Vec<Ty> = tys
             .iter()
-            .map(|t| fortis_check::substituted(t, each.bound))
+            .map(|t| fortis_check::substituted(t, bound))
             .collect();
         let result = result
             .as_ref()
-            .map(|t| fortis_check::substituted(t, each.bound));
+            .map(|t| fortis_check::substituted(t, bound));
         let mut lifted = Signature {
             name: name.clone(),
             params: tys.iter().map(|t| each.ctx.kind_of(t)).collect(),
@@ -561,7 +564,7 @@ fn built(
             binding,
             body: &f.body,
         };
-        out.extend(built(&routine, lifted, owning, &captures, each)?);
+        out.extend(built(&routine, lifted, owning, &captures, bound, each)?);
     }
     Ok(out)
 }
@@ -572,30 +575,10 @@ fn built(
 /// arguments (e.g. `identity<int>`), drawn from the checker record at the call
 /// site and substituted if inside another specialization. Missing copies are
 /// queued. Also substitutes type parameters at nested `requires` sites.
-fn condition_bound(
-    chain: &[Span],
-    instances: &fortis_check::Instances,
-    outer: &HashMap<String, Ty>,
-) -> HashMap<String, Ty> {
-    let mut cur = outer.clone();
-    for site in chain {
-        let key = (site.file, site.start, site.end);
-        let Some((_, got)) = instances.get(&key) else {
-            continue;
-        };
-        cur = got
-            .iter()
-            .map(|(g, ty)| {
-                (g.clone(), fortis_check::substituted(ty, &cur))
-            })
-            .collect();
-    }
-    cur
-}
-
 fn copies_called(
     graph: &mut fortis_graph::Graph,
-    instances: &fortis_check::Instances,
+    checked: &CheckArtifact,
+    nodes: &fortis_check::NodesBySpan,
     bound: &HashMap<String, Ty>,
     queue: &mut Vec<(String, Vec<(String, Ty)>)>,
 ) {
@@ -604,14 +587,13 @@ fn copies_called(
             let fortis_graph::Instr::Set { op, span, .. } = instr else {
                 continue;
             };
-            let at = (span.file, span.start, span.end);
-            let Some((name, got)) = instances.get(&at) else {
+            let Some((name, got)) = nodes.get(&checked.instances, *span) else {
                 continue;
             };
             let local = graph
                 .condition_calls
                 .get(&(b_idx as u32, i_idx))
-                .map(|chain| condition_bound(chain, instances, bound));
+                .and_then(|chain| checked.condition_bound(chain, bound));
             let active = local.as_ref().unwrap_or(bound);
             let got: Vec<(String, Ty)> = got
                 .iter()
@@ -638,34 +620,6 @@ fn type_copy_types(
             .map(|(p, res)| (p, Some(res))),
         Some((owner, method)) => layout.method_types(owner, method),
     }
-}
-
-/// Checker table as seen by a specialization, with every `T` substituted.
-///
-/// Substitutes across the entire table because a specialization ignores
-/// foreign bodies and finding its own boundaries costs more than substituting
-/// unused entries.
-fn copy_checked(
-    checked: &CheckArtifact,
-    bound: &HashMap<String, Ty>,
-) -> CheckArtifact {
-    let mut copy = checked.clone();
-    for ty in copy
-        .types
-        .values_mut()
-        .chain(copy.injections.values_mut())
-    {
-        *ty = fortis_check::substituted(ty, bound);
-    }
-    for (params, result) in copy.nested.values_mut() {
-        for ty in params.iter_mut() {
-            *ty = fortis_check::substituted(ty, bound);
-        }
-        if let Some(ty) = result {
-            *ty = fortis_check::substituted(ty, bound);
-        }
-    }
-    copy
 }
 
 /// Signature types of a generic specialization with `T` substituted.
@@ -733,6 +687,7 @@ fn prepared(
     signature: Signature,
     graph: fortis_graph::Graph,
     checked: &CheckArtifact,
+    nodes: &fortis_check::NodesBySpan,
     ctx: &mut crate::codegen::ShapesContext,
     freeing: Vec<fortis_graph::Freed>,
     given: HashSet<u32>,
@@ -745,7 +700,8 @@ fn prepared(
 ) -> Result<Ready, Skipped> {
     let layout = ctx.layout;
     let resolution = &checked.resolution;
-    let typed = &checked.types;
+    let type_at = |span, bound: &HashMap<String, Ty>| nodes.get(&checked.types, span)
+        .map(|ty| fortis_check::substituted(ty, bound));
     let lost = |at: Span| Skipped {
         why: "the generator lost the type of this expression".into(),
         at: Some((at.file, at.start, at.end)),
@@ -780,6 +736,7 @@ fn prepared(
     let mut counters: HashSet<u32> = HashSet::new();
     let mut map_names: HashMap<u32, (Kind, Kind)> = HashMap::new();
     let mut list_names: HashMap<u32, Kind> = HashMap::new();
+    let mut fn_names: HashMap<u32, Signature> = HashMap::new();
     let receiver_id = receiver_of(program, r, resolution);
     let all_sigs = fortis_check::signatures(program);
     let (param_tys, _): (Vec<Ty>, Option<Ty>) =
@@ -894,17 +851,19 @@ fn prepared(
             if let Some(item) = element_of(unref) {
                 list_names.insert(id.0, ctx.kind_of(item));
             }
+            if let Some(sig) = fn_sig_of(unref, ctx) {
+                fn_names.insert(id.0, sig);
+            }
             form_names.insert(id.0, ctx.form_of(ty));
         }
     }
     for (id, ty) in env_tys {
-        let ty = fortis_check::substituted(ty, bound);
-        names.insert(*id, ctx.kind_of(&ty));
-        held.insert(*id, ctx.held_of(&ty));
-        if let Some(pos) = shape_for(ctx, &ty) {
+        names.insert(*id, ctx.kind_of(ty));
+        held.insert(*id, ctx.held_of(ty));
+        if let Some(pos) = shape_for(ctx, ty) {
             handle_names.insert(*id, pos);
         }
-        let unref = match &ty {
+        let unref = match ty {
             Ty::Ref(inner)
             | Ty::MutRef(inner)
             | Ty::Ptr(inner)
@@ -919,33 +878,16 @@ fn prepared(
         if let Some(item) = element_of(unref) {
             list_names.insert(*id, ctx.kind_of(item));
         }
-        form_names.insert(*id, ctx.form_of(&ty));
+        if let Some(sig) = fn_sig_of(unref, ctx) {
+            fn_names.insert(*id, sig);
+        }
+        form_names.insert(*id, ctx.form_of(ty));
     }
-    let mut cond_checked: HashMap<Vec<(u32, u32, u32)>, CheckArtifact> =
-        HashMap::new();
     for (b_idx, block) in graph.blocks.iter().enumerate() {
         for (i_idx, instr) in block.instrs.iter().enumerate() {
-            let checked: &CheckArtifact = match graph
-                .condition_calls
-                .get(&(b_idx as u32, i_idx))
-            {
-                Some(chain) => {
-                    let key: Vec<(u32, u32, u32)> = chain
-                        .iter()
-                        .map(|s| (s.file, s.start, s.end))
-                        .collect();
-                    &*cond_checked.entry(key).or_insert_with(|| {
-                        let cb = condition_bound(
-                            chain,
-                            &checked.instances,
-                            bound,
-                        );
-                        copy_checked(checked, &cb)
-                    })
-                }
-                None => checked,
-            };
-            let typed = &checked.types;
+            let local = graph.condition_calls.get(&(b_idx as u32, i_idx))
+                .and_then(|chain| checked.condition_bound(chain, bound));
+            let active = local.as_ref().unwrap_or(bound);
             match instr {
                 fortis_graph::Instr::Set { dest, op, span } => {
                     if let fortis_graph::Op::BeforeRun { name } = op {
@@ -953,7 +895,12 @@ fn prepared(
                             const_places.insert(dest.0, lit.clone());
                         }
                     }
-                    let key = (span.file, span.start, span.end);
+                    let ty = type_at(*span, active);
+                    let typed = ty.as_ref().map(|ty| match op {
+                        // For a reset through a reference, the span also names its root.
+                        fortis_graph::Op::Const(text) if text == "empty" => ty.behind(),
+                        _ => ty,
+                    });
                     if let fortis_graph::Op::Message { base, name, .. } = op {
                         let cell = cell_states.get(&base.0)
                             .map(|id| ctx.shapes[*id as usize].name.clone())
@@ -967,28 +914,9 @@ fn prepared(
                                 .collect(),
                         });
                     }
-                    if let Some(Ty::Fn(sig)) = typed.get(&key) {
-                        let params: Vec<Kind> = sig
-                            .params
-                            .iter()
-                            .map(|ty| {
-                                ctx.kind_of(&fortis_check::substituted(
-                                    ty, bound,
-                                ))
-                            })
-                            .collect();
-                        function_places.insert(dest.0, Signature {
-                            name: String::new(),
-                            params,
-                            result: sig.result.as_deref().map_or(
-                                Kind::Unit,
-                                |ty| {
-                                    ctx.kind_of(
-                                        &fortis_check::substituted(ty, bound),
-                                    )
-                                },
-                            ),
-                        });
+                    if let Some(sig) = typed.and_then(|ty| fn_sig_of(ty, ctx))
+                    {
+                        function_places.insert(dest.0, sig);
                     }
                     let inner_part = match op {
                         fortis_graph::Op::More { .. }
@@ -999,12 +927,10 @@ fn prepared(
                         }
                         _ => false,
                     };
-                    let target = checked
-                        .injections
-                        .get(&key)
-                        .filter(|_| !inner_part);
-                    if let Some(target) = target {
-                        let inner = kind_at(typed, ctx, *span)
+                    let target = nodes.get(&checked.injections, *span)
+                        .map(|ty| fortis_check::substituted(ty, active));
+                    if let Some(target) = target.as_ref().filter(|_| !inner_part) {
+                        let inner = kind_at(typed, ctx)
                             .ok_or_else(|| lost(*span))?;
                         let outer = ctx.kind_of(target);
                         if outer == Kind::Other {
@@ -1024,7 +950,7 @@ fn prepared(
                             held_places.insert(dest.0, h);
                         }
                         forms.insert(dest.0, ctx.form_of(target));
-                        if let Some(own) = typed.get(&key) {
+                        if let Some(own) = typed {
                             if inner == Kind::Handle {
                                 if let Some(pos) = shape_for(ctx, own) {
                                     handle_shapes.insert(dest.0, pos);
@@ -1053,27 +979,34 @@ fn prepared(
                         }
                         continue;
                     }
-                    let at_key = (span.file, span.start, span.end);
-                    let held_ty = checked
-                        .injections
-                        .get(&at_key)
-                        .or_else(|| typed.get(&at_key));
+                    let is_undo_old = matches!(
+                        op,
+                        fortis_graph::Op::MethodCall { name, .. }
+                            if name == "swap~"
+                    ) || matches!(
+                        op,
+                        fortis_graph::Op::Const(t) if t == "empty"
+                    ) || matches!(
+                        op,
+                        fortis_graph::Op::Load { name, binding }
+                            if name == "old"
+                                && graph.is_minted(*binding)
+                    );
+                    let old_ty = is_undo_old.then(|| {
+                        nodes.undo_at(*span).find_map(|id| checked.undo_old.get(id))
+                            .map(|ty| fortis_check::substituted(ty, active))
+                    }).flatten();
+                    let held_ty = target.as_ref().or(typed).or(old_ty.as_ref());
                     let kind = match op {
                         fortis_graph::Op::BeforeRun { name } => {
-                            kind_at(typed, ctx, *span)
+                            kind_at(typed, ctx)
                                 .or_else(|| {
                                     program
                                         .consts
                                         .iter()
                                         .find(|c| &c.name == name)
                                         .and_then(|c| {
-                                            checked
-                                                .types
-                                                .get(&(
-                                                    c.value.span.file,
-                                                    c.value.span.start,
-                                                    c.value.span.end,
-                                                ))
+                                            checked.types.get(c.value.id)
                                         })
                                         .map(|ty| ctx.kind_of(ty))
                                 })
@@ -1108,7 +1041,73 @@ fn prepared(
                         fortis_graph::Op::More { .. } => Kind::Bool,
                         fortis_graph::Op::MethodCall {
                             name, ..
-                        } if name == "push" => Kind::Unit,
+                        } if matches!(
+                            name.as_str(),
+                            "push" | "cut~" | "back~"
+                        ) => Kind::Unit,
+                        fortis_graph::Op::MethodCall {
+                            name, ..
+                        } if name == "find~" => {
+                            Kind::Int { bits: 64, signed: true }
+                        }
+                        fortis_graph::Op::MethodCall {
+                            name, ..
+                        } if name == "len" => {
+                            kind_at(typed, ctx).unwrap_or(
+                                Kind::Int { bits: 64, signed: true },
+                            )
+                        }
+                        fortis_graph::Op::MethodCall {
+                            base,
+                            name,
+                            args,
+                        } if name == "ref" && args.is_empty() => {
+                            kind_at(typed, ctx)
+                                .or_else(|| places.get(&base.0).copied())
+                                .ok_or_else(|| lost(*span))?
+                        }
+                        fortis_graph::Op::MethodCall {
+                            name, ..
+                        } if name == "swap~" => old_ty.as_ref()
+                            .map(|ty| ctx.kind_of(ty))
+                            .or_else(|| kind_at(typed, ctx))
+                            .ok_or_else(|| lost(*span))?,
+                        fortis_graph::Op::Index { base, .. } => {
+                            kind_at(typed, ctx)
+                                .or_else(|| {
+                                    list_types.get(&base.0).copied()
+                                })
+                                .or_else(|| {
+                                    map_types
+                                        .get(&base.0)
+                                        .map(|(_, v)| *v)
+                                })
+                                .ok_or_else(|| lost(*span))?
+                        }
+                        fortis_graph::Op::Next { source, .. } => {
+                            kind_at(typed, ctx)
+                                .or_else(|| {
+                                    list_types.get(&source.0).copied()
+                                })
+                                .ok_or_else(|| lost(*span))?
+                        }
+                        fortis_graph::Op::Call { callee, .. } => {
+                            kind_at(typed, ctx)
+                                .or_else(|| {
+                                    all_sigs
+                                        .iter()
+                                        .find(|(n, _, _)| n == callee)
+                                        .map(|(_, _, res)| match res {
+                                            Some(ty) => ctx.kind_of(
+                                                &fortis_check::substituted(
+                                                    ty, active,
+                                                ),
+                                            ),
+                                            None => Kind::Unit,
+                                        })
+                                })
+                                .ok_or_else(|| lost(*span))?
+                        }
                         fortis_graph::Op::Field { base, name } => {
                             if matches!(held_ty, Some(Ty::MutRef(_))) {
                                 Kind::Handle
@@ -1120,7 +1119,7 @@ fn prepared(
                                     .field_index(name)
                                     .ok_or_else(|| lost(*span))?;
                                 match shape.boxed[idx] {
-                                    true => kind_at(typed, ctx, *span)
+                                    true => kind_at(typed, ctx)
                                         .ok_or_else(|| lost(*span))?,
                                     false => shape.fields[idx],
                                 }
@@ -1132,11 +1131,11 @@ fn prepared(
                                 let shape = &ctx.shapes[sid as usize];
                                 match shape.field_index(name) {
                                     Some(idx) if shape.boxed[idx] => {
-                                        kind_at(typed, ctx, *span)
+                                        kind_at(typed, ctx)
                                             .ok_or_else(|| lost(*span))?
                                     }
                                     Some(idx) => shape.fields[idx],
-                                    None => kind_at(typed, ctx, *span)
+                                    None => kind_at(typed, ctx)
                                         .ok_or_else(|| lost(*span))?,
                                 }
                             } else if let Some(Kind::Variant(id)) =
@@ -1147,12 +1146,12 @@ fn prepared(
                                     .variant_field(name)
                                     .ok_or_else(|| lost(*span))?;
                                 match v.boxed[idx] {
-                                    true => kind_at(typed, ctx, *span)
+                                    true => kind_at(typed, ctx)
                                         .ok_or_else(|| lost(*span))?,
                                     false => v.fields[idx],
                                 }
                             } else {
-                                kind_at(typed, ctx, *span)
+                                kind_at(typed, ctx)
                                     .ok_or_else(|| lost(*span))?
                             }
                         }
@@ -1161,7 +1160,7 @@ fn prepared(
                                 counters.insert(dest.0);
                                 Kind::Int { bits: 64, signed: true }
                             } else {
-                                kind_at(typed, ctx, *span)
+                                kind_at(typed, ctx)
                                     .filter(|k| *k != Kind::Other)
                                     .or_else(|| {
                                         names.get(&binding.0).copied()
@@ -1175,7 +1174,7 @@ fn prepared(
                                 .parse::<i64>()
                                 .is_ok()
                                 && !matches!(
-                                    kind_at(typed, ctx, *span),
+                                    kind_at(typed, ctx),
                                     Some(
                                         Kind::Int { .. }
                                             | Kind::Float { .. }
@@ -1187,7 +1186,7 @@ fn prepared(
                         }
                         fortis_graph::Op::Const(text)
                             if text.starts_with('"')
-                                && kind_at(typed, ctx, *span)
+                                && kind_at(typed, ctx)
                                     .is_none() =>
                         {
                             Kind::Text
@@ -1195,12 +1194,16 @@ fn prepared(
                         fortis_graph::Op::Const(text)
                             if text == "empty"
                                 && !matches!(
-                                    kind_at(typed, ctx, *span),
+                                    kind_at(typed, ctx),
                                     Some(Kind::Maybe(_))
                                 ) =>
                         {
-                            stray_empty.insert(dest.0);
-                            Kind::Unit
+                            if let Some(ty) = old_ty.as_ref() {
+                                ctx.kind_of(ty)
+                            } else {
+                                stray_empty.insert(dest.0);
+                                Kind::Unit
+                            }
                         }
                         fortis_graph::Op::Replace { base, .. } => places
                             .get(&base.0)
@@ -1214,7 +1217,7 @@ fn prepared(
                                 | fortis_graph::Letter::Emit,
                             ..
                         } => Kind::Unit,
-                        _ => kind_at(typed, ctx, *span)
+                        _ => kind_at(typed, ctx)
                             .ok_or_else(|| lost(*span))?,
                     };
                     if kind == Kind::Other {
@@ -1336,6 +1339,12 @@ fn prepared(
                         if let Some(f) = form_names.get(&binding.0) {
                             forms.entry(dest.0).or_insert(f.clone());
                         }
+                        if !function_places.contains_key(&dest.0) {
+                            if let Some(sig) = fn_names.get(&binding.0) {
+                                function_places
+                                    .insert(dest.0, sig.clone());
+                            }
+                        }
                     }
                     if let fortis_graph::Op::Inside(value) = op {
                         if let Some(&sid) = cell_states.get(&value.0) {
@@ -1369,7 +1378,6 @@ fn prepared(
                             defaults.insert(dest.0, said);
                         }
                         let built = typed
-                            .get(&(span.file, span.start, span.end))
                             .filter(|t| entity_name(t) == Some(name))
                             .cloned()
                             .unwrap_or_else(|| {
@@ -1505,6 +1513,16 @@ fn prepared(
                             {
                                 list_types.insert(dest.0, item);
                             }
+                            if let Some(&sid) =
+                                handle_shapes.get(&base.0)
+                            {
+                                handle_shapes
+                                    .entry(dest.0)
+                                    .or_insert(sid);
+                            }
+                            if let Some(f) = forms.get(&base.0).cloned() {
+                                forms.entry(dest.0).or_insert(f);
+                            }
                         }
                         if name == "len"
                             && places.get(&base.0) != Some(&Kind::Text)
@@ -1574,23 +1592,28 @@ fn prepared(
                     span,
                     ..
                 } => {
-                    let at_key = (span.file, span.start, span.end);
+                    let ty = type_at(*span, active);
+                    let typed = ty.as_ref();
+                    let is_reason_park = name == fortis_graph::PARKED
+                        && span.start == span.end;
                     let minted_place =
                         name == "place" && graph.is_minted(*binding);
-                    let kind = if minted_place {
+                    let kind = if is_reason_park {
+                        Kind::Int { bits: 64, signed: false }
+                    } else if minted_place {
                         Kind::Int { bits: 64, signed: true }
-                    } else if let Some(ty) = typed.get(&at_key) {
+                    } else if let Some(ty) = typed {
                         ctx.kind_of(ty)
                     } else {
                         places
                             .get(&value.0)
                             .copied()
-                            .or_else(|| kind_at(typed, ctx, *span))
+                            .or_else(|| kind_at(typed, ctx))
                             .ok_or_else(|| lost(*span))?
                     };
                     if kind == Kind::Other {
                         let at = made_at.get(&value.0).unwrap_or(span);
-                        return Err(not_generated(typed, *at));
+                        return Err(not_generated(type_at(*at, active).as_ref(), *at));
                     }
                     if !names.contains_key(&binding.0) {
                         names.insert(binding.0, kind);
@@ -1604,7 +1627,7 @@ fn prepared(
                         if let Some(&sid) = handle_shapes.get(&value.0)
                         {
                             handle_names.insert(binding.0, sid);
-                        } else if let Some(ty) = typed.get(&at_key) {
+                        } else if let Some(ty) = typed {
                             if let Some(pos) = shape_for(ctx, ty) {
                                 handle_names.insert(binding.0, pos);
                             }
@@ -1614,7 +1637,6 @@ fn prepared(
                         if let Some(&sid) = cell_states.get(&value.0) {
                             cell_names.insert(binding.0, sid);
                         } else if let Some(pos) = typed
-                            .get(&at_key)
                             .and_then(|ty| cell_shape_of(ctx, ty))
                         {
                             cell_names.insert(binding.0, pos);
@@ -1623,7 +1645,7 @@ fn prepared(
                     if !map_names.contains_key(&binding.0) {
                         if let Some(&pair) = map_types.get(&value.0) {
                             map_names.insert(binding.0, pair);
-                        } else if let Some(ty) = typed.get(&at_key) {
+                        } else if let Some(ty) = typed {
                             let unref = match ty {
                                 Ty::Ref(inner) | Ty::MutRef(inner) => {
                                     inner.as_ref()
@@ -1645,6 +1667,15 @@ fn prepared(
                             list_names.insert(binding.0, item);
                         }
                     }
+                    if !fn_names.contains_key(&binding.0) {
+                        if let Some(sig) = function_places.get(&value.0) {
+                            fn_names.insert(binding.0, sig.clone());
+                        } else if let Some(sig) = typed
+                            .and_then(|ty| fn_sig_of(ty, ctx))
+                        {
+                            fn_names.insert(binding.0, sig);
+                        }
+                    }
                     if !pointee_names.contains_key(&binding.0) {
                         if let Some(&pk) = pointee_kinds.get(&value.0)
                         {
@@ -1658,13 +1689,18 @@ fn prepared(
                         }
                     }
                     if !form_names.contains_key(&binding.0) {
-                        if let Some(f) = forms.get(&value.0) {
+                        if is_reason_park {
+                            form_names.insert(
+                                binding.0,
+                                fortis_codegen::Form::Cause,
+                            );
+                        } else if let Some(f) = forms.get(&value.0) {
                             form_names.insert(binding.0, f.clone());
                         }
                     }
-                    let mut h = if minted_place {
+                    let mut h = if is_reason_park || minted_place {
                         Held::Flat
-                    } else if let Some(ty) = typed.get(&at_key) {
+                    } else if let Some(ty) = typed {
                         ctx.held_of(ty)
                     } else {
                         held_places
@@ -1692,7 +1728,9 @@ fn prepared(
     }
     let mut stepped = HashMap::new();
     for s in &graph.stepped {
-        let kind = kind_at(typed, ctx, s.step)
+        let local = checked.condition_bound(&s.condition_calls, bound);
+        let active = local.as_ref().unwrap_or(bound);
+        let kind = kind_at(type_at(s.step, active).as_ref(), ctx)
             .ok_or_else(|| lost(s.step))?;
         stepped.insert((s.binding.0, s.value.0), (s.layer, kind));
     }
@@ -1742,6 +1780,21 @@ fn prepared(
         given,
         forms,
         env: env.to_vec(),
+    })
+}
+
+/// Signature of an already instantiated function value type.
+fn fn_sig_of(
+    ty: &Ty,
+    ctx: &mut crate::codegen::ShapesContext,
+) -> Option<Signature> {
+    let Ty::Fn(sig) = ty else { return None };
+    let params = sig.params.iter().map(|t| ctx.kind_of(t)).collect();
+    let result = sig.result.as_deref().map_or(Kind::Unit, |t| ctx.kind_of(t));
+    Some(Signature {
+        name: String::new(),
+        params,
+        result,
     })
 }
 
@@ -1880,7 +1933,7 @@ fn empty_inside_edges(
 fn built_defaults(
     program: &Program,
     op: &fortis_graph::Op,
-    typed: &HashMap<(u32, u32, u32), Ty>,
+    typed: Option<&Ty>,
     ctx: &mut crate::codegen::ShapesContext,
     queue: &mut Vec<(String, Vec<(String, Ty)>)>,
     at: Span,
@@ -1899,7 +1952,7 @@ fn built_defaults(
         }
         _ => return Ok(Vec::new()),
     };
-    let args = match typed.get(&(at.file, at.start, at.end)) {
+    let args = match typed {
         Some(ty) => args_of(ty).to_vec(),
         None => Vec::new(),
     };
@@ -1949,6 +2002,7 @@ fn computed_defaults(
                 span: e.span,
             };
             let body = fortis_tree::Block {
+                id: fortis_tree::NodeId::DUMMY,
                 statements: vec![fortis_tree::Stmt::Return(back)],
                 span: e.span,
                 tail: false,
@@ -2106,10 +2160,10 @@ fn given_places(
 
 /// Refusal for a binding whose type is not yet supported by codegen.
 fn not_generated(
-    typed: &HashMap<(u32, u32, u32), Ty>,
+    typed: Option<&Ty>,
     at: Span,
 ) -> Skipped {
-    let why = match typed.get(&(at.file, at.start, at.end)) {
+    let why = match typed {
         Some(ty) => format!(
             "values of type `{}` are not generated yet",
             ty.name()
@@ -2284,13 +2338,10 @@ fn cell_shape_of(
 
 /// Value kind for an expression span.
 fn kind_at(
-    typed: &HashMap<(u32, u32, u32), Ty>,
+    typed: Option<&Ty>,
     ctx: &mut crate::codegen::ShapesContext,
-    at: Span,
 ) -> Option<Kind> {
-    typed
-        .get(&(at.file, at.start, at.end))
-        .map(|ty| ctx.kind_of(ty))
+    typed.map(|ty| ctx.kind_of(ty))
 }
 
 /// Convert a frozen constant value into a constant literal.

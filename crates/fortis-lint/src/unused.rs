@@ -65,7 +65,7 @@ pub fn mutability(ctx: &LintContext<'_>, writer: &mut LintWriter<'_>) {
                     written.extend(ctx.resolution.use_at(a.name_span));
                 }
                 Stmt::Discard(e)
-                    if ctx.resolution.is_reset(e.span) =>
+                    if ctx.facts.is_reset(e.id) =>
                 {
                     let at = root(e).span;
                     written.extend(ctx.resolution.use_at(at));
@@ -162,7 +162,7 @@ fn linked<'a>(
     } else if let ExprKind::SearchCall { head, .. } = &e.kind
         && let fortis_tree::SearchHead::Arg(arg) = &**head
         && let ExprKind::Name(name) = &arg.kind
-        && ctx.resolution.predicate_at(arg.span).is_some()
+        && ctx.facts.predicate_at(arg.id).is_some()
     {
         todo.push(name);
     }
@@ -447,7 +447,7 @@ pub fn types(ctx: &LintContext<'_>, writer: &mut LintWriter<'_>) {
                     known_enums.contains(n.as_str())
                 });
                 if !is_enum {
-                    if let Some(ty) = ctx.facts.ty(base.span) {
+                    if let Some(ty) = ctx.facts.ty_id(base.id) {
                         let unwrapped = unwrap_ty(ty);
                         if let Ty::Data(t, _)
                         | Ty::Cell(t)
@@ -497,7 +497,7 @@ pub fn types(ctx: &LintContext<'_>, writer: &mut LintWriter<'_>) {
             ExprKind::Str(parts) => {
                 for part in parts {
                     if let StrPart::Expr(sub_e) = part {
-                        if let Some(ty) = ctx.facts.ty(sub_e.span) {
+                        if let Some(ty) = ctx.facts.ty_id(sub_e.id) {
                             mark_ty_fields(
                                 ty,
                                 program,
@@ -513,7 +513,7 @@ pub fn types(ctx: &LintContext<'_>, writer: &mut LintWriter<'_>) {
         if let ExprKind::Call { callee, args, .. } = &e.kind {
             if callee == "print" {
                 for arg in args {
-                    if let Some(ty) = ctx.facts.ty(arg.span) {
+                    if let Some(ty) = ctx.facts.ty_id(arg.id) {
                         mark_ty_fields(
                             ty,
                             program,
@@ -526,8 +526,8 @@ pub fn types(ctx: &LintContext<'_>, writer: &mut LintWriter<'_>) {
         }
         if let ExprKind::Binary { op, left, right } = &e.kind {
             if matches!(op, BinOp::Eq | BinOp::Ne) {
-                let l_ty = ctx.facts.ty(left.span);
-                let r_ty = ctx.facts.ty(right.span);
+                let l_ty = ctx.facts.ty_id(left.id);
+                let r_ty = ctx.facts.ty_id(right.id);
                 if let (Some(t1), Some(t2)) = (l_ty, r_ty) {
                     if t1 == t2 {
                         mark_ty_fields(
@@ -540,7 +540,7 @@ pub fn types(ctx: &LintContext<'_>, writer: &mut LintWriter<'_>) {
                 }
             }
         }
-        if let Some(ty) = ctx.facts.ty(e.span) {
+        if let Some(ty) = ctx.facts.ty_id(e.id) {
             if let Ty::Map(key, _) = unwrap_ty(ty) {
                 mark_ty_fields(
                     key,

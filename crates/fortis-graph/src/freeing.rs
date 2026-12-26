@@ -13,7 +13,6 @@ mod tests {
     use super::*;
     use fortis_diagnostics::{Sink, SourceFile};
     use fortis_lexer::Lexer;
-    use fortis_tree::Resolution;
 
     #[test]
     fn a_field_ref_keeps_its_owner_alive_through_the_call() {
@@ -33,8 +32,9 @@ mod tests {
             let tokens = Lexer::new(&file, &mut sink).tokenize();
             let program = fortis_parser::parse(tokens, &mut sink);
             assert!(!sink.has_errors(), "{:?}", sink.diagnostics());
-            let resolution = Resolution::resolve(&program);
-            let graph = crate::lower(&program.functions[0], &resolution)
+            let checked = fortis_check::check_artifact(&program, &mut Sink::new());
+            let resolution = &checked.resolution;
+            let graph = crate::lower(&program.functions[0], &checked)
                 .unwrap();
             let binding = |name| {
                 resolution.bindings.iter()

@@ -118,8 +118,7 @@ pub fn check(
                 ExprKind::Binary { op: BinOp::Eq | BinOp::Ne, left, .. } => left,
                 _ => return,
             };
-            let site = operands.span;
-            let Some(ty) = typed.get(&(site.file, site.start, site.end)) else {
+            let Some(ty) = typed.get(operands.id) else {
                 return;
             };
             let ty = substituted(ty, &bound);
@@ -209,8 +208,7 @@ fn check_boxed_places(
         else {
             return;
         };
-        let key = (base.span.file, base.span.start, base.span.end);
-        let Some(raw_owner) = typed.get(&key).map(Ty::behind) else {
+        let Some(raw_owner) = typed.get(base.id).map(Ty::behind) else {
             return;
         };
         let sub_owner = substituted(raw_owner, bound);
@@ -245,12 +243,7 @@ fn check_boxed_places(
             check_place(value, e.span, sink);
         }
         ExprKind::Match(m) => {
-            let k = (
-                m.scrutinee.span.file,
-                m.scrutinee.span.start,
-                m.scrutinee.span.end,
-            );
-            let Some(raw) = typed.get(&k) else {
+            let Some(raw) = typed.get(m.scrutinee.id) else {
                 return;
             };
             let sub = substituted(raw, bound);
@@ -296,7 +289,7 @@ fn check_boxed_pattern(
                     .as_ref()
                     .and_then(|fs| fs.iter().find(|(n, _)| *n == f.name))
                     .map(|(_, t)| t);
-                if let Pattern::Bind { name, span } = &f.pattern {
+                if let Pattern::Bind { name, span, .. } = &f.pattern {
                     let already = rf.is_some_and(|t| {
                         layout.is_boxed_field(raw_owner, t)
                     });
@@ -332,8 +325,7 @@ fn enqueue_one(
     active_defaults: &mut HashSet<String>,
     queue: &mut VecDeque<(String, Vec<(String, Ty)>, Span)>,
 ) {
-    let key = (e.span.file, e.span.start, e.span.end);
-    if let Some((name, got)) = instances.get(&key) {
+    if let Some((name, got)) = instances.get(e.id) {
         let got: Vec<(String, Ty)> = got
             .iter()
             .map(|(g, ty)| match bound {
@@ -347,7 +339,7 @@ fn enqueue_one(
         let Some(decl) = generic_types.get(name.as_str()) else {
             return;
         };
-        let Some(raw_ty) = typed.get(&key) else {
+        let Some(raw_ty) = typed.get(e.id) else {
             return;
         };
         let sub_ty = match bound {

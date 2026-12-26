@@ -213,9 +213,7 @@ impl<'a> Checker<'a> {
                     kind: BindKind::Function,
                 },
             );
-            let key =
-                (f.name_span.file, f.name_span.start, f.name_span.end);
-            self.notes.nested.insert(key, (params, result.clone()));
+            self.notes.nested.insert(f.id, (params, result.clone()));
         }
         self.body_of_nested(f, false, &[], &[]);
         if result.is_some() && !always_returns(&f.body.statements) {
@@ -356,12 +354,7 @@ impl<'a> Checker<'a> {
             } else {
                 source.clone()
             };
-            let key = (c.name_span.file, c.name_span.start, c.name_span.end);
-            self.typed.insert(key, source);
-            if c.copy {
-                let key = (c.span.file, c.span.start, c.span.end);
-                self.typed.insert(key, ty.clone());
-            }
+            self.typed.insert(c.id, ty.clone());
             captures.push((c.name.clone(), ty));
         }
         for p in &lifted.params {
@@ -388,14 +381,9 @@ impl<'a> Checker<'a> {
             self.body_of_nested(&lifted, true, &captures, &refused);
             return None;
         };
-        self.notes.nested.insert(
-            (
-                lifted.name_span.file,
-                lifted.name_span.start,
-                lifted.name_span.end,
-            ),
-            (params.clone(), result.clone()),
-        );
+        self.notes
+            .nested
+            .insert(f.function.id, (params.clone(), result.clone()));
         self.body_of_nested(&lifted, true, &captures, &refused);
         if result.is_some() && !always_returns(&lifted.body.statements) {
             self.sink.push(
@@ -448,10 +436,7 @@ impl<'a> Checker<'a> {
             );
             return None;
         }
-        let base = Expr {
-            kind: ExprKind::Name(c.name.clone()),
-            span: c.name_span,
-        };
+        let base = Expr::with_id(c.id, ExprKind::Name(c.name.clone()), c.name_span);
         self.method_on(ty, &base, "copy", c.span, &[], None)
     }
 
@@ -635,7 +620,7 @@ impl<'a> Checker<'a> {
                 ),
             );
         }
-        self.frames.push(Ok(b.span));
+        self.frames.push(Ok((b.id, b.span)));
         self.scopes.push(HashMap::new());
         self.block(&b.statements);
         self.scopes.pop();
@@ -692,7 +677,7 @@ impl<'a> Checker<'a> {
                     let place = self.result_place.clone();
                     let declared = place.as_ref();
                     if !self.takes_declared(
-                        &actual, &want, v.span, declared,
+                        &actual, &want, v.id, v.span, declared,
                     ) {
                         self.sink.push(
                             Diagnostic::error(
@@ -778,7 +763,7 @@ impl<'a> Checker<'a> {
                 self.changed_after_undoable(&place, arg.span);
             }
             if let (Some(got), Some(want)) = (self.expr(arg, want), want)
-                && !self.takes(&got, want, arg.span)
+                && !self.takes(&got, want, arg.id, arg.span)
                 && !self.static_view(arg, &got, want)
             {
                 self.sink.error(
@@ -1011,6 +996,7 @@ impl<'a> Checker<'a> {
 
     pub(crate) fn call(
         &mut self,
+        expr_id: NodeId,
         callee: &str,
         explicit: &[TypeExpr],
         args: &[Expr],
@@ -1021,7 +1007,7 @@ impl<'a> Checker<'a> {
             return self.empty_map(explicit, args, span, expected);
         }
         if self.types.contains_key(callee) {
-            return self.build(callee, explicit, args, span, expected);
+            return self.build(expr_id, callee, explicit, args, span, expected);
         }
         if let Some(sig) = self.functions.get(callee) {
             if sig.refused {
@@ -1111,10 +1097,9 @@ impl<'a> Checker<'a> {
                     .iter()
                     .map(|g| (g.clone(), bound[g].clone()))
                     .collect();
-                self.notes.instances.insert(
-                    (span.file, span.start, span.end),
-                    (callee.to_string(), got),
-                );
+                self.notes
+                    .instances
+                    .insert(expr_id, (callee.to_string(), got));
             }
             if !bounds.is_empty() && !bound.is_empty() {
                 let wanted: Vec<(String, Caps, Ty, Span)> = bounds
@@ -1211,7 +1196,7 @@ impl<'a> Checker<'a> {
                     continue;
                 }
                 let Some(actual) = &actuals[i] else { continue };
-                if !self.takes(actual, want, a.span)
+                if !self.takes(actual, want, a.id, a.span)
                     && !self.static_view(a, actual, want)
                 {
                     self.sink.push(
@@ -1231,10 +1216,6 @@ impl<'a> Checker<'a> {
                         ),
                     );
                 }
-            }
-            for (a, t) in args.iter().zip(&params) {
-                let at = (a.span.file, a.span.start, a.span.start);
-                self.typed.insert(at, t.clone());
             }
             return Some(result.unwrap_or(Ty::Unit));
         }
@@ -1310,7 +1291,7 @@ impl<'a> Checker<'a> {
                 }
             }
             if let (Some(want), Some(actual)) = (want, &got) {
-                if !self.takes(actual, want, a.span)
+                if !self.takes(actual, want, a.id, a.span)
                     && !self.static_view(a, actual, want)
                 {
                     self.sink.push(

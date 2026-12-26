@@ -50,7 +50,7 @@ pub(crate) struct Binding {
 }
 
 pub(crate) struct Checker<'a> {
-    pub(crate) typed: &'a mut HashMap<(u32, u32, u32), Ty>,
+    pub(crate) typed: &'a mut Types,
     /// Checker notes passed to later stages: single-layer `~` injections and
     /// sites where emptiness or traps can occur.
     pub(crate) notes: &'a mut Notes,
@@ -97,12 +97,12 @@ pub(crate) struct Checker<'a> {
     /// Local place aliases (such as `view = log.mut_ref()`, `p = &mut log`, `v2 = view`).
     /// `E5024` tracks the canonical place rather than the alias spelling.
     pub(crate) mut_aliases: HashMap<String, String>,
-    /// Active reason frames from outermost to innermost: `Ok(span)` for an emptiness
-    /// handler (`.or_else`, `~` arm) and `Err(label)` where a value is present or pure.
-    /// `{~}` reads the innermost frame.
-    pub(crate) frames: Vec<Result<Span, &'static str>>,
+    /// Active reason frames from outermost to innermost: `Ok((id, span))` for an emptiness
+    /// handler (`.or_else`, `~` arm, `.or_stop`, `~{ ... }`) and `Err(label)` where a value
+    /// is present or pure. `{~}` reads the innermost frame.
+    pub(crate) frames: Vec<Result<(NodeId, Span), &'static str>>,
     /// Frame to push when entering the next step block (used by `.or_else`).
-    pub(crate) next_frame: Option<Result<Span, &'static str>>,
+    pub(crate) next_frame: Option<Result<(NodeId, Span), &'static str>>,
     /// Name of the type whose constructor is being checked; its struct literal is
     /// allowed only as the constructor's return expression.
     pub(crate) making: Option<String>,
@@ -319,7 +319,7 @@ impl<'a> Checker<'a> {
                 op,
                 op_span,
                 head,
-            } => self.search_call(base, *op, *op_span, e.span, head),
+            } => self.search_call(e.id, base, *op, *op_span, e.span, head),
             ExprKind::Chain { first, rest } => {
                 let mut prev =
                     self.expr(first, None).map(|t| t.behind().clone());
@@ -352,7 +352,7 @@ impl<'a> Checker<'a> {
                 }) {
                     self.call_local(callee, generic_args, args, e.span)
                 } else {
-                    self.call(callee, generic_args, args, e.span, expected)
+                    self.call(e.id, callee, generic_args, args, e.span, expected)
                 }
             }
             ExprKind::CallValue { callee, args } => self.call_value(callee, args, e.span),
@@ -375,7 +375,7 @@ impl<'a> Checker<'a> {
                 name_span,
                 args,
             } => self.method_call(
-                base, name, *name_span, args, expected, e.span,
+                e.id, base, name, *name_span, args, expected, e.span,
             ),
             ExprKind::VariantLit {
                 base,
@@ -440,9 +440,7 @@ impl<'a> Checker<'a> {
                 ty.is_some()
             }
             ExprKind::MethodCall { base, name, .. } => {
-                let at = base.span;
-                let at = (at.file, at.start, at.end);
-                let key_fault = match self.typed.get(&at) {
+                let key_fault = match self.typed.get(base.id) {
                     Some(Ty::Map(key, _)) => {
                         matches!(name.trim_end_matches('~'), "put" | "get")
                             && decimal_comparison(
@@ -457,7 +455,7 @@ impl<'a> Checker<'a> {
             }
             ExprKind::Within { list, .. } => self
                 .typed
-                .get(&(list.span.file, list.span.start, list.span.end))
+                .get(list.id)
                 .is_some_and(|t| match t {
                     Ty::Map(key, _) => decimal_comparison(
                         key,
@@ -472,11 +470,7 @@ impl<'a> Checker<'a> {
                     .any(|a| matches!(&a.pattern, Pattern::Literal(_)))
                     && self
                         .typed
-                        .get(&(
-                            m.scrutinee.span.file,
-                            m.scrutinee.span.start,
-                            m.scrutinee.span.end,
-                        ))
+                        .get(m.scrutinee.id)
                         .is_some_and(|t| {
                             decimal_comparison(
                                 t,
@@ -508,10 +502,7 @@ impl<'a> Checker<'a> {
             }
         }
         if let Some(t) = &ty {
-            self.typed.insert(
-                (e.span.file, e.span.start, e.span.end),
-                t.clone(),
-            );
+            self.typed.insert(e.id, t.clone());
         }
         self.note_answer_sites(e);
         ty
@@ -607,7 +598,7 @@ impl<'a> Checker<'a> {
                 if self.static_view(d, &t, inner) {
                     return Some(inner.clone());
                 }
-                if !self.takes(&t, inner, d.span) {
+                if !self.takes(&t, inner, d.id, d.span) {
                     let mut said = Diagnostic::error(
                         codes::E4001,
                         format!(
@@ -666,7 +657,7 @@ impl<'a> Checker<'a> {
                     );
                     return None;
                 };
-                self.frames.push(Ok(message.span));
+                self.frames.push(Ok((message.id, message.span)));
                 let said = self.expr(message, Some(&Ty::Str));
                 self.frames.pop();
                 let said = said?;
@@ -691,8 +682,7 @@ impl<'a> Checker<'a> {
                     ExprKind::Str(parts) if parts.iter().all(text)
                 );
                 if !literal {
-                    let at = message.span;
-                    self.notes.lazy_stops.insert((at.file, at.start, at.end));
+                    self.notes.lazy_stops.insert(message.id, ());
                 }
                 Some(inner.clone())
             }
@@ -729,12 +719,7 @@ impl<'a> Checker<'a> {
     /// methods return empty with a reason pointing at the call site.
     pub(crate) fn note_answer_sites(&mut self, e: &Expr) {
         if let ExprKind::Index { base, .. } = &e.kind {
-            let at = (
-                base.span.file,
-                base.span.start,
-                base.span.end,
-            );
-            let owner = self.typed.get(&at).map(behind_ref);
+            let owner = self.typed.get(base.id).map(behind_ref);
             if let Some(Ty::Map(key, _)) = owner {
                 self.notes.sites.note(e.span, Reason::KeyNotFound);
                 if key_may_overflow(key, &self.types) {
@@ -748,8 +733,7 @@ impl<'a> Checker<'a> {
         let ExprKind::MethodCall { base, name, .. } = &e.kind else {
             return;
         };
-        let at = (base.span.file, base.span.start, base.span.end);
-        let owner = self.typed.get(&at).map(behind_ref);
+        let owner = self.typed.get(base.id).map(behind_ref);
         let span = matches!(owner, Some(Ty::Span(_) | Ty::MutSpan(_)));
         if name == "get" && span {
             self.notes.sites.note(e.span, Reason::IndexOutOfBounds);
@@ -1211,30 +1195,17 @@ impl<'a> Checker<'a> {
     pub(crate) fn note_sites(&mut self, e: &Expr) {
         self.passed_for_change(e);
         match &e.kind {
-            ExprKind::Empty => {
+            ExprKind::Empty if !e.id.is_dummy() => {
                 let at = (e.span.file, e.span.start, e.span.end);
-                if self.notes.resets.contains(&at) {
-                    let said = vec![
-                        Part::Word("отпущено: ".to_string()),
-                        Part::Source(at.0, at.1, at.2),
-                    ];
-                    self.notes.sites.note_said(e.span, Reason::LetGo, said);
-                } else {
-                    let field = self.notes.unset.get(&at).cloned();
-                    let said = vec![Part::Word(format!(
-                        "конец: {}",
-                        field.unwrap_or_default()
-                    ))];
-                    self.notes.sites.note_said(
-                        e.span,
-                        Reason::FieldUnset,
-                        said,
-                    );
-                }
+                let field = self.notes.unset.get(&at).cloned();
+                let said = vec![Part::Word(format!(
+                    "конец: {}",
+                    field.unwrap_or_default()
+                ))];
+                self.notes.sites.note_said(e.span, Reason::FieldUnset, said);
             }
             ExprKind::Binary { op, .. } => {
-                let at = (e.span.file, e.span.start, e.span.end);
-                let ty = self.typed.get(&at);
+                let ty = self.typed.get(e.id);
                 for reason in arithmetic_reasons(*op, ty) {
                     self.notes.sites.note(e.span, *reason);
                 }
@@ -1267,18 +1238,6 @@ impl<'a> Checker<'a> {
                         Reason::ContractUnmet,
                         said,
                     );
-                    let ExprKind::Call { args, .. } = &e.kind else {
-                        unreachable!("matched a call");
-                    };
-                    let params = self
-                        .functions
-                        .get(callee.as_str())
-                        .map(|s| s.params.clone())
-                        .unwrap_or_default();
-                    for (a, t) in args.iter().zip(params) {
-                        let at = (a.span.file, a.span.start, a.span.start);
-                        self.typed.insert(at, t);
-                    }
                 }
                 self.notes
                     .sites
@@ -1389,8 +1348,7 @@ impl<'a> Checker<'a> {
         shown: Span,
     ) {
         let may = |self_: &Self, e: &Expr| {
-            let at = (e.span.file, e.span.start, e.span.end);
-            self_.typed.get(&at).is_some_and(|ty| {
+            self_.typed.get(e.id).is_some_and(|ty| {
                 key_may_overflow(ty, &self_.types)
             })
         };
@@ -1405,7 +1363,7 @@ impl<'a> Checker<'a> {
                     );
                 }
             }
-            Pattern::Range { start, end, span } => {
+            Pattern::Range { start, end, span, .. } => {
                 if may(self, start)
                     || end.as_deref().is_some_and(|e| may(self, e))
                 {
@@ -1437,7 +1395,7 @@ impl<'a> Checker<'a> {
     /// The only implicit coercion is wrapping a value into `~T` by exactly one
     /// layer: `T` fits `~T` and `~T` fits `~(~T)`, while `T` does not fit `~(~T)`.
     /// Accepted injections are recorded in `notes.injections`.
-    pub(crate) fn accepts(&mut self, actual: &Ty, expected: &Ty, at: Span) -> bool {
+    pub(crate) fn accepts(&mut self, actual: &Ty, expected: &Ty, id: NodeId) -> bool {
         fn fits(actual: &Ty, expected: &Ty) -> bool {
             match (actual, expected) {
                 (Ty::Fn(got), Ty::Fn(want)) => want.accepts(got),
@@ -1454,9 +1412,7 @@ impl<'a> Checker<'a> {
         if !fits(actual, inner) {
             return false;
         }
-        self.notes
-            .injections
-            .insert((at.file, at.start, at.end), expected.clone());
+        self.notes.injections.insert(id, expected.clone());
         true
     }
 
@@ -1464,8 +1420,8 @@ impl<'a> Checker<'a> {
     ///
     /// Passing `~T` where `T` is expected reports an unhandled optional rather
     /// than a plain type mismatch. Returns `true` when no further error is needed.
-    pub(crate) fn takes(&mut self, actual: &Ty, expected: &Ty, at: Span) -> bool {
-        self.takes_declared(actual, expected, at, None)
+    pub(crate) fn takes(&mut self, actual: &Ty, expected: &Ty, id: NodeId, at: Span) -> bool {
+        self.takes_declared(actual, expected, id, at, None)
     }
 
     /// Checks whether a string literal without interpolations can directly satisfy
@@ -1477,10 +1433,7 @@ impl<'a> Checker<'a> {
         if !(plain && view && *got == Ty::Str) {
             return false;
         }
-        self.typed.insert(
-            (e.span.file, e.span.start, e.span.end),
-            want.clone(),
-        );
+        self.typed.insert(e.id, want.clone());
         true
     }
 
@@ -1490,10 +1443,11 @@ impl<'a> Checker<'a> {
         &mut self,
         actual: &Ty,
         expected: &Ty,
+        id: NodeId,
         at: Span,
         declared: Option<&TypeExpr>,
     ) -> bool {
-        if self.accepts(actual, expected, at) {
+        if self.accepts(actual, expected, id) {
             return true;
         }
         if layers_apart(actual, expected) > 1 {
@@ -1789,8 +1743,7 @@ impl<'a> Checker<'a> {
                         let change = name == "mut_ref";
                         let t = self.make_ref(base, change, at);
                         if let Some(t) = &t {
-                            let key = (at.file, at.start, at.end);
-                            self.typed.insert(key, t.clone());
+                            self.typed.insert(l.value.id, t.clone());
                         }
                         Some(t)
                     }
@@ -1804,6 +1757,7 @@ impl<'a> Checker<'a> {
                     if !self.takes_declared(
                         &actual,
                         &declared,
+                        l.value.id,
                         l.value.span,
                         Some(&l.ty),
                     ) {
@@ -1835,9 +1789,7 @@ impl<'a> Checker<'a> {
                         self.sink.push(said);
                     }
                 }
-                let at = l.name_span;
-                let key = (at.file, at.start, at.end);
-                self.typed.insert(key, declared.clone());
+                self.typed.insert(l.id, declared.clone());
                 self.declare(l, declared);
             }
             Stmt::Expr(e) => {
@@ -2153,7 +2105,10 @@ impl<'a> Checker<'a> {
         let Some(ty) = ty else {
             return;
         };
-        if !matches!(ty, Ty::Optional(_)) {
+        let resets_optional = matches!(ty, Ty::Optional(_))
+            || (path.is_empty()
+                && matches!(&ty, Ty::MutRef(inner) if matches!(inner.as_ref(), Ty::Optional(_))));
+        if !resets_optional {
             if !path.is_empty() {
                 self.sink.push(
                     Diagnostic::error(
@@ -2181,20 +2136,27 @@ impl<'a> Checker<'a> {
                 return;
             }
         }
-        self.notes.resets.insert((e.span.file, e.span.start, e.span.end));
+        self.notes.resets.insert(e.id, ());
         let write = AssignStmt {
+            id: NodeId::DUMMY,
+            root_id: if path.is_empty() { e.id } else { NodeId::DUMMY },
             name,
             name_span,
             deref: None,
             path,
             op: None,
             ends: Vec::new(),
-            value: Expr {
-                kind: ExprKind::Empty,
-                span: e.span,
-            },
+            value: Expr::new(ExprKind::Empty, e.span),
         };
         self.assignment(&write);
+        self.notes.sites.note_said(
+            e.span,
+            Reason::LetGo,
+            vec![
+                Part::Word("отпущено: ".to_string()),
+                Part::Source(e.span.file, e.span.start, e.span.end),
+            ],
+        );
     }
 
     pub(crate) fn deref_assignment(&mut self, a: &AssignStmt, ptr: &Expr) {
@@ -2260,6 +2222,7 @@ impl<'a> Checker<'a> {
         let Some(target) = self.walk_path(
             declared,
             &a.path,
+            a.root_id,
             a.name_span,
             root_ty,
             &a.ends,
@@ -2270,7 +2233,7 @@ impl<'a> Checker<'a> {
         if let Some(op) = a.op {
             self.compound_value(a, op, &target);
         } else if let Some(actual) = self.expr(&a.value, Some(&target)) {
-            if !self.takes(&actual, &target, a.value.span) {
+            if !self.takes(&actual, &target, a.value.id, a.value.span) {
                 self.sink.push(
                     Diagnostic::error(
                         codes::E4001,
@@ -2321,7 +2284,7 @@ impl<'a> Checker<'a> {
         ) else {
             return;
         };
-        self.typed.insert((at.file, at.start, at.end), result.clone());
+        self.typed.insert(a.id, result.clone());
         for reason in arithmetic_reasons(op, Some(target)) {
             self.notes.sites.note(at, *reason);
         }
@@ -2330,7 +2293,7 @@ impl<'a> Checker<'a> {
         {
             self.panics.push(at);
         }
-        if !self.takes(&result, target, at) {
+        if !self.takes(&result, target, a.id, at) {
             self.sink.push(
                 Diagnostic::error(
                     codes::E4001,
@@ -2533,6 +2496,7 @@ impl<'a> Checker<'a> {
         let Some(target) = self.walk_path(
             declared,
             &a.path,
+            a.root_id,
             a.name_span,
             root_ty,
             &a.ends,
@@ -2542,7 +2506,7 @@ impl<'a> Checker<'a> {
         if let Some(op) = a.op {
             self.compound_value(a, op, &target);
         } else if let Some(actual) = self.expr(&a.value, Some(&target)) {
-            if !self.takes(&actual, &target, a.value.span) {
+            if !self.takes(&actual, &target, a.value.id, a.value.span) {
                 self.sink.push(
                     Diagnostic::error(
                         codes::E4001,
@@ -2651,9 +2615,7 @@ impl<'a> Checker<'a> {
         }
         self.scopes.push(HashMap::new());
         if let Some(ty) = item {
-            let at = f.name_span;
-            let key = (at.file, at.start, at.end);
-            self.typed.insert(key, ty.clone());
+            self.typed.insert(f.id, ty.clone());
             self.scopes.last_mut().expect("scope exists").insert(
                 f.name.clone(),
                 Binding {

@@ -203,6 +203,7 @@ impl<'a> Checker<'a> {
     /// block-scoped element binding. Returns `~T`, `bool`, or `int` respectively.
     pub(crate) fn search_call(
         &mut self,
+        expr_id: NodeId,
         base: &Expr,
         op: SearchOp,
         at: Span,
@@ -264,10 +265,7 @@ impl<'a> Checker<'a> {
                     let r =
                         self.range_value(start, end.as_deref(), None, arg.span);
                     if let Some(Ty::Range(w)) = r {
-                        self.typed.insert(
-                            (arg.span.file, arg.span.start, arg.span.end),
-                            Ty::Range(w),
-                        );
+                        self.typed.insert(arg.id, Ty::Range(w));
                         self.same_type(
                             &Some((**item).clone()),
                             &Some(Ty::Int(w)),
@@ -304,31 +302,12 @@ impl<'a> Checker<'a> {
                                 );
                             let takes_val = ok_sig && params[0] == **item;
                             if takes_ref || (takes_val && !needs_ref) {
-                                let arg_key = (
-                                    arg.span.file,
-                                    arg.span.start,
-                                    arg.span.end,
-                                );
                                 self.typed
-                                    .insert(arg_key, (**item).clone());
-                                if takes_ref {
-                                    let ref_key = (
-                                        arg.span.file,
-                                        arg.span.end,
-                                        arg.span.end,
-                                    );
-                                    self.typed.insert(
-                                        ref_key,
-                                        Ty::Ref(item.clone()),
-                                    );
-                                }
-                                self.typed.insert(
-                                    (at.file, at.start, at.end),
-                                    Ty::Bool,
-                                );
+                                    .insert(arg.id, (**item).clone());
+                                self.typed.insert(expr_id, Ty::Bool);
                                 self.notes
                                     .predicates
-                                    .insert(arg_key, takes_ref);
+                                    .insert(arg.id, takes_ref);
                                 self.notes.sites.note(
                                     at,
                                     Reason::StackLimitExceeded,
@@ -406,7 +385,7 @@ impl<'a> Checker<'a> {
                         );
                     }
                     if let Some(actual) = t
-                        && !self.takes(&actual, item, arg.span)
+                        && !self.takes(&actual, item, arg.id, arg.span)
                     {
                         self.sink.push(
                             Diagnostic::error(
@@ -429,8 +408,7 @@ impl<'a> Checker<'a> {
                 }
             }
             SearchHead::Pattern { pattern, span } => {
-                let key = (span.file, span.start, span.end);
-                self.typed.insert(key, (**item).clone());
+                self.typed.insert(expr_id, (**item).clone());
                 self.check_pattern(pattern, Some(item), None, false);
                 self.note_pattern_sites(pattern, *span, whole);
             }
@@ -439,12 +417,7 @@ impl<'a> Checker<'a> {
                 pattern_span,
                 cond,
             } => {
-                let key = (
-                    pattern_span.file,
-                    pattern_span.start,
-                    pattern_span.end,
-                );
-                self.typed.insert(key, (**item).clone());
+                self.typed.insert(expr_id, (**item).clone());
                 let bound = self.check_pattern(
                     pattern,
                     Some(item),
@@ -494,19 +467,20 @@ impl<'a> Checker<'a> {
         params: &[Ty],
         want: &Ty,
     ) -> Option<()> {
-        self.next_frame = Some(Ok(block.body.span));
+        self.next_frame = Some(Ok((block.body.id, block.body.span)));
         let t = self.step_block(block, params, Some(want))?;
         let tail = match block.body.statements.last() {
             Some(Stmt::Expr(e)) if block.body.tail => Some(e),
             _ => None,
         };
         let at = tail.map_or(block.body.span, |e| e.span);
+        let id = tail.map_or(block.body.id, |e| e.id);
         if let Some(e) = tail
             && self.static_view(e, &t, want)
         {
             return Some(());
         }
-        if !self.takes(&t, want, at) {
+        if !self.takes(&t, want, id, at) {
             self.sink.push(
                 Diagnostic::error(
                     codes::E4001,
@@ -546,12 +520,8 @@ impl<'a> Checker<'a> {
     /// Reports an error if no emptiness frame is active.
     pub(crate) fn reason_shown(&mut self, at: Span) {
         match self.frames.last() {
-            Some(Ok(frame)) => {
-                let frame = *frame;
-                self.typed.insert((at.file, at.start, at.end), Ty::Cause);
-                self.typed
-                    .insert((frame.file, frame.start, frame.start), Ty::Cause);
-                self.notes.shown.insert((frame.file, frame.start, frame.end));
+            Some(Ok((frame_id, _))) => {
+                self.notes.shown.insert(*frame_id, ());
             }
             inner => {
                 let label = match inner {
@@ -582,9 +552,10 @@ impl<'a> Checker<'a> {
         expected: Option<&Ty>,
     ) -> Option<Ty> {
         let mut seen: Vec<String> = Vec::new();
-        for ((name, at), ty) in block.params.iter().zip(params) {
-            let key = (at.file, at.start, at.end);
-            self.typed.insert(key, ty.clone());
+        for (idx, ((name, at), ty)) in block.params.iter().zip(params).enumerate() {
+            if let Some(&pid) = block.param_ids.get(idx) {
+                self.typed.insert(pid, ty.clone());
+            }
             if seen.contains(name) {
                 self.sink.push(
                     Diagnostic::error(
@@ -649,10 +620,7 @@ impl<'a> Checker<'a> {
             Ty::Optional(_) => owner,
             plain => {
                 let wrapped = Ty::Optional(Box::new(plain));
-                self.notes.injections.insert(
-                    (base.span.file, base.span.start, base.span.end),
-                    wrapped.clone(),
-                );
+                self.notes.injections.insert(base.id, wrapped.clone());
                 wrapped
             }
         }

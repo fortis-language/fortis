@@ -10,7 +10,7 @@ use fortis_tree::{
     pattern_span, Anonymous, ArenaExpr, AssignStmt, BinOp, Block,
     ChainOp, Expr, ExprKind, FieldPattern, ForStmt, Function,
     GenericParam, GenericParamKind, IfStmt, InlineBlock, LetStmt,
-    Make, MatchExpr, Numeric, Param, Pattern, Program, Resolution,
+    Make, MatchExpr, NodeId, NodeTable, Numeric, Param, Pattern, Program, Resolution,
     ReturnStmt, SearchHead, SearchOp, Step, Stmt, StrPart, TestKind,
     TypeDecl, TypeKind, UnOp, Vis, WhileStmt,
 };

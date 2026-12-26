@@ -1,5 +1,37 @@
 # Changelog
 
+## 2026/12/26 — 0.1.19
+
+- feat: `fortis-tree` / `fortis-parser` / `fortis`: assign dense
+  `NodeId(u32)` values during parsing and densify them with
+  `reassign_ids` after module linking (`link.rs`). Store node data in
+  `NodeTable<T>(Vec<Option<T>>)` and ignore IDs in semantic `PartialEq`.
+- refactor: `fortis-check` replaces span-keyed
+  `HashMap<(u32, u32, u32), ...>` entries in `CheckArtifact` and `Notes`
+  with dense O(1) `NodeTable<T>` lookups for `types`, `injections`,
+  `instances`, `nested`, `undo_old`, `resets`, `peels`, `shown`,
+  `lazy_stops`, `predicates`, and `variant_fields`. Remove the six
+  metadata copies from `Notes` to `Resolution` and their span maps.
+  Reuse the existing resolution in `cost.rs` and `static_arena.rs`,
+  remove the `typed.clone()` in cost analysis, and replace zero-length
+  `edge()` undo spans with explicit `undo_old: NodeTable<Ty>` entries.
+- refactor: `fortis-graph` emits the exact `Op::WrapMaybe` operations
+  in typed MIR lowering. `fortis-interp` removes `compute_store_wraps`,
+  `store_opt_depths`, `return_wraps`, and `span_key` from the VM.
+- refactor: `fortis` / `fortis-interp`: replace full `CheckArtifact`
+  clones (`copy_checked` in both backends and `cond_checked`) with lazy
+  `substituted(..., bound)` and `condition_bound` in `bodies.rs` and
+  `vm/lower.rs`.
+- fix: preserve `root_id` when lowering `r~;` through `MutRef<~T>` so
+  optional resets work in both MIR-VM and LLVM.
+- fix: restore `E8003` private-field checks in `arena` and `match`
+  expressions, closures, and chains by looking up `root_id` directly.
+- fix: use the active `condition_bound` for `graph.stepped` types and
+  remove the redundant second substitution in `fn_sig_of`.
+- fix: restore `static_arena::check` in `formal/diff-rust`'s
+  `verify_files` and resolve the release-build `dead_code` warning
+  for `Builder::strict_verify`.
+
 ## 2026/12/26 — 0.1.18
 
 - refactor: `fortis-check` splits the monolithic `lib.rs` into domain
@@ -296,8 +328,7 @@
   type declarations and `(E)`), `has_capability`/`caps_of`/`check_bound`,
   `Span`/`MutSpan` equality by offset and length, flat `copyable`,
   recursion guards, specialization re-checks including `f.requires`, and
-  lazy `cond_checked`/`condition_calls` tracking in `fortis-graph` for
-  nested `requires`.
+  specialization of nested `requires` conditions.
 - feat: generic `std::math::{min, max, clamp}<T: ordered>` (`clamp ->
   ~T` with `requires(low <= high)`), delegating scalar wrappers while
   keeping dedicated `min_f64`/`max_f64`/`clamp_f64`.

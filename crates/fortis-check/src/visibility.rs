@@ -1,8 +1,6 @@
 use super::*;
 use fortis_tree::{BindingKind, walk};
 
-type Types = HashMap<(u32, u32, u32), Ty>;
-
 struct Visibility<'a> {
     names: HashMap<&'a str, Vec<(Span, Vis)>>,
     data: HashMap<&'a str, &'a TypeDecl>,
@@ -10,6 +8,8 @@ struct Visibility<'a> {
     program: &'a Program,
     resolution: &'a Resolution,
     typed: &'a Types,
+    enums: &'a HashMap<String, Vec<String>>,
+    types: &'a HashMap<String, TypeInfo>,
 }
 
 fn declarations(
@@ -44,6 +44,8 @@ pub(super) fn check(
     program: &Program,
     resolution: &Resolution,
     typed: &Types,
+    enums: &HashMap<String, Vec<String>>,
+    types: &HashMap<String, TypeInfo>,
     sink: &mut Sink,
 ) {
     let mut names: HashMap<_, Vec<_>> = HashMap::new();
@@ -87,6 +89,8 @@ pub(super) fn check(
             program,
             resolution,
             typed,
+            enums,
+            types,
         };
     signatures(program, |name, vis, generics, positions| {
         pass.signature(name, vis, generics, positions, sink);
@@ -147,12 +151,16 @@ impl Visibility<'_> {
         }
     }
 
-    fn typed_at(&self, at: Span) -> Option<&Ty> {
-        self.typed.get(&(at.file, at.start, at.end))
+    fn typed_at(&self, id: NodeId) -> Option<&Ty> {
+        self.typed.get(id)
     }
 
-    fn owner(&self, at: Span) -> Option<&TypeDecl> {
-        let mut ty = self.typed_at(at)?;
+    fn owner(&self, id: NodeId) -> Option<&TypeDecl> {
+        let ty = self.typed_at(id)?;
+        self.decl_of(ty)
+    }
+
+    fn decl_of(&self, mut ty: &Ty) -> Option<&TypeDecl> {
         while let Ty::Optional(inner)
         | Ty::Ptr(inner)
         | Ty::MutPtr(inner) = ty
@@ -164,6 +172,30 @@ impl Visibility<'_> {
             _ => return None,
         };
         self.data.get(name.as_str()).copied()
+    }
+
+    fn field_ty_of(&self, owner: &Ty, field: &str) -> Option<Ty> {
+        let d = self.decl_of(owner)?;
+        let f = d.fields.iter().find(|f| f.name == field)?;
+        let gnames: Vec<String> = d.generics.iter().map(|(g, _)| g.clone()).collect();
+        let mut ty = resolve_in(&f.ty, self.enums, self.types, &gnames, &[])?;
+        if let Ty::Data(_, args) = owner.behind() {
+            let bound: HashMap<String, Ty> = d
+                .generics
+                .iter()
+                .map(|(g, _)| g.clone())
+                .zip(args.iter().cloned())
+                .collect();
+            ty = substituted(&ty, &bound);
+        }
+        Some(ty)
+    }
+
+    fn assign_root_ty(&self, a: &fortis_tree::AssignStmt) -> Option<Ty> {
+        if let Some(ptr) = &a.deref {
+            return self.typed_at(ptr.id).cloned();
+        }
+        self.typed_at(a.root_id).cloned()
     }
 
     fn member(
@@ -239,7 +271,7 @@ impl Visibility<'_> {
             } => {
                 if *path {
                     self.enum_base(base, sink);
-                } else if let Some(d) = self.owner(base.span) {
+                } else if let Some(d) = self.owner(base.id) {
                     self.member(d, name, *name_span, false, sink);
                 }
             }
@@ -248,7 +280,7 @@ impl Visibility<'_> {
                 name,
                 name_span,
             } => {
-                if let Some(d) = self.owner(base.span) {
+                if let Some(d) = self.owner(base.id) {
                     self.member(d, name, *name_span, false, sink);
                 }
             }
@@ -258,7 +290,7 @@ impl Visibility<'_> {
                 name_span,
                 ..
             } => {
-                if let Some(d) = self.owner(base.span) {
+                if let Some(d) = self.owner(base.id) {
                     self.member(d, name, *name_span, true, sink);
                 }
             }
@@ -414,22 +446,25 @@ impl Visibility<'_> {
                     {
                         self.ask(&a.name, a.name_span, sink);
                     }
-                    let root = a
-                        .deref
-                        .as_ref()
-                        .map_or(a.name_span, |ptr| ptr.span);
-                    let mut receiver = root;
-                    for (i, step) in a.path.iter().enumerate() {
-                        if let Step::Field(name, at) = step
-                            && let Some(d) = self.owner(receiver)
-                        {
-                            self.member(d, name, *at, false, sink);
+                    let mut cur = self.assign_root_ty(a);
+                    for step in &a.path {
+                        match step {
+                            Step::Field(name, at) => {
+                                if let Some(ty) = cur.as_ref()
+                                    && let Some(d) = self.decl_of(ty)
+                                {
+                                    self.member(d, name, *at, false, sink);
+                                }
+                                cur = cur.as_ref().and_then(|ty| self.field_ty_of(ty, name));
+                            }
+                            Step::Index(_) => {
+                                cur = match cur {
+                                    Some(Ty::List(t)) => Some(*t),
+                                    Some(Ty::Map(_, v)) => Some(*v),
+                                    _ => None,
+                                };
+                            }
                         }
-                        receiver = root.to(a
-                            .ends
-                            .get(i)
-                            .copied()
-                            .unwrap_or_else(|| step.span()));
                     }
                 }
                 _ => {}

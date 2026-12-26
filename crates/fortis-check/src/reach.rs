@@ -333,6 +333,7 @@ pub(crate) fn graph(
         .flat_map(|d| d.fields.iter())
         .filter_map(|f| f.default.clone())
         .map(|e| Block {
+            id: NodeId::DUMMY,
             span: e.span,
             statements: vec![Stmt::Expr(e)],
             tail: false,
@@ -349,7 +350,7 @@ pub(crate) fn graph(
             if let ExprKind::Fn(f) = &e.kind {
                 for c in &f.captures {
                     if c.copy
-                        && let Some(ty) = cost.ty_at(c.name_span)
+                        && let Some(ty) = cost.ty_id(c.id)
                     {
                         receivers.insert(
                             (c.span.file, c.span.start, c.span.end),
@@ -1100,6 +1101,7 @@ pub(crate) fn check_conditions(
             conditions.push((
                 "`requires`",
                 Block {
+                    id: NodeId::DUMMY,
                     span: c.span,
                     statements: vec![Stmt::Expr(c.clone())],
                     tail: true,

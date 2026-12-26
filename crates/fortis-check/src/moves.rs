@@ -15,7 +15,7 @@ use crate::{
 };
 use fortis_diagnostics::{codes, Diagnostic, Sink, Span};
 use fortis_tree::{
-    BindingId, Block, ChainOp, Expr, ExprKind, LetStmt,
+    BindingId, Block, ChainOp, Expr, ExprKind, LetStmt, NodeId, NodeTable,
     Pattern, Program, Resolution, SearchHead, SearchOp, Step, Stmt, StrPart,
     TypeKind, UnOp,
 };
@@ -31,8 +31,10 @@ enum Hand {
 }
 /// Context for move checking: expression types, name resolutions, and type info.
 struct GiveCheck<'a> {
-    typed: &'a HashMap<(u32, u32, u32), Ty>,
+    typed: &'a crate::Types,
+    span_typed: HashMap<(u32, u32, u32), Ty>,
     resolution: &'a Resolution,
+    resets: &'a NodeTable<()>,
     types: &'a HashMap<String, TypeInfo>,
     payloads: &'a HashMap<String, Vec<(String, Ty)>>,
     /// Already-reported spans so the second loop pass or repeated moves do not emit duplicates.
@@ -72,15 +74,20 @@ type Given = HashMap<BindingId, Vec<Moved>>;
 
 pub(crate) fn check_given(
     program: &Program,
-    typed: &HashMap<(u32, u32, u32), Ty>,
+    typed: &crate::Types,
     resolution: &Resolution,
+    variant_fields: &NodeTable<Vec<String>>,
+    resets: &NodeTable<()>,
     types: &HashMap<String, TypeInfo>,
     payloads: &HashMap<String, Vec<(String, Ty)>>,
     sink: &mut Sink,
 ) {
+    let span_typed = crate::types_by_span(program, typed);
     let mut m = GiveCheck {
         typed,
+        span_typed,
         resolution,
+        resets,
         types,
         payloads,
         said: HashSet::new(),
@@ -116,7 +123,7 @@ pub(crate) fn check_given(
     }
     for (body, cell) in bodies {
         m.cell = cell;
-        m.loans = loans_in(body, resolution, typed);
+        m.loans = loans_in(body, resolution, variant_fields, typed);
         m.call_loans.clear();
         let mut given = Given::new();
         m.block(body, &mut given, sink);
@@ -125,7 +132,7 @@ pub(crate) fn check_given(
 
 impl GiveCheck<'_> {
     fn ty(&self, e: &Expr) -> Option<&Ty> {
-        self.typed.get(&(e.span.file, e.span.start, e.span.end))
+        self.typed.get(e.id)
     }
 
     /// Reports whether values of `ty` move as a whole rather than copying on read.
@@ -194,19 +201,18 @@ impl GiveCheck<'_> {
                     given.remove(&id);
                 }
             }
-            Stmt::Discard(e) if self.resolution.is_reset(e.span) => {
+            Stmt::Discard(e) if self.resets.contains(e.id) => {
                 if let Some((name, name_span, path)) = fortis_tree::as_place(e) {
                     let write = Stmt::Assign(fortis_tree::AssignStmt {
+                        id: NodeId::DUMMY,
+                        root_id: NodeId::DUMMY,
                         name,
                         name_span,
                         deref: None,
                         path,
                         op: None,
                         ends: Vec::new(),
-                        value: Expr {
-                            kind: ExprKind::Empty,
-                            span: e.span,
-                        },
+                        value: Expr::with_id(e.id, ExprKind::Empty, e.span),
                     });
                     self.statement(&write, given, sink);
                 }
@@ -885,6 +891,7 @@ impl GiveCheck<'_> {
                         }
                     }
                     let empty = Block {
+                        id: NodeId::DUMMY,
                         statements: Vec::new(),
                         span: cond.span,
                         tail: false,
@@ -1037,10 +1044,8 @@ impl GiveCheck<'_> {
                 let saved = self.in_capture_list;
                 self.in_capture_list = true;
                 for c in &f.captures {
-                    let name = Expr {
-                        kind: ExprKind::Name(c.name.clone()),
-                        span: c.name_span,
-                    };
+                    let name =
+                        Expr::with_id(c.id, ExprKind::Name(c.name.clone()), c.name_span);
                     let how = if c.copy { Hand::Read } else { Hand::Give };
                     self.expr(&name, how, given, sink);
                 }
@@ -1076,22 +1081,22 @@ impl GiveCheck<'_> {
         };
         let ty = [gone, at]
             .into_iter()
-            .find_map(|s| self.typed.get(&(s.file, s.start, s.end)))
+            .find_map(|s| self.span_typed.get(&(s.file, s.start, s.end)))
             .map_or_else(|| "T".to_string(), Ty::name);
         let walk = (gone.file, gone.start, gone.end);
         let is_ptr = [gone, at]
             .into_iter()
-            .find_map(|s| self.typed.get(&(s.file, s.start, s.end)))
+            .find_map(|s| self.span_typed.get(&(s.file, s.start, s.end)))
             .is_some_and(|t| matches!(t, Ty::Ptr(_) | Ty::MutPtr(_)));
         let function = [gone, at]
             .into_iter()
-            .find_map(|s| self.typed.get(&(s.file, s.start, s.end)))
+            .find_map(|s| self.span_typed.get(&(s.file, s.start, s.end)))
             .is_some_and(|t| {
                 matches!(t, Ty::Fn(sig) if !sig.has("no_capture"))
             });
         let cell_owner = [gone, at]
             .into_iter()
-            .find_map(|s| self.typed.get(&(s.file, s.start, s.end)))
+            .find_map(|s| self.span_typed.get(&(s.file, s.start, s.end)))
             .and_then(|mut t| {
                 let mut optional = false;
                 loop {
@@ -1181,7 +1186,7 @@ impl GiveCheck<'_> {
             return;
         }
         let function = self
-            .typed
+            .span_typed
             .get(&(at.file, at.start, at.end))
             .is_some_and(|t| {
                 matches!(t, Ty::Fn(sig) if !sig.has("no_capture"))
@@ -1229,7 +1234,7 @@ impl GiveCheck<'_> {
         if !self.said.insert((at.file, at.start, at.end)) {
             return;
         }
-        let typed = self.typed.get(&(at.file, at.start, at.end));
+        let typed = self.span_typed.get(&(at.file, at.start, at.end));
         let behind = matches!(typed, Some(Ty::Ref(_) | Ty::MutRef(_)));
         let ty = typed.map_or_else(
             || "T".to_string(),
@@ -1371,7 +1376,7 @@ impl GiveCheck<'_> {
     /// Reports whether the expression at `at` holds a `Cell<C>` owner (single owner, non-copyable).
     fn holds_cell(&self, at: Span) -> bool {
         let key = (at.file, at.start, at.end);
-        self.typed.get(&key).is_some_and(|t| {
+        self.span_typed.get(&key).is_some_and(|t| {
             reaches(t, self.types, self.payloads, &|x| {
                 matches!(x, Ty::Cell(_))
             })
@@ -1381,7 +1386,7 @@ impl GiveCheck<'_> {
     /// Reports whether `.copy()` is rejected at `at` due to owned storage or a self-holding type.
     fn copy_refused(&self, at: Span) -> bool {
         let key = (at.file, at.start, at.end);
-        let Some(t) = self.typed.get(&key) else {
+        let Some(t) = self.span_typed.get(&key) else {
             return false;
         };
         let t = match t.behind() {
@@ -1420,7 +1425,7 @@ impl GiveCheck<'_> {
     /// Reports whether `at` holds a generic type parameter `T` (which exposes no methods or `.copy()`).
     fn holds_var(&self, at: Span) -> bool {
         let key = (at.file, at.start, at.end);
-        self.typed.get(&key).is_some_and(|t| {
+        self.span_typed.get(&key).is_some_and(|t| {
             reaches(t, self.types, self.payloads, &|x| {
                 matches!(x, Ty::Var(_))
             })
@@ -1430,7 +1435,7 @@ impl GiveCheck<'_> {
     /// Reports whether `at` holds an object (non-copyable; diagnostics suggest a reference instead).
     fn holds_object(&self, at: Span) -> bool {
         let key = (at.file, at.start, at.end);
-        self.typed.get(&key).is_some_and(|t| {
+        self.span_typed.get(&key).is_some_and(|t| {
             reaches(t, self.types, self.payloads, &|x| {
                 matches!(x, Ty::Data(n, _) if self.types.get(n)
                     .is_some_and(|i| i.kind == TypeKind::Entity))
@@ -1817,12 +1822,13 @@ fn pattern_loans<'a>(
     root: BindingId,
     path: &mut Vec<PathStep>,
     resolution: &Resolution,
+    variant_fields: &NodeTable<Vec<String>>,
     typed: &crate::Types,
     starts: &mut Vec<LoanStart<'a>>,
 ) {
     match pattern {
-        Pattern::Bind { name, span } => {
-            let ty = typed.get(&(span.file, span.start, span.end));
+        Pattern::Bind { id, name, span } => {
+            let ty = typed.get(*id);
             if matches!(ty, Some(Ty::Ref(_) | Ty::MutRef(_)))
                 && let Some(by) = resolution.declared_at(*span, name)
             {
@@ -1839,17 +1845,17 @@ fn pattern_loans<'a>(
             for field in fields {
                 path.push(PathStep::Field(field.name.clone()));
                 pattern_loans(
-                    &field.pattern, root, path, resolution, typed, starts,
+                    &field.pattern, root, path, resolution, variant_fields, typed, starts,
                 );
                 path.pop();
             }
         }
-        Pattern::VariantWith { variant_span, args, .. } => {
-            if let Some(fields) = resolution.variant_fields(*variant_span) {
+        Pattern::VariantWith { id, args, .. } => {
+            if let Some(fields) = variant_fields.get(*id) {
                 for (field, arg) in fields.iter().zip(args) {
                     path.push(PathStep::Field(field.clone()));
                     pattern_loans(
-                        arg, root, path, resolution, typed, starts,
+                        arg, root, path, resolution, variant_fields, typed, starts,
                     );
                     path.pop();
                 }
@@ -1866,7 +1872,8 @@ fn pattern_loans<'a>(
 fn loans_in(
     body: &Block,
     resolution: &Resolution,
-    typed: &HashMap<(u32, u32, u32), Ty>,
+    variant_fields: &NodeTable<Vec<String>>,
+    typed: &crate::Types,
 ) -> Vec<Loan> {
     let mut lets = Vec::new();
     let mut loops = Vec::new();
@@ -1881,9 +1888,9 @@ fn loans_in(
     );
     let mut starts: Vec<_> = lets.into_iter().map(LoanStart::Let).collect();
     let mut over: Vec<(Span, u32)> = Vec::new();
-    let is_borrow_ty = |span: Span| {
+    let is_borrow_ty = |id: NodeId| {
         matches!(
-            typed.get(&(span.file, span.start, span.end)),
+            typed.get(id),
             Some(
                 Ty::Ref(_)
                     | Ty::MutRef(_)
@@ -1909,10 +1916,9 @@ fn loans_in(
             ExprKind::Match(m) => {
                 over.push((m.scrutinee.span, e.span.end));
                 let place = &m.scrutinee;
-                let s = place.span;
                 if is_place(place)
                     && matches!(
-                        typed.get(&(s.file, s.start, s.end)),
+                        typed.get(place.id),
                         Some(Ty::Ref(_) | Ty::MutRef(_))
                     )
                 {
@@ -1923,7 +1929,7 @@ fn loans_in(
                         for arm in &m.arms {
                             pattern_loans(
                                 &arm.pattern, root, &mut path,
-                                resolution, typed, &mut starts,
+                                resolution, variant_fields, typed, &mut starts,
                             );
                         }
                     }
@@ -1947,7 +1953,7 @@ fn loans_in(
                 }
                 for a in args {
                     if matches!(a.kind, ExprKind::Name(_))
-                        || is_borrow_ty(a.span)
+                        || is_borrow_ty(a.id)
                     {
                         over.push((a.span, e.span.end));
                     }
@@ -1956,7 +1962,7 @@ fn loans_in(
             ExprKind::MethodCall { base, args, .. } => {
                 for a in args.iter().chain([&**base]) {
                     if matches!(a.kind, ExprKind::Name(_))
-                        || is_borrow_ty(a.span)
+                        || is_borrow_ty(a.id)
                     {
                         over.push((a.span, e.span.end));
                     }
@@ -2037,12 +2043,7 @@ fn let_loan_sources(
     typed: &crate::Types,
     out: &[Loan],
 ) -> Vec<(BindingId, Vec<PathStep>, bool)> {
-    let val_key = (
-        l.value.span.file,
-        l.value.span.start,
-        l.value.span.end,
-    );
-    let val_ty = typed.get(&val_key);
+    let val_ty = typed.get(l.value.id);
     let mut sources: Vec<(BindingId, Vec<PathStep>, bool)> =
         Vec::new();
     match &l.value.kind {

@@ -72,19 +72,19 @@ fn lower_typed(src: &str, fn_name: &str) -> (Graph, CheckArtifact, BTreeSet<Bind
         .map(|(id, _, _)| *id)
         .collect();
     let bound = HashMap::new();
+    let nodes = fortis_check::NodesBySpan::new(&program);
     let ctx = TypedContext {
+        nodes: &nodes,
         params: &params,
         result: result_ty.as_ref(),
         checked: &checked,
         bound: &bound,
+        program: Some(&program),
     };
-    let mut_ref = |_: Span| false;
     let (graph, _) = lower_body_typed(
         "function",
         fn_name,
         &func.body,
-        &checked.resolution,
-        &mut_ref,
         None,
         &ctx,
     )

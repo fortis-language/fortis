@@ -59,32 +59,12 @@ pub struct Resolution {
     block_scopes: BTreeMap<Site, ScopeId>,
     symbols: BTreeSet<Site>,
     functions: BTreeSet<String>,
-    /// End statements (`place~;`) that reset a mutable `~T` place to
-    /// empty (as decided by type checking); other ends release the
-    /// value.
-    resets: BTreeSet<Site>,
-    /// Number of outer optional layers peeled by a `v as T` pattern,
-    /// keyed by the pattern type's span and recorded by the checker.
-    peels: BTreeMap<Site, usize>,
     /// Function entry preconditions (parameters and `requires(...)`
     /// in order), checked at call sites.
     entries: BTreeMap<String, Entry>,
     /// Call sites whose preconditions are statically proven true and
     /// require no runtime check.
-    settled: BTreeSet<Site>,
-    /// Match arms where `{~}` exposes the absence cause, requiring
-    /// lowering to re-read the empty value.
-    shown: BTreeSet<Site>,
-    /// `.or_stop` calls with a lazy message evaluated only if the trap
-    /// fires.
-    lazy_stops: BTreeSet<Site>,
-    /// Named search predicates keyed by the function name span in
-    /// `find(pred)`: `true` if the predicate takes `Ref<T>`, `false`
-    /// if it takes a value.
-    predicates: BTreeMap<Site, bool>,
-    /// Variant field names for `Pattern::VariantWith`, keyed by the
-    /// variant name span.
-    variant_fields: BTreeMap<Site, Vec<String>>,
+    settled: BTreeSet<Span>,
     /// Local `Cell<C>` owners closed at block exit.
     pub(crate) cell_owners: BTreeSet<BindingId>,
     /// Local `~Cell<C>` owners closed at block exit when present.
@@ -113,25 +93,10 @@ impl Resolution {
     /// Returns whether the call at `call` must check entry
     /// preconditions at runtime.
     pub fn checks_entry(&self, function: &str, call: Span) -> bool {
-        self.guarded(function) && !self.settled.contains(&site(call))
-    }
-    /// Returns whether the match arm exposes the empty cause via `{~}`.
-    pub fn shows_reason(&self, arm: Span) -> bool {
-        self.shown.contains(&site(arm))
-    }
-    pub fn mark_shown(&mut self, at: (u32, u32, u32)) {
-        self.shown.insert(at);
-    }
-    /// Returns whether this `.or_stop` message is evaluated lazily on
-    /// stop, keyed by the message span.
-    pub fn is_lazy_stop(&self, at: Span) -> bool {
-        self.lazy_stops.contains(&site(at))
-    }
-    pub fn mark_lazy_stop(&mut self, at: (u32, u32, u32)) {
-        self.lazy_stops.insert(at);
+        self.guarded(function) && !self.settled.contains(&call)
     }
     /// Marks a call site whose precondition is statically proven.
-    pub fn mark_settled(&mut self, at: (u32, u32, u32)) {
+    pub fn mark_settled(&mut self, at: Span) {
         self.settled.insert(at);
     }
     pub fn use_at(&self, span: Span) -> Option<BindingId> {
@@ -173,52 +138,6 @@ impl Resolution {
     /// Returns whether the binding holds an optional `~Cell<C>` owner.
     pub fn is_optional_cell_owner(&self, id: BindingId) -> bool {
         self.optional_cell_owners.contains(&id)
-    }
-    /// Returns whether the end statement at `span` resets a place to
-    /// empty.
-    pub fn is_reset(&self, span: Span) -> bool {
-        self.resets.contains(&site(span))
-    }
-    /// Marks an end statement that resets a place to empty.
-    pub fn mark_reset(&mut self, at: (u32, u32, u32)) {
-        self.resets.insert(at);
-    }
-    /// Returns how many optional layers are peeled by the pattern type
-    /// at `span`.
-    pub fn peel_at(&self, span: Span) -> Option<usize> {
-        self.peels.get(&site(span)).copied()
-    }
-    /// Records how many optional layers are peeled by the pattern at
-    /// `at`.
-    pub fn mark_peel(&mut self, at: (u32, u32, u32), layers: usize) {
-        self.peels.insert(at, layers);
-    }
-    pub fn mark_predicate(
-        &mut self,
-        at: (u32, u32, u32),
-        takes_ref: bool,
-    ) {
-        self.predicates.insert(at, takes_ref);
-    }
-    pub fn predicate_at(&self, span: Span) -> Option<bool> {
-        self.predicates.get(&site(span)).copied()
-    }
-    pub fn predicates(&self) -> &BTreeMap<(u32, u32, u32), bool> {
-        &self.predicates
-    }
-    pub fn mark_variant_fields(
-        &mut self,
-        at: (u32, u32, u32),
-        fields: Vec<String>,
-    ) {
-        self.variant_fields.insert(at, fields);
-    }
-    pub fn variant_fields(&self, span: Span) -> Option<&[String]> {
-        self.variant_fields.get(&site(span)).map(Vec::as_slice)
-    }
-    /// Returns all reset-end spans for the interpreter.
-    pub fn resets(&self) -> &BTreeSet<(u32, u32, u32)> {
-        &self.resets
     }
     pub fn scope_contains(
         &self,

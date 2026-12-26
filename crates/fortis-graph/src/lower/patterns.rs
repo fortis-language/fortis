@@ -109,7 +109,7 @@ impl<'a> Lower<'a> {
                     });
                 }
             }
-            let shown = self.resolution.shows_reason(arm.span);
+            let shown = self.checked.shows_reason(arm.id);
             if shown {
                 let here = self.again(subject, held, "match")?;
                 let peel = match &arm.pattern {
@@ -119,7 +119,7 @@ impl<'a> Lower<'a> {
                     _ => 0,
                 };
                 let deep = self.inside_n(here, peel, subject.span);
-                self.open_reason(deep, arm.span);
+                self.open_reason(deep, arm.id, arm.span);
             }
             if let Pattern::Typed {
                 name, name_span, ..
@@ -181,8 +181,13 @@ impl<'a> Lower<'a> {
     /// Opens a reason frame when `frame` references `{~}`, parking the empty value in
     /// a non-owning synthetic binding whose span encodes the reason type. Returns
     /// whether a frame was opened.
-    pub(super) fn open_reason(&mut self, held: Reg, frame: Span) -> bool {
-        if !self.resolution.shows_reason(frame) {
+    pub(super) fn open_reason(
+        &mut self,
+        held: Reg,
+        frame_id: fortis_tree::NodeId,
+        frame: Span,
+    ) -> bool {
+        if !self.checked.shows_reason(frame_id) {
             return false;
         }
         let id = self.minted();
@@ -218,7 +223,7 @@ impl<'a> Lower<'a> {
             value: held,
             span: base.span,
         });
-        let frame = self.open_reason(held, message.span);
+        let frame = self.open_reason(held, message.id, message.span);
         let got = self.store_inside(held, binding, name, span);
         self.stepped(binding, got, Layer::Produced, whole.span);
         let has = self.has_value(held, base.span);
@@ -264,10 +269,11 @@ impl<'a> Lower<'a> {
     pub(super) fn guarded_into(
         &mut self,
         (binding, name, span): (BindingId, &str, Span),
-        at: Span,
+        call: &Expr,
         callee: &str,
         args: &[Expr],
     ) -> Result<(), Untranslated> {
+        let at = call.span;
         let entry = self
             .resolution
             .entry(callee)
@@ -300,13 +306,18 @@ impl<'a> Lower<'a> {
         let fail = self.opened();
         let after = self.opened();
         let outer = std::mem::replace(&mut self.params_at_call, map);
-        self.in_condition.push(at);
+        let local = self.active_bound().and_then(|bound| self.checked.call_bound(call.id, bound));
+        let outer_bound = local.map(|bound| self.condition_bound.replace(bound));
+        self.in_condition.push(call.id);
         for c in &entry.conditions {
             let ok = self.lowered(c);
             let ok = match ok {
                 Ok(r) => r,
                 Err(e) => {
                     self.in_condition.pop();
+                    if let Some(outer_bound) = outer_bound {
+                        self.condition_bound = outer_bound;
+                    }
                     self.params_at_call = outer;
                     return Err(e);
                 }
@@ -320,6 +331,9 @@ impl<'a> Lower<'a> {
             self.switch_to(next);
         }
         self.in_condition.pop();
+        if let Some(outer_bound) = outer_bound {
+            self.condition_bound = outer_bound;
+        }
         self.params_at_call = outer;
         let mut passed = Vec::new();
         for (id, param, quiet) in &places {
@@ -362,8 +376,7 @@ impl<'a> Lower<'a> {
     pub(super) fn layer_test(&self, pattern: &Pattern) -> Option<usize> {
         match pattern {
             Pattern::Absent(_) => Some(1),
-            Pattern::Typed { ty, .. } =>
-            self.resolution.peel_at(ty.span),
+            Pattern::Typed { id, .. } => self.checked.peel_at(*id),
             _ => None,
         }
     }
@@ -397,10 +410,10 @@ impl<'a> Lower<'a> {
                 self.seal_with(End::Goto(hit));
                 Ok(())
             }
-            Pattern::Range { start, end, span } => {
+            Pattern::Range { start, end, span, .. } => {
                 let end = end.as_deref();
-                let kept = (forks(start, self.resolution)
-                    || end.is_some_and(|e| forks(e, self.resolution)))
+                let kept = (forks(start, self.checked)
+                    || end.is_some_and(|e| forks(e, self.checked)))
                     .then(|| {
                         let id = self.minted();
                         self.lay(Instr::Store {
@@ -497,6 +510,7 @@ impl<'a> Lower<'a> {
                 Ok(())
             }
             Pattern::VariantWith {
+                id,
                 base,
                 variant,
                 variant_span,
@@ -526,8 +540,8 @@ impl<'a> Lower<'a> {
                     return Ok(());
                 }
                 let field_names = self
-                    .resolution
-                    .variant_fields(*variant_span)
+                    .checked
+                    .variant_fields(*id)
                     .ok_or(Untranslated(*variant_span))?
                     .to_vec();
                 let payload_blk = self.opened();
@@ -605,7 +619,7 @@ impl<'a> Lower<'a> {
         pattern: &Pattern,
     ) -> Result<(), Untranslated> {
         match pattern {
-            Pattern::Bind { name, span } => {
+            Pattern::Bind { name, span, .. } => {
                 let id = self
                     .resolution
                     .declared_at(*span, name)
@@ -639,14 +653,15 @@ impl<'a> Lower<'a> {
                 Ok(())
             }
             Pattern::VariantWith {
+                id,
                 variant,
                 variant_span,
                 args,
                 ..
             } => {
                 let field_names = self
-                    .resolution
-                    .variant_fields(*variant_span)
+                    .checked
+                    .variant_fields(*id)
                     .ok_or(Untranslated(*variant_span))?
                     .to_vec();
                 for (arg, fname) in

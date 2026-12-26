@@ -6,7 +6,7 @@ impl<'a> Lower<'a> {
     /// Internal forks (short-circuit operators, chained comparisons, `match`, chain
     /// steps) merge through a synthetic binding read back after the fork.
     pub(super) fn lowered(&mut self, e: &Expr) -> Result<Reg, Untranslated> {
-        if is_fork(e, self.resolution) {
+        if is_fork(e, self.checked) {
             let name = fork_name(e);
             let id = self.minted();
             self.lower_into(id, name, e.span, e)?;
@@ -95,10 +95,8 @@ impl<'a> Lower<'a> {
             ExprKind::Fn(f) => {
                 let mut captured = Vec::new();
                 for c in &f.captures {
-                    let name = Expr {
-                        kind: ExprKind::Name(c.name.clone()),
-                        span: c.name_span,
-                    };
+                    let name =
+                        Expr::new(ExprKind::Name(c.name.clone()), c.name_span);
                     let value = self.lowered(&name)?;
                     if c.copy {
                         let dest = self.fresh();
@@ -327,7 +325,7 @@ impl<'a> Lower<'a> {
         let mut waits = Vec::new();
         for (i, e) in exprs.iter().enumerate() {
             let later = exprs[i + 1..].iter()
-                .any(|x| forks(x, self.resolution));
+                .any(|x| forks(x, self.checked));
             let value = self.lowered(e)?;
             if later {
                 let id = self.minted();
@@ -394,6 +392,7 @@ impl<'a> Lower<'a> {
             value,
             layer,
             step,
+            condition_calls: self.in_condition.clone(),
         });
     }
 
@@ -423,11 +422,12 @@ impl<'a> Lower<'a> {
         e: &Expr,
     ) -> Result<(), Untranslated> {
         let reads = self.resolution.reads_within(e.span, binding);
-        if is_fork(e, self.resolution) && reads {
+        if is_fork(e, self.checked) && reads {
             let own = fork_name(e);
             let id = self.minted();
             self.lower_into(id, own, e.span, e)?;
             let got = self.read_minted(id, own, e.span);
+            let got = self.wrap_for_binding(got, binding, span);
             self.lay(Instr::Store {
                 binding,
                 name: name.to_string(),
@@ -440,14 +440,14 @@ impl<'a> Lower<'a> {
             ExprKind::MethodCall { base, name: method, args, .. }
                 if method == "or_stop"
                     && args.len() == 1
-                    && self.resolution.is_lazy_stop(args[0].span) =>
+                    && self.checked.is_lazy_stop(args[0].id) =>
             {
                 self.stop_into((binding, name, span), e, base, args)?
             }
             ExprKind::Call { callee, args, .. }
                 if self.resolution.checks_entry(callee, e.span) =>
             {
-                self.guarded_into((binding, name, span), e.span,
+                self.guarded_into((binding, name, span), e,
                 callee, args)?
             }
             ExprKind::Match(m) => {
@@ -490,18 +490,10 @@ impl<'a> Lower<'a> {
                     "held",
                     base.span,
                 );
-                if let Some(typed) = self.typed {
-                    let key = (e.span.file, e.span.start, e.span.end);
-                    if let Some(ty) = typed
-                        .checked
-                        .injections
-                        .get(&key)
-                        .or_else(|| typed.checked.types.get(&key))
-                        .map(|t| fortis_check::substituted(t, typed.bound))
-                        && !self.binding_types.contains_key(&binding)
-                    {
-                        self.set_binding_ty(binding, ty);
-                    }
+                if !self.binding_types.contains_key(&binding)
+                    && let Some(ty) = self.effective_at(e.span)
+                {
+                    self.set_binding_ty(binding, ty);
                 }
                 let inside = self.fresh();
                 self.lay(Instr::Set {
@@ -575,6 +567,7 @@ impl<'a> Lower<'a> {
             }
             _ => {
                 let value = self.lowered(e)?;
+                let value = self.wrap_for_binding(value, binding, span);
                 self.lay(Instr::Store {
                     binding,
                     name: name.to_string(),
@@ -696,6 +689,7 @@ impl<'a> Lower<'a> {
                 self.cell_frames.push(Vec::new());
                 let res = (|| {
                     let value = self.lower_arena_body(&arena.body)?;
+                    let value = self.wrap_for_binding(value, binding, span);
                     self.lay(Instr::Store {
                         binding,
                         name: name.to_string(),

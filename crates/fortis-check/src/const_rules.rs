@@ -566,9 +566,9 @@ impl<'a> ConstScan<'a> {
         });
     }
 
-    fn method_owner(&self, at: Span) -> Option<&'a TypeDecl> {
+    fn method_owner(&self, base: &Expr) -> Option<&'a TypeDecl> {
         let typed = self.typed?;
-        let mut ty = typed.get(&(at.file, at.start, at.end))?;
+        let mut ty = typed.get(base.id)?;
         while let Ty::Optional(inner)
         | Ty::Ptr(inner)
         | Ty::MutPtr(inner) = ty
@@ -647,7 +647,7 @@ impl<'a> ConstScan<'a> {
                 }
             }
             ExprKind::MethodCall { base, name, .. } => {
-                if let Some(decl) = self.method_owner(base.span) {
+                if let Some(decl) = self.method_owner(base) {
                     if let Some(method) =
                         decl.methods.iter().find(|m| &m.name == name)
                     {

@@ -2,9 +2,8 @@
 //!
 //! The graph tracks slots and the checker tracks value kinds; this module
 //! combines both answers.
-use std::collections::{BTreeSet, HashMap, HashSet};
+use std::collections::{BTreeSet, HashSet};
 
-use fortis_check::Ty;
 use fortis_diagnostics::Span;
 use crate::{BlockId, End, Graph, Instr, Op, Reg};
 use fortis_tree::{BindingId, BindingKind, Resolution};
@@ -16,7 +15,7 @@ use fortis_tree::{BindingId, BindingKind, Resolution};
 /// never own memory even when referring to an owning value.
 pub fn owning_names(
     graph: &Graph,
-    held: &HashSet<(u32, u32, u32)>,
+    held: &dyn Fn(Span) -> bool,
     params: &[BindingId],
     looking: &BTreeSet<BindingId>,
 ) -> Vec<BindingId> {
@@ -28,7 +27,7 @@ pub fn owning_names(
 /// Bindings assigned a heap-backed value, whether owning or viewing.
 fn holding_names(
     graph: &Graph,
-    held: &HashSet<(u32, u32, u32)>,
+    held: &dyn Fn(Span) -> bool,
     params: &[BindingId],
 ) -> Vec<BindingId> {
     let mut out = Vec::new();
@@ -48,7 +47,9 @@ fn holding_names(
             else {
                 continue;
             };
-            if name == "place" && graph.is_minted(*binding) {
+            if graph.is_minted(*binding)
+                && matches!(name.as_str(), "place" | "armed" | "index" | "len")
+            {
                 continue;
             }
             if matches!(op_of(graph, *value), Some(Op::Replace { .. })) {
@@ -57,7 +58,7 @@ fn holding_names(
             let Some(at) = made_at(block, *value) else {
                 continue;
             };
-            if held.contains(&key(at)) && !out.contains(binding) {
+            if held(at) && !out.contains(binding) {
                 out.push(*binding);
             }
         }
@@ -73,7 +74,7 @@ fn holding_names(
 /// The owner frees the memory; views keep the owner alive via `views_of`.
 pub fn looking_names(
     graph: &Graph,
-    held: &HashSet<(u32, u32, u32)>,
+    held: &dyn Fn(Span) -> bool,
     params: &[BindingId],
     resolution: &Resolution,
 ) -> BTreeSet<BindingId> {
@@ -142,7 +143,7 @@ pub fn looking_names(
 /// they own no memory themselves but keep their owner alive.
 pub fn ref_bindings(
     graph: &Graph,
-    types: &HashMap<(u32, u32, u32), Ty>,
+    is_ref: &dyn Fn(Span) -> bool,
 ) -> BTreeSet<BindingId> {
     let mut out = BTreeSet::new();
     for block in &graph.blocks {
@@ -156,10 +157,7 @@ pub fn ref_bindings(
             let Some(at) = made_at(block, *value) else {
                 continue;
             };
-            if matches!(
-                types.get(&key(at)),
-                Some(Ty::Ref(_) | Ty::MutRef(_))
-            ) {
+            if is_ref(at) {
                 out.insert(*binding);
             }
         }
@@ -289,7 +287,7 @@ fn taken_from(
 fn reads_give(
     graph: &Graph,
     binding: BindingId,
-    held: &HashSet<(u32, u32, u32)>,
+    held: &dyn Fn(Span) -> bool,
     looking: &BTreeSet<BindingId>,
 ) -> bool {
     let returned = returned_regs(graph);
@@ -354,7 +352,7 @@ pub fn owning_params_of(
 /// bindings never transfer ownership.
 pub fn given_reads(
     graph: &Graph,
-    held: &HashSet<(u32, u32, u32)>,
+    held: &dyn Fn(Span) -> bool,
     looking: &BTreeSet<BindingId>,
 ) -> BTreeSet<(BlockId, usize)> {
     let mut out = BTreeSet::new();
@@ -393,7 +391,7 @@ pub fn given_reads(
                 out.insert((block_id, idx));
                 continue;
             }
-            if !held.contains(&key(*span)) {
+            if !held(*span) {
                 continue;
             }
 
@@ -410,7 +408,7 @@ pub fn given_reads(
 /// read-only afterward; the branch binding remains a view until that handoff.
 fn given_step_answers(
     graph: &Graph,
-    held: &HashSet<(u32, u32, u32)>,
+    held: &dyn Fn(Span) -> bool,
     looking: &BTreeSet<BindingId>,
 ) -> BTreeSet<(BlockId, usize)> {
     let mut out = BTreeSet::new();
@@ -462,7 +460,7 @@ fn given_step_answers(
 fn step_answer_owned(
     graph: &Graph,
     binding: BindingId,
-    held: &HashSet<(u32, u32, u32)>,
+    held: &dyn Fn(Span) -> bool,
     looking: &BTreeSet<BindingId>,
     seen: &mut BTreeSet<BindingId>,
 ) -> bool {
@@ -481,7 +479,7 @@ fn step_answer_owned(
 fn source_owned(
     graph: &Graph,
     reg: Reg,
-    held: &HashSet<(u32, u32, u32)>,
+    held: &dyn Fn(Span) -> bool,
     looking: &BTreeSet<BindingId>,
     seen: &mut BTreeSet<BindingId>,
 ) -> bool {
@@ -490,7 +488,7 @@ fn source_owned(
     };
     match op {
         Op::Load { binding, .. } => {
-            if !held.contains(&key(span)) {
+            if !held(span) {
                 return false;
             }
             if looking.contains(binding) {
@@ -550,7 +548,7 @@ fn placed_op(graph: &Graph, reg: Reg) -> Option<(&Op, Span)> {
 /// cleanup skips it.
 pub fn given_parts(
     graph: &Graph,
-    held: &HashSet<(u32, u32, u32)>,
+    held: &dyn Fn(Span) -> bool,
     looking: &BTreeSet<BindingId>,
 ) -> HashSet<u32> {
     let mut out = HashSet::new();
@@ -625,7 +623,7 @@ fn flows_out(graph: &Graph, reg: Reg, to: &Taker<'_>) -> bool {
 /// Context for deciding ownership transfer: value kinds, return slots,
 /// and viewing bindings.
 struct Taker<'a> {
-    held: &'a HashSet<(u32, u32, u32)>,
+    held: &'a dyn Fn(Span) -> bool,
     returned: &'a BTreeSet<Reg>,
     looking: &'a BTreeSet<BindingId>,
 }
@@ -738,7 +736,7 @@ fn is_given_reg(
                     }
                     Op::Inside(base)
                         if *base == reg
-                            && to.held.contains(&key(*span))
+                            && (to.held)(*span)
                             && flows_out(graph, *dest, to) =>
                     {
                         return true;
@@ -758,9 +756,4 @@ fn made_at(block: &crate::Block, place: Reg) -> Option<Span> {
         Instr::Set { dest, span, .. } if *dest == place => Some(*span),
         _ => None,
     })
-}
-
-/// Span key matching the format used by the checker's type table.
-fn key(at: Span) -> (u32, u32, u32) {
-    (at.file, at.start, at.end)
 }

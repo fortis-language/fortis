@@ -332,7 +332,7 @@ fn work() -> ExitCode {
     }
 
     if cmd == "graph" {
-        return show_graph(&files, &sink, &program, &resolution);
+        return show_graph(&files, &sink, &program, checked);
     }
 
     if cmd == "const" {
@@ -343,11 +343,11 @@ fn work() -> ExitCode {
     }
 
     if cmd == "live" {
-        return show_live(&files, &sink, &program, &resolution);
+        return show_live(&files, &sink, &program, checked);
     }
 
     if cmd == "regions" {
-        return show_regions(&files, &sink, &program, &resolution);
+        return show_regions(&files, &sink, &program, checked);
     }
 
     if cmd == "free" {
@@ -667,6 +667,7 @@ fn show_cost(
     let spending = fortis_check::spending_with_constants(
         program,
         &checked.types,
+        &checked.resolution,
         &constants.scalars(),
     );
     let places: Option<Vec<_>> = spending
@@ -803,10 +804,10 @@ fn show_graph(
     files: &[SourceFile],
     sink: &Sink,
     program: &fortis_tree::Program,
-    resolution: &fortis_tree::Resolution,
+    checked: &fortis_check::CheckArtifact,
 ) -> ExitCode {
     finish(files, sink, || {
-        for (_, graph) in graphs(program, resolution) {
+        for (_, graph) in graphs(program, checked) {
             print!("{}", fortis_graph::print_graph(&graph));
         }
     })
@@ -816,13 +817,13 @@ fn show_graph(
 /// by the checker).
 fn graphs<'p>(
     program: &'p fortis_tree::Program,
-    resolution: &fortis_tree::Resolution,
+    checked: &fortis_check::CheckArtifact,
 ) -> Vec<(fortis::Routine<'p>, fortis_graph::Graph)> {
     fortis::routines(program)
         .into_iter()
         .filter_map(|r| {
             let graph = fortis_graph::lower_body(
-                r.kind, &r.name, r.body, resolution,
+                r.kind, &r.name, r.body, checked,
             );
             graph.ok().map(|g| (r, g))
         })
@@ -864,10 +865,10 @@ fn show_live(
     files: &[SourceFile],
     sink: &Sink,
     program: &fortis_tree::Program,
-    resolution: &fortis_tree::Resolution,
+    checked: &fortis_check::CheckArtifact,
 ) -> ExitCode {
     finish(files, sink, || {
-        for (_, graph) in graphs(program, resolution) {
+        for (_, graph) in graphs(program, checked) {
             let reach = fortis_graph::reachable(&graph);
             print!("{}", fortis_graph::print_reach(&graph, &reach));
         }
@@ -882,10 +883,10 @@ fn show_regions(
     files: &[SourceFile],
     sink: &Sink,
     program: &fortis_tree::Program,
-    resolution: &fortis_tree::Resolution,
+    checked: &fortis_check::CheckArtifact,
 ) -> ExitCode {
     finish(files, sink, || {
-        for (_, graph) in graphs(program, resolution) {
+        for (_, graph) in graphs(program, checked) {
             let reach = fortis_graph::reachable(&graph);
             println!("{} {}", graph.kind, graph.name);
             print!("{}", fortis_graph::print_leaves(&graph, &reach));
@@ -904,16 +905,23 @@ fn show_free(
     checked: &fortis_check::CheckArtifact,
 ) -> ExitCode {
     let resolution = &checked.resolution;
-    let held = fortis_check::held_places(program, &checked.types);
+    let held = fortis_check::held_places_with_undo(
+        program,
+        &checked.types,
+        &checked.undo_old,
+    );
+    let nodes = fortis_check::NodesBySpan::new(program);
     finish(files, sink, || {
-        for (r, graph) in graphs(program, resolution) {
+        for (r, graph) in graphs(program, checked) {
             let reach = fortis_graph::reachable(&graph);
             let params =
                 fortis::owning_params_of(program, r.params, resolution);
             let mut looking = fortis::looking_names(
                 &graph, &held, &params, resolution,
             );
-            looking.extend(fortis::ref_bindings(&graph, &checked.types));
+            looking.extend(fortis::ref_bindings(&graph, &|span| {
+                    matches!(nodes.get(&checked.types, span), Some(fortis_check::Ty::Ref(_) | fortis_check::Ty::MutRef(_)))
+                }));
             let owning =
                 fortis::owning_names(&graph, &held, &params, &looking);
             let given = fortis::given_reads(&graph, &held, &looking);

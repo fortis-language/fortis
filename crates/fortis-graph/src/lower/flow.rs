@@ -65,19 +65,10 @@ impl<'a> Lower<'a> {
                 cell_param = Some((id, param.clone(), *at));
             }
         }
-        if let Some(typed) = self.typed {
-            let key = (whole.file, whole.start, whole.end);
-            if let Some(ty) = typed
-                .checked
-                .injections
-                .get(&key)
-                .or_else(|| typed.checked.types.get(&key))
-                .map(|t| fortis_check::substituted(t, typed.bound))
-            {
-                if !self.binding_types.contains_key(&binding) {
-                    self.set_binding_ty(binding, ty);
-                }
-            }
+        if !self.binding_types.contains_key(&binding)
+            && let Some(ty) = self.effective_at(whole)
+        {
+            self.set_binding_ty(binding, ty);
         }
         if op == ChainOp::OrElse {
             let inside = self.fresh();
@@ -95,7 +86,7 @@ impl<'a> Lower<'a> {
             });
             self.stepped(binding, got, Layer::Produced, whole);
         } else {
-            let carried = self.carry_empty_for_binding(held, binding, span);
+            let carried = self.carry_empty_for_binding(held, binding, span, whole);
             self.lay(Instr::Store {
                 binding,
                 name: name.to_string(),
@@ -105,7 +96,7 @@ impl<'a> Lower<'a> {
             self.stepped(binding, carried, Layer::Carried, whole);
         }
         let frame = op == ChainOp::OrElse
-            && self.open_reason(held, block.body.span);
+            && self.open_reason(held, block.body.id, block.body.span);
         let has = self.has_value(held, base.span);
         let run = self.opened();
         let after = self.opened();
@@ -137,7 +128,7 @@ impl<'a> Lower<'a> {
             });
             self.switch_to(reject);
             let empty = self.fresh();
-            self.lay_empty(empty, op_span, Some(binding), None);
+            let empty = self.lay_step_empty(empty, op_span, binding, span, whole);
             self.lay(Instr::Store {
                 binding,
                 name: name.to_string(),
@@ -247,7 +238,7 @@ impl<'a> Lower<'a> {
         }
         self.store_inside(held, id, param, *at);
         let frame = match other {
-            Some(block) => self.open_reason(held, block.body.span),
+            Some(block) => self.open_reason(held, block.body.id, block.body.span),
             None => false,
         };
         let has = self.has_value(held, receiver.span);
@@ -320,21 +311,12 @@ impl<'a> Lower<'a> {
             });
             Some(id)
         };
-        if let Some(typed) = self.typed {
-            let key = (whole.file, whole.start, whole.end);
-            if let Some(ty) = typed
-                .checked
-                .injections
-                .get(&key)
-                .or_else(|| typed.checked.types.get(&key))
-                .map(|t| fortis_check::substituted(t, typed.bound))
-            {
-                if !self.binding_types.contains_key(&binding) {
-                    self.set_binding_ty(binding, ty);
-                }
-            }
+        if !self.binding_types.contains_key(&binding)
+            && let Some(ty) = self.effective_at(whole)
+        {
+            self.set_binding_ty(binding, ty);
         }
-        let carried = self.carry_empty_for_binding(held, binding, span);
+        let carried = self.carry_empty_for_binding(held, binding, span, whole);
         self.lay(Instr::Store {
             binding,
             name: name.to_string(),
@@ -388,7 +370,7 @@ impl<'a> Lower<'a> {
         block: &InlineBlock,
     ) -> Result<(), Untranslated> {
         let held = self.lowered(base)?;
-        let frame = self.open_reason(held, block.body.span);
+        let frame = self.open_reason(held, block.body.id, block.body.span);
         let has = self.has_value(held, base.span);
         let run = self.opened();
         let after = self.opened();
@@ -419,19 +401,11 @@ impl<'a> Lower<'a> {
         block: &InlineBlock,
         missing: BlockId,
     ) -> Result<(), Untranslated> {
-        if let (Some((id, _, _)), Some(typed)) = (target, self.typed) {
-            let key = (whole.file, whole.start, whole.end);
-            if let Some(ty) = typed
-                .checked
-                .injections
-                .get(&key)
-                .or_else(|| typed.checked.types.get(&key))
-                .map(|t| fortis_check::substituted(t, typed.bound))
-            {
-                if !self.binding_types.contains_key(&id) {
-                    self.set_binding_ty(id, ty);
-                }
-            }
+        if let Some((id, _, _)) = target
+            && !self.binding_types.contains_key(&id)
+            && let Some(ty) = self.effective_at(whole)
+        {
+            self.set_binding_ty(id, ty);
         }
         let mut park = |expr: &Expr| {
             let value = self.lowered(expr)?;
@@ -463,7 +437,7 @@ impl<'a> Lower<'a> {
             if let Some((id, name, span)) = target {
                 self.switch_to(empty);
                 let value = self.read_minted(kept, PARKED, expr.span);
-                let value = self.carry_empty_for_binding(value, id, span);
+                let value = self.carry_empty_for_binding(value, id, span, whole);
                 self.lay(Instr::Store {
                     binding: id,
                     name: name.to_string(),
@@ -565,14 +539,24 @@ impl<'a> Lower<'a> {
                 SearchOp::Count => (Some("0"), Layer::Produced, span),
             };
             let init = self.fresh();
-            match text {
-                Some(t) => self.lay(Instr::Set {
-                    dest: init,
-                    op: Op::Const(t.to_string()),
-                    span: at,
-                }),
-                None => self.lay_empty(init, at, Some(id), Some(whole)),
-            }
+            let init = match text {
+                Some(t) => {
+                    self.lay(Instr::Set {
+                        dest: init,
+                        op: Op::Const(t.to_string()),
+                        span: at,
+                    });
+                    init
+                }
+                None => {
+                    if !self.binding_types.contains_key(&id)
+                        && let Some(ty) = self.effective_at(whole)
+                    {
+                        self.set_binding_ty(id, ty);
+                    }
+                    self.lay_step_empty(init, at, id, span, whole)
+                }
+            };
             self.lay(Instr::Store {
                 binding: id,
                 name: name.to_string(),
@@ -603,12 +587,11 @@ impl<'a> Lower<'a> {
                     Rule::Range { start, end }
                 }
                 ExprKind::Name(callee)
-                    if
-                    self.resolution.predicate_at(arg.span).is_some() =>
+                    if self.checked.predicate_at(arg.id).is_some() =>
                 {
                     let takes_ref = self
-                        .resolution
-                        .predicate_at(arg.span)
+                        .checked
+                        .predicate_at(arg.id)
                         .unwrap_or(false);
                     Rule::Predicate {
                         callee: callee.clone(),
@@ -663,7 +646,7 @@ impl<'a> Lower<'a> {
         };
         let (item, item_name, item_span) = match head {
             SearchHead::Bind {
-                pattern: Pattern::Bind { name, span },
+                pattern: Pattern::Bind { name, span, .. },
                 ..
             } => {
                 let id = self
@@ -809,6 +792,7 @@ impl<'a> Lower<'a> {
                     },
                     span: op_span,
                 });
+                self.set_reg_ty(matched, fortis_check::Ty::Bool);
                 self.seal_with(End::Branch {
                     cond: matched,
                     then: hit,

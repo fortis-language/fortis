@@ -1,6 +1,6 @@
 use fortis_diagnostics::{Sink, SourceFile};
 use fortis_lexer::Lexer;
-use fortis_tree::{BindingId, Resolution};
+use fortis_tree::BindingId;
 
 use fortis_graph::{
     BlockId, Graph, Instr, Op, Where, freeing, reachable,
@@ -23,13 +23,14 @@ fn graph_and_first_param(src: &str) -> (Graph, Option<BindingId>) {
     let tokens = Lexer::new(&file, &mut sink).tokenize();
     let program = fortis_parser::parse(tokens, &mut sink);
     assert!(sink.diagnostics().is_empty(), "{:?}", sink.diagnostics());
-    let resolution = Resolution::resolve(&program);
+    let checked = fortis_check::check_artifact(&program, &mut Sink::new());
+    let resolution = &checked.resolution;
     let f = &program.functions[0];
     let param = f
         .params
         .first()
         .and_then(|p| resolution.declared_at(p.name_span, &p.name));
-    let graph = fortis_graph::lower(f, &resolution)
+    let graph = fortis_graph::lower(f, &checked)
         .expect("перевод этой программы есть");
     (graph, param)
 }

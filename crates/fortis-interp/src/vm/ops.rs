@@ -18,7 +18,6 @@ use crate::{
     slot_of, unary, write_at_with_cells,
 };
 
-use super::lower::span_key;
 use super::{Frame, Vm};
 
 fn parse_char_literal(text: &str) -> char {
@@ -188,7 +187,7 @@ impl<'a> Vm<'a> {
             Op::Call { callee, args } => self.exec_call_op(callee, args, span, frame),
             Op::CallValue { callee, args } => self.exec_call_value_op(*callee, args, span, frame),
             Op::MethodCall { base, name, args } => {
-                self.exec_method(graph, frame, *base, name, args, span, method_target)
+                self.exec_method(graph, frame, *base, name, args, span, method_target, dest)
             }
             _ => self.exec_non_call_op(graph, block, dest, op, span, method_target, frame, arenas),
         }
@@ -388,7 +387,7 @@ impl<'a> Vm<'a> {
                         Piece::Text(t) => s.push_str(t),
                         Piece::Value(r) => {
                             let is_why = find_def(graph, *r)
-                                .is_some_and(|(_, sp)| self.unit.why_spans.contains(&span_key(sp)));
+                                .is_some_and(|(_, sp)| self.unit.why_spans.contains(&sp));
                             let v = behind_with_cells(&frame.get_reg(*r), Some(&self.cells))?;
                             if is_why {
                                 if let Value::Opt(Opt::Empty(c)) = v {
@@ -911,6 +910,7 @@ impl<'a> Vm<'a> {
         args: &[Reg],
         span: Span,
         method_target: Option<&str>,
+        dest: Reg,
     ) -> Outcome<Value> {
         if matches!(name, "ref" | "mut_ref") && args.is_empty() {
             return self.make_ref_from_reg(graph, frame, base);
@@ -1055,7 +1055,7 @@ impl<'a> Vm<'a> {
             return map_method(self.program, &owner, name, vals, span, &self.checked.sites);
         }
         if matches!(owner, Value::Arena(_) | Value::Span { .. }) {
-            let element = match self.checked.types.get(&span_key(span)) {
+            let element = match reg_type(graph, dest) {
                 Some(Ty::Span(item) | Ty::MutSpan(item)) => Some((**item).clone()),
                 _ => None,
             };

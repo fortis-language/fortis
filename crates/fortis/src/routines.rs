@@ -5,7 +5,7 @@
 //! CLI subcommands.
 use fortis_check::Ty;
 use fortis_diagnostics::{Diagnostic, Sink, codes};
-use fortis_tree::{Block, BindingId, Param, Program, Resolution, TestKind};
+use fortis_tree::{Block, BindingId, Param, Program, TestKind};
 
 /// One body: its owner, name, parameters, and statements.
 pub struct Routine<'a> {
@@ -76,12 +76,12 @@ pub fn routines(program: &Program) -> Vec<Routine<'_>> {
 /// cannot be proven.
 pub fn proven(
     program: &Program,
-    resolution: &Resolution,
+    checked: &fortis_check::CheckArtifact,
     sink: &mut Sink,
 ) {
     for r in routines(program) {
         let lowered = fortis_graph::lower_body(
-            r.kind, &r.name, r.body, resolution,
+            r.kind, &r.name, r.body, checked,
         );
         if let Err(fortis_graph::Untranslated(at)) = lowered {
             sink.push(
@@ -116,8 +116,8 @@ mod tests {
         let tokens =
             fortis_lexer::Lexer::new(&file, &mut sink).tokenize();
         let program = fortis_parser::parse(tokens, &mut sink);
-        let resolution = Resolution::resolve(&program);
-        proven(&program, &resolution, &mut sink);
+        let checked = fortis_check::check_artifact(&program, &mut Sink::new());
+        proven(&program, &checked, &mut sink);
         let said: Vec<_> =
             sink.diagnostics().iter().map(|d| d.code).collect();
         assert_eq!(said, vec![codes::E5021]);

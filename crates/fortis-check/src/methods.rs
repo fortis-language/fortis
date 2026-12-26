@@ -125,7 +125,7 @@ impl<'a> Checker<'a> {
                     if let Some(actual) =
                         self.expr(value, Some(want))
                     {
-                        if !self.takes(&actual, want, value.span) {
+                        if !self.takes(&actual, want, value.id, value.span) {
                             self.sink.push(
                                 Diagnostic::error(
                                     codes::E4001,
@@ -287,14 +287,12 @@ impl<'a> Checker<'a> {
         &mut self,
         mut current: Ty,
         path: &[Step],
+        root_id: NodeId,
         root_span: Span,
         root_ty: Ty,
         ends: &[Span],
     ) -> Option<Ty> {
-        self.typed.insert(
-            (root_span.file, root_span.start, root_span.end),
-            root_ty,
-        );
+        self.typed.insert(root_id, root_ty);
         for (i, step) in path.iter().enumerate() {
             let end = ends.get(i).copied().unwrap_or_else(|| step.span());
             let (field, span) = match step {
@@ -329,10 +327,6 @@ impl<'a> Checker<'a> {
                             .sites
                             .note(prefix, Reason::KeyNotFound);
                     }
-                    self.typed.insert(
-                        (prefix.file, prefix.start, prefix.end),
-                        current.clone(),
-                    );
                     continue;
                 }
                 Step::Field(field, span) => (field, span),
@@ -356,11 +350,6 @@ impl<'a> Checker<'a> {
                 );
             }
             current = ty;
-            let prefix = root_span.to(end);
-            self.typed.insert(
-                (prefix.file, prefix.start, prefix.end),
-                current.clone(),
-            );
         }
         Some(current)
     }
@@ -516,6 +505,7 @@ impl<'a> Checker<'a> {
     /// Checks constructor invocation syntax such as `User(1, "alice")`.
     pub(crate) fn build(
         &mut self,
+        expr_id: NodeId,
         name: &str,
         explicit: &[TypeExpr],
         args: &[Expr],
@@ -654,10 +644,7 @@ impl<'a> Checker<'a> {
                 .iter()
                 .map(|g| (g.clone(), bound[g].clone()))
                 .collect();
-            self.notes.instances.insert(
-                (span.file, span.start, span.end),
-                (name.to_string(), got),
-            );
+            self.notes.instances.insert(expr_id, (name.to_string(), got));
         }
         let args: Vec<Ty> = own
             .iter()
@@ -699,14 +686,14 @@ impl<'a> Checker<'a> {
             return None;
         };
         const HIDDEN: &str = "?";
-        let receiver = Expr {
-            kind: ExprKind::Name(HIDDEN.to_string()),
-            span: Span::new(
+        let receiver = Expr::new(
+            ExprKind::Name(HIDDEN.to_string()),
+            Span::new(
                 base.span.file,
                 base.span.end,
                 base.span.end,
             ),
-        };
+        );
         self.scopes.push(HashMap::from([(
             HIDDEN.to_string(),
             Binding {
@@ -727,6 +714,7 @@ impl<'a> Checker<'a> {
     /// The receiver is checked first because its type determines which method is called.
     pub(crate) fn method_call(
         &mut self,
+        expr_id: NodeId,
         base: &Expr,
         name: &str,
         span: Span,
@@ -760,16 +748,16 @@ impl<'a> Checker<'a> {
             }
         }
         if let Some(plain) = name.strip_suffix('~') {
-            self.undoable_change(&owner, base, plain, span);
+            self.undoable_change(expr_id, &owner, base, plain, span);
             let got =
                 self.method_on(&owner, base, plain, span, args, expected);
-            self.method_instance(&owner, plain, whole);
+            self.method_instance(expr_id, &owner, plain);
             return got;
         }
         self.plain_change(&owner, base, name, span);
         let got =
             self.method_on(&owner, base, name, span, args, expected);
-        self.method_instance(&owner, name, whole);
+        self.method_instance(expr_id, &owner, name);
         got
     }
 
@@ -779,6 +767,7 @@ impl<'a> Checker<'a> {
     /// the previous value for the key) on empty return from a `~T` function.
     pub(crate) fn undoable_change(
         &mut self,
+        expr_id: NodeId,
         owner: &Ty,
         base: &Expr,
         plain: &str,
@@ -840,11 +829,12 @@ impl<'a> Checker<'a> {
                 self.undoable.push((place, span));
             }
         }
-        let start = (span.file, span.start, span.start);
-        let end = (span.file, span.end, span.end);
-        self.typed.insert(start, Ty::Int(IntWidth::signed(64)));
-        if let Ty::Map(_, value) = owner.behind() {
-            self.typed.insert(end, Ty::Optional(value.clone()));
+        if plain == "put"
+            && let Ty::Map(_, value) = owner.behind()
+        {
+            self.notes
+                .undo_old
+                .insert(expr_id, Ty::Optional(value.clone()));
         }
     }
 
@@ -990,7 +980,7 @@ impl<'a> Checker<'a> {
 
     /// Records generic type bindings for a method call on an instantiated generic
     /// type such as `Holder<int>`, taken directly from the receiver.
-    pub(crate) fn method_instance(&mut self, owner: &Ty, name: &str, at: Span) {
+    pub(crate) fn method_instance(&mut self, expr_id: NodeId, owner: &Ty, name: &str) {
         let owner = match owner {
             Ty::Ref(t) | Ty::MutRef(t) => t.as_ref(),
             t => t,
@@ -1005,10 +995,9 @@ impl<'a> Checker<'a> {
             return;
         }
         let got = info.generics.iter().cloned().zip(args.clone());
-        self.notes.instances.insert(
-            (at.file, at.start, at.end),
-            (format!("{type_name}.{name}"), got.collect()),
-        );
+        self.notes
+            .instances
+            .insert(expr_id, (format!("{type_name}.{name}"), got.collect()));
     }
 
     /// Checks whether `ty` satisfies the `copyable` capability: flat layout, or
@@ -1542,7 +1531,7 @@ impl<'a> Checker<'a> {
                 } else {
                     actual
                 };
-                if !self.takes(&actual, want, a.span) {
+                if !self.takes(&actual, want, a.id, a.span) {
                     self.sink.push(
                         Diagnostic::error(
                             codes::E4001,
@@ -1575,14 +1564,9 @@ impl<'a> Checker<'a> {
                 op: UnOp::Deref,
                 value,
             } => {
-                let key = (
-                    value.span.file,
-                    value.span.start,
-                    value.span.end,
-                );
                 let ty = self
                     .typed
-                    .get(&key)
+                    .get(value.id)
                     .cloned()
                     .or_else(|| self.expr(value, None));
                 matches!(ty, Some(Ty::MutPtr(_)))
@@ -1591,11 +1575,9 @@ impl<'a> Checker<'a> {
                 if !self.writable(base) {
                     return false;
                 }
-                let key =
-                    (base.span.file, base.span.start, base.span.end);
                 let Some(owner) = self
                     .typed
-                    .get(&key)
+                    .get(base.id)
                     .cloned()
                     .or_else(|| self.expr(base, None))
                 else {
@@ -1766,7 +1748,7 @@ impl<'a> Checker<'a> {
             else {
                 continue;
             };
-            if self.takes(&actual, &want, default.span) {
+            if self.takes(&actual, &want, default.id, default.span) {
                 continue;
             }
             let says = format!(

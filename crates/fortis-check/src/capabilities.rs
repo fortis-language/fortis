@@ -1295,9 +1295,7 @@ pub(crate) fn check_body(
     sink: &mut Sink,
 ) {
     let at = |e: &Expr| {
-        typed
-            .get(&(e.span.file, e.span.start, e.span.end))
-            .map(|ty| substituted(ty, bound))
+        typed.get(e.id).map(|ty| substituted(ty, bound))
     };
     fortis_tree::walk::statements_with(&body.statements, &mut |e| {
         if let ExprKind::Call { callee, .. } = &e.kind {

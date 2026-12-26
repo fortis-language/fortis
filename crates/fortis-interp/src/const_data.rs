@@ -11,12 +11,12 @@ pub struct ConstValues {
     pub(crate) entries: Vec<(String, Frozen, u32)>,
     /// Entry preconditions resolved ahead of time (call span and result)
     /// for calls whose arguments are literals or constants.
-    pub(crate) settled: Vec<((u32, u32, u32), bool)>,
+    pub(crate) settled: Vec<(fortis_diagnostics::Span, bool)>,
 }
 
 impl ConstValues {
     /// Returns entry preconditions resolved during constant preparation.
-    pub fn settled(&self) -> &[((u32, u32, u32), bool)] {
+    pub fn settled(&self) -> &[(fortis_diagnostics::Span, bool)] {
         &self.settled
     }
 

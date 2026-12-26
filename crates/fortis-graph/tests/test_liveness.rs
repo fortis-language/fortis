@@ -2,7 +2,7 @@ use std::collections::BTreeSet;
 
 use fortis_diagnostics::{Sink, SourceFile};
 use fortis_lexer::Lexer;
-use fortis_tree::{BindingId, Resolution};
+use fortis_tree::BindingId;
 
 use fortis_graph::{
     Block, BlockId, End, Graph, Instr, Op, Part, Reach, Reg,
@@ -23,8 +23,8 @@ fn program(src: &str) -> fortis_tree::Program {
 /// Returns the graph and liveness result for the first function in `src`.
 fn answered(src: &str) -> (Graph, Reach) {
     let p = program(src);
-    let resolution = Resolution::resolve(&p);
-    let graph = lower(&p.functions[0], &resolution)
+    let checked = fortis_check::check_artifact(&p, &mut Sink::new());
+    let graph = lower(&p.functions[0], &checked)
         .expect("перевод этой программы есть");
     let reach = reachable(&graph);
     (graph, reach)

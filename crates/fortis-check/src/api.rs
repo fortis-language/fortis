@@ -29,15 +29,15 @@ pub fn check(program: &Program, sink: &mut Sink) -> Resolution {
     check_typed(
         program,
         sink,
-        &mut HashMap::new(),
+        &mut NodeTable::new(),
         &mut Notes::default(),
         true,
         true,
     )
 }
 
-/// Inferred expression types keyed by expression span `(file, start, end)`.
-pub type Types = HashMap<(u32, u32, u32), Ty>;
+/// Inferred expression and node types keyed by [`NodeId`].
+pub type Types = NodeTable<Ty>;
 
 /// Checks types and effects before constant evaluation.
 /// Arena capacity proofs run after constant values are known.
@@ -45,10 +45,22 @@ pub fn check_artifact(
     program: &Program,
     sink: &mut Sink,
 ) -> CheckArtifact {
-    let mut types = HashMap::new();
+    artifact(program, sink, false)
+}
+
+/// Checks the program and returns its artifact with static arena checks enabled.
+pub fn check_artifact_with_arena(
+    program: &Program,
+    sink: &mut Sink,
+) -> CheckArtifact {
+    artifact(program, sink, true)
+}
+
+fn artifact(program: &Program, sink: &mut Sink, arena: bool) -> CheckArtifact {
+    let mut types = NodeTable::new();
     let mut notes = Notes::default();
     let resolution = check_typed(
-        program, sink, &mut types, &mut notes, true, false,
+        program, sink, &mut types, &mut notes, true, arena,
     );
     CheckArtifact {
         resolution,
@@ -57,14 +69,19 @@ pub fn check_artifact(
         sites: notes.sites,
         instances: notes.instances,
         nested: notes.nested,
+        undo_old: notes.undo_old,
+        resets: notes.resets,
+        peels: notes.peels,
+        shown: notes.shown,
+        lazy_stops: notes.lazy_stops,
+        predicates: notes.predicates,
+        variant_fields: notes.variant_fields,
     }
 }
 
 /// Returns expression types after checking, including inferred generic arguments.
-pub fn expression_types(
-    program: &Program,
-) -> HashMap<(u32, u32, u32), Ty> {
-    let mut typed = HashMap::new();
+pub fn expression_types(program: &Program) -> Types {
+    let mut typed = NodeTable::new();
     check_typed(
         program,
         &mut Sink::new(),
@@ -79,7 +96,7 @@ pub fn expression_types(
 pub(crate) fn check_typed(
     program: &Program,
     sink: &mut Sink,
-    typed: &mut HashMap<(u32, u32, u32), Ty>,
+    typed: &mut Types,
     notes: &mut Notes,
     effects: bool,
     arena: bool,
@@ -87,7 +104,7 @@ pub(crate) fn check_typed(
     if sink.has_errors() {
         return Resolution::default();
     }
-    let mut resolution = Resolution::resolve(program);
+    let resolution = Resolution::resolve(program);
     refuse_reserved_names(program, &resolution, sink);
     contracts::check_program(program, sink);
     let builtins = builtins();
@@ -235,6 +252,7 @@ printing by these names",
                 !k.takes_declared(
                     got,
                     &want,
+                    c.value.id,
                     c.value.span,
                     Some(&c.ty),
                 )
@@ -364,31 +382,13 @@ printing by these names",
         sink,
     );
     if one_name && effects {
-        visibility::check(program, &resolution, typed, sink);
+        visibility::check(program, &resolution, typed, &enums, &types, sink);
     }
     if !effects {
         return resolution;
     }
     if arena {
-        static_arena::check(program, typed, sink);
-    }
-    for at in &notes.resets {
-        resolution.mark_reset(*at);
-    }
-    for (at, fields) in &notes.variant_fields {
-        resolution.mark_variant_fields(*at, fields.clone());
-    }
-    for (at, layers) in &notes.peels {
-        resolution.mark_peel(*at, *layers);
-    }
-    for at in &notes.shown {
-        resolution.mark_shown(*at);
-    }
-    for at in &notes.lazy_stops {
-        resolution.mark_lazy_stop(*at);
-    }
-    for (at, takes_ref) in &notes.predicates {
-        resolution.mark_predicate(*at, *takes_ref);
+        static_arena::check(program, typed, &resolution, sink);
     }
     if !sink.has_errors() {
         lost::check(program, typed, &resolution, sink);
@@ -398,16 +398,19 @@ printing by these names",
             program,
             typed,
             &resolution,
+            &notes.variant_fields,
+            &notes.resets,
             &types,
             &payloads,
             sink,
         );
     }
-    let cost = cost::Cost::with_types(program, typed.clone());
+    let cost = cost::Cost::with_refs(program, typed, &resolution);
     let writes = write_analysis::WriteAnalysis::analyze(
         program,
         &cost,
         &resolution,
+        &notes.resets,
         &declared,
         &enums,
         &types,

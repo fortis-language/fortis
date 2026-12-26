@@ -1,6 +1,5 @@
 use fortis_diagnostics::{Sink, SourceFile};
 use fortis_lexer::Lexer;
-use fortis_tree::Resolution;
 
 use fortis_graph::{leaves, reachable, Graph, Instr, RegionId};
 
@@ -11,8 +10,8 @@ fn graph_of(src: &str) -> Graph {
     let tokens = Lexer::new(&file, &mut sink).tokenize();
     let program = fortis_parser::parse(tokens, &mut sink);
     assert!(sink.diagnostics().is_empty(), "{:?}", sink.diagnostics());
-    let resolution = Resolution::resolve(&program);
-    fortis_graph::lower(&program.functions[0], &resolution)
+    let checked = fortis_check::check_artifact(&program, &mut Sink::new());
+    fortis_graph::lower(&program.functions[0], &checked)
         .expect("перевод этой программы есть")
 }
 

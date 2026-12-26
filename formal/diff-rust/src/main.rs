@@ -1359,11 +1359,12 @@ fn freeing_views_cases(cases: &mut FrontEndCases) -> Result<(), Failure> {
         let file = SourceFile::new(0, "<views>", &src);
         let mut sink = Sink::new();
         let program = fortis_parser::parse(Lexer::new(&file, &mut sink).tokenize(), &mut sink);
-        let resolution = fortis_check::check(&program, &mut sink);
+        let checked = fortis_check::check_artifact(&program, &mut sink);
         if sink.has_errors() {
             return Err(fortis_diagnostics::render_files(&[file], sink.diagnostics()).into());
         }
-        let graph = fortis_graph::lower(&program.functions[0], &resolution)
+        let resolution = &checked.resolution;
+        let graph = fortis_graph::lower(&program.functions[0], &checked)
             .map_err(|_| "cannot lower view fixture")?;
         let binding = |name| resolution.bindings.iter().find(|b| b.name == name).unwrap().id;
         let owner = binding("owner");
@@ -1390,14 +1391,17 @@ fn freeing_reg_cases(cases: &mut FrontEndCases) -> Result<(), Failure> {
         return Err(fortis_diagnostics::render_files(&sources, sink.diagnostics()).into());
     }
     let checked = fortis_check::check_artifact(&program, &mut Sink::new());
+    let nodes = fortis_check::NodesBySpan::new(&program);
     let held = fortis_check::held_places(&program, &checked.types);
     let main_fn = program.functions.iter().find(|f| f.name == "main").unwrap();
-    let graph = fortis_graph::lower(main_fn, &resolution)
+    let graph = fortis_graph::lower(main_fn, &checked)
         .map_err(|_| "cannot lower list_basics::main")?;
     let successors = well_formed(&graph)?;
     let params = owning::owning_params_of(&program, &main_fn.params, &resolution);
     let mut looking = owning::looking_names(&graph, &held, &params, &resolution);
-    looking.extend(owning::ref_bindings(&graph, &checked.types));
+    looking.extend(owning::ref_bindings(&graph, &|span| {
+                    matches!(nodes.get(&checked.types, span), Some(fortis_check::Ty::Ref(_) | fortis_check::Ty::MutRef(_)))
+                }));
     let owners = owning::owning_names(&graph, &held, &params, &looking);
     let mut given = owning::given_reads(&graph, &held, &looking);
     given.extend(returned_reads(&graph));
@@ -1415,11 +1419,12 @@ fn freeing_reg_cases(cases: &mut FrontEndCases) -> Result<(), Failure> {
     let file = SourceFile::new(0, "<reg-interp>", interp_src);
     let mut sink = Sink::new();
     let program = fortis_parser::parse(Lexer::new(&file, &mut sink).tokenize(), &mut sink);
-    let resolution = fortis_check::check(&program, &mut sink);
+    let checked = fortis_check::check_artifact(&program, &mut sink);
     if sink.has_errors() {
         return Err(fortis_diagnostics::render_files(&[file], sink.diagnostics()).into());
     }
-    let graph = fortis_graph::lower(&program.functions[0], &resolution)
+    let resolution = &checked.resolution;
+    let graph = fortis_graph::lower(&program.functions[0], &checked)
         .map_err(|_| "cannot lower reg-interp")?;
     let successors = well_formed(&graph)?;
     let owner = resolution.bindings.iter().find(|b| b.name == "g").unwrap().id;
@@ -2517,19 +2522,26 @@ fn verify_layout_rec(
         }
     }
     let checked = fortis_check::check_artifact(program, &mut Sink::new());
+    let spans = fortis_check::node_spans(program);
     for types in [&checked.types, &checked.injections] {
-        for (&(file, start, end), ty) in types.iter().collect::<BTreeMap<_, _>>() {
-            measure(Span::new(file, start, end), ty)?;
+        for (id, ty) in types.iter() {
+            if let Some(&span) = spans.get(id) {
+                measure(span, ty)?;
+            }
         }
     }
-    for (&(file, start, end), (_, args)) in checked.instances.iter().collect::<BTreeMap<_, _>>() {
-        for (_, ty) in args {
-            measure(Span::new(file, start, end), ty)?;
+    for (id, (_, args)) in checked.instances.iter() {
+        if let Some(&span) = spans.get(id) {
+            for (_, ty) in args {
+                measure(span, ty)?;
+            }
         }
     }
-    for (&(file, start, end), (params, result)) in checked.nested.iter().collect::<BTreeMap<_, _>>() {
-        for ty in params.iter().chain(result) {
-            measure(Span::new(file, start, end), ty)?;
+    for (id, (params, result)) in checked.nested.iter() {
+        if let Some(&span) = spans.get(id) {
+            for ty in params.iter().chain(result) {
+                measure(span, ty)?;
+            }
         }
     }
     Ok(())
@@ -2545,8 +2557,9 @@ fn verify_program(
     verification: &mut Verification<'_>,
     files: &[SourceFile],
     program: &Program,
-    resolution: &fortis_tree::Resolution,
+    checked: &fortis_check::CheckArtifact,
 ) -> Result<(), Failure> {
+    let resolution = &checked.resolution;
     visit_bodies(program, |kind: &'static str,
                      name: &str,
                      span: Span,
@@ -2559,7 +2572,7 @@ fn verify_program(
         verification.counts.bodies += 1;
         verification.counts.functions += usize::from(kind == "function");
         verification.contract(&at, effects, scope)?;
-        match fortis_graph::lower_body(kind, name, body, resolution) {
+        match fortis_graph::lower_body(kind, name, body, checked) {
             Ok(graph) => {
                 let params = params
                     .iter()
@@ -2930,6 +2943,7 @@ fn emit_certificate(
     }
     let resolution = resolution.unwrap();
     let checked = fortis_check::check_artifact(&program, &mut Sink::new());
+    let nodes = fortis_check::NodesBySpan::new(&program);
     let held = fortis_check::held_places(&program, &checked.types);
     let mut out = CERTIFICATE_HEADER.to_owned();
     let bits = mask_bits(&[]);
@@ -2954,7 +2968,7 @@ fn emit_certificate(
             write_certificate_contract(&mut out, index, &spec, &bits)?;
             contracts += 1;
         }
-        match fortis_graph::lower_body(kind, name, body, &resolution) {
+        match fortis_graph::lower_body(kind, name, body, &checked) {
             Ok(graph) => {
                 let succs = well_formed(&graph)?;
                 if graph_in_fragment(&graph, &succs) {
@@ -2967,7 +2981,9 @@ fn emit_certificate(
                     }
                     let params = owning::owning_params_of(&program, params, &resolution);
                     let mut looking = owning::looking_names(&graph, &held, &params, &resolution);
-                    looking.extend(owning::ref_bindings(&graph, &checked.types));
+                    looking.extend(owning::ref_bindings(&graph, &|span| {
+                    matches!(nodes.get(&checked.types, span), Some(fortis_check::Ty::Ref(_) | fortis_check::Ty::MutRef(_)))
+                }));
                     let owners = owning::owning_names(&graph, &held, &params, &looking);
                     let mut given = owning::given_reads(&graph, &held, &looking);
                     given.extend(returned_reads(&graph));
@@ -3240,7 +3256,8 @@ fn verify_files(
         verification.counts.files += 1;
         let mut sink = Sink::new();
         let (sources, program) = load_program(path, &mut sink)?;
-        let resolution = (!sink.has_errors()).then(|| fortis_check::check(&program, &mut sink));
+        let checked = (!sink.has_errors())
+            .then(|| fortis_check::check_artifact_with_arena(&program, &mut sink));
         if sink.has_errors() {
             verification.counts.skipped_invalid += 1;
             if single {
@@ -3255,7 +3272,7 @@ fn verify_files(
             continue;
         }
         verification.counts.valid += 1;
-        verify_program(&mut verification, &sources, &program, &resolution.unwrap())?;
+        verify_program(&mut verification, &sources, &program, &checked.unwrap())?;
     }
     Ok((verification.counts, false))
 }

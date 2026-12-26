@@ -348,6 +348,8 @@ pub struct Stepped {
     pub layer: Layer,
     /// Source span of the full chain step, used by type checking to resolve its type.
     pub step: Span,
+    /// Call sites of the inlined `requires` conditions enclosing this step.
+    pub condition_calls: Vec<fortis_tree::NodeId>,
 }
 
 /// Control-flow terminator of a basic block.
@@ -401,7 +403,7 @@ pub struct Graph {
     pub minted_from: u32,
     /// Call-site stacks whose `requires` conditions were lowered into `(block, index)`.
     pub condition_calls:
-        std::collections::HashMap<(u32, usize), Vec<Span>>,
+        std::collections::HashMap<(u32, usize), Vec<fortis_tree::NodeId>>,
     /// Function parameters `(binding, name, type)` when lowered with types.
     pub params: Vec<(BindingId, String, Ty)>,
     /// Declared return type when lowered with types.

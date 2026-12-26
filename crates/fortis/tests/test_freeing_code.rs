@@ -109,7 +109,7 @@ fn every_named_point_becomes_exactly_one_call() {
         .iter()
         .find(|f| f.name == "hold")
         .expect("function hold");
-    let graph = fortis_graph::lower(function, resolution)
+    let graph = fortis_graph::lower(function, &checked)
         .expect("граф переводится");
     let reach = fortis_graph::reachable(&graph);
     let params = fortis::owning_params(&program, function, resolution);
@@ -310,7 +310,7 @@ fn a_list_is_freed_after_its_element_is_taken() {
     let resolution = &checked.resolution;
     let held = fortis_check::held_places(&program, &checked.types);
     let f = &program.functions[0];
-    let graph = fortis_graph::lower(f, resolution).expect("переводится");
+    let graph = fortis_graph::lower(f, &checked).expect("переводится");
     let reach = fortis_graph::reachable(&graph);
     let params = fortis::owning_params(&program, f, resolution);
     let looking =
@@ -339,7 +339,7 @@ fn a_string_is_freed_by_its_one_owner() {
     let resolution = &checked.resolution;
     let held = fortis_check::held_places(&program, &checked.types);
     let f = &program.functions[0];
-    let graph = fortis_graph::lower(f, resolution).expect("переводится");
+    let graph = fortis_graph::lower(f, &checked).expect("переводится");
     let reach = fortis_graph::reachable(&graph);
     let params = fortis::owning_params(&program, f, resolution);
     let looking =
@@ -366,7 +366,7 @@ fn a_part_write_keeps_the_name_whole() {
     let resolution = &checked.resolution;
     let held = fortis_check::held_places(&program, &checked.types);
     let f = &program.functions[0];
-    let graph = fortis_graph::lower(f, resolution).expect("переводится");
+    let graph = fortis_graph::lower(f, &checked).expect("переводится");
     let reach = fortis_graph::reachable(&graph);
     let params = fortis::owning_params(&program, f, resolution);
     let looking =
@@ -397,7 +397,7 @@ fn a_walked_value_without_a_name_is_freed_after_the_walk() {
         .iter()
         .find(|f| f.name == "main")
         .expect("main");
-    let graph = fortis_graph::lower(f, resolution).expect("переводится");
+    let graph = fortis_graph::lower(f, &checked).expect("переводится");
     let reach = fortis_graph::reachable(&graph);
     let params = fortis::owning_params(&program, f, resolution);
     let looking =

@@ -55,14 +55,8 @@ fn poison_initializer(program: &mut Program) {
     let span = program.consts[0].value.span;
     program.consts[0].value.kind = ExprKind::Binary {
         op: BinOp::Div,
-        left: Box::new(Expr {
-            span,
-            kind: ExprKind::Int("1".into()),
-        }),
-        right: Box::new(Expr {
-            span,
-            kind: ExprKind::Int("0".into()),
-        }),
+        left: Box::new(Expr::new(ExprKind::Int("1".into()), span)),
+        right: Box::new(Expr::new(ExprKind::Int("0".into()), span)),
     };
 }
 
@@ -384,8 +378,8 @@ fn settled_texts<'a>(
     values
         .settled()
         .iter()
-        .map(|((_, start, end), holds)| {
-            (&source[*start as usize..*end as usize], *holds)
+        .map(|(span, holds)| {
+            (&source[span.start as usize..span.end as usize], *holds)
         })
         .collect()
 }

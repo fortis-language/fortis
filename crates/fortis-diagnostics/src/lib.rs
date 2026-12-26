@@ -34,7 +34,7 @@ pub use codes::Code;
 /// Offsets are stored in bytes rather than characters because slicing
 /// strings operates on byte indices. `SourceFile` converts them to
 /// lines and columns only when rendering messages.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct Span {
     pub file: FileId,
     pub start: u32,

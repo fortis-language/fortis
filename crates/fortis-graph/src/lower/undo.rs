@@ -15,7 +15,7 @@ impl<'a> Lower<'a> {
                         Some((id, at)) => {
                             let held = self.read_minted(id,
                             "held", at);
-                            self.open_reason(held, b.span)
+                            self.open_reason(held, b.id, b.span)
                         }
                         None => false,
                     };
@@ -26,12 +26,11 @@ impl<'a> Lower<'a> {
                 }
                 Armed::Cut { base, flag, len, mark, at, whole } => {
                     let (run, after) = self.undo_branches(
-                        *flag, Some(*mark), edge(*at, false),
+                        *flag, Some(*mark), *at,
                     );
                     self.switch_to(run);
                     let list = self.lowered(base)?;
-                    let n = self.read_minted(*len,
-                    "len", edge(*at, false));
+                    let n = self.read_minted(*len, "len", *at);
                     self.method_op(list, "cut~", vec![n], *whole);
                     self.seal_with(End::Goto(after));
                     self.switch_to(after);
@@ -45,14 +44,11 @@ impl<'a> Lower<'a> {
                     whole,
                 } => {
                     let (run, after) =
-                        self.undo_branches(*flag, None, edge(*at,
-                        false));
+                        self.undo_branches(*flag, None, *at);
                     self.switch_to(run);
                     let map = self.lowered(base)?;
-                    let i = self.read_minted(*index,
-                    "index", edge(*at, false));
-                    let o = self.read_minted(*old,
-                    "old", edge(*at, true));
+                    let i = self.read_minted(*index, "index", *at);
+                    let o = self.read_minted(*old, "old", *at);
                     self.method_op(map, "back~", vec![i, o], *whole);
                     self.seal_with(End::Goto(after));
                     self.switch_to(after);
@@ -108,6 +104,18 @@ impl<'a> Lower<'a> {
         text: &str,
         span: Span,
     ) {
+        self.write_constant_typed(block, binding, name, text, span, None);
+    }
+
+    pub(super) fn write_constant_typed(
+        &mut self,
+        block: BlockId,
+        binding: BindingId,
+        name: &str,
+        text: &str,
+        span: Span,
+        ty_override: Option<&fortis_check::Ty>,
+    ) {
         let value = self.fresh();
         let op = if text == "empty" {
             self.empty_op(span)
@@ -122,6 +130,9 @@ impl<'a> Lower<'a> {
                 span,
             },
         );
+        if let Some(ty) = ty_override {
+            self.set_reg_ty(value, ty.clone());
+        }
         self.push_meta(
             block,
             Instr::Store {
@@ -159,9 +170,8 @@ impl<'a> Lower<'a> {
             }
         }
         let (flag, len) = earlier.unwrap_or_else(|| {
-            let start = edge(at, false);
-            let flag = self.undo_slot(ARMED, "0", start);
-            let len = self.undo_slot("len", "0", start);
+            let flag = self.undo_slot(ARMED, "0", at);
+            let len = self.undo_slot("len", "0", at);
             (flag, len)
         });
         let mark = self.armed.len() + 1;
@@ -222,61 +232,79 @@ impl<'a> Lower<'a> {
         name: &str,
         args: &[Expr],
     ) -> Result<Reg, Untranslated> {
-        let start = edge(at, false);
         if name == "push~" {
             let (flag, len, mark) = self.cut_slots(base, at, e.span);
-            let (push, save) = self.undo_branches(flag, None, start);
+            let (push, save) = self.undo_branches(flag, None, at);
             self.switch_to(save);
             let list = self.lowered(base)?;
-            let n = self.method_op(list, "len", vec![], start);
+            let n = self.method_op(list, "len", vec![], at);
             self.lay(Instr::Store {
                 binding: len,
                 name: "len".to_string(),
                 value: n,
-                span: start,
+                span: at,
             });
             self.write_constant(
-                self.here(), flag, ARMED, &mark.to_string(), start,
+                self.here(), flag, ARMED, &mark.to_string(), at,
             );
             self.seal_with(End::Goto(push));
             self.switch_to(push);
-            let plain = Expr {
-                kind: ExprKind::MethodCall {
+            let plain = Expr::new(
+                ExprKind::MethodCall {
                     base: Box::new(base.clone()),
                     name: "push".to_string(),
                     name_span: at,
                     args: args.to_vec(),
                 },
-                span: e.span,
-            };
+                e.span,
+            );
             return self.lowered(&plain);
         }
         let [key, value] = args else {
             return Err(Untranslated(at));
         };
-        let end = edge(at, true);
-        let flag = self.undo_slot(ARMED, "0", start);
-        let index = self.undo_slot("index", "0", start);
-        let old = self.undo_slot("old", "empty", end);
+        let old_ty = self.typed.and_then(|tc| {
+            tc.checked
+                .undo_old
+                .get(e.id)
+                .map(|t| fortis_check::substituted(t, self.active_bound().unwrap_or(tc.bound)).erased_effects())
+        });
+        let flag = self.undo_slot(ARMED, "0", at);
+        let index = self.undo_slot("index", "0", at);
+        let old = self.minted();
+        if let Some(ty) = old_ty.clone() {
+            self.set_binding_ty(old, ty);
+        }
+        self.write_constant_typed(
+            BlockId(0),
+            old,
+            "old",
+            "empty",
+            at,
+            old_ty.as_ref(),
+        );
         let k = self.lowered(key)?;
         let map = self.lowered(base)?;
-        let i = self.method_op(map, "find~", vec![k], start);
+        let i = self.method_op(map, "find~", vec![k], at);
         self.lay(Instr::Store {
             binding: index,
             name: "index".to_string(),
             value: i,
-            span: start,
+            span: at,
         });
         let v = self.lowered(value)?;
         let map = self.lowered(base)?;
-        let o = self.method_op(map, "swap~", vec![k, v], end);
+        let o = self.method_op(map, "swap~", vec![k, v], at);
+        if let Some(ty) = old_ty {
+            self.set_reg_ty(o, ty);
+        }
         self.lay(Instr::Store {
             binding: old,
             name: "old".to_string(),
             value: o,
-            span: end,
+            span: at,
         });
-        self.write_constant(self.here(), flag, ARMED, "1", start);
+        self.write_constant(self.here(), flag, ARMED, "1", at);
         self.armed.push(Armed::Back {
             base: base.clone(),
             flag,

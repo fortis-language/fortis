@@ -31,7 +31,7 @@ pub(super) fn spend_in(
                     }
                 }
                 if a.op.is_some() {
-                    ctx.place_read_at(a.name_span, out);
+                    ctx.place_read_id(a.id, a.name_span, out);
                 }
                 spend_expr(&a.value, ctx, out);
             }
@@ -367,7 +367,7 @@ pub(super) fn spend_expr(e: &Expr, ctx: &Cost, out: &mut Vec<Spend>) {
             }
             let size = f.captures.iter().try_fold(8u64, |acc, c| {
                 let slot = ctx
-                    .ty_at(c.span)
+                    .ty_id(c.id)
                     .and_then(|ty| ctx.layout.slot_size(&ty))?;
                 acc.checked_add(slot)
             });
@@ -381,7 +381,7 @@ pub(super) fn spend_expr(e: &Expr, ctx: &Cost, out: &mut Vec<Spend>) {
             );
             for c in &f.captures {
                 if c.copy {
-                    if let Some(ty) = ctx.ty_at(c.span) {
+                    if let Some(ty) = ctx.ty_id(c.id) {
                         ctx.add_at(
                             c.span,
                             SpendKind::Copy,
@@ -392,7 +392,7 @@ pub(super) fn spend_expr(e: &Expr, ctx: &Cost, out: &mut Vec<Spend>) {
                         );
                     }
                 } else {
-                    ctx.place_read_at(c.name_span, out);
+                    ctx.place_read_id(c.id, c.name_span, out);
                 }
             }
         }

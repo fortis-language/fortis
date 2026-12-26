@@ -892,7 +892,7 @@ fn facts_knows_member_base_in_all_four_contexts() {
     let p = program(src);
     let mut q = Sink::new();
     let checked = fortis_check::check_artifact(&p, &mut q);
-    let facts = fortis_lint::Facts::new(&checked);
+    let facts = fortis_lint::Facts::new(&checked, &p);
     let mut base_types = Vec::new();
     for t in &p.types {
         for m in &t.methods {

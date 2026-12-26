@@ -2,7 +2,7 @@ use std::collections::{BTreeSet, HashMap};
 
 use fortis_diagnostics::{Sink, SourceFile};
 use fortis_lexer::Lexer;
-use fortis_tree::{BinOp, BindingId, Resolution};
+use fortis_tree::{BinOp, BindingId};
 
 use fortis_graph::{
     BlockId, End, Graph, Instr, Op, Reg, Where, freeing, freeing_all,
@@ -17,13 +17,13 @@ fn graph_of(src: &str, func_name: &str) -> Graph {
     let tokens = Lexer::new(&file, &mut sink).tokenize();
     let program = fortis_parser::parse(tokens, &mut sink);
     assert!(sink.diagnostics().is_empty(), "{:?}", sink.diagnostics());
-    let resolution = Resolution::resolve(&program);
+    let checked = fortis_check::check_artifact(&program, &mut Sink::new());
     let f = program
         .functions
         .iter()
         .find(|f| f.name == func_name)
         .expect("функция должна быть");
-    fortis_graph::lower(f, &resolution).expect("граф должен строиться")
+    fortis_graph::lower(f, &checked).expect("граф должен строиться")
 }
 
 fn named(graph: &Graph, name: &str) -> BindingId {
