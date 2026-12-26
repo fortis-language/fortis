@@ -1,10 +1,10 @@
 use std::collections::BTreeMap;
 
-use fortis_check::Ty;
+use crate::Ty;
 use fortis_diagnostics::Span;
 use fortis_tree::{BinOp, BindingId, UnOp};
 
-/// Sentinel site index used when no [`fortis_check::SiteTable`] entry is attached.
+/// Sentinel site index used when no [`crate::SiteTable`] entry is attached.
 pub const UNPLACED: u32 = u32::MAX;
 
 /// Virtual register holding the result of a single lowered operation.
@@ -196,7 +196,7 @@ pub enum Op {
     WrapMaybe {
         value: Reg,
     },
-    /// Explicit empty optional carrying a [`fortis_check::SiteTable`] index,
+    /// Explicit empty optional carrying a [`crate::SiteTable`] index,
     /// or [`UNPLACED`] when no site is assigned.
     EmptyMaybe {
         site: u32,

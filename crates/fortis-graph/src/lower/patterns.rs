@@ -84,6 +84,10 @@ impl<'a> Lower<'a> {
                 Some(next)
             };
             self.switch_to(run);
+            if self.mir_meta.is_some() {
+                let value = self.again(subject, held, "match")?;
+                self.place_use(value, Access::Give, subject.span);
+            }
             self.cell_frames = saved.clone();
             self.cell_frames.push(Vec::new());
             if moved.is_some()
@@ -109,7 +113,7 @@ impl<'a> Lower<'a> {
                     });
                 }
             }
-            let shown = self.checked.shows_reason(arm.id);
+            let shown = self.meta.shows_reason(arm.id);
             if shown {
                 let here = self.again(subject, held, "match")?;
                 let peel = match &arm.pattern {
@@ -121,6 +125,7 @@ impl<'a> Lower<'a> {
                 let deep = self.inside_n(here, peel, subject.span);
                 self.open_reason(deep, arm.id, arm.span);
             }
+            let scrut_borrowed = self.mir_meta.is_some() && self.is_expr_borrowed_mut(subject);
             if let Pattern::Typed {
                 name, name_span, ..
             } = &arm.pattern
@@ -132,19 +137,22 @@ impl<'a> Lower<'a> {
                 let peel = self.layer_test(&arm.pattern).unwrap_or(0);
                 let here = self.again(subject, held, "match")?;
                 let deep = self.inside_n(here, peel, subject.span);
-                self.lay(Instr::Store {
-                    binding: id,
-                    name: name.clone(),
-                    value: deep,
-                    span: *name_span,
-                });
+                self.lay_store_as(
+                    StoreRole::Bind { inherits: scrut_borrowed },
+                    Instr::Store {
+                        binding: id,
+                        name: name.clone(),
+                        value: deep,
+                        span: *name_span,
+                    },
+                );
                 self.register_cell(id, name, *name_span, None);
             }
             if !matches!(arm.pattern, Pattern::Typed { .. })
                 && !arm.pattern.bindings().is_empty()
             {
                 let here = self.again(subject, held, "match")?;
-                self.bind_pattern(here, &arm.pattern)?;
+                self.bind_pattern_with(here, &arm.pattern, scrut_borrowed)?;
             }
             match (target, &arm.value.kind) {
                 (Some((id, name, span)), _) => {
@@ -153,7 +161,7 @@ impl<'a> Lower<'a> {
                 (None, ExprKind::Block(b)) => self.block_into(None,
                 b)?,
                 (None, _) => {
-                    self.lowered(&arm.value)?;
+                    self.lowered_as(&arm.value, Access::Give)?;
                 }
             }
             if !self.is_closed() {
@@ -187,7 +195,7 @@ impl<'a> Lower<'a> {
         frame_id: fortis_tree::NodeId,
         frame: Span,
     ) -> bool {
-        if !self.checked.shows_reason(frame_id) {
+        if !self.meta.shows_reason(frame_id) {
             return false;
         }
         let id = self.minted();
@@ -211,11 +219,12 @@ impl<'a> Lower<'a> {
         whole: &Expr,
         base: &Expr,
         args: &[Expr],
+        test: Option<Ty>,
     ) -> Result<(), Untranslated> {
         let [message] = args else {
             return Err(Untranslated(whole.span));
         };
-        let held = self.lowered(base)?;
+        let held = self.lower_query_base(base, test)?;
         let parked = self.minted();
         self.lay(Instr::Store {
             binding: parked,
@@ -279,10 +288,15 @@ impl<'a> Lower<'a> {
             .entry(callee)
             .ok_or(Untranslated(at))?
             .clone();
-        let mut held = Vec::new();
-        for a in args {
-            held.push(self.lowered(a)?);
-        }
+        let held = if self.mir_meta.is_some() {
+            self.call_args(args, callee)?
+        } else {
+            let mut held = Vec::new();
+            for a in args {
+                held.push(self.lowered(a)?);
+            }
+            held
+        };
         let mut places = Vec::new();
         let mut map = HashMap::new();
         let given = entry.params.iter().zip(held.iter().zip(args));
@@ -306,7 +320,7 @@ impl<'a> Lower<'a> {
         let fail = self.opened();
         let after = self.opened();
         let outer = std::mem::replace(&mut self.params_at_call, map);
-        let local = self.active_bound().and_then(|bound| self.checked.call_bound(call.id, bound));
+        let local = self.active_bound().and_then(|bound| self.meta.call_bound(call.id, bound));
         let outer_bound = local.map(|bound| self.condition_bound.replace(bound));
         self.in_condition.push(call.id);
         for c in &entry.conditions {
@@ -376,7 +390,7 @@ impl<'a> Lower<'a> {
     pub(super) fn layer_test(&self, pattern: &Pattern) -> Option<usize> {
         match pattern {
             Pattern::Absent(_) => Some(1),
-            Pattern::Typed { id, .. } => self.checked.peel_at(*id),
+            Pattern::Typed { id, .. } => self.meta.peel_at(*id),
             _ => None,
         }
     }
@@ -412,8 +426,8 @@ impl<'a> Lower<'a> {
             }
             Pattern::Range { start, end, span, .. } => {
                 let end = end.as_deref();
-                let kept = (forks(start, self.checked)
-                    || end.is_some_and(|e| forks(e, self.checked)))
+                let kept = (forks(start, &self.meta)
+                    || end.is_some_and(|e| forks(e, &self.meta)))
                     .then(|| {
                         let id = self.minted();
                         self.lay(Instr::Store {
@@ -540,7 +554,7 @@ impl<'a> Lower<'a> {
                     return Ok(());
                 }
                 let field_names = self
-                    .checked
+                    .meta
                     .variant_fields(*id)
                     .ok_or(Untranslated(*variant_span))?
                     .to_vec();
@@ -618,18 +632,30 @@ impl<'a> Lower<'a> {
         subject: Reg,
         pattern: &Pattern,
     ) -> Result<(), Untranslated> {
+        self.bind_pattern_with(subject, pattern, false)
+    }
+
+    pub(super) fn bind_pattern_with(
+        &mut self,
+        subject: Reg,
+        pattern: &Pattern,
+        inherits: bool,
+    ) -> Result<(), Untranslated> {
         match pattern {
             Pattern::Bind { name, span, .. } => {
                 let id = self
                     .resolution
                     .declared_at(*span, name)
                     .ok_or(Untranslated(*span))?;
-                self.lay(Instr::Store {
-                    binding: id,
-                    name: name.clone(),
-                    value: subject,
-                    span: *span,
-                });
+                self.lay_store_as(
+                    StoreRole::Bind { inherits },
+                    Instr::Store {
+                        binding: id,
+                        name: name.clone(),
+                        value: subject,
+                        span: *span,
+                    },
+                );
                 Ok(())
             }
             Pattern::Record { fields, .. } => {
@@ -648,7 +674,7 @@ impl<'a> Lower<'a> {
                         },
                         span: fspan,
                     });
-                    self.bind_pattern(part, &f.pattern)?;
+                    self.bind_pattern_with(part, &f.pattern, inherits)?;
                 }
                 Ok(())
             }
@@ -660,7 +686,7 @@ impl<'a> Lower<'a> {
                 ..
             } => {
                 let field_names = self
-                    .checked
+                    .meta
                     .variant_fields(*id)
                     .ok_or(Untranslated(*variant_span))?
                     .to_vec();
@@ -680,7 +706,7 @@ impl<'a> Lower<'a> {
                         },
                         span: fspan,
                     });
-                    self.bind_pattern(part, arg)?;
+                    self.bind_pattern_with(part, arg, inherits)?;
                 }
                 Ok(())
             }

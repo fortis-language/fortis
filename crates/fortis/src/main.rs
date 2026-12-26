@@ -823,7 +823,7 @@ fn graphs<'p>(
         .into_iter()
         .filter_map(|r| {
             let graph = fortis_graph::lower_body(
-                r.kind, &r.name, r.body, checked,
+                r.kind, &r.name, r.body, checked.lower_meta(),
             );
             graph.ok().map(|g| (r, g))
         })

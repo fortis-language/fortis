@@ -6,11 +6,24 @@ impl<'a> Lower<'a> {
     /// Internal forks (short-circuit operators, chained comparisons, `match`, chain
     /// steps) merge through a synthetic binding read back after the fork.
     pub(super) fn lowered(&mut self, e: &Expr) -> Result<Reg, Untranslated> {
-        if is_fork(e, self.checked) {
+        self.lowered_as(e, Access::Read)
+    }
+
+    pub(super) fn lowered_as(&mut self, e: &Expr, access: Access) -> Result<Reg, Untranslated> {
+        if is_fork(e, &self.meta) {
             let name = fork_name(e);
             let id = self.minted();
-            self.lower_into(id, name, e.span, e)?;
-            return Ok(self.read_minted(id, name, e.span));
+            self.lower_into_as(id, name, e.span, e, access)?;
+            let value = self.read_minted(id, name, e.span);
+            let views_answer = match &e.kind {
+                ExprKind::Maybe { .. } | ExprKind::SearchCall { op: SearchOp::Find, .. } => true,
+                ExprKind::ChainCall { op: ChainOp::When, base, .. } => !source_place(base),
+                _ => false,
+            };
+            if !views_answer && let Some(meta) = &mut self.mir_meta {
+                meta.owned_answers.insert(value);
+            }
+            return Ok(value);
         }
         let op = match &e.kind {
             ExprKind::Char(c) => Op::Const(format!("{c:?}")),
@@ -70,14 +83,22 @@ impl<'a> Lower<'a> {
                 };
                 Op::Const(format!("-{text}"))
             }
-            ExprKind::Unary { op, value } => Op::Unary {
-                op: *op,
-                value: self.lowered(value)?,
-            },
+            ExprKind::Unary { op, value } => {
+                let mode = match op {
+                    UnOp::Addr | UnOp::AddrMut | UnOp::Deref => Access::Project,
+                    _ => Access::Read,
+                };
+                let inner = self.lowered_as(value, mode)?;
+                if matches!(op, UnOp::Addr | UnOp::AddrMut) {
+                    let mode = if *op == UnOp::AddrMut { Access::MutBorrow } else { Access::Borrow };
+                    self.place_use(inner, mode, e.span);
+                }
+                Op::Unary { op: *op, value: inner }
+            }
             ExprKind::Binary { op, left, right }
                 if !matches!(op, BinOp::And | BinOp::Or) =>
             {
-                let got = self.operands(&[left, right])?;
+                let got = self.operands_as(&[left, right], |_| Access::Read, true)?;
                 Op::Binary {
                     op: *op,
                     left: got[0],
@@ -85,7 +106,7 @@ impl<'a> Lower<'a> {
                 }
             }
             ExprKind::Within { at, list } => {
-                let got = self.operands(&[at, list])?;
+                let got = self.operands_as(&[at, list], |_| Access::Read, true)?;
                 Op::Within {
                     at: got[0],
                     list: got[1],
@@ -95,9 +116,10 @@ impl<'a> Lower<'a> {
             ExprKind::Fn(f) => {
                 let mut captured = Vec::new();
                 for c in &f.captures {
-                    let name =
-                        Expr::new(ExprKind::Name(c.name.clone()), c.name_span);
-                    let value = self.lowered(&name)?;
+                    let name = Expr::with_id(c.id, ExprKind::Name(c.name.clone()), c.name_span);
+                    let value = self.lowered_as(
+                        &name, if c.copy { Access::Read } else { Access::Capture },
+                    )?;
                     if c.copy {
                         let dest = self.fresh();
                         self.lay(Instr::Set {
@@ -127,13 +149,13 @@ impl<'a> Lower<'a> {
                     .and_then(|id| self.lifted.get(&id))
                     .cloned();
                 if let Some(name) = lifted {
-                    Op::Call { callee: name, args: self.each(args)? }
+                    Op::Call { callee: name, args: self.call_args(args, callee)? }
                 } else if let Some(head) =
                     self.resolution.local_call(callee, e.span)
                 {
                     self.call_value(&head, args)?
                 } else {
-                    Op::Call { callee: callee.clone(), args: self.each(args)? }
+                    Op::Call { callee: callee.clone(), args: self.call_args(args, callee)? }
                 }
             }
 
@@ -150,8 +172,51 @@ impl<'a> Lower<'a> {
             } => {
                 let mut all: Vec<&Expr> = vec![base];
                 all.extend(args.iter());
-                let mut got = self.operands(&all)?;
-                let base = got.remove(0);
+                let receiver = self.meta.types.get(base.id);
+                let owned = matches!(receiver, Some(Ty::Data(..) | Ty::Enum(_) | Ty::Cell(_) | Ty::Addr(_)));
+                let behind = receiver.map(Ty::behind);
+                let query = matches!(
+                    (behind, name.as_str()),
+                    (Some(Ty::List(_)), "first" | "last" | "at")
+                    | (Some(Ty::Map(..)), "get")
+                    | (Some(Ty::Optional(_)), "or" | "or_stop")
+                );
+                let given = matches!(access, Access::Give | Access::ReturnCell | Access::Capture | Access::Letter | Access::Take);
+                let test = self.meta.types.get(e.id).cloned();
+                let base_mode = match (behind, name.as_str()) {
+                    (_, "mut_ref") => Access::Write,
+                    (Some(Ty::List(_)), "pop") => Access::Pop,
+                    (Some(Ty::List(_)), "push") | (Some(Ty::Map(..)), "put") => Access::Update,
+                    (Some(Ty::Data(t, _)), method) if self.mutating_method(t, method) => Access::Write,
+                    _ if given && query && test.as_ref().is_some_and(can_move) => Access::Take,
+                    _ => Access::Read,
+                };
+                let arg_mode = if matches!(receiver, Some(Ty::Cell(_) | Ty::Addr(_))) {
+                    Access::Letter
+                } else if owned || matches!(name.as_str(), "push" | "put")
+                    || (given && name == "or" && matches!(behind, Some(Ty::Optional(_))))
+                {
+                    Access::Give
+                } else {
+                    Access::Read
+                };
+                let modes = |i| if i != 0 {
+                    arg_mode
+                } else if base_mode == Access::Take && !source_place(base) {
+                    Access::Give
+                } else {
+                    Access::Project
+                };
+                let mut got = self.operands_with_receiver(&all, modes, true, Some((base_mode, test)))?;
+                let base_reg = got.remove(0);
+                if !matches!(base_mode, Access::Take) && !args.is_empty() {
+                    let finish = match base_mode {
+                        Access::Write | Access::Update | Access::Pop => Access::FinishWrite,
+                        _ => Access::FinishRead,
+                    };
+                    self.place_use(base_reg, finish, base.span);
+                }
+                let base = base_reg;
                 Op::MethodCall {
                     base,
                     name: name.clone(),
@@ -159,7 +224,9 @@ impl<'a> Lower<'a> {
                 }
             }
             ExprKind::Index { base, at } => {
-                let got = self.operands(&[base, at])?;
+                let got = self.operands_as(
+                    &[base, at], |i| if i == 0 { Access::Project } else { Access::Read }, false,
+                )?;
                 Op::Index {
                     base: got[0],
                     at: got[1],
@@ -190,7 +257,7 @@ impl<'a> Lower<'a> {
                 }
             }
             ExprKind::Member { base, name, .. } => Op::Field {
-                base: self.lowered(base)?,
+                base: self.lowered_as(base, Access::Project)?,
                 name: name.clone(),
             },
             ExprKind::VariantLit {
@@ -287,6 +354,17 @@ impl<'a> Lower<'a> {
                 });
             }
         }
+        if let Some(meta) = &mut self.mir_meta
+            && let Some(ty) = self.meta.types.get(e.id)
+        {
+            meta.source_types.insert(dest, ty.clone());
+        }
+        if !matches!(access, Access::Project | Access::Replay)
+            && matches!(e.kind, ExprKind::Name(_) | ExprKind::Member { .. }
+                | ExprKind::Index { .. } | ExprKind::Unary { op: UnOp::Deref, .. })
+        {
+            self.place_use(dest, access, e.span);
+        }
         let dest = self.wrap_if_injected(dest, e.span);
         Ok(dest)
     }
@@ -297,7 +375,22 @@ impl<'a> Lower<'a> {
         args: &[Expr],
     ) -> Result<Vec<Reg>, Untranslated> {
         let all: Vec<&Expr> = args.iter().collect();
-        self.operands(&all)
+        self.operands_as(&all, |_| Access::Give, false)
+    }
+
+    pub(super) fn call_args(&mut self, args: &[Expr], callee: &str) -> Result<Vec<Reg>, Untranslated> {
+        let all: Vec<_> = args.iter().collect();
+        self.operands_as(&all, |i| {
+            if crate::builtin_reads(callee, i) { Access::Read } else { Access::Give }
+        }, true)
+    }
+
+    fn mutating_method(&self, ty: &str, method: &str) -> bool {
+        self.typed.and_then(|ctx| ctx.program).is_some_and(|program| {
+            program.types.iter().find(|d| d.name == ty).is_some_and(|d| {
+                d.methods.iter().find(|m| m.name == method).is_some_and(|m| m.writes)
+            })
+        })
     }
 
     /// Lowers named record or variant fields in order as `(name, register)` pairs.
@@ -306,7 +399,7 @@ impl<'a> Lower<'a> {
         fields: &[(String, Span, Expr)],
     ) -> Result<Vec<(String, Reg)>, Untranslated> {
         let values: Vec<&Expr> = fields.iter().map(|f| &f.2).collect();
-        let got = self.operands(&values)?;
+        let got = self.operands_as(&values, |_| Access::Give, false)?;
         Ok(fields.iter().map(|f| f.0.clone()).zip(got).collect())
     }
 
@@ -318,6 +411,19 @@ impl<'a> Lower<'a> {
         &mut self,
         exprs: &[&Expr],
     ) -> Result<Vec<Reg>, Untranslated> {
+        self.operands_as(exprs, |_| Access::Read, false)
+    }
+
+    pub(super) fn operands_as(
+        &mut self, exprs: &[&Expr], mode: impl Fn(usize) -> Access, retain: bool,
+    ) -> Result<Vec<Reg>, Untranslated> {
+        self.operands_with_receiver(exprs, mode, retain, None)
+    }
+
+    pub(super) fn operands_with_receiver(
+        &mut self, exprs: &[&Expr], mode: impl Fn(usize) -> Access, retain: bool,
+        receiver: Option<(Access, Option<Ty>)>,
+    ) -> Result<Vec<Reg>, Untranslated> {
         enum Wait {
             Here(Reg),
             Named(BindingId, Span),
@@ -325,8 +431,15 @@ impl<'a> Lower<'a> {
         let mut waits = Vec::new();
         for (i, e) in exprs.iter().enumerate() {
             let later = exprs[i + 1..].iter()
-                .any(|x| forks(x, self.checked));
-            let value = self.lowered(e)?;
+                .any(|x| forks(x, &self.meta));
+            let access = mode(i);
+            let value = self.lowered_as(e, access)?;
+            if i == 0 && let Some((use_as, test)) = &receiver {
+                self.use_with_type(value, *use_as, e.span, test.clone());
+            }
+            if retain && let Some(meta) = &mut self.mir_meta {
+                meta.operands.insert(value, access);
+            }
             if later {
                 let id = self.minted();
                 self.lay(Instr::Store {
@@ -421,11 +534,19 @@ impl<'a> Lower<'a> {
         span: Span,
         e: &Expr,
     ) -> Result<(), Untranslated> {
+        self.lower_into_as(binding, name, span, e, Access::Give)
+    }
+
+    pub(super) fn lower_into_as(
+        &mut self, binding: BindingId, name: &str, span: Span, e: &Expr, access: Access,
+    ) -> Result<(), Untranslated> {
+        let giving = matches!(access, Access::Give | Access::ReturnCell | Access::Take | Access::Capture | Access::Letter);
+        let test = self.meta.types.get(e.id).filter(|t| giving && can_move(t)).cloned();
         let reads = self.resolution.reads_within(e.span, binding);
-        if is_fork(e, self.checked) && reads {
+        if is_fork(e, &self.meta) && reads {
             let own = fork_name(e);
             let id = self.minted();
-            self.lower_into(id, own, e.span, e)?;
+            self.lower_into_as(id, own, e.span, e, access)?;
             let got = self.read_minted(id, own, e.span);
             let got = self.wrap_for_binding(got, binding, span);
             self.lay(Instr::Store {
@@ -440,9 +561,9 @@ impl<'a> Lower<'a> {
             ExprKind::MethodCall { base, name: method, args, .. }
                 if method == "or_stop"
                     && args.len() == 1
-                    && self.checked.is_lazy_stop(args[0].id) =>
+                    && self.meta.is_lazy_stop(args[0].id) =>
             {
-                self.stop_into((binding, name, span), e, base, args)?
+                self.stop_into((binding, name, span), e, base, args, test)?
             }
             ExprKind::Call { callee, args, .. }
                 if self.resolution.checks_entry(callee, e.span) =>
@@ -468,6 +589,7 @@ impl<'a> Lower<'a> {
                 e.span,
                 base,
                 field,
+                test,
             )?,
             ExprKind::Chain { first, rest } => {
                 self.comparisons_into(
@@ -475,7 +597,11 @@ impl<'a> Lower<'a> {
                 )?
             }
             ExprKind::OrReturn { base } => {
-                let held = self.lowered(base)?;
+                let held = if test.is_some() && source_place(base) {
+                    self.lowered(base)?
+                } else {
+                    self.lower_query_base(base, test.clone())?
+                };
                 let temp_id = self.minted();
                 self.lay(Instr::Store {
                     binding: temp_id,
@@ -484,7 +610,8 @@ impl<'a> Lower<'a> {
                     span: base.span,
                 });
                 let has = self.has_value(held, base.span);
-                self.left_unless(has, Some((temp_id, base.span)))?;
+                let move_on_success = test.filter(|_| source_place(base)).map(|ty| (held, base.span, ty));
+                self.left_unless(has, Some((temp_id, base.span)), move_on_success)?;
                 let held_in_cont = self.read_minted(
                     temp_id,
                     "held",
@@ -520,6 +647,7 @@ impl<'a> Lower<'a> {
                 base,
                 (*op, *op_span, e.span),
                 block,
+                test,
             )?,
             ExprKind::SearchCall {
                 base,
@@ -532,6 +660,7 @@ impl<'a> Lower<'a> {
                 *op,
                 head,
                 (*op_span, e.span),
+                test,
             )?,
             ExprKind::Binary {
                 op: op @ (BinOp::And | BinOp::Or),
@@ -566,7 +695,7 @@ impl<'a> Lower<'a> {
                 self.switch_to(after);
             }
             _ => {
-                let value = self.lowered(e)?;
+                let value = self.lowered_as(e, access)?;
                 let value = self.wrap_for_binding(value, binding, span);
                 self.lay(Instr::Store {
                     binding,
@@ -577,6 +706,18 @@ impl<'a> Lower<'a> {
             }
         }
         Ok(())
+    }
+
+    pub(super) fn lower_query_base(&mut self, base: &Expr, test: Option<Ty>) -> Result<Reg, Untranslated> {
+        if test.is_none() {
+            return self.lowered(base);
+        }
+        if !source_place(base) {
+            return self.lowered_as(base, Access::Give);
+        }
+        let held = self.lowered_as(base, Access::Project)?;
+        self.use_with_type(held, Access::Take, base.span, test);
+        Ok(held)
     }
 
     /// Lowers a chained comparison like `a < b <= c` with short-circuiting.
@@ -670,12 +811,15 @@ impl<'a> Lower<'a> {
             },
             span: arena.binding_span,
         });
-        self.lay(Instr::Store {
-            binding: own,
-            name: arena.binding.clone(),
-            value: made,
-            span: arena.binding_span,
-        });
+        self.lay_store_as(
+            StoreRole::Bind { inherits: false },
+            Instr::Store {
+                binding: own,
+                name: arena.binding.clone(),
+                value: made,
+                span: arena.binding_span,
+            },
+        );
         let after = self.opened();
 
         let outer = self.region;

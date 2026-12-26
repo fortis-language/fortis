@@ -447,7 +447,7 @@ fn built(
         r.kind,
         &signature.name,
         r.body,
-        each.checked,
+        each.checked.lower_meta(),
         &mut_ref,
         r.binding,
     );

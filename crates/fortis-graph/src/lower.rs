@@ -1,8 +1,9 @@
 use std::collections::HashMap;
 
 use fortis_diagnostics::Span;
-use fortis_tree::{BinOp, BindingId, BindingKind, Resolution, UnOp};
+use fortis_tree::{BinOp, BindingId, BindingKind, Program, Resolution, UnOp};
 
+use crate::{IntWidth, Ty, substituted};
 use crate::ir::{
     Block, BlockId, End, Graph, Instr, Layer, Letter, Op, Part, Piece,
     Reg, RegionId, Stepped,
@@ -19,9 +20,14 @@ mod core;
 mod expr;
 mod flow;
 mod loop_walk;
+mod meta;
+mod nodes;
 mod patterns;
 mod stmt;
 mod undo;
+
+pub use meta::{Access, CallValueMeta, Instances, LowerMeta, MirMeta, PlaceUse, StoreRole};
+pub use nodes::{NodesBySpan, node_spans};
 
 /// Synthetic binding holding an argument across a branch that follows it.
 ///
@@ -98,12 +104,14 @@ struct Walk {
 
 /// Optional semantic facts used to produce typed MIR during lowering.
 pub struct TypedContext<'a> {
-    pub params: &'a [(BindingId, String, fortis_check::Ty)],
-    pub result: Option<&'a fortis_check::Ty>,
-    pub checked: &'a fortis_check::CheckArtifact,
-    pub bound: &'a HashMap<String, fortis_check::Ty>,
-    pub program: Option<&'a fortis_tree::Program>,
-    pub nodes: &'a fortis_check::NodesBySpan,
+    pub params: &'a [(BindingId, String, Ty)],
+    pub result: Option<&'a Ty>,
+    pub meta: LowerMeta<'a>,
+    pub bound: &'a HashMap<String, Ty>,
+    pub program: Option<&'a Program>,
+    /// Looks up a resolved field on a non-reference receiver type.
+    pub field_type: fn(&Program, &Ty, &str) -> Option<Ty>,
+    pub nodes: &'a NodesBySpan,
 }
 
 /// A nested body and the call sites that determine its type arguments.
@@ -117,14 +125,14 @@ pub struct Lifted {
 /// Lowering state for a single function body.
 struct Lower<'a> {
     resolution: &'a Resolution,
-    checked: &'a fortis_check::CheckArtifact,
+    meta: LowerMeta<'a>,
     mut_ref: &'a dyn Fn(Span) -> bool,
     typed: Option<&'a TypedContext<'a>>,
-    condition_bound: Option<HashMap<String, fortis_check::Ty>>,
-    params: Vec<(BindingId, String, fortis_check::Ty)>,
-    result: Option<fortis_check::Ty>,
-    reg_types: Vec<Option<fortis_check::Ty>>,
-    binding_types: std::collections::BTreeMap<BindingId, fortis_check::Ty>,
+    condition_bound: Option<HashMap<String, Ty>>,
+    params: Vec<(BindingId, String, Ty)>,
+    result: Option<Ty>,
+    reg_types: Vec<Option<Ty>>,
+    binding_types: std::collections::BTreeMap<BindingId, Ty>,
     site_ids: std::collections::BTreeMap<(u32, usize), u32>,
     /// Names of lifted nested-function bodies keyed by declaration binding.
     lifted: HashMap<BindingId, String>,
@@ -167,6 +175,15 @@ struct Lower<'a> {
     in_condition: Vec<fortis_tree::NodeId>,
     /// Maps `(block, instr_index)` to the active stack of `requires` call sites.
     condition_calls: HashMap<(u32, usize), Vec<fortis_tree::NodeId>>,
+    /// Extra metadata populated only by [`lower_body_for_analysis`].
+    mir_meta: Option<MirMeta>,
+    ownership_scopes: Vec<Reg>,
+    rollback: Option<Span>,
+    cell_return: bool,
+    /// Role attached to subsequent stores targeting the given binding inside `lower_into`.
+    store_target: Option<(BindingId, StoreRole)>,
+    /// Pending metadata for the next emitted `Op::CallValue`.
+    pending_call_value: Option<CallValueMeta>,
 }
 
 
@@ -186,7 +203,7 @@ fn deep_irrefutable(pattern: &Pattern) -> bool {
 
 /// Reports whether `e` lowers via multiple blocks or forks (such as branches or
 /// arenas).
-fn is_fork(e: &Expr, checked: &fortis_check::CheckArtifact) -> bool {
+fn is_fork(e: &Expr, checked: &LowerMeta<'_>) -> bool {
     if let ExprKind::Call { callee, .. } = &e.kind {
         if checked.resolution.checks_entry(callee, e.span) {
             return true;
@@ -253,6 +270,26 @@ enum Armed {
     },
 }
 
+/// Whether an expression type can require a move. Ownership of nominal types
+/// is decided by the checker after lowering.
+fn can_move(ty: &Ty) -> bool {
+    match ty {
+        Ty::Optional(inner) => can_move(inner),
+        Ty::Data(..) | Ty::Enum(_) | Ty::Fn(_) | Ty::Var(_) | Ty::Str | Ty::List(_)
+        | Ty::Map(..) | Ty::Cell(_) | Ty::Ptr(_) | Ty::MutPtr(_) => true,
+        _ => false,
+    }
+}
+
+/// A source place can include an index, even when its evaluation cannot be replayed.
+fn source_place(e: &Expr) -> bool {
+    match &e.kind {
+        ExprKind::Name(_) | ExprKind::Unary { op: UnOp::Deref, .. } => true,
+        ExprKind::Member { base, .. } | ExprKind::Index { base, .. } => source_place(base),
+        _ => false,
+    }
+}
+
 /// Reports whether two expressions refer to the same binding and field path.
 fn same_place(resolution: &Resolution, a: &Expr, b: &Expr) -> bool {
     match (fortis_tree::as_place(a), fortis_tree::as_place(b)) {
@@ -295,7 +332,7 @@ fn compound_span(a: &AssignStmt) -> Span {
 }
 
 /// Reports whether `e` is or contains a fork expression.
-fn forks(e: &Expr, checked: &fortis_check::CheckArtifact) -> bool {
+fn forks(e: &Expr, checked: &LowerMeta<'_>) -> bool {
     if is_fork(e, checked) {
         return true;
     }
@@ -340,9 +377,9 @@ fn forks(e: &Expr, checked: &fortis_check::CheckArtifact) -> bool {
 /// Lowers a single function into a [`Graph`].
 pub fn lower(
     f: &Function,
-    checked: &fortis_check::CheckArtifact,
+    meta: LowerMeta<'_>,
 ) -> Result<Graph, Untranslated> {
-    lower_body("function", &f.name, &f.body, checked)
+    lower_body("function", &f.name, &f.body, meta)
 }
 
 /// Lowers any callable body (function, method, constructor, or test).
@@ -353,9 +390,9 @@ pub fn lower_body(
     kind: &'static str,
     name: &str,
     body: &TreeBlock,
-    checked: &fortis_check::CheckArtifact,
+    meta: LowerMeta<'_>,
 ) -> Result<Graph, Untranslated> {
-    lower_body_with_refs(kind, name, body, checked, &|_| false)
+    lower_body_with_refs(kind, name, body, meta, &|_| false)
 }
 
 /// Lowers a body using assignment-target types recorded by the type checker.
@@ -363,10 +400,10 @@ pub fn lower_body_with_refs(
     kind: &'static str,
     name: &str,
     body: &TreeBlock,
-    checked: &fortis_check::CheckArtifact,
+    meta: LowerMeta<'_>,
     mut_ref: &dyn Fn(Span) -> bool,
 ) -> Result<Graph, Untranslated> {
-    let mut low = Lower::new(checked, mut_ref, name, None);
+    let mut low = Lower::new(meta, mut_ref, name, None);
     low.lower_block(body)?;
     Ok(low.into_graph(kind, name.to_string()))
 }
@@ -379,11 +416,11 @@ pub fn lower_body_lifted(
     kind: &'static str,
     name: &str,
     body: &TreeBlock,
-    checked: &fortis_check::CheckArtifact,
+    meta: LowerMeta<'_>,
     mut_ref: &dyn Fn(Span) -> bool,
     binding: Option<BindingId>,
 ) -> Result<(Graph, Vec<Lifted>), Untranslated> {
-    let mut low = Lower::new(checked, mut_ref, name, binding);
+    let mut low = Lower::new(meta, mut_ref, name, binding);
     low.lower_block(body)?;
     let decls = std::mem::take(&mut low.decls);
     Ok((low.into_graph(kind, name.to_string()), decls))
@@ -398,11 +435,29 @@ pub fn lower_body_typed<'a>(
     binding: Option<BindingId>,
     typed: &'a TypedContext<'a>,
 ) -> Result<(Graph, Vec<Lifted>), Untranslated> {
-    let mut low = Lower::new(typed.checked, &|_| false, name, binding);
+    let mut low = Lower::new(typed.meta, &|_| false, name, binding);
     low.attach_typed(typed);
     low.lower_block(body)?;
     let decls = std::mem::take(&mut low.decls);
     Ok((low.into_graph(kind, name.to_string()), decls))
+}
+
+/// Lowers a body into typed MIR and returns extra [`MirMeta`] for semantic analyses.
+pub fn lower_body_for_analysis<'a>(
+    kind: &'static str,
+    name: &str,
+    body: &TreeBlock,
+    binding: Option<BindingId>,
+    typed: &'a TypedContext<'a>,
+) -> Result<(Graph, Vec<Lifted>, MirMeta), Untranslated> {
+    let mut low = Lower::new(typed.meta, &|_| false, name, binding);
+    low.attach_typed(typed);
+    low.mir_meta = Some(MirMeta::default());
+    low.cell_return = kind == "cell handler";
+    low.lower_block(body)?;
+    let decls = std::mem::take(&mut low.decls);
+    let meta = low.mir_meta.take().unwrap_or_default();
+    Ok((low.into_graph(kind, name.to_string()), decls, meta))
 }
 
 /// Lowers a single top-level scenario statement with typed MIR metadata and
@@ -414,7 +469,7 @@ pub fn lower_stmt_typed<'a>(
     stmt: &Stmt,
     typed: &'a TypedContext<'a>,
 ) -> Result<(Graph, Vec<Lifted>), Untranslated> {
-    let mut low = Lower::new(typed.checked, &|_| false, name, None);
+    let mut low = Lower::new(typed.meta, &|_| false, name, None);
     low.attach_typed(typed);
     low.lower_stmt(stmt)?;
     let decls = std::mem::take(&mut low.decls);

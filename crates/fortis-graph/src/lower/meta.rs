@@ -1,0 +1,145 @@
+use std::collections::{BTreeMap, HashMap};
+
+use fortis_diagnostics::Span;
+use fortis_tree::{BindingId, NodeId, NodeTable, Resolution};
+
+use crate::{FnType, Reg, SiteTable, Ty, substituted};
+
+/// Semantic role of a non-synthetic `Instr::Store` in typed MIR.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum StoreRole {
+    /// Reassignment or reset (`x = v`, `x~;`).
+    Assign,
+    /// Declaration or pattern binding inheriting borrowed-mut origins when `inherits` is true.
+    Bind { inherits: bool },
+    /// Declaration binding inheriting when the binding's type is borrowed-mut.
+    BindByType,
+}
+
+/// Extra callee metadata for `Op::CallValue`, keeping unerased effect parameters.
+#[derive(Debug, Clone)]
+pub struct CallValueMeta {
+    pub binding: Option<BindingId>,
+    pub sig: Option<FnType>,
+}
+
+/// Source-level use of a place, before MIR erases the ownership context.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub enum Access {
+    Read,
+    FinishRead,
+    FinishWrite,
+    Give,
+    ReturnCell,
+    Take,
+    Capture,
+    Letter,
+    Walk,
+    Search,
+    Chain,
+    When,
+    EnterStep,
+    Project,
+    Replay,
+    Borrow,
+    MutBorrow,
+    Update,
+    Pop,
+    Write,
+}
+
+/// A source access at an instruction boundary, using the register just evaluated.
+#[derive(Debug, Clone)]
+pub struct PlaceUse {
+    pub value: Reg,
+    pub access: Access,
+    pub span: Span,
+    pub rollback: Option<Span>,
+    /// Result type that determines whether a query consumes its receiver.
+    pub test: Option<Ty>,
+}
+
+/// Extra analysis metadata recorded alongside a typed [`crate::Graph`].
+/// Kept outside `Graph` so untyped graphs and Lean 4 proofs stay unchanged.
+#[derive(Debug, Clone, Default)]
+pub struct MirMeta {
+    /// Source types before optional injection and other representation changes.
+    pub source_types: BTreeMap<Reg, Ty>,
+    /// Merged values whose source construct owns its answer.
+    pub owned_answers: std::collections::BTreeSet<Reg>,
+    /// Moves performed only on a successful presence edge.
+    pub edge_uses: BTreeMap<(u32, u32), PlaceUse>,
+    /// Source uses attached to instruction boundaries.
+    pub place_uses: BTreeMap<(u32, usize), Vec<PlaceUse>>,
+    /// Traversals and step receivers kept live inside a lowered body.
+    pub scopes: BTreeMap<(u32, usize), Vec<Reg>>,
+    /// Evaluated operands retained until the enclosing operation uses them.
+    pub operands: BTreeMap<Reg, Access>,
+    /// Bindings introduced for conditions that inspect their input.
+    pub looking: std::collections::BTreeSet<BindingId>,
+    pub stores: BTreeMap<(u32, usize), StoreRole>,
+    pub call_values: BTreeMap<(u32, usize), CallValueMeta>,
+}
+
+/// Type-parameter bindings recorded at generic call sites.
+///
+/// A generic body is checked once with `T` as a placeholder. Native codegen
+/// needs concrete types, which are known only at call sites where checking
+/// inferred them. Recording them avoids re-inferring and drifting apart.
+pub type Instances = NodeTable<(String, Vec<(String, Ty)>)>;
+
+/// Checker tables read while lowering a body.
+#[derive(Clone, Copy)]
+pub struct LowerMeta<'a> {
+    pub resolution: &'a Resolution,
+    pub types: &'a NodeTable<Ty>,
+    pub injections: &'a NodeTable<Ty>,
+    pub sites: &'a SiteTable,
+    pub instances: &'a Instances,
+    pub undo_old: &'a NodeTable<Ty>,
+    pub resets: &'a NodeTable<()>,
+    pub peels: &'a NodeTable<usize>,
+    pub shown: &'a NodeTable<()>,
+    pub lazy_stops: &'a NodeTable<()>,
+    pub predicates: &'a NodeTable<bool>,
+    pub variant_fields: &'a NodeTable<Vec<String>>,
+}
+
+impl<'a> LowerMeta<'a> {
+    /// Resolves a generic call's bindings in the caller's type environment.
+    pub fn call_bound(&self, id: NodeId, outer: &HashMap<String, Ty>) -> Option<HashMap<String, Ty>> {
+        let (_, args) = self.instances.get(id)?;
+        Some(args.iter().map(|(name, ty)| (name.clone(), substituted(ty, outer))).collect())
+    }
+
+    /// Returns whether the end statement with expression `id` resets a place to empty.
+    pub fn is_reset(&self, id: NodeId) -> bool {
+        self.resets.contains(id)
+    }
+
+    /// Returns how many optional layers are peeled by `Pattern::Typed` with `id`.
+    pub fn peel_at(&self, id: NodeId) -> Option<usize> {
+        self.peels.get(id).copied()
+    }
+
+    /// Returns whether handler frame `id` (`Arm.id`, `Block.id`, or `.or_stop` message `Expr.id`)
+    /// exposes the empty cause via `{~}`.
+    pub fn shows_reason(&self, id: NodeId) -> bool {
+        self.shown.contains(id)
+    }
+
+    /// Returns whether `.or_stop` message expression `id` is evaluated lazily.
+    pub fn is_lazy_stop(&self, id: NodeId) -> bool {
+        self.lazy_stops.contains(id)
+    }
+
+    /// Returns whether search predicate argument expression `id` takes `Ref<T>`.
+    pub fn predicate_at(&self, id: NodeId) -> Option<bool> {
+        self.predicates.get(id).copied()
+    }
+
+    /// Returns the field names bound by `Pattern::VariantWith` with `id`.
+    pub fn variant_fields(&self, id: NodeId) -> Option<&'a [String]> {
+        self.variant_fields.get(id).map(Vec::as_slice)
+    }
+}

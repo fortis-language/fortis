@@ -4,6 +4,21 @@
 //! answers whole-function analyses, drives code generation, and is executed
 //! directly by the `fortis-interp` MIR-VM.
 
+pub mod contracts;
+pub mod decimal;
+mod primitives;
+mod sites;
+mod ty;
+
+pub use contracts::{ContractSpec, EffectMask, EffectParamId, EffectScope, EffectSet, EffectSubst};
+pub use decimal::Decimal;
+pub use primitives::{
+    ArgMode, Builtin, PrimAlloc, StdPrimitive, builtin_reads, is_io_primitive,
+    is_nondet_primitive, is_pure_primitive, primitive, with_std,
+};
+pub use sites::{Site, SiteTable};
+pub use ty::{FnType, IntWidth, Ty, substituted, substituted_with_effects};
+
 mod ir;
 mod print;
 
@@ -16,16 +31,17 @@ pub use print::{print_graph, shown_end, shown_instr, shown_op, sign};
 mod lower;
 
 pub use lower::{
-    Lifted, PARKED, TypedContext, Untranslated, lower, lower_body,
-    lower_body_lifted, lower_body_typed, lower_body_with_refs,
-    lower_stmt_typed,
+    Access, CallValueMeta, Instances, Lifted, LowerMeta, MirMeta, NodesBySpan, PARKED, PlaceUse, StoreRole,
+    TypedContext, Untranslated, lower, lower_body, lower_body_for_analysis,
+    lower_body_lifted, lower_body_typed, lower_body_with_refs, lower_stmt_typed,
+    node_spans,
 };
 
 mod lifetimes;
 mod liveness;
 
 pub use lifetimes::{ends_on_edge, last_needed};
-pub use liveness::{Reach, reachable};
+pub use liveness::{Reach, reachable, reachable_on};
 pub use print::print_reach;
 
 mod regions;
@@ -42,9 +58,9 @@ pub use freeing::{
 pub mod owning;
 pub use owning::{
     given_parts, given_reads, looking_names, owning_names,
-    owning_params, owning_params_of, ref_bindings,
+    ref_bindings,
 };
 
 mod verify;
 
-pub use verify::{VerifyError, bodiless_from, verify_graph};
+pub use verify::{VerifyError, bodiless_from, verify_graph, verify_graph_analysis};

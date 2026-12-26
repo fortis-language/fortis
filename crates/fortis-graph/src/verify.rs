@@ -7,7 +7,7 @@
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::fmt;
 
-use fortis_check::{SiteTable, Ty};
+use crate::{SiteTable, Ty};
 use fortis_tree::BindingId;
 
 use crate::ir::{BlockId, End, Graph, Instr, Op, Reg, UNPLACED};
@@ -49,6 +49,32 @@ impl fmt::Display for VerifyError {
 }
 
 impl std::error::Error for VerifyError {}
+
+/// Verifies structural invariants for pre-monomorphization analysis MIR.
+/// Always checks CFG, SSA/domination, and site bounds; runs full type/erasure
+/// checks when the graph contains no generic type variables.
+pub fn verify_graph_analysis(
+    graph: &Graph,
+    sites: Option<&SiteTable>,
+) -> Result<(), VerifyError> {
+    if !graph_has_type_vars(graph) {
+        return verify_graph(graph, None, sites, false);
+    }
+    check_cfg(graph)?;
+    let reachable = reachable_blocks(graph);
+    check_ssa_and_dom(graph, &reachable)?;
+    if let Some(table) = sites {
+        check_sites(graph, table)?;
+    }
+    Ok(())
+}
+
+fn graph_has_type_vars(graph: &Graph) -> bool {
+    graph.params.iter().any(|(_, _, t)| t.mentions_var(None))
+        || graph.result.as_ref().is_some_and(|t| t.mentions_var(None))
+        || graph.reg_types.iter().flatten().any(|t| t.mentions_var(None))
+        || graph.binding_types.values().any(|t| t.mentions_var(None))
+}
 
 /// Verifies structural invariants on `graph`.
 ///
@@ -955,7 +981,7 @@ pub fn bodiless_from<'a>(
                 let callee = match op {
                     Op::Call { callee, .. } => {
                         if matches!(callee.as_str(), "print" | "bytes" | "Map" | "read_line")
-                            || fortis_check::primitive(callee).is_some()
+                            || crate::primitive(callee).is_some()
                         {
                             None
                         } else {

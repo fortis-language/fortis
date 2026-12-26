@@ -1068,7 +1068,6 @@ pub(crate) fn check_conditions(
     writes: &write_analysis::WriteAnalysis,
     resolution: &Resolution,
     functions: &HashMap<&str, Signature>,
-    enums: &HashMap<String, Vec<String>>,
     types: &HashMap<String, TypeInfo>,
     sink: &mut Sink,
 ) {
@@ -1138,9 +1137,7 @@ pub(crate) fn check_conditions(
                 block,
                 cost,
                 resolution,
-                program,
                 functions,
-                enums,
                 types,
             ),
             ConditionKind::Requires(f, c) => writes.requires_write(
@@ -1148,9 +1145,7 @@ pub(crate) fn check_conditions(
                 c,
                 cost,
                 resolution,
-                program,
                 functions,
-                enums,
                 types,
             ),
         };

@@ -317,35 +317,6 @@ fn op_of(graph: &Graph, reg: Reg) -> Option<&Op> {
     )
 }
 
-/// Function parameters whose type carries heap memory.
-pub fn owning_params(
-    program: &fortis_tree::Program,
-    f: &fortis_tree::Function,
-    resolution: &fortis_tree::Resolution,
-) -> Vec<BindingId> {
-    owning_params_of(program, &f.params, resolution)
-}
-
-/// Owning parameters of any body. A method receiver belongs to the caller
-/// and is excluded.
-pub fn owning_params_of(
-    program: &fortis_tree::Program,
-    params: &[fortis_tree::Param],
-    resolution: &fortis_tree::Resolution,
-) -> Vec<BindingId> {
-    let mut out = Vec::new();
-    for p in params {
-        if fortis_check::owns_param(program, &p.ty) {
-            if let Some(id) =
-                resolution.declared_at(p.name_span, &p.name)
-            {
-                out.push(id);
-            }
-        }
-    }
-    out
-}
-
 /// Binding reads that transfer ownership onward.
 ///
 /// Transferred reads are not freed at the read site; writes to viewing
@@ -675,7 +646,7 @@ fn is_given_reg(
                     Op::Call { callee, args }
                         if args.iter().enumerate().any(|(i, r)| {
                             *r == reg
-                                && !fortis_check::builtin_reads(callee, i)
+                                && !crate::builtin_reads(callee, i)
                         }) =>
                     {
                         return true;

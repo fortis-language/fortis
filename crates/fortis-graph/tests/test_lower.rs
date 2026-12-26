@@ -25,7 +25,7 @@ fn tree_of(src: &str) -> fortis_tree::Program {
 fn graph_of(src: &str) -> Graph {
     let p = tree_of(src);
     let checked = fortis_check::check_artifact(&p, &mut Sink::new());
-    lower(&p.functions[0], &checked)
+    lower(&p.functions[0], checked.lower_meta())
         .expect("перевод не дался")
 }
 
@@ -183,7 +183,7 @@ fn every_step_translates() {
              }}"
         ));
         let checked = fortis_check::check_artifact(&f, &mut Sink::new());
-        let got = lower(&f.functions[0], &checked);
+        let got = lower(&f.functions[0], checked.lower_meta());
         assert_eq!(got.is_err(), refused, "{body}");
     }
 }
@@ -240,7 +240,7 @@ fn a_second_source_reading_its_own_target_reads_the_old_value() {
              }}"
         ));
         let checked = fortis_check::check_artifact(&f, &mut Sink::new());
-        let got = lower(&f.functions[0], &checked);
+        let got = lower(&f.functions[0], checked.lower_meta());
         assert_eq!(got.is_err(), refused, "{body}");
         if body.contains("{ x }") || body.contains("&& t") {
             let text = print_graph(&got.expect("переведено"));
@@ -382,12 +382,12 @@ fn a_loop_prepares_cuts_only_for_its_own_function() {
     let checked = fortis_check::check_artifact(&p, &mut Sink::new());
     let f = &p.functions[0];
     let (outer, lifted) =
-        lower_body_lifted("function", &f.name, &f.body, &checked, &|_| false, None)
+        lower_body_lifted("function", &f.name, &f.body, checked.lower_meta(), &|_| false, None)
             .expect("outer graph");
     assert_eq!(lifted.len(), 2);
     for fortis_graph::Lifted { name, function: f, .. } in lifted {
         let (inner, _) =
-            lower_body_lifted("function", &name, &f.body, &checked, &|_| false, None)
+            lower_body_lifted("function", &name, &f.body, checked.lower_meta(), &|_| false, None)
                 .expect("lifted graph");
         let text = print_graph(&inner);
         assert_eq!(text.matches(".cut~(").count(), 1, "{text}");
@@ -400,7 +400,7 @@ fn a_loop_prepares_cuts_only_for_its_own_function() {
 fn a_dotted_name_without_a_symbol_is_refused() {
     let p = tree_of("main() { a as int = cart.size; }");
     let checked = fortis_check::check_artifact(&p, &mut Sink::new());
-    let refused = lower(&p.functions[0], &checked);
+    let refused = lower(&p.functions[0], checked.lower_meta());
     assert!(refused.is_err(), "{refused:?}");
 }
 

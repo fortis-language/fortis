@@ -23,7 +23,7 @@ fn graph_of(src: &str, func_name: &str) -> Graph {
         .iter()
         .find(|f| f.name == func_name)
         .expect("функция должна быть");
-    fortis_graph::lower(f, &checked).expect("граф должен строиться")
+    fortis_graph::lower(f, checked.lower_meta()).expect("граф должен строиться")
 }
 
 fn named(graph: &Graph, name: &str) -> BindingId {

@@ -17,6 +17,7 @@ fn check(module: &str, entry: &str) -> Vec<(Code, u32)> {
     }
     assert!(!sink.has_errors(), "{:?}", sink.diagnostics());
     program.imported_files.push(1);
+    fortis_tree::reassign_ids(&mut program);
     fortis_check::check(&program, &mut sink);
     sink.diagnostics()
         .iter()
@@ -347,6 +348,7 @@ fn canonical_reserved_state_names_are_rejected_with_e3006() {
         program.types.append(&mut part.types);
     }
     program.imported_files.push(1);
+    fortis_tree::reassign_ids(&mut program);
     fortis_check::check(&program, &mut sink);
     let said: Vec<_> = sink
         .diagnostics()

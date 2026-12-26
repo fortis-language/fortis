@@ -5501,7 +5501,7 @@ mod write_analysis_tests {
                  return x.then { |v| b.n = v; v };
              }",
             "in_match_alias(b as MutRef<Box>, flag as bool) (pure) {
-                 l as mut Box = Box { n = 0, opt = empty };
+                 l as mut Box = Box { n = 0, opt~ };
                  lr as MutRef<Box> = l.mut_ref();
                  t as MutRef<Box> = match flag { true => b, false =>
                  lr };
@@ -6046,6 +6046,146 @@ mod write_analysis_tests {
             te.notes.iter().any(|n| n.contains("top → leaf_a")),
             "путь: {:?}",
             te.notes
+        );
+    }
+
+    #[test]
+    fn mir_cfg_branches_loops_methods_defaults_closures_and_forwarded_mutref() {
+        // Conditional write inside CFG branch and loop back-edge.
+        assert_eq!(
+            errors(
+                "struct Box { n as mut int; }
+                 branch_write(b as MutRef<Box>, flag as bool) (pure) {
+                     if flag {
+                         r as MutRef<Box> = b;
+                         r.n = 1;
+                     }
+                 }
+                 loop_forward(b as MutRef<Box>, limit as int) (pure) {
+                     i as mut int = 0;
+                     while i < limit {
+                         tmp as MutRef<Box> = b;
+                         if i == 2 {
+                             tmp.n = i;
+                         }
+                         i = i + 1;
+                     }
+                 }
+                 main() {}"
+            ),
+            vec![
+                "contract `pure`: body touches the outside world",
+                "contract `pure`: body touches the outside world",
+            ]
+        );
+
+        // MutRef forwarded through multiple intermediate variables stays pure if never written.
+        ok("struct Box { n as mut int; }
+            read_fwd(b as MutRef<Box>) as int (pure) {
+                r1 as MutRef<Box> = b;
+                r2 as MutRef<Box> = r1;
+                return r2.n;
+            }
+            main() {}");
+
+        // Local MutRef forwarded through .then stays pure on own memory.
+        ok("struct Box { n as mut int; }
+            bump(b as MutRef<Box>) { b.n = b.n + 1; }
+            local_then(y as ~int) as int (pure) {
+                x as mut Box = Box { n = 0 };
+                y.then { |v|
+                    rx as MutRef<Box> = x.mut_ref();
+                    bump(rx);
+                    v
+                }~;
+                return x.n;
+            }
+            main() {}");
+
+        // Constructor `make` owns its state (pure), method mutates state (E6002).
+        ok("entity Counter {
+                n as mut int = 0;
+                make(start as int) as State (alloc, idempotent) {
+                    return State { n = start };
+                }
+                bump() mut { state.n = state.n + 1; }
+            }
+            main() {}");
+        assert_eq!(
+            errors(
+                "entity Counter {
+                     n as mut int = 0;
+                     bump() mut (pure) {
+                         r as MutRef<Counter> = state.mut_ref();
+                         r.n = r.n + 1;
+                     }
+                 }
+                 main() {}"
+            ),
+            vec!["contract `pure`: body touches the outside world"]
+        );
+
+        // Field default calling a mutating helper is caught through Op::Record.
+        let default_diags = diagnostics(
+            "pass(x as int) as int { return x; }
+             unknown_writer() as int {
+                 cb as (int) as int = pass;
+                 return cb(1);
+             }
+             struct WithDefault { x as int = unknown_writer(); }
+             build() as int (pure) {
+                 w as WithDefault = WithDefault {};
+                 return w.x;
+             }
+             main() {}",
+        );
+        assert!(
+            default_diags.iter().any(|d| d.code == codes::E6002
+                && d.message.contains("pure")
+                && d.notes.iter().any(|n| n.contains("`write`"))),
+            "{default_diags:?}"
+        );
+
+        // Nested function and closure forwarding MutRef.
+        assert_eq!(
+            errors(
+                "struct Box { n as mut int; }
+                 outer(b as MutRef<Box>) (pure) {
+                     inner(x as MutRef<Box>) {
+                         y as MutRef<Box> = x;
+                         y.n = 7;
+                     }
+                     inner(b);
+                 }
+                 main() {}"
+            ),
+            vec!["contract `pure`: body touches the outside world"]
+        );
+
+        // Closure capture copy calling a mutating `copy()` method is caught via MIR.
+        let copy_diags = diagnostics(
+            "pass(x as int) as int { return x; }
+             unknown_writer() as int {
+                 cb as (int) as int = pass;
+                 return cb(1);
+             }
+             struct Item {
+                 n as int = 0;
+                 copy() as Item {
+                     v as int = unknown_writer();
+                     return Item { n = state.n + v - v };
+                 }
+             }
+             wrap(it as Item) as (() as int) (alloc, idempotent) {
+                 return capture(it.copy()) () as int { return 1; };
+             }
+             main() {}",
+        );
+        assert!(
+            copy_diags.iter().any(|d| d.code == codes::E6002
+                && d.message.contains("idempotent")
+                && d.notes.iter().any(|n| n.contains("`write`"))),
+            "{copy_diags:?}"
         );
     }
 }

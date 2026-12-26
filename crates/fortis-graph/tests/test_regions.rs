@@ -11,7 +11,7 @@ fn graph_of(src: &str) -> Graph {
     let program = fortis_parser::parse(tokens, &mut sink);
     assert!(sink.diagnostics().is_empty(), "{:?}", sink.diagnostics());
     let checked = fortis_check::check_artifact(&program, &mut Sink::new());
-    fortis_graph::lower(&program.functions[0], &checked)
+    fortis_graph::lower(&program.functions[0], checked.lower_meta())
         .expect("перевод этой программы есть")
 }
 

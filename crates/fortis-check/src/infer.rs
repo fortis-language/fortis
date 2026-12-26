@@ -919,7 +919,7 @@ impl<'a> Checker<'a> {
             )
             .with_note(format!(
                 "at most {} digits after the point",
-                decimal::MAX_SCALE
+                fortis_graph::decimal::MAX_SCALE
             )),
         );
     }

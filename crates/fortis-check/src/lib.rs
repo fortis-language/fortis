@@ -5,7 +5,7 @@
 //! before execution catches errors up front instead of mid-run.
 
 use std::collections::{BTreeMap, BTreeSet, HashMap};
-use fortis_diagnostics::{codes, Diagnostic, Sink, SourceFile, Span};
+use fortis_diagnostics::{codes, Diagnostic, Sink, Span};
 use fortis_tree::{
     pattern_span, Anonymous, ArenaExpr, AssignStmt, BinOp, Block,
     ChainOp, Expr, ExprKind, FieldPattern, ForStmt, Function,
@@ -21,14 +21,12 @@ mod capabilities;
 mod const_rules;
 mod const_scalars;
 mod contracts;
-mod decimal;
 mod lost;
+mod mir;
 mod moves;
-mod primitives;
 mod proof_lifetimes;
 mod specializations;
 mod static_arena;
-mod ty;
 mod type_sizes;
 mod visibility;
 mod write_analysis;
@@ -51,18 +49,18 @@ mod reach;
 mod types;
 
 pub use const_scalars::{ConstScalar, ConstScalars};
-pub use contracts::{
-    effect_scope, ContractSpec, EffectMask, EffectParamId, EffectScope,
-    EffectSet, EffectSubst,
+pub use contracts::effect_scope;
+pub use fortis_graph::{
+    ArgMode, Builtin, ContractSpec, Decimal, EffectMask, EffectParamId, EffectScope,
+    EffectSet, EffectSubst, FnType, Instances, IntWidth, NodesBySpan, PrimAlloc,
+    Site, SiteTable, StdPrimitive, Ty, builtin_reads, is_io_primitive,
+    is_nondet_primitive, is_pure_primitive, node_spans, primitive, substituted,
+    with_std,
 };
-pub use decimal::Decimal;
-pub use primitives::{
-    ArgMode, PrimAlloc, StdPrimitive, builtin_reads, is_io_primitive,
-    is_nondet_primitive, is_pure_primitive, primitive, with_std,
-};
+pub use fortis_graph::contracts::{CONTRACT_WORDS, OBSERVABLE, WRITE};
+pub(crate) use fortis_graph::contracts::covers;
 pub use specializations::copy_name;
 pub use static_arena::check_constants;
-pub use ty::{FnType, IntWidth, Ty};
 pub use cost::{
     search_walks, spending, spending_in, spending_with_constants,
     SearchWalk, Spend, SpendKind,

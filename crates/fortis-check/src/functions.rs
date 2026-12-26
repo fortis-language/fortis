@@ -1183,11 +1183,11 @@ impl<'a> Checker<'a> {
             let params: Vec<Ty> = params
                 .iter()
                 .map(|t| {
-                    Self::substituted(t, &HashMap::new(), &esubst)
+                    fortis_graph::substituted_with_effects(t, &HashMap::new(), &esubst)
                 })
                 .collect();
             let result = result.map(|t| {
-                Self::substituted(&t, &HashMap::new(), &esubst)
+                fortis_graph::substituted_with_effects(&t, &HashMap::new(), &esubst)
             });
             for (i, (a, want)) in
                 args.iter().zip(params.iter()).enumerate()
@@ -1313,7 +1313,7 @@ impl<'a> Checker<'a> {
                 }
             }
         }
-        if let Some(p) = primitives::primitive(callee) {
+        if let Some(p) = primitive(callee) {
             for &why in p.reasons {
                 self.notes.sites.note(span, why);
             }
@@ -1327,7 +1327,7 @@ impl<'a> Checker<'a> {
         if callee == "bytes" {
             return Some(Ty::Resource);
         }
-        if let Some(p) = primitives::primitive(callee) {
+        if let Some(p) = primitive(callee) {
             return Some((p.result)());
         }
         Some(Ty::Unit)

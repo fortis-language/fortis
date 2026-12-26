@@ -6,7 +6,7 @@
   </picture>
 </p>
 
-# Fortis Programming Language (`0.1.19`)
+# Fortis Programming Language (`0.1.20`)
 
 Fortis is a statically typed, compiled programming language built around three core guarantees:
 

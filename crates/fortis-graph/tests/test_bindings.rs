@@ -22,7 +22,7 @@ fn graph_shadow_declarations_have_distinct_identities() {
     );
     let checked = fortis_check::check_artifact(&p, &mut Sink::new());
     let graph =
-        fortis_graph::lower(&p.functions[0], &checked).unwrap();
+        fortis_graph::lower(&p.functions[0], checked.lower_meta()).unwrap();
     let text = fortis_graph::print_graph(&graph);
     assert!(text.contains("x#1 <-"), "{text}");
     assert!(text.contains("x#2 <-"), "{text}");
@@ -39,7 +39,7 @@ fn unresolved_names_and_declarations_refuse_at_source_span() {
         panic!()
     };
     assert_eq!(
-        fortis_graph::lower(&p.functions[0], &checked).unwrap_err().0,
+        fortis_graph::lower(&p.functions[0], checked.lower_meta()).unwrap_err().0,
         args[0].span
     );
 
@@ -48,7 +48,7 @@ fn unresolved_names_and_declarations_refuse_at_source_span() {
         panic!()
     };
     assert_eq!(
-        fortis_graph::lower(&p.functions[0], &fortis_check::CheckArtifact::default())
+        fortis_graph::lower(&p.functions[0], fortis_check::CheckArtifact::default().lower_meta())
             .unwrap_err()
             .0,
         l.name_span
@@ -282,7 +282,7 @@ fn inner_store_cannot_end_the_outer_binding_lifetime() {
     let r = &checked.resolution;
     let outer = r.bindings[0].id;
     let inner = r.bindings[1].id;
-    let graph = fortis_graph::lower(&p.functions[0], &checked).unwrap();
+    let graph = fortis_graph::lower(&p.functions[0], checked.lower_meta()).unwrap();
     let reach = fortis_graph::reachable(&graph);
     assert!(reach.into[1].contains(&outer));
     assert!(reach.out[1].contains(&outer));

@@ -4,8 +4,8 @@ use super::core::{fits_shape, opt_depth};
 impl<'a> Lower<'a> {
     fn assignment_is_mut_ref(&self, a: &AssignStmt) -> bool {
         match self.active_bound() {
-            Some(bound) => self.checked.types.get(a.root_id)
-                .is_some_and(|ty| matches!(fortis_check::substituted(ty, bound), fortis_check::Ty::MutRef(_))),
+            Some(bound) => self.meta.types.get(a.root_id)
+                .is_some_and(|ty| matches!(substituted(ty, bound), Ty::MutRef(_))),
             None => (self.mut_ref)(a.name_span),
         }
     }
@@ -71,7 +71,7 @@ impl<'a> Lower<'a> {
                     self.lifted.insert(id, name.clone());
                 }
             }
-            Stmt::Discard(e) if self.checked.is_reset(e.id) => {
+            Stmt::Discard(e) if self.meta.is_reset(e.id) => {
                 let (name, name_span, path) = fortis_tree::as_place(e)
                     .ok_or(Untranslated(e.span))?;
                 let write = Stmt::Assign(fortis_tree::AssignStmt {
@@ -99,12 +99,16 @@ impl<'a> Lower<'a> {
                 let prev_bound = self.bound_create;
                 self.bound_create =
                     Self::create_expr_span(&let_stmt.value);
-                self.lower_into(
+                let prev_role = self.store_target;
+                self.store_target = Some((binding, StoreRole::BindByType));
+                let res = self.lower_into(
                     binding,
                     &let_stmt.name,
                     let_stmt.name_span,
                     &let_stmt.value,
-                )?;
+                );
+                self.store_target = prev_role;
+                res?;
                 self.bound_create = prev_bound;
                 let moved = self.moved_cell_source(&let_stmt.value);
                 self.register_cell(
@@ -133,16 +137,20 @@ impl<'a> Lower<'a> {
                     .resolution
                     .use_at(a.name_span)
                     .ok_or(Untranslated(a.name_span))?;
-                if let Some(op) = a.op {
-                    self.lower_compound_whole(a, binding, op)?;
+                let prev_role = self.store_target;
+                self.store_target = Some((binding, StoreRole::Assign));
+                let res = if let Some(op) = a.op {
+                    self.lower_compound_whole(a, binding, op)
                 } else {
                     self.lower_into(
                         binding,
                         &a.name,
                         a.name_span,
                         &a.value,
-                    )?;
-                }
+                    )
+                };
+                self.store_target = prev_role;
+                res?;
             }
             Stmt::Expr(e)
                 if matches!(e.kind, ExprKind::ChainCall { .. }) =>
@@ -167,6 +175,7 @@ impl<'a> Lower<'a> {
                     *op,
                     head,
                     (*op_span, e.span),
+                    None,
                 )?
             }
             Stmt::Discard(e)
@@ -195,15 +204,23 @@ impl<'a> Lower<'a> {
                         span: base.span,
                     });
                     let has = self.has_value(held, base.span);
-                    self.left_unless(has, Some((kept, base.span)))?;
+                    self.left_unless(has, Some((kept, base.span)), None)?;
                 } else {
-                    self.lowered(e)?;
+                    let use_as = if matches!(s, Stmt::Discard(e) if matches!(e.kind, ExprKind::Name(_))) {
+                        Access::Give
+                    } else { Access::Read };
+                    self.lowered_as(e, use_as)?;
                 }
             }
             Stmt::Return(r) => {
                 let place = match &r.value {
                     Some(e) => {
-                        let mut reg = self.lowered(e)?;
+                        let access = if self.cell_return {
+                            Access::ReturnCell
+                        } else {
+                            Access::Give
+                        };
+                        let mut reg = self.lowered_as(e, access)?;
                         if let Some(res_ty) = self.result.clone()
                         {
                             let cur = self
@@ -230,15 +247,15 @@ impl<'a> Lower<'a> {
                                 let res_behind = res_ty.behind();
                                 let cur_behind = cur_ty.behind();
                                 let mut need = None;
-                                if let fortis_check::Ty::Optional(inner) = res_behind {
+                                if let Ty::Optional(inner) = res_behind {
                                     let mut depth = 0usize;
-                                    let mut opt: &fortis_check::Ty = inner.as_ref();
+                                    let mut opt: &Ty = inner.as_ref();
                                     loop {
                                         if fits_shape(cur_behind, opt) {
                                             need = Some(depth + 1);
                                             break;
                                         }
-                                        if let fortis_check::Ty::Optional(next) = opt {
+                                        if let Ty::Optional(next) = opt {
                                             depth += 1;
                                             opt = next;
                                         } else {
@@ -407,7 +424,7 @@ impl<'a> Lower<'a> {
             })
             .collect();
         all.push(&a.value);
-        let mut got = self.operands(&all)?;
+        let mut got = self.operands_as(&all, |_| Access::Give, false)?;
         let value = got.pop().ok_or(Untranslated(a.name_span))?;
         let mut keys = got.into_iter();
         let mut path = Vec::new();
@@ -427,12 +444,15 @@ impl<'a> Lower<'a> {
             span: a.name_span,
         });
         if !a.path.is_empty() {
-            self.lay(Instr::Store {
-                binding,
-                name: a.name.clone(),
-                value: replaced,
-                span: a.name_span,
-            });
+            self.lay_store_as(
+                StoreRole::Assign,
+                Instr::Store {
+                    binding,
+                    name: a.name.clone(),
+                    value: replaced,
+                    span: a.name_span,
+                },
+            );
         }
         Ok(())
     }
@@ -453,7 +473,7 @@ impl<'a> Lower<'a> {
             }
         }
         all.push(&a.value);
-        let mut got = self.operands(&all)?;
+        let mut got = self.operands_as(&all, |i| if i == 0 { Access::Read } else { Access::Give }, false)?;
         let value = got.pop().ok_or(Untranslated(a.name_span))?;
         let mut iter = got.into_iter();
         let ptr = iter.next().ok_or(Untranslated(a.name_span))?;
@@ -483,7 +503,8 @@ impl<'a> Lower<'a> {
         op: BinOp,
     ) -> Result<(), Untranslated> {
         let current = self.load_root(binding, a);
-        let value = self.lowered(&a.value)?;
+        self.place_use(current, Access::Read, a.name_span);
+        let value = self.lowered_as(&a.value, Access::Give)?;
         let sum = self.fresh();
         self.lay(Instr::Set {
             dest: sum,
@@ -515,7 +536,8 @@ impl<'a> Lower<'a> {
         let path = self.parts(keys, a)?;
         let base = self.load_root(binding, a);
         let current = self.read_place(base, a, &path);
-        let value = self.lowered(&a.value)?;
+        self.place_use(current, Access::Read, a.name_span);
+        let value = self.lowered_as(&a.value, Access::Give)?;
         let sum = self.fresh();
         self.lay(Instr::Set {
             dest: sum,
@@ -537,12 +559,15 @@ impl<'a> Lower<'a> {
             },
             span: a.name_span,
         });
-        self.lay(Instr::Store {
-            binding,
-            name: a.name.clone(),
-            value: replaced,
-            span: a.name_span,
-        });
+        self.lay_store_as(
+            StoreRole::Assign,
+            Instr::Store {
+                binding,
+                name: a.name.clone(),
+                value: replaced,
+                span: a.name_span,
+            },
+        );
         Ok(())
     }
 
@@ -569,7 +594,8 @@ impl<'a> Lower<'a> {
             span: a.name_span,
         });
         let current = self.read_place(dest, a, &path);
-        let value = self.lowered(&a.value)?;
+        self.place_use(current, Access::Read, a.name_span);
+        let value = self.lowered_as(&a.value, Access::Give)?;
         let sum = self.fresh();
         self.lay(Instr::Set {
             dest: sum,
@@ -764,10 +790,17 @@ impl<'a> Lower<'a> {
             .resolution
             .declared_at(f.name_span, &f.name)
             .ok_or(Untranslated(f.name_span))?;
+        let mut move_walk = None;
         let held = if self.is_place(&f.source) {
+            if self.mir_meta.is_some() {
+                move_walk = Some(self.lowered_as(&f.source, Access::Walk)?);
+            }
             None
         } else {
-            let value = self.lowered(&f.source)?;
+            let value = self.lowered_as(&f.source, Access::Walk)?;
+            if self.mir_meta.is_some() {
+                move_walk = Some(value);
+            }
             let id = self.minted();
             self.lay(Instr::Store {
                 binding: id,
@@ -825,12 +858,24 @@ impl<'a> Lower<'a> {
             },
             span: f.name_span,
         });
-        self.lay(Instr::Store {
-            binding: item,
-            name: f.name.clone(),
-            value: next,
-            span: f.name_span,
-        });
+        let inherits = self.mir_meta.is_some()
+            && self.meta.types.get(f.source.id).is_some_and(|t| {
+                let t = match self.active_bound() {
+                    Some(bound) => substituted(t, bound),
+                    None => t.clone(),
+                };
+                matches!(t, Ty::Ref(_) | Ty::MutRef(_))
+                    && matches!(t.behind(), Ty::List(_) | Ty::Map(_, _))
+            });
+        self.lay_store_as(
+            StoreRole::Bind { inherits },
+            Instr::Store {
+                binding: item,
+                name: f.name.clone(),
+                value: next,
+                span: f.name_span,
+            },
+        );
         let one = self.lay_i64("1", f.name_span);
         let next_pos = self.fresh();
         self.lay(Instr::Set {
@@ -844,7 +889,7 @@ impl<'a> Lower<'a> {
         });
         self.set_reg_ty(
             next_pos,
-            fortis_check::Ty::Int(fortis_check::IntWidth::signed(64)),
+            Ty::Int(IntWidth::signed(64)),
         );
         self.lay(Instr::Store {
             binding: pos_id,
@@ -852,7 +897,11 @@ impl<'a> Lower<'a> {
             value: next_pos,
             span: f.name_span,
         });
+        self.ownership_scopes.extend(move_walk);
         self.lower_block(&f.body)?;
+        if move_walk.is_some() {
+            self.ownership_scopes.pop();
+        }
         self.seal_with(End::Goto(again));
         self.loops.pop();
         self.walks.pop();
@@ -899,7 +948,7 @@ impl<'a> Lower<'a> {
     ) -> Result<Reg, Untranslated> {
         match held {
             Some(id) => Ok(self.read_minted(id, name, source.span)),
-            None => self.lowered(source),
+            None => self.lowered_as(source, Access::Replay),
         }
     }
 
@@ -936,7 +985,7 @@ impl<'a> Lower<'a> {
         };
         let mut all: Vec<&Expr> = vec![base];
         all.extend(args.iter());
-        let mut got = self.operands(&all)?;
+        let mut got = self.operands_with_receiver(&all, |i| if i == 0 { Access::Project } else { Access::Letter }, true, Some((Access::Read, None)))?;
         let base = got.remove(0);
         Ok(Op::Message {
             letter,

@@ -1,1076 +1,1201 @@
-//! Move checking: copies require an explicit `.copy()` call.
+//! Ownership checking on verified typed MIR.
 //!
-//! Composite values are never copied implicitly. Assignments, arguments,
-//! returns, `push`, and `put` transfer ownership, invalidating the binding
-//! afterward. Owned struct fields can be moved individually because field
-//! paths are known statically, leaving sibling fields valid. Indexing and
-//! iteration move the whole binding because indices are only known at
-//! runtime. Parts of a receiver cannot be moved out because the receiver
-//! belongs to the caller.
-//!
-//! This pass walks the AST rather than the CFG because not every function
-//! has a graph, yet the rule must hold for all functions.
-use crate::{
-    first_where, moves_whole, reaches, Checker, Ty, TypeInfo,
-};
-use fortis_diagnostics::{codes, Diagnostic, Sink, Span};
-use fortis_tree::{
-    BindingId, Block, ChainOp, Expr, ExprKind, LetStmt, NodeId, NodeTable,
-    Pattern, Program, Resolution, SearchHead, SearchOp, Step, Stmt, StrPart,
-    TypeKind, UnOp,
-};
-use std::collections::{HashMap, HashSet};
+//! A forward may-analysis tracks unavailable projections and reaching loan
+//! origins. Backward liveness limits loans to edges that still need the holder.
+//! Diagnostics are emitted in a separate pass over the converged states.
 
-/// How an expression uses its operand value.
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet, VecDeque};
+
+use fortis_diagnostics::{Diagnostic, Sink, Span, codes};
+use fortis_graph::{Access, BlockId, Graph, Instr, Op, Part, PlaceUse, Reg, StoreRole};
+use fortis_tree::{BindingId, Resolution, TypeKind, UnOp};
+
+use crate::{Checker, Ty, TypeInfo, mir::{MirBody, ProgramMir}, moves_whole, reaches};
+
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
+enum Step {
+    Field(String),
+    Number(i128),
+    Index,
+    /// Widen a projection that a traversal through recursive pointers can
+    /// extend on each back edge. Any suffix may be reached.
+    Tail,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
+struct Place {
+    root: BindingId,
+    path: Vec<Step>,
+}
+
+impl Place {
+    fn local(root: BindingId) -> Self {
+        Self { root, path: Vec::new() }
+    }
+
+    fn overlaps(&self, other: &Self) -> bool {
+        self.root == other.root && self.path.iter().zip(&other.path).all(|(a, b)| {
+            match (a, b) {
+                (Step::Field(a), Step::Field(b)) => a == b,
+                (Step::Number(a), Step::Number(b)) => a == b,
+                (Step::Tail, _) | (_, Step::Tail) => true,
+                (Step::Field(_), _) | (_, Step::Field(_)) => false,
+                _ => true,
+            }
+        })
+    }
+
+    fn replaces(&self, other: &Self) -> bool {
+        self.path.len() <= other.path.len() && self.overlaps(other)
+    }
+
+    fn projected(&self, suffix: &[Step], limit: usize) -> Self {
+        let mut place = self.clone();
+        if !place.path.ends_with(&[Step::Tail]) {
+            place.path.extend_from_slice(suffix);
+            if place.path.len() > limit {
+                place.path.truncate(limit);
+                place.path.push(Step::Tail);
+            }
+        }
+        place
+    }
+
+    /// A loan into an indexed collection protects the collection, even
+    /// when the source expression uses a constant index.
+    fn loan_conflicts(&self, other: &Self) -> bool {
+        if self.root != other.root {
+            return false;
+        }
+        for (a, b) in self.path.iter().zip(&other.path) {
+            match (a, b) {
+                (Step::Field(a), Step::Field(b)) if a == b => {}
+                (Step::Tail, _) | (_, Step::Tail) => return true,
+                (Step::Field(_), _) | (_, Step::Field(_)) => return false,
+                _ => return true,
+            }
+        }
+        true
+    }
+
+    fn owned(&self) -> Self {
+        let mut place = self.clone();
+        let fields = place.path.iter().take_while(|s| matches!(s, Step::Field(_))).count();
+        place.path.truncate(fields);
+        place
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
+struct Moved {
+    span: Span,
+    place: Place,
+    text: String,
+    access: Access,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
+struct Loan {
+    place: Place,
+    change: bool,
+    made: Span,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+enum Hold {
+    Shared,
+    Exclusive,
+    Operand,
+    Receiver,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
+struct Held {
+    place: Place,
+    kind: Hold,
+    made: Span,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+struct Value {
+    place: Option<Place>,
+    root_span: Option<Span>,
+    via: Option<BindingId>,
+    span: Option<Span>,
+    deref: bool,
+    loans: BTreeSet<Loan>,
+    held: BTreeSet<Held>,
+    viewed: bool,
+    taken: bool,
+}
+
+impl Value {
+    fn project(mut self, path: &[Step], limit: usize) -> Self {
+        self.place = self.place.map(|p| p.projected(path, limit));
+        self.loans = self.loans.into_iter().map(|mut loan| {
+            loan.place = loan.place.projected(path, limit);
+            loan
+        }).collect();
+        self
+    }
+
+    fn merge(&mut self, other: &Self) {
+        if self.place != other.place {
+            self.place = None;
+        }
+        self.root_span = self.root_span.or(other.root_span);
+        if self.via != other.via { self.via = None; }
+        self.span = self.span.or(other.span);
+        self.deref |= other.deref;
+        self.viewed |= other.viewed;
+        self.taken |= other.taken;
+        self.loans.extend(other.loans.iter().cloned());
+        self.held.extend(other.held.iter().cloned());
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+struct ScopedUse {
+    value: Value,
+    frozen: bool,
+    step: bool,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+struct State {
+    moved: BTreeSet<Moved>,
+    bindings: BTreeMap<BindingId, Value>,
+    registers: BTreeMap<Reg, Value>,
+    scopes: BTreeMap<Reg, ScopedUse>,
+}
+
+impl State {
+    fn merge(&mut self, other: &Self) {
+        self.moved.extend(other.moved.iter().cloned());
+        for (id, value) in &other.bindings {
+            self.bindings.entry(*id)
+                .and_modify(|old| old.merge(value))
+                .or_insert_with(|| value.clone());
+        }
+        for (reg, value) in &other.registers {
+            self.registers.entry(*reg)
+                .and_modify(|old| old.merge(value))
+                .or_insert_with(|| value.clone());
+        }
+        for (r, walk) in &other.scopes {
+            self.scopes.entry(*r)
+                .and_modify(|old| old.value.merge(&walk.value))
+                .or_insert_with(|| walk.clone());
+        }
+    }
+}
+
 #[derive(Clone, Copy, PartialEq, Eq)]
-enum Hand {
-    /// Borrows in place: the value stays with its owner.
+enum Touch {
     Read,
-    /// Moves ownership: assignment, argument, return, or collection element.
+    Write,
+    Update,
+    Pop,
+    Replace,
     Give,
 }
-/// Context for move checking: expression types, name resolutions, and type info.
+
 struct GiveCheck<'a> {
-    typed: &'a crate::Types,
-    span_typed: HashMap<(u32, u32, u32), Ty>,
     resolution: &'a Resolution,
-    resets: &'a NodeTable<()>,
     types: &'a HashMap<String, TypeInfo>,
     payloads: &'a HashMap<String, Vec<(String, Ty)>>,
-    /// Already-reported spans so the second loop pass or repeated moves do not emit duplicates.
+    span_typed: HashMap<(u32, u32, u32), Ty>,
     said: HashSet<(u32, u32, u32)>,
-    /// Loop sources moved by iteration (diagnostics suggest a reference).
-    walks: HashSet<(u32, u32, u32)>,
-    /// Active reference and pointer loans in this body and already-reported loan errors.
-    loans: Vec<Loan>,
-    /// Temporary argument loans scoped to the current call.
-    call_loans: Vec<TempLoan>,
-    lent_said: HashSet<(u32, u32, u32)>,
-    /// Currently active loops and the place each one holds.
-    walking: Vec<Walk>,
-    /// Message arguments whose values moved into a cell (cannot be borrowed via reference).
-    letters: HashSet<(u32, u32, u32)>,
-    /// True when checking a cell handler whose return value leaves the cell.
-    cell: bool,
-    leaving: bool,
-    /// Parameters of `.when` and `.find`, whose predicates inspect the value without consuming it.
-    looking: HashSet<BindingId>,
-    /// True while walking `capture(...)`, where moving out counts as transferring ownership.
-    in_capture_list: bool,
-    /// Bindings read by an armed rollback block, which may not be moved or ended before an optional exit.
-    undo_names: Vec<(BindingId, Span)>,
+    lent_said: HashSet<Span>,
 }
 
-/// Moved portion of a binding: field path from the root (empty means whole binding), move span, and place description.
-#[derive(Clone)]
-struct Moved {
-    path: Vec<String>,
-    span: Span,
-    text: String,
+struct Body<'a> {
+    mir: &'a MirBody,
+    defs: BTreeMap<Reg, (&'a Op, Span)>,
+    live: Vec<Vec<Live>>,
+    successors: Vec<Vec<BlockId>>,
+    /// A path longer than the number of projection operations in this body
+    /// must have been composed repeatedly along a loop.
+    projection_limit: usize,
 }
 
-/// Moved paths per binding. A moved field cannot be read or moved again; sibling fields remain usable.
-type Given = HashMap<BindingId, Vec<Moved>>;
+#[derive(Clone, Default, PartialEq, Eq)]
+struct Live {
+    bindings: BTreeSet<BindingId>,
+    regs: BTreeSet<Reg>,
+}
+
+/// Facts that can rule out a branch without evaluating user code.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Fact {
+    Bool(bool),
+    Present,
+    Empty,
+    EmptyList,
+}
+
+#[derive(Clone, Default, PartialEq, Eq)]
+struct Facts {
+    bindings: BTreeMap<BindingId, Fact>,
+    registers: BTreeMap<Reg, Fact>,
+}
+
+impl Facts {
+    fn merge(&mut self, other: &Self) -> bool {
+        let old_len = self.bindings.len() + self.registers.len();
+        self.bindings.retain(|id, fact| other.bindings.get(id) == Some(fact));
+        self.registers.retain(|reg, fact| other.registers.get(reg) == Some(fact));
+        self.bindings.len() + self.registers.len() != old_len
+    }
+}
 
 pub(crate) fn check_given(
-    program: &Program,
-    typed: &crate::Types,
+    program: &ProgramMir,
     resolution: &Resolution,
-    variant_fields: &NodeTable<Vec<String>>,
-    resets: &NodeTable<()>,
     types: &HashMap<String, TypeInfo>,
     payloads: &HashMap<String, Vec<(String, Ty)>>,
     sink: &mut Sink,
 ) {
-    let span_typed = crate::types_by_span(program, typed);
-    let mut m = GiveCheck {
-        typed,
-        span_typed,
-        resolution,
-        resets,
-        types,
-        payloads,
+    let mut check = GiveCheck {
+        resolution, types, payloads,
+        span_typed: HashMap::new(),
         said: HashSet::new(),
-        walks: HashSet::new(),
-        loans: Vec::new(),
-        call_loans: Vec::new(),
         lent_said: HashSet::new(),
-        walking: Vec::new(),
-        letters: HashSet::new(),
-        cell: false,
-        leaving: false,
-        looking: HashSet::new(),
-        in_capture_list: false,
-        undo_names: Vec::new(),
     };
-    let mut bodies: Vec<(&Block, bool)> = Vec::new();
-    for f in &program.functions {
-        bodies.push((&f.body, false));
+    let mut bodies: Vec<_> = program.bodies.values()
+        .chain(program.defaults.values())
+        .chain(program.requires.iter().map(|(_, body)| body))
+        .collect();
+    bodies.sort_by_key(|body| body.meta.place_uses.values().flatten().map(|u| u.span).min());
+    for mir in bodies {
+        let body = Body::new(mir);
+        check.check_body(&body, sink);
     }
-    for d in &program.types {
-        if let Some(make) = &d.make {
-            bodies.push((&make.body, false));
+}
+
+impl<'a> Body<'a> {
+    fn new(mir: &'a MirBody) -> Self {
+        let graph = &mir.graph;
+        let defs: BTreeMap<_, _> = graph.blocks.iter().flat_map(|b| &b.instrs)
+            .filter_map(|i| match i {
+                Instr::Set { dest, op, span } => Some((*dest, (op, *span))),
+                _ => None,
+            }).collect();
+        let projection_limit = defs.values().filter(|(op, _)| {
+            matches!(op, Op::Field { .. } | Op::Index { .. } | Op::Next { .. })
+        }).count().max(1);
+
+        let mut body = Self { mir, defs, live: Vec::new(), successors: Vec::new(), projection_limit };
+        body.successors = body.reachable_edges();
+        body.live = body.live_points();
+        body
+    }
+
+    fn live_points(&self) -> Vec<Vec<Live>> {
+        let graph = self.graph();
+        let edges = fortis_graph::reachable_on(graph, |block| self.successors[block.0 as usize].clone());
+        let mut points: Vec<_> = graph.blocks.iter()
+            .map(|block| vec![Live::default(); block.instrs.len() + 1]).collect();
+        loop {
+            let mut changed = false;
+            for (no, block) in graph.blocks.iter().enumerate().rev() {
+                let mut needed = Live { bindings: edges.out[no].clone(), regs: BTreeSet::new() };
+                for to in &self.successors[no] {
+                    needed.regs.extend(&points[to.0 as usize][0].regs);
+                    if let Some(usage) = self.mir.meta.edge_uses.get(&(no as u32, to.0)) {
+                        needed.regs.insert(usage.value);
+                    }
+                }
+                match &block.end {
+                    fortis_graph::End::Branch { cond, .. }
+                    | fortis_graph::End::Return(Some(cond)) => {
+                        needed.regs.insert(*cond);
+                    }
+                    _ => {}
+                }
+                for at in (0..=block.instrs.len()).rev() {
+                    match block.instrs.get(at) {
+                        Some(Instr::Set { dest, op, .. }) => {
+                            needed.regs.remove(dest);
+                            needed.regs.extend(op.operands());
+                            if let Op::Load { binding, .. } = op {
+                                needed.bindings.insert(*binding);
+                            }
+                        }
+                        Some(Instr::Store { binding, value, .. }) => {
+                            needed.bindings.remove(binding);
+                            needed.regs.insert(*value);
+                        }
+                        Some(Instr::Drop { binding, .. }) => {
+                            needed.bindings.remove(binding);
+                        }
+                        None => {}
+                    }
+                    if let Some(uses) = self.mir.meta.place_uses.get(&(no as u32, at)) {
+                        needed.regs.extend(uses.iter().map(|u| u.value));
+                    }
+                    changed |= points[no][at] != needed;
+                    points[no][at] = needed.clone();
+                }
+            }
+            if !changed {
+                return points;
+            }
         }
-        for method in &d.methods {
-            bodies.push((&method.body, d.kind == TypeKind::Cell));
+    }
+
+    fn graph(&self) -> &Graph {
+        &self.mir.graph
+    }
+
+    fn ty(&self, reg: Reg) -> Option<&Ty> {
+        self.graph().reg_types.get(reg.0 as usize)?.as_ref()
+    }
+
+    fn source_ty(&self, reg: Reg) -> Option<&Ty> {
+        self.mir.meta.source_types.get(&reg).or_else(|| self.ty(reg))
+    }
+
+    fn reachable_edges(&self) -> Vec<Vec<BlockId>> {
+        let graph = self.graph();
+        let mut incoming = vec![None; graph.blocks.len()];
+        let mut edges = vec![Vec::new(); graph.blocks.len()];
+        incoming[0] = Some(Facts::default());
+        let mut work = VecDeque::from([graph.entry()]);
+        let mut queued = BTreeSet::from([graph.entry()]);
+        while let Some(block) = work.pop_front() {
+            queued.remove(&block);
+            let no = block.0 as usize;
+            let mut facts = incoming[no].clone().unwrap_or_default();
+            for instr in &graph.blocks[no].instrs {
+                match instr {
+                    Instr::Set { dest, op, .. } => {
+                        if let Some(fact) = self.evaluate_fact(op, &facts) {
+                            facts.registers.insert(*dest, fact);
+                        } else {
+                            facts.registers.remove(dest);
+                        }
+                        // Aliases can change slots across an opaque operation.
+                        if self.may_mutate(op) {
+                            facts.bindings.clear();
+                            facts.registers.retain(|_, v| *v != Fact::EmptyList);
+                        }
+                    }
+                    Instr::Store { binding, value, .. } => {
+                        if let Some(fact) = facts.registers.get(value) {
+                            facts.bindings.insert(*binding, *fact);
+                        } else {
+                            facts.bindings.remove(binding);
+                        }
+                    }
+                    Instr::Drop { binding, .. } => {
+                        facts.bindings.remove(binding);
+                    }
+                }
+            }
+            edges[no] = match graph.blocks[no].end {
+                fortis_graph::End::Branch { cond, then, other } => match facts.registers.get(&cond) {
+                    Some(Fact::Bool(true)) => vec![then],
+                    Some(Fact::Bool(false)) => vec![other],
+                    _ => graph.after(block),
+                },
+                _ => graph.after(block),
+            };
+            for &to in &edges[no] {
+                let target = &mut incoming[to.0 as usize];
+                let change = match target {
+                    Some(old) => old.merge(&facts),
+                    None => {
+                        *target = Some(facts.clone());
+                        true
+                    }
+                };
+                if change && queued.insert(to) {
+                    work.push_back(to);
+                }
+            }
+        }
+        edges
+    }
+
+    fn evaluate_fact(&self, op: &Op, facts: &Facts) -> Option<Fact> {
+        match op {
+            Op::Const(text) if text == "true" => Some(Fact::Bool(true)),
+            Op::Const(text) if text == "false" => Some(Fact::Bool(false)),
+            Op::List(items) if items.is_empty() => Some(Fact::EmptyList),
+            Op::Load { binding, .. } => facts.bindings.get(binding).copied(),
+            Op::WrapMaybe { .. } => Some(Fact::Present),
+            Op::EmptyMaybe { .. } => Some(Fact::Empty),
+            Op::Present(reg) => match facts.registers.get(reg) {
+                Some(Fact::Present) => Some(Fact::Bool(true)),
+                Some(Fact::Empty) => Some(Fact::Bool(false)),
+                _ => self.ty(*reg)
+                    .filter(|ty| !matches!(ty.behind(), Ty::Optional(_) | Ty::Var(_)))
+                    .map(|_| Fact::Bool(true)),
+            },
+            Op::MethodCall { base, name, .. }
+                if self.is_list_query(*base, name)
+                    && facts.registers.get(base) == Some(&Fact::EmptyList) =>
+            {
+                Some(Fact::Empty)
+            }
+            _ => None,
         }
     }
-    for t in &program.tests {
-        bodies.push((&t.body, false));
+
+    fn is_list_query(&self, base: Reg, name: &str) -> bool {
+        matches!(self.ty(base), Some(Ty::List(_))) && matches!(name, "first" | "last" | "at")
     }
-    for f in crate::nested_functions(program) {
-        bodies.push((&f.body, false));
+
+    fn may_mutate(&self, op: &Op) -> bool {
+        match op {
+            Op::MethodCall { base, name, .. } => !self.is_list_query(*base, name),
+            Op::Unary { op: UnOp::AddrMut, .. } | Op::Call { .. } | Op::CallValue { .. }
+            | Op::Message { .. } | Op::WriteThrough { .. } | Op::Replace { .. } => true,
+            _ => false,
+        }
     }
-    for (body, cell) in bodies {
-        m.cell = cell;
-        m.loans = loans_in(body, resolution, variant_fields, typed);
-        m.call_loans.clear();
-        let mut given = Given::new();
-        m.block(body, &mut given, sink);
+
+    fn part(&self, part: &Part) -> Step {
+        match part {
+            Part::Field(name) => Step::Field(name.clone()),
+            Part::Index(reg) => self.index(*reg),
+        }
+    }
+
+    fn index(&self, reg: Reg) -> Step {
+        match self.defs.get(&reg) {
+            Some((Op::Const(n), _)) => n.replace('_', "").parse::<i128>()
+                .map_or(Step::Index, Step::Number),
+            _ => Step::Index,
+        }
+    }
+
+    fn use_of(&self, from: BlockId, at: usize, binding: BindingId) -> Option<Span> {
+        let mut todo = VecDeque::from([(from, at)]);
+        let mut seen = BTreeSet::new();
+        while let Some((block, index)) = todo.pop_front() {
+            if !seen.insert((block, index)) {
+                continue;
+            }
+            let mut stopped = false;
+            for instr in &self.graph().blocks[block.0 as usize].instrs[index..] {
+                match instr {
+                    Instr::Set { op: Op::Load { binding: src, .. }, span, .. } if *src == binding => {
+                        return Some(*span);
+                    }
+                    Instr::Store { binding: to, .. } | Instr::Drop { binding: to, .. } if *to == binding => {
+                        stopped = true;
+                        break;
+                    }
+                    _ => {}
+                }
+            }
+            if !stopped {
+                todo.extend(self.successors[block.0 as usize].iter().copied().filter(|to| {
+                    self.live[to.0 as usize][0].bindings.contains(&binding)
+                }).map(|to| (to, 0)));
+            }
+        }
+        None
     }
 }
 
 impl GiveCheck<'_> {
-    fn ty(&self, e: &Expr) -> Option<&Ty> {
-        self.typed.get(e.id)
-    }
-
-    /// Reports whether values of `ty` move as a whole rather than copying on read.
-    ///
-    /// Scalars and ranges copy cheaply on read. Objects, cells, and arena views
-    /// follow their own ownership rules.
     fn whole(&self, ty: &Ty) -> bool {
         moves_whole(ty, self.types, self.payloads)
     }
 
-    fn block(
-        &mut self,
-        b: &Block,
-        given: &mut Given,
-        sink: &mut Sink,
-    ) {
-        for s in &b.statements {
-            self.statement(s, given, sink);
+    fn check_body(&mut self, body: &Body<'_>, sink: &mut Sink) {
+        let graph = body.graph();
+        let mut incoming = vec![None; graph.blocks.len()];
+        incoming[0] = Some(State::default());
+        let mut work = VecDeque::from([graph.entry()]);
+        let mut queued = BTreeSet::from([graph.entry()]);
+        while let Some(block) = work.pop_front() {
+            queued.remove(&block);
+            let mut state = incoming[block.0 as usize].clone().unwrap_or_default();
+            let regs = self.transfer(body, block, &mut state, None);
+            for &to in &body.successors[block.0 as usize] {
+                let input = &mut incoming[to.0 as usize];
+                let live = &body.live[to.0 as usize][0];
+                let mut edge = state.clone();
+                self.on_edge(body, block, to, &regs, &mut edge, None);
+                edge.bindings.retain(|id, _| live.bindings.contains(id));
+                edge.registers = regs.iter().filter(|(reg, _)| live.regs.contains(reg))
+                    .map(|(reg, value)| (*reg, value.clone())).collect();
+                let changed = match input {
+                    Some(old) => {
+                        let was = old.clone();
+                        old.merge(&edge);
+                        *old != was
+                    }
+                    None => {
+                        *input = Some(edge);
+                        true
+                    }
+                };
+                if changed && queued.insert(to) {
+                    work.push_back(to);
+                }
+            }
+        }
+
+        for (&reg, &(_, span)) in &body.defs {
+            if let Some(ty) = body.ty(reg) {
+                self.span_typed.insert(span_key(span), ty.clone());
+            }
+        }
+        for (&reg, ty) in &body.mir.meta.source_types {
+            if let Some((_, span)) = body.defs.get(&reg) {
+                self.span_typed.insert(span_key(*span), ty.clone());
+            }
+        }
+        for (no, input) in incoming.into_iter().enumerate() {
+            if let Some(mut state) = input {
+                let block = BlockId(no as u32);
+                let regs = self.transfer(body, block, &mut state, Some(sink));
+                for &to in &body.successors[block.0 as usize] {
+                    self.on_edge(body, block, to, &regs, &mut state.clone(), Some(sink));
+                }
+            }
         }
     }
 
-    fn statement(
-        &mut self,
-        s: &Stmt,
-        given: &mut Given,
-        sink: &mut Sink,
+    fn on_edge(
+        &mut self, body: &Body<'_>, block: BlockId, to: BlockId, regs: &BTreeMap<Reg, Value>,
+        state: &mut State, sink: Option<&mut Sink>,
     ) {
-        match s {
-            Stmt::Let(l) => {
-                self.expr(&l.value, Hand::Give, given, sink);
-                if let Some(id) =
-                    self.resolution.declared_at(l.name_span, &l.name)
-                {
-                    if let ExprKind::Name(_) = &l.value.kind {
-                        if let (
-                            Some(Ty::Cell(cell)),
-                            Some(src_id),
-                        ) = (
-                            self.ty(&l.value),
-                            self.resolution.use_at(l.value.span),
-                        ) {
-                            let same_scope = self
-                                .resolution
-                                .binding(id)
-                                .zip(self.resolution.binding(src_id))
-                                .is_some_and(|(a, b)| a.scope == b.scope);
-                            if !same_scope {
-                                sink.push(
-                                    Diagnostic::error(
-                                        codes::E5018,
-                                        format!(
-                                            "cell owner `Cell<{cell}>` \
-                                             stays in its block"
-                                        ),
-                                        l.value.span,
-                                    )
-                                    .with_note(
-                                        "move a cell owner only within \
-                                         the same block, or pass `&c` \
-                                         as `Addr<...>`",
-                                    ),
-                                );
+        if let Some(usage) = body.mir.meta.edge_uses.get(&(block.0, to.0)) {
+            let at = body.graph().blocks[block.0 as usize].instrs.len();
+            let point = Point { body, block, at, edge: Some(to) };
+            self.access(&point, state, &mut regs.clone(), usage, sink);
+        }
+    }
+
+    fn transfer(
+        &mut self,
+        body: &Body<'_>,
+        block: BlockId,
+        state: &mut State,
+        mut sink: Option<&mut Sink>,
+    ) -> BTreeMap<Reg, Value> {
+        let mut regs = std::mem::take(&mut state.registers);
+        let instrs = &body.graph().blocks[block.0 as usize].instrs;
+        for at in 0..=instrs.len() {
+            let point = Point { body, block, at, edge: None };
+            if let Some(uses) = body.mir.meta.place_uses.get(&(block.0, at)) {
+                for access in uses {
+                    self.access(&point, state, &mut regs, access, sink.as_deref_mut());
+                }
+            }
+            match instrs.get(at) {
+                Some(Instr::Set { dest, op, span }) => {
+                    let mut value = self.value(body, state, &regs, *dest, op, *span);
+                    if let Some(sink) = sink.as_deref_mut() {
+                        self.check_op(&point, state, &regs, op, *dest, *span, sink);
+                    }
+                    if let Some(access) = body.mir.meta.operands.get(dest) {
+                        self.hold(body, *dest, &mut value, *access);
+                    }
+                    regs.insert(*dest, value);
+                }
+                Some(Instr::Store { binding, value, span, .. }) => {
+                    let v = regs.get(value).cloned().unwrap_or_default();
+                    let role = body.mir.meta.stores.get(&(block.0, at)).copied();
+                    let replace = matches!(body.defs.get(value), Some((Op::Replace { .. }, _)));
+                    if !replace {
+                        if role == Some(StoreRole::Assign) && let Some(sink) = sink.as_deref_mut() {
+                            let place = Place::local(*binding);
+                            self.conflicts(&point, state, &regs, &place, *span, Touch::Replace, None, sink);
+                        }
+                        state.moved.retain(|m| m.place.root != *binding);
+                        if role == Some(StoreRole::BindByType) && let Some(sink) = sink.as_deref_mut() {
+                            self.check_cell_scope(body, *binding, *value, &v, sink);
+                        }
+                        let mut saved = v;
+                        if role == Some(StoreRole::Bind { inherits: true })
+                            && matches!(body.defs.get(value), Some((Op::Next { .. }, _)))
+                        {
+                            saved.loans.clear();
+                        }
+                        if !body.graph().is_minted(*binding) {
+                            if role == Some(StoreRole::BindByType) {
+                                let made = saved.span.unwrap_or(*span);
+                                if saved.loans.is_empty()
+                                    && matches!(body.defs.get(value), Some((Op::Load { .. }, _)))
+                                    && let Some(place) = saved.place.as_ref().filter(|p| p.root != *binding)
+                                    && let Some(ty @ (Ty::Ref(_) | Ty::MutRef(_) | Ty::Ptr(_) | Ty::MutPtr(_))) = body.source_ty(*value)
+                                {
+                                    let change = matches!(ty, Ty::MutRef(_) | Ty::MutPtr(_));
+                                    saved.loans.insert(Loan { place: place.clone(), change, made });
+                                }
+                                saved.loans = saved.loans.into_iter().map(|l| Loan { made, ..l }).collect();
                             }
+                            if !body.graph().binding_types.get(binding).is_some_and(carries_loan) {
+                                saved.loans.clear();
+                            }
+                            saved.place = None;
+                            saved.held.clear();
+                            saved.deref = false;
                         }
+                        state.bindings.insert(*binding, saved);
                     }
-                    given.remove(&id);
                 }
+                Some(Instr::Drop { binding, .. }) => {
+                    state.bindings.remove(binding);
+                }
+                None => {}
             }
-            Stmt::Discard(e) if self.resets.contains(e.id) => {
-                if let Some((name, name_span, path)) = fortis_tree::as_place(e) {
-                    let write = Stmt::Assign(fortis_tree::AssignStmt {
-                        id: NodeId::DUMMY,
-                        root_id: NodeId::DUMMY,
-                        name,
-                        name_span,
-                        deref: None,
-                        path,
-                        op: None,
-                        ends: Vec::new(),
-                        value: Expr::with_id(e.id, ExprKind::Empty, e.span),
-                    });
-                    self.statement(&write, given, sink);
-                }
-            }
-            Stmt::Assign(a) => {
-                if a.op.is_some() {
-                    self.reread(a, given, sink);
-                }
-                if let Some(ptr) = &a.deref {
-                    self.expr(&a.value, Hand::Give, given, sink);
-                    for step in &a.path {
-                        if let Step::Index(at) = step {
-                            self.expr(at, Hand::Give, given, sink);
-                        }
-                    }
-                    self.expr(ptr, Hand::Read, given, sink);
-                    let root = place_root(ptr);
-                    if let Some(id) = self.resolution.use_at(root.span)
-                    {
-                        self.lent_path(
-                            id,
-                            &assign_path(a),
-                            a.name_span,
-                            Touch::Write,
-                            sink,
-                        );
-                    }
-                    return;
-                }
-                self.expr(&a.value, Hand::Give, given, sink);
-                for step in &a.path {
-                    if let Step::Index(at) = step {
-                        self.expr(at, Hand::Give, given, sink);
-                    }
-                }
-                let target = self.resolution.use_at(a.name_span);
-                let touch = if a.path.is_empty() {
-                    Touch::Replace
-                } else {
-                    Touch::Write
-                };
-                if let Some(id) = target {
-                    let path = assign_path(a);
-                    self.lent_path(id, &path, a.name_span, touch, sink);
-                    if !a.path.is_empty() {
-                        self.walk_replaced(id, &path, a, sink);
-                    }
-                }
-                if a.path.is_empty() {
-                    if let Some(id) = target {
-                        given.remove(&id);
-                    }
-                } else if let Some(id) = target {
-                    let (path, indexed) = assigned_field_path(a);
-                    let blocked = given.get(&id).is_some_and(|list| {
-                        list.iter().any(|m| {
-                            m.path.len() < path.len()
-                                && path.starts_with(&m.path)
-                        })
-                    });
-                    if blocked || indexed {
-                        self.still_here(
-                            id,
-                            &path,
-                            a.name_span,
-                            given,
-                            sink,
-                        );
-                    } else if let Some(list) = given.get_mut(&id) {
-                        list.retain(|m| !m.path.starts_with(&path));
-                        if list.is_empty() {
-                            given.remove(&id);
-                        }
+            if let Some(Instr::Set { op: Op::Replace { base, path, .. }, .. }) = instrs.get(at)
+                && let Some(place) = regs.get(base).and_then(|v| v.place.as_ref())
+            {
+                let parts: Vec<_> = path.iter().map(|p| body.part(p)).collect();
+                if !matches!(body.ty(*base), Some(Ty::MutRef(_))) {
+                    let target = place.projected(&parts, body.projection_limit);
+                    if target.path.iter().all(|p| matches!(p, Step::Field(_))) {
+                        state.moved.retain(|m| !target.replaces(&m.place));
                     }
                 }
             }
-            Stmt::Discard(e) if matches!(e.kind, ExprKind::Name(_)) => {
-                self.expr(e, Hand::Give, given, sink)
+        }
+        regs
+    }
+
+    fn value(
+        &self,
+        body: &Body<'_>,
+        state: &State,
+        regs: &BTreeMap<Reg, Value>,
+        dest: Reg,
+        op: &Op,
+        span: Span,
+    ) -> Value {
+        let reg = |r: &Reg| regs.get(r).cloned().unwrap_or_default();
+        let mut value = match op {
+            Op::Load { binding, .. } => {
+                let mut v = state.bindings.get(binding).cloned().unwrap_or_default();
+                if !body.graph().is_minted(*binding) {
+                    v.place = Some(Place::local(*binding));
+                    v.root_span = Some(span);
+                    v.via = Some(*binding);
+                    v.held.clear();
+                    v.viewed = true;
+                }
+                v
             }
-            Stmt::Expr(e)
-            | Stmt::Discard(e)
-            | Stmt::Drain(e)
-            | Stmt::Emit(e)
-            | Stmt::Assert(e)
-            | Stmt::Invariant(e)
-            | Stmt::Post(e) => self.expr(e, Hand::Read, given, sink),
-            Stmt::Return(r) => {
-                if let Some(v) = &r.value {
-                    let was = self.leaving;
-                    self.leaving = self.cell;
-                    self.expr(v, Hand::Give, given, sink);
-                    self.leaving = was;
+            Op::FnValue { captured, .. } if captured.is_empty() => {
+                Value { viewed: true, ..Value::default() }
+            }
+            Op::BeforeRun { .. } => Value { viewed: true, ..Value::default() },
+            Op::Field { base, name } => reg(base).project(&[Step::Field(name.clone())], body.projection_limit),
+            Op::Index { base, at } => reg(base).project(&[body.index(*at)], body.projection_limit),
+            Op::Inside(base) | Op::WrapMaybe { value: base } => reg(base),
+            Op::Next { source, .. } => {
+                let mut v = reg(source);
+                v.place = None;
+                for loan in std::mem::take(&mut v.loans) {
+                    v.loans.insert(Loan { change: false, ..loan });
+                }
+                v
+            }
+            Op::Unary { op: UnOp::Deref, value } => {
+                let mut v = reg(value);
+                v.deref = true;
+                v
+            }
+            Op::Unary { op: op @ (UnOp::Addr | UnOp::AddrMut), value }
+                if matches!(body.ty(dest), Some(Ty::Ptr(_) | Ty::MutPtr(_))) =>
+            {
+                self.borrow(reg(value), *op == UnOp::AddrMut, span)
+            }
+            Op::MethodCall { base, name, args } if args.is_empty() && matches!(name.as_str(), "ref" | "mut_ref") => {
+                self.borrow(reg(base), name == "mut_ref", span)
+            }
+            Op::MethodCall { base, name, .. }
+                if matches!(name.as_str(), "get" | "first" | "last" | "at" | "or" | "or_stop") =>
+            {
+                let v = reg(base);
+                Value {
+                    loans: v.loans.into_iter().map(|l| Loan { change: false, ..l }).collect(),
+                    via: v.via,
+                    root_span: v.root_span,
+                    viewed: v.viewed,
+                    taken: v.taken,
+                    ..Value::default()
                 }
             }
-            Stmt::If(i) => {
-                self.expr(&i.cond, Hand::Read, given, sink);
-                let mut then = given.clone();
-                self.block(&i.then_block, &mut then, sink);
-                let mut other = given.clone();
-                if let Some(e) = &i.else_block {
-                    self.block(e, &mut other, sink);
-                }
-                let gone = leaves(&i.then_block);
-                let other_gone =
-                    i.else_block.as_ref().is_some_and(leaves);
-                *given = match (gone, other_gone) {
-                    (true, false) => other,
-                    (false, true) => then,
-                    _ => {
-                        let mut both = then;
-                        merge_given(&mut both, other);
-                        both
-                    }
-                };
-            }
-            Stmt::While(w) => {
-                self.looped(&w.body, &[], Some(&w.cond), given, sink);
-            }
-            Stmt::Undo(b) => self.undo_reads(b),
-            Stmt::Fn(_) => {}
-            Stmt::For(f) => {
-                let gave = self.walked(&f.source, given, sink);
-                let item =
-                    self.resolution.declared_at(f.name_span, &f.name);
-                let held = !gave && self.hold_walk(&f.source, f.body.span);
-                let items: Vec<BindingId> = item.into_iter().collect();
-                self.looped(&f.body, &items, None, given, sink);
-                if held {
-                    self.walking.pop();
-                }
-            }
-            Stmt::Break(_) | Stmt::Continue(_) => {}
+            _ => Value::default(),
+        };
+        if body.mir.meta.owned_answers.contains(&dest) {
+            value.viewed = false;
+        }
+        value.span = Some(span);
+        value
+    }
+
+    fn borrow(&self, value: Value, change: bool, made: Span) -> Value {
+        let loans = value.place.into_iter().chain(value.loans.into_iter().map(|l| l.place))
+            .map(|place| Loan { place, change, made }).collect();
+        Value { loans, ..Value::default() }
+    }
+
+    fn hold(&self, body: &Body<'_>, dest: Reg, value: &mut Value, access: Access) {
+        let Some(made) = value.span else { return };
+        value.held.extend(value.loans.iter().map(|loan| Held {
+            place: loan.place.clone(),
+            kind: if loan.change { Hold::Exclusive } else { Hold::Shared },
+            made,
+        }));
+        if let Some(place) = &value.place
+            && matches!(access, Access::Read | Access::Project)
+            && body.ty(dest).is_some_and(|ty| self.whole(ty.behind()) || matches!(ty, Ty::Fn(_)))
+        {
+            let kind = if access == Access::Project { Hold::Receiver } else { Hold::Operand };
+            value.held.insert(Held { place: place.clone(), kind, made });
         }
     }
 
-    /// Walks a loop body twice. The second pass starts with everything moved by
-    /// the first, so a binding moved in one iteration is rejected on the next.
-    /// The loop variable is fresh on each iteration. For `while`, the condition
-    /// is evaluated before every iteration and walked on each pass together with
-    /// the body; exiting leaves anything moved by the condition moved.
-    fn looped(
+    fn access(
         &mut self,
-        body: &Block,
-        items: &[BindingId],
-        cond: Option<&Expr>,
-        given: &mut Given,
+        point: &Point<'_>,
+        state: &mut State,
+        regs: &mut BTreeMap<Reg, Value>,
+        usage: &PlaceUse,
+        sink: Option<&mut Sink>,
+    ) {
+        let PlaceUse { value: reg, access, span, rollback, test } = usage;
+        let Some(value) = regs.get(reg).cloned() else { return };
+        if *access == Access::EnterStep {
+            state.scopes.insert(*reg, ScopedUse { value: value.clone(), frozen: false, step: true });
+        }
+        let Some(place) = &value.place else { return };
+        if point.body.graph().is_minted(place.root) {
+            return;
+        }
+        let ty = point.body.source_ty(*reg);
+        let root_type = point.body.graph().binding_types.get(&place.root);
+        let projected = !place.path.is_empty() || value.deref;
+        let whole = ty.is_some_and(|ty| self.whole(ty));
+        let gives = match access {
+            Access::Give | Access::ReturnCell | Access::Capture | Access::Letter => whole,
+            Access::Take => test.as_ref().is_none_or(|ty| self.whole(ty)),
+            Access::Walk => matches!(ty, Some(Ty::List(item)) if self.whole(item)),
+            Access::Search => test.as_ref().is_some_and(|ty| self.whole(ty)),
+            Access::Chain | Access::When => match ty {
+                Some(Ty::Optional(t)) => self.whole(t),
+                Some(Ty::Ref(_) | Ty::MutRef(_)) => test.as_ref().is_some_and(|t| self.whole(t)),
+                _ => *access == Access::When && whole,
+            },
+            _ => false,
+        };
+        let owned = place.owned();
+        let touch = match access {
+            Access::Write | Access::MutBorrow | Access::FinishWrite => Touch::Write,
+            Access::Update => Touch::Update,
+            Access::Pop => Touch::Pop,
+            _ if gives => Touch::Give,
+            _ => Touch::Read,
+        };
+        if matches!(access, Access::Walk | Access::Search) && !gives {
+            let frozen = matches!(ty, Some(Ty::Ref(t) | Ty::MutRef(t)) if matches!(t.as_ref(), Ty::Map(..))
+                || matches!(t.as_ref(), Ty::List(item) if self.whole(item)));
+            state.scopes.insert(*reg, ScopedUse { value: value.clone(), frozen, step: false });
+        }
+        let refusal = if !gives {
+            None
+        } else if value.deref {
+            Some("cannot move an owned value out of a pointer".to_string())
+        } else if self.name_of(place.root) == "state" {
+            Some(if projected { "a part of `state` stays with its owner" } else { "`state` stays with its owner" }.to_string())
+        } else if point.body.mir.meta.looking.contains(&place.root) {
+            Some(format!("`{}` only looks at the value the step asks about: the value stays with the answer", self.name_of(place.root)))
+        } else if matches!(root_type, Some(Ty::Ref(_) | Ty::MutRef(_))) {
+            Some(format!("what is behind `{}` stays with its owner", self.name_of(place.root)))
+        } else {
+            None
+        };
+        let capture = gives && self.captured(place.root);
+        if let Some(sink) = sink {
+            let at = match access {
+                Access::Write | Access::Update | Access::Pop if !value.deref => value.root_span.unwrap_or(*span),
+                _ if projected && gives => value.root_span.unwrap_or(*span),
+                _ => *span,
+            };
+            let finishing = matches!(access, Access::FinishRead | Access::FinishWrite);
+            if finishing {
+                self.temporary_conflict(point, state, regs, place, at, touch, Some(*reg), true, sink);
+            } else {
+                self.conflicts(point, state, regs, place, at, touch, Some(*reg), sink);
+            }
+            if let Some(moved) = state.moved.iter().find(|m| m.place.overlaps(&owned)) {
+                let use_at = if matches!(access, Access::Borrow | Access::MutBorrow) {
+                    value.span.unwrap_or(*span)
+                } else if finishing {
+                    value.root_span.unwrap_or(*span)
+                } else {
+                    *span
+                };
+                self.moved_use(place.root, use_at, moved, *rollback, sink);
+            }
+            let text = self.place_text(place, value.deref);
+            if let Some(reason) = refusal.as_ref() {
+                self.refuse_part(*span, reason.clone(), &text, *access == Access::ReturnCell, sink);
+            } else if capture {
+                self.refuse_capture(*span, &text, *access == Access::Capture, sink);
+            }
+        }
+        if gives && refusal.is_none() && !capture {
+            state.moved.insert(Moved {
+                span: *span,
+                place: owned,
+                text: self.place_text(place, false),
+                access: *access,
+            });
+            if let Some(value) = regs.get_mut(reg) {
+                value.taken = true;
+                value.held.retain(|held| held.kind != Hold::Receiver);
+            }
+        }
+    }
+
+    fn place_text(&self, place: &Place, deref: bool) -> String {
+        let mut text = self.name_of(place.root);
+        if deref {
+            text = format!("(*{text})");
+        }
+        for step in &place.path {
+            match step {
+                Step::Field(f) => {
+                    text.push('.');
+                    text.push_str(f);
+                }
+                Step::Number(_) | Step::Index | Step::Tail => text.push_str("[…]"),
+            }
+        }
+        text
+    }
+
+    fn check_cell_scope(&self, body: &Body<'_>, target: BindingId, reg: Reg, value: &Value, sink: &mut Sink) {
+        let (Some(Ty::Cell(cell)), Some(place), Some(at)) = (body.ty(reg), &value.place, value.span) else { return };
+        if !value.taken || !place.path.is_empty() || body.graph().is_minted(target) {
+            return;
+        }
+        let (Some(a), Some(b)) = (self.resolution.binding(target), self.resolution.binding(place.root)) else { return };
+        if a.scope != b.scope {
+            sink.push(Diagnostic::error(codes::E5018, format!("cell owner `Cell<{cell}>` stays in its block"), at)
+                .with_note("move a cell owner only within the same block, or pass `&c` as `Addr<...>`"));
+        }
+    }
+}
+
+struct Point<'a> {
+    body: &'a Body<'a>,
+    block: BlockId,
+    at: usize,
+    edge: Option<BlockId>,
+}
+
+impl Point<'_> {
+    fn live(&self) -> &Live {
+        let (block, at) = self.location();
+        &self.body.live[block.0 as usize][at]
+    }
+
+    fn location(&self) -> (BlockId, usize) {
+        self.edge.map_or((self.block, self.at), |to| (to, 0))
+    }
+}
+
+fn carries_loan(ty: &Ty) -> bool {
+    match ty {
+        Ty::Optional(inner) => carries_loan(inner),
+        Ty::Ref(_) | Ty::MutRef(_) | Ty::Ptr(_) | Ty::MutPtr(_) => true,
+        _ => false,
+    }
+}
+
+fn span_key(s: Span) -> (u32, u32, u32) {
+    (s.file, s.start, s.end)
+}
+impl GiveCheck<'_> {
+    fn check_op(
+        &mut self,
+        point: &Point<'_>,
+        state: &State,
+        regs: &BTreeMap<Reg, Value>,
+        op: &Op,
+        dest: Reg,
+        span: Span,
         sink: &mut Sink,
     ) {
-        let mut first = given.clone();
-        if let Some(c) = cond {
-            self.expr(c, Hand::Read, &mut first, sink);
-        }
-        self.block(body, &mut first, sink);
-        let mut second = given.clone();
-        merge_given(&mut second, first);
-        for id in items {
-            second.remove(id);
-        }
-        if let Some(c) = cond {
-            self.expr(c, Hand::Read, &mut second, sink);
-        }
-        self.block(body, &mut second, sink);
-        merge_given(given, second);
-        if let Some(c) = cond {
-            self.expr(c, Hand::Read, given, sink);
+        match op {
+            Op::Replace { base, path, .. } | Op::WriteThrough { ptr: base, path, .. } => {
+                let Some(v) = regs.get(base) else { return };
+                let Some(place) = &v.place else { return };
+                let suffix: Vec<_> = path.iter().map(|part| point.body.part(part)).collect();
+                let target = place.projected(&suffix, point.body.projection_limit);
+                self.conflicts(point, state, regs, &target, span, Touch::Write, Some(*base), sink);
+                self.check_walk(point, state, &target, span, Touch::Replace, sink);
+                if matches!(op, Op::Replace { .. }) {
+                    let owned = target.owned();
+                    let blocked = state.moved.iter().find(|m| m.place.overlaps(&owned)
+                        && (owned.path.len() < target.path.len() || m.place.path.len() < owned.path.len()));
+                    if let Some(moved) = blocked {
+                        self.moved_use(place.root, span, moved, None, sink);
+                    }
+                }
+            }
+            Op::MethodCall { base, name, args } => {
+                self.check_twice(point, regs, args, sink);
+                let Some(receiver) = regs.get(base) else { return };
+                if name == "or"
+                    && receiver.viewed && !receiver.taken
+                    && matches!(point.body.ty(*base).map(Ty::behind), Some(Ty::Optional(_)))
+                    && args.iter().any(|a| regs.get(a).is_some_and(|v| !v.viewed)
+                        && !matches!(point.body.defs.get(a), Some((Op::EmptyMaybe { .. }, _))))
+                {
+                    let ty = point.body.ty(dest).map_or_else(|| "T".to_string(), Ty::name);
+                    if let Some(lacks) = self.no_copy(span, &ty) && self.said.insert(span_key(span)) {
+                        sink.push(Diagnostic::error(codes::E5016, format!("the answer of `.or` would be a copy: {lacks}"), span)
+                            .with_note("the value stays with its owner, and the default is new: the answer would be one or the other")
+                            .with_help(format!("name the default, `spare as {ty} = ...;`, and ask `.or(spare)`: the answer then looks at one of the two")));
+                    }
+                }
+            }
+            Op::Call { args, .. } | Op::CallValue { args, .. } | Op::Message { args, .. } => {
+                self.check_twice(point, regs, args, sink);
+                for (index, arg) in args.iter().enumerate() {
+                    if matches!(op, Op::Call { callee, .. } if fortis_graph::builtin_reads(callee, index)) {
+                        continue;
+                    }
+                    if matches!(point.body.ty(*arg), Some(Ty::MutRef(_)))
+                        && let Some(v) = regs.get(arg)
+                        && let (Some(place), Some(at)) = (&v.place, v.span)
+                    {
+                        self.check_walk(point, state, place, at, Touch::Write, sink);
+                    }
+                }
+            }
+            _ => {}
         }
     }
 
-    /// Checks a loop source. Lists of scalars iterate in place; lists of
-    /// composite values move elements out one by one, moving the whole list.
-    /// Returns whether the loop moved its source place.
-    fn walked(
+    fn check_twice(
         &mut self,
-        source: &Expr,
-        given: &mut Given,
+        point: &Point<'_>,
+        regs: &BTreeMap<Reg, Value>,
+        args: &[Reg],
+        sink: &mut Sink,
+    ) {
+        let mut seen = Vec::<&Place>::new();
+        for arg in args {
+            if !matches!(point.body.ty(*arg), Some(Ty::MutRef(_))) {
+                continue;
+            }
+            let Some(v) = regs.get(arg) else { continue };
+            let (Some(place), Some(at)) = (&v.place, v.span) else { continue };
+            let places: Vec<_> = std::iter::once(place).chain(v.loans.iter().map(|l| &l.place)).collect();
+            if places.iter().any(|p| seen.iter().any(|q| p.loan_conflicts(q))) && self.lent_said.insert(at) {
+                let name = self.name_of(place.root);
+                sink.push(Diagnostic::error(
+                    codes::E5020, format!("`{name}` is passed twice: two names would change one place"), at,
+                ).with_note("one place has one name that changes it"));
+            }
+            seen.extend(places);
+        }
+    }
+
+    fn conflicts(
+        &mut self,
+        point: &Point<'_>,
+        state: &State,
+        regs: &BTreeMap<Reg, Value>,
+        place: &Place,
+        at: Span,
+        touch: Touch,
+        own: Option<Reg>,
+        sink: &mut Sink,
+    ) {
+        self.check_walk(point, state, place, at, touch, sink);
+        if self.lent_said.contains(&at) {
+            return;
+        }
+        let live = point.live();
+        if self.temporary_conflict(point, state, regs, place, at, touch, own, false, sink) {
+            return;
+        }
+        for id in &live.bindings {
+            if point.body.graph().is_minted(*id) {
+                continue;
+            }
+            let Some(value) = state.bindings.get(id) else { continue };
+            let Some(loan) = value.loans.iter().find(|l| {
+                l.place.loan_conflicts(place) && (l.change || touch != Touch::Read)
+            }) else { continue };
+            let (block, need_at) = point.location();
+            let Some(last) = point.body.use_of(block, need_at, *id) else { continue };
+            self.report_loan(loan, *id, at, last, sink);
+            return;
+        }
+        // An assignment can evaluate its pointer before evaluating the
+        // value to store. The pointer's origin stays live until the store,
+        // even if its named binding has already had its last load.
+        let live_values = live.regs.iter()
+            .filter(|reg| Some(**reg) != own && point.body.ty(**reg).is_some_and(carries_loan))
+            .filter_map(|reg| regs.get(reg))
+            .chain(live.bindings.iter().filter(|id| {
+                point.body.graph().is_minted(**id)
+                    && point.body.graph().binding_types.get(id).is_some_and(carries_loan)
+            }).filter_map(|id| state.bindings.get(id)));
+        for value in live_values {
+            if let (Some(by), Some(last)) = (value.via, value.root_span)
+                && let Some(loan) = value.loans.iter().find(|l| {
+                    l.place.loan_conflicts(place) && (l.change || touch != Touch::Read)
+                })
+            {
+                self.report_loan(loan, by, at, last, sink);
+                return;
+            }
+        }
+    }
+
+    fn temporary_conflict(
+        &mut self,
+        point: &Point<'_>,
+        state: &State,
+        regs: &BTreeMap<Reg, Value>,
+        place: &Place,
+        at: Span,
+        touch: Touch,
+        own: Option<Reg>,
+        finishing: bool,
         sink: &mut Sink,
     ) -> bool {
-        let parts = matches!(
-            self.ty(source),
-            Some(Ty::List(item)) if self.whole(item)
-        );
-        if parts && is_place(source) {
-            let s = source.span;
-            self.walks.insert((s.file, s.start, s.end));
-            self.give_part(source, given, sink);
-            true
+        if self.lent_said.contains(&at) {
+            return true;
+        }
+        let live = point.live();
+        let held = live.regs.iter().filter(|r| Some(**r) != own).filter_map(|r| regs.get(r))
+            .chain(live.bindings.iter().filter_map(|id| state.bindings.get(id)))
+            .flat_map(|v| &v.held)
+            .find(|hold| {
+                !(finishing && matches!(hold.kind, Hold::Operand | Hold::Receiver))
+                    && hold.made != at && hold.place.loan_conflicts(place) && match (hold.kind, touch) {
+                    (Hold::Exclusive, _) => true,
+                    (Hold::Receiver, Touch::Give) => false,
+                    (Hold::Operand | Hold::Receiver, Touch::Update | Touch::Pop) => place.path.len() < hold.place.path.len(),
+                    (_, Touch::Read) => false,
+                    _ => true,
+                }
+            });
+        if let Some(hold) = held {
+            self.lent_said.insert(at);
+            let root = self.name_of(place.root);
+            let said = if hold.kind == Hold::Exclusive {
+                format!("`{root}` is already borrowed mutably in this call: nothing else touches it at the same time")
+            } else {
+                format!("`{root}` is already borrowed for reading in this call: it cannot change at the same time")
+            };
+            sink.push(Diagnostic::error(codes::E5020, said, at)
+                .with_place(hold.made, "borrowed here")
+                .with_note("one place cannot have an exclusive borrow alongside another access"));
+            return true;
+        }
+        false
+    }
+
+    fn report_loan(&mut self, loan: &Loan, id: BindingId, at: Span, last: Span, sink: &mut Sink) {
+        self.lent_said.insert(at);
+        let by = self.name_of(id);
+        let mut root = self.name_of(loan.place.root);
+        for part in &loan.place.path {
+            match part {
+                Step::Field(name) => {
+                    root.push('.');
+                    root.push_str(name);
+                }
+                Step::Number(index) => {
+                    root.push('[');
+                    root.push_str(&index.to_string());
+                    root.push(']');
+                }
+                Step::Index | Step::Tail => root.push_str("[?]"),
+            }
+        }
+        let said = if loan.change {
+            format!("`{root}` is lent to `{by}`, which changes it: nothing else touches it while `{by}` lives")
         } else {
-            self.expr(source, Hand::Read, given, sink);
-            false
-        }
-    }
-
-    /// Marks a part as moved: a field, element, or loop element. An owned field
-    /// moves individually; elements and loops move the whole binding; moving a
-    /// receiver part is rejected.
-    fn give_part(
-        &mut self,
-        part: &Expr,
-        given: &mut Given,
-        sink: &mut Sink,
-    ) {
-        self.read_place_indices(part, given, sink);
-        if let Some(ptr) = deref_root(part) {
-            self.expr(ptr, Hand::Read, given, sink);
-            self.refuse_part(
-                part.span,
-                "cannot move an owned value out of a pointer"
-                    .to_string(),
-                &place_text(part),
-                sink,
-            );
-            return;
-        }
-        let root = place_root(part);
-        if place_text(root) == "state" {
-            self.refuse_part(
-                part.span,
-                "a part of `state` stays with its \
-                 owner".to_string(),
-                &place_text(part),
-                sink,
-            );
-            return;
-        }
-        if let Some(id) = self.resolution.use_at(root.span) {
-            self.lent_path(
-                id,
-                &place_path(part),
-                root.span,
-                Touch::Give,
-                sink,
-            );
-            if self.looking.contains(&id) {
-                self.refuse_looking(part, root, sink);
-                return;
-            }
-            if self.captured(id) {
-                self.refuse_capture(part.span, &place_text(part), sink);
-                return;
-            }
-        }
-        if matches!(self.ty(root), Some(Ty::Ref(_) | Ty::MutRef(_))) {
-            self.refuse_part(
-                part.span,
-                format!(
-                    "what is behind `{}` stays with its owner",
-                    place_text(root)
-                ),
-                &place_text(part),
-                sink,
-            );
-            return;
-        }
-        let Some(id) = self.resolution.use_at(root.span) else {
-            return;
+            format!("`{root}` is lent to `{by}` for reading: it does not change while `{by}` lives")
         };
-        let path = static_field_path(part);
-        self.still_here(id, &path, part.span, given, sink);
-        self.gone_before_undo(id, part.span, sink);
-        record_moved(
-            given,
-            id,
-            Moved {
-                path,
-                span: part.span,
-                text: place_text(part),
-            },
-        );
+        sink.push(Diagnostic::error(codes::E5020, said, at)
+            .with_place(loan.made, "lent here")
+            .with_place(last, format!("`{by}` is still used here"))
+            .with_note("a reference lives until its last use"));
     }
 
-    /// Records bindings read by an armed rollback so they cannot be moved or
-    /// ended afterward, since an optional exit would still read them.
-    fn undo_reads(&mut self, b: &Block) {
-        let mut read = Vec::new();
-        fortis_tree::walk::statements_with(&b.statements, &mut |e| {
-            if let ExprKind::Name(_) = &e.kind {
-                read.push(e.span);
-            }
-        });
-        for at in read {
-            if let Some(id) = self.resolution.use_at(at) {
-                self.undo_names.push((id, b.span));
-            }
-        }
-    }
-
-    fn gone_before_undo(&mut self, id: BindingId, at: Span, sink: &mut Sink) {
-        let Some((_, undo)) =
-            self.undo_names.iter().find(|(n, _)| *n == id).copied()
-        else {
-            return;
-        };
-        if !self.said.insert((at.file, at.start, at.end)) {
+    fn check_walk(&mut self, point: &Point<'_>, state: &State, place: &Place, at: Span, touch: Touch, sink: &mut Sink) {
+        if self.lent_said.contains(&at) {
             return;
         }
-        let name = self.name_of(id);
-        sink.push(
-            Diagnostic::error(
-                codes::E5022,
-                format!("`{name}` is gone before the rollback reads \
-                         it"),
-                at,
-            )
-            .with_place(undo, "this rollback reads it on an absence")
-            .with_help(
-                "read a copy in the rollback, or arm it after the last \
-                 change of the name",
-            ),
-        );
-    }
-
-    fn expr(
-        &mut self,
-        e: &Expr,
-        how: Hand,
-        given: &mut Given,
-        sink: &mut Sink,
-    ) {
-        let whole = self.ty(e).is_some_and(|t| self.whole(t));
-        match &e.kind {
-            ExprKind::Name(_) => {
-                let Some(id) = self.resolution.use_at(e.span) else {
-                    return;
-                };
-                let touch = if how == Hand::Give && whole {
-                    Touch::Give
-                } else {
-                    Touch::Read
-                };
-                self.lent(id, e.span, touch, sink);
-                self.still_here(id, &[], e.span, given, sink);
-                if how == Hand::Give && whole {
-                    if self.looking.contains(&id) {
-                        self.refuse_looking(e, e, sink);
-                    } else if self.captured(id) {
-                        self.refuse_capture(e.span, &place_text(e), sink);
-                    } else if place_text(e) == "state" {
-                        self.refuse_part(
-                            e.span,
-                            "`state` stays with its \
-                             owner".to_string(),
-                            "state",
-                            sink,
-                        );
-                    } else {
-                        self.gone_before_undo(id, e.span, sink);
-                        record_whole(given, id, e.span);
-                    }
-                }
-            }
-            ExprKind::Member { base, .. }
-            | ExprKind::Index { base, .. } => {
-                let variant = matches!(base.kind, ExprKind::Name(_))
-                    && self.resolution.use_at(base.span).is_none();
-                if how == Hand::Give
-                    && whole
-                    && !variant
-                    && (is_place(base) || deref_root(base).is_some())
+        let Some(walks) = point.body.mir.meta.scopes.get(&(point.block.0, point.at)) else { return };
+        for walk in walks.iter().rev().filter_map(|reg| state.scopes.get(reg)) {
+            if walk.step {
+                if let (Some(by), Some(source)) = (walk.value.via, walk.value.root_span)
+                    && let Some(loan) = walk.value.loans.iter().find(|l| l.place.loan_conflicts(place) && (l.change || touch != Touch::Read))
                 {
-                    self.give_part(e, given, sink);
-                } else if !variant && named_place_root(e).is_some() {
-                    self.read_place_indices(e, given, sink);
-                    let root = place_root(e);
-                    if let Some(id) = self.resolution.use_at(root.span)
-                    {
-                        let path = place_path(e);
-                        self.lent_path(
-                            id,
-                            &path,
-                            e.span,
-                            Touch::Read,
-                            sink,
-                        );
-                        self.still_here(
-                            id,
-                            &static_field_path(e),
-                            e.span,
-                            given,
-                            sink,
-                        );
-                    }
-                } else {
-                    if let ExprKind::Index { at, .. } = &e.kind {
-                        self.expr(at, Hand::Read, given, sink);
-                    }
-                    self.expr(base, Hand::Read, given, sink);
-                }
-            }
-            ExprKind::Maybe { base, .. }
-            | ExprKind::OrReturn { base } => {
-                if how == Hand::Give && whole && is_place(base) {
-                    self.give_part(base, given, sink);
-                } else if how == Hand::Give && whole {
-                    self.expr(base, Hand::Give, given, sink);
-                } else {
-                    self.expr(base, Hand::Read, given, sink);
-                }
-            }
-            ExprKind::MethodCall {
-                base, name, args, ..
-            } => {
-                let owned = matches!(
-                    self.ty(base),
-                    Some(
-                        Ty::Data(_, _)
-                            | Ty::Enum(_)
-                            | Ty::Cell(_)
-                            | Ty::Addr(_)
-                    )
-                );
-                let keeps =
-                    matches!(name.trim_end_matches('~'), "push" | "put");
-                let spare = name == "or"
-                    && matches!(
-                        self.ty(base).map(Ty::behind),
-                        Some(Ty::Optional(_))
-                    );
-                let taken = how == Hand::Give && whole;
-                let arg = if owned || keeps || (spare && taken) {
-                    Hand::Give
-                } else {
-                    Hand::Read
-                };
-                let writes = name == "mut_ref"
-                    || match self.ty(base).map(Ty::behind) {
-                        Some(Ty::List(_)) => matches!(
-                            name.trim_end_matches('~'),
-                            "push" | "pop"
-                        ),
-                        Some(Ty::Map(_, _)) => name.trim_end_matches('~') == "put",
-                        Some(Ty::Data(t, _)) => self
-                            .types
-                            .get(t)
-                            .and_then(|i| i.methods.get(name.as_str()))
-                            .is_some_and(|m| m.writes),
-                        _ => false,
-                    };
-                if writes {
-                    let touch = match self.ty(base).map(Ty::behind) {
-                        Some(Ty::List(_) | Ty::Map(_, _))
-                            if name != "mut_ref" =>
-                        {
-                            Touch::Update
-                        }
-                        _ => Touch::Write,
-                    };
-                    if let Some(ptr) = deref_root(base) {
-                        let root = place_root(ptr);
-                        if let Some(id) =
-                            self.resolution.use_at(root.span)
-                        {
-                            self.lent_path(
-                                id,
-                                &place_path_after_deref(base),
-                                base.span,
-                                touch,
-                                sink,
-                            );
-                        }
-                    } else {
-                        let root = place_root(base);
-                        if let Some(id) =
-                            self.resolution.use_at(root.span)
-                        {
-                            self.lent_path(
-                                id,
-                                &place_path(base),
-                                root.span,
-                                touch,
-                                sink,
-                            );
-                        }
-                    }
-                }
-                if name.trim_end_matches('~') == "pop"
-                    && matches!(
-                        self.ty(base).map(Ty::behind),
-                        Some(Ty::List(_))
-                    )
-                {
-                    let root = place_root(base);
-                    if let Some(id) =
-                        self.resolution.use_at(root.span)
-                    {
-                        self.walk_popped(id, base.span, sink);
-                    }
-                }
-                self.twice(args, sink);
-                let asks = matches!(
-                    (self.ty(base).map(Ty::behind), name.as_str()),
-                    (Some(Ty::List(_)), "first" | "last" | "at")
-                        | (Some(Ty::Map(_, _)), "get")
-                        | (Some(Ty::Optional(_)), "or" | "or_stop")
-                );
-                let took = how == Hand::Give
-                    && whole
-                    && asks
-                    && (is_place(base) || deref_root(base).is_some());
-                if took {
-                    self.give_part(base, given, sink);
-                } else if how == Hand::Give && whole && asks {
-                    self.expr(base, Hand::Give, given, sink);
-                } else {
-                    self.expr(base, Hand::Read, given, sink);
-                }
-                let letter = matches!(
-                    self.ty(base),
-                    Some(Ty::Cell(_) | Ty::Addr(_))
-                );
-                let outer = self.call_loans.len();
-                if !args.is_empty() {
-                    self.hold_operand(base, TempLoanKind::Receiver);
-                }
-                let mark = self.call_loans.len();
-                for a in args {
-                    if letter {
-                        let s = a.span;
-                        self.letters.insert((s.file, s.start, s.end));
-                    }
-                    self.expr(a, arg, given, sink);
-                    self.push_call_loans(a, true, sink);
-                }
-                if self.call_loans.len() > mark {
-                    let touch =
-                        if writes { Touch::Write } else { Touch::Read };
-                    if let Some(ptr) = deref_root(base) {
-                        let root = place_root(ptr);
-                        if let Some(id) =
-                            self.resolution.use_at(root.span)
-                        {
-                            self.lent_in_call(
-                                id,
-                                &place_path_after_deref(base),
-                                base.span,
-                                touch,
-                                mark,
-                                sink,
-                            );
-                        }
-                    } else if is_place(base) {
-                        let root = place_root(base);
-                        if let Some(id) =
-                            self.resolution.use_at(root.span)
-                        {
-                            self.lent_in_call(
-                                id,
-                                &place_path(base),
-                                base.span,
-                                touch,
-                                mark,
-                                sink,
-                            );
-                        }
-                    }
-                }
-                self.call_loans.truncate(outer);
-                if spare && !taken {
-                    self.or_over_view(e, base, args, sink);
-                }
-                if !took && is_place(base) {
-                    let root = place_root(base);
-                    if let Some(id) = self.resolution.use_at(root.span)
-                    {
-                        self.still_here(
-                            id,
-                            &static_field_path(base),
-                            root.span,
-                            given,
-                            sink,
-                        );
-                    }
-                }
-            }
-            ExprKind::CallValue { callee, args } => {
-                self.indirect_call(callee, args, given, sink);
-            }
-            ExprKind::Call { callee, args, .. } => {
-                if let Some(head) = self.resolution.local_call(callee, e.span) {
-                    self.indirect_call(&head, args, given, sink);
+                    self.report_loan(loan, by, at, source, sink);
                     return;
                 }
-                self.twice(args, sink);
-                let mark = self.call_loans.len();
-                for (i, a) in args.iter().enumerate() {
-                    let hand = if crate::builtin_reads(callee, i) {
-                        Hand::Read
-                    } else {
-                        Hand::Give
-                    };
-                    self.expr(a, hand, given, sink);
-                    if hand == Hand::Read && i + 1 < args.len() {
-                        self.hold_operand(a, TempLoanKind::Operand);
-                    }
-                    self.push_call_loans(a, hand == Hand::Give, sink);
-                }
-                self.call_loans.truncate(mark);
+                continue;
             }
-            ExprKind::Create { args, .. }
-            | ExprKind::ListLit(args) => {
-                for a in args {
-                    self.expr(a, Hand::Give, given, sink);
-                }
+            if touch == Touch::Read {
+                continue;
             }
-            ExprKind::StructLit { fields, .. }
-            | ExprKind::VariantLit { fields, .. } => {
-                for (_, _, v) in fields {
-                    self.expr(v, Hand::Give, given, sink);
-                }
-            }
-            ExprKind::ChainCall {
-                base, op, block, ..
-            } => {
-                let inner = match self.ty(base) {
-                    Some(Ty::Optional(t)) => self.whole(t),
-                    Some(Ty::Ref(_) | Ty::MutRef(_)) | None => false,
-                    Some(t) => *op == ChainOp::When && self.whole(t),
-                };
-                let behind = matches!(
-                    self.ty(base),
-                    Some(Ty::Ref(_) | Ty::MutRef(_))
-                ) && !matches!(op, ChainOp::Then)
-                    && how == Hand::Give
-                    && whole;
-                if behind {
-                    self.give_part(base, given, sink);
-                } else if inner {
-                    self.expr(base, Hand::Give, given, sink);
-                } else {
-                    self.expr(base, Hand::Read, given, sink);
-                }
-                let asks = matches!(op, ChainOp::When);
-                for (name, at) in &block.params {
-                    let id = self.resolution.declared_at(*at, name);
-                    if let Some(id) = id {
-                        given.remove(&id);
-                        if asks {
-                            self.looking.insert(id);
-                        }
-                    }
-                }
-                self.block(&block.body, given, sink);
-            }
-            ExprKind::SearchCall { base, op, head, .. } => {
-                let found = *op == SearchOp::Find
-                    && how == Hand::Give
-                    && whole
-                    && is_place(base);
-                if found {
-                    self.give_part(base, given, sink);
-                } else {
-                    self.expr(base, Hand::Read, given, sink);
-                }
-                let (pattern, cond) = match &**head {
-                    SearchHead::Arg(arg) => {
-                        self.expr(arg, Hand::Read, given, sink);
-                        return;
-                    }
-                    SearchHead::Pattern { pattern, .. } => (pattern, None),
-                    SearchHead::Bind { pattern, cond, .. } => {
-                        (pattern, Some(cond.as_ref()))
-                    }
-                };
-                let held = !found && self.hold_walk(base, e.span);
-                pattern.visit_exprs(&mut |e| {
-                    self.expr(e, Hand::Read, given, sink);
-                });
-                if let Some(cond) = cond {
-                    let mut items = Vec::new();
-                    for (name, span) in pattern.bindings() {
-                        if let Some(id) =
-                            self.resolution.declared_at(span, &name)
-                        {
-                            given.remove(&id);
-                            self.looking.insert(id);
-                            items.push(id);
-                        }
-                    }
-                    let empty = Block {
-                        id: NodeId::DUMMY,
-                        statements: Vec::new(),
-                        span: cond.span,
-                        tail: false,
-                    };
-                    self.looped(&empty, &items, Some(cond), given, sink);
-                }
-                if held {
-                    self.walking.pop();
-                }
-            }
-            ExprKind::Match(m) => {
-                let inner = self
-                    .ty(&m.scrutinee)
-                    .is_some_and(|t| self.whole(t));
-                let how = if inner { Hand::Give } else { Hand::Read };
-                self.expr(&m.scrutinee, how, given, sink);
-                let before = given.clone();
-                for arm in &m.arms {
-                    let mut branch = before.clone();
-                    for (name, at) in arm.pattern.bindings() {
-                        if let Some(id) =
-                            self.resolution.declared_at(at, &name)
-                        {
-                            branch.remove(&id);
-                        }
-                    }
-                    self.expr(
-                        &arm.value,
-                        Hand::Give,
-                        &mut branch,
-                        sink,
-                    );
-                    merge_given(given, branch);
-                }
-            }
-            ExprKind::Str(parts) => {
-                for p in parts {
-                    if let StrPart::Expr(x) = p {
-                        self.expr(x, Hand::Read, given, sink);
-                    }
-                }
-            }
-            ExprKind::Unary {
-                op: UnOp::Deref,
-                value,
-            } => {
-                self.expr(value, Hand::Read, given, sink);
-                if how == Hand::Give && whole {
-                    self.refuse_part(
-                        e.span,
-                        "cannot move an owned value out of a pointer"
-                            .to_string(),
-                        &place_text(e),
-                        sink,
-                    );
-                }
-            }
-            ExprKind::Unary {
-                op: op @ (UnOp::Addr | UnOp::AddrMut),
-                value,
-            } => {
-                if matches!(self.ty(e), Some(Ty::Addr(_))) {
-                    self.expr(value, Hand::Read, given, sink);
-                    return;
-                }
-                let touch = if *op == UnOp::AddrMut {
-                    Touch::Write
-                } else {
-                    Touch::Read
-                };
-                self.read_place_indices(value, given, sink);
-                if let Some(ptr) = deref_root(value) {
-                    self.expr(ptr, Hand::Read, given, sink);
-                    let root = place_root(ptr);
-                    if let Some(id) = self.resolution.use_at(root.span)
-                    {
-                        self.lent_path(
-                            id,
-                            &place_path_after_deref(value),
-                            e.span,
-                            touch,
-                            sink,
-                        );
-                    }
-                } else if named_place_root(value).is_some() {
-                    let root = place_root(value);
-                    if let Some(id) = self.resolution.use_at(root.span)
-                    {
-                        self.lent_path(
-                            id,
-                            &place_path(value),
-                            e.span,
-                            touch,
-                            sink,
-                        );
-                        self.still_here(
-                            id,
-                            &static_field_path(value),
-                            value.span,
-                            given,
-                            sink,
-                        );
-                    }
-                } else {
-                    self.expr(value, Hand::Read, given, sink);
-                }
-            }
-            ExprKind::Unary { value, .. } | ExprKind::Ask(value) => {
-                self.expr(value, Hand::Read, given, sink)
-            }
-            ExprKind::Binary { left, right, .. } => {
-                self.expr(left, Hand::Read, given, sink);
-                let mark = self.call_loans.len();
-                self.hold_operand(left, TempLoanKind::Operand);
-                self.expr(right, Hand::Read, given, sink);
-                self.call_loans.truncate(mark);
-            }
-            ExprKind::Chain { first, rest } => {
-                self.expr(first, Hand::Read, given, sink);
-                for (_, x) in rest {
-                    self.expr(x, Hand::Read, given, sink);
-                }
-            }
-            ExprKind::Within { at, list } => {
-                self.expr(at, Hand::Read, given, sink);
-                let mark = self.call_loans.len();
-                self.hold_operand(at, TempLoanKind::Operand);
-                self.expr(list, Hand::Read, given, sink);
-                self.call_loans.truncate(mark);
-            }
-            ExprKind::Range { start, end } => {
-                self.expr(start, Hand::Read, given, sink);
-                if let Some(end) = end {
-                    self.expr(end, Hand::Read, given, sink);
-                }
-            }
-            ExprKind::Arena(a) => {
-                self.expr(&a.cap, Hand::Read, given, sink);
-                self.expr(&a.site, Hand::Read, given, sink);
-                self.block(&a.body, given, sink);
-            }
-            ExprKind::Block(b) => self.block(b, given, sink),
-            ExprKind::Int(_)
-            | ExprKind::Dec(_)
-            | ExprKind::Float(_)
-            | ExprKind::Bool(_)
-            | ExprKind::Char(_)
-            | ExprKind::Empty => {}
-            ExprKind::Fn(f) => {
-                let saved = self.in_capture_list;
-                self.in_capture_list = true;
-                for c in &f.captures {
-                    let name =
-                        Expr::with_id(c.id, ExprKind::Name(c.name.clone()), c.name_span);
-                    let how = if c.copy { Hand::Read } else { Hand::Give };
-                    self.expr(&name, how, given, sink);
-                }
-                self.in_capture_list = saved;
-            }
+            let (Some(held), Some(source)) = (&walk.value.place, walk.value.span) else { continue };
+            let root = self.name_of(place.root);
+            let same = held.root == place.root;
+            let aliases = state.bindings.get(&place.root).into_iter()
+                .flat_map(|v| v.loans.iter())
+                .map(|loan| loan.place.projected(&place.path, point.body.projection_limit));
+            let frozen = walk.frozen && std::iter::once(place.clone()).chain(aliases).any(|p| {
+                p.loan_conflicts(held) || walk.value.loans.iter().any(|l| l.place.loan_conflicts(&p))
+            });
+            let (said, note) = if frozen || same && touch == Touch::Give {
+                let action = if frozen { "changed" } else { "given away or replaced" };
+                (format!("`{root}` is walked: it is not {action} until the walk ends"),
+                    "a walk holds its place to the end of the loop")
+            } else if same && touch == Touch::Pop {
+                (format!("`{root}` is walked: its length does not change until the walk ends"),
+                    "a walk visits every element it started with")
+            } else if touch == Touch::Replace && place.replaces(held) {
+                let name = self.place_text(place, false);
+                (format!("`{name}` is walked: it is not replaced until the walk ends"),
+                    "a walk holds its place to the end of the loop; an element may be written, the whole place may not")
+            } else {
+                continue;
+            };
+            self.lent_said.insert(at);
+            sink.push(Diagnostic::error(codes::E5020, said, at).with_place(source, "walked here").with_note(note));
+            return;
         }
     }
+}
 
-    /// Checks whether the binding (or path) is still owned. If that path or an
-    /// ancestor was already moved, emits an error citing both the move site and
-    /// the reuse site. An empty path denotes the whole binding.
-    fn still_here(
+impl GiveCheck<'_> {
+    fn moved_use(
         &mut self,
         id: BindingId,
-        path: &[String],
         at: Span,
-        given: &Given,
+        m: &Moved,
+        rollback: Option<Span>,
         sink: &mut Sink,
     ) {
-        let Some(m) = given.get(&id).and_then(|list| {
-            list.iter().find(|m| field_paths_overlap(&m.path, path))
-        }) else {
-            return;
-        };
         let (gone, part) = (m.span, m.text.clone());
+        if let Some(undo) = rollback {
+            self.gone_before_undo(id, gone, undo, sink);
+            return;
+        }
         if !self.said.insert((gone.file, gone.start, gone.end)) {
             return;
         }
@@ -1083,7 +1208,6 @@ impl GiveCheck<'_> {
             .into_iter()
             .find_map(|s| self.span_typed.get(&(s.file, s.start, s.end)))
             .map_or_else(|| "T".to_string(), Ty::name);
-        let walk = (gone.file, gone.start, gone.end);
         let is_ptr = [gone, at]
             .into_iter()
             .find_map(|s| self.span_typed.get(&(s.file, s.start, s.end)))
@@ -1128,7 +1252,7 @@ impl GiveCheck<'_> {
                  unwrap it first, then take a copyable address \
                  (`Addr<{cell}>`)"
             )
-        } else if self.walks.contains(&walk) {
+        } else if m.access == Access::Walk {
             format!(
                 "the walk gives the elements away, and the list \
                  with them; walk it through a reference: \
@@ -1146,7 +1270,7 @@ impl GiveCheck<'_> {
                     "{lacks}: unwrap the cell owner and take a \
                      copyable address (`Addr<...>`)"
                 )
-            } else if self.letters.contains(&walk) {
+            } else if m.access == Access::Letter {
                 format!(
                     "{lacks}, and a reference does not cross into a \
                      cell: build a new value for each letter"
@@ -1181,7 +1305,7 @@ impl GiveCheck<'_> {
     }
 
     /// Rejects moving a captured binding whose environment retains ownership.
-    fn refuse_capture(&mut self, at: Span, what: &str, sink: &mut Sink) {
+    fn refuse_capture(&mut self, at: Span, what: &str, in_capture_list: bool, sink: &mut Sink) {
         if !self.said.insert((at.file, at.start, at.end)) {
             return;
         }
@@ -1195,7 +1319,7 @@ impl GiveCheck<'_> {
             "a closure with captures has no `.copy()`: copy the values \
              it holds, or keep a function without captures"
                 .to_string()
-        } else if self.in_capture_list {
+        } else if in_capture_list {
             format!(
                 "copy it where it is owned and capture the copy: \
                  `capture({what}.copy())`"
@@ -1229,6 +1353,7 @@ impl GiveCheck<'_> {
         at: Span,
         said: String,
         name: &str,
+        leaving: bool,
         sink: &mut Sink,
     ) {
         if !self.said.insert((at.file, at.start, at.end)) {
@@ -1249,7 +1374,7 @@ impl GiveCheck<'_> {
                 "{lacks}: a reference to a cell owner is not allowed; \
                  take a copyable address (`Addr<...>`)"
             ),
-            Some(lacks) if self.leaving => format!(
+            Some(lacks) if leaving => format!(
                 "{lacks}, and a reference does not leave the cell: \
                  build a new value from its parts"
             ),
@@ -1262,100 +1387,6 @@ impl GiveCheck<'_> {
         sink.push(
             Diagnostic::error(codes::E5015, said, at).with_help(help),
         );
-    }
-
-    /// Rejects moving a `.when` or `.find` parameter: the predicate only
-    /// inspects the value, which must remain available for the combinator result.
-    fn refuse_looking(
-        &mut self,
-        e: &Expr,
-        root: &Expr,
-        sink: &mut Sink,
-    ) {
-        self.refuse_part(
-            e.span,
-            format!(
-                "`{}` only looks at the value the step asks about: \
-                 the value stays with the answer",
-                place_text(root)
-            ),
-            &place_text(e),
-            sink,
-        );
-    }
-
-    /// Checks `.or` over a borrowed view with an owned fallback when the result
-    /// is read in place: both branches must be owned to release the value, so a
-    /// found element must be copied with `.copy()` (a shallow single-word copy).
-    fn or_over_view(
-        &mut self,
-        e: &Expr,
-        base: &Expr,
-        args: &[Expr],
-        sink: &mut Sink,
-    ) {
-        let new = args.iter().any(|a| {
-            !self.viewed(a) && !matches!(a.kind, ExprKind::Empty)
-        });
-        if !new || !self.viewed(base) {
-            return;
-        }
-        let ty = self.ty(e).map_or_else(|| "T".to_string(), Ty::name);
-        let Some(lacks) = self.no_copy(e.span, &ty) else {
-            return;
-        };
-        if !self.said.insert((e.span.file, e.span.start, e.span.end)) {
-            return;
-        }
-        sink.push(
-            Diagnostic::error(
-                codes::E5016,
-                format!(
-                    "the answer of `.or` would be a copy: {lacks}"
-                ),
-                e.span,
-            )
-            .with_note(
-                "the value stays with its owner, and the default is \
-                 new: the answer would be one or the other",
-            )
-            .with_help(format!(
-                "name the default, `spare as {ty} = ...;`, and ask \
-                 `.or(spare)`: the answer then looks at one of the two"
-            )),
-        );
-    }
-
-    /// Reports whether `e` borrows or queries another value: `names.at(0)`,
-    /// `m.get(k)`, `b?.tags`, `find`, `.when`, or `x.or(y)` over them. `.when`
-    /// preserves or filters the view, whereas `.then` may construct a new value.
-    fn viewed(&self, e: &Expr) -> bool {
-        let (base, name) = match &e.kind {
-            ExprKind::MethodCall { base, name, .. } => (base, name),
-            ExprKind::Maybe { base, .. } => return self.viewed(base),
-            ExprKind::ChainCall { base, op, .. } => {
-                return match op {
-                    ChainOp::When => {
-                        !is_place(base) && self.viewed(base)
-                    }
-                    _ => false,
-                };
-            }
-            ExprKind::SearchCall { base, op, .. } => {
-                return match op {
-                    SearchOp::Find => self.viewed(base),
-                    _ => false,
-                };
-            }
-            _ => return is_place(e),
-        };
-        let asks = matches!(
-            (self.ty(base).map(Ty::behind), name.as_str()),
-            (Some(Ty::List(_)), "first" | "last" | "at")
-                | (Some(Ty::Map(_, _)), "get")
-                | (Some(Ty::Optional(_)), "or" | "or_stop")
-        );
-        asks && self.viewed(base)
     }
 
     /// Checks whether the value at `at` lacks `.copy()`, returning the diagnostic hint prefix or `None`.
@@ -1442,1572 +1473,28 @@ impl GiveCheck<'_> {
             })
         })
     }
-}
-
-/// Reports whether `b` always exits the function (`return` or an `if` whose branches both exit).
-fn leaves(b: &Block) -> bool {
-    b.statements.iter().any(|s| match s {
-        Stmt::Return(_) => true,
-        Stmt::If(i) => {
-            leaves(&i.then_block)
-                && i.else_block.as_ref().is_some_and(leaves)
-        }
-        _ => false,
-    })
-}
-
-/// Reports whether `e` is a place (binding, field, or index) owned by someone.
-fn is_place(e: &Expr) -> bool {
-    matches!(
-        e.kind,
-        ExprKind::Name(_)
-            | ExprKind::Member { .. }
-            | ExprKind::Index { .. }
-    )
-}
-
-/// Returns the root expression of a place: `line` for `line.start.x`, `ps` for `ps[0]`.
-fn place_root(e: &Expr) -> &Expr {
-    match &e.kind {
-        ExprKind::Member { base, .. }
-        | ExprKind::Index { base, .. } => place_root(base),
-        _ => e,
-    }
-}
-
-/// Collects struct fields before the first index (`p.a.b` -> `["a", "b"]`,
-/// `p.xs[0]` -> `["xs"]`) and whether any index appeared.
-fn assigned_field_path(a: &fortis_tree::AssignStmt) -> (Vec<String>, bool) {
-    let mut path = Vec::new();
-    for step in &a.path {
-        match step {
-            Step::Field(name, _) => path.push(name.clone()),
-            Step::Index(_) => return (path, true),
-        }
-    }
-    (path, false)
-}
-
-/// Collects the static field path from the root up to the first index:
-/// `p.a.b` -> `["a", "b"]`, `p.xs[0]` -> `["xs"]`, `xs[i]` -> `[]`. Fields
-/// beyond an index do not belong to the root path.
-fn static_field_path(e: &Expr) -> Vec<String> {
-    fn first_index(e: &Expr) -> Option<&Expr> {
-        match &e.kind {
-            ExprKind::Member { base, .. } => first_index(base),
-            ExprKind::Index { base, .. } => first_index(base).or(Some(base)),
-            _ => None,
-        }
-    }
-    fn fields(e: &Expr) -> Vec<String> {
-        match &e.kind {
-            ExprKind::Member { base, name, .. } => {
-                let mut path = fields(base);
-                path.push(name.clone());
-                path
-            }
-            _ => Vec::new(),
-        }
-    }
-    fields(first_index(e).unwrap_or(e))
-}
-
-/// Reports whether two field paths overlap (one is a prefix of the other).
-/// An empty path denotes the whole binding and overlaps everything.
-fn field_paths_overlap(a: &[String], b: &[String]) -> bool {
-    a.iter().zip(b).all(|(x, y)| x == y)
-}
-
-/// Records a moved path, deduplicating identical paths and subsuming narrower
-/// paths when a broader prefix is moved.
-fn record_moved(given: &mut Given, id: BindingId, m: Moved) {
-    let list = given.entry(id).or_default();
-    if list.iter().any(|old| old.path == m.path) {
-        return;
-    }
-    list.retain(|old| !old.path.starts_with(&m.path));
-    if list.iter().any(|old| m.path.starts_with(&old.path)) {
-        return;
-    }
-    list.push(m);
-}
-
-/// Marks a whole binding as moved (the empty path overlaps every field path).
-fn record_whole(given: &mut Given, id: BindingId, span: Span) {
-    record_moved(
-        given,
-        id,
-        Moved {
-            path: Vec::new(),
-            span,
-            text: String::new(),
-        },
-    );
-}
-
-/// Merges moved paths from two branches: a path is moved if moved in either branch.
-fn merge_given(dst: &mut Given, src: Given) {
-    for (id, list) in src {
-        for m in list {
-            record_moved(dst, id, m);
-        }
-    }
-}
-
-/// Formats a place expression for diagnostics, e.g. `line.start` or `points[i]`.
-fn place_text(e: &Expr) -> String {
-    match &e.kind {
-        ExprKind::Name(n) => n.clone(),
-        ExprKind::Unary {
-            op: UnOp::Deref,
-            value,
-        } => format!("(*{})", place_text(value)),
-        ExprKind::Member { base, name, .. } => {
-            format!("{}.{name}", place_text(base))
-        }
-        ExprKind::Index { base, .. } => {
-            format!("{}[…]", place_text(base))
-        }
-        _ => "the value".to_string(),
-    }
-}
-
-/// Returns the root of a named place (`x`, `x.a`, `xs[i]`) without dereferencing.
-fn named_place_root(e: &Expr) -> Option<&Expr> {
-    match &e.kind {
-        ExprKind::Name(_) => Some(e),
-        ExprKind::Member { base, .. }
-        | ExprKind::Index { base, .. } => named_place_root(base),
-        _ => None,
-    }
-}
-
-/// Returns the pointer under a dereference: `p` in `*p`, `(*p).x`, `(*p)[i]`.
-fn deref_root(e: &Expr) -> Option<&Expr> {
-    match &e.kind {
-        ExprKind::Unary {
-            op: UnOp::Deref,
-            value,
-        } => Some(value),
-        ExprKind::Member { base, .. }
-        | ExprKind::Index { base, .. } => deref_root(base),
-        _ => None,
-    }
-}
-
-/// Returns the path steps following a dereference, e.g. `[Field("x")]` in `(*p).x`.
-fn place_path_after_deref(e: &Expr) -> Vec<PathStep> {
-    match &e.kind {
-        ExprKind::Unary {
-            op: UnOp::Deref, ..
-        } => Vec::new(),
-        ExprKind::Member { base, name, .. } => {
-            let mut path = place_path_after_deref(base);
-            path.push(PathStep::Field(name.clone()));
-            path
-        }
-        ExprKind::Index { base, at } => {
-            let mut path = place_path_after_deref(base);
-            path.push(index_step(at));
-            path
-        }
-        _ => Vec::new(),
-    }
-}
-
-/// Reports whether two paths sharing a root overlap (L3, L4, L5).
-/// Distinct static fields are disjoint; equal paths, prefixes, and any two
-/// indices into the same container overlap conservatively.
-fn paths_overlap(a: &[PathStep], b: &[PathStep]) -> bool {
-    for (x, y) in a.iter().zip(b.iter()) {
-        match (x, y) {
-            (PathStep::Field(fa), PathStep::Field(fb)) => {
-                if fa != fb {
-                    return false;
-                }
-            }
-            (PathStep::Field(_), _) | (_, PathStep::Field(_)) => {
-                return false;
-            }
-            _ => return true,
-        }
-    }
-    true
-}
-
-/// Temporary loan of a call argument, scoped to the current call.
-struct TempLoan {
-    root: BindingId,
-    path: Vec<PathStep>,
-    kind: TempLoanKind,
-    made: Span,
-}
-
-#[derive(Clone, Copy, PartialEq, Eq)]
-enum TempLoanKind {
-    Shared,
-    Exclusive,
-    Operand,
-    Receiver,
-}
-
-/// Active loan created by a reference or pointer: holder, target place/path,
-/// mutability, and lifetime span.
-struct Loan {
-    by: BindingId,
-    root: BindingId,
-    path: Vec<PathStep>,
-    change: bool,
-    /// Span where the loan was created.
-    made: Span,
-    /// Byte span in which the target place may be borrowed.
-    from: u32,
-    until: u32,
-    /// Uses of the loan along with the end offset of the enclosing construct
-    /// (call, step, match).
-    uses: Vec<(Span, u32)>,
-    /// Loops in which the loan is used while created outside them.
-    loops: Vec<(u32, u32)>,
-    /// Control-flow forks in the body (branches of an `if` or `match`).
-    forks: Vec<Vec<(u32, u32)>>,
-}
-
-impl Loan {
-    /// Returns the use span keeping the loan active at offset `at`, if any.
-    ///
-    /// A loan stays active only if a later use is reachable along control flow:
-    /// uses in a sibling branch of the same `if` or `match` are unreachable even
-    /// if textually later, while a loop makes earlier uses reachable on the next
-    /// iteration.
-    fn holds_at(&self, at: u32) -> Option<Span> {
-        if at < self.from || at > self.until {
-            return None;
-        }
-        let in_loop = |s: u32| {
-            self.loops.iter().any(|(a, b)| *a <= at && at <= *b
-                && *a <= s && s <= *b)
-        };
-        let apart = |s: u32| {
-            self.forks.iter().any(|arms| {
-                let arm = |x: u32| {
-                    arms.iter().position(|(a, b)| *a <= x && x <= *b)
-                };
-                let (here, there) = (arm(at), arm(s));
-                matches!((here, there), (Some(i), Some(j)) if i != j)
-            })
-        };
-        self.uses
-            .iter()
-            .find(|(u, end)| {
-                in_loop(u.start) || (*end >= at && !apart(u.start))
-            })
-            .map(|(u, _)| *u)
-    }
-}
-
-/// Kind of access performed on a place.
-#[derive(Clone, Copy, PartialEq, Eq)]
-enum Touch {
-    Read,
-    /// In-place mutation of a field, element, or mutating method receiver.
-    Write,
-    /// Built-in method that retains a handle to the collection.
-    Update,
-    /// Full replacement assignment (`p = ...`).
-    Replace,
-    Give,
-}
-
-/// Active loop traversal: the place it holds and its text span.
-///
-/// A loop does not release or replace the container it iterates over. For
-/// scalar lists, in-place mutation would be visible to subsequent reads and
-/// length changes would trap at runtime.
-struct Walk {
-    root: BindingId,
-    /// Path from the root to the traversed place; neither this path nor an
-    /// ancestor may be replaced.
-    path: Vec<PathStep>,
-    /// Places held immutable by the loop, including loan roots.
-    frozen: Vec<(BindingId, Vec<PathStep>)>,
-    source: Span,
-    from: u32,
-    until: u32,
-}
-
-/// Path step: a field (`.items`), a constant index (`[0]`), or a runtime index (`[i]`).
-#[derive(Clone, PartialEq)]
-enum PathStep {
-    Field(String),
-    Number(String),
-    Computed,
-}
-
-fn index_step(at: &Expr) -> PathStep {
-    match &at.kind {
-        ExprKind::Int(text) => PathStep::Number(text.clone()),
-        _ => PathStep::Computed,
-    }
-}
-
-/// Builds the path from the root to a place: `box.items` -> `[items]`, `rows[0].tags` -> `[0, tags]`.
-fn place_path(e: &Expr) -> Vec<PathStep> {
-    match &e.kind {
-        ExprKind::Member { base, name, .. } => {
-            let mut path = place_path(base);
-            path.push(PathStep::Field(name.clone()));
-            path
-        }
-        ExprKind::Index { base, at } => {
-            let mut path = place_path(base);
-            path.push(index_step(at));
-            path
-        }
-        _ => Vec::new(),
-    }
-}
-
-/// Builds the path of an assignment target (`box.items = ...`) in the same representation.
-fn assign_path(a: &fortis_tree::AssignStmt) -> Vec<PathStep> {
-    a.path
-        .iter()
-        .map(|step| match step {
-            Step::Field(name, _) => PathStep::Field(name.clone()),
-            Step::Index(at) => index_step(at),
-        })
-        .collect()
-}
-
-/// Reports whether writing to `written` replaces `walked` or an ancestor
-/// (i.e. `written` is a prefix of `walked`). Distinct constant indices are
-/// disjoint; a runtime index conservatively matches any index.
-fn replaces(written: &[PathStep], walked: &[PathStep]) -> bool {
-    written.len() <= walked.len()
-        && written.iter().zip(walked).all(|(w, k)| match (w, k) {
-            (PathStep::Field(a), PathStep::Field(b)) => a == b,
-            (PathStep::Number(a), PathStep::Number(b)) => a == b,
-            (PathStep::Field(_), _) | (_, PathStep::Field(_)) => false,
-            _ => true,
-        })
-}
-
-/// Resolves a place through a binding and every root of its active loans.
-fn loan_places<'a>(
-    loans: &'a [Loan],
-    id: BindingId,
-    path: &'a [PathStep],
-) -> impl Iterator<Item = (BindingId, Vec<PathStep>)> + 'a {
-    std::iter::once((id, path.to_vec())).chain(
-        loans.iter().filter(move |l| l.by == id).map(move |l| {
-            let mut full = l.path.clone();
-            full.extend_from_slice(path);
-            (l.root, full)
-        }),
-    )
-}
-
-enum LoanStart<'a> {
-    Let(&'a LetStmt),
-    Pattern {
-        by: BindingId,
-        root: BindingId,
-        path: Vec<PathStep>,
-        change: bool,
-        made: Span,
-    },
-}
-
-fn pattern_loans<'a>(
-    pattern: &Pattern,
-    root: BindingId,
-    path: &mut Vec<PathStep>,
-    resolution: &Resolution,
-    variant_fields: &NodeTable<Vec<String>>,
-    typed: &crate::Types,
-    starts: &mut Vec<LoanStart<'a>>,
-) {
-    match pattern {
-        Pattern::Bind { id, name, span } => {
-            let ty = typed.get(*id);
-            if matches!(ty, Some(Ty::Ref(_) | Ty::MutRef(_)))
-                && let Some(by) = resolution.declared_at(*span, name)
-            {
-                starts.push(LoanStart::Pattern {
-                    by,
-                    root,
-                    path: path.clone(),
-                    change: matches!(ty, Some(Ty::MutRef(_))),
-                    made: *span,
-                });
-            }
-        }
-        Pattern::Record { fields, .. } => {
-            for field in fields {
-                path.push(PathStep::Field(field.name.clone()));
-                pattern_loans(
-                    &field.pattern, root, path, resolution, variant_fields, typed, starts,
-                );
-                path.pop();
-            }
-        }
-        Pattern::VariantWith { id, args, .. } => {
-            if let Some(fields) = variant_fields.get(*id) {
-                for (field, arg) in fields.iter().zip(args) {
-                    path.push(PathStep::Field(field.clone()));
-                    pattern_loans(
-                        arg, root, path, resolution, variant_fields, typed, starts,
-                    );
-                    path.pop();
-                }
-            }
-        }
-        _ => {}
-    }
-}
-
-/// Collects loans in `body`: each reference binding and its last use.
-///
-/// A loan stays live until its last use; if created outside a loop and used
-/// inside it, it remains live through the end of the loop.
-fn loans_in(
-    body: &Block,
-    resolution: &Resolution,
-    variant_fields: &NodeTable<Vec<String>>,
-    typed: &crate::Types,
-) -> Vec<Loan> {
-    let mut lets = Vec::new();
-    let mut loops = Vec::new();
-    let mut forks = Vec::new();
-    let mut assigns = Vec::new();
-    statements_of(
-        &body.statements,
-        &mut lets,
-        &mut loops,
-        &mut forks,
-        &mut assigns,
-    );
-    let mut starts: Vec<_> = lets.into_iter().map(LoanStart::Let).collect();
-    let mut over: Vec<(Span, u32)> = Vec::new();
-    let is_borrow_ty = |id: NodeId| {
-        matches!(
-            typed.get(id),
-            Some(
-                Ty::Ref(_)
-                    | Ty::MutRef(_)
-                    | Ty::Ptr(_)
-                    | Ty::MutPtr(_)
-            )
-        )
-    };
-    first_where(&body.statements, &mut |e| {
-        match &e.kind {
-            ExprKind::ChainCall { base, .. } => {
-                over.push((base.span, e.span.end));
-                if let Some(view) = query_root(base) {
-                    over.push((view, e.span.end));
-                }
-            }
-            ExprKind::SearchCall { base, .. } => {
-                over.push((base.span, e.span.end));
-                if let Some(view) = query_root(base) {
-                    over.push((view, e.span.end));
-                }
-            }
-            ExprKind::Match(m) => {
-                over.push((m.scrutinee.span, e.span.end));
-                let place = &m.scrutinee;
-                if is_place(place)
-                    && matches!(
-                        typed.get(place.id),
-                        Some(Ty::Ref(_) | Ty::MutRef(_))
-                    )
-                {
-                    if let Some(root) =
-                        resolution.use_at(place_root(place).span)
-                    {
-                        let mut path = place_path(place);
-                        for arm in &m.arms {
-                            pattern_loans(
-                                &arm.pattern, root, &mut path,
-                                resolution, variant_fields, typed, &mut starts,
-                            );
-                        }
-                    }
-                }
-                if let Some(view) = query_root(&m.scrutinee) {
-                    over.push((view, e.span.end));
-                }
-                forks.push(
-                    m.arms
-                        .iter()
-                        .map(|a| (a.span.start, a.span.end))
-                        .collect(),
-                );
-            }
-            ExprKind::Call { args, .. } | ExprKind::CallValue { args, .. } => {
-                if let ExprKind::CallValue { callee, .. } = &e.kind {
-                    over.push((callee.span, e.span.end));
-                    if let Some(view) = query_root(callee) {
-                        over.push((view, e.span.end));
-                    }
-                }
-                for a in args {
-                    if matches!(a.kind, ExprKind::Name(_))
-                        || is_borrow_ty(a.id)
-                    {
-                        over.push((a.span, e.span.end));
-                    }
-                }
-            }
-            ExprKind::MethodCall { base, args, .. } => {
-                for a in args.iter().chain([&**base]) {
-                    if matches!(a.kind, ExprKind::Name(_))
-                        || is_borrow_ty(a.id)
-                    {
-                        over.push((a.span, e.span.end));
-                    }
-                }
-            }
-            _ => {}
-        }
-        None
-    });
-    over.extend(assigns);
-    starts.sort_by_key(|start| match start {
-        LoanStart::Let(l) => l.value.span.end,
-        LoanStart::Pattern { made, .. } => made.end,
-    });
-    let mut out: Vec<Loan> = Vec::new();
-    for start in starts {
-        let (by, made, sources) = match start {
-            LoanStart::Pattern { by, root, path, change, made } => {
-                let sources = loan_places(&out, root, &path)
-                    .map(|(root, path)| (root, path, change))
-                    .collect();
-                (by, made, sources)
-            }
-            LoanStart::Let(l) => {
-                let Some(by) = resolution.declared_at(l.name_span, &l.name)
-                else {
-                    continue;
-                };
-                (by, l.value.span, let_loan_sources(l, resolution, typed, &out))
-            }
-        };
-        let last = resolution.last_use(by).unwrap_or(made);
-        let mut until = last.end;
-        let mut uses = Vec::new();
-        for u in resolution.uses_at(by) {
-            let mut end = u.end;
-            for (base, over_end) in &over {
-                if base.file == u.file
-                    && base.start <= u.start
-                    && u.end <= base.end
-                {
-                    end = end.max(*over_end);
-                }
-            }
-            until = until.max(end);
-            uses.push((u, end));
-        }
-        let mut held_loops = Vec::new();
-        for (start, end) in &loops {
-            let holds_last = *start <= last.start && last.end <= *end;
-            let holds_made = *start <= made.end && made.end <= *end;
-            if holds_last && !holds_made {
-                until = until.max(*end);
-                held_loops.push((*start, *end));
-            }
-        }
-        for (root, path, change) in sources {
-            out.push(Loan {
-                by,
-                root,
-                path,
-                change,
-                made,
-                from: made.end,
-                until,
-                uses: uses.clone(),
-                loops: held_loops.clone(),
-                forks: forks.clone(),
-            });
-        }
-    }
-    out
-}
-
-fn let_loan_sources(
-    l: &LetStmt,
-    resolution: &Resolution,
-    typed: &crate::Types,
-    out: &[Loan],
-) -> Vec<(BindingId, Vec<PathStep>, bool)> {
-    let val_ty = typed.get(l.value.id);
-    let mut sources: Vec<(BindingId, Vec<PathStep>, bool)> =
-        Vec::new();
-    match &l.value.kind {
-        ExprKind::MethodCall {
-            base, name, args, ..
-        } if args.is_empty()
-            && matches!(name.as_str(), "ref" | "mut_ref") =>
-        {
-            if let Some(root) =
-                resolution.use_at(place_root(base).span)
-            {
-                let path = place_path(base);
-                let change = name == "mut_ref";
-                sources.extend(
-                    loan_places(out, root, &path)
-                        .map(|(root, path)| (root, path, change)),
-                );
-            }
-        }
-        ExprKind::Unary {
-            op: op @ (UnOp::Addr | UnOp::AddrMut),
-            value,
-        } if matches!(val_ty, Some(Ty::Ptr(_) | Ty::MutPtr(_))) => {
-            let change = *op == UnOp::AddrMut;
-            if let Some(ptr) = deref_root(value) {
-                let suffix = place_path_after_deref(value);
-                if let Some(p_id) =
-                    resolution.use_at(place_root(ptr).span)
-                {
-                    sources.push((p_id, suffix.clone(), change));
-                    for o in out {
-                        if o.by == p_id {
-                            let mut full = o.path.clone();
-                            full.extend(suffix.clone());
-                            sources.push((o.root, full, change));
-                        }
-                    }
-                }
-            } else if named_place_root(value).is_some() {
-                if let Some(root) =
-                    resolution.use_at(place_root(value).span)
-                {
-                    sources.push((
-                        root,
-                        place_path(value),
-                        change,
-                    ));
-                }
-            }
-        }
-        ExprKind::Name(_)
-            if matches!(
-                val_ty,
-                Some(
-                    Ty::Ref(_)
-                        | Ty::MutRef(_)
-                        | Ty::Ptr(_)
-                        | Ty::MutPtr(_)
-                )
-            ) =>
-        {
-            if let Some(src) = resolution.use_at(l.value.span) {
-                let change = matches!(
-                    val_ty,
-                    Some(Ty::MutRef(_) | Ty::MutPtr(_))
-                );
-                let mut found = false;
-                for o in out {
-                    if o.by == src {
-                        sources.push((
-                            o.root,
-                            o.path.clone(),
-                            o.change,
-                        ));
-                        found = true;
-                    }
-                }
-                if !found {
-                    sources.push((src, Vec::new(), change));
-                }
-            }
-        }
-        _ => {
-            if let Some(o) = query_root(&l.value)
-                .and_then(|view| resolution.use_at(view))
-                .and_then(|view| out.iter().find(|o| o.by == view))
-            {
-                sources.push((o.root, o.path.clone(), false));
-            }
-        }
-    }
-    sources
-}
-
-/// Returns the view binding queried for an element: `v` in `v.get(k)`,
-/// `v.at(i)`, `v.first()`, `v.last()`, including behind `.or_return()`,
-/// `.or(...)`, or `.or_stop(...)`.
-fn query_root(e: &Expr) -> Option<Span> {
-    match &e.kind {
-        ExprKind::OrReturn { base } => query_root(base),
-        ExprKind::MethodCall { base, name, .. }
-            if matches!(name.as_str(), "or" | "or_stop") =>
-        {
-            query_root(base)
-        }
-        ExprKind::MethodCall { base, name, .. }
-            if matches!(name.as_str(), "get" | "at" | "first" | "last") =>
-        {
-            match &base.kind {
-                ExprKind::Name(_) => Some(base.span),
-                _ => None,
-            }
-        }
-        _ => None,
-    }
-}
-
-/// Yields declarations, loops, branches, and assignments in a body,
-/// descending into expressions so loans created inside combinator bodies,
-/// match arms, or arena blocks remain visible.
-fn statements_of<'a>(
-    statements: &'a [Stmt],
-    lets: &mut Vec<&'a LetStmt>,
-    loops: &mut Vec<(u32, u32)>,
-    forks: &mut Vec<Vec<(u32, u32)>>,
-    assigns: &mut Vec<(Span, u32)>,
-) {
-    for s in statements {
-        match s {
-            Stmt::Let(l) => {
-                lets.push(l);
-                expr_statements(
-                    &l.value, lets, loops, forks, assigns,
-                );
-            }
-            Stmt::Expr(e)
-            | Stmt::Discard(e)
-            | Stmt::Drain(e)
-            | Stmt::Emit(e)
-            | Stmt::Post(e)
-            | Stmt::Assert(e)
-            | Stmt::Invariant(e) => {
-                expr_statements(e, lets, loops, forks, assigns);
-            }
-            Stmt::Assign(a) => {
-                assigns.push((a.name_span, a.value.span.end));
-                if let Some(ptr) = &a.deref {
-                    assigns.push((ptr.span, a.value.span.end));
-                    expr_statements(
-                        ptr, lets, loops, forks, assigns,
-                    );
-                }
-                for step in &a.path {
-                    if let Step::Index(at) = step {
-                        expr_statements(
-                            at, lets, loops, forks, assigns,
-                        );
-                    }
-                }
-                expr_statements(
-                    &a.value, lets, loops, forks, assigns,
-                );
-            }
-            Stmt::Return(r) => {
-                if let Some(v) = &r.value {
-                    expr_statements(
-                        v, lets, loops, forks, assigns,
-                    );
-                }
-            }
-            Stmt::If(i) => {
-                expr_statements(
-                    &i.cond, lets, loops, forks, assigns,
-                );
-                let then = &i.then_block;
-                let mut arms = vec![(then.span.start, then.span.end)];
-                statements_of(
-                    &then.statements,
-                    lets,
-                    loops,
-                    forks,
-                    assigns,
-                );
-                if let Some(e) = &i.else_block {
-                    arms.push((e.span.start, e.span.end));
-                    statements_of(
-                        &e.statements,
-                        lets,
-                        loops,
-                        forks,
-                        assigns,
-                    );
-                }
-                forks.push(arms);
-            }
-            Stmt::While(w) => {
-                expr_statements(
-                    &w.cond, lets, loops, forks, assigns,
-                );
-                loops.push((w.cond.span.start, w.body.span.end));
-                statements_of(
-                    &w.body.statements,
-                    lets,
-                    loops,
-                    forks,
-                    assigns,
-                );
-            }
-            Stmt::For(f) => {
-                expr_statements(
-                    &f.source, lets, loops, forks, assigns,
-                );
-                loops.push((f.source.span.start, f.body.span.end));
-                statements_of(
-                    &f.body.statements,
-                    lets,
-                    loops,
-                    forks,
-                    assigns,
-                );
-            }
-            Stmt::Undo(b) => {
-                statements_of(
-                    &b.statements,
-                    lets,
-                    loops,
-                    forks,
-                    assigns,
-                );
-            }
-            Stmt::Break(_) | Stmt::Continue(_) => {}
-            Stmt::Fn(_) => {}
-        }
-    }
-}
-
-/// Yields declarations, loops, branches, and assignments nested inside `e`.
-fn expr_statements<'a>(
-    e: &'a Expr,
-    lets: &mut Vec<&'a LetStmt>,
-    loops: &mut Vec<(u32, u32)>,
-    forks: &mut Vec<Vec<(u32, u32)>>,
-    assigns: &mut Vec<(Span, u32)>,
-) {
-    match &e.kind {
-        ExprKind::Block(b) => statements_of(
-            &b.statements,
-            lets,
-            loops,
-            forks,
-            assigns,
-        ),
-        ExprKind::ChainCall { base, block, .. } => {
-            expr_statements(base, lets, loops, forks, assigns);
-            statements_of(
-                &block.body.statements,
-                lets,
-                loops,
-                forks,
-                assigns,
-            );
-        }
-        ExprKind::Arena(a) => {
-            expr_statements(&a.cap, lets, loops, forks, assigns);
-            expr_statements(&a.site, lets, loops, forks, assigns);
-            statements_of(
-                &a.body.statements,
-                lets,
-                loops,
-                forks,
-                assigns,
-            );
-        }
-        ExprKind::Match(m) => {
-            expr_statements(
-                &m.scrutinee, lets, loops, forks, assigns,
-            );
-            let mut arms = Vec::new();
-            for arm in &m.arms {
-                arms.push((arm.span.start, arm.span.end));
-                arm.pattern.visit_exprs(&mut |x| {
-                    expr_statements(
-                        x, lets, loops, forks, assigns,
-                    )
-                });
-                expr_statements(
-                    &arm.value, lets, loops, forks, assigns,
-                );
-            }
-            forks.push(arms);
-        }
-        ExprKind::SearchCall { base, head, .. } => {
-            expr_statements(base, lets, loops, forks, assigns);
-            match &**head {
-                SearchHead::Arg(x) => {
-                    expr_statements(
-                        x, lets, loops, forks, assigns,
-                    );
-                }
-                SearchHead::Pattern { pattern, .. } => {
-                    pattern.visit_exprs(&mut |x| {
-                        expr_statements(
-                            x, lets, loops, forks, assigns,
-                        )
-                    });
-                }
-                SearchHead::Bind { pattern, cond, .. } => {
-                    pattern.visit_exprs(&mut |x| {
-                        expr_statements(
-                            x, lets, loops, forks, assigns,
-                        )
-                    });
-                    expr_statements(
-                        cond, lets, loops, forks, assigns,
-                    );
-                }
-            }
-        }
-        ExprKind::Call { args, .. }
-        | ExprKind::Create { args, .. }
-        | ExprKind::ListLit(args) => {
-            for a in args {
-                expr_statements(
-                    a, lets, loops, forks, assigns,
-                );
-            }
-        }
-        ExprKind::CallValue { callee: base, args }
-        | ExprKind::MethodCall { base, args, .. } => {
-            expr_statements(base, lets, loops, forks, assigns);
-            for a in args {
-                expr_statements(
-                    a, lets, loops, forks, assigns,
-                );
-            }
-        }
-        ExprKind::Binary { left, right, .. } => {
-            expr_statements(left, lets, loops, forks, assigns);
-            expr_statements(right, lets, loops, forks, assigns);
-        }
-        ExprKind::Unary { value, .. }
-        | ExprKind::Ask(value) => {
-            expr_statements(
-                value, lets, loops, forks, assigns,
-            );
-        }
-        ExprKind::Member { base, .. }
-        | ExprKind::Maybe { base, .. }
-        | ExprKind::OrReturn { base } => {
-            expr_statements(
-                base, lets, loops, forks, assigns,
-            );
-        }
-        ExprKind::Str(parts) => {
-            for p in parts {
-                if let StrPart::Expr(x) = p {
-                    expr_statements(
-                        x, lets, loops, forks, assigns,
-                    );
-                }
-            }
-        }
-        ExprKind::StructLit { fields, .. }
-        | ExprKind::VariantLit { fields, .. } => {
-            for (_, _, v) in fields {
-                expr_statements(
-                    v, lets, loops, forks, assigns,
-                );
-            }
-        }
-        ExprKind::Index { base, at } => {
-            expr_statements(base, lets, loops, forks, assigns);
-            expr_statements(at, lets, loops, forks, assigns);
-        }
-        ExprKind::Within { at, list } => {
-            expr_statements(at, lets, loops, forks, assigns);
-            expr_statements(list, lets, loops, forks, assigns);
-        }
-        ExprKind::Chain { first, rest } => {
-            expr_statements(first, lets, loops, forks, assigns);
-            for (_, x) in rest {
-                expr_statements(x, lets, loops, forks, assigns);
-            }
-        }
-        ExprKind::Range { start, end } => {
-            expr_statements(start, lets, loops, forks, assigns);
-            if let Some(end) = end {
-                expr_statements(
-                    end, lets, loops, forks, assigns,
-                );
-            }
-        }
-        _ => {}
-    }
-}
-
-impl GiveCheck<'_> {
-    fn read_place_indices(
-        &mut self,
-        e: &Expr,
-        given: &mut Given,
-        sink: &mut Sink,
-    ) {
-        match &e.kind {
-            ExprKind::Member { base, .. } => {
-                self.read_place_indices(base, given, sink);
-            }
-            ExprKind::Index { base, at } => {
-                self.read_place_indices(base, given, sink);
-                let mark = self.call_loans.len();
-                self.hold_operand(base, TempLoanKind::Operand);
-                self.expr(at, Hand::Read, given, sink);
-                self.call_loans.truncate(mark);
-            }
-            _ => {}
-        }
-    }
-
-    /// Keeps a read composite place alive across later call arguments.
-    fn hold_operand(&mut self, e: &Expr, kind: TempLoanKind) {
-        if !self.ty(e).is_some_and(|t| self.whole(t.behind())) {
+    fn gone_before_undo(&mut self, id: BindingId, at: Span, undo: Span, sink: &mut Sink) {
+        if !self.said.insert((at.file, at.start, at.end)) {
             return;
         }
-        let (place, path) = if let Some(ptr) = deref_root(e) {
-            (named_place_root(ptr), place_path_after_deref(e))
-        } else {
-            (named_place_root(e), place_path(e))
-        };
-        if let Some(root) = place.and_then(|p| self.resolution.use_at(p.span)) {
-            self.call_loans.push(TempLoan {
-                root,
-                path,
-                kind,
-                made: e.span,
-            });
-        }
-    }
-
-    fn indirect_call(
-        &mut self,
-        callee: &Expr,
-        args: &[Expr],
-        given: &mut Given,
-        sink: &mut Sink,
-    ) {
-        self.twice(args, sink);
-        self.expr(callee, Hand::Read, given, sink);
-        let mark = self.call_loans.len();
-        if is_place(callee) {
-            let root = place_root(callee);
-            if let Some(id) = self.resolution.use_at(root.span) {
-                self.call_loans.push(TempLoan {
-                    root: id,
-                    path: place_path(callee),
-                    kind: TempLoanKind::Shared,
-                    made: callee.span,
-                });
-            }
-        }
-        for arg in args {
-            self.expr(arg, Hand::Give, given, sink);
-            self.push_call_loans(arg, true, sink);
-        }
-        self.call_loans.truncate(mark);
-    }
-
-    /// Adds temporary loans for argument `a` for the duration of the current call.
-    fn push_call_loans(
-        &mut self,
-        a: &Expr,
-        may_write: bool,
-        sink: &mut Sink,
-    ) {
-        if may_write && matches!(self.ty(a), Some(Ty::MutRef(_))) {
-            let place = place_root(a);
-            if let Some(root) = self.resolution.use_at(place.span) {
-                self.walk_held(
-                    root, &place_path(a), a.span, Touch::Write, sink,
-                );
-            }
-        }
-        match &a.kind {
-            ExprKind::Unary {
-                op: op @ (UnOp::Addr | UnOp::AddrMut),
-                value,
-            } if matches!(self.ty(a), Some(Ty::Ptr(_) | Ty::MutPtr(_))) =>
-            {
-                let kind = if *op == UnOp::AddrMut {
-                    TempLoanKind::Exclusive
-                } else {
-                    TempLoanKind::Shared
-                };
-                if let Some(ptr) = deref_root(value) {
-                    let suffix = place_path_after_deref(value);
-                    if let Some(p_id) =
-                        self.resolution.use_at(place_root(ptr).span)
-                    {
-                        self.call_loans.push(TempLoan {
-                            root: p_id,
-                            path: suffix.clone(),
-                            kind,
-                            made: a.span,
-                        });
-                        let extra: Vec<TempLoan> = self
-                            .loans
-                            .iter()
-                            .filter(|o| o.by == p_id)
-                            .map(|o| {
-                                let mut full = o.path.clone();
-                                full.extend(suffix.clone());
-                                TempLoan {
-                                    root: o.root,
-                                    path: full,
-                                    kind,
-                                    made: a.span,
-                                }
-                            })
-                            .collect();
-                        self.call_loans.extend(extra);
-                    }
-                } else if named_place_root(value).is_some() {
-                    if let Some(root) =
-                        self.resolution.use_at(place_root(value).span)
-                    {
-                        self.call_loans.push(TempLoan {
-                            root,
-                            path: place_path(value),
-                            kind,
-                            made: a.span,
-                        });
-                    }
-                }
-            }
-            ExprKind::Name(_)
-                if matches!(
-                    self.ty(a),
-                    Some(
-                        Ty::Ref(_)
-                            | Ty::MutRef(_)
-                            | Ty::Ptr(_)
-                            | Ty::MutPtr(_)
-                    )
-                ) =>
-            {
-                if let Some(id) = self.resolution.use_at(a.span) {
-                    let extra: Vec<TempLoan> = self
-                        .loans
-                        .iter()
-                        .filter(|o| o.by == id)
-                        .map(|o| TempLoan {
-                            root: o.root,
-                            path: o.path.clone(),
-                            kind: if o.change {
-                                TempLoanKind::Exclusive
-                            } else {
-                                TempLoanKind::Shared
-                            },
-                            made: a.span,
-                        })
-                        .collect();
-                    self.call_loans.extend(extra);
-                }
-            }
-            _ => {}
-        }
-    }
-
-    fn lent_in_call(
-        &mut self,
-        id: BindingId,
-        path: &[PathStep],
-        at: Span,
-        touch: Touch,
-        from: usize,
-        sink: &mut Sink,
-    ) -> bool {
-        let hit = self.call_loans[from..].iter().find(|l| {
-            if l.root != id || !paths_overlap(&l.path, path) {
-                return false;
-            }
-            match (l.kind, touch) {
-                (TempLoanKind::Exclusive, _) => true,
-                (TempLoanKind::Receiver, Touch::Give) => false,
-                (TempLoanKind::Operand | TempLoanKind::Receiver,
-                    Touch::Update) => path.len() < l.path.len(),
-                (_, touch) => touch != Touch::Read,
-            }
-        });
-        let Some(loan) = hit else {
-            return false;
-        };
-        let (kind, made) = (loan.kind, loan.made);
-        if !self.lent_said.insert((at.file, at.start, at.end)) {
-            return true;
-        }
-        let root = self.name_of(id);
-        let said = if kind == TempLoanKind::Exclusive {
-            format!(
-                "`{root}` is already borrowed mutably in this call: \
-                 nothing else touches it at the same time"
-            )
-        } else {
-            format!(
-                "`{root}` is already borrowed for reading in this \
-                 call: it cannot change at the same time"
-            )
-        };
-        sink.push(
-            Diagnostic::error(codes::E5020, said, at)
-                .with_place(made, "borrowed here")
-                .with_note(
-                    "one place cannot have an exclusive borrow \
-                     alongside another access",
-                ),
-        );
-        true
-    }
-
-    /// Checks an access to a place currently held by a reference or pointer.
-    ///
-    /// `MutRef` / `*mut T` holds exclusive access (no other reads or writes).
-    /// `Ref` / `*T` holds shared read-only access (reads are allowed; writes and
-    /// moves are rejected).
-    fn lent(
-        &mut self,
-        id: BindingId,
-        at: Span,
-        touch: Touch,
-        sink: &mut Sink,
-    ) {
-        self.lent_path(id, &[], at, touch, sink);
-    }
-
-    fn lent_path(
-        &mut self,
-        id: BindingId,
-        path: &[PathStep],
-        at: Span,
-        touch: Touch,
-        sink: &mut Sink,
-    ) {
-        self.walk_held(id, path, at, touch, sink);
-        if self.lent_in_call(id, path, at, touch, 0, sink) {
-            return;
-        }
-        let hit = self.loans.iter().find_map(|l| {
-            let wanted = l.root == id
-                && paths_overlap(&l.path, path)
-                && (l.change || touch != Touch::Read);
-            if !wanted {
-                return None;
-            }
-            l.holds_at(at.start).map(|last| (l, last))
-        });
-        let Some((loan, last)) = hit else {
-            return;
-        };
-        let (by, change, made) = (loan.by, loan.change, loan.made);
-        if !self.lent_said.insert((at.file, at.start, at.end)) {
-            return;
-        }
-        let by = self.name_of(by);
-        let mut root = self.name_of(id);
-        for step in &loan.path {
-            match step {
-                PathStep::Field(name) => {
-                    root.push('.');
-                    root.push_str(name);
-                }
-                PathStep::Number(n) => {
-                    root.push('[');
-                    root.push_str(n);
-                    root.push(']');
-                }
-                PathStep::Computed => root.push_str("[…]"),
-            }
-        }
-        let said = if change {
-            format!(
-                "`{root}` is lent to `{by}`, which changes it: \
-                 nothing else touches it while `{by}` lives"
-            )
-        } else {
-            format!(
-                "`{root}` is lent to `{by}` for reading: it does not \
-                 change while `{by}` lives"
-            )
-        };
-        sink.push(
-            Diagnostic::error(codes::E5020, said, at)
-                .with_place(made, "lent here")
-                .with_place(last, format!("`{by}` is still used here"))
-                .with_note("a reference lives until its last use"),
-        );
-    }
-
-    /// Reads a place before a compound assignment (`x += 1` reads `x`, so a moved binding is rejected there too).
-    fn reread(
-        &mut self,
-        a: &fortis_tree::AssignStmt,
-        given: &mut Given,
-        sink: &mut Sink,
-    ) {
-        if let Some(ptr) = &a.deref {
-            self.expr(ptr, Hand::Read, given, sink);
-            let root = place_root(ptr);
-            if let Some(id) = self.resolution.use_at(root.span) {
-                self.lent_path(
-                    id,
-                    &assign_path(a),
-                    a.name_span,
-                    Touch::Read,
-                    sink,
-                );
-            }
-            return;
-        }
-        for step in &a.path {
-            if let Step::Index(at) = step {
-                self.expr(at, Hand::Read, given, sink);
-            }
-        }
-        let Some(id) = self.resolution.use_at(a.name_span) else {
-            return;
-        };
-        self.lent_path(
-            id,
-            &assign_path(a),
-            a.name_span,
-            Touch::Read,
-            sink,
-        );
-        self.still_here(
-            id,
-            &assigned_field_path(a).0,
-            a.name_span,
-            given,
-            sink,
-        );
-    }
-
-    fn hold_walk(&mut self, source: &Expr, body: Span) -> bool {
-        if !is_place(source) {
-            return false;
-        }
-        let Some(root) = self.resolution.use_at(place_root(source).span)
-        else {
-            return false;
-        };
-        let path = place_path(source);
-        let fixed = matches!(
-            self.ty(source),
-            Some(Ty::Ref(t) | Ty::MutRef(t))
-                if matches!(t.as_ref(), Ty::Map(..))
-                    || matches!(t.as_ref(), Ty::List(item) if self.whole(item))
-        );
-        self.walking.push(Walk {
-            root,
-            frozen: if fixed {
-                loan_places(&self.loans, root, &path).collect()
-            } else {
-                Vec::new()
-            },
-            path,
-            source: source.span,
-            from: body.start,
-            until: body.end,
-        });
-        true
-    }
-
-    /// Checks an access to a place held by an active loop traversal.
-    fn walk_held(
-        &mut self,
-        id: BindingId,
-        path: &[PathStep],
-        at: Span,
-        touch: Touch,
-        sink: &mut Sink,
-    ) {
-        if touch == Touch::Read {
-            return;
-        }
-        let hit = self.walking.iter().find_map(|w| {
-            if at.start < w.from || at.start > w.until {
-                return None;
-            }
-            if !w.frozen.is_empty()
-                && loan_places(&self.loans, id, path).any(|(root, path)| {
-                    w.frozen.iter().any(|(owner, walked)| {
-                        *owner == root && paths_overlap(&path, walked)
-                    })
-                })
-            {
-                Some((w, "changed"))
-            } else if w.root == id
-                && matches!(touch, Touch::Give | Touch::Replace)
-            {
-                Some((w, "given away or replaced"))
-            } else {
-                None
-            }
-        });
-        let Some((walk, action)) = hit else {
-            return;
-        };
-        let source = walk.source;
-        if !self.lent_said.insert((at.file, at.start, at.end)) {
-            return;
-        }
-        let root = self.name_of(id);
+        let name = self.name_of(id);
         sink.push(
             Diagnostic::error(
-                codes::E5020,
-                format!(
-                    "`{root}` is walked: it is not {action} until the \
-                     walk ends"
-                ),
+                codes::E5022,
+                format!("`{name}` is gone before the rollback reads \
+                         it"),
                 at,
             )
-            .with_place(source, "walked here")
-            .with_note(
-                "a walk holds its place to the end of the loop",
+            .with_place(undo, "this rollback reads it on an absence")
+            .with_help(
+                "read a copy in the rollback, or arm it after the last \
+                 change of the name",
             ),
         );
-    }
-
-    /// Rejects `pop` during iteration to preserve the list length.
-    fn walk_popped(
-        &mut self,
-        id: BindingId,
-        at: Span,
-        sink: &mut Sink,
-    ) {
-        let hit = self.walking.iter().find(|w| {
-            w.root == id && w.from <= at.start && at.start <= w.until
-        });
-        let Some(walk) = hit else {
-            return;
-        };
-        if !self.lent_said.insert((at.file, at.start, at.end)) {
-            return;
-        }
-        let root = self.name_of(id);
-        sink.push(
-            Diagnostic::error(
-                codes::E5020,
-                format!(
-                    "`{root}` is walked: its length does not change \
-                     until the walk ends"
-                ),
-                at,
-            )
-            .with_place(walk.source, "walked here")
-            .with_note("a walk visits every element it started with"),
-        );
-    }
-
-    /// Checks an assignment that replaces an iterated place or its ancestor.
-    fn walk_replaced(
-        &mut self,
-        id: BindingId,
-        written: &[PathStep],
-        a: &fortis_tree::AssignStmt,
-        sink: &mut Sink,
-    ) {
-        let at = a.name_span;
-        let hit = self.walking.iter().find(|w| {
-            w.root == id
-                && w.from <= at.start
-                && at.start <= w.until
-                && replaces(written, &w.path)
-        });
-        let Some(walk) = hit else {
-            return;
-        };
-        let source = walk.source;
-        if !self.lent_said.insert((at.file, at.start, at.end)) {
-            return;
-        }
-        let mut place = a.name.clone();
-        for step in &a.path {
-            match step {
-                Step::Field(name, _) => {
-                    place.push('.');
-                    place.push_str(name);
-                }
-                Step::Index(_) => place.push_str("[…]"),
-            }
-        }
-        sink.push(
-            Diagnostic::error(
-                codes::E5020,
-                format!(
-                    "`{place}` is walked: it is not replaced until the \
-                     walk ends"
-                ),
-                at,
-            )
-            .with_place(source, "walked here")
-            .with_note(
-                "a walk holds its place to the end of the loop; an \
-                 element may be written, the whole place may not",
-            ),
-        );
-    }
-
-    /// Rejects passing the same `MutRef` twice in one call, which would alias
-    /// two mutable parameters. Distinct bindings that resolve to the same loan
-    /// root also conflict.
-    fn twice(&mut self, args: &[Expr], sink: &mut Sink) {
-        let mut seen: Vec<(BindingId, BindingId, &[PathStep])> =
-            Vec::new();
-        for a in args {
-            if !matches!(self.ty(a), Some(Ty::MutRef(_))) {
-                continue;
-            }
-            let Some(id) = self.resolution.use_at(a.span) else {
-                continue;
-            };
-            let mut places: Vec<_> = self
-                .loans
-                .iter()
-                .filter(|l| l.by == id)
-                .map(|l| (l.root, l.path.as_slice()))
-                .collect();
-            if places.is_empty() {
-                places.push((id, &[]));
-            }
-            let fight = seen.iter().any(|(other, root, path)| {
-                *other == id
-                    || places.iter().any(|(base, suffix)| {
-                        root == base && paths_overlap(path, suffix)
-                    })
-            });
-            if fight {
-                let name = self.name_of(id);
-                sink.push(
-                    Diagnostic::error(
-                        codes::E5020,
-                        format!(
-                            "`{name}` is passed twice: two names \
-                             would change one place"
-                        ),
-                        a.span,
-                    )
-                    .with_note(
-                        "one place has one name that changes it",
-                    ),
-                );
-            }
-            seen.extend(places.into_iter().map(|(root, path)| {
-                (id, root, path)
-            }));
-        }
     }
 
     fn name_of(&self, id: BindingId) -> String {
-        self.resolution
-            .bindings
-            .iter()
-            .find(|b| b.id == id)
-            .map(|b| b.name.clone())
-            .unwrap_or_default()
+        self.resolution.binding(id).map(|b| b.name.clone()).unwrap_or_default()
     }
 }
 
@@ -4135,6 +2622,67 @@ mod tests {
                  b.items = [7]; print(\"{{b.items.len()}} {{b.other.len()}}\");"
             )),
             vec![]
+        );
+    }
+
+    #[test]
+    fn break_flows_to_the_exit_and_continue_flows_to_the_header() {
+        fine(&format!(
+            "{P} while true {{ take(p); break; }} p = Point {{ x = 3, y = 4 }}; print(p.x);"
+        ));
+        assert_eq!(
+            said(&format!("{P} while true {{ take(p); break; }} print(p.x);")),
+            vec![codes::E5001]
+        );
+        fine(&format!(
+            "{P} while p.x < 2 {{ take(p); p = Point {{ x = 3, y = 4 }}; continue; }} print(p.x);"
+        ));
+        assert_eq!(
+            said(&format!("{P} while p.x < 2 {{ take(p); continue; }}")),
+            vec![codes::E5001]
+        );
+    }
+
+    #[test]
+    fn only_paths_that_reach_the_join_contribute_moves() {
+        fine(&format!("{P} if p.x == 1 {{ take(p); return; }} print(p.x);"));
+        assert_eq!(
+            said(&format!("{P} if p.x == 1 {{ take(p); }} print(p.x);")),
+            vec![codes::E5001]
+        );
+    }
+
+    #[test]
+    fn rollback_reads_the_absence_edge_in_reverse_registration_order() {
+        let head = "keep(s as string) { print(s); }";
+        ok(&format!(
+            "{head} f(s as string, n as ~int) as ~int {{
+                ~{{ print(s); }}
+                x as int = n.or_return();
+                keep(s);
+                return x;
+            }} main() {{}}"
+        ));
+        ok(&format!(
+            "{head} f(n as ~int) as ~int {{
+                s as mut string = \"first\";
+                ~{{ print(s); }}
+                ~{{ s = \"restored\"; }}
+                keep(s);
+                return n;
+            }} main() {{}}"
+        ));
+        assert_eq!(
+            diagnostics(&format!(
+                "{head} f(n as ~int) as ~int {{
+                    s as mut string = \"first\";
+                    ~{{ s = \"restored\"; }}
+                    ~{{ print(s); }}
+                    keep(s);
+                    return n;
+                }} main() {{}}"
+            )).iter().map(|d| d.code).collect::<Vec<_>>(),
+            vec![codes::E5022]
         );
     }
 

@@ -145,59 +145,7 @@ impl<'a> Checker<'a> {
 
     /// Substitutes inferred type bindings into `ty`.
     pub(crate) fn substitute(ty: &Ty, bound: &HashMap<String, Ty>) -> Ty {
-        Self::substituted(ty, bound, &EffectSubst::new())
-    }
-
-    /// Substitutes both type bindings and call-edge effect symbols into `ty`.
-    pub(crate) fn substituted(
-        ty: &Ty,
-        bound: &HashMap<String, Ty>,
-        effects: &EffectSubst,
-    ) -> Ty {
-        match ty {
-            Ty::Var(name) => {
-                bound.get(name).cloned().unwrap_or_else(|| ty.clone())
-            }
-            Ty::List(t) => Ty::List(Box::new(Self::substituted(
-                t, bound, effects,
-            ))),
-            Ty::Optional(t) => Ty::Optional(Box::new(Self::substituted(
-                t, bound, effects,
-            ))),
-            Ty::Span(t) => Ty::Span(Box::new(Self::substituted(
-                t, bound, effects,
-            ))),
-            Ty::MutSpan(t) => Ty::MutSpan(Box::new(Self::substituted(
-                t, bound, effects,
-            ))),
-            Ty::Ref(t) => Ty::Ref(Box::new(Self::substituted(
-                t, bound, effects,
-            ))),
-            Ty::MutRef(t) => Ty::MutRef(Box::new(Self::substituted(
-                t, bound, effects,
-            ))),
-            Ty::Ptr(t) => Ty::Ptr(Box::new(Self::substituted(
-                t, bound, effects,
-            ))),
-            Ty::MutPtr(t) => Ty::MutPtr(Box::new(Self::substituted(
-                t, bound, effects,
-            ))),
-            Ty::Map(k, v) => Ty::Map(
-                Box::new(Self::substituted(k, bound, effects)),
-                Box::new(Self::substituted(v, bound, effects)),
-            ),
-            Ty::Data(name, args) => Ty::Data(
-                name.clone(),
-                args.iter()
-                    .map(|arg| Self::substituted(arg, bound, effects))
-                    .collect(),
-            ),
-            Ty::Fn(sig) => Ty::Fn(sig.substitute(
-                |ty| Self::substituted(ty, bound, effects),
-                effects,
-            )),
-            other => other.clone(),
-        }
+        substituted(ty, bound)
     }
 
     /// Binds type parameters from call arguments and returns indices of already-reported args.

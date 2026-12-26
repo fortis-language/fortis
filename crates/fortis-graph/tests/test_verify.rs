@@ -77,9 +77,10 @@ fn lower_typed(src: &str, fn_name: &str) -> (Graph, CheckArtifact, BTreeSet<Bind
         nodes: &nodes,
         params: &params,
         result: result_ty.as_ref(),
-        checked: &checked,
+        meta: checked.lower_meta(),
         bound: &bound,
         program: Some(&program),
+        field_type: fortis_check::Layout::program_field_type,
     };
     let (graph, _) = lower_body_typed(
         "function",

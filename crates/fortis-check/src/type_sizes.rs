@@ -175,6 +175,22 @@ impl Layout {
         Self::resolved_fields(fields, &HashMap::new())
     }
 
+    /// Resolves a field or a qualified variant field for typed MIR.
+    pub fn program_field_type(program: &Program, base: &Ty, name: &str) -> Option<Ty> {
+        let layout = Self::new(program);
+        let (fields, lookup_name) =
+            if let Some((variant, field_name)) = name.split_once('.') {
+                let enum_name = match base {
+                    Ty::Enum(n) | Ty::Data(n, _) => n,
+                    _ => return None,
+                };
+                (layout.variant_types(enum_name, variant)?, field_name)
+            } else {
+                (layout.field_types(base)?, name)
+            };
+        fields.into_iter().find(|(n, _)| n == lookup_name).map(|(_, ty)| ty)
+    }
+
     fn resolved_fields(
         fields: &Fields,
         bound: &HashMap<String, Ty>,

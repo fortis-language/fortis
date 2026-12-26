@@ -24,7 +24,7 @@ fn program(src: &str) -> fortis_tree::Program {
 fn answered(src: &str) -> (Graph, Reach) {
     let p = program(src);
     let checked = fortis_check::check_artifact(&p, &mut Sink::new());
-    let graph = lower(&p.functions[0], &checked)
+    let graph = lower(&p.functions[0], checked.lower_meta())
         .expect("перевод этой программы есть");
     let reach = reachable(&graph);
     (graph, reach)

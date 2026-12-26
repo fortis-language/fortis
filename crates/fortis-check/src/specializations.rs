@@ -684,7 +684,7 @@ mod tests {
 
     #[test]
     fn full_key_keeps_trace_and_effect_parameter_of_function_types() {
-        use crate::contracts::{ContractSpec, EffectParamId};
+        use crate::{ContractSpec, EffectParamId};
         let span = Span::new(0, 0, 0);
         let id = EffectParamId {
             file: 0,

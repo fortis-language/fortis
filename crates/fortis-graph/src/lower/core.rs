@@ -2,19 +2,19 @@ use super::*;
 
 impl<'a> Lower<'a> {
     pub(super) fn new(
-        checked: &'a fortis_check::CheckArtifact,
+        meta: LowerMeta<'a>,
         mut_ref: &'a dyn Fn(Span) -> bool,
         base: &str,
         binding: Option<BindingId>,
     ) -> Lower<'a> {
-        let resolution = &checked.resolution;
+        let resolution = meta.resolution;
         let mut lifted = HashMap::new();
         if let Some(binding) = binding {
             lifted.insert(binding, base.to_string());
         }
         Lower {
             resolution,
-            checked,
+            meta,
             mut_ref,
             typed: None,
             condition_bound: None,
@@ -47,6 +47,12 @@ impl<'a> Lower<'a> {
             bound_create: None,
             in_condition: Vec::new(),
             condition_calls: HashMap::new(),
+            mir_meta: None,
+            ownership_scopes: Vec::new(),
+            rollback: None,
+            cell_return: false,
+            store_target: None,
+            pending_call_value: None,
         }
     }
 
@@ -454,11 +460,47 @@ impl<'a> Lower<'a> {
     ) -> Result<Op, Untranslated> {
         let mut all = vec![callee];
         all.extend(args);
-        let mut values = self.operands(&all)?.into_iter();
+        let mut values = self.operands_as(&all, |i| if i == 0 { Access::Read } else { Access::Give }, true)?.into_iter();
+        if self.mir_meta.is_some() {
+            let binding = self.resolution.use_at(callee.span);
+            let sig = if !callee.id.is_dummy() {
+                self.meta.types.get(callee.id).and_then(|t| match t {
+                    Ty::Fn(sig) => Some(sig.clone()),
+                    _ => None,
+                })
+            } else {
+                None
+            };
+            self.pending_call_value = Some(CallValueMeta { binding, sig });
+        }
         Ok(Op::CallValue {
             callee: values.next().expect("callee operand"),
             args: values.collect(),
         })
+    }
+
+    pub(super) fn is_expr_borrowed_mut(&self, e: &Expr) -> bool {
+        let ty = self.meta.types.get(e.id).map(|t| match self.active_bound() {
+            Some(bound) => substituted(t, bound),
+            None => t.clone(),
+        });
+        ty.is_some_and(|t| {
+            matches!(t, Ty::MutRef(_) | Ty::MutSpan(_) | Ty::MutPtr(_))
+                || matches!(
+                    t,
+                    Ty::Optional(inner)
+                        if matches!(inner.as_ref(), Ty::MutRef(_) | Ty::MutSpan(_) | Ty::MutPtr(_))
+                )
+        })
+    }
+
+    pub(super) fn lay_store_as(&mut self, role: StoreRole, instr: Instr) {
+        let prev = self.store_target;
+        if let Instr::Store { binding, .. } = &instr {
+            self.store_target = Some((*binding, role));
+        }
+        self.lay(instr);
+        self.store_target = prev;
     }
 
     /// Returns the block currently receiving instructions.
@@ -484,40 +526,40 @@ impl<'a> Lower<'a> {
             .params
             .iter()
             .map(|(id, name, ty)| {
-                let ty = fortis_check::substituted(ty, typed.bound).erased_effects();
+                let ty = substituted(ty, typed.bound).erased_effects();
                 self.binding_types.insert(*id, ty.clone());
                 (*id, name.clone(), ty)
             })
             .collect();
         self.result = typed
             .result
-            .map(|ty| fortis_check::substituted(ty, typed.bound).erased_effects());
+            .map(|ty| substituted(ty, typed.bound).erased_effects());
     }
 
-    pub(super) fn active_bound(&self) -> Option<&HashMap<String, fortis_check::Ty>> {
+    pub(super) fn active_bound(&self) -> Option<&HashMap<String, Ty>> {
         self.typed.map(|typed| self.condition_bound.as_ref().unwrap_or(typed.bound))
     }
 
-    pub(super) fn ty_at(&self, span: Span) -> Option<fortis_check::Ty> {
+    pub(super) fn ty_at(&self, span: Span) -> Option<Ty> {
         self.checked_ty(span, false)
     }
 
-    pub(super) fn injected_at(&self, span: Span) -> Option<fortis_check::Ty> {
+    pub(super) fn injected_at(&self, span: Span) -> Option<Ty> {
         self.checked_ty(span, true)
     }
 
-    fn checked_ty(&self, span: Span, injection: bool) -> Option<fortis_check::Ty> {
+    fn checked_ty(&self, span: Span, injection: bool) -> Option<Ty> {
         let typed = self.typed?;
-        let table = if injection { &typed.checked.injections } else { &typed.checked.types };
+        let table = if injection { typed.meta.injections } else { typed.meta.types };
         let ty = typed.nodes.get(table, span)?;
-        Some(fortis_check::substituted(ty, self.active_bound()?))
+        Some(substituted(ty, self.active_bound()?))
     }
 
-    pub(super) fn effective_at(&self, span: Span) -> Option<fortis_check::Ty> {
+    pub(super) fn effective_at(&self, span: Span) -> Option<Ty> {
         self.injected_at(span).or_else(|| self.ty_at(span))
     }
 
-    pub(super) fn set_reg_ty(&mut self, reg: Reg, ty: fortis_check::Ty) {
+    pub(super) fn set_reg_ty(&mut self, reg: Reg, ty: Ty) {
         if self.typed.is_none() {
             return;
         }
@@ -528,7 +570,7 @@ impl<'a> Lower<'a> {
         self.reg_types[slot] = Some(ty.erased_effects());
     }
 
-    pub(super) fn set_binding_ty(&mut self, binding: BindingId, ty: fortis_check::Ty) {
+    pub(super) fn set_binding_ty(&mut self, binding: BindingId, ty: Ty) {
         if self.typed.is_none() {
             return;
         }
@@ -542,7 +584,7 @@ impl<'a> Lower<'a> {
             op: Op::Const(text.to_string()),
             span,
         });
-        self.set_reg_ty(dest, fortis_check::Ty::Int(fortis_check::IntWidth::signed(64)));
+        self.set_reg_ty(dest, Ty::Int(IntWidth::signed(64)));
         dest
     }
 
@@ -603,7 +645,7 @@ impl<'a> Lower<'a> {
     }
 
     pub(super) fn site_at(&self, span: Span) -> u32 {
-        self.typed.and_then(|typed| typed.checked.sites.first_at(span))
+        self.typed.and_then(|typed| typed.meta.sites.first_at(span))
             .unwrap_or(crate::ir::UNPLACED)
     }
 
@@ -653,7 +695,7 @@ impl<'a> Lower<'a> {
             return dest;
         };
         let target = target.erased_effects();
-        let fortis_check::Ty::Optional(inner) = &target else {
+        let Ty::Optional(inner) = &target else {
             return dest;
         };
         let cur = self.reg_types.get(dest.0 as usize).and_then(Option::as_ref);
@@ -706,7 +748,7 @@ impl<'a> Lower<'a> {
         let Some(target_ty) = target_ty else {
             return value;
         };
-        let fortis_check::Ty::Optional(inner) = &target_ty else {
+        let Ty::Optional(inner) = &target_ty else {
             return value;
         };
         let def_is_wrap = matches!(self.def_op(value), Some(Op::WrapMaybe { .. }));
@@ -726,7 +768,7 @@ impl<'a> Lower<'a> {
         if let Some(cur_ty) = cur {
             let mut need = 0usize;
             let mut cur_opt = &target_ty;
-            while let fortis_check::Ty::Optional(next) = cur_opt {
+            while let Ty::Optional(next) = cur_opt {
                 need += 1;
                 if fits_shape(&cur_ty, next.as_ref()) {
                     return self.wrap_n(value, need, span);
@@ -734,7 +776,7 @@ impl<'a> Lower<'a> {
                 cur_opt = next;
             }
             if !def_is_wrap
-                && !matches!(cur_ty, fortis_check::Ty::Ref(_) | fortis_check::Ty::MutRef(_))
+                && !matches!(cur_ty, Ty::Ref(_) | Ty::MutRef(_))
             {
                 let td = opt_depth(&target_ty);
                 let vd = field_depth.unwrap_or_else(|| opt_depth(&cur_ty));
@@ -753,7 +795,7 @@ impl<'a> Lower<'a> {
         match instr {
             Instr::Set { dest, op, span } => {
                 let ty = self.infer_op_ty(op, *span, bound).map(|t| t.erased_effects());
-                if let Some(site) = self.checked.sites.first_at(*span) {
+                if let Some(site) = self.meta.sites.first_at(*span) {
                     self.site_ids.insert((block_idx, instr_idx), site);
                 }
                 let slot = dest.0 as usize;
@@ -788,9 +830,8 @@ impl<'a> Lower<'a> {
         &self,
         op: &Op,
         span: Span,
-        bound: &HashMap<String, fortis_check::Ty>,
-    ) -> Option<fortis_check::Ty> {
-        use fortis_check::Ty;
+        bound: &HashMap<String, Ty>,
+    ) -> Option<Ty> {
         let at_ty = || self.ty_at(span);
         let reg_ty = |r: Reg| {
             self.reg_types.get(r.0 as usize).and_then(Option::as_ref).cloned()
@@ -854,7 +895,7 @@ impl<'a> Lower<'a> {
                 } else if text.replace('_', "").parse::<i128>().is_ok() {
                     checked_ty
                         .filter(|t| matches!(t, Ty::Int(_) | Ty::Float(_) | Ty::Decimal))
-                        .or(Some(Ty::Int(fortis_check::IntWidth::signed(64))))
+                        .or(Some(Ty::Int(IntWidth::signed(64))))
                 } else {
                     checked_ty
                 }
@@ -875,10 +916,10 @@ impl<'a> Lower<'a> {
                 self.result.clone().or_else(|| at_ty())
             }
             Op::MethodCall { name, .. } if name == "len" => {
-                at_ty().or(Some(Ty::Int(fortis_check::IntWidth::signed(64))))
+                at_ty().or(Some(Ty::Int(IntWidth::signed(64))))
             }
             Op::MethodCall { name, .. } if name == "find~" => {
-                Some(Ty::Int(fortis_check::IntWidth::signed(64)))
+                Some(Ty::Int(IntWidth::signed(64)))
             }
             Op::Index { base, .. } => at_ty().or_else(|| {
                 let bt = reg_ty(*base)?;
@@ -900,9 +941,9 @@ impl<'a> Lower<'a> {
             }),
             Op::Field { base, name } => {
                 let ty = at_ty().or_else(|| {
-                    let program = self.typed.and_then(|tc| tc.program)?;
+                    let typed = self.typed?;
                     let bt = reg_ty(*base)?;
-                    field_ty_from_program(program, &bt, name, bound)
+                    field_ty_from_program(typed, &bt, name, bound)
                 });
                 if let (Some(program), Some(bt), Some(mut t)) =
                     (self.typed.and_then(|tc| tc.program), reg_ty(*base), ty.clone())
@@ -931,6 +972,39 @@ impl<'a> Lower<'a> {
         }
     }
 
+    pub(super) fn place_use(&mut self, value: Reg, access: Access, span: Span) {
+        self.use_with_type(value, access, span, None);
+    }
+
+    pub(super) fn use_with_type(
+        &mut self, value: Reg, access: Access, span: Span, test: Option<Ty>,
+    ) {
+        if self.is_closed() || !self.in_condition.is_empty() {
+            return;
+        }
+        let at = (self.at as u32, self.blocks[self.at].instrs.len());
+        if let Some(meta) = &mut self.mir_meta {
+            meta.place_uses.entry(at).or_default().push(PlaceUse {
+                value, access, span, rollback: self.rollback, test,
+            });
+            if !self.ownership_scopes.is_empty() {
+                meta.scopes.insert(at, self.ownership_scopes.clone());
+            }
+        }
+    }
+
+    pub(super) fn edge_use(&mut self, to: BlockId, value: Reg, access: Access, span: Span, test: Option<Ty>) {
+        if let Some(meta) = &mut self.mir_meta {
+            meta.edge_uses.insert((self.at as u32, to.0), PlaceUse {
+                value, access, span, test, rollback: self.rollback,
+            });
+            if !self.ownership_scopes.is_empty() {
+                let at = (self.at as u32, self.blocks[self.at].instrs.len());
+                meta.scopes.insert(at, self.ownership_scopes.clone());
+            }
+        }
+    }
+
     pub(super) fn lay(&mut self, instr: Instr) {
         if !self.is_closed() {
             let idx = self.blocks[self.at].instrs.len();
@@ -940,6 +1014,31 @@ impl<'a> Lower<'a> {
                     (block_idx, idx),
                     self.in_condition.clone(),
                 );
+            }
+            if let Some(meta) = self.mir_meta.as_mut() {
+                if !self.ownership_scopes.is_empty() {
+                    meta.scopes.insert((block_idx, idx), self.ownership_scopes.clone());
+                }
+                match &instr {
+                    Instr::Store { binding, .. } => {
+                        let minted_from = self.resolution.bindings.len() as u32 + 1;
+                        if binding.0 < minted_from
+                            && let Some((target, role)) = self.store_target
+                            && target == *binding
+                        {
+                            meta.stores.insert((block_idx, idx), role);
+                        }
+                    }
+                    Instr::Set {
+                        op: Op::CallValue { .. },
+                        ..
+                    } => {
+                        if let Some(cv) = self.pending_call_value.take() {
+                            meta.call_values.insert((block_idx, idx), cv);
+                        }
+                    }
+                    _ => {}
+                }
             }
             self.record_instr_meta(block_idx, idx, &instr);
             self.blocks[self.at].instrs.push(instr);
@@ -993,38 +1092,25 @@ impl<'a> Lower<'a> {
 }
 
 /// Counts leading `~` optional layers on a resolved type.
-pub(super) fn opt_depth(ty: &fortis_check::Ty) -> usize {
+pub(super) fn opt_depth(ty: &Ty) -> usize {
     let mut depth = 0;
     let mut cur = ty;
-    while let fortis_check::Ty::Optional(inner) = cur {
+    while let Ty::Optional(inner) = cur {
         depth += 1;
         cur = inner;
     }
     depth
 }
 
-/// Computes the optional depth of a struct, cell, or enum-variant field after substituting generics.
+/// Resolves a field type and carries over the receiver's reference layer.
 fn field_ty_from_program(
-    program: &fortis_tree::Program,
-    base_ty: &fortis_check::Ty,
+    typed: &TypedContext<'_>,
+    base_ty: &Ty,
     name: &str,
-    bound: &HashMap<String, fortis_check::Ty>,
-) -> Option<fortis_check::Ty> {
-    use fortis_check::Ty;
-    let layout = fortis_check::Layout::new(program);
-    let inner = base_ty.behind();
-    let (fields, lookup_name) =
-        if let Some((variant, field_name)) = name.split_once('.') {
-            let enum_name = match inner {
-                Ty::Enum(n) | Ty::Data(n, _) => n,
-                _ => return None,
-            };
-            (layout.variant_types(enum_name, variant)?, field_name)
-        } else {
-            (layout.field_types(inner)?, name)
-        };
-    let (_, raw) = fields.iter().find(|(n, _)| n == lookup_name)?;
-    let ty = fortis_check::substituted(raw, bound).erased_effects();
+    bound: &HashMap<String, Ty>,
+) -> Option<Ty> {
+    let raw = (typed.field_type)(typed.program?, base_ty.behind(), name)?;
+    let ty = substituted(&raw, bound).erased_effects();
     Some(match base_ty {
         Ty::Ref(_) => Ty::Ref(Box::new(ty)),
         Ty::MutRef(_) => Ty::MutRef(Box::new(ty)),
@@ -1034,13 +1120,13 @@ fn field_ty_from_program(
 
 fn field_opt_depth(
     program: &fortis_tree::Program,
-    base_ty: &fortis_check::Ty,
+    base_ty: &Ty,
     name: &str,
-    bound: &HashMap<String, fortis_check::Ty>,
+    bound: &HashMap<String, Ty>,
 ) -> Option<usize> {
     if let Some((variant, field_name)) = name.split_once('.') {
         let enum_name = match base_ty.behind() {
-            fortis_check::Ty::Enum(n) | fortis_check::Ty::Data(n, _) => n,
+            Ty::Enum(n) | Ty::Data(n, _) => n,
             _ => return None,
         };
         let decl = program.enums.iter().find(|e| e.name == *enum_name)?;
@@ -1049,8 +1135,8 @@ fn field_opt_depth(
         return Some(type_expr_opt_depth_bound(&field.ty, bound));
     }
     let (owner, args) = match base_ty.behind() {
-        fortis_check::Ty::Data(n, args) => (n, args.as_slice()),
-        fortis_check::Ty::Cell(n) => (n, &[][..]),
+        Ty::Data(n, args) => (n, args.as_slice()),
+        Ty::Cell(n) => (n, &[][..]),
         _ => return None,
     };
     let decl = program.types.iter().find(|t| t.name == *owner)?;
@@ -1064,7 +1150,7 @@ fn field_opt_depth(
 
 fn type_expr_opt_depth_bound(
     ty: &fortis_tree::TypeExpr,
-    bound: &HashMap<String, fortis_check::Ty>,
+    bound: &HashMap<String, Ty>,
 ) -> usize {
     let mut depth = 0;
     let mut cur = ty;
@@ -1081,9 +1167,9 @@ fn type_expr_opt_depth_bound(
 }
 
 /// Checks structural type equality while ignoring erased function contract/effect specs.
-pub(super) fn fits_shape(actual: &fortis_check::Ty, expected: &fortis_check::Ty) -> bool {
+pub(super) fn fits_shape(actual: &Ty, expected: &Ty) -> bool {
     match (actual, expected) {
-        (fortis_check::Ty::Fn(a), fortis_check::Ty::Fn(b)) => {
+        (Ty::Fn(a), Ty::Fn(b)) => {
             a.params.len() == b.params.len()
                 && a.params.iter().zip(&b.params).all(|(x, y)| fits_shape(x, y))
                 && match (&a.result, &b.result) {
@@ -1092,7 +1178,7 @@ pub(super) fn fits_shape(actual: &fortis_check::Ty, expected: &fortis_check::Ty)
                     _ => false,
                 }
         }
-        (fortis_check::Ty::Optional(a), fortis_check::Ty::Optional(b)) => fits_shape(a, b),
+        (Ty::Optional(a), Ty::Optional(b)) => fits_shape(a, b),
         _ => actual == expected,
     }
 }

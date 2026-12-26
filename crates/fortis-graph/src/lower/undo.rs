@@ -7,55 +7,62 @@ impl<'a> Lower<'a> {
         &mut self,
         leaving: Option<(BindingId, Span)>,
     ) -> Result<(), Untranslated> {
-        let armed = self.armed.clone();
-        for undo in armed.iter().rev() {
-            match undo {
-                Armed::Undo(b) => {
-                    let opened = match leaving {
-                        Some((id, at)) => {
-                            let held = self.read_minted(id,
-                            "held", at);
-                            self.open_reason(held, b.id, b.span)
+        let armed = std::mem::take(&mut self.armed);
+        let res = (|| {
+            for undo in armed.iter().rev() {
+                match undo {
+                    Armed::Undo(b) => {
+                        let opened = match leaving {
+                            Some((id, at)) => {
+                                let held = self.read_minted(id,
+                                "held", at);
+                                self.open_reason(held, b.id, b.span)
+                            }
+                            None => false,
+                        };
+                        let outer = self.rollback.replace(b.span);
+                        let lowered = self.lower_block(b);
+                        self.rollback = outer;
+                        lowered?;
+                        if opened {
+                            self.reasons.pop();
                         }
-                        None => false,
-                    };
-                    self.lower_block(b)?;
-                    if opened {
-                        self.reasons.pop();
+                    }
+                    Armed::Cut { base, flag, len, mark, at, whole } => {
+                        let (run, after) = self.undo_branches(
+                            *flag, Some(*mark), *at,
+                        );
+                        self.switch_to(run);
+                        let list = self.lowered(base)?;
+                        let n = self.read_minted(*len, "len", *at);
+                        self.method_op(list, "cut~", vec![n], *whole);
+                        self.seal_with(End::Goto(after));
+                        self.switch_to(after);
+                    }
+                    Armed::Back {
+                        base,
+                        flag,
+                        index,
+                        old,
+                        at,
+                        whole,
+                    } => {
+                        let (run, after) =
+                            self.undo_branches(*flag, None, *at);
+                        self.switch_to(run);
+                        let map = self.lowered(base)?;
+                        let i = self.read_minted(*index, "index", *at);
+                        let o = self.read_minted(*old, "old", *at);
+                        self.method_op(map, "back~", vec![i, o], *whole);
+                        self.seal_with(End::Goto(after));
+                        self.switch_to(after);
                     }
                 }
-                Armed::Cut { base, flag, len, mark, at, whole } => {
-                    let (run, after) = self.undo_branches(
-                        *flag, Some(*mark), *at,
-                    );
-                    self.switch_to(run);
-                    let list = self.lowered(base)?;
-                    let n = self.read_minted(*len, "len", *at);
-                    self.method_op(list, "cut~", vec![n], *whole);
-                    self.seal_with(End::Goto(after));
-                    self.switch_to(after);
-                }
-                Armed::Back {
-                    base,
-                    flag,
-                    index,
-                    old,
-                    at,
-                    whole,
-                } => {
-                    let (run, after) =
-                        self.undo_branches(*flag, None, *at);
-                    self.switch_to(run);
-                    let map = self.lowered(base)?;
-                    let i = self.read_minted(*index, "index", *at);
-                    let o = self.read_minted(*old, "old", *at);
-                    self.method_op(map, "back~", vec![i, o], *whole);
-                    self.seal_with(End::Goto(after));
-                    self.switch_to(after);
-                }
             }
-        }
-        Ok(())
+            Ok(())
+        })();
+        self.armed = armed;
+        res
     }
 
     /// Emits rollback branches; without an index checks registration, with one checks
@@ -114,7 +121,7 @@ impl<'a> Lower<'a> {
         name: &str,
         text: &str,
         span: Span,
-        ty_override: Option<&fortis_check::Ty>,
+        ty_override: Option<&Ty>,
     ) {
         let value = self.fresh();
         let op = if text == "empty" {
@@ -264,10 +271,10 @@ impl<'a> Lower<'a> {
             return Err(Untranslated(at));
         };
         let old_ty = self.typed.and_then(|tc| {
-            tc.checked
+            tc.meta
                 .undo_old
                 .get(e.id)
-                .map(|t| fortis_check::substituted(t, self.active_bound().unwrap_or(tc.bound)).erased_effects())
+                .map(|t| substituted(t, self.active_bound().unwrap_or(tc.bound)).erased_effects())
         });
         let flag = self.undo_slot(ARMED, "0", at);
         let index = self.undo_slot("index", "0", at);
@@ -283,7 +290,7 @@ impl<'a> Lower<'a> {
             at,
             old_ty.as_ref(),
         );
-        let k = self.lowered(key)?;
+        let k = self.lowered_as(key, Access::Give)?;
         let map = self.lowered(base)?;
         let i = self.method_op(map, "find~", vec![k], at);
         self.lay(Instr::Store {
@@ -292,8 +299,8 @@ impl<'a> Lower<'a> {
             value: i,
             span: at,
         });
-        let v = self.lowered(value)?;
-        let map = self.lowered(base)?;
+        let v = self.lowered_as(value, Access::Give)?;
+        let map = self.lowered_as(base, Access::Update)?;
         let o = self.method_op(map, "swap~", vec![k, v], at);
         if let Some(ty) = old_ty {
             self.set_reg_ty(o, ty);

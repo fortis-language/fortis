@@ -71,7 +71,7 @@ fn an_untranslated_function_allows_a_move_whose_source_dies() {
 }
 
 #[test]
-fn an_untranslated_move_inside_a_loop_is_still_refused() {
+fn a_move_followed_by_break_does_not_reach_the_loop_header() {
     let result = Case::new(
         "main() {
              xs as mut List<int> = [1];
@@ -81,9 +81,7 @@ fn an_untranslated_move_inside_a_loop_is_still_refused() {
          }",
     )
     .run("check");
-    assert_eq!(result.status.code(), Some(1), "{:?}", result);
-    let text = String::from_utf8(result.stderr).unwrap();
-    assert!(text.contains("error[E5001]"), "{text}");
+    assert!(result.status.success(), "{result:?}");
 }
 
 #[test]

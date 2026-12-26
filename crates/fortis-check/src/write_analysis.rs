@@ -1,4 +1,4 @@
-//! Flow-insensitive interprocedural analysis of writes to external state.
+//! Interprocedural analysis of writes to external state over typed MIR.
 //!
 //! Determines whether a function, method, constructor, or condition
 //! (`requires`, `.when`) can mutate state supplied from outside through
@@ -23,18 +23,18 @@
 //!   write, breaking ties lexicographically so explanations do not depend on
 //!   traversal order.
 
-use std::collections::{BTreeSet, HashMap, VecDeque};
+use std::collections::{BTreeMap, BTreeSet, HashMap, VecDeque};
 
 use fortis_diagnostics::Span;
+use fortis_graph::{BlockId, Graph, Instr, Layer, Op, Reg, StoreRole};
 use fortis_tree::{
-    BindingId, BindingKind, Block, ChainOp, Expr, ExprKind, Function,
-    InlineBlock, NodeTable, Pattern, Program, Resolution, SearchHead, Step,
-    Stmt, TypeKind,
+    BindingId, BindingKind, Expr, Function, InlineBlock, Program, Resolution, TypeKind, UnOp,
 };
 
 use crate::{
-    cost, first_where, requires_control_flow, resolve_in, EffectParamId,
-    EffectSubst, Signature, Ty, TypeInfo,
+    EffectParamId, EffectSubst, Signature, Ty, TypeInfo, cost,
+    mir::{MirBody, ProgramMir},
+    requires_control_flow,
 };
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -81,8 +81,7 @@ pub struct WriteSummary {
     pub writes_receiver: bool,
     pub unknown_external_write: bool,
     /// Writes possible only when `WRITE` enters one of these effect parameters.
-    pub(crate) conditional:
-        std::collections::BTreeMap<Demand, BTreeSet<EffectParamId>>,
+    pub(crate) conditional: BTreeMap<Demand, BTreeSet<EffectParamId>>,
 }
 
 impl WriteSummary {
@@ -105,11 +104,7 @@ impl WriteSummary {
     }
 
     /// Records a conditional write demand (subsumed if already unconditional).
-    fn add_conditional(
-        &mut self,
-        demand: Demand,
-        vars: &BTreeSet<EffectParamId>,
-    ) {
+    fn add_conditional(&mut self, demand: Demand, vars: &BTreeSet<EffectParamId>) {
         let known = match demand {
             Demand::Param(i) => self.written_params.contains(&i),
             Demand::Receiver => self.writes_receiver,
@@ -163,16 +158,15 @@ pub struct WriteAnalysis {
     receiver_owned: HashMap<String, bool>,
     receiver_kinds: HashMap<String, ReceiverKind>,
     interfaces: HashMap<String, (u32, Option<WriteSummary>)>,
-    resets: NodeTable<()>,
     /// Effect parameter `(E)` substitutions on call edges, needed to discharge conditional writes.
     substs: HashMap<(u32, u32, u32), EffectSubst>,
+    mir: ProgramMir,
 }
 
-struct BodySpec<'a> {
+struct BodySpec {
     key: String,
-    body: &'a Block,
+    file: u32,
     param_bindings: Vec<(Option<BindingId>, Ty)>,
-    generics: Vec<String>,
     receiver_owned: bool,
     receiver_kind: Option<ReceiverKind>,
     public: bool,
@@ -181,55 +175,47 @@ struct BodySpec<'a> {
 }
 
 struct Context<'a> {
-    program: &'a Program,
+    mir: &'a ProgramMir,
     cost: &'a cost::Cost<'a>,
     resolution: &'a Resolution,
-    resets: &'a NodeTable<()>,
     functions: &'a HashMap<&'a str, Signature>,
-    enums: &'a HashMap<String, Vec<String>>,
     types: &'a HashMap<String, TypeInfo>,
-    receivers: &'a HashMap<(u32, u32, u32), Ty>,
     interfaces: &'a HashMap<String, (u32, Option<WriteSummary>)>,
     substs: &'a HashMap<(u32, u32, u32), EffectSubst>,
 }
 
 impl WriteAnalysis {
-    pub fn analyze(
+    #[allow(clippy::too_many_arguments)]
+    pub(crate) fn analyze(
         program: &Program,
         cost: &cost::Cost,
         resolution: &Resolution,
-        resets: &NodeTable<()>,
+        mir: ProgramMir,
         functions: &HashMap<&str, Signature>,
-        enums: &HashMap<String, Vec<String>>,
         types: &HashMap<String, TypeInfo>,
         substs: &HashMap<(u32, u32, u32), EffectSubst>,
     ) -> Self {
-        let mut bodies = collect_bodies(program, resolution, functions, types, enums);
+        let mut bodies = collect_bodies(program, resolution, functions, types);
         bodies.sort_by(|a, b| a.key.cmp(&b.key));
         let body_index: HashMap<&str, usize> = bodies
             .iter()
             .enumerate()
             .map(|(i, b)| (b.key.as_str(), i))
             .collect();
-        let receivers = collect_receivers(program, &bodies, cost);
-        let mut interfaces: HashMap<String, (u32, Option<WriteSummary>)> =
-            bodies
-                .iter()
-                .map(|spec| {
-                    let summary = spec.public.then(|| seed(spec));
-                    (spec.key.clone(), (spec.body.span.file, summary))
-                })
-                .collect();
+        let mut interfaces: HashMap<String, (u32, Option<WriteSummary>)> = bodies
+            .iter()
+            .map(|spec| {
+                let summary = spec.public.then(|| seed(spec));
+                (spec.key.clone(), (spec.file, summary))
+            })
+            .collect();
         for _ in 0..=bodies.len() + 1 {
             let ctx = Context {
-                program,
+                mir: &mir,
                 cost,
                 resolution,
-                resets,
                 functions,
-                enums,
                 types,
-                receivers: &receivers,
                 interfaces: &interfaces,
                 substs,
             };
@@ -239,19 +225,12 @@ impl WriteAnalysis {
                 .map(|spec| {
                     let summary = spec.public.then(|| {
                         let mut summary = seed(spec);
-                        let body = eval_body(
-                            &ctx,
-                            spec,
-                            &summaries,
-                            None,
-                        )
-                        .summary;
+                        let body = eval_body(&ctx, spec, &summaries).summary;
                         summary
                             .written_params
                             .extend(body.written_params.iter().copied());
                         summary.writes_receiver |= body.writes_receiver;
-                        summary.unknown_external_write |=
-                            body.unknown_external_write;
+                        summary.unknown_external_write |= body.unknown_external_write;
                         for (demand, vars) in body.conditional {
                             if let Demand::Param(i) = demand
                                 && !body.written_params.contains(&i)
@@ -262,7 +241,7 @@ impl WriteAnalysis {
                         }
                         summary
                     });
-                    (spec.key.clone(), (spec.body.span.file, summary))
+                    (spec.key.clone(), (spec.file, summary))
                 })
                 .collect();
             if next == interfaces {
@@ -271,14 +250,11 @@ impl WriteAnalysis {
             interfaces = next;
         }
         let ctx = Context {
-            program,
+            mir: &mir,
             cost,
             resolution,
-            resets,
             functions,
-            enums,
             types,
-            receivers: &receivers,
             interfaces: &interfaces,
             substs,
         };
@@ -291,7 +267,7 @@ impl WriteAnalysis {
         let mut receiver_owned = HashMap::new();
         let mut receiver_kinds = HashMap::new();
         for spec in &bodies {
-            let res = eval_body(&ctx, spec, &summaries, None);
+            let res = eval_body(&ctx, spec, &summaries);
             if let Some(at) = res.own_external_write {
                 own_writes.insert(spec.key.clone(), at);
             }
@@ -313,8 +289,8 @@ impl WriteAnalysis {
             receiver_owned,
             receiver_kinds,
             interfaces,
-            resets: resets.clone(),
             substs: substs.clone(),
+            mir,
         }
     }
 
@@ -331,17 +307,13 @@ impl WriteAnalysis {
         let edges = self.call_edges.get(body_key)?;
         let mut best: Option<(Vec<String>, Span)> = None;
         for edge in edges {
-            if edge.conditional
-                || !edge.caller_origins.iter().any(|o| o.is_external())
-            {
+            if edge.conditional || !edge.caller_origins.iter().any(|o| o.is_external()) {
                 continue;
             }
             let tail = if edge.boundary {
                 vec![edge.callee.clone()]
             } else {
-                let Some(tail) = self
-                    .shortest_writer(&edge.callee, edge.callee_demand)
-                else {
+                let Some(tail) = self.shortest_writer(&edge.callee, edge.callee_demand) else {
                     continue;
                 };
                 tail
@@ -353,8 +325,7 @@ impl WriteAnalysis {
             let better = match &best {
                 None => true,
                 Some((p, prev_at)) => {
-                    let prev_key =
-                        (prev_at.file, prev_at.start, prev_at.end);
+                    let prev_key = (prev_at.file, prev_at.start, prev_at.end);
                     (path.len(), &path, at_key) < (p.len(), p, prev_key)
                 }
             };
@@ -372,33 +343,25 @@ impl WriteAnalysis {
         cond: &Expr,
         cost: &cost::Cost,
         resolution: &Resolution,
-        program: &Program,
         functions: &HashMap<&str, Signature>,
-        enums: &HashMap<String, Vec<String>>,
         types: &HashMap<String, TypeInfo>,
     ) -> Option<(Span, Option<String>)> {
         if requires_control_flow(cond).is_some() {
             return None;
         }
+        let mir = self.mir.requires.get(cond.id)?;
         let mut initial = HashMap::new();
         for (i, p) in f.params.iter().enumerate() {
             if let Some(id) = resolution.declared_at(p.name_span, &p.name) {
-                let mut set = BTreeSet::new();
-                set.insert(Origin::BorrowedParam(i));
-                initial.insert(id, set);
+                initial.insert(id, BTreeSet::from([Origin::BorrowedParam(i)]));
             }
         }
-        let generics = crate::type_names(&f.generics);
-        let receivers = receivers_in_expr(program, cond, cost);
         let ctx = Context {
-            program,
+            mir: &self.mir,
             cost,
             resolution,
-            resets: &self.resets,
             functions,
-            enums,
             types,
-            receivers: &receivers,
             interfaces: &self.interfaces,
             substs: &self.substs,
         };
@@ -408,16 +371,15 @@ impl WriteAnalysis {
             .copied()
             .unwrap_or(false);
         let receiver_kind = self.receiver_kinds.get(f.name.as_str()).copied();
-        let mut walker = BodyWalker::new(
+        let mut walker = MirWalker::new(
             &ctx,
-            &generics,
             &self.summaries,
             initial,
             None,
             receiver_owned,
             receiver_kind,
         );
-        walker.walk_expr(cond);
+        walker.run_mir_fixpoint(mir, None);
         walker.first_external_effect()
     }
 
@@ -428,27 +390,21 @@ impl WriteAnalysis {
         block: &InlineBlock,
         cost: &cost::Cost,
         resolution: &Resolution,
-        program: &Program,
         functions: &HashMap<&str, Signature>,
-        enums: &HashMap<String, Vec<String>>,
         types: &HashMap<String, TypeInfo>,
     ) -> Option<(Span, Option<String>)> {
+        let mir = self.mir.whens.get(block.body.id)?;
         let initial = self
             .body_bindings
             .get(enclosing_key)
             .cloned()
             .unwrap_or_default();
-        let generics = generics_of_body(program, enclosing_key);
-        let receivers = receivers_in_block(program, &block.body, cost);
         let ctx = Context {
-            program,
+            mir: &self.mir,
             cost,
             resolution,
-            resets: &self.resets,
             functions,
-            enums,
             types,
-            receivers: &receivers,
             interfaces: &self.interfaces,
             substs: &self.substs,
         };
@@ -464,9 +420,8 @@ impl WriteAnalysis {
                 local_ids.insert(id);
             }
         }
-        let mut walker = BodyWalker::new(
+        let mut walker = MirWalker::new(
             &ctx,
-            &generics,
             &self.summaries,
             initial,
             Some(local_ids),
@@ -475,20 +430,17 @@ impl WriteAnalysis {
         );
         for (name, span) in &block.params {
             if let Some(id) = resolution.declared_at(*span, name) {
-                let mut set = BTreeSet::new();
-                set.insert(Origin::Owned(id));
-                walker.bindings.entry(id).or_insert(set);
+                walker
+                    .bindings
+                    .entry(id)
+                    .or_insert_with(|| BTreeSet::from([Origin::Owned(id)]));
             }
         }
-        walker.run_block_fixpoint(&block.body);
+        walker.run_mir_fixpoint(mir, None);
         walker.first_external_effect()
     }
 
-    fn shortest_writer(
-        &self,
-        start_callee: &str,
-        start_demand: Demand,
-    ) -> Option<Vec<String>> {
+    fn shortest_writer(&self, start_callee: &str, start_demand: Demand) -> Option<Vec<String>> {
         type State = (String, Demand, bool);
         let mut prev: HashMap<State, State> = HashMap::new();
         let mut seen = BTreeSet::new();
@@ -497,10 +449,11 @@ impl WriteAnalysis {
         seen.insert(root.clone());
         queue.push_back(root);
         while let Some((node, demand, boundary)) = queue.pop_front() {
-            if boundary || self
-                .direct_demands
-                .get(&node)
-                .is_some_and(|d| d.contains(&demand))
+            if boundary
+                || self
+                    .direct_demands
+                    .get(&node)
+                    .is_some_and(|d| d.contains(&demand))
             {
                 let mut path = vec![node.clone()];
                 let mut cur = (node, demand, boundary);
@@ -524,20 +477,11 @@ impl WriteAnalysis {
                             .any(|d| d == demand)
                 })
                 .collect();
-            nexts.sort_by(|a, b| {
-                (&a.callee, a.callee_demand).cmp(&(&b.callee, b.callee_demand))
-            });
+            nexts.sort_by(|a, b| (&a.callee, a.callee_demand).cmp(&(&b.callee, b.callee_demand)));
             for edge in nexts {
-                let state = (
-                    edge.callee.clone(),
-                    edge.callee_demand,
-                    edge.boundary,
-                );
+                let state = (edge.callee.clone(), edge.callee_demand, edge.boundary);
                 if seen.insert(state.clone()) {
-                    prev.insert(
-                        state.clone(),
-                        (node.clone(), demand, boundary),
-                    );
+                    prev.insert(state.clone(), (node.clone(), demand, boundary));
                     queue.push_back(state);
                 }
             }
@@ -550,39 +494,32 @@ fn eval_body(
     ctx: &Context,
     spec: &BodySpec,
     summaries: &HashMap<String, WriteSummary>,
-    local_scope_only: Option<BTreeSet<BindingId>>,
 ) -> BodyResult {
     let mut initial = HashMap::new();
     for (i, (id, ty)) in spec.param_bindings.iter().enumerate() {
         let Some(id) = id else { continue };
-        let mut set = BTreeSet::new();
-        if is_borrowed_mut_ty_or_opt(ty) {
-            set.insert(Origin::BorrowedParam(i));
+        let origin = if is_borrowed_mut_ty_or_opt(ty) {
+            Origin::BorrowedParam(i)
         } else {
-            set.insert(Origin::Owned(*id));
-        }
-        initial.insert(*id, set);
+            Origin::Owned(*id)
+        };
+        initial.insert(*id, BTreeSet::from([origin]));
     }
-
-    let mut walker = BodyWalker::new(
+    let mut walker = MirWalker::new(
         ctx,
-        &spec.generics,
         summaries,
         initial,
-        local_scope_only,
+        None,
         spec.receiver_owned,
         spec.receiver_kind,
     );
-    walker.run_block_fixpoint(spec.body);
+    if let Some(mir) = ctx.mir.bodies.get(&spec.key) {
+        walker.run_mir_fixpoint(mir, None);
+    }
     walker.finish()
 }
 
 /// Initial summary derived from a body's signature before inspecting its body.
-///
-/// The default interface assumption is that every `MutRef` may be written
-/// (external callers cannot inspect the body). Inspecting the body refines
-/// this when the place can only be written through a callback, leaving a
-/// conditional fact.
 fn seed(spec: &BodySpec) -> WriteSummary {
     WriteSummary {
         written_params: spec
@@ -608,10 +545,9 @@ fn fixpoint(
         .iter()
         .map(|b| (b.key.clone(), WriteSummary::default()))
         .collect();
-    let mut targets_of: HashMap<String, BTreeSet<String>> =
-        HashMap::new();
+    let mut targets_of: HashMap<String, BTreeSet<String>> = HashMap::new();
     for spec in bodies {
-        let res = eval_body(ctx, spec, &summaries, None);
+        let res = eval_body(ctx, spec, &summaries);
         let targets: BTreeSet<String> = res
             .targets
             .into_iter()
@@ -623,7 +559,7 @@ fn fixpoint(
         let self_loop = scc.iter().any(|k| targets_of[k].contains(k));
         if scc.len() == 1 && !self_loop {
             let spec = &bodies[body_index[scc[0].as_str()]];
-            let next = eval_body(ctx, spec, &summaries, None).summary;
+            let next = eval_body(ctx, spec, &summaries).summary;
             summaries.insert(scc[0].clone(), next);
         } else {
             let mut members = scc;
@@ -632,8 +568,7 @@ fn fixpoint(
                 let mut changed = false;
                 for key in &members {
                     let spec = &bodies[body_index[key.as_str()]];
-                    let next =
-                        eval_body(ctx, spec, &summaries, None).summary;
+                    let next = eval_body(ctx, spec, &summaries).summary;
                     let cur = summaries.get_mut(key).expect("summary");
                     if *cur != next {
                         *cur = next;
@@ -649,9 +584,8 @@ fn fixpoint(
     summaries
 }
 
-struct BodyWalker<'a> {
+struct MirWalker<'a> {
     ctx: &'a Context<'a>,
-    generics: &'a [String],
     summaries: &'a HashMap<String, WriteSummary>,
     receiver_owned: bool,
     receiver_kind: Option<ReceiverKind>,
@@ -663,14 +597,13 @@ struct BodyWalker<'a> {
     call_targets: BTreeSet<String>,
     written_summary: WriteSummary,
     first_ext_call: Option<(Span, String)>,
-    /// Default expressions currently being unfolded (guards against default cycles already rejected as `E4040`).
-    unfolding: Vec<*const Expr>,
+    /// Default field expressions currently being unfolded (guards against `E4040` cycles).
+    unfolding: Vec<(String, String)>,
 }
 
-impl<'a> BodyWalker<'a> {
+impl<'a> MirWalker<'a> {
     fn new(
         ctx: &'a Context<'a>,
-        generics: &'a [String],
         summaries: &'a HashMap<String, WriteSummary>,
         bindings: HashMap<BindingId, Origins>,
         local_ids: Option<BTreeSet<BindingId>>,
@@ -679,7 +612,6 @@ impl<'a> BodyWalker<'a> {
     ) -> Self {
         Self {
             ctx,
-            generics,
             summaries,
             receiver_owned,
             receiver_kind,
@@ -695,9 +627,21 @@ impl<'a> BodyWalker<'a> {
         }
     }
 
-    fn run_block_fixpoint(&mut self, body: &Block) {
+    fn run_mir_fixpoint(&mut self, body: &MirBody, override_at: Option<Span>) {
+        let reachable = reachable_blocks(&body.graph);
+        let carried_pairs: BTreeSet<(BindingId, Reg)> = body
+            .graph
+            .stepped
+            .iter()
+            .filter(|s| s.layer == Layer::Carried)
+            .map(|s| (s.binding, s.value))
+            .collect();
+        let mut reg_origins: BTreeMap<Reg, Origins> = BTreeMap::new();
+        let mut empty_carry_regs: BTreeSet<Reg> = BTreeSet::new();
+        let mut reg_load_binding: BTreeMap<Reg, BindingId> = BTreeMap::new();
         loop {
-            let before = self.bindings.clone();
+            let before_bindings = self.bindings.clone();
+            let before_regs = reg_origins.clone();
             self.own_external_write = None;
             self.direct_demands.clear();
             self.call_edges.clear();
@@ -705,44 +649,462 @@ impl<'a> BodyWalker<'a> {
             self.written_summary = WriteSummary::default();
             self.first_ext_call = None;
 
-            self.walk_block(body);
-            if self.bindings == before {
+            self.walk_mir_pass(
+                body,
+                &reachable,
+                &carried_pairs,
+                override_at,
+                &mut reg_origins,
+                &mut empty_carry_regs,
+                &mut reg_load_binding,
+            );
+            if self.bindings == before_bindings && reg_origins == before_regs {
                 break;
             }
         }
     }
 
-    /// Walks defaults of omitted fields for a record constructed in this body at `site`.
-    fn walk_defaults(
-        &mut self,
-        ty: &str,
-        written: &[String],
-        by_call: bool,
-        site: Span,
-    ) {
-        let Some(d) = self
-            .ctx
-            .program
-            .types
+    /// Evaluates a field default MIR body into the current walker's effects/calls.
+    fn walk_default_mir(&mut self, default_mir: &MirBody, site: Span) {
+        let reachable = reachable_blocks(&default_mir.graph);
+        let carried_pairs: BTreeSet<(BindingId, Reg)> = default_mir
+            .graph
+            .stepped
             .iter()
-            .find(|d| d.name == ty)
-        else {
-            return;
-        };
-        if by_call && d.make.is_some() {
-            return;
+            .filter(|s| s.layer == Layer::Carried)
+            .map(|s| (s.binding, s.value))
+            .collect();
+        let mut reg_origins: BTreeMap<Reg, Origins> = BTreeMap::new();
+        let mut empty_carry_regs: BTreeSet<Reg> = BTreeSet::new();
+        let mut reg_load_binding: BTreeMap<Reg, BindingId> = BTreeMap::new();
+        let prev_bindings = self.bindings.clone();
+        loop {
+            let before_bindings = self.bindings.clone();
+            let before_regs = reg_origins.clone();
+            let saved_own = self.own_external_write;
+            let saved_demands = self.direct_demands.clone();
+            let saved_edges = self.call_edges.len();
+            let saved_targets = self.call_targets.clone();
+            let saved_summary = self.written_summary.clone();
+            let saved_ext_call = self.first_ext_call.clone();
+
+            self.walk_mir_pass(
+                default_mir,
+                &reachable,
+                &carried_pairs,
+                Some(site),
+                &mut reg_origins,
+                &mut empty_carry_regs,
+                &mut reg_load_binding,
+            );
+            if self.bindings == before_bindings && reg_origins == before_regs {
+                break;
+            }
+            self.own_external_write = saved_own;
+            self.direct_demands = saved_demands;
+            self.call_edges.truncate(saved_edges);
+            self.call_targets = saved_targets;
+            self.written_summary = saved_summary;
+            self.first_ext_call = saved_ext_call;
         }
-        for f in &d.fields {
-            if written.iter().any(|w| w == &f.name) {
+        // Keep only caller bindings (avoid leaking default-local temporaries).
+        self.bindings = prev_bindings;
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn walk_mir_pass(
+        &mut self,
+        body: &MirBody,
+        reachable: &[bool],
+        carried_pairs: &BTreeSet<(BindingId, Reg)>,
+        override_at: Option<Span>,
+        reg_origins: &mut BTreeMap<Reg, Origins>,
+        empty_carry_regs: &mut BTreeSet<Reg>,
+        reg_load_binding: &mut BTreeMap<Reg, BindingId>,
+    ) {
+        let graph = &body.graph;
+        let reg_ty = |r: Reg| -> Option<&Ty> {
+            graph.reg_types.get(r.0 as usize).and_then(Option::as_ref)
+        };
+        for (b_idx, block) in graph.blocks.iter().enumerate() {
+            if !reachable[b_idx] {
                 continue;
             }
-            let Some(def) = &f.default else { continue };
-            let key: *const Expr = def;
+            let b_u32 = b_idx as u32;
+            for (i_idx, instr) in block.instrs.iter().enumerate() {
+                if graph.condition_calls.contains_key(&(b_u32, i_idx)) {
+                    continue;
+                }
+                match instr {
+                    Instr::Set { dest, op, span } => {
+                        let call_at = override_at.unwrap_or(*span);
+                        let dest_ty = reg_ty(*dest);
+                        let out = match op {
+                            Op::Load { binding, .. } => {
+                                reg_load_binding.insert(*dest, *binding);
+                                self.origins_of_binding(*binding)
+                            }
+                            Op::EmptyMaybe { .. } => {
+                                empty_carry_regs.insert(*dest);
+                                BTreeSet::new()
+                            }
+                            Op::Field { base, .. } | Op::Index { base, .. } => {
+                                reg_origins.get(base).cloned().unwrap_or_default()
+                            }
+                            Op::Unary {
+                                op: UnOp::AddrMut | UnOp::Deref,
+                                value,
+                            } => reg_origins.get(value).cloned().unwrap_or_default(),
+                            Op::Inside(value) | Op::WrapMaybe { value } => {
+                                if dest_ty.is_some_and(is_borrowed_mut_ty_or_opt) {
+                                    reg_origins.get(value).cloned().unwrap_or_default()
+                                } else {
+                                    BTreeSet::new()
+                                }
+                            }
+                            Op::Replace { base, path, value } => {
+                                let base_origins =
+                                    reg_origins.get(base).cloned().unwrap_or_default();
+                                self.record_direct_write(&base_origins, call_at);
+                                if path.is_empty()
+                                    && reg_ty(*value).is_some_and(is_borrowed_mut_ty_or_opt)
+                                    && let Some(&bid) = reg_load_binding.get(base)
+                                {
+                                    let val_origins =
+                                        reg_origins.get(value).cloned().unwrap_or_default();
+                                    self.join_binding(bid, &val_origins);
+                                }
+                                base_origins
+                            }
+                            Op::WriteThrough { ptr, .. } => {
+                                let ptr_origins =
+                                    reg_origins.get(ptr).cloned().unwrap_or_default();
+                                self.record_direct_write(&ptr_origins, call_at);
+                                BTreeSet::new()
+                            }
+                            Op::Next { source, .. } => {
+                                let aliases = reg_ty(*source).is_some_and(|ty| {
+                                    matches!(ty, Ty::Ref(_) | Ty::MutRef(_))
+                                        && matches!(ty.behind(), Ty::List(_) | Ty::Map(_, _))
+                                });
+                                if aliases {
+                                    reg_origins.get(source).cloned().unwrap_or_default()
+                                } else {
+                                    BTreeSet::new()
+                                }
+                            }
+                            Op::MethodCall { base, name, args } => {
+                                let base_origins =
+                                    reg_origins.get(base).cloned().unwrap_or_default();
+                                let arg_origins: Vec<Origins> = args
+                                    .iter()
+                                    .map(|a| reg_origins.get(a).cloned().unwrap_or_default())
+                                    .collect();
+                                let plain = name.strip_suffix('~').unwrap_or(name);
+                                if plain == "mut_ref" && args.is_empty() {
+                                    base_origins
+                                } else {
+                                    let owner = reg_ty(*base);
+                                    if matches!(owner, Some(Ty::Arena)) && plain == "alloc_zeroed" {
+                                        base_origins
+                                    } else {
+                                        if let Some(owner) = owner {
+                                            match owner.behind() {
+                                                Ty::List(_)
+                                                    if matches!(plain, "push" | "pop" | "cut") =>
+                                                {
+                                                    self.record_direct_write(
+                                                        &base_origins,
+                                                        call_at,
+                                                    );
+                                                }
+                                                Ty::Map(_, _)
+                                                    if matches!(
+                                                        plain,
+                                                        "put" | "swap" | "back"
+                                                    ) =>
+                                                {
+                                                    self.record_direct_write(
+                                                        &base_origins,
+                                                        call_at,
+                                                    );
+                                                }
+                                                Ty::MutSpan(_) if plain == "set" => {
+                                                    self.record_direct_write(
+                                                        &base_origins,
+                                                        call_at,
+                                                    );
+                                                }
+                                                Ty::Optional(inner) if plain == "copy" => {
+                                                    if let Ty::Data(type_name, _) = inner.as_ref()
+                                                        && self
+                                                            .ctx
+                                                            .types
+                                                            .get(type_name)
+                                                            .is_some_and(|t| {
+                                                                t.methods.contains_key("copy")
+                                                            })
+                                                    {
+                                                        let key = format!("{type_name}.copy");
+                                                        self.apply_callee(
+                                                            &key,
+                                                            Some(&base_origins),
+                                                            &[],
+                                                            call_at,
+                                                            *span,
+                                                        );
+                                                    }
+                                                }
+                                                Ty::Data(type_name, _)
+                                                | Ty::Cell(type_name)
+                                                | Ty::Addr(type_name) => {
+                                                    let key = format!("{type_name}.{plain}");
+                                                    self.apply_callee(
+                                                        &key,
+                                                        Some(&base_origins),
+                                                        &arg_origins,
+                                                        call_at,
+                                                        *span,
+                                                    );
+                                                }
+                                                _ => {}
+                                            }
+                                        }
+                                        if name == "leave~" && base_origins.is_empty() {
+                                            empty_carry_regs.insert(*dest);
+                                        }
+                                        if plain == "or"
+                                            && dest_ty.is_some_and(is_borrowed_mut_ty_or_opt)
+                                        {
+                                            let mut out = base_origins;
+                                            if let Some(first) = arg_origins.first() {
+                                                out.extend(first.iter().copied());
+                                            }
+                                            out
+                                        } else if dest_ty.is_some_and(is_borrowed_mut_ty_or_opt) {
+                                            base_origins
+                                        } else {
+                                            BTreeSet::new()
+                                        }
+                                    }
+                                }
+                            }
+                            Op::CallValue { callee, args } => {
+                                let arg_origins: Vec<Origins> = args
+                                    .iter()
+                                    .map(|a| reg_origins.get(a).cloned().unwrap_or_default())
+                                    .collect();
+                                let sig = body
+                                    .meta
+                                    .call_values
+                                    .get(&(b_u32, i_idx))
+                                    .and_then(|cv| {
+                                        cv.sig.clone().or_else(|| {
+                                            cv.binding.and_then(|id| {
+                                                match self.ctx.cost.binding_ty(id)? {
+                                                    Ty::Fn(sig) => Some(sig),
+                                                    _ => None,
+                                                }
+                                            })
+                                        })
+                                    })
+                                    .or_else(|| match reg_ty(*callee) {
+                                        Some(Ty::Fn(sig)) => Some(sig.clone()),
+                                        _ => None,
+                                    });
+                                self.walk_callback_mir(sig.as_ref(), &arg_origins, call_at);
+                                BTreeSet::new()
+                            }
+                            Op::Call { callee, args } => {
+                                let arg_origins: Vec<Origins> = args
+                                    .iter()
+                                    .map(|a| reg_origins.get(a).cloned().unwrap_or_default())
+                                    .collect();
+                                if let Some(target) = self.ctx.mir.lifted_keys.get(callee) {
+                                    self.apply_callee(target, None, &arg_origins, call_at, *span);
+                                } else if self.ctx.functions.contains_key(callee.as_str()) {
+                                    self.apply_callee(callee, None, &arg_origins, call_at, *span);
+                                } else if self
+                                    .ctx
+                                    .types
+                                    .get(callee)
+                                    .is_some_and(|t| t.make.is_some())
+                                {
+                                    let target = format!("{callee}.make");
+                                    self.apply_callee(&target, None, &arg_origins, call_at, *span);
+                                }
+                                self.walk_defaults(callee, &[], true, call_at);
+                                BTreeSet::new()
+                            }
+                            Op::Create { name, args } => {
+                                let arg_origins: Vec<Origins> = args
+                                    .iter()
+                                    .map(|a| reg_origins.get(a).cloned().unwrap_or_default())
+                                    .collect();
+                                if self
+                                    .ctx
+                                    .types
+                                    .get(name)
+                                    .is_some_and(|t| t.make.is_some())
+                                {
+                                    let target = format!("{name}.make");
+                                    self.apply_callee(&target, None, &arg_origins, call_at, *span);
+                                }
+                                self.walk_defaults(name, &[], true, call_at);
+                                BTreeSet::new()
+                            }
+                            Op::Record { name, fields } => {
+                                let written: Vec<&str> =
+                                    fields.iter().map(|(n, _)| n.as_str()).collect();
+                                self.walk_defaults(name, &written, false, call_at);
+                                BTreeSet::new()
+                            }
+                            Op::Const(_)
+                            | Op::BeforeRun { .. }
+                            | Op::Unary { .. }
+                            | Op::Binary { .. }
+                            | Op::FnValue { .. }
+                            | Op::List(_)
+                            | Op::Variant { .. }
+                            | Op::Is { .. }
+                            | Op::Message { .. }
+                            | Op::Drain { .. }
+                            | Op::Within { .. }
+                            | Op::Range { .. }
+                            | Op::More { .. }
+                            | Op::Arena { .. }
+                            | Op::Join(_)
+                            | Op::Present(_)
+                            | Op::Assert(_) => BTreeSet::new(),
+                        };
+                        if !out.is_empty() {
+                            reg_origins.entry(*dest).or_default().extend(out);
+                        }
+                    }
+                    Instr::Store {
+                        binding,
+                        value,
+                        span,
+                        ..
+                    } => {
+                        let call_at = override_at.unwrap_or(*span);
+                        let val_origins = reg_origins.get(value).cloned().unwrap_or_default();
+                        match body.meta.stores.get(&(b_u32, i_idx)).copied() {
+                            Some(StoreRole::Assign) => {
+                                let target_origins = self.origins_of_binding(*binding);
+                                self.record_direct_write(&target_origins, call_at);
+                                if reg_ty(*value).is_some_and(is_borrowed_mut_ty_or_opt) {
+                                    self.join_binding(*binding, &val_origins);
+                                }
+                            }
+                            Some(StoreRole::Bind { inherits }) => {
+                                self.mark_local(*binding);
+                                let skip_unknown = inherits
+                                    && val_origins.is_empty()
+                                    && carried_pairs.contains(&(*binding, *value))
+                                    && empty_carry_regs.contains(value);
+                                if !skip_unknown {
+                                    self.join_inherited(*binding, inherits, &val_origins);
+                                }
+                            }
+                            Some(StoreRole::BindByType) => {
+                                self.mark_local(*binding);
+                                let inherits = graph
+                                    .binding_types
+                                    .get(binding)
+                                    .is_some_and(is_borrowed_mut_ty_or_opt);
+                                let skip_unknown = inherits
+                                    && val_origins.is_empty()
+                                    && carried_pairs.contains(&(*binding, *value))
+                                    && empty_carry_regs.contains(value);
+                                if !skip_unknown {
+                                    self.join_inherited(*binding, inherits, &val_origins);
+                                }
+                            }
+                            None => {
+                                if !val_origins.is_empty() {
+                                    self.join_binding(*binding, &val_origins);
+                                }
+                            }
+                        }
+                    }
+                    Instr::Drop { .. } => {}
+                }
+            }
+        }
+    }
+
+    fn walk_callback_mir(
+        &mut self,
+        sig: Option<&fortis_graph::FnType>,
+        arg_origins: &[Origins],
+        at: Span,
+    ) {
+        let vars: BTreeSet<EffectParamId> = sig
+            .map(|sig| sig.trace_vars().collect())
+            .unwrap_or_default();
+        let writes = sig.is_none_or(|sig| match sig.trace() {
+            Some(trace) if trace.settled => {
+                !trace.vars.is_empty() || trace.mask.contains(crate::contracts::write_bit())
+            }
+            _ => !sig.forbids(crate::WRITE),
+        });
+        for (i, origins) in arg_origins.iter().enumerate() {
+            let place = sig.is_some_and(|sig| {
+                sig.params.get(i).is_some_and(is_borrowed_mut_ty_or_opt)
+            });
+            if !writes || !place {
+                continue;
+            }
+            if vars.is_empty() {
+                self.record_direct_write(origins, at);
+                continue;
+            }
+            for origin in origins {
+                let Some(demand) = origin.as_demand() else {
+                    continue;
+                };
+                self.record_conditional_write(
+                    "<value>",
+                    demand,
+                    &BTreeSet::from([*origin]),
+                    at,
+                    &vars,
+                    false,
+                );
+            }
+        }
+        if writes {
+            let unknown = BTreeSet::from([Origin::UnknownExternal]);
+            if vars.is_empty() {
+                self.record_direct_write(&unknown, at);
+            } else {
+                self.record_conditional_write("<value>", Demand::Unknown, &unknown, at, &vars, false);
+            }
+        }
+    }
+
+    /// Walks defaults of omitted fields for a record constructed in this body at `site`.
+    fn walk_defaults(&mut self, ty: &str, written: &[&str], by_call: bool, site: Span) {
+        let Some(info) = self.ctx.types.get(ty) else {
+            return;
+        };
+        if by_call && info.make.is_some() {
+            return;
+        }
+        for (fname, _, _) in &info.fields {
+            if written.contains(&fname.as_str()) {
+                continue;
+            }
+            let key = (ty.to_string(), fname.clone());
+            let Some(default_mir) = self.ctx.mir.defaults.get(&key) else {
+                continue;
+            };
             if self.unfolding.contains(&key) {
                 continue;
             }
             self.unfolding.push(key);
-            let _ = self.walk_expr_at(def, Some(site));
+            self.walk_default_mir(default_mir, site);
             self.unfolding.pop();
         }
     }
@@ -769,9 +1131,9 @@ impl<'a> BodyWalker<'a> {
 
     fn is_external_origin(&self, origin: Origin) -> bool {
         match origin {
-            Origin::BorrowedParam(_)
-            | Origin::BorrowedReceiver(_)
-            | Origin::UnknownExternal => true,
+            Origin::BorrowedParam(_) | Origin::BorrowedReceiver(_) | Origin::UnknownExternal => {
+                true
+            }
             Origin::Owned(id) => self
                 .local_ids
                 .as_ref()
@@ -795,24 +1157,15 @@ impl<'a> BodyWalker<'a> {
     /// Conservatively joins a binding's origin with its source: if the type
     /// allows borrowing and `source` is empty, the binding is treated as external
     /// (S7) rather than owned.
-    fn join_inherited(
-        &mut self,
-        id: BindingId,
-        inherits: bool,
-        src_origins: &Origins,
-    ) {
+    fn join_inherited(&mut self, id: BindingId, inherits: bool, src_origins: &Origins) {
         if inherits {
             if !src_origins.is_empty() {
                 self.join_binding(id, src_origins);
             } else {
-                let mut unk = BTreeSet::new();
-                unk.insert(Origin::UnknownExternal);
-                self.join_binding(id, &unk);
+                self.join_binding(id, &BTreeSet::from([Origin::UnknownExternal]));
             }
         } else {
-            let mut own = BTreeSet::new();
-            own.insert(Origin::Owned(id));
-            self.join_binding(id, &own);
+            self.join_binding(id, &BTreeSet::from([Origin::Owned(id)]));
         }
     }
 
@@ -826,9 +1179,7 @@ impl<'a> BodyWalker<'a> {
                 if self.receiver_owned {
                     out.insert(Origin::Owned(id));
                 } else {
-                    let kind = self
-                        .receiver_kind
-                        .unwrap_or(ReceiverKind::ExternalEntity);
+                    let kind = self.receiver_kind.unwrap_or(ReceiverKind::ExternalEntity);
                     out.insert(Origin::BorrowedReceiver(kind));
                 }
             }
@@ -913,8 +1264,6 @@ impl<'a> BodyWalker<'a> {
         }
     }
 
-    /// Records a write conditional on `WRITE` entering a parameter; the demand
-    /// keeps its condition and origin.
     fn record_conditional_write(
         &mut self,
         callee: &str,
@@ -925,13 +1274,7 @@ impl<'a> BodyWalker<'a> {
         boundary: bool,
     ) {
         if vars.is_empty() {
-            self.record_callee_write(
-                callee,
-                demand,
-                caller_origins,
-                at,
-                boundary,
-            );
+            self.record_callee_write(callee, demand, caller_origins, at, boundary);
             return;
         }
         self.call_edges.push(CallEdge {
@@ -955,649 +1298,6 @@ impl<'a> BodyWalker<'a> {
         if hits_external && self.first_ext_call.is_none() {
             self.first_ext_call = Some((at, callee.to_string()));
         }
-    }
-
-    /// Reports whether a `for` loop element aliases its source memory. Iterating
-    /// through a reference yields elements of the same reference kind, so writes
-    /// through an element mutate the source; elements of an owned list or range
-    /// are independent values.
-    fn for_element_aliases(&self, source: &Expr) -> bool {
-        let ty = self.ctx.cost.ty(source);
-        matches!(ty, Ty::Ref(_) | Ty::MutRef(_))
-            && matches!(ty.behind(), Ty::List(_) | Ty::Map(_, _))
-    }
-
-    fn walk_block(&mut self, block: &Block) -> Origins {
-        let mut last = BTreeSet::new();
-        let len = block.statements.len();
-        for (idx, stmt) in block.statements.iter().enumerate() {
-            let is_tail = block.tail && idx + 1 == len;
-            match (stmt, is_tail) {
-                (Stmt::Expr(e), true) => last = self.walk_expr(e),
-                _ => self.walk_stmt(stmt),
-            }
-        }
-        last
-    }
-
-    fn walk_stmt(&mut self, stmt: &Stmt) {
-        match stmt {
-            Stmt::Let(l) => {
-                let val_origins = self.walk_expr(&l.value);
-                if let Some(id) =
-                    self.ctx.resolution.declared_at(l.name_span, &l.name)
-                {
-                    self.mark_local(id);
-                    let declared_borrowed = resolve_in(
-                        &l.ty,
-                        self.ctx.enums,
-                        self.ctx.types,
-                        self.generics,
-                        &[],
-                    )
-                    .is_some_and(|t| is_borrowed_mut_ty_or_opt(&t));
-                    self.join_inherited(id, declared_borrowed, &val_origins);
-                }
-            }
-            Stmt::Assign(a) => {
-                if let Some(ptr) = &a.deref {
-                    let ptr_origins = self.walk_expr(ptr);
-                    for step in &a.path {
-                        if let Step::Index(at) = step {
-                            self.walk_expr(at);
-                        }
-                    }
-                    self.walk_expr(&a.value);
-                    self.record_direct_write(&ptr_origins, a.name_span);
-                    return;
-                }
-                for step in &a.path {
-                    if let Step::Index(at) = step {
-                        self.walk_expr(at);
-                    }
-                }
-                let val_origins = self.walk_expr(&a.value);
-                if let Some(id) = self.ctx.resolution.use_at(a.name_span) {
-                    let target_origins = self.origins_of_binding(id);
-                    self.record_direct_write(&target_origins, a.name_span);
-                    if a.path.is_empty()
-                        && is_borrowed_mut_ty_or_opt(&self.ctx.cost.ty(&a.value))
-                    {
-                        self.join_binding(id, &val_origins);
-                    }
-                }
-            }
-            Stmt::Discard(e) => {
-                let target_origins = self.walk_expr(e);
-                if self.ctx.resets.contains(e.id) {
-                    self.record_direct_write(&target_origins, e.span);
-                }
-            }
-            Stmt::Expr(e)
-            | Stmt::Post(e)
-            | Stmt::Drain(e)
-            | Stmt::Emit(e)
-            | Stmt::Assert(e)
-            | Stmt::Invariant(e) => {
-                self.walk_expr(e);
-            }
-            Stmt::Return(r) => {
-                if let Some(v) = &r.value {
-                    self.walk_expr(v);
-                }
-            }
-            Stmt::If(i) => {
-                self.walk_expr(&i.cond);
-                self.walk_block(&i.then_block);
-                if let Some(b) = &i.else_block {
-                    self.walk_block(b);
-                }
-            }
-            Stmt::While(w) => {
-                self.walk_expr(&w.cond);
-                self.walk_block(&w.body);
-            }
-            Stmt::Undo(b) => {
-                self.walk_block(b);
-            }
-            Stmt::For(x) => {
-                let src_origins = self.walk_expr(&x.source);
-                if let Some(id) =
-                    self.ctx.resolution.declared_at(x.name_span, &x.name)
-                {
-                    self.mark_local(id);
-                    let aliases = self.for_element_aliases(&x.source);
-                    self.join_inherited(id, aliases, &src_origins);
-                }
-                self.walk_block(&x.body);
-            }
-            Stmt::Break(_) | Stmt::Continue(_) => {}
-            Stmt::Fn(_) => {}
-        }
-    }
-
-    fn walk_expr(&mut self, e: &Expr) -> Origins {
-        self.walk_expr_at(e, None)
-    }
-
-    fn walk_callback(
-        &mut self,
-        callee: &Expr,
-        args: &[Expr],
-        at: Span,
-        override_at: Option<Span>,
-    ) -> Origins {
-        self.walk_expr_at(callee, override_at);
-        let ty = if callee.id.is_dummy()
-            && let Some(id) = self.ctx.resolution.use_at(callee.span)
-        {
-            self.ctx.cost.binding_ty(id).unwrap_or_else(|| self.ctx.cost.ty(callee))
-        } else {
-            self.ctx.cost.ty(callee)
-        };
-        let sig = match &ty {
-            Ty::Fn(sig) => Some(sig),
-            _ => None,
-        };
-        let vars: BTreeSet<EffectParamId> = sig
-            .map(|sig| sig.trace_vars().collect())
-            .unwrap_or_default();
-        let writes = sig.is_none_or(|sig| match sig.trace() {
-            Some(trace) if trace.settled => {
-                !trace.vars.is_empty()
-                    || trace.mask.contains(crate::contracts::write_bit())
-            }
-            _ => !sig.forbids(crate::WRITE),
-        });
-        for (i, arg) in args.iter().enumerate() {
-            let origins = self.walk_expr_at(arg, override_at);
-            let place = sig.is_some_and(|sig| {
-                sig.params
-                    .get(i)
-                    .is_some_and(is_borrowed_mut_ty_or_opt)
-            });
-            if !writes || !place {
-                continue;
-            }
-            if vars.is_empty() {
-                self.record_direct_write(&origins, at);
-                continue;
-            }
-            for origin in &origins {
-                let Some(demand) = origin.as_demand() else {
-                    continue;
-                };
-                self.record_conditional_write(
-                    "<value>",
-                    demand,
-                    &BTreeSet::from([*origin]),
-                    at,
-                    &vars,
-                    false,
-                );
-            }
-        }
-        if writes {
-            let unknown = BTreeSet::from([Origin::UnknownExternal]);
-            if vars.is_empty() {
-                self.record_direct_write(&unknown, at);
-            } else {
-                self.record_conditional_write(
-                    "<value>",
-                    Demand::Unknown,
-                    &unknown,
-                    at,
-                    &vars,
-                    false,
-                );
-            }
-        }
-        BTreeSet::new()
-    }
-
-    fn walk_expr_at(
-        &mut self,
-        e: &Expr,
-        override_at: Option<Span>,
-    ) -> Origins {
-        let call_at = override_at.unwrap_or(e.span);
-        match &e.kind {
-            ExprKind::Fn(f) => {
-                for c in &f.captures {
-                    if !c.copy {
-                        continue;
-                    }
-                    let Some(source) = self.ctx.cost.ty_id(c.id)
-                    else {
-                        continue;
-                    };
-                    let owner = match &source {
-                        Ty::Optional(inner) => inner.as_ref(),
-                        other => other,
-                    };
-                    let Ty::Data(type_name, _) = owner else {
-                        continue;
-                    };
-                    if !self
-                        .ctx
-                        .types
-                        .get(type_name)
-                        .is_some_and(|t| {
-                            t.methods.contains_key("copy")
-                        })
-                    {
-                        continue;
-                    }
-                    let recv_origins = self
-                        .ctx
-                        .resolution
-                        .use_at(c.name_span)
-                        .map(|id| self.origins_of_binding(id))
-                        .unwrap_or_default();
-                    let target = format!("{type_name}.copy");
-                    self.apply_callee(
-                        &target,
-                        Some(&recv_origins),
-                        &[],
-                        call_at,
-                        c.span,
-                    );
-                }
-                BTreeSet::new()
-            }
-            ExprKind::Name(_) => self
-                .ctx
-                .resolution
-                .use_at(e.span)
-                .map(|id| self.origins_of_binding(id))
-                .unwrap_or_default(),
-            ExprKind::Member { base, path, .. } => {
-                let base_origins = self.walk_expr_at(base, override_at);
-                if *path {
-                    BTreeSet::new()
-                } else {
-                    base_origins
-                }
-            }
-            ExprKind::Index { base, at } => {
-                let base_origins = self.walk_expr_at(base, override_at);
-                self.walk_expr_at(at, override_at);
-                base_origins
-            }
-            ExprKind::MethodCall {
-                base,
-                name,
-                args,
-                ..
-            } => {
-                let base_origins = self.walk_expr_at(base, override_at);
-                let mut arg_origins = Vec::with_capacity(args.len());
-                for a in args {
-                    arg_origins.push(self.walk_expr_at(a, override_at));
-                }
-                let plain = name.strip_suffix('~').unwrap_or(name);
-                if plain == "mut_ref" && args.is_empty() {
-                    return base_origins;
-                }
-                let owner = self
-                    .ctx
-                    .receivers
-                    .get(&(e.span.file, e.span.start, e.span.end))
-                    .cloned()
-                    .unwrap_or_else(|| self.ctx.cost.ty(base));
-                if matches!(owner, Ty::Arena) && plain == "alloc_zeroed" {
-                    return base_origins;
-                }
-                match owner.behind() {
-                    Ty::List(_)
-                        if matches!(plain, "push" | "pop") =>
-                    {
-                        self.record_direct_write(&base_origins, call_at);
-                    }
-                    Ty::Map(_, _) if plain == "put" => {
-                        self.record_direct_write(&base_origins, call_at);
-                    }
-                    Ty::MutSpan(_) if plain == "set" => {
-                        self.record_direct_write(&base_origins, call_at);
-                    }
-                    Ty::Data(type_name, _)
-                    | Ty::Cell(type_name)
-                    | Ty::Addr(type_name) => {
-                        let key = format!("{type_name}.{plain}");
-                        self.apply_callee(
-                            &key,
-                            Some(&base_origins),
-                            &arg_origins,
-                            call_at,
-                            e.span,
-                        );
-                    }
-                    _ => {}
-                }
-                if plain == "or"
-                    && is_borrowed_mut_ty_or_opt(&self.ctx.cost.ty(e))
-                {
-                    let mut out = base_origins;
-                    if let Some(first) = arg_origins.first() {
-                        out.extend(first.iter().copied());
-                    }
-                    return out;
-                }
-                if is_borrowed_mut_ty_or_opt(&self.ctx.cost.ty(e)) {
-                    return base_origins;
-                }
-                BTreeSet::new()
-            }
-            ExprKind::CallValue { callee, args } => {
-                self.walk_callback(callee, args, call_at, override_at)
-            }
-            ExprKind::Call { callee, args, .. } => {
-                let nested = crate::nested_call_target(
-                    callee,
-                    e.span,
-                    self.ctx.resolution,
-                );
-                if let Some(target) = nested {
-                    let mut arg_origins = Vec::with_capacity(args.len());
-                    for a in args {
-                        arg_origins.push(self.walk_expr_at(a, override_at));
-                    }
-                    self.apply_callee(
-                        &target,
-                        None,
-                        &arg_origins,
-                        call_at,
-                        e.span,
-                    );
-                    return BTreeSet::new();
-                }
-                if let Some(head) = self.ctx.resolution.local_call(callee, e.span) {
-                    return self.walk_callback(&head, args, call_at, override_at);
-                }
-                let mut arg_origins = Vec::with_capacity(args.len());
-                for a in args {
-                    arg_origins.push(self.walk_expr_at(a, override_at));
-                }
-                if let Some(target) = self.free_target(callee) {
-                    self.apply_callee(
-                        &target,
-                        None,
-                        &arg_origins,
-                        call_at,
-                        e.span,
-                    );
-                }
-                self.walk_defaults(callee, &[], true, call_at);
-                BTreeSet::new()
-            }
-            ExprKind::Create { name, args } => {
-                let mut arg_origins = Vec::with_capacity(args.len());
-                for a in args {
-                    arg_origins.push(self.walk_expr_at(a, override_at));
-                }
-                if self
-                    .ctx
-                    .types
-                    .get(name)
-                    .is_some_and(|t| t.make.is_some())
-                {
-                    let target = format!("{name}.make");
-                    self.apply_callee(
-                        &target,
-                        None,
-                        &arg_origins,
-                        call_at,
-                        e.span,
-                    );
-                }
-                self.walk_defaults(name, &[], true, call_at);
-                BTreeSet::new()
-            }
-            ExprKind::Unary { op, value } => {
-                let inner = self.walk_expr_at(value, override_at);
-                match op {
-                    fortis_tree::UnOp::AddrMut
-                    | fortis_tree::UnOp::Deref => inner,
-                    _ => BTreeSet::new(),
-                }
-            }
-            ExprKind::Ask(value) => {
-                self.walk_expr_at(value, override_at);
-                BTreeSet::new()
-            }
-            ExprKind::Maybe { base, .. }
-            | ExprKind::OrReturn { base } => {
-                let origins = self.walk_expr_at(base, override_at);
-                if is_borrowed_mut_ty_or_opt(&self.ctx.cost.ty(e)) {
-                    origins
-                } else {
-                    BTreeSet::new()
-                }
-            }
-            ExprKind::Binary { left, right, .. } => {
-                self.walk_expr_at(left, override_at);
-                self.walk_expr_at(right, override_at);
-                BTreeSet::new()
-            }
-            ExprKind::Chain { first, rest } => {
-                self.walk_expr_at(first, override_at);
-                for (_, x) in rest {
-                    self.walk_expr_at(x, override_at);
-                }
-                BTreeSet::new()
-            }
-            ExprKind::Within { at, list } => {
-                self.walk_expr_at(at, override_at);
-                self.walk_expr_at(list, override_at);
-                BTreeSet::new()
-            }
-            ExprKind::ListLit(items) => {
-                for item in items {
-                    self.walk_expr_at(item, override_at);
-                }
-                BTreeSet::new()
-            }
-            ExprKind::Range { start, end } => {
-                self.walk_expr_at(start, override_at);
-                if let Some(end) = end {
-                    self.walk_expr_at(end, override_at);
-                }
-                BTreeSet::new()
-            }
-            ExprKind::StructLit { name, fields, .. } => {
-                for (_, _, x) in fields {
-                    self.walk_expr_at(x, override_at);
-                }
-                let written: Vec<String> = fields
-                    .iter()
-                    .map(|(n, _, _)| n.clone())
-                    .collect();
-                self.walk_defaults(name, &written, false, call_at);
-                BTreeSet::new()
-            }
-            ExprKind::VariantLit { base, fields, .. } => {
-                self.walk_expr_at(base, override_at);
-                for (_, _, x) in fields {
-                    self.walk_expr_at(x, override_at);
-                }
-                BTreeSet::new()
-            }
-            ExprKind::Str(parts) => {
-                for p in parts {
-                    if let StrPart::Expr(x) = p {
-                        self.walk_expr_at(x, override_at);
-                    }
-                }
-                BTreeSet::new()
-            }
-            ExprKind::Match(m) => {
-                let scrut = self.walk_expr_at(&m.scrutinee, override_at);
-                let scrut_borrowed =
-                    is_borrowed_mut_ty_or_opt(&self.ctx.cost.ty(&m.scrutinee));
-                let mut out = BTreeSet::new();
-                for arm in &m.arms {
-                    self.bind_pattern(
-                        &arm.pattern,
-                        if scrut_borrowed { Some(&scrut) } else { None },
-                        override_at,
-                    );
-                    out.extend(self.walk_expr_at(&arm.value, override_at));
-                }
-                out
-            }
-            ExprKind::Arena(a) => {
-                self.walk_expr_at(&a.cap, override_at);
-                self.walk_expr_at(&a.site, override_at);
-                if let Some(id) = self
-                    .ctx
-                    .resolution
-                    .declared_at(a.binding_span, &a.binding)
-                {
-                    self.mark_local(id);
-                    let mut own = BTreeSet::new();
-                    own.insert(Origin::Owned(id));
-                    self.join_binding(id, &own);
-                }
-                self.walk_block(&a.body);
-                BTreeSet::new()
-            }
-            ExprKind::Block(b) => self.walk_block(b),
-            ExprKind::ChainCall {
-                base,
-                op,
-                block,
-                ..
-            } => {
-                let base_origins = self.walk_expr_at(base, override_at);
-                let borrowed =
-                    is_borrowed_mut_ty_or_opt(&self.ctx.cost.ty(base));
-                for (name, span) in &block.params {
-                    if let Some(id) =
-                        self.ctx.resolution.declared_at(*span, name)
-                    {
-                        self.mark_local(id);
-                        self.join_inherited(id, borrowed, &base_origins);
-                    }
-                }
-                let block_origins = self.walk_block(&block.body);
-                if !is_borrowed_mut_ty_or_opt(&self.ctx.cost.ty(e)) {
-                    return BTreeSet::new();
-                }
-                match op {
-                    ChainOp::Then => block_origins,
-                    ChainOp::When => base_origins,
-                    ChainOp::OrElse => {
-                        let mut out = base_origins;
-                        out.extend(block_origins);
-                        out
-                    }
-                }
-            }
-            ExprKind::SearchCall { base, head, .. } => {
-                self.walk_expr_at(base, override_at);
-                match &**head {
-                    SearchHead::Arg(arg) => {
-                        if let ExprKind::Name(name) = &arg.kind
-                            && self.ctx.resolution.use_at(arg.span).is_none()
-                            && self
-                                .summaries
-                                .get(name.as_str())
-                                .is_some_and(|s| s.unknown_external_write)
-                        {
-                            let mut unk = BTreeSet::new();
-                            unk.insert(Origin::UnknownExternal);
-                            self.record_callee_write(
-                                name,
-                                Demand::Unknown,
-                                &unk,
-                                override_at.unwrap_or(arg.span),
-                                false,
-                            );
-                        } else {
-                            self.walk_expr_at(arg, override_at);
-                        }
-                    }
-                    SearchHead::Pattern { pattern, .. } => {
-                        self.bind_pattern(pattern, None, override_at);
-                    }
-                    SearchHead::Bind { pattern, cond, .. } => {
-                        self.bind_pattern(pattern, None, override_at);
-                        self.walk_expr_at(cond, override_at);
-                    }
-                }
-                BTreeSet::new()
-            }
-            ExprKind::Int(_)
-            | ExprKind::Dec(_)
-            | ExprKind::Float(_)
-            | ExprKind::Bool(_)
-            | ExprKind::Char(_)
-            | ExprKind::Empty => BTreeSet::new(),
-        }
-    }
-
-    fn bind_pattern(
-        &mut self,
-        pattern: &Pattern,
-        source: Option<&Origins>,
-        override_at: Option<Span>,
-    ) {
-        match pattern {
-            Pattern::Literal(e) => {
-                self.walk_expr_at(e, override_at);
-            }
-            Pattern::Range { start, end, .. } => {
-                self.walk_expr_at(start, override_at);
-                if let Some(end) = end {
-                    self.walk_expr_at(end, override_at);
-                }
-            }
-            Pattern::Bind { name, span, .. }
-            | Pattern::Typed {
-                name,
-                name_span: span,
-                ..
-            } => {
-                if let Some(id) = self.ctx.resolution.declared_at(*span, name)
-                {
-                    self.mark_local(id);
-                    match source {
-                        Some(src) => self.join_inherited(id, true, src),
-                        None => {
-                            let empty = BTreeSet::new();
-                            self.join_inherited(id, false, &empty);
-                        }
-                    }
-                }
-            }
-            Pattern::Record { fields, .. } => {
-                for f in fields {
-                    self.bind_pattern(&f.pattern, source, override_at);
-                }
-            }
-            Pattern::VariantWith { base, args, .. } => {
-                self.walk_expr_at(base, override_at);
-                for a in args {
-                    self.bind_pattern(a, source, override_at);
-                }
-            }
-            Pattern::Wildcard | Pattern::Absent(_) => {}
-        }
-    }
-
-    fn free_target(&self, callee: &str) -> Option<String> {
-        if self.ctx.functions.contains_key(callee) {
-            return Some(callee.to_string());
-        }
-        if self
-            .ctx
-            .types
-            .get(callee)
-            .is_some_and(|t| t.make.is_some())
-        {
-            return Some(format!("{callee}.make"));
-        }
-        None
     }
 
     fn apply_callee(
@@ -1630,43 +1330,22 @@ impl<'a> BodyWalker<'a> {
         let unknown = BTreeSet::from([Origin::UnknownExternal]);
         let origins = |found: Option<&Origins>| {
             found
-                .filter(|origins| {
-                    !boundary
-                        || origins.iter().any(|o| o.is_external())
-                })
+                .filter(|origins| !boundary || origins.iter().any(|o| o.is_external()))
                 .cloned()
                 .or_else(|| boundary.then(|| unknown.clone()))
         };
         for p_idx in summary.written_params {
             if let Some(orig) = origins(arg_origins.get(p_idx)) {
-                self.record_callee_write(
-                    callee,
-                    Demand::Param(p_idx),
-                    &orig,
-                    at,
-                    boundary,
-                );
+                self.record_callee_write(callee, Demand::Param(p_idx), &orig, at, boundary);
             }
         }
         if summary.writes_receiver
             && let Some(recv) = origins(receiver_origins)
         {
-            self.record_callee_write(
-                callee,
-                Demand::Receiver,
-                &recv,
-                at,
-                boundary,
-            );
+            self.record_callee_write(callee, Demand::Receiver, &recv, at, boundary);
         }
         if summary.unknown_external_write {
-            self.record_callee_write(
-                callee,
-                Demand::Unknown,
-                &unknown,
-                at,
-                boundary,
-            );
+            self.record_callee_write(callee, Demand::Unknown, &unknown, at, boundary);
         }
         for (demand, vars) in &summary.conditional {
             let found = match demand {
@@ -1677,9 +1356,7 @@ impl<'a> BodyWalker<'a> {
             let Some(orig) = found else { continue };
             match self.condition_at(vars, lookup) {
                 None => {
-                    self.record_callee_write(
-                        callee, *demand, &orig, at, boundary,
-                    );
+                    self.record_callee_write(callee, *demand, &orig, at, boundary);
                 }
                 Some(remaining) if remaining.is_empty() => {}
                 Some(remaining) => {
@@ -1696,16 +1373,12 @@ impl<'a> BodyWalker<'a> {
         }
     }
 
-    /// Resolves a conditional write along a call edge: `None` means `WRITE` is
-    /// proven, an empty set means refuted, otherwise returns the remaining caller
-    /// effect parameters.
     fn condition_at(
         &self,
         vars: &BTreeSet<EffectParamId>,
         at: Span,
     ) -> Option<BTreeSet<EffectParamId>> {
-        let subst =
-            self.ctx.substs.get(&(at.file, at.start, at.end));
+        let subst = self.ctx.substs.get(&(at.file, at.start, at.end));
         let write = crate::contracts::write_bit();
         let mut remaining = BTreeSet::new();
         for id in vars {
@@ -1725,22 +1398,39 @@ impl<'a> BodyWalker<'a> {
     }
 }
 
+fn reachable_blocks(graph: &Graph) -> Vec<bool> {
+    let mut seen = vec![false; graph.blocks.len()];
+    if seen.is_empty() {
+        return seen;
+    }
+    let mut queue = VecDeque::from([0usize]);
+    seen[0] = true;
+    while let Some(b) = queue.pop_front() {
+        for succ in graph.after(BlockId(b as u32)) {
+            let s = succ.0 as usize;
+            if s < seen.len() && !seen[s] {
+                seen[s] = true;
+                queue.push_back(s);
+            }
+        }
+    }
+    seen
+}
+
 fn is_borrowed_mut_ty(ty: &Ty) -> bool {
     matches!(ty, Ty::MutRef(_) | Ty::MutSpan(_) | Ty::MutPtr(_))
 }
 
 fn is_borrowed_mut_ty_or_opt(ty: &Ty) -> bool {
-    is_borrowed_mut_ty(ty)
-        || matches!(ty, Ty::Optional(inner) if is_borrowed_mut_ty(inner))
+    is_borrowed_mut_ty(ty) || matches!(ty, Ty::Optional(inner) if is_borrowed_mut_ty(inner))
 }
 
-fn collect_bodies<'a>(
-    program: &'a Program,
+fn collect_bodies(
+    program: &Program,
     resolution: &Resolution,
     functions: &HashMap<&str, Signature>,
     types: &HashMap<String, TypeInfo>,
-    enums: &HashMap<String, Vec<String>>,
-) -> Vec<BodySpec<'a>> {
+) -> Vec<BodySpec> {
     let mut out = Vec::new();
     for f in &program.functions {
         let param_tys = functions
@@ -1762,9 +1452,8 @@ fn collect_bodies<'a>(
             .collect();
         out.push(BodySpec {
             key: f.name.clone(),
-            body: &f.body,
+            file: f.body.span.file,
             param_bindings,
-            generics: crate::type_names(&f.generics),
             receiver_owned: false,
             receiver_kind: None,
             public: f.vis.is_public(),
@@ -1774,16 +1463,9 @@ fn collect_bodies<'a>(
     }
     for d in &program.types {
         let info = types.get(&d.name);
-        let type_generics = info
-            .map(|i| i.generics.clone())
-            .unwrap_or_else(|| d.generics.iter().map(|(g, _)| g.clone()).collect());
-        let kind_is_cell = info
-            .map(|i| i.kind == TypeKind::Cell)
-            .unwrap_or(false);
+        let kind_is_cell = info.map(|i| i.kind == TypeKind::Cell).unwrap_or(false);
         if let Some(m) = &d.make {
-            let param_tys = info
-                .and_then(|i| i.make.clone())
-                .unwrap_or_default();
+            let param_tys = info.and_then(|i| i.make.clone()).unwrap_or_default();
             let param_bindings = m
                 .params
                 .iter()
@@ -1799,9 +1481,8 @@ fn collect_bodies<'a>(
                 .collect();
             out.push(BodySpec {
                 key: format!("{}.make", d.name),
-                body: &m.body,
+                file: m.body.span.file,
                 param_bindings,
-                generics: type_generics.clone(),
                 receiver_owned: true,
                 receiver_kind: None,
                 public: m.vis.is_public(),
@@ -1829,9 +1510,8 @@ fn collect_bodies<'a>(
                 .collect();
             out.push(BodySpec {
                 key: format!("{}.{}", d.name, m.name),
-                body: &m.body,
+                file: m.body.span.file,
                 param_bindings,
-                generics: type_generics.clone(),
                 receiver_owned: false,
                 receiver_kind: Some(if kind_is_cell {
                     ReceiverKind::CellState
@@ -1844,27 +1524,22 @@ fn collect_bodies<'a>(
             });
         }
     }
-    let mut nested: Vec<&Function> = crate::nested_functions(program);
-    for f in nested.drain(..) {
+    let enums_empty = HashMap::new();
+    for f in crate::nested_functions(program) {
         let generics = crate::generics_around(program, f.name_span);
         let param_bindings = f
             .params
             .iter()
             .map(|p| {
-                let ty =
-                    resolve_in(&p.ty, enums, types, &generics, &[])
-                        .unwrap_or_else(|| Ty::Var("?".into()));
+                let ty = crate::resolve_in(&p.ty, &enums_empty, types, &generics, &[])
+                    .unwrap_or_else(|| Ty::Var("?".into()));
                 (resolution.declared_at(p.name_span, &p.name), ty)
             })
             .collect();
         out.push(BodySpec {
-            key: format!(
-                "{}@{}${}",
-                f.name, f.name_span.file, f.name_span.start
-            ),
-            body: &f.body,
+            key: crate::nested_key(f),
+            file: f.body.span.file,
             param_bindings,
-            generics,
             receiver_owned: false,
             receiver_kind: None,
             public: false,
@@ -1971,12 +1646,7 @@ fn tarjan_scc(
                 let parent_low = nodes.get_mut(parent.0).unwrap();
                 parent_low.low = parent_low.low.min(node_low);
             }
-            if nodes
-                .get(node)
-                .unwrap()
-                .low
-                == nodes.get(node).unwrap().index.unwrap()
-            {
+            if nodes.get(node).unwrap().low == nodes.get(node).unwrap().index.unwrap() {
                 let mut component = Vec::new();
                 while let Some(top) = stack.pop() {
                     nodes.get_mut(top).unwrap().on_stack = false;
@@ -1992,104 +1662,10 @@ fn tarjan_scc(
     out
 }
 
-fn collect_receivers(
-    program: &Program,
-    bodies: &[BodySpec],
-    cost: &cost::Cost,
-) -> HashMap<(u32, u32, u32), Ty> {
-    let mut receivers = HashMap::new();
-    for b in bodies {
-        record_receivers_in_block(b.body, cost, &mut receivers);
-    }
-    record_default_receivers(program, cost, &mut receivers);
-    receivers
-}
-
-fn receivers_in_block(
-    program: &Program,
-    block: &Block,
-    cost: &cost::Cost,
-) -> HashMap<(u32, u32, u32), Ty> {
-    let mut receivers = HashMap::new();
-    record_receivers_in_block(block, cost, &mut receivers);
-    record_default_receivers(program, cost, &mut receivers);
-    receivers
-}
-
-fn receivers_in_expr(
-    program: &Program,
-    expr: &Expr,
-    cost: &cost::Cost,
-) -> HashMap<(u32, u32, u32), Ty> {
-    let mut receivers = HashMap::new();
-    record_receivers_in_expr(expr, cost, &mut receivers);
-    record_default_receivers(program, cost, &mut receivers);
-    receivers
-}
-
-fn record_default_receivers(
-    program: &Program,
-    cost: &cost::Cost,
-    receivers: &mut HashMap<(u32, u32, u32), Ty>,
-) {
-    for d in &program.types {
-        for f in &d.fields {
-            if let Some(def) = &f.default {
-                record_receivers_in_expr(def, cost, receivers);
-            }
-        }
-    }
-}
-
-fn record_receivers_in_block(
-    block: &Block,
-    cost: &cost::Cost,
-    receivers: &mut HashMap<(u32, u32, u32), Ty>,
-) {
-    first_where(&block.statements, &mut |e| {
-        if let ExprKind::MethodCall { base, .. } = &e.kind {
-            receivers.insert(
-                (e.span.file, e.span.start, e.span.end),
-                cost.ty(base),
-            );
-        }
-        None
-    });
-}
-
-fn record_receivers_in_expr(
-    expr: &Expr,
-    cost: &cost::Cost,
-    receivers: &mut HashMap<(u32, u32, u32), Ty>,
-) {
-    crate::expr_where(expr, &mut |e| {
-        if let ExprKind::MethodCall { base, .. } = &e.kind {
-            receivers.insert(
-                (e.span.file, e.span.start, e.span.end),
-                cost.ty(base),
-            );
-        }
-        None
-    });
-}
-
-fn generics_of_body(program: &Program, key: &str) -> Vec<String> {
-    if let Some(f) = program.functions.iter().find(|f| f.name == key) {
-        return crate::type_names(&f.generics);
-    }
-    if let Some((type_name, _)) = key.split_once('.')
-        && let Some(d) = program.types.iter().find(|d| d.name == type_name)
-    {
-        return d.generics.iter().map(|(g, _)| g.clone()).collect();
-    }
-    Vec::new()
-}
-
-use fortis_tree::StrPart;
-
 #[cfg(test)]
 mod tests {
     use super::*;
+    use fortis_tree::NodeTable;
 
     #[test]
     fn conservative_unknown_external_is_fail_closed() {
@@ -2116,34 +1692,27 @@ mod tests {
         };
         let cost = cost::Cost::with_types(&program, NodeTable::new());
         let resolution = Resolution::default();
-        let resets = NodeTable::new();
+        let mir = ProgramMir {
+            bodies: BTreeMap::new(),
+            lifted_keys: HashMap::new(),
+            defaults: HashMap::new(),
+            requires: NodeTable::new(),
+            whens: NodeTable::new(),
+        };
         let functions = HashMap::new();
-        let enums = HashMap::new();
         let types = HashMap::new();
-        let receivers = HashMap::new();
         let summaries = HashMap::new();
         let substs = HashMap::new();
         let ctx = Context {
-            program: &program,
+            mir: &mir,
             cost: &cost,
             resolution: &resolution,
-            resets: &resets,
             functions: &functions,
-            enums: &enums,
             types: &types,
-            receivers: &receivers,
             interfaces: &HashMap::new(),
             substs: &substs,
         };
-        let mut walker = BodyWalker::new(
-            &ctx,
-            &[],
-            &summaries,
-            HashMap::new(),
-            None,
-            false,
-            None,
-        );
+        let mut walker = MirWalker::new(&ctx, &summaries, HashMap::new(), None, false, None);
         assert_eq!(
             walker.origins_of_binding(BindingId(999)),
             BTreeSet::from([Origin::UnknownExternal])

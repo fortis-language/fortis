@@ -287,9 +287,10 @@ impl<'a> Builder<'a> {
         let ctx = TypedContext {
             params: &typed_p,
             result: result_checked,
-            checked,
+            meta: checked.lower_meta(),
             bound,
             program: Some(self.program),
+            field_type: fortis_check::Layout::program_field_type,
             nodes: self.nodes,
         };
         let (graph, nested) = lower_body_typed(
@@ -493,9 +494,10 @@ impl<'a> Builder<'a> {
             let ctx = TypedContext {
                 params: &[],
                 result: None,
-                checked,
+                meta: checked.lower_meta(),
                 bound: &empty_bound,
                 program: Some(self.program),
+                field_type: fortis_check::Layout::program_field_type,
                 nodes: self.nodes,
             };
             let (mut graph, nested) = lower_body_typed(
@@ -544,9 +546,10 @@ impl<'a> Builder<'a> {
         let ctx = TypedContext {
             params: &[],
             result: None,
-            checked,
+            meta: checked.lower_meta(),
             bound: &empty_bound,
             program: Some(self.program),
+            field_type: fortis_check::Layout::program_field_type,
             nodes: self.nodes,
         };
         for (i, stmt) in d.body.statements.iter().enumerate() {

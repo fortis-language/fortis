@@ -870,6 +870,7 @@ impl FrontEndCases {
             program.consts.append(&mut part.consts);
             program.tests.append(&mut part.tests);
             program.imported_files.push(file.id);
+            fortis_tree::reassign_ids(&mut program);
             files.push(file);
         }
         let source = module.map_or_else(|| src.to_owned(), |module| format!("<entry>\n{src}\n<module>\n{module}"));
@@ -1364,7 +1365,7 @@ fn freeing_views_cases(cases: &mut FrontEndCases) -> Result<(), Failure> {
             return Err(fortis_diagnostics::render_files(&[file], sink.diagnostics()).into());
         }
         let resolution = &checked.resolution;
-        let graph = fortis_graph::lower(&program.functions[0], &checked)
+        let graph = fortis_graph::lower(&program.functions[0], checked.lower_meta())
             .map_err(|_| "cannot lower view fixture")?;
         let binding = |name| resolution.bindings.iter().find(|b| b.name == name).unwrap().id;
         let owner = binding("owner");
@@ -1394,10 +1395,10 @@ fn freeing_reg_cases(cases: &mut FrontEndCases) -> Result<(), Failure> {
     let nodes = fortis_check::NodesBySpan::new(&program);
     let held = fortis_check::held_places(&program, &checked.types);
     let main_fn = program.functions.iter().find(|f| f.name == "main").unwrap();
-    let graph = fortis_graph::lower(main_fn, &checked)
+    let graph = fortis_graph::lower(main_fn, checked.lower_meta())
         .map_err(|_| "cannot lower list_basics::main")?;
     let successors = well_formed(&graph)?;
-    let params = owning::owning_params_of(&program, &main_fn.params, &resolution);
+    let params = fortis_check::owning_params_of(&program, &main_fn.params, &resolution);
     let mut looking = owning::looking_names(&graph, &held, &params, &resolution);
     looking.extend(owning::ref_bindings(&graph, &|span| {
                     matches!(nodes.get(&checked.types, span), Some(fortis_check::Ty::Ref(_) | fortis_check::Ty::MutRef(_)))
@@ -1424,7 +1425,7 @@ fn freeing_reg_cases(cases: &mut FrontEndCases) -> Result<(), Failure> {
         return Err(fortis_diagnostics::render_files(&[file], sink.diagnostics()).into());
     }
     let resolution = &checked.resolution;
-    let graph = fortis_graph::lower(&program.functions[0], &checked)
+    let graph = fortis_graph::lower(&program.functions[0], checked.lower_meta())
         .map_err(|_| "cannot lower reg-interp")?;
     let successors = well_formed(&graph)?;
     let owner = resolution.bindings.iter().find(|b| b.name == "g").unwrap().id;
@@ -2572,7 +2573,7 @@ fn verify_program(
         verification.counts.bodies += 1;
         verification.counts.functions += usize::from(kind == "function");
         verification.contract(&at, effects, scope)?;
-        match fortis_graph::lower_body(kind, name, body, checked) {
+        match fortis_graph::lower_body(kind, name, body, checked.lower_meta()) {
             Ok(graph) => {
                 let params = params
                     .iter()
@@ -2968,7 +2969,7 @@ fn emit_certificate(
             write_certificate_contract(&mut out, index, &spec, &bits)?;
             contracts += 1;
         }
-        match fortis_graph::lower_body(kind, name, body, &checked) {
+        match fortis_graph::lower_body(kind, name, body, checked.lower_meta()) {
             Ok(graph) => {
                 let succs = well_formed(&graph)?;
                 if graph_in_fragment(&graph, &succs) {
@@ -2979,7 +2980,7 @@ fn emit_certificate(
                         escaped += 1;
                         writeln!(&mut out, "-- Graph has non-empty `leaves`; no_escapes omitted.\n")?;
                     }
-                    let params = owning::owning_params_of(&program, params, &resolution);
+                    let params = fortis_check::owning_params_of(&program, params, &resolution);
                     let mut looking = owning::looking_names(&graph, &held, &params, &resolution);
                     looking.extend(owning::ref_bindings(&graph, &|span| {
                     matches!(nodes.get(&checked.types, span), Some(fortis_check::Ty::Ref(_) | fortis_check::Ty::MutRef(_)))

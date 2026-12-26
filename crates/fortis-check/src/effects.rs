@@ -1,4 +1,5 @@
 use super::*;
+use fortis_graph::contracts::forbidden;
 
 impl<'a> Checker<'a> {
     /// Checks a `requires(...)` precondition: must be `bool` over parameters, and
@@ -212,98 +213,6 @@ pub(crate) fn call_edges(
             to.into_iter().map(|to| (to, c.at))
         })
         .collect()
-}
-
-/// Contract words stating what a function guarantees not to do.
-pub const CONTRACT_WORDS: [(&str, &str); 7] = [
-    ("no_alloc", "the body asks for no memory"),
-    ("pure", "no observable actions at all"),
-    ("stateless", "the body reads no external state"),
-    ("idempotent", "a repeated call leaves no trace"),
-    ("thread_safe", "a call from two threads is safe"),
-    ("parallel", "the order of calls is not observable"),
-    ("reentrant", "a call in the middle of a call is safe"),
-];
-
-/// Closed catalog of observable effects that a body may perform.
-pub const OBSERVABLE: [&str; 20] = [
-    "alloc", "panic", "fs", "net", "env", "proc", "signal", "hw",
-    "asm", "ffi", "irq", "conc", "block", "wait", "time", "crypto",
-    "rand", "nondet", "unsafe", "io",
-];
-
-/// External write trace fact (not a catalog effect name).
-///
-/// Write permissions are expressed via signatures (`MutRef<T>`, `MutSpan<T>`,
-/// `as mut`, mutating receiver methods). Produced by place-origin analysis:
-/// writing to a caller's list through a reference, an `entity` receiver, or
-/// persistent cell `state` counts as `write`; mutating owned locals does not.
-/// Forbidden by `pure`, `idempotent`, and `parallel`; rejected in effect lists by `E6001`.
-pub const WRITE: &str = "write";
-
-/// Effect subsumption pairs: the broader effect on the left covers the narrower
-/// effect on the right (for example, `io` covers `fs`).
-pub(crate) const WIDER: [(&str, &str); 11] = [
-    ("asm", "hw"),
-    ("hw", "ffi"),
-    ("ffi", "io"),
-    ("io", "fs"),
-    ("io", "net"),
-    ("ffi", "alloc"),
-    ("ffi", "panic"),
-    ("hw", "alloc"),
-    ("hw", "panic"),
-    ("asm", "alloc"),
-    ("asm", "panic"),
-];
-
-/// Returns whether a declared effect covers an observed effect.
-pub(crate) fn covers(declared: &str, used: &str) -> bool {
-    declared == used
-        || WIDER.iter().any(|(w, n)| *w == declared && covers(n, used))
-}
-
-/// Maps each contract word to the trace facts it forbids.
-/// `pure` is omitted because it forbids every observable effect.
-pub(crate) const FORBIDS: [(&str, &[&str]); 6] = [
-    ("no_alloc", &["alloc"]),
-    ("stateless", &READS),
-    ("idempotent", &WRITES),
-    (
-        "thread_safe",
-        &["unsafe", "ffi", "asm", "hw", "irq", "block"],
-    ),
-    ("parallel", &WRITES),
-    (
-        "reentrant",
-        &["conc", "unsafe", "ffi", "asm", "hw", "irq", "block"],
-    ),
-];
-
-/// Effects that read external state or introduce nondeterminism.
-pub(crate) const READS: [&str; 13] = [
-    "fs", "net", "env", "time", "rand", "nondet", "conc", "unsafe",
-    "ffi", "asm", "hw", "irq", "block",
-];
-
-/// All effects in `READS` plus every externally observable side effect.
-pub(crate) const WRITES: [&str; 16] = [
-    "fs", "net", "env", "time", "rand", "nondet", "conc", "unsafe",
-    "ffi", "asm", "hw", "irq", "block", "io", "panic", WRITE,
-];
-
-/// Returns whether `contract_word` forbids `fact` in the function trace.
-pub(crate) fn forbidden(contract_word: &str, fact: &str) -> bool {
-    if fact == "panic" {
-        return false;
-    }
-    if contract_word == "pure" {
-        return true;
-    }
-    FORBIDS
-        .iter()
-        .find(|(p, _)| *p == contract_word)
-        .is_some_and(|(_, list)| list.contains(&fact))
 }
 
 /// Returns a note explaining that `panic` may have a checked alternative returning

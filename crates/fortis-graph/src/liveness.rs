@@ -51,6 +51,14 @@ fn reads_and_writes(block: &Block) -> Touched {
 /// A block's live-out set is the union of its successors' live-in sets. Walking
 /// backward answers whether a binding's value is still needed in the future.
 pub fn reachable(graph: &Graph) -> Reach {
+    reachable_on(graph, |block| graph.after(block))
+}
+
+/// Computes binding liveness with the successor edges selected by an analysis.
+pub fn reachable_on(
+    graph: &Graph,
+    successors: impl Fn(BlockId) -> Vec<BlockId>,
+) -> Reach {
     let facts: Vec<Touched> =
         graph.blocks.iter().map(reads_and_writes).collect();
     let n = graph.blocks.len();
@@ -63,7 +71,7 @@ pub fn reachable(graph: &Graph) -> Reach {
         let mut changed = false;
         for no in (0..n).rev() {
             let mut after = BTreeSet::new();
-            for to in graph.after(BlockId(no as u32)) {
+            for to in successors(BlockId(no as u32)) {
                 after.extend(into[to.0 as usize].iter().cloned());
             }
             let (reads, writes) = &facts[no];

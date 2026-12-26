@@ -16,6 +16,7 @@ impl<'a> Lower<'a> {
         base: &Expr,
         (op, op_span, whole): (ChainOp, Span, Span),
         block: &InlineBlock,
+        test: Option<Ty>,
     ) -> Result<(), Untranslated> {
         let refused = Err(Untranslated(span));
         let paired = with_call(base).filter(|_| {
@@ -46,7 +47,8 @@ impl<'a> Lower<'a> {
         if op == ChainOp::Then {
             self.bound_create = Self::create_expr_span(base);
         }
-        let held = self.lowered(base)?;
+        let held = self.lowered_as(base, Access::Project)?;
+        self.place_use(held, Access::EnterStep, base.span);
         self.bound_create = prev_bound;
         if let Some(src) = self.moved_cell_source(base) {
             if self.resolution.is_optional_cell_owner(src) {
@@ -54,12 +56,19 @@ impl<'a> Lower<'a> {
             }
         }
         let mut cell_param = None;
+        let base_borrowed = self.mir_meta.is_some() && self.is_expr_borrowed_mut(base);
         for (param, at) in &block.params {
             let id = self
                 .resolution
                 .declared_at(*at, param)
                 .ok_or(Untranslated(*at))?;
+            let prev = self.store_target;
+            self.store_target = Some((id, StoreRole::Bind { inherits: base_borrowed }));
             self.store_inside(held, id, param, *at);
+            if op == ChainOp::When && let Some(meta) = &mut self.mir_meta {
+                meta.looking.insert(id);
+            }
+            self.store_target = prev;
             if op == ChainOp::Then &&
             self.resolution.is_cell_owner(id) {
                 cell_param = Some((id, param.clone(), *at));
@@ -105,12 +114,16 @@ impl<'a> Lower<'a> {
         } else {
             (run, after)
         };
+        let mode = if op == ChainOp::When { Access::When } else { Access::Chain };
+        let test = if op == ChainOp::Then { None } else { test };
+        self.edge_use(then, held, mode, base.span, test);
         self.seal_with(End::Branch {
             cond: has,
             then,
             other,
         });
         self.switch_to(run);
+        self.ownership_scopes.push(held);
         self.cell_frames.push(Vec::new());
         if let Some((id, param, at)) = cell_param {
             self.register_cell(id, &param, at, None);
@@ -152,6 +165,7 @@ impl<'a> Lower<'a> {
             self.close_cells(depth);
         }
         self.cell_frames.pop();
+        self.ownership_scopes.pop();
         if frame {
             self.reasons.pop();
         }
@@ -227,7 +241,8 @@ impl<'a> Lower<'a> {
         if owns_cell {
             self.bound_create = Self::create_expr_span(receiver);
         }
-        let held = self.lowered(receiver)?;
+        let held = self.lowered_as(receiver, Access::Project)?;
+        self.place_use(held, Access::EnterStep, receiver.span);
         self.bound_create = prev_bound;
         if owns_cell {
             if let Some(src) = self.moved_cell_source(receiver) {
@@ -236,7 +251,11 @@ impl<'a> Lower<'a> {
                 }
             }
         }
+        let recv_borrowed = self.mir_meta.is_some() && self.is_expr_borrowed_mut(receiver);
+        let prev = self.store_target;
+        self.store_target = Some((id, StoreRole::Bind { inherits: recv_borrowed }));
         self.store_inside(held, id, param, *at);
+        self.store_target = prev;
         let frame = match other {
             Some(block) => self.open_reason(held, block.body.id, block.body.span),
             None => false,
@@ -245,6 +264,7 @@ impl<'a> Lower<'a> {
         let run = self.opened();
         let rest = self.opened();
         let after = self.opened();
+        self.edge_use(run, held, Access::Chain, receiver.span, None);
         self.seal_with(End::Branch {
             cond: has,
             then: run,
@@ -253,6 +273,7 @@ impl<'a> Lower<'a> {
         let saved = self.cell_frames.clone();
         let mut live = Vec::new();
         self.switch_to(run);
+        self.ownership_scopes.push(held);
         if owns_cell {
             self.cell_frames.push(Vec::new());
             self.register_cell(id, param, *at, None);
@@ -282,6 +303,7 @@ impl<'a> Lower<'a> {
         }
         self.seal_with(End::Goto(after));
         self.cell_frames = self.merge_cell_frames(&live, &saved);
+        self.ownership_scopes.pop();
         self.switch_to(after);
         Ok(())
     }
@@ -297,8 +319,9 @@ impl<'a> Lower<'a> {
         whole: Span,
         base: &Expr,
         field: &str,
+        test: Option<Ty>,
     ) -> Result<(), Untranslated> {
-        let held = self.lowered(base)?;
+        let held = self.lower_query_base(base, test)?;
         let kept = if self.is_place(base) {
             None
         } else {
@@ -369,7 +392,7 @@ impl<'a> Lower<'a> {
         base: &Expr,
         block: &InlineBlock,
     ) -> Result<(), Untranslated> {
-        let held = self.lowered(base)?;
+        let held = self.lowered_as(base, Access::Chain)?;
         let frame = self.open_reason(held, block.body.id, block.body.span);
         let has = self.has_value(held, base.span);
         let run = self.opened();
@@ -458,7 +481,11 @@ impl<'a> Lower<'a> {
                 .declared_at(*at, param)
                 .ok_or(Untranslated(*at))?;
             let held = self.read_minted(kept, PARKED, expr.span);
+            let expr_borrowed = self.mir_meta.is_some() && self.is_expr_borrowed_mut(expr);
+            let prev = self.store_target;
+            self.store_target = Some((id, StoreRole::Bind { inherits: expr_borrowed }));
             self.store_inside(held, id, param, *at);
+            self.store_target = prev;
             if self.resolution.is_cell_owner(id) {
                 cell_params.push((id, param.clone(), *at));
             }
@@ -518,11 +545,23 @@ impl<'a> Lower<'a> {
         op: SearchOp,
         head: &SearchHead,
         (op_span, whole): (Span, Span),
+        test: Option<Ty>,
     ) -> Result<(), Untranslated> {
+        let mut move_walk = None;
+        let test = test.filter(|_| op == SearchOp::Find);
         let held = if self.is_place(base) {
+            if self.mir_meta.is_some() {
+                let source = self.lowered_as(base, Access::Project)?;
+                self.use_with_type(source, Access::Search, base.span, test);
+                move_walk = Some(source);
+            }
             None
         } else {
-            let value = self.lowered(base)?;
+            let value = self.lowered_as(base, Access::Project)?;
+            if self.mir_meta.is_some() {
+                self.use_with_type(value, Access::Search, base.span, test);
+                move_walk = Some(value);
+            }
             let id = self.minted();
             self.lay(Instr::Store {
                 binding: id,
@@ -587,10 +626,10 @@ impl<'a> Lower<'a> {
                     Rule::Range { start, end }
                 }
                 ExprKind::Name(callee)
-                    if self.checked.predicate_at(arg.id).is_some() =>
+                    if self.meta.predicate_at(arg.id).is_some() =>
                 {
                     let takes_ref = self
-                        .checked
+                        .meta
                         .predicate_at(arg.id)
                         .unwrap_or(false);
                     Rule::Predicate {
@@ -670,12 +709,15 @@ impl<'a> Lower<'a> {
             },
             span: elem_span,
         });
-        self.lay(Instr::Store {
-            binding: item,
-            name: item_name.clone(),
-            value: next,
-            span: item_span,
-        });
+        self.lay_store_as(
+            StoreRole::Bind { inherits: false },
+            Instr::Store {
+                binding: item,
+                name: item_name.clone(),
+                value: next,
+                span: item_span,
+            },
+        );
         let one = self.lay_i64("1", base.span);
         let next_pos = self.fresh();
         self.lay(Instr::Set {
@@ -689,7 +731,7 @@ impl<'a> Lower<'a> {
         });
         self.set_reg_ty(
             next_pos,
-            fortis_check::Ty::Int(fortis_check::IntWidth::signed(64)),
+            Ty::Int(IntWidth::signed(64)),
         );
         self.lay(Instr::Store {
             binding: pos_id,
@@ -697,6 +739,9 @@ impl<'a> Lower<'a> {
             value: next_pos,
             span: whole,
         });
+        if !matches!(head, SearchHead::Arg(_)) {
+            self.ownership_scopes.extend(move_walk);
+        }
         match (&rule, head) {
             (Rule::Value(target_reg), _) => {
                 let same = self.fresh();
@@ -792,7 +837,7 @@ impl<'a> Lower<'a> {
                     },
                     span: op_span,
                 });
-                self.set_reg_ty(matched, fortis_check::Ty::Bool);
+                self.set_reg_ty(matched, Ty::Bool);
                 self.seal_with(End::Branch {
                     cond: matched,
                     then: hit,
@@ -810,6 +855,13 @@ impl<'a> Lower<'a> {
                     cond,
                 },
             ) => {
+                if let Some(meta) = &mut self.mir_meta {
+                    for (name, span) in pattern.bindings() {
+                        if let Some(id) = self.resolution.declared_at(span, &name) {
+                            meta.looking.insert(id);
+                        }
+                    }
+                }
                 if matches!(pattern, Pattern::Bind { .. }) {
                     self.walks.push(walk.clone());
                     let got = self.lowered(cond)?;
@@ -845,6 +897,9 @@ impl<'a> Lower<'a> {
             (Rule::Pattern | Rule::Cond, _) => {
                 return Err(Untranslated(whole));
             }
+        }
+        if !matches!(head, SearchHead::Arg(_)) && move_walk.is_some() {
+            self.ownership_scopes.pop();
         }
         self.switch_to(miss);
         self.seal_with(End::Goto(again));
@@ -936,9 +991,13 @@ impl<'a> Lower<'a> {
         &mut self,
         has: Reg,
         kept: Option<(BindingId, Span)>,
+        move_on_success: Option<(Reg, Span, Ty)>,
     ) -> Result<(), Untranslated> {
         let exit = self.opened();
         let after = self.opened();
+        if let Some((value, span, ty)) = move_on_success {
+            self.edge_use(after, value, Access::Take, span, Some(ty));
+        }
         self.seal_with(End::Branch {
             cond: has,
             then: after,

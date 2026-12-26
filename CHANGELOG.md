@@ -1,5 +1,30 @@
 # Changelog
 
+## 2026/12/26 — 0.1.20
+
+- refactor: reverse the dependency to `fortis-check -> fortis-graph`,
+  keeping 12 workspace crates. Move shared MIR data (`ty.rs`,
+  `decimal.rs`, `primitives.rs`, `contracts.rs`, `sites.rs`,
+  `lower/meta.rs`, and `lower/nodes.rs`) into `fortis-graph`, retain
+  `fortis-check` re-exports, and sync `formal/TRACKED.txt`.
+- refactor: share verified typed MIR through `ProgramMir` in
+  `fortis-check/src/mir.rs`, `lower_body_for_analysis`, `MirMeta`,
+  and `verify_graph_analysis`. Lower functions, constructors, methods,
+  field defaults, closures, `requires` conditions, and `.when` bodies
+  once per check for reuse by the analyses.
+- refactor: move `write_analysis.rs` and `moves.rs` from raw AST onto
+  verified typed MIR. `MirWalker` computes a monotonic CFG fixpoint.
+  Move analysis follows reachable edges, tracks partial field moves and
+  restores and liveness-based borrows, checks rollbacks in reverse order,
+  and reports diagnostics after convergence. Remove about 3,800 lines
+  of legacy AST walker code and preserve all 1,918 baseline results
+  in `spec/baseline.txt`.
+- fix: exclude locally shadowed calls in `Resolution::checks_entry`
+  and guard `run_armed` against recursive erroneous
+  `~{ ... .or_return() ... }` blocks. Normalize numeric index steps
+  (`0_0 == 0`, `E5020`), record `meta.scopes` in `edge_use`, and
+  restore bindings after field-default analysis.
+
 ## 2026/12/26 — 0.1.19
 
 - feat: `fortis-tree` / `fortis-parser` / `fortis`: assign dense

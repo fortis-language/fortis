@@ -709,7 +709,7 @@ main() {
 }
 
 #[test]
-fn a_rollback_that_reads_the_name_stops_a_part_move() {
+fn a_rollback_that_reads_a_moved_field_on_absence_is_refused() {
     refused(
         r#"struct Pair {
     a as string;
@@ -718,16 +718,16 @@ fn a_rollback_that_reads_the_name_stops_a_part_move() {
 take(s as string) {
     print("{s}");
 }
-work(p as Pair) as ~string {
+work(p as Pair, answer as ~string) as ~string {
     ~{
-        print("{p.b}");
+        print("{p.a}");
     }
     take(p.a);
-    return "done";
+    return answer;
 }
 main() {
     p as Pair = Pair { a = "x", b = "y" };
-    print("{work(p).or("no")}");
+    print("{work(p, "done").or("no")}");
 }"#,
         "E5022",
     );

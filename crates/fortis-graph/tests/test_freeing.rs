@@ -1,9 +1,11 @@
+use std::collections::BTreeSet;
+
 use fortis_diagnostics::{Sink, SourceFile};
 use fortis_lexer::Lexer;
 use fortis_tree::BindingId;
 
 use fortis_graph::{
-    BlockId, Graph, Instr, Op, Where, freeing, reachable,
+    BlockId, Freed, Graph, Instr, Op, Where, freeing, reachable, views_of,
 };
 
 /// Empty view set used by tests that introduce no non-owning views.
@@ -30,7 +32,7 @@ fn graph_and_first_param(src: &str) -> (Graph, Option<BindingId>) {
         .params
         .first()
         .and_then(|p| resolution.declared_at(p.name_span, &p.name));
-    let graph = fortis_graph::lower(f, &checked)
+    let graph = fortis_graph::lower(f, checked.lower_meta())
         .expect("перевод этой программы есть");
     (graph, param)
 }
@@ -440,4 +442,53 @@ fn a_nested_then_placeholder_does_not_hide_owner_skip_edge() {
         }),
         "{freed:?}"
     );
+}
+
+#[test]
+fn a_field_ref_keeps_its_owner_alive_through_the_call() {
+    for (setup, base, names) in [
+        ("", "s", &["ra"][..]),
+        ("r as MutRef<S> = s.mut_ref();", "r", &["r", "ra"]),
+    ] {
+        let source = format!(
+            "main(s as S) {{
+                 {setup}
+                 ra as MutRef<List<int>> = {base}.a.mut_ref();
+                 use_ref(ra);
+             }}"
+        );
+        let file = SourceFile::new(0, "freeing", &source);
+        let mut sink = Sink::new();
+        let tokens = Lexer::new(&file, &mut sink).tokenize();
+        let program = fortis_parser::parse(tokens, &mut sink);
+        assert!(!sink.has_errors(), "{:?}", sink.diagnostics());
+        let checked = fortis_check::check_artifact(&program, &mut Sink::new());
+        let resolution = &checked.resolution;
+        let graph = fortis_graph::lower(&program.functions[0], checked.lower_meta())
+            .unwrap();
+        let binding = |name| {
+            resolution.bindings.iter()
+                .find(|b| b.name == name).unwrap().id
+        };
+        let owner = binding("s");
+        let looking = BTreeSet::new();
+        let given = BTreeSet::new();
+        assert_eq!(
+            views_of(&graph, owner, &looking, &given),
+            names.iter().map(|name| binding(*name)).collect(),
+        );
+        let out = freeing(
+            &graph, &reachable(&graph), owner, &looking, &given,
+        );
+        let instrs = &graph.blocks[0].instrs;
+        assert!(matches!(
+            instrs.last(),
+            Some(Instr::Set { op: Op::Call { callee, .. }, .. })
+                if callee == "use_ref"
+        ));
+        assert_eq!(out, [Freed {
+            binding: owner,
+            at: Where::After(BlockId(0), instrs.len() - 1),
+        }]);
+    }
 }

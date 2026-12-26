@@ -147,7 +147,7 @@ fn places_stay_in_their_block_and_regions_agree_with_the_graph() {
         for r in fortis::routines(&program) {
             let function = r.kind == "function";
             let Ok(graph) = fortis_graph::lower_body(
-                r.kind, &r.name, r.body, &prepared.checked,
+                r.kind, &r.name, r.body, prepared.checked.lower_meta(),
             ) else {
                 refused += usize::from(function);
                 continue;

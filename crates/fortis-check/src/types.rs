@@ -779,12 +779,6 @@ pub fn generic_signatures(
         .collect()
 }
 
-/// Substitutes inferred type arguments for type parameters outside the checker,
-/// reusing the checker's own substitution routine.
-pub fn substituted(ty: &Ty, bound: &HashMap<String, Ty>) -> Ty {
-    Checker::substitute(ty, bound)
-}
-
 /// Collects signatures of all functions whose parameter and return types resolved.
 pub(crate) fn declared(
     program: &Program,

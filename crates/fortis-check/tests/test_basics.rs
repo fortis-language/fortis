@@ -88,6 +88,19 @@ fn a_later_argument_cannot_replace_the_borrowed_receiver() {
 }
 
 #[test]
+fn equivalent_integer_indices_alias_during_traversal() {
+    for index in ["0_0", "00"] {
+        let notes = diagnostics(&format!(
+            "main() {{
+                rows as mut List<List<int>> = [[1, 2], [3]];
+                for n in rows[{index}] {{ rows[0] = [99]; }}
+            }}"
+        ));
+        assert!(notes.iter().any(|d| d.code == codes::E5020), "{notes:?}");
+    }
+}
+
+#[test]
 fn hello_passes() {
     ok("main() { print(\"Привет\"); }");
 }

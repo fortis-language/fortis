@@ -8,7 +8,18 @@ use std::collections::HashMap;
 
 use fortis_trap::Reason;
 
-use crate::{Builtin, IntWidth, Ty};
+use crate::{IntWidth, Ty};
+
+/// Signature of a built-in operation, one expected type per argument slot.
+///
+/// An argument count alone would not check types, letting `bytes("three")`
+/// pass checking and fail at runtime where execution expects a narrower
+/// type than checking proved.
+///
+/// `None` accepts any type. For printing, any Fortis value is accepted
+/// except optionals, which printing rejects with its own rule. For range
+/// bounds, types depend on the sibling bound rather than the slot index.
+pub type Builtin = Vec<Option<Ty>>;
 
 /// How a primitive uses an argument.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

@@ -93,7 +93,9 @@ impl Resolution {
     /// Returns whether the call at `call` must check entry
     /// preconditions at runtime.
     pub fn checks_entry(&self, function: &str, call: Span) -> bool {
-        self.guarded(function) && !self.settled.contains(&call)
+        self.guarded(function)
+            && !self.settled.contains(&call)
+            && self.local_call(function, call).is_none()
     }
     /// Marks a call site whose precondition is statically proven.
     pub fn mark_settled(&mut self, at: Span) {

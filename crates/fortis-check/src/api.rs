@@ -7,22 +7,11 @@ use super::*;
 /// the checker knows names and signatures while execution knows behavior.
 /// Keeping them separate preserves the boundary between compiler layers.
 pub fn builtins() -> HashMap<&'static str, Builtin> {
-    primitives::with_std(HashMap::from([
+    with_std(HashMap::from([
         ("print", vec![None]),
         ("bytes", vec![Some(Ty::Int(IntWidth::signed(64)))]),
     ]))
 }
-
-/// Signature of a built-in operation, one expected type per argument slot.
-///
-/// An argument count alone would not check types, letting `bytes("three")`
-/// pass checking and fail at runtime where execution expects a narrower
-/// type than checking proved.
-///
-/// `None` accepts any type. For printing, any Fortis value is accepted
-/// except optionals, which printing rejects with its own rule. For range
-/// bounds, types depend on the sibling bound rather than the slot index.
-pub type Builtin = Vec<Option<Ty>>;
 
 /// Checks a parsed program and returns its name resolution.
 pub fn check(program: &Program, sink: &mut Sink) -> Resolution {
@@ -393,26 +382,32 @@ printing by these names",
     if !sink.has_errors() {
         lost::check(program, typed, &resolution, sink);
     }
+    let cost = cost::Cost::with_refs(program, typed, &resolution);
+    let mir = mir::ProgramMir::build(
+        program,
+        &resolution,
+        typed,
+        notes,
+        &declared,
+        &enums,
+        &types,
+        sink.has_errors(),
+    );
     if !sink.has_errors() {
         moves::check_given(
-            program,
-            typed,
+            &mir,
             &resolution,
-            &notes.variant_fields,
-            &notes.resets,
             &types,
             &payloads,
             sink,
         );
     }
-    let cost = cost::Cost::with_refs(program, typed, &resolution);
     let writes = write_analysis::WriteAnalysis::analyze(
         program,
         &cost,
         &resolution,
-        &notes.resets,
+        mir,
         &declared,
-        &enums,
         &types,
         &notes.subst,
     );
@@ -439,7 +434,6 @@ printing by these names",
         &writes,
         &resolution,
         &declared,
-        &enums,
         &types,
         sink,
     );

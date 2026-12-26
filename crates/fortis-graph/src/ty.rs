@@ -1,5 +1,7 @@
 //! Language types and integer widths.
 
+use std::collections::HashMap;
+
 use fortis_tree::{TypeExpr, TypeExprKind};
 
 /// Integer width: bit count and signedness.
@@ -142,7 +144,7 @@ pub struct FnType {
 }
 
 impl FnType {
-    pub(crate) fn new(
+    pub fn new(
         params: Vec<Ty>,
         result: Option<Box<Ty>>,
         spec: crate::contracts::ContractSpec,
@@ -154,25 +156,25 @@ impl FnType {
         self.spec.has(word)
     }
 
-    pub(crate) fn permits(&self, effect: &str) -> bool {
+    pub fn permits(&self, effect: &str) -> bool {
         self.spec.permits(effect)
     }
 
-    pub(crate) fn accepts(&self, actual: &Self) -> bool {
+    pub fn accepts(&self, actual: &Self) -> bool {
         self.params == actual.params
             && self.result == actual.result
             && self.spec.accepts(&actual.spec)
     }
 
     /// Written trace upper bound (`None` if no effect list was written).
-    pub(crate) fn trace(
+    pub fn trace(
         &self,
     ) -> Option<&crate::contracts::EffectSet> {
         self.spec.trace.as_ref()
     }
 
     /// Unsubstituted `(E)` effect parameters at a call edge.
-    pub(crate) fn trace_vars(
+    pub fn trace_vars(
         &self,
     ) -> impl Iterator<Item = crate::EffectParamId> + '_ {
         self.spec
@@ -206,15 +208,15 @@ impl FnType {
     }
 
     /// Upper bound of effects values of this type may perform.
-    pub(crate) fn boundary(&self) -> crate::contracts::EffectSet {
+    pub fn boundary(&self) -> crate::contracts::EffectSet {
         self.spec.boundary()
     }
 
-    pub(crate) fn forbids(&self, effect: &str) -> bool {
+    pub fn forbids(&self, effect: &str) -> bool {
         self.spec.forbids(effect)
     }
 
-    pub(crate) fn common_type(&self, other: &Self) -> Option<Self> {
+    pub fn common_type(&self, other: &Self) -> Option<Self> {
         if self.params != other.params || self.result != other.result {
             return None;
         }
@@ -338,7 +340,7 @@ impl Ty {
     /// Used as the specialization key so functions with different effect traces
     /// share one body. `no_capture` is preserved because it determines whether a
     /// closure carries an environment.
-    pub(crate) fn machine(&self) -> Ty {
+    pub fn machine(&self) -> Ty {
         match self {
             Ty::Fn(sig) => {
                 let words = std::iter::once("no_capture")
@@ -466,7 +468,7 @@ impl Ty {
     }
 
     /// Full type key for specialization deduplication; nested function types retain trace bounds and `(E)` parameters.
-    pub(crate) fn key(&self) -> String {
+    pub fn key(&self) -> String {
         match self {
             Ty::Optional(t) => format!("~({})", t.key()),
             Ty::Data(name, args) if args.is_empty() => name.clone(),
@@ -516,6 +518,63 @@ impl Ty {
             Ty::Float(_) | Ty::Decimal => true,
             _ => false,
         }
+    }
+}
+
+/// Substitutes inferred type bindings into a resolved type.
+pub fn substituted(ty: &Ty, bound: &HashMap<String, Ty>) -> Ty {
+    substituted_with_effects(ty, bound, &crate::contracts::EffectSubst::new())
+}
+
+/// Substitutes both type bindings and call-edge effect symbols into `ty`.
+pub fn substituted_with_effects(
+    ty: &Ty,
+    bound: &HashMap<String, Ty>,
+    effects: &crate::contracts::EffectSubst,
+) -> Ty {
+    match ty {
+        Ty::Var(name) => {
+            bound.get(name).cloned().unwrap_or_else(|| ty.clone())
+        }
+        Ty::List(t) => Ty::List(Box::new(substituted_with_effects(
+            t, bound, effects,
+        ))),
+        Ty::Optional(t) => Ty::Optional(Box::new(substituted_with_effects(
+            t, bound, effects,
+        ))),
+        Ty::Span(t) => Ty::Span(Box::new(substituted_with_effects(
+            t, bound, effects,
+        ))),
+        Ty::MutSpan(t) => Ty::MutSpan(Box::new(substituted_with_effects(
+            t, bound, effects,
+        ))),
+        Ty::Ref(t) => Ty::Ref(Box::new(substituted_with_effects(
+            t, bound, effects,
+        ))),
+        Ty::MutRef(t) => Ty::MutRef(Box::new(substituted_with_effects(
+            t, bound, effects,
+        ))),
+        Ty::Ptr(t) => Ty::Ptr(Box::new(substituted_with_effects(
+            t, bound, effects,
+        ))),
+        Ty::MutPtr(t) => Ty::MutPtr(Box::new(substituted_with_effects(
+            t, bound, effects,
+        ))),
+        Ty::Map(k, v) => Ty::Map(
+            Box::new(substituted_with_effects(k, bound, effects)),
+            Box::new(substituted_with_effects(v, bound, effects)),
+        ),
+        Ty::Data(name, args) => Ty::Data(
+            name.clone(),
+            args.iter()
+                .map(|arg| substituted_with_effects(arg, bound, effects))
+                .collect(),
+        ),
+        Ty::Fn(sig) => Ty::Fn(sig.substitute(
+            |ty| substituted_with_effects(ty, bound, effects),
+            effects,
+        )),
+        other => other.clone(),
     }
 }
 
