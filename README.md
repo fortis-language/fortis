@@ -1,3 +1,11 @@
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="assets/fortis-logo-dark.svg">
+    <source media="(prefers-color-scheme: light)" srcset="assets/fortis-logo-light.svg">
+    <img alt="Fortis" src="assets/fortis-logo-light.svg" width="320">
+  </picture>
+</p>
+
 # Fortis Programming Language (`0.1.17`)
 
 Fortis is a statically typed, compiled programming language built around three core guarantees:
