@@ -4,6 +4,7 @@
 name = "diff-rust"
 version = "0.1.17"
 edition = "2024"
+license = "MIT OR Apache-2.0"
 
 [dependencies]
 fortis-check = { path = "../../crates/fortis-check" }

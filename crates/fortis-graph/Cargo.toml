@@ -2,6 +2,7 @@
 name = "fortis-graph"
 version.workspace = true
 edition.workspace = true
+license.workspace = true
 
 [dependencies]
 fortis-diagnostics = { workspace = true }
