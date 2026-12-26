@@ -450,6 +450,7 @@ impl Known {
                     }
                 }
             }
+            Instr::Drop { .. } => {}
         }
     }
 }

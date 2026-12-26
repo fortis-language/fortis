@@ -22,18 +22,8 @@ use fortis_lexer::Lexer;
 use fortis_trap::{Cause, Channel, Reason};
 use fortis_tree::{BindingId, ExprKind, Function, Param, Program, Stmt, TypeKind};
 
-mod ir {
-    pub use fortis_graph::{Block, BlockId, End, Graph, Instr, Op, Reg};
-}
-mod liveness {
-    pub use fortis_graph::Reach;
-}
-#[path = "../../../crates/fortis-graph/src/lifetimes.rs"]
-mod lifetimes;
-#[allow(dead_code)]
-#[path = "../../../crates/fortis-graph/src/freeing.rs"]
-mod graph_freeing;
-use graph_freeing::views_of;
+use fortis_graph::owning;
+
 #[cfg(test)]
 use fortis_graph::lower;
 
@@ -43,9 +33,6 @@ mod link;
 #[cfg(not(test))]
 #[path = "../../../crates/fortis/src/source.rs"]
 mod source;
-#[allow(dead_code)]
-#[path = "../../../crates/fortis/src/owning.rs"]
-mod owning;
 
 type Failure = Box<dyn Error + Send + Sync>;
 type LeanCommand<'a> = (&'a Path, &'a [OsString]);
@@ -245,6 +232,11 @@ fn parse_graph(body: &str) -> (Graph, BTreeSet<BindingId>) {
         stepped: Vec::new(),
         minted_from: u32::MAX,
         condition_calls: Default::default(),
+        params: Vec::new(),
+        result: None,
+        reg_types: Vec::new(),
+        binding_types: Default::default(),
+        site_ids: Default::default(),
     };
     (graph, bindings)
 }
@@ -1377,7 +1369,7 @@ fn freeing_views_cases(cases: &mut FrontEndCases) -> Result<(), Failure> {
         let owner = binding("owner");
         let looking = BTreeSet::new();
         let given = BTreeSet::new();
-        let views = views_of(&graph, owner, &looking, &given);
+        let views = fortis_graph::views_of(&graph, owner, &looking, &given);
         assert_eq!(views, BTreeSet::from([binding("first"), binding("second")]));
         let body = graph_wire(&graph, &well_formed(&graph)?, None);
         let query = freeing_views_query(owner, &views, "-", &body);
@@ -1414,7 +1406,7 @@ fn freeing_reg_cases(cases: &mut FrontEndCases) -> Result<(), Failure> {
     let reg_body = reg_graph_wire(&graph, &successors);
     let points = csv(given.iter().map(|(b, i)| format!("{}:{i}", b.0)));
     for owner in owners {
-        let views = views_of(&graph, owner, &looking, &given);
+        let views = fortis_graph::views_of(&graph, owner, &looking, &given);
         let expected = show_freeing(freeing(&graph, &reach, owner, &looking, &given), owner);
         let query = freeing_reg_query(owner, &views, &points, &reg_body);
         cases.cases.push((query, expected, format!("list_basics.ft owner {}", owner.0)));
@@ -1433,7 +1425,7 @@ fn freeing_reg_cases(cases: &mut FrontEndCases) -> Result<(), Failure> {
     let owner = resolution.bindings.iter().find(|b| b.name == "g").unwrap().id;
     let looking = BTreeSet::new();
     let given = BTreeSet::new();
-    let views = views_of(&graph, owner, &looking, &given);
+    let views = fortis_graph::views_of(&graph, owner, &looking, &given);
     let expected = show_freeing(freeing(&graph, &reachable(&graph), owner, &looking, &given), owner);
     let query = freeing_reg_query(owner, &views, "-", &reg_graph_wire(&graph, &successors));
     cases.cases.push((query, expected, interp_src.into()));
@@ -2188,7 +2180,7 @@ impl Verification<'_> {
         let mut reg_body = None;
         let mut partial = false;
         for owner in parameters {
-            let views = views_of(graph, owner, &looking, &given);
+            let views = fortis_graph::views_of(graph, owner, &looking, &given);
             let actual = freeing(graph, &reach, owner, &looking, &given);
             let query = if actual != erased_freeing(&erased, &erased_reach, owner, &views, &given) {
                 if !self.has_lean {
@@ -2222,7 +2214,7 @@ fn binding_touch(instr: &Instr) -> Option<(char, BindingId)> {
             ..
         } => Some(('L', *binding)),
         Instr::Store { binding, .. } => Some(('S', *binding)),
-        Instr::Set { .. } => None,
+        Instr::Set { .. } | Instr::Drop { .. } => None,
     }
 }
 
@@ -2247,6 +2239,7 @@ fn freeing_registers(instr: &Instr) -> (Option<Reg>, Vec<Reg>, Vec<Reg>) {
             (Some(*dest), op.operands(), views)
         }
         Instr::Store { value, .. } => (None, vec![*value], Vec::new()),
+        Instr::Drop { .. } => (None, Vec::new(), Vec::new()),
     }
 }
 
@@ -2371,7 +2364,7 @@ fn erased_freeing(
         binding, name: String::new(), value: reg, span,
     }));
     graph.blocks.push(Block { region: RegionId(0), end: End::Stop, instrs });
-    assert_eq!(&views_of(&graph, owner, views, given), views);
+    assert_eq!(&fortis_graph::views_of(&graph, owner, views, given), views);
     let mut points = freeing(&graph, &reachable(&graph), owner, views, given);
     points.retain(|point| !matches!(point.at, Where::After(block, _) if block == seed));
     if erased.blocks.iter().all(|block| block.instrs.iter().all(|instr| {
@@ -2803,7 +2796,7 @@ fn write_certificate_freeing(
     let given_lean = lean_list(given.iter().map(|(block, at)| format!("({}, {at})", block.0)));
     let (mut certified, mut skipped) = (0, 0);
     for &owner in owners {
-        let views = views_of(graph, owner, looking, given);
+        let views = fortis_graph::views_of(graph, owner, looking, given);
         let points = freeing(graph, &reach, owner, looking, given);
         let erased_points = erased_freeing(&erased, &erased_reach, owner, &views, given);
         let register_aware = points != erased_points;

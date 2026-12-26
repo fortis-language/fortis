@@ -56,6 +56,11 @@ fn an_entity_field_address_geps_through_the_object() {
         stepped: Vec::new(),
         minted_from: 1,
         condition_calls: Default::default(),
+        params: Vec::new(),
+        result: None,
+        reg_types: Vec::new(),
+        binding_types: Default::default(),
+        site_ids: Default::default(),
     };
     let shapes = vec![Shape {
         name: "E".to_string(),

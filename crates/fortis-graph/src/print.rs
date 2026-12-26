@@ -37,6 +37,9 @@ pub fn shown_instr(instr: &Instr) -> String {
         } => {
             format!("{name}#{} <- r{}", binding.0, value.0)
         }
+        Instr::Drop { binding, .. } => {
+            format!("drop #{}", binding.0)
+        }
     }
 }
 
@@ -164,6 +167,14 @@ pub fn shown_op(op: &Op) -> String {
         Op::Present(value) => format!("has r{}", value.0),
         Op::Inside(value) => format!("inside r{}", value.0),
         Op::Assert(value) => format!("assert r{}", value.0),
+        Op::WrapMaybe { value } => format!("wrap r{}", value.0),
+        Op::EmptyMaybe { site } => {
+            if *site == crate::ir::UNPLACED {
+                "empty".to_string()
+            } else {
+                format!("empty@{site}")
+            }
+        }
     }
 }
 
@@ -280,6 +291,7 @@ fn names_of(graph: &Graph) -> BTreeMap<BindingId, String> {
                         format!("{name}#{}", binding.0),
                     );
                 }
+                Instr::Drop { .. } => {}
             }
         }
     }

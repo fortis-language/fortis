@@ -161,7 +161,8 @@ fn read_places(block: &Block) -> Vec<Reg> {
             Instr::Set { op, .. } => match op {
                 Op::Const(_)
                 | Op::Load { .. }
-                | Op::BeforeRun { .. } => {}
+                | Op::BeforeRun { .. }
+                | Op::EmptyMaybe { .. } => {}
                 Op::Arena { cap, site } => {
                     out.push(*cap);
                     out.push(*site);
@@ -169,7 +170,8 @@ fn read_places(block: &Block) -> Vec<Reg> {
                 Op::Unary { value, .. }
                 | Op::Present(value)
                 | Op::Inside(value)
-                | Op::Assert(value) => out.push(*value),
+                | Op::Assert(value)
+                | Op::WrapMaybe { value } => out.push(*value),
                 Op::Binary { left, right, .. } => {
                     out.push(*left);
                     out.push(*right);
@@ -237,6 +239,7 @@ fn read_places(block: &Block) -> Vec<Reg> {
                 }
             },
             Instr::Store { value, .. } => out.push(*value),
+            Instr::Drop { .. } => {}
         }
     }
     match &block.end {

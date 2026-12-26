@@ -51,6 +51,7 @@ fn read_regs(graph: &fortis_graph::Graph) -> HashSet<u32> {
                 fortis_graph::Instr::Store { value, .. } => {
                     read.insert(value.0);
                 }
+                fortis_graph::Instr::Drop { .. } => {}
             }
         }
         match &block.end {
@@ -118,6 +119,7 @@ fn streamed(graph: &fortis_graph::Graph) -> HashSet<u32> {
             let operands = match instr {
                 fortis_graph::Instr::Set { op, .. } => op.operands(),
                 fortis_graph::Instr::Store { value, .. } => vec![*value],
+                fortis_graph::Instr::Drop { .. } => Vec::new(),
             };
             for r in operands {
                 if joins.contains(&r.0) {
@@ -598,6 +600,9 @@ impl<'a, 'c> Writing<'a, 'c> {
                     }
                     None => self.write_name(binding.0, got),
                 }
+            }
+            fortis_graph::Instr::Drop { .. } => {
+                self.site = None;
             }
             fortis_graph::Instr::Set { dest, op, span } => {
                 self.site = Some((span.file, span.start, span.end));
@@ -1541,6 +1546,16 @@ impl<'a, 'c> Writing<'a, 'c> {
                 )?;
                 self.guard(bad, Reason::AssertionFailed)?;
                 Ok(cond.into())
+            }
+            fortis_graph::Op::WrapMaybe { value } => {
+                let got = self.raw(*value)?;
+                let vk = *self.body.places.get(&value.0).ok_or(
+                    self.refuse(format!("slot r{} has unknown kind", value.0)),
+                )?;
+                self.layered(got, vk, kind)
+            }
+            fortis_graph::Op::EmptyMaybe { .. } => {
+                self.constant("empty", kind)
             }
         }
     }

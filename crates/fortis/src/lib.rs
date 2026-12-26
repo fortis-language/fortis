@@ -17,7 +17,7 @@ pub(crate) use bodies::{
 mod codegen;
 mod link;
 pub use codegen::module_text;
-mod owning;
+pub use fortis_graph::owning;
 pub use owning::{
     given_parts, given_reads, looking_names, owning_names,
     owning_params, owning_params_of, ref_bindings,

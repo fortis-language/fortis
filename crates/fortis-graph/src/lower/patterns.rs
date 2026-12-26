@@ -1,0 +1,675 @@
+use super::*;
+
+impl<'a> Lower<'a> {
+    /// Lowers `match subject { pattern => value, ... }`.
+    ///
+    /// Arms are tested in order, each in its own block. Place subjects are re-read per
+    /// check while computed subjects are parked once. The final arm needs no test
+    /// because exhaustiveness was verified by type checking. Pattern bindings receive
+    /// variant fields at the start of each arm.
+    pub(super) fn match_into(
+        &mut self,
+        target: Option<(BindingId, &str, Span)>,
+        m: &MatchExpr,
+    ) -> Result<(), Untranslated> {
+        let subject = &m.scrutinee;
+        let moved = self.moved_cell_source(subject).filter(|src| {
+            self.resolution.is_optional_cell_owner(*src)
+        });
+        if let Some(src) = moved {
+            self.drop_cell_anywhere(src);
+        }
+        let held = if self.is_place(subject) {
+            None
+        } else {
+            let value = self.lowered(subject)?;
+            let id = self.minted();
+            self.lay(Instr::Store {
+                binding: id,
+                name: "match".to_string(),
+                value,
+                span: subject.span,
+            });
+            Some(id)
+        };
+        let saved = self.cell_frames.clone();
+        let mut live = Vec::new();
+        let after = self.opened();
+        for (i, arm) in m.arms.iter().enumerate() {
+            let run = self.opened();
+            let last = i + 1 == m.arms.len();
+            let peel = self.layer_test(&arm.pattern);
+            let wild = matches!(arm.pattern, Pattern::Wildcard)
+                || peel == Some(0);
+            let next = if last || wild {
+                self.seal_with(End::Goto(run));
+                None
+            } else if let Some(peel) = peel {
+                let next = self.opened();
+                if matches!(arm.pattern, Pattern::Absent(_)) {
+                    let here = self.again(subject, held, "match")?;
+                    let has = self.has_value(here, arm.span);
+                    self.seal_with(End::Branch {
+                        cond: has,
+                        then: next,
+                        other: run,
+                    });
+                } else {
+                    for layer in 0..peel {
+                        let here = self.again(subject, held, "match")?;
+                        let deep = self.inside_n(here, layer,
+                        arm.span);
+                        let has = self.has_value(deep, arm.span);
+                        let then = if layer + 1 == peel {
+                            run
+                        } else {
+                            self.opened()
+                        };
+                        self.seal_with(End::Branch {
+                            cond: has,
+                            then,
+                            other: next,
+                        });
+                        if layer + 1 < peel {
+                            self.switch_to(then);
+                        }
+                    }
+                }
+                Some(next)
+            } else {
+                let here = self.again(subject, held, "match")?;
+                let next = self.opened();
+                self.test_pattern(here, &arm.pattern, run, next,
+                arm.span)?;
+                Some(next)
+            };
+            self.switch_to(run);
+            self.cell_frames = saved.clone();
+            self.cell_frames.push(Vec::new());
+            if moved.is_some()
+                && matches!(arm.pattern, Pattern::Wildcard)
+            {
+                let id = self.minted();
+                let here = self.again(subject, held, "match")?;
+                self.lay(Instr::Store {
+                    binding: id,
+                    name: "match".to_string(),
+                    value: here,
+                    span: subject.span,
+                });
+                let decl = self.here();
+                if let Some(frame) = self.cell_frames.last_mut() {
+                    frame.push(CellOwner {
+                        binding: id,
+                        name: "match".to_string(),
+                        span: subject.span,
+                        optional: true,
+                        decl,
+                        alive: None,
+                    });
+                }
+            }
+            let shown = self.resolution.shows_reason(arm.span);
+            if shown {
+                let here = self.again(subject, held, "match")?;
+                let peel = match &arm.pattern {
+                    Pattern::Typed { .. } => {
+                        self.layer_test(&arm.pattern).unwrap_or(0)
+                    }
+                    _ => 0,
+                };
+                let deep = self.inside_n(here, peel, subject.span);
+                self.open_reason(deep, arm.span);
+            }
+            if let Pattern::Typed {
+                name, name_span, ..
+            } = &arm.pattern
+            {
+                let id = self
+                    .resolution
+                    .declared_at(*name_span, name)
+                    .ok_or(Untranslated(*name_span))?;
+                let peel = self.layer_test(&arm.pattern).unwrap_or(0);
+                let here = self.again(subject, held, "match")?;
+                let deep = self.inside_n(here, peel, subject.span);
+                self.lay(Instr::Store {
+                    binding: id,
+                    name: name.clone(),
+                    value: deep,
+                    span: *name_span,
+                });
+                self.register_cell(id, name, *name_span, None);
+            }
+            if !matches!(arm.pattern, Pattern::Typed { .. })
+                && !arm.pattern.bindings().is_empty()
+            {
+                let here = self.again(subject, held, "match")?;
+                self.bind_pattern(here, &arm.pattern)?;
+            }
+            match (target, &arm.value.kind) {
+                (Some((id, name, span)), _) => {
+                    self.lower_into(id, name, span, &arm.value)?
+                }
+                (None, ExprKind::Block(b)) => self.block_into(None,
+                b)?,
+                (None, _) => {
+                    self.lowered(&arm.value)?;
+                }
+            }
+            if !self.is_closed() {
+                let depth = self.cell_frames.len() - 1;
+                self.close_cells(depth);
+            }
+            self.cell_frames.pop();
+            if !self.is_closed() {
+                live.push((self.here(), self.cell_frames.clone()));
+            }
+            if shown {
+                self.reasons.pop();
+            }
+            self.seal_with(End::Goto(after));
+            match next {
+                Some(next) => self.switch_to(next),
+                None => break,
+            }
+        }
+        self.cell_frames = self.merge_cell_frames(&live, &saved);
+        self.switch_to(after);
+        Ok(())
+    }
+
+    /// Opens a reason frame when `frame` references `{~}`, parking the empty value in
+    /// a non-owning synthetic binding whose span encodes the reason type. Returns
+    /// whether a frame was opened.
+    pub(super) fn open_reason(&mut self, held: Reg, frame: Span) -> bool {
+        if !self.resolution.shows_reason(frame) {
+            return false;
+        }
+        let id = self.minted();
+        self.lay(Instr::Store {
+            binding: id,
+            name: PARKED.to_string(),
+            value: held,
+            span: Span::new(frame.file, frame.start, frame.start),
+        });
+        self.reasons.push(id);
+        true
+    }
+
+    /// Lowers `x.or_stop(message)` with a dynamically built message.
+    ///
+    /// If present, stores the value without building the message. If empty, opens a
+    /// reason frame so `{~}` can read the emptiness, builds the message, and traps.
+    pub(super) fn stop_into(
+        &mut self,
+        (binding, name, span): (BindingId, &str, Span),
+        whole: &Expr,
+        base: &Expr,
+        args: &[Expr],
+    ) -> Result<(), Untranslated> {
+        let [message] = args else {
+            return Err(Untranslated(whole.span));
+        };
+        let held = self.lowered(base)?;
+        let parked = self.minted();
+        self.lay(Instr::Store {
+            binding: parked,
+            name: PARKED.to_string(),
+            value: held,
+            span: base.span,
+        });
+        let frame = self.open_reason(held, message.span);
+        let got = self.store_inside(held, binding, name, span);
+        self.stepped(binding, got, Layer::Produced, whole.span);
+        let has = self.has_value(held, base.span);
+        let stop = self.opened();
+        let after = self.opened();
+        self.seal_with(End::Branch {
+            cond: has,
+            then: after,
+            other: stop,
+        });
+        self.switch_to(stop);
+        let said = self.lowered(message)?;
+        let again = self.read_minted(parked, PARKED, base.span);
+        let stopped = self.fresh();
+        self.lay(Instr::Set {
+            dest: stopped,
+            op: Op::MethodCall {
+                base: again,
+                name: "or_stop".to_string(),
+                args: vec![said],
+            },
+            span: whole.span,
+        });
+        self.lay(Instr::Store {
+            binding,
+            name: name.to_string(),
+            value: stopped,
+            span,
+        });
+        if frame {
+            self.reasons.pop();
+        }
+        self.seal_with(End::Goto(after));
+        self.switch_to(after);
+        Ok(())
+    }
+
+    /// Lowers a call to a function with `requires` preconditions.
+    ///
+    /// Arguments are evaluated in order into temporary bindings and checked against
+    /// the preconditions. If any condition fails, the target receives emptiness
+    /// carrying the call-site reason and the callee is not invoked.
+    pub(super) fn guarded_into(
+        &mut self,
+        (binding, name, span): (BindingId, &str, Span),
+        at: Span,
+        callee: &str,
+        args: &[Expr],
+    ) -> Result<(), Untranslated> {
+        let entry = self
+            .resolution
+            .entry(callee)
+            .ok_or(Untranslated(at))?
+            .clone();
+        let mut held = Vec::new();
+        for a in args {
+            held.push(self.lowered(a)?);
+        }
+        let mut places = Vec::new();
+        let mut map = HashMap::new();
+        let given = entry.params.iter().zip(held.iter().zip(args));
+        for ((param, param_span), (value, arg)) in given {
+            let id = self.minted();
+            let quiet = Span::new(arg.span.file, arg.span.start,
+            arg.span.start);
+            self.lay(Instr::Store {
+                binding: id,
+                name: param.clone(),
+                value: *value,
+                span: quiet,
+            });
+            let declared = self
+                .resolution
+                .declared_at(*param_span, param)
+                .ok_or(Untranslated(*param_span))?;
+            map.insert(declared, id);
+            places.push((id, param.clone(), quiet));
+        }
+        let fail = self.opened();
+        let after = self.opened();
+        let outer = std::mem::replace(&mut self.params_at_call, map);
+        self.in_condition.push(at);
+        for c in &entry.conditions {
+            let ok = self.lowered(c);
+            let ok = match ok {
+                Ok(r) => r,
+                Err(e) => {
+                    self.in_condition.pop();
+                    self.params_at_call = outer;
+                    return Err(e);
+                }
+            };
+            let next = self.opened();
+            self.seal_with(End::Branch {
+                cond: ok,
+                then: next,
+                other: fail,
+            });
+            self.switch_to(next);
+        }
+        self.in_condition.pop();
+        self.params_at_call = outer;
+        let mut passed = Vec::new();
+        for (id, param, quiet) in &places {
+            passed.push(self.read_minted(*id, param, *quiet));
+        }
+        let answer = self.fresh();
+        self.lay(Instr::Set {
+            dest: answer,
+            op: Op::Call {
+                callee: callee.to_string(),
+                args: passed,
+            },
+            span: at,
+        });
+        self.lay(Instr::Store {
+            binding,
+            name: name.to_string(),
+            value: answer,
+            span,
+        });
+        self.seal_with(End::Goto(after));
+        self.switch_to(fail);
+        let empty = self.fresh();
+        self.lay_empty(empty, at, Some(binding), None);
+        self.lay(Instr::Store {
+            binding,
+            name: name.to_string(),
+            value: empty,
+            span,
+        });
+        self.seal_with(End::Goto(after));
+        self.switch_to(after);
+        Ok(())
+    }
+
+    /// Returns how many outer `~` layers a layered pattern peels (`~` or `v as T`).
+    ///
+    /// The type checker records the layer delta; returns `None` for non-layered
+    /// patterns.
+    pub(super) fn layer_test(&self, pattern: &Pattern) -> Option<usize> {
+        match pattern {
+            Pattern::Absent(_) => Some(1),
+            Pattern::Typed { ty, .. } =>
+            self.resolution.peel_at(ty.span),
+            _ => None,
+        }
+    }
+
+    /// Unwraps `n` nested `~` layers by emitting `n` `Op::Inside` instructions.
+    pub(super) fn inside_n(&mut self, from: Reg, n: usize, at: Span) -> Reg {
+        let mut here = from;
+        for _ in 0..n {
+            let inside = self.fresh();
+            self.lay(Instr::Set {
+                dest: inside,
+                op: Op::Inside(here),
+                span: at,
+            });
+            here = inside;
+        }
+        here
+    }
+
+    /// Tests whether a value matches a pattern in a `match` arm or search rule.
+    pub(super) fn test_pattern(
+        &mut self,
+        subject: Reg,
+        pattern: &Pattern,
+        hit: BlockId,
+        miss: BlockId,
+        at: Span,
+    ) -> Result<(), Untranslated> {
+        match pattern {
+            Pattern::Wildcard | Pattern::Bind { .. } => {
+                self.seal_with(End::Goto(hit));
+                Ok(())
+            }
+            Pattern::Range { start, end, span } => {
+                let end = end.as_deref();
+                let kept = (forks(start, self.resolution)
+                    || end.is_some_and(|e| forks(e, self.resolution)))
+                    .then(|| {
+                        let id = self.minted();
+                        self.lay(Instr::Store {
+                            binding: id,
+                            name: PARKED.to_string(),
+                            value: subject,
+                            span: start.span,
+                        });
+                        id
+                    });
+                let (s, e) = if let Some(end) = end {
+                    let bounds = self.operands(&[start, end])?;
+                    (bounds[0], Some(bounds[1]))
+                } else {
+                    (self.lowered(start)?, None)
+                };
+                let subject = match kept {
+                    Some(id) => self.read_minted(id, PARKED,
+                    start.span),
+                    None => subject,
+                };
+                let ge = self.fresh();
+                self.lay(Instr::Set {
+                    dest: ge,
+                    op: Op::Binary {
+                        op: BinOp::Ge,
+                        left: subject,
+                        right: s,
+                    },
+                    span: *span,
+                });
+                let cond = if let Some(e) = e {
+                    let upper = self.opened();
+                    self.seal_with(End::Branch {
+                        cond: ge,
+                        then: upper,
+                        other: miss,
+                    });
+                    self.switch_to(upper);
+                    let lt = self.fresh();
+                    self.lay(Instr::Set {
+                        dest: lt,
+                        op: Op::Binary {
+                            op: BinOp::Lt,
+                            left: subject,
+                            right: e,
+                        },
+                        span: *span,
+                    });
+                    lt
+                } else {
+                    ge
+                };
+                self.seal_with(End::Branch {
+                    cond,
+                    then: hit,
+                    other: miss,
+                });
+                Ok(())
+            }
+            Pattern::Record { fields, .. } => {
+                let checks: Vec<_> = fields
+                    .iter()
+                    .filter(|f| !deep_irrefutable(&f.pattern))
+                    .collect();
+                if checks.is_empty() {
+                    self.seal_with(End::Goto(hit));
+                    return Ok(());
+                }
+                for (i, f) in checks.iter().enumerate() {
+                    let part = self.fresh();
+                    self.lay(Instr::Set {
+                        dest: part,
+                        op: Op::Field {
+                            base: subject,
+                            name: f.name.clone(),
+                        },
+                        span: f.name_span,
+                    });
+                    let last = i + 1 == checks.len();
+                    let next_hit = if last { hit } else {
+                    self.opened() };
+                    self.test_pattern(
+                        part,
+                        &f.pattern,
+                        next_hit,
+                        miss,
+                        f.name_span,
+                    )?;
+                    if !last {
+                        self.switch_to(next_hit);
+                    }
+                }
+                Ok(())
+            }
+            Pattern::VariantWith {
+                base,
+                variant,
+                variant_span,
+                args,
+            } => {
+                let variant_name = self.variant_name(base, variant)?;
+                let is_var = self.fresh();
+                self.lay(Instr::Set {
+                    dest: is_var,
+                    op: Op::Is {
+                        value: subject,
+                        variant: variant_name,
+                    },
+                    span: at,
+                });
+                let checks: Vec<(usize, &Pattern)> = args
+                    .iter()
+                    .enumerate()
+                    .filter(|(_, a)| !deep_irrefutable(a))
+                    .collect();
+                if checks.is_empty() {
+                    self.seal_with(End::Branch {
+                        cond: is_var,
+                        then: hit,
+                        other: miss,
+                    });
+                    return Ok(());
+                }
+                let field_names = self
+                    .resolution
+                    .variant_fields(*variant_span)
+                    .ok_or(Untranslated(*variant_span))?
+                    .to_vec();
+                let payload_blk = self.opened();
+                self.seal_with(End::Branch {
+                    cond: is_var,
+                    then: payload_blk,
+                    other: miss,
+                });
+                self.switch_to(payload_blk);
+                for (k, (idx, arg)) in checks.iter().enumerate() {
+                    let fname = field_names
+                        .get(*idx)
+                        .ok_or(Untranslated(*variant_span))?;
+                    let part = self.fresh();
+                    let fspan =
+                    pattern_span(arg).unwrap_or(*variant_span);
+                    self.lay(Instr::Set {
+                        dest: part,
+                        op: Op::Field {
+                            base: subject,
+                            name: format!("{variant}.{fname}"),
+                        },
+                        span: fspan,
+                    });
+                    let last = k + 1 == checks.len();
+                    let next_hit = if last { hit } else {
+                    self.opened() };
+                    self.test_pattern(part, arg, next_hit, miss,
+                    fspan)?;
+                    if !last {
+                        self.switch_to(next_hit);
+                    }
+                }
+                Ok(())
+            }
+            Pattern::Literal(v) => {
+                let op = match &v.kind {
+                    ExprKind::Member { base, name, .. }
+                        if self.resolution.use_at(base.span).is_none()
+                        =>
+                    {
+                        Op::Is {
+                            value: subject,
+                            variant: self.variant_name(base, name)?,
+                        }
+                    }
+                    _ => Op::Binary {
+                        op: BinOp::Eq,
+                        left: subject,
+                        right: self.lowered(v)?,
+                    },
+                };
+                let cond = self.fresh();
+                self.lay(Instr::Set {
+                    dest: cond,
+                    op,
+                    span: at,
+                });
+                self.seal_with(End::Branch {
+                    cond,
+                    then: hit,
+                    other: miss,
+                });
+                Ok(())
+            }
+            Pattern::Absent(_) | Pattern::Typed { .. } => {
+                Err(Untranslated(at))
+            }
+        }
+    }
+
+    pub(super) fn bind_pattern(
+        &mut self,
+        subject: Reg,
+        pattern: &Pattern,
+    ) -> Result<(), Untranslated> {
+        match pattern {
+            Pattern::Bind { name, span } => {
+                let id = self
+                    .resolution
+                    .declared_at(*span, name)
+                    .ok_or(Untranslated(*span))?;
+                self.lay(Instr::Store {
+                    binding: id,
+                    name: name.clone(),
+                    value: subject,
+                    span: *span,
+                });
+                Ok(())
+            }
+            Pattern::Record { fields, .. } => {
+                for f in fields {
+                    if f.pattern.bindings().is_empty() {
+                        continue;
+                    }
+                    let part = self.fresh();
+                    let fspan = pattern_span(&f.pattern)
+                        .unwrap_or(f.name_span);
+                    self.lay(Instr::Set {
+                        dest: part,
+                        op: Op::Field {
+                            base: subject,
+                            name: f.name.clone(),
+                        },
+                        span: fspan,
+                    });
+                    self.bind_pattern(part, &f.pattern)?;
+                }
+                Ok(())
+            }
+            Pattern::VariantWith {
+                variant,
+                variant_span,
+                args,
+                ..
+            } => {
+                let field_names = self
+                    .resolution
+                    .variant_fields(*variant_span)
+                    .ok_or(Untranslated(*variant_span))?
+                    .to_vec();
+                for (arg, fname) in
+                args.iter().zip(field_names.iter()) {
+                    if arg.bindings().is_empty() {
+                        continue;
+                    }
+                    let part = self.fresh();
+                    let fspan =
+                        pattern_span(arg).unwrap_or(*variant_span);
+                    self.lay(Instr::Set {
+                        dest: part,
+                        op: Op::Field {
+                            base: subject,
+                            name: format!("{variant}.{fname}"),
+                        },
+                        span: fspan,
+                    });
+                    self.bind_pattern(part, arg)?;
+                }
+                Ok(())
+            }
+            _ => Ok(()),
+        }
+    }
+}

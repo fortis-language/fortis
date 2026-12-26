@@ -1,55 +1,15 @@
 //! Execution reuses the size model and types from type checking so there
 //! is only a single source of truth.
-use std::cell::RefCell;
-
 use fortis_check::{Layout, Size, Ty};
-use fortis_diagnostics::Span;
-use fortis_tree::Program;
 
 use crate::{Fault, Outcome, Value};
 
-struct Metadata {
-    layout: Layout,
-}
-
-thread_local! {
-    static CURRENT: RefCell<Option<Metadata>> =
-        const { RefCell::new(None) };
-}
-
-pub(crate) struct Guard(Option<Metadata>);
-
-impl Drop for Guard {
-    fn drop(&mut self) {
-        CURRENT.with(|current| {
-            *current.borrow_mut() = self.0.take();
-        });
-    }
-}
-
-pub(crate) fn enter(program: &Program) -> Guard {
-    let metadata = Metadata {
-        layout: Layout::new(program),
-    };
-    Guard(
-        CURRENT.with(|current| current.borrow_mut().replace(metadata)),
-    )
-}
-
-pub(crate) fn element_type(span: Span) -> Outcome<Ty> {
-    match crate::checked_types::of(span) {
-        Some(Ty::Span(item) | Ty::MutSpan(item)) => Ok(*item),
-        _ => Err(Fault::ArenaSizeUnknown.into()),
-    }
-}
-
-pub(crate) fn cost(ty: &Ty, value: &Value) -> Outcome<i128> {
-    CURRENT.with(|current| {
-        let current = current.borrow();
-        let current =
-            current.as_ref().ok_or(Fault::ArenaSizeUnknown)?;
-        Ok(measure(&current.layout, ty, value)?.max(1))
-    })
+pub(crate) fn cost_with_layout(
+    layout: &Layout,
+    ty: &Ty,
+    value: &Value,
+) -> Outcome<i128> {
+    Ok(measure(layout, ty, value)?.max(1))
 }
 
 fn add(left: i128, right: i128) -> Outcome<i128> {

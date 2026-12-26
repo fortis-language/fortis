@@ -160,6 +160,7 @@ pub fn views_of(
                             && !given.contains(&here)
                             && carrying.insert(*value)
                     }
+                    Instr::Drop { .. } => false,
                 };
                 added |= carried;
                 let Instr::Store {
@@ -510,6 +511,7 @@ fn used_until(block: &Block, at: usize, end: usize) -> usize {
                 op.operands().iter().any(|r| seen.contains(r))
             }
             Instr::Store { value, .. } => seen.contains(value),
+            Instr::Drop { .. } => false,
         };
         if !reads {
             continue;
@@ -675,6 +677,154 @@ pub fn freeing_all(
     }
     out.sort();
     out
+}
+
+/// Materializes planned [`Freed`] entries as explicit [`Instr::Drop`] instructions.
+///
+/// Must run *after* [`freeing_all`] so the pre-drop graph seen by liveness,
+/// `freeing_all`, and Lean differential checks stays unchanged.
+///
+/// - [`Where::Entry`] inserts drops at index 0 of block `0`.
+/// - [`Where::After`] inserts drops immediately after `(block, index)`.
+/// - [`Where::OnEdge`] creates one trampoline block per `(from, to)` edge
+///   carrying the edge drops and redirects `from`'s edge(s) through it.
+///
+/// Remaps `graph.site_ids` and `graph.condition_calls` to follow shifted
+/// instruction indices inside each block.
+pub fn materialize_drops(graph: &mut Graph, freed: &[Freed]) {
+    if freed.is_empty() || graph.blocks.is_empty() {
+        return;
+    }
+    let mut binding_spans: std::collections::BTreeMap<BindingId, fortis_diagnostics::Span> =
+        std::collections::BTreeMap::new();
+    for block in &graph.blocks {
+        for instr in &block.instrs {
+            match instr {
+                Instr::Store { binding, span, .. } => {
+                    binding_spans.entry(*binding).or_insert(*span);
+                }
+                Instr::Set { op: Op::Load { binding, .. }, span, .. } => {
+                    binding_spans.entry(*binding).or_insert(*span);
+                }
+                _ => {}
+            }
+        }
+    }
+    let span_of = |b: BindingId| {
+        binding_spans
+            .get(&b)
+            .copied()
+            .unwrap_or_else(|| fortis_diagnostics::Span::new(0, 0, 0))
+    };
+
+    let mut entry_drops: Vec<BindingId> = Vec::new();
+    let mut after_drops: std::collections::BTreeMap<(BlockId, usize), Vec<BindingId>> =
+        std::collections::BTreeMap::new();
+    let mut edge_drops: std::collections::BTreeMap<(BlockId, BlockId), Vec<BindingId>> =
+        std::collections::BTreeMap::new();
+
+    for f in freed {
+        match f.at {
+            Where::Entry => {
+                if !entry_drops.contains(&f.binding) {
+                    entry_drops.push(f.binding);
+                }
+            }
+            Where::After(block, idx) => {
+                let list = after_drops.entry((block, idx)).or_default();
+                if !list.contains(&f.binding) {
+                    list.push(f.binding);
+                }
+            }
+            Where::OnEdge(from, to) => {
+                let list = edge_drops.entry((from, to)).or_default();
+                if !list.contains(&f.binding) {
+                    list.push(f.binding);
+                }
+            }
+        }
+    }
+
+    let mut new_site_ids = std::collections::BTreeMap::new();
+    let mut new_cond_calls = std::collections::HashMap::new();
+
+    for (b_idx, block) in graph.blocks.iter_mut().enumerate() {
+        let block_id = BlockId(b_idx as u32);
+        let has_entry = b_idx == 0 && !entry_drops.is_empty();
+        let has_after = after_drops
+            .range((block_id, 0)..=(block_id, usize::MAX))
+            .next()
+            .is_some();
+        if !has_entry && !has_after {
+            for (&(sb, si), &site) in &graph.site_ids {
+                if sb == b_idx as u32 {
+                    new_site_ids.insert((sb, si), site);
+                }
+            }
+            for (&(cb, ci), calls) in &graph.condition_calls {
+                if cb == b_idx as u32 {
+                    new_cond_calls.insert((cb, ci), calls.clone());
+                }
+            }
+            continue;
+        }
+        let old_instrs = std::mem::take(&mut block.instrs);
+        let mut rebuilt = Vec::with_capacity(old_instrs.len() + entry_drops.len());
+        if has_entry {
+            for &b in &entry_drops {
+                rebuilt.push(Instr::Drop { binding: b, span: span_of(b) });
+            }
+        }
+        for (old_idx, instr) in old_instrs.into_iter().enumerate() {
+            let new_idx = rebuilt.len();
+            if let Some(&site) = graph.site_ids.get(&(b_idx as u32, old_idx)) {
+                new_site_ids.insert((b_idx as u32, new_idx), site);
+            }
+            if let Some(calls) = graph.condition_calls.get(&(b_idx as u32, old_idx)) {
+                new_cond_calls.insert((b_idx as u32, new_idx), calls.clone());
+            }
+            rebuilt.push(instr);
+            if let Some(drops) = after_drops.get(&(block_id, old_idx)) {
+                for &b in drops {
+                    rebuilt.push(Instr::Drop { binding: b, span: span_of(b) });
+                }
+            }
+        }
+        block.instrs = rebuilt;
+    }
+
+    graph.site_ids = new_site_ids;
+    graph.condition_calls = new_cond_calls;
+
+    for ((from, to), drops) in edge_drops {
+        let Some(from_blk) = graph.blocks.get(from.0 as usize) else {
+            continue;
+        };
+        let region = from_blk.region;
+        let tramp_id = BlockId(graph.blocks.len() as u32);
+        let instrs = drops
+            .into_iter()
+            .map(|b| Instr::Drop { binding: b, span: span_of(b) })
+            .collect();
+        graph.blocks.push(Block {
+            instrs,
+            end: End::Goto(to),
+            region,
+        });
+        let from_blk = &mut graph.blocks[from.0 as usize];
+        match &mut from_blk.end {
+            End::Goto(target) if *target == to => *target = tramp_id,
+            End::Branch { then, other, .. } => {
+                if *then == to {
+                    *then = tramp_id;
+                }
+                if *other == to {
+                    *other = tramp_id;
+                }
+            }
+            _ => {}
+        }
+    }
 }
 
 /// Formats planned frees, one per line.

@@ -5,7 +5,9 @@ edition.workspace = true
 license.workspace = true
 
 [dependencies]
+fortis-check = { workspace = true }
 fortis-diagnostics = { workspace = true }
+fortis-trap = { workspace = true }
 fortis-tree = { workspace = true }
 
 [dev-dependencies]

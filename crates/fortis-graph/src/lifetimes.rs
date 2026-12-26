@@ -60,6 +60,7 @@ pub(crate) fn touches_name(instr: &Instr, binding: BindingId) -> bool {
                 Op::Load { binding: read, .. } if *read == binding)
         }
         Instr::Store { binding: to, .. } => *to == binding,
+        Instr::Drop { .. } => false,
     }
 }
 

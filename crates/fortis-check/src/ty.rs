@@ -181,11 +181,28 @@ impl FnType {
             .flat_map(|trace| trace.vars.iter().copied())
     }
 
-    pub(crate) fn has_trace_vars(&self) -> bool {
+    /// Unsubstituted `(E)` effect parameters at a call edge.
+    pub fn has_trace_vars(&self) -> bool {
         self.spec
             .trace
             .as_ref()
             .is_some_and(|trace| !trace.vars.is_empty())
+    }
+
+    /// Returns a copy with all `(E)` effect trace variables erased for MIR/codegen.
+    pub fn erased_effects(&self) -> Self {
+        let mut spec = self.spec.clone();
+        if let Some(trace) = spec.trace.as_mut() {
+            trace.vars.clear();
+        }
+        Self {
+            params: self.params.iter().map(Ty::erased_effects).collect(),
+            result: self
+                .result
+                .as_deref()
+                .map(|t| Box::new(t.erased_effects())),
+            spec,
+        }
     }
 
     /// Upper bound of effects values of this type may perform.
@@ -354,7 +371,7 @@ impl Ty {
     }
 
     /// Reports whether `self` mentions any type parameter (`None`) or the named one (`Some`).
-    pub(crate) fn mentions_var(&self, name: Option<&str>) -> bool {
+    pub fn mentions_var(&self, name: Option<&str>) -> bool {
         match self {
             Ty::Var(v) => name.is_none_or(|want| v == want),
             Ty::Optional(t)
@@ -377,6 +394,28 @@ impl Ty {
                         .is_some_and(|r| r.mentions_var(name))
             }
             _ => false,
+        }
+    }
+
+    /// Returns a copy with all `(E)` effect trace variables erased recursively.
+    pub fn erased_effects(&self) -> Self {
+        match self {
+            Ty::Fn(sig) => Ty::Fn(sig.erased_effects()),
+            Ty::Optional(t) => Ty::Optional(Box::new(t.erased_effects())),
+            Ty::List(t) => Ty::List(Box::new(t.erased_effects())),
+            Ty::Span(t) => Ty::Span(Box::new(t.erased_effects())),
+            Ty::MutSpan(t) => Ty::MutSpan(Box::new(t.erased_effects())),
+            Ty::Ref(t) => Ty::Ref(Box::new(t.erased_effects())),
+            Ty::MutRef(t) => Ty::MutRef(Box::new(t.erased_effects())),
+            Ty::Ptr(t) => Ty::Ptr(Box::new(t.erased_effects())),
+            Ty::MutPtr(t) => Ty::MutPtr(Box::new(t.erased_effects())),
+            Ty::Map(k, v) => {
+                Ty::Map(Box::new(k.erased_effects()), Box::new(v.erased_effects()))
+            }
+            Ty::Data(name, args) => {
+                Ty::Data(name.clone(), args.iter().map(Ty::erased_effects).collect())
+            }
+            other => other.clone(),
         }
     }
 

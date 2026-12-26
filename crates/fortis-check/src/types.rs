@@ -1,0 +1,817 @@
+use super::*;
+
+/// Returns the underlying type behind a reference: `Ref<T>` and `MutRef<T>` unwrap to `T`.
+pub(crate) fn behind_ref(ty: &Ty) -> &Ty {
+    match ty {
+        Ty::Ref(inner) | Ty::MutRef(inner) => inner,
+        other => other,
+    }
+}
+
+/// Returns the condition span of a step block: its tail expression, or the whole block if none.
+pub(crate) fn condition_span(block: &fortis_tree::InlineBlock) -> Span {
+    let body = &block.body;
+    match body.statements.last() {
+        Some(Stmt::Expr(e)) if body.tail => e.span,
+        _ => body.span,
+    }
+}
+
+/// Structural node count of a type expression. Stops recursive walks when
+/// a type repeats without shrinking (preventing non-termination on growing recursion).
+pub(crate) fn type_complexity(ty: &Ty) -> usize {
+    match ty {
+        Ty::Data(_, args) => {
+            1 + args.iter().map(type_complexity).sum::<usize>()
+        }
+        Ty::Optional(t)
+        | Ty::List(t)
+        | Ty::Span(t)
+        | Ty::MutSpan(t) => 1 + type_complexity(t),
+        Ty::Map(k, v) => 1 + type_complexity(k) + type_complexity(v),
+        Ty::Fn(sig) => 1 + sig.params.iter().map(type_complexity).sum::<usize>()
+            + sig.result.as_deref().map_or(0, type_complexity),
+        _ => 1,
+    }
+}
+
+/// Returns whether comparing values of `ty` can trap (decimal scale alignment
+/// can overflow on widely separated scales).
+pub(crate) fn decimal_comparison(
+    ty: &Ty,
+    types: &HashMap<String, TypeInfo>,
+    payloads: &HashMap<String, Vec<(String, Ty)>>,
+) -> bool {
+    reaches(ty, types, payloads, &|t| {
+        matches!(t, Ty::Decimal | Ty::Var(_))
+    })
+}
+
+/// Returns whether a value of `ty` may be absent directly or nested inside.
+///
+/// Type parameters count as potentially absent because a caller may instantiate
+/// them with `~T`, and printing must remain valid for every instantiation.
+pub(crate) fn may_be_absent(
+    ty: &Ty,
+    types: &HashMap<String, TypeInfo>,
+    payloads: &HashMap<String, Vec<(String, Ty)>>,
+) -> bool {
+    reaches(ty, types, payloads, &|t| {
+        matches!(t, Ty::Optional(_) | Ty::Var(_))
+    })
+}
+
+/// Returns whether `ty` contains an explicit optional (`~`), ignoring bare
+/// type parameters (which are checked via the `printable` capability).
+pub(crate) fn holds_optional(
+    ty: &Ty,
+    types: &HashMap<String, TypeInfo>,
+    payloads: &HashMap<String, Vec<(String, Ty)>>,
+) -> bool {
+    reaches(ty, types, payloads, &|t| matches!(t, Ty::Optional(_)))
+}
+
+/// Returns whether `leaf` matches any type reachable from `ty` through wrappers,
+/// collections, struct fields, or enum variant payloads.
+pub(crate) fn reaches(
+    ty: &Ty,
+    types: &HashMap<String, TypeInfo>,
+    payloads: &HashMap<String, Vec<(String, Ty)>>,
+    leaf: &dyn Fn(&Ty) -> bool,
+) -> bool {
+    reaches_with_growth(ty, types, payloads, true, leaf)
+}
+
+pub(crate) fn reaches_with_growth(
+    ty: &Ty,
+    types: &HashMap<String, TypeInfo>,
+    payloads: &HashMap<String, Vec<(String, Ty)>>,
+    assume_match_on_growth: bool,
+    leaf: &dyn Fn(&Ty) -> bool,
+) -> bool {
+    fn visit(
+        ty: &Ty,
+        types: &HashMap<String, TypeInfo>,
+        payloads: &HashMap<String, Vec<(String, Ty)>>,
+        assume_match_on_growth: bool,
+        leaf: &dyn Fn(&Ty) -> bool,
+        seen: &mut Vec<Ty>,
+    ) -> bool {
+        if leaf(ty) {
+            return true;
+        }
+        match ty {
+            Ty::Optional(t)
+            | Ty::List(t)
+            | Ty::Span(t)
+            | Ty::MutSpan(t)
+            | Ty::Ref(t)
+            | Ty::MutRef(t)
+            | Ty::Ptr(t)
+            | Ty::MutPtr(t) => visit(t, types, payloads, assume_match_on_growth, leaf, seen),
+            Ty::Map(k, v) => {
+                visit(k, types, payloads, assume_match_on_growth, leaf, seen)
+                    || visit(v, types, payloads, assume_match_on_growth, leaf, seen)
+            }
+            Ty::Data(name, args) => {
+                if seen.contains(ty) {
+                    return false;
+                }
+                if seen.iter().any(|prev| {
+                    matches!(prev, Ty::Data(n, _) if n == name)
+                        && type_complexity(ty) >= type_complexity(prev)
+                }) {
+                    return assume_match_on_growth || args.iter().any(|arg| {
+                        visit(arg, types, payloads, assume_match_on_growth, leaf, seen)
+                    });
+                }
+                seen.push(ty.clone());
+                let found = types.get(name).is_some_and(|d| {
+                    let bound = d
+                        .generics
+                        .iter()
+                        .cloned()
+                        .zip(args.iter().cloned())
+                        .collect();
+                    d.fields.iter().any(|(_, t, _)| {
+                        visit(
+                            &Checker::substitute(t, &bound),
+                            types,
+                            payloads,
+                            assume_match_on_growth,
+                            leaf,
+                            seen,
+                        )
+                    })
+                });
+                seen.pop();
+                found
+            }
+            Ty::Enum(name) => {
+                if seen.contains(ty) {
+                    return false;
+                }
+                seen.push(ty.clone());
+                let found =
+                    payloads.iter().any(|(variant, fields)| {
+                        variant.starts_with(&format!("{name}."))
+                            && fields.iter().any(|(_, t)| {
+                                visit(t, types, payloads, assume_match_on_growth, leaf, seen)
+                            })
+                    });
+                seen.pop();
+                found
+            }
+            Ty::Decimal
+            | Ty::Var(_)
+            | Ty::Cause
+            | Ty::Bool
+            | Ty::Int(_)
+            | Ty::Float(_)
+            | Ty::Char
+            | Ty::Str
+            | Ty::Range(_)
+            | Ty::Resource
+            | Ty::Arena
+            | Ty::Cell(_)
+            | Ty::Addr(_)
+            | Ty::Fn(_)
+            | Ty::Unit => false,
+        }
+    }
+    visit(ty, types, payloads, assume_match_on_growth, leaf, &mut Vec::new())
+}
+
+/// Counts how many `~` layers wrap `actual` inside `expected` (for example,
+/// `int` to `~(~int)` is 2). Returns 0 if `expected` does not contain `actual`.
+pub(crate) fn layers_apart(actual: &Ty, expected: &Ty) -> usize {
+    let mut place = expected;
+    let mut layers = 0;
+    while let Ty::Optional(inner) = place {
+        layers += 1;
+        if **inner == *actual {
+            return layers;
+        }
+        place = inner;
+    }
+    0
+}
+
+/// Returns the trap reasons emitted by a binary arithmetic operation:
+/// division by zero first, then overflow, matching native codegen order.
+pub(crate) fn arithmetic_reasons(op: BinOp, ty: Option<&Ty>) -> &'static [Reason] {
+    const OVERFLOW: [Reason; 1] = [Reason::ArithmeticOverflow];
+    const BY_ZERO: [Reason; 1] = [Reason::DivisionByZero];
+    const DIVISION: [Reason; 2] =
+        [Reason::DivisionByZero, Reason::ArithmeticOverflow];
+    match op {
+        BinOp::Add
+        | BinOp::Sub
+        | BinOp::Mul
+        | BinOp::Shl
+        | BinOp::Shr => &OVERFLOW,
+        BinOp::Div => &DIVISION,
+        BinOp::Rem if matches!(ty, Some(Ty::Decimal)) => &DIVISION,
+        BinOp::Rem => &BY_ZERO,
+        _ => &[],
+    }
+}
+
+/// Unwraps one `~T` layer from an expected type to guide literals inside.
+///
+/// Integer literals take their width from context, so `~i8` propagates `i8`
+/// to an integer literal wrapped into it.
+pub(crate) fn payload(expected: Option<&Ty>) -> Option<&Ty> {
+    match expected {
+        Some(Ty::Optional(inner)) => Some(inner),
+        other => other,
+    }
+}
+
+/// Function signature: parameter types, return type, generics, and contracts.
+///
+/// Collected before checking bodies so functions can call declarations that
+/// appear later in the file regardless of order.
+pub struct Signature {
+    pub(crate) params: Vec<Ty>,
+    pub(crate) result: Option<Ty>,
+    /// Type-parameter names. Empty for non-generic functions.
+    pub(crate) generics: Vec<String>,
+    /// Capability bounds on type parameters (such as `<T: ordered>`).
+    pub(crate) bounds: HashMap<String, Caps>,
+    /// True when a parameter or return type failed to resolve and was already
+    /// reported. The function stays registered to avoid false undeclared-function errors.
+    pub(crate) refused: bool,
+    /// Spans of `requires(...)` preconditions: a call may return empty before entering the body.
+    pub(crate) requires: Vec<(u32, u32, u32)>,
+    /// Declared contract: positive effect boundary and guarantees.
+    pub(crate) spec: ContractSpec,
+    /// Effect parameters `(E)` on the signature: name and call-edge identifier.
+    pub(crate) scope: Vec<(String, EffectParamId)>,
+}
+
+/// Converts a function declaration into its `Signature`.
+pub(crate) fn signature(
+    f: &Function,
+    sink: &mut Sink,
+    enums: &HashMap<String, Vec<String>>,
+    types: &HashMap<String, TypeInfo>,
+    resolution: &Resolution,
+) -> Option<Signature> {
+    if f.name == "main"
+        && (!f.params.is_empty()
+            || !f.generics.is_empty()
+            || f.result.is_some()
+            || f.effects.is_some())
+    {
+        sink.push(
+            Diagnostic::error(
+                codes::E3008,
+                "`main` has one signature: `main() { ... }`",
+                f.name_span,
+            )
+            .with_label("this entry point has a different signature")
+            .with_note("no parameters, no `<T>`, no result, no list"),
+        );
+        return None;
+    }
+    let generics: Vec<String> = type_names(&f.generics);
+    let scope = effect_scope(&f.generics, f.name_span);
+    let mut params = Vec::new();
+    for p in &f.params {
+        match resolve_in(&p.ty, enums, types, &generics, &scope) {
+            Some(t) => params.push(t),
+            None => {
+                sink.error(
+                    codes::E4002,
+                    format!("unknown type `{}`", p.ty),
+                    p.ty.span,
+                );
+                return None;
+            }
+        }
+    }
+    let result = match &f.result {
+        None => None,
+        Some(name) => {
+            match resolve_in(name, enums, types, &generics, &scope) {
+                Some(t) => Some(t),
+                None => {
+                    sink.error(
+                        codes::E4002,
+                        format!("unknown type `{name}`"),
+                        name.span,
+                    );
+                    return None;
+                }
+            }
+        }
+    };
+    let _ = resolution;
+    Some(Signature {
+        params,
+        result,
+        generics,
+        bounds: capabilities::caps_of(&f.generics),
+        refused: false,
+        spec: ContractSpec::from_effects(f.effects.as_deref(), &scope),
+        scope,
+        requires: f
+            .requires
+            .iter()
+            .map(|c| (c.span.file, c.span.start, c.span.end))
+            .collect(),
+    })
+}
+
+/// Checks that type, enum, and constant names do not collide with any other
+/// declaration across kinds, and forbids declaring reserved names `state` and `State`.
+///
+/// Syntax alone cannot distinguish kinds in `F()` or `F::V`, and module surfaces
+/// export bare names. Only functions in different modules may share a name.
+/// `state` is reserved for method receivers and `State` for the enclosing type.
+pub(crate) fn refuse_reserved_names(
+    program: &Program,
+    resolution: &Resolution,
+    sink: &mut Sink,
+) {
+    use fortis_tree::BindingKind;
+    let mut refuse = |name: &str, what: &str, at: Span| {
+        let name = name.rsplit("::").next().unwrap_or(name);
+        if name != "state" && name != "State" {
+            return;
+        }
+        let says = if name == "state" {
+            format!("`state` is the receiver of a method; a {what} \
+                     cannot take its name")
+        } else {
+            format!("`State` is the type a declaration stands in; a \
+                     {what} cannot take its name")
+        };
+        sink.push(
+            Diagnostic::error(codes::E3006, says, at)
+                .with_label("this name is reserved")
+                .with_note("choose another name"),
+        );
+    };
+    for f in &program.functions {
+        refuse(&f.name, "function", f.name_span);
+    }
+    for e in &program.enums {
+        refuse(&e.name, "type", e.name_span);
+    }
+    for d in &program.types {
+        refuse(&d.name, "type", d.name_span);
+        for f in &d.fields {
+            refuse(&f.name, "field", f.name_span);
+        }
+        for m in &d.methods {
+            refuse(&m.name, "method", m.name_span);
+        }
+    }
+    for b in &resolution.bindings {
+        let what = match b.kind {
+            BindingKind::Local => "variable",
+            BindingKind::Iteration => "loop variable",
+            BindingKind::PatternBinding => "pattern name",
+            BindingKind::Arena => "arena name",
+            BindingKind::BlockParam => "block parameter",
+            BindingKind::Function => "nested function",
+            BindingKind::Capture => "captured name",
+            BindingKind::Parameter
+            | BindingKind::Receiver
+            | BindingKind::Constant => continue,
+        };
+        refuse(&b.name, what, b.span);
+    }
+}
+
+pub(crate) fn kinds_share_no_name(program: &Program, sink: &mut Sink) -> bool {
+    let mut all: Vec<(&str, &str, Span)> = Vec::new();
+    for f in &program.functions {
+        let bare = f.name.rsplit("::").next().unwrap_or(&f.name);
+        all.push((bare, "a function", f.name_span));
+    }
+    for d in &program.types {
+        all.push((&d.name, "a type", d.name_span));
+    }
+    for e in &program.enums {
+        all.push((&e.name, "an enum", e.name_span));
+    }
+    for c in &program.consts {
+        all.push((&c.name, "a constant", c.name_span));
+    }
+    all.sort_by_key(|(_, _, at)| (at.file, at.start));
+    let mut first: HashMap<(u32, &str), &str> = HashMap::new();
+    let mut kept = true;
+    for (name, kind, at) in all {
+        let bare = name.rsplit("::").next().unwrap_or(name);
+        let key = (at.file, bare);
+        let Some(was) = first.get(&key).copied() else {
+            first.insert(key, kind);
+            continue;
+        };
+        let typed = |k: &str| k == "a type" || k == "an enum";
+        let same = was == kind || (typed(was) && typed(kind));
+        if same {
+            continue;
+        }
+        sink.push(
+            Diagnostic::error(
+                codes::E3002,
+                format!("`{name}` is already declared as {was}"),
+                at,
+            )
+            .with_label(format!("this is {kind}"))
+            .with_note(
+                "a type, an enum or a constant shares its name with \
+                 nothing else in the file",
+            ),
+        );
+        kept = false;
+    }
+    kept
+}
+
+/// Collects all declared enums.
+pub(crate) fn collect_enums(
+    program: &Program,
+    sink: &mut Sink,
+) -> HashMap<String, Vec<String>> {
+    let mut out: HashMap<String, Vec<String>> = HashMap::new();
+    let mut names = BTreeSet::new();
+    for e in &program.enums {
+        if !names.insert((e.name_span.file, &e.name)) {
+            sink.error(
+                codes::E3002,
+                format!("enum `{}` is already declared", e.name),
+                e.name_span,
+            );
+            continue;
+        }
+        let mut variants = Vec::new();
+        let mut seen = std::collections::HashSet::new();
+        for v in &e.variants {
+            if !seen.insert(v.name.as_str()) {
+                sink.error(
+                    codes::E3003,
+                    format!("variant `{}` is repeated", v.name),
+                    v.name_span,
+                );
+                continue;
+            }
+            variants.push(v.name.clone());
+        }
+        out.insert(e.name.clone(), variants);
+    }
+    out
+}
+
+/// Resolves a syntactic `TypeExpr` against the program's type declarations.
+pub(crate) fn resolve_ty(
+    ty: &TypeExpr,
+    enums: &HashMap<String, Vec<String>>,
+    types: &HashMap<String, TypeInfo>,
+) -> Option<Ty> {
+    resolve_in(ty, enums, types, &[], &[])
+}
+
+pub(crate) fn resolve_in(
+    ty: &TypeExpr,
+    enums: &HashMap<String, Vec<String>>,
+    types: &HashMap<String, TypeInfo>,
+    generics: &[String],
+    scope: &EffectScope,
+) -> Option<Ty> {
+    let resolve = |inner| {
+        resolve_in(inner, enums, types, generics, scope)
+    };
+    let (name, args) = match &ty.kind {
+        TypeExprKind::Named { name, args, .. } => {
+            (name.as_str(), args)
+        }
+        TypeExprKind::Optional(inner) => {
+            return Some(Ty::Optional(Box::new(resolve(inner)?)));
+        }
+        TypeExprKind::Ptr { mutable, inner } => {
+            let inner = Box::new(resolve(inner)?);
+            return Some(if *mutable {
+                Ty::MutPtr(inner)
+            } else {
+                Ty::Ptr(inner)
+            });
+        }
+        TypeExprKind::Group(inner) => return resolve(inner),
+        TypeExprKind::Fn { params, result, contracts } => {
+            let params = params.iter().map(resolve).collect::<Option<Vec<_>>>()?;
+            let result = match result {
+                Some(ty) => Some(Box::new(resolve(ty)?)),
+                None => None,
+            };
+            let spec = ContractSpec::from_effects(
+                contracts.as_deref(),
+                scope,
+            );
+            return Some(Ty::Fn(FnType::new(params, result, spec)));
+        }
+    };
+    if !args.is_empty() {
+        return match name {
+            "Cell" | "Addr" | "std::cell::Addr" => {
+                let [inner] = args.as_slice() else { return None };
+                let cell = inner.plain_name()?;
+                if types.get(cell)?.kind != TypeKind::Cell {
+                    return None;
+                }
+                Some(if name == "Cell" {
+                    Ty::Cell(cell.to_string())
+                } else {
+                    Ty::Addr(cell.to_string())
+                })
+            }
+            "Map" => {
+                let [key, value] = args.as_slice() else { return None };
+                Some(Ty::Map(Box::new(resolve(key)?), Box::new(resolve(value)?)))
+            }
+            "Range" | "List" | "Span" | "MutSpan" | "Ref" | "std::Ref"
+            | "MutRef" | "std::MutRef" => {
+                let [item] = args.as_slice() else { return None };
+                let item = resolve(item)?;
+                Some(match name {
+                    "Range" => match item {
+                        Ty::Int(width) => Ty::Range(width),
+                        _ => return None,
+                    },
+                    "List" => Ty::List(Box::new(item)),
+                    "Span" => Ty::Span(Box::new(item)),
+                    "MutSpan" => Ty::MutSpan(Box::new(item)),
+                    "Ref" | "std::Ref" => Ty::Ref(Box::new(item)),
+                    _ => Ty::MutRef(Box::new(item)),
+                })
+            }
+            _ => resolve_data(name, args, types, resolve),
+        };
+    }
+    if generics.iter().any(|g| g == name) {
+        return Some(Ty::Var(name.to_string()));
+    }
+    if name == "Arena" {
+        return Some(Ty::Arena);
+    }
+    if name == "Resource" {
+        return Some(Ty::Resource);
+    }
+    if let Some(builtin) = Ty::from_name(name) {
+        return Some(builtin);
+    }
+    if enums.contains_key(name) {
+        return Some(Ty::Enum(name.to_string()));
+    }
+    if types.get(name)?.kind == TypeKind::Cell {
+        return Some(Ty::Cell(name.to_string()));
+    }
+    resolve_data(name, args, types, resolve)
+}
+
+pub(crate) fn resolve_data<'a>(
+    name: &str,
+    args: &'a [TypeExpr],
+    types: &HashMap<String, TypeInfo>,
+    resolve: impl FnMut(&'a TypeExpr) -> Option<Ty>,
+) -> Option<Ty> {
+    let info = types.get(name)?;
+    if args.len() != info.generics.len() {
+        return None;
+    }
+    let args = args.iter().map(resolve).collect::<Option<_>>()?;
+    Some(Ty::Data(name.to_string(), args))
+}
+
+/// Classification of what a value type can carry, computed in a single walk.
+///
+/// Ordered by strictness: `Nothing < Unknown < Owned < View`.
+/// Views carry the strictest escape diagnostic.
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
+pub enum Carries {
+    /// Plain value: contains no owned heap handle, view, or unknown type.
+    Nothing,
+    /// Contains a type name whose declaration is unavailable to the checker.
+    /// Treated distinctly from `Nothing` so unknown types are never assumed safe.
+    Unknown(String),
+    /// Owns heap memory behind a handle (`entity`, list, or map) with a single owner.
+    Owned,
+    /// Carries a view pointing into arena-allocated memory.
+    View,
+}
+
+/// Bundled declaration tables passed to `carried` and related type queries.
+pub struct Tables<'a> {
+    pub enums: &'a HashMap<String, Vec<String>>,
+    pub types: &'a HashMap<String, TypeInfo>,
+    pub payloads: &'a HashMap<String, Vec<(String, Ty)>>,
+}
+
+/// Builds a capability lookup closure from the active generic parameter bounds.
+pub(crate) fn cap_env(caps: &HashMap<String, Caps>) -> impl Fn(&str) -> Caps + '_ {
+    |name| caps.get(name).copied().unwrap_or_default()
+}
+
+/// Returns whether `ty` has a well-defined zero value.
+///
+/// Closed list: zero is a valid value rather than absence, so `alloc_zeroed`
+/// cannot fabricate zero bytes for arbitrary structs or strings.
+pub(crate) fn has_zero(ty: &Ty) -> bool {
+    matches!(
+        ty,
+        Ty::Int(_) | Ty::Float(_) | Ty::Decimal | Ty::Resource
+    )
+}
+
+/// Computes what `ty` carries iteratively, substituting generic arguments and
+/// tracking visited canonical instantiations so `Box<int>` and `Box<Span<int>>`
+/// remain distinct and recursive types terminate.
+pub fn carried(ty: &Ty, tables: &Tables) -> Carries {
+    carries_parts(ty, tables).0
+}
+
+/// Returns whether `ty` carries an owned handle (even if it also contains a `Span` view).
+pub fn carries_owned(ty: &Ty, tables: &Tables) -> bool {
+    carries_parts(ty, tables).1
+}
+
+pub(crate) fn carries_parts(ty: &Ty, tables: &Tables) -> (Carries, bool) {
+    let mut queue = vec![(ty.clone(), Vec::<Ty>::new())];
+    let mut seen: BTreeSet<String> = BTreeSet::new();
+    let mut answer = Carries::Nothing;
+    let mut owned = false;
+    while let Some((cur, mut ancestors)) = queue.pop() {
+        if ancestors.iter().any(|prev| prev == &cur) {
+            let has_opt = ancestors
+                .iter()
+                .any(|a| matches!(a, Ty::Optional(_)));
+            if has_opt {
+                answer = answer.max(Carries::Owned);
+                owned = true;
+            }
+            continue;
+        }
+        if !seen.insert(cur.name()) {
+            continue;
+        }
+        if let Ty::Data(name, _) = &cur {
+            if ancestors.iter().any(|prev| {
+                matches!(prev, Ty::Data(n, _) if n == name)
+                    && type_complexity(&cur) >= type_complexity(prev)
+            }) {
+                return (Carries::Unknown(name.clone()), false);
+            }
+        }
+        ancestors.push(cur.clone());
+        match &cur {
+            Ty::Span(_)
+            | Ty::MutSpan(_)
+            | Ty::Arena
+            | Ty::Ref(_)
+            | Ty::MutRef(_)
+            | Ty::Ptr(_)
+            | Ty::MutPtr(_) => {
+                answer = answer.max(Carries::View);
+            }
+            Ty::Str => {
+                answer = answer.max(Carries::Owned);
+                owned = true;
+            }
+            Ty::Fn(sig) => {
+                if !sig.has("no_capture") {
+                    answer = answer.max(Carries::Owned);
+                    owned = true;
+                }
+            }
+            Ty::List(inner) => {
+                answer = answer.max(Carries::Owned);
+                owned = true;
+                queue.push(((**inner).clone(), ancestors.clone()));
+            }
+            Ty::Map(key, value) => {
+                answer = answer.max(Carries::Owned);
+                owned = true;
+                queue.push(((**key).clone(), ancestors.clone()));
+                queue.push(((**value).clone(), ancestors.clone()));
+            }
+            Ty::Cell(_) => {
+                answer = answer.max(Carries::Owned);
+                owned = true;
+            }
+            Ty::Addr(_) => {}
+            Ty::Optional(inner) => {
+                queue.push(((**inner).clone(), ancestors.clone()))
+            }
+            Ty::Data(name, args) => {
+                let Some(info) = tables.types.get(name) else {
+                    return (Carries::Unknown(name.clone()), false);
+                };
+                if info.kind == TypeKind::Entity {
+                    answer = answer.max(Carries::Owned);
+                    owned = true;
+                }
+                let bound = bind_of(&info.generics, args);
+                for (_, field, _) in &info.fields {
+                    queue.push((
+                        Checker::substitute(field, &bound),
+                        ancestors.clone(),
+                    ));
+                }
+            }
+            Ty::Enum(name) => {
+                let head = format!("{name}.");
+                let own = Ty::Optional(Box::new(cur.clone()));
+                for (key, fields) in tables.payloads {
+                    if key.starts_with(&head) {
+                        for (_, field) in fields {
+                            if *field == own {
+                                answer = answer.max(Carries::Owned);
+                                owned = true;
+                            }
+                            queue.push((
+                                field.clone(),
+                                ancestors.clone(),
+                            ));
+                        }
+                    }
+                }
+            }
+            _ => {}
+        }
+    }
+    (answer, owned)
+}
+
+/// Returns whether `ty` carries a view into arena memory directly or through
+/// generic wrappers or variant payloads, delegating to `carried`.
+pub fn carries_view(ty: &Ty, tables: &Tables) -> bool {
+    carried(ty, tables) == Carries::View
+}
+
+/// Returns typed signatures (parameters and optional return type) for all
+/// non-generic functions whose types resolved cleanly.
+///
+/// Functions with unresolved parameter or return types are omitted rather than
+/// emitting truncated signatures. Generic functions are omitted because their
+/// concrete signatures are built per instantiation.
+pub fn signatures(
+    program: &Program,
+) -> Vec<(String, Vec<Ty>, Option<Ty>)> {
+    declared(program)
+        .into_iter()
+        .filter(|(_, generics, _, _)| generics.is_empty())
+        .map(|(name, _, params, result)| (name, params, result))
+        .collect()
+}
+
+/// Returns signatures of generic functions (type-parameter names and types
+/// containing `T`), used with `Instances` to specialize each call site.
+pub fn generic_signatures(
+    program: &Program,
+) -> Vec<(String, Vec<String>, Vec<Ty>, Option<Ty>)> {
+    declared(program)
+        .into_iter()
+        .filter(|(_, generics, _, _)| !generics.is_empty())
+        .collect()
+}
+
+/// Substitutes inferred type arguments for type parameters outside the checker,
+/// reusing the checker's own substitution routine.
+pub fn substituted(ty: &Ty, bound: &HashMap<String, Ty>) -> Ty {
+    Checker::substitute(ty, bound)
+}
+
+/// Collects signatures of all functions whose parameter and return types resolved.
+pub(crate) fn declared(
+    program: &Program,
+) -> Vec<(String, Vec<String>, Vec<Ty>, Option<Ty>)> {
+    let mut quiet = Sink::new();
+    let enums = collect_enums(program, &mut quiet);
+    let types = collect_types(program, &enums, &mut quiet);
+    let mut out = Vec::new();
+    for f in &program.functions {
+        let generics: Vec<String> = type_names(&f.generics);
+        let scope = effect_scope(&f.generics, f.name_span);
+        let ty_of = |name: &TypeExpr| {
+            resolve_in(name, &enums, &types, &generics, &scope)
+        };
+        let params: Option<Vec<Ty>> =
+            f.params.iter().map(|p| ty_of(&p.ty)).collect();
+        let result = match &f.result {
+            Some(name) => match ty_of(name) {
+                Some(ty) => Some(ty),
+                None => continue,
+            },
+            None => None,
+        };
+        let Some(params) = params else {
+            continue;
+        };
+        out.push((f.name.clone(), generics, params, result));
+    }
+    out
+}

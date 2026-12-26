@@ -1,39 +1,31 @@
-//! Tree-walking interpreter for Fortis.
+//! Typed MIR-VM interpreter for Fortis.
 //!
-//! Executes each AST node directly according to the language rules.
-//! It favors clarity and exact semantic fidelity over speed, serving as
-//! the reference oracle against which `fortis-codegen` is checked.
+//! Executes lowered, checked MIR graphs directly according to the language
+//! rules, sharing value representations and runtime helpers with the
+//! constant evaluator and proof runner.
 
 use std::cell::{Cell, RefCell};
-use std::collections::HashMap;
 use std::rc::Rc;
 use std::sync::atomic::{AtomicU64, Ordering};
 
 mod arena_sizes;
 pub mod cell_table;
-use cell_table::{CellAddr, CellError, CellTable, OwnerStack};
-mod checked_types;
+use cell_table::{CellAddr, CellError, CellTable};
 mod fast_hash;
-/// Lexical scope mapping binding names to runtime values.
-pub(crate) type Scope = fast_hash::FastMap<String, Value>;
 mod const_data;
 mod const_eval;
+mod vm;
 pub use const_data::{ConstValues, Frozen};
 pub use const_eval::{
-    CONST_BUDGET, ConstStop, const_shown, const_values, prepare_consts,
+    CONST_BUDGET, ConstStop, const_values, prepare_consts,
 };
-use const_eval::{constant, spend_step};
-mod resolved;
 
 use fortis_check::{CheckArtifact, IntWidth, Ty};
 use fortis_diagnostics::{Span, codes};
+use fortis_trap::{Cause, Reason};
 use fortis_tree::text_show::{CHAR_QUOTE, Depth, STRING_QUOTE, quoted};
 use fortis_tree::{
-    AssignStmt, BinOp, Block, ChainOp, Expr, ExprKind, ForStmt, Function, IfStmt,
-    SearchHead, SearchOp,
-    InlineBlock, MatchExpr, Numeric, Param, Pattern, Program, Step,
-    Stmt, StrPart, TestDecl, TestKind, TypeDecl, TypeExpr, TypeExprKind, TypeKind, UnOp,
-    WhileStmt,
+    BinOp, Expr, ExprKind, Numeric, Program, StrPart, TypeExpr, TypeExprKind, UnOp,
 };
 
 pub use fortis_check::Decimal;
@@ -54,7 +46,7 @@ impl Value {
     ///
     /// `Value` uses an iterative `Drop` implementation, so moving its
     /// payload requires replacement. Returns `None` if `self` is not `~T`.
-    fn take_opt(&mut self) -> Option<Opt> {
+    pub(crate) fn take_opt(&mut self) -> Option<Opt> {
         let Value::Opt(inside) = self else {
             return None;
         };
@@ -100,9 +92,6 @@ pub enum Value {
         target: usize,
         environment: Option<Rc<[Value]>>,
     },
-    /// Nested function or closure: its AST body and an optional snapshot of
-    /// captured bindings.
-    Nested(Rc<Function>, Option<Rc<Vec<(String, Value)>>>),
     /// Enum variant value: enum name, variant name, and optional payload.
     ///
     /// Payload data is stored inline rather than behind an indirection
@@ -259,10 +248,17 @@ impl Output for Vec<String> {
 /// Callers are responsible for ensuring `main` exists: a file containing
 /// only tests is valid and is executed via `fortis test` rather than `run`.
 pub fn run(program: &Program, out: &mut dyn Output) -> Outcome<Ended> {
-    let checked = checked(program);
-    let values = prepare_consts(program, &checked, CONST_BUDGET)
-        .map_err(|why| const_eval::preparation_fault(why, out))?;
-    run_prepared(program, &checked, &values, out)
+    let mut sink = fortis_diagnostics::Sink::new();
+    let checked = fortis_check::check_artifact(program, &mut sink);
+    let strict_verify = !sink.has_errors();
+    let values = if strict_verify {
+        prepare_consts(program, &checked, CONST_BUDGET)
+            .map_err(|why| const_eval::preparation_fault(why, out))?
+    } else {
+        vm::prepare_consts_with_verify(program, &checked, CONST_BUDGET, false)
+            .map_err(|why| const_eval::preparation_fault(why, out))?
+    };
+    vm::run_prepared_inner(program, &checked, &values, out, strict_verify)
 }
 
 /// Produces a `CheckArtifact` for callers executing without a full build
@@ -281,26 +277,7 @@ pub fn run_prepared(
     constants: &ConstValues,
     out: &mut dyn Output,
 ) -> Outcome<Ended> {
-    let _types = checked_types::enter(checked);
-    let _arena_types = arena_sizes::enter(program);
-    let _constants = const_eval::enter(constants);
-    let program = resolved::program(program, &checked.resolution)
-        .map_err(|_| Fault::UnresolvedBinding)?;
-    run_inner(&program, out)
-}
-
-fn run_inner(
-    program: &Program,
-    out: &mut dyn Output,
-) -> Outcome<Ended> {
-    reset_cells();
-    let main = program
-        .functions
-        .iter()
-        .find(|f| f.name == "main")
-        .expect("`run` needs an entry point");
-    call_user(program, main, Vec::new(), out, 0)?;
-    Ok(Ended::Fine)
+    vm::run_prepared(program, checked, constants, out)
 }
 
 /// Normal program completion marker. Faults propagate through `Escape`.
@@ -315,89 +292,31 @@ pub enum Ended {
 /// the same address observe one state. The message queue lives alongside
 /// it in `CellTable`.
 #[derive(Debug)]
-struct CellState {
-    type_name: String,
-    fields: Vec<(String, Value)>,
-    post: Mailbox,
+pub(crate) struct CellState {
+    pub(crate) type_name: String,
+    pub(crate) fields: Vec<(String, Value)>,
+    pub(crate) post: Mailbox,
 }
 
 thread_local! {
-    /// Global cell slot table holding all live cell states.
-    static CELLS: RefCell<CellTable<CellState, Letter>> =
-        RefCell::new(CellTable::new());
-    /// Active block owner stack determining LIFO close order on scope exit.
-    static OWNERS: RefCell<OwnerStack> =
-        RefCell::new(OwnerStack::new());
+    /// Cell counts observed at the end of the most recent VM run.
+    static CELL_STATS: Cell<(usize, usize)> = const { Cell::new((0, 0)) };
 }
 
-/// Resets the cell table before a run so cells never leak across runs.
-fn reset_cells() {
-    CELLS.with(|c| *c.borrow_mut() = CellTable::new());
-    OWNERS.with(|o| *o.borrow_mut() = OwnerStack::new());
+pub(crate) fn record_cell_stats(live: usize, slots: usize) {
+    CELL_STATS.with(|s| s.set((live, slots)));
 }
 
-/// Returns the number of currently live cells.
+/// Returns the number of currently live cells from the most recent run.
 pub fn live_cells() -> usize {
-    CELLS.with(|c| c.borrow().alive_slots())
+    CELL_STATS.with(|s| s.get().0)
 }
 
-/// Returns the total number of table slots (live, free, and retired).
+/// Returns the total number of table slots (live, free, and retired) from the most recent run.
 pub fn cell_slots() -> usize {
-    CELLS.with(|c| c.borrow().slots())
+    CELL_STATS.with(|s| s.get().1)
 }
-
-fn cell_alive(addr: CellAddr) -> bool {
-    CELLS.with(|c| c.borrow().is_alive(addr))
-}
-
-fn cell_create(state: CellState) -> CellAddr {
-    CELLS.with(|c| c.borrow_mut().create(state))
-}
-
-/// Clones out the fields of a live cell.
-///
-/// The table borrow is held only for the clone so evaluating expressions
-/// or sending messages to the same cell never hits a borrow conflict.
-fn cell_fields(addr: CellAddr) -> Option<Vec<(String, Value)>> {
-    CELLS.with(|c| {
-        c.borrow().resolve(addr).ok().map(|s| s.fields.clone())
-    })
-}
-
-/// Reads a single field from a live cell by name.
-fn cell_field(addr: CellAddr, name: &str) -> Option<Value> {
-    CELLS.with(|c| {
-        c.borrow()
-            .resolve(addr)
-            .ok()
-            .and_then(|s| {
-                s.fields
-                    .iter()
-                    .find(|(n, _)| n == name)
-                    .map(|(_, v)| v.clone())
-            })
-    })
-}
-
-/// Writes updated fields back into a live cell.
-fn put_cell_fields(addr: CellAddr, fields: Vec<(String, Value)>) {
-    CELLS.with(|c| {
-        if let Ok(state) = c.borrow_mut().resolve_mut(addr) {
-            state.fields = fields;
-        }
-    });
-}
-
-fn cell_type_name(addr: CellAddr) -> String {
-    CELLS
-        .with(|c| {
-            c.borrow().resolve(addr).ok().map(|s| s.type_name.clone())
-        })
-        .expect("checker ensured the cell is alive")
-}
-
-/// Extracts `(type_name, addr)` from any cell handle variant.
-fn cell_handle(v: &Value) -> Option<(String, CellAddr)> {
+pub(crate) fn cell_handle(v: &Value) -> Option<(String, CellAddr)> {
     match v {
         Value::Cell { type_name, addr }
         | Value::Addr { type_name, addr }
@@ -409,7 +328,7 @@ fn cell_handle(v: &Value) -> Option<(String, CellAddr)> {
 }
 
 /// Creates the `state` handle pointing into the slot table for a handler.
-fn machine_of(v: &Value) -> Value {
+pub(crate) fn machine_of(v: &Value) -> Value {
     let (type_name, addr) = cell_handle(v)
         .expect("checker ensured the receiver is a cell");
     Value::Machine { type_name, addr }
@@ -421,55 +340,20 @@ fn machine_of(v: &Value) -> Value {
 /// capacity exhaustion, and bulk invalidation on exit.
 #[derive(Debug, PartialEq)]
 pub struct Store {
-    slots: Vec<Value>,
-    costs: Vec<i128>,
-    types: Vec<Ty>,
+    pub(crate) slots: Vec<Value>,
+    pub(crate) costs: Vec<i128>,
+    pub(crate) types: Vec<Ty>,
     /// Whether the arena is still alive; `false` once its body exits.
-    alive: bool,
-    left: i128,
+    pub(crate) alive: bool,
+    pub(crate) left: i128,
     /// Label span used to identify the arena in exhaustion diagnostics.
-    label: Span,
+    pub(crate) label: Span,
 }
 
-/// Evaluates an expression in its resolved environment and attaches the
-/// source span to any resulting fault.
-///
-/// Attaching spans here keeps arithmetic helpers span-free while letting
-/// the innermost expression win (for example `xs[i]` rather than an
-/// enclosing call).
-fn eval(
-    program: &Program,
-    expr: &Expr,
-    env: &mut Vec<Scope>,
-    out: &mut dyn Output,
-    depth: u32,
-) -> Outcome<Value> {
-    let value = eval_in(program, expr, env, out, depth)
-        .map_err(|why| why.located(expr.span))?;
-    let value = placed(value, expr.span);
-    if checked_types::injected(expr.span) {
-        return Ok(Value::Opt(Opt::Some(Box::new(value))));
-    }
-    Ok(value)
-}
-
-/// Placeholder site index for an emptiness not yet tied to an expression.
-///
-/// Operations produce emptiness without knowing their source span; the
-/// nearest enclosing expression boundary assigns the real site index.
 pub(crate) const UNPLACED: u32 = u32::MAX;
 
 /// Determines the cause of non-operational emptiness: place reset
-/// (`place~;`), unset field (`next~`), or empty literal.
-fn empty_reason(span: Span) -> Reason {
-    [Reason::LetGo, Reason::FieldUnset]
-        .into_iter()
-        .find(|r| checked_types::site(span, *r).is_some())
-        .unwrap_or(Reason::FieldUnset)
-}
-
-/// Creates an empty `~T` value whose site will be attached by the caller.
-fn absent(reason: Reason) -> Value {
+pub(crate) fn absent(reason: Reason) -> Value {
     let cause = Cause::new(reason, UNPLACED)
         .expect("причина пустоты ходит значением");
     Value::Opt(Opt::Empty(cause))
@@ -477,13 +361,15 @@ fn absent(reason: Reason) -> Value {
 
 /// Fallible arithmetic method: behaves like the operator but converts
 /// any fault into emptiness with the same reason.
-fn arith_method(
+pub(crate) fn arith_method(
     owner: Value,
     name: &str,
     mut values: Vec<Value>,
+    span: Span,
+    sites: &fortis_check::SiteTable,
 ) -> Outcome<Value> {
     if let Some(to) = Numeric::from_method(name) {
-        return Ok(convert(owner, to));
+        return Ok(convert(owner, to, span, sites));
     }
     let got = match BinOp::from_method(name) {
         Some(op) => binary(op, owner, values.remove(0)),
@@ -495,602 +381,12 @@ fn arith_method(
             Some(
                 reason @ (Reason::ArithmeticOverflow
                 | Reason::DivisionByZero),
-            ) => Ok(absent(reason)),
+            ) => Ok(absent_at_sites(reason, span, sites)),
             _ => Err(Escape::Fault(fault)),
         },
         Err(other) => Err(other),
     }
 }
-
-/// Built-in `~T` methods (`or` and `or_stop`) with eagerly evaluated
-/// arguments.
-fn optional_method(
-    mut owner: Value,
-    name: &str,
-    mut values: Vec<Value>,
-    args: &[Expr],
-    at: Span,
-) -> Outcome<Value> {
-    let inside = owner.take_opt().expect("checker saw a `~T`");
-    match (name, inside) {
-        (_, Opt::Some(v)) => Ok(*v),
-        ("or", Opt::Empty(_)) => Ok(values.remove(0)),
-        ("or_stop", Opt::Empty(cause)) => Err(Fault::ExpectationFailed
-            .located(at)
-            .with_detail(Detail::Literal(args[0].span))
-            .because(cause)
-            .into()),
-        _ => unreachable!("checker knows the methods of `~T`"),
-    }
-}
-
-/// Assigns a site index to an empty value from its expression span and reason.
-fn placed(value: Value, span: Span) -> Value {
-    let Value::Opt(Opt::Empty(cause)) = &value else {
-        return value;
-    };
-    if cause.site() != UNPLACED {
-        return value;
-    }
-    let Some(reason) = cause.reason() else {
-        return value;
-    };
-    let Some(site) = checked_types::site(span, reason) else {
-        return value;
-    };
-    match Cause::new(reason, site) {
-        Some(cause) => Value::Opt(Opt::Empty(cause)),
-        None => value,
-    }
-}
-
-fn eval_in(
-    program: &Program,
-    expr: &Expr,
-    env: &mut Vec<Scope>,
-    out: &mut dyn Output,
-    depth: u32,
-) -> Outcome<Value> {
-    spend_step()?;
-    match &expr.kind {
-        ExprKind::Int(text) => Ok(Value::Int(
-            text.parse().expect("checker parsed this number"),
-            match checked_types::of(expr.span) {
-                Some(Ty::Int(w)) => w,
-                _ => IntWidth::signed(64),
-            },
-        )),
-        ExprKind::Dec(text) => Ok(Value::Dec(
-            Decimal::parse(text)
-                .expect("checker parsed this number"),
-        )),
-        ExprKind::Float(text) => {
-            let bits = match checked_types::of(expr.span) {
-                Some(Ty::Float(bits)) => bits,
-                _ => 64,
-            };
-            let value = narrow(text.parse().expect("number"), bits);
-            Ok(Value::Float(value, bits))
-        }
-        ExprKind::Bool(v) => Ok(Value::Bool(*v)),
-        ExprKind::Char(v) => Ok(Value::Char(*v)),
-        ExprKind::Name(name) => lookup(env, name)?
-            .or_else(|| {
-                let target = program.functions.iter().position(|f| f.name == *name)?;
-                Some(Value::Function { target, environment: None })
-            })
-            .ok_or_else(|| Fault::UnresolvedBinding.into()),
-        ExprKind::Str(parts) => {
-            let mut s = String::new();
-            for p in parts {
-                match p {
-                    StrPart::Text(t) => s.push_str(t),
-                    StrPart::Expr(e) => s.push_str(&show(&eval(
-                        program, e, env, out, depth,
-                    )?)),
-                    StrPart::Why(_) => {
-                        let cause = REASONS
-                            .with(|r| r.borrow().last().copied())
-                            .expect("checker saw a frame of `{~}`");
-                        s.push_str(&checked_types::shown(cause));
-                    }
-                }
-            }
-            Ok(Value::Str(Rc::new(s)))
-        }
-        ExprKind::Unary {
-            op: UnOp::Neg,
-            value,
-        } if matches!(value.kind, ExprKind::Int(_)) => {
-            let ExprKind::Int(text) = &value.kind else {
-                unreachable!("just checked")
-            };
-            let signed = String::from("-") + text;
-            let width = match checked_types::of(expr.span) {
-                Some(Ty::Int(w)) => w,
-                _ => IntWidth::signed(64),
-            };
-            Ok(Value::Int(
-                signed.parse().expect("checker parsed this number"),
-                width,
-            ))
-        }
-        ExprKind::Unary {
-            op: op @ (UnOp::Addr | UnOp::AddrMut),
-            value,
-        } => address_of(program, *op, value, env, out, depth),
-        ExprKind::Unary { op, value } => {
-            unary(*op, eval(program, value, env, out, depth)?)
-        }
-        ExprKind::Binary { op, left, right } => {
-            eval_binary(program, *op, left, right, env, out, depth)
-        }
-        ExprKind::Create { name, args } => {
-            let d = program
-                .types
-                .iter()
-                .find(|t| t.name == *name)
-                .expect("checker found this type");
-            let mut values = Vec::new();
-            for a in args {
-                values.push(eval(program, a, env, out, depth)?);
-            }
-            build(program, d, values, out, depth)
-        }
-        ExprKind::ChainCall {
-            base,
-            op,
-            op_span,
-            block,
-        } => chain_step(
-            program, base, *op, *op_span, block, env, out, depth,
-        ),
-        ExprKind::SearchCall {
-            base,
-            op,
-            op_span,
-            head,
-        } => search_call(
-            program, base, *op, (*op_span, expr.span), head, env, out,
-            depth,
-        ),
-        ExprKind::Block(b) => eval_block(program, b, env, out, depth),
-        ExprKind::Arena(a) => {
-            let cap = match eval(program, &a.cap, env, out, depth)? {
-                Value::Resource(n) => n,
-                other => {
-                    let _ = other;
-                    unreachable!("checker asked for bytes")
-                }
-            };
-            usize::try_from(cap).map_err(|_| Fault::ArenaExhausted)?;
-            eval(program, &a.site, env, out, depth)?;
-            let store = Rc::new(RefCell::new(Store {
-                slots: Vec::new(),
-                costs: Vec::new(),
-                types: Vec::new(),
-                alive: true,
-                left: cap,
-                label: a.site.span,
-            }));
-            enter_block(
-                env,
-                Scope::from_iter([(
-                    a.binding.clone(),
-                    Value::Arena(Rc::clone(&store)),
-                )]),
-            );
-            let (rest, tail) = match a.body.statements.split_last() {
-                Some((Stmt::Expr(e), rest)) if a.body.tail => {
-                    (rest, Some(e))
-                }
-                _ => (&a.body.statements[..], None),
-            };
-            let got = exec_statements(program, rest, env, out, depth);
-            let answer = match got {
-                Ok(Flow::Normal) => match tail {
-                    Some(e) => eval(program, e, env, out, depth),
-                    None => Ok(Value::Unit),
-                },
-                Ok(flow) => Err(Escape::Left(flow)),
-                Err(gone) => Err(gone),
-            };
-            let closed = leave_scope(program, env, out, depth);
-            let mut s = store.borrow_mut();
-            s.slots.clear();
-            s.alive = false;
-            drop(s);
-            after_value(answer, closed)
-        }
-        ExprKind::Chain { first, rest } => {
-            eval_chain(program, first, rest, env, out, depth)
-        }
-        ExprKind::Fn(f) => {
-            let mut captured = Vec::with_capacity(f.captures.len());
-            for c in &f.captures {
-                let name = Expr {
-                    kind: ExprKind::Name(c.source.clone()),
-                    span: c.name_span,
-                };
-                let value = eval(program, &name, env, out, depth)?;
-                let value = if c.copy {
-                    if own_method(program, &value, "copy") {
-                        call_method(
-                            program,
-                            value,
-                            "copy",
-                            Vec::new(),
-                            out,
-                            depth,
-                            c.span,
-                        )?
-                    } else {
-                        copy_whole(&value)
-                    }
-                } else {
-                    value
-                };
-                captured.push((c.name.clone(), value));
-            }
-            let captured = (!captured.is_empty()).then(|| Rc::new(captured));
-            Ok(Value::Nested(Rc::new(f.lifted()), captured))
-        }
-        ExprKind::CallValue { callee, args } => {
-            let value = eval(program, callee, env, out, depth)?;
-            match &value {
-                Value::Function { target, .. } => {
-                    call_value(program, *target, args, env, out, depth)
-                }
-                Value::Nested(f, captured) => {
-                    call_nested(
-                        program,
-                        Rc::clone(f),
-                        captured.clone(),
-                        args,
-                        env,
-                        out,
-                        depth,
-                    )
-                }
-                _ => unreachable!("checker required a function value"),
-            }
-            .map(|v| received_here(v, expr.span))
-        }
-        ExprKind::Call { callee, args, .. } => {
-            if let Some(value) = lookup(env, callee)? {
-                match &value {
-                    Value::Function { target, .. } => {
-                        return call_value(
-                            program, *target, args, env, out, depth,
-                        )
-                        .map(|v| received_here(v, expr.span));
-                    }
-                    Value::Nested(f, captured) => {
-                        return call_nested(
-                            program,
-                            Rc::clone(f),
-                            captured.clone(),
-                            args,
-                            env,
-                            out,
-                            depth,
-                        )
-                        .map(|v| received_here(v, expr.span));
-                    }
-                    _ => {}
-                }
-            }
-            let mut values = Vec::new();
-            for a in args {
-                values.push(eval_arg(program, a, env, out, depth)?);
-            }
-            if callee == "Map" {
-                return Ok(Value::Map(
-                    Rc::new(RefCell::new(Vec::new())),
-                    None,
-                ));
-            }
-            if let Some(d) =
-                program.types.iter().find(|t| t.name == *callee)
-            {
-                return build(program, d, values, out, depth);
-            }
-            match program.functions.iter().find(|f| f.name == *callee)
-            {
-                Some(f)
-                    if !entry_holds(
-                        program, f, &values, out, depth,
-                    )? =>
-                {
-                    Ok(absent_at(Reason::ContractUnmet, expr.span))
-                }
-                Some(f) => call_user(program, f, values, out, depth)
-                    .map(|v| received_here(v, expr.span)),
-                None => call_builtin(callee, &values, expr.span, out),
-            }
-        }
-        ExprKind::Within { at, list } => {
-            let place = eval(program, at, env, out, depth)?;
-            let owner = eval(program, list, env, out, depth)?;
-            if let Value::Map(pairs, types) = &owner {
-                let place = match types {
-                    Some((k, _)) => retag_spelling(place, k, program),
-                    None => place,
-                };
-                let has =
-                    pair_index(&pairs.borrow(), &place)?.is_some();
-                return Ok(Value::Bool(has));
-            }
-            let (Value::Int(n, _), Value::List(items, _)) =
-                (&place, &owner)
-            else {
-                unreachable!("checker matched the index to a list");
-            };
-            let len = items.borrow().len();
-            Ok(Value::Bool(slot_of(*n, len).is_some()))
-        }
-        ExprKind::Index { base, at } => {
-            let owner = eval(program, base, env, out, depth)?;
-            let place = eval(program, at, env, out, depth)?;
-            if let Value::Map(pairs, types) = &owner {
-                let place = match types {
-                    Some((k, _)) => retag_spelling(place, k, program),
-                    None => place,
-                };
-                let taken = pairs.borrow();
-                return match pair_index(&taken, &place)? {
-                    Some(i) => Ok(taken[i].1.clone()),
-                    None => Err(Fault::KeyNotFound.into()),
-                };
-            }
-            let Value::List(items, _) = &owner else {
-                unreachable!("checker saw a list");
-            };
-            let Value::Int(n, _) = place else {
-                unreachable!("checker saw an integer index");
-            };
-            let taken = items.borrow();
-            match slot_of(n, taken.len()) {
-                Some(i) => Ok(taken[i].clone()),
-                None => Err(Fault::IndexOutOfBounds
-                    .with_detail(Detail::Pair(n, taken.len() as i128))
-                    .into()),
-            }
-        }
-        ExprKind::ListLit(items) => {
-            let mut values = Vec::new();
-            for item in items {
-                values.push(eval(program, item, env, out, depth)?);
-            }
-            Ok(Value::List(Rc::new(RefCell::new(values)), None))
-        }
-        ExprKind::Range { start, end } => {
-            let start = eval(program, start, env, out, depth)?;
-            let end = match end {
-                Some(e) => Some(eval(program, e, env, out, depth)?),
-                None => None,
-            };
-            Ok(make_range(&start, end.as_ref()))
-        }
-        ExprKind::VariantLit {
-            base,
-            variant,
-            fields,
-            ..
-        } => {
-            let ExprKind::Name(enum_name) = &base.kind else {
-                unreachable!(
-                    "checker saw an enum on the left"
-                );
-            };
-            let declared = program
-                .enums
-                .iter()
-                .find(|e| e.name == *enum_name)
-                .and_then(|e| {
-                    e.variants.iter().find(|v| v.name == *variant)
-                });
-            let mut laid = Vec::new();
-            for (field, _, value) in fields {
-                let got = eval(program, value, env, out, depth)?;
-                let ty = declared.and_then(|v| {
-                    v.fields.iter().find(|f| f.name == *field)
-                });
-                laid.push((
-                    field.clone(),
-                    match ty {
-                        Some(f) => retag(got, &f.ty, program),
-                        None => got,
-                    },
-                ));
-            }
-            Ok(Value::Variant {
-                enum_name: enum_name.clone(),
-                variant: variant.clone(),
-                fields: laid,
-            })
-        }
-        ExprKind::MethodCall {
-            base, name, args, ..
-        } => {
-            let word = matches!(name.as_str(), "ref" | "mut_ref");
-            if word && args.is_empty() {
-                return make_ref(program, base, env, out, depth);
-            }
-            let owner = match &base.kind {
-                ExprKind::Unary {
-                    op: UnOp::Deref,
-                    value,
-                } => pointed(&eval(program, value, env, out, depth)?)?,
-                _ => eval(program, base, env, out, depth)?,
-            };
-            if name == "or_stop"
-                && let Value::Opt(_) = &owner
-                && let [message] = &args[..]
-                && !matches!(&message.kind, ExprKind::Str(parts)
-                    if parts.iter().all(|p| matches!(p, StrPart::Text(_))))
-            {
-                let mut owner = owner;
-                return match owner.take_opt().expect("checker saw a \
-                                                      `~T`") {
-                    Opt::Some(v) => Ok(*v),
-                    Opt::Empty(cause) => {
-                        let said = with_reason(Some(cause), || {
-                            eval(program, message, env, out, depth)
-                        })?;
-                        let Value::Str(ref text) = said else {
-                            unreachable!("checker saw a string");
-                        };
-                        Err(Fault::ExpectationFailed
-                            .located(expr.span)
-                            .with_detail(Detail::Said(said_index(&text)))
-                            .because(cause)
-                            .into())
-                    }
-                };
-            }
-            let mut values = Vec::new();
-            for a in args {
-                values.push(eval_arg(program, a, env, out, depth)?);
-            }
-            if matches!(
-                owner,
-                Value::Int(..) | Value::Float(..) | Value::Dec(_)
-            ) {
-                return arith_method(owner, name, values);
-            }
-            if name == "copy"
-                && values.is_empty()
-                && matches!(
-                    owner,
-                    Value::Struct { .. }
-                        | Value::Variant { .. }
-                        | Value::Opt(_)
-                        | Value::Str(_)
-                        | Value::Function { .. }
-                        | Value::Nested(..)
-                )
-                && !own_method(program, &owner, name)
-            {
-                return Ok(copy_whole(&owner));
-            }
-            if matches!(owner, Value::Opt(_)) {
-                let at = expr.span;
-                return optional_method(owner, name, values, args, at);
-            }
-            if matches!(owner, Value::Arena(_))
-                && matches!(name.as_str(), "alloc" | "alloc_zeroed")
-            {
-                let ty = arena_sizes::element_type(expr.span)?;
-                return arena_method(
-                    program,
-                    owner,
-                    name,
-                    values,
-                    Some(ty),
-                );
-            }
-            call_method(
-                program, owner, name, values, out, depth, expr.span,
-            )
-        }
-        ExprKind::Match(m) => eval_match(program, m, env, out, depth),
-        ExprKind::Empty => Ok(absent(empty_reason(expr.span))),
-        ExprKind::Ask(inner) => ask(program, inner, env, out, depth),
-        ExprKind::StructLit { name, fields, .. } => {
-            let decl = program
-                .types
-                .iter()
-                .find(|t| t.name == *name)
-                .expect("checker found this type");
-            let mut written = HashMap::new();
-            for (field, _, value) in fields {
-                written.insert(
-                    field.clone(),
-                    eval(program, value, env, out, depth)?,
-                );
-            }
-            let mut laid: Vec<(String, Value)> = Vec::new();
-            for f in &decl.fields {
-                let v = match written.remove(&f.name) {
-                    Some(v) => v,
-                    None => {
-                        let d = f
-                            .default
-                            .as_ref()
-                            .expect("checker named every field");
-                        eval(program, d, env, out, depth)?
-                    }
-                };
-                laid.push((f.name.clone(), retag(v, &f.ty, program)));
-            }
-            Ok(match decl.kind {
-                TypeKind::Struct => Value::Struct {
-                    type_name: name.clone(),
-                    fields: laid,
-                },
-                TypeKind::Cell => wrap(decl, laid),
-                TypeKind::Entity => Value::Entity {
-                    type_name: name.clone(),
-                    fields: Rc::new(RefCell::new(laid)),
-                },
-            })
-        }
-        ExprKind::Member { base, name, .. } => {
-            if let ExprKind::Name(head) = &base.kind {
-                if program.enums.iter().any(|e| e.name == *head) {
-                    return Ok(Value::Variant {
-                        enum_name: head.clone(),
-                        variant: name.clone(),
-                        fields: Vec::new(),
-                    });
-                }
-            }
-            let owner = eval(program, base, env, out, depth)?;
-            Ok(field_of(&owner, name))
-        }
-        ExprKind::OrReturn { base } => {
-            let mut held = eval(program, base, env, out, depth)?;
-            let Some(inside) = held.take_opt() else {
-                unreachable!("checker saw a `~T`")
-            };
-            let cause = match inside {
-                Opt::Some(value) => return Ok(*value),
-                Opt::Empty(cause) => cause,
-            };
-            let answer = Value::Opt(Opt::Empty(cause));
-            Err(Escape::Left(Flow::Return(Some(answer))))
-        }
-        ExprKind::Maybe { base, name, .. } => {
-            let mut held = eval(program, base, env, out, depth)?;
-            let Some(inside) = held.take_opt() else {
-                unreachable!("checker saw a `~T`")
-            };
-            let value = match inside {
-                Opt::Some(value) => value,
-                Opt::Empty(cause) => {
-                    return Ok(Value::Opt(Opt::Empty(cause)));
-                }
-            };
-            let got = field_of(&value, name);
-            Ok(match got {
-                Value::Opt(_) | Value::Unit => got,
-                other => Value::Opt(Opt::Some(Box::new(other))),
-            })
-        }
-    }
-}
-
-fn lookup(
-    env: &[Scope],
-    name: &str,
-) -> Outcome<Option<Value>> {
-    let Some(held) = env.iter().rev().find_map(|s| s.get(name)) else {
-        return Ok(constant(name));
-    };
-    Ok(Some(behind(&held)?))
-}
-
 thread_local! {
     /// Injected stdin buffer used instead of process stdin when set.
     static INPUT: RefCell<Option<std::io::Cursor<Vec<u8>>>> =
@@ -1105,70 +401,69 @@ pub fn set_input(text: &str) {
     INPUT.with(|input| *input.borrow_mut() = Some(given));
 }
 
-fn call_builtin(
-    name: &str,
-    args: &[Value],
-    at: Span,
-    out: &mut dyn Output,
-) -> Outcome<Value> {
-    match name {
-        "print" => {
-            out.line(&show(&args[0]));
-            Ok(Value::Unit)
+pub(crate) fn read_stdin_line(limit: u64) -> Result<String, Reason> {
+    INPUT.with(|given| match &mut *given.borrow_mut() {
+        Some(text) => fortis_trap::read_line_from(text, limit),
+        None => {
+            let mut input = std::io::stdin().lock();
+            fortis_trap::read_line_from(&mut input, limit)
         }
-        "bytes" => {
-            let Value::Int(n, _) = &args[0] else {
-                unreachable!("checker asked for an integer")
-            };
-            Ok(Value::Resource(*n))
+    })
+}
+
+pub(crate) fn read_stdin_byte() -> Result<u8, Reason> {
+    INPUT.with(|given| match &mut *given.borrow_mut() {
+        Some(text) => fortis_trap::read_byte_from(text),
+        None => {
+            let mut input = std::io::stdin().lock();
+            fortis_trap::read_byte_from(&mut input)
         }
-        other if fortis_check::primitive(other).is_some() => {
-            call_primitive(other, args, at, out)
+    })
+}
+
+pub(crate) fn read_stdin_char() -> Result<char, Reason> {
+    INPUT.with(|given| match &mut *given.borrow_mut() {
+        Some(text) => fortis_trap::read_char_from(text),
+        None => {
+            let mut input = std::io::stdin().lock();
+            fortis_trap::read_char_from(&mut input)
         }
-        other => unreachable!(
-            "checker skipped the unknown name `{other}`"
-        ),
-    }
+    })
 }
 
 /// Executes a built-in primitive matching native runtime behavior.
-fn call_primitive(
+pub(crate) fn call_primitive_with_sites(
     name: &str,
     args: &[Value],
     at: Span,
     out: &mut dyn Output,
+    sites: Option<&fortis_check::SiteTable>,
 ) -> Outcome<Value> {
+    let make_absent = |reason: Reason| match sites {
+        Some(table) => absent_at_sites(reason, at, table),
+        None => absent(reason),
+    };
     match name {
         "read_line" => {
             let Value::Resource(limit) = &args[0] else {
                 unreachable!("checker asked for a Resource")
             };
             let limit = (*limit).max(0) as u64;
-            let read = INPUT.with(|given| {
-                match &mut *given.borrow_mut() {
-                    Some(text) => {
-                        fortis_trap::read_line_from(text, limit)
-                    }
-                    None => {
-                        let mut input = std::io::stdin().lock();
-                        fortis_trap::read_line_from(&mut input, limit)
-                    }
-                }
-            });
+            let read = read_stdin_line(limit);
             let line = match read {
                 Ok(text) => {
                     let text = Value::Str(Rc::new(text));
                     Value::Opt(Opt::Some(Box::new(text)))
                 }
                 Err(Reason::EndOfInput) => {
-                    return Ok(absent_at(Reason::EndOfInput, at));
+                    return Ok(make_absent(Reason::EndOfInput));
                 }
-                Err(why) => absent_at(why, at),
+                Err(why) => make_absent(why),
             };
             Ok(Value::Opt(Opt::Some(Box::new(line))))
         }
         "utf8_byte_len" => {
-            let read = behind(&args[0])?;
+            let read = behind_with_cells(&args[0], None)?;
             let Value::Str(text) = &read else {
                 unreachable!("checker asked for a string")
             };
@@ -1178,7 +473,7 @@ fn call_primitive(
             ))
         }
         "utf8_byte_at" => {
-            let read = behind(&args[0])?;
+            let read = behind_with_cells(&args[0], None)?;
             let Value::Str(text) = &read else {
                 unreachable!("checker asked for a string")
             };
@@ -1189,10 +484,7 @@ fn call_primitive(
                 .ok()
                 .and_then(|i| text.as_bytes().get(i))
             else {
-                return Ok(absent_at(
-                    Reason::IndexOutOfBounds,
-                    at,
-                ));
+                return Ok(make_absent(Reason::IndexOutOfBounds));
             };
             let byte = Value::Int(
                 i128::from(*byte),
@@ -1201,7 +493,7 @@ fn call_primitive(
             Ok(Value::Opt(Opt::Some(Box::new(byte))))
         }
         "utf8_char_at" => {
-            let read = behind(&args[0])?;
+            let read = behind_with_cells(&args[0], None)?;
             let Value::Str(text) = &read else {
                 unreachable!("checker asked for a string")
             };
@@ -1209,22 +501,16 @@ fn call_primitive(
                 unreachable!("checker asked for an integer")
             };
             let Some(index) = i64::try_from(*index).ok() else {
-                return Ok(absent_at(
-                    Reason::IndexOutOfBounds,
-                    at,
-                ));
+                return Ok(make_absent(Reason::IndexOutOfBounds));
             };
             let Some(c) = fortis_trap::utf8_char_at(text, index)
             else {
-                return Ok(absent_at(
-                    Reason::IndexOutOfBounds,
-                    at,
-                ));
+                return Ok(make_absent(Reason::IndexOutOfBounds));
             };
             Ok(Value::Opt(Opt::Some(Box::new(Value::Char(c)))))
         }
         "utf8_from_bytes" => {
-            let read = behind(&args[0])?;
+            let read = behind_with_cells(&args[0], None)?;
             let Value::List(items, _) = &read else {
                 unreachable!("checker asked for a list of bytes")
             };
@@ -1239,7 +525,7 @@ fn call_primitive(
             let text = match std::str::from_utf8(&bytes) {
                 Ok(text) => text.to_string(),
                 Err(_) => {
-                    return Ok(absent_at(Reason::NotUtf8, at));
+                    return Ok(make_absent(Reason::NotUtf8));
                 }
             };
             let text = Value::Str(Rc::new(text));
@@ -1261,7 +547,7 @@ fn call_primitive(
             Ok(Value::Float(x.sqrt(), 64))
         }
         "parse_f64" => {
-            let read = behind(&args[0])?;
+            let read = behind_with_cells(&args[0], None)?;
             let Value::Str(text) = &read else {
                 unreachable!("checker asked for a string")
             };
@@ -1270,19 +556,11 @@ fn call_primitive(
                     let number = Value::Float(v, 64);
                     Ok(Value::Opt(Opt::Some(Box::new(number))))
                 }
-                Err(why) => Ok(absent_at(why, at)),
+                Err(why) => Ok(make_absent(why)),
             }
         }
         "stdin_byte" => {
-            let read = INPUT.with(|given| {
-                match &mut *given.borrow_mut() {
-                    Some(text) => fortis_trap::read_byte_from(text),
-                    None => {
-                        let mut input = std::io::stdin().lock();
-                        fortis_trap::read_byte_from(&mut input)
-                    }
-                }
-            });
+            let read = read_stdin_byte();
             match read {
                 Ok(byte) => {
                     let byte = Value::Int(
@@ -1291,19 +569,11 @@ fn call_primitive(
                     );
                     Ok(Value::Opt(Opt::Some(Box::new(byte))))
                 }
-                Err(why) => Ok(absent_at(why, at)),
+                Err(why) => Ok(make_absent(why)),
             }
         }
         "stdin_char" => {
-            let read = INPUT.with(|given| {
-                match &mut *given.borrow_mut() {
-                    Some(text) => fortis_trap::read_char_from(text),
-                    None => {
-                        let mut input = std::io::stdin().lock();
-                        fortis_trap::read_char_from(&mut input)
-                    }
-                }
-            });
+            let read = read_stdin_char();
             match read {
                 Ok(c) => {
                     let inner =
@@ -1311,16 +581,16 @@ fn call_primitive(
                     Ok(Value::Opt(Opt::Some(Box::new(inner))))
                 }
                 Err(Reason::EndOfInput) => {
-                    Ok(absent_at(Reason::EndOfInput, at))
+                    Ok(make_absent(Reason::EndOfInput))
                 }
                 Err(why) => {
-                    let inner = absent_at(why, at);
+                    let inner = make_absent(why);
                     Ok(Value::Opt(Opt::Some(Box::new(inner))))
                 }
             }
         }
         "write_text" => {
-            let read = behind(&args[0])?;
+            let read = behind_with_cells(&args[0], None)?;
             let Value::Str(text) = &read else {
                 unreachable!("checker asked for a string")
             };
@@ -1328,7 +598,7 @@ fn call_primitive(
             Ok(Value::Unit)
         }
         "ewrite_text" => {
-            let read = behind(&args[0])?;
+            let read = behind_with_cells(&args[0], None)?;
             let Value::Str(text) = &read else {
                 unreachable!("checker asked for a string")
             };
@@ -1346,28 +616,36 @@ fn call_primitive(
             let id = NEXT.fetch_add(1, Ordering::Relaxed);
             Ok(Value::Int(i128::from(id), IntWidth::unsigned(64)))
         }
-        "stale_handle" => Ok(absent_at(Reason::StaleHandle, at)),
+        "stale_handle" => Ok(make_absent(Reason::StaleHandle)),
         other => unreachable!("checker skipped `{other}`"),
     }
 }
-
-/// Formats a runtime value as a string.
-///
-/// Uses an explicit heap worklist instead of recursion so deeply nested
-/// linked structures (tens of thousands of nodes) cannot overflow the
-/// Rust call stack.
-fn show(v: &Value) -> String {
-    show_with_depth(v, Depth::Top)
+pub(crate) fn show(v: &Value) -> String {
+    show_with_depth_and_sites(v, Depth::Top, None)
 }
 
-fn show_with_depth(v: &Value, depth: Depth) -> String {
+pub(crate) fn show_with_sites(
+    v: &Value,
+    sites: &fortis_check::SiteTable,
+) -> String {
+    show_with_depth_and_sites(v, Depth::Top, Some(sites))
+}
+pub(crate) fn show_with_depth(v: &Value, depth: Depth) -> String {
+    show_with_depth_and_sites(v, depth, None)
+}
+
+fn show_with_depth_and_sites(
+    v: &Value,
+    depth: Depth,
+    sites: Option<&fortis_check::SiteTable>,
+) -> String {
     let mut out = String::new();
     let mut todo = vec![Shown::Value(v.clone(), depth)];
     while let Some(step) = todo.pop() {
         match step {
             Shown::Text(t) => out.push_str(&t),
             Shown::Value(v, depth) => {
-                show_one(&v, depth, &mut out, &mut todo)
+                show_one(&v, depth, &mut out, &mut todo, sites)
             }
         }
     }
@@ -1392,6 +670,7 @@ fn show_one(
     depth: Depth,
     out: &mut String,
     todo: &mut Vec<Shown>,
+    sites: Option<&fortis_check::SiteTable>,
 ) {
     match v {
         Value::Bool(b) => out.push_str(&b.to_string()),
@@ -1442,9 +721,10 @@ fn show_one(
             show_fields(fields, todo);
         }
         Value::Opt(Opt::Empty(_)) => out.push_str("empty"),
-        Value::Cause(cause) => {
-            out.push_str(&checked_types::shown(*cause))
-        }
+        Value::Cause(cause) => match sites {
+            Some(table) => out.push_str(&table.show(*cause)),
+            None => out.push_str(&fortis_check::SiteTable::default().show(*cause)),
+        },
         Value::Opt(Opt::Some(v)) => {
             todo.push(Shown::Value((**v).clone(), depth));
         }
@@ -1487,16 +767,16 @@ fn show_one(
             todo.push(Shown::Text(" }".to_string()));
             show_fields(&taken, todo);
         }
-        Value::Function { .. } | Value::Nested(..) => {
+        Value::Function { .. } => {
             out.push_str("<function>")
         }
         Value::Unit => {}
         Value::Pinned(_) | Value::Ref(..) => {
-            let shown = behind(v).unwrap_or(Value::Unit);
+            let shown = behind_with_cells(v, None).unwrap_or(Value::Unit);
             todo.push(Shown::Value(shown, depth))
         }
         Value::Ptr { .. } => {
-            let shown = pointed(v).unwrap_or(Value::Unit);
+            let shown = pointed_with_cells(v, None).unwrap_or(Value::Unit);
             todo.push(Shown::Value(shown, depth))
         }
     }
@@ -1559,7 +839,7 @@ mod tests {
 ///
 /// Intermediate math uses `f64`, while `f32` results are narrowed back
 /// to 32-bit IEEE precision so declared `f32` values match machine behavior.
-fn narrow(value: f64, bits: u32) -> f64 {
+pub(crate) fn narrow(value: f64, bits: u32) -> f64 {
     if bits == 32 {
         value as f32 as f64
     } else {
@@ -1575,7 +855,7 @@ fn narrow(value: f64, bits: u32) -> f64 {
 ///
 /// For composite declarations such as `List<i8>`, recursion applies the
 /// declared width to each element slot.
-fn retag(value: Value, ty: &TypeExpr, program: &Program) -> Value {
+pub(crate) fn retag(value: Value, ty: &TypeExpr, program: &Program) -> Value {
     let mut value = value;
     if let Some(inner) = ty.optional_inner() {
         return match value.take_opt() {
@@ -1696,7 +976,7 @@ fn retag(value: Value, ty: &TypeExpr, program: &Program) -> Value {
     }
 }
 
-fn retag_spelling(value: Value, spelling: &str, program: &Program) -> Value {
+pub(crate) fn retag_spelling(value: Value, spelling: &str, program: &Program) -> Value {
     match fortis_tree::parse_canonical(spelling) {
         Some(ty) => retag(value, &ty, program),
         None => value,
@@ -1724,10 +1004,14 @@ fn container_args<'a, const N: usize>(
     }
     args.as_slice().try_into().ok()
 }
-
 /// Converts a numeric value to `to`. Returns the value directly if the
 /// conversion is always lossless, or `~T` (empty on overflow) otherwise.
-fn convert(owner: Value, to: Numeric) -> Value {
+fn convert(
+    owner: Value,
+    to: Numeric,
+    span: Span,
+    sites: &fortis_check::SiteTable,
+) -> Value {
     let from = match owner {
         Value::Int(_, w) => Numeric::Int {
             bits: w.bits,
@@ -1739,7 +1023,7 @@ fn convert(owner: Value, to: Numeric) -> Value {
     match (to.holds(from), converted(owner, to)) {
         (true, Some(v)) => v,
         (false, Some(v)) => Value::Opt(Opt::Some(Box::new(v))),
-        (false, None) => absent(Reason::ArithmeticOverflow),
+        (false, None) => absent_at_sites(Reason::ArithmeticOverflow, span, sites),
         (true, None) => unreachable!("a sure conversion failed"),
     }
 }
@@ -1797,8 +1081,6 @@ fn converted(owner: Value, to: Numeric) -> Option<Value> {
     }
 }
 
-/// Converts `i128` to `f64` using machine rules: values fitting in `i64`
-/// round directly; larger values split into high (`* 2^64`) and low halves.
 fn wide_to_f64(n: i128) -> f64 {
     match i64::try_from(n) {
         Ok(small) => small as f64,
@@ -1809,59 +1091,6 @@ fn wide_to_f64(n: i128) -> f64 {
     }
 }
 
-/// Short-circuiting binary logical operation.
-///
-/// The right operand is skipped when the left operand already determines
-/// the outcome (for example `ready && data > 0`).
-fn eval_binary(
-    program: &Program,
-    op: BinOp,
-    left: &Expr,
-    right: &Expr,
-    env: &mut Vec<Scope>,
-    out: &mut dyn Output,
-    depth: u32,
-) -> Outcome<Value> {
-    let l = eval(program, left, env, out, depth)?;
-    if let (BinOp::And, Value::Bool(false)) = (op, &l) {
-        return Ok(Value::Bool(false));
-    }
-    if let (BinOp::Or, Value::Bool(true)) = (op, &l) {
-        return Ok(Value::Bool(true));
-    }
-    binary(op, l, eval(program, right, env, out, depth)?)
-}
-
-/// Chained comparison evaluation.
-///
-/// Each middle operand is evaluated exactly once, and the first false
-/// link short-circuits the remainder of the chain.
-fn eval_chain(
-    program: &Program,
-    first: &Expr,
-    rest: &[(BinOp, Expr)],
-    env: &mut Vec<Scope>,
-    out: &mut dyn Output,
-    depth: u32,
-) -> Outcome<Value> {
-    let mut prev = eval(program, first, env, out, depth)?;
-    for (op, next) in rest {
-        let value = eval(program, next, env, out, depth)?;
-        let Value::Bool(ok) = binary(*op, prev, value.clone())? else {
-            unreachable!("comparison yields bool");
-        };
-        if !ok {
-            return Ok(Value::Bool(false));
-        }
-        prev = value;
-    }
-    Ok(Value::Bool(true))
-}
-
-use fortis_trap::{Cause, Reason};
-
-/// Internal compiler invariant failure rather than a user-facing
-/// language fault.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Internal {
     /// AST or runtime environment lost a resolved local binding.
@@ -1911,7 +1140,7 @@ thread_local! {
     static SAID: RefCell<Vec<String>> = const { RefCell::new(Vec::new()) };
 }
 
-fn said_index(text: &str) -> u32 {
+pub(crate) fn said_index(text: &str) -> u32 {
     SAID.with(|s| {
         let mut s = s.borrow_mut();
         s.push(text.to_string());
@@ -2059,10 +1288,12 @@ impl Fault {
         Fault { detail, ..self }
     }
 
-    /// Records the formatted cause message for an `.or_stop` trap while the
-    /// site table is active.
-    pub fn because(self, cause: Cause) -> Fault {
-        let said = said_index(&checked_types::shown(cause));
+    pub(crate) fn because_with(
+        self,
+        cause: Cause,
+        sites: &fortis_check::SiteTable,
+    ) -> Fault {
+        let said = said_index(&sites.show(cause));
         Fault {
             because: Some(said),
             ..self
@@ -2122,7 +1353,7 @@ impl From<Fault> for Escape {
 impl Escape {
     /// Attaches `span` to an inner `Fault` if unset. Broken assertions and
     /// control-flow exits pass through unchanged.
-    fn located(self, span: Span) -> Escape {
+    pub(crate) fn located(self, span: Span) -> Escape {
         match self {
             Escape::Fault(fault) => {
                 Escape::Fault(fault.located(span))
@@ -2141,7 +1372,7 @@ impl Escape {
     }
 }
 
-type Outcome<T> = Result<T, Escape>;
+pub(crate) type Outcome<T> = Result<T, Escape>;
 
 #[cfg(test)]
 mod fault_tests {
@@ -2208,7 +1439,7 @@ mod fault_tests {
     }
 }
 
-fn unary(op: UnOp, value: Value) -> Outcome<Value> {
+pub(crate) fn unary(op: UnOp, value: Value) -> Outcome<Value> {
     match (op, value) {
         (UnOp::Neg, Value::Int(v, w)) => {
             let r =
@@ -2224,125 +1455,11 @@ fn unary(op: UnOp, value: Value) -> Outcome<Value> {
                 .ok_or(Fault::ArithmeticOverflow)?,
         )),
         (UnOp::Not, Value::Bool(b)) => Ok(Value::Bool(!b)),
-        (UnOp::Deref, value @ Value::Ptr { .. }) => Ok(pointed(&value)?),
+        (UnOp::Deref, value @ Value::Ptr { .. }) => Ok(pointed_with_cells(&value, None)?),
         _ => unreachable!("checker would not allow this operation"),
     }
 }
-
-/// Unevaluated path step whose index expression has not been computed yet.
-enum RawStep<'a> {
-    Field(&'a str),
-    Index(&'a Expr),
-}
-
-/// Unwinds a place expression like `a.b[i].c` into its root and left-to-right steps.
-fn place_steps(place: &Expr) -> (&Expr, Vec<RawStep<'_>>) {
-    let mut steps = Vec::new();
-    let mut root = place;
-    loop {
-        match &root.kind {
-            ExprKind::Member { base, name, .. } => {
-                steps.push(RawStep::Field(name));
-                root = base;
-            }
-            ExprKind::Index { base, at } => {
-                steps.push(RawStep::Index(at));
-                root = base;
-            }
-            _ => break,
-        }
-    }
-    steps.reverse();
-    (root, steps)
-}
-
-/// Evaluates path indices once, left to right, producing concrete `Place` steps.
-fn place_path<'a>(
-    program: &Program,
-    place: &'a Expr,
-    env: &mut Vec<Scope>,
-    out: &mut dyn Output,
-    depth: u32,
-) -> Outcome<(&'a Expr, Vec<Place>)> {
-    let (root, raw) = place_steps(place);
-    let mut steps = Vec::with_capacity(raw.len());
-    for step in raw {
-        steps.push(match step {
-            RawStep::Field(name) => Place::Field(name.to_string()),
-            RawStep::Index(at) => {
-                Place::Index(eval(program, at, env, out, depth)?)
-            }
-        });
-    }
-    Ok((root, steps))
-}
-
-/// Takes a pointer to a place: `&x`, `&mut x`, `&s.x`, `&xs[i]`, `&*p`.
-///
-/// Pins the binding value into a shared cell in place so reads and
-/// writes through the pointer observe the exact same location across
-/// function frames. Indices and keys are evaluated once at creation time.
-fn address_of(
-    program: &Program,
-    op: UnOp,
-    place: &Expr,
-    env: &mut Vec<Scope>,
-    out: &mut dyn Output,
-    depth: u32,
-) -> Outcome<Value> {
-    let (root, steps) = place_path(program, place, env, out, depth)?;
-    match &root.kind {
-        ExprKind::Name(name) => {
-            let slot = env
-                .iter_mut()
-                .rev()
-                .find_map(|s| s.get_mut(name))
-                .expect("checker found this name");
-            if let (UnOp::Addr, Value::Cell { type_name, addr }) =
-                (op, &*slot)
-                && steps.is_empty()
-            {
-                return Ok(Value::Addr {
-                    type_name: type_name.clone(),
-                    addr: *addr,
-                });
-            }
-            let at = match slot {
-                Value::Pinned(at) => Rc::clone(at),
-                held => {
-                    let at = Rc::new(RefCell::new(held.clone()));
-                    *held = Value::Pinned(Rc::clone(&at));
-                    at
-                }
-            };
-            reach(&at.borrow(), &steps)?;
-            Ok(Value::Ptr {
-                at,
-                path: Rc::new(steps),
-            })
-        }
-        ExprKind::Unary {
-            op: UnOp::Deref,
-            value,
-        } => {
-            let inner = eval(program, value, env, out, depth)?;
-            let Value::Ptr { at, path, .. } = &inner else {
-                unreachable!("checker saw a pointer under `*`")
-            };
-            let mut whole = path.as_ref().clone();
-            whole.extend(steps);
-            reach(&at.borrow(), &whole)?;
-            Ok(Value::Ptr {
-                at: Rc::clone(at),
-                path: Rc::new(whole),
-            })
-        }
-        _ => unreachable!("checker made a pointer only to a place"),
-    }
-}
-
-/// Evaluates a binary operator on operands already validated to share a type.
-fn binary(op: BinOp, left: Value, right: Value) -> Outcome<Value> {
+pub(crate) fn binary(op: BinOp, left: Value, right: Value) -> Outcome<Value> {
     use BinOp::*;
     let (left, right) = match (left, right) {
         (Value::Dec(a), Value::Int(b, _)) => {
@@ -2691,7 +1808,7 @@ fn same_fields(
 }
 
 /// Finds a map key by equality without masking decimal comparison errors.
-fn pair_index(
+pub(crate) fn pair_index(
     items: &[(Value, Value)],
     key: &Value,
 ) -> Outcome<Option<usize>> {
@@ -3162,334 +2279,6 @@ pub enum Flow {
     Return(Option<Value>),
 }
 
-mod scenario_steps;
-use scenario_steps::{
-    HOLDING, Holding, begin_scenario_step, eval_proof_condition,
-    finish_scenario_step,
-};
-
-/// Converts control-flow exits that escaped out of an expression (such
-/// as an arena body) back into ordinary `Flow` values at the enclosing block.
-fn unwound(got: Outcome<Flow>) -> Outcome<Flow> {
-    match got {
-        Err(Escape::Left(flow)) => Ok(flow),
-        other => other,
-    }
-}
-
-/// Binds a nested function value into the current block scope.
-fn bind_nested(f: &Function, env: &mut Vec<Scope>) {
-    env.last_mut().expect("scope exists").insert(
-        f.name.clone(),
-        Value::Nested(Rc::new(f.clone()), None),
-    );
-}
-
-fn exec_statements(
-    program: &Program, statements: &[Stmt],
-    env: &mut Vec<Scope>, out: &mut dyn Output,
-    depth: u32,
-) -> Outcome<Flow> {
-    for stmt in statements {
-        let step = begin_scenario_step(depth);
-        let flow = (|| {
-            match stmt {
-                Stmt::Let(l) => {
-                    let value = if named_ref(l.name_span) {
-                        eval_arg(program, &l.value, env, out, depth)?
-                    } else {
-                        eval(program, &l.value, env, out, depth)?
-                    };
-                    let value = retag(value, &l.ty, program);
-                    env.last_mut().expect("scope exists")
-                        .insert(l.name.clone(), value);
-                }
-                Stmt::Fn(f) => bind_nested(f, env),
-                Stmt::Expr(e) => {
-                    eval(program, e, env, out, depth)?;
-                }
-                Stmt::If(i) => {
-                    let flow = exec_if(program, i, env, out, depth)?;
-                    if flow != Flow::Normal {
-                        return Ok(flow);
-                    }
-                }
-                Stmt::Assign(a) => {
-                    if let Some(ptr) = &a.deref {
-                        let held = eval(program, ptr, env, out, depth)?;
-                        let Value::Ptr { at, path, .. } = &held else {
-                            unreachable!("checker saw a pointer")
-                        };
-                        let mut whole = path.as_ref().clone();
-                        for step in &a.path {
-                            whole.push(match step {
-                                Step::Field(name, _) => {
-                                    Place::Field(name.clone())
-                                }
-                                Step::Index(expr) => Place::Index(eval(
-                                    program, expr, env, out, depth,
-                                )?),
-                            });
-                        }
-                        let value = match a.op {
-                            Some(op) => {
-                                let read = read_at(&at.borrow(), &whole)
-                                    .map_err(|why| {
-                                        why.located(a.place_span())
-                                    })?;
-                                let right = eval(
-                                    program, &a.value, env, out, depth,
-                                )?;
-                                binary(op, read, right).map_err(|why| {
-                                    why.located(compound_span(a))
-                                })?
-                            }
-                            None => eval(
-                                program, &a.value, env, out, depth,
-                            )?,
-                        };
-                        write_at(program, at, &whole, value)?;
-                        return Ok(Flow::Normal);
-                    }
-                    if !a.path.is_empty() {
-                        let mut path = Vec::new();
-                        for step in &a.path {
-                            path.push(match step {
-                                Step::Field(name, _) => {
-                                    Place::Field(name.clone())
-                                }
-                                Step::Index(at) => {
-                                    let v = eval(
-                                        program, at, env, out, depth,
-                                    )?;
-                                    Place::Index(v)
-                                }
-                            });
-                        }
-                        let value = match a.op {
-                            Some(op) => {
-                                let read =
-                                    place_value(env, &a.name, &path)
-                                        .map_err(|why| {
-                                            why.located(a.place_span())
-                                        })?;
-                                let right = eval(
-                                    program, &a.value, env, out, depth,
-                                )?;
-                                binary(op, read, right).map_err(|why| {
-                                    why.located(compound_span(a))
-                                })?
-                            }
-                            None => eval(
-                                program, &a.value, env, out, depth,
-                            )?,
-                        };
-                        assign_field(
-                            program, env, &a.name, &path, value,
-                        )?;
-                        return Ok(Flow::Normal);
-                    }
-                    let value = match a.op {
-                        Some(op) => {
-                            let read = place_value(env, &a.name, &[])
-                                .map_err(|why| {
-                                    why.located(a.place_span())
-                                })?;
-                            let right = eval(
-                                program, &a.value, env, out, depth,
-                            )?;
-                            binary(op, read, right).map_err(|why| {
-                                why.located(compound_span(a))
-                            })?
-                        }
-                        None => {
-                            eval(program, &a.value, env, out, depth)?
-                        }
-                    };
-                    let scope = env
-                        .iter_mut()
-                        .rev()
-                        .find(|s| s.contains_key(&a.name))
-                        .expect("checker found this name");
-                    match &scope[&a.name] {
-                        Value::Pinned(at) => {
-                            write_at(program, at, &[], value)?;
-                        }
-                        Value::Ref(at, path) => {
-                            write_at(program, at, path, value)?;
-                        }
-                        held => {
-                            let value =
-                                keep_type(program, held, value);
-                            scope.insert(a.name.clone(), value);
-                        }
-                    }
-                }
-                Stmt::Undo(b) => {
-                    ARMED.with(|a| {
-                        if let Some(top) = a.borrow_mut().last_mut() {
-                            top.push(Armed::Undo(b.clone()));
-                        }
-                    });
-                }
-                Stmt::While(w) => {
-                    let flow =
-                        exec_while(program, w, env, out, depth)?;
-                    if flow != Flow::Normal {
-                        return Ok(flow);
-                    }
-                }
-                Stmt::For(f) => {
-                    let flow = exec_for(program, f, env, out, depth)?;
-                    if flow != Flow::Normal {
-                        return Ok(flow);
-                    }
-                }
-                Stmt::Break(_) => return Ok(Flow::Break),
-                Stmt::Continue(_) => return Ok(Flow::Continue),
-                Stmt::Discard(e) if checked_types::is_reset(e.span) => {
-                    let (name, name_span, path) = fortis_tree::as_place(e)
-                        .expect("checker found this place");
-                    let write = Stmt::Assign(AssignStmt {
-                        name,
-                        name_span,
-                        deref: None,
-                        path,
-                        op: None,
-                        ends: Vec::new(),
-                        value: Expr {
-                            kind: ExprKind::Empty,
-                            span: e.span,
-                        },
-                    });
-                    let flow = exec_statements(
-                        program,
-                        std::slice::from_ref(&write),
-                        env,
-                        out,
-                        depth,
-                    )?;
-                    if flow != Flow::Normal {
-                        return Ok(flow);
-                    }
-                }
-                Stmt::Discard(e) => {
-                    eval(program, e, env, out, depth)?;
-                }
-                Stmt::Post(e) => post(program, e, env, out, depth)?,
-                Stmt::Drain(e) => {
-                    let cell = eval(program, e, env, out, depth)?;
-                    stop(program, &cell, out, depth)?;
-                }
-                Stmt::Assert(e) | Stmt::Invariant(e) => {
-                    let held = eval_proof_condition(
-                        program, e, env, out, depth,
-                    )?;
-                    if held != Value::Bool(true) {
-                        return Err(Escape::Broken(e.span));
-                    }
-                    if let Stmt::Invariant(_) = stmt {
-                        HOLDING.with(|h| {
-                            if let Some(top) =
-                                h.borrow_mut().last_mut()
-                            {
-                                top.conditions
-                                    .push((e.clone(), top.serial));
-                            }
-                        });
-                    }
-                }
-                Stmt::Emit(e) => {
-                    let (cell, letter) =
-                        address(program, e, env, out, depth)?;
-                    hold(cell, letter);
-                }
-                Stmt::Return(r) => {
-                    let value = match &r.value {
-                        Some(v) => {
-                            Some(eval(program, v, env, out, depth)?)
-                        }
-                        None => None,
-                    };
-                    return Ok(Flow::Return(value));
-                }
-            }
-            Ok(Flow::Normal)
-        })()
-        .map_err(|why| why.located(stmt.span()))?;
-        let structural = matches!(
-            stmt,
-            Stmt::If(_) | Stmt::While(_) | Stmt::For(_)
-        );
-        finish_scenario_step(
-            program,
-            env,
-            out,
-            step,
-            structural,
-            stmt.span(),
-        )
-        .map_err(|why| why.located(stmt.span()))?;
-        if flow != Flow::Normal {
-            return Ok(flow);
-        }
-    }
-    Ok(Flow::Normal)
-}
-
-/// Evaluates a boolean condition expression.
-fn judge(
-    program: &Program,
-    cond: &Expr,
-    env: &mut Vec<Scope>,
-    out: &mut dyn Output,
-    depth: u32,
-) -> Outcome<bool> {
-    let Value::Bool(yes) = eval(program, cond, env, out, depth)? else {
-        unreachable!("checker ensured the condition is `bool`");
-    };
-    Ok(yes)
-}
-
-/// Executes an `if` statement, guaranteeing that the condition is
-/// evaluated exactly once.
-fn exec_if(
-    program: &Program,
-    i: &IfStmt,
-    env: &mut Vec<Scope>,
-    out: &mut dyn Output,
-    depth: u32,
-) -> Outcome<Flow> {
-    let step = begin_scenario_step(depth);
-    let taken = judge(program, &i.cond, env, out, depth)?;
-    finish_scenario_step(program, env, out, step, false, i.cond.span)?;
-    if taken {
-        enter_block(env, scope());
-        let flow = unwound(exec_statements(
-            program,
-            &i.then_block.statements,
-            env,
-            out,
-            depth,
-        ));
-        let closed = leave_scope(program, env, out, depth);
-        after_block(flow, closed)
-    } else if let Some(b) = &i.else_block {
-        enter_block(env, scope());
-        let flow = unwound(exec_statements(
-            program,
-            &b.statements,
-            env,
-            out,
-            depth,
-        ));
-        let closed = leave_scope(program, env, out, depth);
-        after_block(flow, closed)
-    } else {
-        Ok(Flow::Normal)
-    }
-}
-
 #[cfg(test)]
 mod branch_tests {
     use super::tests::output;
@@ -3515,197 +2304,7 @@ mod branch_tests {
         assert_eq!(output(src), vec!["средне"]);
     }
 }
-
-/// Executes a `while` loop, testing the condition before the first
-/// iteration and before each subsequent one.
-fn exec_while(
-    program: &Program,
-    w: &WhileStmt,
-    env: &mut Vec<Scope>,
-    out: &mut dyn Output,
-    depth: u32,
-) -> Outcome<Flow> {
-    loop {
-        let step = begin_scenario_step(depth);
-        let go = judge(program, &w.cond, env, out, depth)?;
-        let at = w.cond.span;
-        finish_scenario_step(program, env, out, step, false, at)?;
-        if !go {
-            return Ok(Flow::Normal);
-        }
-        enter_block(env, scope());
-        let flow = unwound(exec_statements(
-            program,
-            &w.body.statements,
-            env,
-            out,
-            depth,
-        ));
-        let closed = leave_scope(program, env, out, depth);
-        match after_block(flow, closed)? {
-            Flow::Normal | Flow::Continue => {}
-            Flow::Break => return Ok(Flow::Normal),
-            other => return Ok(other),
-        }
-    }
-}
-
-/// Executes a `for` loop, evaluating the source expression exactly once
-/// before iteration begins.
-fn exec_for(
-    program: &Program,
-    f: &ForStmt,
-    env: &mut Vec<Scope>,
-    out: &mut dyn Output,
-    depth: u32,
-) -> Outcome<Flow> {
-    let step = begin_scenario_step(depth);
-    let source = eval(program, &f.source, env, out, depth)?;
-    let at = f.source.span;
-    finish_scenario_step(program, env, out, step, false, at)?;
-    let named = checked_types::of(f.name_span);
-    let by_ref = match (&f.source.kind, named) {
-        (ExprKind::Name(n), Some(Ty::Ref(_) | Ty::MutRef(_))) => {
-            match env.iter().rev().find_map(|s| s.get(n)) {
-                Some(Value::Ref(at, path)) => {
-                    Some((Rc::clone(at), path.as_ref().clone()))
-                }
-                _ => None,
-            }
-        }
-        _ => None,
-    };
-    if let Value::List(items, _) = &source {
-        let long = items.borrow().len();
-        for i in 0..long {
-            if items.borrow().len() != long {
-                return Err(
-                    Fault::CollectionModifiedDuringIteration.into()
-                );
-            }
-            let value = match &by_ref {
-                Some((at, path)) => {
-                    let mut to = path.clone();
-                    to.push(Place::Index(Value::Int(
-                        i as i128,
-                        IntWidth::signed(64),
-                    )));
-                    Value::Ref(Rc::clone(at), Rc::new(to))
-                }
-                None => items.borrow()[i].clone(),
-            };
-            enter_block(env, scope_with(&f.name, value));
-            let flow = unwound(exec_statements(
-                program,
-                &f.body.statements,
-                env,
-                out,
-                depth,
-            ));
-            let closed = leave_scope(program, env, out, depth);
-            let flow = after_block(flow, closed)?;
-            match flow {
-                Flow::Break => break,
-                Flow::Return(v) => {
-                    if items.borrow().len() != long {
-                        return Err(
-                            Fault::CollectionModifiedDuringIteration
-                                .into(),
-                        );
-                    }
-                    return Ok(Flow::Return(v));
-                }
-                _ => {}
-            }
-        }
-        if items.borrow().len() != long {
-            return Err(
-                Fault::CollectionModifiedDuringIteration.into()
-            );
-        }
-        return Ok(Flow::Normal);
-    }
-    if let Value::Map(pairs, _) = &source {
-        let long = pairs.borrow().len();
-        for i in 0..long {
-            if pairs.borrow().len() != long {
-                return Err(
-                    Fault::CollectionModifiedDuringIteration.into()
-                );
-            }
-            let key = pairs.borrow()[i].0.clone();
-            enter_block(env, scope_with(&f.name, key));
-            let flow = unwound(exec_statements(
-                program,
-                &f.body.statements,
-                env,
-                out,
-                depth,
-            ));
-            let closed = leave_scope(program, env, out, depth);
-            let flow = after_block(flow, closed)?;
-            match flow {
-                Flow::Break => break,
-                Flow::Return(v) => {
-                    if pairs.borrow().len() != long {
-                        return Err(
-                            Fault::CollectionModifiedDuringIteration
-                                .into(),
-                        );
-                    }
-                    return Ok(Flow::Return(v));
-                }
-                _ => {}
-            }
-        }
-        if pairs.borrow().len() != long {
-            return Err(
-                Fault::CollectionModifiedDuringIteration.into()
-            );
-        }
-        return Ok(Flow::Normal);
-    }
-    let Value::Range {
-        mut next,
-        end,
-        through,
-        width,
-    } = source
-    else {
-        unreachable!(
-            "checker ensured the source is a range, a list or a map"
-        );
-    };
-    while next < end || (through && next == end) {
-        enter_block(env, scope_with(&f.name, Value::Int(next, width)));
-        let flow = unwound(exec_statements(
-            program,
-            &f.body.statements,
-            env,
-            out,
-            depth,
-        ));
-        let closed = leave_scope(program, env, out, depth);
-        match after_block(flow, closed)? {
-            Flow::Normal | Flow::Continue => {}
-            Flow::Break => return Ok(Flow::Normal),
-            other => return Ok(other),
-        }
-        if through && next == end {
-            break;
-        }
-        next += 1;
-    }
-    Ok(Flow::Normal)
-}
-
-/// Constructs an integer range.
-///
-/// Open ranges `a..` end at the type maximum with `inclusive = true`
-/// to avoid overflowing when adding `1` (for example `255` for `u8`).
-/// Bounds are stored in `i128` alongside the loop element width.
-/// Ranges with `start >= end` are empty; reverse iteration is not supported.
-fn make_range(start: &Value, end: Option<&Value>) -> Value {
+pub(crate) fn make_range(start: &Value, end: Option<&Value>) -> Value {
     let Value::Int(a, width) = start else {
         unreachable!("checker ensured the bounds are integers");
     };
@@ -3829,379 +2428,6 @@ mod loop_tests {
         );
     }
 }
-
-thread_local! {
-    static SPARE_SCOPES: RefCell<Vec<Scope>> =
-        const { RefCell::new(Vec::new()) };
-    static SPARE_FRAMES: RefCell<Vec<Vec<Scope>>> =
-        const { RefCell::new(Vec::new()) };
-}
-
-fn scope() -> Scope {
-    SPARE_SCOPES.with(|s| s.borrow_mut().pop()).unwrap_or_default()
-}
-
-fn scope_with(name: &str, value: Value) -> Scope {
-    let mut s = scope();
-    s.insert(name.to_string(), value);
-    s
-}
-
-/// Leaves a block scope: closes live cell owners in LIFO order before
-/// returning the scope to the spare pool.
-///
-/// The first close fault remains primary while all remaining owners are
-/// still closed (D5).
-fn leave_scope(
-    program: &Program,
-    env: &mut Vec<Scope>,
-    out: &mut dyn Output,
-    depth: u32,
-) -> Outcome<()> {
-    let owners = OWNERS.with(|o| o.borrow_mut().leave());
-    if let Some(mut s) = env.pop() {
-        s.clear();
-        SPARE_SCOPES.with(|spare| spare.borrow_mut().push(s));
-    }
-    close_owners(program, owners, out, depth)
-}
-
-/// Closes cell owners in the order supplied.
-fn close_owners(
-    program: &Program,
-    owners: Vec<CellAddr>,
-    out: &mut dyn Output,
-    depth: u32,
-) -> Outcome<()> {
-    let mut first = None;
-    for addr in owners {
-        if let Err(why) = close_cell(program, addr, out, depth) {
-            if first.is_none() {
-                first = Some(why);
-            }
-        }
-    }
-    match first {
-        Some(why) => Err(why),
-        None => Ok(()),
-    }
-}
-
-/// Closes a single cell: drains its message queue, marks it closed, and
-/// increments its slot generation.
-///
-/// Even if a queued message faults, the slot is still closed and the
-/// message fault takes precedence over any close error (D5).
-fn close_cell(
-    program: &Program,
-    addr: CellAddr,
-    out: &mut dyn Output,
-    depth: u32,
-) -> Outcome<()> {
-    if !cell_alive(addr) {
-        return Ok(());
-    }
-    let played = work(program, addr, out, depth);
-    discard_queue(addr);
-    let closed = CELLS
-        .with(|c| c.borrow_mut().close(addr))
-        .map_err(|why| Escape::Fault(fault_of(why)));
-    match played {
-        Err(primary) => {
-            let _ = closed;
-            Err(primary)
-        }
-        Ok(()) => closed,
-    }
-}
-
-/// Allocates a new function frame with one empty scope.
-fn frame() -> Vec<Scope> {
-    let mut f = SPARE_FRAMES
-        .with(|s| s.borrow_mut().pop())
-        .unwrap_or_default();
-    OWNERS.with(|o| o.borrow_mut().enter());
-    f.push(scope());
-    f
-}
-
-/// Leaves a function frame, closing all scopes from innermost to outermost.
-fn leave_frame(
-    program: &Program,
-    mut f: Vec<Scope>,
-    out: &mut dyn Output,
-    depth: u32,
-) -> Outcome<()> {
-    let mut first = None;
-    while !f.is_empty() {
-        if let Err(why) = leave_scope(program, &mut f, out, depth) {
-            if first.is_none() {
-                first = Some(why);
-            }
-        }
-    }
-    SPARE_FRAMES.with(|s| s.borrow_mut().push(f));
-    match first {
-        Some(why) => Err(why),
-        None => Ok(()),
-    }
-}
-
-/// Pushes a block scope and a corresponding frame on the owner stack.
-fn enter_block(env: &mut Vec<Scope>, s: Scope) {
-    OWNERS.with(|o| o.borrow_mut().enter());
-    env.push(s);
-}
-
-/// Combines a block outcome with its closing fault; an existing fault
-/// takes precedence, while normal flow yields to the closing fault (D5).
-fn after_block(
-    flow: Outcome<Flow>,
-    closed: Outcome<()>,
-) -> Outcome<Flow> {
-    match flow {
-        Err(primary) => Err(primary),
-        Ok(flow) => closed.map(|()| flow),
-    }
-}
-
-/// Combines an expression result with a closing fault; a value yields
-/// to the closing fault.
-fn after_value(
-    answer: Outcome<Value>,
-    closed: Outcome<()>,
-) -> Outcome<Value> {
-    match answer {
-        Err(primary) => Err(primary),
-        Ok(value) => closed.map(|()| value),
-    }
-}
-
-/// Leaves a frame and merges any closing fault with the call outcome.
-fn closing_frame(
-    program: &Program,
-    frame: Vec<Scope>,
-    flow: Outcome<Flow>,
-    out: &mut dyn Output,
-    depth: u32,
-) -> Outcome<Flow> {
-    after_block(flow, leave_frame(program, frame, out, depth))
-}
-
-/// Attaches the call-site span to emptiness returned from a call if it
-/// does not yet carry one (including inner emptiness under a present outer layer).
-fn received_here(value: Value, call: Span) -> Value {
-    let reason = Reason::StackLimitExceeded;
-    let Some(site) = checked_types::site(call, reason) else {
-        return value;
-    };
-    fn mark(mut value: Value, site: u32) -> Value {
-        if !matches!(value, Value::Opt(_)) {
-            return value;
-        }
-        match value.take_opt().expect("checked as `~T`") {
-            Opt::Empty(c) => {
-                Value::Opt(Opt::Empty(c.received_at(site)))
-            }
-            Opt::Some(inner) if matches!(*inner, Value::Opt(_)) => {
-                Value::Opt(Opt::Some(Box::new(mark(*inner, site))))
-            }
-            Opt::Some(inner) => Value::Opt(Opt::Some(inner)),
-        }
-    }
-    mark(value, site)
-}
-
-/// Checks `requires(...)` entry preconditions in declaration order over
-/// the evaluated arguments in a pure frame. A false precondition prevents
-/// entering the function body.
-pub(crate) fn entry_holds(
-    program: &Program,
-    f: &Function,
-    args: &[Value],
-    out: &mut dyn Output,
-    depth: u32,
-) -> Outcome<bool> {
-    if f.requires.is_empty() {
-        return Ok(true);
-    }
-    let mut frame = frame();
-    for (p, value) in f.params.iter().zip(args) {
-        let value = retag(value.clone(), &p.ty, program);
-        frame[0].insert(p.name.clone(), value);
-    }
-    let mut holds = true;
-    for c in &f.requires {
-        match eval(program, c, &mut frame, out, depth) {
-            Ok(Value::Bool(true)) => {}
-            Ok(_) => {
-                holds = false;
-                break;
-            }
-            Err(e) => {
-                let _ = leave_frame(program, frame, out, depth);
-                return Err(e);
-            }
-        }
-    }
-    leave_frame(program, frame, out, depth)?;
-    Ok(holds)
-}
-
-fn call_value(
-    program: &Program,
-    target: usize,
-    args: &[Expr],
-    env: &mut Vec<Scope>,
-    out: &mut dyn Output,
-    depth: u32,
-) -> Outcome<Value> {
-    let mut values = Vec::with_capacity(args.len());
-    for arg in args {
-        values.push(eval_arg(program, arg, env, out, depth)?);
-    }
-    call_user(program, &program.functions[target], values, out, depth)
-}
-
-fn call_user(
-    program: &Program,
-    f: &Function,
-    args: Vec<Value>,
-    out: &mut dyn Output,
-    depth: u32,
-) -> Outcome<Value> {
-    call_body(program, f, args, None, &[], out, depth)
-}
-
-/// Calls a nested function, binding its own name in the new frame for
-/// direct recursion alongside any captured value snapshots.
-fn call_nested(
-    program: &Program,
-    f: Rc<Function>,
-    captured: Option<Rc<Vec<(String, Value)>>>,
-    args: &[Expr],
-    env: &mut Vec<Scope>,
-    out: &mut dyn Output,
-    depth: u32,
-) -> Outcome<Value> {
-    let owner = Value::Nested(Rc::clone(&f), captured.clone());
-    let mut values = Vec::with_capacity(args.len());
-    for arg in args {
-        values.push(eval_arg(program, arg, env, out, depth)?);
-    }
-    let captured = captured.as_deref().map(Vec::as_slice).unwrap_or(&[]);
-    call_body(
-        program,
-        &f,
-        values,
-        Some((&f.name, owner)),
-        captured,
-        out,
-        depth,
-    )
-}
-
-fn call_body(
-    program: &Program,
-    f: &Function,
-    args: Vec<Value>,
-    own: Option<(&str, Value)>,
-    captured: &[(String, Value)],
-    out: &mut dyn Output,
-    depth: u32,
-) -> Outcome<Value> {
-    if depth >= MAX_CALL_DEPTH {
-        return Err(Fault::StackLimitExceeded.into());
-    }
-    let mut frame = frame();
-    if let Some((name, value)) = own {
-        frame[0].insert(name.to_string(), value);
-    }
-    for (name, value) in captured {
-        frame[0].insert(name.clone(), value.clone());
-    }
-    for (p, value) in f.params.iter().zip(args) {
-        frame[0].insert(p.name.clone(), retag(value, &p.ty, program));
-    }
-    ARMED.with(|a| a.borrow_mut().push(Vec::new()));
-    let flow = unwound(exec_statements(
-        program,
-        &f.body.statements,
-        &mut frame,
-        out,
-        depth + 1,
-    ));
-    let armed = ARMED.with(|a| a.borrow_mut().pop());
-
-    if let Ok(Flow::Return(Some(Value::Opt(Opt::Empty(cause))))) = &flow {
-        let undone = with_reason(Some(*cause), || {
-            roll_back(
-                program,
-                armed.unwrap_or_default(),
-                &mut frame,
-                out,
-                depth,
-            )
-        });
-        if let Err(e) = undone {
-            let _ = leave_frame(program, frame, out, depth);
-            return Err(e);
-        }
-    }
-    let flow = closing_frame(program, frame, flow, out, depth)?;
-    Ok(match flow {
-        Flow::Return(Some(value)) => match &f.result {
-            Some(ty) => retag(value, ty, program),
-            None => value,
-        },
-        _ => Value::Unit,
-    })
-}
-
-/// Runs armed rollback actions in reverse registration order when a call
-/// returns empty: executes `~{ ... }` blocks in the function frame,
-/// truncates `push~` lists, and restores `put~` map entries.
-fn roll_back(
-    program: &Program,
-    armed: Vec<Armed>,
-    frame: &mut Vec<Scope>,
-    out: &mut dyn Output,
-    depth: u32,
-) -> Outcome<()> {
-    for undo in armed.into_iter().rev() {
-        match undo {
-            Armed::Undo(b) => {
-                frame.push(Scope::default());
-                let done = exec_statements(
-                    program,
-                    &b.statements,
-                    frame,
-                    out,
-                    depth + 1,
-                );
-                frame.pop();
-                done?;
-            }
-            Armed::Cut(items, len) => {
-                items.borrow_mut().truncate(len)
-            }
-            Armed::Back(pairs, key, old) => {
-                let mut taken = pairs.borrow_mut();
-                let at = pair_index(&taken, &key).ok().flatten();
-                match (at, old) {
-                    (Some(i), Some(v)) => taken[i].1 = v,
-                    (Some(i), None) => {
-                        taken.remove(i);
-                    }
-                    (None, Some(v)) => taken.push((key, v)),
-                    (None, None) => {}
-                }
-            }
-        }
-    }
-    Ok(())
-}
-
 #[cfg(test)]
 mod function_tests {
     use super::tests::output;
@@ -4279,344 +2505,6 @@ mod function_tests {
         );
     }
 }
-
-/// Evaluates a `match` expression.
-///
-/// The scrutinee is evaluated once before testing arms top-to-bottom.
-/// The first matching arm produces the result with no fallthrough.
-fn eval_match(
-    program: &Program,
-    m: &MatchExpr,
-    env: &mut Vec<Scope>,
-    out: &mut dyn Output,
-    depth: u32,
-) -> Outcome<Value> {
-    let by_ref = raw_ref(env, &m.scrutinee);
-    let subject = eval(program, &m.scrutinee, env, out, depth)?;
-    let layers = checked_types::of(m.scrutinee.span)
-        .map(|t| optional_layers(&t))
-        .unwrap_or(0);
-    for arm in &m.arms {
-        let bound = match &arm.pattern {
-            Pattern::Absent(_) => match &subject {
-                Value::Opt(Opt::Empty(_)) => Some(Scope::default()),
-                _ => None,
-            },
-            Pattern::Typed { name, ty, .. } => {
-                let peel = layers.saturating_sub(name_layers(ty));
-                peeled(&subject, peel).map(|v| {
-                    let mut s = Scope::default();
-                    s.insert(name.clone(), v);
-                    s
-                })
-            }
-            _ => match_arm(
-                &arm.pattern,
-                &subject,
-                program,
-                env,
-                out,
-                depth,
-            )?,
-        };
-        let Some(mut bound) = bound else { continue };
-        if let Some((cell, path)) = &by_ref {
-            bind_ref_paths(
-                &arm.pattern,
-                cell,
-                path,
-                &subject,
-                &mut bound,
-            );
-        }
-        let empty = match (&arm.pattern, &subject) {
-            (Pattern::Absent(_), Value::Opt(Opt::Empty(c))) => {
-                Some(*c)
-            }
-            (Pattern::Typed { name, .. }, _) => match bound.get(name) {
-                Some(Value::Opt(Opt::Empty(c))) => Some(*c),
-                _ => None,
-            },
-            _ => None,
-        };
-        enter_block(env, bound);
-        let got = with_reason(empty, || {
-            eval(program, &arm.value, env, out, depth)
-        });
-        let closed = leave_scope(program, env, out, depth);
-        return after_value(got, closed);
-    }
-    unreachable!("checker ensured the match is complete");
-}
-
-/// Rollback action armed to run when a call returns empty.
-#[derive(Clone)]
-enum Armed {
-    /// Explicit rollback block `~{ ... }`.
-    Undo(Block),
-    /// `push~`: truncates the list back to its length before the first reversible push.
-    Cut(Rc<RefCell<Vec<Value>>>, usize),
-    /// `put~`: restores a map key to its previous value, or removes it if absent.
-    Back(Rc<RefCell<Vec<(Value, Value)>>>, Value, Option<Value>),
-}
-
-thread_local! {
-    /// Stack of armed rollback action lists, one per active call frame.
-    static ARMED: RefCell<Vec<Vec<Armed>>> = const { RefCell::new(Vec::new()) };
-}
-
-/// Records the rollback action before executing a reversible insertion.
-fn remember_undo(program: &Program, owner: &Value, args: &[Value]) {
-    let armed = match owner {
-        Value::List(items, _) => {
-            let first = ARMED.with(|a| {
-                a.borrow().last().is_some_and(|top| {
-                    !top.iter().any(|x| {
-                        matches!(x, Armed::Cut(c, _) if Rc::ptr_eq(c, items))
-                    })
-                })
-            });
-            if !first {
-                return;
-            }
-            Armed::Cut(Rc::clone(items), items.borrow().len())
-        }
-        Value::Map(pairs, types) => {
-            let Some(key) = args.first() else {
-                return;
-            };
-            let key = match types {
-                Some((k, _)) => retag_spelling(key.clone(), k, program),
-                None => key.clone(),
-            };
-            let old = {
-                let taken = pairs.borrow();
-                pair_index(&taken, &key)
-                    .ok()
-                    .flatten()
-                    .map(|i| taken[i].1.clone())
-            };
-            Armed::Back(Rc::clone(pairs), key, old)
-        }
-        _ => return,
-    };
-    ARMED.with(|a| {
-        if let Some(top) = a.borrow_mut().last_mut() {
-            top.push(armed);
-        }
-    });
-}
-
-thread_local! {
-    /// Stack of emptiness causes currently being handled (`{~}` reads the top).
-    static REASONS: RefCell<Vec<Cause>> = const { RefCell::new(Vec::new()) };
-}
-
-/// Runs `run` with `cause` pushed onto the active emptiness cause stack.
-fn with_reason<T>(cause: Option<Cause>, run: impl FnOnce() -> T) -> T {
-    let Some(cause) = cause else {
-        return run();
-    };
-    REASONS.with(|r| r.borrow_mut().push(cause));
-    let got = run();
-    REASONS.with(|r| r.borrow_mut().pop());
-    got
-}
-
-/// Evaluates a match-arm block in its own scope, returning the final
-/// expression without `;`. `return`, `break`, and `continue` escape upward.
-fn eval_block(
-    program: &Program,
-    b: &Block,
-    env: &mut Vec<Scope>,
-    out: &mut dyn Output,
-    depth: u32,
-) -> Outcome<Value> {
-    enter_block(env, Scope::default());
-    let (rest, tail) = match b.statements.split_last() {
-        Some((Stmt::Expr(e), rest)) if b.tail => (rest, Some(e)),
-        _ => (&b.statements[..], None),
-    };
-    let got = exec_statements(program, rest, env, out, depth);
-    let answer = match got {
-        Ok(Flow::Normal) => match tail {
-            Some(e) => eval(program, e, env, out, depth),
-            None => Ok(Value::Unit),
-        },
-        Ok(flow) => Err(Escape::Left(flow)),
-        Err(gone) => Err(gone),
-    };
-    let closed = leave_scope(program, env, out, depth);
-    after_value(answer, closed)
-}
-
-/// Counts the number of `~` optional layers wrapping type `t`.
-fn optional_layers(t: &Ty) -> usize {
-    match t {
-        Ty::Optional(inner) => 1 + optional_layers(inner),
-        _ => 0,
-    }
-}
-
-/// Counts the number of `~` optional layers in a type expression (`~int` is 1).
-fn name_layers(ty: &TypeExpr) -> usize {
-    ty.optional_inner().map_or(0, |inner| 1 + name_layers(inner))
-}
-
-/// Peels `n` outer optional layers if all of them are present.
-fn peeled(value: &Value, n: usize) -> Option<Value> {
-    let mut here = value.clone();
-    for _ in 0..n {
-        here = match &here {
-            Value::Opt(Opt::Some(inner)) => (**inner).clone(),
-            _ => return None,
-        };
-    }
-    Some(here)
-}
-
-/// Tests whether `pattern` matches `value` and returns its bindings.
-///
-/// Returns `None` on mismatch and `Some(vec![])` when the pattern matches
-/// without introducing bindings.
-fn match_arm(
-    pattern: &Pattern,
-    subject: &Value,
-    program: &Program,
-    env: &mut Vec<Scope>,
-    out: &mut dyn Output,
-    depth: u32,
-) -> Outcome<Option<Scope>> {
-    let empty = Scope::default();
-    Ok(match pattern {
-        Pattern::Wildcard => Some(empty),
-        Pattern::Bind { name, .. } => {
-            let mut s = Scope::default();
-            s.insert(name.clone(), subject.clone());
-            Some(s)
-        }
-        Pattern::Absent(_) | Pattern::Typed { .. } => None,
-        Pattern::Range { start, end, .. } => {
-            let a = eval(program, start, env, out, depth)?;
-            let b = match end {
-                Some(end) => Some(eval(program, end, env, out, depth)?),
-                None => None,
-            };
-            let range = make_range(&a, b.as_ref());
-            let (Value::Range { next, end, through, .. }, Value::Int(x, _)) =
-                (&range, subject)
-            else {
-                unreachable!("checker matched the range to subject");
-            };
-            let ok = *x >= *next
-                && if *through { *x <= *end } else { *x < *end };
-            if ok { Some(empty) } else { None }
-        }
-        Pattern::Record { fields, .. } => {
-            let vals = match subject {
-                Value::Struct { fields, .. } => fields.clone(),
-                Value::Entity { fields, .. } => fields.borrow().clone(),
-                _ => unreachable!("checker matched record to struct"),
-            };
-            let mut acc = Scope::default();
-            for fp in fields {
-                let Some((_, v)) =
-                    vals.iter().find(|(n, _)| *n == fp.name)
-                else {
-                    return Ok(None);
-                };
-                let Some(sub) =
-                    match_arm(&fp.pattern, v, program, env, out, depth)?
-                else {
-                    return Ok(None);
-                };
-                acc.extend(sub);
-            }
-            Some(acc)
-        }
-        Pattern::VariantWith { variant, args, .. } => match subject {
-            Value::Variant {
-                variant: got,
-                fields,
-                ..
-            } if got == variant => {
-                let mut acc = Scope::default();
-                for (arg_pat, (_, v)) in args.iter().zip(fields.iter()) {
-                    let Some(sub) = match_arm(
-                        arg_pat, v, program, env, out, depth,
-                    )?
-                    else {
-                        return Ok(None);
-                    };
-                    acc.extend(sub);
-                }
-                Some(acc)
-            }
-            _ => None,
-        },
-        Pattern::Literal(v) => {
-            if checked_same(
-                &eval(program, v, env, out, depth)?,
-                subject,
-            )? {
-                Some(empty)
-            } else {
-                None
-            }
-        }
-    })
-}
-
-fn bind_ref_paths(
-    pattern: &Pattern,
-    cell: &Rc<RefCell<Value>>,
-    path: &[Place],
-    subject: &Value,
-    bound: &mut Scope,
-) {
-    match (pattern, subject) {
-        (Pattern::Bind { name, span }, _) => {
-            if named_ref(*span) {
-                let r = Value::Ref(
-                    Rc::clone(cell),
-                    Rc::new(path.to_vec()),
-                );
-                bound.insert(name.clone(), r);
-            }
-        }
-        (
-            Pattern::Record { fields, .. },
-            Value::Struct { .. } | Value::Entity { .. },
-        ) => {
-            let vals = match subject {
-                Value::Struct { fields, .. } => fields.clone(),
-                Value::Entity { fields, .. } => fields.borrow().clone(),
-                _ => unreachable!(),
-            };
-            for fp in fields {
-                if let Some((_, v)) =
-                    vals.iter().find(|(n, _)| *n == fp.name)
-                {
-                    let mut to = path.to_vec();
-                    to.push(Place::Field(fp.name.clone()));
-                    bind_ref_paths(&fp.pattern, cell, &to, v, bound);
-                }
-            }
-        }
-        (
-            Pattern::VariantWith { args, .. },
-            Value::Variant { fields, .. },
-        ) => {
-            for (arg, (fname, v)) in args.iter().zip(fields.iter()) {
-                let mut to = path.to_vec();
-                to.push(Place::Payload(fname.clone()));
-                bind_ref_paths(arg, cell, &to, v, bound);
-            }
-        }
-        _ => {}
-    }
-}
-
 #[cfg(test)]
 mod match_tests {
     use super::tests::output;
@@ -4931,350 +2819,46 @@ mod optional_tests {
         );
     }
 }
-
-/// Executes an inline chain block inside the enclosing function frame so
-/// `return` exits the function rather than just the block.
-fn chain_step(
-    program: &Program,
-    base: &Expr,
-    op: ChainOp,
+pub(crate) fn absent_at_sites(
+    reason: Reason,
     at: Span,
-    block: &InlineBlock,
-    env: &mut Vec<Scope>,
-    out: &mut dyn Output,
-    depth: u32,
-) -> Outcome<Value> {
-    if op == ChainOp::Then
-        && let ExprKind::MethodCall {
-            base: first,
-            name,
-            args,
-            ..
-        } = &base.kind
-        && name == "with"
-    {
-        let mut a = eval(program, first, env, out, depth)?;
-        let Some(a) = a.take_opt() else {
-            let mut values = Vec::new();
-            for x in args {
-                values.push(eval(program, x, env, out, depth)?);
-            }
-            let owner =
-                call_method(program, a, name, values, out, depth, at)?;
-            return then_on(program, owner, block, env, out, depth);
-        };
-        let mut b = eval(program, &args[0], env, out, depth)?;
-        let b = b.take_opt().expect("checker saw a `~B`");
-        let (x, y) = match (a, b) {
-            (Opt::Empty(cause), _) | (_, Opt::Empty(cause)) => {
-                return Ok(Value::Opt(Opt::Empty(cause)));
-            }
-            (Opt::Some(x), Opt::Some(y)) => (*x, *y),
-        };
-        let args = vec![x, y];
-        let r = run_block(program, block, args, env, out, depth)?;
-        return Ok(then_answer(r, block));
-    }
-    if op == ChainOp::Then
-        && let Some((cell, path)) = raw_ref(env, base)
-        && block.params.first().is_some_and(|(_, s)| named_ref(*s))
-    {
-        let mut held = read_at(&cell.borrow(), &path)?;
-        let Some(inside) = held.take_opt() else {
-            unreachable!("checker saw a `~T`");
-        };
-        if let Opt::Empty(_) = inside {
-            return Ok(Value::Opt(inside));
-        }
-        let mut to = path;
-        to.push(Place::Inside);
-        let args = vec![Value::Ref(cell, Rc::new(to))];
-        let r = run_block(program, block, args, env, out, depth)?;
-        return Ok(then_answer(r, block));
-    }
-    let owner = eval(program, base, env, out, depth)?;
-    match op {
-        ChainOp::Then => {
-            then_on(program, owner, block, env, out, depth)
-        }
-        ChainOp::When => {
-            let mut owner = owner;
-            let inside = owner.take_opt().expect("checker saw a `~T`");
-            let v = match inside {
-                Opt::Some(v) => *v,
-                empty => return Ok(Value::Opt(empty)),
-            };
-            let keep = Box::new(v.clone());
-            let args = vec![v];
-            match run_block(program, block, args, env, out, depth)? {
-                Value::Bool(true) => Ok(Value::Opt(Opt::Some(keep))),
-                _ => Ok(absent_at(Reason::Rejected, at)),
-            }
-        }
-        ChainOp::OrElse => {
-            let mut owner = owner;
-            match owner.take_opt().expect("checker saw a `~T`") {
-                Opt::Some(v) => Ok(*v),
-                Opt::Empty(cause) => with_reason(Some(cause), || {
-                    run_block(program, block, vec![], env, out, depth)
-                }),
-            }
-        }
-    }
-}
-
-/// List search methods: `find`, `any`, `count`.
-///
-/// Value predicates are evaluated once before looping; inline predicates
-/// run per element in their own scope. List length is checked for mutation
-/// after each step, including on early exit.
-fn search_call(
-    program: &Program,
-    base: &Expr,
-    op: SearchOp,
-    (at, whole): (Span, Span),
-    head: &SearchHead,
-    env: &mut Vec<Scope>,
-    out: &mut dyn Output,
-    depth: u32,
-) -> Outcome<Value> {
-    let (root, steps) = place_steps(base);
-    let fields: Option<Vec<_>> = steps
-        .into_iter()
-        .map(|step| match step {
-            RawStep::Field(name) => Some(Place::Field(name.to_owned())),
-            RawStep::Index(_) => None,
-        })
-        .collect();
-    let place = match (&root.kind, fields) {
-        (ExprKind::Name(name), Some(path))
-            if env.iter().rev().any(|s| s.contains_key(name)) =>
-        {
-            Some((name, path))
-        }
-        _ => None,
-    };
-    let held = match &place {
-        Some(_) => None,
-        None => Some(eval(program, base, env, out, depth)?),
-    };
-    let current = |env: &[Scope]| -> Outcome<_> {
-        let value;
-        let owner = match &place {
-            Some((name, path)) => {
-                value = place_value(env, name, path)?;
-                &value
-            }
-            None => held.as_ref().expect("source evaluated once"),
-        };
-        let Value::List(items, _) = owner else {
-            unreachable!("checker saw a list");
-        };
-        Ok(Rc::clone(items))
-    };
-    enum Rule<'a> {
-        Within(Value),
-        Equal(Value),
-        Predicate(&'a Function, bool),
-        Pat(&'a Pattern),
-        Cond(&'a Pattern, &'a Expr),
-    }
-    let rule = match head {
-        SearchHead::Arg(arg) => {
-            if let ExprKind::Range { start, end } = &arg.kind {
-                let a = eval(program, start, env, out, depth)?;
-                let b = match end {
-                    Some(end) => {
-                        Some(eval(program, end, env, out, depth)?)
-                    }
-                    None => None,
-                };
-                Rule::Within(make_range(&a, b.as_ref()))
-            } else if let ExprKind::Name(name) = &arg.kind
-                && let Some(takes_ref) = checked_types::predicate(arg.span)
-                && let Some(f) =
-                    program.functions.iter().find(|f| f.name == *name)
-            {
-                Rule::Predicate(f, takes_ref)
-            } else {
-                Rule::Equal(eval(program, arg, env, out, depth)?)
-            }
-        }
-        SearchHead::Pattern { pattern, .. } => Rule::Pat(pattern),
-        SearchHead::Bind { pattern, cond, .. } => {
-            Rule::Cond(pattern, cond.as_ref())
-        }
-    };
-    let mut items = current(env)?;
-    let long = items.borrow().len();
-    let mut found: i128 = 0;
-    for i in 0..long {
-        let item = items.borrow()[i].clone();
-        let hit = match &rule {
-            Rule::Within(range) => {
-                let Value::Range { next, end, through, .. } = range
-                else {
-                    unreachable!("make_range builds a range");
-                };
-                let Value::Int(x, _) = &item else {
-                    unreachable!("checker matched the range to `T`");
-                };
-                Ok(*x >= *next
-                    && if *through { *x <= *end } else { *x < *end })
-            }
-            Rule::Equal(target) => checked_same(&item, target),
-            Rule::Predicate(f, takes_ref) => {
-                let arg_val = if *takes_ref {
-                    Value::Ref(
-                        Rc::new(RefCell::new(item.clone())),
-                        Rc::new(Vec::new()),
-                    )
-                } else {
-                    item.clone()
-                };
-                match call_user(program, f, vec![arg_val], out, depth)? {
-                    Value::Bool(b) => Ok(b),
-                    _ => unreachable!("checker saw a bool"),
-                }
-            }
-            Rule::Pat(pattern) => {
-                match_arm(pattern, &item, program, env, out, depth)
-                    .map(|bound| bound.is_some())
-            }
-            Rule::Cond(pattern, cond) => {
-                if let Some(bound) =
-                    match_arm(pattern, &item, program, env, out, depth)?
-                {
-                    enter_block(env, bound);
-                    let r = eval(program, cond, env, out, depth);
-                    let closed = leave_scope(program, env, out, depth);
-                    after_value(r, closed).map(|v| match v {
-                        Value::Bool(b) => b,
-                        _ => unreachable!("checker saw a bool"),
-                    })
-                } else {
-                    Ok(false)
-                }
-            }
-        };
-        if hit.is_ok() || matches!(hit, Err(Escape::Left(_))) {
-            items = current(env)?;
-            if items.borrow().len() != long {
-                return Err(Fault::CollectionModifiedDuringIteration
-                    .located(whole)
-                    .into());
-            }
-        }
-        let hit = hit?;
-        match op {
-            SearchOp::Find if hit => {
-                return Ok(Value::Opt(Opt::Some(Box::new(item))));
-            }
-            SearchOp::Any if hit => return Ok(Value::Bool(true)),
-            SearchOp::Count if hit => found += 1,
-            _ => {}
-        }
-    }
-    Ok(match op {
-        SearchOp::Find => absent_at(Reason::NotFound, at),
-        SearchOp::Any => Value::Bool(false),
-        SearchOp::Count => {
-            Value::Int(found, IntWidth::signed(64))
-        }
-    })
-}
-
-/// Executes `.then` on a single receiver value.
-fn then_on(
-    program: &Program,
-    mut owner: Value,
-    block: &InlineBlock,
-    env: &mut Vec<Scope>,
-    out: &mut dyn Output,
-    depth: u32,
-) -> Outcome<Value> {
-    match owner.take_opt().expect("checker saw a `~T`") {
-        Opt::Some(v) => {
-            let args = vec![*v];
-            let r = run_block(program, block, args, env, out, depth)?;
-            Ok(then_answer(r, block))
-        }
-        empty => Ok(Value::Opt(empty)),
-    }
-}
-
-/// Ensures `.then` returns exactly one optional layer based on the
-/// checked type rather than the runtime value (important when generic `T`
-/// is instantiated as `~int`).
-fn then_answer(r: Value, block: &InlineBlock) -> Value {
-    let flat = match block.body.statements.last() {
-        Some(Stmt::Expr(e)) if block.body.tail => {
-            matches!(checked_types::of(e.span), Some(Ty::Optional(_)))
-        }
-        _ => false,
-    };
-    if flat {
-        r
-    } else {
-        Value::Opt(Opt::Some(Box::new(r)))
-    }
-}
-
-/// Runs an inline block with its parameters bound in a fresh scope,
-/// returning the final expression and forwarding `return`/`break`/`continue`.
-fn run_block(
-    program: &Program,
-    block: &InlineBlock,
-    args: Vec<Value>,
-    env: &mut Vec<Scope>,
-    out: &mut dyn Output,
-    depth: u32,
-) -> Outcome<Value> {
-    let names = block.params.iter().map(|(n, _)| n.clone());
-    enter_block(env, names.zip(args).collect());
-    let (rest, tail) = match block.body.statements.split_last() {
-        Some((Stmt::Expr(e), rest)) if block.body.tail => {
-            (rest, Some(e))
-        }
-        _ => (&block.body.statements[..], None),
-    };
-    let got = exec_statements(program, rest, env, out, depth);
-    let answer = match got {
-        Ok(Flow::Normal) => match tail {
-            Some(e) => eval(program, e, env, out, depth),
-            None => Ok(Value::Unit),
-        },
-        Ok(flow) => Err(Escape::Left(flow)),
-        Err(gone) => Err(gone),
-    };
-    let closed = leave_scope(program, env, out, depth);
-    after_value(answer, closed)
-}
-
-/// Creates an empty value located at the chain step span (`.when`, `.find`).
-fn absent_at(reason: Reason, at: Span) -> Value {
-    let site = checked_types::site(at, reason).unwrap_or(UNPLACED);
+    sites: &fortis_check::SiteTable,
+) -> Value {
+    let site = sites.index_of(at, reason).unwrap_or(UNPLACED);
     let cause = Cause::new(reason, site)
         .expect("причина пустоты ходит значением");
     Value::Opt(Opt::Empty(cause))
 }
-
-/// Reads a field from a struct or entity. Entity fields are cloned out
-/// under a brief `RefCell` borrow.
-fn field_of(owner: &Value, name: &str) -> Value {
+pub(crate) fn field_of_with_cells(
+    owner: &Value,
+    name: &str,
+    cells: Option<&CellTable<CellState, Letter>>,
+) -> Value {
     let found = match owner {
         Value::Struct { fields, .. } => fields
             .iter()
             .find(|(n, _)| n == name)
             .map(|(_, v)| v.clone()),
-        Value::Entity { fields, .. } => {
+        Value::Entity { fields, .. } => fields
+            .borrow()
+            .iter()
+            .find(|(n, _)| n == name)
+            .map(|(_, v)| v.clone()),
+        Value::Machine { addr, .. } => cells.and_then(|table| {
+            table.resolve(*addr).ok().and_then(|s| {
+                s.fields
+                    .iter()
+                    .find(|(n, _)| n == name)
+                    .map(|(_, v)| v.clone())
+            })
+        }),
+        Value::Variant { fields, .. } => {
+            let field = name.split_once('.').map_or(name, |(_, f)| f);
             fields
-                .borrow()
                 .iter()
-                .find(|(n, _)| n == name)
+                .find(|(n, _)| n == field)
                 .map(|(_, v)| v.clone())
         }
-        Value::Machine { addr, .. } => cell_field(*addr, name),
         Value::Span { len, .. } if name == "len" => {
             Some(Value::Int(*len as i128, IntWidth::signed(64)))
         }
@@ -5282,39 +2866,6 @@ fn field_of(owner: &Value, name: &str) -> Value {
     };
     found.expect("checker found this field")
 }
-
-/// Assigns through a field path such as `p.x = 9` or `p.inner.n = 9`.
-///
-/// Struct mutations propagate back up into the owning binding, whereas
-/// entity mutations write through the shared `RefCell` and are visible
-/// to every alias.
-fn assign_field(
-    program: &Program,
-    env: &mut [Scope],
-    name: &str,
-    path: &[Place],
-    value: Value,
-) -> Outcome<()> {
-    let scope = env
-        .iter_mut()
-        .rev()
-        .find(|s| s.contains_key(name))
-        .expect("checker found this name");
-    let owner = scope.get_mut(name).expect("the name was just found");
-    match owner {
-        Value::Pinned(at) => write_at(program, at, path, value),
-        Value::Ref(at, start) => {
-            let mut whole = start.as_ref().clone();
-            whole.extend(path.iter().cloned());
-            write_at(program, at, &whole, value)
-        }
-        _ => descend(program, owner, path, value),
-    }
-}
-
-/// Evaluated path step ready for traversal: field name or computed
-/// index/key. Expressions are evaluated before descending so scopes are
-/// not borrowed during evaluation.
 #[derive(Debug, Clone, PartialEq)]
 pub enum Place {
     Field(String),
@@ -5327,7 +2878,7 @@ pub enum Place {
 
 /// Validates a list index and converts it to `usize`. Negative indices
 /// are rejected rather than wrapping from the end.
-fn slot_of(at: i128, len: usize) -> Option<usize> {
+pub(crate) fn slot_of(at: i128, len: usize) -> Option<usize> {
     if at < 0 || at >= len as i128 {
         return None;
     }
@@ -5339,11 +2890,12 @@ fn slot_of(at: i128, len: usize) -> Option<usize> {
 /// Each `RefCell` borrow lasts for only a single step: values are cloned
 /// out, updated recursively, and written back with two brief borrows so
 /// re-entrant paths into the same object cannot trigger a borrow panic.
-fn descend(
+pub(crate) fn descend_with_cells(
     program: &Program,
     owner: &mut Value,
     path: &[Place],
     value: Value,
+    mut cells: Option<&mut CellTable<CellState, Letter>>,
 ) -> Outcome<()> {
     let (first, rest) = path.split_first().expect("path is not empty");
     match (owner, first) {
@@ -5363,7 +2915,7 @@ fn descend(
                     seen[i].1.clone()
                 };
                 let mut inner = taken;
-                descend(program, &mut inner, rest, value)?;
+                descend_with_cells(program, &mut inner, rest, value, cells)?;
                 let index = pair_index(&pairs.borrow(), &key)?;
                 if let Some(i) = index {
                     pairs.borrow_mut()[i].1 = inner;
@@ -5388,7 +2940,7 @@ fn descend(
                 items.borrow_mut()[i] = fixed;
             } else {
                 let mut inner = was;
-                descend(program, &mut inner, rest, value)?;
+                descend_with_cells(program, &mut inner, rest, value, cells)?;
                 let mut back = items.borrow_mut();
                 if i < back.len() {
                     back[i] = inner;
@@ -5409,7 +2961,7 @@ fn descend(
                     .find(|(n, _)| n == name)
                     .map(|(_, v)| v)
                     .expect("checker found this field");
-                descend(program, slot, rest, value)?;
+                descend_with_cells(program, slot, rest, value, cells)?;
             }
         }
         (
@@ -5430,7 +2982,7 @@ fn descend(
                         .map(|(_, v)| v.clone())
                         .expect("checker found this field")
                 };
-                descend(program, &mut inner, rest, value)?;
+                descend_with_cells(program, &mut inner, rest, value, cells)?;
                 let mut back = fields.borrow_mut();
                 if let Some(slot) =
                     back.iter_mut().find(|(n, _)| n == name)
@@ -5445,7 +2997,9 @@ fn descend(
             },
             Place::Field(name),
         ) => {
-            let mut taken = cell_fields(*addr)
+            let mut taken = cells
+                .as_deref()
+                .and_then(|table| table.resolve(*addr).ok().map(|s| s.fields.clone()))
                 .expect("checker ensured the cell is alive");
             if rest.is_empty() {
                 set_field(program, type_name, &mut taken, name, value);
@@ -5455,15 +3009,25 @@ fn descend(
                     .find(|(n, _)| n == name)
                     .map(|(_, v)| v)
                     .expect("checker found this field");
-                descend(program, slot, rest, value)?;
+                descend_with_cells(
+                    program,
+                    slot,
+                    rest,
+                    value,
+                    cells.as_deref_mut(),
+                )?;
             }
-            put_cell_fields(*addr, taken);
+            if let Some(table) = cells
+                && let Ok(state) = table.resolve_mut(*addr)
+            {
+                state.fields = taken;
+            }
         }
         (Value::Opt(Opt::Some(inner)), Place::Inside) => {
             if rest.is_empty() {
                 **inner = value;
             } else {
-                descend(program, inner, rest, value)?;
+                descend_with_cells(program, inner, rest, value, cells)?;
             }
         }
         (Value::Variant { fields, .. }, Place::Payload(name)) => {
@@ -5475,7 +3039,7 @@ fn descend(
             if rest.is_empty() {
                 *slot = value;
             } else {
-                descend(program, slot, rest, value)?;
+                descend_with_cells(program, slot, rest, value, cells)?;
             }
         }
         _ => {
@@ -5484,9 +3048,7 @@ fn descend(
     }
     Ok(())
 }
-
-/// Preserves the declared slot type, including empty collection element types.
-fn keep_type(program: &Program, slot: &Value, value: Value) -> Value {
+pub(crate) fn keep_type(program: &Program, slot: &Value, value: Value) -> Value {
     match slot {
         Value::Int(_, w) => retag_spelling(value, &w.name(), program),
         Value::Float(_, bits) => {
@@ -5503,7 +3065,6 @@ fn keep_type(program: &Program, slot: &Value, value: Value) -> Value {
         _ => value,
     }
 }
-
 fn set_field(
     program: &Program,
     owner: &str,
@@ -5760,7 +3321,7 @@ mod deep_tests {
 }
 
 /// Returns `true` if the value type defines a method named `name`.
-fn own_method(program: &Program, owner: &Value, name: &str) -> bool {
+pub(crate) fn own_method(program: &Program, owner: &Value, name: &str) -> bool {
     let Value::Struct { type_name, .. } = owner else {
         return false;
     };
@@ -5776,7 +3337,7 @@ fn own_method(program: &Program, owner: &Value, name: &str) -> bool {
 /// Copies inline structs, variants, and `~T` payloads. Lists and maps
 /// inside copied values are rejected by type checking (`E5016`); entity
 /// handles are left intact.
-fn copy_whole(value: &Value) -> Value {
+pub(crate) fn copy_whole(value: &Value) -> Value {
     match value {
         Value::Struct { type_name, fields } => Value::Struct {
             type_name: type_name.clone(),
@@ -5816,222 +3377,6 @@ fn copy_whole(value: &Value) -> Value {
 ///
 /// Types without `make` initialize directly from field defaults. Types
 /// with `make` run the constructor body and return the constructed value
-/// (or propagate empty `~State` with its cause).
-fn build(
-    program: &Program,
-    d: &TypeDecl,
-    args: Vec<Value>,
-    out: &mut dyn Output,
-    depth: u32,
-) -> Outcome<Value> {
-    let Some(make) = d.make.as_ref() else {
-        let mut laid: Vec<(String, Value)> = Vec::new();
-        for f in &d.fields {
-            let v = match &f.default {
-                Some(e) => eval(program, e, &mut vec![], out, depth)?,
-                None => Value::Unit,
-            };
-            laid.push((f.name.clone(), retag(v, &f.ty, program)));
-        }
-        return Ok(publish(wrap(d, laid)));
-    };
-    if depth >= MAX_CALL_DEPTH {
-        return Err(Fault::StackLimitExceeded.into());
-    }
-    let mut frame = frame();
-    for (p, value) in make.params.iter().zip(args) {
-        frame[0].insert(p.name.clone(), retag(value, &p.ty, program));
-    }
-    let flow = unwound(exec_statements(
-        program,
-        &make.body.statements,
-        &mut frame,
-        out,
-        depth + 1,
-    ));
-    let closed = leave_frame(program, frame, out, depth);
-    let Flow::Return(Some(value)) = after_block(flow, closed)? else {
-        unreachable!("проверка требует ответа на каждом пути");
-    };
-    Ok(publish(match &make.result {
-        Some(ty) => retag(value, ty, program),
-        None => value,
-    }))
-}
-
-/// Publishes a newly constructed cell by registering its owner in the
-/// current block. A failed `make` (`~State`) never publishes a slot (C9).
-fn publish(value: Value) -> Value {
-    if let Value::Machine { type_name, addr } = &value {
-        OWNERS.with(|o| o.borrow_mut().own(*addr));
-        return Value::Cell {
-            type_name: type_name.clone(),
-            addr: *addr,
-        };
-    }
-    let mut value = value;
-    if matches!(&value, Value::Opt(Opt::Some(_))) {
-        let Some(Opt::Some(inner)) = value.take_opt() else {
-            unreachable!("just matched")
-        };
-        return Value::Opt(Opt::Some(Box::new(publish(*inner))));
-    }
-    value
-}
-
-/// Wraps constructed fields into a struct value or an entity reference.
-fn wrap(d: &TypeDecl, fields: Vec<(String, Value)>) -> Value {
-    match d.kind {
-        TypeKind::Struct => Value::Struct {
-            type_name: d.name.clone(),
-            fields,
-        },
-        TypeKind::Cell => {
-            let addr = cell_create(CellState {
-                type_name: d.name.clone(),
-                fields,
-                post: Mailbox::default(),
-            });
-            Value::Machine {
-                type_name: d.name.clone(),
-                addr,
-            }
-        }
-        TypeKind::Entity => Value::Entity {
-            type_name: d.name.clone(),
-            fields: Rc::new(RefCell::new(fields)),
-        },
-    }
-}
-/// Invokes a method.
-///
-/// Cell handlers marked `atomic` execute inside `turn` whether invoked
-/// via a message or directly, preserving all-or-nothing semantics.
-fn call_method(
-    program: &Program,
-    owner: Value,
-    name: &str,
-    args: Vec<Value>,
-    out: &mut dyn Output,
-    depth: u32,
-    at: Span,
-) -> Outcome<Value> {
-    if let Value::Cell { type_name, .. }
-    | Value::Addr { type_name, .. }
-    | Value::Machine { type_name, .. } = &owner
-        && program
-            .types
-            .iter()
-            .find(|d| d.name == *type_name)
-            .and_then(|d| d.methods.iter().find(|m| m.name == name))
-            .is_some_and(|m| m.atomic)
-    {
-        return turn(program, &owner, name, args, out, depth, at);
-    }
-    call_method_body(program, owner, name, args, out, depth, at)
-}
-
-/// Invokes a method body without wrapping in `atomic`.
-///
-/// The receiver is bound as a normal local; value vs. entity semantics
-/// have already been resolved when evaluating the receiver expression.
-fn call_method_body(
-    program: &Program,
-    owner: Value,
-    name: &str,
-    args: Vec<Value>,
-    out: &mut dyn Output,
-    depth: u32,
-    at: Span,
-) -> Outcome<Value> {
-    let owner = match owner {
-        Value::Cell { .. } | Value::Addr { .. } => machine_of(&owner),
-        other => other,
-    };
-    let name = match name.strip_suffix('~') {
-        Some(plain) => {
-            remember_undo(program, &owner, &args);
-            plain
-        }
-        None => name,
-    };
-    if matches!(owner, Value::List(..)) {
-        return list_method(program, &owner, name, args, at);
-    }
-    if matches!(owner, Value::Map(..)) {
-        return map_method(program, &owner, name, args);
-    }
-    if matches!(owner, Value::Arena(_) | Value::Span { .. }) {
-        return arena_method(program, owner, name, args, None);
-    }
-    if let Value::Str(text) = &owner {
-        return Ok(Value::Int(
-            text.chars().count() as i128,
-            IntWidth::signed(64),
-        ));
-    }
-    let type_name = match &owner {
-        Value::Struct { type_name, .. }
-        | Value::Entity { type_name, .. }
-        | Value::Machine { type_name, .. } => type_name,
-        _ => unreachable!(
-            "checker ensured the receiver has methods"
-        ),
-    };
-    let d = program
-        .types
-        .iter()
-        .find(|t| t.name == *type_name)
-        .expect("checker found this type");
-    let m = d
-        .methods
-        .iter()
-        .find(|m| m.name == name)
-        .expect("checker found this method");
-    let (answer, _) = run_with_receiver(
-        program, owner, &m.params, args, &m.body, out, depth,
-    )?;
-    Ok(match &m.result {
-        Some(ty) => retag(answer, ty, program),
-        None => answer,
-    })
-}
-
-/// Shared frame execution helper for constructors and methods.
-fn run_with_receiver(
-    program: &Program,
-    receiver: Value,
-    params: &[Param],
-    args: Vec<Value>,
-    body: &Block,
-    out: &mut dyn Output,
-    depth: u32,
-) -> Outcome<(Value, Value)> {
-    if depth >= MAX_CALL_DEPTH {
-        return Err(Fault::StackLimitExceeded.into());
-    }
-    let mut frame = frame();
-    frame[0].insert("state".to_string(), receiver);
-    for (p, value) in params.iter().zip(args) {
-        frame[0].insert(p.name.clone(), retag(value, &p.ty, program));
-    }
-    let flow = unwound(exec_statements(
-        program,
-        &body.statements,
-        &mut frame,
-        out,
-        depth + 1,
-    ));
-    let receiver = frame[0].remove("state").unwrap_or(Value::Unit);
-    let closed = leave_frame(program, frame, out, depth);
-    let flow = after_block(flow, closed)?;
-    let answer = match flow {
-        Flow::Return(Some(value)) => value,
-        _ => Value::Unit,
-    };
-    Ok((answer, receiver))
-}
-
 #[cfg(test)]
 mod method_tests {
     use super::Fault;
@@ -6231,11 +3576,13 @@ mod variant_tests {
 ///
 /// Implemented directly in the interpreter. `.copy()` performs a shallow
 /// copy (new list, same elements) to avoid hidden recursive copying cost.
-fn list_method(
+pub(crate) fn list_method_with_sites(
     program: &Program,
     owner: &Value,
     name: &str,
-    mut args: Vec<Value>, at: Span,
+    mut args: Vec<Value>,
+    at: Span,
+    sites: Option<&fortis_check::SiteTable>,
 ) -> Outcome<Value> {
     let Value::List(items, item_type) = owner else {
         unreachable!("checker saw a list");
@@ -6250,7 +3597,12 @@ fn list_method(
             Some(value) => {
                 Value::Opt(Opt::Some(Box::new(value)))
             }
-            None => absent_at(Reason::IndexOutOfBounds, at),
+            None => match sites {
+                Some(table) => {
+                    absent_at_sites(Reason::IndexOutOfBounds, at, table)
+                }
+                None => absent(Reason::IndexOutOfBounds),
+            },
         },
         "push" => {
             let value = args.remove(0);
@@ -6267,7 +3619,7 @@ fn list_method(
         ),
         "first" | "last" | "at" => {
             let taken = items.borrow();
-            let at = match name {
+            let index = match name {
                 "first" => 0,
                 "last" => taken.len() as i128 - 1,
                 _ => {
@@ -6277,11 +3629,16 @@ fn list_method(
                     at
                 }
             };
-            match slot_of(at, taken.len()) {
+            match slot_of(index, taken.len()) {
                 Some(i) => {
                     Value::Opt(Opt::Some(Box::new(taken[i].clone())))
                 }
-                None => absent(Reason::IndexOutOfBounds),
+                None => match sites {
+                    Some(table) => {
+                        absent_at_sites(Reason::IndexOutOfBounds, at, table)
+                    }
+                    None => absent(Reason::IndexOutOfBounds),
+                },
             }
         }
         "all" | "found" => {
@@ -6312,7 +3669,6 @@ fn list_method(
         other => unreachable!("checker missed method `{other}`"),
     })
 }
-
 #[cfg(test)]
 mod list_tests {
     use super::tests::{build, output};
@@ -6451,7 +3807,7 @@ mod list_tests {
 
 /// Bounds-checked list element lookup by index, avoiding Rust panics if
 /// a reference path outlives the list length.
-fn at_list(items: &Rc<RefCell<Vec<Value>>>, at: i128)
+pub(crate) fn at_list(items: &Rc<RefCell<Vec<Value>>>, at: i128)
     -> Outcome<Value>
 {
     let xs = items.borrow();
@@ -6462,29 +3818,37 @@ fn at_list(items: &Rc<RefCell<Vec<Value>>>, at: i128)
 }
 
 /// Reads through a `Pinned` cell or `Ref` handle to obtain the stored value.
-fn behind(v: &Value) -> Outcome<Value> {
+pub(crate) fn behind_with_cells(
+    v: &Value,
+    cells: Option<&CellTable<CellState, Letter>>,
+) -> Outcome<Value> {
     match v {
         Value::Pinned(at) => Ok(at.borrow().clone()),
-        Value::Ref(at, path) => read_at(&at.borrow(), path),
+        Value::Ref(at, path) => read_at_with_cells(&at.borrow(), path, cells),
         other => Ok(other.clone()),
     }
 }
 
 /// Dereferences a raw pointer (`*p`). Pointers are not auto-dereferenced
-/// by `behind`.
-fn pointed(v: &Value) -> Outcome<Value> {
+pub(crate) fn pointed_with_cells(
+    v: &Value,
+    cells: Option<&CellTable<CellState, Letter>>,
+) -> Outcome<Value> {
     match v {
-        Value::Ptr { at, path, .. } => read_at(&at.borrow(), path),
+        Value::Ptr { at, path, .. } => read_at_with_cells(&at.borrow(), path, cells),
         other => Ok(other.clone()),
     }
 }
 
-/// Reads a value by following `path` of field and index steps from `owner`.
-fn read_at(owner: &Value, path: &[Place]) -> Outcome<Value> {
+pub(crate) fn read_at_with_cells(
+    owner: &Value,
+    path: &[Place],
+    cells: Option<&CellTable<CellState, Letter>>,
+) -> Outcome<Value> {
     let mut here = owner.clone();
     for step in path {
         here = match (step, &here) {
-            (Place::Field(name), _) => field_of(&here, name),
+            (Place::Field(name), _) => field_of_with_cells(&here, name, cells),
             (Place::Index(Value::Int(i, _)), Value::List(xs, _)) => {
                 at_list(xs, *i)?
             }
@@ -6507,113 +3871,11 @@ fn read_at(owner: &Value, path: &[Place]) -> Outcome<Value> {
     Ok(here)
 }
 
-/// Reads the value stored at a named place path, following pins and refs.
-fn place_value(
-    env: &[Scope],
-    name: &str,
+pub(crate) fn reach_with_cells(
+    owner: &Value,
     path: &[Place],
-) -> Outcome<Value> {
-    let held = env
-        .iter()
-        .rev()
-        .find_map(|s| s.get(name))
-        .expect("checker found this name");
-    match held {
-        Value::Pinned(at) => read_at(&at.borrow(), path),
-        Value::Ref(at, start) => {
-            let mut whole = start.as_ref().clone();
-            whole.extend(path.iter().cloned());
-            read_at(&at.borrow(), &whole)
-        }
-        other => read_at(other, path),
-    }
-}
-
-/// Computes the source span covering a compound assignment statement.
-fn compound_span(a: &AssignStmt) -> Span {
-    a.name_span.to(a.value.span)
-}
-
-/// Retrieves the raw `Ref` value behind a binding without dereferencing it.
-fn raw_ref(
-    env: &[Scope],
-    e: &Expr,
-) -> Option<(Rc<RefCell<Value>>, Vec<Place>)> {
-    let ExprKind::Name(name) = &e.kind else {
-        return None;
-    };
-    match env.iter().rev().find_map(|s| s.get(name)) {
-        Some(Value::Ref(at, path)) => {
-            Some((Rc::clone(at), path.as_ref().clone()))
-        }
-        _ => None,
-    }
-}
-
-/// Returns `true` if type checking marked the binding at `at` as a reference.
-fn named_ref(at: Span) -> bool {
-    matches!(checked_types::of(at), Some(Ty::Ref(_) | Ty::MutRef(_)))
-}
-
-/// Evaluates a call argument, forwarding reference handles directly when
-/// passing a `Ref<T>` or `MutRef<T>`.
-fn eval_arg(
-    program: &Program,
-    e: &Expr,
-    env: &mut Vec<Scope>,
-    out: &mut dyn Output,
-    depth: u32,
-) -> Outcome<Value> {
-    if let ExprKind::Name(name) = &e.kind {
-        let raw = env.iter().rev().find_map(|s| s.get(name));
-        if let Some(r @ Value::Ref(..)) = raw {
-            return Ok(r.clone());
-        }
-    }
-    eval(program, e, env, out, depth)
-}
-
-/// Creates a reference (`place.ref()` / `place.mut_ref()`) to a place.
-///
-/// Pins the binding value into a shared cell in place so the binding and
-/// reference observe the same location across frames. Indices and keys
-/// are evaluated once at creation time.
-fn make_ref(
-    program: &Program,
-    place: &Expr,
-    env: &mut Vec<Scope>,
-    out: &mut dyn Output,
-    depth: u32,
-) -> Outcome<Value> {
-    let (root, steps) =
-        place_path(program, place, env, out, depth)?;
-    let ExprKind::Name(name) = &root.kind else {
-        unreachable!("checker made a reference only to a place");
-    };
-    let slot = env
-        .iter_mut()
-        .rev()
-        .find_map(|s| s.get_mut(name))
-        .expect("checker found this name");
-    let (at, path) = match slot {
-        Value::Ref(at, path) => {
-            let mut path = path.as_ref().clone();
-            path.extend(steps);
-            (Rc::clone(at), path)
-        }
-        Value::Pinned(at) => (Rc::clone(at), steps),
-        held => {
-            let at = Rc::new(RefCell::new(held.clone()));
-            *held = Value::Pinned(Rc::clone(&at));
-            (at, steps)
-        }
-    };
-    reach(&at.borrow(), &path)?;
-    Ok(Value::Ref(at, Rc::new(path)))
-}
-
-/// Checks whether every step along `path` currently exists.
-fn reach(owner: &Value, path: &[Place]) -> Outcome<()> {
+    cells: Option<&CellTable<CellState, Letter>>,
+) -> Outcome<()> {
     let mut here = owner.clone();
     for step in path {
         if let (Place::Index(Value::Int(i, _)), Value::List(xs, _)) =
@@ -6633,18 +3895,19 @@ fn reach(owner: &Value, path: &[Place]) -> Outcome<()> {
                 return Err(Fault::KeyNotFound.into());
             }
         }
-        here = read_at(&here, std::slice::from_ref(step))?;
+        here = read_at_with_cells(&here, std::slice::from_ref(step), cells)?;
     }
     Ok(())
 }
 
 /// Writes `value` through a pinned cell or reference path using brief
 /// clone-and-replace borrows as in `descend`. An empty path overwrites the root.
-fn write_at(
+pub(crate) fn write_at_with_cells(
     program: &Program,
     at: &Rc<RefCell<Value>>,
     path: &[Place],
     value: Value,
+    cells: Option<&mut CellTable<CellState, Letter>>,
 ) -> Outcome<()> {
     if path.is_empty() {
         let fixed = keep_type(program, &at.borrow(), value);
@@ -6652,11 +3915,10 @@ fn write_at(
         return Ok(());
     }
     let mut inner = at.borrow().clone();
-    descend(program, &mut inner, path, value)?;
+    descend_with_cells(program, &mut inner, path, value, cells)?;
     *at.borrow_mut() = inner;
     Ok(())
 }
-
 #[cfg(test)]
 mod ref_tests {
     use super::tests::output;
@@ -6849,9 +4111,10 @@ mod index_tests {
             1,
             IntWidth::signed(64),
         )]));
-        let seen = read_at(
+        let seen = read_at_with_cells(
             &Value::List(Rc::clone(&xs), None),
             &[Place::Index(Value::Int(4, IntWidth::signed(64)))],
+            None,
         );
         assert!(matches!(
             seen,
@@ -6968,11 +4231,13 @@ mod index_tests {
 
 /// Built-in map methods backed by linear scan over the insertion-ordered
 /// pair list for deterministic behavior.
-fn map_method(
+pub(crate) fn map_method(
     program: &Program,
     owner: &Value,
     name: &str,
     mut args: Vec<Value>,
+    span: Span,
+    sites: &fortis_check::SiteTable,
 ) -> Outcome<Value> {
     let Value::Map(pairs, types) = owner else {
         unreachable!("checker ensured this is a map");
@@ -6990,7 +4255,7 @@ fn map_method(
             Value::Unit
         }
         "get" => {
-            let key = behind(&args.remove(0))?;
+            let key = behind_with_cells(&args.remove(0), None)?;
             let key = match types {
                 Some((k, _)) => retag_spelling(key, k, program),
                 None => key,
@@ -7000,7 +4265,7 @@ fn map_method(
                 Some(i) => {
                     Value::Opt(Opt::Some(Box::new(taken[i].1.clone())))
                 }
-                None => absent(Reason::KeyNotFound),
+                None => absent_at_sites(Reason::KeyNotFound, span, sites),
             }
         }
         "keys" => {
@@ -7024,7 +4289,7 @@ fn map_method(
 
 /// Inserts or updates a key-value pair in place so updating an existing
 /// key preserves insertion order.
-fn put_pair(
+pub(crate) fn put_pair(
     program: &Program,
     pairs: &Rc<RefCell<Vec<(Value, Value)>>>,
     types: Option<&(String, String)>,
@@ -7087,7 +4352,7 @@ mod generic_tests {
 
 /// Validates that an arena view index fits in `usize` and is within `len`,
 /// avoiding silent truncation on `at as usize`.
-fn fits(at: i128, len: usize) -> Option<usize> {
+pub(crate) fn fits(at: i128, len: usize) -> Option<usize> {
     let i = usize::try_from(at).ok()?;
     if i >= len {
         return None;
@@ -7097,12 +4362,15 @@ fn fits(at: i128, len: usize) -> Option<usize> {
 
 /// Built-in arena and view (`Span`/`MutSpan`) methods. Exhaustion faults
 /// report the arena label span.
-fn arena_method(
+pub(crate) fn arena_method_with_layout(
     program: &Program,
     owner: Value,
     name: &str,
     args: Vec<Value>,
     element: Option<Ty>,
+    layout: Option<&fortis_check::Layout>,
+    span: Span,
+    sites: &fortis_check::SiteTable,
 ) -> Outcome<Value> {
     let label = match &owner {
         Value::Arena(store) | Value::Span { store, .. } => {
@@ -7110,7 +4378,7 @@ fn arena_method(
         }
         _ => unreachable!("checker found an arena method"),
     };
-    let got = arena_call(program, owner, name, args, element);
+    let got = arena_call(program, owner, name, args, element, layout, span, sites);
     got.map_err(|e| match e {
         Escape::Fault(f) if f == Fault::ArenaExhausted => {
             Escape::Fault(f.with_detail(Detail::Arena(label)))
@@ -7118,14 +4386,20 @@ fn arena_method(
         other => other,
     })
 }
-
 fn arena_call(
     program: &Program,
     owner: Value,
     name: &str,
     args: Vec<Value>,
     element: Option<Ty>,
+    layout: Option<&fortis_check::Layout>,
+    span: Span,
+    sites: &fortis_check::SiteTable,
 ) -> Outcome<Value> {
+    let cost_of = |ty: &Ty, value: &Value| {
+        let layout = layout.expect("MIR-VM passes layout explicitly");
+        arena_sizes::cost_with_layout(layout, ty, value)
+    };
     let read = std::iter::once(&owner).chain(args.iter());
     for v in read {
         let alive = match v {
@@ -7143,7 +4417,7 @@ fn arena_call(
             let value = args.into_iter().next().expect("checker");
             let ty = element.ok_or(Fault::ArenaSizeUnknown)?;
             let value = retag_spelling(value, &ty.name(), program);
-            let cost = arena_sizes::cost(&ty, &value)?;
+            let cost = cost_of(&ty, &value)?;
             let mut s = store.borrow_mut();
             if s.left < cost {
                 return Err(Fault::ArenaExhausted.into());
@@ -7178,7 +4452,7 @@ fn arena_call(
                 .map_err(|_| Fault::ArenaExhausted)?;
             let ty = element.ok_or(Fault::ArenaSizeUnknown)?;
             let zero = arena_sizes::zero(&ty)?;
-            let unit = arena_sizes::cost(&ty, &zero)?;
+            let unit = cost_of(&ty, &zero)?;
             let cost = (count as i128)
                 .checked_mul(unit)
                 .ok_or(Fault::ArenaExhausted)?;
@@ -7237,7 +4511,7 @@ fn arena_call(
                 unreachable!("checker asked for an integer")
             };
             let Some(i) = fits(at, *len) else {
-                return Ok(absent(Reason::IndexOutOfBounds));
+                return Ok(absent_at_sites(Reason::IndexOutOfBounds, span, sites));
             };
             let s = store.borrow();
             let got = s.slots[from + i].clone();
@@ -7253,7 +4527,7 @@ fn arena_call(
                 unreachable!("checker asked for an integer")
             };
             let Some(i) = fits(at, *len) else {
-                return Ok(absent(Reason::IndexOutOfBounds));
+                return Ok(absent_at_sites(Reason::IndexOutOfBounds, span, sites));
             };
             let value = args.into_iter().nth(1).expect("checker");
             let (ty, old_cost) = {
@@ -7261,7 +4535,7 @@ fn arena_call(
                 (s.types[from + i].clone(), s.costs[from + i])
             };
             let value = retag_spelling(value, &ty.name(), program);
-            let cost = arena_sizes::cost(&ty, &value)?;
+            let cost = cost_of(&ty, &value)?;
             let delta = cost
                 .checked_sub(old_cost)
                 .ok_or(Fault::ArenaExhausted)?;
@@ -7478,60 +4752,6 @@ mod escape_tests {
         );
     }
 }
-
-/// `post`: enqueues a fire-and-forget message to a cell handler.
-fn post(
-    program: &Program,
-    what: &Expr,
-    env: &mut Vec<Scope>,
-    out: &mut dyn Output,
-    depth: u32,
-) -> Outcome<()> {
-    let (cell, letter) = address(program, what, env, out, depth)?;
-    deliver(program, &cell, letter, out, depth)
-}
-
-/// `ask`: sends a synchronous request to a cell handler and waits for its result.
-fn ask(
-    program: &Program,
-    what: &Expr,
-    env: &mut Vec<Scope>,
-    out: &mut dyn Output,
-    depth: u32,
-) -> Outcome<Value> {
-    let (cell, letter) = address(program, what, env, out, depth)?;
-    answer(program, &cell, letter, out, depth)
-}
-
-/// Evaluates message target and arguments on the sender side so the
-/// receiver never evaluates caller expressions inside its own cell.
-fn address(
-    program: &Program,
-    what: &Expr,
-    env: &mut Vec<Scope>,
-    out: &mut dyn Output,
-    depth: u32,
-) -> Outcome<(Value, Letter)> {
-    let ExprKind::MethodCall {
-        base, name, args, ..
-    } = &what.kind
-    else {
-        unreachable!("checker reduced this to a handler call")
-    };
-    let cell = eval(program, base, env, out, depth)?;
-    let mut ready = Vec::with_capacity(args.len());
-    for a in args {
-        ready.push(eval(program, a, env, out, depth)?);
-    }
-    Ok((
-        cell,
-        Letter {
-            handler: name.clone(),
-            args: ready,
-        },
-    ))
-}
-
 #[cfg(test)]
 mod message_tests {
     use super::tests::output;
@@ -7594,175 +4814,24 @@ impl PartialEq for Mailbox {
 #[derive(Debug, Default)]
 pub struct Mailbox {
     /// Whether the cell is currently executing a message handler.
-    busy: bool,
+    pub(crate) busy: bool,
 }
 
 /// Queued message containing the handler name and pre-evaluated arguments
 /// (evaluated in the sender context to preserve cell isolation).
 #[derive(Debug)]
-struct Letter {
-    handler: String,
-    args: Vec<Value>,
+pub(crate) struct Letter {
+    pub(crate) handler: String,
+    pub(crate) args: Vec<Value>,
 }
 
 /// Maps a `CellError` to the corresponding runtime `Fault`.
-fn fault_of(e: CellError) -> Fault {
+pub(crate) fn fault_of(e: CellError) -> Fault {
     match e {
         CellError::Stopped => Fault::CellStopped,
         CellError::Busy | CellError::Pending => Fault::CellBusy,
     }
 }
-
-fn set_cell_busy(addr: CellAddr, busy: bool) {
-    CELLS.with(|c| {
-        if let Ok(state) = c.borrow_mut().resolve_mut(addr) {
-            state.post.busy = busy;
-        }
-    });
-}
-
-/// Returns `true` if the cell is busy handling a message or closing.
-fn cell_busy(addr: CellAddr) -> bool {
-    CELLS.with(|c| match c.borrow().resolve(addr) {
-        Ok(state) => state.post.busy,
-        Err(_) => true,
-    })
-}
-
-/// Checks whether a cell can accept an `ask` (`R1009` if closed, `R1008` if busy).
-fn ready_for_answer(addr: CellAddr) -> Outcome<()> {
-    let ready = CELLS.with(|c| {
-        let cells = c.borrow();
-        cells.resolve(addr).map(|s| s.post.busy)
-    });
-    match ready {
-        Err(CellError::Stopped) => {
-            Err(Escape::Fault(Fault::CellStopped))
-        }
-        Err(_) | Ok(true) => Err(Escape::Fault(Fault::CellBusy)),
-        Ok(false) => Ok(()),
-    }
-}
-
-/// `post`: enqueues a letter and drains the queue if the cell is idle.
-///
-/// A handler posting to itself sees the cell as busy, so the letter
-/// stays queued and runs in FIFO order after the current handler returns.
-fn deliver(
-    program: &Program,
-    cell: &Value,
-    letter: Letter,
-    out: &mut dyn Output,
-    depth: u32,
-) -> Outcome<()> {
-    let (_, addr) = cell_handle(cell)
-        .expect("checker ensured this is a cell");
-    CELLS
-        .with(|c| c.borrow_mut().enqueue(addr, letter))
-        .map_err(|why| Escape::Fault(fault_of(why)))?;
-    if cell_busy(addr) {
-        return Ok(());
-    }
-    work(program, addr, out, depth)
-}
-
-/// `ask`: enters immediately or faults because waiting on a busy cell
-/// would deadlock.
-fn answer(
-    program: &Program,
-    cell: &Value,
-    letter: Letter,
-    out: &mut dyn Output,
-    depth: u32,
-) -> Outcome<Value> {
-    let (_, addr) = cell_handle(cell)
-        .expect("checker ensured this is a cell");
-    ready_for_answer(addr)?;
-    work(program, addr, out, depth)?;
-    set_cell_busy(addr, true);
-    let got = run_letter(program, addr, letter, out, depth);
-    set_cell_busy(addr, false);
-    if !matches!(got, Err(Escape::Fault(_))) {
-        work(program, addr, out, depth)?;
-    }
-    got
-}
-
-/// Discards all remaining queued messages for a cell.
-fn discard_queue(addr: CellAddr) {
-    let mut next = CELLS.with(|c| c.borrow_mut().pop_next(addr));
-    while let Ok(Some(_)) = next {
-        next = CELLS.with(|c| c.borrow_mut().pop_next(addr));
-    }
-}
-
-/// Drains the cell message queue until empty.
-fn work(
-    program: &Program,
-    addr: CellAddr,
-    out: &mut dyn Output,
-    depth: u32,
-) -> Outcome<()> {
-    loop {
-        let next = CELLS.with(|c| c.borrow_mut().pop_next(addr));
-        let letter = match next {
-            Ok(Some(letter)) => letter,
-            Ok(None) | Err(_) => return Ok(()),
-        };
-        set_cell_busy(addr, true);
-        let done = run_letter(program, addr, letter, out, depth);
-        set_cell_busy(addr, false);
-        done?;
-    }
-}
-
-/// Dispatches a single queued message to its handler.
-fn run_letter(
-    program: &Program,
-    addr: CellAddr,
-    letter: Letter,
-    out: &mut dyn Output,
-    depth: u32,
-) -> Outcome<Value> {
-    let cell = Value::Machine {
-        type_name: cell_type_name(addr),
-        addr,
-    };
-    call_method(
-        program,
-        cell,
-        &letter.handler,
-        letter.args,
-        out,
-        depth,
-        Span::new(0, 0, 0),
-    )
-}
-
-/// `cell.drain();`: processes accepted messages and then closes the cell.
-///
-/// Already queued messages complete before closing so accepted work is
-/// never silently dropped.
-fn stop(
-    program: &Program,
-    cell: &Value,
-    out: &mut dyn Output,
-    depth: u32,
-) -> Outcome<()> {
-    let (_, addr) = cell_handle(cell)
-        .expect("checker ensured this is a cell");
-    ready_for_answer(addr)?;
-    work(program, addr, out, depth)?;
-    CELLS
-        .with(|c| c.borrow_mut().begin_close(addr))
-        .map_err(|why| Escape::Fault(fault_of(why)))?;
-    CELLS
-        .with(|c| c.borrow_mut().finish_close(addr))
-        .map_err(|why| Escape::Fault(fault_of(why)))?;
-    OWNERS.with(|o| o.borrow_mut().drain(addr));
-    Ok(())
-}
-
 #[cfg(test)]
 mod deliver_tests {
     use super::tests::{build, output};
@@ -7855,84 +4924,13 @@ mod deliver_tests {
         );
     }
 }
-
-thread_local! {
-    /// Stack of message lists deferred during active `atomic` transactions.
-    ///
-    /// A stack supports nested `atomic` direct calls. Deferred messages are
-    /// released only when the outermost transaction commits.
-    static HELD: RefCell<Vec<Vec<(Value, Letter)>>> =
-        const { RefCell::new(Vec::new()) };
-}
-
-/// Defers a message until the enclosing transaction commits.
-fn hold(cell: Value, letter: Letter) {
-    HELD.with(|held| {
-        if let Some(top) = held.borrow_mut().last_mut() {
-            top.push((cell, letter));
-        }
-    });
-}
-
-/// Runs a handler atomically (all-or-nothing).
-///
-/// Takes a deep snapshot of cell state before executing so mutations to
-/// nested lists, maps, and objects are fully reverted on failure.
-fn turn(
-    program: &Program,
-    cell: &Value,
-    handler: &str,
-    args: Vec<Value>,
-    out: &mut dyn Output,
-    depth: u32, at: Span,
-) -> Outcome<Value> {
-    let (_, addr) = cell_handle(cell)
-        .expect("checker ensured this is a cell");
-    let mut linked: Linked = Vec::new();
-    let before: Vec<(String, Value)> = cell_fields(addr)
-        .expect("checker ensured the cell is alive")
-        .iter()
-        .map(|(n, v)| (n.clone(), snapshot(v, &mut linked)))
-        .collect();
-    HELD.with(|held| held.borrow_mut().push(Vec::new()));
-
-    let got = call_method_body(
-        program,
-        machine_of(cell),
-        handler,
-        args,
-        out,
-        depth,
-        at,
-    );
-    let mine = HELD
-        .with(|held| held.borrow_mut().pop())
-        .unwrap_or_default();
-
-    match got {
-        Ok(Value::Opt(Opt::Empty(_))) => {
-            put_cell_fields(addr, before);
-            put_back(linked);
-            return got;
-        }
-        Err(Escape::Fault(_) | Escape::Broken(_)) => return got,
-        _ => {}
-    }
-    for (to, letter) in mine {
-        deliver(program, &to, letter, out, depth)?;
-    }
-    got
-}
-
-/// Saved contents of a mutable node alongside its handle so rollback
-/// restores state in place without breaking existing aliases.
-enum Held {
+pub(crate) enum Held {
     Fields(Rc<RefCell<Fields>>, Fields),
     Items(Rc<RefCell<Vec<Value>>>, Vec<Value>),
     Pairs(Rc<RefCell<Vec<(Value, Value)>>>, Vec<(Value, Value)>),
 }
 
-type Linked = Vec<Held>;
+pub(crate) type Linked = Vec<Held>;
 
 /// Struct or entity fields in declaration order.
 type Fields = Vec<(String, Value)>;
@@ -7942,7 +4940,7 @@ type Fields = Vec<(String, Value)>;
 /// Saves inner collection and entity contents into `linked` while
 /// keeping original handles intact. Uses an explicit stack to handle
 /// deeply nested structures without overflowing the call stack.
-fn snapshot(value: &Value, linked: &mut Linked) -> Value {
+pub(crate) fn snapshot(value: &Value, linked: &mut Linked) -> Value {
     let mut todo = vec![value.clone()];
     while let Some(v) = todo.pop() {
         match &v {
@@ -7978,7 +4976,7 @@ fn snapshot(value: &Value, linked: &mut Linked) -> Value {
 }
 
 /// Restores all saved node contents back into their original handles.
-fn put_back(linked: Linked) {
+pub(crate) fn put_back(linked: Linked) {
     for held in linked {
         match held {
             Held::Fields(node, was) => *node.borrow_mut() = was,
@@ -8241,80 +5239,5 @@ pub fn run_proofs_prepared(
     constants: &ConstValues,
     out: &mut dyn Output,
 ) -> Vec<(String, Proof)> {
-    let _types = checked_types::enter(checked);
-    let _constants = const_eval::enter(constants);
-    let _arena_types = arena_sizes::enter(program);
-    match resolved::program(program, &checked.resolution) {
-        Ok(program) => run_proofs_inner(&program, out),
-        Err(_) => vec![(
-            "bindings".to_string(),
-            Proof::Fell(Fault::UnresolvedBinding.into()),
-        )],
-    }
-}
-
-fn run_proofs_inner(
-    program: &Program,
-    out: &mut dyn Output,
-) -> Vec<(String, Proof)> {
-    let mut done = Vec::new();
-    for d in &program.tests {
-        let got = run_proof(program, d, out);
-        done.push((d.name.clone(), got));
-    }
-    done
-}
-
-fn run_proof(
-    program: &Program,
-    d: &TestDecl,
-    out: &mut dyn Output,
-) -> Proof {
-    reset_cells();
-    let mut env: Vec<Scope> = vec![Scope::default()];
-    OWNERS.with(|o| o.borrow_mut().enter());
-    HOLDING.with(|h| {
-        h.borrow_mut().push(Holding {
-            root_scopes: env.len(),
-            conditions: Vec::new(),
-            serial: 0,
-            scenario: d.kind == TestKind::Scenario,
-            checking: false,
-            broke_after: None,
-        })
-    });
-    let got = proof_body(program, d, &mut env, out);
-    let closed = leave_scope(program, &mut env, out, 0);
-    let got = match got {
-        Ok(()) => closed,
-        Err(primary) => {
-            let _ = closed;
-            Err(primary)
-        }
-    };
-    let after = HOLDING.with(|h| {
-        h.borrow_mut().pop().and_then(|top| top.broke_after)
-    });
-    match got {
-        Ok(()) => Proof::Passed,
-        Err(Escape::Broken(at)) => Proof::Broke(at, after),
-        Err(other) => Proof::Fell(other),
-    }
-}
-
-/// Evaluates scenario steps uniformly, including nested blocks.
-fn proof_body(
-    program: &Program,
-    d: &TestDecl,
-    env: &mut Vec<Scope>,
-    out: &mut dyn Output,
-) -> Outcome<()> {
-    unwound(exec_statements(
-        program,
-        &d.body.statements,
-        env,
-        out,
-        0,
-    ))?;
-    Ok(())
+    vm::run_proofs_prepared(program, checked, constants, out)
 }

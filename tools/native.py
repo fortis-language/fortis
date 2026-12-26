@@ -70,13 +70,14 @@ class Ran:
         self.stderr = stderr
 
 
-def run_capped(args):
+def run_capped(args, env=None):
     """Run with time and memory limits; returns (None, reason) if exceeded."""
     # Test programs have no interactive input: reads hit EOF instead of
     # blocking on the caller's stdin.
     proc = subprocess.Popen(args, stdout=subprocess.PIPE,
                             stderr=subprocess.PIPE,
-                            stdin=subprocess.DEVNULL)
+                            stdin=subprocess.DEVNULL,
+                            env=env)
     over = []
 
     def watch():
@@ -116,11 +117,98 @@ def norm_path(p):
     return p.replace("\\", "/")
 
 
+def is_e9005(stderr):
+    return "E9005" in stderr and REASON_RE.search(stderr) is not None
+
+
+def first_crash_line(ran):
+    lines = [ln.strip() for ln in ran.stderr.splitlines()
+             if ln.strip().startswith("error") or "thread" in ln]
+    return lines[0] if lines else f"код выхода {ran.returncode & 0xffffffff:#x}"
+
+
+def run_diff(compiler, programs):
+    checked = 0
+    matched_ok = 0
+    matched_traps = 0
+    refused = 0
+    crashes = []
+    mismatches = []
+
+    env_o0 = os.environ.copy()
+    env_o0["FORTIS_OPT"] = "0"
+    env_o3 = os.environ.copy()
+    env_o3["FORTIS_OPT"] = "3"
+
+    for path in programs:
+        r, _ = run_capped([compiler, "run", path])
+        if r is None:
+            continue
+        fault = traps(r.stderr)
+        if r.returncode != 0 and not fault:
+            continue
+
+        rel_path = norm_path(path)
+        j0, over0 = run_capped([compiler, "jit", path], env=env_o0)
+        j3, over3 = run_capped([compiler, "jit", path], env=env_o3)
+        if j0 is None or j3 is None:
+            crashes.append((rel_path, f"O0={over0}, O3={over3}"))
+            continue
+
+        e0 = is_e9005(j0.stderr)
+        e3 = is_e9005(j3.stderr)
+        if e0 and e3:
+            refused += 1
+            continue
+        if e0 != e3:
+            mismatches.append((rel_path, "E9005 boundary differs between -O0 and -O3",
+                               j0.stderr, j3.stderr))
+            continue
+
+        checked += 1
+        if j0.returncode != 0 and not traps(j0.stderr):
+            crashes.append((rel_path, f"O0: {first_crash_line(j0)}"))
+            continue
+        if j3.returncode != 0 and not traps(j3.stderr):
+            crashes.append((rel_path, f"O3: {first_crash_line(j3)}"))
+            continue
+
+        sig_vm = (r.returncode, r.stdout, r.stderr)
+        sig_o0 = (j0.returncode, j0.stdout, j0.stderr)
+        sig_o3 = (j3.returncode, j3.stdout, j3.stderr)
+
+        if sig_vm == sig_o0 == sig_o3:
+            if fault:
+                matched_traps += 1
+            else:
+                matched_ok += 1
+        else:
+            mismatches.append((
+                rel_path,
+                f"rc vm={r.returncode} o0={j0.returncode} o3={j3.returncode}",
+                f"stdout={r.stdout!r}\nstderr={r.stderr!r}",
+                f"O0 stdout={j0.stdout!r}\nO0 stderr={j0.stderr!r}\n"
+                f"O3 stdout={j3.stdout!r}\nO3 stderr={j3.stderr!r}",
+            ))
+
+    print(f"Diff oracle (MIR-VM == LLVM -O0 == LLVM -O3): "
+          f"checked={checked} ok={matched_ok} traps={matched_traps} "
+          f"refused_e9005={refused} crashes={len(crashes)} mismatches={len(mismatches)}")
+    if crashes or mismatches:
+        for p, why in crashes:
+            print(f"АВАРИЯ {p}: {why}")
+        for p, why, want, got in mismatches:
+            print(f"РАСХОЖДЕНИЕ {p}: {why}\n  MIR-VM:\n{want}\n  LLVM:\n{got}")
+        sys.exit(1)
+
+
 def main():
     parser = argparse.ArgumentParser(description="Native JIT coverage check")
     parser.add_argument("--compiler", default=DEFAULT_COMPILER, help="Path to fortis binary")
     parser.add_argument("--check", action="store_true", help="Verify against spec/native.txt")
     parser.add_argument("--bless", action="store_true", help="Update spec/native.txt")
+    parser.add_argument("--diff", action="store_true",
+                        help="Compare MIR-VM, LLVM -O0, and LLVM -O3 byte-for-byte")
     args = parser.parse_args()
 
     compiler = args.compiler
@@ -128,6 +216,9 @@ def main():
         sys.exit(f"компилятор не найден: {compiler}")
 
     programs = find_programs([os.path.join("probes"), os.path.join("examples")])
+    if args.diff:
+        run_diff(compiler, programs)
+        return
 
     interp_ok = 0
     machine_ok = 0

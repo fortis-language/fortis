@@ -1,0 +1,1193 @@
+use super::*;
+
+impl<'a> Checker<'a> {
+    /// Checks a `requires(...)` precondition: must be `bool` over parameters, and
+    /// is allowed only on functions returning `~T` because a false condition returns empty.
+    pub(crate) fn entry_condition(&mut self, c: &Expr) {
+        if !matches!(self.result, Some(Ty::Optional(_))) {
+            let shown = self
+                .result
+                .as_ref()
+                .map(|t| format!("`~{}`", t.name()))
+                .unwrap_or_else(|| "`~T`".to_string());
+            self.sink.push(
+                Diagnostic::error(
+                    codes::E6017,
+                    "`requires` needs an answer that may be absent",
+                    c.span,
+                )
+                .with_note(
+                    "a false condition leaves the call without an \
+                     answer",
+                )
+                .with_help(format!("declare the result as {shown}")),
+            );
+        }
+        let Some(t) = self.expr(c, Some(&Ty::Bool)) else {
+            return;
+        };
+        if let Some(why) = requires_control_flow(c) {
+            self.sink.push(
+                Diagnostic::error(codes::E6020, why.0, why.1)
+                    .with_note(
+                        "a `requires` condition must be a single pure \
+                         boolean expression",
+                    )
+                    .with_help(
+                        "move exits or blocks into the function body",
+                    ),
+            );
+            return;
+        }
+        if t != Ty::Bool {
+            self.sink.push(
+                Diagnostic::error(
+                    codes::E4020,
+                    format!(
+                        "the condition of `requires` gives `bool`, \
+                         but this is `{}`",
+                        t.name()
+                    ),
+                    c.span,
+                )
+                .with_note("compare: `requires(count > 0)`"),
+            );
+        }
+    }
+}
+
+/// Rejects `.or_return()`, `.or_stop(...)`, and `{ ... }` blocks inside `requires(...)`.
+pub(crate) fn requires_control_flow(c: &Expr) -> Option<(&'static str, Span)> {
+    let mut hit: Option<(&'static str, Span)> = None;
+    expr_where(c, &mut |e| {
+        hit = match &e.kind {
+            ExprKind::OrReturn { .. } => {
+                Some(("`.or_return()` is not allowed in \
+                       `requires`", e.span))
+            }
+            ExprKind::MethodCall { name, .. } if name == "or_stop" => {
+                Some(("`.or_stop()` is not allowed in \
+                       `requires`", e.span))
+            }
+            ExprKind::Block(_)
+            | ExprKind::Arena(_)
+            | ExprKind::ChainCall { .. } => {
+                Some(("blocks are not allowed in `requires`", e.span))
+            }
+            _ => None,
+        };
+        hit.map(|(_, at)| at)
+    });
+    hit
+}
+
+/// Returns the first potential trap inside a function's `requires(...)` clauses.
+pub(crate) fn requires_panic(
+    requires: &[Expr],
+    panics: &[Span],
+    program: &Program,
+    resolution: &Resolution,
+) -> Option<Span> {
+    let stmts: Vec<Stmt> =
+        requires.iter().cloned().map(Stmt::Expr).collect();
+    first_abort(&stmts, panics).or_else(|| {
+        defaults_in(&stmts, program, resolution)
+            .into_iter()
+            .find_map(|(d, site)| {
+                expr_where(d, &mut |e| {
+                    panics.contains(&e.span).then_some(e.span)
+                })
+                .map(|_| site)
+            })
+    })
+}
+
+/// A call site inside a function body used to build the effect call graph.
+pub(crate) struct InferCall {
+    pub(crate) name: String,
+    /// Span where the call is written, used to report effect paths by source location.
+    pub(crate) at: Span,
+    /// True for dotted method calls, which resolve against the receiver type's methods.
+    pub(crate) on_value: bool,
+}
+
+/// Collects all calls inside statements recursively, including arguments, step
+/// blocks, and arena bodies.
+pub(crate) fn collect_acts(
+    statements: &[Stmt],
+    resolution: &Resolution,
+    names: &mut Vec<InferCall>,
+) {
+    capture_copy_calls(statements, names);
+    first_where(statements, &mut |e| {
+        let (name, at, on_value) = match &e.kind {
+            ExprKind::MethodCall { name, .. } => {
+                (name.clone(), e.span, true)
+            }
+            ExprKind::Call { callee, .. } => {
+                match nested_call_target(callee, e.span, resolution) {
+                    Some(key) => (key, e.span, false),
+                    None if resolution
+                        .local_call(callee, e.span)
+                        .is_some() =>
+                    {
+                        return None;
+                    }
+                    None => (callee.clone(), e.span, false),
+                }
+            }
+            ExprKind::Create { name, .. } => {
+                (name.clone(), e.span, false)
+            }
+            ExprKind::SearchCall { head, .. } => match &**head {
+                SearchHead::Arg(arg) => match &arg.kind {
+                    ExprKind::Name(name)
+                        if resolution.use_at(arg.span).is_none() =>
+                    {
+                        (name.clone(), arg.span, false)
+                    }
+                    _ => return None,
+                },
+                _ => return None,
+            },
+            _ => return None,
+        };
+        names.push(InferCall {
+            name,
+            at,
+            on_value,
+        });
+        None
+    });
+}
+
+/// Collects `C.copy` calls hidden inside `capture(c.copy())` lists, which normal
+/// expression traversal does not visit.
+pub(crate) fn capture_copy_calls(statements: &[Stmt], names: &mut Vec<InferCall>) {
+    first_where(statements, &mut |e| {
+        if let ExprKind::Fn(f) = &e.kind {
+            for c in &f.captures {
+                if c.copy {
+                    names.push(InferCall {
+                        name: "copy".to_string(),
+                        at: c.span,
+                        on_value: true,
+                    });
+                }
+            }
+        }
+        None
+    });
+}
+
+/// Returns the graph vertex key for a nested function call when targeting a
+/// local declaration (disambiguated by declaration location).
+pub(crate) fn nested_call_target(
+    callee: &str,
+    at: Span,
+    resolution: &Resolution,
+) -> Option<String> {
+    let head = Expr::call_head(callee, at);
+    let id = resolution.use_at(head.span)?;
+    let info = resolution.binding(id)?;
+    (info.kind == fortis_tree::BindingKind::Function).then(|| {
+        format!("{}@{}${}", info.name, info.span.file, info.span.start)
+    })
+}
+
+/// Resolves collected calls to target graph vertex keys.
+pub(crate) fn call_edges(
+    found: &[InferCall],
+    program: &Program,
+    receivers: &HashMap<(u32, u32, u32), Ty>,
+) -> Vec<(String, Span)> {
+    found
+        .iter()
+        .flat_map(|c| {
+            let to = if is_nested_vertex(&c.name) {
+                vec![c.name.clone()]
+            } else {
+                targets(c, program, receivers)
+            };
+            to.into_iter().map(|to| (to, c.at))
+        })
+        .collect()
+}
+
+/// Contract words stating what a function guarantees not to do.
+pub const CONTRACT_WORDS: [(&str, &str); 7] = [
+    ("no_alloc", "the body asks for no memory"),
+    ("pure", "no observable actions at all"),
+    ("stateless", "the body reads no external state"),
+    ("idempotent", "a repeated call leaves no trace"),
+    ("thread_safe", "a call from two threads is safe"),
+    ("parallel", "the order of calls is not observable"),
+    ("reentrant", "a call in the middle of a call is safe"),
+];
+
+/// Closed catalog of observable effects that a body may perform.
+pub const OBSERVABLE: [&str; 20] = [
+    "alloc", "panic", "fs", "net", "env", "proc", "signal", "hw",
+    "asm", "ffi", "irq", "conc", "block", "wait", "time", "crypto",
+    "rand", "nondet", "unsafe", "io",
+];
+
+/// External write trace fact (not a catalog effect name).
+///
+/// Write permissions are expressed via signatures (`MutRef<T>`, `MutSpan<T>`,
+/// `as mut`, mutating receiver methods). Produced by place-origin analysis:
+/// writing to a caller's list through a reference, an `entity` receiver, or
+/// persistent cell `state` counts as `write`; mutating owned locals does not.
+/// Forbidden by `pure`, `idempotent`, and `parallel`; rejected in effect lists by `E6001`.
+pub const WRITE: &str = "write";
+
+/// Effect subsumption pairs: the broader effect on the left covers the narrower
+/// effect on the right (for example, `io` covers `fs`).
+pub(crate) const WIDER: [(&str, &str); 11] = [
+    ("asm", "hw"),
+    ("hw", "ffi"),
+    ("ffi", "io"),
+    ("io", "fs"),
+    ("io", "net"),
+    ("ffi", "alloc"),
+    ("ffi", "panic"),
+    ("hw", "alloc"),
+    ("hw", "panic"),
+    ("asm", "alloc"),
+    ("asm", "panic"),
+];
+
+/// Returns whether a declared effect covers an observed effect.
+pub(crate) fn covers(declared: &str, used: &str) -> bool {
+    declared == used
+        || WIDER.iter().any(|(w, n)| *w == declared && covers(n, used))
+}
+
+/// Maps each contract word to the trace facts it forbids.
+/// `pure` is omitted because it forbids every observable effect.
+pub(crate) const FORBIDS: [(&str, &[&str]); 6] = [
+    ("no_alloc", &["alloc"]),
+    ("stateless", &READS),
+    ("idempotent", &WRITES),
+    (
+        "thread_safe",
+        &["unsafe", "ffi", "asm", "hw", "irq", "block"],
+    ),
+    ("parallel", &WRITES),
+    (
+        "reentrant",
+        &["conc", "unsafe", "ffi", "asm", "hw", "irq", "block"],
+    ),
+];
+
+/// Effects that read external state or introduce nondeterminism.
+pub(crate) const READS: [&str; 13] = [
+    "fs", "net", "env", "time", "rand", "nondet", "conc", "unsafe",
+    "ffi", "asm", "hw", "irq", "block",
+];
+
+/// All effects in `READS` plus every externally observable side effect.
+pub(crate) const WRITES: [&str; 16] = [
+    "fs", "net", "env", "time", "rand", "nondet", "conc", "unsafe",
+    "ffi", "asm", "hw", "irq", "block", "io", "panic", WRITE,
+];
+
+/// Returns whether `contract_word` forbids `fact` in the function trace.
+pub(crate) fn forbidden(contract_word: &str, fact: &str) -> bool {
+    if fact == "panic" {
+        return false;
+    }
+    if contract_word == "pure" {
+        return true;
+    }
+    FORBIDS
+        .iter()
+        .find(|(p, _)| *p == contract_word)
+        .is_some_and(|(_, list)| list.contains(&fact))
+}
+
+/// Returns a note explaining that `panic` may have a checked alternative returning
+/// `~T` (such as `xs.at(i)` or `a.div(b)`).
+pub(crate) fn panic_may_be_a_question() -> &'static str {
+    "`panic` may be a question: `xs.at(i)` and `a.div(b)` return \
+     `~T` instead of stopping; `m.get(k)` asks whether the key \
+     exists; `i within xs` asks whether the place exists"
+}
+
+/// Returns the diagnostic wording describing a violation of `contract_word`.
+pub(crate) fn broken(contract_word: &str) -> &'static str {
+    match contract_word {
+        "no_alloc" => "contract `no_alloc`: body allocates memory",
+        "pure" => "contract `pure`: body touches the outside world",
+        "idempotent" => "contract `idempotent`: call leaves a trace",
+        "parallel" => "contract `parallel`: call order is observable",
+        "stateless" => {
+            "contract `stateless`: body reads external state"
+        }
+        "thread_safe" => {
+            "contract `thread_safe`: two threads are unsafe"
+        }
+        _ => "contract `reentrant`: reentry is unsafe",
+    }
+}
+
+/// Checks the local contract and effect list on a single body.
+/// Transitive effects from callees are checked separately on the call graph.
+pub(crate) fn check_effects(
+    f: &Function,
+    writes: &write_analysis::WriteAnalysis,
+    program: &Program,
+    cost: &cost::Cost,
+    panics: &[Span],
+    question_panics: &[Span],
+    sink: &mut Sink,
+) {
+    let contracts = contract_words_of(f);
+    let scope = effect_scope_around(program, f);
+    let spec = ContractSpec::from_effects(
+        f.effects.as_deref(),
+        &scope,
+    );
+    let mut declared: Vec<(&'static str, Span)> = Vec::new();
+    let mut vars: Vec<(&str, Span)> = Vec::new();
+    let mut seen: Vec<&str> = Vec::new();
+    for (name, span) in declared_effects(f) {
+        if scope.iter().any(|(word, _)| word == name) {
+            if seen.contains(&name.as_str()) {
+                sink.error(
+                    codes::E3003,
+                    format!("`{name}` is already in the list"),
+                    *span,
+                );
+                continue;
+            }
+            seen.push(name.as_str());
+            vars.push((name.as_str(), *span));
+            continue;
+        }
+        let contract_word =
+            CONTRACT_WORDS.iter().find(|(p, _)| p == name);
+        let observable = OBSERVABLE.iter().find(|e| *e == name);
+        let Some(known) =
+            contract_word.map(|(p, _)| *p).or(observable.copied())
+        else {
+            let said = Diagnostic::error(
+                codes::E6001,
+                format!(
+                    "the word `{name}` is not allowed in the \
+                    list"
+                ),
+                *span,
+            )
+            .with_note(
+                "there are behaviour contracts and catalogue \
+                    effects",
+            );
+            sink.push(if name == WRITE {
+                said.with_note(
+                    "`write` is a trace fact, not a catalogue \
+                        effect",
+                )
+                .with_note(
+                    "mutation permission is expressed by the \
+                        signature: `MutRef<T>`, `MutSpan<T>`, \
+                        `as mut`, or a `mut` method",
+                )
+            } else {
+                said
+            });
+            continue;
+        };
+        if seen.contains(&known) {
+            sink.error(
+                codes::E3003,
+                format!("`{name}` is already in the list"),
+                *span,
+            );
+            continue;
+        }
+        seen.push(known);
+        if contract_word.is_none() {
+            declared.push((known, *span));
+        }
+    }
+
+    let mut at_odds = false;
+    for (effect, span) in &declared {
+        let against = contracts.iter().find(|p| forbidden(p, effect));
+        if let Some(contract_word) = against {
+            at_odds = true;
+            let mut d = Diagnostic::error(
+                codes::E6014,
+                format!("`{contract_word}` and `{effect}` contradict"),
+                *span,
+            )
+            .with_note("one allows what the other forbids");
+            if !seen.contains(contract_word) {
+                d = d.with_note(format!(
+                    "`{contract_word}` is not written but follows"
+                ));
+            }
+            sink.push(d);
+        }
+    }
+    if let Some((name, span)) = vars.first() {
+        let against = declared_effects(f).iter().find_map(|(word, _)| {
+            CONTRACT_WORDS
+                .iter()
+                .find(|(p, _)| p == word)
+                .filter(|(p, _)| {
+                    !contracts::contract_forbids(p).is_empty()
+                })
+        });
+        if let Some((word, _)) = against {
+            at_odds = true;
+            sink.push(
+                Diagnostic::error(
+                    codes::E6014,
+                    format!("`{word}` and `({name})` contradict"),
+                    *span,
+                )
+                .with_note("one allows what the other forbids")
+                .with_note(
+                    "a contract parameter is not narrowed: its \
+                     facts are known only at the call",
+                ),
+            );
+        }
+    }
+    if at_odds {
+        return;
+    }
+
+    let mut used = own_effects(&f.body, cost, panics, program);
+    if !used.iter().any(|(e, _, _)| *e == "panic")
+        && let Some(span) = requires_panic(
+            &f.requires,
+            panics,
+            program,
+            &cost.resolution,
+        )
+    {
+        used.push(("panic", span, None));
+    }
+    if let Some(at) = writes.own_write(&f.name) {
+        used.push((WRITE, at, None));
+    }
+
+    let mut said: Vec<(&str, Span)> = Vec::new();
+    for (effect, span, _) in &used {
+        if let Some(contract_word) = blamed(&contracts, effect) {
+            if said.contains(&(contract_word, *span)) {
+                continue;
+            }
+            said.push((contract_word, *span));
+            sink.push(
+                Diagnostic::error(
+                    codes::E6002,
+                    broken(contract_word),
+                    *span,
+                )
+                .with_note(format!(
+                    "here the body has effect `{effect}`"
+                )),
+            );
+        }
+    }
+
+    let bounded = spec.trace.is_some()
+        && (!declared.is_empty()
+            || !vars.is_empty()
+            || contracts.is_empty());
+    if !bounded {
+        return;
+    }
+    let mut shown: Vec<String> =
+        declared.iter().map(|(word, _)| word.to_string()).collect();
+    for (name, _) in &vars {
+        shown.push(format!("({name})"));
+    }
+    if shown.is_empty() && spec.trace.is_some() {
+        shown.push("()".to_string());
+    }
+    let trace = spec.trace.as_ref().expect("bounded trace");
+    for (effect, span, condition) in &used {
+        if !OBSERVABLE.contains(effect) {
+            continue;
+        }
+        let covered = match condition {
+            Some(id) => trace.vars.contains(id),
+            None => contracts::effect_bit(effect).is_some_and(|bit| {
+                spec.boundary().mask.contains(bit)
+            }),
+        };
+        if covered {
+            continue;
+        }
+        let mut said = Diagnostic::error(
+            codes::E6001,
+            format!("effect `{effect}` is not declared"),
+            *span,
+        )
+        .with_note(format!("declared: {}", shown.join(", ")));
+        if *effect == "panic" && question_panics.contains(span) {
+            said = said.with_note(panic_may_be_a_question());
+        }
+        sink.push(said);
+    }
+}
+
+/// Selects the most specific violated contract word to blame for `fact`,
+/// preferring explicit words over `pure` (so allocation reports `no_alloc`).
+pub(crate) fn blamed<'a>(contracts: &[&'a str], fact: &str) -> Option<&'a str> {
+    contracts
+        .iter()
+        .find(|p| **p != "pure" && forbidden(p, fact))
+        .or_else(|| contracts.iter().find(|p| forbidden(p, fact)))
+        .copied()
+}
+
+/// Synthesizes `Function` entries for methods and constructors that declare
+/// contracts, keyed by graph vertex name (such as `Point.make`, `Point.shift`).
+pub(crate) fn signed_bodies(program: &Program) -> Vec<Function> {
+    let mut out = Vec::new();
+    for d in &program.types {
+        let signed = d.make.as_ref().filter(|m| m.effects.is_some());
+        if let Some(m) = signed {
+            out.push(Function {
+                vis: m.vis,
+                name: format!("{}.make", d.name),
+                effects: m.effects.clone(),
+                requires: Vec::new(),
+                generics: Vec::new(),
+                name_span: m.span,
+                params: m.params.clone(),
+                result: None,
+                body: m.body.clone(),
+            });
+        }
+        for m in d.methods.iter().filter(|m| m.effects.is_some()) {
+            out.push(Function {
+                vis: m.vis,
+                name: format!("{}.{}", d.name, m.name),
+                effects: m.effects.clone(),
+                requires: Vec::new(),
+                generics: Vec::new(),
+                name_span: m.name_span,
+                params: m.params.clone(),
+                result: m.result.clone(),
+                body: m.body.clone(),
+            });
+        }
+    }
+    out
+}
+
+/// Collects all nested and anonymous functions in source order so each participates
+/// as a vertex in the effect call graph.
+pub(crate) fn nested_functions(program: &Program) -> Vec<&Function> {
+    let mut out = Vec::new();
+    fortis_tree::walk::blocks(program, &mut |b| {
+        for s in &b.statements {
+            if let Stmt::Fn(f) = s {
+                out.push(f.as_ref());
+            }
+        }
+    });
+    fortis_tree::walk::expressions(program, &mut |e| {
+        if let ExprKind::Fn(f) = &e.kind {
+            out.push(&f.function);
+        }
+    });
+    out
+}
+
+/// Collects nested and anonymous functions paired with their enclosing body's
+/// generic type parameters.
+pub(crate) fn nested_with_generics(
+    program: &Program,
+) -> Vec<(&Function, Vec<String>)> {
+    nested_functions(program)
+        .into_iter()
+        .map(|f| (f, generics_around(program, f.name_span)))
+        .collect()
+}
+
+/// Returns the type parameters of the body enclosing span `at`.
+pub(crate) fn generics_around(program: &Program, at: Span) -> Vec<String> {
+    let names = |g: &[(String, Span)]| -> Vec<String> {
+        g.iter().map(|(n, _)| n.clone()).collect()
+    };
+    let inside = |span: Span| {
+        span.file == at.file
+            && span.start <= at.start
+            && at.end <= span.end
+    };
+    for f in &program.functions {
+        if inside(f.body.span) {
+            return type_names(&f.generics);
+        }
+    }
+    for d in &program.types {
+        if let Some(m) = &d.make
+            && inside(m.body.span)
+        {
+            return names(&d.generics);
+        }
+        for m in &d.methods {
+            if inside(m.body.span) {
+                return names(&d.generics);
+            }
+        }
+    }
+    Vec::new()
+}
+
+/// Collects nested functions renamed to their unique graph vertex keys.
+pub(crate) fn nested_signed(program: &Program) -> Vec<Function> {
+    let mut out = Vec::new();
+    for f in nested_functions(program) {
+        let mut copy = f.clone();
+        copy.name = nested_key(f);
+        out.push(copy);
+    }
+    out
+}
+
+/// Formats the unique graph key for a nested function: `name@file$offset`.
+pub(crate) fn nested_key(f: &Function) -> String {
+    format!("{}@{}${}", f.name, f.name_span.file, f.name_span.start)
+}
+
+/// Strips the `@file$offset` suffix from a graph vertex key for user-facing messages.
+pub(crate) fn vertex_shown(vertex: &str) -> &str {
+    vertex.split('@').next().unwrap_or(vertex)
+}
+
+/// Returns whether a graph vertex key represents a nested function (`name@file$offset`).
+pub(crate) fn is_nested_vertex(vertex: &str) -> bool {
+    vertex.contains('@')
+}
+
+/// Formats a call-graph path using user-facing vertex names.
+pub(crate) fn shown_path(path: &[String]) -> String {
+    let shown: Vec<&str> = path.iter().map(|v| vertex_shown(v)).collect();
+    shown.join(" → ")
+}
+
+/// Returns the effect list declared on `f` (empty slice if `()` or omitted).
+pub(crate) fn declared_effects(f: &Function) -> &[(String, Span)] {
+    f.effects.as_deref().unwrap_or(&[])
+}
+
+/// Returns the effect-parameter `(E)` scope for a body (enclosing scope for nested functions).
+pub(crate) fn effect_scope_around(
+    program: &Program,
+    f: &Function,
+) -> Vec<(String, EffectParamId)> {
+    if !f.generics.is_empty() {
+        return effect_scope(&f.generics, f.name_span);
+    }
+    let at = f.body.span;
+    for outer in &program.functions {
+        let body = outer.body.span;
+        if body.file == at.file
+            && body.start <= at.start
+            && at.end <= body.end
+        {
+            return effect_scope(&outer.generics, outer.name_span);
+        }
+    }
+    Vec::new()
+}
+
+/// Extracts type-parameter names from `generics`, excluding effect parameters `(E)`.
+pub fn type_names(generics: &[GenericParam]) -> Vec<String> {
+    type_params(generics).map(|g| g.name.clone()).collect()
+}
+
+/// Extracts `(name, span)` pairs for type parameters, excluding effect parameters `(E)`.
+pub(crate) fn type_pairs(
+    generics: &[GenericParam],
+) -> Vec<(String, Span)> {
+    type_params(generics)
+        .map(|g| (g.name.clone(), g.span))
+        .collect()
+}
+
+/// Filters `generics` to type parameters only, excluding effect parameters `(E)`.
+pub(crate) fn type_params(
+    generics: &[GenericParam],
+) -> impl Iterator<Item = &GenericParam> {
+    generics
+        .iter()
+        .filter(|g| matches!(g.kind, GenericParamKind::Type { .. }))
+}
+
+pub(crate) fn contract_words_of(f: &Function) -> Vec<&'static str> {
+    let mut out: Vec<&'static str> = Vec::new();
+    for (name, _) in declared_effects(f) {
+        let known = CONTRACT_WORDS.iter().find(|(p, _)| p == name);
+        if let Some((p, _)) = known {
+            if !out.contains(p) {
+                out.push(p);
+            }
+        }
+    }
+    if out.contains(&"pure") && !out.contains(&"no_alloc") {
+        out.push("no_alloc");
+    }
+    if out.contains(&"parallel") && !out.contains(&"thread_safe") {
+        out.push("thread_safe");
+    }
+    out
+}
+
+/// Computes the direct effects produced by a body itself, excluding its callees:
+/// allocation from cost analysis, I/O from call scanning, and external writes.
+pub(crate) fn own_effects(
+    body: &Block,
+    cost: &cost::Cost,
+    panics: &[Span],
+    program: &Program,
+) -> Vec<(&'static str, Span, Option<EffectParamId>)> {
+    let mut used = Vec::new();
+    let defaults = defaults_in(&body.statements, program, &cost.resolution);
+    let mut indirect = |e: &Expr, at: Span| {
+        if let Some(sig) = cost.callback(e) {
+            for (word, id) in callback_facts(&sig) {
+                used.push((word, at, id));
+            }
+        }
+    };
+    first_where(&body.statements, &mut |e| {
+        indirect(e, e.span);
+        None
+    });
+    for (d, site) in &defaults {
+        expr_where(d, &mut |e| {
+            indirect(e, *site);
+            None
+        });
+    }
+    if let Some(first) = cost::spending_in_with(&body.statements, cost)
+        .iter()
+        .find(|s| s.kind.requests_memory())
+    {
+        used.push(("alloc", first.span, None));
+    }
+    let printed = first_output(&body.statements).or_else(|| {
+        defaults.iter().find_map(|(d, site)| {
+            expr_where(d, &mut printing).map(|_| *site)
+        })
+    });
+    if let Some(span) = printed {
+        used.push(("io", span, None));
+    }
+    let surprising = first_surprising(&body.statements).or_else(|| {
+        defaults.iter().find_map(|(d, site)| {
+            expr_where(d, &mut nondeterministic).map(|_| *site)
+        })
+    });
+    if let Some(span) = surprising {
+        used.push(("nondet", span, None));
+    }
+    let aborts = first_abort(&body.statements, panics).or_else(|| {
+        defaults.iter().find_map(|(d, site)| {
+            expr_where(d, &mut |e| {
+                panics.contains(&e.span).then_some(e.span)
+            })
+            .map(|_| *site)
+        })
+    });
+    if let Some(span) = aborts {
+        used.push(("panic", span, None));
+    }
+    let mut messages = Vec::new();
+    messages_in(&body.statements, &mut messages);
+    for (d, site) in &defaults {
+        let mut inner = Vec::new();
+        messages_in(&[Stmt::Expr((*d).clone())], &mut inner);
+        for (fact, _) in inner {
+            messages.push((fact, *site));
+        }
+    }
+    for fact in ["conc", "wait", "panic"] {
+        if fact == "panic"
+            && used.iter().any(|(e, _, _)| *e == "panic")
+        {
+            continue;
+        }
+        let first = messages.iter().find(|(f, _)| *f == fact);
+        if let Some((_, span)) = first {
+            used.push((fact, *span, None));
+        }
+    }
+    used
+}
+
+/// Computes the possible effects of invoking a function value: static boundary
+/// facts plus contributions from any unsubstituted effect symbols.
+pub(crate) fn callback_facts(
+    sig: &FnType,
+) -> Vec<(&'static str, Option<EffectParamId>)> {
+    let mut out: Vec<(&'static str, Option<EffectParamId>)> =
+        sig.boundary().facts().map(|word| (word, None)).collect();
+    if let Some(trace) = sig.trace() {
+        for id in &trace.vars {
+            for word in OBSERVABLE.iter().copied() {
+                if sig.forbids(word)
+                    || out.iter().any(|(fact, known)| {
+                        *fact == word
+                            && (known.is_none() || known == &Some(*id))
+                    })
+                {
+                    continue;
+                }
+                out.push((word, Some(*id)));
+            }
+        }
+    }
+    out
+}
+
+/// Scans statements (including nested blocks and arena bodies) for cell-messaging
+/// effects: `post`/`emit` add `conc` and `panic`; `ask`/`drain` also add `wait`.
+pub(crate) fn messages_in(
+    statements: &[Stmt],
+    out: &mut Vec<(&'static str, Span)>,
+) {
+    walk_body(statements, &mut |node| {
+        let (span, waits) = match node {
+            BodyNode::Stmt(Stmt::Post(e) | Stmt::Emit(e)) => {
+                (e.span, false)
+            }
+            BodyNode::Stmt(Stmt::Drain(e)) => (e.span, true),
+            BodyNode::Expr(e)
+                if matches!(e.kind, ExprKind::Ask(_) | ExprKind::Create { .. }) =>
+            {
+                (e.span, true)
+            }
+            _ => return None,
+        };
+        out.push(("conc", span));
+        if waits {
+            out.push(("wait", span));
+        }
+        out.push(("panic", span));
+        None
+    });
+}
+
+/// Finds field default expressions evaluated in this body along with their construction
+/// sites. Struct literals evaluate omitted defaults; `T(...)`/`create` evaluate all
+/// defaults only when the type has no `make` constructor.
+pub(crate) fn defaults_in<'a>(
+    statements: &[Stmt],
+    program: &'a Program,
+    resolution: &Resolution,
+) -> Vec<(&'a Expr, Span)> {
+    let mut pending: Vec<Building> = Vec::new();
+    first_where(statements, &mut |e| {
+        built(e, e.span, Some(resolution), &mut pending);
+        None
+    });
+    let mut out: Vec<(&'a Expr, Span)> = Vec::new();
+    while let Some((ty, written, site, by_call)) = pending.pop() {
+        let found = program.types.iter().find(|d| d.name == ty);
+        let Some(d) = found.filter(|d| !(by_call && d.make.is_some()))
+        else {
+            continue;
+        };
+        for f in &d.fields {
+            let Some(def) = &f.default else { continue };
+            let again = out
+                .iter()
+                .any(|(x, at)| std::ptr::eq(*x, def) && *at == site);
+            if written.contains(&f.name) || again {
+                continue;
+            }
+            out.push((def, site));
+            expr_where(def, &mut |e| {
+                built(e, site, Some(resolution), &mut pending);
+                None
+            });
+        }
+    }
+    out
+}
+
+/// Construction site tuple: `(type_name, written_fields, span, via_call)`.
+pub(crate) type Building = (String, Vec<String>, Span, bool);
+
+/// Returns whether `e` constructs a declared type and lists explicitly written fields.
+pub(crate) fn built(
+    e: &Expr,
+    site: Span,
+    resolution: Option<&Resolution>,
+    out: &mut Vec<Building>,
+) {
+    match &e.kind {
+        ExprKind::StructLit { name, fields, .. } => {
+            let written =
+                fields.iter().map(|(n, _, _)| n.clone()).collect();
+            out.push((name.clone(), written, site, false));
+        }
+        ExprKind::Call { callee: name, .. } => {
+            if let Some(res) = resolution
+                && (res.local_call(name, e.span).is_some()
+                    || nested_call_target(name, e.span, res).is_some())
+            {
+                return;
+            }
+            out.push((name.clone(), Vec::new(), site, true));
+        }
+        ExprKind::Create { name, .. } => {
+            out.push((name.clone(), Vec::new(), site, true));
+        }
+        _ => {}
+    }
+}
+
+/// Returns the span if `e` invokes `print` or a reading primitive.
+pub(crate) fn printing(e: &Expr) -> Option<Span> {
+    match &e.kind {
+        ExprKind::Call { callee, .. }
+            if callee == "print" || is_io_primitive(callee) =>
+        {
+            Some(e.span)
+        }
+        _ => None,
+    }
+}
+
+/// Returns the span if `e` invokes a nondeterministic process-state primitive.
+pub(crate) fn nondeterministic(e: &Expr) -> Option<Span> {
+    match &e.kind {
+        ExprKind::Call { callee, .. } if is_nondet_primitive(callee) => {
+            Some(e.span)
+        }
+        _ => None,
+    }
+}
+
+/// Shared traversal returning the first expression span for which `mark` returns `Some`.
+pub fn first_where<'a>(
+    statements: &'a [Stmt],
+    mark: &mut dyn FnMut(&'a Expr) -> Option<Span>,
+) -> Option<Span> {
+    walk_body(statements, &mut |node| match node {
+        BodyNode::Expr(e) => mark(e),
+        BodyNode::Stmt(_) => None,
+    })
+}
+
+pub fn expr_where<'a>(
+    e: &'a Expr,
+    mark: &mut dyn FnMut(&'a Expr) -> Option<Span>,
+) -> Option<Span> {
+    walk_expr(e, &mut |node| match node {
+        BodyNode::Expr(e) => mark(e),
+        BodyNode::Stmt(_) => None,
+    })
+}
+
+pub(crate) enum BodyNode<'a> {
+    Stmt(&'a Stmt),
+    Expr(&'a Expr),
+}
+
+pub(crate) fn walk_body<'a>(
+    statements: &'a [Stmt],
+    mark: &mut dyn FnMut(BodyNode<'a>) -> Option<Span>,
+) -> Option<Span> {
+    for s in statements {
+        if let Some(span) = mark(BodyNode::Stmt(s)) {
+            return Some(span);
+        }
+        let found = match s {
+            Stmt::Let(l) => walk_expr(&l.value, mark),
+            Stmt::Expr(e)
+            | Stmt::Discard(e)
+            | Stmt::Post(e)
+            | Stmt::Drain(e)
+            | Stmt::Emit(e)
+            | Stmt::Assert(e)
+            | Stmt::Invariant(e) => walk_expr(e, mark),
+            Stmt::Assign(a) => a
+                .deref
+                .as_deref()
+                .and_then(|p| walk_expr(p, mark))
+                .or_else(|| {
+                    a.path.iter().find_map(|step| match step {
+                        Step::Index(at) => walk_expr(at, mark),
+                        _ => None,
+                    })
+                })
+                .or_else(|| walk_expr(&a.value, mark)),
+            Stmt::Return(r) => {
+                r.value.as_ref().and_then(|v| walk_expr(v, mark))
+            }
+            Stmt::If(i) => walk_expr(&i.cond, mark)
+                .or_else(|| {
+                    walk_body(&i.then_block.statements, mark)
+                })
+                .or_else(|| {
+                    i.else_block
+                        .as_ref()
+                        .and_then(|b| walk_body(&b.statements, mark))
+                }),
+            Stmt::While(w) => walk_expr(&w.cond, mark)
+                .or_else(|| walk_body(&w.body.statements, mark)),
+            Stmt::Undo(b) => walk_body(&b.statements, mark),
+            Stmt::For(x) => walk_expr(&x.source, mark)
+                .or_else(|| walk_body(&x.body.statements, mark)),
+            Stmt::Break(_) | Stmt::Continue(_) => None,
+            Stmt::Fn(_) => None,
+        };
+        if found.is_some() {
+            return found;
+        }
+    }
+    None
+}
+
+pub(crate) fn walk_expr<'a>(
+    e: &'a Expr,
+    mark: &mut dyn FnMut(BodyNode<'a>) -> Option<Span>,
+) -> Option<Span> {
+    if let Some(span) = mark(BodyNode::Expr(e)) {
+        return Some(span);
+    }
+    match &e.kind {
+        ExprKind::Call { args, .. }
+        | ExprKind::Create { args, .. }
+        | ExprKind::ListLit(args) => every(args, mark),
+        ExprKind::Range { start, end } => {
+            walk_expr(start, mark).or_else(|| {
+                end.as_ref().and_then(|e| walk_expr(e, mark))
+            })
+        }
+        ExprKind::CallValue { callee: base, args }
+        | ExprKind::MethodCall { base, args, .. } => {
+            walk_expr(base, mark).or_else(|| every(args, mark))
+        }
+        ExprKind::Binary { left, right, .. } => {
+            walk_expr(left, mark).or_else(|| walk_expr(right, mark))
+        }
+        ExprKind::Chain { first, rest } => walk_expr(first, mark)
+            .or_else(|| {
+                rest.iter().find_map(|(_, x)| walk_expr(x, mark))
+            }),
+        ExprKind::Unary { value, .. } => walk_expr(value, mark),
+        ExprKind::Index { base, at } => {
+            walk_expr(base, mark).or_else(|| walk_expr(at, mark))
+        }
+        ExprKind::Within { at, list } => {
+            walk_expr(at, mark).or_else(|| walk_expr(list, mark))
+        }
+        ExprKind::Member { base, .. } => walk_expr(base, mark),
+        ExprKind::Maybe { base, .. } | ExprKind::OrReturn { base } => {
+            walk_expr(base, mark)
+        }
+        ExprKind::VariantLit { base, fields, .. } => {
+            walk_expr(base, mark).or_else(|| filled(fields, mark))
+        }
+        ExprKind::StructLit { fields, .. } => filled(fields, mark),
+        ExprKind::Str(parts) => parts.iter().find_map(|p| match p {
+            StrPart::Expr(x) => walk_expr(x, mark),
+            StrPart::Text(_) | StrPart::Why(_) => None,
+        }),
+        ExprKind::Match(m) => {
+            walk_expr(&m.scrutinee, mark).or_else(|| {
+                m.arms.iter().find_map(|a| {
+                    let mut hit = None;
+                    a.pattern.visit_exprs(&mut |e| {
+                        if hit.is_none() {
+                            hit = walk_expr(e, mark);
+                        }
+                    });
+                    hit.or_else(|| walk_expr(&a.value, mark))
+                })
+            })
+        }
+        ExprKind::Arena(a) => walk_expr(&a.cap, mark)
+            .or_else(|| walk_expr(&a.site, mark))
+            .or_else(|| walk_body(&a.body.statements, mark)),
+        ExprKind::Block(b) => walk_body(&b.statements, mark),
+        ExprKind::ChainCall { base, block, .. } => {
+            walk_expr(base, mark)
+                .or_else(|| walk_body(&block.body.statements, mark))
+        }
+        ExprKind::SearchCall { base, head, .. } => {
+            walk_expr(base, mark).or_else(|| match &**head {
+                SearchHead::Arg(e) => walk_expr(e, mark),
+                SearchHead::Pattern { pattern, .. } => {
+                    let mut hit = None;
+                    pattern.visit_exprs(&mut |e| {
+                        if hit.is_none() {
+                            hit = walk_expr(e, mark);
+                        }
+                    });
+                    hit
+                }
+                SearchHead::Bind { pattern, cond, .. } => {
+                    let mut hit = None;
+                    pattern.visit_exprs(&mut |e| {
+                        if hit.is_none() {
+                            hit = walk_expr(e, mark);
+                        }
+                    });
+                    hit.or_else(|| walk_expr(cond, mark))
+                }
+            })
+        }
+        ExprKind::Ask(inner) => walk_expr(inner, mark),
+        ExprKind::Int(_)
+        | ExprKind::Dec(_)
+        | ExprKind::Float(_)
+        | ExprKind::Bool(_)
+        | ExprKind::Char(_)
+        | ExprKind::Name(_)
+        | ExprKind::Empty
+        | ExprKind::Fn(_) => None,
+    }
+}
+
+pub(crate) fn every<'a>(
+    xs: &'a [Expr],
+    mark: &mut dyn FnMut(BodyNode<'a>) -> Option<Span>,
+) -> Option<Span> {
+    xs.iter().find_map(|x| walk_expr(x, mark))
+}
+
+pub(crate) fn filled<'a>(
+    xs: &'a [(String, Span, Expr)],
+    mark: &mut dyn FnMut(BodyNode<'a>) -> Option<Span>,
+) -> Option<Span> {
+    xs.iter().find_map(|(_, _, x)| walk_expr(x, mark))
+}
+
+pub(crate) fn first_output(statements: &[Stmt]) -> Option<Span> {
+    first_where(statements, &mut printing)
+}
+
+pub(crate) fn first_surprising(statements: &[Stmt]) -> Option<Span> {
+    first_where(statements, &mut nondeterministic)
+}
+
+/// Returns the first span inside `statements` that may trap directly (overflow,
+/// division by zero, out-of-bounds index, missing key, or arena exhaustion).
+/// Callee traps are propagated separately through the call graph.
+pub(crate) fn first_abort(statements: &[Stmt], panics: &[Span]) -> Option<Span> {
+    first_where(statements, &mut |e| {
+        panics
+            .iter()
+            .find(|p| {
+                p.file == e.span.file
+                    && p.start <= e.span.start
+                    && e.span.end <= p.end
+            })
+            .copied()
+    })
+}

@@ -1,0 +1,2912 @@
+use super::*;
+
+/// Span of a compound assignment from target to end of the right-hand side.
+///
+/// Used for trap sites and IR placement so diagnostics for `x += 1` highlight
+/// the full written assignment.
+pub(crate) fn compound_span(a: &AssignStmt) -> Span {
+    a.name_span.to(a.value.span)
+}
+
+/// Returns whether a binary operator can overflow or fail arithmetically.
+pub(crate) fn arithmetic(op: BinOp) -> bool {
+    matches!(
+        op,
+        BinOp::Add
+            | BinOp::Sub
+            | BinOp::Mul
+            | BinOp::Div
+            | BinOp::Rem
+            | BinOp::Shl
+            | BinOp::Shr
+    )
+}
+
+/// How a binding was introduced, used to tailor write-permission diagnostics.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) enum BindKind {
+    Local,
+    Param,
+    LoopVar,
+    StepParam,
+    Receiver,
+    Const,
+    /// Nested function: its name is a function value scoped to the enclosing block.
+    Function,
+    /// Captured closure variable: a read-only snapshot of an outer value.
+    Capture,
+    Other,
+    /// Rejected declaration whose error has already been reported. Kept in scope
+    /// so later references do not emit spurious undeclared-name errors. Its type
+    /// is never read.
+    Refused,
+}
+
+#[derive(Clone)]
+pub(crate) struct Binding {
+    pub(crate) ty: Ty,
+    pub(crate) is_mut: bool,
+    pub(crate) kind: BindKind,
+}
+
+pub(crate) struct Checker<'a> {
+    pub(crate) typed: &'a mut HashMap<(u32, u32, u32), Ty>,
+    /// Checker notes passed to later stages: single-layer `~` injections and
+    /// sites where emptiness or traps can occur.
+    pub(crate) notes: &'a mut Notes,
+    pub(crate) sink: &'a mut Sink,
+    /// Module-level constants, visible in the widest scope.
+    pub(crate) consts: &'a HashMap<String, Binding>,
+    pub(crate) builtins: &'a HashMap<&'static str, Builtin>,
+    /// Signatures of all declared functions for call checking.
+    pub(crate) functions: &'a HashMap<&'a str, Signature>,
+    /// Declared enums: name mapped to variant names.
+    pub(crate) enums: &'a HashMap<String, Vec<String>>,
+    /// Declared field-bearing types: name mapped to fields and constructor info.
+    pub(crate) types: &'a HashMap<String, TypeInfo>,
+    /// Variant payloads: `Enum.Variant` mapped to payload fields.
+    pub(crate) payloads: &'a HashMap<String, Vec<(String, Ty)>>,
+    /// Type layouts matching the backend representation.
+    pub(crate) layout: &'a Layout,
+    /// Sites that may trap after type checking.
+    pub(crate) panics: &'a mut Vec<Span>,
+    /// Trap sites that have a checked-optional (`?`/method) alternative: arithmetic
+    /// and list indexing. Deliberate stops are excluded so hints do not point elsewhere.
+    pub(crate) question_panics: &'a mut Vec<Span>,
+    /// Declared return type of the function currently being checked.
+    pub(crate) result: Option<Ty>,
+    /// Source location of the declared return type, used as the secondary label for `E4006`.
+    pub(crate) result_place: Option<TypeExpr>,
+    /// Nesting depth of enclosing loops. Zero means `break` and `continue` are invalid.
+    pub(crate) loops: u32,
+    /// Names of type parameters on the function currently being checked.
+    pub(crate) generics: Vec<String>,
+    /// Capability bounds declared on those type parameters (such as `<T: ordered>`).
+    pub(crate) caps: HashMap<String, Caps>,
+    /// Effect parameters `(E)` in scope on the current declaration.
+    pub(crate) effect_scope: Vec<(String, EffectParamId)>,
+    /// Whether the checker is currently inside a constructor body.
+
+    /// Whether the checker is inside a `test` or `scenario` body, which has no return type.
+    pub(crate) in_check: bool,
+    /// Top-level undo blocks (`~{ ... }`) in the current function body.
+    pub(crate) top_undos: BTreeSet<(u32, u32, u32)>,
+    /// Places mutated reversibly (`push~`, `put~`) in the current function.
+    /// Subsequent mutations to these places in the same function must also be reversible.
+    pub(crate) undoable: Vec<(String, Span)>,
+    /// Local place aliases (such as `view = log.mut_ref()`, `p = &mut log`, `v2 = view`).
+    /// `E5024` tracks the canonical place rather than the alias spelling.
+    pub(crate) mut_aliases: HashMap<String, String>,
+    /// Active reason frames from outermost to innermost: `Ok(span)` for an emptiness
+    /// handler (`.or_else`, `~` arm) and `Err(label)` where a value is present or pure.
+    /// `{~}` reads the innermost frame.
+    pub(crate) frames: Vec<Result<Span, &'static str>>,
+    /// Frame to push when entering the next step block (used by `.or_else`).
+    pub(crate) next_frame: Option<Result<Span, &'static str>>,
+    /// Name of the type whose constructor is being checked; its struct literal is
+    /// allowed only as the constructor's return expression.
+    pub(crate) making: Option<String>,
+    /// Whether the current expression is the direct return value of a constructor.
+    /// Set by `return` and cleared when visiting the literal itself.
+    pub(crate) answering: bool,
+    pub(crate) in_atomic: bool,
+    /// Nesting depth of enclosing arenas. Zero means not inside an arena.
+    pub(crate) in_arena: u32,
+    /// Scope stack depth of the enclosing arena body.
+    ///
+    /// Arena escape is checked on writes: a view may be stored only in a place
+    /// declared inside the arena body. Comparing scope levels suffices to tell
+    /// inside from outside.
+    pub(crate) arena_level: usize,
+    /// Stack of lexical scopes. Each block pushes a map on entry and pops it on
+    /// exit; lookup searches from top to bottom so inner bindings shadow outer ones.
+    pub(crate) scopes: Vec<HashMap<String, Binding>>,
+    /// Base scope index for the current function body so outer local bindings
+    /// are hidden. The flag records whether the body is an anonymous function.
+    pub(crate) floors: Vec<(usize, bool)>,
+}
+
+impl<'a> Checker<'a> {
+    /// Rejects displaying a value that may be absent.
+    ///
+    /// Displaying reads a value, and absence has no value to read until handled.
+    /// Type parameters are rejected for the same reason: callers may pass `~T`.
+    pub(crate) fn refuse_show(&mut self, ty: &Ty, at: Span, shows: &str) {
+        let says = if matches!(ty, Ty::Optional(_) | Ty::Var(_)) {
+            format!(
+                "`{}` may be absent: {shows} a value, not an absence",
+                ty.name()
+            )
+        } else {
+            format!(
+                "`{}` may hold an absence: {shows} a value, not an \
+                 absence",
+                ty.name()
+            )
+        };
+        let note = match ty {
+            Ty::Optional(_) => {
+                "decide whether there is a value first: `.or(...)` \
+                 or `.then { |v| ... }`"
+            }
+            Ty::Var(_) => {
+                "a type parameter may stand for `~T`: show a value \
+                 whose type is known"
+            }
+            _ => "reach the absent part first, then show the value",
+        };
+        self.sink.push(
+            Diagnostic::error(codes::E4006, says, at).with_note(note),
+        );
+    }
+
+    /// Type-checks an expression. Returns `None` if an error was already reported.
+    ///
+    /// `expected` flows top-down primarily to give integer literals (like `200`)
+    /// and empty literals their concrete type from the surrounding place.
+    pub(crate) fn expr(&mut self, e: &Expr, expected: Option<&Ty>) -> Option<Ty> {
+        self.note_sites(e);
+        let ty = match &e.kind {
+            ExprKind::Int(text) => {
+                self.int_literal(text, e.span, payload(expected))
+            }
+            ExprKind::Dec(text) => {
+                self.dec_literal(text, e.span);
+                Some(Ty::Decimal)
+            }
+            ExprKind::Float(text) => {
+                let bits = match payload(expected) {
+                    Some(Ty::Float(bits)) => *bits,
+                    _ => 64,
+                };
+                self.float_holds(text, bits, e.span);
+                Some(Ty::Float(bits))
+            }
+            ExprKind::Bool(_) => Some(Ty::Bool),
+            ExprKind::Char(_) => Some(Ty::Char),
+            ExprKind::Str(parts) => {
+                for p in parts {
+                    if let StrPart::Why(at) = p {
+                        self.reason_shown(*at);
+                        continue;
+                    }
+                    let StrPart::Expr(x) = p else { continue };
+                    let Some(t) = self.expr(x, None) else {
+                        continue;
+                    };
+                    if matches!(
+                        t,
+                        Ty::Arena | Ty::Span(_) | Ty::MutSpan(_)
+                    ) {
+                        self.sink.push(
+                            Diagnostic::error(
+                                codes::E4027,
+                                format!(
+                                    "`{}` cannot be inserted into a \
+                                        string",
+                                    t.name()
+                                ),
+                                x.span,
+                            )
+                            .with_note("print what you read from it"),
+                        );
+                    }
+                    if may_be_absent(
+                        &t,
+                        self.types,
+                        self.payloads,
+                    ) {
+                        self.refuse_show(
+                            &t,
+                            x.span,
+                            "a string shows",
+                        );
+                    }
+                }
+                Some(Ty::Str)
+            }
+            ExprKind::Name(name) => match self.lookup(name) {
+                Some(b) if b.kind == BindKind::Refused => None,
+                Some(b) => Some(b.ty.clone()),
+                None if self.functions.contains_key(name.as_str()) => {
+                    self.function_value(name, e.span)
+                }
+                None => {
+                    if self.hidden_outer(name) {
+                        self.hidden_name(name, e.span);
+                    } else {
+                        self.undeclared(name, e.span);
+                    }
+                    None
+                }
+            },
+            ExprKind::Unary { op, value } => {
+                let expected = payload(expected);
+                let unsigned_expected = matches!(expected,
+                    Some(t) if t.is_number() && !t.is_signed_number());
+                if let (UnOp::Neg, ExprKind::Int(text), false) =
+                    (op, &value.kind, unsigned_expected)
+                {
+                    let signed = String::from("-") + text;
+                    self.int_literal(&signed, e.span, expected)
+                } else if matches!(op, UnOp::Addr | UnOp::AddrMut) {
+                    self.addr_expr(*op, value, e.span)
+                } else {
+                    let t = self.expr(value, expected)?;
+                    match op {
+                        UnOp::Neg if t.is_signed_number() => Some(t),
+                        UnOp::Neg => {
+                            self.sink.error(
+                                codes::E4017,
+                                format!(
+                                    "`-` does not apply to `{}`",
+                                    t.name()
+                                ),
+                                e.span,
+                            );
+                            None
+                        }
+                        UnOp::Not if t == Ty::Bool => Some(Ty::Bool),
+                        UnOp::Not => {
+                            self.sink.error(
+                                codes::E4017,
+                                format!(
+                                    "`!` applies to `bool`, not to \
+                                     `{}`",
+                                    t.name()
+                                ),
+                                e.span,
+                            );
+                            None
+                        }
+                        UnOp::Deref => match t {
+                            Ty::Ptr(inner) | Ty::MutPtr(inner) => {
+                                Some(*inner)
+                            }
+                            other => {
+                                self.sink.error(
+                                    codes::E4017,
+                                    format!(
+                                        "`*` applies to a pointer, \
+                                         not to `{}`",
+                                        other.name()
+                                    ),
+                                    e.span,
+                                );
+                                None
+                            }
+                        },
+                        UnOp::Addr | UnOp::AddrMut => unreachable!(),
+                    }
+                }
+            }
+            ExprKind::Binary { op, left, right } => {
+                self.binary(*op, left, right, e.span, expected)
+            }
+            ExprKind::Create { name, args } => {
+                self.create(name, args, e.span)
+            }
+            ExprKind::Arena(a) => self.arena(a),
+            ExprKind::Block(b) => self.block_value(b, expected),
+            ExprKind::ChainCall {
+                base,
+                op,
+                op_span,
+                block,
+            } => self.chain_call(base, *op, *op_span, block),
+            ExprKind::SearchCall {
+                base,
+                op,
+                op_span,
+                head,
+            } => self.search_call(base, *op, *op_span, e.span, head),
+            ExprKind::Chain { first, rest } => {
+                let mut prev =
+                    self.expr(first, None).map(|t| t.behind().clone());
+                for (op, next) in rest {
+                    let t = self
+                        .expr(next, prev.as_ref())
+                        .map(|t| t.behind().clone());
+                    self.same_type(&prev, &t, next.span);
+                    if let Some(ty) = &t {
+                        self.ordered(*op, ty, next.span);
+                        if decimal_comparison(
+                            ty,
+                            self.types,
+                            self.payloads,
+                        ) {
+                            self.panics.push(e.span);
+                        }
+                    }
+                    prev = t;
+                }
+                Some(Ty::Bool)
+            }
+            ExprKind::Call {
+                callee,
+                generic_args,
+                args,
+            } => {
+                if self.lookup(callee).is_some_and(|b| {
+                    b.kind != BindKind::Const || !generic_args.is_empty()
+                }) {
+                    self.call_local(callee, generic_args, args, e.span)
+                } else {
+                    self.call(callee, generic_args, args, e.span, expected)
+                }
+            }
+            ExprKind::CallValue { callee, args } => self.call_value(callee, args, e.span),
+            ExprKind::Fn(f) => self.anonymous_function(f, e.span),
+            ExprKind::Match(m) => self.match_expr(m, e.span, expected),
+            ExprKind::StructLit {
+                name,
+                generic_args,
+                fields,
+            } => self.struct_lit(
+                name,
+                generic_args,
+                fields,
+                e.span,
+                expected,
+            ),
+            ExprKind::MethodCall {
+                base,
+                name,
+                name_span,
+                args,
+            } => self.method_call(
+                base, name, *name_span, args, expected, e.span,
+            ),
+            ExprKind::VariantLit {
+                base,
+                variant,
+                variant_span,
+                generic_args: _,
+                fields,
+            } => {
+                self.variant_lit(base, variant, *variant_span, fields)
+            }
+            ExprKind::ListLit(items) => {
+                self.list_lit(items, e.span, payload(expected))
+            }
+            ExprKind::Range { start, end } => self.range_value(
+                start,
+                end.as_deref(),
+                payload(expected),
+                e.span,
+            ),
+            ExprKind::Index { base, at } => {
+                let owner = self.expr(base, None)?;
+                self.item_at(owner.behind(), at, e.span, true)
+            }
+            ExprKind::Within { at, list } => {
+                self.within(at, list, e.span)
+            }
+            ExprKind::Empty => self.empty_literal(e.span, expected),
+            ExprKind::Member {
+                base,
+                name,
+                name_span,
+                path,
+            } => {
+                self.variant_path(base, name, e.span, *path)?;
+                self.member(base, name, *name_span)
+            }
+            ExprKind::Maybe {
+                base,
+                name,
+                name_span,
+            } => self.maybe(base, name, *name_span),
+            ExprKind::Ask(inner) => self.ask(inner, e.span),
+            ExprKind::OrReturn { base } => {
+                self.or_return(base, e.span)
+            }
+        };
+        let numeric_fault =
+            matches!(ty.as_ref(), Some(Ty::Int(_) | Ty::Decimal));
+        let float_fault = matches!(ty.as_ref(), Some(Ty::Float(_)));
+        let may_panic = match &e.kind {
+            ExprKind::Binary { op, .. } => {
+                (numeric_fault || float_fault) && arithmetic(*op)
+            }
+            ExprKind::Unary {
+                op: UnOp::Neg,
+                value,
+            } => {
+                numeric_fault
+                    && !matches!(value.kind, ExprKind::Int(_))
+            }
+            ExprKind::Index { .. } | ExprKind::Arena(_) => {
+                ty.is_some()
+            }
+            ExprKind::MethodCall { base, name, .. } => {
+                let at = base.span;
+                let at = (at.file, at.start, at.end);
+                let key_fault = match self.typed.get(&at) {
+                    Some(Ty::Map(key, _)) => {
+                        matches!(name.trim_end_matches('~'), "put" | "get")
+                            && decimal_comparison(
+                                key,
+                                self.types,
+                                self.payloads,
+                            )
+                    }
+                    _ => false,
+                };
+                ty.is_some() && key_fault
+            }
+            ExprKind::Within { list, .. } => self
+                .typed
+                .get(&(list.span.file, list.span.start, list.span.end))
+                .is_some_and(|t| match t {
+                    Ty::Map(key, _) => decimal_comparison(
+                        key,
+                        self.types,
+                        self.payloads,
+                    ),
+                    _ => false,
+                }),
+            ExprKind::Match(m) => {
+                m.arms
+                    .iter()
+                    .any(|a| matches!(&a.pattern, Pattern::Literal(_)))
+                    && self
+                        .typed
+                        .get(&(
+                            m.scrutinee.span.file,
+                            m.scrutinee.span.start,
+                            m.scrutinee.span.end,
+                        ))
+                        .is_some_and(|t| {
+                            decimal_comparison(
+                                t,
+                                self.types,
+                                self.payloads,
+                            )
+                        })
+            }
+            _ => false,
+        };
+        let question = match &e.kind {
+            ExprKind::Binary { op, .. } => {
+                (numeric_fault || float_fault) && arithmetic(*op)
+            }
+            ExprKind::Unary {
+                op: UnOp::Neg,
+                value,
+            } => {
+                numeric_fault
+                    && !matches!(value.kind, ExprKind::Int(_))
+            }
+            ExprKind::Index { .. } => ty.is_some(),
+            _ => false,
+        };
+        if may_panic {
+            self.panics.push(e.span);
+            if question {
+                self.question_panics.push(e.span);
+            }
+        }
+        if let Some(t) = &ty {
+            self.typed.insert(
+                (e.span.file, e.span.start, e.span.end),
+                t.clone(),
+            );
+        }
+        self.note_answer_sites(e);
+        ty
+    }
+
+    /// Checks checked arithmetic methods (returning `~T` instead of trapping)
+    /// and explicit numeric conversion methods (`to_...`).
+    pub(crate) fn arith_method(
+        &mut self,
+        owner: &Ty,
+        name: &str,
+        span: Span,
+        args: &[Expr],
+    ) -> Option<Ty> {
+        if let Some(to) = Numeric::from_method(name) {
+            return self.conversion(owner, to, name, span, args);
+        }
+        let op = BinOp::from_method(name);
+        if op.is_none() && name != "neg" {
+            self.sink.push(
+                Diagnostic::error(
+                    codes::E4012,
+                    format!(
+                        "`{}` has no method `{name}`",
+                        owner.name()
+                    ),
+                    span,
+                )
+                .with_note("there are: add, sub, mul, div, rem, neg, \
+                            shl, shr, to_i8 ... to_i128, to_u8 ... \
+                            to_u64, to_f32, to_f64, to_decimal"),
+            );
+            return None;
+        }
+        if name == "neg" && matches!(owner, Ty::Int(w) if !w.signed) {
+            self.sink.error(
+                codes::E4017,
+                format!("`.neg` does not apply to `{}`", owner.name()),
+                span,
+            );
+            return None;
+        }
+        if matches!(op, Some(BinOp::Shl | BinOp::Shr))
+            && !matches!(owner, Ty::Int(_))
+        {
+            self.sink.error(
+                codes::E4017,
+                format!(
+                    "`.{name}` applies only to integers, not to `{}`",
+                    owner.name()
+                ),
+                span,
+            );
+            return None;
+        }
+        let want = usize::from(name != "neg");
+        if args.len() != want {
+            self.sink.error(
+                codes::E4009,
+                format!("`.{name}` takes {want} value(s)"),
+                span,
+            );
+            return None;
+        }
+        if let [arg] = args {
+            let got = self.expr(arg, Some(owner));
+            self.same_type(&Some(owner.clone()), &got, arg.span);
+        }
+        Some(Ty::Optional(Box::new(owner.clone())))
+    }
+
+    /// Checks built-in methods on `~T`: `or` and `or_stop`. `with` appears only
+    /// before `.then`, and `.or_return()` is handled separately.
+    pub(crate) fn optional_method(
+        &mut self,
+        owner: &Ty,
+        inner: &Ty,
+        name: &str,
+        span: Span,
+        args: &[Expr],
+    ) -> Option<Ty> {
+        match name {
+            "or" => {
+                let [d] = args else {
+                    self.sink.error(
+                        codes::E4009,
+                        "`.or` takes one value".to_string(),
+                        span,
+                    );
+                    return None;
+                };
+                let t = self.expr(d, Some(inner))?;
+                if self.static_view(d, &t, inner) {
+                    return Some(inner.clone());
+                }
+                if !self.takes(&t, inner, d.span) {
+                    let mut said = Diagnostic::error(
+                        codes::E4001,
+                        format!(
+                            "the replacement has type `{}`, but `{}` is \
+                             needed",
+                            t.name(),
+                            inner.name()
+                        ),
+                        d.span,
+                    )
+                    .with_label(format!("this is `{}`", t.name()));
+                    if let Ty::Ref(seen) = inner
+                        && **seen == t
+                    {
+                        let ty = t.name();
+                        said = said
+                            .with_note(
+                                "the answer looks at an element in place, \
+                                 so the spare is a view too",
+                            )
+                            .with_help(format!(
+                                "use a string without substitutions, \
+                                 `.or(\"нет\")`, look at a named spare: \
+                                 `seen as Ref<{ty}> = spare.ref();` and \
+                                 `.or(seen)`, or take your own first: \
+                                 `.then {{ |w| w.copy() }}.or(...)`"
+                            ));
+                        if matches!(
+                            &d.kind,
+                            ExprKind::Str(parts)
+                                if !parts
+                                    .iter()
+                                    .all(|p| matches!(p, StrPart::Text(_)))
+                        ) {
+                            said = said.with_note(
+                                "this string is made at run time, and a \
+                                 view cannot look at a value nobody \
+                                 keeps",
+                            );
+                        }
+                    }
+                    self.sink.push(said);
+                    return None;
+                }
+                Some(inner.clone())
+            }
+            "or_stop" => {
+                let [message] = args else {
+                    self.sink.push(
+                        Diagnostic::error(
+                            codes::E4001,
+                            "`.or_stop` takes one string: the message",
+                            span,
+                        )
+                        .with_note("`.or_stop(\"нет имени для {id}\")`"),
+                    );
+                    return None;
+                };
+                self.frames.push(Ok(message.span));
+                let said = self.expr(message, Some(&Ty::Str));
+                self.frames.pop();
+                let said = said?;
+                if said != Ty::Str {
+                    self.sink.push(
+                        Diagnostic::error(
+                            codes::E4001,
+                            format!(
+                                "`.or_stop` takes a string, but this is \
+                                 `{}`",
+                                said.name()
+                            ),
+                            message.span,
+                        )
+                        .with_note("`.or_stop(\"нет имени для {id}\")`"),
+                    );
+                    return None;
+                }
+                let text = |p: &StrPart| matches!(p, StrPart::Text(_));
+                let literal = matches!(
+                    &message.kind,
+                    ExprKind::Str(parts) if parts.iter().all(text)
+                );
+                if !literal {
+                    let at = message.span;
+                    self.notes.lazy_stops.insert((at.file, at.start, at.end));
+                }
+                Some(inner.clone())
+            }
+            "with" => {
+                self.block_arity(
+                    span,
+                    "`.with(...)` is followed by \
+                     `.then { |a, b| ... }`",
+                );
+                None
+            }
+            _ => {
+                self.sink.push(
+                    Diagnostic::error(
+                        codes::E4006,
+                        format!(
+                            "`{}` may be absent: `{name}` belongs to \
+                             its value",
+                            owner.name()
+                        ),
+                        span,
+                    )
+                    .with_note(format!(
+                        "reach the value first: \
+                         `.then {{ |v| v.{name}(...) }}`"
+                    )),
+                );
+                None
+            }
+        }
+    }
+
+    /// Records trap/emptiness sites that depend on the receiver type; checked
+    /// methods return empty with a reason pointing at the call site.
+    pub(crate) fn note_answer_sites(&mut self, e: &Expr) {
+        if let ExprKind::Index { base, .. } = &e.kind {
+            let at = (
+                base.span.file,
+                base.span.start,
+                base.span.end,
+            );
+            let owner = self.typed.get(&at).map(behind_ref);
+            if let Some(Ty::Map(key, _)) = owner {
+                self.notes.sites.note(e.span, Reason::KeyNotFound);
+                if key_may_overflow(key, &self.types) {
+                    self.notes
+                        .sites
+                        .note(e.span, Reason::ArithmeticOverflow);
+                }
+            }
+            return;
+        }
+        let ExprKind::MethodCall { base, name, .. } = &e.kind else {
+            return;
+        };
+        let at = (base.span.file, base.span.start, base.span.end);
+        let owner = self.typed.get(&at).map(behind_ref);
+        let span = matches!(owner, Some(Ty::Span(_) | Ty::MutSpan(_)));
+        if name == "get" && span {
+            self.notes.sites.note(e.span, Reason::IndexOutOfBounds);
+        }
+        const INDEX: &[Reason] = &[Reason::IndexOutOfBounds];
+        const DEAD: &[Reason] = &[Reason::EscapedArena];
+        const SPEND: &[Reason] =
+            &[Reason::ArenaExhausted, Reason::EscapedArena];
+        const WRITE: &[Reason] = &[
+            Reason::IndexOutOfBounds,
+            Reason::ArenaExhausted,
+            Reason::EscapedArena,
+        ];
+        let reasons: &[Reason] = match (owner, name.as_str()) {
+            (Some(Ty::List(_)), "first" | "last" | "at" | "pop") => {
+                INDEX
+            }
+            (Some(Ty::MutSpan(_)), "set") => WRITE,
+            (Some(Ty::Arena), "alloc" | "alloc_zeroed") => SPEND,
+            (Some(Ty::Arena), "copy_out")
+            | (Some(Ty::Span(_) | Ty::MutSpan(_)), "get") => DEAD,
+            (Some(Ty::Map(_, _)), "get") => &[Reason::KeyNotFound],
+            (Some(t), "neg") if t.is_number() => {
+                &[Reason::ArithmeticOverflow]
+            }
+            (Some(t), n) if Numeric::from_method(n).is_some() => {
+                match (Self::numeric(t), Numeric::from_method(n)) {
+                    (Some(from), Some(to)) if !to.holds(from) => {
+                        &[Reason::ArithmeticOverflow]
+                    }
+                    _ => &[],
+                }
+            }
+            (Some(t), _) if t.is_number() => BinOp::from_method(name)
+                .map_or(&[], |op| arithmetic_reasons(op, Some(t))),
+            _ => &[],
+        };
+        for reason in reasons {
+            self.notes.sites.note(e.span, *reason);
+        }
+        let optional = matches!(owner, Some(Ty::Optional(_)));
+        if name == "or_stop" && optional {
+            self.notes.sites.note(e.span, Reason::ExpectationFailed);
+            self.panics.push(e.span);
+        }
+    }
+
+    /// Checks an integer literal against the expected type (defaulting to `int`).
+    ///
+    /// Also checks range: `200 as i8` is a compile-time error rather than a runtime
+    /// overflow because the value is known statically.
+    pub(crate) fn int_literal(
+        &mut self,
+        text: &str,
+        span: Span,
+        expected: Option<&Ty>,
+    ) -> Option<Ty> {
+        let ty = match expected {
+            Some(t) if t.is_number() => t.clone(),
+            _ => Ty::Int(IntWidth::signed(64)),
+        };
+        if ty == Ty::Decimal && text.parse::<i128>().is_err() {
+            self.sink.error(codes::E4003, "number is too long", span);
+        }
+        if let Ty::Float(bits) = &ty {
+            self.float_fits(text, *bits, span);
+        }
+        if let Ty::Int(w) = &ty {
+            match text.parse::<i128>() {
+                Ok(v) if w.holds(v) => {}
+                Ok(v) => {
+                    self.sink.push(
+                        Diagnostic::error(
+                            codes::E4003,
+                            format!(
+                                "{v} does not fit in `{}`",
+                                ty.name()
+                            ),
+                            span,
+                        )
+                        .with_note(format!(
+                            "bounds of `{}`: from {} to {}",
+                            ty.name(),
+                            w.min(),
+                            w.max()
+                        )),
+                    );
+                }
+                Err(_) => {
+                    self.sink.error(
+                        codes::E4003,
+                        "number is too long",
+                        span,
+                    );
+                }
+            }
+        }
+        Some(ty)
+    }
+    /// Counts significant digits in a floating-point literal string.
+    ///
+    /// Leading zeros are not significant; trailing zeros after the decimal point
+    /// are significant because the author wrote them.
+    pub(crate) fn significant(text: &str) -> usize {
+        let body: String =
+            text.chars().filter(|c| c.is_ascii_digit()).collect();
+        let trimmed = body.trim_start_matches('0');
+        if trimmed.is_empty() {
+            1
+        } else {
+            trimmed.len()
+        }
+    }
+
+    /// Checks whether a floating-point literal fits exactly in the target width.
+    ///
+    /// `f32` preserves up to 7 significant digits and `f64` up to 15. Excess
+    /// precision is rejected rather than silently rounded.
+    pub(crate) fn float_fits(&mut self, text: &str, bits: u32, span: Span) {
+        let digits = Self::significant(text);
+        let room = if bits == 32 { 7 } else { 15 };
+        if digits <= room {
+            return;
+        }
+        self.sink.push(
+            Diagnostic::error(
+                codes::E4003,
+                format!(
+                    "the number is not exact in `f{bits}`: {digits} \
+                     significant digits"
+                ),
+                span,
+            )
+            .with_note(format!(
+                "`f{bits}` holds at most {room}; write it shorter or \
+                 use `decimal`"
+            )),
+        );
+    }
+
+    /// Checks whether a floating-point literal stays finite in the target width.
+    ///
+    /// Floating-point arithmetic traps on non-finite results from finite inputs,
+    /// so overflowing literals are rejected at compile time instead of becoming `inf`.
+    pub(crate) fn float_holds(&mut self, text: &str, bits: u32, span: Span) {
+        let Ok(value) = text.parse::<f64>() else {
+            return;
+        };
+        let narrowed = if bits == 32 {
+            value as f32 as f64
+        } else {
+            value
+        };
+        if narrowed.is_finite() {
+            return;
+        }
+        self.sink.push(
+            Diagnostic::error(
+                codes::E4003,
+                format!("the number does not fit in `f{bits}`"),
+                span,
+            )
+            .with_note(format!(
+                "`f{bits}` cannot hold this number; use a wider \
+                 width or another type"
+            )),
+        );
+    }
+
+    /// Checks that a decimal literal is representable at compile time.
+    ///
+    /// Without this check, an out-of-range decimal literal would survive until
+    /// runtime parsing and fail during execution.
+    pub(crate) fn dec_literal(&mut self, text: &str, span: Span) {
+        if Decimal::parse(text).is_some() {
+            return;
+        }
+        self.sink.push(
+            Diagnostic::error(
+                codes::E4003,
+                "the number is not exact",
+                span,
+            )
+            .with_note(format!(
+                "at most {} digits after the point",
+                decimal::MAX_SCALE
+            )),
+        );
+    }
+
+    /// Checks a binary operation. Both operands must have the exact same type;
+    /// no implicit numeric conversions are performed.
+    pub(crate) fn binary(
+        &mut self,
+        op: BinOp,
+        left: &Expr,
+        right: &Expr,
+        span: Span,
+        expected: Option<&Ty>,
+    ) -> Option<Ty> {
+        let place = match expected {
+            Some(Ty::Optional(inner)) => Some(&**inner),
+            other => other,
+        }
+        .filter(|t| t.is_number());
+        let lt = self.expr(left, place).map(|t| t.behind().clone());
+        let rt =
+            self.expr(right, lt.as_ref()).map(|t| t.behind().clone());
+        self.binary_typed(op, lt, rt, span, Some((left, right)))
+    }
+
+    /// Checks a binary operation on already-typed operands.
+    ///
+    /// Shared with compound assignment, where the left-hand side is a place rather
+    /// than an expression. `hint` formats operand text for mismatch diagnostics.
+    pub(crate) fn binary_typed(
+        &mut self,
+        op: BinOp,
+        lt: Option<Ty>,
+        rt: Option<Ty>,
+        span: Span,
+        hint: Option<(&Expr, &Expr)>,
+    ) -> Option<Ty> {
+        if matches!(op, BinOp::Eq | BinOp::Ne | BinOp::Lt | BinOp::Le | BinOp::Gt | BinOp::Ge)
+            && [&lt, &rt].into_iter().flatten().any(|ty| {
+                let tables = self.tables();
+                capabilities::holds_fn(ty, &tables)
+            })
+        {
+            self.sink.error(
+                codes::E4019,
+                "function values cannot be compared",
+                span,
+            );
+            return None;
+        }
+        let decimal = [&lt, &rt].iter().any(|t| {
+            t.as_ref().is_some_and(|ty| {
+                matches!(ty, Ty::Decimal)
+                    || decimal_comparison(
+                        ty,
+                        self.types,
+                        self.payloads,
+                    )
+            })
+        });
+        let shifts = matches!(
+            op,
+            BinOp::Rem
+                | BinOp::Eq
+                | BinOp::Ne
+                | BinOp::Lt
+                | BinOp::Le
+                | BinOp::Gt
+                | BinOp::Ge
+        );
+        if decimal && shifts {
+            self.notes.sites.note(span, Reason::ArithmeticOverflow);
+        }
+        if let (Some(a), Some(b)) = (&lt, &rt) {
+            let note = if a != b {
+                hint.and_then(|(l, r)| self.apart_note(op, l, r, b))
+            } else {
+                None
+            };
+            if let Some(note) = note {
+                self.sink.push(
+                    Diagnostic::error(
+                        codes::E4018,
+                        format!(
+                            "operands of different types: `{}` and \
+                             `{}`",
+                            a.name(),
+                            b.name()
+                        ),
+                        span,
+                    )
+                    .with_note(note),
+                );
+                return None;
+            }
+        }
+        self.same_type(&lt, &rt, span)?;
+        let t = lt?;
+        if matches!(
+            op,
+            BinOp::Eq
+                | BinOp::Ne
+                | BinOp::Lt
+                | BinOp::Le
+                | BinOp::Gt
+                | BinOp::Ge
+        ) && decimal_comparison(&t, self.types, self.payloads)
+        {
+            self.panics.push(span);
+        }
+        match op {
+            BinOp::Add
+            | BinOp::Sub
+            | BinOp::Mul
+            | BinOp::Div
+            | BinOp::Rem => {
+                if !t.is_number() {
+                    self.sink.error(
+                        codes::E4017,
+                        format!(
+                            "`{}` does not apply to `{}`",
+                            op.name(),
+                            t.name()
+                        ),
+                        span,
+                    );
+                    return None;
+                }
+                Some(t)
+            }
+            BinOp::Shl
+            | BinOp::Shr
+            | BinOp::BitAnd
+            | BinOp::BitXor
+            | BinOp::BitOr => {
+                if !matches!(t, Ty::Int(_)) {
+                    self.sink.error(
+                        codes::E4017,
+                        format!(
+                            "`{}` applies only to integers, not to \
+                                 `{}`",
+                            op.name(),
+                            t.name()
+                        ),
+                        span,
+                    );
+                    return None;
+                }
+                Some(t)
+            }
+            BinOp::And | BinOp::Or => {
+                if t != Ty::Bool {
+                    self.sink.error(
+                        codes::E4017,
+                        format!(
+                            "`{}` applies to `bool`, not to `{}`",
+                            op.name(),
+                            t.name()
+                        ),
+                        span,
+                    );
+                    return None;
+                }
+                Some(Ty::Bool)
+            }
+            BinOp::Eq | BinOp::Ne => {
+                let tables = self.tables();
+                if let Some(name) = capabilities::missing(
+                    &t,
+                    Capability::Equatable,
+                    &cap_env(&self.caps),
+                    &tables,
+                ) {
+                    self.sink.push(
+                        Diagnostic::error(
+                            codes::E4019,
+                            format!("`{name}` cannot be compared"),
+                            span,
+                        )
+                        .with_note(format!(
+                            "declare the parameter as \
+                             `<{name}: equatable>`; `ordered` gives \
+                             equality too"
+                        )),
+                    );
+                    return None;
+                }
+                if capabilities::grows_in(&t, &tables) {
+                    self.sink.error(
+                        codes::E4019,
+                        format!(
+                            "`{}` cannot be compared: recursive type \
+                             grows without bound",
+                            t.name()
+                        ),
+                        span,
+                    );
+                    return None;
+                }
+                Some(Ty::Bool)
+            }
+            _ => {
+                self.ordered(op, &t, span)?;
+                Some(Ty::Bool)
+            }
+        }
+    }
+
+    /// Checks that `ty` supports ordering comparisons and reports an error otherwise.
+    /// Shared by pairwise and chained comparisons.
+    pub(crate) fn ordered(
+        &mut self,
+        op: BinOp,
+        t: &Ty,
+        span: Span,
+    ) -> Option<()> {
+        if t.is_ordered() {
+            return Some(());
+        }
+        if let Ty::Var(name) = t {
+            if self
+                .caps
+                .get(name)
+                .is_some_and(|c| c.has(Capability::Ordered))
+            {
+                return Some(());
+            }
+            self.sink.push(
+                Diagnostic::error(
+                    codes::E4019,
+                    format!("`{name}` is not ordered"),
+                    span,
+                )
+                .with_note(format!(
+                    "declare the parameter as `<{name}: ordered>`"
+                ))
+                .with_note("order compares numbers, chars and \
+                            strings"),
+            );
+            return None;
+        }
+        self.sink.push(
+            Diagnostic::error(
+                codes::E4019,
+                format!(
+                    "`{}` does not order `{}`",
+                    op.name(),
+                    t.name()
+                ),
+                span,
+            )
+            .with_note("order compares numbers, chars and strings"),
+        );
+        None
+    }
+
+    /// Records struct-literal fields written without a value (`next~`) so their
+    /// emptiness receives the `FieldUnset` reason.
+    pub(crate) fn note_unset(&mut self, written: &[(String, Span, Expr)], owner: &str) {
+        for (field, field_span, value) in written {
+            if matches!(value.kind, ExprKind::Empty)
+                && value.span.start == field_span.start
+            {
+                let at = (value.span.file, value.span.start, value.span.end);
+                self.notes.unset.insert(at, format!("{field} у \
+                                                     {owner}"));
+            }
+        }
+    }
+
+    /// Records emptiness and trap sites for an expression in traversal order,
+    /// matching the site indices used by native codegen.
+    pub(crate) fn note_sites(&mut self, e: &Expr) {
+        self.passed_for_change(e);
+        match &e.kind {
+            ExprKind::Empty => {
+                let at = (e.span.file, e.span.start, e.span.end);
+                if self.notes.resets.contains(&at) {
+                    let said = vec![
+                        Part::Word("отпущено: ".to_string()),
+                        Part::Source(at.0, at.1, at.2),
+                    ];
+                    self.notes.sites.note_said(e.span, Reason::LetGo, said);
+                } else {
+                    let field = self.notes.unset.get(&at).cloned();
+                    let said = vec![Part::Word(format!(
+                        "конец: {}",
+                        field.unwrap_or_default()
+                    ))];
+                    self.notes.sites.note_said(
+                        e.span,
+                        Reason::FieldUnset,
+                        said,
+                    );
+                }
+            }
+            ExprKind::Binary { op, .. } => {
+                let at = (e.span.file, e.span.start, e.span.end);
+                let ty = self.typed.get(&at);
+                for reason in arithmetic_reasons(*op, ty) {
+                    self.notes.sites.note(e.span, *reason);
+                }
+            }
+            ExprKind::Unary { op: UnOp::Neg, .. } => {
+                self.notes.sites.note(e.span, Reason::ArithmeticOverflow);
+            }
+            ExprKind::Call { callee, .. }
+                if self.functions.contains_key(callee.as_str())
+                    || self.types.contains_key(callee.as_str()) =>
+            {
+                let conditions = self
+                    .functions
+                    .get(callee.as_str())
+                    .map(|s| s.requires.clone())
+                    .unwrap_or_default();
+                if !conditions.is_empty() {
+                    let mut said = Vec::new();
+                    for (i, (file, start, end)) in
+                        conditions.into_iter().enumerate()
+                    {
+                        let lead = if i == 0 { "requires(" } else { ", requires(" };
+                        said.push(Part::Word(lead.to_string()));
+                        said.push(Part::Source(file, start, end));
+                        said.push(Part::Word(")".to_string()));
+                    }
+                    said.push(Part::Word(format!(" у {callee}")));
+                    self.notes.sites.note_said(
+                        e.span,
+                        Reason::ContractUnmet,
+                        said,
+                    );
+                    let ExprKind::Call { args, .. } = &e.kind else {
+                        unreachable!("matched a call");
+                    };
+                    let params = self
+                        .functions
+                        .get(callee.as_str())
+                        .map(|s| s.params.clone())
+                        .unwrap_or_default();
+                    for (a, t) in args.iter().zip(params) {
+                        let at = (a.span.file, a.span.start, a.span.start);
+                        self.typed.insert(at, t);
+                    }
+                }
+                self.notes
+                    .sites
+                    .note(e.span, Reason::StackLimitExceeded);
+            }
+            ExprKind::MethodCall { name, .. }
+                if !matches!(
+                    name.as_str(),
+                    "len" | "copy" | "ref" | "mut_ref" | "push" | "or"
+                ) =>
+            {
+                self.notes
+                    .sites
+                    .note(e.span, Reason::StackLimitExceeded);
+            }
+            ExprKind::Index { .. } => {
+                self.notes.sites.note(e.span, Reason::IndexOutOfBounds);
+            }
+            ExprKind::ChainCall {
+                op: ChainOp::When,
+                op_span,
+                block,
+                ..
+            } => {
+                let c = condition_span(block);
+                let said = vec![
+                    Part::Word("не прошло: ".to_string()),
+                    Part::Source(c.file, c.start, c.end),
+                ];
+                self.notes.sites.note_said(*op_span, Reason::Rejected, said);
+            }
+            ExprKind::SearchCall {
+                op,
+                op_span,
+                head,
+                ..
+            } => {
+                if *op == SearchOp::Find {
+                    let said = match &**head {
+                        SearchHead::Bind {
+                            pattern,
+                            pattern_span,
+                            cond,
+                        } => {
+                            let prefix = match pattern {
+                                Pattern::Bind { name, .. } => {
+                                    vec![Part::Word(format!(
+                                        "нет {name}, где "
+                                    ))]
+                                }
+                                _ => vec![
+                                    Part::Word("нет ".to_string()),
+                                    Part::Source(
+                                        pattern_span.file,
+                                        pattern_span.start,
+                                        pattern_span.end,
+                                    ),
+                                    Part::Word(", где ".to_string()),
+                                ],
+                            };
+                            let mut out = prefix;
+                            out.push(Part::Source(
+                                cond.span.file,
+                                cond.span.start,
+                                cond.span.end,
+                            ));
+                            out
+                        }
+                        SearchHead::Pattern { span, .. } => vec![
+                            Part::Word(
+                                "нет элемента по образцу ".to_string(),
+                            ),
+                            Part::Source(span.file, span.start, span.end),
+                        ],
+                        SearchHead::Arg(arg) => vec![
+                            Part::Word(
+                                "нет элемента по правилу ".to_string(),
+                            ),
+                            Part::Source(
+                                arg.span.file,
+                                arg.span.start,
+                                arg.span.end,
+                            ),
+                        ],
+                    };
+                    self.notes.sites.note_said(
+                        *op_span,
+                        Reason::NotFound,
+                        said,
+                    );
+                }
+                self.notes.sites.note(
+                    e.span,
+                    Reason::CollectionModifiedDuringIteration,
+                );
+            }
+            _ => {}
+        }
+    }
+
+    /// Records pattern-comparison trap sites in the same positions as lowering:
+    /// literal on the arm span, nested fields on the field name, variants on the
+    /// pattern itself. Needed only when decimal scale alignment can overflow.
+    pub(crate) fn note_pattern_sites(
+        &mut self,
+        pattern: &Pattern,
+        at: Span,
+        shown: Span,
+    ) {
+        let may = |self_: &Self, e: &Expr| {
+            let at = (e.span.file, e.span.start, e.span.end);
+            self_.typed.get(&at).is_some_and(|ty| {
+                key_may_overflow(ty, &self_.types)
+            })
+        };
+        let said = vec![Part::Source(shown.file, shown.start, shown.end)];
+        match pattern {
+            Pattern::Literal(v) => {
+                if may(self, v) {
+                    self.notes.sites.note_said(
+                        at,
+                        Reason::ArithmeticOverflow,
+                        said,
+                    );
+                }
+            }
+            Pattern::Range { start, end, span } => {
+                if may(self, start)
+                    || end.as_deref().is_some_and(|e| may(self, e))
+                {
+                    self.notes.sites.note_said(
+                        *span,
+                        Reason::ArithmeticOverflow,
+                        said,
+                    );
+                }
+            }
+            Pattern::Record { fields, .. } => {
+                for f in fields {
+                    self.note_pattern_sites(&f.pattern, f.name_span, shown);
+                }
+            }
+            Pattern::VariantWith { args, variant_span, .. } => {
+                for a in args {
+                    let fspan =
+                        pattern_span(a).unwrap_or(*variant_span);
+                    self.note_pattern_sites(a, fspan, shown);
+                }
+            }
+            _ => {}
+        }
+    }
+
+    /// Checks whether `actual` fits in `expected`.
+    ///
+    /// The only implicit coercion is wrapping a value into `~T` by exactly one
+    /// layer: `T` fits `~T` and `~T` fits `~(~T)`, while `T` does not fit `~(~T)`.
+    /// Accepted injections are recorded in `notes.injections`.
+    pub(crate) fn accepts(&mut self, actual: &Ty, expected: &Ty, at: Span) -> bool {
+        fn fits(actual: &Ty, expected: &Ty) -> bool {
+            match (actual, expected) {
+                (Ty::Fn(got), Ty::Fn(want)) => want.accepts(got),
+                (Ty::Optional(got), Ty::Optional(want)) => fits(got, want),
+                _ => actual == expected,
+            }
+        }
+        if fits(actual, expected) {
+            return true;
+        }
+        let Ty::Optional(inner) = expected else {
+            return false;
+        };
+        if !fits(actual, inner) {
+            return false;
+        }
+        self.notes
+            .injections
+            .insert((at.file, at.start, at.end), expected.clone());
+        true
+    }
+
+    /// Checks whether `actual` fits in `expected`, emitting a diagnostic if not.
+    ///
+    /// Passing `~T` where `T` is expected reports an unhandled optional rather
+    /// than a plain type mismatch. Returns `true` when no further error is needed.
+    pub(crate) fn takes(&mut self, actual: &Ty, expected: &Ty, at: Span) -> bool {
+        self.takes_declared(actual, expected, at, None)
+    }
+
+    /// Checks whether a string literal without interpolations can directly satisfy
+    /// a view type, since static string data never dangles.
+    pub(crate) fn static_view(&mut self, e: &Expr, got: &Ty, want: &Ty) -> bool {
+        let plain = matches!(&e.kind, ExprKind::Str(parts)
+            if parts.iter().all(|p| matches!(p, StrPart::Text(_))));
+        let view = *want == Ty::Ref(Box::new(Ty::Str));
+        if !(plain && view && *got == Ty::Str) {
+            return false;
+        }
+        self.typed.insert(
+            (e.span.file, e.span.start, e.span.end),
+            want.clone(),
+        );
+        true
+    }
+
+    /// Same as `takes`, optionally attaching the source span of the declared type
+    /// as a secondary label on `E4006`.
+    pub(crate) fn takes_declared(
+        &mut self,
+        actual: &Ty,
+        expected: &Ty,
+        at: Span,
+        declared: Option<&TypeExpr>,
+    ) -> bool {
+        if self.accepts(actual, expected, at) {
+            return true;
+        }
+        if layers_apart(actual, expected) > 1 {
+            self.sink.push(
+                Diagnostic::error(
+                    codes::E4001,
+                    format!(
+                        "`{}` does not go into `{}`: only one `~` \
+                         layer is added",
+                        actual.name(),
+                        expected.name()
+                    ),
+                    at,
+                )
+                .with_label(format!("this is `{}`", actual.name()))
+                .with_note(
+                    "put the value into the inner optional first, then \
+                     that one into the outer",
+                ),
+            );
+            return true;
+        }
+        let Ty::Optional(inner) = actual else {
+            return false;
+        };
+        if **inner != *expected {
+            return false;
+        }
+        let mut said = Diagnostic::error(
+            codes::E4006,
+            format!(
+                "`{}` may be absent where `{}` is required",
+                actual.name(),
+                expected.name()
+            ),
+            at,
+        )
+        .with_label(format!("this is `{}`", actual.name()))
+        .with_help(
+            "reach the value first: `.or(...)`, \
+             `.then { |v| ... }` or `.or_return()`",
+        );
+        if let Some(written) = declared {
+            said = said
+                .with_place(written.span, declared_here(written, expected));
+        }
+        self.sink.push(said);
+        true
+    }
+
+    /// Checks that two types match, returning `None` after reporting an error if not.
+    pub(crate) fn same_type(
+        &mut self,
+        a: &Option<Ty>,
+        b: &Option<Ty>,
+        span: Span,
+    ) -> Option<()> {
+        let (a, b) = (a.as_ref()?, b.as_ref()?);
+        if a == b {
+            return Some(());
+        }
+        self.sink.push(
+            Diagnostic::error(
+                codes::E4018,
+                format!(
+                    "operands of different types: `{}` and `{}`",
+                    a.name(),
+                    b.name()
+                ),
+                span,
+            )
+            .with_note(self.how_to_match(a, b)),
+        );
+        None
+    }
+
+    /// Builds an actionable hint when binary operands have different types.
+    ///
+    /// Optionals suggest unwrapping via a chain step; numeric pairs suggest an
+    /// explicit conversion method (noting whether it is lossless); other types
+    /// suggest declaring both sides with the same type.
+    pub(crate) fn how_to_match(&self, a: &Ty, b: &Ty) -> String {
+        let narrows = |x: &Ty, y: &Ty| match x {
+            Ty::Optional(inner) => inner.as_ref() == y,
+            _ => false,
+        };
+        if narrows(a, b) || narrows(b, a) {
+            return "the value may be missing: reach it with \
+                    `.then { |v| ... }` or `.or(...)`"
+                .into();
+        }
+        let (Some(x), Some(y)) = (Self::numeric(a), Self::numeric(b))
+        else {
+            return "declare both of one type".into();
+        };
+        let sure = |from: Numeric, to: Numeric, f: &Ty, t: &Ty| {
+            (to.reaches(from) && to.holds(from)).then(|| {
+                let (f, t) = (f.name(), t.name());
+                format!(
+                    "`.to_{t}()` turns the `{f}` one into `{t}`: it \
+                     always fits"
+                )
+            })
+        };
+        sure(x, y, a, b).or_else(|| sure(y, x, b, a)).unwrap_or_else(
+            || {
+                "declare both of one type, or turn one with \
+                 `.to_...()`: it answers `~T`"
+                    .into()
+            },
+        )
+    }
+
+    /// Adds a syntax-based note to `E4018` when applicable.
+    ///
+    /// For example, `flags & mask > 0` parses as `flags & (mask > 0)` because
+    /// comparison binds tighter than bitwise `&`, and a literal on the left side
+    /// like `200 + a` defaults to `int` because expectation flows from left to right.
+    pub(crate) fn apart_note(
+        &self, op: BinOp, left: &Expr, right: &Expr, rt: &Ty,
+    ) -> Option<String> {
+        let bitwise = matches!(
+            op,
+            BinOp::BitAnd
+                | BinOp::BitXor
+                | BinOp::BitOr
+                | BinOp::Shl
+                | BinOp::Shr
+        );
+        let cmp = match &right.kind {
+            ExprKind::Binary { op: c, .. } if c.direction().is_some()
+                || matches!(c, BinOp::Eq | BinOp::Ne) => Some(*c),
+            ExprKind::Chain { rest, .. } => {
+                rest.first().map(|(c, _)| *c)
+            }
+            _ => None,
+        };
+        if let (true, Some(cmp)) = (bitwise, cmp) {
+            let (op, cmp) = (op.name(), cmp.name());
+            return Some(format!(
+                "`{cmp}` binds tighter than `{op}`: put the `{op}` in \
+                 parentheses, `(a {op} b) {cmp} c`"
+            ));
+        }
+        match &left.kind {
+            ExprKind::Int(text) if matches!(rt, Ty::Int(_)) => {
+                let advice = if matches!(op,
+                    BinOp::Add
+                        | BinOp::Mul
+                        | BinOp::BitAnd
+                        | BinOp::BitXor
+                        | BinOp::BitOr
+                        | BinOp::Eq
+                        | BinOp::Ne
+                ) {
+                    "put it on the right, or name it"
+                } else {
+                    "name it"
+                };
+                Some(format!(
+                    "a literal on the left becomes `int`: \
+                     {advice}, `k as {} = {text};`",
+                    rt.name()
+                ))
+            }
+            _ => None,
+        }
+    }
+
+    /// Checks explicit numeric conversion methods such as `x.to_i64()`.
+    /// Lossless conversions return `T`; narrowing or fallible ones return `~T`.
+    pub(crate) fn conversion(
+        &mut self,
+        owner: &Ty,
+        to: Numeric,
+        name: &str,
+        span: Span,
+        args: &[Expr],
+    ) -> Option<Ty> {
+        let from = Self::numeric(owner)?;
+        if !to.reaches(from) {
+            let why = match from {
+                Numeric::Decimal => "it is `decimal` already",
+                _ => "a binary fraction does not turn into a decimal \
+                      one exactly",
+            };
+            self.sink.push(
+                Diagnostic::error(
+                    codes::E4012,
+                    format!(
+                        "`{}` has no method `{name}`",
+                        owner.name()
+                    ),
+                    span,
+                )
+                .with_note(why),
+            );
+            return None;
+        }
+        if !args.is_empty() {
+            self.sink.error(
+                codes::E4009,
+                format!("`.{name}` takes 0 value(s)"),
+                span,
+            );
+            return None;
+        }
+        let ty = match to {
+            Numeric::Int { bits, signed } => {
+                Ty::Int(IntWidth { bits, signed })
+            }
+            Numeric::Float(bits) => Ty::Float(bits),
+            Numeric::Decimal => Ty::Decimal,
+        };
+        match to.holds(from) {
+            true => Some(ty),
+            false => Some(Ty::Optional(Box::new(ty))),
+        }
+    }
+
+    /// Extracts the numeric kind (signedness and width) of an integer or float type.
+    pub(crate) fn numeric(ty: &Ty) -> Option<Numeric> {
+        Some(match ty {
+            Ty::Int(w) => Numeric::Int {
+                bits: w.bits,
+                signed: w.signed,
+            },
+            Ty::Float(bits) => Numeric::Float(*bits),
+            Ty::Decimal => Numeric::Decimal,
+            _ => return None,
+        })
+    }
+
+    /// Suggests the conversion method from `from` to `to`, noting whether it always fits.
+    pub(crate) fn turned(from: &Ty, to: &Ty) -> Option<String> {
+        let (x, y) = (Self::numeric(from)?, Self::numeric(to)?);
+        if !y.reaches(x) {
+            return None;
+        }
+        let t = to.name();
+        let (into, how) = match y.holds(x) {
+            true => (t.clone(), "it always fits"),
+            false => (format!("~{t}"), "it may not fit"),
+        };
+        Some(format!("`.to_{t}()` turns it into `{into}`: {how}"))
+    }
+
+    pub(crate) fn statement(&mut self, s: &Stmt) {
+        match s {
+            Stmt::Let(l) => {
+                let Some(declared) = resolve_in(
+                    &l.ty,
+                    self.enums,
+                    self.types,
+                    &self.generics,
+                    &self.effect_scope,
+                ) else {
+                    self.sink.error(
+                        codes::E4002,
+                        format!("unknown type `{}`", l.ty),
+                        l.ty.span,
+                    );
+                    self.expr(&l.value, None);
+                    let scope =
+                        self.scopes.last_mut().expect("scope exists");
+                    scope.insert(
+                        l.name.clone(),
+                        Binding {
+                            ty: Ty::Unit,
+                            is_mut: false,
+                            kind: BindKind::Refused,
+                        },
+                    );
+                    return;
+                };
+                pointer_mut_refused(
+                    l.is_mut,
+                    &declared,
+                    &l.name,
+                    l.name_span,
+                    self.sink,
+                );
+                let made = match &l.value.kind {
+                    ExprKind::MethodCall {
+                        base, name, args, ..
+                    } if args.is_empty()
+                        && matches!(
+                            name.as_str(),
+                            "ref" | "mut_ref"
+                        ) =>
+                    {
+                        let at = l.value.span;
+                        let change = name == "mut_ref";
+                        let t = self.make_ref(base, change, at);
+                        if let Some(t) = &t {
+                            let key = (at.file, at.start, at.end);
+                            self.typed.insert(key, t.clone());
+                        }
+                        Some(t)
+                    }
+                    _ => None,
+                };
+                let actual = match made {
+                    Some(t) => t,
+                    None => self.expr(&l.value, Some(&declared)),
+                };
+                if let Some(actual) = actual {
+                    if !self.takes_declared(
+                        &actual,
+                        &declared,
+                        l.value.span,
+                        Some(&l.ty),
+                    ) {
+                        let mut said = Diagnostic::error(
+                            codes::E4001,
+                            format!(
+                                "declared type `{}`, but the value \
+                                 has type `{}`",
+                                declared.name(),
+                                actual.name()
+                            ),
+                            l.value.span,
+                        )
+                        .with_label(format!(
+                            "this is `{}`",
+                            actual.name()
+                        ))
+                        .with_place(
+                            l.ty.span,
+                            declared_here(&l.ty, &declared),
+                        )
+                        .with_note(
+                            "the language has no implicit conversions",
+                        );
+                        let how = Self::turned(&actual, &declared);
+                        if let Some(how) = how {
+                            said = said.with_note(how);
+                        }
+                        self.sink.push(said);
+                    }
+                }
+                let at = l.name_span;
+                let key = (at.file, at.start, at.end);
+                self.typed.insert(key, declared.clone());
+                self.declare(l, declared);
+            }
+            Stmt::Expr(e) => {
+                let acting_match = matches!(
+                    &e.kind,
+                    ExprKind::Match(m) if m.arms.iter().any(|a| {
+                        matches!(a.value.kind, ExprKind::Block(_))
+                    })
+                );
+                if !acting_match
+                    && !matches!(
+                        e.kind,
+                        ExprKind::Call { .. }
+                            | ExprKind::CallValue { .. }
+                            | ExprKind::MethodCall { .. }
+                            | ExprKind::Arena(_)
+                            | ExprKind::OrReturn { .. }
+                            | ExprKind::ChainCall { .. }
+                    )
+                {
+                    self.sink.error(
+                        codes::E7009,
+                        "the statement does nothing",
+                        e.span,
+                    );
+                    return;
+                }
+                self.expr(e, None);
+            }
+            Stmt::If(i) => self.if_stmt(i),
+            Stmt::Fn(f) => self.nested_function(f),
+            Stmt::Assign(a) => self.assignment(a),
+            Stmt::Return(r) => self.return_stmt(r),
+            Stmt::Discard(e) => self.end_of_value(e),
+            Stmt::Post(e) => self.post(e),
+            Stmt::Drain(e) => self.drain(e),
+            Stmt::Emit(e) => self.emit(e),
+            Stmt::Assert(e) => {
+                self.notes.sites.note(e.span, Reason::AssertionFailed);
+                self.panics.push(e.span);
+                self.proof(e, "assert")
+            }
+            Stmt::Invariant(e) => self.proof(e, "invariant"),
+            Stmt::While(w) => self.while_stmt(w),
+            Stmt::Undo(b) => self.undo_stmt(b),
+            Stmt::For(f) => self.for_stmt(f),
+            Stmt::Break(span) | Stmt::Continue(span) => {
+                if self.loops == 0 {
+                    self.sink.push(
+                        Diagnostic::error(
+                            codes::E7005,
+                            "`break` and `continue` exist only \
+                                           inside a loop",
+                            *span,
+                        )
+                        .with_note("there is no enclosing loop"),
+                    );
+                }
+            }
+        }
+        if let Stmt::Let(l) = s {
+            self.note_alias(l);
+        }
+    }
+
+    /// Records a local place alias after a `let` declaration, such as
+    /// `view = log.mut_ref()`, `p = &mut log`, or `v2 = view`.
+    pub(crate) fn note_alias(&mut self, l: &LetStmt) {
+        let declared = resolve_in(
+            &l.ty,
+            self.enums,
+            self.types,
+            &self.generics,
+            &self.effect_scope,
+        );
+        let alias =
+            declared.and_then(|t| self.mut_alias(&l.value, &t));
+        match alias {
+            Some(place) => {
+                self.mut_aliases.insert(l.name.clone(), place);
+            }
+            None => {
+                self.mut_aliases.remove(&l.name);
+            }
+        }
+    }
+}
+
+/// Formats a label pointing at a declared type, noting aliases like `int` (`i64`)
+/// when the written spelling differs from the canonical type name.
+pub(crate) fn declared_here(written: &TypeExpr, declared: &Ty) -> String {
+    let written = written.to_string();
+    if written == declared.name() {
+        return "expected due to this".to_string();
+    }
+    format!(
+        "expected due to this: `{written}` is `{}`",
+        declared.name()
+    )
+}
+
+impl<'a> Checker<'a> {
+    pub(crate) fn block(&mut self, statements: &[Stmt]) {
+        self.scopes.push(HashMap::new());
+        for s in statements {
+            self.statement(s);
+        }
+        self.scopes.pop();
+    }
+
+    /// Looks up a name from innermost to outermost visible scope.
+    pub(crate) fn lookup(&self, name: &str) -> Option<&Binding> {
+        let floor = self.floors.last().copied();
+        self.scopes
+            .iter()
+            .enumerate()
+            .rev()
+            .filter(|(i, _)| {
+                floor.map_or(true, |(floor, _)| *i >= floor)
+            })
+            .find_map(|(_, s)| s.get(name))
+            .or_else(|| self.consts.get(name))
+    }
+
+    /// Checks whether a name is already declared in the innermost scope (not an outer one).
+    ///
+    /// Repeating a name in the same scope is usually a typo, whereas shadowing an
+    /// outer binding is allowed when explicitly marked with `shadow`.
+    pub(crate) fn taken_here(&self, name: &str) -> bool {
+        self.scopes.last().map_or(false, |s| s.contains_key(name))
+    }
+
+    /// Returns whether a name belongs to an enclosing function outside the current
+    /// nested function's scope floor (so it is hidden rather than undeclared).
+    pub(crate) fn hidden_outer(&self, name: &str) -> bool {
+        let Some((floor, _)) = self.floors.last().copied() else {
+            return false;
+        };
+        self.scopes[..floor]
+            .iter()
+            .rev()
+            .any(|s| s.contains_key(name))
+    }
+
+    /// Reports an error when a nested function references an enclosing local name.
+    pub(crate) fn hidden_name(&mut self, name: &str, span: Span) {
+        let anonymous =
+            self.floors.last().is_some_and(|(_, anonymous)| *anonymous);
+        let (who, whose) = if anonymous {
+            ("an anonymous function", "anonymous function's")
+        } else {
+            ("a nested function", "nested function's")
+        };
+        let help = if anonymous {
+            format!(
+                "pass the value as an argument: add `{name} as ...` \
+                 to the {whose} parameters, or name it in \
+                 `capture({name})`"
+            )
+        } else {
+            format!(
+                "pass the value as an argument: add `{name} as ...` \
+                 to the {whose} parameters"
+            )
+        };
+        self.sink.push(
+            Diagnostic::error(
+                codes::E3001,
+                format!(
+                    "{who} cannot use `{name}` from the \
+                     enclosing function"
+                ),
+                span,
+            )
+            .with_label("this name belongs to the enclosing function")
+            .with_help(help),
+        );
+    }
+}
+
+impl<'a> Checker<'a> {
+    /// Inserts a binding into the current scope after checking for same-scope
+    /// duplicates and unannounced shadowing of outer bindings.
+    pub(crate) fn declare(&mut self, l: &LetStmt, declared: Ty) {
+        if self.lookup(&l.name).is_some() && !l.is_shadow {
+            let here = self.taken_here(&l.name);
+            let (says, label) = if here {
+                (
+                    format!(
+                        "name `{}` is already taken in this scope",
+                        l.name
+                    ),
+                    "this name is already in this scope",
+                )
+            } else {
+                (
+                    format!("name `{}` shadows an outer one", l.name),
+                    "this name hides an outer one",
+                )
+            };
+            self.sink.push(
+                Diagnostic::error(codes::E3004, says, l.name_span)
+                    .with_label(label)
+                    .with_note(
+                        "if the shadowing is deliberate, write \
+                         `shadow`",
+                    ),
+            );
+        }
+        if l.is_shadow && self.lookup(&l.name).is_none() {
+            self.sink.push(
+                Diagnostic::error(
+                    codes::E3005,
+                    format!("`shadow` with a free name `{}`", l.name),
+                    l.name_span,
+                )
+                .with_label("there is nothing to shadow")
+                .with_note("nothing to shadow — remove `shadow`"),
+            );
+        }
+        let scope =
+            self.scopes.last_mut().expect("scope always exists");
+        scope.insert(
+            l.name.clone(),
+            Binding {
+                ty: declared,
+                is_mut: l.is_mut,
+                kind: BindKind::Local,
+            },
+        );
+    }
+}
+
+impl<'a> Checker<'a> {
+    /// Checks an `if` statement: the condition must be `bool`, and each branch gets its own scope.
+    pub(crate) fn if_stmt(&mut self, i: &IfStmt) {
+        self.condition(&i.cond);
+        self.branch(&i.then_block.statements);
+        if let Some(b) = &i.else_block {
+            self.branch(&b.statements);
+        }
+    }
+
+    /// Checks that a condition expression has type `bool`, offering a type-specific
+    /// suggestion when another type is given.
+    pub(crate) fn condition(&mut self, cond: &Expr) {
+        let Some(t) = self.expr(cond, None) else {
+            return;
+        };
+        if t == Ty::Bool {
+            return;
+        }
+        self.sink.push(
+            Diagnostic::error(
+                codes::E4020,
+                format!(
+                    "the condition must be `bool`, but this is `{}`",
+                    t.name()
+                ),
+                cond.span,
+            )
+            .with_note(match t {
+                Ty::Int(_) | Ty::Float(_) | Ty::Decimal => {
+                    "the language has no truthiness: write `!= 0`"
+                }
+                Ty::Str => {
+                    "the language has no truthiness: compare \
+                    the length"
+                }
+                Ty::Optional(_) => {
+                    "ask the optional with a step: `name.then \
+                    { |_v| true }.or(false)`; in a header, put the \
+                    whole question in parentheses"
+                }
+                _ => {
+                    "the language has no truthiness: write the \
+                    comparison"
+                }
+            }),
+        );
+    }
+}
+
+impl<'a> Checker<'a> {
+    /// Checks a reset statement (`expr~;`).
+    ///
+    /// A mutable `~T` place becomes empty while remaining readable and requires
+    /// `mut` like any write. An immutable binding or non-optional value is released.
+    /// Fields and elements without optionality cannot be cleared individually.
+    pub(crate) fn end_of_value(&mut self, e: &Expr) {
+        let ty = self.expr(e, None);
+        if ty == Some(Ty::Unit) {
+            let mut said = Diagnostic::error(
+                codes::E7009,
+                "`~` throws away nothing: the statement gives no \
+                 answer",
+                e.span,
+            );
+            if let ExprKind::MethodCall { name, .. } = &e.kind {
+                if matches!(name.as_str(), "push" | "put") {
+                    said = said.with_help(format!(
+                        "to undo the `{name}` on an absence, write \
+                         `{name}~(...)`"
+                    ));
+                }
+            }
+            self.sink.push(said.with_note("remove the `~`"));
+            return;
+        }
+        let Some((name, name_span, path)) = fortis_tree::as_place(e) else {
+            return;
+        };
+        let Some(ty) = ty else {
+            return;
+        };
+        if !matches!(ty, Ty::Optional(_)) {
+            if !path.is_empty() {
+                self.sink.push(
+                    Diagnostic::error(
+                        codes::E4039,
+                        format!(
+                            "`{}` has no absence: this part cannot be \
+                             ended",
+                            ty.name()
+                        ),
+                        e.span,
+                    )
+                    .with_label("only a `~T` place can stay empty")
+                    .with_note(format!(
+                        "to end the whole value, write `{name}~;`"
+                    )),
+                );
+            }
+            return;
+        }
+        if path.is_empty() {
+            let open = self.lookup(&name).is_some_and(|b| {
+                b.is_mut || matches!(b.ty, Ty::MutRef(_))
+            });
+            if !open {
+                return;
+            }
+        }
+        self.notes.resets.insert((e.span.file, e.span.start, e.span.end));
+        let write = AssignStmt {
+            name,
+            name_span,
+            deref: None,
+            path,
+            op: None,
+            ends: Vec::new(),
+            value: Expr {
+                kind: ExprKind::Empty,
+                span: e.span,
+            },
+        };
+        self.assignment(&write);
+    }
+
+    pub(crate) fn deref_assignment(&mut self, a: &AssignStmt, ptr: &Expr) {
+        let Some(ptr_ty) = self.expr(ptr, None) else {
+            self.expr(&a.value, None);
+            return;
+        };
+        let declared = match ptr_ty {
+            Ty::MutPtr(inner) => *inner,
+            Ty::Ptr(inner) => {
+                self.sink.push(
+                    Diagnostic::error(
+                        codes::E5005,
+                        format!(
+                            "cannot write through read-only pointer \
+                             `*{}`",
+                            inner.name()
+                        ),
+                        a.name_span,
+                    )
+                    .with_note(format!(
+                        "use `*mut {}` and `&mut` to write through \
+                         a pointer",
+                        inner.name()
+                    )),
+                );
+                self.expr(&a.value, None);
+                return;
+            }
+            other => {
+                self.sink.error(
+                    codes::E4017,
+                    format!(
+                        "`*` applies to a pointer, not to `{}`",
+                        other.name()
+                    ),
+                    a.name_span,
+                );
+                self.expr(&a.value, None);
+                return;
+            }
+        };
+        let view = matches!(declared, Ty::Span(_) | Ty::MutSpan(_));
+        if view && matches!(a.path.first(), Some(Step::Index(_))) {
+            self.sink.push(
+                Diagnostic::error(
+                    codes::E4025,
+                    format!(
+                        "indexing takes from a list or a map, but \
+                         this is `{}`",
+                        declared.name()
+                    ),
+                    a.name_span,
+                )
+                .with_note(
+                    "a view is written with `.set(i, v)` and read \
+                     with `.get(i)`",
+                ),
+            );
+            return;
+        }
+        let root_ty = declared.clone();
+        let Some(target) = self.walk_path(
+            declared,
+            &a.path,
+            a.name_span,
+            root_ty,
+            &a.ends,
+        ) else {
+            self.expr(&a.value, None);
+            return;
+        };
+        if let Some(op) = a.op {
+            self.compound_value(a, op, &target);
+        } else if let Some(actual) = self.expr(&a.value, Some(&target)) {
+            if !self.takes(&actual, &target, a.value.span) {
+                self.sink.push(
+                    Diagnostic::error(
+                        codes::E4001,
+                        format!(
+                            "place has type `{}`, but `{}` is \
+                             assigned",
+                            target.name(),
+                            actual.name()
+                        ),
+                        a.value.span,
+                    )
+                    .with_note(
+                        "the language has no implicit conversions",
+                    ),
+                );
+            }
+            self.escapes_arena(&actual, "*", a.value.span);
+        }
+        for step in &a.path {
+            if let Step::Index(_) = step {
+                self.notes
+                    .sites
+                    .note(a.name_span, Reason::IndexOutOfBounds);
+            }
+        }
+    }
+
+    /// Checks the right-hand side and result type of a compound assignment.
+    ///
+    /// `x += y` reads the target place, applies the operation, and writes the result
+    /// back, so the result type must match the target using the same binary rules.
+    pub(crate) fn compound_value(
+        &mut self,
+        a: &AssignStmt,
+        op: BinOp,
+        target: &Ty,
+    ) {
+        let Some(actual) = self.expr(&a.value, Some(target)) else {
+            return;
+        };
+        let at = compound_span(a);
+        let Some(result) = self.binary_typed(
+            op,
+            Some(target.clone()),
+            Some(actual.clone()),
+            at,
+            None,
+        ) else {
+            return;
+        };
+        self.typed.insert((at.file, at.start, at.end), result.clone());
+        for reason in arithmetic_reasons(op, Some(target)) {
+            self.notes.sites.note(at, *reason);
+        }
+        if arithmetic(op)
+            && matches!(target, Ty::Int(_) | Ty::Decimal | Ty::Float(_))
+        {
+            self.panics.push(at);
+        }
+        if !self.takes(&result, target, at) {
+            self.sink.push(
+                Diagnostic::error(
+                    codes::E4001,
+                    format!(
+                        "`{}` gives `{}`, but the place is `{}`",
+                        op.name(),
+                        result.name(),
+                        target.name()
+                    ),
+                    at,
+                )
+                .with_note("the language has no implicit conversions"),
+            );
+        }
+    }
+
+    pub(crate) fn assignment(&mut self, a: &AssignStmt) {
+        if let Some(ptr) = &a.deref {
+            self.deref_assignment(a, ptr);
+            return;
+        }
+        if !self.undoable.is_empty() {
+            let mut place = a.name.clone();
+            for step in &a.path {
+                match step {
+                    Step::Field(f, _) => {
+                        place.push('.');
+                        place.push_str(f);
+                    }
+                    Step::Index(_) => break,
+                }
+            }
+            self.changed_after_undoable(&place, a.name_span);
+        }
+        if a.name == "state" && a.path.is_empty() {
+            self.sink.push(
+                Diagnostic::error(
+                    codes::E3010,
+                    "`state` cannot be assigned whole",
+                    a.name_span,
+                )
+                .with_label(
+                    "this is the called object, not a variable",
+                )
+                .with_note("write to fields: `state.field = ...`"),
+            );
+            return;
+        }
+        let Some(binding) = self.lookup(&a.name) else {
+            if self.hidden_outer(&a.name) {
+                self.hidden_name(&a.name, a.name_span);
+            } else {
+                self.undeclared(&a.name, a.name_span);
+            }
+            return;
+        };
+        let (declared, is_mut, kind) =
+            (binding.ty.clone(), binding.is_mut, binding.kind);
+        let root_ty = declared.clone();
+        if let Ty::Ref(_) = declared {
+            self.sink.push(
+                Diagnostic::error(
+                    codes::E5005,
+                    format!(
+                        "`{}` cannot be written: a `Ref` only reads",
+                        a.name
+                    ),
+                    a.name_span,
+                )
+                .with_note(
+                    "to change through it, make a `MutRef<T>` with \
+                     `.mut_ref()`",
+                ),
+            );
+            self.expr(&a.value, None);
+            return;
+        }
+        let is_mut = is_mut || matches!(declared, Ty::MutRef(_));
+        let declared = declared.behind().clone();
+        if kind == BindKind::Refused {
+            self.expr(&a.value, None);
+            return;
+        }
+        if let (Ty::Cell(cell) | Ty::Addr(cell), false) =
+            (&declared, a.path.is_empty())
+        {
+            self.sink.push(
+                Diagnostic::error(
+                    codes::E5007,
+                    format!("`{cell}` is changed by its cell"),
+                    a.name_span,
+                )
+                .with_note("from outside send a message: \
+                            `c.post().handler()`"),
+            );
+            return;
+        }
+        if a.path.is_empty() && holds_cell(&declared) {
+            self.sink.push(
+                Diagnostic::error(
+                    codes::E5005,
+                    format!(
+                        "cell owner `{}` cannot be reassigned",
+                        a.name
+                    ),
+                    a.name_span,
+                )
+                .with_note(
+                    "move it into a new local declaration instead",
+                ),
+            );
+            self.expr(&a.value, None);
+            return;
+        }
+        if a.path.is_empty() && holds_ptr(&declared) {
+            self.sink.push(
+                Diagnostic::error(
+                    codes::E5005,
+                    format!(
+                        "pointer `{}` cannot be reassigned in this \
+                         version",
+                        a.name
+                    ),
+                    a.name_span,
+                )
+                .with_note(
+                    "write through `*p = ...` or declare a new \
+                     pointer",
+                ),
+            );
+            self.expr(&a.value, None);
+            return;
+        }
+        let view = matches!(declared, Ty::Span(_) | Ty::MutSpan(_));
+        if view && matches!(a.path.first(), Some(Step::Index(_))) {
+            self.sink.push(
+                Diagnostic::error(
+                    codes::E4025,
+                    format!(
+                        "indexing takes from a list or a map, but \
+                         this is `{}`",
+                        declared.name()
+                    ),
+                    a.name_span,
+                )
+                .with_note(
+                    "a view is written with `.set(i, v)` and read \
+                     with `.get(i)`",
+                ),
+            );
+            return;
+        }
+        if !is_mut {
+            let (why, note) = match kind {
+                BindKind::Const => (
+                    "a constant does not change",
+                    "copy it into a mutable local",
+                ),
+                BindKind::LoopVar => (
+                    "a loop variable is immutable",
+                    "the walk is defined by its source: keep the \
+                     running value in a mutable local",
+                ),
+                BindKind::StepParam => (
+                    "a step parameter is a value",
+                    "keep the running value in a mutable local",
+                ),
+                BindKind::Receiver => (
+                    "the method is not marked `mut`",
+                    "if it must change, write `mut` at the end of its \
+                     signature",
+                ),
+                BindKind::Other | BindKind::Refused => (
+                    "the binding is not mutable",
+                    "copy it into a mutable local",
+                ),
+                BindKind::Local | BindKind::Param => (
+                    "declared without `mut`",
+                    "if it must change, write `as mut`",
+                ),
+                BindKind::Function => (
+                    "a nested function does not change",
+                    "drop the assignment",
+                ),
+                BindKind::Capture => (
+                    "a captured name is read-only",
+                    "capture a copy and change the outer value \
+                     instead",
+                ),
+            };
+            self.sink.push(
+                Diagnostic::error(
+                    codes::E5005,
+                    format!("`{}` cannot be written: {why}", a.name),
+                    a.name_span,
+                )
+                .with_note(note),
+            );
+        }
+        let Some(target) = self.walk_path(
+            declared,
+            &a.path,
+            a.name_span,
+            root_ty,
+            &a.ends,
+        ) else {
+            return;
+        };
+        if let Some(op) = a.op {
+            self.compound_value(a, op, &target);
+        } else if let Some(actual) = self.expr(&a.value, Some(&target)) {
+            if !self.takes(&actual, &target, a.value.span) {
+                self.sink.push(
+                    Diagnostic::error(
+                        codes::E4001,
+                        format!(
+                            "`{}` is declared as `{}`, but `{}` is \
+                                 assigned",
+                            a.name,
+                            target.name(),
+                            actual.name()
+                        ),
+                        a.value.span,
+                    )
+                    .with_note(
+                        "the language has no implicit \
+                        conversions",
+                    ),
+                );
+            }
+            self.escapes_arena(&actual, &a.name, a.value.span);
+        }
+        for step in &a.path {
+            if let Step::Index(_) = step {
+                self.notes
+                    .sites
+                    .note(a.name_span, Reason::IndexOutOfBounds);
+            }
+        }
+    }
+
+    /// Checks a `while` loop. Its condition must be `bool`, like an `if` statement.
+    pub(crate) fn while_stmt(&mut self, w: &WhileStmt) {
+        self.condition(&w.cond);
+        self.loops += 1;
+        self.branch(&w.body.statements);
+        self.loops -= 1;
+    }
+
+    /// Checks a `for` loop.
+    ///
+    /// The source must be a range, a list, or a reference to a list or map.
+    /// The loop variable takes the exact element or bound type (not `int` by default).
+    pub(crate) fn for_stmt(&mut self, f: &ForStmt) {
+        let source = self.expr(&f.source, None);
+        if !matches!(source, Some(Ty::Range(_)) | None) {
+            self.notes.sites.note(
+                f.name_span.to(f.source.span),
+                Reason::CollectionModifiedDuringIteration,
+            );
+        }
+        let item = match source {
+            Some(Ty::Range(w)) => Some(Ty::Int(w)),
+            Some(Ty::List(t)) => Some(*t),
+            Some(source @ (Ty::Ref(_) | Ty::MutRef(_)))
+                if matches!(source.behind(), Ty::List(_)) =>
+            {
+                let Ty::List(t) = source.behind().clone() else {
+                    unreachable!("checked just above")
+                };
+                Some(self.through(&source, *t))
+            }
+            Some(source @ (Ty::Ref(_) | Ty::MutRef(_)))
+                if matches!(source.behind(), Ty::Map(_, _)) =>
+            {
+                let Ty::Map(key, _) = source.behind().clone() else {
+                    unreachable!("checked just above")
+                };
+                Some(self.through(&Ty::Ref(key.clone()), *key))
+            }
+            Some(other) => {
+                let note = if matches!(other, Ty::Map(_, _)) {
+                    "a map is walked through a reference: \
+                     `view as Ref<...> = m.ref(); for key in view`"
+                } else {
+                    "a range is written `a..b`, or `a..` up to \
+                     the edge of the type"
+                };
+                self.sink.push(
+                    Diagnostic::error(
+                        codes::E4021,
+                        format!(
+                            "a range or a list can be walked, but \
+                                 this is `{}`",
+                            other.name()
+                        ),
+                        f.source.span,
+                    )
+                    .with_note(note),
+                );
+                None
+            }
+            None => None,
+        };
+        if self.lookup(&f.name).is_some() {
+            self.sink.push(
+                Diagnostic::error(
+                    codes::E3004,
+                    format!("name `{}` shadows an outer one", f.name),
+                    f.name_span,
+                )
+                .with_label("this name hides an outer one")
+                .with_note(
+                    "choose another name: a loop variable cannot use \
+                     `shadow`",
+                ),
+            );
+        }
+        self.scopes.push(HashMap::new());
+        if let Some(ty) = item {
+            let at = f.name_span;
+            let key = (at.file, at.start, at.end);
+            self.typed.insert(key, ty.clone());
+            self.scopes.last_mut().expect("scope exists").insert(
+                f.name.clone(),
+                Binding {
+                    ty,
+                    is_mut: false,
+                    kind: BindKind::LoopVar,
+                },
+            );
+        } else {
+            self.scopes.last_mut().expect("scope exists").insert(
+                f.name.clone(),
+                Binding {
+                    ty: Ty::Unit,
+                    is_mut: false,
+                    kind: BindKind::Refused,
+                },
+            );
+        }
+        self.loops += 1;
+        self.block(&f.body.statements);
+        self.loops -= 1;
+        self.scopes.pop();
+    }
+
+    /// Checks a range expression (`a..b` or `a..`).
+    ///
+    /// Both bounds must be integers of the same type, which also becomes the loop
+    /// variable type. Non-literal bounds are checked first so they supply the
+    /// expected width to literal bounds (making `0..n` with `n as u8` use `u8`).
+    pub(crate) fn range_value(
+        &mut self,
+        start: &Expr,
+        end: Option<&Expr>,
+        expected: Option<&Ty>,
+        span: Span,
+    ) -> Option<Ty> {
+        let want = match expected {
+            Some(Ty::Range(w)) => Some(Ty::Int(*w)),
+            _ => None,
+        };
+        let literal = |e: &Expr| matches!(e.kind, ExprKind::Int(_));
+        let (a, b) = match end {
+            None => (self.expr(start, want.as_ref())?, None),
+            Some(end) if literal(start) && !literal(end) => {
+                let b = self.expr(end, want.as_ref())?;
+                (self.expr(start, Some(&b))?, Some(b))
+            }
+            Some(end) => {
+                let a = self.expr(start, want.as_ref())?;
+                let b = self.expr(end, Some(&a))?;
+                (a, Some(b))
+            }
+        };
+        let Ty::Int(wa) = a else {
+            let other = b.as_ref().unwrap_or(&a);
+            self.range_refused(&a, other, span);
+            None?
+        };
+        if let Some(b) = b.filter(|b| *b != Ty::Int(wa)) {
+            self.range_refused(&a, &b, span);
+        }
+        Some(Ty::Range(wa))
+    }
+
+    /// Reports invalid range bounds (non-integer or mismatched integer types).
+    pub(crate) fn range_refused(
+        &mut self,
+        a: &Ty,
+        b: &Ty,
+        span: Span,
+    ) {
+        let both_int = matches!((a, b), (Ty::Int(_), Ty::Int(_)));
+        let said = if both_int {
+            format!(
+                "range bounds of different types: `{}` and `{}`",
+                a.name(),
+                b.name()
+            )
+        } else {
+            format!(
+                "range bounds must be integers, but these are `{}` \
+                     and `{}`",
+                a.name(),
+                b.name()
+            )
+        };
+        let mut d = Diagnostic::error(codes::E4022, said, span);
+        if both_int {
+            d = d.with_note(
+                "the language has no implicit conversions",
+            );
+        }
+        self.sink.push(d);
+    }
+}
+
+/// Formats a place expression as dotted names (for example, `obj.log`).
+/// Returns `None` for indexed or computed expressions.
+pub(crate) fn place_words(e: &Expr) -> Option<String> {
+    let (name, _, steps) = fortis_tree::as_place(e)?;
+    let mut out = name;
+    for step in steps {
+        match step {
+            Step::Field(f, _) => {
+                out.push('.');
+                out.push_str(&f);
+            }
+            Step::Index(_) => return None,
+        }
+    }
+    Some(out)
+}
+
+/// Returns the diagnostic hint for `E4028` (missing return value).
+/// If the last statement is an expression statement, suggests removing the trailing `;`.
+pub(crate) fn missing_return_note(statements: &[Stmt]) -> &'static str {
+    match statements.last() {
+        Some(Stmt::Expr(_)) => {
+            "the last line ends in `;`: remove it to return the value"
+        }
+        _ => {
+            "end the body with the value or add `return` in every \
+             branch"
+        }
+    }
+}
+
+pub(crate) fn always_returns(statements: &[Stmt]) -> bool {
+    statements.iter().any(|s| match s {
+        Stmt::Return(_) => true,
+        Stmt::If(i) => match &i.else_block {
+            Some(b) => {
+                always_returns(&i.then_block.statements)
+                    && always_returns(&b.statements)
+            }
+            None => false,
+        },
+        Stmt::Expr(e) | Stmt::Discard(e) => match &e.kind {
+            ExprKind::Arena(a) => always_returns(&a.body.statements),
+            ExprKind::Match(m) => m.arms.iter().all(|a| match &a.value.kind {
+                ExprKind::Block(b) => always_returns(&b.statements),
+                _ => false,
+            }),
+            _ => false,
+        },
+        _ => false,
+    })
+}
+
+/// Returns whether a block definitely exits on every path (`return`, `break`,
+/// `continue`, or an `if`/`match` whose arms all exit). Such blocks satisfy any
+/// match-arm type.
+pub(crate) fn always_leaves(statements: &[Stmt]) -> bool {
+    statements.iter().any(|s| match s {
+        Stmt::Return(_) | Stmt::Break(_) | Stmt::Continue(_) => true,
+        Stmt::If(i) => match &i.else_block {
+            Some(b) => {
+                always_leaves(&i.then_block.statements)
+                    && always_leaves(&b.statements)
+            }
+            None => false,
+        },
+        Stmt::Expr(e) | Stmt::Discard(e) => match &e.kind {
+            ExprKind::Arena(a) => always_leaves(&a.body.statements),
+            ExprKind::Match(m) => m.arms.iter().all(|a| match &a.value.kind {
+                ExprKind::Block(b) => always_leaves(&b.statements),
+                _ => false,
+            }),
+            _ => false,
+        },
+        _ => false,
+    })
+}
+
+impl<'a> Checker<'a> {
+    /// Checks a struct-literal field written without a value (`next~`).
+    ///
+    /// The empty value gets its `~T` type top-down from the field declaration
+    /// (alongside integer literals, the other place where types flow top-down).
+    pub(crate) fn empty_literal(
+        &mut self,
+        span: Span,
+        expected: Option<&Ty>,
+    ) -> Option<Ty> {
+        match expected {
+            Some(Ty::Optional(_)) => expected.cloned(),
+            Some(other) => {
+                self.sink.push(
+                    Diagnostic::error(
+                        codes::E4039,
+                        format!(
+                            "`{}` has no absence: this field cannot \
+                             start empty",
+                            other.name()
+                        ),
+                        span,
+                    )
+                    .with_label("only a `~T` field can be named so"),
+                );
+                None
+            }
+            None => None,
+        }
+    }
+}
+
+impl<'a> Checker<'a> {
+    /// Checks `.or_return()`: propagates emptiness out of the enclosing function
+    /// or unwraps the present value. The payload types of the receiver and function
+    /// are independent, as only the reason propagates; the function must return `~V`.
+    pub(crate) fn or_return(&mut self, base: &Expr, span: Span) -> Option<Ty> {
+        let t = self.expr(base, None)?;
+        if self.taken_behind(&t, base) {
+            return None;
+        }
+        let Ty::Optional(inner) = t else {
+            self.sink.push(
+                Diagnostic::error(
+                    codes::E4007,
+                    format!(
+                        "`.or_return()` handles a value that may be \
+                         absent, but `{}` is always there",
+                        t.name()
+                    ),
+                    span,
+                )
+                .with_note(
+                    "there is nothing to handle: use the value",
+                ),
+            );
+            return None;
+        };
+        if !matches!(self.result, Some(Ty::Optional(_))) {
+            let has = match &self.result {
+                Some(t) => format!("returns `{}`", t.name()),
+                None => "returns nothing".to_string(),
+            };
+            self.sink.push(
+                Diagnostic::error(
+                    codes::E4006,
+                    format!(
+                        "`.or_return()` leaves with an empty value, \
+                         but the function {has}"
+                    ),
+                    span,
+                )
+                .with_note(
+                    "an empty value leaves a function that returns \
+                     `~T`; here handle it: `.or(...)`",
+                ),
+            );
+            return None;
+        }
+        Some(*inner)
+    }
+}

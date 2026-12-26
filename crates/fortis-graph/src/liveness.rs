@@ -40,6 +40,7 @@ fn reads_and_writes(block: &Block) -> Touched {
             Instr::Store { binding, .. } => {
                 writes.insert(*binding);
             }
+            Instr::Drop { .. } => {}
         }
     }
     (reads, writes)

@@ -1,5 +1,57 @@
 # Changelog
 
+## 2026/12/26 — 0.1.18
+
+- refactor: `fortis-check` splits the monolithic `lib.rs` into domain
+  modules (`api`, `arena`, `artifact`, `cells`, `chains`, `collections`,
+  `data`, `effects`, `functions`, `generics`, `infer`, `methods`,
+  `patterns`, `proof`, `reach`, `types`) and extracts tests into
+  `src/tests.rs` and `tests/test_basics.rs`; `fortis-parser` extracts
+  unit tests into `src/tests.rs`.
+- refactor: `fortis-graph` splits `lower.rs` into
+  `lower/{core,expr,flow,patterns,stmt,undo,loop_walk}`, moves
+  `owning.rs` from `fortis` into `fortis-graph`, and drops the three
+  `#[path]` shims (`lifetimes.rs`, `freeing.rs`, `owning.rs`) from
+  `formal/diff-rust` with `formal/TRACKED.txt` synced.
+- fix: `fortis-check` / `formal/diff-rust`: `check_typed()` now
+  populates all resolution metadata (`mark_peel`, `mark_shown`,
+  `mark_lazy_stop`, `mark_predicate`) while keeping
+  `static_arena::check` in `check()`, eliminating all 128
+  `bodies_untranslated` entries in `formal/verify.sh --corpus`
+  (`bodies_untranslated = 0`, `mismatches = 0`).
+- fix: `fortis-graph` / `fortis-check`: MIR typing and lowering fixes
+  for synthetic loop counters, `leave~`/`?.`/`.then`/`Stmt::Return`
+  optional wrapping, `(E)` effect erasure on typed MIR,
+  `Ref<~T>`/`MutRef<~T>` in `Op::Inside`/`Op::Present`, and pattern
+  field types.
+- feat: `fortis-graph` adds typed MIR metadata (`params`, `result`,
+  `reg_types`, `binding_types`, `site_ids`, `Op::WrapMaybe`,
+  `Op::EmptyMaybe`), post-pass `materialize_drops` emitting
+  `Instr::Drop`, and the structural MIR verifier (`verify.rs`: CFG,
+  SSA/dominators, types, generic and effect erasure, `SiteTable` bounds,
+  ownership completion, and `bodiless_from`) with zero changes to Lean
+  4 proofs (`formal/Formal/`).
+- feat: `fortis-interp` adds the unified typed `MIR-VM`
+  (`vm/{mod,lower,ops}`) executing `run`, `const_eval`, `test`/`scenario`
+  proofs, and rollbacks on verified MIR, replacing the legacy AST
+  interpreter and removing `checked_types.rs` (`thread_local!`),
+  `resolved.rs`, `scenario_steps.rs`, and dead `Value::Nested`.
+- fix: `fortis-interp` propagates queued cell faults during implicit
+  close (`stop_addr_implicit`) in both `Op::Drain { explicit: false }`
+  and `call_body` LIFO owner draining while always closing the slot.
+- fix: `fortis-interp` keys generic struct `field_defaults` by
+  specialized copy name `(copy, field)` across lowering and execution.
+- feat: `fortis-codegen` / `tools/native.py`: differential oracle
+  (`--diff`) comparing `MIR-VM` (`fortis run`), `LLVM -O0`, and
+  `LLVM -O3` (`FORTIS_OPT=0|3`) across the corpus.
+- docs: add vector SVG logos (`assets/fortis-logo-light.svg`,
+  `assets/fortis-logo-dark.svg`) to `README.md` with automatic
+  light/dark theme switching.
+- chore: dual-license the workspace and `formal/diff-rust` under
+  `MIT OR Apache-2.0` (`LICENSE-APACHE`, `LICENSE-MIT`, `COPYRIGHT`,
+  `Cargo.toml` across workspace and all 12 crates), and add `CLA.md`
+  and `CONTRIBUTING.md`.
+
 ## 2026/12/26 — 0.1.17
 
 - feat: standalone Fortis compiler workspace (`fortis` CLI, `.ft` source

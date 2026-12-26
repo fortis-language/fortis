@@ -7,18 +7,30 @@ use std::path::Path;
 
 use inkwell::OptimizationLevel;
 use inkwell::context::Context;
-use inkwell::module::{Linkage, Module};
+use inkwell::module::Linkage;
+use inkwell::module::Module;
 use inkwell::passes::PassBuilderOptions;
 use inkwell::targets::{
     CodeModel, FileType, InitializationConfig, RelocMode, Target,
     TargetMachine,
 };
-use inkwell::values::{CallSiteValue, FunctionValue};
 
 use crate::{
     Body, FileText, Planned, Refusal, Signature, Ungenerated,
     declare_all,
 };
+
+/// Selects the LLVM optimization level and pass pipeline.
+///
+/// Controlled by the internal `FORTIS_OPT` environment variable (`0` or `3`)
+/// for differential testing without adding public CLI flags.
+fn configured_opt() -> (OptimizationLevel, &'static str) {
+    match std::env::var("FORTIS_OPT").as_deref() {
+        Ok("0") => (OptimizationLevel::None, "default<O0>"),
+        Ok("3") => (OptimizationLevel::Aggressive, "default<O3>"),
+        _ => (OptimizationLevel::Default, "default<O2>"),
+    }
+}
 
 /// Creates a `TargetMachine` for the host target, shared across
 /// optimization passes and object-file emission.
@@ -35,19 +47,20 @@ pub(crate) fn target_machine(
     let triple = TargetMachine::get_default_triple();
     let target = Target::from_triple(&triple)
         .map_err(|_| refuse("the machine is not named"))?;
+    let (opt_level, _) = configured_opt();
     target
         .create_target_machine(
             &triple,
             "generic",
             "",
-            OptimizationLevel::Default,
+            opt_level,
             RelocMode::Default,
             CodeModel::Default,
         )
         .ok_or_else(|| refuse("the machine was not described"))
 }
 
-/// Runs the LLVM optimization pipeline (`default<O2>`) over the module.
+/// Runs the LLVM optimization pipeline over the module.
 ///
 /// Generated IR has no undefined behavior, so optimization preserves
 /// observable semantics while selecting instructions and registers.
@@ -55,11 +68,12 @@ pub fn passes(
     module: &Module<'_>,
     unit: &str,
 ) -> Result<(), Ungenerated> {
+    let (_, pipeline) = configured_opt();
     let machine = target_machine(unit)?;
     let options = PassBuilderOptions::create();
     options.set_verify_each(true);
     module
-        .run_passes("default<O2>", &machine, options)
+        .run_passes(pipeline, &machine, options)
         .map_err(|why| Ungenerated {
             name: unit.to_string(),
             why: format!(
@@ -106,12 +120,13 @@ pub fn jit_before(
         return Err(no_body("main"));
     }
     let known: Vec<&str> = runtime.iter().map(|(n, _)| *n).collect();
-    if let Some(name) = bodiless_from(main, &module, bodies, &known) {
+    if let Some(name) = bodiless("main", signatures, bodies, &known) {
         return Err(no_body(&name));
     }
     passes(&module, unit)?;
+    let (opt_level, _) = configured_opt();
     let engine = module
-        .create_jit_execution_engine(OptimizationLevel::Default)
+        .create_jit_execution_engine(opt_level)
         .map_err(|_| refuse("the engine does not start"))?;
     for (name, address) in runtime {
         if let Some(known) = module.get_function(name) {
@@ -160,54 +175,45 @@ fn no_body(name: &str) -> Ungenerated {
 /// Unreachable ungenerated functions do not block execution, while a
 /// reachable missing body must be refused cleanly before JIT jumps to a
 /// null address.
-fn bodiless_from<'c>(
-    from: FunctionValue<'c>,
-    module: &Module<'c>,
+fn bodiless(
+    entry: &str,
+    signatures: &[Signature],
     bodies: &[Body<'_>],
     runtime: &[&str],
 ) -> Option<String> {
-    let mut seen = vec![from];
-    let mut todo = vec![from];
-    while let Some(function) = todo.pop() {
-        let direct = function.get_basic_blocks().into_iter()
-            .flat_map(|b| {
-                std::iter::successors(b.get_first_instruction(), |i| {
-                    i.get_next_instruction()
-                })
-                .filter_map(|i| {
-                    let call = CallSiteValue::try_from(i).ok()?;
-                    call.get_called_fn_value()
-                })
-            });
-        let values = bodies.iter()
-            .filter(|b| b.signature.name.as_bytes() == function.get_name().to_bytes())
-            .flat_map(|b| b.graph.blocks.iter()
-                .flat_map(|block| &block.instrs)
-                .map(move |i| (b, i)))
-            .filter_map(|(b, i)| match i {
-                fortis_graph::Instr::Set { op: fortis_graph::Op::FnValue { name, .. }, .. } =>
-                    module.get_function(name),
-                fortis_graph::Instr::Set { dest, op: fortis_graph::Op::Message { .. }, .. } =>
-                    b.cell_messages.get(&dest.0)
-                        .and_then(|message| module.get_function(&message.handler)),
+    let body_of = |name: &str| bodies.iter().find(|b| b.signature.name == name);
+    let declared = |name: &str| signatures.iter().any(|s| s.name == name);
+    fortis_graph::bodiless_from(
+        entry,
+        |name| body_of(name).map(|b| b.graph),
+        |caller, dest, op| {
+            let body = body_of(caller)?;
+            match op {
+                fortis_graph::Op::Message { .. } => {
+                    body.cell_messages.get(&dest).map(|m| m.handler.clone())
+                }
+                fortis_graph::Op::Create { name, .. } => {
+                    declared(name).then(|| name.clone())
+                }
+                fortis_graph::Op::MethodCall { base, name, .. } => {
+                    let type_name = match body.places.get(&base.0) {
+                        Some(crate::Kind::Record(id)) => {
+                            body.shapes.get(*id as usize)?.name.as_str()
+                        }
+                        Some(crate::Kind::Handle) => {
+                            let sid = *body.handle_shapes.get(&base.0)?;
+                            body.shapes.get(sid as usize)?.name.as_str()
+                        }
+                        _ => return None,
+                    };
+                    let callee = format!("{type_name}.{name}");
+                    declared(&callee).then_some(callee)
+                }
                 _ => None,
-            });
-        for callee in direct.chain(values) {
-            if seen.contains(&callee) {
-                continue;
             }
-            seen.push(callee);
-            let name = callee.get_name().to_string_lossy();
-            if callee.count_basic_blocks() > 0 {
-                todo.push(callee);
-            } else if callee.get_intrinsic_id() == 0
-                && !runtime.contains(&name.as_ref())
-            {
-                return Some(name.into_owned());
-            }
-        }
-    }
-    None
+        },
+        runtime,
+    )
 }
 
 /// Lists runtime hook symbols declared (but not defined) by the module.
@@ -275,7 +281,7 @@ pub fn object(
     }
     let names = runtime_names(&module);
     let known: Vec<&str> = names.iter().map(String::as_str).collect();
-    if let Some(name) = bodiless_from(main, &module, bodies, &known) {
+    if let Some(name) = bodiless("main", signatures, bodies, &known) {
         return Err(no_body(&name));
     }
     entry_point(&context, &module, main)

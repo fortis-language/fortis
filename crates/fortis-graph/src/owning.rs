@@ -6,7 +6,7 @@ use std::collections::{BTreeSet, HashMap, HashSet};
 
 use fortis_check::Ty;
 use fortis_diagnostics::Span;
-use fortis_graph::{BlockId, End, Graph, Instr, Op, Reg};
+use crate::{BlockId, End, Graph, Instr, Op, Reg};
 use fortis_tree::{BindingId, BindingKind, Resolution};
 
 /// Graph bindings backed by an owning heap value.
@@ -79,7 +79,7 @@ pub fn looking_names(
 ) -> BTreeSet<BindingId> {
     let mut out = when_params(graph, resolution);
     let holding = holding_names(graph, held, params);
-    let empty = fortis_graph::placeholders(graph);
+    let empty = crate::placeholders(graph);
     let forks: BTreeSet<BindingId> = graph
         .blocks
         .iter()
@@ -89,7 +89,7 @@ pub fn looking_names(
                 if graph.is_minted(*binding)
                     && (name == "branch"
                         || name == "walk"
-                        || name == fortis_graph::PARKED)
+                        || name == crate::PARKED)
                     || found_param(
                         graph, *binding, *value, resolution,
                     ) =>
@@ -174,7 +174,7 @@ fn when_params(
     graph: &Graph,
     resolution: &Resolution,
 ) -> BTreeSet<BindingId> {
-    let empty = fortis_graph::placeholders(graph);
+    let empty = crate::placeholders(graph);
     let mut out = BTreeSet::new();
     for (no, block) in graph.blocks.iter().enumerate() {
         let End::Branch { cond, .. } = &block.end else {
@@ -228,7 +228,7 @@ fn found_param(
 }
 
 /// Slot tested by a branch condition (`has_value r`).
-fn has_value_of(block: &fortis_graph::Block, cond: Reg) -> Option<Reg> {
+fn has_value_of(block: &crate::Block, cond: Reg) -> Option<Reg> {
     block.instrs.iter().find_map(|i| match i {
         Instr::Set {
             dest,
@@ -471,7 +471,7 @@ fn step_answer_owned(
     }
     graph.stepped.iter().any(|s| {
         s.binding == binding
-            && s.layer == fortis_graph::Layer::Carried
+            && s.layer == crate::Layer::Carried
             && source_owned(graph, s.value, held, looking, seen)
     })
 }
@@ -589,7 +589,7 @@ fn returned_regs(graph: &Graph) -> BTreeSet<Reg> {
         .blocks
         .iter()
         .filter_map(|b| match b.end {
-            fortis_graph::End::Return(Some(r)) => Some(r),
+            crate::End::Return(Some(r)) => Some(r),
             _ => None,
         })
         .collect()
@@ -648,11 +648,11 @@ fn carries_only_absence(graph: &Graph, binding: BindingId, reg: Reg) -> bool {
     let carried = graph.stepped.iter().any(|s| {
         s.binding == binding
             && s.value == reg
-            && s.layer == fortis_graph::Layer::Carried
+            && s.layer == crate::Layer::Carried
     });
     carried
         && graph.stepped.iter().any(|s| {
-            s.binding == binding && s.layer == fortis_graph::Layer::Produced
+            s.binding == binding && s.layer == crate::Layer::Produced
         })
 }
 
@@ -731,7 +731,7 @@ fn is_given_reg(
                     Op::Replace { value, path, .. }
                         if *value == reg
                             || path.contains(
-                                &fortis_graph::Part::Index(reg),
+                                &crate::Part::Index(reg),
                             ) =>
                     {
                         return true;
@@ -753,7 +753,7 @@ fn is_given_reg(
 }
 
 /// Span of the expression that wrote a value into this slot.
-fn made_at(block: &fortis_graph::Block, place: Reg) -> Option<Span> {
+fn made_at(block: &crate::Block, place: Reg) -> Option<Span> {
     block.instrs.iter().find_map(|i| match i {
         Instr::Set { dest, span, .. } if *dest == place => Some(*span),
         _ => None,

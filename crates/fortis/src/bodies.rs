@@ -481,6 +481,19 @@ fn built(
     let freeing = fortis_graph::freeing_all(
         &graph, &reach, &owning, &looking, &given,
     );
+    #[cfg(debug_assertions)]
+    {
+        let owning_set: std::collections::BTreeSet<_> =
+            owning.iter().copied().collect();
+        if let Err(err) = fortis_graph::verify_graph(
+            &graph,
+            Some(&owning_set),
+            Some(&each.checked.sites),
+            false,
+        ) {
+            panic!("MIR verify failed for `{}`: {err}", signature.name);
+        }
+    }
     let mut given = given_places(&graph, &given);
     given.extend(crate::given_parts(&graph, held, &looking));
     let one = prepared(
@@ -1673,6 +1686,7 @@ fn prepared(
                         held.insert(binding.0, h);
                     }
                 }
+                fortis_graph::Instr::Drop { .. } => {}
             }
         }
     }

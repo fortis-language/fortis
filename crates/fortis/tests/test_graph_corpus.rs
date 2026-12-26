@@ -13,7 +13,8 @@ fn read_places(instr: &Instr) -> Vec<Reg> {
             Op::Unary { value, .. }
             | Op::Present(value)
             | Op::Inside(value)
-            | Op::Assert(value) => out.push(*value),
+            | Op::Assert(value)
+            | Op::WrapMaybe { value } => out.push(*value),
             Op::Binary { left, right, .. } => {
                 out.push(*left);
                 out.push(*right);
@@ -81,9 +82,13 @@ fn read_places(instr: &Instr) -> Vec<Reg> {
                 }
                 out.push(*value);
             }
-            Op::Const(_) | Op::Load { .. } | Op::BeforeRun { .. } => {}
+            Op::Const(_)
+            | Op::Load { .. }
+            | Op::BeforeRun { .. }
+            | Op::EmptyMaybe { .. } => {}
         },
         Instr::Store { value, .. } => out.push(*value),
+        Instr::Drop { .. } => {}
     }
     out
 }

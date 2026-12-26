@@ -72,6 +72,11 @@ fn pointer_writes_drop_and_replace_only_the_boxed_slot() {
             stepped: vec![],
             minted_from: 3,
             condition_calls: Default::default(),
+            params: Vec::new(),
+            result: None,
+            reg_types: Vec::new(),
+            binding_types: Default::default(),
+            site_ids: Default::default(),
         };
         let body = Body {
             signature: &signature,

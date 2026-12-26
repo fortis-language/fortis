@@ -73,6 +73,11 @@ fn branching() -> Graph {
         stepped: Vec::new(),
         minted_from: u32::MAX,
         condition_calls: std::collections::HashMap::new(),
+        params: Vec::new(),
+        result: None,
+        reg_types: Vec::new(),
+        binding_types: Default::default(),
+        site_ids: Default::default(),
     }
 }
 

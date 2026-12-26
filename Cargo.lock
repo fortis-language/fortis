@@ -32,7 +32,7 @@ checksum = "4bdf85a5bc8b49a7a104626cda0d7687a65acf630529b5486b88f92a0d1160c1"
 
 [[package]]
 name = "fortis"
-version = "0.1.17"
+version = "0.1.18"
 dependencies = [
  "fortis-check",
  "fortis-codegen",
@@ -49,7 +49,7 @@ dependencies = [
 
 [[package]]
 name = "fortis-check"
-version = "0.1.17"
+version = "0.1.18"
 dependencies = [
  "fortis-diagnostics",
  "fortis-lexer",
@@ -60,7 +60,7 @@ dependencies = [
 
 [[package]]
 name = "fortis-codegen"
-version = "0.1.17"
+version = "0.1.18"
 dependencies = [
  "fortis-check",
  "fortis-diagnostics",
@@ -72,21 +72,11 @@ dependencies = [
 
 [[package]]
 name = "fortis-diagnostics"
-version = "0.1.17"
+version = "0.1.18"
 
 [[package]]
 name = "fortis-graph"
-version = "0.1.17"
-dependencies = [
- "fortis-diagnostics",
- "fortis-lexer",
- "fortis-parser",
- "fortis-tree",
-]
-
-[[package]]
-name = "fortis-interp"
-version = "0.1.17"
+version = "0.1.18"
 dependencies = [
  "fortis-check",
  "fortis-diagnostics",
@@ -97,15 +87,28 @@ dependencies = [
 ]
 
 [[package]]
+name = "fortis-interp"
+version = "0.1.18"
+dependencies = [
+ "fortis-check",
+ "fortis-diagnostics",
+ "fortis-graph",
+ "fortis-lexer",
+ "fortis-parser",
+ "fortis-trap",
+ "fortis-tree",
+]
+
+[[package]]
 name = "fortis-lexer"
-version = "0.1.17"
+version = "0.1.18"
 dependencies = [
  "fortis-diagnostics",
 ]
 
 [[package]]
 name = "fortis-lint"
-version = "0.1.17"
+version = "0.1.18"
 dependencies = [
  "fortis-check",
  "fortis-diagnostics",
@@ -116,7 +119,7 @@ dependencies = [
 
 [[package]]
 name = "fortis-parser"
-version = "0.1.17"
+version = "0.1.18"
 dependencies = [
  "fortis-diagnostics",
  "fortis-lexer",
@@ -125,18 +128,18 @@ dependencies = [
 
 [[package]]
 name = "fortis-runtime"
-version = "0.1.17"
+version = "0.1.18"
 dependencies = [
  "fortis-trap",
 ]
 
 [[package]]
 name = "fortis-trap"
-version = "0.1.17"
+version = "0.1.18"
 
 [[package]]
 name = "fortis-tree"
-version = "0.1.17"
+version = "0.1.18"
 dependencies = [
  "fortis-diagnostics",
 ]

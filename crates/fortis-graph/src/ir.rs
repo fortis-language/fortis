@@ -1,5 +1,11 @@
+use std::collections::BTreeMap;
+
+use fortis_check::Ty;
 use fortis_diagnostics::Span;
 use fortis_tree::{BinOp, BindingId, UnOp};
+
+/// Sentinel site index used when no [`fortis_check::SiteTable`] entry is attached.
+pub const UNPLACED: u32 = u32::MAX;
 
 /// Virtual register holding the result of a single lowered operation.
 ///
@@ -186,6 +192,15 @@ pub enum Op {
     /// Modeled as an action rather than a branch because failure does not transfer
     /// control to another block in the function.
     Assert(Reg),
+    /// Explicit single-layer injection `T -> ~T`.
+    WrapMaybe {
+        value: Reg,
+    },
+    /// Explicit empty optional carrying a [`fortis_check::SiteTable`] index,
+    /// or [`UNPLACED`] when no site is assigned.
+    EmptyMaybe {
+        site: u32,
+    },
 }
 
 /// Kind of cell message.
@@ -210,13 +225,15 @@ impl Op {
     /// Returns all registers read by this operation.
     pub fn operands(&self) -> Vec<Reg> {
         match self {
-            Op::Const(_) | Op::Load { .. } | Op::BeforeRun { .. } => {
-                Vec::new()
-            }
+            Op::Const(_)
+            | Op::Load { .. }
+            | Op::BeforeRun { .. }
+            | Op::EmptyMaybe { .. } => Vec::new(),
             Op::Unary { value, .. }
             | Op::Present(value)
             | Op::Inside(value)
-            | Op::Assert(value) => vec![*value],
+            | Op::Assert(value)
+            | Op::WrapMaybe { value } => vec![*value],
             Op::Binary { left, right, .. } => vec![*left, *right],
             Op::Call { args, .. } => args.clone(),
             Op::FnValue { captured, .. } => captured.clone(),
@@ -300,6 +317,14 @@ pub enum Instr {
         value: Reg,
         span: Span,
     },
+    /// Explicit end of ownership for `binding`.
+    ///
+    /// Emitted only by `materialize_drops` after `freeing_all`, never by
+    /// initial lowering.
+    Drop {
+        binding: BindingId,
+        span: Span,
+    },
 }
 
 /// Role of the value that a chain step writes into its result binding.
@@ -377,6 +402,16 @@ pub struct Graph {
     /// Call-site stacks whose `requires` conditions were lowered into `(block, index)`.
     pub condition_calls:
         std::collections::HashMap<(u32, usize), Vec<Span>>,
+    /// Function parameters `(binding, name, type)` when lowered with types.
+    pub params: Vec<(BindingId, String, Ty)>,
+    /// Declared return type when lowered with types.
+    pub result: Option<Ty>,
+    /// Inferred type per register index when lowered with types.
+    pub reg_types: Vec<Option<Ty>>,
+    /// Inferred type per binding when lowered with types.
+    pub binding_types: BTreeMap<BindingId, Ty>,
+    /// Site table indices attached to `(block, instr_index)`.
+    pub site_ids: BTreeMap<(u32, usize), u32>,
 }
 
 impl Graph {
