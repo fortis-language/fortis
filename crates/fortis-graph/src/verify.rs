@@ -61,6 +61,7 @@ pub fn verify_graph_analysis(
         return verify_graph(graph, None, sites, false);
     }
     check_cfg(graph)?;
+    check_no_proof_names(graph)?;
     let reachable = reachable_blocks(graph);
     check_ssa_and_dom(graph, &reachable)?;
     if let Some(table) = sites {
@@ -80,6 +81,8 @@ fn graph_has_type_vars(graph: &Graph) -> bool {
 ///
 /// Always checks CFG well-formedness, register SSA/domination, and erasure of
 /// `<T>` / `(E)` parameters on function signatures.
+/// Also rejects names that exist only in postconditions, which are proved and
+/// never executed.
 /// When `reg_types` or `binding_types` is non-empty, also checks typing and
 /// erasure across registers and bindings.
 /// When `sites` is `Some`, checks all site indices in `Op::EmptyMaybe` and
@@ -93,6 +96,7 @@ pub fn verify_graph(
     post_drop: bool,
 ) -> Result<(), VerifyError> {
     check_cfg(graph)?;
+    check_no_proof_names(graph)?;
     let reachable = reachable_blocks(graph);
     check_ssa_and_dom(graph, &reachable)?;
     check_sig_erasure(graph)?;
@@ -108,6 +112,31 @@ pub fn verify_graph(
         }
     }
     Ok(())
+}
+
+/// Postconditions leave nothing in MIR: no slot for the result name and no
+/// binding of their patterns.
+fn check_no_proof_names(graph: &Graph) -> Result<(), VerifyError> {
+    let named = graph.blocks.iter().flat_map(|b| &b.instrs).filter_map(
+        |instr| match instr {
+            Instr::Set { op: Op::Load { binding, .. }, .. }
+            | Instr::Store { binding, .. }
+            | Instr::Drop { binding, .. } => Some(*binding),
+            _ => None,
+        },
+    );
+    let found = named
+        .chain(graph.params.iter().map(|(b, _, _)| *b))
+        .chain(graph.binding_types.keys().copied())
+        .chain(graph.stepped.iter().map(|s| s.binding))
+        .find(|b| b.is_proof());
+    match found {
+        Some(b) => Err(VerifyError::global(format!(
+            "binding #{} exists only in `ensures`",
+            b.0
+        ))),
+        None => Ok(()),
+    }
 }
 
 fn check_cfg(graph: &Graph) -> Result<(), VerifyError> {

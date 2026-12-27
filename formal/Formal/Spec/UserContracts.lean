@@ -314,4 +314,231 @@ def safeDivReq (divisorParam : VarId) : PureExpr := .binOp .ne (.var divisorPara
 def evenReq (param : VarId) : PureExpr :=
   .binOp .eq (.binOp .tmod64 (.var param) (.intLit 2)) (.intLit 0)
 
+/-! ## Postconditions (R4)
+
+An environment holds the scalars the clauses read from the places the callee and
+the caller share: a field, the length of a list, or whether a key is in a map.
+`eval_wrapArgs` relates parameters passed by value to the arguments. -/
+
+/-- A result with its layers of emptiness. A plain `T` is `val`, `~T` is `empty` or
+`present (val v)`, and `~(~T)` also has `present empty`. -/
+inductive Layered where
+  | val (v : Val)
+  | empty
+  | present (inner : Layered)
+
+/-- Patterns of `match out`: `x as T` under `layers` present layers, `~`, and `_`. -/
+inductive Pat where
+  | typed (layers : Nat) (x : VarId)
+  | absent
+  | any
+
+/-- One `ensures` clause: the first arm that takes the result gives the answer.
+A clause without `match` is the arm `typed 0 out`. -/
+abbrev Post := List (Pat × PureExpr)
+
+def peel : Nat → Layered → Option Layered
+  | 0, r => some r
+  | n + 1, .present r => peel n r
+  | _ + 1, .val _ => none
+  | _ + 1, .empty => none
+
+/-- The environment of an arm, if the arm takes the result. Only a scalar gives the
+name of the arm a value. -/
+def armEnv (env : Env) (r : Layered) : Pat → Option Env
+  | .any => some env
+  | .absent => match r with
+      | .empty => some env
+      | .val _ | .present _ => none
+  | .typed n x => (peel n r).map fun
+      | .val v => envBind env x v
+      | .empty | .present _ => env
+
+def postResult (env : Env) (r : Layered) : Post → EvalResult
+  | [] => .fault
+  | (p, e) :: rest => match armEnv env r p with
+      | some inner => evalResult inner e
+      | none => postResult env r rest
+termination_by structural post => post
+
+def postsHold (env : Env) (r : Layered) (posts : List Post) : Prop :=
+  ∀ p ∈ posts, postResult env r p = .ok
+
+/-- What a body gives at an exit. -/
+inductive ResultExpr where
+  | val (e : PureExpr)
+  | empty
+  | present (inner : ResultExpr)
+
+def evalLayered (env : Env) : ResultExpr → Option Layered
+  | .val e => (eval env e).map .val
+  | .empty => some .empty
+  | .present r => (evalLayered env r).map .present
+
+/-- Writes in order. Each value is read from the state left by the earlier ones. -/
+def runWrites (env : Env) : List (VarId × PureExpr) → Option Env
+  | [] => some env
+  | (x, e) :: rest => (eval env e).bind fun v => runWrites (envBind env x v) rest
+termination_by structural writes => writes
+
+/-- One way out of a body: the condition on the path to it, the writes on the way,
+the rollbacks armed there with the latest first, and the result. -/
+structure Exit where
+  guard : PureExpr
+  writes : List (VarId × PureExpr)
+  undo : List (VarId × PureExpr)
+  result : ResultExpr
+
+/-- What a call gives. `entryRejected` is an absence with reason `R1020
+ContractUnmet`: the body did not start and no `ensures` speaks about it. -/
+inductive CallOutcome where
+  | entryRejected
+  | fault
+  | returned (r : Layered) (post : Env)
+
+/-- The armed rollbacks run when the outer layer of the result is empty. -/
+def rolledBack (undo : List (VarId × PureExpr)) (r : Layered) (env : Env) : Option Env :=
+  match r with
+  | .empty => runWrites env undo
+  | .val _ | .present _ => some env
+
+def leave (env : Env) (x : Exit) : CallOutcome :=
+  match runWrites env x.writes with
+  | none => .fault
+  | some env => match evalLayered env x.result with
+      | none => .fault
+      | some r => match rolledBack x.undo r env with
+          | none => .fault
+          | some env => .returned r env
+
+/-- A body leaves by the first exit whose condition holds. -/
+def runBody (env : Env) : List Exit → CallOutcome
+  | [] => .fault
+  | x :: rest => match evalResult env x.guard with
+      | .ok => leave env x
+      | .false => runBody env rest
+      | .fault => .fault
+termination_by structural exits => exits
+
+structure EnsuredFn where
+  requires : List PureExpr
+  body : List Exit
+  posts : List Post
+
+def call (env : Env) (f : EnsuredFn) : CallOutcome :=
+  match runGuards env (.done ()) (f.requires.map fun e => (e, false)) with
+  | .unmet => .entryRejected
+  | .fault => .fault
+  | .done () => runBody env f.body
+
+/-- What must be proved at one exit: the clauses hold in the state after rollback,
+whenever the entry conditions hold and no earlier exit was taken. -/
+def ExitObligation (reqs passed : List PureExpr) (posts : List Post) (x : Exit) : Prop :=
+  ∀ env, allHold env reqs → (∀ g ∈ passed, evalResult env g = .false) →
+    evalResult env x.guard = .ok →
+      ∀ r post, leave env x = .returned r post → postsHold post r posts
+
+/-- The obligations of every exit that can be reached. -/
+def exitVCFrom (reqs : List PureExpr) (posts : List Post) :
+    List PureExpr → List Exit → Prop
+  | _, [] => True
+  | passed, x :: rest => ExitObligation reqs passed posts x ∧
+      exitVCFrom reqs posts (x.guard :: passed) rest
+termination_by structural _ exits => exits
+
+def exitVC (f : EnsuredFn) : Prop := exitVCFrom f.requires f.posts [] f.body
+
+/-- The result as the caller sees it: a refused entry looks like an absence. -/
+def observed : CallOutcome → Option Layered
+  | .entryRejected => some .empty
+  | .fault => none
+  | .returned r _ => some r
+
+/-- The state after the call. A refused entry changes nothing. -/
+def stateAfter (env : Env) : CallOutcome → Env
+  | .entryRejected | .fault => env
+  | .returned _ post => post
+
+/-- Clauses the caller learns. An absence is explained only by an entry already
+proved at the call. -/
+def learned (entryProved : Bool) (posts : List Post) : Layered → List Post
+  | .empty => if entryProved then posts else []
+  | .val _ | .present _ => posts
+
+/-- The same function without its clauses. -/
+def eraseEnsures (f : EnsuredFn) : EnsuredFn := { f with posts := [] }
+
+def postsCheck (env : Env) (r : Layered) : List Post → Bool
+  | [] => true
+  | p :: rest => match postResult env r p with
+      | .ok => postsCheck env r rest
+      | .false | .fault => false
+termination_by structural posts => posts
+
+/-- A call that would test every clause when the body returns. -/
+def callChecked (env : Env) (f : EnsuredFn) : CallOutcome :=
+  match call env f with
+  | .returned r post => if postsCheck post r f.posts then .returned r post else .fault
+  | .entryRejected => .entryRejected
+  | .fault => .fault
+
+/-- The state of a caller with a version for every place. -/
+structure Store where
+  vals : Env
+  version : VarId → Nat
+
+def Store.write (s : Store) (x : VarId) (v : Val) : Store :=
+  ⟨envBind s.vals x v, fun y => if y = x then s.version y + 1 else s.version y⟩
+
+def Store.trace (s : Store) : List (VarId × Val) → Store
+  | [] => s
+  | (x, v) :: rest => (s.write x v).trace rest
+termination_by structural writes => writes
+
+/-- Every identifier in an expression, binders included. -/
+def exprReads : PureExpr → List VarId
+  | .intLit _ | .boolLit _ => []
+  | .var x => [x]
+  | .neg e | .neg64 e | .not e => exprReads e
+  | .binOp _ l r => exprReads l ++ exprReads r
+  | .ite c t e => exprReads c ++ (exprReads t ++ exprReads e)
+  | .letIn _ rhs body => exprReads rhs ++ exprReads body
+
+def postReads : Post → List VarId
+  | [] => []
+  | (_, e) :: rest => exprReads e ++ postReads rest
+termination_by structural post => post
+
+/-- A clause learned after a call, with the versions of the places it reads. -/
+structure Fact where
+  post : Post
+  result : Layered
+  versions : List (VarId × Nat)
+
+def importFact (s : Store) (r : Layered) (p : Post) : Fact :=
+  ⟨p, r, (postReads p).map fun x => (x, s.version x)⟩
+
+/-- A fact is used only while no place it reads has been written. -/
+def Fact.usable (f : Fact) (s : Store) : Bool :=
+  f.versions.all fun (x, n) => decide (s.version x = n)
+
+/-- `f(k, d) out as ~int (requires(k > 0), ensures)` with the clause
+`match out { v as int => v == 0, ~ => d != 0 }`. -/
+def guardedFn : EnsuredFn where
+  requires := [.binOp .gt (.var 0) (.intLit 0)]
+  body := [⟨.binOp .eq (.var 1) (.intLit 0), [], [], .present (.val (.var 1))⟩,
+    ⟨.boolLit true, [], [], .empty⟩]
+  posts := [[(.typed 1 2, .binOp .eq (.var 2) (.intLit 0)), (.absent, safeDivReq 1)]]
+
+/-- `~{ n = 1; } n = 7; k.or_return()` with the given clauses. Place `0` is `n`, place
+`1` says whether `k` is present, and place `2` is its payload. -/
+def undoFn (posts : List Post) : EnsuredFn where
+  requires := []
+  body := [⟨.var 1, [(0, .intLit 7)], [(0, .intLit 1)], .present (.val (.var 2))⟩,
+    ⟨.boolLit true, [(0, .intLit 7)], [(0, .intLit 1)], .empty⟩]
+  posts := posts
+
+/-- `x == n` for a place `x`. -/
+def placeIs (x : VarId) (n : Int) : PureExpr := .binOp .eq (.var x) (.intLit n)
+
 end Formal.UserContracts

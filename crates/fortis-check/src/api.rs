@@ -65,6 +65,8 @@ fn artifact(program: &Program, sink: &mut Sink, arena: bool) -> CheckArtifact {
         lazy_stops: notes.lazy_stops,
         predicates: notes.predicates,
         variant_fields: notes.variant_fields,
+        ensures: notes.ensures,
+        contracts: Default::default(),
     }
 }
 

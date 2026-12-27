@@ -991,6 +991,7 @@ impl<'a> Lower<'a> {
         &mut self,
         has: Reg,
         kept: Option<(BindingId, Span)>,
+        span: Span,
         move_on_success: Option<(Reg, Span, Ty)>,
     ) -> Result<(), Untranslated> {
         let exit = self.opened();
@@ -1011,7 +1012,7 @@ impl<'a> Lower<'a> {
             let held = self.read_minted(id, "held", at);
             self.method_op(held, "leave~", vec![], at)
         });
-        self.seal_with(End::Return(leaving));
+        self.return_with(leaving, span);
         self.switch_to(after);
         Ok(())
     }

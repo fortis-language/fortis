@@ -1,5 +1,7 @@
 use super::*;
 
+use fortis_graph::ensures::Contracts;
+
 /// Complete result of checking: name resolution and expression types.
 ///
 /// Built once and shared by execution, constant evaluation, cost analysis,
@@ -39,6 +41,10 @@ pub struct CheckArtifact {
     pub predicates: NodeTable<bool>,
     /// Field names bound by `Pattern::VariantWith`, keyed by `Pattern::VariantWith.id`.
     pub variant_fields: NodeTable<Vec<String>>,
+    /// Postconditions written in the program, by function name.
+    pub ensures: Contracts,
+    /// Postconditions proved on every exit. Only these inform a caller.
+    pub contracts: Contracts,
 }
 
 impl CheckArtifact {
@@ -138,4 +144,6 @@ pub struct Notes {
     pub nested: NodeTable<(Vec<Ty>, Option<Ty>)>,
     /// Previous optional value types (`~V`) for reversible `put~` calls, keyed by call `NodeId`.
     pub undo_old: NodeTable<Ty>,
+    /// Normalized postconditions by function name.
+    pub ensures: Contracts,
 }

@@ -10,8 +10,8 @@ pub fn blocks<'a>(
         expression(&c.value, visit);
     }
     for f in &program.functions {
-        for req in &f.requires {
-            expression(req, visit);
+        for c in f.conditions() {
+            expression(c, visit);
         }
         block(&f.body, visit);
     }
@@ -47,8 +47,8 @@ pub fn expressions<'a>(
     visit: &mut impl FnMut(&'a Expr),
 ) {
     for f in &program.functions {
-        for req in &f.requires {
-            expression_with(req, visit);
+        for c in f.conditions() {
+            expression_with(c, visit);
         }
         statements_with(&f.body.statements, visit);
     }

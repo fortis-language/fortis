@@ -14,6 +14,7 @@ pub(super) fn resolve(program: &Program) -> Resolution {
         floors: Vec::new(),
         symbols: BTreeSet::new(),
         cell_types,
+        proving: false,
     };
     r.open(Span::new(0, 0, 0));
     r.table.functions.extend(program.functions.iter().map(|f| f.name.clone()));
@@ -30,7 +31,7 @@ pub(super) fn resolve(program: &Program) -> Resolution {
         r.expr(&c.value);
     }
     for f in &program.functions {
-        r.function(&f.params, &f.requires, &f.body, None);
+        r.function(&f.params, Some(f), &f.body, None);
         if !f.requires.is_empty() {
             let entry = Entry {
                 params: f
@@ -50,10 +51,10 @@ pub(super) fn resolve(program: &Program) -> Resolution {
             }
         }
         if let Some(m) = &t.make {
-            r.function(&m.params, &[], &m.body, None);
+            r.function(&m.params, None, &m.body, None);
         }
         for m in &t.methods {
-            r.function(&m.params, &[], &m.body, Some(m.name_span));
+            r.function(&m.params, None, &m.body, Some(m.name_span));
         }
     }
     for e in &program.enums {
@@ -66,7 +67,7 @@ pub(super) fn resolve(program: &Program) -> Resolution {
         }
     }
     for t in &program.tests {
-        r.function(&[], &[], &t.body, None);
+        r.function(&[], None, &t.body, None);
     }
     r.table
 }
@@ -79,6 +80,8 @@ struct Resolver {
     floors: Vec<usize>,
     symbols: BTreeSet<String>,
     cell_types: BTreeSet<String>,
+    /// Inside the `ensures` clauses of a function.
+    proving: bool,
 }
 
 impl Resolver {
@@ -119,12 +122,18 @@ impl Resolver {
         span: Span,
         kind: BindingKind,
     ) -> BindingId {
-        let id = BindingId(self.table.bindings.len() as u32 + 1);
+        let list = if self.proving {
+            &mut self.table.proof_bindings
+        } else {
+            &mut self.table.bindings
+        };
+        let base = if self.proving { BindingId::PROOF } else { 0 };
+        let id = BindingId(base + list.len() as u32 + 1);
         let frame = self
             .frames
             .last_mut()
             .expect("resolver always has a root scope");
-        self.table.bindings.push(BindingInfo {
+        list.push(BindingInfo {
             id,
             name: name.into(),
             span,
@@ -205,7 +214,7 @@ impl Resolver {
     fn function(
         &mut self,
         params: &[Param],
-        requires: &[Expr],
+        contract: Option<&Function>,
         body: &Block,
         receiver: Option<Span>,
     ) {
@@ -216,10 +225,30 @@ impl Resolver {
         for p in params {
             self.declare(&p.name, p.name_span, BindingKind::Parameter);
         }
-        for c in requires {
-            self.expr(c);
+        if let Some(f) = contract {
+            for c in &f.requires {
+                self.expr(c);
+            }
+            self.postconditions(f);
         }
         self.statements(&body.statements);
+        self.close();
+    }
+    /// Resolves the `ensures` clauses. Their names exist only for the proof,
+    /// so they stay out of the numbering of executable bindings.
+    fn postconditions(&mut self, f: &Function) {
+        let Some(first) = f.ensures.first() else {
+            return;
+        };
+        self.open(first.span);
+        self.proving = true;
+        if let Some((name, span)) = &f.result_name {
+            self.declare(name, *span, BindingKind::Local);
+        }
+        for clause in &f.ensures {
+            self.expr(&clause.condition);
+        }
+        self.proving = false;
         self.close();
     }
     /// Resolves a chained condition and its `then` branch.

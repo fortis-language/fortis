@@ -229,7 +229,15 @@ private def userContractsTheorems : List Name := [
   `eval_add64_overflow_none, `entry_condition_even_witness,
   `evalResult_ok_iff_holds, `guard_removal_preserves, `guard_removal_iff_ok,
   `callVC_guards_removable, `guard_removal_fault_witness,
-  `guard_removal_uses_earlier_guards
+  `guard_removal_uses_earlier_guards,
+  `runGuards_done_iff, `call_eq_runBody, `call_returned_entered,
+  `call_entered_not_rejected, `exitVC_sound, `learned_sound,
+  `import_present_sound, `import_empty_sound, `erasure_preserves_call,
+  `erasure_equals_checked, `eval_congr_reads, `postResult_congr_reads,
+  `usable_fact_holds, `write_invalidates_fact, `unrelated_write_keeps_fact,
+  `stale_fact_witness, `guardedFn_exitVC, `rejected_entry_witness,
+  `present_empty_witness, `rollback_refutes_earlier_fact,
+  `rollback_exits_told_apart, `reversible_change_witness
 ]
 
 private def machineLayoutTheorems : List Name := [
@@ -415,7 +423,13 @@ private def userContractsOperations : List Name := [
   `bindValues, `bindArgs, `CallObligation, `evalFailure, `closeScope,
   `argsBound, `paramsBound, `stageArgs, `stageValues, `bindSlots,
   `wrapArgs, `callVC, `safeDivReq, `evenReq,
-  `GuardOutcome, `runGuards, `Removable, `allChecked, `quotientReq
+  `GuardOutcome, `runGuards, `Removable, `allChecked, `quotientReq,
+  `Layered, `Pat, `Post, `peel, `armEnv, `postResult, `postsHold,
+  `ResultExpr, `evalLayered, `runWrites, `Exit, `CallOutcome, `rolledBack,
+  `leave, `runBody, `EnsuredFn, `call, `ExitObligation, `exitVCFrom, `exitVC,
+  `observed, `stateAfter, `learned, `eraseEnsures, `postsCheck, `callChecked,
+  `Store, `Store.write, `Store.trace, `exprReads, `postReads, `Fact,
+  `importFact, `Fact.usable, `guardedFn, `undoFn, `placeIs
 ]
 
 private def machineLayoutOperations : List Name := [

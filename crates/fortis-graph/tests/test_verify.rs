@@ -1065,3 +1065,37 @@ fn erasure_checked_on_params_and_result_even_without_body_types() {
     assert!(bad_result.binding_types.is_empty());
     assert!(verify_graph(&bad_result, None, None, false).is_err());
 }
+
+/// A name that exists only in `ensures` never reaches MIR, in any position.
+#[test]
+fn verify_rejects_names_of_postconditions() {
+    let name = BindingId((1 << 31) + 1);
+    assert!(name.is_proof());
+    let end = |instrs| {
+        base_graph(vec![Block { region: RegionId(0), instrs, end: End::Stop }])
+    };
+    let set = |op| Instr::Set { dest: Reg(0), op, span: sp() };
+    let load = Op::Load { binding: name, name: "out".to_string() };
+    let one = Op::Const("1".to_string());
+    let store = Instr::Store {
+        binding: name,
+        name: "out".to_string(),
+        value: Reg(0),
+        span: sp(),
+    };
+    let mut graphs = vec![
+        end(vec![set(load)]),
+        end(vec![set(one), store]),
+        end(vec![Instr::Drop { binding: name, span: sp() }]),
+    ];
+    let mut param = end(Vec::new());
+    param.params.push((name, "out".to_string(), int_ty()));
+    let mut typed = end(Vec::new());
+    typed.binding_types.insert(name, int_ty());
+    graphs.extend([param, typed]);
+    for graph in graphs {
+        let said = verify_graph(&graph, None, None, false).unwrap_err();
+        assert!(said.message.contains("only in `ensures`"), "{said}");
+    }
+    assert!(verify_graph(&end(Vec::new()), None, None, false).is_ok());
+}

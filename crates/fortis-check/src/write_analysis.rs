@@ -520,7 +520,7 @@ fn eval_body(
 ///
 /// A type parameter counts unless one of its bounds excludes views, and so does a
 /// declaration the checker cannot see.
-fn may_mutate(
+pub(crate) fn may_mutate(
     ty: &Ty,
     types: &HashMap<String, TypeInfo>,
     payloads: &Payloads,

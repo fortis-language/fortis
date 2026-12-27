@@ -1045,6 +1045,16 @@ impl<'a> Lower<'a> {
         }
     }
 
+    /// Closes the current block with a return written at `span`.
+    pub(super) fn return_with(&mut self, value: Option<Reg>, span: Span) {
+        if !self.is_closed()
+            && let Some(meta) = &mut self.mir_meta
+        {
+            meta.exits.insert(BlockId(self.at as u32), span);
+        }
+        self.seal_with(End::Return(value));
+    }
+
     /// Reports whether `e` is a side-effect-free place (resolved binding or field
     /// chain). Indexing is excluded because index expressions evaluate once.
     pub(super) fn is_place(&self, e: &Expr) -> bool {

@@ -35,6 +35,8 @@ pub(crate) enum BindKind {
     Function,
     /// Captured closure variable: a read-only snapshot of an outer value.
     Capture,
+    /// Name of the result, reserved for `ensures` clauses.
+    ReturnName,
     Other,
     /// Rejected declaration whose error has already been reported. Kept in scope
     /// so later references do not emit spurious undeclared-name errors. Its type
@@ -227,6 +229,10 @@ impl<'a> Checker<'a> {
             }
             ExprKind::Name(name) => match self.lookup(name) {
                 Some(b) if b.kind == BindKind::Refused => None,
+                Some(b) if b.kind == BindKind::ReturnName => {
+                    self.return_name_used(name, e.span);
+                    None
+                }
                 Some(b) => Some(b.ty.clone()),
                 None if self.functions.contains_key(name.as_str()) => {
                     self.function_value(name, e.span)
@@ -1974,6 +1980,9 @@ impl<'a> Checker<'a> {
     /// Inserts a binding into the current scope after checking for same-scope
     /// duplicates and unannounced shadowing of outer bindings.
     pub(crate) fn declare(&mut self, l: &LetStmt, declared: Ty) {
+        if self.takes_return_name(&l.name, l.name_span) {
+            return;
+        }
         if self.lookup(&l.name).is_some() && !l.is_shadow {
             let here = self.taken_here(&l.name);
             let (says, label) = if here {
@@ -2353,6 +2362,11 @@ impl<'a> Checker<'a> {
         let (declared, is_mut, kind) =
             (binding.ty.clone(), binding.is_mut, binding.kind);
         let root_ty = declared.clone();
+        if kind == BindKind::ReturnName {
+            self.return_name_used(&a.name, a.name_span);
+            self.expr(&a.value, None);
+            return;
+        }
         if let Ty::Ref(_) = declared {
             self.sink.push(
                 Diagnostic::error(
@@ -2466,7 +2480,9 @@ impl<'a> Checker<'a> {
                     "if it must change, write `mut` at the end of its \
                      signature",
                 ),
-                BindKind::Other | BindKind::Refused => (
+                BindKind::Other
+                | BindKind::Refused
+                | BindKind::ReturnName => (
                     "the binding is not mutable",
                     "copy it into a mutable local",
                 ),

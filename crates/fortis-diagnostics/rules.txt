@@ -1305,6 +1305,44 @@ related: E6017 E6002
     `.or_return()`, halt with `.or_stop(...)`, or contain `{ ... }` blocks
     or inline chain steps. Check such conditions inside the body instead.
 
+E6021 ensures_unproved
+title: a postcondition is not proved at an exit
+example: size(xs as Ref<List<int>>) as int (ensures) { ensures xs.len() > 0; return 1; }
+related: E6022 E6017
+    Every `ensures` clause must hold at every `return`, at the tail of the
+    body, and at every `.or_return()`. It is proved from the conditions on
+    the way to that exit, after the armed rollbacks have run. Nothing is
+    checked at run time, so an unproved clause is an error. Add the
+    missing branch, or state only what the body guarantees.
+
+E6022 ensures_unsupported
+title: this is not supported in a postcondition
+example: f(xs as List<int>) out as int (ensures) { ensures out == xs.len(); return 1; }
+related: E6021 E6002
+    A postcondition uses `true`, `false`, `!`, `&&`, comparisons of
+    integers, fields, `.len()`, `within`, and one `match` on the result.
+    It names the result, copied parameters, parameters passed by
+    reference, and constants. A parameter given into ownership is gone
+    after the call: pass a `Ref` instead.
+
+E6023 return_name_in_body
+title: the result name is used outside the postconditions
+example: f() out as int (ensures) { ensures out > 0; return out; }
+related: E6024 E3004
+    The name before `as` in the header stands for the returned value and
+    exists only in the `ensures` clauses. No such variable exists while
+    the body runs. Declare a variable under another name and return it.
+
+E6024 ensures_placement
+title: `ensures` is written in the wrong place
+example: f() as int (ensures(true)) { return 1; }
+related: E6021 E6023
+    The word `ensures` in the round brackets of the header announces
+    postconditions, and the clauses `ensures condition;` open the body
+    before its first statement. The word needs at least one clause, a
+    clause needs the word, and so does a result name `name as T`. Only
+    free functions declared in a module can have postconditions.
+
 E7001 match_incomplete
 title: the match is incomplete
 example: match flag { true => a }

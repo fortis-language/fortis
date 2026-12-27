@@ -80,14 +80,15 @@ pub(crate) fn check_program(program: &Program, sink: &mut Sink) {
 
 /// Checks that generic parameter names do not shadow language keywords.
 ///
-/// `pure`, `alloc`, `write`, and `requires` already carry fixed meanings in
+/// `pure`, `alloc`, `write`, `requires`, and `ensures` already carry fixed meanings in
 /// signatures, so allowing them as `(E)` parameters would be ambiguous.
 fn check_generics(f: &Function, sink: &mut Sink) {
     for g in &f.generics {
         let word = is_effect_word(&g.name)
             || contract_word(&g.name).is_some()
             || g.name == crate::WRITE
-            || g.name == "requires";
+            || g.name == "requires"
+            || g.name == "ensures";
         if word {
             sink.push(
                 Diagnostic::error(

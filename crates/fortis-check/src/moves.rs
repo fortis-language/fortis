@@ -650,19 +650,21 @@ impl GiveCheck<'_> {
                             saved.loans.clear();
                         }
                         if !body.graph().is_minted(*binding) {
+                            let ty = body.graph().binding_types.get(binding);
+                            let made = saved.span.unwrap_or(*span);
+                            // The new reference reaches its place through the one it
+                            // was read from, so it borrows that path too, next to
+                            // the places the older reference borrowed.
+                            if let Some(ty @ (Ty::Ref(_) | Ty::MutRef(_) | Ty::Ptr(_) | Ty::MutPtr(_))) = ty
+                                && let Some(place) = saved.place.as_ref().filter(|p| p.root != *binding)
+                            {
+                                let change = matches!(ty, Ty::MutRef(_) | Ty::MutPtr(_));
+                                saved.loans.insert(Loan { place: place.clone(), change, made });
+                            }
                             if role == Some(StoreRole::BindByType) {
-                                let made = saved.span.unwrap_or(*span);
-                                if saved.loans.is_empty()
-                                    && matches!(body.defs.get(value), Some((Op::Load { .. }, _)))
-                                    && let Some(place) = saved.place.as_ref().filter(|p| p.root != *binding)
-                                    && let Some(ty @ (Ty::Ref(_) | Ty::MutRef(_) | Ty::Ptr(_) | Ty::MutPtr(_))) = body.source_ty(*value)
-                                {
-                                    let change = matches!(ty, Ty::MutRef(_) | Ty::MutPtr(_));
-                                    saved.loans.insert(Loan { place: place.clone(), change, made });
-                                }
                                 saved.loans = saved.loans.into_iter().map(|l| Loan { made, ..l }).collect();
                             }
-                            if !body.graph().binding_types.get(binding).is_some_and(carries_loan) {
+                            if !ty.is_some_and(carries_loan) {
                                 saved.loans.clear();
                             }
                             saved.place = None;
@@ -747,6 +749,9 @@ impl GiveCheck<'_> {
             {
                 let v = reg(base);
                 Value {
+                    // An answer that looks inside keeps the path it was found by.
+                    place: v.place.filter(|_| body.ty(dest).is_some_and(carries_loan))
+                        .map(|p| p.projected(&[Step::Index], body.projection_limit)),
                     loans: v.loans.into_iter().map(|l| Loan { change: false, ..l }).collect(),
                     via: v.via,
                     root_span: v.root_span,
@@ -911,9 +916,9 @@ impl GiveCheck<'_> {
             let finishing = matches!(access, Access::FinishRead | Access::FinishWrite);
             if finishing {
                 self.temporary_conflict(point, state, regs, place, at, touch, Some(*reg), true, sink);
-            } else {
+            } else if gives || *access != Access::Chain || point.edge.is_none() {
                 self.conflicts(point, state, regs, place, at, touch, Some(*reg), sink);
-            }
+            } // Otherwise the step checked this read on entry, before its own name borrowed the place.
             if let Some(moved) = state.moved.iter().find(|m| m.place.overlaps(&owned)) {
                 let use_at = if matches!(access, Access::Borrow | Access::MutBorrow) {
                     value.span.unwrap_or(*span)
@@ -2341,6 +2346,104 @@ mod tests {
             }),
             "{source}\n{found:?}"
         );
+    }
+
+    const BAG: &str = "struct Bag {
+            ys as mut List<string>;
+            zs as mut List<string>;
+        }
+        enum Wrap { Empty, Full(bag as Bag), }
+        none() as ~Bag { xs as List<Bag> = []; return xs.first(); }
+        grow(b as MutRef<Bag>) { b.ys.push(\"q\"); }";
+
+    fn bag(params: &str, body: &str) -> Vec<Code> {
+        diagnostics(&format!("{BAG} f({params}) {{ {body} }} main() {{}}"))
+            .iter()
+            .map(|d| d.code)
+            .collect()
+    }
+
+    /// A reference read out of another one borrows the path through it.
+    #[test]
+    fn a_field_bound_by_match_is_lent_by_the_matched_reference() {
+        let owner = "b as mut Bag = Bag { ys = [\"a\"], zs = [] };";
+        let made = format!("{owner} r as MutRef<Bag> = b.mut_ref();");
+        let matched = |edit: &str| {
+            format!("match r {{ Bag {{ ys, zs }} => {{ {edit} }}, _ => {{}}, }};")
+        };
+        for (params, head) in [("", made.as_str()), ("r as MutRef<Bag>", "")] {
+            for edit in [
+                r#"r.ys[0] = "z";"#,
+                r#"r.ys.push("z");"#,
+                "r.ys = [];",
+                "grow(r);",
+                "print(r.ys.len());",
+            ] {
+                let used = matched(&format!("{edit} print(ys.len());"));
+                assert_eq!(
+                    bag(params, &format!("{head} {used}")),
+                    vec![codes::E5020],
+                    "{head} {used}"
+                );
+                let last = matched(&format!("print(ys.len()); {edit}"));
+                assert_eq!(bag(params, &format!("{head} {last}")), vec![], "{head} {last}");
+            }
+            for edit in [
+                r#"r.zs.push("z"); print(ys.len());"#,
+                r#"ys.push("a"); zs.push("b"); ys.push("c");"#,
+            ] {
+                assert_eq!(bag(params, &format!("{head} {}", matched(edit))), vec![], "{edit}");
+            }
+        }
+        for (make, edit) in [
+            ("mut_ref", r#"b.ys[0] = "z";"#),
+            ("ref", r#"b.ys[0] = "z";"#),
+            ("ref", r#"b.ys.push("z");"#),
+        ] {
+            let view = if make == "ref" { "Ref" } else { "MutRef" };
+            let head = format!("{owner} r as {view}<Bag> = b.{make}();");
+            let used = matched(&format!("{edit} print(ys.len());"));
+            assert_eq!(bag("", &format!("{head} {used}")), vec![codes::E5020], "{head} {used}");
+            let last = matched(&format!("print(ys.len()); {edit}"));
+            assert_eq!(bag("", &format!("{head} {last}")), vec![], "{head} {last}");
+        }
+        assert_eq!(
+            bag("r as Ref<Bag>", &matched("print(r.ys.len()); print(ys.len());")),
+            vec![]
+        );
+    }
+
+    #[test]
+    fn every_way_through_a_reference_keeps_the_place() {
+        for (params, body) in [
+            ("r as MutRef<Wrap>", "match r {
+                Wrap::Full(bag) => { r = Wrap::Empty; print(bag.ys.len()); }, _ => {}, };"),
+            ("r as MutRef<~Bag>", "match r {
+                bag as Bag => { r = none(); print(bag.ys.len()); }, ~ => {}, };"),
+            ("r as MutRef<~Bag>", "r.then { |bag| r = none(); print(bag.ys.len()); };"),
+            ("r as MutRef<List<string>>",
+                r#"r.first().then { |s| r.push("z"); print(s); };"#),
+            ("r as MutRef<Map<string, string>>",
+                r#"r.get("a").then { |s| r.put("a", "z"); print(s); };"#),
+            ("r as MutRef<Bag>", r#"v as MutRef<Bag> = r; w as MutRef<Bag> = v;
+                s as Ref<string> = w.ys[0].ref(); r.ys.push("z"); print(s);"#),
+            ("", r#"b as mut Bag = Bag { ys = ["a"], zs = [] };
+                r as MutRef<Bag> = b.mut_ref(); v as MutRef<Bag> = r;
+                s as Ref<string> = v.ys[0].ref(); r.ys.push("z"); print(s);"#),
+        ] {
+            assert_eq!(bag(params, body), vec![codes::E5020], "{body}");
+        }
+        for (params, body) in [
+            ("r as MutRef<~Bag>", "r.then { |bag| print(bag.ys.len()); r = none(); };"),
+            ("r as MutRef<List<string>>",
+                r#"r.first().then { |s| print(s); r.push("z"); };"#),
+            ("r as MutRef<List<int>>",
+                "r.first().then { |n| r.push(n + 1); print(n); };"),
+            ("r as MutRef<Bag>", r#"v as MutRef<Bag> = r; v.ys.push("a");
+                r.ys.push("z");"#),
+        ] {
+            assert_eq!(bag(params, body), vec![], "{body}");
+        }
     }
 
     #[test]

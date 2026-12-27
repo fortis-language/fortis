@@ -269,7 +269,12 @@ impl<'a> Builder<'a> {
         );
         self.verify(&graph, &name);
         let facts = self.constants.map_or_else(FactResult::default, |constants| {
-            facts::analyze(&graph, &meta, &|name| constants.fact(name))
+            facts::analyze_with(
+                &graph,
+                &meta,
+                &|name| constants.fact(name),
+                &checked.contracts,
+            )
         });
         facts.apply_requires(&mut graph);
         let idx = self.push_body(

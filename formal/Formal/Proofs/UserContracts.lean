@@ -1,3 +1,4 @@
+import Formal.Spec.Rollback
 import Formal.Spec.UserContracts
 
 namespace Formal.Proofs.UserContracts
@@ -658,5 +659,369 @@ theorem guard_removal_fault_witness {α : Type} (a : α) :
 theorem guard_removal_uses_earlier_guards (env : Env) (p : VarId) :
     Removable env [(safeDivReq p, false), (safeDivReq p, true)] :=
   ⟨nofun, fun h => ⟨fun _ => h, fun _ => trivial⟩⟩
+
+/-! ## Postconditions (R4) -/
+
+theorem runGuards_done_iff (env : Env) (reqs : List PureExpr) :
+    runGuards env (.done ()) (reqs.map fun e => (e, false)) = .done () ↔ allHold env reqs := by
+  induction reqs with
+  | nil => exact ⟨fun _ => allHold_nil env, fun _ => rfl⟩
+  | cons e rest ih =>
+    rw [allHold_cons, ← evalResult_ok_iff_holds]
+    cases he : evalResult env e <;> simp [runGuards, he, ih]
+
+/-- The entry was accepted exactly when the body decided the outcome. -/
+theorem call_eq_runBody {env : Env} {f : EnsuredFn} (h : allHold env f.requires) :
+    call env f = runBody env f.body := by
+  simp [call, (runGuards_done_iff env f.requires).mpr h]
+
+theorem call_returned_entered {env : Env} {f : EnsuredFn} {r : Layered} {post : Env}
+    (h : call env f = .returned r post) : allHold env f.requires := by
+  unfold call at h
+  split at h
+  · cases h
+  · cases h
+  · rename_i hg
+    exact (runGuards_done_iff env f.requires).mp hg
+
+theorem call_entered_not_rejected {env : Env} {f : EnsuredFn} (h : allHold env f.requires) :
+    call env f ≠ .entryRejected := by
+  rw [call_eq_runBody h]
+  generalize f.body = exits
+  induction exits with
+  | nil => nofun
+  | cons x rest ih =>
+    unfold runBody
+    split
+    · unfold leave
+      split
+      · nofun
+      · split
+        · nofun
+        · split <;> nofun
+    · exact ih
+    · nofun
+
+private theorem exitVCFrom_sound {reqs : List PureExpr} {posts : List Post} {env : Env}
+    (hreq : allHold env reqs) {exits : List Exit} {passed : List PureExpr}
+    (hvc : exitVCFrom reqs posts passed exits)
+    (hpassed : ∀ g ∈ passed, evalResult env g = .false) {r : Layered} {post : Env}
+    (hrun : runBody env exits = .returned r post) : postsHold post r posts := by
+  induction exits generalizing passed with
+  | nil => cases hrun
+  | cons x rest ih =>
+    obtain ⟨hx, hrest⟩ := hvc
+    unfold runBody at hrun
+    split at hrun
+    · rename_i hg
+      exact hx env hreq hpassed hg r post hrun
+    · rename_i hg
+      refine ih hrest (fun g hmem => ?_) hrun
+      rcases List.mem_cons.mp hmem with rfl | hmem
+      · exact hg
+      · exact hpassed g hmem
+    · cases hrun
+
+/-- When the obligations of all reachable exits are proved, every normal return
+satisfies `ensures` in the state after rollback. -/
+theorem exitVC_sound {f : EnsuredFn} (hvc : exitVC f) {env : Env} {r : Layered} {post : Env}
+    (h : call env f = .returned r post) : postsHold post r f.posts := by
+  have hreq := call_returned_entered h
+  rw [call_eq_runBody hreq] at h
+  exact exitVCFrom_sound hreq hvc (fun _ hg => nomatch hg) h
+
+/-- Everything the caller learns after a call is true in the state after it. -/
+theorem learned_sound {f : EnsuredFn} (hvc : exitVC f) {env : Env} {r : Layered}
+    {entryProved : Bool} (hentry : entryProved = true → allHold env f.requires)
+    (hsees : observed (call env f) = some r) :
+    postsHold (stateAfter env (call env f)) r (learned entryProved f.posts r) := by
+  cases hc : call env f with
+  | fault => rw [hc] at hsees; cases hsees
+  | entryRejected =>
+    rw [hc] at hsees
+    cases hsees
+    cases entryProved with
+    | false => exact fun _ hp => nomatch hp
+    | true => exact absurd hc (call_entered_not_rejected (hentry rfl))
+  | returned r' post =>
+    rw [hc] at hsees
+    cases hsees
+    have hall := exitVC_sound hvc hc
+    cases r with
+    | val _ => exact hall
+    | present _ => exact hall
+    | empty =>
+      cases entryProved with
+      | false => exact fun _ hp => nomatch hp
+      | true => exact hall
+
+/-- A present result comes only from the body, so its clauses need no proof of entry. -/
+theorem import_present_sound {f : EnsuredFn} (hvc : exitVC f) {env : Env} {inner : Layered}
+    (hsees : observed (call env f) = some (.present inner)) :
+    postsHold (stateAfter env (call env f)) (.present inner) f.posts :=
+  learned_sound hvc (entryProved := false) nofun hsees
+
+/-- An absence is explained by the clauses once every `requires` is proved. -/
+theorem import_empty_sound {f : EnsuredFn} (hvc : exitVC f) {env : Env}
+    (hreq : allHold env f.requires) (hsees : observed (call env f) = some .empty) :
+    postsHold (stateAfter env (call env f)) .empty f.posts :=
+  learned_sound hvc (entryProved := true) (fun _ => hreq) hsees
+
+/-- Execution does not depend on the clauses at all. -/
+theorem erasure_preserves_call (env : Env) (f : EnsuredFn) :
+    call env (eraseEnsures f) = call env f := rfl
+
+private theorem postsCheck_of_hold {env : Env} {r : Layered} {posts : List Post}
+    (h : postsHold env r posts) : postsCheck env r posts = true := by
+  induction posts with
+  | nil => rfl
+  | cons p rest ih =>
+    simp only [postsCheck, h p (List.mem_cons_self ..)]
+    exact ih fun q hq => h q (List.mem_cons_of_mem _ hq)
+
+/-- Erasing proved clauses loses nothing: tests at the return would all pass. -/
+theorem erasure_equals_checked {f : EnsuredFn} (hvc : exitVC f) (env : Env) :
+    callChecked env f = call env (eraseEnsures f) := by
+  rw [erasure_preserves_call]
+  unfold callChecked
+  cases hc : call env f with
+  | entryRejected => rfl
+  | fault => rfl
+  | returned r post => simp [postsCheck_of_hold (exitVC_sound hvc hc)]
+
+theorem eval_congr_reads {env env' : Env} {e : PureExpr}
+    (h : ∀ x ∈ exprReads e, envLookup env x = envLookup env' x) : eval env e = eval env' e := by
+  induction e generalizing env env' with
+  | intLit _ => rfl
+  | boolLit _ => rfl
+  | var x => exact h x (List.mem_cons_self ..)
+  | neg e ih => simp only [eval, ih h]
+  | neg64 e ih => simp only [eval, ih h]
+  | not e ih => simp only [eval, ih h]
+  | binOp op l r ihl ihr =>
+    simp only [eval, ihl fun x hx => h x (List.mem_append_left _ hx),
+      ihr fun x hx => h x (List.mem_append_right _ hx)]
+  | ite c t e ihc iht ihe =>
+    simp only [eval, ihc fun x hx => h x (List.mem_append_left _ hx),
+      iht fun x hx => h x (List.mem_append_right _ (List.mem_append_left _ hx)),
+      ihe fun x hx => h x (List.mem_append_right _ (List.mem_append_right _ hx))]
+  | letIn y rhs body ihr ihb =>
+    simp only [eval, ihr fun x hx => h x (List.mem_append_left _ hx)]
+    congr 1
+    funext v
+    refine ihb fun x hx => ?_
+    by_cases hxy : x = y
+    · subst hxy
+      rw [envLookup_bind_same, envLookup_bind_same]
+    · rw [envLookup_bind_ne _ _ hxy, envLookup_bind_ne _ _ hxy]
+      exact h x (List.mem_append_right _ hx)
+
+theorem postResult_congr_reads {env env' : Env} (r : Layered) {p : Post}
+    (h : ∀ x ∈ postReads p, envLookup env x = envLookup env' x) :
+    postResult env r p = postResult env' r p := by
+  induction p with
+  | nil => rfl
+  | cons arm rest ih =>
+    obtain ⟨pat, e⟩ := arm
+    have hrest := ih fun x hx => h x (List.mem_append_right _ hx)
+    have he := fun x hx => h x (List.mem_append_left _ hx)
+    have hsame : evalResult env e = evalResult env' e := by
+      simp only [evalResult, eval_congr_reads he]
+    cases pat with
+    | any => exact hsame
+    | absent => cases r <;> first | exact hsame | exact hrest
+    | typed n x =>
+      cases hp : peel n r with
+      | none => simpa only [postResult, armEnv, hp, Option.map_none] using hrest
+      | some inner =>
+        cases inner with
+        | empty => simpa only [postResult, armEnv, hp, Option.map_some] using hsame
+        | present _ => simpa only [postResult, armEnv, hp, Option.map_some] using hsame
+        | val v =>
+          have hbound : eval (envBind env x v) e = eval (envBind env' x v) e :=
+            eval_congr_reads fun y hy => by
+              by_cases hxy : y = x
+              · subst hxy
+                rw [envLookup_bind_same, envLookup_bind_same]
+              · rw [envLookup_bind_ne _ _ hxy, envLookup_bind_ne _ _ hxy]
+                exact he y hy
+          simp only [postResult, armEnv, hp, Option.map_some, evalResult, hbound]
+
+private theorem version_le_trace (x : VarId) (writes : List (VarId × Val)) (s : Store) :
+    s.version x ≤ (s.trace writes).version x := by
+  induction writes generalizing s with
+  | nil => exact Nat.le_refl _
+  | cons w rest ih =>
+    obtain ⟨y, v⟩ := w
+    refine Nat.le_trans ?_ (ih (s.write y v))
+    change s.version x ≤ if x = y then s.version x + 1 else s.version x
+    split
+    · exact Nat.le_succ _
+    · exact Nat.le_refl _
+
+private theorem same_version_same_value {x : VarId} {writes : List (VarId × Val)} {s : Store}
+    (h : (s.trace writes).version x = s.version x) :
+    envLookup s.vals x = envLookup (s.trace writes).vals x := by
+  induction writes generalizing s with
+  | nil => rfl
+  | cons w rest ih =>
+    obtain ⟨y, v⟩ := w
+    have hle := version_le_trace x rest (s.write y v)
+    by_cases hxy : x = y
+    · subst hxy
+      have hlt : s.version x + 1 ≤ s.version x := by
+        simpa [Store.trace, Store.write, h] using (h ▸ hle : (s.write x v).version x ≤ s.version x)
+      exact absurd hlt (Nat.not_succ_le_self _)
+    · have hsame : (s.write y v).version x = s.version x := by simp [Store.write, hxy]
+      have hlook : envLookup (s.write y v).vals x = envLookup s.vals x :=
+        envLookup_bind_ne _ _ hxy
+      rw [← hlook]
+      exact ih (by rw [hsame]; exact h)
+
+private theorem usable_import_iff {s t : Store} {r : Layered} {p : Post} :
+    (importFact s r p).usable t = true ↔ ∀ x ∈ postReads p, t.version x = s.version x := by
+  simp [importFact, Fact.usable]
+
+/-- A learned fact stays true for as long as it is used. -/
+theorem usable_fact_holds {s : Store} {r : Layered} {p : Post} {writes : List (VarId × Val)}
+    (hfact : postResult s.vals r p = .ok)
+    (husable : (importFact s r p).usable (s.trace writes) = true) :
+    postResult (s.trace writes).vals r p = .ok := by
+  rw [← hfact]
+  exact (postResult_congr_reads r fun x hx =>
+    same_version_same_value (usable_import_iff.mp husable x hx)).symm
+
+/-- A write to a place the clause reads ends the fact, whatever came before it. -/
+theorem write_invalidates_fact (s : Store) (r : Layered) {p : Post} {x : VarId} (v : Val)
+    (writes : List (VarId × Val)) (hx : x ∈ postReads p) :
+    (importFact s r p).usable ((s.trace writes).write x v) = false := by
+  cases hu : (importFact s r p).usable ((s.trace writes).write x v) with
+  | false => rfl
+  | true =>
+    have hsame := usable_import_iff.mp hu x hx
+    have hle := version_le_trace x writes s
+    have hlt : (s.trace writes).version x + 1 ≤ (s.trace writes).version x := by
+      have : (s.trace writes).version x + 1 = s.version x := by
+        simpa [Store.write] using hsame
+      rw [this]
+      exact hle
+    exact absurd hlt (Nat.not_succ_le_self _)
+
+/-- A write to another place keeps the fact. -/
+theorem unrelated_write_keeps_fact {s t : Store} {r : Layered} {p : Post} {x : VarId} (v : Val)
+    (hx : x ∉ postReads p) (h : (importFact s r p).usable t = true) :
+    (importFact s r p).usable (t.write x v) = true := by
+  refine usable_import_iff.mpr fun y hy => ?_
+  have hne : y ≠ x := fun heq => hx (heq ▸ hy)
+  simpa [Store.write, hne] using usable_import_iff.mp h y hy
+
+/-- The invalidated fact can be false: `n == 7` is learned, then `n` becomes `0`. -/
+theorem stale_fact_witness :
+    let s : Store := ⟨[(0, .int 7)], fun _ => 0⟩
+    let p : Post := [(.any, placeIs 0 7)]
+    postResult s.vals .empty p = .ok ∧ (importFact s .empty p).usable s = true ∧
+      postResult (s.write 0 (.int 0)).vals .empty p = .false ∧
+      (importFact s .empty p).usable (s.write 0 (.int 0)) = false :=
+  ⟨rfl, rfl, rfl, rfl⟩
+
+theorem guardedFn_exitVC : exitVC guardedFn := by
+  refine ⟨?_, ?_, trivial⟩
+  · intro env _ _ hguard r post hleave p hp
+    cases List.mem_singleton.mp hp
+    cases hd : envLookup env 1 with
+    | none => simp [evalResult, eval, evalBin, hd] at hguard
+    | some v =>
+      simp only [leave, runWrites, evalLayered, eval, hd, Option.map_some, rolledBack,
+        CallOutcome.returned.injEq] at hleave
+      obtain ⟨rfl, rfl⟩ := hleave
+      simpa [postResult, armEnv, peel, evalResult, eval, evalBin, envLookup_bind_same, hd]
+        using hguard
+  · intro env _ hpassed _ r post hleave p hp
+    cases List.mem_singleton.mp hp
+    simp only [leave, runWrites, evalLayered, rolledBack, CallOutcome.returned.injEq] at hleave
+    obtain ⟨rfl, rfl⟩ := hleave
+    have hfalse := hpassed _ (List.mem_singleton.mpr rfl)
+    cases hd : envLookup env 1 with
+    | none => simp [evalResult, eval, evalBin, hd] at hfalse
+    | some v =>
+      cases v with
+      | bool b => simp [evalResult, eval, evalBin, valEq, hd] at hfalse
+      | int d =>
+        have hne : d ≠ 0 := fun h => by
+          simp [evalResult, eval, evalBin, valEq, hd, h] at hfalse
+        simp [postResult, armEnv, peel, evalResult, safeDivReq, eval, evalBin, valEq, hd, hne]
+
+/-- `R1020`: with `k = 0` and `d = 0` the proved clause says `d != 0` about an
+absence, the caller sees an absence, and `d` is zero. Only the present branch may
+be learned there; with `k = 1` the absence is explained. -/
+theorem rejected_entry_witness :
+    let bad : Env := [(0, .int 0), (1, .int 0)]
+    let good : Env := [(0, .int 1), (1, .int 5)]
+    exitVC guardedFn ∧ call bad guardedFn = .entryRejected ∧
+      observed (call bad guardedFn) = some .empty ∧
+      ¬ postsHold (stateAfter bad (call bad guardedFn)) .empty guardedFn.posts ∧
+      learned false guardedFn.posts .empty = [] ∧
+      call good guardedFn = .returned .empty good ∧
+      postsHold good .empty (learned true guardedFn.posts .empty) := by
+  refine ⟨guardedFn_exitVC, rfl, rfl, fun h => ?_, rfl, rfl, fun p hp => ?_⟩
+  · exact nomatch h _ (List.mem_singleton.mpr rfl)
+  · cases List.mem_singleton.mp hp
+    rfl
+
+/-- `Present(Empty)` of `~(~T)` belongs to the arm `w as ~T`. A true arm `~` does not
+save a false arm `w as ~T`, and a true arm `w as ~T` needs nothing from `~`. -/
+theorem present_empty_witness (env : Env) (yes no : PureExpr)
+    (hyes : evalResult env yes = .ok) (hno : evalResult env no = .false) :
+    postResult env (.present .empty) [(.typed 2 0, yes), (.typed 1 1, no), (.absent, yes)] =
+        .false ∧
+      postResult env (.present .empty) [(.typed 2 0, no), (.typed 1 1, yes), (.absent, no)] =
+        .ok ∧
+      postResult env .empty [(.typed 2 0, no), (.typed 1 1, no), (.absent, yes)] = .ok :=
+  ⟨hno, hyes, hyes⟩
+
+/-- A clause about the state before `~{ n = 1; }` is refused: `n == 7` holds when the
+absence appears, and is false once the rollback has run. -/
+theorem rollback_refutes_earlier_fact :
+    let env : Env := [(0, .int 0), (1, .bool false), (2, .int 5)]
+    runWrites env [(0, .intLit 7)] = some (envBind env 0 (.int 7)) ∧
+      evalResult (envBind env 0 (.int 7)) (placeIs 0 7) = .ok ∧
+      ¬ exitVC (undoFn [[(.any, placeIs 0 7)]]) := by
+  refine ⟨rfl, rfl, fun h => ?_⟩
+  have hall := exitVC_sound h (env := [(0, .int 0), (1, .bool false), (2, .int 5)]) rfl
+  exact nomatch hall _ (List.mem_singleton.mpr rfl)
+
+/-- The clause that tells the two exits apart is proved for every entry. -/
+theorem rollback_exits_told_apart :
+    exitVC (undoFn [[(.typed 1 3, placeIs 0 7), (.absent, placeIs 0 1)]]) := by
+  refine ⟨?_, ?_, trivial⟩
+  · intro env _ _ _ r post hleave p hp
+    cases List.mem_singleton.mp hp
+    cases hk : envLookup env 2 with
+    | none =>
+      simp [leave, runWrites, evalLayered, eval, envBind, envLookup, hk] at hleave
+    | some v =>
+      simp only [leave, runWrites, evalLayered, eval, envBind, envLookup, hk, Option.bind_some,
+        rolledBack] at hleave
+      cases hleave
+      rfl
+  · intro env _ _ _ r post hleave p hp
+    cases List.mem_singleton.mp hp
+    cases hleave
+    rfl
+
+/-- What a clause can read from the operational rollback model: the length of list
+`0` and whether key `4` is in map `0`. -/
+private def seenIn (s : Formal.Rollback.Store) : Env :=
+  [(0, .int (s.lists 0).length), (1, .bool (s.maps 0 4).isSome)]
+
+/-- `push~` and `put~` of the rollback model: `xs.len() > 0` and `4 within m` hold when
+the body returns a value, and are false after an absence undoes the change. -/
+theorem reversible_change_witness :
+    let after := fun aborted => seenIn (Formal.Rollback.runRollback Formal.Rollback.emptyStore
+      [.push 0 5, .put 0 4 5] aborted)
+    let filled : PureExpr := .binOp .gt (.var 0) (.intLit 0)
+    evalResult (after false) filled = .ok ∧ evalResult (after false) (.var 1) = .ok ∧
+      evalResult (after true) filled = .false ∧ evalResult (after true) (.var 1) = .false :=
+  ⟨rfl, rfl, rfl, rfl⟩
 
 end Formal.Proofs.UserContracts

@@ -547,10 +547,118 @@ private def showGuardOutcome : GuardOutcome Unit → String
   | .unmet => "unmet"
   | .fault => "fault"
 
+private abbrev PostParser (α : Type) := StateT (List String) (Except String) α
+
+private def nextTok : PostParser String := do
+  match ← get with
+  | [] => throw "unexpected end of a postcondition query"
+  | tok :: rest => set rest; return tok
+
+private def exprTok : PostParser PureExpr := do
+  let toks ← get
+  let (e, rest) ← parsePureExpr (toks.length + 1) toks
+  set rest
+  return e
+
+/-- Runs a parser on one group of tokens to the end. -/
+private def whole {α : Type} (p : PostParser α) (group : String) : Except String α := do
+  let (a, []) ← p.run (fields group) | throw s!"trailing tokens: {group}"
+  return a
+
+private def groups {α : Type} (p : PostParser α) (part : String) : Except String (List α) :=
+  if part == "-" then pure [] else (part.splitOn " ; ").mapM (whole p)
+
+private def layeredTok : Nat → PostParser ResultExpr
+  | 0 => throw "result too deep"
+  | fuel + 1 => do
+    match ← nextTok with
+    | "VAL" => return .val (← exprTok)
+    | "EMPTY" => return .empty
+    | "SOME" => return .present (← layeredTok fuel)
+    | tok => throw s!"invalid result: {tok}"
+
+private def postTok : Nat → PostParser Post
+  | 0 => throw "clause too long"
+  | fuel + 1 => do
+    if (← get).isEmpty then return []
+    let pat ← match ← nextTok with
+      | "T" => do
+        let n ← number (← nextTok)
+        let x ← number (← nextTok)
+        pure (.typed n x)
+      | "A" => pure .absent
+      | "ANY" => pure .any
+      | tok => throw s!"invalid arm: {tok}"
+    let e ← exprTok
+    return (pat, e) :: (← postTok fuel)
+
+private def exitTok : Nat → Exit → PostParser Exit
+  | 0, _ => throw "exit too long"
+  | fuel + 1, exit => do
+    match ← nextTok with
+    | "G" => do exitTok fuel { exit with guard := ← exprTok }
+    | "W" => do
+      let x ← number (← nextTok)
+      exitTok fuel { exit with writes := exit.writes ++ [(x, ← exprTok)] }
+    | "U" => do
+      let x ← number (← nextTok)
+      exitTok fuel { exit with undo := exit.undo ++ [(x, ← exprTok)] }
+    | "R" => return { exit with result := ← layeredTok 8 }
+    | tok => throw s!"invalid exit: {tok}"
+
+private def showLayered : Layered → String
+  | .val v => s!"val {showOptVal (some v)}"
+  | .empty => "empty"
+  | .present r => s!"some {showLayered r}"
+
+private def showEval : EvalResult → String
+  | .ok => "1"
+  | .false => "0"
+  | .fault => "F"
+
+/-- `UC CALL env | requires | exits | clauses`: the outcome, the places after the call,
+and the answer of every clause about a value the body returned. -/
+private def postCallReply (envTok reqs exits posts : String) : Except String String := do
+  let env ← (items envTok ",").mapM parseEnvEntry
+  let f : EnsuredFn := {
+    requires := ← groups exprTok reqs
+    body := ← groups (exitTok 16 ⟨.boolLit true, [], [], .empty⟩) exits
+    posts := ← groups (postTok 8) posts }
+  let outcome := call env f
+  let post := stateAfter env outcome
+  let state := csv (env.map fun (x, _) => showOptVal (envLookup post x))
+  match outcome with
+  | .fault => return "fault"
+  | .entryRejected => return s!"rejected / {state} / -"
+  | .returned r _ =>
+    let answers := csv (f.posts.map fun p => showEval (postResult post r p))
+    return s!"{showLayered r} / {state} / {answers}"
+
+/-- `UC LEARN entryProved | result`: whether the caller learns the clauses. -/
+private def learnReply (entry result : String) : Except String String := do
+  let some r := evalLayered [] (← whole (layeredTok 8) result) | throw "open result"
+  return digit (!(learned (← flag entry) [[]] r).isEmpty)
+
+/-- `UC FACT env | clause | writes`: whether a clause learned before the writes is
+still used after them, and whether it is still true. -/
+private def factReply (envTok clause writes : String) : Except String String := do
+  let s : Store := ⟨← (items envTok ",").mapM parseEnvEntry, fun _ => 0⟩
+  let p ← whole (postTok 8) clause
+  let after := s.trace (← (items writes ",").mapM parseEnvEntry)
+  let fact := importFact s .empty p
+  return s!"{digit (fact.usable after)} {showEval (postResult after.vals .empty p)}"
+
 private def userContractsReply (query : String) : Except String String := do
   match query.splitOn " | " with
+  | [header, reqs, exits, posts] =>
+    let ["UC", "CALL", env] := fields header | throw s!"invalid UC header: {header}"
+    postCallReply env reqs exits posts
+  | [header, clause, writes] =>
+    let ["UC", "FACT", env] := fields header | throw s!"invalid UC header: {header}"
+    factReply env clause writes
   | [header, exprPart] =>
     let ["UC", mode, envTok] := fields header | throw s!"invalid UC header: {header}"
+    if mode == "LEARN" then return ← learnReply envTok exprPart
     let env ← (items envTok ",").mapM parseEnvEntry
     let toks := fields exprPart
     let (expr, []) ← parsePureExpr (toks.length + 1) toks | throw "trailing UC expr tokens"

@@ -8,6 +8,16 @@ use fortis_diagnostics::Span;
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct BindingId(pub u32);
 
+impl BindingId {
+    /// Lower bound of the numbers given to names inside `ensures`.
+    const PROOF: u32 = 1 << 31;
+
+    /// Whether the name exists only in postconditions.
+    pub fn is_proof(self) -> bool {
+        self.0 >= Self::PROOF
+    }
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct ScopeId(pub u32);
 
@@ -53,6 +63,8 @@ fn site(span: Span) -> Site {
 #[derive(Debug, Clone, Default)]
 pub struct Resolution {
     pub bindings: Vec<BindingInfo>,
+    /// Names inside `ensures`, which no executable code can mention.
+    proof_bindings: Vec<BindingInfo>,
     pub scopes: Vec<ScopeInfo>,
     uses: BTreeMap<Site, BindingId>,
     declarations: BTreeMap<(Site, String), BindingId>,
@@ -106,8 +118,12 @@ impl Resolution {
             .copied()
     }
     pub fn binding(&self, id: BindingId) -> Option<&BindingInfo> {
-        id.0.checked_sub(1)
-            .and_then(|i| self.bindings.get(i as usize))
+        let (list, at) = if id.is_proof() {
+            (&self.proof_bindings, id.0 - BindingId::PROOF)
+        } else {
+            (&self.bindings, id.0)
+        };
+        at.checked_sub(1).and_then(|i| list.get(i as usize))
     }
     pub fn scope_at(&self, span: Span) -> Option<ScopeId> {
         self.block_scopes.get(&site(span)).copied()

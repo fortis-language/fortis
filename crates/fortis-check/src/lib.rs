@@ -8,7 +8,7 @@ use std::collections::{BTreeMap, BTreeSet, HashMap};
 use fortis_diagnostics::{codes, Diagnostic, Sink, Span};
 use fortis_tree::{
     pattern_span, Anonymous, ArenaExpr, AssignStmt, BinOp, Block,
-    ChainOp, Expr, ExprKind, FieldPattern, ForStmt, Function,
+    ChainOp, EnsureClause, Expr, ExprKind, FieldPattern, ForStmt, Function,
     GenericParam, GenericParamKind, IfStmt, InlineBlock, LetStmt,
     Make, MatchExpr, NodeId, NodeTable, Numeric, Param, Pattern, Program, Resolution,
     ReturnStmt, SearchHead, SearchOp, Step, Stmt, StrPart, TestKind,
@@ -39,6 +39,7 @@ mod chains;
 mod collections;
 mod data;
 mod effects;
+mod ensures;
 mod functions;
 mod generics;
 mod infer;

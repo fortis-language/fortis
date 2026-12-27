@@ -97,6 +97,8 @@ pub struct MirMeta {
     /// Next operations driven by the nonnegative counter of a lowered for loop.
     pub for_steps: std::collections::BTreeSet<Reg>,
     pub for_counters: std::collections::BTreeSet<BindingId>,
+    /// Source of every block that returns from the body.
+    pub exits: BTreeMap<BlockId, Span>,
 }
 
 /// Type-parameter bindings recorded at generic call sites.

@@ -204,7 +204,7 @@ impl<'a> Lower<'a> {
                         span: base.span,
                     });
                     let has = self.has_value(held, base.span);
-                    self.left_unless(has, Some((kept, base.span)), None)?;
+                    self.left_unless(has, Some((kept, base.span)), e.span, None)?;
                 } else {
                     let use_as = if matches!(s, Stmt::Discard(e) if matches!(e.kind, ExprKind::Name(_))) {
                         Access::Give
@@ -299,12 +299,12 @@ impl<'a> Lower<'a> {
                     self.run_armed(Some((kept, at)))?;
                     self.close_cells(0);
                     let gone = self.read_minted(kept, "held", at);
-                    self.seal_with(End::Return(Some(gone)));
+                    self.return_with(Some(gone), r.span);
                     self.switch_to(full);
                     self.close_cells(0);
                     let kept_value = self.read_minted(kept,
                     "held", at);
-                    self.seal_with(End::Return(Some(kept_value)));
+                    self.return_with(Some(kept_value), r.span);
                     return Ok(());
                 }
                 if let (Some(value), true) =
@@ -325,11 +325,11 @@ impl<'a> Lower<'a> {
                     self.close_cells(0);
                     let kept_value = self.read_minted(kept,
                     "held", at);
-                    self.seal_with(End::Return(Some(kept_value)));
+                    self.return_with(Some(kept_value), r.span);
                     return Ok(());
                 }
                 self.close_cells(0);
-                self.seal_with(End::Return(place));
+                self.return_with(place, r.span);
             }
             Stmt::Post(e) | Stmt::Emit(e) => {
                 let letter = if matches!(s, Stmt::Post(_)) {

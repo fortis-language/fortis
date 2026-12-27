@@ -157,6 +157,7 @@ impl<'a> Checker<'a> {
             let want = result.clone().or_else(|| expected.cloned());
             self.scopes.push(HashMap::new());
             if let Some((n, t)) = bound {
+                self.takes_return_name(&n, arm.span);
                 self.bind_here(&n, t, BindKind::Other);
             }
             self.frames.push(if empty_here {

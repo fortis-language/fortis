@@ -12,6 +12,7 @@ crates/fortis-check/src/cost.rs
 crates/fortis-check/src/cost_walk.rs
 crates/fortis-check/src/data.rs
 crates/fortis-check/src/effects.rs
+crates/fortis-check/src/ensures.rs
 crates/fortis-check/src/functions.rs
 crates/fortis-check/src/generics.rs
 crates/fortis-check/src/infer.rs
@@ -34,6 +35,7 @@ crates/fortis-codegen/src/body.rs
 crates/fortis-codegen/src/lib.rs
 crates/fortis-graph/src/contracts.rs
 crates/fortis-graph/src/decimal.rs
+crates/fortis-graph/src/ensures.rs
 crates/fortis-graph/src/facts.rs
 crates/fortis-graph/src/freeing.rs
 crates/fortis-graph/src/ir.rs

@@ -9,7 +9,8 @@ use fortis_codegen::{
     Body, CellMessage, ConstLit, EnvField, FileText, Held, Kind, Refusal,
     Signature, Ungenerated,
 };
-use fortis_diagnostics::{SourceFile, Span};
+use fortis_diagnostics::{Diagnostic, Sink, SourceFile, Span, codes};
+use fortis_graph::ensures::{self, Unproved};
 use fortis_graph::facts::{self, FactResult};
 use fortis_graph::{Graph, MirMeta, TypedContext};
 use fortis_tree::{Capture, Program};
@@ -388,6 +389,14 @@ pub(crate) fn assembled(
 
 type TypedSignatures = HashMap<String, (Vec<Ty>, Option<Ty>)>;
 
+fn typed_signatures(program: &Program) -> TypedSignatures {
+    let mut signatures: TypedSignatures = fortis_check::signatures(program)
+        .into_iter().map(|(n, p, r)| (n, (p, r))).collect();
+    signatures.extend(fortis_check::generic_signatures(program)
+        .into_iter().map(|(n, _, p, r)| (n, (p, r))));
+    signatures
+}
+
 /// Typed MIR with the same parameter types and specialization as execution.
 fn typed_routine(
     r: &crate::Routine<'_>,
@@ -439,17 +448,93 @@ pub fn checked_graphs(
 ) -> Vec<String> {
     let nodes = fortis_check::NodesBySpan::new(program);
     let layout = Layout::new(program);
-    let mut signatures: TypedSignatures = fortis_check::signatures(program)
-        .into_iter().map(|(n, p, r)| (n, (p, r))).collect();
-    signatures.extend(fortis_check::generic_signatures(program)
-        .into_iter().map(|(n, _, p, r)| (n, (p, r))));
+    let signatures = typed_signatures(program);
     crate::routines(program).iter().filter_map(|r| {
         let (graph, meta) = typed_routine(
             r, &r.name, program, &layout, checked, &nodes, &signatures, None, &HashMap::new(),
         )?;
-        let result = facts::analyze(&graph, &meta, &|name| constants.fact(name));
+        let result = facts::analyze_with(
+            &graph, &meta, &|name| constants.fact(name), &checked.contracts,
+        );
         Some(fortis_graph::print_graph_with_facts(&graph, &result))
     }).collect()
+}
+
+/// Proves the postconditions of every function on every exit.
+///
+/// A contract joins `checked.contracts` only after its own proof, and later
+/// proofs may use it. Functions that need each other's clauses stay unproved.
+pub(crate) fn prove_postconditions(
+    program: &Program,
+    checked: &mut CheckArtifact,
+    constants: &fortis_interp::ConstValues,
+    sink: &mut Sink,
+) {
+    if checked.ensures.0.is_empty() {
+        return;
+    }
+    let nodes = fortis_check::NodesBySpan::new(program);
+    let layout = Layout::new(program);
+    let signatures = typed_signatures(program);
+    let routines = crate::routines(program);
+    let mut open: Vec<_> = program
+        .functions
+        .iter()
+        .zip(&routines)
+        .filter_map(|(f, r)| {
+            checked.ensures.0.get(&f.name)?;
+            let body = typed_routine(
+                r, &r.name, program, &layout, checked, &nodes, &signatures, None, &HashMap::new(),
+            );
+            Some((f, body, Vec::new()))
+        })
+        .collect();
+    loop {
+        let before = open.len();
+        open.retain_mut(|(f, body, unproved)| {
+            let contract = &checked.ensures.0[&f.name];
+            *unproved = match body {
+                Some((graph, meta)) => ensures::unproved(
+                    graph, meta, &|name| constants.fact(name), &checked.contracts, contract,
+                ),
+                None => (0..contract.ensures.len())
+                    .map(|clause| Unproved { clause, exit: None })
+                    .collect(),
+            };
+            if unproved.is_empty() {
+                checked.contracts.0.insert(f.name.clone(), contract.clone());
+            }
+            !unproved.is_empty()
+        });
+        if open.len() == before || open.is_empty() {
+            break;
+        }
+    }
+    for (f, _, unproved) in &open {
+        for (at, (_, span)) in checked.ensures.0[&f.name].ensures.iter().enumerate() {
+            let exits: Vec<_> = unproved.iter().filter(|u| u.clause == at).collect();
+            if exits.is_empty() {
+                continue;
+            }
+            let mut said = Diagnostic::error(
+                codes::E6021,
+                format!("this postcondition of `{}` is not proved", f.name),
+                *span,
+            );
+            for u in exits {
+                let end = f.body.span.end;
+                let brace = Span::new(f.body.span.file, end.saturating_sub(1), end);
+                said = said.with_place(
+                    u.exit.unwrap_or(brace),
+                    "it may be false when the body ends here",
+                );
+            }
+            sink.push(said.with_note(
+                "it is proved from the conditions on the way to the exit; nothing \
+                 is checked at run time",
+            ));
+        }
+    }
 }
 
 /// Maximum number of generic function specializations assembled per program.
@@ -555,7 +640,12 @@ fn built(
         nested_result,
         bound,
     ).map_or_else(FactResult::default, |(typed, meta)| {
-        let result = facts::analyze(&typed, &meta, &|name| each.evaluated?.fact(name));
+        let result = facts::analyze_with(
+            &typed,
+            &meta,
+            &|name| each.evaluated?.fact(name),
+            &each.checked.contracts,
+        );
         facts::for_native(&typed, &meta, &result, &graph, &requires)
     });
     facts.apply_requires(&mut graph);

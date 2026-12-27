@@ -83,6 +83,7 @@ impl<'a> Checker<'a> {
         for c in &f.requires {
             self.entry_condition(c);
         }
+        self.postconditions(f);
         self.top_undos = f
             .body
             .statements
@@ -298,6 +299,12 @@ impl<'a> Checker<'a> {
                 refused.push(c.name.clone());
                 continue;
             };
+            if binding.kind == BindKind::ReturnName {
+                self.return_name_used(&c.name, c.name_span);
+                typed = false;
+                refused.push(c.name.clone());
+                continue;
+            }
             let source = binding.ty;
             if carried(&source, &self.tables()) == Carries::View {
                 self.sink.push(
@@ -724,6 +731,7 @@ impl<'a> Checker<'a> {
         }
         let mut spec = sig.spec.clone();
         spec.no_capture = true;
+        spec.ensures = false;
         Some(Ty::Fn(FnType::new(
             sig.params.clone(),
             sig.result.clone().map(Box::new),

@@ -83,6 +83,9 @@ fn rewrite(program: &mut Program, names: &Names<'_>, sink: &mut Sink) {
         for e in &mut f.requires {
             walk.expr(e);
         }
+        for clause in &mut f.ensures {
+            walk.expr(&mut clause.condition);
+        }
         walk.block(&mut f.body);
     }
     for d in &mut program.types {

@@ -611,7 +611,7 @@ impl<'a> Lower<'a> {
                 });
                 let has = self.has_value(held, base.span);
                 let move_on_success = test.filter(|_| source_place(base)).map(|ty| (held, base.span, ty));
-                self.left_unless(has, Some((temp_id, base.span)), move_on_success)?;
+                self.left_unless(has, Some((temp_id, base.span)), e.span, move_on_success)?;
                 let held_in_cont = self.read_minted(
                     temp_id,
                     "held",

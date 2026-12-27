@@ -2,13 +2,14 @@
 
 [package]
 name = "diff-rust"
-version = "0.1.22"
+version = "0.1.23"
 edition = "2024"
 license = "MIT OR Apache-2.0"
 
 [dependencies]
 fortis-check = { path = "../../crates/fortis-check" }
 fortis-graph = { path = "../../crates/fortis-graph" }
+fortis-interp = { path = "../../crates/fortis-interp" }
 fortis-tree = { path = "../../crates/fortis-tree" }
 fortis-diagnostics = { path = "../../crates/fortis-diagnostics" }
 fortis-trap = { path = "../../crates/fortis-trap" }

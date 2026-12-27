@@ -1,5 +1,40 @@
 # Changelog
 
+## 2026/12/27 — 0.1.23
+
+- feat: add postcondition contracts to free functions. The word
+  `(ensures)` in the header announces them, and `ensures condition;`
+  clauses open the body before its first statement. The result can be
+  named with `out as T`. No keywords are added: `ensures` stays an
+  ordinary name elsewhere. New codes are `E6021` (not proved), `E6022`
+  (unsupported condition), `E6023` (result name used in the body), and
+  `E6024` (wrong placement).
+- feat: prove every `ensures` clause on typed MIR at each `return`, body
+  end, and `.or_return()`, after the armed rollbacks have run
+  (`fortis-graph/src/ensures.rs`). Nothing is checked at run time. A
+  direct caller imports only proved clauses, under
+  `Entered(f) ∧ Returned(f) ⇒ Ensures(f)`: an absence caused by a failed
+  `requires` (`R1020`) teaches nothing. Across an `R1` module boundary a
+  caller sees the clauses, never the body. Later writes invalidate the
+  imported facts.
+- feat: erase postconditions completely. `verify_graph` rejects any name
+  that exists only in `ensures`, and tests confirm that `fortis graph`,
+  `fortis cost`, and LLVM output match the program without clauses.
+- fix: report `E5020` when a value bound by `match` through `MutRef<S>` or
+  `Ref<S>` is used after the matched place changes. The borrow is also
+  tracked through local reference aliases, `.then`, and
+  `.first()`/`.get()` (`fortis-check/src/moves.rs`).
+- refactor: make `Known::merge` in `fortis-graph/src/facts.rs` iterative,
+  so aliases that contain each other terminate. Share result and contract
+  parsing between functions, methods, constructors, and closures, and
+  report a late `ensures (...)` clause as `E6024`.
+- formal: extend the Lean 4 `UserContracts` model with `ensures` (R4) and
+  22 audited theorems. They cover exit proofs (`exitVC_sound`), caller
+  import, version invalidation, erasure, and witnesses for `R1020`,
+  `Present(Empty)`, and rollback. Add the `UC CALL`, `UC LEARN`, and
+  `UC FACT` queries to `formal/diff-rust` (8,613 audited cases in total).
+  `Audit.lean` passes without forbidden axioms.
+
 ## 2026/12/27 — 0.1.22
 
 - feat: add a forward must-analysis of facts on verified typed MIR in

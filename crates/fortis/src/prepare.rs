@@ -14,7 +14,7 @@ pub fn prepare(
     program: &Program,
     sink: &mut Sink,
 ) -> Option<Prepared> {
-    let checked = fortis_check::check_artifact(program, sink);
+    let mut checked = fortis_check::check_artifact(program, sink);
     if sink.has_errors() {
         return None;
     }
@@ -66,6 +66,9 @@ pub fn prepare(
             ),
         );
     }
+    crate::bodies::prove_postconditions(
+        program, &mut checked, &constants, sink,
+    );
     if sink.has_errors() {
         return None;
     }

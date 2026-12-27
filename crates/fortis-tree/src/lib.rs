@@ -420,6 +420,11 @@ pub struct Function {
     /// in declaration order; a false condition returns empty without
     /// invoking the function.
     pub requires: Vec<Expr>,
+    /// Name of the result (`out as T`), visible only in `ensures`.
+    pub result_name: Option<(String, Span)>,
+    /// Postconditions that open the body, proved at every exit and absent
+    /// from executable code.
+    pub ensures: Vec<EnsureClause>,
     /// Generic parameters (`identity<T, (E)>(...)`); empty for ordinary
     /// functions. Stored by name until instantiated at call sites.
     pub generics: Vec<GenericParam>,
@@ -438,6 +443,8 @@ impl PartialEq for Function {
             && self.name == other.name
             && self.effects == other.effects
             && self.requires == other.requires
+            && self.result_name == other.result_name
+            && self.ensures == other.ensures
             && self.generics == other.generics
             && self.name_span == other.name_span
             && self.params == other.params
@@ -447,6 +454,32 @@ impl PartialEq for Function {
 }
 
 impl Eq for Function {}
+
+impl Function {
+    /// Conditions of the contract: `requires`, then `ensures`.
+    pub fn conditions(&self) -> impl Iterator<Item = &Expr> {
+        self.requires
+            .iter()
+            .chain(self.ensures.iter().map(|c| &c.condition))
+    }
+}
+
+/// Postcondition `ensures condition;`. The `match` form holds a match whose
+/// arms are conditions.
+#[derive(Debug, Clone)]
+pub struct EnsureClause {
+    pub id: NodeId,
+    pub condition: Expr,
+    pub span: Span,
+}
+
+impl PartialEq for EnsureClause {
+    fn eq(&self, other: &Self) -> bool {
+        self.condition == other.condition && self.span == other.span
+    }
+}
+
+impl Eq for EnsureClause {}
 
 /// Anonymous function expression: `(x as int) as int { ... }`.
 ///
@@ -1478,6 +1511,8 @@ mod tests {
                 name: "main".to_string(),
                 effects: None,
                 requires: Vec::new(),
+                result_name: None,
+                ensures: Vec::new(),
                 generics: Vec::new(),
                 name_span: at,
                 params: Vec::new(),
@@ -2080,6 +2115,10 @@ fn assign_function(f: &mut Function, bump: &mut impl FnMut() -> NodeId) {
     f.id = bump();
     for req in &mut f.requires {
         assign_expr(req, bump);
+    }
+    for clause in &mut f.ensures {
+        clause.id = bump();
+        assign_expr(&mut clause.condition, bump);
     }
     assign_block(&mut f.body, bump);
 }

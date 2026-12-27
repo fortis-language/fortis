@@ -1,5 +1,10 @@
 //! Forward must-analysis of guards in typed MIR.
+//!
+//! Every fact about memory describes its current contents, so a write that can
+//! reach a place drops the facts about it. Register values are snapshots and
+//! outlive writes.
 
+use std::cell::RefCell;
 use std::cmp::Ordering;
 use std::collections::{
     BTreeMap, BTreeSet, HashMap, HashSet, VecDeque,
@@ -9,9 +14,11 @@ use fortis_diagnostics::Span;
 use fortis_trap::Reason;
 use fortis_tree::{BinOp, BindingId, NodeId, UnOp};
 
+use crate::ensures::Contracts;
 use crate::{
-    Access, BlockId, End, Graph, Instr, IntWidth, MirMeta, Op, Reg,
-    RequiresClause, Ty, reachable_blocks, verify_graph_analysis,
+    Access, BlockId, End, Graph, Instr, IntWidth, MirMeta, Op, Part,
+    Reg, RequiresClause, StoreRole, Ty, reachable_blocks,
+    verify_graph_analysis,
 };
 
 /// Whether a specific guard is proved redundant.
@@ -57,24 +64,127 @@ pub enum Constant {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
-enum Value {
+pub(crate) enum Value {
     Int(i128),
     Bool(bool),
+    /// Value of a parameter on entry.
+    Entry(BindingId),
     Reg(Reg),
+    /// Unnamed contents of the place `path`, first mentioned at `Reg`.
+    Seen(Reg, u32),
+    /// Subject of a saved case, replaced by the tested value.
+    This,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
-enum Version {
-    Entry,
-    Definition(BlockId, usize),
-    Unknown,
+pub(crate) enum Root {
+    /// Storage of a binding, or of the binding behind a reference.
+    Bound(BindingId),
+    /// Contents of an evaluated value.
+    Of(Value),
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
-struct Place(BindingId, Version);
+pub(crate) struct Place {
+    pub(crate) root: Root,
+    path: u32,
+}
+
+impl Place {
+    pub(crate) fn of(value: Value) -> Self {
+        Self { root: Root::Of(value), path: 0 }
+    }
+
+    pub(crate) fn bound(binding: BindingId) -> Self {
+        Self { root: Root::Bound(binding), path: 0 }
+    }
+
+    /// Number of the path, stable within one analysis.
+    pub(crate) fn id(self) -> u32 {
+        self.path
+    }
+
+    /// The value itself, when the place is not a location inside something.
+    pub(crate) fn value(self) -> Option<Value> {
+        match self.root {
+            Root::Of(v) if self.path == 0 => Some(v),
+            _ => None,
+        }
+    }
+}
+
+/// Step to the payload of a present optional.
+pub(crate) const PAYLOAD: &str = "~";
+/// Step to the length of a collection.
+pub(crate) const LEN: &str = ".len";
+
+/// Interned field paths. Path `0` is empty; every other path extends a parent.
+#[derive(Debug, Default)]
+pub(crate) struct Paths(RefCell<Vec<(u32, String)>>);
+
+impl Paths {
+    fn path(&self, parent: u32, step: &str) -> u32 {
+        let mut all = self.0.borrow_mut();
+        let found =
+            all.iter().position(|(p, s)| *p == parent && s == step);
+        let at = found.unwrap_or_else(|| {
+            all.push((parent, step.to_string()));
+            all.len() - 1
+        });
+        at as u32 + 1
+    }
+
+    pub(crate) fn step(&self, place: Place, step: &str) -> Place {
+        Place { path: self.path(place.path, step), ..place }
+    }
+
+    pub(crate) fn variant(&self, name: &str) -> u32 {
+        self.path(0, name)
+    }
+
+    fn last(&self, path: u32) -> Option<(u32, String)> {
+        let at = (path as usize).checked_sub(1)?;
+        Some(self.0.borrow()[at].clone())
+    }
+
+    /// Steps of `path` past its prefix `under`.
+    fn past(&self, mut path: u32, under: u32) -> Option<Vec<String>> {
+        let mut out = Vec::new();
+        while path != under {
+            let (parent, step) = self.last(path)?;
+            out.push(step);
+            path = parent;
+        }
+        out.reverse();
+        Some(out)
+    }
+
+    fn within(&self, inner: Place, outer: Place) -> bool {
+        inner.root == outer.root
+            && self.past(inner.path, outer.path).is_some()
+    }
+
+    fn moved(&self, place: Place, from: Place, to: Place) -> Place {
+        if place.root != from.root {
+            return place;
+        }
+        match self.past(place.path, from.path) {
+            Some(steps) => {
+                steps.iter().fold(to, |p, s| self.step(p, s))
+            }
+            None => place,
+        }
+    }
+
+    /// Payloads of an optional value belong to the value, not to memory.
+    fn pure(&self, path: u32) -> bool {
+        self.past(path, 0)
+            .is_some_and(|steps| steps.iter().all(|s| s == PAYLOAD))
+    }
+}
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
-enum Compare {
+pub(crate) enum Compare {
     Eq,
     Ne,
     Lt,
@@ -82,56 +192,366 @@ enum Compare {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
-enum Predicate {
+pub(crate) enum Predicate {
     Compare(Compare, Value, Value),
     WithinList(Value, Place),
     WithinMap(Value, Place),
+    /// The optional is present, or the key behind a saved slot was in its map.
     Present(Value),
     NonZero(Value),
     More(Value, Value),
     Truth(Value),
+    /// The enum at the place holds the interned variant.
+    Is(Place, u32),
 }
 
 impl Predicate {
-    fn mentions(self, target: Value) -> bool {
+    /// Rewrites the operands. `None` when a place is no longer described.
+    fn rewritten(
+        self,
+        value: &dyn Fn(Value) -> Value,
+        place: &dyn Fn(Place) -> Option<Place>,
+    ) -> Option<Self> {
+        Some(match self {
+            Self::Compare(op, a, b) => {
+                Self::Compare(op, value(a), value(b))
+            }
+            Self::WithinList(v, p) => {
+                Self::WithinList(value(v), place(p)?)
+            }
+            Self::WithinMap(v, p) => {
+                Self::WithinMap(value(v), place(p)?)
+            }
+            Self::Present(v) => Self::Present(value(v)),
+            Self::NonZero(v) => Self::NonZero(value(v)),
+            Self::More(a, b) => Self::More(value(a), value(b)),
+            Self::Truth(v) => Self::Truth(value(v)),
+            Self::Is(p, variant) => Self::Is(place(p)?, variant),
+        })
+    }
+
+    fn mentions(self, gone: &dyn Fn(Value) -> bool) -> bool {
+        let of = |p: Place| matches!(p.root, Root::Of(v) if gone(v));
         match self {
             Self::Compare(_, a, b) | Self::More(a, b) => {
-                a == target || b == target
+                gone(a) || gone(b)
             }
-            Self::WithinList(v, _)
-            | Self::WithinMap(v, _)
-            | Self::Present(v)
-            | Self::NonZero(v)
-            | Self::Truth(v) => v == target,
+            Self::WithinList(v, p) | Self::WithinMap(v, p) => {
+                gone(v) || of(p)
+            }
+            Self::Present(v) | Self::NonZero(v) | Self::Truth(v) => {
+                gone(v)
+            }
+            Self::Is(p, _) => of(p),
         }
     }
 }
 
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
-struct Evidence {
-    known: BTreeSet<(Predicate, bool)>,
-    payload: Option<Value>,
+pub(crate) type Fact = (Predicate, bool);
+
+/// A fact that follows once every premise holds.
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub(crate) struct Rule {
+    pub(crate) when: Vec<Fact>,
+    pub(crate) then: Fact,
 }
 
-type Cases = [Option<Evidence>; 2];
+/// Everything true at one point of one path.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub(crate) struct Known {
+    facts: BTreeSet<Fact>,
+    contents: BTreeMap<Place, Value>,
+    pub(crate) rules: BTreeSet<Rule>,
+}
+
+impl Known {
+    fn intersect(&mut self, other: &Self) {
+        self.facts.retain(|f| other.facts.contains(f));
+        self.contents.retain(|p, v| other.contents.get(p) == Some(v));
+        self.rules.retain(|r| other.rules.contains(r));
+    }
+
+    fn places(&mut self, to: &dyn Fn(Place) -> Option<Place>) {
+        let fact = |(p, yes): Fact| {
+            Some((p.rewritten(&|v| v, to)?, yes))
+        };
+        self.facts =
+            self.facts.iter().filter_map(|f| fact(*f)).collect();
+        self.contents = std::mem::take(&mut self.contents)
+            .into_iter()
+            .filter_map(|(p, v)| Some((to(p)?, v)))
+            .collect();
+        self.rules = std::mem::take(&mut self.rules)
+            .into_iter()
+            .filter_map(|r| {
+                Some(Rule {
+                    when: r
+                        .when
+                        .into_iter()
+                        .map(fact)
+                        .collect::<Option<_>>()?,
+                    then: fact(r.then)?,
+                })
+            })
+            .collect();
+    }
+
+    fn forget(&mut self, gone: &dyn Fn(Value) -> bool) {
+        self.facts.retain(|(p, _)| !p.mentions(gone));
+        self.contents.retain(|p, v| {
+            !gone(*v) && !matches!(p.root, Root::Of(v) if gone(v))
+        });
+        self.rules.retain(|r| {
+            !r.then.0.mentions(gone)
+                && r.when.iter().all(|(p, _)| !p.mentions(gone))
+        });
+    }
+
+    /// The part that mentions `from`, restated about `to`.
+    fn restated(&self, from: Value, to: Value) -> Self {
+        let value = |v| if v == from { to } else { v };
+        let place = |p: Place| {
+            Some(match p.root {
+                Root::Of(v) if v == from => {
+                    Place { root: Root::Of(to), ..p }
+                }
+                _ => p,
+            })
+        };
+        let gone = |v| v == from;
+        let fact = |(p, yes): Fact| {
+            let p = p
+                .rewritten(&value, &place)
+                .expect("a restated place stays described");
+            normalized(p, yes)
+        };
+        Self {
+            facts: self
+                .facts
+                .iter()
+                .filter(|(p, _)| p.mentions(&gone))
+                .map(|f| fact(*f))
+                .collect(),
+            contents: self
+                .contents
+                .iter()
+                .filter(|(p, _)| p.root == Root::Of(from))
+                .map(|(p, v)| {
+                    (Place { root: Root::Of(to), ..*p }, value(*v))
+                })
+                .collect(),
+            rules: self
+                .rules
+                .iter()
+                .filter(|r| {
+                    r.then.0.mentions(&gone)
+                        || r.when.iter().any(|(p, _)| p.mentions(&gone))
+                })
+                .map(|r| Rule {
+                    when: r.when.iter().map(|f| fact(*f)).collect(),
+                    then: fact(r.then),
+                })
+                .collect(),
+        }
+    }
+
+    /// Two names of one place contents carry the same facts. Every renaming is
+    /// restated once, so aliases that contain each other end the walk.
+    fn merge(&mut self, other: Self) {
+        let mut work = self.absorb(other);
+        let mut seen = BTreeSet::new();
+        while let Some((from, to)) = work.pop() {
+            if !matches!(from, Value::Int(_) | Value::Bool(_))
+                && seen.insert((from, to))
+            {
+                let copy = self.restated(from, to);
+                work.extend(self.absorb(copy));
+            }
+        }
+    }
+
+    /// Adds everything known in `other` and returns the renamings that make its
+    /// contents agree with the ones kept here.
+    fn absorb(&mut self, other: Self) -> Vec<(Value, Value)> {
+        let mut same = Vec::new();
+        for (place, v) in other.contents {
+            let old = *self.contents.entry(place).or_insert(v);
+            if old != v {
+                same.extend([(v, old), (old, v)]);
+            }
+        }
+        for (p, yes) in other.facts {
+            self.record(p, yes);
+        }
+        self.rules.extend(other.rules);
+        for (a, b) in &same {
+            self.record(Predicate::Compare(Compare::Eq, *a, *b), true);
+        }
+        same
+    }
+
+    pub(crate) fn record(&mut self, test: Predicate, holds: bool) {
+        let (test, holds) = normalized(test, holds);
+        self.facts.insert((test, holds));
+        if let Predicate::Compare(op, a, b) = test {
+            let nonzero = match (op, a, b) {
+                (Compare::Ne, Value::Int(0), v)
+                | (Compare::Ne, v, Value::Int(0)) => Some(v),
+                (Compare::Eq, Value::Int(n), v)
+                | (Compare::Eq, v, Value::Int(n))
+                    if n != 0 =>
+                {
+                    Some(v)
+                }
+                (Compare::Le, Value::Int(n), v) if n > 0 => Some(v),
+                (Compare::Le, v, Value::Int(n)) if n < 0 => Some(v),
+                _ => None,
+            };
+            if let Some(v) = nonzero {
+                self.facts.insert((Predicate::NonZero(v), true));
+            }
+        }
+    }
+
+    /// Fires every rule whose premises are proved.
+    pub(crate) fn saturate(&mut self) {
+        while let Some(rule) = self
+            .rules
+            .iter()
+            .find(|r| r.when.iter().all(|(p, yes)| self.proves(*p, *yes)))
+            .cloned()
+        {
+            self.rules.remove(&rule);
+            self.record(rule.then.0, rule.then.1);
+        }
+    }
+
+    fn nonzero(&self, v: Value) -> bool {
+        self.proves(Predicate::NonZero(v), true)
+            || self.proves(
+                Predicate::Compare(Compare::Ne, v, Value::Int(0)),
+                true,
+            )
+    }
+
+    /// Follows known comparisons from the lower value to the upper one.
+    fn below(&self, lower: Value, upper: Value, strict: bool) -> bool {
+        let mut seen = BTreeSet::from([(lower, false)]);
+        let mut work = vec![(lower, false)];
+        while let Some((at, less)) = work.pop() {
+            if at == upper && (less || !strict) {
+                return true;
+            }
+            let mut go = |to: Value, more: bool| {
+                if seen.insert((to, less || more)) {
+                    work.push((to, less || more));
+                }
+            };
+            let mut constant = |to: Value| {
+                if let (Value::Int(n), Value::Int(m)) = (at, to)
+                    && n <= m
+                {
+                    go(to, n < m);
+                }
+            };
+            constant(upper);
+            for (p, _) in &self.facts {
+                if let Predicate::Compare(_, a, b) = p {
+                    constant(*a);
+                    constant(*b);
+                }
+            }
+            for (p, _) in &self.facts {
+                let Predicate::Compare(op, a, b) = *p else {
+                    continue;
+                };
+                match op {
+                    Compare::Lt if a == at => go(b, true),
+                    Compare::Le if a == at => go(b, false),
+                    Compare::Eq if a == at => go(b, false),
+                    Compare::Eq if b == at => go(a, false),
+                    _ => {}
+                }
+            }
+        }
+        false
+    }
+
+    pub(crate) fn proves(&self, test: Predicate, holds: bool) -> bool {
+        let (test, holds) = normalized(test, holds);
+        if self.facts.contains(&(test, holds)) {
+            return true;
+        }
+        match test {
+            Predicate::Compare(op, a, b) => {
+                if let Some(ordering) = order(a, b) {
+                    return cmp(op, ordering) == holds;
+                }
+                let strictly = |a, b| {
+                    let ne = normalized(
+                        Predicate::Compare(Compare::Ne, a, b),
+                        true,
+                    );
+                    self.below(a, b, true)
+                        || (self.facts.contains(&ne)
+                            && self.below(a, b, false))
+                };
+                match op {
+                    Compare::Eq => {
+                        self.below(a, b, false)
+                            && self.below(b, a, false)
+                    }
+                    Compare::Ne => {
+                        self.below(a, b, true) || self.below(b, a, true)
+                    }
+                    Compare::Lt => strictly(a, b),
+                    // A strict bound by the neighbour says the same.
+                    Compare::Le => {
+                        self.below(a, b, false)
+                            || match (a, b) {
+                                (Value::Int(n), _) if n > i128::MIN => {
+                                    strictly(Value::Int(n - 1), b)
+                                }
+                                (_, Value::Int(n)) if n < i128::MAX => {
+                                    strictly(a, Value::Int(n + 1))
+                                }
+                                _ => false,
+                            }
+                    }
+                }
+            }
+            Predicate::NonZero(Value::Int(n)) => (n != 0) == holds,
+            Predicate::Truth(Value::Bool(b)) => b == holds,
+            Predicate::Is(place, variant) if !holds => {
+                self.facts.iter().any(|f| {
+                    matches!(f, (Predicate::Is(p, v), true)
+                        if *p == place && *v != variant)
+                })
+            }
+            _ => false,
+        }
+    }
+}
+
+type Cases = [Option<Known>; 2];
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
-struct State {
+pub(crate) struct State {
     values: BTreeMap<Reg, Value>,
     bindings: BTreeMap<BindingId, Value>,
-    versions: BTreeMap<BindingId, Version>,
-    collections: BTreeMap<Reg, Place>,
+    /// Where the aggregate in a register or a synthetic binding lives.
+    places: BTreeMap<Reg, Place>,
     parked: BTreeMap<BindingId, Place>,
-    lengths: BTreeMap<Value, Place>,
+    /// Bindings behind reference bindings.
+    views: BTreeMap<BindingId, BindingId>,
+    /// Fresh aggregates that no place holds yet.
+    owned: BTreeSet<Reg>,
     min_len: BTreeMap<Place, i128>,
-    literals: BTreeMap<Reg, i128>,
-    ranges: BTreeMap<Value, Place>,
-    tests: BTreeMap<Value, (Predicate, bool)>,
-    known: BTreeSet<(Predicate, bool)>,
+    ranges: BTreeMap<Value, (Value, Value)>,
+    tests: BTreeMap<Value, Fact>,
+    pub(crate) known: Known,
     joined: BTreeMap<BindingId, Cases>,
     cases: BTreeMap<Value, Cases>,
-    payloads: BTreeMap<Value, Value>,
-    inside: BTreeMap<Reg, Value>,
 }
 
 impl State {
@@ -139,13 +559,16 @@ impl State {
         self.values.get(&reg).copied().unwrap_or(Value::Reg(reg))
     }
 
-    fn current(&self, binding: BindingId) -> Place {
-        Place(
-            binding,
-            self.versions
-                .get(&binding)
-                .copied()
-                .unwrap_or(Version::Entry),
+    pub(crate) fn place(&self, reg: Reg) -> Place {
+        self.places
+            .get(&reg)
+            .copied()
+            .unwrap_or_else(|| Place::of(self.value(reg)))
+    }
+
+    fn storage(&self, binding: BindingId) -> Place {
+        Place::bound(
+            self.views.get(&binding).copied().unwrap_or(binding),
         )
     }
 
@@ -171,10 +594,17 @@ impl State {
             else {
                 continue;
             };
-            if !graph.is_minted(b)
-                || !(other.bindings.contains_key(&b)
-                    || other.joined.contains_key(&b))
-            {
+            let (mine, theirs) =
+                (self.bindings.get(&b), other.bindings.get(&b));
+            let (saved, others) =
+                (self.joined.get(&b), other.joined.get(&b));
+            if theirs.is_none() && others.is_none() {
+                continue;
+            }
+            if !graph.is_minted(b) && mine == theirs && saved == others {
+                if let Some(cases) = saved {
+                    joined.insert(b, cases.clone());
+                }
                 continue;
             }
             let present = matches!(ty, Ty::Optional(_));
@@ -189,10 +619,7 @@ impl State {
                 };
                 match (case(self), case(other)) {
                     (Some(mut a), Some(b)) => {
-                        a.known.retain(|p| b.known.contains(p));
-                        if a.payload != b.payload {
-                            a.payload = None;
-                        }
+                        a.intersect(&b);
                         Some(a)
                     }
                     (a, b) => a.or(b),
@@ -203,16 +630,14 @@ impl State {
         self.joined = joined;
         intersect(&mut self.values, &other.values);
         intersect(&mut self.bindings, &other.bindings);
-        intersect(&mut self.collections, &other.collections);
+        intersect(&mut self.places, &other.places);
         intersect(&mut self.parked, &other.parked);
-        intersect(&mut self.lengths, &other.lengths);
-        intersect(&mut self.literals, &other.literals);
+        intersect(&mut self.views, &other.views);
+        self.owned.retain(|r| other.owned.contains(r));
         intersect(&mut self.ranges, &other.ranges);
         intersect(&mut self.tests, &other.tests);
         intersect(&mut self.cases, &other.cases);
-        intersect(&mut self.payloads, &other.payloads);
-        intersect(&mut self.inside, &other.inside);
-        self.known.retain(|p| other.known.contains(p));
+        self.known.intersect(&other.known);
         self.min_len.retain(|k, v| {
             let Some(&src) = other.min_len.get(k) else {
                 return false;
@@ -220,162 +645,89 @@ impl State {
             *v = (*v).min(src);
             true
         });
-        for (&k, &v) in &other.versions {
-            if v != Version::Entry {
-                self.versions.entry(k).or_insert(Version::Unknown);
-            }
-        }
-        for (k, v) in &mut self.versions {
-            if *v
-                != other
-                    .versions
-                    .get(k)
-                    .copied()
-                    .unwrap_or(Version::Entry)
-            {
-                *v = Version::Unknown;
-            }
-        }
     }
 
     // An SSA instruction in a loop defines a new dynamic value each time it runs.
     fn redefine(&mut self, reg: Reg) {
-        let value = Value::Reg(reg);
-        self.values.remove(&reg);
-        self.values.retain(|_, v| *v != value);
-        self.bindings.retain(|_, v| *v != value);
-        self.collections.remove(&reg);
-        self.literals.remove(&reg);
-        self.lengths.remove(&value);
-        self.ranges.remove(&value);
-        self.tests
-            .retain(|v, (p, _)| *v != value && !p.mentions(value));
-        self.known.retain(|(p, _)| !p.mentions(value));
-        self.payloads.retain(|a, b| *a != value && *b != value);
-        self.inside.retain(|r, v| *r != reg && *v != value);
-        self.cases.remove(&value);
-        for cases in
-            self.joined.values_mut().chain(self.cases.values_mut())
-        {
-            for evidence in cases.iter_mut().flatten() {
-                evidence.known.retain(|(p, _)| !p.mentions(value));
-                if evidence.payload == Some(value) {
-                    evidence.payload = None;
-                }
-            }
-        }
-    }
-
-    fn invalidate(&mut self, graph: &Graph, version: Version) {
-        // ponytail: without a proven alias partition, a write can touch any
-        // collection or reference root. SSA scalar snapshots remain valid.
-        self.bindings.retain(|b, _| graph.is_minted(*b));
-        self.collections.clear();
-        self.parked.clear();
-        self.lengths.clear();
-        self.min_len.clear();
-        self.literals.clear();
-        self.ranges.clear();
-        self.joined.clear();
-        self.cases.clear();
-        self.payloads.clear();
-        self.inside.clear();
-        let dependent = |p| {
-            matches!(
-                p,
-                Predicate::WithinList(..)
-                    | Predicate::WithinMap(..)
-                    | Predicate::Present(_)
-                    | Predicate::More(..)
-            )
+        let gone = |v: Value| match v {
+            Value::Reg(r) | Value::Seen(r, _) => r == reg,
+            _ => false,
         };
-        self.known.retain(|(p, _)| !dependent(*p));
-        self.tests.retain(|_, (p, _)| !dependent(*p));
-        for &b in graph.binding_types.keys() {
-            self.versions.insert(b, version);
+        let inside = |p: &Place| matches!(p.root, Root::Of(v) if gone(v));
+        self.values.retain(|r, v| *r != reg && !gone(*v));
+        self.bindings.retain(|_, v| !gone(*v));
+        self.places.retain(|r, p| *r != reg && !inside(p));
+        self.parked.retain(|_, p| !inside(p));
+        self.owned.remove(&reg);
+        self.min_len.retain(|p, _| !inside(p));
+        self.ranges
+            .retain(|r, (a, b)| !gone(*r) && !gone(*a) && !gone(*b));
+        self.tests
+            .retain(|v, (p, _)| !gone(*v) && !p.mentions(&gone));
+        self.known.forget(&gone);
+        self.cases.retain(|v, _| !gone(*v));
+        for known in self
+            .joined
+            .values_mut()
+            .chain(self.cases.values_mut())
+            .flat_map(|c| c.iter_mut().flatten())
+        {
+            known.forget(&gone);
         }
     }
 
-    fn record(&mut self, test: Predicate, holds: bool) {
-        let (test, holds) = normalized(test, holds);
-        self.known.insert((test, holds));
-        if let Predicate::Compare(op, a, b) = test {
-            let nonzero = match (op, a, b) {
-                (Compare::Ne, Value::Int(0), v)
-                | (Compare::Ne, v, Value::Int(0)) => Some(v),
-                (Compare::Eq, Value::Int(n), v)
-                | (Compare::Eq, v, Value::Int(n))
-                    if n != 0 =>
-                {
-                    Some(v)
-                }
-                (Compare::Lt, Value::Int(n), v) if n >= 0 => Some(v),
-                (Compare::Lt, v, Value::Int(n)) if n <= 0 => Some(v),
-                (Compare::Le, Value::Int(n), v) if n > 0 => Some(v),
-                (Compare::Le, v, Value::Int(n)) if n < 0 => Some(v),
-                _ => None,
-            };
-            if let Some(v) = nonzero {
-                self.known.insert((Predicate::NonZero(v), true));
-            }
+    /// Rewrites every described place. `None` drops what is known about it.
+    fn rewrite(&mut self, to: &dyn Fn(Place) -> Option<Place>) {
+        self.known.places(to);
+        for known in self
+            .joined
+            .values_mut()
+            .chain(self.cases.values_mut())
+            .flat_map(|c| c.iter_mut().flatten())
+        {
+            known.places(to);
         }
+        self.min_len = std::mem::take(&mut self.min_len)
+            .into_iter()
+            .filter_map(|(p, n)| Some((to(p)?, n)))
+            .collect();
+        self.tests = std::mem::take(&mut self.tests)
+            .into_iter()
+            .filter_map(|(v, (p, yes))| {
+                Some((v, (p.rewritten(&|v| v, to)?, yes)))
+            })
+            .collect();
     }
 
-    fn nonzero(&self, v: Value) -> bool {
-        matches!(v, Value::Int(n) if n != 0)
-            || self.proves(Predicate::NonZero(v), true)
-    }
-
-    fn proves(&self, test: Predicate, holds: bool) -> bool {
-        let (test, holds) = normalized(test, holds);
-        if let Predicate::Compare(op, a, b) = test {
-            if let Some(ordering) = order(a, b) {
-                return cmp(op, ordering) == holds;
-            }
-            if holds {
-                return self.known.contains(&(test, true))
-                    || match op {
-                        Compare::Ne => {
-                            self.proves(
-                                Predicate::Compare(Compare::Lt, a, b),
-                                true,
-                            ) || self.proves(
-                                Predicate::Compare(Compare::Lt, b, a),
-                                true,
-                            )
-                        }
-                        Compare::Le => {
-                            self.proves(
-                                Predicate::Compare(Compare::Lt, a, b),
-                                true,
-                            ) || self.proves(
-                                Predicate::Compare(Compare::Eq, a, b),
-                                true,
-                            )
-                        }
-                        _ => false,
-                    };
-            }
+    /// Moves a described aggregate to another place.
+    fn relocate(&mut self, paths: &Paths, from: Place, to: Place) {
+        let moved = |p: Place| paths.moved(p, from, to);
+        self.rewrite(&|p| Some(moved(p)));
+        for p in self.places.values_mut().chain(self.parked.values_mut())
+        {
+            *p = moved(*p);
         }
-        self.known.contains(&(test, holds))
     }
 
     fn truth(&self, value: Value) -> Option<bool> {
         if let Value::Bool(b) = value {
             return Some(b);
         }
-        let (test, positive) = self
-            .tests
-            .get(&value)
-            .copied()
-            .unwrap_or((Predicate::Truth(value), true));
-        if self.proves(test, positive) {
+        let (test, positive) = self.test(value);
+        if self.known.proves(test, positive) {
             Some(true)
-        } else if self.proves(test, !positive) {
+        } else if self.known.proves(test, !positive) {
             Some(false)
         } else {
             None
         }
+    }
+
+    pub(crate) fn test(&self, value: Value) -> Fact {
+        self.tests
+            .get(&value)
+            .copied()
+            .unwrap_or((Predicate::Truth(value), true))
     }
 
     fn evidence(
@@ -384,139 +736,144 @@ impl State {
         saved: Option<&Cases>,
         present: bool,
         yes: bool,
-    ) -> Option<Evidence> {
-        let test = value.map(|v| {
-            if present {
+    ) -> Option<Known> {
+        let mut known = self.known.clone();
+        if let Some(v) = value {
+            let (test, positive) = if present {
                 (Predicate::Present(v), true)
             } else {
-                self.tests
-                    .get(&v)
-                    .copied()
-                    .unwrap_or((Predicate::Truth(v), true))
+                self.test(v)
+            };
+            if known.proves(test, yes != positive)
+                || (!present && self.truth(v) == Some(!yes))
+            {
+                return None;
             }
-        });
-        if value
-            .is_some_and(|v| !present && self.truth(v) == Some(!yes))
-            || test.is_some_and(|(p, positive)| {
-                self.proves(p, yes != positive)
-            })
-        {
-            return None;
+            if !self.assume_in(&mut known, (test, yes == positive), v, yes)
+            {
+                return None;
+            }
+            if !matches!(v, Value::Bool(_)) {
+                let this = known.restated(v, Value::This);
+                known.merge(this);
+            }
         }
-        let saved =
-            saved.or_else(|| value.and_then(|v| self.cases.get(&v)));
-        let mut evidence = saved.map_or_else(
-            || Some(Evidence::default()),
-            |cases| cases[usize::from(yes)].clone(),
-        )?;
-        evidence.known.extend(self.known.iter().copied());
-        if let Some((p, positive)) = test {
-            evidence.known.insert(normalized(p, yes == positive));
+        if let Some(cases) = saved {
+            known.merge(cases[usize::from(yes)].clone()?);
         }
-        if present && yes && evidence.payload.is_none() {
-            evidence.payload =
-                value.and_then(|v| self.payloads.get(&v).copied());
-        }
-        Some(evidence)
+        Some(known)
     }
 
-    fn assume(&mut self, value: Value, holds: bool) {
-        self.record(Predicate::Truth(value), holds);
-        let (test, yes) = self
-            .tests
-            .get(&value)
-            .copied()
-            .unwrap_or((Predicate::Truth(value), true));
-        self.record(test, holds == yes);
-        let (subject, active) = match test {
-            Predicate::Present(v) => (v, holds == yes),
-            _ => (value, holds),
-        };
-        let case = self
-            .cases
-            .get(&subject)
-            .and_then(|cases| cases[usize::from(active)].clone());
-        let mut payload = self.payloads.get(&subject).copied();
-        if let Some(case) = case {
-            for (p, yes) in case.known {
-                self.record(p, yes);
-            }
-            payload = case.payload.or(payload);
-        }
-        if matches!(test, Predicate::Present(_))
-            && active
-            && let Some(payload) = payload
-            && self.nonzero(payload)
+    /// Adds a test answer and what the saved cases of its subject say.
+    /// `false` when no path can give this answer.
+    fn assume_in(
+        &self,
+        known: &mut Known,
+        (test, holds): Fact,
+        value: Value,
+        yes: bool,
+    ) -> bool {
+        known.record(test, holds);
+        let mut subjects = vec![(value, yes)];
+        if let Predicate::Present(v) = test
+            && v != value
         {
-            let extracts: Vec<_> = self
-                .inside
-                .iter()
-                .filter_map(|(&r, &v)| {
-                    (v == subject).then_some(Value::Reg(r))
-                })
-                .collect();
-            for result in extracts {
-                self.record(Predicate::NonZero(result), true);
-            }
+            subjects.push((v, holds));
         }
+        for (subject, active) in subjects {
+            let Some(cases) = self.cases.get(&subject) else {
+                continue;
+            };
+            let Some(mut case) = cases[usize::from(active)].clone()
+            else {
+                return false;
+            };
+            let told = case.restated(Value::This, subject);
+            case.forget(&|v| v == Value::This);
+            known.merge(case);
+            known.merge(told);
+        }
+        known.saturate();
+        true
     }
 
-    fn within_list(&self, index: Value, list: Place) -> bool {
-        self.proves(Predicate::WithinList(index, list), true)
-            || match index {
-                Value::Int(i) => {
-                    i >= 0
-                        && self
-                            .min_len
-                            .get(&list)
-                            .is_some_and(|n| i < *n)
-                }
-                _ => {
-                    self.proves(
-                        Predicate::Compare(
-                            Compare::Le,
-                            Value::Int(0),
-                            index,
-                        ),
-                        true,
-                    ) && self.lengths.iter().any(|(&len, &owner)| {
-                        owner == list
-                            && self.proves(
-                                Predicate::Compare(
-                                    Compare::Lt,
-                                    index,
-                                    len,
-                                ),
-                                true,
-                            )
-                    })
-                }
+    pub(crate) fn assume(&mut self, value: Value, holds: bool) {
+        let (test, positive) = self.test(value);
+        let mut known = std::mem::take(&mut self.known);
+        known.record(Predicate::Truth(value), holds);
+        self.assume_in(&mut known, (test, holds == positive), value, holds);
+        self.known = known;
+    }
+
+    fn within_list(
+        &self,
+        paths: &Paths,
+        index: Value,
+        list: Place,
+    ) -> bool {
+        let zero = Value::Int(0);
+        self.known.proves(Predicate::WithinList(index, list), true)
+            || matches!(index, Value::Int(i) if i >= 0
+                && self.min_len.get(&list).is_some_and(|n| i < *n))
+            || (self
+                .known
+                .proves(Predicate::Compare(Compare::Le, zero, index), true)
+                && self
+                    .known
+                    .contents
+                    .get(&paths.step(list, LEN))
+                    .is_some_and(|len| {
+                        self.known.proves(
+                            Predicate::Compare(Compare::Lt, index, *len),
+                            true,
+                        )
+                    }))
+    }
+
+    pub(crate) fn suppose(&mut self, rules: Vec<Rule>) {
+        self.known.rules.extend(rules);
+        self.known.saturate();
+    }
+
+    /// Decides a fact, using list lengths for membership.
+    pub(crate) fn holds(
+        &self,
+        paths: &Paths,
+        (test, yes): Fact,
+    ) -> bool {
+        match test {
+            Predicate::WithinList(index, list) if yes => {
+                self.within_list(paths, index, list)
             }
+            _ => self.known.proves(test, yes),
+        }
     }
 }
 
-fn normalized(test: Predicate, holds: bool) -> (Predicate, bool) {
+pub(crate) fn normalized(test: Predicate, holds: bool) -> Fact {
     use Compare::*;
-    match test {
-        Predicate::Compare(op, a, b) => {
-            let (op, a, b) = match (op, holds) {
-                (Eq, true) | (Ne, false) => (Eq, a.min(b), a.max(b)),
-                (Ne, true) | (Eq, false) => (Ne, a.min(b), a.max(b)),
-                (Lt, true) | (Le, false) => (
-                    Lt,
-                    if holds { a } else { b },
-                    if holds { b } else { a },
-                ),
-                (Le, true) | (Lt, false) => (
-                    Le,
-                    if holds { a } else { b },
-                    if holds { b } else { a },
-                ),
-            };
-            (Predicate::Compare(op, a, b), true)
+    let Predicate::Compare(op, a, b) = test else {
+        return (test, holds);
+    };
+    let (op, a, b) = match (op, holds) {
+        (Eq, true) | (Ne, false) => (Eq, a.min(b), a.max(b)),
+        (Ne, true) | (Eq, false) => (Ne, a.min(b), a.max(b)),
+        (Lt, true) => (Lt, a, b),
+        (Le, false) => (Lt, b, a),
+        (Le, true) => (Le, a, b),
+        (Lt, false) => (Le, b, a),
+    };
+    // Integers have no value between neighbours.
+    let (op, a, b) = match (op, a, b) {
+        (Lt, Value::Int(n), v) if n < i128::MAX => {
+            (Le, Value::Int(n + 1), v)
         }
-        _ => (test, holds),
-    }
+        (Lt, v, Value::Int(n)) if n > i128::MIN => {
+            (Le, v, Value::Int(n - 1))
+        }
+        _ => (op, a, b),
+    };
+    (Predicate::Compare(op, a, b), true)
 }
 
 fn order(a: Value, b: Value) -> Option<Ordering> {
@@ -537,7 +894,11 @@ fn cmp(op: Compare, ordering: Ordering) -> bool {
     }
 }
 
-fn comparison(op: BinOp, a: Value, b: Value) -> Option<Predicate> {
+pub(crate) fn comparison(
+    op: BinOp,
+    a: Value,
+    b: Value,
+) -> Option<Predicate> {
     use BinOp::*;
     let (op, a, b) = match op {
         Eq => (Compare::Eq, a, b),
@@ -584,15 +945,148 @@ fn scalar(ty: Option<&Ty>) -> bool {
     )
 }
 
-struct Analysis<'a> {
-    graph: &'a Graph,
-    meta: &'a MirMeta,
-    constant: &'a dyn Fn(&str) -> Option<Constant>,
+/// Tracked as a value; every other type is tracked by its place.
+pub fn valued(ty: Option<&Ty>) -> bool {
+    scalar(ty) || matches!(ty, Some(Ty::Optional(_)))
 }
 
-impl Analysis<'_> {
+/// A value that no write through an alias can change in part.
+fn fixed(ty: Option<&Ty>) -> bool {
+    match ty {
+        Some(Ty::Optional(inner)) => fixed(Some(inner)),
+        _ => scalar(ty),
+    }
+}
+
+fn viewed(ty: Option<&Ty>) -> bool {
+    matches!(ty, Some(Ty::Ref(_) | Ty::MutRef(_)))
+}
+
+pub(crate) struct Analysis<'a> {
+    pub(crate) graph: &'a Graph,
+    meta: &'a MirMeta,
+    pub(crate) constant: &'a dyn Fn(&str) -> Option<Constant>,
+    contracts: &'a Contracts,
+    pub(crate) paths: Paths,
+    /// Bindings that a pointer can reach.
+    addressed: BTreeSet<BindingId>,
+}
+
+impl<'a> Analysis<'a> {
+    pub(crate) fn new(
+        graph: &'a Graph,
+        meta: &'a MirMeta,
+        constant: &'a dyn Fn(&str) -> Option<Constant>,
+        contracts: &'a Contracts,
+    ) -> Self {
+        let mut roots = BTreeMap::new();
+        let mut addressed = BTreeSet::new();
+        for instr in graph.blocks.iter().flat_map(|b| &b.instrs) {
+            let Instr::Set { dest, op, .. } = instr else { continue };
+            match op {
+                Op::Load { binding, .. } => {
+                    roots.insert(*dest, *binding);
+                }
+                Op::Unary { op: UnOp::Addr | UnOp::AddrMut, value } => {
+                    addressed.extend(roots.get(value));
+                }
+                _ => {}
+            }
+        }
+        Self {
+            graph,
+            meta,
+            constant,
+            contracts,
+            paths: Paths::default(),
+            addressed,
+        }
+    }
+
+    pub(crate) fn entry(&self) -> State {
+        let mut s = State::default();
+        for (b, _, ty) in &self.graph.params {
+            if valued(Some(ty))
+                && self.graph.binding_types.get(b).is_none_or(|t| t == ty)
+            {
+                s.bindings.insert(*b, Value::Entry(*b));
+            }
+        }
+        s
+    }
+
     fn ty(&self, r: Reg) -> Option<&Ty> {
         self.graph.reg_types.get(r.0 as usize)?.as_ref()
+    }
+
+    /// Value at `place`, named `fresh` when nothing described it before.
+    pub(crate) fn read(
+        &self,
+        s: &mut State,
+        place: Place,
+        fresh: Value,
+    ) -> Value {
+        if let Some(v) = place
+            .value()
+            .or_else(|| s.known.contents.get(&place).copied())
+        {
+            return v;
+        }
+        s.known.contents.insert(place, fresh);
+        if let Some((list, step)) = self.paths.last(place.path)
+            && step == LEN
+        {
+            let list = Place { path: list, ..place };
+            let least = s.min_len.get(&list).copied().unwrap_or(0);
+            s.known.record(
+                Predicate::Compare(Compare::Le, Value::Int(least), fresh),
+                true,
+            );
+        }
+        fresh
+    }
+
+    /// Describes a new part of an aggregate by the value written into it.
+    fn put(&self, s: &mut State, place: Place, value: Reg) {
+        if valued(self.ty(value)) {
+            let v = s.value(value);
+            let v = match self.ty(value) {
+                Some(Ty::Bool) => s.truth(v).map_or(v, Value::Bool),
+                _ => v,
+            };
+            s.known.contents.insert(place, v);
+        } else if s.owned.remove(&value) {
+            s.relocate(&self.paths, s.place(value), place);
+        }
+    }
+
+    fn write(&self, s: &mut State) {
+        self.invalidate(s, &|_| false);
+        s.places.clear();
+        s.parked.clear();
+    }
+
+    /// Drops facts about memory, except for places that `keep` proves apart.
+    fn invalidate(&self, s: &mut State, keep: &dyn Fn(Place) -> bool) {
+        // ponytail: without a proven alias partition, a write can touch any
+        // collection or reference root.
+        let owned = std::mem::take(&mut s.owned);
+        s.rewrite(&|p| {
+            let apart = match p.root {
+                Root::Of(Value::Reg(r)) if owned.contains(&r) => true,
+                Root::Of(_) => self.paths.pure(p.path),
+                Root::Bound(_) => false,
+            };
+            (apart || keep(p)).then_some(p)
+        });
+        s.owned = owned;
+        let kept = |b: &BindingId| {
+            self.graph.is_minted(*b)
+                || (!self.addressed.contains(b)
+                    && fixed(self.graph.binding_types.get(b)))
+        };
+        s.bindings.retain(|b, _| kept(b));
+        s.joined.retain(|b, _| kept(b));
     }
 
     fn int_width(&self, a: Reg, b: Reg) -> Option<IntWidth> {
@@ -637,19 +1131,18 @@ impl Analysis<'_> {
                 right,
             } => {
                 self.int_width(left, right).is_some()
-                    && s.nonzero(s.value(right))
+                    && s.known.nonzero(s.value(right))
             }
             Op::Index { base, at } => {
-                let Some(&owner) = s.collections.get(&base) else {
-                    return false;
-                };
+                let owner = s.place(base);
                 match self.ty(base).map(Ty::behind) {
                     Some(Ty::List(_))
                         if matches!(self.ty(at), Some(Ty::Int(_))) =>
                     {
-                        s.within_list(s.value(at), owner)
+                        s.within_list(&self.paths, s.value(at), owner)
                     }
                     Some(Ty::Map(..)) if scalar(self.ty(at)) => s
+                        .known
                         .proves(
                             Predicate::WithinMap(s.value(at), owner),
                             true,
@@ -681,7 +1174,7 @@ impl Analysis<'_> {
                 matches!(self.ty(v), Some(Ty::Optional(_)))
             }
             Op::Inside(v) => {
-                s.proves(Predicate::Present(s.value(v)), true)
+                s.known.proves(Predicate::Present(s.value(v)), true)
             }
             Op::Unary {
                 op: UnOp::Not,
@@ -709,7 +1202,7 @@ impl Analysis<'_> {
                     || (self.safe(op, s)
                         && (bin == BinOp::Rem
                             || !w.signed
-                            || s.proves(
+                            || s.known.proves(
                                 Predicate::Compare(
                                     Compare::Ne,
                                     a,
@@ -717,7 +1210,7 @@ impl Analysis<'_> {
                                 ),
                                 true,
                             )
-                            || s.proves(
+                            || s.known.proves(
                                 Predicate::Compare(
                                     Compare::Ne,
                                     b,
@@ -747,35 +1240,45 @@ impl Analysis<'_> {
         }
     }
 
-    fn use_place(
-        &self,
-        s: &mut State,
-        u: &crate::PlaceUse,
-        version: Version,
-    ) {
+    fn use_place(&self, s: &mut State, u: &crate::PlaceUse) {
         // Scalar copies are independent of their source. A moved aggregate or a
         // consumed projection may change any alias of its root.
+        let ty = self.ty(u.value);
         let moves = match u.access {
             Access::Give
             | Access::Capture
             | Access::Letter
             | Access::ReturnCell => {
-                self.ty(u.value).is_some_and(crate::lower::can_move)
+                ty.is_some_and(crate::lower::can_move)
             }
             Access::Take => {
                 u.test.as_ref().is_none_or(crate::lower::can_move)
             }
             _ => false,
         };
-        if moves {
-            s.invalidate(self.graph, version);
+        if !moves {
+            return;
         }
+        let from = s.place(u.value);
+        // Nothing else can reach a temporary, so its move changes no place.
+        if matches!(from.root, Root::Of(Value::Reg(r)) if s.owned.contains(&r))
+        {
+            return;
+        }
+        if !valued(ty) && matches!(from.root, Root::Bound(_)) {
+            let to = Place::of(Value::Reg(u.value));
+            s.relocate(&self.paths, from, to);
+            s.places.insert(u.value, to);
+            s.owned.insert(u.value);
+        }
+        self.invalidate(s, &|_| false);
+        s.parked.clear();
     }
 
     fn uses(&self, s: &mut State, at: (BlockId, usize)) {
         if let Some(uses) = self.meta.place_uses.get(&(at.0.0, at.1)) {
             for u in uses {
-                self.use_place(s, u, Version::Definition(at.0, at.1));
+                self.use_place(s, u);
             }
         }
     }
@@ -786,82 +1289,88 @@ impl Analysis<'_> {
         instr: &Instr,
         at: (BlockId, usize),
     ) {
-        let version = Version::Definition(at.0, at.1);
         match *instr {
             Instr::Set { dest, ref op, .. } => {
                 s.redefine(dest);
-                self.define(s, dest, op, version);
+                self.define(s, dest, op);
             }
             Instr::Store { binding, value, .. } => {
-                let ty = self.ty(value);
-                let bty = self.graph.binding_types.get(&binding);
-                let atom = s.value(value);
-                let stored = s.truth(atom).map_or(atom, Value::Bool);
-                let literal_len = s.literals.get(&value).copied();
-                let option = if matches!(ty, Some(Ty::Optional(_)))
-                    && bty == ty
-                {
-                    let test = Predicate::Present(atom);
-                    if s.proves(test, true) {
-                        Some((true, s.payloads.get(&atom).copied()))
-                    } else if s.proves(test, false) {
-                        Some((false, None))
-                    } else {
-                        None
-                    }
-                } else {
-                    None
-                };
-                if self.graph.is_minted(binding) {
-                    s.parked.remove(&binding);
-                    if let Some(&owner) = s.collections.get(&value) {
-                        s.parked.insert(binding, owner);
-                    }
-                } else if !scalar(bty) || !scalar(ty) {
-                    s.invalidate(self.graph, version);
-                }
-                s.versions.insert(binding, version);
-                if matches!(bty, Some(Ty::List(_)))
-                    && let Some(len) = literal_len
-                {
-                    s.min_len.insert(s.current(binding), len);
-                }
-                s.bindings.remove(&binding);
-                s.joined.remove(&binding);
-                // Re-read an iteration counter under one symbolic name each time
-                // the header executes, including the first trip with counter zero.
-                if !self.meta.for_counters.contains(&binding)
-                    && bty == ty
-                    && (scalar(ty)
-                        || matches!(ty, Some(Ty::Optional(_))))
-                {
-                    s.bindings.insert(binding, stored);
-                    if let Some((present, payload)) = option {
-                        s.record(Predicate::Present(stored), present);
-                        if let Some(payload) = payload {
-                            s.payloads.insert(stored, payload);
-                        }
-                    }
-                }
+                self.store(s, binding, value, at);
             }
             Instr::Drop { binding, .. } => {
-                s.invalidate(self.graph, version);
+                self.write(s);
                 s.bindings.remove(&binding);
             }
         }
     }
 
-    fn define(
+    fn store(
         &self,
         s: &mut State,
-        dest: Reg,
-        op: &Op,
-        version: Version,
+        binding: BindingId,
+        value: Reg,
+        at: (BlockId, usize),
     ) {
+        let ty = self.ty(value);
+        let bty = self.graph.binding_types.get(&binding);
+        let atom = s.value(value);
+        let stored = s.truth(atom).map_or(atom, Value::Bool);
+        let from = s.place(value);
+        if self.graph.is_minted(binding) {
+            s.parked.remove(&binding);
+            if !valued(ty) {
+                s.parked.insert(binding, from);
+            }
+        } else if !fixed(bty) || !fixed(ty) {
+            // The replacement already changed the storage it stores back.
+            if !valued(ty) && from == s.storage(binding) {
+                return;
+            }
+            if !matches!(
+                self.meta.stores.get(&(at.0.0, at.1)),
+                Some(StoreRole::Bind { .. } | StoreRole::BindByType)
+            ) {
+                self.write(s);
+            }
+            let to = Place::bound(binding);
+            s.rewrite(&|p| (p.root != to.root).then_some(p));
+            s.views.remove(&binding);
+            if viewed(ty) {
+                if let Root::Bound(behind) = from.root
+                    && from.path == 0
+                {
+                    s.views.insert(binding, behind);
+                }
+            } else if !valued(ty)
+                && matches!(from.root, Root::Of(Value::Reg(r))
+                    if s.owned.contains(&r))
+            {
+                s.relocate(&self.paths, from, to);
+            }
+        }
+        if let Root::Of(Value::Reg(r)) = from.root
+            && !self.graph.is_minted(binding)
+        {
+            s.owned.remove(&r);
+        }
+        s.bindings.remove(&binding);
+        s.joined.remove(&binding);
+        // Re-read an iteration counter under one symbolic name each time
+        // the header executes, including the first trip with counter zero.
+        if !self.meta.for_counters.contains(&binding)
+            && bty == ty
+            && valued(ty)
+        {
+            s.bindings.insert(binding, stored);
+        }
+    }
+
+    fn define(&self, s: &mut State, dest: Reg, op: &Op) {
         let result = Value::Reg(dest);
+        let ty = self.ty(dest);
         match op {
             Op::Const(text) => {
-                let value = match self.ty(dest) {
+                let value = match ty {
                     Some(Ty::Int(w)) => text
                         .replace('_', "")
                         .parse::<i128>()
@@ -878,7 +1387,7 @@ impl Analysis<'_> {
                 }
             }
             Op::BeforeRun { name } => {
-                match ((self.constant)(name), self.ty(dest)) {
+                match ((self.constant)(name), ty) {
                     (Some(Constant::Int(v, w)), Some(Ty::Int(ty)))
                         if w == *ty =>
                     {
@@ -893,7 +1402,7 @@ impl Analysis<'_> {
                         ),
                         Some(Ty::Optional(_)),
                     ) => {
-                        s.record(
+                        s.known.record(
                             Predicate::Present(result),
                             matches!(c, Constant::Present),
                         );
@@ -902,32 +1411,45 @@ impl Analysis<'_> {
                 }
             }
             Op::Load { binding, .. } => {
-                let ty = self.ty(dest);
-                let bty = self.graph.binding_types.get(binding);
-                if bty == ty
-                    && (scalar(ty)
-                        || matches!(ty, Some(Ty::Optional(_))))
-                {
-                    let v =
-                        *s.bindings.entry(*binding).or_insert(result);
-                    s.values.insert(dest, v);
-                    if let Some(cases) = s.joined.get(binding) {
-                        s.cases.insert(v, cases.clone());
+                if valued(ty) {
+                    if self.graph.binding_types.get(binding) == ty {
+                        let v = *s
+                            .bindings
+                            .entry(*binding)
+                            .or_insert(result);
+                        s.values.insert(dest, v);
+                        if let Some(cases) = s.joined.get(binding) {
+                            s.cases.insert(v, cases.clone());
+                        }
                     }
+                } else if !self.graph.is_minted(*binding) {
+                    s.places.insert(dest, s.storage(*binding));
+                } else if let Some(&place) = s.parked.get(binding) {
+                    s.places.insert(dest, place);
                 }
-                if matches!(
-                    ty.map(Ty::behind),
-                    Some(Ty::List(_) | Ty::Map(..))
-                ) {
-                    let p = if self.graph.is_minted(*binding) {
-                        s.parked.get(binding).copied()
-                    } else {
-                        Some(s.current(*binding))
-                    };
-                    if let Some(place) = p {
-                        s.collections.insert(dest, place);
-                    }
-                }
+            }
+            Op::Field { base, name } => {
+                let place = self.paths.step(s.place(*base), name);
+                self.part(s, dest, place);
+            }
+            Op::Record { fields, .. } => {
+                self.assemble(s, dest, fields, "");
+            }
+            Op::Variant { name, fields } => {
+                let short = name.rsplit("::").next().unwrap_or(name);
+                self.assemble(s, dest, fields, &format!("{short}."));
+                let variant = self.paths.variant(name);
+                s.known.record(
+                    Predicate::Is(Place::of(result), variant),
+                    true,
+                );
+            }
+            Op::Is { value, variant } => {
+                let test = Predicate::Is(
+                    s.place(*value),
+                    self.paths.variant(variant),
+                );
+                s.tests.insert(result, (test, true));
             }
             Op::Binary { op, left, right } => {
                 let a = s.value(*left);
@@ -940,7 +1462,7 @@ impl Analysis<'_> {
                     if let Some(test) = comparison(*op, a, b) {
                         s.tests.insert(result, (test, true));
                     } else if let Some(w) = width
-                        && self.ty(dest) == Some(&Ty::Int(w))
+                        && ty == Some(&Ty::Int(w))
                         && let Some(value) = integer(*op, a, b, w)
                     {
                         s.values.insert(dest, value);
@@ -955,31 +1477,24 @@ impl Analysis<'_> {
                 if let Some(holds) = s.truth(v) {
                     s.values.insert(dest, Value::Bool(!holds));
                 } else {
-                    let (test, yes) = s
-                        .tests
-                        .get(&v)
-                        .copied()
-                        .unwrap_or((Predicate::Truth(v), true));
+                    let (test, yes) = s.test(v);
                     s.tests.insert(result, (test, !yes));
                 }
             }
+            Op::Unary {
+                op: UnOp::Neg,
+                value,
+            } => {
+                if let (Some(Ty::Int(w)), Value::Int(n)) =
+                    (ty, s.value(*value))
+                    && let Some(n) = n.checked_neg()
+                    && w.holds(n)
+                {
+                    s.values.insert(dest, Value::Int(n));
+                }
+            }
             Op::Within { at, list } => {
-                if let Some(&owner) = s.collections.get(list) {
-                    let v = s.value(*at);
-                    let test = match self.ty(*list).map(Ty::behind) {
-                        Some(Ty::List(_))
-                            if matches!(
-                                self.ty(*at),
-                                Some(Ty::Int(_))
-                            ) =>
-                        {
-                            Predicate::WithinList(v, owner)
-                        }
-                        Some(Ty::Map(..)) if scalar(self.ty(*at)) => {
-                            Predicate::WithinMap(v, owner)
-                        }
-                        _ => return,
-                    };
+                if let Some(test) = self.member(s, *at, *list) {
                     s.tests.insert(result, (test, true));
                 }
             }
@@ -992,39 +1507,38 @@ impl Analysis<'_> {
                 );
             }
             Op::WrapMaybe { value } => {
-                s.record(Predicate::Present(result), true);
-                if matches!(self.ty(*value), Some(Ty::Int(_))) {
-                    s.payloads.insert(result, s.value(*value));
-                }
+                s.known.record(Predicate::Present(result), true);
+                let place = self.paths.step(Place::of(result), PAYLOAD);
+                self.put(s, place, *value);
+                s.owned.insert(dest);
             }
             Op::Inside(value)
-                if matches!((self.ty(*value), self.ty(dest)),
-                (Some(Ty::Optional(inner)), Some(ty @ Ty::Int(_))) if inner.as_ref() == ty) =>
+                if matches!((self.ty(*value), ty),
+                    (Some(Ty::Optional(inner)), Some(ty))
+                        if inner.as_ref() == ty) =>
             {
-                let subject = s.value(*value);
-                if s.proves(Predicate::Present(subject), true)
-                    && let Some(&payload) = s.payloads.get(&subject)
-                {
-                    s.values.insert(dest, payload);
-                } else {
-                    s.inside.insert(dest, subject);
-                }
+                let place =
+                    self.paths.step(Place::of(s.value(*value)), PAYLOAD);
+                self.part(s, dest, place);
             }
             Op::EmptyMaybe { .. } => {
-                s.record(Predicate::Present(result), false)
+                s.known.record(Predicate::Present(result), false);
             }
             Op::List(items) => {
-                s.literals.insert(dest, items.len() as i128);
+                let list = Place::of(result);
+                let len = items.len() as i128;
+                s.min_len.insert(list, len);
+                s.known
+                    .contents
+                    .insert(self.paths.step(list, LEN), Value::Int(len));
+                s.owned.insert(dest);
             }
             Op::Range {
                 start,
                 end: Some(end),
             } => {
-                if s.value(*start) == Value::Int(0)
-                    && let Some(&list) = s.lengths.get(&s.value(*end))
-                {
-                    s.ranges.insert(result, list);
-                }
+                s.ranges
+                    .insert(result, (s.value(*start), s.value(*end)));
             }
             Op::More { source, at }
                 if matches!(self.ty(*source), Some(Ty::Range(_))) =>
@@ -1049,64 +1563,312 @@ impl Analysis<'_> {
             {
                 let range = s.value(*source);
                 let pos = s.value(*at);
-                if let Some(&list) = s.ranges.get(&range)
-                    && s.proves(Predicate::More(range, pos), true)
+                if let Some(&(start, end)) = s.ranges.get(&range)
+                    && s.known.proves(Predicate::More(range, pos), true)
                 {
-                    s.record(
-                        Predicate::WithinList(result, list),
-                        true,
-                    );
+                    for (op, a, b) in [
+                        (Compare::Le, start, result),
+                        (Compare::Lt, result, end),
+                    ] {
+                        s.known
+                            .record(Predicate::Compare(op, a, b), true);
+                    }
                 }
             }
             Op::MethodCall { base, name, args } => {
-                let ty = self.ty(*base).map(Ty::behind);
-                let list = matches!(ty, Some(Ty::List(_)));
-                let collection =
-                    matches!(ty, Some(Ty::List(_) | Ty::Map(..)));
-                if list && name == "len" && args.is_empty() {
-                    if let Some(&place) = s.collections.get(base) {
-                        s.lengths.insert(result, place);
-                    }
-                } else if !(collection
-                    && matches!(
-                        name.as_str(),
-                        "len" | "is_empty" | "ref" | "find~"
-                    ))
-                {
-                    let receiver = s.collections.get(base).copied();
-                    s.invalidate(self.graph, version);
-                    if list
-                        && name == "push"
-                        && let Some(Place(binding, _)) = receiver
-                    {
-                        s.min_len.insert(s.current(binding), 1);
-                    }
-                }
+                self.method(s, dest, *base, name, args);
             }
-            // An opaque call can write through arguments, captures, or cell state.
-            // No per-root R1 summary is available here.
-            Op::Replace { .. }
-            | Op::WriteThrough { .. }
+            Op::Replace { base, path, value } => {
+                self.replace(s, dest, *base, path, *value);
+            }
+            // An opaque operation can write through arguments, captures, or cell
+            // state.
+            Op::WriteThrough { .. }
             | Op::CallValue { .. }
             | Op::Message { .. }
             | Op::Drain { .. }
-            | Op::Create { .. } => {
-                s.invalidate(self.graph, version);
-            }
-            Op::Call { callee, .. }
+            | Op::Create { .. } => self.write(s),
+            Op::Call { callee, args }
                 if !matches!(
                     callee.as_str(),
                     "print" | "bytes" | "Map"
                 ) =>
             {
-                s.invalidate(self.graph, version);
+                let contract = self.contracts.of(callee);
+                let given: Vec<_> =
+                    args.iter().map(|r| s.place(*r)).collect();
+                if contract.is_none_or(|c| c.writes) {
+                    self.write(s);
+                }
+                s.owned.insert(dest);
+                if let Some(c) = contract {
+                    self.learn(
+                        s,
+                        c.ensures.iter().map(|(f, _)| f),
+                        Some(dest),
+                        &given,
+                        dest,
+                    );
+                }
             }
             Op::Assert(value) => s.assume(s.value(*value), true),
             _ => {}
         }
     }
 
-    fn edges(&self, at: BlockId, s: &State) -> Vec<(BlockId, State)> {
+    /// Defines `dest` as the part of an aggregate at `place`.
+    fn part(&self, s: &mut State, dest: Reg, place: Place) {
+        if valued(self.ty(dest)) {
+            let v = self.read(s, place, Value::Reg(dest));
+            s.values.insert(dest, v);
+        } else {
+            s.places.insert(dest, place);
+        }
+    }
+
+    fn assemble(
+        &self,
+        s: &mut State,
+        dest: Reg,
+        fields: &[(String, Reg)],
+        prefix: &str,
+    ) {
+        let whole = Place::of(Value::Reg(dest));
+        for (name, value) in fields {
+            let place =
+                self.paths.step(whole, &format!("{prefix}{name}"));
+            self.put(s, place, *value);
+        }
+        s.owned.insert(dest);
+    }
+
+    fn member(&self, s: &State, at: Reg, list: Reg) -> Option<Predicate> {
+        let v = s.value(at);
+        match self.ty(list).map(Ty::behind) {
+            Some(Ty::List(_))
+                if matches!(self.ty(at), Some(Ty::Int(_))) =>
+            {
+                Some(Predicate::WithinList(v, s.place(list)))
+            }
+            Some(Ty::Map(..)) if scalar(self.ty(at)) => {
+                Some(Predicate::WithinMap(v, s.place(list)))
+            }
+            _ => None,
+        }
+    }
+
+    fn replace(
+        &self,
+        s: &mut State,
+        dest: Reg,
+        base: Reg,
+        path: &[Part],
+        value: Reg,
+    ) {
+        let whole = s.place(base);
+        let mut target = whole;
+        let mut indexed = false;
+        for part in path {
+            match part {
+                Part::Field(name) => {
+                    target = self.paths.step(target, name);
+                }
+                Part::Index(_) => {
+                    indexed = true;
+                    break;
+                }
+            }
+        }
+        if let Root::Of(Value::Reg(r)) = whole.root {
+            s.owned.remove(&r);
+        }
+        // Sibling fields of the written one keep their contents.
+        self.invalidate(s, &|p| {
+            p.root == whole.root
+                && !self.paths.within(p, target)
+                && !self.paths.within(target, p)
+        });
+        s.places.clear();
+        s.parked.clear();
+        if !indexed {
+            self.put(s, target, value);
+        }
+        s.places.insert(dest, whole);
+    }
+
+    fn method(
+        &self,
+        s: &mut State,
+        dest: Reg,
+        base: Reg,
+        name: &str,
+        args: &[Reg],
+    ) {
+        let result = Value::Reg(dest);
+        let place = s.place(base);
+        let ty = self.ty(base).map(Ty::behind);
+        let list = matches!(ty, Some(Ty::List(_)));
+        let map = matches!(ty, Some(Ty::Map(..)));
+        let len = self.paths.step(place, LEN);
+        let zero = Value::Int(0);
+        match name {
+            "len" if (list || map || ty == Some(&Ty::Str))
+                && args.is_empty() =>
+            {
+                let v = self.read(s, len, result);
+                s.values.insert(dest, v);
+            }
+            "is_empty" if list || map => {
+                let v = self.read(s, len, Value::Seen(dest, 0));
+                s.tests.insert(
+                    result,
+                    (Predicate::Compare(Compare::Eq, v, zero), true),
+                );
+            }
+            "ref" | "mut_ref" if viewed(self.ty(dest)) => {
+                s.places.insert(dest, place);
+            }
+            "copy" if list || map => {
+                let v = self.read(s, len, Value::Seen(dest, 0));
+                let copy = Place::of(result);
+                s.known.contents.insert(self.paths.step(copy, LEN), v);
+                s.owned.insert(dest);
+            }
+            // Control goes on only with a value.
+            "or_stop" if matches!(self.ty(base), Some(Ty::Optional(inner))
+                if Some(&**inner) == self.ty(dest)) =>
+            {
+                let held = s.value(base);
+                s.known.record(Predicate::Present(held), true);
+                s.known.saturate();
+                let place = self.paths.step(Place::of(held), PAYLOAD);
+                self.part(s, dest, place);
+            }
+            // The answer about a list tells about its length or bounds.
+            "first" | "last" | "at" if list && fixed(self.ty(dest)) => {
+                let inside = match args {
+                    [i] => Predicate::WithinList(s.value(*i), place),
+                    _ => {
+                        let v =
+                            self.read(s, len, Value::Seen(dest, 0));
+                        Predicate::Compare(Compare::Lt, zero, v)
+                    }
+                };
+                let present = Predicate::Present(result);
+                for yes in [false, true] {
+                    let inside = normalized(inside, yes);
+                    for (when, then) in [
+                        ((present, yes), inside),
+                        (inside, (present, yes)),
+                    ] {
+                        s.known.rules.insert(Rule { when: vec![when], then });
+                    }
+                }
+                s.known.saturate();
+            }
+            // The saved slot of a key answers whether the key was in the map.
+            "find~" if map => {
+                if let [key] = args
+                    && scalar(self.ty(*key))
+                {
+                    let key = s.value(*key);
+                    let slot =
+                        self.paths.step(Place::of(result), PAYLOAD);
+                    s.known.contents.insert(slot, key);
+                    for yes in [false, true] {
+                        let was = Predicate::WithinMap(key, place);
+                        if s.known.proves(was, yes) {
+                            s.known
+                                .record(Predicate::Present(result), yes);
+                        }
+                    }
+                }
+            }
+            "leave~" => {
+                s.known.record(Predicate::Present(result), false);
+            }
+            "or" if fixed(self.ty(base)) => {}
+            _ => self.change(s, dest, base, name, args),
+        }
+    }
+
+    /// A method that can write. A known growth or rollback of the receiver is
+    /// described after everything else is dropped.
+    fn change(
+        &self,
+        s: &mut State,
+        dest: Reg,
+        base: Reg,
+        name: &str,
+        args: &[Reg],
+    ) {
+        use Compare::{Le, Lt};
+        let place = s.place(base);
+        let ty = self.ty(base).map(Ty::behind);
+        let list = matches!(ty, Some(Ty::List(_)));
+        let map = matches!(ty, Some(Ty::Map(..)));
+        let len = self.paths.step(place, LEN);
+        let slot = |r: &Reg| {
+            self.paths.step(Place::of(s.value(*r)), PAYLOAD)
+        };
+        let mut told = Vec::new();
+        let mut size = None;
+        match (name, args) {
+            ("push", _) if list => {
+                let old = self.read(s, len, Value::Seen(dest, 0));
+                let new = Value::Seen(dest, 1);
+                size = Some(new);
+                told.push((Predicate::Compare(Lt, old, new), true));
+            }
+            // Rollback cuts to the saved length only when the list is no
+            // shorter by then.
+            ("cut~", [n]) if list => {
+                let n = s.value(*n);
+                size = s.known.contents.get(&len).copied().filter(|v| {
+                    s.known.proves(Predicate::Compare(Le, n, *v), true)
+                });
+                size = size.map(|_| n);
+            }
+            ("put" | "swap~", [key, _]) if map && scalar(self.ty(*key)) => {
+                let key = s.value(*key);
+                told.push((Predicate::WithinMap(key, place), true));
+            }
+            // Rollback restores the slot unless the key left the map meanwhile.
+            ("back~", [at, _]) if map => {
+                if let Some(&key) = s.known.contents.get(&slot(at)) {
+                    let inside = Predicate::WithinMap(key, place);
+                    let was = Predicate::Present(s.value(*at));
+                    for yes in [false, true] {
+                        if s.known.proves(inside, true)
+                            && s.known.proves(was, yes)
+                        {
+                            told.push((inside, yes));
+                        }
+                    }
+                }
+            }
+            _ => {}
+        }
+        if let Root::Of(Value::Reg(r)) = place.root {
+            s.owned.remove(&r);
+        }
+        self.write(s);
+        if let Some(size) = size {
+            s.known.contents.insert(len, size);
+        }
+        if list && name == "push" {
+            s.min_len.insert(place, 1);
+        }
+        for (test, yes) in told {
+            s.known.record(test, yes);
+        }
+    }
+
+    pub(crate) fn edges(
+        &self,
+        at: BlockId,
+        s: &State,
+    ) -> Vec<(BlockId, State)> {
         let block = &self.graph.blocks[at.0 as usize];
         let mut edges = match block.end {
             End::Goto(to) => vec![(to, s.clone())],
@@ -1127,31 +1889,116 @@ impl Analysis<'_> {
         };
         for (to, state) in &mut edges {
             if let Some(u) = self.meta.edge_uses.get(&(at.0, to.0)) {
-                self.use_place(
-                    state,
-                    u,
-                    Version::Definition(at, block.instrs.len()),
-                );
+                self.use_place(state, u);
             }
         }
         edges
     }
+
+    /// Runs a block to the point where its terminator reads the result.
+    pub(crate) fn run(&self, id: BlockId, state: &mut State) {
+        let block = &self.graph.blocks[id.0 as usize];
+        for (i, instr) in block.instrs.iter().enumerate() {
+            self.uses(state, (id, i));
+            self.transfer(state, instr, (id, i));
+        }
+    }
+
+    /// Follows a block to its successors.
+    pub(crate) fn follow(
+        &self,
+        id: BlockId,
+        mut state: State,
+    ) -> Vec<(BlockId, State)> {
+        self.run(id, &mut state);
+        let end = self.graph.blocks[id.0 as usize].instrs.len();
+        self.uses(&mut state, (id, end));
+        self.edges(id, &state)
+    }
+
+    /// Stable facts at the start of every reachable block. `None` when the work
+    /// budget runs out.
+    pub(crate) fn solve(&self, start: State) -> Option<Solved> {
+        let graph = self.graph;
+        let mut entries = vec![None::<State>; graph.blocks.len()];
+        entries[0] = Some(start.clone());
+        let mut outgoing = vec![Vec::new(); graph.blocks.len()];
+        let mut predecessors = vec![Vec::new(); graph.blocks.len()];
+        for (b, live) in
+            reachable_blocks(graph).into_iter().enumerate()
+        {
+            if live {
+                for to in graph.after(BlockId(b as u32)) {
+                    predecessors[to.0 as usize].push(b);
+                }
+            }
+        }
+        let mut queued = vec![false; graph.blocks.len()];
+        let mut work = VecDeque::from([graph.entry()]);
+        let mut budget = graph.blocks.len().saturating_mul(64);
+        while let Some(id) = work.pop_front() {
+            budget = budget.checked_sub(1)?;
+            let b = id.0 as usize;
+            queued[b] = false;
+            let edges = entries[b]
+                .clone()
+                .map_or_else(Vec::new, |s| self.follow(id, s));
+            if outgoing[b] == edges {
+                continue;
+            }
+            outgoing[b] = edges;
+            for to in graph.after(id) {
+                let t = to.0 as usize;
+                let mut input = (t == 0).then(|| start.clone());
+                for (_, edge) in predecessors[t]
+                    .iter()
+                    .flat_map(|&p| &outgoing[p])
+                    .filter(|(target, _)| *target == to)
+                {
+                    if let Some(state) = &mut input {
+                        state.meet(edge, graph);
+                    } else {
+                        input = Some(edge.clone());
+                    }
+                }
+                if input != entries[t] {
+                    entries[t] = input;
+                    if !queued[t] {
+                        queued[t] = true;
+                        work.push_back(to);
+                    }
+                }
+            }
+        }
+        Some(Solved { entries, predecessors })
+    }
 }
 
-/// Analyze a typed body. A failed verification or exhausted work budget supplies
-/// no proof. Pass evaluated constants only when they are available at run time.
+pub(crate) struct Solved {
+    pub(crate) entries: Vec<Option<State>>,
+    pub(crate) predecessors: Vec<Vec<usize>>,
+}
+
+/// Analyze a typed body that knows no postconditions of its callees.
 pub fn analyze(
     graph: &Graph,
     meta: &MirMeta,
     constant: &dyn Fn(&str) -> Option<Constant>,
 ) -> FactResult {
-    let analysis = Analysis {
-        graph,
-        meta,
-        constant,
-    };
+    analyze_with(graph, meta, constant, &Contracts::default())
+}
+
+/// Analyze a typed body. A failed verification or exhausted work budget supplies
+/// no proof. Pass evaluated constants only when they are available at run time,
+/// and only the contracts whose postconditions are proved.
+pub fn analyze_with(
+    graph: &Graph,
+    meta: &MirMeta,
+    constant: &dyn Fn(&str) -> Option<Constant>,
+    contracts: &Contracts,
+) -> FactResult {
+    let analysis = Analysis::new(graph, meta, constant, contracts);
     let mut out = FactResult::default();
-    let reachable = reachable_blocks(graph);
     for (b, block) in graph.blocks.iter().enumerate() {
         let id = BlockId(b as u32);
         for (i, instr) in block.instrs.iter().enumerate() {
@@ -1174,72 +2021,15 @@ pub fn analyze(
     {
         return out;
     }
-
-    let mut entries = vec![None::<State>; graph.blocks.len()];
-    entries[0] = Some(State::default());
-    let mut outgoing = vec![Vec::new(); graph.blocks.len()];
-    let mut predecessors = vec![Vec::new(); graph.blocks.len()];
-    for (b, &live) in reachable.iter().enumerate() {
-        if live {
-            for to in graph.after(BlockId(b as u32)) {
-                predecessors[to.0 as usize].push(b);
-            }
-        }
-    }
-    let mut queued = vec![false; graph.blocks.len()];
-    let mut work = VecDeque::from([graph.entry()]);
-    let mut budget = graph.blocks.len().saturating_mul(64);
-    while let Some(id) = work.pop_front() {
-        if budget == 0 {
-            return out;
-        }
-        budget -= 1;
-        let b = id.0 as usize;
-        queued[b] = false;
-        let block = &graph.blocks[b];
-        let edges = if let Some(mut state) = entries[b].clone() {
-            for (i, instr) in block.instrs.iter().enumerate() {
-                analysis.uses(&mut state, (id, i));
-                analysis.transfer(&mut state, instr, (id, i));
-            }
-            analysis.uses(&mut state, (id, block.instrs.len()));
-            analysis.edges(id, &state)
-        } else {
-            Vec::new()
-        };
-        if outgoing[b] == edges {
-            continue;
-        }
-        outgoing[b] = edges;
-        for to in graph.after(id) {
-            let t = to.0 as usize;
-            let mut input = (t == 0).then(State::default);
-            for (_, edge) in predecessors[t]
-                .iter()
-                .flat_map(|&p| &outgoing[p])
-                .filter(|(target, _)| *target == to)
-            {
-                if let Some(state) = &mut input {
-                    state.meet(edge, graph);
-                } else {
-                    input = Some(edge.clone());
-                }
-            }
-            if input != entries[t] {
-                entries[t] = input;
-                if !queued[t] {
-                    queued[t] = true;
-                    work.push_back(to);
-                }
-            }
-        }
-    }
+    let Some(solved) = analysis.solve(analysis.entry()) else {
+        return out;
+    };
 
     // Replay the stable inputs once so an optimistic loop entry never decides a guard.
     let mut total = BTreeSet::new();
     let mut true_branches = BTreeSet::new();
     let mut successors = vec![Vec::new(); graph.blocks.len()];
-    for (b, entry) in entries.into_iter().enumerate() {
+    for (b, entry) in solved.entries.into_iter().enumerate() {
         let Some(mut state) = entry else { continue };
         let id = BlockId(b as u32);
         let block = &graph.blocks[b];
@@ -1418,4 +2208,46 @@ pub fn for_native(
         }
     }
     out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Two lists with contents that differ at every step, and that both end in
+    /// their own first cell: each level doubles the naive recursion, and the
+    /// cycle never ends it.
+    #[test]
+    fn aliases_of_a_cyclic_structure_are_merged_once() {
+        const LONG: u32 = 200;
+        let paths = Paths::default();
+        let node = |list: u32, at: u32| {
+            Value::Entry(BindingId(2 * (at % LONG) + list))
+        };
+        let next = |v| paths.step(Place::of(v), "next");
+        let start = Place::bound(BindingId(9999));
+        let mut known = Known::default();
+        known.contents.insert(start, node(0, 0));
+        for list in [0, 1] {
+            for at in 0..LONG {
+                known.contents.insert(
+                    next(node(list, at)),
+                    node(list, at + 1),
+                );
+            }
+        }
+        known.record(Predicate::Truth(node(1, LONG - 1)), true);
+        let mut other = Known::default();
+        other.contents.insert(start, node(1, 0));
+        known.merge(other);
+        for at in 0..LONG {
+            assert!(known.proves(
+                Predicate::Compare(Compare::Eq, node(0, at), node(1, at)),
+                true,
+            ));
+        }
+        assert!(known
+            .facts
+            .contains(&(Predicate::Truth(node(0, LONG - 1)), true)));
+    }
 }

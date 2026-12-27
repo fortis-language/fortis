@@ -19,6 +19,7 @@ pub use primitives::{
 pub use sites::{Site, SiteTable};
 pub use ty::{FnType, IntWidth, Ty, substituted, substituted_with_effects};
 
+pub mod ensures;
 pub mod facts;
 mod ir;
 mod print;

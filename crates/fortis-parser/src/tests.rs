@@ -1027,3 +1027,149 @@ mod qualified_tests {
         });
     }
 }
+
+/// Postconditions: header forms, the prologue, and `ensures` as a plain name.
+mod ensures {
+    use super::*;
+
+    fn clean(src: &str) -> Program {
+        assert_eq!(found_codes(src), [], "{src}");
+        build(src).0
+    }
+
+    #[test]
+    fn the_header_names_the_result_only_before_as() {
+        let prog = clean(
+            "a() out as int (ensures) { ensures out > 0; return 1; }",
+        );
+        let f = &prog.functions[0];
+        assert_eq!(f.result_name.as_ref().unwrap().0, "out");
+        assert!(f.result.is_some());
+        assert_eq!(f.ensures.len(), 1);
+        assert!(f.effects.is_none());
+        let prog = clean(
+            "b(xs as MutRef<List<int>>) (pure, ensures) {
+                ensures xs.len() > 0;
+                ensures 0 within xs;
+                xs.push(1);
+            }",
+        );
+        let f = &prog.functions[0];
+        assert!(f.result_name.is_none() && f.result.is_none());
+        assert_eq!(f.ensures.len(), 2);
+        assert_eq!(f.body.statements.len(), 1);
+        assert_eq!(f.effects.as_ref().unwrap().len(), 1);
+    }
+
+    #[test]
+    fn match_arms_of_a_clause_are_conditions() {
+        let prog = clean(
+            "c(xs as Ref<List<int>>, i as int) out as ~int
+             (requires(i > 0), ensures) {
+                ensures match out {
+                    v as int => v within xs,
+                    ~ => (xs.len() == 0),
+                };
+                ensures (i > 0);
+                xs.at(i)
+            }",
+        );
+        let f = &prog.functions[0];
+        assert_eq!((f.requires.len(), f.ensures.len()), (1, 2));
+        let ExprKind::Match(m) = &f.ensures[0].condition.kind else {
+            panic!("{:?}", f.ensures[0]);
+        };
+        assert_eq!(m.arms.len(), 2);
+        assert!(matches!(m.arms[0].value.kind, ExprKind::Within { .. }));
+        assert!(matches!(m.arms[0].pattern, Pattern::Typed { .. }));
+        assert!(matches!(m.arms[1].pattern, Pattern::Absent(_)));
+    }
+
+    #[test]
+    fn ensures_stays_an_ordinary_name() {
+        clean(
+            "ensures(n as int) as int { return n; }
+             use_it() as int {
+                 ensures(5);
+                 ensures as mut int = 1;
+                 ensures = 2;
+                 ensures += 1;
+                 return ensures - 1;
+             }",
+        );
+        // A nested function of this name does not open the prologue.
+        let prog = clean(
+            "g() as int (ensures) {
+                ensures true;
+                ensures(n as int) as int { return n; }
+                return ensures(1);
+            }",
+        );
+        assert_eq!(prog.functions[0].ensures.len(), 1);
+        assert_eq!(prog.functions[0].body.statements.len(), 2);
+        clean(
+            "g() as int (ensures) {
+                ensures true;
+                x as int = 1;
+                ensures(n as int) as int { return n; }
+                own() { ensures(2); }
+                return ensures(x);
+            }",
+        );
+    }
+
+    #[test]
+    fn clause_ids_are_dense_and_equality_ignores_them() {
+        let (prog, _) = build(
+            "a() out as int (ensures) { ensures out > 0; return 1; }",
+        );
+        let mut again = prog.clone();
+        let count = fortis_tree::reassign_ids(&mut again);
+        assert!(again.functions[0].ensures[0].id.0 <= count);
+        assert!(!again.functions[0].ensures[0].id.is_dummy());
+        assert_eq!(prog.functions[0], again.functions[0]);
+    }
+
+    #[test]
+    fn misplaced_forms_are_refused() {
+        let placement = [
+            "a() as int (ensures(true)) { ensures true; return 1; }",
+            "a() out as int { return 1; }",
+            "a() out as int (pure) { return 1; }",
+            "a() as int (ensures) { return 1; }",
+            "a() (ensures) { }",
+            "a() as int (ensures, ensures) { ensures true; return 1; }",
+            "a() as int { ensures true; return 1; }",
+            "a() as int (ensures) {
+                ensures true; x as int = 1; ensures x > 0; return 1;
+            }",
+            "a() out as int (ensures) {
+                ensures (out > 0); x as int = 1; ensures (out > 0); return x;
+            }",
+            "a(n as int) (ensures) {
+                ensures true; if n > 0 { ensures n > 0; }
+            }",
+            "a(n as int) (ensures) {
+                ensures true; while n > 0 { ensures match n { _ => true }; }
+            }",
+            "struct S { n as int; f() as int (ensures) { return 1; } }",
+            "struct S { n as int; f() out as int { return 1; } }",
+            "struct S { n as int; make() out as S { return S { n = 1 }; } }",
+            "main() { f() as int (ensures) { return 1; } print(f()); }",
+            "main() { f() out as int { return 1; } print(f()); }",
+            "main() { f as () as int = () out as int { return 1; }; }",
+            "main() { f as () as int = () as int (ensures) { return 1; }; }",
+        ];
+        for src in placement {
+            assert_eq!(found_codes(src), [codes::E6024], "{src}");
+        }
+        for src in [
+            "main() (ensures) { ensures true; }",
+            "main() out as int { return 1; }",
+            "test t (ensures) { assert true; }",
+            "scenario s out as int { assert true; }",
+        ] {
+            assert_eq!(found_codes(src), [codes::E3008], "{src}");
+        }
+    }
+}

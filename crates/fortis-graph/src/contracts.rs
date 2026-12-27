@@ -272,7 +272,7 @@ pub fn write_bit() -> EffectMask {
 /// `mask` is the precomputed rejection mask for traces. `trace` is the
 /// written positive bound prior to substitution: `None` means no effect list
 /// was written, while `Some` with an empty set means an explicit `()`.
-#[derive(Debug, Clone, PartialEq, Eq, Default)]
+#[derive(Debug, Clone, Eq, Default)]
 pub struct ContractSpec {
     /// Effects forbidden by the declared contract words.
     pub mask: EffectMask,
@@ -280,6 +280,16 @@ pub struct ContractSpec {
     words: u8,
     pub no_capture: bool,
     pub trace: Option<EffectSet>,
+    /// The declaration has postconditions. It is neither an effect nor a part of
+    /// a function type.
+    pub ensures: bool,
+}
+
+impl PartialEq for ContractSpec {
+    fn eq(&self, other: &Self) -> bool {
+        (self.mask, self.words, self.no_capture, &self.trace)
+            == (other.mask, other.words, other.no_capture, &other.trace)
+    }
 }
 
 impl ContractSpec {
@@ -504,6 +514,7 @@ impl ContractSpec {
         let mut common = Self {
             mask: EffectMask::EMPTY,
             words: 0,
+            ensures: false,
             no_capture: self.no_capture && other.no_capture,
             trace: match (&self.trace, &other.trace) {
                 (Some(a), Some(b)) => {

@@ -214,8 +214,8 @@ pub fn items(ctx: &LintContext<'_>, writer: &mut LintWriter<'_>) {
             continue;
         }
         for f in program.functions.iter().filter(|f| f.name == name) {
-            for req in &f.requires {
-                walk::expression_with(req, &mut |e| {
+            for c in f.conditions() {
+                walk::expression_with(c, &mut |e| {
                     linked(e, &mut todo, ctx);
                 });
             }

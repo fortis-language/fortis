@@ -308,13 +308,15 @@ pub(crate) fn signature(
         }
     };
     let _ = resolution;
+    let mut spec = ContractSpec::from_effects(f.effects.as_deref(), &scope);
+    spec.ensures = !f.ensures.is_empty();
     Some(Signature {
         params,
         result,
         generics,
         bounds: capabilities::caps_of(&f.generics),
         refused: false,
-        spec: ContractSpec::from_effects(f.effects.as_deref(), &scope),
+        spec,
         scope,
         requires: f
             .requires
