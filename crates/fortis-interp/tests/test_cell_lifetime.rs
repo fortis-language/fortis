@@ -645,7 +645,7 @@ main() {
 }
 
 #[test]
-fn e8_a_fault_stays_primary_and_the_queue_is_played() {
+fn e8_a_fault_stays_primary_and_discards_the_queue() {
     let src = r#"
 cell Boom {
     n as mut int = 0;
@@ -672,7 +672,7 @@ main() {
 "#;
     let (name, lines) = fault_output(src);
     assert_eq!(name, "ArithmeticOverflow");
-    assert_eq!(lines, ["later"]);
+    assert!(lines.is_empty(), "{lines:?}");
 }
 
 #[test]

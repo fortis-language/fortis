@@ -1,0 +1,12 @@
+cell C {
+    go(n as int) mut {
+        c as Cell<C> = create C();
+        c.post().go(n + 1);
+    }
+}
+
+main() {
+    c as Cell<C> = create C();
+    print("start");
+    c.post().go(0);
+}

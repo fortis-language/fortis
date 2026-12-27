@@ -1,0 +1,929 @@
+//! One function: registers, places, ownership transfer, and calls.
+
+use std::collections::{BTreeMap, BTreeSet};
+
+use fortis_diagnostics::Span;
+use fortis_graph::{BlockId, End, Graph, Instr, Op, Reg, Ty, UNPLACED, VerifiedMir};
+use fortis_trap::Reason;
+use fortis_tree::{BindingId, UnOp};
+
+use super::fun::{Fun, I1, I64, i64v, no, null, unit, yes};
+use super::owned::{LastUse, Owned, is_fresh, last_uses};
+use super::types::{Field, Val, plain};
+use super::{Cx, Routine};
+use crate::Error;
+use crate::writer::{Binary, Cast, IntPred, Label, LlvmTy, Value};
+
+/// Who releases the memory reached through a place.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum Root {
+    /// A slot of this function.
+    Own,
+    /// A second name for an owned value; `true` once the path crosses a pointer
+    /// shared with the owner.
+    Look(bool),
+    Alien,
+}
+
+#[derive(Clone, Debug)]
+pub(super) struct Place {
+    pub at: Value,
+    pub root: Root,
+}
+
+struct Slot {
+    at: Value,
+    ty: Ty,
+}
+
+/// An owned intermediate value and the flag telling whether it is still here.
+struct Temp {
+    at: Value,
+    ty: Ty,
+    live: Value,
+}
+
+pub(super) struct Body<'a, 'm> {
+    pub cx: &'m mut Cx<'a>,
+    pub f: Fun,
+    pub graph: &'a Graph,
+    pub routine: &'a Routine<'a>,
+    owned: Owned,
+    slots: BTreeMap<BindingId, Slot>,
+    regs: BTreeMap<Reg, (Ty, Val)>,
+    temps: BTreeMap<Reg, Temp>,
+    last: LastUse,
+    pub defs: BTreeMap<Reg, (&'a Op, Span)>,
+    /// Collection length seen by the first step of a walk, per position binding.
+    pub walks: BTreeMap<BindingId, Value>,
+    pub arenas: Vec<super::arena::Region>,
+    pub here: (BlockId, usize),
+}
+
+fn rpo(graph: &Graph) -> Vec<BlockId> {
+    let mut seen = vec![false; graph.blocks.len()];
+    let mut stack = vec![(graph.entry(), false)];
+    let mut output = Vec::new();
+    while let Some((id, visited)) = stack.pop() {
+        if visited {
+            output.push(id);
+        } else if !std::mem::replace(&mut seen[id.0 as usize], true) {
+            stack.push((id, true));
+            stack.extend(graph.after(id).into_iter().map(|next| (next, false)));
+        }
+    }
+    output.reverse();
+    output
+}
+
+/// Emits one body into the module.
+pub(super) fn emit(cx: &mut Cx<'_>, name: &str) -> Result<(), Error> {
+    let routine = cx.routine(name)?;
+    let graph = routine.graph;
+    VerifiedMir::new(graph, cx.unit.sites).map_err(|e| Error::new(e.to_string()))?;
+    let owned = Owned::new(cx, routine)?;
+    let defs = graph.blocks.iter().flat_map(|b| &b.instrs).filter_map(|i| match i {
+        Instr::Set { dest, op, span } => Some((*dest, (op, *span))),
+        _ => None,
+    }).collect();
+    let mut body = Body {
+        f: Fun::new(graph.blocks.len() as u32), graph, routine, owned, slots: BTreeMap::new(),
+        regs: BTreeMap::new(), temps: BTreeMap::new(), last: LastUse::new(), defs,
+        walks: BTreeMap::new(), arenas: Vec::new(), here: (BlockId(0), 0), cx,
+    };
+    let head = body.head(name)?;
+    body.function(name)?;
+    let Body { f, cx, .. } = body;
+    cx.out.push_str(&f.finish(&head));
+    Ok(())
+}
+
+impl<'a> Cx<'a> {
+    /// Result type of a body; `Unit` when it returns nothing.
+    pub fn result(&self, name: &str) -> Result<Ty, Error> {
+        Ok(self.routine(name)?.graph.result.clone().unwrap_or(Ty::Unit))
+    }
+
+    /// Machine parameters: the environment of a closure first, then the language
+    /// parameters (packed values by address), then room for a packed result.
+    pub fn signature(&mut self, name: &str) -> Result<(LlvmTy, Vec<(String, LlvmTy)>), Error> {
+        let routine = self.routine(name)?;
+        let mut params = Vec::new();
+        if !routine.captures.is_empty() {
+            params.push(("%env".to_string(), LlvmTy::Ptr));
+        }
+        for (i, (_, _, ty)) in routine.graph.params.iter().enumerate() {
+            match self.types.scalar(ty)? {
+                Some(LlvmTy::Void) => {}
+                Some(ty) => params.push((format!("%arg{i}"), ty)),
+                None => params.push((format!("%arg{i}"), LlvmTy::Ptr)),
+            }
+        }
+        let result = self.result(name)?;
+        Ok(match self.types.scalar(&result)? {
+            Some(ty) => (ty, params),
+            None => {
+                params.push(("%out".into(), LlvmTy::Ptr));
+                (LlvmTy::Void, params)
+            }
+        })
+    }
+
+    /// Captured bindings with their types and offsets inside the environment,
+    /// whose first two words release and duplicate it.
+    pub fn captured(&mut self, name: &str) -> Result<(Vec<(BindingId, Ty, u64)>, u32), Error> {
+        let routine = self.routine(name)?;
+        let mut at = 16;
+        let mut out = Vec::new();
+        for (i, id) in routine.captures.iter().enumerate() {
+            let ty = routine.graph.binding_types.get(id)
+                .or_else(|| self.captured_as.get(name)?.get(i))
+                .ok_or_else(|| Error::new(format!("captured binding {} has no type", id.0)))?.clone();
+            let size = self.types.size(&ty)?;
+            out.push((*id, ty, u64::from(at)));
+            at += size;
+        }
+        Ok((out, at))
+    }
+}
+
+impl<'a> Body<'a, '_> {
+    fn head(&mut self, name: &str) -> Result<String, Error> {
+        let (result, params) = self.cx.signature(name)?;
+        let list = params.iter().map(|(n, t)| format!("{t} {n}")).collect::<Vec<_>>().join(", ");
+        Ok(format!("{result} {}({list})", self.cx.symbol(name)))
+    }
+
+    fn function(&mut self, name: &str) -> Result<(), Error> {
+        let order = rpo(self.graph);
+        let captured = self.cx.captured(name)?.0;
+        let mentioned = order.iter().flat_map(|id| &self.graph.blocks[id.0 as usize].instrs)
+            .filter_map(|instr| match instr {
+                Instr::Store { binding, .. } | Instr::Set { op: Op::Load { binding, .. }, .. } => Some(*binding),
+                _ => None,
+            }).chain(self.graph.params.iter().map(|(id, _, _)| *id)).collect::<BTreeSet<_>>();
+        for binding in mentioned {
+            let ty = self.graph.binding_types.get(&binding)
+                .or_else(|| self.graph.params.iter().find(|(id, _, _)| *id == binding).map(|(_, _, ty)| ty))
+                .or_else(|| captured.iter().find(|(id, _, _)| *id == binding).map(|(_, ty, _)| ty))
+                .ok_or_else(|| Error::new(format!("binding {} has no MIR type", binding.0)))?.clone();
+            let size = self.cx.types.size(&ty)?;
+            let at = self.f.slot(size);
+            // A scope closes its cells even on a path that created none.
+            let cell = matches!(&ty, Ty::Cell(_)) || matches!(&ty, Ty::Optional(t) if matches!(**t, Ty::Cell(_)));
+            if cell || self.owned.bindings.contains(&binding) {
+                self.f.zero(&at, size);
+            }
+            self.slots.insert(binding, Slot { at, ty });
+        }
+        for (i, (id, _, ty)) in self.graph.params.iter().enumerate() {
+            let at = self.slots[id].at.clone();
+            match self.cx.types.scalar(ty)? {
+                Some(LlvmTy::Void) => {}
+                Some(scalar) => self.f.store(&Value::new(scalar, format!("%arg{i}")), &at),
+                None if self.owned.kept.contains(id) => {
+                    self.cx.copy_at(&mut self.f, ty, &at, &Value::new(LlvmTy::Ptr, format!("%arg{i}")))?;
+                }
+                None => {
+                    let size = self.cx.types.size(ty)?;
+                    self.f.copy(&at, &Value::new(LlvmTy::Ptr, format!("%arg{i}")), size);
+                }
+            }
+        }
+        for (id, ty, offset) in captured {
+            let Some(slot) = self.slots.get(&id).map(|s| s.at.clone()) else { continue };
+            let from = self.f.at(&Value::new(LlvmTy::Ptr, "%env"), offset);
+            if self.owned.bindings.contains(&id) {
+                self.cx.copy_at(&mut self.f, &ty, &slot, &from)?;
+            } else {
+                let size = self.cx.types.size(&ty)?;
+                self.f.copy(&slot, &from, size);
+            }
+        }
+        self.find_temps(&order)?;
+        self.open_walks(&order);
+        self.open_arenas(&order)?;
+
+        let result = self.graph.result.clone().unwrap_or(Ty::Unit);
+        let scalar = self.cx.types.scalar(&result)?;
+        let kept = match &scalar {
+            Some(LlvmTy::Void) => None,
+            Some(_) => Some(self.f.slot(16)),
+            None => Some(Value::new(LlvmTy::Ptr, "%out")),
+        };
+        let leave = self.f.w.fresh_label();
+        self.f.w.br(Label(self.graph.entry().0));
+        for id in order {
+            self.f.w.block(Label(id.0));
+            let block = &self.graph.blocks[id.0 as usize];
+            self.close_arenas(Some(block.region));
+            for (i, instr) in block.instrs.iter().enumerate() {
+                self.here = (id, i);
+                self.instr(instr)?;
+                self.drop_dead(i)?;
+            }
+            self.here = (id, block.instrs.len());
+            match block.end {
+                End::Goto(next) => self.f.w.br(Label(next.0)),
+                End::Branch { cond, then, other } => {
+                    let cond = self.scalar(cond, &Ty::Bool)?;
+                    self.f.w.branch(&cond, Label(then.0), Label(other.0));
+                }
+                End::Return(value) => {
+                    if let (Some(reg), Some(at)) = (value, &kept) {
+                        let v = self.consume(reg, &result)?;
+                        self.write(&v, &result, at)?;
+                    } else if kept.is_some() {
+                        return Err(Error::new("non-void MIR body returns nothing"));
+                    }
+                    self.f.w.br(leave);
+                }
+                End::Stop if kept.is_none() => self.f.w.br(leave),
+                End::Stop => return Err(Error::new("non-void MIR body reached a valueless exit")),
+            }
+        }
+        self.f.w.block(leave);
+        self.close_arenas(None);
+        self.release_all()?;
+        match (scalar, kept) {
+            (Some(ty), Some(at)) => {
+                let v = self.f.load(ty, &at);
+                self.f.w.ret(Some(&v));
+            }
+            _ => self.f.w.ret(None),
+        }
+        Ok(())
+    }
+
+    fn release_all(&mut self) -> Result<(), Error> {
+        for id in self.owned.bindings.clone() {
+            if let Some((at, ty)) = self.slots.get(&id).map(|s| (s.at.clone(), s.ty.clone())) {
+                self.cx.drop_at(&mut self.f, &ty, &at)?;
+            }
+        }
+        let crossing = self.temps.keys().copied().filter(|r| self.last[r].is_none()).collect::<Vec<_>>();
+        for reg in crossing {
+            self.drop_temp(reg)?;
+        }
+        Ok(())
+    }
+
+    /// Gives every owned intermediate value a slot and a presence flag.
+    fn find_temps(&mut self, order: &[BlockId]) -> Result<(), Error> {
+        let mut found = BTreeSet::new();
+        for id in order {
+            for instr in &self.graph.blocks[id.0 as usize].instrs {
+                let Instr::Set { dest, op, .. } = instr else { continue };
+                let boxed = match op {
+                    Op::BeforeRun { name } => self.cx.unit.constants.get(name).is_some_and(super::data::allocates),
+                    _ => false,
+                };
+                let Some(ty) = self.reg_ty(*dest) else { continue };
+                if (boxed || is_fresh(self.graph, op)) && !matches!(ty, Ty::Ref(_) | Ty::MutRef(_)) && self.cx.types.owns(ty)? {
+                    found.insert(*dest);
+                }
+            }
+        }
+        self.last = last_uses(self.graph, &self.owned.bindings, &found);
+        for reg in found {
+            if self.last[&reg].is_none() {
+                let live = self.f.flag();
+                let ty = self.reg_ty(reg).cloned().unwrap_or(Ty::Unit);
+                let size = self.cx.types.size(&ty)?;
+                let at = self.f.slot(size);
+                self.temps.insert(reg, Temp { at, ty, live });
+            }
+        }
+        Ok(())
+    }
+
+    fn drop_temp(&mut self, reg: Reg) -> Result<(), Error> {
+        let Some(Temp { at, ty, live }) = self.temps.get(&reg) else { return Ok(()) };
+        let (at, ty, live) = (at.clone(), ty.clone(), live.clone());
+        let held = self.f.load(I1, &live);
+        self.f.when(&held, |f| self.cx.drop_at(f, &ty, &at))?;
+        self.f.store(&no(), &live);
+        Ok(())
+    }
+
+    fn drop_dead(&mut self, i: usize) -> Result<(), Error> {
+        let (block, _) = self.here;
+        let dead = self.temps.keys().copied().filter(|r| self.last[r] == Some(i)
+            && self.graph.blocks[block.0 as usize].instrs.iter()
+                .any(|x| matches!(x, Instr::Set { dest, .. } if dest == r))).collect::<Vec<_>>();
+        for reg in dead {
+            self.drop_temp(reg)?;
+        }
+        Ok(())
+    }
+
+    fn instr(&mut self, instr: &'a Instr) -> Result<(), Error> {
+        match instr {
+            Instr::Set { dest, op, span } => {
+                let (ty, val) = self.op(*dest, op, *span).map_err(|e| match e {
+                    Error::Failed(m) => Error::Failed(format!("{span:?}: {m}")),
+                    other => other,
+                })?;
+                self.define(*dest, op, ty, val)
+            }
+            Instr::Store { binding, value, .. } => self.store(*binding, *value),
+            Instr::Drop { .. } => Ok(()),
+        }
+    }
+
+    fn define(&mut self, dest: Reg, op: &Op, ty: Ty, val: Val) -> Result<(), Error> {
+        let fresh = is_fresh(self.graph, op) || matches!(op, Op::BeforeRun { .. }) && self.last.contains_key(&dest);
+        if fresh && !matches!(ty, Ty::Ref(_) | Ty::MutRef(_)) && self.cx.types.owns(&ty)? {
+            if !self.temps.contains_key(&dest) {
+                let size = self.cx.types.size(&ty)?;
+                let (at, live) = (self.f.slot(size), self.f.flag());
+                self.last.entry(dest).or_insert(None);
+                self.temps.insert(dest, Temp { at, ty: ty.clone(), live });
+            }
+            self.drop_temp(dest)?;
+            let (at, live) = (self.temps[&dest].at.clone(), self.temps[&dest].live.clone());
+            self.write(&val, &ty, &at)?;
+            self.f.store(&yes(), &live);
+            let val = if matches!(val, Val::Mem(_)) { Val::Mem(at.clone()) } else { val };
+            self.regs.insert(dest, (ty, val));
+        } else {
+            self.regs.insert(dest, (ty, val));
+        }
+        Ok(())
+    }
+
+    fn store(&mut self, binding: BindingId, value: Reg) -> Result<(), Error> {
+        if matches!(self.op_of(value), Some(Op::Replace { .. })) {
+            return Ok(());
+        }
+        if let Some(walk) = self.walks.get(&binding).cloned()
+            && matches!(self.op_of(value), Some(Op::Const(text)) if text == "0")
+        {
+            self.f.store(&i64v(-1), &walk);
+        }
+        let slot = self.slots.get(&binding).ok_or_else(|| Error::new("store to an unknown binding"))?;
+        let (at, ty) = (slot.at.clone(), slot.ty.clone());
+        let owned = self.owned.bindings.contains(&binding);
+        let val = if owned && self.owned.absences.contains(&self.here) {
+            let (from, val) = self.plain(value)?;
+            let empty = self.absence(&from, &val, &ty)?;
+            Val::Mem(empty)
+        } else if owned {
+            self.consume(value, &ty)?
+        } else {
+            self.value(value, &ty)?
+        };
+        if owned {
+            // The new value may be a part of the old one, so it is taken first.
+            let val = self.snapshot(&val, &ty)?;
+            self.cx.drop_at(&mut self.f, &ty, &at)?;
+            return self.write(&val, &ty, &at);
+        }
+        self.write(&val, &ty, &at)
+    }
+
+    // ---- registers ----
+
+    pub fn binding(&self, id: BindingId) -> Result<(Ty, Value), Error> {
+        self.slots.get(&id).map(|s| (s.ty.clone(), s.at.clone()))
+            .ok_or_else(|| Error::new(format!("binding {} has no slot", id.0)))
+    }
+
+    pub fn reg_ty(&self, reg: Reg) -> Option<&'a Ty> {
+        self.graph.reg_types.get(reg.0 as usize).and_then(Option::as_ref)
+    }
+
+    pub fn op_of(&self, reg: Reg) -> Option<&'a Op> {
+        self.defs.get(&reg).map(|(op, _)| *op)
+    }
+
+    pub fn raw(&self, reg: Reg) -> Result<(Ty, Val), Error> {
+        self.regs.get(&reg).cloned().ok_or_else(|| Error::new(format!("r{} has no value", reg.0)))
+    }
+
+    /// The value with references followed.
+    pub fn plain(&mut self, reg: Reg) -> Result<(Ty, Val), Error> {
+        let (ty, val) = self.raw(reg)?;
+        self.follow(ty, val)
+    }
+
+    pub fn follow(&mut self, mut ty: Ty, mut val: Val) -> Result<(Ty, Val), Error> {
+        while let Ty::Ref(inner) | Ty::MutRef(inner) = ty {
+            let at = self.mem(&val, &Ty::Ref(inner.clone()))?;
+            let to = match val {
+                Val::One(p) => p,
+                Val::Mem(_) => self.f.load(LlvmTy::Ptr, &at),
+            };
+            ty = *inner;
+            val = self.read(&ty, &to)?;
+        }
+        Ok((ty, val))
+    }
+
+    /// The value converted to `want`; ownership stays where it was.
+    pub fn value(&mut self, reg: Reg, want: &Ty) -> Result<Val, Error> {
+        if matches!(want, Ty::Ref(_) | Ty::MutRef(_)) {
+            let (ty, val) = self.raw(reg)?;
+            if matches!(ty, Ty::Ref(_) | Ty::MutRef(_)) {
+                return Ok(val);
+            }
+            if plain(want) == &ty && let Some(place) = self.place(reg)? {
+                return Ok(Val::One(place.at));
+            }
+            let val = self.coerce(&ty, val, plain(want))?;
+            let at = self.snapshot(&val, plain(want))?;
+            return Ok(Val::One(self.mem(&at, plain(want))?));
+        }
+        let (ty, val) = self.plain(reg)?;
+        self.coerce(&ty, val, want)
+    }
+
+    pub fn scalar(&mut self, reg: Reg, want: &Ty) -> Result<Value, Error> {
+        match self.value(reg, want)? {
+            Val::One(v) => Ok(v),
+            Val::Mem(_) => Err(Error::new(format!("{} is not a scalar", want.name()))),
+        }
+    }
+
+    /// Integer operand widened to 64 bits; values outside `i64` stay outside any
+    /// collection.
+    pub fn index(&mut self, reg: Reg) -> Result<Value, Error> {
+        let (ty, val) = self.plain(reg)?;
+        let (Ty::Int(w), Val::One(v)) = (&ty, val) else {
+            return Err(Error::new(format!("{} is not an index", ty.name())));
+        };
+        Ok(match w.bits {
+            64 if w.signed => v,
+            64 => {
+                let huge = self.f.icmp(IntPred::Slt, &v, &i64v(0));
+                self.f.pick(&huge, &i64v(i64::MAX), &v)
+            }
+            128 => {
+                let short = self.f.cast(Cast::Trunc, &v, I64);
+                let back = self.f.cast(Cast::Sext, &short, LlvmTy::Int(128));
+                let fits = self.f.icmp(IntPred::Eq, &back, &v);
+                self.f.pick(&fits, &short, &i64v(i64::MAX))
+            }
+            _ => self.f.cast(if w.signed { Cast::Sext } else { Cast::Zext }, &v, I64),
+        })
+    }
+
+    // ---- memory ----
+
+    pub fn read(&mut self, ty: &Ty, at: &Value) -> Result<Val, Error> {
+        Ok(match self.cx.types.scalar(ty)? {
+            Some(scalar) => Val::One(self.f.load(scalar, at)),
+            None => Val::Mem(at.clone()),
+        })
+    }
+
+    pub fn write(&mut self, val: &Val, ty: &Ty, at: &Value) -> Result<(), Error> {
+        match val {
+            Val::One(v) => self.f.store(v, at),
+            Val::Mem(from) => {
+                let size = self.cx.types.size(ty)?;
+                self.f.copy(at, from, size);
+            }
+        }
+        Ok(())
+    }
+
+    /// Address of the value, spilling a scalar.
+    pub fn mem(&mut self, val: &Val, ty: &Ty) -> Result<Value, Error> {
+        match val {
+            Val::Mem(at) => Ok(at.clone()),
+            Val::One(_) => {
+                let size = self.cx.types.size(ty)?;
+                let at = self.f.slot(size);
+                self.write(val, ty, &at)?;
+                Ok(at)
+            }
+        }
+    }
+
+    /// A private copy of the bytes that later writes cannot change.
+    pub fn snapshot(&mut self, val: &Val, ty: &Ty) -> Result<Val, Error> {
+        match val {
+            Val::One(_) => Ok(val.clone()),
+            Val::Mem(from) => {
+                let size = self.cx.types.size(ty)?;
+                let at = self.f.slot(size);
+                self.f.copy(&at, from, size);
+                Ok(Val::Mem(at))
+            }
+        }
+    }
+
+    // ---- places ----
+
+    /// Address the register was read from, when it names a place.
+    pub fn place(&mut self, reg: Reg) -> Result<Option<Place>, Error> {
+        let Some(op) = self.op_of(reg) else { return Ok(None) };
+        Ok(match op {
+            Op::Load { binding, .. } => {
+                let slot = &self.slots[binding];
+                let at = slot.at.clone();
+                if matches!(slot.ty, Ty::Ref(_) | Ty::MutRef(_)) {
+                    let at = self.f.load(LlvmTy::Ptr, &at);
+                    return Ok(Some(Place { at, root: Root::Alien }));
+                }
+                let lent = self.routine.captures.contains(binding)
+                    || self.graph.params.iter().any(|(id, _, _)| id == binding);
+                let root = if self.owned.bindings.contains(binding) {
+                    Root::Own
+                } else if lent {
+                    Root::Alien
+                } else {
+                    Root::Look(false)
+                };
+                Some(Place { at, root })
+            }
+            Op::Field { base, name } => {
+                let Some(from) = self.owner_place(*base)? else { return Ok(None) };
+                let ty = plain(&self.raw(*base)?.0).clone();
+                let (ty, from) = self.through_pointer(ty, from);
+                Some(self.field_place(&ty, from, name)?.1)
+            }
+            Op::Index { base, at } => {
+                let Some(from) = self.owner_place(*base)? else { return Ok(None) };
+                let ty = plain(&self.raw(*base)?.0).clone();
+                Some(self.item_place(&ty, from, *at, None)?.1)
+            }
+            Op::Next { source, at } => {
+                let ty = plain(&self.raw(*source)?.0).clone();
+                if !matches!(ty, Ty::List(_) | Ty::Map(..)) {
+                    return Ok(None);
+                }
+                let Some(from) = self.owner_place(*source)? else { return Ok(None) };
+                let head = self.f.load(LlvmTy::Ptr, &from.at);
+                let i = self.index(*at)?;
+                let (_, items) = super::glue::header(&mut self.f, &head);
+                let stride = self.cx.item_stride(&ty)?;
+                let at = super::glue::item(&mut self.f, &items, &i, stride);
+                Some(Place { at, root: from.root.behind() })
+            }
+            Op::Inside(base) => {
+                let Some(from) = self.owner_place(*base)? else { return Ok(None) };
+                let at = self.f.at(&from.at, 1);
+                Some(Place { at, root: from.root })
+            }
+            Op::Unary { op: UnOp::Deref, value } => {
+                let (_, val) = self.plain(*value)?;
+                match val {
+                    Val::One(at) => Some(Place { at, root: Root::Alien }),
+                    Val::Mem(_) => None,
+                }
+            }
+            Op::MethodCall { base, name, args } if args.is_empty() && matches!(name.as_str(), "ref" | "mut_ref") => {
+                self.owner_place(*base)?.map(|p| Place { root: Root::Alien, ..p })
+            }
+            _ => self.temps.get(&reg).map(|t| Place { at: t.at.clone(), root: Root::Own }),
+        })
+    }
+
+    /// Place of the value behind the references a register may hold.
+    pub fn owner_place(&mut self, reg: Reg) -> Result<Option<Place>, Error> {
+        let (ty, val) = self.raw(reg)?;
+        if !matches!(ty, Ty::Ref(_) | Ty::MutRef(_)) || matches!(self.op_of(reg), Some(Op::Load { .. })) {
+            return self.place(reg);
+        }
+        let Val::One(at) = val else { return Ok(None) };
+        Ok(Some(Place { at, root: Root::Alien }))
+    }
+
+    /// Field access applies to the pointee of a raw pointer.
+    pub fn through_pointer(&mut self, mut ty: Ty, mut from: Place) -> (Ty, Place) {
+        while let Ty::Ptr(inner) | Ty::MutPtr(inner) = ty {
+            from = Place { at: self.f.load(LlvmTy::Ptr, &from.at), root: Root::Alien };
+            ty = *inner;
+        }
+        (ty, from)
+    }
+
+    pub fn field_info(&mut self, ty: &Ty, name: &str) -> Result<Field, Error> {
+        match name.split_once('.') {
+            Some((variant, name)) => self.cx.types.cases(ty)?.into_iter().find(|c| c.name == variant)
+                .and_then(|c| c.fields.into_iter().find(|f| f.name == name))
+                .ok_or_else(|| Error::new(format!("no payload {variant}.{name} in {}", ty.name()))),
+            None => self.cx.types.field(ty, name),
+        }
+    }
+
+    /// Place of a field. A boxed absence is given a block so it has an address.
+    pub fn field_place(&mut self, ty: &Ty, from: Place, name: &str) -> Result<(Ty, Place), Error> {
+        let field = self.field_info(ty, name)?;
+        let mut from = from;
+        if self.cx.types.handle(ty) {
+            from = Place { at: self.f.load(LlvmTy::Ptr, &from.at), root: from.root.behind() };
+        }
+        let at = self.f.at(&from.at, field.offset);
+        if !field.boxed {
+            return Ok((field.ty, Place { at, root: from.root }));
+        }
+        let held = self.f.load(LlvmTy::Ptr, &at);
+        let bits = self.f.cast(Cast::Ptrtoint, &held, I64);
+        let low = self.f.bin(Binary::And, &bits, &i64v(1));
+        let tagged = self.f.icmp(IntPred::Ne, &low, &i64v(0));
+        let none = self.f.is_null(&held);
+        let absent = self.f.bin(Binary::Or, &tagged, &none);
+        let size = self.cx.types.size(&field.ty)?;
+        let room = self.f.slot(size);
+        self.f.when(&absent, |f| {
+            self.cx.unbox(f, &field.ty, &at, &room)?;
+            let block = f.call(LlvmTy::Ptr, "@fortis_alloc", &[i64v(i64::from(size))]);
+            f.copy(&block, &room, size);
+            f.store(&block, &at);
+            Ok::<_, Error>(())
+        })?;
+        let at = self.f.load(LlvmTy::Ptr, &at);
+        Ok((field.ty, Place { at, root: from.root.behind() }))
+    }
+
+    // ---- ownership ----
+
+    /// The value converted to `want` and handed to a new owner.
+    pub fn consume(&mut self, reg: Reg, want: &Ty) -> Result<Val, Error> {
+        if matches!(want, Ty::Ref(_) | Ty::MutRef(_)) {
+            return self.value(reg, want);
+        }
+        let (raw, _) = self.raw(reg)?;
+        let (ty, val) = self.plain(reg)?;
+        if !self.cx.types.owns(&ty)? {
+            return self.coerce(&ty, val, want);
+        }
+        let val = if raw == ty { self.take(reg)? } else { self.duplicate(&ty, &val)? };
+        self.coerce(&ty, val, want)
+    }
+
+    pub fn duplicate(&mut self, ty: &Ty, val: &Val) -> Result<Val, Error> {
+        let from = self.mem(val, ty)?;
+        let size = self.cx.types.size(ty)?;
+        let to = self.f.slot(size);
+        self.cx.copy_at(&mut self.f, ty, &to, &from)?;
+        self.read(ty, &to)
+    }
+
+    /// Moves the value out of whatever holds it. A value owned by somebody else
+    /// is duplicated instead.
+    fn take(&mut self, reg: Reg) -> Result<Val, Error> {
+        let (ty, val) = self.raw(reg)?;
+        if self.temps.contains_key(&reg) {
+            let live = self.temps[&reg].live.clone();
+            self.f.store(&no(), &live);
+            return self.snapshot(&val, &ty);
+        }
+        match self.op_of(reg) {
+            Some(Op::WrapMaybe { value }) => {
+                let Ty::Optional(inner) = &ty else {
+                    return Err(Error::new(format!("{} is not optional", ty.name())));
+                };
+                let held = self.consume(*value, inner)?;
+                return self.wrap(&held, &ty, inner);
+            }
+            Some(Op::EmptyMaybe { .. } | Op::Const(_)) => return Ok(val),
+            Some(Op::MethodCall { name, .. }) if name == "leave~" => return Ok(val),
+            Some(Op::MethodCall { base, name, args }) if matches!(name.as_str(), "or" | "or_stop") => {
+                let whole = plain(&self.raw(*base)?.0).clone();
+                let size = self.cx.types.size(&ty)?;
+                let out = self.f.slot(size);
+                let (_, held) = self.plain(*base)?;
+                let held = self.mem(&held, &whole)?;
+                let present = self.f.load(I1, &held);
+                let (yes, not, done) = (self.f.w.fresh_label(), self.f.w.fresh_label(), self.f.w.fresh_label());
+                self.f.w.branch(&present, yes, not);
+                self.f.w.block(yes);
+                let taken = self.consume(*base, &whole)?;
+                let taken = self.mem(&taken, &whole)?;
+                let inner = self.f.at(&taken, 1);
+                self.f.copy(&out, &inner, size);
+                self.f.w.br(done);
+                self.f.w.block(not);
+                if name == "or" {
+                    let spare = self.consume(args[0], &ty)?;
+                    self.write(&spare, &ty, &out)?;
+                }
+                self.f.w.br(done);
+                self.f.w.block(done);
+                return self.read(&ty, &out);
+            }
+            Some(Op::Inside(base)) => {
+                // Lowering unwraps before it asks about presence, and the bytes
+                // of an absence hold a cause rather than a value.
+                let present = self.present(*base)?;
+                let size = self.cx.types.size(&ty)?;
+                let out = self.f.slot(size);
+                self.f.zero(&out, size);
+                let (some, done) = (self.f.w.fresh_label(), self.f.w.fresh_label());
+                self.f.w.branch(&present, some, done);
+                self.f.w.block(some);
+                let moved = self.take_part(reg, &ty, &val)?;
+                self.write(&moved, &ty, &out)?;
+                self.f.w.br(done);
+                self.f.w.block(done);
+                return self.read(&ty, &out);
+            }
+            Some(Op::Load { .. } | Op::Field { .. } | Op::Index { .. } | Op::Next { .. }) => {
+                return self.take_part(reg, &ty, &val);
+            }
+            _ => {}
+        }
+        self.duplicate(&ty, &val)
+    }
+
+    /// Moves a part out of a place this function owns, or copies a borrowed one.
+    /// A `requires` condition only looks: its arguments go to the call afterwards.
+    fn take_part(&mut self, reg: Reg, ty: &Ty, val: &Val) -> Result<Val, Error> {
+        let (block, at) = self.here;
+        if !self.graph.condition_calls.contains_key(&(block.0, at))
+            && let Some(place) = self.place(reg)?
+            && matches!(place.root, Root::Own | Root::Look(true))
+        {
+            let val = self.read(ty, &place.at)?;
+            let val = self.snapshot(&val, ty)?;
+            let size = self.cx.types.size(ty)?;
+            self.f.zero(&place.at, size);
+            return Ok(val);
+        }
+        self.duplicate(ty, val)
+    }
+
+    /// Only the emptiness of `val`, typed as `want`; a present value reads as
+    /// nothing because the step overwrites it first.
+    pub fn absence(&mut self, from: &Ty, val: &Val, want: &Ty) -> Result<Value, Error> {
+        let size = self.cx.types.size(want)?;
+        let out = self.f.slot(size);
+        self.f.zero(&out, size);
+        let mut held = self.mem(val, from)?;
+        let mut at = out.clone();
+        let (mut a, mut b) = (from, want);
+        let done = self.f.w.fresh_label();
+        while let (Ty::Optional(x), Ty::Optional(y)) = (a, b) {
+            let present = self.f.load(I1, &held);
+            let (more, stop) = (self.f.w.fresh_label(), self.f.w.fresh_label());
+            self.f.w.branch(&present, more, stop);
+            self.f.w.block(stop);
+            let (cause_at, to) = (self.f.at(&held, 1), self.f.at(&at, 1));
+            let cause = self.f.load(I64, &cause_at);
+            self.f.store(&cause, &to);
+            self.f.w.br(done);
+            self.f.w.block(more);
+            if matches!((&**x, &**y), (Ty::Optional(_), Ty::Optional(_))) {
+                self.f.store(&yes(), &at);
+            }
+            held = cause_at_of(&mut self.f, &held);
+            at = cause_at_of(&mut self.f, &at);
+            (a, b) = (x, y);
+        }
+        self.f.w.br(done);
+        self.f.w.block(done);
+        Ok(out)
+    }
+
+    // ---- traps and calls ----
+
+    /// Stops with `reason` when `bad` holds.
+    pub fn guard(&mut self, bad: &Value, span: Span, reason: Reason) -> Result<(), Error> {
+        self.guard_with(bad, span, reason, &i64v(0), &i64v(0))
+    }
+
+    pub fn guard_with(&mut self, bad: &Value, span: Span, reason: Reason, a: &Value, b: &Value) -> Result<(), Error> {
+        let site = self.cx.site(span, reason)?;
+        self.f.trap_when(bad, &Value::int(32, site), a, b);
+        Ok(())
+    }
+
+    /// Calls a body by name. `args` match its parameters and are handed over.
+    pub fn call_body(&mut self, name: &str, args: &[Val], span: Option<Span>) -> Result<(Ty, Val), Error> {
+        let routine = self.cx.routine(name)?;
+        if routine.graph.params.len() != args.len() || !routine.captures.is_empty() {
+            return Err(Error::new(format!("call of {name} does not match its signature")));
+        }
+        let result = self.cx.result(name)?;
+        let mut list = Vec::new();
+        for (arg, (_, _, ty)) in args.iter().zip(&routine.graph.params) {
+            match arg {
+                Val::One(v) if v.ty == LlvmTy::Void => {}
+                Val::One(v) => list.push(v.clone()),
+                Val::Mem(_) => list.push(self.mem(arg, ty)?),
+            }
+        }
+        let symbol = self.cx.entry(name);
+        let val = self.call_symbol(&symbol, list, &result, span)?;
+        Ok((result, val))
+    }
+
+    /// Emits a call whose arguments are already in machine form.
+    pub fn call_symbol(&mut self, symbol: &str, mut args: Vec<Value>, result: &Ty, span: Option<Span>) -> Result<Val, Error> {
+        let scalar = self.cx.types.scalar(result)?;
+        let mut out = None;
+        if scalar.is_none() {
+            let size = self.cx.types.size(result)?;
+            let at = self.f.slot(size);
+            args.push(at.clone());
+            out = Some(at);
+        }
+        let ty = scalar.unwrap_or(LlvmTy::Void);
+        let got = match span {
+            Some(span) => {
+                let site = self.cx.site(span, Reason::StackLimitExceeded)?;
+                self.f.deeper(&Value::int(32, site), |f| f.call(ty, symbol, &args))
+            }
+            None => self.f.call(ty, symbol, &args),
+        };
+        Ok(out.map_or(Val::One(got), Val::Mem))
+    }
+
+    /// Notes where an absence was received; the first place wins.
+    pub fn mark_received(&mut self, ty: &Ty, val: &Val, span: Span) {
+        let Some(site) = self.cx.unit.sites.index_of(span, Reason::StackLimitExceeded) else { return };
+        let (Val::Mem(at), true) = (val, site < u32::from(u16::MAX)) else { return };
+        let mut at = at.clone();
+        let mut ty = ty;
+        let done = self.f.w.fresh_label();
+        while let Ty::Optional(inner) = ty {
+            let present = self.f.load(I1, &at);
+            let payload = self.f.at(&at, 1);
+            let (absent, next) = (self.f.w.fresh_label(), self.f.w.fresh_label());
+            self.f.w.branch(&present, next, absent);
+            self.f.w.block(absent);
+            let cause = self.f.load(I64, &payload);
+            let seen = self.f.bin(Binary::And, &cause, &i64v(0xffff_0000));
+            let first = self.f.icmp(IntPred::Eq, &seen, &i64v(0));
+            let marked = self.f.bin(Binary::Or, &cause, &i64v(i64::from(site + 1) << 16));
+            let kept = self.f.pick(&first, &marked, &cause);
+            self.f.store(&kept, &payload);
+            self.f.w.br(done);
+            self.f.w.block(next);
+            at = payload;
+            ty = inner;
+        }
+        self.f.w.br(done);
+        self.f.w.block(done);
+    }
+
+    /// Absent `~T` with the packed cause.
+    pub fn empty(&mut self, ty: &Ty, cause: &Value) -> Result<Val, Error> {
+        let size = self.cx.types.size(ty)?;
+        let out = self.f.slot(size);
+        self.f.zero(&out, size);
+        let at = self.f.at(&out, 1);
+        self.f.store(cause, &at);
+        Ok(Val::Mem(out))
+    }
+
+    /// `~T` whose presence is known only at run time.
+    pub fn maybe(&mut self, ty: &Ty, present: &Value, cause: &Value, fill: impl FnOnce(&mut Self, &Value) -> Result<(), Error>) -> Result<Val, Error> {
+        let size = self.cx.types.size(ty)?;
+        let out = self.f.slot(size);
+        self.f.zero(&out, size);
+        self.f.store(present, &out);
+        let at = self.f.at(&out, 1);
+        let (yes, not, done) = (self.f.w.fresh_label(), self.f.w.fresh_label(), self.f.w.fresh_label());
+        self.f.w.branch(present, yes, not);
+        self.f.w.block(yes);
+        fill(self, &at)?;
+        self.f.w.br(done);
+        self.f.w.block(not);
+        self.f.store(cause, &at);
+        self.f.w.br(done);
+        self.f.w.block(done);
+        Ok(Val::Mem(out))
+    }
+
+    /// Packed cause of `reason` at `span`, unplaced when the checker recorded none.
+    pub fn cause(&self, span: Span, reason: Reason) -> Value {
+        let site = self.cx.unit.sites.index_of(span, reason).unwrap_or(UNPLACED);
+        packed(reason, site)
+    }
+
+    /// Specialized callee or record name chosen for the current instruction.
+    pub fn target(&self) -> Option<&'a str> {
+        self.routine.targets.get(&(self.here.0.0, self.here.1)).map(String::as_str)
+    }
+
+    pub fn site_value(&self, span: Span, reason: Reason) -> Value {
+        Value::int(32, self.cx.unit.sites.index_of(span, reason).unwrap_or(UNPLACED))
+    }
+
+    pub fn none(&self) -> (Ty, Val) {
+        (Ty::Unit, Val::One(unit()))
+    }
+
+    pub fn null(&self) -> Value {
+        null()
+    }
+}
+
+fn cause_at_of(f: &mut Fun, at: &Value) -> Value {
+    f.at(at, 1)
+}
+
+pub(super) fn packed(reason: Reason, site: u32) -> Value {
+    Value::int(64, (u64::from(reason.code()) | u64::from(site) << 32) as i64)
+}
+
+impl Root {
+    pub fn behind(self) -> Self {
+        if matches!(self, Root::Look(_)) { Root::Look(true) } else { self }
+    }
+}

@@ -1,0 +1,15 @@
+cell C {
+    ping() as int {
+        return 1;
+    }
+
+    loop(me as Addr<C>) as int {
+        return me.ask().ping();
+    }
+}
+
+main() {
+    c as Cell<C> = create C();
+    print(c.ask().ping());
+    print(c.ask().loop(&c));
+}

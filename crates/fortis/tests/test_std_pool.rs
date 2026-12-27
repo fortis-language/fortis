@@ -1,5 +1,8 @@
 #![cfg(any(target_os = "linux", all(windows, target_env = "msvc")))]
 
+#[path = "support/native.rs"]
+mod native;
+
 #[path = "support/cells.rs"]
 mod cells;
 
@@ -466,7 +469,7 @@ fn a_full_generation_is_retired_on_both_paths() {
         );
     }
     assert_eq!(fortis_runtime::outstanding(), 0, "блоки остались");
-    fortis::run_native("probe", &program, &checked, &[file])
+    native::run_native("probe", &program, &checked, &[file])
         .expect("машинный код без утечек");
     assert_eq!(fortis_runtime::outstanding(), 0, "блоки остались");
 }

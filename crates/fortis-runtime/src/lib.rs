@@ -1,6 +1,6 @@
 //! Runtime: the C-ABI entry points that generated code calls rather than emits.
 //!
-//! There are 17 functions, and this list forms a fixed contract. Everything
+//! There are 18 functions, and this list forms a fixed contract. Everything
 //! generated code cannot perform inline it requests here by name, and each symbol
 //! appears in emitted LLVM IR as a `declare`. The contract is kept small on
 //! purpose so as much of the language as possible stays in the language itself.
@@ -37,7 +37,7 @@ pub fn ledger_out(addr: usize) -> Option<usize> {
 
 /// Returns how many blocks allocated on this thread have not yet been freed.
 ///
-/// This is a Rust helper, not part of the 17-symbol C ABI contract called by
+/// This is a Rust helper, not part of the 18-symbol C ABI contract called by
 /// generated code.
 pub fn outstanding() -> usize {
     LEDGER.with(|l| l.borrow().len())
@@ -315,6 +315,27 @@ pub extern "C" fn fortis_write_int(value: i64) {
     let mut out = std::io::stdout().lock();
     if write!(out, "{value}").is_err() {
         halt("print failed", 0);
+    }
+}
+
+/// Flushes native program output and optionally checks runtime allocations.
+#[unsafe(no_mangle)]
+pub extern "C" fn fortis_finish() {
+    use std::io::Write;
+    let stdout = std::io::stdout().flush();
+    let stderr = std::io::stderr().flush();
+    if stdout.is_err() || stderr.is_err() {
+        halt("print failed", 0);
+    }
+    if std::env::var_os("FORTIS_CHECK_LEAKS").as_deref() == Some(std::ffi::OsStr::new("1")) {
+        let blocks = outstanding();
+        let cells = live_cells();
+        if blocks != 0 || cells != 0 {
+            eprintln!(
+                "error[I1004]: internal runtime error: machine code left {blocks} blocks unfreed and {cells} cells open at exit"
+            );
+            std::process::exit(101);
+        }
     }
 }
 

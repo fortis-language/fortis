@@ -1,0 +1,15 @@
+ensure(xs as MutRef<List<int>>) (ensures) {
+    ensures xs.len() > 0;
+    if xs.len() == 0 { xs.push(4); }
+}
+touch(xs as MutRef<List<int>>) { xs.pop()~; }
+main() {
+    xs as mut List<int> = [];
+    view as MutRef<List<int>> = xs.mut_ref();
+    ensure(view);
+    print(xs[0]);
+    second as MutRef<List<int>> = xs.mut_ref();
+    ensure(second);
+    touch(second);
+    print(xs[0]);
+}

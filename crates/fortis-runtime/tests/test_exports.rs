@@ -1,4 +1,4 @@
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::process::Command;
 
 #[test]
@@ -11,10 +11,7 @@ fn the_library_exports_exactly_the_promised_names() {
         eprintln!("библиотеки нет: имена не проверены");
         return;
     };
-    let Some(tool) = reader() else {
-        eprintln!("llvm-nm не найден: имена не проверены");
-        return;
-    };
+    let tool = fortis_llvm::toolchain::llvm_tool("llvm-nm");
     let out = Command::new(tool)
         .arg("--defined-only")
         .arg(&library)
@@ -43,13 +40,14 @@ fn the_library_exports_exactly_the_promised_names() {
         "fortis_cell_open",
         "fortis_cell_get",
         "fortis_cell_close",
+        "fortis_finish",
     ] {
         let shipped = defined.contains(&name);
         assert!(shipped, "{name} не вывезен:\n{shown}");
     }
     let ours: Vec<&&str> =
         defined.iter().filter(|n| n.starts_with("fortis_")).collect();
-    assert_eq!(ours.len(), 17, "{ours:?}");
+    assert_eq!(ours.len(), 18, "{ours:?}");
 }
 
 /// Locates the built static runtime library.
@@ -67,11 +65,4 @@ fn built_library() -> Option<PathBuf> {
             .map(|name| dir.join(name))
             .find(|path| path.exists())
     })
-}
-
-/// Locates `llvm-nm` inside the configured LLVM prefix.
-fn reader() -> Option<PathBuf> {
-    let prefix = std::env::var("LLVM_SYS_211_PREFIX").ok()?;
-    let tool = Path::new(&prefix).join("bin").join("llvm-nm.exe");
-    tool.exists().then_some(tool)
 }

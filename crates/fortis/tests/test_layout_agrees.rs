@@ -1,123 +1,9 @@
 use std::fs;
 use std::path::Path;
 
-use fortis_check::{IntWidth, Layout, Ty};
-use fortis_codegen::{Kind, Shape, VariantCase, kind_size, offsets};
+use fortis_check::Layout;
+use fortis_llvm::layout::{Kind, Shape, VariantCase, layouts, offsets, tag_bytes};
 use fortis_diagnostics::Sink;
-use fortis_tree::Program;
-
-/// Translate a language type to its machine value kind.
-///
-/// Mirrors module assembly: scalars, decimal, handle, `~T`, by-value record,
-/// and enum. Records and enums register their layout in `shapes` and return
-/// its ID; unsupported types return `Other` and are skipped. `open` tracks
-/// layouts currently being built to skip recursive by-value types.
-fn kind_of(
-    layout: &Layout,
-    program: &Program,
-    ty: &Ty,
-    shapes: &mut Vec<Shape>,
-    open: &mut Vec<String>,
-) -> Kind {
-    match ty {
-        Ty::Bool => Kind::Bool,
-        Ty::Int(IntWidth { bits, signed }) => Kind::Int {
-            bits: *bits,
-            signed: *signed,
-        },
-        Ty::Char => Kind::Int {
-            bits: 32,
-            signed: false,
-        },
-        Ty::Float(bits) => Kind::Float { bits: *bits },
-        Ty::Decimal => Kind::Decimal,
-        Ty::Optional(inner) => {
-            let k = kind_of(layout, program, inner, shapes, open);
-            fortis_codegen::Inner::from_kind(k)
-                .map(Kind::Maybe)
-                .unwrap_or(Kind::Other)
-        }
-        _ if layout.handle(ty) => Kind::Handle,
-        Ty::Data(name, _) if !open.contains(name) => {
-            let Some(fields) = layout.field_types(ty) else {
-                return Kind::Other;
-            };
-            open.push(name.clone());
-            let kinds =
-                kinds_of(layout, program, &fields, shapes, open);
-            open.pop();
-            if kinds.contains(&Kind::Other) {
-                return Kind::Other;
-            }
-            shapes.push(record(name, kinds));
-            Kind::Record(shapes.len() as u32 - 1)
-        }
-        Ty::Enum(name) if !open.contains(name) => {
-            let enums = &program.enums;
-            let Some(decl) = enums.iter().find(|e| &e.name == name)
-            else {
-                return Kind::Other;
-            };
-            open.push(name.clone());
-            let mut cases = Vec::new();
-            for v in &decl.variants {
-                let fields = layout.variant_types(name, &v.name);
-                let fields = fields.unwrap_or_default();
-                let kinds =
-                    kinds_of(layout, program, &fields, shapes, open);
-                let size = |k: &Kind| kind_size(*k, shapes);
-                let names = fields.into_iter().map(|f| f.0);
-                cases.push(VariantCase {
-                    name: v.name.clone(),
-                    field_names: names.collect(),
-                    boxed: vec![false; kinds.len()],
-                    forms: Vec::new(),
-                    payload_size: kinds.iter().map(size).sum(),
-                    fields: kinds,
-                });
-            }
-            open.pop();
-            if cases.iter().any(|c| c.fields.contains(&Kind::Other)) {
-                return Kind::Other;
-            }
-            let mut shape = record(name, Vec::new());
-            let widest = cases.iter().map(|c| c.payload_size).max();
-            shape.payload_bytes = widest.unwrap_or(0);
-            shape.variants = cases;
-            shapes.push(shape);
-            Kind::Variant(shapes.len() as u32 - 1)
-        }
-        _ => Kind::Other,
-    }
-}
-
-/// Field kinds in declaration order.
-fn kinds_of(
-    layout: &Layout,
-    program: &Program,
-    fields: &[(String, Ty)],
-    shapes: &mut Vec<Shape>,
-    open: &mut Vec<String>,
-) -> Vec<Kind> {
-    fields
-        .iter()
-        .map(|(_, t)| kind_of(layout, program, t, shapes, open))
-        .collect()
-}
-
-/// Record layout constructed from field kinds without names or forms.
-fn record(name: &str, fields: Vec<Kind>) -> Shape {
-    Shape {
-        name: name.to_string(),
-        fields,
-        field_names: Vec::new(),
-        variants: Vec::new(),
-        payload_bytes: 0,
-        forms: Vec::new(),
-        boxed: Vec::new(),
-        held: fortis_codegen::Held::Flat,
-    }
-}
 
 /// Comparison summary: checked count, skipped count, and mismatches.
 #[derive(Default)]
@@ -148,27 +34,16 @@ fn agree(path: &Path, tally: &mut Tally) {
         let Some(places) = layout.offsets(&ty) else {
             continue;
         };
-        let fields = layout.field_types(&ty).unwrap_or_default();
-        let mut shapes = Vec::new();
-        let mut open = vec![d.name.clone()];
-        let mut kind = |t: &Ty| {
-            kind_of(&layout, &program, t, &mut shapes, &mut open)
-        };
-        let kinds: Vec<Kind> = places
-            .iter()
-            .map(|p| {
-                fields
-                    .iter()
-                    .find(|(f, _)| *f == p.field)
-                    .map_or(Kind::Other, |(_, t)| kind(t))
-            })
-            .collect();
-        if kinds.contains(&Kind::Other) {
+        let Ok((kinds, shapes)) = layouts(&program, &[ty]) else {
             tally.skipped += 1;
             continue;
-        }
-        let shape = record(&d.name, kinds);
-        let Ok(theirs) = offsets(&shape, &shapes) else {
+        };
+        let [Kind::Record(id)] = kinds.as_slice() else {
+            tally.skipped += 1;
+            continue;
+        };
+        let shape = &shapes[*id as usize];
+        let Ok(theirs) = offsets(shape, &shapes) else {
             tally.faults.push(format!(
                 "{name}, {}: LLVM раскладку не дал",
                 d.name
@@ -275,18 +150,17 @@ main() {{
 #[test]
 fn the_model_and_the_machine_give_the_tag_one_width() {
     for count in [1, 2, 256, 257, 65_536, 65_537] {
-        let mut shape = record("Many", Vec::new());
+        let mut shape = Shape::record("Many", Vec::new());
         shape.variants = (0..count)
             .map(|n| VariantCase {
                 name: format!("V{n}"),
                 field_names: Vec::new(),
                 boxed: Vec::new(),
-                forms: Vec::new(),
                 payload_size: 0,
                 fields: Vec::new(),
             })
             .collect();
-        let machine = u64::from(fortis_codegen::tag_bytes(&shape));
+        let machine = u64::from(tag_bytes(&shape));
         assert_eq!(fortis_check::tag_bytes(count), machine, "{count}");
     }
 }

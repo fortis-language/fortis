@@ -1,7 +1,5 @@
-use std::path::{Path, PathBuf};
-use std::process::Command;
-
-use fortis_diagnostics::Sink;
+#[path = "support/native.rs"]
+mod native;
 
 /// Module IR text for a program parsed from a string.
 static COUNTER: std::sync::atomic::AtomicUsize =
@@ -18,22 +16,10 @@ fn module(src: &str) -> String {
         format!("p{}_{}.ft", std::process::id(), id),
     );
     std::fs::write(&path, src).unwrap();
-    let shown = path.to_string_lossy().to_string();
-    let mut sink = Sink::new();
-    let (files, program) = fortis::load(&shown, &mut sink);
-    let program = program.expect("читается");
-    let prepared =
-        fortis::prepare(&program, &mut sink).expect("собрано");
-    assert!(!sink.has_errors(), "{:?}", sink.diagnostics());
-    let text = fortis::module_with_bodies(
-        "proba",
-        &program,
-        &prepared.checked,
-        &files,
-    )
-    .expect("модуль складывается");
-    std::fs::remove_file(&path).ok();
-    text
+    let out = native::cli("llvm", &path, b"", "");
+    std::fs::remove_file(&path).unwrap();
+    assert!(out.status.success(), "{out:?}");
+    String::from_utf8(out.stdout).unwrap()
 }
 
 #[test]
@@ -42,11 +28,8 @@ fn arithmetic_becomes_instructions_over_values() {
         "twice(n as int) as int { return n + n; }
          main() { twice(2)~; }",
     );
-    assert!(text.contains("define i64 @twice(i64"), "{text}");
-    assert!(!text.contains("alloca i64"), "{text}");
-    assert!(!text.contains("load i64"), "{text}");
-    assert!(text.contains("add i128"), "{text}");
-    assert!(text.contains("trunc i128"), "{text}");
+    assert!(text.contains("define internal i64 @ft.f1(i64"), "{text}");
+    assert!(text.contains("call { i64, i1 } @llvm.sadd.with.overflow.i64"), "{text}");
     assert!(text.contains("ret i64"), "{text}");
 }
 
@@ -57,7 +40,6 @@ fn a_signed_comparison_picks_the_signed_instruction() {
          main() { below(1)~; }",
     );
     assert!(text.contains("icmp slt i64"), "{text}");
-    assert!(!text.contains("icmp ult"), "{text}");
 }
 
 #[test]
@@ -81,54 +63,30 @@ fn a_call_finds_the_declaration_in_the_module() {
          quad(x as int) as int { return square(x) * square(x); }
          main() { quad(2)~; }",
     );
-    assert!(text.contains("call i64 @square"), "{text}");
-}
-
-/// Two `parse` functions from different modules are linked as `a::parse`
-/// and `b::parse`, and their IR symbols preserve those qualified names.
-#[test]
-fn functions_of_two_modules_keep_their_names() {
-    let dir = std::env::temp_dir().join("lang-bodies-modules");
-    std::fs::create_dir_all(&dir).unwrap();
-    let a = "public parse() as int { return 1; }";
-    let b = "public parse() as int { return 2; }";
-    let main = "use a; use b;
-        main() { a::parse() + b::parse()~; }";
-    std::fs::write(dir.join("a.ft"), a).unwrap();
-    std::fs::write(dir.join("b.ft"), b).unwrap();
-    std::fs::write(dir.join("main.ft"), main).unwrap();
-    let shown = dir.join("main.ft").to_string_lossy().to_string();
-    let mut sink = Sink::new();
-    let (files, program) = fortis::load(&shown, &mut sink);
-    let program = program.expect("читается");
-    let prepared =
-        fortis::prepare(&program, &mut sink).expect("собрано");
-    let text = fortis::module_with_bodies(
-        "proba",
-        &program,
-        &prepared.checked,
-        &files,
-    )
-    .expect("модуль складывается");
-    std::fs::remove_dir_all(&dir).ok();
-    assert!(text.contains("define i64 @\"a::parse\"()"), "{text}");
-    assert!(text.contains("define i64 @\"b::parse\"()"), "{text}");
-    assert!(text.contains("call i64 @\"b::parse\"()"), "{text}");
+    assert!(text.contains("call i64 @ft.f2"), "{text}");
 }
 
 #[test]
-fn a_body_that_cannot_be_generated_stays_a_declaration() {
+fn canonical_ir_keeps_symbols_local() {
     let text = module(
-        "struct Box { n as int;
-                      len() as int { return state.n; } }
-         pick(x as int) as bool {
-             b as Box = Box { n = x };
-             return b.len() > 0;
-         }
-         main() { pick(1); }",
+        "square(x as int) as int { return x * x; }
+         main() { print(square(7)); }",
     );
-    assert!(text.contains("declare i1 @pick(i64)"), "{text}");
-    assert!(text.contains("define void @main()"), "{text}");
+    assert!(text.contains("target triple = "));
+    assert!(text.contains("target datalayout = "));
+    assert!(text.contains("define internal void @fortis_main()"));
+    assert!(text.contains("define internal i64 @ft.f1(i64"));
+    assert!(text.contains("define i32 @main()"));
+    assert!(text.contains("call void @fortis_main()"));
+}
+
+#[test]
+fn unreachable_bodies_are_omitted() {
+    let text = module(
+        "unused() as int { return 0; }
+         main() { print(7); }",
+    );
+    assert!(!text.contains("@ft.f1("), "{text}");
 }
 
 #[test]
@@ -141,15 +99,14 @@ fn string_in_heap_is_generated() {
              greet(\"мир\");
          }",
     );
-    assert!(text.contains("define ptr @greet(ptr %0)"), "{text}");
-    assert!(text.contains("define void @main()"), "{text}");
+    assert!(text.contains("define internal ptr @ft.f0(ptr"), "{text}");
+    assert!(text.contains("define internal void @fortis_main()"), "{text}");
     let greet_body = text
-        .split("define ptr @greet")
+        .split("define internal ptr @ft.f0")
         .nth(1)
         .and_then(|s| s.split("define void @main").next())
         .expect("function greet есть");
-    let alloc_count = greet_body.matches("@fortis_alloc").count();
-    assert_eq!(alloc_count, 1, "{greet_body}");
+    assert!(greet_body.contains("call ptr @ft."), "{greet_body}");
 }
 
 #[test]
@@ -159,18 +116,18 @@ fn printed_substitution_runs_before_freeing() {
          main() { show(\"x\"); }",
     );
     let show_fn = text
-        .split("define void @show(ptr %0)")
+        .split("define internal void @ft.f1(ptr")
         .nth(1)
         .expect("function show есть");
-    let show_body = show_fn.split('}').next().expect("тело есть");
+    let show_body = show_fn.split("\n}").next().expect("тело есть");
     let last_write = show_body
-        .rfind("@fortis_write_text")
+        .rfind("@ft.put")
         .expect("есть запись текста");
-    let first_free = show_body
-        .find("@fortis_drop_")
+    let last_free = show_body
+        .rfind("@fortis_free")
         .expect("есть освобождение");
     assert!(
-        last_write < first_free,
+        last_write < last_free,
         "запись до освобождения:\n{show_body}"
     );
 }
@@ -183,12 +140,12 @@ fn a_discarded_answer_is_freed_where_it_is_made() {
          main() { drop_it(); }",
     );
     let body = text
-        .split("define void @drop_it()")
+        .split("define internal void @ft.f1()")
         .nth(1)
         .and_then(|s| s.split("\n}\n").next())
         .expect("тело drop_it есть");
-    let made = body.find("call ptr @build()").expect("вызов есть");
-    let freed = body.find("@fortis_drop_").expect("освобождение есть");
+    let made = body.find("call ptr @ft.f0()").expect("вызов есть");
+    let freed = body.find("@ft.drop.").expect("освобождение есть");
     assert!(made < freed, "{body}");
 }
 
@@ -198,7 +155,7 @@ fn a_wide_integer_prints_through_its_digits() {
         "twice(n as i128) as i128 { return n + n; }
          main() { x as i128 = twice(5); print(x); }",
     );
-    assert!(text.contains("@fortis_digits128"), "{text}");
+    assert!(text.contains("@ft.put_wide"), "{text}");
 }
 
 #[test]
@@ -207,7 +164,7 @@ fn a_wide_division_stays_in_the_module() {
         "div(n as i128, d as i128) as i128 { return n / d; }
          main() { div(8, 4)~; }",
     );
-    assert!(text.contains("@fortis_udivrem128"), "{text}");
+    assert!(text.contains("@ft.sdivrem"), "{text}");
     assert!(!text.contains("__divti3"), "{text}");
 }
 
@@ -218,8 +175,8 @@ fn a_generic_function_gets_no_declaration() {
          twice(n as int) as int { return n + n; }
          main() { twice(2)~; }",
     );
-    assert!(!text.contains("@id"), "{text}");
-    assert!(text.contains("define i64 @twice"), "{text}");
+    assert!(!text.contains("@ft.f0("), "{text}");
+    assert!(text.contains("define internal i64 @ft.f1"), "{text}");
 }
 
 #[test]
@@ -228,7 +185,7 @@ fn a_call_without_an_answer_is_an_instruction() {
         "note(n as int) { n~; }
          main() { note(1); }",
     );
-    assert!(text.contains("call void @note(i64 1)"), "{text}");
+    assert!(text.contains("call void @ft.f1(i64 1)"), "{text}");
 }
 
 #[test]
@@ -239,8 +196,8 @@ fn a_return_in_both_branches_leaves_a_right_module() {
          }
          main() { choose(true)~; }",
     );
-    assert!(text.contains("unreachable"), "{text}");
-    assert_eq!(text.matches("ret void").count(), 1, "{text}");
+    fortis_llvm::verify_ir(&text).unwrap();
+    assert!(text.contains("ret i64"), "{text}");
 }
 
 #[test]
@@ -249,15 +206,9 @@ fn an_optional_is_a_flag_and_a_value() {
         "first(x as ~int) as ~int { return x; }
          main() { first(5)~; }",
     );
-    assert!(text.contains("@first(<{ i1, [8 x i8] }>"), "{text}");
-    assert!(
-        text.contains(
-            "getelementptr inbounds nuw <{ i1, [8 x i8] }>, ptr"
-        ),
-        "{text}"
-    );
-    assert!(text.contains("store i1 true, ptr %0, align 1"), "{text}");
-    assert!(text.contains("store i64 5, ptr %1, align 1"), "{text}");
+    assert!(text.contains("define internal void @ft.f0(ptr"), "{text}");
+    assert!(text.contains("store i1 1"), "{text}");
+    assert!(text.contains("store i64 5"), "{text}");
 }
 
 #[test]
@@ -271,32 +222,5 @@ fn the_module_with_bodies_is_valid_ir_by_llvm_s_own_judgement() {
          }
          main() { sum_to(3)~; }",
     );
-    let tool = assembler()
-        .expect("llvm-as не найден: правильность IR не проверена");
-    let dir = std::env::temp_dir().join("lang-bodies-check");
-    std::fs::create_dir_all(&dir).unwrap();
-    let path = dir.join("proba.ll");
-    std::fs::write(&path, &text).unwrap();
-    let out = Command::new(tool)
-        .arg(&path)
-        .arg("-o")
-        .arg(dir.join("proba.bc"))
-        .output()
-        .expect("llvm-as запускается");
-    assert!(
-        out.status.success(),
-        "{}\n{text}",
-        String::from_utf8_lossy(&out.stderr)
-    );
-    std::fs::remove_dir_all(&dir).ok();
-}
-
-/// Locate `llvm-as` alongside the configured `llvm-config`.
-fn assembler() -> Option<PathBuf> {
-    let prefix = std::env::var("LLVM_SYS_211_PREFIX").ok()?;
-    let tool = Path::new(&prefix).join("bin").join(format!(
-        "llvm-as{}",
-        std::env::consts::EXE_SUFFIX
-    ));
-    tool.exists().then_some(tool)
+    fortis_llvm::verify_ir(&text).unwrap_or_else(|e| panic!("{e}\n{text}"));
 }

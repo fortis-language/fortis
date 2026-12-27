@@ -18,7 +18,8 @@ use crate::{
 mod lower;
 mod ops;
 
-use lower::{GuardedCall, MirUnit};
+use lower::GuardedCall;
+pub use lower::{MirBody, MirUnit};
 #[cfg(test)]
 use lower::build_unit;
 
@@ -139,10 +140,11 @@ impl<'a> Vm<'a> {
         let res = self.exec_graph(body, &mut frame);
         let left_owners = self.owners.leave();
         self.depth -= 1;
+        let failed = matches!(res, Err(Escape::Fault(_) | Escape::Broken(_)));
         let mut close_err = None;
         for addr in left_owners.into_iter().rev() {
             if self.cells.is_alive(addr)
-                && let Err(e) = self.stop_addr_implicit(addr)
+                && let Err(e) = self.stop_addr_implicit(addr, !failed && close_err.is_none())
                 && close_err.is_none()
             {
                 close_err = Some(e);
@@ -360,6 +362,7 @@ impl<'a> Vm<'a> {
                     .or_else(|| self.unit.field_defaults.get(&(decl.name.clone(), f.name.clone())))
                 {
                     Some(&idx) => self.call_body(idx, Vec::new(), None, Vec::new())?,
+                    None if f.ty.optional_inner().is_some() => crate::absent(fortis_trap::Reason::FieldUnset),
                     None => Value::Unit,
                 };
                 laid.push((f.name.clone(), retag(v, &f.ty, self.program)));
@@ -469,7 +472,7 @@ impl<'a> Vm<'a> {
         self.set_cell_busy(addr, true);
         let got = self.run_letter(addr, letter);
         self.set_cell_busy(addr, false);
-        if !matches!(got, Err(Escape::Fault(_))) {
+        if !matches!(got, Err(Escape::Fault(_) | Escape::Broken(_))) {
             self.work_cell(addr)?;
         }
         got
@@ -489,11 +492,11 @@ impl<'a> Vm<'a> {
         Ok(())
     }
 
-    pub(super) fn stop_addr_implicit(&mut self, addr: CellAddr) -> Outcome<()> {
+    pub(super) fn stop_addr_implicit(&mut self, addr: CellAddr, work: bool) -> Outcome<()> {
         if !self.cells.is_alive(addr) {
             return Ok(());
         }
-        let played = self.work_cell(addr);
+        let played = if work { self.work_cell(addr) } else { Ok(()) };
         let closed = if self.cells.is_alive(addr) {
             while let Ok(Some(_)) = self.cells.pop_next(addr) {}
             self.cells
@@ -617,7 +620,7 @@ impl<'a> Vm<'a> {
         let left = self.owners.leave();
         for addr in left.into_iter().rev() {
             if self.cells.is_alive(addr) {
-                let _ = self.stop_addr_implicit(addr);
+                let _ = self.stop_addr_implicit(addr, true);
             }
         }
     }
@@ -722,6 +725,16 @@ pub fn run_prepared(
     out: &mut dyn Output,
 ) -> Outcome<Ended> {
     run_prepared_inner(program, checked, constants, out, true)
+}
+
+/// Lowers a checked program into the specialized bodies that the VM executes,
+/// for a backend that has to translate exactly the same code.
+pub fn lowered(
+    program: &Program,
+    checked: &CheckArtifact,
+    constants: &ConstValues,
+) -> Result<MirUnit, fortis_graph::Untranslated> {
+    lower::build_unit_with_verify(program, checked, true, Some(constants), false)
 }
 
 pub(crate) fn run_prepared_inner(
@@ -848,12 +861,12 @@ main() {}
             )
             .expect("enqueue second");
         assert_eq!(vm.cells.alive_slots(), 2);
-        let res_second = vm.stop_addr_implicit(second);
+        let res_second = vm.stop_addr_implicit(second, true);
         assert!(
             matches!(res_second, Err(Escape::Fault(_))),
             "expected fault from queued boom(0), got {res_second:?}"
         );
-        let res_first = vm.stop_addr_implicit(first);
+        let res_first = vm.stop_addr_implicit(first, true);
         assert!(
             matches!(res_first, Err(Escape::Broken(_))),
             "expected broken assert from queued ok_boom(), got {res_first:?}"

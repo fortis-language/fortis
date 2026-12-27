@@ -1,0 +1,25 @@
+struct S {
+    value as int;
+}
+
+struct Defaults {
+    count as ~int = 7;
+    item as ~S = S { value = 11 };
+}
+
+cell Counter {
+    count as ~int = 19;
+    item as ~S = S { value = 23 };
+
+    count_value() as int { return state.count.or(0); }
+    item_value() as int { return state.item?.value.or(0); }
+}
+
+main() {
+    d as Defaults = Defaults {};
+    print(d.count.or(0));
+    print(d.item?.value.or(0));
+    c as Cell<Counter> = create Counter();
+    print(c.ask().count_value());
+    print(c.ask().item_value());
+}

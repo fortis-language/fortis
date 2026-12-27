@@ -4,7 +4,6 @@ use std::sync::atomic::{AtomicU64, Ordering};
 
 #[path = "native.rs"]
 mod native;
-pub use native::build_native;
 
 static NEXT: AtomicU64 = AtomicU64::new(0);
 
@@ -43,32 +42,32 @@ pub fn three_ways(text: &str, code: i32) -> Output {
     let (dir, source) = temp_source(text);
     let run = compiler("run", &source);
     assert_eq!(run.status.code(), Some(code), "{run:?}\n{text}");
-    let exe = build_native(&source);
-    let jit = compiler("jit", &source);
-    let exe = Command::new(exe)
-        .stdin(Stdio::null())
-        .output()
-        .unwrap();
-    for (mode, got) in [("jit", jit), ("exe", exe)] {
-        assert_eq!(got.status.code(), Some(code), "{mode}: {got:?}\n{text}");
-        assert_eq!(got.stdout, run.stdout, "{mode}: {got:?}\n{text}");
-        if mode == "jit" || code == 101 {
-            assert_eq!(got.stderr, run.stderr, "{mode}: {got:?}\n{text}");
-        } else {
-            assert!(got.stderr.is_empty(), "{mode}: {got:?}\n{text}");
-        }
-    }
-    if code == 0 {
-        let mut sink = fortis_diagnostics::Sink::new();
-        let (files, program) =
-            fortis::load(source.to_str().unwrap(), &mut sink);
-        let program = program.unwrap();
-        let prepared = fortis::prepare(&program, &mut sink).unwrap();
-        fortis::run_native("probe", &program, &prepared.checked, &files)
-            .unwrap();
-        assert_eq!(fortis_runtime::outstanding(), 0);
-        assert_eq!(fortis_runtime::live_cells(), 0);
-    }
+    let got = native::cli("native", &source, b"", "");
+    assert_eq!(got.status.code(), Some(code), "{got:?}\n{text}");
+    assert_eq!(got.stdout, run.stdout, "{got:?}\n{text}");
+    assert_eq!(got.stderr, run.stderr, "{got:?}\n{text}");
     std::fs::remove_dir_all(dir).unwrap();
     run
+}
+
+/// Counts emitted bodies for each specialization prefix.
+#[allow(dead_code)]
+pub fn machine_copies(text: &str, prefixes: &[&str]) -> Vec<usize> {
+    let (dir, source) = temp_source(text);
+    let mut sink = fortis_diagnostics::Sink::new();
+    let (_, program) = fortis::load_path(&source, &mut sink);
+    let program = program.unwrap();
+    let prepared = fortis::prepare(&program, &mut sink).unwrap();
+    let unit = fortis_interp::lowered(&program, &prepared.checked, &prepared.constants).unwrap();
+    let mut names: Vec<_> = unit.by_name.keys().collect();
+    names.sort_unstable();
+    let out = compiler("llvm", &source);
+    std::fs::remove_dir_all(dir).unwrap();
+    assert!(out.status.success(), "{out:?}");
+    let ir = String::from_utf8(out.stdout).unwrap();
+    prefixes.iter().map(|prefix| names.iter().enumerate().filter(|(id, name)| {
+        name.starts_with(prefix) && ir.lines().any(|line| {
+            line.starts_with("define internal ") && line.contains(&format!("@ft.f{id}("))
+        })
+    }).count()).collect()
 }

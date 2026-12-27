@@ -1,0 +1,13 @@
+ensure(xs as MutRef<List<int>>) (ensures) {
+    ensures xs.len() >= 1;
+    if xs.len() > 0 {
+        return;
+    }
+    xs.push(4);
+}
+main() {
+    xs as mut List<int> = [];
+    view as MutRef<List<int>> = xs.mut_ref();
+    ensure(view);
+    print(xs[0]);
+}

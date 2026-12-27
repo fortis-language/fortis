@@ -16,7 +16,7 @@ sh formal/check-drift.sh [--diff]
 sh formal/verify.sh --corpus
 sh formal/verify.sh --emit-cert [--include-imports] <file.ft> <out.lean>
 sh formal/verify.sh --prove-contracts <file.ft> <out.lean>
-cargo test -p fortis-codegen --test test_machine_layout_lean
+cargo test -p fortis-llvm --test test_machine_layout_lean
 ```
 
 Square brackets denote optional flags. `--diff` lists changes to tracked

@@ -9,3 +9,6 @@ crate-type = ["staticlib", "cdylib", "lib"]
 
 [dependencies]
 fortis-trap = { workspace = true }
+
+[dev-dependencies]
+fortis-llvm = { workspace = true }

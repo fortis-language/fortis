@@ -6,7 +6,7 @@
   </picture>
 </p>
 
-# Fortis Programming Language (`0.1.23`)
+# Fortis Programming Language (`0.1.24`)
 
 Fortis is a statically typed, compiled programming language built around three core guarantees:
 
@@ -16,7 +16,7 @@ Fortis is a statically typed, compiled programming language built around three c
 
 ## Layout
 
-- `crates/` — compiler workspace (`fortis` CLI, `fortis-lexer`, `fortis-parser`, `fortis-check`, `fortis-lint`, `fortis-interp`, `fortis-graph`, `fortis-codegen`, `fortis-runtime`, `fortis-diagnostics`, `fortis-trap`, `fortis-tree`)
+- `crates/` — compiler workspace (`fortis` CLI, `fortis-lexer`, `fortis-parser`, `fortis-check`, `fortis-lint`, `fortis-interp`, `fortis-graph`, `fortis-llvm`, `fortis-runtime`, `fortis-diagnostics`, `fortis-trap`, `fortis-tree`)
 - `std/` — standard library modules written in Fortis (`.ft`)
 - `examples/` & `probes/` — example programs and language test corpus
 - `bench/` — benchmark suite
@@ -25,7 +25,7 @@ Fortis is a statically typed, compiled programming language built around three c
 
 ## Building & Testing
 
-Requires Rust (edition 2024) and LLVM 21.1 (`LLVM_SYS_211_PREFIX`).
+Requires Rust (edition 2024). Native object and executable builds use LLVM 21.1 command-line tools. Set `FORTIS_LLVM_BIN` if they are outside the usual search paths.
 
 ```sh
 cargo build --workspace

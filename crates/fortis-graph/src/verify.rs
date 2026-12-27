@@ -50,6 +50,30 @@ impl fmt::Display for VerifyError {
 
 impl std::error::Error for VerifyError {}
 
+/// A graph that passed backend verification with its site table.
+pub struct VerifiedMir<'a> {
+    graph: &'a Graph,
+    sites: &'a SiteTable,
+}
+
+impl<'a> VerifiedMir<'a> {
+    pub fn new(graph: &'a Graph, sites: &'a SiteTable) -> Result<Self, VerifyError> {
+        verify_graph(graph, None, Some(sites), false)?;
+        if graph.reg_types.is_empty() && graph.binding_types.is_empty() {
+            check_types_and_erasure(graph, &reachable_blocks(graph))?;
+        }
+        Ok(Self { graph, sites })
+    }
+
+    pub fn graph(&self) -> &'a Graph {
+        self.graph
+    }
+
+    pub fn sites(&self) -> &'a SiteTable {
+        self.sites
+    }
+}
+
 /// Verifies structural invariants for pre-monomorphization analysis MIR.
 /// Always checks CFG, SSA/domination, and site bounds; runs full type/erasure
 /// checks when the graph contains no generic type variables.

@@ -10,13 +10,9 @@ use fortis_lexer::Lexer;
 use fortis_tree::UseDecl;
 
 mod bodies;
-pub use bodies::{checked_graphs, module_with_bodies, placed_frees};
-pub(crate) use bodies::{
-    assembled, borrowed, explained, file_texts, planned,
-};
-mod codegen;
+pub use bodies::{checked_graphs, placed_frees};
 mod link;
-pub use codegen::module_text;
+pub mod llvm_bridge;
 pub mod owning {
     pub use fortis_check::{owning_params, owning_params_of};
     pub use fortis_graph::owning::*;
@@ -29,12 +25,6 @@ mod prepare;
 pub use prepare::{Prepared, prepare};
 mod routines;
 pub use routines::{Routine, proven, routines};
-mod running;
-pub use running::{
-    BuildError, build_executable, run_native, run_native_before,
-    write_object,
-};
-
 mod source;
 pub use source::{ReadError, ReadProblem, read_module, read_source};
 
@@ -57,15 +47,22 @@ pub fn load(
     entry: &str,
     sink: &mut Sink,
 ) -> (Vec<SourceFile>, Result<fortis_tree::Program, Stopped>) {
-    let root = std::path::Path::new(entry)
-        .parent()
+    load_path(std::path::Path::new(entry), sink)
+}
+
+/// Read and assemble a program at a filesystem path.
+pub fn load_path(
+    entry: &std::path::Path,
+    sink: &mut Sink,
+) -> (Vec<SourceFile>, Result<fortis_tree::Program, Stopped>) {
+    let root = entry.parent()
         .map(|p| p.to_path_buf())
         .unwrap_or_default();
 
     let mut files: Vec<SourceFile> = Vec::new();
     let mut program = fortis_tree::Program::default();
     let mut queue: Vec<(std::path::PathBuf, Option<UseDecl>, bool)> =
-        vec![(std::path::PathBuf::from(entry), None, true)];
+        vec![(entry.to_path_buf(), None, true)];
     let mut modules = link::Modules {
         paths: Vec::new(),
         links: Vec::new(),

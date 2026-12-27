@@ -1,0 +1,70 @@
+const LOW as int = 1;
+struct P {
+    n as mut int;
+    xs as mut List<int>;
+}
+enum C {
+    Red,
+    Later(days as int),
+}
+
+undo(p as MutRef<P>, k as ~int) out as ~int (ensures) {
+    ensures match out {
+        _v as int => p.n == 7,
+        ~ => p.n == 1,
+    };
+    ~{ p.n = 1; }
+    p.n = 7;
+    v as int = k.or_return();
+    v
+}
+reserve(xs as MutRef<List<int>>, k as ~int) out as ~int (ensures) {
+    ensures match out {
+        _v as int => 0 within xs,
+        ~ => true,
+    };
+    xs.push~(5);
+    v as int = k.or_return();
+    return v;
+}
+slot(m as MutRef<Map<int, int>>, at as int, k as ~int) out as ~int (ensures) {
+    ensures match out {
+        _v as int => at within m,
+        ~ => true,
+    };
+    m.put~(at, 5);
+    v as int = k.or_return();
+    return v;
+}
+
+main() {
+    p as mut P = P { n = 0, xs = [] };
+    no as ~int = p.xs.first();
+    q as MutRef<P> = p.mut_ref();
+    undone as ~int = undo(q, no);
+    match undone {
+        _v as int => { print("done"); },
+        ~ => { print(8 / p.n); },
+    };
+    some as ~int = 2;
+    again as MutRef<P> = p.mut_ref();
+    done as ~int = undo(again, some);
+    match done {
+        _v as int => { print(14 / p.n); },
+        ~ => { print("undone"); },
+    };
+    xs as mut List<int> = [];
+    view as MutRef<List<int>> = xs.mut_ref();
+    taken as ~int = reserve(view, some);
+    match taken {
+        _v as int => { print(xs[0]); },
+        ~ => { print("undone"); },
+    };
+    m as mut Map<int, int> = Map();
+    into as MutRef<Map<int, int>> = m.mut_ref();
+    put as ~int = slot(into, 4, some);
+    match put {
+        _v as int => { print(m[4]); },
+        ~ => { print("undone"); },
+    };
+}

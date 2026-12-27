@@ -145,12 +145,7 @@ fn every_cli_failure_has_code() {
         ),
         (
             "no machine code",
-            concat!(
-                "struct Box { n as int; ",
-                "len() as int { return state.n; } }\n",
-                "main() { b as Box = Box { n = 1 }; ",
-                "print(b.len()); }\n",
-            ),
+            "main() { lo as i128 = 1; hi as i128 = 3; for n in lo..hi { print(n); } }",
             &["object", "main.ft"],
             1,
             "error[E9005]",

@@ -1,0 +1,204 @@
+//! Typed MIR lowering: one module per language domain.
+//!
+//! The input is the same specialized MIR that the VM executes. A binding slot
+//! owns what it holds: moving a value out clears its source, so releasing a
+//! slot on overwrite and on exit frees each allocation exactly once.
+
+mod arena;
+mod body;
+mod cell;
+mod collections;
+mod convert;
+mod data;
+mod decimal;
+mod fun;
+mod glue;
+mod ops;
+mod owned;
+mod prelude;
+mod prims;
+mod scalar;
+mod types;
+
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
+
+use fortis_diagnostics::{SourceFile, Span};
+use fortis_graph::facts::FactResult;
+use fortis_graph::{Graph, Instr, Op, SiteTable, Ty};
+use fortis_trap::Reason;
+use fortis_tree::{BindingId, Program, Resolution};
+
+use crate::layout::ConstLit;
+use crate::writer::{LlvmTy, LlvmWriter, Value, byte_literal};
+use crate::{Error, Target, abi, sites};
+use glue::Glue;
+use types::Types;
+
+/// One specialized body with everything its instructions refer to by position.
+pub struct Routine<'a> {
+    pub graph: &'a Graph,
+    pub facts: &'a FactResult,
+    pub captures: &'a [BindingId],
+    /// Specialized callee or record name per `(block, instruction)`.
+    pub targets: &'a HashMap<(u32, usize), String>,
+}
+
+/// A checked program after specialization.
+pub struct Unit<'a> {
+    pub program: &'a Program,
+    pub sites: &'a SiteTable,
+    pub resolution: &'a Resolution,
+    pub files: &'a [SourceFile],
+    pub constants: &'a BTreeMap<String, ConstLit>,
+    /// Spans of `{~}` pieces, which print the reason instead of `empty`.
+    pub why_spans: &'a HashSet<Span>,
+    pub routines: BTreeMap<String, Routine<'a>>,
+    /// Default bodies by `Type.field` and `Enum.Variant.field`.
+    pub defaults: HashMap<String, String>,
+}
+
+/// Verifies every reachable body and emits a standalone LLVM module.
+pub fn lower(unit: &Unit<'_>, target: Target) -> Result<String, Error> {
+    let main = unit.routines.get("main").ok_or_else(|| Error::new("no main graph"))?.graph;
+    if !main.params.is_empty() || !matches!(main.result, None | Some(Ty::Unit)) {
+        return Err(Error::new("main must take no parameters and return no value"));
+    }
+    let mut cx = Cx {
+        unit, types: Types::new(unit.program), target, texts: BTreeMap::new(),
+        known: Vec::new(), requested: BTreeSet::new(), pending: Vec::new(), out: String::new(),
+        queue: vec![(Part::Body, "main".into())], causes: false,
+        captured_as: captured_types(unit),
+        numbers: unit.routines.keys().enumerate().map(|(i, name)| (name.as_str(), i)).collect(),
+    };
+    let mut done = BTreeSet::new();
+    while let Some(next) = cx.queue.pop() {
+        if !done.insert(next.clone()) {
+            continue;
+        }
+        let (part, name) = next;
+        match part {
+            Part::Body => body::emit(&mut cx, &name),
+            Part::Value => cx.closure_helpers(&name),
+            Part::Letter => cx.letter_code(&name),
+            Part::Deal => cx.deal_code(&name),
+        }.map_err(|e| e.within(&name))?;
+    }
+    cx.generate()?;
+    cx.finish()
+}
+
+fn captured_types<'a>(unit: &'a Unit<'a>) -> BTreeMap<&'a str, Vec<Ty>> {
+    let mut out = BTreeMap::new();
+    for graph in unit.routines.values().map(|r| r.graph) {
+        for instr in graph.blocks.iter().flat_map(|b| &b.instrs) {
+            if let Instr::Set { op: Op::FnValue { name, captured }, .. } = instr
+                && let Some(types) = captured.iter()
+                    .map(|r| graph.reg_types.get(r.0 as usize).cloned().flatten()).collect()
+            {
+                out.insert(name.as_str(), types);
+            }
+        }
+    }
+    out
+}
+
+/// What the module needs of a language function.
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+enum Part {
+    Body,
+    /// Companions of a function used as a value.
+    Value,
+    /// The code a letter carries to its handler.
+    Letter,
+    /// The deal around an `atomic` handler.
+    Deal,
+}
+
+/// Module state shared by all bodies.
+struct Cx<'a> {
+    unit: &'a Unit<'a>,
+    types: Types<'a>,
+    target: Target,
+    texts: BTreeMap<String, usize>,
+    known: Vec<Ty>,
+    requested: BTreeSet<(Glue, usize)>,
+    pending: Vec<(Glue, usize)>,
+    out: String,
+    queue: Vec<(Part, String)>,
+    numbers: BTreeMap<&'a str, usize>,
+    /// Types of captured values by closure, taken where the closure is created.
+    captured_as: BTreeMap<&'a str, Vec<Ty>>,
+    causes: bool,
+}
+
+impl<'a> Cx<'a> {
+    /// Handle of a string literal. The set tag bit tells `fortis_free` to skip it.
+    fn text(&mut self, text: &str) -> Value {
+        let next = self.texts.len();
+        let id = *self.texts.entry(text.to_owned()).or_insert(next);
+        Value::new(LlvmTy::Ptr, format!("getelementptr (i8, ptr @str{id}, i64 1)"))
+    }
+
+    fn routine(&self, name: &str) -> Result<&'a Routine<'a>, Error> {
+        self.unit.routines.get(name).ok_or_else(|| Error::new(format!("no MIR body for {name}")))
+    }
+
+    fn symbol(&self, name: &str) -> String {
+        if name == "main" { "@fortis_main".into() } else { format!("@ft.f{}", self.numbers[name]) }
+    }
+
+    fn site(&self, span: Span, reason: Reason) -> Result<u32, Error> {
+        self.unit.sites.index_of(span, reason)
+            .ok_or_else(|| Error::new(format!("missing {} site at {span:?}", reason.id())))
+    }
+
+    fn finish(mut self) -> Result<String, Error> {
+        let causes = if self.causes { self.cause_tables()? } else { String::new() };
+        let mut writer = LlvmWriter::module(self.target);
+        abi::declare(&mut writer);
+        sites::emit(&mut writer, self.unit.sites, self.unit.files)?;
+        for (text, i) in &self.texts {
+            let n = u32::try_from(text.len()).map_err(|_| Error::new("text literal exceeds LLVM array size"))?;
+            writer.line(format_args!(
+                "@str{i} = private unnamed_addr constant <{{ i64, [{n} x i8] }}> <{{ i64 {n}, [{n} x i8] {} }}>, align 8",
+                byte_literal(text.as_bytes())
+            ));
+        }
+        writer.line(format_args!("{causes}\n{}", self.out));
+        abi::entry(&mut writer);
+        Ok(prelude::complete(writer.finish()))
+    }
+
+    /// Printed forms of every reason, indexed the way packed causes are.
+    fn cause_tables(&mut self) -> Result<String, Error> {
+        let mut lines = Vec::new();
+        let mut received = Vec::new();
+        for site in self.unit.sites.entries() {
+            let (id, start, _) = site.at;
+            let file = self.unit.files.iter().find(|f| f.id == id);
+            let name = file.map_or("", |f| f.name.as_str());
+            let line = file.map_or(0, |f| f.line_col(start).0);
+            let subject = sites::operation(site, self.unit.files);
+            let shown = if name.is_empty() {
+                format!("{} at an unknown place", site.reason.label())
+            } else {
+                fortis_trap::cause_line(site.reason, &subject, name, line)
+            };
+            lines.push(self.text(&shown));
+            received.push(self.text(&fortis_trap::received_line(name, line)));
+        }
+        let top = Reason::ALL.iter().map(|r| r.code()).max().unwrap_or(0);
+        let names = (0..=top).map(|code| match Reason::from_code(code) {
+            Some(reason) => self.text(&format!("{} at an unknown place", reason.label())),
+            None => self.text(&format!("R{code} unknown reason")),
+        }).collect::<Vec<_>>();
+        let table = |name: &str, rows: Vec<Value>| {
+            let rows = rows.iter().map(ToString::to_string).collect::<Vec<_>>();
+            format!("@ft.{name} = private constant [{} x ptr] [{}], align 8\n", rows.len(), rows.join(", "))
+        };
+        Ok(format!(
+            "@ft.cause_count = private constant i64 {}, align 8\n{}{}{}",
+            lines.len(), table("cause_lines", lines), table("received_lines", received), table("cause_names", names)
+        ))
+    }
+}

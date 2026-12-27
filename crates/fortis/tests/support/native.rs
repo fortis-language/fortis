@@ -1,78 +1,121 @@
-use std::path::{Path, PathBuf};
-use std::process::{Command, Stdio};
-use std::sync::OnceLock;
+#![allow(dead_code)]
 
-#[allow(dead_code)]
-pub fn ensure_runtime(dir: &Path, name: &str) -> PathBuf {
-    let path = dir.join(name);
-    if path.exists() {
-        return path;
+use std::io::Write;
+use std::path::{Path, PathBuf};
+use std::process::{Command, Output, Stdio};
+use std::sync::OnceLock;
+use std::sync::atomic::{AtomicUsize, Ordering};
+
+use fortis_check::CheckArtifact;
+use fortis_diagnostics::SourceFile;
+use fortis_llvm::{Error, OptLevel};
+use fortis_tree::Program;
+
+pub fn cli(command: &str, source: &Path, input: &[u8], level: &str) -> Output {
+    if matches!(command, "build" | "native") {
+        runtime();
     }
-    static BUILT: OnceLock<()> = OnceLock::new();
-    BUILT.get_or_init(|| {
-        if path.exists() {
-            return;
+    let mut compiler = Command::new(env!("CARGO_BIN_EXE_fortis"));
+    if command != "native" {
+        compiler.arg(command).arg(source);
+        return fed(&mut compiler, input);
+    }
+    let built = compiler.arg("build").arg(source).env("FORTIS_OPT", level)
+        .stdin(Stdio::null()).output().unwrap();
+    if !built.status.success() {
+        return built;
+    }
+    let exe = source.with_extension("exe");
+    let mut ran = fed(Command::new(&exe).env("FORTIS_CHECK_LEAKS", "1"), input);
+    std::fs::remove_file(exe).unwrap();
+    let mut stderr = built.stderr;
+    stderr.append(&mut ran.stderr);
+    ran.stderr = stderr;
+    ran
+}
+
+fn fed(cmd: &mut Command, input: &[u8]) -> Output {
+    let mut child = cmd.stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped())
+        .spawn().unwrap();
+    let _ = child.stdin.take().unwrap().write_all(input);
+    child.wait_with_output().unwrap()
+}
+
+pub fn build_native(source: &Path) -> PathBuf {
+    runtime();
+    let built = Command::new(env!("CARGO_BIN_EXE_fortis")).arg("build")
+        .arg(source).stdin(Stdio::null()).output().unwrap();
+    assert!(built.status.success(), "{built:?}");
+    source.with_extension("exe")
+}
+
+pub fn runtime() -> &'static Path {
+    static ARCHIVE: OnceLock<PathBuf> = OnceLock::new();
+    ARCHIVE.get_or_init(|| {
+        if let Ok(archive) = fortis_llvm::toolchain::runtime_archive() {
+            return archive;
         }
-        let manifest = Path::new(env!("CARGO_MANIFEST_DIR"))
-            .join("../../Cargo.toml");
+        // Cargo can build the runtime as an rlib when running a single test target.
+        let profile = Path::new(env!("CARGO_BIN_EXE_fortis")).parent().unwrap();
         let mut cmd = Command::new(env!("CARGO"));
-        cmd.args(["build", "-p", "fortis-runtime", "--manifest-path"])
-            .arg(&manifest);
-        if let Some(target_dir) = dir.parent() {
-            cmd.arg("--target-dir").arg(target_dir);
-        }
-        if dir.file_name().is_some_and(|n| n == "release") {
+        cmd.current_dir(Path::new(env!("CARGO_MANIFEST_DIR")).join("../.."))
+            .args(["build", "-p", "fortis-runtime", "--target-dir"])
+            .arg(profile.parent().unwrap());
+        if !cfg!(debug_assertions) {
             cmd.arg("--release");
         }
-        let built = cmd
-            .stdin(Stdio::null())
-            .output()
-            .expect("cargo собирает fortis-runtime");
-        assert!(
-            built.status.success(),
-            "{}",
-            String::from_utf8_lossy(&built.stderr)
-        );
-    });
-    path
+        let built = cmd.output().unwrap();
+        assert!(built.status.success(), "{built:?}");
+        fortis_llvm::toolchain::runtime_archive().unwrap()
+    })
 }
 
-#[allow(dead_code)]
-pub fn build_native(source: &Path) -> PathBuf {
+pub fn link_object(object: &Path, exe: &Path) {
+    fortis_llvm::link_executable(object, runtime(), exe).unwrap();
     #[cfg(target_os = "linux")]
-    let action = "object";
-    #[cfg(not(target_os = "linux"))]
-    let action = "build";
-
-    let built = Command::new(env!("CARGO_BIN_EXE_fortis"))
-        .arg(action)
-        .arg(source)
-        .stdin(Stdio::null())
-        .output()
-        .unwrap();
-    assert!(built.status.success(), "{action}: {built:?}");
-
-    let exe = source.with_extension(std::env::consts::EXE_EXTENSION);
-    #[cfg(target_os = "linux")]
-    link_elf(&source.with_extension("o"), &exe);
-    exe
+    {
+        let image = std::fs::read(exe).unwrap();
+        assert_eq!(&image[..4], b"\x7fELF");
+        assert_eq!(u16::from_le_bytes(image[16..18].try_into().unwrap()), 3, "PIE uses ET_DYN");
+    }
 }
 
-#[cfg(target_os = "linux")]
-pub fn link_elf(object: &Path, exe: &Path) {
-    let dir = Path::new(env!("CARGO_BIN_EXE_fortis")).parent().unwrap();
-    let runtime = ensure_runtime(dir, "libfortis_runtime.a");
-    let linked = Command::new("cc")
-        .arg("-no-pie")
-        .arg(object)
-        .arg(runtime)
-        .args(["-lm", "-lpthread", "-ldl", "-o"])
-        .arg(exe)
-        .output()
-        .expect("компоновщик запускается");
-    assert!(
-        linked.status.success(),
-        "{}",
-        String::from_utf8_lossy(&linked.stderr)
-    );
+pub fn module_with_bodies(
+    _name: &str, program: &Program, checked: &CheckArtifact, files: &[SourceFile],
+) -> Result<String, Error> {
+    let constants = fortis_interp::prepare_consts(program, checked, fortis_interp::CONST_BUDGET)
+        .map_err(|e| Error::Failed(format!("constants: {e:?}")))?;
+    fortis::llvm_bridge::module(program, checked, &constants, files)
+}
+
+pub fn write_object(
+    name: &str, program: &Program, checked: &CheckArtifact, object: &Path, files: &[SourceFile],
+) -> Result<(), Error> {
+    let ll = module_with_bodies(name, program, checked, files)?;
+    fortis_llvm::compile_to_object(&ll, OptLevel::O2, object, false)
+}
+
+pub fn build_executable(
+    name: &str, program: &Program, checked: &CheckArtifact, files: &[SourceFile], exe: &Path,
+) -> Result<(), Error> {
+    let ll = module_with_bodies(name, program, checked, files)?;
+    fortis_llvm::build_executable(&ll, OptLevel::O2, runtime(), exe)
+}
+
+pub fn run_native(
+    name: &str, program: &Program, checked: &CheckArtifact, files: &[SourceFile],
+) -> Result<(), Error> {
+    static NEXT: AtomicUsize = AtomicUsize::new(0);
+    let exe = std::env::temp_dir().join(format!(
+        "fortis-test-{}-{}.exe", std::process::id(), NEXT.fetch_add(1, Ordering::Relaxed),
+    ));
+    build_executable(name, program, checked, files, &exe)?;
+    let ran = Command::new(&exe).env("FORTIS_CHECK_LEAKS", "1").output();
+    let _ = std::fs::remove_file(&exe);
+    let ran = ran.map_err(|e| Error::Tool(e.to_string()))?;
+    if ran.status.success() {
+        Ok(())
+    } else {
+        Err(Error::Failed(String::from_utf8_lossy(&ran.stderr).into_owned()))
+    }
 }

@@ -20,38 +20,6 @@ use crate::{
 
 use super::{Frame, Vm};
 
-fn parse_char_literal(text: &str) -> char {
-    let inner = text
-        .strip_prefix('\'')
-        .and_then(|s| s.strip_suffix('\''))
-        .unwrap_or(text);
-    let mut chars = inner.chars();
-    match chars.next() {
-        Some('\\') => match chars.next() {
-            Some('n') => '\n',
-            Some('r') => '\r',
-            Some('t') => '\t',
-            Some('\\') => '\\',
-            Some('\'') => '\'',
-            Some('"') => '"',
-            Some('0') => '\0',
-            Some('u') => {
-                let hex: String = chars
-                    .filter(|c| *c != '{' && *c != '}')
-                    .collect();
-                u32::from_str_radix(&hex, 16)
-                    .ok()
-                    .and_then(char::from_u32)
-                    .unwrap_or('\0')
-            }
-            Some(c) => c,
-            None => '\\',
-        },
-        Some(c) => c,
-        None => '\0',
-    }
-}
-
 pub(super) fn eval_const(text: &str, ty: Option<&Ty>, span: Span, sites: &fortis_check::SiteTable) -> Value {
     if text == "true" {
         return Value::Bool(true);
@@ -70,7 +38,7 @@ pub(super) fn eval_const(text: &str, ty: Option<&Ty>, span: Span, sites: &fortis
         return absent_at_sites(reason, span, sites);
     }
     if text.starts_with('\'') && text.ends_with('\'') && text.len() >= 2 {
-        return Value::Char(parse_char_literal(text));
+        return Value::Char(fortis_graph::parse_char_literal(text).unwrap_or('\0'));
     }
     if text.starts_with('"') && text.ends_with('"') && text.len() >= 2 {
         return Value::Str(Rc::new(text[1..text.len() - 1].to_string()));
@@ -302,11 +270,13 @@ impl<'a> Vm<'a> {
         match op {
             Op::Const(text) => Ok(eval_const(text, reg_type(graph, dest), span, sites)),
             Op::Load { binding, .. } => {
-                let raw = frame
-                    .bindings
-                    .get(binding)
-                    .cloned()
-                    .ok_or(Fault::UnresolvedBinding)?;
+                let raw = match frame.bindings.get(binding) {
+                    Some(value) => value.clone(),
+                    // The owner of a temporary cell stays unbound when a branch skips
+                    // its creation; closing it is then a no-op.
+                    None if matches!(reg_type(graph, dest), Some(Ty::Cell(_))) => Value::Unit,
+                    None => return Err(Fault::UnresolvedBinding.into()),
+                };
                 match &raw {
                     Value::Pinned(at) => Ok(at.borrow().clone()),
                     _ => Ok(raw),
@@ -841,7 +811,7 @@ impl<'a> Vm<'a> {
                     if let Some((_, addr)) = cell_handle(&c)
                         && self.cells.is_alive(addr)
                     {
-                        self.stop_addr_implicit(addr)?;
+                        self.stop_addr_implicit(addr, true)?;
                     }
                 }
                 Ok(Value::Unit)

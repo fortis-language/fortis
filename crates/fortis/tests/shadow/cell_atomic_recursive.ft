@@ -1,0 +1,52 @@
+entity Node {
+    value as int;
+    next as ~Node;
+}
+struct Item {
+    name as string;
+    price as decimal;
+}
+enum Chain {
+    Link(item as Item, next as ~Chain),
+    End
+}
+cell Box {
+    node as mut Node;
+    chain as mut Chain;
+    info as mut ~Item;
+    nums as List<decimal>;
+    make() as State {
+        tail as Node = Node { value = 2, next~ };
+        item as Item = Item { name = "first", price = 1.25d };
+        State {
+            node = Node { value = 1, next = tail },
+            chain = Chain::Link {
+                item = Item { name = "link", price = 2.50d },
+                next = Chain::End
+            },
+            info = item,
+            nums = [3.75d]
+        }
+    }
+    atomic change(keep as bool) as ~int mut {
+        state.node = Node { value = 9, next~ };
+        state.chain = Chain::End;
+        state.info = Item { name = "last", price = 4.00d };
+        return state.node.value.when { |x| keep };
+    }
+    show() as string {
+        link as Ref<Chain> = state.chain.ref();
+        name_len as int = match link {
+            Chain::Link(item, _) => item.name.len(),
+            Chain::End => 0,
+        };
+        return "{name_len} {state.node.value} {state.node.next?.value.or(0)} {state.info?.price.or(0.00d)} {state.nums}";
+    }
+}
+main() {
+    box as Cell<Box> = create Box();
+    print(box.ask().change(false).or(0));
+    print(box.ask().show());
+    print(box.ask().change(true).or(0));
+    print(box.ask().show());
+}

@@ -1,0 +1,17 @@
+cell C {
+    names as mut List<string> = ["a"];
+
+    add(name as string) mut {
+        state.names.push(name);
+        print(state.names);
+    }
+}
+
+main() {
+    c as Cell<C> = create C();
+    a as Addr<C> = &c;
+    c.post().add("b");
+    c.drain();
+    print("drained");
+    a.post().add("c");
+}

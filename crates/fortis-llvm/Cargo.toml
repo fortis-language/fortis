@@ -1,0 +1,17 @@
+[package]
+name = "fortis-llvm"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+fortis-check = { workspace = true }
+fortis-diagnostics = { workspace = true }
+fortis-graph = { workspace = true }
+fortis-trap = { workspace = true }
+fortis-tree = { workspace = true }
+
+[dev-dependencies]
+fortis-interp = { workspace = true }
+fortis-lexer = { workspace = true }
+fortis-parser = { workspace = true }

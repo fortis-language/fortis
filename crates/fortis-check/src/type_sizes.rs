@@ -130,7 +130,7 @@ impl Layout {
     }
 
     /// Packed slot size in bytes: strings and other handles occupy 8 bytes, and
-    /// `~T` occupies `1 + max(inner, 8)`, matching `fortis_codegen::kind_size`.
+    /// `~T` occupies `1 + max(inner, 8)`, matching the machine layout.
     pub(crate) fn slot_size(&self, ty: &Ty) -> Option<u64> {
         match self.measure(ty, &mut Vec::new(), true) {
             Size::Fixed(n) => Some(n),

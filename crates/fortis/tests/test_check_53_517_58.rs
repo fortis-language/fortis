@@ -1,8 +1,11 @@
 //! Checks for cases 5.3, 5.17, and 5.8 across three execution paths:
-//! `check` reports errors echoed by `run` and `jit`; on accepted programs
-//! `jit` must match `run`.
+//! `check` reports errors echoed by `run` and `native`; on accepted programs
+//! `native` must match `run`.
+#[path = "support/native.rs"]
+mod native;
+
 use std::path::PathBuf;
-use std::process::{Command, Output};
+use std::process::{Output};
 use std::time::{Duration, Instant};
 
 static COUNTER: std::sync::atomic::AtomicUsize =
@@ -21,11 +24,7 @@ fn source(text: &str) -> PathBuf {
 }
 
 fn lang(command: &str, path: &PathBuf) -> Output {
-    Command::new(env!("CARGO_BIN_EXE_fortis"))
-        .arg(command)
-        .arg(path)
-        .output()
-        .expect("`fortis` запускается")
+    native::cli(command, path, b"", "")
 }
 
 fn shown(out: &Output) -> String {
@@ -39,7 +38,7 @@ fn shown(out: &Output) -> String {
 /// All three paths report the same diagnostic code without executing.
 fn refused(text: &str, code: &str) {
     let path = source(text);
-    for command in ["check", "run", "jit"] {
+    for command in ["check", "run", "native"] {
         let out = lang(command, &path);
         assert!(
             !out.status.success(),
@@ -55,7 +54,7 @@ fn refused(text: &str, code: &str) {
     std::fs::remove_file(&path).ok();
 }
 
-/// `check` accepts the program; `run` and `jit` produce the same output.
+/// `check` accepts the program; `run` and `native` produce the same output.
 fn accepted(text: &str, want: &str) {
     let path = source(text);
     let checked = lang("check", &path);
@@ -65,13 +64,13 @@ fn accepted(text: &str, want: &str) {
         shown(&checked)
     );
     let run = lang("run", &path);
-    let jit = lang("jit", &path);
+    let native = lang("native", &path);
     assert!(run.status.success(), "run: {}", shown(&run));
-    assert!(jit.status.success(), "jit: {}", shown(&jit));
+    assert!(native.status.success(), "native: {}", shown(&native));
     let ran = String::from_utf8_lossy(&run.stdout).to_string();
-    let built = String::from_utf8_lossy(&jit.stdout).to_string();
+    let built = String::from_utf8_lossy(&native.stdout).to_string();
     assert_eq!(ran, want, "run: {}", shown(&run));
-    assert_eq!(built, want, "jit: {}", shown(&jit));
+    assert_eq!(built, want, "native: {}", shown(&native));
     std::fs::remove_file(&path).ok();
 }
 
@@ -203,7 +202,7 @@ main() { print("{depth(1, 3)}"); }
 #[test]
 fn a_growing_recursion_stops_at_the_limit() {
     let path = source(DEPTH);
-    for command in ["check", "run", "jit"] {
+    for command in ["check", "run", "native"] {
         let started = Instant::now();
         let out = lang(command, &path);
         let took = started.elapsed();

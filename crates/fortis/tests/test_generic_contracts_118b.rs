@@ -1377,20 +1377,9 @@ main() {
 }
 "#;
 
-fn defines(ir: &str, name: &str) -> Vec<String> {
-    ir.lines()
-        .filter(|line| line.starts_with("define"))
-        .filter(|line| line.contains(name))
-        .map(|line| line.to_string())
-        .collect()
-}
-
 #[test]
 fn one_machine_copy_ignores_the_contract_trace() {
-    let out = run_compiler("llvm", MACHINE_COPIES);
-    let ir = String::from_utf8_lossy(&out.stdout).to_string();
-    let copies = defines(&ir, "@\"id<");
-    assert_eq!(copies.len(), 1, "{copies:#?}");
+    assert_eq!(cells::machine_copies(MACHINE_COPIES, &["id<"]), [1]);
 
     let (_program, checked) = prepared(MACHINE_COPIES);
     let mut full: Vec<String> = Vec::new();
@@ -1433,9 +1422,7 @@ main() {
     print("{size(a)} {size(b)}");
 }
 "#;
-    let out = run_compiler("llvm", source);
-    let ir = String::from_utf8_lossy(&out.stdout).to_string();
-    assert_eq!(defines(&ir, "@\"size<").len(), 2, "{ir}");
+    assert_eq!(cells::machine_copies(source, &["size<"]), [2]);
     let (_program, checked) = prepared(source);
     let mut keys: Vec<String> = Vec::new();
     for (_, (name, got)) in checked.instances.iter() {

@@ -12,7 +12,7 @@ fn runtime_codes_are_the_registry_codes() {
 
 #[test]
 fn machine_code_counts_the_same_frames() {
-    assert_eq!(fortis_codegen::CALL_DEPTH, fortis_interp::MAX_CALL_DEPTH);
+    assert_eq!(fortis_llvm::abi::CALL_DEPTH, fortis_interp::MAX_CALL_DEPTH);
 }
 
 /// Collect crate sources excluding the registry where codes are defined.

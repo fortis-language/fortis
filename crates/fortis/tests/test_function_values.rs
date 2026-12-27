@@ -1,3 +1,6 @@
+#[path = "support/native.rs"]
+mod native;
+
 use std::path::PathBuf;
 use std::process::{Command, Output};
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -19,11 +22,7 @@ impl Source {
     }
 
     fn compiler(&self, command: &str) -> Output {
-        Command::new(env!("CARGO_BIN_EXE_fortis"))
-            .arg(command)
-            .arg(&self.0)
-            .output()
-            .unwrap()
+        native::cli(command, &self.0, b"", "")
     }
 }
 
@@ -53,7 +52,7 @@ fn exe(source: &Source) -> Output {
 fn paths(source: &Source, expected: &str) {
     let run = shown(source.compiler("run"));
     assert_eq!(run, expected);
-    assert_eq!(shown(source.compiler("jit")), run);
+    assert_eq!(shown(source.compiler("native")), run);
     #[cfg(all(windows, target_env = "msvc"))]
     assert_eq!(shown(exe(source)), run);
 }
@@ -132,7 +131,7 @@ main() {
     let program = program.unwrap();
     let prepared = fortis::prepare(&program, &mut sink)
         .unwrap_or_else(|| panic!("{:?}", sink.diagnostics()));
-    fortis::run_native("callbacks", &program, &prepared.checked, &files)
+    native::run_native("callbacks", &program, &prepared.checked, &files)
         .unwrap();
     assert_eq!(fortis_runtime::outstanding(), 0);
 }
@@ -209,7 +208,7 @@ main() {
     let program = program.unwrap();
     let prepared = fortis::prepare(&program, &mut sink)
         .unwrap_or_else(|| panic!("{:?}", sink.diagnostics()));
-    fortis::run_native("module_callbacks", &program, &prepared.checked, &files)
+    native::run_native("module_callbacks", &program, &prepared.checked, &files)
         .unwrap();
     assert_eq!(fortis_runtime::outstanding(), 0);
 }
@@ -226,15 +225,15 @@ main() { print(again(0)); }
 "#,
     );
     let run = source.compiler("run");
-    let jit = source.compiler("jit");
-    for output in [&run, &jit] {
+    let native = source.compiler("native");
+    for output in [&run, &native] {
         assert!(!output.status.success(), "{output:?}");
         assert!(
             String::from_utf8_lossy(&output.stderr).contains("R1003"),
             "{output:?}"
         );
     }
-    assert_eq!(jit.status.code(), run.status.code(), "{jit:?} \
+    assert_eq!(native.status.code(), run.status.code(), "{native:?} \
                                                       {run:?}");
     #[cfg(all(windows, target_env = "msvc"))]
     {

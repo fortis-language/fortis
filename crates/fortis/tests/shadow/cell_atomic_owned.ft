@@ -1,0 +1,46 @@
+entity Item {
+    name as mut string;
+    n as mut int;
+    rename() mut {
+        state.name = "changed";
+        state.n += 5;
+    }
+}
+cell Log {
+    seen as mut int = 0;
+    see(s as string, values as List<int>, item as Item, note as ~string) mut {
+        state.seen += 1;
+        print("{s} {values} {item.name} {note.or("none")}");
+    }
+    count() as int { return state.seen; }
+}
+cell Catalog {
+    items as mut Map<int, Item> = Map();
+    names as mut List<string> = [];
+    start() mut {
+        state.items.put(1, Item { name = "original", n = 7 });
+        state.names.push("first");
+    }
+    atomic change(log as Addr<Log>, keep as bool) as ~int mut {
+        state.items[1].rename();
+        state.items.put(2, Item { name = "added", n = 20 });
+        state.names.push("second");
+        emit log.see("letter {keep}", [1, 2], Item { name = "letter", n = 1 }, "note");
+        result as int = 1;
+        return result.when { |x| keep };
+    }
+    show() as string {
+        return "{state.items[1].name} {state.items[1].n} {state.items.len()} {state.names}";
+    }
+}
+main() {
+    log as Cell<Log> = create Log();
+    c as Cell<Catalog> = create Catalog();
+    c.post().start();
+    print(c.ask().change(&log, false).or(0));
+    print(c.ask().show());
+    print(log.ask().count());
+    print(c.ask().change(&log, true).or(0));
+    print(c.ask().show());
+    print(log.ask().count());
+}

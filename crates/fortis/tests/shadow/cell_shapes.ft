@@ -1,0 +1,62 @@
+cell C {
+    n as mut int = 0;
+
+    bump() as int mut {
+        state.n = state.n + 1;
+        return state.n;
+    }
+}
+
+struct Pair {
+    left as Addr<C>;
+    right as Addr<C>;
+}
+
+cell Nest {
+    n as mut int = 0;
+
+    twice() as int mut {
+        inner as Cell<C> = create C();
+        state.n = state.n + inner.ask().bump() + inner.ask().bump();
+        return state.n;
+    }
+}
+
+through(a as Addr<C>) as int {
+    return a.ask().bump();
+}
+
+main() {
+    for i in 0..3 {
+        if i > 0 && (create C()).ask().bump() == 1 {
+            print("temporary {i}");
+        }
+        if i == 1 {
+            d as Cell<C> = create C();
+            print(d.ask().bump());
+        }
+    }
+    c as Cell<C> = create C();
+    a as Addr<C> = &c;
+    f as () as int =
+        capture(a) () as int { return a.ask().bump(); };
+    print(f());
+    print(f());
+    print(through(a));
+    pair as Pair = Pair { left = a, right = a };
+    list as List<Addr<C>> = [a, a];
+    print(pair.left.ask().bump());
+    print(pair.right.ask().bump());
+    print(list[1].ask().bump());
+    m as mut Map<string, Addr<C>> = Map();
+    m.put("c", a);
+    print(m);
+    maybe as ~Cell<C> = create C();
+    maybe.then { |x|
+        print(x.ask().bump());
+    };
+    n as Cell<Nest> = create Nest();
+    print(n.ask().twice());
+    c.drain();
+    print(n.ask().twice());
+}

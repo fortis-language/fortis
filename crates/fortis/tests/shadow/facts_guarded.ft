@@ -1,0 +1,29 @@
+const TWO as int = 2;
+
+divide(x as int, d as int) as int {
+    if d != 0 { return x / d; }
+    return 0;
+}
+
+unproved(x as int, d as int) as int {
+    return x / d;
+}
+
+accept(d as int) as ~int (requires(d != 0)) { d }
+
+call(d as int) as int {
+    if d != 0 { return accept(d).or(-1); }
+    return 0;
+}
+
+main() {
+    xs as List<int> = [2, 4];
+    for i in 0..xs.len() { print(xs[i]); }
+    m as mut Map<int, int> = Map();
+    m.put(5, 9);
+    k as int = unproved(10, TWO);
+    if k within m { print(m[k]); }
+    print(divide(12, TWO));
+    print(call(TWO));
+    print(12 / TWO);
+}

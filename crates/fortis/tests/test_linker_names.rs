@@ -1,3 +1,6 @@
+#[path = "support/native.rs"]
+mod native;
+
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
 
@@ -46,11 +49,7 @@ fn workshop(name: &str) -> PathBuf {
 }
 
 fn compiler(command: &str, source: &Path) -> Output {
-    Command::new(env!("CARGO_BIN_EXE_fortis"))
-        .arg(command)
-        .arg(source)
-        .output()
-        .expect("компилятор запускается")
+    native::cli(command, source, b"", "")
 }
 
 #[cfg(all(windows, target_env = "msvc"))]
@@ -74,22 +73,22 @@ fn alone(exe: &Path) -> Output {
         .expect("программа запускается")
 }
 
-/// `run`, `jit`, and the linked executable produce the same output.
+/// `run`, `native`, and the linked executable produce the same output.
 #[cfg(all(windows, target_env = "msvc"))]
 fn agrees(name: &str, text: &str) -> Vec<u8> {
     let dir = workshop(name);
     let source = dir.join("probe.ft");
     std::fs::write(&source, text).unwrap();
     let run = compiler("run", &source);
-    let jit = compiler("jit", &source);
+    let native = compiler("native", &source);
     let exe = built(&source);
     let ran = alone(&exe);
     assert_eq!(run.status.code(), Some(0), "run: {run:?}");
-    assert_eq!(jit.status.code(), Some(0), "jit: {jit:?}");
+    assert_eq!(native.status.code(), Some(0), "native: {native:?}");
     assert_eq!(ran.status.code(), Some(0), "exe: {ran:?}");
-    assert_eq!(jit.stdout, run.stdout, "{name}: jit напечатал не то");
+    assert_eq!(native.stdout, run.stdout, "{name}: native напечатал не то");
     assert_eq!(ran.stdout, run.stdout, "{name}: exe напечатал не то");
-    assert_eq!(jit.stderr, run.stderr, "{name}: jit сказал не то");
+    assert_eq!(native.stderr, run.stderr, "{name}: native сказал не то");
     assert!(
         ran.stderr.is_empty(),
         "{name}: у программы есть stderr"
@@ -143,7 +142,7 @@ fn user_names_do_not_collide_with_windows_libraries() {
             panic!("собрано: {:?}", sink.diagnostics())
         });
     assert!(!sink.has_errors(), "{:?}", sink.diagnostics());
-    fortis::run_native("names", &program, &prepared.checked, &files)
+    native::run_native("names", &program, &prepared.checked, &files)
         .expect("машина исполняет");
     assert_eq!(fortis_runtime::outstanding(), 0, "блоки остались");
     std::fs::remove_dir_all(&dir).ok();

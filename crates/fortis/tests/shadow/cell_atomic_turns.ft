@@ -1,0 +1,22 @@
+cell Counter {
+    n as mut int = 0;
+    mark(digit as int) mut { state.n = state.n * 10 + digit; }
+    atomic inner(keep as bool) as ~int mut {
+        state.n = 5;
+        return state.n.when { |x| keep };
+    }
+    atomic go(me as Addr<Counter>) as int mut {
+        emit me.mark(2);
+        state.inner(false).or(0)~;
+        state.inner(true).or(0)~;
+        emit me.mark(3);
+        return state.n;
+    }
+    again(me as Addr<Counter>) as int mut { return state.go(me); }
+    count() as int { return state.n; }
+}
+main() {
+    c as Cell<Counter> = create Counter();
+    print(c.ask().again(&c));
+    print(c.ask().count());
+}

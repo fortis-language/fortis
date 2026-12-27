@@ -42,18 +42,14 @@ related: E0004 W1001
     or it is malformed. Rule names are the snake_case names from this
     registry; levels are `allow`, `warn`, `deny`, and `forbid`.
 
-E0006 executable_not_linked
-title: the executable could not be linked
+E0006 native_toolchain_failed
+title: the native toolchain could not build the program
 example: fortis build shop.ft
 related: E9005 E9010
-    `fortis build` links the object file with the static runtime library
-    by the linker of their common ABI. The program is fine; what stopped
-    the build is on the machine, and the message names it. If the linker
-    or its libraries are missing, install Visual Studio 2022 with the
-    C++ tools and a Windows SDK. Without them `fortis jit` still runs the
-    program and `fortis object` still writes its object file. If the linker
-    ran and refused, the message carries its exit code and its output.
-    The command links only on the Windows MSVC target.
+    The native build needs compatible LLVM opt and llc tools. Executables also
+    need the Fortis runtime archive and a platform linker. On Windows, install
+    the Visual Studio C++ tools and Windows SDK. The diagnostic names the
+    failing tool, missing archive, or linker error.
 
 E1001 unterminated_string
 title: unterminated string literal
@@ -1560,7 +1556,7 @@ related: E3002
 
 E9005 native_form_unavailable
 title: the form is not translated to machine code
-example: fortis jit shop.ft
+example: fortis build shop.ft
 related: E9003
     The native backend does not translate this form yet. The program
     is valid: the interpreter and the checker accept it. The backend

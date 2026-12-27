@@ -1,4 +1,7 @@
 //! Each compiler CLI subcommand reports only its own layer.
+#[path = "support/native.rs"]
+mod native;
+
 use std::fs;
 use std::path::PathBuf;
 use std::process::{Command, Output};
@@ -20,11 +23,7 @@ impl Case {
     }
 
     fn run(&self, command: &str) -> Output {
-        Command::new(env!("CARGO_BIN_EXE_fortis"))
-            .arg(command)
-            .arg(self.0.join("main.ft"))
-            .output()
-            .unwrap()
+        native::cli(command, &self.0.join("main.ft"), b"", "")
     }
 }
 
@@ -146,26 +145,6 @@ fn a_record_and_an_object_both_move() {
 }
 
 #[test]
-fn an_object_without_a_main_body_is_refused() {
-    let case = Case::new(
-        "struct Box { n as int;
-                      len() as int { return state.n; } }
-         main() {
-             b as Box = Box { n = 1 };
-             print(b.len());
-         }",
-    );
-    let result = case.run("object");
-    assert_eq!(result.status.code(), Some(1), "{result:?}");
-    let text = String::from_utf8(result.stderr).unwrap();
-    assert!(text.contains("error[E9005]"), "{text}");
-    assert!(text.contains("no machine code for `main`"), "{text}");
-    let says = "method `len` on this type is not generated yet";
-    assert!(text.contains(says), "{text}");
-    assert!(!case.0.join("main.o").exists(), "объект записан");
-}
-
-#[test]
 fn a_chain_or_runs_in_machine_code() {
     let case = Case::new(
         "main() {
@@ -176,7 +155,7 @@ fn a_chain_or_runs_in_machine_code() {
     );
     let interpreted = case.run("run");
     assert_eq!(interpreted.status.code(), Some(0), "{interpreted:?}");
-    let result = case.run("jit");
+    let result = case.run("native");
     assert_eq!(result.status.code(), Some(0), "{result:?}");
     assert_eq!(result.stdout, interpreted.stdout);
 }
@@ -216,7 +195,7 @@ fn composite_values_are_equal_by_contents_in_machine_code() {
     );
     let interpreted = case.run("run");
     assert_eq!(interpreted.status.code(), Some(0), "{interpreted:?}");
-    let native = case.run("jit");
+    let native = case.run("native");
     assert_eq!(native.status.code(), Some(0), "{native:?}");
     assert_eq!(native.stdout, interpreted.stdout);
     let said = String::from_utf8(native.stdout).unwrap();
@@ -242,7 +221,7 @@ fn a_list_of_maybe_collects_in_machine_code() {
          }",
     );
     let interpreted = case.run("run");
-    let native = case.run("jit");
+    let native = case.run("native");
     assert_eq!(native.status.code(), Some(0), "{native:?}");
     assert_eq!(native.stdout, interpreted.stdout);
     let said = String::from_utf8(native.stdout).unwrap();
@@ -265,7 +244,7 @@ fn an_arena_runs_in_machine_code_like_the_interpreter() {
              print(\"{n}\");
          }",
     );
-    let native = runs.run("jit");
+    let native = runs.run("native");
     assert_eq!(native.status.code(), Some(0), "{native:?}");
     assert_eq!(native.stdout, runs.run("run").stdout);
     assert_eq!(String::from_utf8(native.stdout).unwrap(), "47\n");
@@ -296,7 +275,7 @@ fn an_arena_runs_in_machine_code_like_the_interpreter() {
     ];
     for source in faults {
         let case = Case::new(source);
-        let native = case.run("jit");
+        let native = case.run("native");
         assert_eq!(native.status.code(), Some(101), "{native:?}");
         assert_eq!(trap(&native), trap(&case.run("run")), "{source}");
     }
@@ -321,7 +300,7 @@ fn a_list_changed_during_a_walk_stops_both_paths() {
             "main() {{ xs as mut List<int> = [1, 2]; {walk} }}"
         ));
         let interpreted = case.run("run");
-        let native = case.run("jit");
+        let native = case.run("native");
         assert_eq!(native.status.code(), Some(101), "{native:?}");
         let said = trap(&native);
         assert_eq!(said, trap(&interpreted), "{walk}");
@@ -339,12 +318,14 @@ fn a_string_literal_runs_in_machine_code_without_memory() {
          }",
     );
     let interpreted = case.run("run");
-    let native = case.run("jit");
+    let native = case.run("native");
     assert_eq!(native.status.code(), Some(0), "{native:?}");
     assert_eq!(native.stdout, interpreted.stdout);
     let module = String::from_utf8(case.run("llvm").stdout).unwrap();
-    assert!(!module.contains("@fortis_alloc"), "{module}");
-    assert!(module.contains("call void @fortis_free"), "{module}");
+    let main = module.split_once("define internal void @fortis_main()").unwrap().1;
+    let main = main.split_once("\n}").unwrap().0;
+    assert!(!main.contains("call ptr @fortis_alloc"), "{main}");
+    assert!(main.contains("call void @fortis_free"), "{main}");
 }
 
 #[test]
@@ -491,7 +472,7 @@ fn an_enum_of_257_variants_runs_in_machine_code() {
     ));
     let interpreted = case.run("run");
     assert_eq!(interpreted.status.code(), Some(0), "{interpreted:?}");
-    let native = case.run("jit");
+    let native = case.run("native");
     assert_eq!(native.status.code(), Some(0), "{native:?}");
     assert_eq!(native.stdout, interpreted.stdout);
     let said = String::from_utf8(native.stdout).unwrap();
@@ -542,7 +523,7 @@ fn a_computed_default_runs_at_every_build_in_machine_code() {
     );
     let interpreted = case.run("run");
     assert_eq!(interpreted.status.code(), Some(0), "{interpreted:?}");
-    let native = case.run("jit");
+    let native = case.run("native");
     assert_eq!(native.status.code(), Some(0), "{native:?}");
     assert_eq!(native.stdout, interpreted.stdout);
     let said = String::from_utf8(native.stdout).unwrap();
@@ -592,16 +573,13 @@ fn a_computed_default_of_a_generic_type_runs_per_copy() {
     );
     let interpreted = case.run("run");
     assert_eq!(interpreted.status.code(), Some(0), "{interpreted:?}");
-    let native = case.run("jit");
+    let native = case.run("native");
     assert_eq!(native.status.code(), Some(0), "{native:?}");
     assert_eq!(native.stdout, interpreted.stdout);
     let said = String::from_utf8(native.stdout).unwrap();
     assert_eq!(said.matches("default").count(), 6, "{said}");
     assert!(said.ends_with("7 3 7 7 7 7 7\n2 2 s w\n"), "{said}");
-    let module = case.run("llvm");
-    let text = String::from_utf8(module.stdout).unwrap();
-    assert!(text.contains("@\"Box<i64>.n=\"()"), "{text}");
-    assert!(text.contains("@\"Box<string>.slots=\"()"), "{text}");
+
 }
 
 #[test]
@@ -642,7 +620,7 @@ main() {
     let case = Case::new(source);
     let interpreted = case.run("run");
     assert_eq!(interpreted.status.code(), Some(0), "{interpreted:?}");
-    let native = case.run("jit");
+    let native = case.run("native");
     assert_eq!(native.status.code(), Some(0), "{native:?}");
     assert_eq!(native.stdout, interpreted.stdout);
     let said = String::from_utf8(native.stdout).unwrap();
@@ -702,7 +680,7 @@ main() {
     let case = Case::new(source);
     let interpreted = case.run("run");
     assert_eq!(interpreted.status.code(), Some(0), "{interpreted:?}");
-    let native = case.run("jit");
+    let native = case.run("native");
     assert_eq!(native.status.code(), Some(0), "{native:?}");
     assert_eq!(native.stdout, interpreted.stdout);
     let said = String::from_utf8(native.stdout).unwrap();
@@ -744,7 +722,7 @@ fn a_step_through_a_recursive_field_leaves_it_to_its_owner() {
     let case = Case::new(source);
     let interpreted = case.run("run");
     assert_eq!(interpreted.status.code(), Some(0), "{interpreted:?}");
-    let native = case.run("jit");
+    let native = case.run("native");
     assert_eq!(native.status.code(), Some(0), "{native:?}");
     assert_eq!(native.stdout, interpreted.stdout);
     let said = String::from_utf8(native.stdout).unwrap();
@@ -805,7 +783,7 @@ fn a_record_ring_through_maybe_runs_in_machine_code() {
         let case = Case::new(source);
         let interpreted = case.run("run");
         assert_eq!(interpreted.status.code(), Some(0), "{source}");
-        let native = case.run("jit");
+        let native = case.run("native");
         assert_eq!(native.status.code(), Some(0), "{native:?}");
         assert_eq!(native.stdout, interpreted.stdout);
         let said = String::from_utf8(native.stdout).unwrap();
@@ -847,7 +825,7 @@ fn a_maybe_nested_three_and_four_deep_runs_in_machine_code() {
     );
     let interpreted = case.run("run");
     assert_eq!(interpreted.status.code(), Some(0), "{interpreted:?}");
-    let native = case.run("jit");
+    let native = case.run("native");
     assert_eq!(native.status.code(), Some(0), "{native:?}");
     assert_eq!(native.stdout, interpreted.stdout);
     let said = String::from_utf8(native.stdout).unwrap();
@@ -901,7 +879,7 @@ fn a_step_answer_gets_its_own_layer_in_machine_code() {
     );
     let interpreted = case.run("run");
     assert_eq!(interpreted.status.code(), Some(0), "{interpreted:?}");
-    let native = case.run("jit");
+    let native = case.run("native");
     assert_eq!(native.status.code(), Some(0), "{native:?}");
     assert_eq!(native.stdout, interpreted.stdout);
     let said = String::from_utf8(native.stdout).unwrap();
@@ -962,7 +940,7 @@ fn a_step_that_only_looks_frees_nothing_twice() {
         let interpreted = case.run("run");
         let code = interpreted.status.code();
         assert_eq!(code, Some(0), "{interpreted:?}");
-        let native = case.run("jit");
+        let native = case.run("native");
         let code = native.status.code();
         assert_eq!(code, Some(0), "{body}: {native:?}");
         assert_eq!(native.stdout, interpreted.stdout, "{body}");
@@ -1027,7 +1005,7 @@ fn a_field_write_through_a_mut_ref_frees_the_old_value() {
             "{interpreted:?}"
         );
         assert_eq!(interpreted.stdout, want.as_bytes(), "{body}");
-        let native = case.run("jit");
+        let native = case.run("native");
         assert_eq!(native.status.code(), Some(0), "{body}: \
                                                    {native:?}");
         assert_eq!(native.stdout, interpreted.stdout, "{body}");
@@ -1079,7 +1057,7 @@ fn a_refused_step_frees_its_source_when_the_answer_is_inline() {
             "{interpreted:?}"
         );
         assert_eq!(interpreted.stdout, want.as_bytes(), "{body}");
-        let native = case.run("jit");
+        let native = case.run("native");
         assert_eq!(native.status.code(), Some(0), "{body}: \
                                                    {native:?}");
         assert_eq!(native.stdout, interpreted.stdout, "{body}");
@@ -1101,7 +1079,7 @@ fn an_or_over_a_condition_answer_runs_in_machine_code() {
     );
     let interpreted = case.run("run");
     assert_eq!(interpreted.status.code(), Some(0), "{interpreted:?}");
-    let native = case.run("jit");
+    let native = case.run("native");
     assert_eq!(native.status.code(), Some(0), "{native:?}");
     assert_eq!(native.stdout, interpreted.stdout);
     assert_eq!(native.stdout, b"2\n1\n");
@@ -1195,7 +1173,7 @@ fn an_or_over_a_step_answer_matches_the_interpreter() {
             "{interpreted:?}"
         );
         assert_eq!(interpreted.stdout, want.as_bytes(), "{body}");
-        let native = case.run("jit");
+        let native = case.run("native");
         assert_eq!(native.status.code(), Some(0), "{body}: \
                                                    {native:?}");
         assert_eq!(native.stdout, interpreted.stdout, "{body}");
@@ -1235,7 +1213,7 @@ fn a_map_view_can_be_written_after_its_walk() {
            }"#,
     );
     let expected = b"a 1\n2 3\n";
-    for mode in ["run", "jit"] {
+    for mode in ["run", "native"] {
         let out = case.run(mode);
         assert!(out.status.success(), "{mode}: {out:?}");
         assert_eq!(out.stdout, expected, "{mode}");
@@ -1309,9 +1287,17 @@ fn a_walk_over_any_list_ends_in_machine_code() {
          }",
     );
     let timed = |case: &Case, command: &str| {
-        let mut child = Command::new(env!("CARGO_BIN_EXE_fortis"))
-            .arg(command)
-            .arg(case.0.join("main.ft"))
+        let source = case.0.join("main.ft");
+        let mut cmd = if command == "native" {
+            let mut cmd = Command::new(native::build_native(&source));
+            cmd.env("FORTIS_CHECK_LEAKS", "1");
+            cmd
+        } else {
+            let mut cmd = Command::new(env!("CARGO_BIN_EXE_fortis"));
+            cmd.arg(command).arg(source);
+            cmd
+        };
+        let mut child = cmd
             .stdout(std::process::Stdio::piped())
             .stderr(std::process::Stdio::piped())
             .spawn()
@@ -1330,7 +1316,7 @@ fn a_walk_over_any_list_ends_in_machine_code() {
     };
     let interpreted = timed(&walks, "run");
     assert_eq!(interpreted.status.code(), Some(0), "{interpreted:?}");
-    let native = timed(&walks, "jit");
+    let native = timed(&walks, "native");
     assert_eq!(native.status.code(), Some(0), "{native:?}");
     assert_eq!(native.stdout, interpreted.stdout);
     let said = String::from_utf8(native.stdout).unwrap();
@@ -1348,7 +1334,7 @@ fn a_walk_over_any_list_ends_in_machine_code() {
             .collect::<Vec<_>>()
     };
     let interpreted = timed(&edits, "run");
-    let native = timed(&edits, "jit");
+    let native = timed(&edits, "native");
     assert_eq!(native.status.code(), interpreted.status.code());
     let said = trap(&native);
     assert_eq!(said.len(), 1, "{native:?}");
@@ -1370,7 +1356,7 @@ fn an_enum_of_65_537_variants_goes_through_in_linear_time() {
          }}",
         names.join("\n")
     ));
-    for command in ["run", "jit"] {
+    for command in ["run", "native"] {
         let started = std::time::Instant::now();
         let out = case.run(command);
         let spent = started.elapsed();
@@ -1395,7 +1381,7 @@ fn a_record_with_a_place_keeps_its_slot() {
     let interpreted = case.run("run");
     assert_eq!(interpreted.status.code(), Some(0));
     assert_eq!(interpreted.stdout, b"2\n");
-    let native = case.run("jit");
+    let native = case.run("native");
     assert_eq!(native.status.code(), Some(0), "{native:?}");
     assert_eq!(native.stdout, b"2\n");
     let module = String::from_utf8(case.run("llvm").stdout).unwrap();
@@ -1413,7 +1399,7 @@ fn a_local_name_without_an_address_lives_in_ssa() {
     );
     let interpreted = case.run("run");
     assert_eq!(interpreted.status.code(), Some(0));
-    let native = case.run("jit");
+    let native = case.run("native");
     assert_eq!(native.status.code(), Some(0), "{native:?}");
     assert_eq!(native.stdout, b"42\n");
     let module = String::from_utf8(case.run("llvm").stdout).unwrap();
@@ -1434,7 +1420,7 @@ fn a_name_changed_in_two_branches_gets_a_phi() {
     );
     let interpreted = case.run("run");
     assert_eq!(interpreted.status.code(), Some(0));
-    let native = case.run("jit");
+    let native = case.run("native");
     assert_eq!(native.status.code(), Some(0), "{native:?}");
     assert_eq!(native.stdout, b"41\n42\n");
     let module = String::from_utf8(case.run("llvm").stdout).unwrap();
@@ -1458,7 +1444,7 @@ fn a_loop_carries_ssa_values_over_its_back_edge() {
     );
     let interpreted = case.run("run");
     assert_eq!(interpreted.status.code(), Some(0));
-    let native = case.run("jit");
+    let native = case.run("native");
     assert_eq!(native.status.code(), Some(0), "{native:?}");
     assert_eq!(native.stdout, b"6\n");
     let module = String::from_utf8(case.run("llvm").stdout).unwrap();
@@ -1469,7 +1455,7 @@ fn a_loop_carries_ssa_values_over_its_back_edge() {
 /// Both paths agree on output, and native exit accounting is clean.
 fn both_answer(source: &str, expected: &str) {
     let case = Case::new(source);
-    for command in ["run", "jit"] {
+    for command in ["run", "native"] {
         let out = case.run(command);
         assert_eq!(out.status.code(), Some(0), "{command}: {out:?}");
         let said = String::from_utf8(out.stdout).unwrap();
@@ -1482,7 +1468,7 @@ fn checked_and_both_answer(source: &str, expected: &str) {
     let case = Case::new(source);
     let checked = case.run("check");
     assert_eq!(checked.status.code(), Some(0), "{:?}", checked);
-    for command in ["run", "jit"] {
+    for command in ["run", "native"] {
         let out = case.run(command);
         assert_eq!(out.status.code(), Some(0), "{command}: {out:?}");
         let said = String::from_utf8(out.stdout).unwrap();
@@ -1930,7 +1916,7 @@ fn a_variant_with_memory_of_its_own_stays_refused_by_the_check() {
              print(\"{b}\");
          }",
     );
-    for command in ["run", "jit"] {
+    for command in ["run", "native"] {
         let out = case.run(command);
         assert_eq!(out.status.code(), Some(1), "{command}");
         let said = String::from_utf8(out.stderr).unwrap();
@@ -1989,42 +1975,33 @@ fn the_build_command_writes_a_program_that_runs_alone() {
 
 #[test]
 #[cfg(all(windows, target_env = "msvc"))]
-fn a_linker_refusal_carries_what_the_linker_said() {
+fn an_executable_write_error_names_the_output_path() {
     let case = Case::new("main() { print(\"готово\"); }");
     fs::create_dir(case.0.join("main.exe")).unwrap();
     let built = case.run("build");
     assert_eq!(built.status.code(), Some(1), "{built:?}");
     let text = String::from_utf8(built.stderr).unwrap();
-    assert!(text.contains("error[E0006]"), "{text}");
-    assert!(text.contains("LNK"), "{text}");
+    assert!(text.contains("error[E9010]"), "{text}");
+    assert!(text.contains("main.exe"), "{text}");
     assert_eq!(listed(&case), ["main.exe", "main.ft"]);
 }
 
 #[test]
-#[cfg(not(all(windows, target_env = "msvc")))]
+#[cfg(not(any(target_os = "linux", all(windows, target_env = "msvc"))))]
 fn the_build_command_refuses_on_a_target_it_does_not_link_for() {
     let case = Case::new("main() { print(\"готово\"); }");
     let built = case.run("build");
     assert_eq!(built.status.code(), Some(1), "{built:?}");
     let text = String::from_utf8(built.stderr).unwrap();
     assert!(text.contains("error[E0006]"), "{text}");
-    assert!(text.contains("fortis jit"), "{text}");
     assert!(!case.0.join("main.exe").exists());
     let left = fs::read_dir(&case.0).unwrap().count();
     assert_eq!(left, 1, "временный объектный файл остался");
 }
 
 #[test]
-fn the_build_command_refuses_a_form_as_the_object_command_does() {
-    for source in [
-        "f() { print(\"нет точки входа\"); }",
-        "struct Box { n as int;
-                      len() as int { return state.n; } }
-         main() {
-             b as Box = Box { n = 1 };
-             print(b.len());
-         }",
-    ] {
+fn build_and_object_require_an_entry_point() {
+    for source in ["f() {}"] {
         let case = Case::new(source);
         let object = case.run("object");
         let built = case.run("build");
@@ -2256,11 +2233,35 @@ fn map_keys_compare_by_content_in_machine_code() {
 }
 
 #[test]
+fn llvm_emits_the_canonical_module_without_running_native_tools() {
+    let case = Case::new("main() { print(7); }");
+    let bin = case.0.join("tools");
+    fs::create_dir(&bin).unwrap();
+    for tool in ["opt", "llc"] {
+        fs::write(bin.join(format!("{tool}{}", std::env::consts::EXE_SUFFIX)), b"invalid").unwrap();
+    }
+    let run = |cmd| Command::new(env!("CARGO_BIN_EXE_fortis"))
+        .arg(cmd).arg(case.0.join("main.ft")).env("FORTIS_LLVM_BIN", &bin)
+        .output().unwrap();
+
+    let canonical = case.run("llvm");
+    let with_broken_tools = run("llvm");
+    assert!(canonical.status.success(), "{canonical:?}");
+    assert!(with_broken_tools.status.success(), "{with_broken_tools:?}");
+    assert_eq!(canonical.stdout, with_broken_tools.stdout);
+    let object = run("object");
+    assert_eq!(object.status.code(), Some(1), "{object:?}");
+    assert!(String::from_utf8_lossy(&object.stderr).contains("error[E0006]"));
+    assert!(!case.0.join("main.o").exists());
+}
+
+#[test]
 fn the_help_and_the_explanation_name_the_build_command() {
     let lang = env!("CARGO_BIN_EXE_fortis");
     let help = Command::new(lang).arg("--help").output().unwrap();
     let help = String::from_utf8(help.stdout).unwrap();
-    for cmd in ["object", "build"] {
+    assert!(!help.lines().any(|line| line.split_whitespace().next() == Some("jit")));
+    for cmd in ["llvm", "object", "build"] {
         let named = help
             .lines()
             .any(|l| l.trim_start().starts_with(cmd));
@@ -2270,10 +2271,10 @@ fn the_help_and_the_explanation_name_the_build_command() {
         Command::new(lang).args(["--explain", "E0006"]).output();
     let why = String::from_utf8(why.unwrap().stdout).unwrap();
     let why = why.split_whitespace().collect::<Vec<_>>().join(" ");
-    for said in ["Visual Studio", "Windows SDK", "`fortis jit`"] {
+    for said in ["Visual Studio", "Windows SDK", "LLVM"] {
         assert!(why.contains(said), "{why}");
     }
-    assert!(why.contains("`fortis object`"), "{why}");
+    assert!(why.contains("opt and llc"), "{why}");
 }
 
 #[test]
@@ -2323,7 +2324,7 @@ fn undeclared_search_rule_name_suggests_slot() {
 }
 
 #[test]
-fn search_predicates_run_and_jit_agree() {
+fn search_predicates_run_and_native_agree() {
     let src = "
         is_even(n as int) as bool { return n % 2 == 0; }
         has_big(r as Ref<List<int>>) as bool { return r.any(10..); }
@@ -2406,7 +2407,7 @@ fn search_predicate_respects_pure_and_lint_used() {
 }
 
 #[test]
-fn search_data_patterns_run_and_jit_agree() {
+fn search_data_patterns_run_and_native_agree() {
     let src = "
         struct Rect { width as int; height as int; }
         struct Person {

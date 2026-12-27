@@ -4,7 +4,7 @@
 mod native;
 
 use std::path::PathBuf;
-use std::process::{Command, Output};
+use std::process::{Output};
 use std::sync::atomic::{AtomicUsize, Ordering};
 
 struct Source(PathBuf);
@@ -24,11 +24,7 @@ impl Source {
     }
 
     fn compiler(&self, command: &str) -> Output {
-        Command::new(env!("CARGO_BIN_EXE_fortis"))
-            .arg(command)
-            .arg(&self.0)
-            .output()
-            .unwrap()
+        native::cli(command, &self.0, b"", "")
     }
 }
 
@@ -47,13 +43,7 @@ fn stdout(out: Output) -> String {
 fn three_ways(source: &Source, expected: &str) {
     let run = stdout(source.compiler("run"));
     assert_eq!(run, expected, "run");
-    assert_eq!(stdout(source.compiler("jit")), run, "jit");
-    let program = native::build_native(&source.0);
-    let out = Command::new(program)
-        .current_dir(source.0.parent().unwrap())
-        .output()
-        .unwrap();
-    assert_eq!(stdout(out), run, "exe");
+    assert_eq!(stdout(source.compiler("native")), run, "native");
 }
 
 fn native_is_clean(source: &Source) {
@@ -64,7 +54,7 @@ fn native_is_clean(source: &Source) {
     let prepared = fortis::prepare(&program, &mut sink)
         .unwrap_or_else(|| panic!("{:?}", sink.diagnostics()));
     assert!(!sink.has_errors(), "{:?}", sink.diagnostics());
-    fortis::run_native("probe", &program, &prepared.checked, &files)
+    native::run_native("probe", &program, &prepared.checked, &files)
         .expect("запуск без утечек");
     assert_eq!(fortis_runtime::outstanding(), 0);
 }

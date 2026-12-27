@@ -1,0 +1,16 @@
+cell Worker {
+    later() mut {
+        print("LATER");
+    }
+
+    now(self as Addr<Worker>, divisor as int) {
+        print("NOW");
+        self.post().later();
+        print(10 / divisor);
+    }
+}
+
+main() {
+    worker as Cell<Worker> = create Worker();
+    worker.post().now(&worker, 0);
+}

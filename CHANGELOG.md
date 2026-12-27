@@ -1,5 +1,30 @@
 # Changelog
 
+## 2026/12/27 — 0.1.24
+
+- feat: replace `fortis-codegen` and its `inkwell` / `llvm-sys` bindings
+  with the zero-dependency textual LLVM IR backend `fortis-llvm`. Remove
+  all 18 crates.io dependencies from `Cargo.lock` and the `LLVM_SYS_211_*`
+  settings in `.cargo/config.toml`. `cargo build` needs no LLVM SDK.
+- feat: emit canonical `.ll` with an explicit target triple and data
+  layout. Verify with `opt -passes=verify`, compile through `opt | llc`,
+  and link with MSVC `link.exe` or `cc`. On Linux, `-relocation-model=pic`
+  supports PIE without `-no-pie`. Check `layout.rs` independently against
+  Lean `ML SIZE`, `ML RECORD`, and `ML WRITE` and native offset probes.
+  Add the `fortis_finish` C-ABI hook as the 18th runtime export, with
+  `FORTIS_CHECK_LEAKS=1` reporting leaked allocations as `I1004`.
+- feat: remove `fortis jit`. With `FORTIS_CHECK_LEAKS=1`, `tools/native.py`
+  checks MIR-VM, `-O0`, and `-O3` parity for all 558 cases, with zero
+  mismatches and zero leaks. `tools/bench.py` reports native build and run
+  times separately. Extend `E0006` (`native_toolchain_failed`) to cover
+  native toolchain and linker failures.
+- fix: discard queued cell messages during MIR-VM unwind after a fatal
+  trap, matching native execution under Law #1. Preserve declared `~T`
+  types for field defaults and `FieldUnset` for unset optional fields.
+  Keep owning temporary arguments safe from double frees in `requires`.
+- refactor: link `formal/diff-rust` directly against `fortis` through
+  `fortis::load_path`. Remove the final two of five `#[path]` shims.
+
 ## 2026/12/27 — 0.1.23
 
 - feat: add postcondition contracts to free functions. The word

@@ -1,5 +1,5 @@
-use std::path::{Path, PathBuf};
-use std::process::Command;
+#[path = "support/native.rs"]
+mod native;
 
 use fortis_diagnostics::Sink;
 
@@ -22,7 +22,7 @@ fn written(
     let prepared =
         fortis::prepare(&program, &mut sink).expect("собрано");
     assert!(!sink.has_errors(), "{:?}", sink.diagnostics());
-    let text = fortis::module_with_bodies(
+    let text = native::module_with_bodies(
         "proba",
         &program,
         &prepared.checked,
@@ -33,75 +33,39 @@ fn written(
     (text, program, prepared.checked)
 }
 
-fn module(src: &str) -> String {
-    written(src).0
+
+
+fn runs(src: &str, expected: &[u8]) {
+    let dir = std::env::temp_dir().join("lang-freeing");
+    std::fs::create_dir_all(&dir).unwrap();
+    static NEXT: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+    let id = NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    let path = dir.join(format!("run-{}-{id}.ft", std::process::id()));
+    std::fs::write(&path, src).unwrap();
+    for level in ["0", "3"] {
+        let ran = native::cli("native", &path, b"", level);
+        assert!(ran.status.success(), "{ran:?}");
+        assert_eq!(ran.stdout, expected, "{ran:?}");
+    }
+    std::fs::remove_file(path).unwrap();
 }
 
-fn free_calls(text: &str) -> usize {
-    text.matches("call void @fortis_free(ptr").count()
-        + text.matches("call void @fortis_drop_").count()
-}
-
-/// List returned from a call so codegen does not see its allocation site.
-const SOURCE: &str = "build() as List<int> { return [1, 2, 3]; }
-     main() { build()~; }";
+const BRANCHES: &str = "build() as List<int> { return [1, 2, 3]; }
+    hold(twice as bool) as int {
+        first as List<int> = build();
+        if twice {
+            second as List<int> = build();
+            second~;
+            return 2;
+        }
+        first~;
+        return 1;
+    }
+    main() { print(hold(false)); print(hold(true)); }";
 
 #[test]
-fn a_name_that_ends_inside_a_block_is_freed_there() {
-    let text = module(&format!(
-        "{SOURCE}
-         hold() {{
-             xs as List<int> = build();
-             xs~;
-         }}"
-    ));
-    assert!(
-        text.contains("declare ptr @build()")
-            || text.contains("define ptr @build()"),
-        "{text}"
-    );
-    let hold_body = text.split("define void @hold(").nth(1).unwrap();
-    let hold_body = hold_body.split('}').next().unwrap();
-    assert!(
-        !hold_body.contains("alloca ptr"),
-        "места в кадре нет: {hold_body}"
-    );
-    assert_eq!(free_calls(hold_body), 1, "{hold_body}");
-    assert!(text.contains("declare void @fortis_free(ptr)"), "{text}");
-}
-
-#[test]
-fn an_edge_gets_a_block_of_its_own() {
-    let text = module(&format!(
-        "{SOURCE}
-         hold(twice as bool) as int {{
-             first as List<int> = build();
-             if twice {{ return 2; }}
-             first~;
-             return 1;
-         }}"
-    ));
-    assert!(text.contains("e0to1:"), "{text}");
-    assert!(text.contains("label %e0to1"), "{text}");
-    assert!(text.contains("br label %b1"), "{text}");
-}
-
-#[test]
-fn every_named_point_becomes_exactly_one_call() {
-    let src = format!(
-        "{SOURCE}
-         hold(twice as bool) as int {{
-             first as List<int> = build();
-             if twice {{
-                 second as List<int> = build();
-                 second~;
-                 return 2;
-             }}
-             first~;
-             return 1;
-         }}"
-    );
-    let (text, program, checked) = written(&src);
+fn every_named_point_releases_its_value() {
+    let (_, program, checked) = written(BRANCHES);
     let resolution = &checked.resolution;
     let held = fortis_check::held_places(&program, &checked.types);
     let function = program
@@ -122,180 +86,22 @@ fn every_named_point_becomes_exactly_one_call() {
         &graph, &reach, &owning, &looking, &given,
     );
     assert_eq!(named.len(), 3, "{named:?}");
-    let hold_body = text.split("define i64 @hold(").nth(1).unwrap();
-    let hold_body = hold_body.split('}').next().unwrap();
-    assert_eq!(free_calls(hold_body), named.len(), "{hold_body}");
+    runs(BRANCHES, b"1\n2\n");
 }
 
 #[test]
 fn the_same_program_gives_the_same_text() {
-    let src = format!(
-        "{SOURCE}
-         hold(twice as bool) as int {{
-             first as List<int> = build();
-             if twice {{ return 2; }}
-             first~;
-             return 1;
-         }}"
-    );
-    assert_eq!(nameless(&module(&src)), nameless(&module(&src)));
-}
-
-/// Module text with temporary filenames normalized out for snapshot comparison.
-fn nameless(text: &str) -> String {
-    let mut out = String::new();
-    let mut rest = text;
-    while let Some(at) = rest.find("lang-freeing") {
-        out.push_str(&rest[..at]);
-        let tail = &rest[at..];
-        let end =
-            tail.find(".ft").map(|e| e + 5).unwrap_or(tail.len());
-        out.push_str("lang-freeing/p.ft");
-        rest = &tail[end..];
-    }
-    out.push_str(rest);
-    out
-}
-
-#[test]
-fn a_module_with_freeing_is_right_by_llvm_s_own_judgement() {
-    let text = module(&format!(
-        "{SOURCE}
-         hold(twice as bool) as int {{
-             first as List<int> = build();
-             if twice {{
-                 second as List<int> = build();
-                 second~;
-                 return 2;
-             }}
-             first~;
-             return 1;
-         }}"
-    ));
-    let tool = assembler()
-        .expect("llvm-as не найден: правильность IR не проверена");
-    let dir = std::env::temp_dir().join("lang-freeing-check");
-    std::fs::create_dir_all(&dir).unwrap();
-    let path = dir.join("proba.ll");
-    std::fs::write(&path, &text).unwrap();
-    let out = Command::new(tool)
-        .arg(&path)
-        .arg("-o")
-        .arg(dir.join("proba.bc"))
-        .output()
-        .expect("llvm-as запускается");
-    assert!(
-        out.status.success(),
-        "{}\n{text}",
-        String::from_utf8_lossy(&out.stderr)
-    );
-    std::fs::remove_dir_all(&dir).ok();
-}
-
-/// Locate `llvm-as` alongside the configured `llvm-config`.
-fn assembler() -> Option<PathBuf> {
-    let prefix = std::env::var("LLVM_SYS_211_PREFIX").ok()?;
-    let tool = Path::new(&prefix).join("bin").join(format!(
-        "llvm-as{}",
-        std::env::consts::EXE_SUFFIX
-    ));
-    tool.exists().then_some(tool)
-}
-
-#[test]
-fn a_chain_of_gives_frees_once() {
-    let text = module(
-        "build() as List<int> {
-             return [1];
-         }
-         main() {
-             a as List<int> = build();
-             b as List<int> = a;
-             c as List<int> = b;
-             print(1);
-         }",
-    );
-    let main_body = text.split("define void @main()").nth(1).unwrap();
-    let main_body = main_body.split('}').next().unwrap();
-    assert_eq!(free_calls(main_body), 1, "{main_body}");
-}
-
-#[test]
-fn a_given_argument_is_not_freed_by_the_caller() {
-    let text = module(
-        "build() as List<int> {
-             return [1];
-         }
-         keep(xs as List<int>) as List<int> {
-             return xs;
-         }
-         main() {
-             a as List<int> = build();
-             b as List<int> = keep(a);
-             print(1);
-             b~;
-         }",
-    );
-    let main_body = text.split("define void @main()").nth(1).unwrap();
-    let main_body = main_body.split('}').next().unwrap();
-    let before_call =
-        main_body.split("call ptr @keep").next().unwrap();
-    assert!(
-        free_calls(before_call) == 0,
-        "до вывода keep освобождения нет: {before_call}"
-    );
-    assert_eq!(free_calls(main_body), 1, "{main_body}");
-    let keep_body =
-        text.split("define ptr @keep(").nth(1).unwrap();
-    let keep_body = keep_body.split('}').next().unwrap();
-    assert!(
-        free_calls(keep_body) == 0,
-        "возвращённый parked в keep не освобождается: {keep_body}"
-    );
-}
-
-#[test]
-fn an_unread_parameter_is_freed_by_its_function() {
-    let text = module(
-        "build() as List<int> {
-             return [1];
-         }
-         ignore(_xs as List<int>) {
-         }
-         main() {
-             a as List<int> = build();
-             ignore(a);
-             print(1);
-         }",
-    );
-    let body_of = |name: &str| {
-        let body = text.split(name).nth(1).unwrap();
-        body.split('}').next().unwrap().to_string()
-    };
-    let ignore_body = body_of("define void @ignore(");
-    assert_eq!(free_calls(&ignore_body), 1, "{ignore_body}");
-    let main_body = body_of("define void @main()");
-    assert!(
-        free_calls(&main_body) == 0,
-        "{main_body}"
-    );
-}
-
-#[test]
-fn an_overwritten_handle_is_freed() {
-    let text = module(
-        "build() as List<int> {
-             return [1];
-         }
-         main() {
-             a as mut List<int> = build();
-             a = build();
-             print(1);
-         }",
-    );
-    let main_body = text.split("define void @main()").nth(1).unwrap();
-    let main_body = main_body.split('}').next().unwrap();
-    assert_eq!(free_calls(main_body), 2, "{main_body}");
+    // Repeated loads use the same diagnostic path as well as the same source.
+    let mut sink = Sink::new();
+    let file = fortis_diagnostics::SourceFile::new(0, "free.ft", BRANCHES);
+    let tokens = fortis_lexer::Lexer::new(&file, &mut sink).tokenize();
+    let program = fortis_parser::parse(tokens, &mut sink);
+    let prepared = fortis::prepare(&program, &mut sink).unwrap();
+    let emit = || fortis::llvm_bridge::module(
+        &program, &prepared.checked, &prepared.constants, std::slice::from_ref(&file),
+    ).unwrap();
+    assert_eq!(emit(), emit());
+    fortis_llvm::verify_ir(&emit()).unwrap();
 }
 
 #[test]
@@ -427,7 +233,7 @@ fn builtin_reading_functions_match_registry() {
 
 #[test]
 fn a_compound_write_to_the_receiver_does_not_free_it() {
-    let text = module(
+    runs(
         "entity Counter {
              n as mut int;
              bump() mut {
@@ -439,13 +245,73 @@ fn a_compound_write_to_the_receiver_does_not_free_it() {
              c.bump();
              print(c.n);
          }",
+        b"1\n",
     );
-    let bump = text
-        .split("define void @Counter.bump")
-        .nth(1)
-        .and_then(|rest| rest.split("
 }
-").next())
-        .unwrap();
-    assert_eq!(free_calls(bump), 0, "{bump}");
+
+#[test]
+fn a_chain_of_gives_frees_once() {
+    runs(
+        "build() as List<int> {
+             return [1];
+         }
+         main() {
+             a as List<int> = build();
+             b as List<int> = a;
+             c as List<int> = b;
+             print(1);
+         }",
+        b"1\n",
+    );
+}
+
+#[test]
+fn a_given_argument_is_not_freed_by_the_caller() {
+    runs(
+        "build() as List<int> {
+             return [1];
+         }
+         keep(xs as List<int>) as List<int> {
+             return xs;
+         }
+         main() {
+             a as List<int> = build();
+             b as List<int> = keep(a);
+             print(1);
+             b~;
+         }",
+        b"1\n",
+    );
+}
+
+#[test]
+fn an_unread_parameter_is_freed_by_its_function() {
+    runs(
+        "build() as List<int> {
+             return [1];
+         }
+         ignore(_xs as List<int>) {
+         }
+         main() {
+             a as List<int> = build();
+             ignore(a);
+             print(1);
+         }",
+        b"1\n",
+    );
+}
+
+#[test]
+fn an_overwritten_handle_is_freed() {
+    runs(
+        "build() as List<int> {
+             return [1];
+         }
+         main() {
+             a as mut List<int> = build();
+             a = build();
+             print(1);
+         }",
+        b"1\n",
+    );
 }

@@ -1,0 +1,1101 @@
+//! Hand-written IR helpers. A helper enters the module only when something calls it.
+
+/// Adds every referenced helper, then declares the external functions in use.
+pub(super) fn complete(mut text: String) -> String {
+    let parts = PARTS.split("\n\n").filter_map(|part| {
+        let at = part.find("@ft.")?;
+        Some((&part[at..=at + part[at..].find('(')?], part))
+    }).collect::<Vec<_>>();
+    let mut added = vec![false; parts.len()];
+    loop {
+        let missing = parts.iter().enumerate()
+            .find(|(i, (name, _))| !added[*i] && text.contains(&format!(" {name}")));
+        let Some((i, (_, part))) = missing else { break };
+        added[i] = true;
+        text.push('\n');
+        text.push_str(part.trim());
+        text.push('\n');
+    }
+    for (name, start) in [("arena_top", "ptr null"), ("arena_last", "i64 0"), ("pool_next", "i64 1"),
+        ("deal", "ptr null"), ("cell_stopped", "i32 0"), ("cell_deep", "i32 0")] {
+        if text.contains(&format!("@ft.{name}")) {
+            text.push_str(&format!("@ft.{name} = internal global {start}, align 8\n"));
+        }
+    }
+    let mut names = std::collections::BTreeSet::new();
+    for (at, _) in text.match_indices("@llvm.").chain(text.match_indices("@memcmp(")) {
+        let rest = &text[at..];
+        names.insert(rest[..rest.find('(').unwrap_or(rest.len())].to_string());
+    }
+    for name in names {
+        text.push_str(&format!("{}\n", declaration(&name)));
+    }
+    text
+}
+
+fn declaration(name: &str) -> String {
+    let int = name.rsplit('.').next().unwrap_or_default();
+    match name {
+        "@memcmp" => "declare i32 @memcmp(ptr, ptr, i64)".into(),
+        "@llvm.sqrt.f64" => "declare double @llvm.sqrt.f64(double)".into(),
+        "@llvm.memcpy.p0.p0.i64" => format!("declare void {name}(ptr, ptr, i64, i1 immarg)"),
+        "@llvm.memset.p0.i64" => format!("declare void {name}(ptr, i8, i64, i1 immarg)"),
+        _ if name.contains("with.overflow") => format!("declare {{ {int}, i1 }} {name}({int}, {int})"),
+        _ => format!("declare {int} {name}({int})"),
+    }
+}
+
+// Text blocks hold a 64-bit byte length followed by UTF-8. A literal handle
+// carries tag bit 0. A sink is `{ text block, capacity }`; a null sink is stdout.
+//
+// A mailbox is `{ state, head, tail, busy }` and a letter is `{ next, code,
+// address, arguments }`; an open deal keeps its letters in `{ outer, head, tail }`.
+//
+// The 128-bit division shifts one dividend bit into the remainder per step,
+// because the MSVC runtime supplies no 128-bit division symbol.
+const PARTS: &str = r#"
+define internal ptr @ft.raw(ptr %p) alwaysinline {
+  %a = ptrtoint ptr %p to i64
+  %low = and i64 %a, 1
+  %back = sub i64 0, %low
+  %r = getelementptr i8, ptr %p, i64 %back
+  ret ptr %r
+}
+
+define internal i64 @ft.text_len(ptr %p) alwaysinline {
+  %r = call ptr @ft.raw(ptr %p)
+  %n = load i64, ptr %r, align 8
+  ret i64 %n
+}
+
+define internal ptr @ft.text_new(i64 %n) {
+  %size = add i64 %n, 8
+  %p = call ptr @fortis_alloc(i64 %size)
+  store i64 %n, ptr %p, align 8
+  ret ptr %p
+}
+
+define internal ptr @ft.text_copy(ptr %p) {
+  %a = ptrtoint ptr %p to i64
+  %low = and i64 %a, 1
+  %literal = icmp ne i64 %low, 0
+  %null = icmp eq ptr %p, null
+  %same = or i1 %literal, %null
+  br i1 %same, label %keep, label %copy
+copy:
+  %n = load i64, ptr %p, align 8
+  %size = add i64 %n, 8
+  %q = call ptr @fortis_alloc(i64 %size)
+  call void @llvm.memcpy.p0.p0.i64(ptr %q, ptr %p, i64 %size, i1 false)
+  ret ptr %q
+keep:
+  ret ptr %p
+}
+
+define internal ptr @ft.text_concat(ptr %a, ptr %b) {
+  %x = call ptr @ft.raw(ptr %a)
+  %y = call ptr @ft.raw(ptr %b)
+  %n = load i64, ptr %x, align 8
+  %m = load i64, ptr %y, align 8
+  %len = add i64 %n, %m
+  %out = call ptr @ft.text_new(i64 %len)
+  %to = getelementptr i8, ptr %out, i64 8
+  %from = getelementptr i8, ptr %x, i64 8
+  call void @llvm.memcpy.p0.p0.i64(ptr %to, ptr %from, i64 %n, i1 false)
+  %to2 = getelementptr i8, ptr %to, i64 %n
+  %from2 = getelementptr i8, ptr %y, i64 8
+  call void @llvm.memcpy.p0.p0.i64(ptr %to2, ptr %from2, i64 %m, i1 false)
+  ret ptr %out
+}
+
+define internal i32 @ft.text_cmp(ptr %a, ptr %b) {
+  %x = call ptr @ft.raw(ptr %a)
+  %y = call ptr @ft.raw(ptr %b)
+  %n = load i64, ptr %x, align 8
+  %m = load i64, ptr %y, align 8
+  %shorter = icmp ult i64 %n, %m
+  %longer = icmp ugt i64 %n, %m
+  %len = select i1 %shorter, i64 %n, i64 %m
+  %p = getelementptr i8, ptr %x, i64 8
+  %q = getelementptr i8, ptr %y, i64 8
+  %bytes = call i32 @memcmp(ptr %p, ptr %q, i64 %len)
+  %same = icmp eq i32 %bytes, 0
+  %up = zext i1 %longer to i32
+  %down = sext i1 %shorter to i32
+  %tail = or i32 %up, %down
+  %r = select i1 %same, i32 %tail, i32 %bytes
+  ret i32 %r
+}
+
+define internal i1 @ft.text_eq(ptr %a, ptr %b) {
+  %x = call ptr @ft.raw(ptr %a)
+  %y = call ptr @ft.raw(ptr %b)
+  %n = load i64, ptr %x, align 8
+  %m = load i64, ptr %y, align 8
+  %fits = icmp eq i64 %n, %m
+  br i1 %fits, label %bytes, label %no
+bytes:
+  %p = getelementptr i8, ptr %x, i64 8
+  %q = getelementptr i8, ptr %y, i64 8
+  %d = call i32 @memcmp(ptr %p, ptr %q, i64 %n)
+  %same = icmp eq i32 %d, 0
+  ret i1 %same
+no:
+  ret i1 false
+}
+
+define internal i64 @ft.text_chars(ptr %text) {
+entry:
+  %raw = call ptr @ft.raw(ptr %text)
+  %n = load i64, ptr %raw, align 8
+  br label %ask
+ask:
+  %i = phi i64 [ 0, %entry ], [ %next, %step ]
+  %count = phi i64 [ 0, %entry ], [ %total, %step ]
+  %more = icmp ult i64 %i, %n
+  br i1 %more, label %step, label %done
+step:
+  %at = add i64 %i, 8
+  %p = getelementptr i8, ptr %raw, i64 %at
+  %b = load i8, ptr %p, align 1
+  %top = and i8 %b, -64
+  %lead = icmp ne i8 %top, -128
+  %one = zext i1 %lead to i64
+  %total = add i64 %count, %one
+  %next = add i64 %i, 1
+  br label %ask
+done:
+  ret i64 %count
+}
+
+define internal i32 @ft.text_nth(ptr %text, i64 %want) {
+entry:
+  %raw = call ptr @ft.raw(ptr %text)
+  %n = load i64, ptr %raw, align 8
+  %all = add i64 %n, 8
+  br label %ask
+ask:
+  %i = phi i64 [ 8, %entry ], [ %next, %step ]
+  %seen = phi i64 [ -1, %entry ], [ %total, %step ]
+  %more = icmp ult i64 %i, %all
+  br i1 %more, label %step, label %none
+step:
+  %p = getelementptr i8, ptr %raw, i64 %i
+  %b = load i8, ptr %p, align 1
+  %top = and i8 %b, -64
+  %lead = icmp ne i8 %top, -128
+  %one = zext i1 %lead to i64
+  %total = add i64 %seen, %one
+  %next = add i64 %i, 1
+  %found = icmp eq i64 %total, %want
+  br i1 %found, label %decode, label %ask
+decode:
+  %w = zext i8 %b to i32
+  %ascii = icmp ult i32 %w, 128
+  br i1 %ascii, label %plain, label %wide
+plain:
+  ret i32 %w
+wide:
+  %three = icmp uge i32 %w, 224
+  %four = icmp uge i32 %w, 240
+  %mask3 = select i1 %three, i32 15, i32 31
+  %mask = select i1 %four, i32 7, i32 %mask3
+  %tail3 = select i1 %three, i64 2, i64 1
+  %tail = select i1 %four, i64 3, i64 %tail3
+  %head = and i32 %w, %mask
+  %end = add i64 %i, %tail
+  br label %join
+join:
+  %j = phi i64 [ %i, %wide ], [ %k, %join ]
+  %acc = phi i32 [ %head, %wide ], [ %new, %join ]
+  %k = add i64 %j, 1
+  %q = getelementptr i8, ptr %raw, i64 %k
+  %c = load i8, ptr %q, align 1
+  %cw = zext i8 %c to i32
+  %low = and i32 %cw, 63
+  %up = shl i32 %acc, 6
+  %new = or i32 %up, %low
+  %last = icmp uge i64 %k, %end
+  br i1 %last, label %out, label %join
+out:
+  ret i32 %new
+none:
+  ret i32 -1
+}
+
+define internal void @ft.put(ptr %sink, ptr %text) {
+entry:
+  %raw = call ptr @ft.raw(ptr %text)
+  %direct = icmp eq ptr %sink, null
+  br i1 %direct, label %out, label %append
+out:
+  call void @fortis_write_text(ptr %raw)
+  ret void
+append:
+  %n = load i64, ptr %raw, align 8
+  %old = load ptr, ptr %sink, align 8
+  %capp = getelementptr i8, ptr %sink, i64 8
+  %cap = load i64, ptr %capp, align 8
+  %fresh = icmp eq ptr %old, null
+  br i1 %fresh, label %sized, label %some
+some:
+  %had = load i64, ptr %old, align 8
+  br label %sized
+sized:
+  %len = phi i64 [ 0, %append ], [ %had, %some ]
+  %need = add i64 %len, %n
+  %short = icmp ugt i64 %need, %cap
+  %grow = or i1 %short, %fresh
+  br i1 %grow, label %bigger, label %write
+bigger:
+  %twice = shl i64 %cap, 1
+  %enough = icmp uge i64 %twice, %need
+  %room = select i1 %enough, i64 %twice, i64 %need
+  %new = call ptr @ft.text_new(i64 %room)
+  br i1 %fresh, label %swap, label %move
+move:
+  %used = add i64 %len, 8
+  call void @llvm.memcpy.p0.p0.i64(ptr %new, ptr %old, i64 %used, i1 false)
+  call void @fortis_free(ptr %old)
+  br label %swap
+swap:
+  store ptr %new, ptr %sink, align 8
+  store i64 %room, ptr %capp, align 8
+  br label %write
+write:
+  %block = phi ptr [ %old, %sized ], [ %new, %swap ]
+  %at = add i64 %len, 8
+  %to = getelementptr i8, ptr %block, i64 %at
+  %from = getelementptr i8, ptr %raw, i64 8
+  call void @llvm.memcpy.p0.p0.i64(ptr %to, ptr %from, i64 %n, i1 false)
+  store i64 %need, ptr %block, align 8
+  ret void
+}
+
+define internal ptr @ft.sink_text(ptr %sink) {
+  %block = load ptr, ptr %sink, align 8
+  %none = icmp eq ptr %block, null
+  br i1 %none, label %empty, label %done
+empty:
+  %new = call ptr @ft.text_new(i64 0)
+  ret ptr %new
+done:
+  ret ptr %block
+}
+
+define internal void @ft.put_bytes(ptr %sink, ptr %bytes, i64 %n) {
+  %text = alloca [72 x i8], align 8
+  store i64 %n, ptr %text, align 8
+  %to = getelementptr i8, ptr %text, i64 8
+  call void @llvm.memcpy.p0.p0.i64(ptr %to, ptr %bytes, i64 %n, i1 false)
+  call void @ft.put(ptr %sink, ptr %text)
+  ret void
+}
+
+define internal void @ft.put_i64(ptr %sink, i64 %v) {
+entry:
+  %direct = icmp eq ptr %sink, null
+  br i1 %direct, label %out, label %text
+out:
+  call void @fortis_write_int(i64 %v)
+  ret void
+text:
+  %neg = icmp slt i64 %v, 0
+  %minus = sub i64 0, %v
+  %mag = select i1 %neg, i64 %minus, i64 %v
+  call void @ft.put_u64(ptr %sink, i64 %mag, i1 %neg)
+  ret void
+}
+
+define internal void @ft.put_u64(ptr %sink, i64 %mag, i1 %neg) {
+entry:
+  %buffer = alloca [32 x i8], align 8
+  br label %digit
+digit:
+  %n = phi i64 [ %mag, %entry ], [ %q, %digit ]
+  %end = phi i64 [ 32, %entry ], [ %index, %digit ]
+  %q = udiv i64 %n, 10
+  %r = urem i64 %n, 10
+  %byte = trunc i64 %r to i8
+  %ascii = add i8 %byte, 48
+  %index = sub i64 %end, 1
+  %slot = getelementptr i8, ptr %buffer, i64 %index
+  store i8 %ascii, ptr %slot, align 1
+  %done = icmp eq i64 %q, 0
+  br i1 %done, label %sign, label %digit
+sign:
+  %before = sub i64 %index, 1
+  %where = getelementptr i8, ptr %buffer, i64 %before
+  store i8 45, ptr %where, align 1
+  %start = select i1 %neg, i64 %before, i64 %index
+  %src = getelementptr i8, ptr %buffer, i64 %start
+  %len = sub i64 32, %start
+  call void @ft.put_bytes(ptr %sink, ptr %src, i64 %len)
+  ret void
+}
+
+define internal void @ft.put_wide(ptr %sink, i128 %v) {
+entry:
+  %buffer = alloca [48 x i8], align 8
+  %neg = icmp slt i128 %v, 0
+  %minus = sub i128 0, %v
+  %mag = select i1 %neg, i128 %minus, i128 %v
+  br label %digit
+digit:
+  %n = phi i128 [ %mag, %entry ], [ %q, %digit ]
+  %end = phi i64 [ 48, %entry ], [ %index, %digit ]
+  %pair = call { i128, i128 } @ft.udivrem(i128 %n, i128 10)
+  %q = extractvalue { i128, i128 } %pair, 0
+  %r = extractvalue { i128, i128 } %pair, 1
+  %byte = trunc i128 %r to i8
+  %ascii = add i8 %byte, 48
+  %index = sub i64 %end, 1
+  %slot = getelementptr i8, ptr %buffer, i64 %index
+  store i8 %ascii, ptr %slot, align 1
+  %done = icmp eq i128 %q, 0
+  br i1 %done, label %sign, label %digit
+sign:
+  %before = sub i64 %index, 1
+  %where = getelementptr i8, ptr %buffer, i64 %before
+  store i8 45, ptr %where, align 1
+  %start = select i1 %neg, i64 %before, i64 %index
+  %src = getelementptr i8, ptr %buffer, i64 %start
+  %len = sub i64 48, %start
+  call void @ft.put_bytes(ptr %sink, ptr %src, i64 %len)
+  ret void
+}
+
+define internal void @ft.put_float(ptr %sink, double %v) {
+  %text = call ptr @fortis_float_text(double %v)
+  call void @ft.put(ptr %sink, ptr %text)
+  call void @fortis_free(ptr %text)
+  ret void
+}
+
+define internal void @ft.char_text(ptr %text, i32 %c) {
+entry:
+  %chars = getelementptr i8, ptr %text, i64 8
+  %one = icmp ult i32 %c, 128
+  %two = icmp ult i32 %c, 2048
+  %three = icmp ult i32 %c, 65536
+  %len34 = select i1 %three, i32 3, i32 4
+  %len234 = select i1 %two, i32 2, i32 %len34
+  %len = select i1 %one, i32 1, i32 %len234
+  %count = zext i32 %len to i64
+  store i64 %count, ptr %text, align 8
+  %lead34 = select i1 %three, i8 224, i8 240
+  %lead234 = select i1 %two, i8 192, i8 %lead34
+  %lead = select i1 %one, i8 0, i8 %lead234
+  br label %fill
+fill:
+  %before = phi i32 [ %len, %entry ], [ %at, %tail ]
+  %bits = phi i32 [ %c, %entry ], [ %next, %tail ]
+  %at = sub i32 %before, 1
+  %slot = getelementptr i8, ptr %chars, i32 %at
+  %byte = trunc i32 %bits to i8
+  %first = icmp eq i32 %at, 0
+  br i1 %first, label %head, label %tail
+tail:
+  %low = and i8 %byte, 63
+  %encoded = or i8 %low, 128
+  store i8 %encoded, ptr %slot, align 1
+  %next = lshr i32 %bits, 6
+  br label %fill
+head:
+  %prefix = or i8 %lead, %byte
+  store i8 %prefix, ptr %slot, align 1
+  ret void
+}
+
+define internal void @ft.put_char(ptr %sink, i32 %c) {
+  %text = alloca [16 x i8], align 8
+  call void @ft.char_text(ptr %text, i32 %c)
+  call void @ft.put(ptr %sink, ptr %text)
+  ret void
+}
+
+define internal void @ft.put_quoted_char(ptr %sink, i32 %c) {
+  %text = alloca [16 x i8], align 8
+  call void @ft.char_text(ptr %text, i32 %c)
+  call void @ft.put_quoted(ptr %sink, ptr %text, i8 39)
+  ret void
+}
+
+define internal void @ft.put_quoted(ptr %sink, ptr %text, i8 %quote) {
+entry:
+  %raw = call ptr @ft.raw(ptr %text)
+  %n = load i64, ptr %raw, align 8
+  %twice = shl i64 %n, 1
+  %room = add i64 %twice, 2
+  %out = call ptr @ft.text_new(i64 %room)
+  %open = getelementptr i8, ptr %out, i64 8
+  store i8 %quote, ptr %open, align 1
+  br label %ask
+ask:
+  %i = phi i64 [ 0, %entry ], [ %inext, %store ]
+  %o = phi i64 [ 9, %entry ], [ %onext, %store ]
+  %more = icmp ult i64 %i, %n
+  br i1 %more, label %step, label %close
+step:
+  %from = add i64 %i, 8
+  %p = getelementptr i8, ptr %raw, i64 %from
+  %b = load i8, ptr %p, align 1
+  switch i8 %b, label %plain [
+    i8 34, label %self
+    i8 39, label %apostrophe
+    i8 92, label %self
+    i8 123, label %self
+    i8 125, label %self
+    i8 10, label %newline
+    i8 9, label %tab
+    i8 13, label %return
+    i8 0, label %nul
+  ]
+apostrophe:
+  %in_char = icmp eq i8 %quote, 39
+  br i1 %in_char, label %self, label %plain
+newline:
+  br label %self
+tab:
+  br label %self
+return:
+  br label %self
+nul:
+  br label %self
+self:
+  %code = phi i8 [ %b, %step ], [ %b, %step ], [ %b, %step ], [ %b, %step ], [ %b, %apostrophe ], [ 110, %newline ], [ 116, %tab ], [ 114, %return ], [ 48, %nul ]
+  %slash = getelementptr i8, ptr %out, i64 %o
+  store i8 92, ptr %slash, align 1
+  %after = add i64 %o, 1
+  br label %store
+plain:
+  br label %store
+store:
+  %byte = phi i8 [ %code, %self ], [ %b, %plain ]
+  %where = phi i64 [ %after, %self ], [ %o, %plain ]
+  %q = getelementptr i8, ptr %out, i64 %where
+  store i8 %byte, ptr %q, align 1
+  %onext = add i64 %where, 1
+  %inext = add i64 %i, 1
+  br label %ask
+close:
+  %end = getelementptr i8, ptr %out, i64 %o
+  store i8 %quote, ptr %end, align 1
+  %len = sub i64 %o, 7
+  store i64 %len, ptr %out, align 8
+  call void @ft.put(ptr %sink, ptr %out)
+  call void @fortis_free(ptr %out)
+  ret void
+}
+
+define internal void @ft.put_decimal(ptr %sink, ptr %d) {
+entry:
+  %buffer = alloca [64 x i8], align 8
+  %v = load i128, ptr %d, align 1
+  %sp = getelementptr i8, ptr %d, i64 16
+  %s8 = load i8, ptr %sp, align 1
+  %scale = zext i8 %s8 to i64
+  %neg = icmp slt i128 %v, 0
+  %minus = sub i128 0, %v
+  %mag = select i1 %neg, i128 %minus, i128 %v
+  %small = icmp ult i64 %scale, 2
+  %places = select i1 %small, i64 2, i64 %scale
+  %pad = sub i64 %places, %scale
+  br label %digit
+digit:
+  %k = phi i64 [ 0, %entry ], [ %knext, %next ]
+  %n = phi i128 [ %mag, %entry ], [ %rest, %next ]
+  %end = phi i64 [ 64, %entry ], [ %index2, %next ]
+  %padding = icmp ult i64 %k, %pad
+  br i1 %padding, label %emit, label %divide
+divide:
+  %pair = call { i128, i128 } @ft.udivrem(i128 %n, i128 10)
+  %q = extractvalue { i128, i128 } %pair, 0
+  %r = extractvalue { i128, i128 } %pair, 1
+  %rb = trunc i128 %r to i8
+  br label %emit
+emit:
+  %byte = phi i8 [ 0, %digit ], [ %rb, %divide ]
+  %rest = phi i128 [ %n, %digit ], [ %q, %divide ]
+  %ascii = add i8 %byte, 48
+  %index = sub i64 %end, 1
+  %slot = getelementptr i8, ptr %buffer, i64 %index
+  store i8 %ascii, ptr %slot, align 1
+  %knext = add i64 %k, 1
+  %point = icmp eq i64 %knext, %places
+  br i1 %point, label %dot, label %ask
+dot:
+  %di = sub i64 %index, 1
+  %dp = getelementptr i8, ptr %buffer, i64 %di
+  store i8 46, ptr %dp, align 1
+  br label %next
+ask:
+  %whole = icmp ugt i64 %knext, %places
+  %zero = icmp eq i128 %rest, 0
+  %done = and i1 %whole, %zero
+  br i1 %done, label %sign, label %next
+next:
+  %index2 = phi i64 [ %di, %dot ], [ %index, %ask ]
+  br label %digit
+sign:
+  %before = sub i64 %index, 1
+  %where = getelementptr i8, ptr %buffer, i64 %before
+  store i8 45, ptr %where, align 1
+  %start = select i1 %neg, i64 %before, i64 %index
+  %src = getelementptr i8, ptr %buffer, i64 %start
+  %len = sub i64 64, %start
+  call void @ft.put_bytes(ptr %sink, ptr %src, i64 %len)
+  ret void
+}
+
+define internal { i128, i128 } @ft.udivrem(i128 %dividend, i128 %divisor) {
+entry:
+  %both = or i128 %dividend, %divisor
+  %high = lshr i128 %both, 64
+  %short = icmp eq i128 %high, 0
+  br i1 %short, label %narrow, label %step
+narrow:
+  %n64 = trunc i128 %dividend to i64
+  %d64 = trunc i128 %divisor to i64
+  %q64 = udiv i64 %n64, %d64
+  %r64 = urem i64 %n64, %d64
+  %qw = zext i64 %q64 to i128
+  %rw = zext i64 %r64 to i128
+  %npair = insertvalue { i128, i128 } poison, i128 %qw, 0
+  %nresult = insertvalue { i128, i128 } %npair, i128 %rw, 1
+  ret { i128, i128 } %nresult
+step:
+  %left = phi i128 [ 128, %entry ], [ %shift, %step ]
+  %q = phi i128 [ 0, %entry ], [ %quotient, %step ]
+  %r = phi i128 [ 0, %entry ], [ %remaining, %step ]
+  %shift = sub i128 %left, 1
+  %part = lshr i128 %dividend, %shift
+  %bit = and i128 %part, 1
+  %carry = icmp slt i128 %r, 0
+  %twice = shl i128 %r, 1
+  %joined = or i128 %twice, %bit
+  %enough = icmp uge i128 %joined, %divisor
+  %take = or i1 %carry, %enough
+  %less = sub i128 %joined, %divisor
+  %remaining = select i1 %take, i128 %less, i128 %joined
+  %digit = zext i1 %take to i128
+  %place = shl i128 %digit, %shift
+  %quotient = or i128 %q, %place
+  %done = icmp eq i128 %shift, 0
+  br i1 %done, label %exit, label %step
+exit:
+  %pair = insertvalue { i128, i128 } poison, i128 %quotient, 0
+  %result = insertvalue { i128, i128 } %pair, i128 %remaining, 1
+  ret { i128, i128 } %result
+}
+
+define internal { i128, i128 } @ft.sdivrem(i128 %a, i128 %b) {
+  %an = icmp slt i128 %a, 0
+  %bn = icmp slt i128 %b, 0
+  %na = sub i128 0, %a
+  %nb = sub i128 0, %b
+  %ua = select i1 %an, i128 %na, i128 %a
+  %ub = select i1 %bn, i128 %nb, i128 %b
+  %pair = call { i128, i128 } @ft.udivrem(i128 %ua, i128 %ub)
+  %q = extractvalue { i128, i128 } %pair, 0
+  %r = extractvalue { i128, i128 } %pair, 1
+  %flip = xor i1 %an, %bn
+  %nq = sub i128 0, %q
+  %nr = sub i128 0, %r
+  %sq = select i1 %flip, i128 %nq, i128 %q
+  %sr = select i1 %an, i128 %nr, i128 %r
+  %first = insertvalue { i128, i128 } poison, i128 %sq, 0
+  %out = insertvalue { i128, i128 } %first, i128 %sr, 1
+  ret { i128, i128 } %out
+}
+
+define internal i128 @ft.float_units(double %v) {
+  %bits = bitcast double %v to i64
+  %neg = icmp slt i64 %bits, 0
+  %shifted = lshr i64 %bits, 52
+  %exp = and i64 %shifted, 2047
+  %frac = and i64 %bits, 4503599627370495
+  %mant64 = or i64 %frac, 4503599627370496
+  %mant = zext i64 %mant64 to i128
+  %small = icmp ult i64 %exp, 1023
+  %right = icmp ult i64 %exp, 1075
+  %down64 = sub i64 1075, %exp
+  %up64 = sub i64 %exp, 1075
+  %down_safe = select i1 %right, i64 %down64, i64 0
+  %down_cap = select i1 %small, i64 0, i64 %down_safe
+  %up_safe = select i1 %right, i64 0, i64 %up64
+  %down = zext i64 %down_cap to i128
+  %up = zext i64 %up_safe to i128
+  %low = lshr i128 %mant, %down
+  %high = shl i128 %mant, %up
+  %mag0 = select i1 %right, i128 %low, i128 %high
+  %mag = select i1 %small, i128 0, i128 %mag0
+  %minus = sub i128 0, %mag
+  %out = select i1 %neg, i128 %minus, i128 %mag
+  ret i128 %out
+}
+
+define internal { i128, i1 } @ft.pow10(i32 %n) {
+entry:
+  %large = icmp ugt i32 %n, 38
+  br i1 %large, label %fail, label %ask
+fail:
+  ret { i128, i1 } { i128 1, i1 true }
+ask:
+  %i = phi i32 [ 0, %entry ], [ %next, %step ]
+  %v = phi i128 [ 1, %entry ], [ %ten, %step ]
+  %more = icmp ult i32 %i, %n
+  br i1 %more, label %step, label %done
+step:
+  %ten = mul i128 %v, 10
+  %next = add i32 %i, 1
+  br label %ask
+done:
+  %out = insertvalue { i128, i1 } { i128 0, i1 false }, i128 %v, 0
+  ret { i128, i1 } %out
+}
+
+define internal { i128, i128, i32, i1 } @ft.dec_align(ptr %a, ptr %b) {
+  %x = load i128, ptr %a, align 1
+  %y = load i128, ptr %b, align 1
+  %ap = getelementptr i8, ptr %a, i64 16
+  %bp = getelementptr i8, ptr %b, i64 16
+  %a8 = load i8, ptr %ap, align 1
+  %b8 = load i8, ptr %bp, align 1
+  %sa = zext i8 %a8 to i32
+  %sb = zext i8 %b8 to i32
+  %bigger = icmp ugt i32 %sa, %sb
+  %scale = select i1 %bigger, i32 %sa, i32 %sb
+  %da = sub i32 %scale, %sa
+  %db = sub i32 %scale, %sb
+  %pa = call { i128, i1 } @ft.pow10(i32 %da)
+  %pb = call { i128, i1 } @ft.pow10(i32 %db)
+  %fa = extractvalue { i128, i1 } %pa, 0
+  %fb = extractvalue { i128, i1 } %pb, 0
+  %ma = call { i128, i1 } @llvm.smul.with.overflow.i128(i128 %x, i128 %fa)
+  %mb = call { i128, i1 } @llvm.smul.with.overflow.i128(i128 %y, i128 %fb)
+  %ua = extractvalue { i128, i1 } %ma, 0
+  %ub = extractvalue { i128, i1 } %mb, 0
+  %oa = extractvalue { i128, i1 } %ma, 1
+  %ob = extractvalue { i128, i1 } %mb, 1
+  %bad = or i1 %oa, %ob
+  %r0 = insertvalue { i128, i128, i32, i1 } poison, i128 %ua, 0
+  %r1 = insertvalue { i128, i128, i32, i1 } %r0, i128 %ub, 1
+  %r2 = insertvalue { i128, i128, i32, i1 } %r1, i32 %scale, 2
+  %r3 = insertvalue { i128, i128, i32, i1 } %r2, i1 %bad, 3
+  ret { i128, i128, i32, i1 } %r3
+}
+
+define internal { i32, i1 } @ft.dec_cmp(ptr %a, ptr %b) {
+  %all = call { i128, i128, i32, i1 } @ft.dec_align(ptr %a, ptr %b)
+  %x = extractvalue { i128, i128, i32, i1 } %all, 0
+  %y = extractvalue { i128, i128, i32, i1 } %all, 1
+  %bad = extractvalue { i128, i128, i32, i1 } %all, 3
+  %gt = icmp sgt i128 %x, %y
+  %lt = icmp slt i128 %x, %y
+  %up = zext i1 %gt to i32
+  %down = sext i1 %lt to i32
+  %sign = or i32 %up, %down
+  %r0 = insertvalue { i32, i1 } poison, i32 %sign, 0
+  %r1 = insertvalue { i32, i1 } %r0, i1 %bad, 1
+  ret { i32, i1 } %r1
+}
+
+define internal i1 @ft.dec_add(ptr %out, ptr %a, ptr %b) {
+  %all = call { i128, i128, i32, i1 } @ft.dec_align(ptr %a, ptr %b)
+  %x = extractvalue { i128, i128, i32, i1 } %all, 0
+  %y = extractvalue { i128, i128, i32, i1 } %all, 1
+  %scale = extractvalue { i128, i128, i32, i1 } %all, 2
+  %bad = extractvalue { i128, i128, i32, i1 } %all, 3
+  %sum = call { i128, i1 } @llvm.sadd.with.overflow.i128(i128 %x, i128 %y)
+  %v = extractvalue { i128, i1 } %sum, 0
+  %over = extractvalue { i128, i1 } %sum, 1
+  call void @ft.dec_put(ptr %out, i128 %v, i32 %scale)
+  %fail = or i1 %bad, %over
+  ret i1 %fail
+}
+
+define internal i1 @ft.dec_sub(ptr %out, ptr %a, ptr %b) {
+  %all = call { i128, i128, i32, i1 } @ft.dec_align(ptr %a, ptr %b)
+  %x = extractvalue { i128, i128, i32, i1 } %all, 0
+  %y = extractvalue { i128, i128, i32, i1 } %all, 1
+  %scale = extractvalue { i128, i128, i32, i1 } %all, 2
+  %bad = extractvalue { i128, i128, i32, i1 } %all, 3
+  %sum = call { i128, i1 } @llvm.ssub.with.overflow.i128(i128 %x, i128 %y)
+  %v = extractvalue { i128, i1 } %sum, 0
+  %over = extractvalue { i128, i1 } %sum, 1
+  call void @ft.dec_put(ptr %out, i128 %v, i32 %scale)
+  %fail = or i1 %bad, %over
+  ret i1 %fail
+}
+
+define internal void @ft.dec_put(ptr %out, i128 %v, i32 %scale) {
+  call void @llvm.memset.p0.i64(ptr %out, i8 0, i64 20, i1 false)
+  store i128 %v, ptr %out, align 1
+  %at = getelementptr i8, ptr %out, i64 16
+  %s = trunc i32 %scale to i8
+  store i8 %s, ptr %at, align 1
+  ret void
+}
+
+define internal i1 @ft.dec_mul(ptr %out, ptr %a, ptr %b) {
+  %x = load i128, ptr %a, align 1
+  %y = load i128, ptr %b, align 1
+  %ap = getelementptr i8, ptr %a, i64 16
+  %bp = getelementptr i8, ptr %b, i64 16
+  %a8 = load i8, ptr %ap, align 1
+  %b8 = load i8, ptr %bp, align 1
+  %sa = zext i8 %a8 to i32
+  %sb = zext i8 %b8 to i32
+  %scale = add i32 %sa, %sb
+  %deep = icmp ugt i32 %scale, 28
+  %pair = call { i128, i1 } @llvm.smul.with.overflow.i128(i128 %x, i128 %y)
+  %v = extractvalue { i128, i1 } %pair, 0
+  %over = extractvalue { i128, i1 } %pair, 1
+  call void @ft.dec_put(ptr %out, i128 %v, i32 %scale)
+  %fail = or i1 %deep, %over
+  ret i1 %fail
+}
+
+define internal i1 @ft.dec_rem(ptr %out, ptr %a, ptr %b) {
+  %all = call { i128, i128, i32, i1 } @ft.dec_align(ptr %a, ptr %b)
+  %x = extractvalue { i128, i128, i32, i1 } %all, 0
+  %y = extractvalue { i128, i128, i32, i1 } %all, 1
+  %scale = extractvalue { i128, i128, i32, i1 } %all, 2
+  %bad = extractvalue { i128, i128, i32, i1 } %all, 3
+  br i1 %bad, label %fail, label %ask
+ask:
+  %min = icmp eq i128 %x, -170141183460469231731687303715884105728
+  %one = icmp eq i128 %y, -1
+  %over = and i1 %min, %one
+  br i1 %over, label %fail, label %go
+go:
+  %pair = call { i128, i128 } @ft.sdivrem(i128 %x, i128 %y)
+  %r = extractvalue { i128, i128 } %pair, 1
+  call void @ft.dec_put(ptr %out, i128 %r, i32 %scale)
+  ret i1 false
+fail:
+  ret i1 true
+}
+
+define internal i1 @ft.dec_div(ptr %out, ptr %a, ptr %b) {
+  %all = call { i128, i128, i32, i1 } @ft.dec_align(ptr %a, ptr %b)
+  %x = extractvalue { i128, i128, i32, i1 } %all, 0
+  %y = extractvalue { i128, i128, i32, i1 } %all, 1
+  %common = extractvalue { i128, i128, i32, i1 } %all, 2
+  %bad = extractvalue { i128, i128, i32, i1 } %all, 3
+  %guarded = add i32 %common, 8
+  %deep = icmp ugt i32 %guarded, 28
+  %scale = select i1 %deep, i32 28, i32 %guarded
+  %ten = call { i128, i1 } @ft.pow10(i32 %scale)
+  %factor = extractvalue { i128, i1 } %ten, 0
+  %mul = call { i128, i1 } @llvm.smul.with.overflow.i128(i128 %x, i128 %factor)
+  %num = extractvalue { i128, i1 } %mul, 0
+  %over = extractvalue { i128, i1 } %mul, 1
+  %lost = or i1 %bad, %over
+  %huge = icmp eq i128 %y, -170141183460469231731687303715884105728
+  %stop = or i1 %lost, %huge
+  br i1 %stop, label %fail, label %go
+go:
+  %pair = call { i128, i128 } @ft.sdivrem(i128 %num, i128 %y)
+  %q = extractvalue { i128, i128 } %pair, 0
+  %r = extractvalue { i128, i128 } %pair, 1
+  %rn = icmp slt i128 %r, 0
+  %nr = sub i128 0, %r
+  %left = select i1 %rn, i128 %nr, i128 %r
+  %yn = icmp slt i128 %y, 0
+  %ny = sub i128 0, %y
+  %whole = select i1 %yn, i128 %ny, i128 %y
+  %gap = sub i128 %whole, %left
+  %up = icmp sge i128 %left, %gap
+  %nn = icmp slt i128 %num, 0
+  %negative = xor i1 %nn, %yn
+  %signed = select i1 %negative, i128 -1, i128 1
+  %bump = select i1 %up, i128 %signed, i128 0
+  %rounded = add i128 %q, %bump
+  call void @ft.dec_put(ptr %out, i128 %rounded, i32 %scale)
+  ret i1 false
+fail:
+  ret i1 true
+}
+
+define internal ptr @ft.list_new(i64 %n, i64 %size) {
+  %head = call ptr @fortis_alloc(i64 24)
+  %bytes = mul i64 %n, %size
+  %items = call ptr @fortis_alloc(i64 %bytes)
+  store i64 %n, ptr %head, align 8
+  %cap = getelementptr i8, ptr %head, i64 8
+  store i64 %n, ptr %cap, align 8
+  %at = getelementptr i8, ptr %head, i64 16
+  store ptr %items, ptr %at, align 8
+  ret ptr %head
+}
+
+define internal ptr @ft.list_push(ptr %head, i64 %size) {
+entry:
+  %n = load i64, ptr %head, align 8
+  %capp = getelementptr i8, ptr %head, i64 8
+  %cap = load i64, ptr %capp, align 8
+  %itemsp = getelementptr i8, ptr %head, i64 16
+  %items = load ptr, ptr %itemsp, align 8
+  %off = mul i64 %n, %size
+  %full = icmp sge i64 %n, %cap
+  br i1 %full, label %grow, label %done
+grow:
+  %twice = shl i64 %cap, 1
+  %tiny = icmp slt i64 %twice, 4
+  %room = select i1 %tiny, i64 4, i64 %twice
+  %bytes = mul i64 %room, %size
+  %new = call ptr @fortis_alloc(i64 %bytes)
+  call void @llvm.memcpy.p0.p0.i64(ptr %new, ptr %items, i64 %off, i1 false)
+  call void @fortis_free(ptr %items)
+  store ptr %new, ptr %itemsp, align 8
+  store i64 %room, ptr %capp, align 8
+  br label %done
+done:
+  %now = phi ptr [ %items, %entry ], [ %new, %grow ]
+  %count = add i64 %n, 1
+  store i64 %count, ptr %head, align 8
+  %at = getelementptr i8, ptr %now, i64 %off
+  ret ptr %at
+}
+
+define internal ptr @ft.arena_open(ptr %rec, i64 %cap, ptr %label) {
+  call void @ft.arena_close(ptr %rec)
+  %last = load i64, ptr @ft.arena_last, align 8
+  %id = add i64 %last, 1
+  store i64 %id, ptr @ft.arena_last, align 8
+  %prev = load ptr, ptr @ft.arena_top, align 8
+  store i64 %id, ptr %rec, align 1
+  %p1 = getelementptr i8, ptr %rec, i64 8
+  store ptr %prev, ptr %p1, align 1
+  %p2 = getelementptr i8, ptr %rec, i64 16
+  store i64 %cap, ptr %p2, align 1
+  %p3 = getelementptr i8, ptr %rec, i64 24
+  store ptr null, ptr %p3, align 1
+  %p4 = getelementptr i8, ptr %rec, i64 32
+  store ptr %label, ptr %p4, align 1
+  %p5 = getelementptr i8, ptr %rec, i64 40
+  store i64 0, ptr %p5, align 1
+  store ptr %rec, ptr @ft.arena_top, align 8
+  %h = inttoptr i64 %id to ptr
+  ret ptr %h
+}
+
+define internal ptr @ft.arena_find(ptr %h) {
+entry:
+  %want = ptrtoint ptr %h to i64
+  %top = load ptr, ptr @ft.arena_top, align 8
+  br label %look
+look:
+  %at = phi ptr [ %top, %entry ], [ %prev, %next ]
+  %end = icmp eq ptr %at, null
+  br i1 %end, label %done, label %ask
+ask:
+  %id = load i64, ptr %at, align 1
+  %same = icmp eq i64 %id, %want
+  br i1 %same, label %done, label %next
+next:
+  %pp = getelementptr i8, ptr %at, i64 8
+  %prev = load ptr, ptr %pp, align 1
+  br label %look
+done:
+  ret ptr %at
+}
+
+define internal ptr @ft.arena_block(ptr %rec, i64 %bytes, ptr %release) {
+  %size = add i64 %bytes, 16
+  %p = call ptr @fortis_alloc(i64 %size)
+  %headp = getelementptr i8, ptr %rec, i64 24
+  %head = load ptr, ptr %headp, align 1
+  store ptr %head, ptr %p, align 8
+  %r = getelementptr i8, ptr %p, i64 8
+  store ptr %release, ptr %r, align 8
+  store ptr %p, ptr %headp, align 1
+  %items = getelementptr i8, ptr %p, i64 16
+  ret ptr %items
+}
+
+define internal void @ft.arena_close(ptr %rec) {
+entry:
+  %id = load i64, ptr %rec, align 1
+  %shut = icmp eq i64 %id, 0
+  br i1 %shut, label %out, label %open
+open:
+  store i64 0, ptr %rec, align 1
+  %pp = getelementptr i8, ptr %rec, i64 8
+  %prev = load ptr, ptr %pp, align 1
+  store ptr %prev, ptr @ft.arena_top, align 8
+  %headp = getelementptr i8, ptr %rec, i64 24
+  %head = load ptr, ptr %headp, align 1
+  br label %walk
+walk:
+  %block = phi ptr [ %head, %open ], [ %next, %freed ]
+  %end = icmp eq ptr %block, null
+  br i1 %end, label %out, label %one
+one:
+  %next = load ptr, ptr %block, align 8
+  %rp = getelementptr i8, ptr %block, i64 8
+  %release = load ptr, ptr %rp, align 8
+  %plain = icmp eq ptr %release, null
+  br i1 %plain, label %freed, label %drop
+drop:
+  %items = getelementptr i8, ptr %block, i64 16
+  call void %release(ptr %items)
+  br label %freed
+freed:
+  call void @fortis_free(ptr %block)
+  br label %walk
+out:
+  ret void
+}
+
+define internal i64 @ft.cell_open(ptr %state) {
+  %box = call ptr @fortis_alloc(i64 32)
+  call void @llvm.memset.p0.i64(ptr %box, i8 0, i64 32, i1 false)
+  store ptr %state, ptr %box, align 8
+  %addr = call i64 @fortis_cell_open(ptr %box)
+  ret i64 %addr
+}
+
+define internal void @ft.cell_append(ptr %queue, ptr %letter) {
+  %head = getelementptr i8, ptr %queue, i64 8
+  %last = getelementptr i8, ptr %queue, i64 16
+  %tail = load ptr, ptr %last, align 8
+  %empty = icmp eq ptr %tail, null
+  %link = select i1 %empty, ptr %head, ptr %tail
+  store ptr %letter, ptr %link, align 8
+  store ptr %letter, ptr %last, align 8
+  ret void
+}
+
+define internal void @ft.cell_work(ptr %box) {
+entry:
+  %head = getelementptr i8, ptr %box, i64 8
+  %last = getelementptr i8, ptr %box, i64 16
+  %busy = getelementptr i8, ptr %box, i64 24
+  br label %walk
+walk:
+  %letter = load ptr, ptr %head, align 8
+  %none = icmp eq ptr %letter, null
+  br i1 %none, label %out, label %run
+run:
+  %next = load ptr, ptr %letter, align 8
+  store ptr %next, ptr %head, align 8
+  %drained = icmp eq ptr %next, null
+  %old = load ptr, ptr %last, align 8
+  %tail = select i1 %drained, ptr null, ptr %old
+  store ptr %tail, ptr %last, align 8
+  %code_at = getelementptr i8, ptr %letter, i64 8
+  %code = load ptr, ptr %code_at, align 8
+  store i8 1, ptr %busy, align 8
+  call void %code(ptr %box, ptr %letter)
+  store i8 0, ptr %busy, align 8
+  call void @fortis_free(ptr %letter)
+  br label %walk
+out:
+  ret void
+}
+
+define internal void @ft.cell_post(ptr %box, ptr %letter) {
+  call void @ft.cell_append(ptr %box, ptr %letter)
+  %at = getelementptr i8, ptr %box, i64 24
+  %held = load i8, ptr %at, align 8
+  %busy = icmp ne i8 %held, 0
+  br i1 %busy, label %out, label %work
+work:
+  call void @ft.cell_work(ptr %box)
+  br label %out
+out:
+  ret void
+}
+
+; Delivers or discards the letters of a finished deal one level above its body.
+define internal void @ft.cell_settle(ptr %head, i1 %commit) {
+entry:
+  %depth = load i32, ptr @fortis_depth, align 4
+  %above = sub i32 %depth, 1
+  store i32 %above, ptr @fortis_depth, align 4
+  br label %walk
+walk:
+  %letter = phi ptr [ %head, %entry ], [ %next, %drop ], [ %next, %put ]
+  %none = icmp eq ptr %letter, null
+  br i1 %none, label %out, label %one
+one:
+  %next = load ptr, ptr %letter, align 8
+  store ptr null, ptr %letter, align 8
+  br i1 %commit, label %send, label %drop
+send:
+  %addr_at = getelementptr i8, ptr %letter, i64 16
+  %addr = load i64, ptr %addr_at, align 8
+  %box = call ptr @fortis_cell_get(i64 %addr)
+  %gone = icmp eq ptr %box, null
+  br i1 %gone, label %stop, label %put
+stop:
+  %site = load i32, ptr @ft.cell_stopped, align 8
+  call void @fortis_trap(i32 %site, ptr @fortis_site_table, i64 0, i64 0)
+  unreachable
+put:
+  call void @ft.cell_post(ptr %box, ptr %letter)
+  br label %walk
+drop:
+  %code_at = getelementptr i8, ptr %letter, i64 8
+  %code = load ptr, ptr %code_at, align 8
+  call void %code(ptr null, ptr %letter)
+  call void @fortis_free(ptr %letter)
+  br label %walk
+out:
+  store i32 %depth, ptr @fortis_depth, align 4
+  ret void
+}
+
+; Works through the letters, frees the mailbox, and hands the state over; null
+; when the cell has already stopped.
+define internal ptr @ft.cell_close(i64 %addr) {
+  %box = call ptr @fortis_cell_get(i64 %addr)
+  %gone = icmp eq ptr %box, null
+  br i1 %gone, label %out, label %live
+live:
+  call void @ft.cell_work(ptr %box)
+  %same = call ptr @fortis_cell_close(i64 %addr)
+  %state = load ptr, ptr %box, align 8
+  call void @fortis_free(ptr %box)
+  ret ptr %state
+out:
+  ret ptr null
+}
+
+define internal void @ft.put_cause(ptr %sink, i64 %cause) {
+entry:
+  %code = and i64 %cause, 65535
+  %site = lshr i64 %cause, 32
+  %got = lshr i64 %cause, 16
+  %from = and i64 %got, 65535
+  %count = load i64, ptr @ft.cause_count, align 8
+  %known = icmp ult i64 %site, %count
+  br i1 %known, label %placed, label %unplaced
+placed:
+  %p = getelementptr ptr, ptr @ft.cause_lines, i64 %site
+  %line = load ptr, ptr %p, align 8
+  call void @ft.put(ptr %sink, ptr %line)
+  br label %ask
+unplaced:
+  %q = getelementptr ptr, ptr @ft.cause_names, i64 %code
+  %name = load ptr, ptr %q, align 8
+  call void @ft.put(ptr %sink, ptr %name)
+  br label %ask
+ask:
+  %received = icmp ne i64 %from, 0
+  %index = sub i64 %from, 1
+  %inside = icmp ult i64 %index, %count
+  %both = and i1 %received, %inside
+  br i1 %both, label %tail, label %done
+tail:
+  %r = getelementptr ptr, ptr @ft.received_lines, i64 %index
+  %more = load ptr, ptr %r, align 8
+  call void @ft.put(ptr %sink, ptr %more)
+  br label %done
+done:
+  ret void
+}
+"#;

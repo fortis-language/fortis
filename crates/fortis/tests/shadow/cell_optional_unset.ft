@@ -1,0 +1,20 @@
+entity Node {
+    value as int;
+    next as ~Node;
+}
+
+cell Box {
+    node as ~Node;
+
+    show() as int {
+        return state.node?.value.or_else {
+            print("{~}");
+            41
+        };
+    }
+}
+
+main() {
+    box as Cell<Box> = create Box();
+    print(box.ask().show());
+}

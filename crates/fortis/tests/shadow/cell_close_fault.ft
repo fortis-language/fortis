@@ -1,0 +1,40 @@
+cell Log {
+    lines as mut List<string> = [];
+
+    put(line as string) mut {
+        print("log {line}");
+        state.lines.push(line);
+    }
+}
+
+cell Work {
+    n as mut int = 1;
+    notes as mut List<string> = ["start"];
+
+    divide(d as int) mut {
+        state.notes.push("by {d}");
+        print("divide by {d}");
+        state.n = 100 / d;
+    }
+
+    atomic plan(me as Addr<Work>, log as Addr<Log>, keep as bool) as ~int mut {
+        state.notes.push("plan {keep}");
+        emit log.put("plan {keep}");
+        emit me.divide(5);
+        emit me.divide(0);
+        return state.n.when { |n| keep };
+    }
+
+    start(me as Addr<Work>, log as Addr<Log>) mut {
+        state.plan(me, log, true).or(-1)~;
+        print("planned {state.notes}");
+    }
+}
+
+main() {
+    log as Cell<Log> = create Log();
+    work as Cell<Work> = create Work();
+    print(work.ask().plan(&work, &log, false).or(-1));
+    work.post().start(&work, &log);
+    print("closing");
+}

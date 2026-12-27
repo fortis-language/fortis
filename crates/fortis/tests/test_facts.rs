@@ -1,5 +1,8 @@
 #![cfg(any(target_os = "linux", all(windows, target_env = "msvc")))]
 
+#[path = "support/native.rs"]
+mod native;
+
 #[path = "support/cells.rs"]
 mod cells;
 
@@ -74,22 +77,22 @@ fn graph_and_execution_share_proven_guards() {
             .0
     };
     assert_eq!(
-        routine("define i64 @divide(")
+        routine("define internal i64 @ft.f3(")
             .matches("call void @fortis_trap")
             .count(),
         1
     );
     assert_eq!(
-        routine("define i64 @unproved(")
+        routine("define internal i64 @ft.f5(")
             .matches("call void @fortis_trap")
             .count(),
         2
     );
-    // The first conditional branch tests the caller's if. The call has
-    // a second one for its stack check, but none for the proven clause.
+    // One branch for the caller's if, one for the stack check, and two
+    // for handling the returned optional. The proven clause adds none.
     assert_eq!(
-        routine("define i64 @call(").matches("br i1").count(),
-        3
+        routine("define internal i64 @ft.f2(").matches("br i1").count(),
+        4
     );
     let out = three_ways(GUARDED, 0);
     assert_eq!(out.stdout, b"2\n4\n9\n6\n2\n6\n");
@@ -275,17 +278,12 @@ public shorten(xs as MutRef<List<int>>) { print(xs.pop().or(0)); }
     )
     .unwrap();
     let invoke = |mode, opt| {
-        std::process::Command::new(env!("CARGO_BIN_EXE_fortis"))
-            .args([mode])
-            .arg(&path)
-            .env("FORTIS_OPT", opt)
-            .output()
-            .unwrap()
+        native::cli(mode, &path, b"", opt)
     };
     let dump = invoke("graph", "0");
     let vm = invoke("run", "0");
-    let o0 = invoke("jit", "0");
-    let o3 = invoke("jit", "3");
+    let o0 = invoke("native", "0");
+    let o3 = invoke("native", "3");
     std::fs::remove_file(folder.join("writer.ft")).unwrap();
     std::fs::remove_file(path).unwrap();
     std::fs::remove_dir(folder).unwrap();
@@ -385,7 +383,7 @@ main() {
     assert_eq!(out.stdout, b"6\n6\n6\n6\n0\n");
 }
 
-/// `run`, `jit -O0`, and `jit -O3` agree and the argument is freed once:
+/// `run`, `build -O0`, and `build -O3` agree and the argument is freed once:
 /// a second free ends in `I1003`, a missed one fails `three_ways`.
 fn owned_argument(source: &str, expected: &str) {
     let out = three_ways(source, 0);
@@ -403,19 +401,14 @@ fn owned_argument(source: &str, expected: &str) {
     ));
     std::fs::write(&path, source).unwrap();
     let invoke = |mode, opt| {
-        std::process::Command::new(env!("CARGO_BIN_EXE_fortis"))
-            .arg(mode)
-            .arg(&path)
-            .env("FORTIS_OPT", opt)
-            .output()
-            .unwrap()
+        native::cli(mode, &path, b"", opt)
     };
     let vm = invoke("run", "0");
-    let jits = [invoke("jit", "0"), invoke("jit", "3")];
+    let compiled = [invoke("native", "0"), invoke("native", "3")];
     std::fs::remove_file(&path).unwrap();
     assert!(vm.status.success(), "{vm:?}");
-    for jit in jits {
-        assert_eq!(jit, vm);
+    for native in compiled {
+        assert_eq!(native, vm);
     }
 }
 

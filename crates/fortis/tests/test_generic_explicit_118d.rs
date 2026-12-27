@@ -1,10 +1,13 @@
 #![cfg(any(target_os = "linux", all(windows, target_env = "msvc")))]
 
+#[path = "support/native.rs"]
+mod native;
+
 #[path = "support/cells.rs"]
 mod cells;
 
 use std::path::{Path, PathBuf};
-use std::process::{Command, Output, Stdio};
+use std::process::{Output};
 use std::sync::atomic::{AtomicU64, Ordering};
 
 use cells::three_ways;
@@ -86,15 +89,10 @@ fn says(name: &str, files: &[(&str, &str)], needle: &str) {
 }
 
 fn compiler(command: &str, source: &Path) -> Output {
-    Command::new(env!("CARGO_BIN_EXE_fortis"))
-        .arg(command)
-        .arg(source)
-        .stdin(Stdio::null())
-        .output()
-        .unwrap()
+    native::cli(command, source, b"", "")
 }
 
-/// Multi-file example: `run`, `jit`, and the linked executable agree and
+/// Multi-file example: `run`, `native`, and the linked executable agree and
 /// release all memory.
 fn module_agrees(
     name: &str,
@@ -104,23 +102,16 @@ fn module_agrees(
     let entry = write_files(&dir, files);
     let run = compiler("run", &entry);
     assert_eq!(run.status.code(), Some(0), "run: {run:?}");
-    let jit = compiler("jit", &entry);
-    assert_eq!(jit.status.code(), Some(0), "jit: {jit:?}");
-    let exe = cells::build_native(&entry);
-    let ran = Command::new(exe)
-        .stdin(Stdio::null())
-        .output()
-        .unwrap();
-    assert_eq!(ran.status.code(), Some(0), "exe: {ran:?}");
-    assert_eq!(jit.stdout, run.stdout);
-    assert_eq!(ran.stdout, run.stdout);
+    let native = compiler("native", &entry);
+    assert_eq!(native.status.code(), Some(0), "native: {native:?}");
+    assert_eq!(native.stdout, run.stdout);
     let mut sink = Sink::new();
     let shown = entry.to_string_lossy().to_string();
     let (loaded, program) = fortis::load(&shown, &mut sink);
     let program = program.expect("читается");
     let prepared =
         fortis::prepare(&program, &mut sink).expect("собрано");
-    fortis::run_native(name, &program, &prepared.checked, &loaded)
+    native::run_native(name, &program, &prepared.checked, &loaded)
         .expect("выполняется");
     assert_eq!(fortis_runtime::outstanding(), 0);
     std::fs::remove_dir_all(&dir).ok();

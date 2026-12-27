@@ -1,0 +1,14 @@
+take(i as int) as ~int {
+    xs as mut List<int> = [];
+    empty as List<int> = [];
+    absent as ~int = empty.first();
+    ~{ print(xs[i]); }
+    xs.push~(1);
+    print(xs[0]);
+    if i within xs {
+        print(xs[i]);
+        return absent;
+    }
+    return 2;
+}
+main() { print(take(0).or(0)); }

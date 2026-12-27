@@ -1,0 +1,28 @@
+before<T: ordered>(a as T, b as T) as bool (pure) {
+    return a <= b;
+}
+
+apply<T>(f as (T, T) as bool (pure), x as T, y as T) as bool (pure) {
+    return f(x, y);
+}
+
+pass<U: ordered>(a as U, b as U) as ~U (pure, requires(before::<U>(a, b))) {
+    return a;
+}
+
+called<U: ordered>(value as U, high as U) as ~U
+(pure, requires(apply::<U>(
+    (x as U, y as U) as bool (pure) { x <= y }, value, high,
+))) {
+    return value;
+}
+
+main() {
+    for i in 0..3 {
+        x as string = "a{i}";
+        y as string = "a1";
+        print(pass(x, y).or("no"));
+        print(called("c{i}", "c1").or("no"));
+        print(pass(i, 1).or(-1));
+    }
+}

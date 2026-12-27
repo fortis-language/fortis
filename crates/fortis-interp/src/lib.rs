@@ -15,6 +15,7 @@ mod fast_hash;
 mod const_data;
 mod const_eval;
 mod vm;
+pub use vm::{MirBody, MirUnit, lowered};
 pub use const_data::{ConstValues, Frozen};
 pub use const_eval::{
     CONST_BUDGET, ConstStop, const_values, prepare_consts, unmet_requires,

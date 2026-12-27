@@ -66,4 +66,21 @@ pub use owning::{
 
 mod verify;
 
-pub use verify::{VerifyError, bodiless_from, reachable_blocks, verify_graph, verify_graph_analysis};
+pub use verify::{VerifiedMir, VerifyError, bodiless_from, reachable_blocks, verify_graph, verify_graph_analysis};
+
+/// Decodes a character literal from its MIR spelling.
+pub fn parse_char_literal(text: &str) -> Option<char> {
+    let text = text.strip_prefix('\'')?.strip_suffix('\'')?;
+    if let Some(hex) = text.strip_prefix("\\u{").and_then(|s| s.strip_suffix('}')) {
+        return char::from_u32(u32::from_str_radix(hex, 16).ok()?);
+    }
+    let mut chars = text.chars();
+    let value = match chars.next()? {
+        '\\' => match chars.next()? {
+            'n' => '\n', 'r' => '\r', 't' => '\t', '0' => '\0',
+            c => c,
+        },
+        c => c,
+    };
+    chars.next().is_none().then_some(value)
+}

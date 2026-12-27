@@ -8,8 +8,8 @@ to track relative regressions across edits.
 C++, Rust, Zig, Go). Note that the interpreter walks ASTs while the others
 compile to native machine code, so this measures the gap to native execution.
 
-`--paths` measures programs under `bench` across three execution paths:
-`run`, `jit`, and (when a linker is available) `build`. Outputs are checked
+`--paths` measures programs under `bench` across VM execution, native compilation,
+and standalone execution. Outputs are checked
 for agreement before timing; a mismatch aborts timing for that program. The
 summary is written to `spec/bench.txt`.
 
@@ -266,57 +266,45 @@ def built(path):
     return exe
 
 
-def route_commands(path, exe):
-    """Commands for each execution path of a benchmark program."""
-    routes = [
-        ("run", [LANG_EXE, "run", path]),
-        ("jit", [LANG_EXE, "jit", path]),
-    ]
-    if exe is not None:
-        routes.append(("build", [exe]))
-    return routes
-
-
 def agree(path, exe):
-    """Verify all execution paths agree before timing.
-
-    Returns the first mismatch `(path, expected, actual)`, or `None`.
-    """
+    """Verify that the interpreter and linked executable agree."""
     want = respond([LANG_EXE, "run", path])
-    for name, cmd in route_commands(path, exe)[1:]:
-        got = respond(cmd)
-        if got != want:
-            return name, want, got
+    got = respond([exe])
+    if got != want:
+        return "exe", want, got
     return None
 
 
 def bench_paths(runs):
-    """Measure benchmark programs across `run`, `jit`, and `build`."""
+    """Measure VM execution, native build, and native execution separately."""
     release_build()
     folder = os.path.join(ROOT, "bench")
     programs = sorted(
         n[:-3] for n in os.listdir(folder) if n.endswith(".ft")
     )
-    # If no linker is available, skip `build` and measure `run`/`jit` only.
-    # Probe on an empty program so linker failure is distinct from codegen refusal.
-    probe = os.path.join(folder, "bench_empty.ft")
-    have_linker = built(probe) is not None
-    if os.path.isfile(probe[:-3] + ".exe"):
-        os.remove(probe[:-3] + ".exe")
-    if not have_linker:
-        print("компоновщика нет: собранный файл не замеряется")
 
     rows = []
     bad = []
     for task in programs:
         path = os.path.join(folder, task + ".ft")
-        exe = built(path) if have_linker else None
+        exe = built(path)
+        if exe is None:
+            bad.append((task, ("build", (0, "executable"), (1, "build failed"))))
+            continue
         split = agree(path, exe)
         if split:
             bad.append((task, split))
+            os.remove(exe)
             continue
-        for name, cmd in route_commands(path, exe):
+        routes = [
+            ("run", [LANG_EXE, "run", path]),
+            ("build", [LANG_EXE, "build", path]),
+            ("exe", [exe]),
+        ]
+        for name, cmd in routes:
             best, worst, mem, code = measure(cmd, runs)
+            if code != 0:
+                bad.append((task, (name, (0, "exit 0"), (code, f"exit {code}"))))
             rows.append(
                 {
                     "дата": today(),
@@ -345,7 +333,7 @@ def bench_paths(runs):
     print()
     print("лучшее время, мс (пик памяти, КиБ)")
     by = {(r["задача"], r["язык"]): r for r in rows}
-    names = ["run", "jit", "build"]
+    names = ["run", "build", "exe"]
     for task in programs:
         print("  %-14s" % task, end="")
         for name in names:
@@ -367,11 +355,10 @@ def write_bench_txt(rows, runs):
     """Write the summary snapshot to `spec/bench.txt`."""
     cpu = platform.processor() or "не названа"
     by = {(r["задача"], r["язык"]): r for r in rows}
-    names = ["run", "jit", "build"]
+    names = ["run", "build", "exe"]
     tasks = sorted({r["задача"] for r in rows})
     lines = [
-        "пути: run, jit"
-        + (", build" if any(k[1] == "build" for k in by) else ""),
+        "пути: " + ", ".join(names),
         "машина: %s, %d ядер" % (cpu, os.cpu_count() or 0),
         "дата: %s" % today(),
         "повторов на замер: %d, лучшее" % runs,

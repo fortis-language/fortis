@@ -10,13 +10,13 @@ members = [
     "crates/fortis-lint",
     "crates/fortis-interp",
     "crates/fortis-graph",
-    "crates/fortis-codegen",
+    "crates/fortis-llvm",
     "crates/fortis-runtime",
     "crates/fortis",
 ]
 
 [workspace.package]
-version = "0.1.23"
+version = "0.1.24"
 edition = "2024"
 license = "MIT OR Apache-2.0"
 
@@ -30,5 +30,5 @@ fortis-check = { path = "crates/fortis-check" }
 fortis-lint = { path = "crates/fortis-lint" }
 fortis-interp = { path = "crates/fortis-interp" }
 fortis-graph = { path = "crates/fortis-graph" }
-fortis-codegen = { path = "crates/fortis-codegen" }
+fortis-llvm = { path = "crates/fortis-llvm" }
 fortis-runtime = { path = "crates/fortis-runtime" }

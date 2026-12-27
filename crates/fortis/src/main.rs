@@ -14,7 +14,6 @@
 //!   fortis free    <file>  print compiler-inserted frees
 //!   fortis layout  <file>  print declared type layouts
 //!   fortis llvm    <file>  print LLVM IR module
-//!   fortis jit     <file>  execute generated code in-process
 //!   fortis object  <file>  emit object file
 //!   fortis build   <file>  link standalone executable
 //! ```
@@ -24,8 +23,8 @@ use std::process::ExitCode;
 use std::sync::OnceLock;
 
 use fortis_diagnostics::{
-    Diagnostic, Format, Sink, SourceFile, Span, codes, render_in,
-    render_outcome, summary,
+    Diagnostic, Format, Sink, SourceFile, codes, render_in,
+    render_outcome,
 };
 use fortis_lint::{Level, Settings};
 mod lex;
@@ -75,7 +74,6 @@ const COMMANDS: &[(&str, &str)] = &[
     ("free", "say where the compiler frees memory"),
     ("layout", "show the layout of declared types"),
     ("llvm", "print the LLVM module"),
-    ("jit", "execute the generated code"),
     ("object", "write the object file"),
     ("build", "build the executable file"),
 ];
@@ -358,22 +356,16 @@ fn work() -> ExitCode {
         return show_layout(&files, &sink, &program);
     }
 
-    if cmd == "llvm" {
-        return show_llvm(&files, &mut sink, &program, checked);
-    }
-
-    let native = matches!(cmd.as_str(), "jit" | "object" | "build");
-    if native && !has_main(&program) {
-        return no_main(&files, &mut sink);
-    }
-    if cmd == "jit" {
-        return run_native(&files, &mut sink, &program, checked);
-    }
-    if cmd == "object" {
-        return write_object(&files, &mut sink, &program, checked);
-    }
-    if cmd == "build" {
-        return build_executable(&files, &mut sink, &program, checked);
+    if matches!(cmd.as_str(), "llvm" | "object" | "build") {
+        if !has_main(&program) {
+            return no_main(&files, &mut sink);
+        }
+        let result = fortis::llvm_bridge::module(&program, checked, &prepared.constants, &files)
+            .and_then(|ll| emit_native(&cmd, &files[0].name, &ll));
+        if let Err(error) = result {
+            report_native_error(&mut sink, &program, error);
+        }
+        return finish(&files, &sink, || {});
     }
 
     if !has_main(&program) {
@@ -987,207 +979,40 @@ fn shown_size(size: fortis_check::Size) -> String {
     }
 }
 
-/// Subcommand printing textual LLVM IR for the program.
-///
-/// Codegen refusal is a compiler boundary error rather than a program error.
-/// A module containing only `declare` lines is valid output showing what is
-/// not yet lowered; `object` requires bodies to link.
-fn show_llvm(
-    files: &[SourceFile],
-    sink: &mut Sink,
-    program: &fortis_tree::Program,
-    checked: &fortis_check::CheckArtifact,
-) -> ExitCode {
-    let unit =
-        files.first().map(|f| f.name.as_str()).unwrap_or("fortis");
-    match fortis::module_with_bodies(
-        unit,
-        program,
-        checked,
-        files,
-    ) {
-        Ok(text) => print!("{text}"),
-        Err(why) => refuse(sink, program, why),
+/// Emits the same module for all three native commands.
+fn emit_native(command: &str, source: &str, ll: &str) -> Result<(), fortis_llvm::Error> {
+    if command == "llvm" {
+        use std::io::Write;
+        return std::io::stdout().lock().write_all(ll.as_bytes())
+            .map_err(|e| fortis_llvm::Error::Output(format!("stdout: {e}")));
     }
-    finish(files, sink, || {})
-}
-
-/// Subcommand executing generated machine code in-process via JIT.
-///
-/// Warnings are flushed before entering native code because a runtime trap
-/// aborts the process from within native execution.
-fn run_native(
-    files: &[SourceFile],
-    sink: &mut Sink,
-    program: &fortis_tree::Program,
-    checked: &fortis_check::CheckArtifact,
-) -> ExitCode {
-    let unit =
-        files.first().map(|f| f.name.as_str()).unwrap_or("fortis");
-    if sink.has_errors() {
-        return finish(files, sink, || {});
-    }
-    let mut shown = false;
-    let mut printed = 0;
-    let ran = fortis::run_native_before(
-        unit,
-        program,
-        checked,
-        files,
-        || {
-            let _ = finish(files, sink, || {});
-            shown = true;
-            printed = sink.diagnostics().len();
-        },
-    );
-    if let Err(why) = ran {
-        refuse(sink, program, why);
-        if !shown {
-            return finish(files, sink, || {});
-        }
-        eprint!("{}", after(files, sink, printed));
-        let inside = sink.diagnostics()[printed..]
-            .iter()
-            .any(|said| said.code.is_internal());
-        return ExitCode::from(if inside { 101 } else { 1 });
-    }
-    if !shown {
-        return finish(files, sink, || {});
-    }
-    ExitCode::SUCCESS
-}
-
-/// Render only diagnostics added after the `shown` count.
-fn after(files: &[SourceFile], sink: &Sink, shown: usize) -> String {
-    let name = files
-        .first()
-        .map(|file| file.name.as_str())
-        .unwrap_or("fortis");
-    let rest = &sink.diagnostics()[shown..];
-    match format() {
-        Format::Human => {
-            let mut out = render_in(Format::Human, files, rest);
-            if let Some(line) = summary(name, sink) {
-                out.push_str(&line);
-                out.push('\n');
-            }
-            out
-        }
-        other => render_in(other, files, rest),
-    }
-}
-
-/// Subcommand emitting an object file beside the source.
-///
-/// Unresolved runtime symbols are linked later by `build`.
-fn write_object(
-    files: &[SourceFile],
-    sink: &mut Sink,
-    program: &fortis_tree::Program,
-    checked: &fortis_check::CheckArtifact,
-) -> ExitCode {
-    let Some(first) = files.first() else {
-        sink.error(codes::E0001, "no input file", None);
-        return finish(files, sink, || {});
+    let level = match std::env::var("FORTIS_OPT").as_deref() {
+        Ok("0") => fortis_llvm::OptLevel::O0,
+        Ok("1") => fortis_llvm::OptLevel::O1,
+        Ok("3") => fortis_llvm::OptLevel::O3,
+        _ => fortis_llvm::OptLevel::O2,
     };
-    let unit = first.name.as_str();
-    let path = std::path::Path::new(unit).with_extension("o");
-    match fortis::write_object(
-        unit,
-        program,
-        checked,
-        &path,
-        files,
-    ) {
-        Ok(()) => println!("written {}", path.display()),
-        Err(why) => refuse(sink, program, why),
+    let path = Path::new(source).with_extension(if command == "object" { "o" } else { "exe" });
+    if command == "object" {
+        fortis_llvm::compile_to_object(ll, level, &path, false)?;
+    } else {
+        fortis::llvm_bridge::link(ll, level, &path)?;
     }
-    finish(files, sink, || {})
+    println!("written {}", path.display());
+    Ok(())
 }
 
-/// Subcommand linking a standalone executable beside the source.
-///
-/// Backend refusals match `object`. Missing or failing linkers report `E0006`
-/// without affecting other subcommands.
-fn build_executable(
-    files: &[SourceFile],
-    sink: &mut Sink,
-    program: &fortis_tree::Program,
-    checked: &fortis_check::CheckArtifact,
-) -> ExitCode {
-    let unit =
-        files.first().map(|f| f.name.as_str()).unwrap_or("fortis");
-    let path = Path::new(unit).with_extension("exe");
-    match fortis::build_executable(
-        unit,
-        program,
-        checked,
-        files,
-        &path,
-    ) {
-        Ok(()) => println!("written {}", path.display()),
-        Err(fortis::BuildError::Refused(why)) => {
-            refuse(sink, program, why)
-        }
-        Err(fortis::BuildError::Missing { what, fix }) => sink.push(
-            Diagnostic::error(codes::E0006, what, None)
-                .with_note(fix)
-                .with_note(
-                    "`fortis jit` and `fortis object` work without a \
-                     linker",
-                ),
+fn report_native_error(sink: &mut Sink, program: &fortis_tree::Program, error: fortis_llvm::Error) {
+    let at = program.functions.iter().find(|f| f.name == "main").map(|f| f.name_span);
+    let diagnostic = match error {
+        fortis_llvm::Error::Unsupported(why) => Diagnostic::error(
+            codes::E9005, format!("no machine code for `main`: {why}"), at,
+        ).with_label("not generated yet"),
+        fortis_llvm::Error::Failed(why) => Diagnostic::error(
+            codes::I1004, format!("internal compiler error: generating `main`: {why}"), at,
         ),
-        Err(fortis::BuildError::Linker(why)) => {
-            sink.push(Diagnostic::error(codes::E0006, why, None))
-        }
-    }
-    finish(files, sink, || {})
-}
-
-use fortis_codegen::Refusal;
-
-/// Report a codegen refusal with its specific diagnostic code (unsupported
-/// construct, object write error, or generator failure) and source span.
-fn refuse(
-    sink: &mut Sink,
-    program: &fortis_tree::Program,
-    why: fortis_codegen::Ungenerated,
-) {
-    let at = why
-        .at
-        .map(|(file, start, end)| Span::new(file, start, end))
-        .or_else(|| {
-            program
-                .functions
-                .iter()
-                .find(|f| f.name == why.name)
-                .map(|f| f.name_span)
-        });
-    let said = match why.kind {
-        Refusal::Form | Refusal::NoBody => Diagnostic::error(
-            codes::E9005,
-            format!("no machine code for `{}`: {}", why.name, why.why),
-            at,
-        )
-        .with_label("not generated yet")
-        .with_note(
-            "`fortis run` executes every form; machine code covers a \
-             part of the language for now",
-        ),
-        Refusal::Output => {
-            Diagnostic::error(codes::E9010, why.why, None)
-        }
-        Refusal::Internal => Diagnostic::error(
-            codes::I1004,
-            format!(
-                "internal compiler error: generating `{}`: {}",
-                why.name, why.why
-            ),
-            at,
-        )
-        .with_note(
-            "this is a defect of the compiler, not of the program",
-        ),
+        fortis_llvm::Error::Tool(why) => Diagnostic::error(codes::E0006, why, None),
+        fortis_llvm::Error::Output(why) => Diagnostic::error(codes::E9010, why, None),
     };
-    sink.push(said);
+    sink.push(diagnostic);
 }

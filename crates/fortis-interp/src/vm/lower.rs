@@ -18,19 +18,19 @@ use fortis_tree::{
 const MAX_SPECIALIZATIONS: usize = 512;
 
 /// Single lowered executable body with metadata needed by the VM.
-pub(crate) struct MirBody {
-    pub(crate) graph: Graph,
-    pub(crate) facts: FactResult,
+pub struct MirBody {
+    pub graph: Graph,
+    pub facts: FactResult,
     pub(crate) params: Vec<(BindingId, Option<TypeExpr>)>,
     pub(crate) result_ty: Option<TypeExpr>,
-    pub(crate) captures: Vec<BindingId>,
+    pub captures: Vec<BindingId>,
     pub(crate) receiver: Option<BindingId>,
     pub(crate) is_atomic: bool,
     /// Span of the original `Stmt` for scenario steps (used for `broke_after`).
     pub(crate) step_span: Option<Span>,
     pub(crate) is_invariant: bool,
     /// Specialized callee body name for generic `Op::MethodCall` sites at `(block, instr)`.
-    pub(crate) method_targets: HashMap<(u32, usize), String>,
+    pub method_targets: HashMap<(u32, usize), String>,
 }
 
 /// A source call with preconditions, lowered into a body of its own.
@@ -43,14 +43,14 @@ pub(crate) struct GuardedCall {
 }
 
 /// Complete lowered program executed by the MIR-VM.
-pub(crate) struct MirUnit {
-    pub(crate) bodies: Vec<MirBody>,
-    pub(crate) by_name: HashMap<String, usize>,
+pub struct MirUnit {
+    pub bodies: Vec<MirBody>,
+    pub by_name: HashMap<String, usize>,
     pub(crate) consts: Vec<(String, usize, TypeExpr)>,
     pub(crate) tests: Vec<(String, TestKind, Vec<usize>, Option<usize>)>,
-    pub(crate) field_defaults: HashMap<(String, String), usize>,
-    pub(crate) variant_defaults: HashMap<(String, String, String), usize>,
-    pub(crate) why_spans: HashSet<Span>,
+    pub field_defaults: HashMap<(String, String), usize>,
+    pub variant_defaults: HashMap<(String, String, String), usize>,
+    pub why_spans: HashSet<Span>,
     /// Filled only when the unit is built for `unmet_requires`.
     pub(crate) calls: Vec<GuardedCall>,
 }
@@ -477,7 +477,7 @@ impl<'a> Builder<'a> {
                 };
                 let block = return_expr_block(def);
                 let name = format!("$field:{}.{}", d.name, f.name);
-                let res_ty = checked.types.get(def.id).cloned();
+                let res_ty = self.layout.resolve_expr(&f.ty);
                 let idx = self.lower_and_push(
                     "default",
                     name,
@@ -506,7 +506,7 @@ impl<'a> Builder<'a> {
                     };
                     let block = return_expr_block(def);
                     let name = format!("$vfield:{}.{}.{}", e.name, v.name, f.name);
-                    let res_ty = checked.types.get(def.id).cloned();
+                    let res_ty = self.layout.resolve_expr(&f.ty);
                     let idx = self.lower_and_push(
                         "default",
                         name,
@@ -887,6 +887,8 @@ impl<'a> Builder<'a> {
             if let Some(d) = self.program.types.iter().find(|d| d.name == name) {
                 // Guard against non-generic structs accidentally queued or empty bounds.
                 if d.fields.iter().any(|f| f.default.is_some()) {
+                    let args = d.generics.iter().filter_map(|(name, _)| bound.get(name).cloned()).collect();
+                    let fields = self.layout.field_types(&Ty::Data(name.clone(), args)).unwrap_or_default();
                     for f in &d.fields {
                         let Some(def) = &f.default else {
                             continue;
@@ -900,8 +902,8 @@ impl<'a> Builder<'a> {
                         }
                         let block = return_expr_block(def);
                         let f_name = format!("$field:{copy}.{}", f.name);
-                        let res_ty = checked.types.get(def.id)
-                            .map(|ty| fortis_check::substituted(ty, &bound));
+                        let res_ty = fields.iter().find(|(field, _)| *field == f.name)
+                            .map(|(_, ty)| ty);
                         let idx = self.lower_and_push(
                             "default",
                             f_name,
@@ -912,7 +914,7 @@ impl<'a> Builder<'a> {
                             Vec::new(),
                             Vec::new(),
                             Some(f.ty.clone()),
-                            res_ty.as_ref(),
+                            res_ty,
                             Vec::new(),
                             None,
                             false,

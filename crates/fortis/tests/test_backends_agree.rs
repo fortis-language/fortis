@@ -1,5 +1,4 @@
-use std::path::{Path, PathBuf};
-use std::process::Command;
+use std::path::PathBuf;
 
 use fortis_diagnostics::Sink;
 
@@ -13,7 +12,6 @@ struct Case {
     /// Function name in the LLVM module.
     name: &'static str,
     /// Return type in LLVM IR.
-    kind: &'static str,
     /// Arguments formatted identically for both paths.
     args: &'static [&'static str],
 }
@@ -44,73 +42,61 @@ const CASES: &[Case] = &[
                       return a + b + c;
                   }",
         name: "add3",
-        kind: "i64",
         args: &["20", "20", "2"],
     },
     Case {
         program: "bump(n as i8) as i8 { return n + 1; }",
         name: "bump",
-        kind: "i8",
         args: &["127"],
     },
     Case {
         program: "grow(n as int) as int { return n * 2; }",
         name: "grow",
-        kind: "i64",
         args: &["4611686018427387904"],
     },
     Case {
         program: "share(a as int, b as int) as int { return a / b; }",
         name: "share",
-        kind: "i64",
         args: &["10", "0"],
     },
     Case {
         program: "share(a as int, b as int) as int { return a / b; }",
         name: "share",
-        kind: "i64",
         args: &["-9223372036854775808", "-1"],
     },
     Case {
         program: "flip(n as int) as int { return -n; }",
         name: "flip",
-        kind: "i64",
         args: &["5"],
     },
     Case {
         program: "flip(n as int) as int { return -n; }",
         name: "flip",
-        kind: "i64",
         args: &["-9223372036854775808"],
     },
     Case {
         program: "below(n as int) as int { return n + -7; }",
         name: "below",
-        kind: "i64",
         args: &["0"],
     },
     Case {
         program: "floor(n as i8) as i8 { return n + -128; }",
         name: "floor",
-        kind: "i8",
         args: &["0"],
     },
     Case {
         program: "rest(a as int, b as int) as int { return a % b; }",
         name: "rest",
-        kind: "i64",
         args: &["10", "0"],
     },
     Case {
         program: "rest(a as int, b as int) as int { return a % b; }",
         name: "rest",
-        kind: "i64",
         args: &["-9223372036854775808", "-1"],
     },
     Case {
         program: "rest(a as i8, b as i8) as i8 { return a % b; }",
         name: "rest",
-        kind: "i8",
         args: &["-128", "-1"],
     },
     Case {
@@ -126,7 +112,6 @@ const CASES: &[Case] = &[
                       return h == none;
                   }",
         name: "halved",
-        kind: "i1",
         args: &["8"],
     },
     Case {
@@ -142,7 +127,6 @@ const CASES: &[Case] = &[
                       return h == none;
                   }",
         name: "halved",
-        kind: "i1",
         args: &["7"],
     },
     Case {
@@ -158,7 +142,6 @@ const CASES: &[Case] = &[
                       return count;
                   }",
         name: "steps",
-        kind: "i64",
         args: &["48"],
     },
     Case {
@@ -173,7 +156,6 @@ const CASES: &[Case] = &[
                       return first(nothing.first());
                   }",
         name: "given",
-        kind: "i1",
         args: &["0"],
     },
     Case {
@@ -186,7 +168,6 @@ const CASES: &[Case] = &[
                       return x != none;
                   }",
         name: "wrap",
-        kind: "i1",
         args: &["41"],
     },
     Case {
@@ -199,7 +180,6 @@ const CASES: &[Case] = &[
                       return x != none;
                   }",
         name: "wrap",
-        kind: "i1",
         args: &["0"],
     },
     Case {
@@ -210,7 +190,6 @@ const CASES: &[Case] = &[
                       return q == none;
                   }",
         name: "safe",
-        kind: "i1",
         args: &["10", "2"],
     },
     Case {
@@ -221,7 +200,6 @@ const CASES: &[Case] = &[
                       return q == none;
                   }",
         name: "safe",
-        kind: "i1",
         args: &["10", "0"],
     },
     Case {
@@ -232,7 +210,6 @@ const CASES: &[Case] = &[
                       return q == none;
                   }",
         name: "safe",
-        kind: "i1",
         args: &["-9223372036854775808", "-1"],
     },
     Case {
@@ -243,7 +220,6 @@ const CASES: &[Case] = &[
                       return r != none;
                   }",
         name: "step",
-        kind: "i1",
         args: &["127"],
     },
     Case {
@@ -254,25 +230,21 @@ const CASES: &[Case] = &[
                       return r != none;
                   }",
         name: "step",
-        kind: "i1",
         args: &["5"],
     },
     Case {
         program: "up(a as int, b as int) as int { return a << b; }",
         name: "up",
-        kind: "i64",
         args: &["1", "64"],
     },
     Case {
         program: "up(a as int, b as int) as int { return a << b; }",
         name: "up",
-        kind: "i64",
         args: &["1", "62"],
     },
     Case {
         program: "down(a as int, b as int) as int { return a >> b; }",
         name: "down",
-        kind: "i64",
         args: &["-16", "2"],
     },
     Case {
@@ -283,7 +255,6 @@ const CASES: &[Case] = &[
                       return total;
                   }",
         name: "sum_to",
-        kind: "i64",
         args: &["100"],
     },
     Case {
@@ -292,7 +263,6 @@ const CASES: &[Case] = &[
                       return 0;
                   }",
         name: "over",
-        kind: "i64",
         args: &["10", "0"],
     },
     Case {
@@ -301,7 +271,6 @@ const CASES: &[Case] = &[
                       return deep(n - 1) + 1;
                   }",
         name: "deep",
-        kind: "i64",
         args: &["50"],
     },
     Case {
@@ -310,7 +279,6 @@ const CASES: &[Case] = &[
                       return deep(n - 1) + 1;
                   }",
         name: "deep",
-        kind: "i64",
         args: &["200"],
     },
     Case {
@@ -319,7 +287,6 @@ const CASES: &[Case] = &[
                       return n;
                   }",
         name: "checked",
-        kind: "i64",
         args: &["3"],
     },
     Case {
@@ -328,7 +295,6 @@ const CASES: &[Case] = &[
                       return n;
                   }",
         name: "checked",
-        kind: "i64",
         args: &["12"],
     },
     Case {
@@ -336,7 +302,6 @@ const CASES: &[Case] = &[
                       return match k { 1 => 10, 2 => 20, _ => 30, };
                   }",
         name: "pick",
-        kind: "i64",
         args: &["2"],
     },
     Case {
@@ -347,16 +312,12 @@ const CASES: &[Case] = &[
                       };
                   }",
         name: "inside",
-        kind: "i64",
         args: &["4", "5"],
     },
 ];
 
 #[test]
 fn both_backends_give_the_same_answer() {
-    let tool = runner().expect("lli не найден: бэкенды не сверены");
-    let runtime =
-        library().expect("рантайма нет: бэкенды не сверены");
     let mut checked = 0;
     let mut faults = Vec::new();
     for case in CASES {
@@ -366,7 +327,7 @@ fn both_backends_give_the_same_answer() {
             case.program
         );
         let ours = interpreted(&src);
-        let theirs = machine(case, &src, &call, &tool, &runtime);
+        let theirs = machine(&src, &call);
         if ours != theirs {
             faults.push(format!(
                 "{call}: мы {ours:?}, машина {theirs:?}"
@@ -477,47 +438,11 @@ fn text_at<'a>(
         .get(span.start as usize..span.end as usize)
 }
 
-/// Result from executing generated IR via `lli`.
-fn machine(
-    case: &Case,
-    src: &str,
-    call: &str,
-    tool: &Path,
-    runtime: &Path,
-) -> Answer {
+/// Result from the linked executable.
+fn machine(src: &str, call: &str) -> Answer {
     let path = written(src, "native");
-    let shown = path.to_string_lossy().to_string();
-    let mut sink = Sink::new();
-    let (files, program) = fortis::load(&shown, &mut sink);
-    let program = program.expect("читается");
-    let prepared =
-        fortis::prepare(&program, &mut sink).expect("собрано");
-    let text = fortis::module_with_bodies(
-        "проба",
-        &program,
-        &prepared.checked,
-        &files,
-    )
-    .expect("модуль складывается");
+    let out = native::cli("native", &path, b"", "");
     std::fs::remove_file(&path).ok();
-    assert!(
-        text.contains(&format!("define {} @{}", case.kind, case.name)),
-        "тела нет:\n{text}"
-    );
-    let module = text
-        .replace("@\"main\"()", "@\"_entry_main\"()")
-        .replace("@main()", "@_entry_main()");
-    let entry = "define i32 @main() {
-        call void @_entry_main()
-        ret i32 0
-    }";
-    let ll = written(&format!("{module}\n{entry}"), "ll");
-    let out = Command::new(tool)
-        .arg(format!("--load={}", runtime.display()))
-        .arg(&ll)
-        .output()
-        .expect("lli запускается");
-    std::fs::remove_file(&ll).ok();
     let stderr = String::from_utf8_lossy(&out.stderr);
     if let Some(said) = stderr.split("runtime trap[").nth(1) {
         assert_eq!(out.status.code(), Some(101), "{call}: {stderr}");
@@ -562,37 +487,4 @@ fn written(src: &str, what: &str) -> PathBuf {
     let path = dir.join(name);
     std::fs::write(&path, src).unwrap();
     path
-}
-
-/// Locate `lli` alongside the configured LLVM installation.
-fn runner() -> Option<PathBuf> {
-    let prefix = std::env::var("LLVM_SYS_211_PREFIX").ok()?;
-    let tool = Path::new(&prefix).join("bin").join(format!(
-        "lli{}",
-        std::env::consts::EXE_SUFFIX
-    ));
-    tool.exists().then_some(tool)
-}
-
-/// Locate the dynamic runtime library (since `lli` does not load static libs)
-/// by walking upward from the test binary to its profile directory.
-fn library() -> Option<PathBuf> {
-    let exe = std::env::current_exe().ok()?;
-    let found = exe.ancestors().skip(1).find_map(|dir| {
-        ["fortis_runtime.dll", "libfortis_runtime.so"]
-            .iter()
-            .map(|name| dir.join(name))
-            .find(|path| path.exists())
-    });
-    if found.is_some() {
-        return found;
-    }
-    let dir = Path::new(env!("CARGO_BIN_EXE_fortis")).parent()?;
-    let name = if cfg!(windows) {
-        "fortis_runtime.dll"
-    } else {
-        "libfortis_runtime.so"
-    };
-    let path = native::ensure_runtime(dir, name);
-    path.exists().then_some(path)
 }

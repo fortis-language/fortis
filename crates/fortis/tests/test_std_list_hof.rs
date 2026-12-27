@@ -768,14 +768,6 @@ main() {
 }
 "#;
 
-fn defines_for(ir: &str, name: &str) -> Vec<String> {
-    ir.lines()
-        .filter(|line| line.starts_with("define"))
-        .filter(|line| line.contains(name))
-        .map(|line| line.to_string())
-        .collect()
-}
-
 #[test]
 fn one_machine_copy_per_std_list_function() {
     let ran = three_ways(SPECIALIZATIONS, 0);
@@ -784,18 +776,13 @@ fn one_machine_copy_per_std_list_function() {
         "2\n2\n2\n2\n1 1 1 2 1 1 1 1\n"
     );
 
-    let out = run_compiler("llvm", SPECIALIZATIONS);
-    assert!(out.status.success(), "{}", said(&out));
-    let ir = String::from_utf8_lossy(&out.stdout).to_string();
-    for name in [
-        "@\"std::list::map<",
-        "@\"std::list::fold<",
-        "@\"std::list::filter<",
-        "@\"std::list::filter_map<",
-    ] {
-        let copies = defines_for(&ir, name);
-        assert_eq!(copies.len(), 1, "{name}: {copies:#?}");
-    }
+    assert_eq!(
+        cells::machine_copies(SPECIALIZATIONS, &[
+            "std::list::map<", "std::list::fold<",
+            "std::list::filter<", "std::list::filter_map<",
+        ]),
+        [1, 1, 1, 1],
+    );
 }
 
 #[test]

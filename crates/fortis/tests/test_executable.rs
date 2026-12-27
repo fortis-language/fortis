@@ -3,7 +3,6 @@ use std::process::Command;
 
 use fortis_diagnostics::Sink;
 
-#[cfg(target_os = "linux")]
 #[path = "support/native.rs"]
 mod native;
 
@@ -29,11 +28,11 @@ fn assert_links_and_matches_interp(source_text: &str) -> Vec<String> {
 
     let mut said: Vec<String> = Vec::new();
     fortis_interp::run(&program, &mut said).expect("без аварий");
-    fortis::run_native("probe", &program, &prepared.checked, &files)
-        .expect("jit без утечек");
+    native::run_native("probe", &program, &prepared.checked, &files)
+        .expect("native без утечек");
 
     let object = dir.join("probe.o");
-    fortis::write_object(
+    native::write_object(
         "probe",
         &program,
         &prepared.checked,
@@ -144,7 +143,7 @@ fn a_decimal_match_is_read_the_same_by_the_machine() {
     fortis_interp::run(&program, &mut said).expect("без аварий");
 
     let object = dir.join("probe.o");
-    fortis::write_object(
+    native::write_object(
         "probe",
         &program,
         &prepared.checked,
@@ -196,7 +195,7 @@ fn a_decimal_match_overflow_traps_the_same() {
     );
 
     let object = dir.join("probe.o");
-    fortis::write_object(
+    native::write_object(
         "probe",
         &program,
         &prepared.checked,
@@ -287,7 +286,7 @@ fn a_text_behind_a_mutref_is_read_through_its_handle() {
 }
 
 #[test]
-fn a_post_to_a_handler_without_a_body_is_refused() {
+fn a_post_to_a_handler_using_a_record_method_runs() {
     let dir = workshop();
     let source = dir.join("probe.ft");
     std::fs::write(
@@ -305,36 +304,9 @@ fn a_post_to_a_handler_without_a_body_is_refused() {
          }",
     )
     .unwrap();
-    let shown = source.to_string_lossy().to_string();
-    let mut sink = Sink::new();
-    let (files, program) = fortis::load(&shown, &mut sink);
-    let program = program.expect("читается");
-    let prepared =
-        fortis::prepare(&program, &mut sink)
-            .unwrap_or_else(|| {
-            panic!("собрано: {:?}", sink.diagnostics())
-        });
-    let ran = fortis::run_native(
-        "probe",
-        &program,
-        &prepared.checked,
-        &files,
-    );
-    let ran = ran.expect_err("тела у `Keep.touch` нет");
-    assert_eq!(ran.name, "Keep.touch");
-    assert_eq!(ran.kind, fortis_codegen::Refusal::Form);
-    assert!(ran.at.is_some(), "{ran:?}");
-    let written = fortis::write_object(
-        "probe",
-        &program,
-        &prepared.checked,
-        &dir.join("probe.o"),
-        &files,
-    );
-    let written = written.expect_err("тела у `Keep.touch` нет");
-    assert_eq!(written.name, "Keep.touch");
-    assert_eq!(written.kind, fortis_codegen::Refusal::Form);
-    assert_eq!(written.at, ran.at);
+    let out = native::cli("native", &source, b"", "");
+    assert_eq!(out.status.code(), Some(0), "{out:?}");
+    assert_eq!(out.stdout, b"1\n");
     std::fs::remove_dir_all(&dir).ok();
 }
 
@@ -355,71 +327,11 @@ fn workshop() -> PathBuf {
 }
 
 fn link_object(object: &Path) -> PathBuf {
-    let suffix = std::env::consts::EXE_EXTENSION;
-    let program = object.with_extension(suffix);
-    #[cfg(target_os = "linux")]
-    native::link_elf(object, &program);
-    #[cfg(not(target_os = "linux"))]
-    {
-        let runtime = library();
-        let beside =
-            program.with_file_name(runtime.file_name().unwrap());
-        std::fs::copy(&runtime, &beside).unwrap();
-        let linked = Command::new(linker())
-            .arg(object)
-            .arg(beside)
-            .arg("-o")
-            .arg(&program)
-            .output()
-            .expect("компоновщик запускается");
-        assert!(
-            linked.status.success(),
-            "{}",
-            String::from_utf8_lossy(&linked.stderr)
-        );
-    }
+    let program = object.with_extension(std::env::consts::EXE_EXTENSION);
+    native::link_object(object, &program);
     program
 }
 
-/// Linker used for linking test objects with the runtime library.
-#[cfg(not(target_os = "linux"))]
-fn linker() -> PathBuf {
-    for name in ["clang", "gcc"] {
-        let out = Command::new(name).arg("--version").output();
-        if out.is_ok_and(|o| o.status.success()) {
-            return PathBuf::from(name);
-        }
-    }
-    panic!(
-        "no linker found: neither `clang` nor `gcc` is available in PATH"
-    );
-}
-
-/// Dynamic runtime library so non-MSVC linkers avoid resolving MSVC Rust std symbols.
-#[cfg(not(target_os = "linux"))]
-fn library() -> PathBuf {
-    let root = std::env::var_os("CARGO_TARGET_DIR")
-        .map(PathBuf::from)
-        .unwrap_or_else(|| {
-            Path::new(env!("CARGO_MANIFEST_DIR"))
-                .join("..")
-                .join("..")
-                .join("target")
-        })
-        .join("debug");
-    ["fortis_runtime.dll", "libfortis_runtime.so"]
-        .iter()
-        .map(|name| root.join(name))
-        .find(|path| path.exists())
-        .unwrap_or_else(|| {
-            panic!(
-                "рантайма нет: искали {} и {}; рантайм собирается \
-                 вместе с крейтами — учтён ли CARGO_TARGET_DIR?",
-                root.join("fortis_runtime.dll").display(),
-                root.join("libfortis_runtime.so").display(),
-            )
-        })
-}
 #[test]
 fn a_program_without_memory_passes_the_ledger_check() {
     let source = "main() { print(42); }";
@@ -436,7 +348,7 @@ fn a_program_without_memory_passes_the_ledger_check() {
             panic!("собрано: {:?}", sink.diagnostics())
         });
     assert!(!sink.has_errors());
-    fortis::run_native(
+    native::run_native(
         "probe",
         &program,
         &prepared.checked,
@@ -465,7 +377,7 @@ fn a_string_with_substitutions_runs_natively() {
             panic!("собрано: {:?}", sink.diagnostics())
         });
     assert!(!sink.has_errors());
-    fortis::run_native(
+    native::run_native(
         "probe",
         &program,
         &prepared.checked,
@@ -500,7 +412,7 @@ fn passes_run_before_the_engine_and_the_object_file() {
         });
     assert!(!sink.has_errors(), "{:?}", sink.diagnostics());
 
-    let ran = fortis::run_native(
+    let ran = native::run_native(
         "probe",
         &program,
         &prepared.checked,
@@ -508,7 +420,7 @@ fn passes_run_before_the_engine_and_the_object_file() {
     );
     assert!(ran.is_ok(), "{:?}", ran.err());
     let object = dir.join("probe.o");
-    let written = fortis::write_object(
+    let written = native::write_object(
         "probe",
         &program,
         &prepared.checked,
@@ -555,7 +467,7 @@ fn string_program_agrees_with_interpreter() {
     let mut said: Vec<String> = Vec::new();
     fortis_interp::run(&program, &mut said).expect("без аварий");
 
-    let ran = fortis::run_native(
+    let ran = native::run_native(
         "probe",
         &program,
         &prepared.checked,
@@ -613,7 +525,7 @@ fn list_and_range_program_agrees_with_interpreter() {
     let mut said: Vec<String> = Vec::new();
     fortis_interp::run(&program, &mut said).expect("без аварий");
 
-    let ran = fortis::run_native(
+    let ran = native::run_native(
         "probe",
         &program,
         &prepared.checked,
@@ -664,7 +576,7 @@ fn struct_program_agrees_with_interpreter() {
     let mut said: Vec<String> = Vec::new();
     fortis_interp::run(&program, &mut said).expect("без аварий");
 
-    let ran = fortis::run_native(
+    let ran = native::run_native(
         "probe",
         &program,
         &prepared.checked,
@@ -724,7 +636,7 @@ fn enum_and_maybe_program_agrees_with_interpreter() {
     let mut said: Vec<String> = Vec::new();
     fortis_interp::run(&program, &mut said).expect("без аварий");
 
-    let ran = fortis::run_native(
+    let ran = native::run_native(
         "probe",
         &program,
         &prepared.checked,
@@ -749,7 +661,7 @@ fn runs_natively(name: &str, text: &str) {
             panic!("{name}: {:?}", sink.diagnostics())
         });
     let ran =
-        fortis::run_native(name, &program, &prepared.checked, &files);
+        native::run_native(name, &program, &prepared.checked, &files);
     assert!(ran.is_ok(), "{name}: {:?}", ran.err());
     std::fs::remove_dir_all(&dir).ok();
 }
@@ -909,6 +821,7 @@ mod static_program {
     }
 
     fn built(source: &Path) -> PathBuf {
+        super::native::runtime();
         let said = compiler("build", source);
         assert!(
             said.status.success(),
@@ -955,7 +868,7 @@ mod static_program {
         let mut said: Vec<String> = Vec::new();
         fortis_interp::run(&program, &mut said).expect("без аварий");
         let exe = dir.join("probe.exe");
-        fortis::build_executable(
+        native::build_executable(
             "probe",
             &program,
             &prepared.checked,

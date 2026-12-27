@@ -4,7 +4,7 @@
 mod native;
 
 use std::path::{Path, PathBuf};
-use std::process::{Command, Output, Stdio};
+use std::process::{Output};
 
 fn workshop() -> PathBuf {
     static NEXT: std::sync::atomic::AtomicU32 =
@@ -20,43 +20,20 @@ fn workshop() -> PathBuf {
     dir
 }
 
-fn fed(mut cmd: Command, input: &[u8]) -> Output {
-    use std::io::Write;
-    cmd.stdin(Stdio::piped())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped());
-    let mut child = cmd.spawn().expect("процесс запускается");
-    child
-        .stdin
-        .take()
-        .expect("вход открыт")
-        .write_all(input)
-        .expect("вход пишется");
-    child.wait_with_output().expect("процесс кончается")
-}
-
 fn compiler(command: &str, source: &Path, input: &[u8]) -> Output {
-    let mut cmd = Command::new(env!("CARGO_BIN_EXE_fortis"));
-    cmd.arg(command).arg(source);
-    fed(cmd, input)
+    native::cli(command, source, input, "")
 }
 
-/// Run one source through all three paths; `run` is the reference output.
+/// Run one source through the VM and the linked executable; `run` is the reference output.
 fn three_ways(text: &str, input: &[u8]) -> Output {
     let dir = workshop();
     let source = dir.join("probe.ft");
     std::fs::write(&source, text).unwrap();
     let run = compiler("run", &source, input);
-    let jit = compiler("jit", &source, input);
-    let exe = native::build_native(&source);
-    let mut cmd = Command::new(&exe);
-    cmd.current_dir(&dir);
-    let ran = fed(cmd, input);
-    assert_eq!(jit.status.code(), run.status.code(), "{jit:?}");
-    assert_eq!(jit.stdout, run.stdout, "jit: {jit:?}");
+    let ran = compiler("native", &source, input);
     assert_eq!(ran.status.code(), run.status.code(), "{ran:?}");
-    assert_eq!(ran.stdout, run.stdout, "exe: {ran:?}");
-    assert_eq!(ran.stderr, run.stderr, "exe: {ran:?}");
+    assert_eq!(ran.stdout, run.stdout, "{ran:?}");
+    assert_eq!(ran.stderr, run.stderr, "{ran:?}");
     std::fs::remove_dir_all(&dir).ok();
     ran
 }
@@ -217,7 +194,7 @@ fn list_pop_leaves_no_blocks() {
             panic!("собрано: {:?}", sink.diagnostics())
         });
     assert!(!sink.has_errors(), "{:?}", sink.diagnostics());
-    fortis::run_native("probe", &program, &prepared.checked, &files)
+    native::run_native("probe", &program, &prepared.checked, &files)
         .expect("запуск без утечек");
     assert_eq!(fortis_runtime::outstanding(), 0, "блоки остались");
     std::fs::remove_dir_all(&dir).ok();

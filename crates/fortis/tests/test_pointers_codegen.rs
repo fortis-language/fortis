@@ -1,4 +1,6 @@
-use std::process::Command;
+#[path = "support/native.rs"]
+mod native;
+
 use std::sync::atomic::{AtomicUsize, Ordering};
 
 use fortis_diagnostics::Sink;
@@ -19,7 +21,7 @@ fn module(src: &str) -> String {
         panic!("prepare failed: {:#?}", sink.diagnostics());
     });
     assert!(!sink.has_errors(), "{:?}", sink.diagnostics());
-    let text = fortis::module_with_bodies(
+    let text = native::module_with_bodies(
         "pointers",
         &program,
         &prepared.checked,
@@ -39,8 +41,8 @@ fn s5_a1_a2_a3_a6_scalar_pointers_and_reborrow_ir() {
              print(show(&n));
          }",
     );
-    assert!(a1.contains("define i64 @show(ptr"), "{a1}");
-    assert!(a1.contains("alloca i64"), "{a1}");
+    assert!(a1.contains("define internal i64 @ft.f1(ptr"), "{a1}");
+    assert!(a1.contains("alloca [8 x i8]"), "{a1}");
     assert!(a1.contains("load i64, ptr"), "{a1}");
 
     let a2 = module(
@@ -51,7 +53,7 @@ fn s5_a1_a2_a3_a6_scalar_pointers_and_reborrow_ir() {
              print(n);
          }",
     );
-    assert!(a2.contains("define void @zero(ptr"), "{a2}");
+    assert!(a2.contains("define internal void @ft.f1(ptr"), "{a2}");
     assert!(a2.contains("store i64"), "{a2}");
 
     let a3 = module(
@@ -66,8 +68,8 @@ fn s5_a1_a2_a3_a6_scalar_pointers_and_reborrow_ir() {
              print(count);
          }",
     );
-    assert!(a3.contains("call void @add_one(ptr"), "{a3}");
-    assert!(a3.contains("call void @increment(ptr"), "{a3}");
+    assert!(a3.contains("call void @ft.f0(ptr"), "{a3}");
+    assert!(a3.contains("call void @ft.f1(ptr"), "{a3}");
 
     let a6 = module(
         "main() {
@@ -77,7 +79,7 @@ fn s5_a1_a2_a3_a6_scalar_pointers_and_reborrow_ir() {
              print(n);
          }",
     );
-    assert!(a6.contains("alloca i64"), "{a6}");
+    assert!(a6.contains("alloca [8 x i8]"), "{a6}");
     assert!(a6.contains("store i64"), "{a6}");
 }
 
@@ -94,7 +96,7 @@ fn s5_a8_a10_struct_field_and_list_index_pointers_ir() {
              print(pt.x + pt.y);
          }",
     );
-    assert!(a8.contains("define void @bump(ptr"), "{a8}");
+    assert!(a8.contains("define internal void @ft.f0(ptr"), "{a8}");
     assert!(a8.contains("getelementptr"), "{a8}");
 
     let a10 = module(
@@ -110,17 +112,17 @@ fn s5_a8_a10_struct_field_and_list_index_pointers_ir() {
              print(r.len());
          }",
     );
-    assert!(a10.contains("define i64 @len_of(ptr"), "{a10}");
-    assert!(a10.contains("define void @set_first(ptr"), "{a10}");
-    assert!(a10.contains("define void @push_one(ptr"), "{a10}");
+    assert!(a10.contains("define internal i64 @ft.f0(ptr"), "{a10}");
+    assert!(a10.contains("define internal void @ft.f3(ptr"), "{a10}");
+    assert!(a10.contains("define internal void @ft.f2(ptr"), "{a10}");
 }
 
-/// Stdout returned by `fortis jit`.
-fn jit(src: &str) -> String {
-    exec(src, "jit")
+/// Stdout returned by `the linked executable`.
+fn compiled(src: &str) -> String {
+    exec(src, "native")
 }
 
-/// Output from running a single subcommand (`run` or `jit`).
+/// Output from running a single subcommand (`run` or `compiled`).
 fn exec(src: &str, command: &str) -> String {
     let dir = std::env::temp_dir().join("lang-pointers-codegen");
     std::fs::create_dir_all(&dir).unwrap();
@@ -131,11 +133,7 @@ fn exec(src: &str, command: &str) -> String {
         id
     ));
     std::fs::write(&path, src).unwrap();
-    let out = Command::new(env!("CARGO_BIN_EXE_fortis"))
-        .arg(command)
-        .arg(&path)
-        .output()
-        .unwrap();
+    let out = native::cli(command, &path, b"", "");
     std::fs::remove_file(&path).ok();
     assert!(
         out.status.success(),
@@ -163,12 +161,12 @@ fn a_compound_place_counts_its_index_once() {
     let want =
         "pick\n[1, 7]\npick\n[11, 7]\npick\npick\npick\n3\n";
     assert_eq!(exec(src, "run"), want);
-    assert_eq!(exec(src, "jit"), want);
+    assert_eq!(exec(src, "native"), want);
 }
 
 #[test]
 fn uaf_a_pointer_to_a_freed_list_reads_its_length() {
-    let said = jit(
+    let said = compiled(
         "len_of(p as *List<int>) as int { return (*p).len(); }
          main() {
              xs as List<int> = [1, 2];
@@ -180,7 +178,7 @@ fn uaf_a_pointer_to_a_freed_list_reads_its_length() {
 
 #[test]
 fn uaf_a_pointer_to_a_local_list_reads_its_length() {
-    let said = jit(
+    let said = compiled(
         "main() {
              xs as List<int> = [1, 2, 3];
              p as *List<int> = &xs;
@@ -192,7 +190,7 @@ fn uaf_a_pointer_to_a_local_list_reads_its_length() {
 
 #[test]
 fn uaf_ref_and_pointer_to_one_list_agree() {
-    let said = jit(
+    let said = compiled(
         "len_of(p as *List<int>) as int { return (*p).len(); }
          main() {
              xs as List<int> = [1, 2];
