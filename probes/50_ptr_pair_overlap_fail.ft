@@ -1,0 +1,45 @@
+//@ expect: check-fail
+//@ stderr: contains "E5020"
+//@ stderr: contains "50_ptr_pair_overlap_fail.ft:37:"
+//@ stderr: contains "50_ptr_pair_overlap_fail.ft:38:"
+//@ stderr: contains "50_ptr_pair_overlap_fail.ft:39:"
+//@ stderr: contains "50_ptr_pair_overlap_fail.ft:41:"
+//@ stderr: contains "50_ptr_pair_overlap_fail.ft:44:"
+struct Pair {
+    left as MutSpan<int>;
+    right as MutSpan<int>;
+}
+
+struct Point {
+    x as mut int;
+    y as mut int;
+}
+
+fill(a as MutSpan<int>, b as MutSpan<int>) {
+    a.set(0, 1)~;
+    b.set(0, 2)~;
+}
+
+same(s as MutSpan<int>) as MutSpan<int> {
+    return s;
+}
+
+put(a as *mut int, b as *mut int) {
+    *a = 3;
+    *b = 4;
+}
+
+main() {
+    arena(bytes(64), "pairs") { |a|
+        s as MutSpan<int> = a.alloc_zeroed(4);
+        t as MutSpan<int> = a.alloc_zeroed(4);
+        again as MutSpan<int> = s;
+        fill(s, s);
+        fill(again, s);
+        fill(same(s), s);
+        pair as Pair = Pair { left = s, right = t };
+        fill(pair.left, s);
+    };
+    p as mut Point = Point { x = 1, y = 2 };
+    put(&mut p.x, &mut p.x);
+}

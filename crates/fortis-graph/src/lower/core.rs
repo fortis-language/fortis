@@ -484,14 +484,7 @@ impl<'a> Lower<'a> {
             Some(bound) => substituted(t, bound),
             None => t.clone(),
         });
-        ty.is_some_and(|t| {
-            matches!(t, Ty::MutRef(_) | Ty::MutSpan(_) | Ty::MutPtr(_))
-                || matches!(
-                    t,
-                    Ty::Optional(inner)
-                        if matches!(inner.as_ref(), Ty::MutRef(_) | Ty::MutSpan(_) | Ty::MutPtr(_))
-                )
-        })
+        ty.is_some_and(|t| t.is_borrowed_mut_or_opt())
     }
 
     pub(super) fn lay_store_as(&mut self, role: StoreRole, instr: Instr) {

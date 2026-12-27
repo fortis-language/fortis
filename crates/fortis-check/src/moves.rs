@@ -124,12 +124,23 @@ struct Value {
     span: Option<Span>,
     deref: bool,
     loans: BTreeSet<Loan>,
+    /// Bindings whose spans this value may hold. A span is copied by reading, so
+    /// this set does not forbid touching the source; it only tells arguments of
+    /// one call apart.
+    spans: BTreeSet<BindingId>,
     held: BTreeSet<Held>,
     viewed: bool,
     taken: bool,
 }
 
 impl Value {
+    /// Adds the binding's own spans next to those it was given on one path.
+    fn keep_own(&mut self, id: BindingId) {
+        if !self.spans.is_empty() {
+            self.spans.insert(id);
+        }
+    }
+
     fn project(mut self, path: &[Step], limit: usize) -> Self {
         self.place = self.place.map(|p| p.projected(path, limit));
         self.loans = self.loans.into_iter().map(|mut loan| {
@@ -150,6 +161,7 @@ impl Value {
         self.viewed |= other.viewed;
         self.taken |= other.taken;
         self.loans.extend(other.loans.iter().cloned());
+        self.spans.extend(&other.spans);
         self.held.extend(other.held.iter().cloned());
     }
 }
@@ -172,10 +184,20 @@ struct State {
 impl State {
     fn merge(&mut self, other: &Self) {
         self.moved.extend(other.moved.iter().cloned());
+        // A binding missing on one path still holds what it was given: itself.
+        for (id, value) in &mut self.bindings {
+            if !other.bindings.contains_key(id) {
+                value.keep_own(*id);
+            }
+        }
         for (id, value) in &other.bindings {
             self.bindings.entry(*id)
                 .and_modify(|old| old.merge(value))
-                .or_insert_with(|| value.clone());
+                .or_insert_with(|| {
+                    let mut value = value.clone();
+                    value.keep_own(*id);
+                    value
+                });
         }
         for (reg, value) in &other.registers {
             self.registers.entry(*reg)
@@ -263,7 +285,7 @@ pub(crate) fn check_given(
         lent_said: HashSet::new(),
     };
     let mut bodies: Vec<_> = program.bodies.values()
-        .chain(program.defaults.values())
+        .chain(program.defaults.values().map(|(_, body)| body))
         .chain(program.requires.iter().map(|(_, body)| body))
         .collect();
     bodies.sort_by_key(|body| body.meta.place_uses.values().flatten().map(|u| u.span).min());
@@ -595,6 +617,7 @@ impl GiveCheck<'_> {
                     if let Some(sink) = sink.as_deref_mut() {
                         self.check_op(&point, state, &regs, op, *dest, *span, sink);
                     }
+                    self.absorb(body, state, &regs, op);
                     if let Some(access) = body.mir.meta.operands.get(dest) {
                         self.hold(body, *dest, &mut value, *access);
                     }
@@ -614,6 +637,13 @@ impl GiveCheck<'_> {
                             self.check_cell_scope(body, *binding, *value, &v, sink);
                         }
                         let mut saved = v;
+                        if !body.graph().binding_types.get(binding).or(body.ty(*value))
+                            .is_some_and(|ty| self.holds_span(ty))
+                        {
+                            saved.spans.clear();
+                        } else if saved.spans.is_empty() {
+                            saved.spans.insert(*binding);
+                        }
                         if role == Some(StoreRole::Bind { inherits: true })
                             && matches!(body.defs.get(value), Some((Op::Next { .. }, _)))
                         {
@@ -730,6 +760,12 @@ impl GiveCheck<'_> {
         if body.mir.meta.owned_answers.contains(&dest) {
             value.viewed = false;
         }
+        value.spans = match op {
+            _ if !body.ty(dest).is_some_and(|ty| self.holds_span(ty)) => BTreeSet::new(),
+            Op::Load { binding, .. } if value.spans.is_empty() => BTreeSet::from([*binding]),
+            Op::Load { .. } => value.spans,
+            _ => op.operands().iter().filter_map(|r| regs.get(r)).flat_map(|v| &v.spans).copied().collect(),
+        };
         value.span = Some(span);
         value
     }
@@ -738,6 +774,56 @@ impl GiveCheck<'_> {
         let loans = value.place.into_iter().chain(value.loans.into_iter().map(|l| l.place))
             .map(|place| Loan { place, change, made }).collect();
         Value { loans, ..Value::default() }
+    }
+
+    fn holds_span(&self, ty: &Ty) -> bool {
+        reaches(ty, self.types, self.payloads, &|t| matches!(t, Ty::MutSpan(_)))
+    }
+
+    /// Places a value of a mutable type changes: what it points at, and the
+    /// owners of the spans inside it.
+    fn changes(&self, ty: Option<&Ty>, value: &Value) -> BTreeSet<Place> {
+        let mut places: BTreeSet<_> = value.spans.iter().map(|id| Place::local(*id)).collect();
+        if matches!(ty, Some(Ty::MutRef(_) | Ty::MutPtr(_))) {
+            places.extend(value.place.iter().cloned());
+            places.extend(value.loans.iter().map(|l| l.place.clone()));
+        }
+        places
+    }
+
+    /// An operation that can store its operands adds their spans to the owner it
+    /// changes, so a span read back out of a collection keeps its origin.
+    fn absorb(&self, body: &Body<'_>, state: &mut State, regs: &BTreeMap<Reg, Value>, op: &Op) {
+        let base = match op {
+            Op::Replace { base, .. } | Op::WriteThrough { ptr: base, .. }
+            | Op::MethodCall { base, .. } => Some(*base),
+            Op::Call { .. } | Op::CallValue { .. } | Op::Create { .. } => None,
+            _ => return,
+        };
+        let operands = op.operands();
+        let spans: BTreeSet<_> = operands.iter().filter_map(|r| regs.get(r))
+            .flat_map(|v| &v.spans).copied().collect();
+        if spans.is_empty() {
+            return;
+        }
+        let into = base.into_iter().chain(operands.iter().copied().filter(|r| {
+            matches!(body.ty(*r), Some(Ty::MutRef(_) | Ty::MutPtr(_)))
+        }));
+        for reg in into {
+            let Some(value) = regs.get(&reg) else { continue };
+            // A bare span only writes scalars: it stores nothing.
+            if !body.ty(reg).is_some_and(|ty| !matches!(ty, Ty::MutSpan(_)) && self.holds_span(ty)) {
+                continue;
+            }
+            let roots = value.place.iter().map(|p| p.root).chain(value.loans.iter().map(|l| l.place.root));
+            for root in roots {
+                let known = &mut state.bindings.entry(root).or_default().spans;
+                if known.is_empty() {
+                    known.insert(root);
+                }
+                known.extend(&spans);
+            }
+        }
     }
 
     fn hold(&self, body: &Body<'_>, dest: Reg, value: &mut Value, access: Access) {
@@ -947,7 +1033,13 @@ impl GiveCheck<'_> {
                 }
             }
             Op::MethodCall { base, name, args } => {
-                self.check_twice(point, regs, args, sink);
+                let own = match point.body.ty(*base).map(Ty::behind) {
+                    Some(Ty::Data(owner, _)) => self.types.get(owner)
+                        .is_some_and(|t| t.methods.contains_key(name.trim_end_matches('~'))),
+                    _ => false,
+                };
+                let passed: Vec<_> = own.then_some(*base).into_iter().chain(args.iter().copied()).collect();
+                self.check_twice(point, regs, &passed, sink);
                 let Some(receiver) = regs.get(base) else { return };
                 if name == "or"
                     && receiver.viewed && !receiver.taken
@@ -963,7 +1055,8 @@ impl GiveCheck<'_> {
                     }
                 }
             }
-            Op::Call { args, .. } | Op::CallValue { args, .. } | Op::Message { args, .. } => {
+            Op::Call { args, .. } | Op::CallValue { args, .. } | Op::Create { args, .. }
+            | Op::Message { args, .. } => {
                 self.check_twice(point, regs, args, sink);
                 for (index, arg) in args.iter().enumerate() {
                     if matches!(op, Op::Call { callee, .. } if fortis_graph::builtin_reads(callee, index)) {
@@ -988,16 +1081,14 @@ impl GiveCheck<'_> {
         args: &[Reg],
         sink: &mut Sink,
     ) {
-        let mut seen = Vec::<&Place>::new();
+        let mut seen = Vec::<Place>::new();
         for arg in args {
-            if !matches!(point.body.ty(*arg), Some(Ty::MutRef(_))) {
-                continue;
-            }
             let Some(v) = regs.get(arg) else { continue };
-            let (Some(place), Some(at)) = (&v.place, v.span) else { continue };
-            let places: Vec<_> = std::iter::once(place).chain(v.loans.iter().map(|l| &l.place)).collect();
-            if places.iter().any(|p| seen.iter().any(|q| p.loan_conflicts(q))) && self.lent_said.insert(at) {
-                let name = self.name_of(place.root);
+            let Some(at) = v.span else { continue };
+            let places = self.changes(point.body.ty(*arg), v);
+            let clash = places.iter().find(|p| seen.iter().any(|q| p.loan_conflicts(q)));
+            if let Some(clash) = clash && self.lent_said.insert(at) {
+                let name = self.name_of(v.place.as_ref().unwrap_or(clash).root);
                 sink.push(Diagnostic::error(
                     codes::E5020, format!("`{name}` is passed twice: two names would change one place"), at,
                 ).with_note("one place has one name that changes it"));
@@ -1951,6 +2042,83 @@ mod tests {
                 "{HELD} w as MutRef<Box> = b.mut_ref(); two(w, w);"
             )),
             vec![codes::E5020]
+        );
+    }
+
+    const SPANS: &str = "struct H { r as MutSpan<int>; q as MutSpan<int>;
+            join(o as MutSpan<int>) { o.set(0, 1)~; } }
+        entity Ent { n as mut int; look(o as MutRef<Ent>) as int { return state.n; } }
+        two(a as MutSpan<int>, b as MutSpan<int>) { b.set(0, 2)~; }
+        maybe(a as ~MutSpan<int>, b as MutSpan<int>) { b.set(0, 2)~; }
+        hold(h as H, b as MutSpan<int>) { }
+        keep(xs as MutRef<List<MutSpan<int>>>, s as MutSpan<int>) { xs.push(s); }
+        same(s as MutSpan<int>) as MutSpan<int> { return s; }
+        ptrs(a as *mut int, b as *mut int) { *a = *b; }";
+
+    fn spans(body: &str) -> Vec<Code> {
+        diagnostics(&format!(
+            "{SPANS} main() {{ arena(bytes(256), \"t\") {{ |a|
+                 s as MutSpan<int> = a.alloc_zeroed(4);
+                 t as MutSpan<int> = a.alloc_zeroed(4);
+                 {body}
+             }}; }}"
+        ))
+        .iter()
+        .map(|d| d.code)
+        .collect()
+    }
+
+    #[test]
+    fn a_pair_of_mutable_arguments_may_not_share_a_place() {
+        let list = "xs as mut List<MutSpan<int>> = [];";
+        for body in [
+            "two(s, s);".to_string(),
+            "maybe(s, s);".to_string(),
+            "u as MutSpan<int> = s; two(u, s);".to_string(),
+            "u as ~MutSpan<int> = s; two(s, u.or(t));".to_string(),
+            "two(same(s), s);".to_string(),
+            "two(same(s), same(s));".to_string(),
+            "u as MutSpan<int> = match true { true => s, _ => t }; two(u, t);".to_string(),
+            "u as mut MutSpan<int> = s; if s.get(0).or(0) > 9 { u = t; } two(u, s);".to_string(),
+            "f as (MutSpan<int>, MutSpan<int>) as () = two; f(s, s);".to_string(),
+            "h as H = H { r = s, q = t }; two(h.r, s);".to_string(),
+            "h as H = H { r = s, q = t }; h.join(t);".to_string(),
+            "h as H = H { r = s, q = t }; hold(h, s);".to_string(),
+            format!("{list} xs.push(s); two(xs[0], s);"),
+            format!(
+                "{list} v as MutRef<List<MutSpan<int>>> = xs.mut_ref();
+                 keep(v, s); two(xs[0], s);"
+            ),
+            "x as mut int = 1; ptrs(&mut x, &mut x);".to_string(),
+            "xs as mut List<int> = [1, 2]; ptrs(&mut xs[0], &mut xs[1]);".to_string(),
+            "e as mut Ent = Ent { n = 1 }; v as MutRef<Ent> = e.mut_ref(); v.look(v);"
+                .to_string(),
+        ] {
+            assert_eq!(spans(&body), vec![codes::E5020], "{body}");
+        }
+    }
+
+    #[test]
+    fn a_pair_of_mutable_arguments_may_name_disjoint_places() {
+        for body in [
+            "two(s, t); two(t, s); for i in 0..2 { two(s, t); }",
+            "two(a.alloc_zeroed(4), a.alloc_zeroed(4));",
+            "two(same(s), same(t));",
+            "u as mut MutSpan<int> = s; u = t; two(u, s);",
+            "u as MutSpan<int> = a.alloc_zeroed(4); h as H = H { r = s, q = t }; hold(h, u);",
+            "xs as mut List<MutSpan<int>> = []; xs.push(s); xs.push(s);",
+            "x as mut int = 1; y as mut int = 1; ptrs(&mut x, &mut y);",
+        ] {
+            assert_eq!(spans(body), vec![], "{body}");
+        }
+        assert_eq!(
+            diagnostics(
+                "struct P { n as mut int; m as mut int; }
+                 ptrs(a as *mut int, b as *mut int) { *a = *b; }
+                 main() { p as mut P = P { n = 1, m = 2 }; ptrs(&mut p.n, &mut p.m); }"
+            )
+            .len(),
+            0
         );
     }
 

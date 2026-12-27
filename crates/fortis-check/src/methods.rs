@@ -1610,7 +1610,7 @@ impl<'a> Checker<'a> {
     /// Rejects types containing capturing functions inside a cell signature or state;
     /// cells may only hold or receive `(no_capture)` functions.
     pub(crate) fn cell_callback_type(&mut self, ty: &Ty, span: Span) -> bool {
-        if !reaches_with_growth(ty, self.types, self.payloads, false, &|t| {
+        if !reaches_with_growth(ty, self.types, self.payloads, false, &mut |t| {
             matches!(t, Ty::Fn(sig) if !sig.has("no_capture"))
         }) {
             return true;

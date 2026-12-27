@@ -408,7 +408,9 @@ printing by these names",
         &resolution,
         mir,
         &declared,
+        &enums,
         &types,
+        &payloads,
         &notes.subst,
     );
     let reach = graph(program, &panics, &cost, &notes.subst);

@@ -820,15 +820,17 @@ good_int() (pure) { mod_a::relay(1, pass)~; }
 }
 
 #[test]
-fn a_conditional_write_stays_conditional_in_the_interface() {
-    let good = r#"good_cb() (pure) {
+fn a_declared_mut_ref_is_written_whatever_the_callback_does() {
+    let quiet = r#"quiet_cb() (pure) {
     a as mut mod_b::Node = mod_b::Node { n = 1 };
     view as MutRef<mod_b::Node> = a.mut_ref();
     mod_b::only_cb(view, quiet)~;
 }
 "#;
-    let out = caller_run(good);
-    assert!(out.status.success(), "{}", said(&out));
+    let out = caller_run(quiet);
+    let text = said(&out);
+    assert!(text.contains("E6002"), "{text}");
+    assert!(text.contains("path: quiet_cb → mod_b::only_cb"), "{text}");
 
     let may = r#"canwrite(n as MutRef<mod_b::Node>) as int (panic) {
     return 1;
@@ -855,6 +857,255 @@ may_write() (pure) {
     assert!(text.contains("E6002"), "{text}");
     assert!(text.contains("path: own_write → \
                            mod_b::self_write"), "{text}");
+}
+
+const NESTED: &str = r#"public struct Hold {
+    public view as MutSpan<int>;
+    public size() as int (pure) { return 1; }
+}
+
+public enum Slot {
+    Full(view as MutSpan<int>),
+    Free,
+}
+
+public bare(x as MutSpan<int>) as int (pure) { return 1; }
+public maybe(x as ~MutSpan<int>) as int (pure) { return 1; }
+public twice(x as ~(~MutSpan<int>)) as int (pure) { return 1; }
+public held(x as Hold) as int (pure) { return 1; }
+public slot(x as Slot) as int (pure) { return 1; }
+public many(x as Ref<List<Hold>>) as int (pure) { return 1; }
+public any<T>(x as T) as int (pure) { return 1; }
+public plain(x as Ref<List<int>>) as int (pure) { return 1; }
+public shown<T: printable>(x as T) as int (pure) { return 1; }
+"#;
+
+/// `f` in one module calls `nested` with a parameter of the given type.
+fn nested_run(ty: &str, call: &str) -> Output {
+    let main = format!(
+        "use nested;\n\n\
+         f(x as {ty}) as int (pure) {{ return {call}; }}\n\
+         main() {{ }}\n"
+    );
+    run_modules("check", &main, &[("nested", NESTED)])
+}
+
+#[test]
+fn a_view_inside_a_parameter_is_written_across_the_boundary() {
+    for (ty, call) in [
+        ("MutSpan<int>", "nested::bare(x)"),
+        ("~MutSpan<int>", "nested::maybe(x)"),
+        ("~(~MutSpan<int>)", "nested::twice(x)"),
+        ("nested::Hold", "nested::held(x)"),
+        ("nested::Hold", "x.size()"),
+        ("nested::Slot", "nested::slot(x)"),
+        ("Ref<List<nested::Hold>>", "nested::many(x)"),
+        ("nested::Hold", "nested::any(x)"),
+    ] {
+        let text = said(&nested_run(ty, call));
+        assert!(text.contains("E6002"), "{ty} {call}: {text}");
+        assert!(text.contains("`write` comes from `nested::"), "{ty} {call}: {text}");
+    }
+    for (ty, call) in [
+        ("int", "nested::any(x)"),
+        ("Ref<List<int>>", "nested::plain(x)"),
+        ("int", "nested::shown(x)"),
+    ] {
+        let out = nested_run(ty, call);
+        assert!(out.status.success(), "{ty} {call}: {}", said(&out));
+    }
+}
+
+#[test]
+fn an_open_type_parameter_is_written_unless_a_bound_excludes_views() {
+    let main = |bound: &str| {
+        format!(
+            "use nested;\n\n\
+             f<T{bound}>(x as T) as int (pure) {{ return nested::any(x); }}\n\
+             main() {{ }}\n"
+        )
+    };
+    let modules = [("nested", NESTED)];
+    let text = said(&run_modules("check", &main(""), &modules));
+    assert!(text.contains("E6002"), "{text}");
+    for bound in [": copyable", ": printable", ": ordered"] {
+        let out = run_modules("check", &main(bound), &modules);
+        assert!(out.status.success(), "{bound}: {}", said(&out));
+    }
+}
+
+#[test]
+fn a_foreign_body_does_not_decide_for_the_client() {
+    let module = |body: &str| {
+        format!(
+            "public struct Node {{ public n as mut int; }}\n\n\
+             private helper(v as MutRef<Node>) as int {{ {body} }}\n\n\
+             public edit<(E)>(\n\
+                 v as MutRef<Node>, cb as (MutRef<Node>) as int (E),\n\
+             ) as int (E) {{ {body} }}\n\n\
+             public own<(E)>(\n\
+                 node as mut Node, cb as (MutRef<Node>) as int (E),\n\
+             ) as int (E) {{ v as MutRef<Node> = node.mut_ref(); {body} }}\n"
+        )
+    };
+    let bodies = [
+        module("return 1;"),
+        module("return v.n;"),
+        module("v.n = 2; return v.n;"),
+    ];
+    let client = |call: &str| {
+        format!(
+            "use ops;\n\n\
+             read(v as MutRef<ops::Node>) as int (pure) {{ return v.n; }}\n\n\
+             bump(v as MutRef<ops::Node>) as int () {{ v.n = 3; return v.n; }}\n\n\
+             f() (pure) {{\n\
+                 a as mut ops::Node = ops::Node {{ n = 1 }};\n\
+                 {call}\n\
+             }}\n\n\
+             main() {{ }}\n"
+        )
+    };
+    for (call, refused) in [
+        ("view as MutRef<ops::Node> = a.mut_ref(); ops::edit(view, read)~;", true),
+        ("view as MutRef<ops::Node> = a.mut_ref(); ops::edit(view, bump)~;", true),
+        ("ops::own(a, read)~;", false),
+        ("ops::own(a, bump)~;", true),
+    ] {
+        let said: Vec<String> = bodies
+            .iter()
+            .map(|ops| said(&run_modules("check", &client(call), &[("ops", ops)])))
+            .map(|text| {
+                text.lines()
+                    .filter(|l| l.starts_with("error[") || l.contains("path:"))
+                    .collect()
+            })
+            .collect();
+        assert_eq!(said[0].contains("E6002"), refused, "{call}: {}", said[0]);
+        assert_eq!(said[0], said[1], "{call}");
+        assert_eq!(said[0], said[2], "{call}");
+    }
+}
+
+#[test]
+fn a_module_still_sees_its_own_bodies() {
+    let source = r#"struct Node { n as mut int; }
+
+edit<(E)>(
+    v as MutRef<Node>, cb as (MutRef<Node>) as int (E),
+) as int (E) {
+    return cb(v);
+}
+
+read(v as MutRef<Node>) as int (pure) { return v.n; }
+
+f() (pure) {
+    a as mut Node = Node { n = 1 };
+    view as MutRef<Node> = a.mut_ref();
+    edit(view, read)~;
+}
+
+main() { }
+"#;
+    let out = run_modules("check", source, &[]);
+    assert!(out.status.success(), "{}", said(&out));
+}
+
+const PRIV_THIRD: &str = r#"public enum Opt { Some(v as MutSpan<int>), Empty }
+
+public none_opt() as Opt (pure) { return Opt::Empty; }
+public touch(o as Opt) as int (pure) { return 1; }
+"#;
+
+const PRIV_OPS: &str = r#"use third;
+
+private enum Opt { Some(v as MutSpan<int>), Empty }
+
+private none_opt() as Opt (pure) { return Opt::Empty; }
+private take_opt(o as Opt) as int (pure) { return 1; }
+private same(s as MutSpan<int>) as MutSpan<int> (pure) { return s; }
+
+private deep(o as Opt) as int {
+    return match o {
+        Opt::Some(v) => {
+            same(v).set(0, 2)~;
+            1
+        },
+        _ => 0,
+    };
+}
+
+private poke(o as Opt) as int { return deep(o); }
+
+public struct Boxed { public x as int = take_opt(none_opt()); }
+public struct Nested { public b as Boxed = Boxed { }; }
+public struct Loud { public x as int = poke(none_opt()); }
+public struct Third { public x as int = third::touch(third::none_opt()); }
+
+public make_boxed() as Boxed (pure) { return Boxed { }; }
+"#;
+
+#[test]
+fn a_foreign_field_default_runs_as_code_of_its_own_module() {
+    let run = |ty: &str, value: &str| {
+        let main = format!(
+            "use priv_ops;\n\n\
+             f() (pure) {{ _b as priv_ops::{ty} = priv_ops::{value}; }}\n\n\
+             main() {{ }}\n"
+        );
+        run_modules("check", &main, &[("third", PRIV_THIRD), ("priv_ops", PRIV_OPS)])
+    };
+    for (ty, value) in [
+        ("Boxed", "make_boxed()"),
+        ("Boxed", "Boxed { }"),
+        ("Nested", "Nested { }"),
+    ] {
+        let out = run(ty, value);
+        assert!(out.status.success(), "{value}: {}", said(&out));
+    }
+    for (ty, value, path) in [
+        ("Loud", "Loud { }", "path: f → priv_ops::poke\n"),
+        ("Third", "Third { }", "path: f → third::touch\n"),
+    ] {
+        let text = said(&run(ty, value));
+        assert!(text.contains("E6002"), "{value}: {text}");
+        assert!(text.contains(path), "{value}: {text}");
+    }
+}
+
+#[test]
+fn a_view_read_out_of_a_value_keeps_its_owner() {
+    let head = "struct H { r as MutSpan<int>; n as mut int; }\n\
+                enum E { One(s as MutSpan<int>), Zero }\n\
+                struct Box<T> { v as T; n as mut int; }\n\
+                boxed<T>(x as T) (idempotent) { \
+                    b as mut Box<T> = Box { v = x, n = 1 }; \
+                    w as MutRef<Box<T>> = b.mut_ref(); w.n = 2; }\n\
+                same(s as MutSpan<int>) as MutSpan<int> (pure) { return s; }\n";
+    let run = |body: &str| run_modules("check", &format!("{head}{body}\nmain() {{ }}\n"), &[]);
+    for body in [
+        "f(h as H) (pure) { h.r.set(0, 1)~; }",
+        "f(xs as Ref<List<H>>) (pure) { for h in xs { h.r.set(0, 1)~; } }",
+        "f(xs as List<MutSpan<int>>) (pure) { xs[0].set(0, 1)~; }",
+        "f(e as E) as int (pure) { \
+             return match e { E::One(s) => { s.set(0, 1)~; 1 }, _ => 0 }; }",
+        "f(s as MutSpan<int>) (pure) { h as H = H { r = s, n = 1 }; h.r.set(0, 1)~; }",
+        "f(s as MutSpan<int>) (pure) { same(s).set(0, 1)~; }",
+        "f(s as MutSpan<int>) (idempotent) { \
+             xs as mut List<MutSpan<int>> = []; xs.push(s); xs[0].set(0, 1)~; }",
+    ] {
+        let text = said(&run(body));
+        assert!(text.contains("E6002"), "{body}: {text}");
+    }
+    for body in [
+        "f(h as mut H) (pure) { h.n = 1; }",
+        "f(s as MutSpan<int>) (idempotent) { \
+             h as mut H = H { r = s, n = 1 }; w as MutRef<H> = h.mut_ref(); w.n = 2; }",
+        "f(s as MutSpan<int>) (idempotent) { \
+             xs as mut List<MutSpan<int>> = []; xs.push(s); xs = []; }",
+    ] {
+        let out = run(body);
+        assert!(out.status.success(), "{body}: {}", said(&out));
+    }
 }
 
 const EXPLICIT_FN_GOOD: &str = r#"id<T>(x as T) as T {

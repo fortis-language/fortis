@@ -27,8 +27,9 @@ pub(crate) struct ProgramMir {
     /// Maps compiler-lifted nested function names (e.g. `outer$0`) to
     /// checker vertex keys (e.g. `inner@0$12`).
     pub(crate) lifted_keys: HashMap<String, String>,
-    /// Field default expressions keyed by `(type_name, field_name)`.
-    pub(crate) defaults: HashMap<(String, String), MirBody>,
+    /// Field default expressions keyed by `(type_name, field_name)`, with the
+    /// file of the module that declares the type.
+    pub(crate) defaults: HashMap<(String, String), (u32, MirBody)>,
     /// `requires(...)` precondition MIR keyed by condition `Expr.id`.
     pub(crate) requires: NodeTable<MirBody>,
     /// `.when { |...| body }` condition MIR keyed by `block.body.id`.
@@ -187,7 +188,7 @@ impl ProgramMir {
                 if let Some((mir, lifted)) =
                     lower_one("default", &key, &key, &block, None, &[], None)
                 {
-                    out.defaults.insert((d.name.clone(), field.name.clone()), mir);
+                    out.defaults.insert((d.name.clone(), field.name.clone()), (def.span.file, mir));
                     record_lifted(&mut out.lifted_keys, &mut queue, lifted);
                 }
             }

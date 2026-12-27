@@ -1,0 +1,18 @@
+//@ expect: check-fail
+//@ stderr: contains "E6002"
+//@ stderr: contains "path: look → ops::edit"
+use ops;
+
+read(view as MutRef<ops::Node>) as int (pure) {
+    return view.value;
+}
+
+look() as int (pure) {
+    node as mut ops::Node = ops::Node { value = 1 };
+    view as MutRef<ops::Node> = node.mut_ref();
+    return ops::edit(view, read);
+}
+
+main() {
+    print("{look()}");
+}

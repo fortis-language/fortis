@@ -373,6 +373,8 @@
 50_ptr_escape_a7_fail.ft
 50_ptr_field_and_index.ft
 50_ptr_move_out_r6_fail.ft
+50_ptr_pair_disjoint_ok.ft
+50_ptr_pair_overlap_fail.ft
 50_ptr_pure_write_l12_fail.ft
 50_ptr_read_write_a1_a2.ft
 50_ptr_reborrow_a3.ft
@@ -386,6 +388,9 @@
 51_vis_missing_modifier_fail/main.ft
 51_vis_private_in_public_fail/main.ft
 51_vis_qualified_namespaces/main.ft
+51_vis_write_boundary_fail/main.ft
+51_vis_write_boundary_ok/main.ft
+51_vis_write_nested_fail/main.ft
 55_const_argument_type.ft
 55_const_arity.ft
 55_const_budget.ft

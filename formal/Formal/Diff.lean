@@ -352,6 +352,24 @@ private def writeBody (token : String) : Except String FnBody := do
   let direct :: calls := token.splitOn ";" | throw "missing write body"
   return ⟨recordWriteOrigins WriteSummary.empty (← writeOrigins direct), ← calls.mapM writeCall⟩
 
+/-- A declared signature: `written;recv;unknown;demands`, or `-` when missing. -/
+private def writeSignature (token : String) : Except String (List Signature) := do
+  if token == "-" then return []
+  let [written, recv, unknown, demands] := token.splitOn ";"
+    | throw s!"invalid write signature: {token}"
+  return [{
+    writtenParams := ← (items written ",").mapM number
+    writesReceiver := recv == "1"
+    unknownExternal := unknown == "1"
+    demands := (← (items demands ",").mapM number).map (⟨·, true⟩) }]
+
+/-- Boundary masks substituted for effect parameters: `param=mask,…`. -/
+private def writeSubst (token : String) : Except String WriteProof.EffectSubst := do
+  let pairs ← (items token ",").mapM fun pair => do
+    let [param, mask] := pair.splitOn "=" | throw s!"invalid substitution: {pair}"
+    return (← number param, ← number mask)
+  return fun param => pairs.lookup param
+
 private def bindingScope (token : String) : Except String BindingScope := do
   match token.splitOn ":" with
   | ["g"] => return .globalConst
@@ -372,6 +390,17 @@ private def writeProofReply (query : String) : Except String String := do
     let summaries := propagateFuel bodies ((bodies.length + 1) * (query.length + 1))
       (bodies.map (fun _ => WriteSummary.empty))
     return digit (pureAllows (listGetD summaries target WriteSummary.empty) params.contains)
+  | ["WP", "CALL", place, params, signature, subst, call, body] =>
+    let foreign ← match place with
+      | "foreign" => pure true
+      | "local" => pure false
+      | _ => throw s!"invalid call place: {place}"
+    let params ← (items params ",").mapM number
+    let body ← writeBody body
+    unless body.calls.isEmpty do throw "callee body must not call"
+    let summary := applyCallWithBoundary foreign [body.direct] (← writeSignature signature)
+      (← writeSubst subst) WriteSummary.empty (← writeCall call)
+    return digit (pureAllows summary params.contains)
   | ["WP", "INV", root, parents, refs] =>
     let parents ← (parents.splitOn ",").zipIdx.mapM fun (parent, index) =>
       if parent == "-" then pure none else parseRegion (index, parent)

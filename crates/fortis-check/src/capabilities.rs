@@ -965,7 +965,7 @@ fn has_capture(ty: &Ty, tables: &Tables) -> bool {
         tables.types,
         tables.payloads,
         false,
-        &|t| matches!(t, Ty::Fn(sig) if !sig.has("no_capture")),
+        &mut |t| matches!(t, Ty::Fn(sig) if !sig.has("no_capture")),
     )
 }
 

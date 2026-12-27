@@ -334,6 +334,16 @@ impl Ty {
         }
     }
 
+    /// Whether the value itself is a mutable view, directly or behind any
+    /// number of `~` layers.
+    pub fn is_borrowed_mut_or_opt(&self) -> bool {
+        match self {
+            Ty::MutRef(_) | Ty::MutSpan(_) | Ty::MutPtr(_) => true,
+            Ty::Optional(inner) => inner.is_borrowed_mut_or_opt(),
+            _ => false,
+        }
+    }
+
     /// Machine representation type: strips trace bounds and contract words that
     /// do not affect layout.
     ///

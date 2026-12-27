@@ -197,6 +197,11 @@ def summaryOfSignature (sigs : List Signature) (callee : Nat) (subst : EffectSub
       unknownExternal := sig.unknownExternal }
   sig.demands.foldl (dischargeDemand subst) base
 
+/-- Origins as a foreign signature sees them: a place known only as locally owned
+is not proven to stay with its owner, so it counts as unknown external state. -/
+def boundaryOrigins (os : OriginSet) : OriginSet :=
+  if os.any Origin.isExternal then os else [.unknownExternal]
+
 /-- Apply a foreign call site through `applyCall` using only `summaryOfSignature`. -/
 def applyForeignCall (sigs : List Signature) (subst : EffectSubst)
     (acc : WriteSummary) (c : CallSite) : WriteSummary :=
@@ -204,7 +209,10 @@ def applyForeignCall (sigs : List Signature) (subst : EffectSubst)
   | none => { acc with unknownExternal := true }
   | some cid =>
       let foreignSum := summaryOfSignature sigs cid subst
-      applyCall [foreignSum] acc { c with callee := some 0 }
+      applyCall [foreignSum] acc
+        { callee := some 0
+          recvOrigins := c.recvOrigins.map boundaryOrigins
+          argOrigins := c.argOrigins.map boundaryOrigins }
 
 /-- Module-boundary call application: foreign calls consult `sigs` (R1 opaque
 boundary), while intra-module calls consult `localSummaries`. -/

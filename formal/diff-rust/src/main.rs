@@ -867,6 +867,7 @@ impl FrontEndCases {
             let mut part = fortis_parser::parse(tokens, &mut sink);
             program.functions.append(&mut part.functions);
             program.types.append(&mut part.types);
+            program.enums.append(&mut part.enums);
             program.consts.append(&mut part.consts);
             program.tests.append(&mut part.tests);
             program.imported_files.push(file.id);
@@ -1301,6 +1302,7 @@ fn write_proof_cases(cases: &mut FrontEndCases) -> Result<(), Failure> {
         take_last(xs as MutRef<List<int>>) as ~int (pure) { return xs.pop(); }
         main() {}
     ", writes)?;
+    write_boundary_cases(cases)?;
     cases.acceptance("WP INV 1 -,0,1 s:2".into(), "
         scenario inner {
             if true {
@@ -1333,6 +1335,79 @@ fn write_proof_cases(cases: &mut FrontEndCases) -> Result<(), Failure> {
             accepts(f as (int) as bool) as bool (pure) {{ return true; }}
             scenario captured {{ {body} }}
         "), short)?;
+    }
+    Ok(())
+}
+
+/// `WP CALL place params signature subst call body`: one call from a `(pure)`
+/// client. The model gets both the declared signature and the callee's body.
+fn write_boundary_cases(cases: &mut FrontEndCases) -> Result<(), Failure> {
+    const WRITE: u32 = 1 << 20;
+    let writes = &[codes::E6002];
+    let node = "public struct Node { public n as mut int; }";
+    // The callee's body, and what it does to its first parameter.
+    let bodies = [("return cb(v);", "-"), ("v.n = 2; return cb(v);", "p.0")];
+    for (body, direct) in bodies {
+        let edit = format!("
+            public edit<(E)>(v as MutRef<Node>, cb as (MutRef<Node>) as int (E)) as int (E) {{ {body} }}
+        ");
+        let own = format!("
+            public own<(E)>(n as mut Node, cb as (MutRef<Node>) as int (E)) as int (E) {{
+                v as MutRef<Node> = n.mut_ref();
+                {body}
+            }}
+        ");
+        for (effect, mask) in [("pure", 0), ("panic", WRITE), ("", WRITE)] {
+            let head = format!("read(v as MutRef<Node>) as int ({effect}) {{ return v.n; }} main() {{}}");
+            let local = format!("{head}
+                f() (pure) {{ a as mut Node = Node {{ n = 1 }}; v as MutRef<Node> = a.mut_ref(); edit(v, read)~; }}");
+            let param = format!("{head} f(v as MutRef<Node>) (pure) {{ edit(v, read)~; }}");
+            let given = format!("{head} f() (pure) {{ a as mut Node = Node {{ n = 1 }}; own(a, read)~; }}");
+            for (client, module, signature, origin) in [
+                (&local, &edit, "0;0;0;0", "o.0"),
+                (&param, &edit, "0;0;0;0", "p.0"),
+                (&given, &own, "-;0;0;0", "o.0"),
+            ] {
+                cases.snippet_with_module(
+                    format!("WP CALL foreign 0 {signature} 0={mask} 0:-:{origin} {direct}"),
+                    client, Some(&format!("{node} {module}")), writes,
+                    |_, errors| Ok(digit(errors.is_empty())),
+                )?;
+            }
+        }
+        // The same call inside one module is judged by the body.
+        cases.acceptance(format!("WP CALL local 0 0;0;0;0 0=0 0:-:p.0 {direct}"), &format!("
+            {node} {edit}
+            read(v as MutRef<Node>) as int (pure) {{ return v.n; }}
+            f(v as MutRef<Node>) (pure) {{ edit(v, read)~; }}
+            main() {{}}
+        "), writes)?;
+    }
+    // Without a signature there is nothing to call: the client is refused.
+    cases.acceptance("WP CALL foreign 0 - - 0:-:p.0 -".into(), "
+        struct Node { n as mut int; }
+        f(v as MutRef<Node>) (pure) { lost(v); }
+        main() {}
+    ", &[codes::E3001])?;
+    // A mutable view inside a parameter type is a written parameter.
+    let types = "
+        public struct Hold { public r as MutSpan<int>; }
+        public struct Deep { public h as ~Hold; }
+        public enum Slot { Full(r as MutSpan<int>), Free }
+    ";
+    for (ty, written) in [
+        ("MutSpan<int>", true), ("~MutSpan<int>", true), ("~(~MutSpan<int>)", true),
+        ("Hold", true), ("Deep", true), ("Slot", true), ("Ref<List<Hold>>", true),
+        ("int", false), ("~(~int)", false), ("Ref<List<int>>", false),
+    ] {
+        let (params, signature) = if written { ("0", "0;0;0;-") } else { ("-", "-;0;0;-") };
+        cases.snippet_with_module(
+            format!("WP CALL foreign {params} {signature} - 0:-:p.0 -"),
+            &format!("f(x as {ty}) as int (pure) {{ return look(x); }} main() {{}}"),
+            Some(&format!("{types} public look(x as {ty}) as int (pure) {{ return 1; }}")),
+            writes,
+            |_, errors| Ok(digit(errors.is_empty())),
+        )?;
     }
     Ok(())
 }

@@ -1,0 +1,20 @@
+public struct Hold {
+    public view as MutSpan<int>;
+}
+
+public enum Slot {
+    Full(view as MutSpan<int>),
+    Free,
+}
+
+public maybe(x as ~(~MutSpan<int>)) as int (pure) {
+    return 1;
+}
+
+public held(x as Hold) as int (pure) {
+    return 1;
+}
+
+public slot(x as Slot) as int (pure) {
+    return 1;
+}

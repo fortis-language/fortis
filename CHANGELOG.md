@@ -1,5 +1,33 @@
 # Changelog
 
+## 2026/12/27 — 0.1.21
+
+- feat: enforce opaque cross-module write boundaries (`R1`) in
+  `fortis-check/src/write_analysis.rs`. Build public module interfaces
+  once from signatures (`summary_of_signature`) and judge foreign calls
+  only by the declared signature and the `(E)` substitution at the call
+  site, with `UnknownExternal` when either is missing. A declared mutable
+  parameter now counts as written even if the foreign body never writes
+  it (`E6002`). Determine boundaries by owner module, including
+  `requires` and `field_defaults`, which `ProgramMir::defaults` stores as
+  `(file, MirBody)`. Separate direct write places from stored views
+  (`Reach.at` and `Reach.held`).
+- fix: make mutable-type reachability (`may_mutate` and the shared
+  `Ty::is_borrowed_mut_or_opt`) recursive through nested `~T`, struct
+  fields, enum variants, and collections, with growth-bounded cycle
+  termination. Treat unconstrained type parameters as mutable; the
+  `ordered`, `copyable`, and `printable` bounds exclude mutable views.
+- fix: check all pairs of mutable arguments (`MutRef`, `MutSpan`, and
+  `MutPtr`) in `fortis-check/src/moves.rs` by MIR origin and projection,
+  including temporaries, method receivers, and constructors. Accept a
+  pair without `E5020` only when its places are proven disjoint.
+- feat: extend the Lean 4 `WriteProof` model with `boundaryOrigins`,
+  `boundaryOrigins_external`, `r1_declared_mut_param_witness`, and the
+  `WP CALL` query, and add matching `formal/diff-rust` differential
+  checks (`WP=42`). Add multi-module and pointer-pair probes
+  (`probes/50_*` and `probes/51_*`) and sync
+  `spec/{baseline,native,probes-proven}.txt`.
+
 ## 2026/12/26 — 0.1.20
 
 - refactor: reverse the dependency to `fortis-check -> fortis-graph`,

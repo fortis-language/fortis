@@ -1,0 +1,16 @@
+//@ expect: run-pass
+//@ stdout: contains "7"
+use ops;
+
+read(view as MutRef<ops::Node>) as int (pure) {
+    return view.value;
+}
+
+look() as int (pure) {
+    node as mut ops::Node = ops::Node { value = 7 };
+    return ops::try_edit(node, read);
+}
+
+main() {
+    print("{look()}");
+}

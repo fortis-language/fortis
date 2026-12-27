@@ -14673,6 +14673,119 @@ error[E5015]: cannot move an owned value out of a pointer
   = note: for more information, try `fortis --explain E5015`
 error: could not compile `probes/50_ptr_move_out_r6_fail.ft` due to 1 previous error
 выход: 1
+=== check probes/50_ptr_pair_disjoint_ok.ft
+вывод:
+ok
+сообщения:
+выход: 0
+=== run probes/50_ptr_pair_disjoint_ok.ft
+вывод:
+1 2
+3 4
+сообщения:
+выход: 0
+=== check probes/50_ptr_pair_overlap_fail.ft
+вывод:
+сообщения:
+error[E5020]: `p` is already borrowed mutably in this call: nothing else touches it at the same time
+  --> probes/50_ptr_pair_overlap_fail.ft:44:19
+   |
+44 |     put(&mut p.x, &mut p.x);
+   |         --------  ^^^^^^^^
+   |         |
+   |         borrowed here
+   |
+   = note: one place cannot have an exclusive borrow alongside another access
+   = note: for more information, try `fortis --explain E5020`
+
+error[E5020]: `s` is passed twice: two names would change one place
+  --> probes/50_ptr_pair_overlap_fail.ft:37:17
+   |
+37 |         fill(s, s);
+   |                 ^
+   |
+   = note: one place has one name that changes it
+   = note: for more information, try `fortis --explain E5020`
+
+error[E5020]: `s` is passed twice: two names would change one place
+  --> probes/50_ptr_pair_overlap_fail.ft:38:21
+   |
+38 |         fill(again, s);
+   |                     ^
+   |
+   = note: one place has one name that changes it
+   = note: for more information, try `fortis --explain E5020`
+
+error[E5020]: `s` is passed twice: two names would change one place
+  --> probes/50_ptr_pair_overlap_fail.ft:39:23
+   |
+39 |         fill(same(s), s);
+   |                       ^
+   |
+   = note: one place has one name that changes it
+   = note: for more information, try `fortis --explain E5020`
+
+error[E5020]: `s` is passed twice: two names would change one place
+  --> probes/50_ptr_pair_overlap_fail.ft:41:25
+   |
+41 |         fill(pair.left, s);
+   |                         ^
+   |
+   = note: one place has one name that changes it
+   = note: for more information, try `fortis --explain E5020`
+error: could not compile `probes/50_ptr_pair_overlap_fail.ft` due to 5 previous errors
+выход: 1
+=== run probes/50_ptr_pair_overlap_fail.ft
+вывод:
+сообщения:
+error[E5020]: `p` is already borrowed mutably in this call: nothing else touches it at the same time
+  --> probes/50_ptr_pair_overlap_fail.ft:44:19
+   |
+44 |     put(&mut p.x, &mut p.x);
+   |         --------  ^^^^^^^^
+   |         |
+   |         borrowed here
+   |
+   = note: one place cannot have an exclusive borrow alongside another access
+   = note: for more information, try `fortis --explain E5020`
+
+error[E5020]: `s` is passed twice: two names would change one place
+  --> probes/50_ptr_pair_overlap_fail.ft:37:17
+   |
+37 |         fill(s, s);
+   |                 ^
+   |
+   = note: one place has one name that changes it
+   = note: for more information, try `fortis --explain E5020`
+
+error[E5020]: `s` is passed twice: two names would change one place
+  --> probes/50_ptr_pair_overlap_fail.ft:38:21
+   |
+38 |         fill(again, s);
+   |                     ^
+   |
+   = note: one place has one name that changes it
+   = note: for more information, try `fortis --explain E5020`
+
+error[E5020]: `s` is passed twice: two names would change one place
+  --> probes/50_ptr_pair_overlap_fail.ft:39:23
+   |
+39 |         fill(same(s), s);
+   |                       ^
+   |
+   = note: one place has one name that changes it
+   = note: for more information, try `fortis --explain E5020`
+
+error[E5020]: `s` is passed twice: two names would change one place
+  --> probes/50_ptr_pair_overlap_fail.ft:41:25
+   |
+41 |         fill(pair.left, s);
+   |                         ^
+   |
+   = note: one place has one name that changes it
+   = note: for more information, try `fortis --explain E5020`
+error: could not compile `probes/50_ptr_pair_overlap_fail.ft` due to 5 previous errors
+выход: 1
 === check probes/50_ptr_pure_write_l12_fail.ft
 вывод:
 сообщения:
@@ -15052,6 +15165,170 @@ ok
 16
 сообщения:
 выход: 0
+=== check probes/51_vis_write_boundary_fail/main.ft
+вывод:
+сообщения:
+error[E6002]: contract `pure`: body touches the outside world
+  --> probes/51_vis_write_boundary_fail/main.ft:13:12
+   |
+13 |     return ops::edit(view, read);
+   |            ^^^^^^^^^^^^^^^^^^^^^
+   |
+   = note: path: look → ops::edit
+   = note: `write` comes from `ops::edit`
+   = note: for more information, try `fortis --explain E6002`
+error: could not compile `probes/51_vis_write_boundary_fail/main.ft` due to 1 previous error
+выход: 1
+=== run probes/51_vis_write_boundary_fail/main.ft
+вывод:
+сообщения:
+error[E6002]: contract `pure`: body touches the outside world
+  --> probes/51_vis_write_boundary_fail/main.ft:13:12
+   |
+13 |     return ops::edit(view, read);
+   |            ^^^^^^^^^^^^^^^^^^^^^
+   |
+   = note: path: look → ops::edit
+   = note: `write` comes from `ops::edit`
+   = note: for more information, try `fortis --explain E6002`
+error: could not compile `probes/51_vis_write_boundary_fail/main.ft` due to 1 previous error
+выход: 1
+=== check probes/51_vis_write_boundary_fail/ops.ft
+вывод:
+сообщения:
+error[E3007]: the program has no `main` function
+  = note: for more information, try `fortis --explain E3007`
+error: could not compile `probes/51_vis_write_boundary_fail/ops.ft` due to 1 previous error
+выход: 1
+=== run probes/51_vis_write_boundary_fail/ops.ft
+вывод:
+сообщения:
+error[E3007]: the program has no `main` function
+  = note: for more information, try `fortis --explain E3007`
+error: could not compile `probes/51_vis_write_boundary_fail/ops.ft` due to 1 previous error
+выход: 1
+=== check probes/51_vis_write_boundary_ok/main.ft
+вывод:
+ok
+сообщения:
+warning[W1004]: `node` is declared `mut` but never written
+  --> probes/51_vis_write_boundary_ok/main.ft:10:5
+   |
+10 |     node as mut ops::Node = ops::Node { value = 7 };
+   |     ^^^^
+   |
+   = help: remove `mut`
+warning: `probes/51_vis_write_boundary_ok/main.ft` compiled with 1 warning
+выход: 0
+=== run probes/51_vis_write_boundary_ok/main.ft
+вывод:
+7
+сообщения:
+warning[W1004]: `node` is declared `mut` but never written
+  --> probes/51_vis_write_boundary_ok/main.ft:10:5
+   |
+10 |     node as mut ops::Node = ops::Node { value = 7 };
+   |     ^^^^
+   |
+   = help: remove `mut`
+warning: `probes/51_vis_write_boundary_ok/main.ft` compiled with 1 warning
+выход: 0
+=== check probes/51_vis_write_boundary_ok/ops.ft
+вывод:
+сообщения:
+error[E3007]: the program has no `main` function
+  = note: for more information, try `fortis --explain E3007`
+error: could not compile `probes/51_vis_write_boundary_ok/ops.ft` due to 1 previous error
+выход: 1
+=== run probes/51_vis_write_boundary_ok/ops.ft
+вывод:
+сообщения:
+error[E3007]: the program has no `main` function
+  = note: for more information, try `fortis --explain E3007`
+error: could not compile `probes/51_vis_write_boundary_ok/ops.ft` due to 1 previous error
+выход: 1
+=== check probes/51_vis_write_nested_fail/lib.ft
+вывод:
+сообщения:
+error[E3007]: the program has no `main` function
+  = note: for more information, try `fortis --explain E3007`
+error: could not compile `probes/51_vis_write_nested_fail/lib.ft` due to 1 previous error
+выход: 1
+=== run probes/51_vis_write_nested_fail/lib.ft
+вывод:
+сообщения:
+error[E3007]: the program has no `main` function
+  = note: for more information, try `fortis --explain E3007`
+error: could not compile `probes/51_vis_write_nested_fail/lib.ft` due to 1 previous error
+выход: 1
+=== check probes/51_vis_write_nested_fail/main.ft
+вывод:
+сообщения:
+error[E6002]: contract `pure`: body touches the outside world
+  --> probes/51_vis_write_nested_fail/main.ft:9:12
+   |
+ 9 |     return lib::maybe(x);
+   |            ^^^^^^^^^^^^^
+   |
+   = note: path: maybe → lib::maybe
+   = note: `write` comes from `lib::maybe`
+   = note: for more information, try `fortis --explain E6002`
+
+error[E6002]: contract `pure`: body touches the outside world
+  --> probes/51_vis_write_nested_fail/main.ft:13:12
+   |
+13 |     return lib::held(x);
+   |            ^^^^^^^^^^^^
+   |
+   = note: path: held → lib::held
+   = note: `write` comes from `lib::held`
+   = note: for more information, try `fortis --explain E6002`
+
+error[E6002]: contract `pure`: body touches the outside world
+  --> probes/51_vis_write_nested_fail/main.ft:17:12
+   |
+17 |     return lib::slot(x);
+   |            ^^^^^^^^^^^^
+   |
+   = note: path: slot → lib::slot
+   = note: `write` comes from `lib::slot`
+   = note: for more information, try `fortis --explain E6002`
+error: could not compile `probes/51_vis_write_nested_fail/main.ft` due to 3 previous errors
+выход: 1
+=== run probes/51_vis_write_nested_fail/main.ft
+вывод:
+сообщения:
+error[E6002]: contract `pure`: body touches the outside world
+  --> probes/51_vis_write_nested_fail/main.ft:9:12
+   |
+ 9 |     return lib::maybe(x);
+   |            ^^^^^^^^^^^^^
+   |
+   = note: path: maybe → lib::maybe
+   = note: `write` comes from `lib::maybe`
+   = note: for more information, try `fortis --explain E6002`
+
+error[E6002]: contract `pure`: body touches the outside world
+  --> probes/51_vis_write_nested_fail/main.ft:13:12
+   |
+13 |     return lib::held(x);
+   |            ^^^^^^^^^^^^
+   |
+   = note: path: held → lib::held
+   = note: `write` comes from `lib::held`
+   = note: for more information, try `fortis --explain E6002`
+
+error[E6002]: contract `pure`: body touches the outside world
+  --> probes/51_vis_write_nested_fail/main.ft:17:12
+   |
+17 |     return lib::slot(x);
+   |            ^^^^^^^^^^^^
+   |
+   = note: path: slot → lib::slot
+   = note: `write` comes from `lib::slot`
+   = note: for more information, try `fortis --explain E6002`
+error: could not compile `probes/51_vis_write_nested_fail/main.ft` due to 3 previous errors
+выход: 1
 === check probes/55_const_argument_type.ft
 вывод:
 сообщения:

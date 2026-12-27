@@ -1,0 +1,21 @@
+//@ expect: check-fail
+//@ stderr: contains "E6002"
+//@ stderr: contains "path: maybe → lib::maybe"
+//@ stderr: contains "path: held → lib::held"
+//@ stderr: contains "path: slot → lib::slot"
+use lib;
+
+maybe(x as ~(~MutSpan<int>)) as int (pure) {
+    return lib::maybe(x);
+}
+
+held(x as lib::Hold) as int (pure) {
+    return lib::held(x);
+}
+
+slot(x as lib::Slot) as int (pure) {
+    return lib::slot(x);
+}
+
+main() {
+}

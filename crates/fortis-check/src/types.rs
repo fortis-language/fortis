@@ -79,7 +79,7 @@ pub(crate) fn reaches(
     payloads: &HashMap<String, Vec<(String, Ty)>>,
     leaf: &dyn Fn(&Ty) -> bool,
 ) -> bool {
-    reaches_with_growth(ty, types, payloads, true, leaf)
+    reaches_with_growth(ty, types, payloads, true, &mut |t| leaf(t))
 }
 
 pub(crate) fn reaches_with_growth(
@@ -87,14 +87,14 @@ pub(crate) fn reaches_with_growth(
     types: &HashMap<String, TypeInfo>,
     payloads: &HashMap<String, Vec<(String, Ty)>>,
     assume_match_on_growth: bool,
-    leaf: &dyn Fn(&Ty) -> bool,
+    leaf: &mut dyn FnMut(&Ty) -> bool,
 ) -> bool {
     fn visit(
         ty: &Ty,
         types: &HashMap<String, TypeInfo>,
         payloads: &HashMap<String, Vec<(String, Ty)>>,
         assume_match_on_growth: bool,
-        leaf: &dyn Fn(&Ty) -> bool,
+        leaf: &mut dyn FnMut(&Ty) -> bool,
         seen: &mut Vec<Ty>,
     ) -> bool {
         if leaf(ty) {

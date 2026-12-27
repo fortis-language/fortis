@@ -269,6 +269,26 @@ theorem r1_foreign_unknown_fail_closed (sigs : List Signature) (cid : Nat)
   rw [listGetD_ge sigs cid Signature.unknown h]
   simp [Signature.unknown, applyCall, listGetD]
 
+theorem boundaryOrigins_external (os : OriginSet) :
+    (boundaryOrigins os).any Origin.isExternal = true := by
+  unfold boundaryOrigins
+  split
+  · assumption
+  · rfl
+
+/-- A declared mutable parameter is written across the boundary even when the
+argument is a local place and the substituted `(E)` cannot write; a call that
+passes the place by ownership is not. -/
+theorem r1_declared_mut_param_witness :
+    let subst : EffectSubst := fun i => if i = 0 then some 0 else none
+    let call : CallSite := { callee := some 0, recvOrigins := none, argOrigins := [[.owned 0]] }
+    let demand : ConditionalDemand := { param := 0, mayWrite := true }
+    pureAllows (applyForeignCall [{ writtenParams := [0], demands := [demand] }] subst
+      WriteSummary.empty call) (fun _ => false) = false ∧
+    pureAllows (applyForeignCall [{ demands := [demand] }] subst
+      WriteSummary.empty call) (fun _ => false) = true := by
+  decide
+
 private def fnLeaf : FnBody :=
   { direct := { writtenParams := [0], writesReceiver := false, unknownExternal := false },
     calls := [] }

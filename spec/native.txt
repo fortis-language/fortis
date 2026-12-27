@@ -1,5 +1,5 @@
-native: 508
-programs: 508
+native: 510
+programs: 510
 faults: 48
 trapped: 48
 examples/aliases.ft
@@ -357,11 +357,13 @@ probes/50_pool_reuse_aba.ft
 probes/50_pool_ring.ft
 probes/50_pool_stale.ft
 probes/50_ptr_field_and_index.ft
+probes/50_ptr_pair_disjoint_ok.ft
 probes/50_ptr_read_write_a1_a2.ft
 probes/50_ptr_reborrow_a3.ft
 probes/50_ptr_with_ref_a10.ft
 probes/51_vis_contextual_names/main.ft
 probes/51_vis_qualified_namespaces/main.ft
+probes/51_vis_write_boundary_ok/main.ft
 probes/55_const_generic_function.ft
 probes/55_generic_bounds_ok.ft
 probes/55_generic_effect_ok.ft

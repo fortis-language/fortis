@@ -1,0 +1,20 @@
+public struct Node {
+    public value as mut int;
+}
+
+// The boundary is this signature; the body is not consulted by a client.
+public edit<(E)>(
+    view as MutRef<Node>,
+    change as (MutRef<Node>) as int (E),
+) as int (E) {
+    return change(view);
+}
+
+// The node is owned here, and the reference never leaves the call.
+public try_edit<(E)>(
+    node as mut Node,
+    change as (MutRef<Node>) as int (E),
+) as int (E) {
+    view as MutRef<Node> = node.mut_ref();
+    return change(view);
+}

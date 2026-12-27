@@ -152,7 +152,8 @@ private def writeProofTheorems : List Name := [
   `pureAllows_iff, `hasWrite_bit20_not_bit0, `conditional_discharge_sound,
   `conditional_unresolved_fail_closed,
   `r1_foreign_call_independent_of_local_summaries,
-  `r1_foreign_unknown_fail_closed, `call_chain_and_mutual_recursion_write_witness,
+  `r1_foreign_unknown_fail_closed, `boundaryOrigins_external,
+  `r1_declared_mut_param_witness, `call_chain_and_mutual_recursion_write_witness,
   `encloses_refl, `encloses_parent, `encloses_trans, `encloses_antisymm,
   `globalConst_always_allowed, `enumSymbol_always_allowed,
   `temporary_always_allowed, `same_scope_allowed,
@@ -376,7 +377,7 @@ private def writeProofOperations : List Name := [
   `propagateOne, `propagateStep, `propagateFuel, `pureAllows,
   `writeBit, `ConditionalDemand, `EffectSubst, `hasWrite,
   `dischargeDemand, `Signature, `Signature.unknown, `summaryOfSignature,
-  `applyForeignCall, `applyCallWithBoundary,
+  `boundaryOrigins, `applyForeignCall, `applyCallWithBoundary,
   `ScopeWF, `parentOf, `enclosesFuel, `encloses,
   `invariantRefAllowed, `invariantValid
 ]

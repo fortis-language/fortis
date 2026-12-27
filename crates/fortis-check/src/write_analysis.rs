@@ -16,9 +16,14 @@
 //!   are treated as external (S7);
 //! - a `for` loop element over a reference aliases the source memory and
 //!   inherits its origin; an element of an owned list is owned;
-//! - call summaries are computed per strongly connected component in
-//!   topological order, with a local fixed point for mutual recursion;
-//!   summaries only grow, so iteration terminates;
+//! - a value holding a mutable view (`~T`, record field, enum payload, list
+//!   element) keeps its own storage and the origins of the views it holds;
+//! - a module boundary is opaque: a call into another file sees only the callee's
+//!   declared signature and the `(E)` declared at the call, never its body, and a
+//!   missing signature counts as an unknown external write;
+//! - within one module, call summaries are computed per strongly connected
+//!   component in topological order, with a local fixed point for mutual
+//!   recursion; summaries only grow, so iteration terminates;
 //! - diagnostic call chains select the shortest path to a body with its own
 //!   write, breaking ties lexicographically so explanations do not depend on
 //!   traversal order.
@@ -28,13 +33,15 @@ use std::collections::{BTreeMap, BTreeSet, HashMap, VecDeque};
 use fortis_diagnostics::Span;
 use fortis_graph::{BlockId, Graph, Instr, Layer, Op, Reg, StoreRole};
 use fortis_tree::{
-    BindingId, BindingKind, Expr, Function, InlineBlock, Program, Resolution, TypeKind, UnOp,
+    BindingId, BindingKind, Capability, Caps, Expr, Function, InlineBlock, Program, Resolution,
+    TypeKind, UnOp,
 };
 
 use crate::{
-    EffectParamId, EffectSubst, Signature, Ty, TypeInfo, cost,
+    ContractSpec, EffectParamId, EffectSubst, Signature, Ty, TypeInfo, capabilities, cost,
     mir::{MirBody, ProgramMir},
-    requires_control_flow,
+    reaches, requires_control_flow,
+    types::reaches_with_growth,
 };
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -67,6 +74,34 @@ impl Origin {
 }
 
 type Origins = BTreeSet<Origin>;
+
+/// Where a write through a value lands, and where the mutable views stored
+/// inside it point. Writing a field of a record leaves the views it holds alone.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+struct Reach {
+    at: Origins,
+    held: Origins,
+}
+
+impl Reach {
+    /// Every place the value leads to, itself included.
+    fn both(origins: Origins) -> Self {
+        Self { at: origins.clone(), held: origins }
+    }
+
+    fn held(held: Origins) -> Self {
+        Self { at: Origins::new(), held }
+    }
+
+    fn all(&self) -> Origins {
+        self.at.union(&self.held).copied().collect()
+    }
+
+    fn extend(&mut self, other: &Self) {
+        self.at.extend(&other.at);
+        self.held.extend(&other.held);
+    }
+}
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub(crate) enum Demand {
@@ -142,7 +177,7 @@ struct BodyResult {
     /// Dependency ordering for recomputation is built from this set rather than
     /// from the write trace.
     targets: BTreeSet<String>,
-    bindings: HashMap<BindingId, Origins>,
+    bindings: HashMap<BindingId, Reach>,
 }
 
 /// Result of write analysis across all bodies in the program.
@@ -151,28 +186,43 @@ pub struct WriteAnalysis {
     own_writes: HashMap<String, Span>,
     direct_demands: HashMap<String, BTreeSet<Demand>>,
     call_edges: HashMap<String, Vec<CallEdge>>,
-    body_bindings: HashMap<String, HashMap<BindingId, Origins>>,
-    /// True when the body owns its receiver (constructor `make`). For
-    /// `entity`/`struct` methods and `cell` handlers, writes to `state` are
-    /// externally observable.
-    receiver_owned: HashMap<String, bool>,
-    receiver_kinds: HashMap<String, ReceiverKind>,
-    interfaces: HashMap<String, (u32, Option<WriteSummary>)>,
+    body_bindings: HashMap<String, HashMap<BindingId, Reach>>,
+    specs: HashMap<String, BodySpec>,
+    interfaces: Interfaces,
+    payloads: Payloads,
     /// Effect parameter `(E)` substitutions on call edges, needed to discharge conditional writes.
     substs: HashMap<(u32, u32, u32), EffectSubst>,
     mir: ProgramMir,
 }
 
+/// Write summary of every body as its signature declares it, with the file of
+/// the module that owns the body.
+type Interfaces = HashMap<String, (u32, WriteSummary)>;
+
+type Payloads = HashMap<String, Vec<(String, Ty)>>;
+
+#[derive(Default)]
 struct BodySpec {
     key: String,
+    /// Module that owns the body and its conditions. A field default built here
+    /// is walked as code of the module that declares the type.
     file: u32,
     param_bindings: Vec<(Option<BindingId>, Ty)>,
+    bounds: HashMap<String, Caps>,
+    /// True when the body owns its receiver (constructor `make`). For
+    /// `entity`/`struct` methods and `cell` handlers, writes to `state` are
+    /// externally observable.
     receiver_owned: bool,
     receiver_kind: Option<ReceiverKind>,
-    public: bool,
     writes_receiver: bool,
     atomic: bool,
+    /// The declared contract forbids writes, so calling a callback cannot write.
+    forbids_write: bool,
 }
+
+/// Argument or receiver of a call: its origins and whether its type can carry
+/// a mutable view after substitution.
+type Passed = (Origins, bool);
 
 struct Context<'a> {
     mir: &'a ProgramMir,
@@ -180,7 +230,8 @@ struct Context<'a> {
     resolution: &'a Resolution,
     functions: &'a HashMap<&'a str, Signature>,
     types: &'a HashMap<String, TypeInfo>,
-    interfaces: &'a HashMap<String, (u32, Option<WriteSummary>)>,
+    payloads: &'a Payloads,
+    interfaces: &'a Interfaces,
     substs: &'a HashMap<(u32, u32, u32), EffectSubst>,
 }
 
@@ -192,69 +243,29 @@ impl WriteAnalysis {
         resolution: &Resolution,
         mir: ProgramMir,
         functions: &HashMap<&str, Signature>,
+        enums: &HashMap<String, Vec<String>>,
         types: &HashMap<String, TypeInfo>,
+        payloads: &Payloads,
         substs: &HashMap<(u32, u32, u32), EffectSubst>,
     ) -> Self {
-        let mut bodies = collect_bodies(program, resolution, functions, types);
+        let mut bodies = collect_bodies(program, resolution, functions, enums, types);
         bodies.sort_by(|a, b| a.key.cmp(&b.key));
         let body_index: HashMap<&str, usize> = bodies
             .iter()
             .enumerate()
             .map(|(i, b)| (b.key.as_str(), i))
             .collect();
-        let mut interfaces: HashMap<String, (u32, Option<WriteSummary>)> = bodies
+        let interfaces: Interfaces = bodies
             .iter()
-            .map(|spec| {
-                let summary = spec.public.then(|| seed(spec));
-                (spec.key.clone(), (spec.file, summary))
-            })
+            .map(|spec| (spec.key.clone(), (spec.file, summary_of_signature(spec, types, payloads))))
             .collect();
-        for _ in 0..=bodies.len() + 1 {
-            let ctx = Context {
-                mir: &mir,
-                cost,
-                resolution,
-                functions,
-                types,
-                interfaces: &interfaces,
-                substs,
-            };
-            let summaries = fixpoint(&ctx, &bodies, &body_index);
-            let next: HashMap<String, (u32, Option<WriteSummary>)> = bodies
-                .iter()
-                .map(|spec| {
-                    let summary = spec.public.then(|| {
-                        let mut summary = seed(spec);
-                        let body = eval_body(&ctx, spec, &summaries).summary;
-                        summary
-                            .written_params
-                            .extend(body.written_params.iter().copied());
-                        summary.writes_receiver |= body.writes_receiver;
-                        summary.unknown_external_write |= body.unknown_external_write;
-                        for (demand, vars) in body.conditional {
-                            if let Demand::Param(i) = demand
-                                && !body.written_params.contains(&i)
-                            {
-                                summary.written_params.remove(&i);
-                            }
-                            summary.add_conditional(demand, &vars);
-                        }
-                        summary
-                    });
-                    (spec.key.clone(), (spec.file, summary))
-                })
-                .collect();
-            if next == interfaces {
-                break;
-            }
-            interfaces = next;
-        }
         let ctx = Context {
             mir: &mir,
             cost,
             resolution,
             functions,
             types,
+            payloads,
             interfaces: &interfaces,
             substs,
         };
@@ -264,8 +275,6 @@ impl WriteAnalysis {
         let mut direct_demands = HashMap::new();
         let mut call_edges = HashMap::new();
         let mut body_bindings = HashMap::new();
-        let mut receiver_owned = HashMap::new();
-        let mut receiver_kinds = HashMap::new();
         for spec in &bodies {
             let res = eval_body(&ctx, spec, &summaries);
             if let Some(at) = res.own_external_write {
@@ -274,10 +283,6 @@ impl WriteAnalysis {
             direct_demands.insert(spec.key.clone(), res.direct_demands);
             call_edges.insert(spec.key.clone(), res.call_edges);
             body_bindings.insert(spec.key.clone(), res.bindings);
-            receiver_owned.insert(spec.key.clone(), spec.receiver_owned);
-            if let Some(kind) = spec.receiver_kind {
-                receiver_kinds.insert(spec.key.clone(), kind);
-            }
         }
 
         Self {
@@ -286,9 +291,9 @@ impl WriteAnalysis {
             direct_demands,
             call_edges,
             body_bindings,
-            receiver_owned,
-            receiver_kinds,
+            specs: bodies.into_iter().map(|spec| (spec.key.clone(), spec)).collect(),
             interfaces,
+            payloads: payloads.clone(),
             substs: substs.clone(),
             mir,
         }
@@ -353,7 +358,7 @@ impl WriteAnalysis {
         let mut initial = HashMap::new();
         for (i, p) in f.params.iter().enumerate() {
             if let Some(id) = resolution.declared_at(p.name_span, &p.name) {
-                initial.insert(id, BTreeSet::from([Origin::BorrowedParam(i)]));
+                initial.insert(id, Reach::both(BTreeSet::from([Origin::BorrowedParam(i)])));
             }
         }
         let ctx = Context {
@@ -362,24 +367,20 @@ impl WriteAnalysis {
             resolution,
             functions,
             types,
+            payloads: &self.payloads,
             interfaces: &self.interfaces,
             substs: &self.substs,
         };
-        let receiver_owned = self
-            .receiver_owned
-            .get(f.name.as_str())
-            .copied()
-            .unwrap_or(false);
-        let receiver_kind = self.receiver_kinds.get(f.name.as_str()).copied();
+        let unlisted = BodySpec { file: f.body.span.file, ..Default::default() };
+        let spec = self.specs.get(f.name.as_str()).unwrap_or(&unlisted);
         let mut walker = MirWalker::new(
             &ctx,
             &self.summaries,
             initial,
             None,
-            receiver_owned,
-            receiver_kind,
+            spec,
         );
-        walker.run_mir_fixpoint(mir, None);
+        walker.run_mir_fixpoint(mir, None, spec.file);
         walker.first_external_effect()
     }
 
@@ -405,15 +406,12 @@ impl WriteAnalysis {
             resolution,
             functions,
             types,
+            payloads: &self.payloads,
             interfaces: &self.interfaces,
             substs: &self.substs,
         };
-        let receiver_owned = self
-            .receiver_owned
-            .get(enclosing_key)
-            .copied()
-            .unwrap_or(false);
-        let receiver_kind = self.receiver_kinds.get(enclosing_key).copied();
+        let unlisted = BodySpec { file: block.body.span.file, ..Default::default() };
+        let spec = self.specs.get(enclosing_key).unwrap_or(&unlisted);
         let mut local_ids = BTreeSet::new();
         for (name, span) in &block.params {
             if let Some(id) = resolution.declared_at(*span, name) {
@@ -425,18 +423,20 @@ impl WriteAnalysis {
             &self.summaries,
             initial,
             Some(local_ids),
-            receiver_owned,
-            receiver_kind,
+            spec,
         );
         for (name, span) in &block.params {
             if let Some(id) = resolution.declared_at(*span, name) {
                 walker
                     .bindings
                     .entry(id)
-                    .or_insert_with(|| BTreeSet::from([Origin::Owned(id)]));
+                    .or_insert_with(|| Reach {
+                        at: BTreeSet::from([Origin::Owned(id)]),
+                        ..Default::default()
+                    });
             }
         }
-        walker.run_mir_fixpoint(mir, None);
+        walker.run_mir_fixpoint(mir, None, spec.file);
         walker.first_external_effect()
     }
 
@@ -498,41 +498,95 @@ fn eval_body(
     let mut initial = HashMap::new();
     for (i, (id, ty)) in spec.param_bindings.iter().enumerate() {
         let Some(id) = id else { continue };
-        let origin = if is_borrowed_mut_ty_or_opt(ty) {
-            Origin::BorrowedParam(i)
-        } else {
-            Origin::Owned(*id)
+        let own = Origin::BorrowedParam(i);
+        let reach = Reach {
+            at: BTreeSet::from([if ty.is_borrowed_mut_or_opt() { own } else { Origin::Owned(*id) }]),
+            held: may_mutate(ty, ctx.types, ctx.payloads, &spec.bounds)
+                .then_some(own)
+                .into_iter()
+                .collect(),
         };
-        initial.insert(*id, BTreeSet::from([origin]));
+        initial.insert(*id, reach);
     }
-    let mut walker = MirWalker::new(
-        ctx,
-        summaries,
-        initial,
-        None,
-        spec.receiver_owned,
-        spec.receiver_kind,
-    );
+    let mut walker = MirWalker::new(ctx, summaries, initial, None, spec);
     if let Some(mir) = ctx.mir.bodies.get(&spec.key) {
-        walker.run_mir_fixpoint(mir, None);
+        walker.run_mir_fixpoint(mir, None, spec.file);
     }
     walker.finish()
 }
 
-/// Initial summary derived from a body's signature before inspecting its body.
-fn seed(spec: &BodySpec) -> WriteSummary {
-    WriteSummary {
+/// Whether a value of `ty` can reach a mutable view: directly, behind `~`, in a
+/// collection, in a record field, or in an enum payload.
+///
+/// A type parameter counts unless one of its bounds excludes views, and so does a
+/// declaration the checker cannot see.
+fn may_mutate(
+    ty: &Ty,
+    types: &HashMap<String, TypeInfo>,
+    payloads: &Payloads,
+    bounds: &HashMap<String, Caps>,
+) -> bool {
+    reaches(ty, types, payloads, &|t| match t {
+        Ty::MutRef(_) | Ty::MutSpan(_) | Ty::MutPtr(_) => true,
+        Ty::Var(name) => !bounds.get(name).is_some_and(|caps| {
+            [Capability::Ordered, Capability::Copyable, Capability::Printable]
+                .into_iter()
+                .any(|cap| caps.has(cap))
+        }),
+        Ty::Data(name, _) => !types.contains_key(name),
+        _ => false,
+    })
+}
+
+/// Effect parameters under which calling a callback writes: `None` when its type
+/// rules writes out, an empty set when it may always write.
+fn callback_write(sig: Option<&fortis_graph::FnType>) -> Option<BTreeSet<EffectParamId>> {
+    let Some(sig) = sig else {
+        return Some(BTreeSet::new());
+    };
+    let writes = match sig.trace() {
+        Some(trace) if trace.settled => {
+            !trace.vars.is_empty() || trace.mask.contains(crate::contracts::write_bit())
+        }
+        _ => !sig.forbids(crate::WRITE),
+    };
+    writes.then(|| sig.trace_vars().collect())
+}
+
+/// The whole interface of a body across a module boundary, read from its
+/// signature alone.
+fn summary_of_signature(
+    spec: &BodySpec,
+    types: &HashMap<String, TypeInfo>,
+    payloads: &Payloads,
+) -> WriteSummary {
+    let mut summary = WriteSummary {
         written_params: spec
             .param_bindings
             .iter()
             .enumerate()
-            .filter(|(_, (_, ty))| is_borrowed_mut_ty_or_opt(ty))
+            .filter(|(_, (_, ty))| may_mutate(ty, types, payloads, &spec.bounds))
             .map(|(i, _)| i)
             .collect(),
         writes_receiver: spec.writes_receiver,
         unknown_external_write: spec.atomic,
         conditional: Default::default(),
+    };
+    if !spec.forbids_write {
+        let mut callbacks = Vec::new();
+        for (_, ty) in &spec.param_bindings {
+            reaches_with_growth(ty, types, payloads, false, &mut |t| {
+                if let Ty::Fn(sig) = t {
+                    callbacks.extend(callback_write(Some(sig)));
+                }
+                false
+            });
+        }
+        for vars in callbacks {
+            summary.add_conditional(Demand::Unknown, &vars);
+        }
     }
+    summary
 }
 
 /// Computes summaries for all bodies to a fixed point per strongly connected component.
@@ -587,9 +641,11 @@ fn fixpoint(
 struct MirWalker<'a> {
     ctx: &'a Context<'a>,
     summaries: &'a HashMap<String, WriteSummary>,
-    receiver_owned: bool,
-    receiver_kind: Option<ReceiverKind>,
-    bindings: HashMap<BindingId, Origins>,
+    spec: &'a BodySpec,
+    /// Module of the code being walked: `spec.file`, or the type's own module
+    /// inside a field default.
+    file: u32,
+    bindings: HashMap<BindingId, Reach>,
     local_ids: Option<BTreeSet<BindingId>>,
     own_external_write: Option<Span>,
     direct_demands: BTreeSet<Demand>,
@@ -605,16 +661,15 @@ impl<'a> MirWalker<'a> {
     fn new(
         ctx: &'a Context<'a>,
         summaries: &'a HashMap<String, WriteSummary>,
-        bindings: HashMap<BindingId, Origins>,
+        bindings: HashMap<BindingId, Reach>,
         local_ids: Option<BTreeSet<BindingId>>,
-        receiver_owned: bool,
-        receiver_kind: Option<ReceiverKind>,
+        spec: &'a BodySpec,
     ) -> Self {
         Self {
             ctx,
             summaries,
-            receiver_owned,
-            receiver_kind,
+            spec,
+            file: spec.file,
             bindings,
             local_ids,
             own_external_write: None,
@@ -627,7 +682,11 @@ impl<'a> MirWalker<'a> {
         }
     }
 
-    fn run_mir_fixpoint(&mut self, body: &MirBody, override_at: Option<Span>) {
+    /// Walks `body` until bindings and registers settle, adding its effects to
+    /// those already found. Calls are resolved from `owner_file`, the module the
+    /// body is written in.
+    fn run_mir_fixpoint(&mut self, body: &MirBody, override_at: Option<Span>, owner_file: u32) {
+        let caller_file = std::mem::replace(&mut self.file, owner_file);
         let reachable = reachable_blocks(&body.graph);
         let carried_pairs: BTreeSet<(BindingId, Reg)> = body
             .graph
@@ -636,79 +695,38 @@ impl<'a> MirWalker<'a> {
             .filter(|s| s.layer == Layer::Carried)
             .map(|s| (s.binding, s.value))
             .collect();
-        let mut reg_origins: BTreeMap<Reg, Origins> = BTreeMap::new();
+        let mut reg_reach: BTreeMap<Reg, Reach> = BTreeMap::new();
         let mut empty_carry_regs: BTreeSet<Reg> = BTreeSet::new();
         let mut reg_load_binding: BTreeMap<Reg, BindingId> = BTreeMap::new();
+        let own_external_write = self.own_external_write;
+        let direct_demands = self.direct_demands.clone();
+        let call_edges = self.call_edges.len();
+        let call_targets = self.call_targets.clone();
+        let written_summary = self.written_summary.clone();
+        let first_ext_call = self.first_ext_call.clone();
         loop {
             let before_bindings = self.bindings.clone();
-            let before_regs = reg_origins.clone();
-            self.own_external_write = None;
-            self.direct_demands.clear();
-            self.call_edges.clear();
-            self.call_targets.clear();
-            self.written_summary = WriteSummary::default();
-            self.first_ext_call = None;
-
+            let before_regs = reg_reach.clone();
             self.walk_mir_pass(
                 body,
                 &reachable,
                 &carried_pairs,
                 override_at,
-                &mut reg_origins,
+                &mut reg_reach,
                 &mut empty_carry_regs,
                 &mut reg_load_binding,
             );
-            if self.bindings == before_bindings && reg_origins == before_regs {
+            if self.bindings == before_bindings && reg_reach == before_regs {
                 break;
             }
+            self.own_external_write = own_external_write;
+            self.direct_demands.clone_from(&direct_demands);
+            self.call_edges.truncate(call_edges);
+            self.call_targets.clone_from(&call_targets);
+            self.written_summary.clone_from(&written_summary);
+            self.first_ext_call.clone_from(&first_ext_call);
         }
-    }
-
-    /// Evaluates a field default MIR body into the current walker's effects/calls.
-    fn walk_default_mir(&mut self, default_mir: &MirBody, site: Span) {
-        let reachable = reachable_blocks(&default_mir.graph);
-        let carried_pairs: BTreeSet<(BindingId, Reg)> = default_mir
-            .graph
-            .stepped
-            .iter()
-            .filter(|s| s.layer == Layer::Carried)
-            .map(|s| (s.binding, s.value))
-            .collect();
-        let mut reg_origins: BTreeMap<Reg, Origins> = BTreeMap::new();
-        let mut empty_carry_regs: BTreeSet<Reg> = BTreeSet::new();
-        let mut reg_load_binding: BTreeMap<Reg, BindingId> = BTreeMap::new();
-        let prev_bindings = self.bindings.clone();
-        loop {
-            let before_bindings = self.bindings.clone();
-            let before_regs = reg_origins.clone();
-            let saved_own = self.own_external_write;
-            let saved_demands = self.direct_demands.clone();
-            let saved_edges = self.call_edges.len();
-            let saved_targets = self.call_targets.clone();
-            let saved_summary = self.written_summary.clone();
-            let saved_ext_call = self.first_ext_call.clone();
-
-            self.walk_mir_pass(
-                default_mir,
-                &reachable,
-                &carried_pairs,
-                Some(site),
-                &mut reg_origins,
-                &mut empty_carry_regs,
-                &mut reg_load_binding,
-            );
-            if self.bindings == before_bindings && reg_origins == before_regs {
-                break;
-            }
-            self.own_external_write = saved_own;
-            self.direct_demands = saved_demands;
-            self.call_edges.truncate(saved_edges);
-            self.call_targets = saved_targets;
-            self.written_summary = saved_summary;
-            self.first_ext_call = saved_ext_call;
-        }
-        // Keep only caller bindings (avoid leaking default-local temporaries).
-        self.bindings = prev_bindings;
+        self.file = caller_file;
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -718,7 +736,7 @@ impl<'a> MirWalker<'a> {
         reachable: &[bool],
         carried_pairs: &BTreeSet<(BindingId, Reg)>,
         override_at: Option<Span>,
-        reg_origins: &mut BTreeMap<Reg, Origins>,
+        reg_reach: &mut BTreeMap<Reg, Reach>,
         empty_carry_regs: &mut BTreeSet<Reg>,
         reg_load_binding: &mut BTreeMap<Reg, BindingId>,
     ) {
@@ -739,161 +757,167 @@ impl<'a> MirWalker<'a> {
                     Instr::Set { dest, op, span } => {
                         let call_at = override_at.unwrap_or(*span);
                         let dest_ty = reg_ty(*dest);
+                        let is_view = dest_ty.is_some_and(Ty::is_borrowed_mut_or_opt);
+                        let holds = dest_ty.is_some_and(|ty| self.holds(Some(ty)));
+                        let reach = |r: &Reg| reg_reach.get(r).cloned().unwrap_or_default();
+                        // Origins a value carries along when it is copied or moved.
+                        let carried = |regs: &[Reg]| -> Origins {
+                            let mut out = Origins::new();
+                            for r in regs {
+                                match reg_ty(*r) {
+                                    Some(Ty::Arena) => out.extend(reach(r).at),
+                                    Some(ty) if ty.is_borrowed_mut_or_opt() => {
+                                        out.extend(reach(r).all());
+                                    }
+                                    ty if self.holds(ty) => out.extend(reach(r).held),
+                                    _ => {}
+                                }
+                            }
+                            out
+                        };
+                        let passed = |r: &Reg| (carried(&[*r]), self.holds(reg_ty(*r)));
+                        // A view read out of a place points where the place's views do.
+                        let part = |base: &Reg| {
+                            let found = reach(base);
+                            if is_view {
+                                Reach::both(found.held)
+                            } else if holds {
+                                found
+                            } else {
+                                Reach { held: Origins::new(), ..found }
+                            }
+                        };
+                        // A call answers with what its arguments held; a bare view
+                        // it returns has no known owner.
+                        let answer = |regs: &[Reg]| {
+                            if is_view {
+                                Reach::both(BTreeSet::from([Origin::UnknownExternal]))
+                            } else if holds {
+                                Reach::held(carried(regs))
+                            } else {
+                                Reach::default()
+                            }
+                        };
                         let out = match op {
                             Op::Load { binding, .. } => {
                                 reg_load_binding.insert(*dest, *binding);
-                                self.origins_of_binding(*binding)
+                                self.reach_of_binding(*binding)
                             }
                             Op::EmptyMaybe { .. } => {
                                 empty_carry_regs.insert(*dest);
-                                BTreeSet::new()
+                                Reach::default()
                             }
-                            Op::Field { base, .. } | Op::Index { base, .. } => {
-                                reg_origins.get(base).cloned().unwrap_or_default()
-                            }
-                            Op::Unary {
-                                op: UnOp::AddrMut | UnOp::Deref,
-                                value,
-                            } => reg_origins.get(value).cloned().unwrap_or_default(),
-                            Op::Inside(value) | Op::WrapMaybe { value } => {
-                                if dest_ty.is_some_and(is_borrowed_mut_ty_or_opt) {
-                                    reg_origins.get(value).cloned().unwrap_or_default()
-                                } else {
-                                    BTreeSet::new()
-                                }
-                            }
+                            Op::Field { base, .. }
+                            | Op::Index { base, .. }
+                            | Op::Unary { op: UnOp::Deref, value: base } => part(base),
+                            Op::Unary { op: UnOp::AddrMut, value } => reach(value),
+                            Op::Inside(value) | Op::WrapMaybe { value } if is_view => reach(value),
                             Op::Replace { base, path, value } => {
-                                let base_origins =
-                                    reg_origins.get(base).cloned().unwrap_or_default();
-                                self.record_direct_write(&base_origins, call_at);
-                                if path.is_empty()
-                                    && reg_ty(*value).is_some_and(is_borrowed_mut_ty_or_opt)
+                                let target = reach(base);
+                                let stored = carried(&[*value]);
+                                let rebound = (path.is_empty()
+                                    && reg_ty(*value).is_some_and(Ty::is_borrowed_mut_or_opt))
+                                .then(|| reach(value));
+                                self.record_place_write(&target.at, reg_ty(*base), call_at);
+                                self.absorb(&target.at, &stored);
+                                if let Some(value) = rebound
                                     && let Some(&bid) = reg_load_binding.get(base)
                                 {
-                                    let val_origins =
-                                        reg_origins.get(value).cloned().unwrap_or_default();
-                                    self.join_binding(bid, &val_origins);
+                                    self.join_binding(bid, &value);
                                 }
-                                base_origins
+                                target
                             }
-                            Op::WriteThrough { ptr, .. } => {
-                                let ptr_origins =
-                                    reg_origins.get(ptr).cloned().unwrap_or_default();
-                                self.record_direct_write(&ptr_origins, call_at);
-                                BTreeSet::new()
+                            Op::WriteThrough { ptr, value, .. } => {
+                                let target = reach(ptr).at;
+                                let stored = carried(&[*value]);
+                                self.record_place_write(&target, reg_ty(*ptr), call_at);
+                                self.absorb(&target, &stored);
+                                Reach::default()
                             }
                             Op::Next { source, .. } => {
                                 let aliases = reg_ty(*source).is_some_and(|ty| {
                                     matches!(ty, Ty::Ref(_) | Ty::MutRef(_))
                                         && matches!(ty.behind(), Ty::List(_) | Ty::Map(_, _))
                                 });
-                                if aliases {
-                                    reg_origins.get(source).cloned().unwrap_or_default()
+                                if aliases || holds {
+                                    part(source)
                                 } else {
-                                    BTreeSet::new()
+                                    Reach::default()
                                 }
                             }
                             Op::MethodCall { base, name, args } => {
-                                let base_origins =
-                                    reg_origins.get(base).cloned().unwrap_or_default();
-                                let arg_origins: Vec<Origins> = args
-                                    .iter()
-                                    .map(|a| reg_origins.get(a).cloned().unwrap_or_default())
-                                    .collect();
+                                let owner = reg_ty(*base);
+                                let target = reach(base);
+                                let receiver: Passed = (target.all(), self.holds(owner));
+                                let given: Vec<Passed> = args.iter().map(passed).collect();
+                                let stored = carried(args);
+                                let places = mutable_places(args, &reg_ty, reg_reach);
                                 let plain = name.strip_suffix('~').unwrap_or(name);
                                 if plain == "mut_ref" && args.is_empty() {
-                                    base_origins
+                                    target
+                                } else if matches!(owner, Some(Ty::Arena)) && plain == "alloc_zeroed" {
+                                    Reach::both(target.at)
                                 } else {
-                                    let owner = reg_ty(*base);
-                                    if matches!(owner, Some(Ty::Arena)) && plain == "alloc_zeroed" {
-                                        base_origins
+                                    let kind = owner.map(Ty::behind);
+                                    let mut found = carried(&[*base]);
+                                    found.extend(&stored);
+                                    let writes = matches!(
+                                        (kind, plain),
+                                        (Some(Ty::List(_)), "push" | "pop" | "cut")
+                                            | (Some(Ty::Map(_, _)), "put" | "swap" | "back")
+                                            | (Some(Ty::MutSpan(_)), "set")
+                                    );
+                                    if writes {
+                                        self.record_place_write(&target.at, owner, call_at);
+                                    }
+                                    let method = |data: &str, name: &str| {
+                                        self.ctx
+                                            .types
+                                            .get(data)
+                                            .is_none_or(|t| t.methods.contains_key(name))
+                                            .then(|| format!("{data}.{name}"))
+                                    };
+                                    let callee = match kind {
+                                        Some(Ty::Optional(inner)) if plain == "copy" => {
+                                            match inner.as_ref() {
+                                                Ty::Data(data, _) => method(data, "copy"),
+                                                _ => None,
+                                            }
+                                        }
+                                        Some(
+                                            Ty::Data(data, _) | Ty::Cell(data) | Ty::Addr(data),
+                                        ) => method(data, plain),
+                                        _ => None,
+                                    };
+                                    if let Some(callee) = callee {
+                                        self.apply_callee(
+                                            &callee,
+                                            Some(&receiver),
+                                            &given,
+                                            call_at,
+                                            *span,
+                                        );
+                                    }
+                                    self.absorb(&target.at, &stored);
+                                    self.absorb(&places, &found);
+                                    if name == "leave~" && receiver.0.is_empty() {
+                                        empty_carry_regs.insert(*dest);
+                                    }
+                                    if is_view {
+                                        found.extend(&target.at);
+                                        Reach::both(found)
+                                    } else if holds {
+                                        Reach::held(found)
                                     } else {
-                                        if let Some(owner) = owner {
-                                            match owner.behind() {
-                                                Ty::List(_)
-                                                    if matches!(plain, "push" | "pop" | "cut") =>
-                                                {
-                                                    self.record_direct_write(
-                                                        &base_origins,
-                                                        call_at,
-                                                    );
-                                                }
-                                                Ty::Map(_, _)
-                                                    if matches!(
-                                                        plain,
-                                                        "put" | "swap" | "back"
-                                                    ) =>
-                                                {
-                                                    self.record_direct_write(
-                                                        &base_origins,
-                                                        call_at,
-                                                    );
-                                                }
-                                                Ty::MutSpan(_) if plain == "set" => {
-                                                    self.record_direct_write(
-                                                        &base_origins,
-                                                        call_at,
-                                                    );
-                                                }
-                                                Ty::Optional(inner) if plain == "copy" => {
-                                                    if let Ty::Data(type_name, _) = inner.as_ref()
-                                                        && self
-                                                            .ctx
-                                                            .types
-                                                            .get(type_name)
-                                                            .is_some_and(|t| {
-                                                                t.methods.contains_key("copy")
-                                                            })
-                                                    {
-                                                        let key = format!("{type_name}.copy");
-                                                        self.apply_callee(
-                                                            &key,
-                                                            Some(&base_origins),
-                                                            &[],
-                                                            call_at,
-                                                            *span,
-                                                        );
-                                                    }
-                                                }
-                                                Ty::Data(type_name, _)
-                                                | Ty::Cell(type_name)
-                                                | Ty::Addr(type_name) => {
-                                                    let key = format!("{type_name}.{plain}");
-                                                    self.apply_callee(
-                                                        &key,
-                                                        Some(&base_origins),
-                                                        &arg_origins,
-                                                        call_at,
-                                                        *span,
-                                                    );
-                                                }
-                                                _ => {}
-                                            }
-                                        }
-                                        if name == "leave~" && base_origins.is_empty() {
-                                            empty_carry_regs.insert(*dest);
-                                        }
-                                        if plain == "or"
-                                            && dest_ty.is_some_and(is_borrowed_mut_ty_or_opt)
-                                        {
-                                            let mut out = base_origins;
-                                            if let Some(first) = arg_origins.first() {
-                                                out.extend(first.iter().copied());
-                                            }
-                                            out
-                                        } else if dest_ty.is_some_and(is_borrowed_mut_ty_or_opt) {
-                                            base_origins
-                                        } else {
-                                            BTreeSet::new()
-                                        }
+                                        Reach::default()
                                     }
                                 }
                             }
                             Op::CallValue { callee, args } => {
-                                let arg_origins: Vec<Origins> = args
-                                    .iter()
-                                    .map(|a| reg_origins.get(a).cloned().unwrap_or_default())
-                                    .collect();
+                                let given: Vec<Passed> = args.iter().map(passed).collect();
+                                let stored = carried(args);
+                                let places = mutable_places(args, &reg_ty, reg_reach);
+                                let out = answer(args);
                                 let sig = body
                                     .meta
                                     .call_values
@@ -912,73 +936,49 @@ impl<'a> MirWalker<'a> {
                                         Some(Ty::Fn(sig)) => Some(sig.clone()),
                                         _ => None,
                                     });
-                                self.walk_callback_mir(sig.as_ref(), &arg_origins, call_at);
-                                BTreeSet::new()
+                                self.walk_callback_mir(sig.as_ref(), &given, call_at);
+                                self.absorb(&places, &stored);
+                                out
                             }
-                            Op::Call { callee, args } => {
-                                let arg_origins: Vec<Origins> = args
-                                    .iter()
-                                    .map(|a| reg_origins.get(a).cloned().unwrap_or_default())
-                                    .collect();
-                                if let Some(target) = self.ctx.mir.lifted_keys.get(callee) {
-                                    self.apply_callee(target, None, &arg_origins, call_at, *span);
-                                } else if self.ctx.functions.contains_key(callee.as_str()) {
-                                    self.apply_callee(callee, None, &arg_origins, call_at, *span);
-                                } else if self
-                                    .ctx
-                                    .types
-                                    .get(callee)
-                                    .is_some_and(|t| t.make.is_some())
-                                {
-                                    let target = format!("{callee}.make");
-                                    self.apply_callee(&target, None, &arg_origins, call_at, *span);
+                            Op::Call { callee: name, args } | Op::Create { name, args } => {
+                                let given: Vec<Passed> = args.iter().map(passed).collect();
+                                let stored = carried(args);
+                                let places = mutable_places(args, &reg_ty, reg_reach);
+                                let out = answer(args);
+                                let made = || {
+                                    let info = self.ctx.types.get(name)?;
+                                    info.make.is_some().then(|| format!("{name}.make"))
+                                };
+                                let target = match op {
+                                    Op::Create { .. } => made(),
+                                    _ => match self.ctx.mir.lifted_keys.get(name) {
+                                        Some(target) => Some(target.clone()),
+                                        None if self.ctx.functions.contains_key(name.as_str()) => {
+                                            Some(name.clone())
+                                        }
+                                        None => made(),
+                                    },
+                                };
+                                if let Some(target) = target {
+                                    self.apply_callee(&target, None, &given, call_at, *span);
                                 }
-                                self.walk_defaults(callee, &[], true, call_at);
-                                BTreeSet::new()
-                            }
-                            Op::Create { name, args } => {
-                                let arg_origins: Vec<Origins> = args
-                                    .iter()
-                                    .map(|a| reg_origins.get(a).cloned().unwrap_or_default())
-                                    .collect();
-                                if self
-                                    .ctx
-                                    .types
-                                    .get(name)
-                                    .is_some_and(|t| t.make.is_some())
-                                {
-                                    let target = format!("{name}.make");
-                                    self.apply_callee(&target, None, &arg_origins, call_at, *span);
-                                }
+                                self.absorb(&places, &stored);
                                 self.walk_defaults(name, &[], true, call_at);
-                                BTreeSet::new()
+                                out
                             }
                             Op::Record { name, fields } => {
+                                let out = Reach::held(carried(&op.operands()));
                                 let written: Vec<&str> =
                                     fields.iter().map(|(n, _)| n.as_str()).collect();
                                 self.walk_defaults(name, &written, false, call_at);
-                                BTreeSet::new()
+                                out
                             }
-                            Op::Const(_)
-                            | Op::BeforeRun { .. }
-                            | Op::Unary { .. }
-                            | Op::Binary { .. }
-                            | Op::FnValue { .. }
-                            | Op::List(_)
-                            | Op::Variant { .. }
-                            | Op::Is { .. }
-                            | Op::Message { .. }
-                            | Op::Drain { .. }
-                            | Op::Within { .. }
-                            | Op::Range { .. }
-                            | Op::More { .. }
-                            | Op::Arena { .. }
-                            | Op::Join(_)
-                            | Op::Present(_)
-                            | Op::Assert(_) => BTreeSet::new(),
+                            _ if is_view => Reach::both(carried(&op.operands())),
+                            _ if holds => Reach::held(carried(&op.operands())),
+                            _ => Reach::default(),
                         };
-                        if !out.is_empty() {
-                            reg_origins.entry(*dest).or_default().extend(out);
+                        if out != Reach::default() {
+                            reg_reach.entry(*dest).or_default().extend(&out);
                         }
                     }
                     Instr::Store {
@@ -988,42 +988,40 @@ impl<'a> MirWalker<'a> {
                         ..
                     } => {
                         let call_at = override_at.unwrap_or(*span);
-                        let val_origins = reg_origins.get(value).cloned().unwrap_or_default();
+                        let found = reg_reach.get(value).cloned().unwrap_or_default();
+                        let ty = graph.binding_types.get(binding).or(reg_ty(*value));
+                        let is_view = ty.is_some_and(Ty::is_borrowed_mut_or_opt);
+                        let stored = match reg_ty(*value) {
+                            Some(ty) if ty.is_borrowed_mut_or_opt() => found.all(),
+                            ty if self.holds(ty) => found.held.clone(),
+                            _ => Origins::new(),
+                        };
                         match body.meta.stores.get(&(b_u32, i_idx)).copied() {
                             Some(StoreRole::Assign) => {
-                                let target_origins = self.origins_of_binding(*binding);
-                                self.record_direct_write(&target_origins, call_at);
-                                if reg_ty(*value).is_some_and(is_borrowed_mut_ty_or_opt) {
-                                    self.join_binding(*binding, &val_origins);
+                                let known = self.reach_of_binding(*binding);
+                                self.record_place_write(&known.at, ty, call_at);
+                                if is_view {
+                                    self.join_binding(*binding, &found);
+                                } else if !stored.is_empty() {
+                                    self.join_binding(*binding, &Reach::held(stored));
                                 }
                             }
-                            Some(StoreRole::Bind { inherits }) => {
+                            Some(role) => {
                                 self.mark_local(*binding);
+                                let inherits =
+                                    is_view || matches!(role, StoreRole::Bind { inherits: true });
                                 let skip_unknown = inherits
-                                    && val_origins.is_empty()
+                                    && found.at.is_empty()
                                     && carried_pairs.contains(&(*binding, *value))
                                     && empty_carry_regs.contains(value);
                                 if !skip_unknown {
-                                    self.join_inherited(*binding, inherits, &val_origins);
-                                }
-                            }
-                            Some(StoreRole::BindByType) => {
-                                self.mark_local(*binding);
-                                let inherits = graph
-                                    .binding_types
-                                    .get(binding)
-                                    .is_some_and(is_borrowed_mut_ty_or_opt);
-                                let skip_unknown = inherits
-                                    && val_origins.is_empty()
-                                    && carried_pairs.contains(&(*binding, *value))
-                                    && empty_carry_regs.contains(value);
-                                if !skip_unknown {
-                                    self.join_inherited(*binding, inherits, &val_origins);
+                                    self.join_inherited(*binding, inherits, &found.at);
+                                    self.join_binding(*binding, &Reach::held(stored));
                                 }
                             }
                             None => {
-                                if !val_origins.is_empty() {
-                                    self.join_binding(*binding, &val_origins);
+                                if found != Reach::default() {
+                                    self.join_binding(*binding, &found);
                                 }
                             }
                         }
@@ -1034,28 +1032,47 @@ impl<'a> MirWalker<'a> {
         }
     }
 
+    /// Whether a value of `ty` can carry a mutable view; an unknown type can.
+    fn holds(&self, ty: Option<&Ty>) -> bool {
+        ty.is_none_or(|ty| may_mutate(ty, self.ctx.types, self.ctx.payloads, &self.spec.bounds))
+    }
+
+    /// Records a write into a place. A view with no known origin writes unknown
+    /// external state; a fresh value has no storage anyone else can see.
+    fn record_place_write(&mut self, place: &Origins, ty: Option<&Ty>, at: Span) {
+        if place.is_empty() && ty.is_none_or(Ty::is_borrowed_mut_or_opt) {
+            self.record_direct_write(&BTreeSet::from([Origin::UnknownExternal]), at);
+        } else {
+            self.record_direct_write(place, at);
+        }
+    }
+
+    /// Records that `held` views may now sit inside the places `into` points at.
+    fn absorb(&mut self, into: &Origins, held: &Origins) {
+        for origin in into {
+            if let Origin::Owned(id) = origin
+                && !held.is_empty()
+                && self.holds(self.ctx.cost.binding_ty(*id).as_ref())
+            {
+                let mut known = self.reach_of_binding(*id);
+                known.held.extend(held);
+                self.bindings.insert(*id, known);
+            }
+        }
+    }
+
     fn walk_callback_mir(
         &mut self,
         sig: Option<&fortis_graph::FnType>,
-        arg_origins: &[Origins],
+        args: &[Passed],
         at: Span,
     ) {
-        let vars: BTreeSet<EffectParamId> = sig
-            .map(|sig| sig.trace_vars().collect())
-            .unwrap_or_default();
-        let writes = sig.is_none_or(|sig| match sig.trace() {
-            Some(trace) if trace.settled => {
-                !trace.vars.is_empty() || trace.mask.contains(crate::contracts::write_bit())
-            }
-            _ => !sig.forbids(crate::WRITE),
-        });
-        for (i, origins) in arg_origins.iter().enumerate() {
-            let place = sig.is_some_and(|sig| {
-                sig.params.get(i).is_some_and(is_borrowed_mut_ty_or_opt)
-            });
-            if !writes || !place {
-                continue;
-            }
+        let Some(vars) = callback_write(sig) else {
+            return;
+        };
+        let unknown = BTreeSet::from([Origin::UnknownExternal]);
+        let written = args.iter().filter(|(_, holds)| *holds).map(|(origins, _)| origins);
+        for origins in written.chain([&unknown]) {
             if vars.is_empty() {
                 self.record_direct_write(origins, at);
                 continue;
@@ -1074,14 +1091,6 @@ impl<'a> MirWalker<'a> {
                 );
             }
         }
-        if writes {
-            let unknown = BTreeSet::from([Origin::UnknownExternal]);
-            if vars.is_empty() {
-                self.record_direct_write(&unknown, at);
-            } else {
-                self.record_conditional_write("<value>", Demand::Unknown, &unknown, at, &vars, false);
-            }
-        }
     }
 
     /// Walks defaults of omitted fields for a record constructed in this body at `site`.
@@ -1097,14 +1106,17 @@ impl<'a> MirWalker<'a> {
                 continue;
             }
             let key = (ty.to_string(), fname.clone());
-            let Some(default_mir) = self.ctx.mir.defaults.get(&key) else {
+            let Some((owner_file, default_mir)) = self.ctx.mir.defaults.get(&key) else {
                 continue;
             };
             if self.unfolding.contains(&key) {
                 continue;
             }
             self.unfolding.push(key);
-            self.walk_default_mir(default_mir, site);
+            // Bindings of the default do not leak into the caller.
+            let bindings = self.bindings.clone();
+            self.run_mir_fixpoint(default_mir, Some(site), *owner_file);
+            self.bindings = bindings;
             self.unfolding.pop();
         }
     }
@@ -1147,76 +1159,59 @@ impl<'a> MirWalker<'a> {
         }
     }
 
-    fn join_binding(&mut self, id: BindingId, origins: &Origins) {
-        let entry = self.bindings.entry(id).or_default();
-        for &o in origins {
-            entry.insert(o);
-        }
+    fn join_binding(&mut self, id: BindingId, reach: &Reach) {
+        self.bindings.entry(id).or_default().extend(reach);
     }
 
     /// Conservatively joins a binding's origin with its source: if the type
     /// allows borrowing and `source` is empty, the binding is treated as external
     /// (S7) rather than owned.
-    fn join_inherited(&mut self, id: BindingId, inherits: bool, src_origins: &Origins) {
-        if inherits {
-            if !src_origins.is_empty() {
-                self.join_binding(id, src_origins);
-            } else {
-                self.join_binding(id, &BTreeSet::from([Origin::UnknownExternal]));
-            }
-        } else {
-            self.join_binding(id, &BTreeSet::from([Origin::Owned(id)]));
-        }
+    fn join_inherited(&mut self, id: BindingId, inherits: bool, source: &Origins) {
+        let at = match (inherits, source.is_empty()) {
+            (true, false) => source.clone(),
+            (true, true) => BTreeSet::from([Origin::UnknownExternal]),
+            (false, _) => BTreeSet::from([Origin::Owned(id)]),
+        };
+        self.join_binding(id, &Reach { at, ..Default::default() });
     }
 
-    fn origins_of_binding(&self, id: BindingId) -> Origins {
+    fn reach_of_binding(&self, id: BindingId) -> Reach {
         if let Some(known) = self.bindings.get(&id) {
             return known.clone();
         }
-        let mut out = BTreeSet::new();
-        match self.ctx.resolution.binding(id).map(|b| b.kind) {
-            Some(BindingKind::Receiver) => {
-                if self.receiver_owned {
-                    out.insert(Origin::Owned(id));
-                } else {
-                    let kind = self.receiver_kind.unwrap_or(ReceiverKind::ExternalEntity);
-                    out.insert(Origin::BorrowedReceiver(kind));
-                }
+        let receiver = self
+            .ctx
+            .resolution
+            .binding(id)
+            .is_some_and(|b| b.kind == BindingKind::Receiver);
+        let origin = match receiver {
+            true if self.spec.receiver_owned => {
+                return Reach { at: BTreeSet::from([Origin::Owned(id)]), ..Default::default() };
             }
-            _ => {
-                out.insert(Origin::UnknownExternal);
+            true => Origin::BorrowedReceiver(
+                self.spec.receiver_kind.unwrap_or(ReceiverKind::ExternalEntity),
+            ),
+            false => Origin::UnknownExternal,
+        };
+        Reach::both(BTreeSet::from([origin]))
+    }
+
+    /// Adds a certain write into `origins` to the summary; true when any of them
+    /// is visible outside.
+    fn record_origins(&mut self, origins: &Origins) -> bool {
+        let mut hits_external = false;
+        for &origin in origins {
+            if let Some(demand) = origin.as_demand() {
+                self.written_summary.add_unconditional(demand);
             }
+            hits_external |= self.is_external_origin(origin);
         }
-        out
+        hits_external
     }
 
     fn record_direct_write(&mut self, targets: &Origins, at: Span) {
-        let mut hits_external = false;
-        for &o in targets {
-            if let Some(d) = o.as_demand() {
-                self.direct_demands.insert(d);
-            }
-            match o {
-                Origin::BorrowedParam(i) => {
-                    self.written_summary.written_params.insert(i);
-                    hits_external = true;
-                }
-                Origin::BorrowedReceiver(_) => {
-                    self.written_summary.writes_receiver = true;
-                    hits_external = true;
-                }
-                Origin::UnknownExternal => {
-                    self.written_summary.unknown_external_write = true;
-                    hits_external = true;
-                }
-                Origin::Owned(id) => {
-                    if self.is_external_origin(Origin::Owned(id)) {
-                        hits_external = true;
-                    }
-                }
-            }
-        }
-        if hits_external && self.own_external_write.is_none() {
+        self.direct_demands.extend(targets.iter().filter_map(|o| o.as_demand()));
+        if self.record_origins(targets) && self.own_external_write.is_none() {
             self.own_external_write = Some(at);
         }
     }
@@ -1237,29 +1232,7 @@ impl<'a> MirWalker<'a> {
             boundary,
             conditional: false,
         });
-        let mut hits_external = false;
-        for &o in caller_origins {
-            match o {
-                Origin::BorrowedParam(i) => {
-                    self.written_summary.written_params.insert(i);
-                    hits_external = true;
-                }
-                Origin::BorrowedReceiver(_) => {
-                    self.written_summary.writes_receiver = true;
-                    hits_external = true;
-                }
-                Origin::UnknownExternal => {
-                    self.written_summary.unknown_external_write = true;
-                    hits_external = true;
-                }
-                Origin::Owned(id) => {
-                    if self.is_external_origin(Origin::Owned(id)) {
-                        hits_external = true;
-                    }
-                }
-            }
-        }
-        if hits_external && self.first_ext_call.is_none() {
+        if self.record_origins(caller_origins) && self.first_ext_call.is_none() {
             self.first_ext_call = Some((at, callee.to_string()));
         }
     }
@@ -1303,8 +1276,8 @@ impl<'a> MirWalker<'a> {
     fn apply_callee(
         &mut self,
         callee: &str,
-        receiver_origins: Option<&Origins>,
-        arg_origins: &[Origins],
+        receiver: Option<&Passed>,
+        args: &[Passed],
         at: Span,
         lookup: Span,
     ) {
@@ -1312,51 +1285,61 @@ impl<'a> MirWalker<'a> {
             .ctx
             .interfaces
             .get(callee)
-            .filter(|(file, _)| *file != at.file);
+            .filter(|(file, _)| *file != self.file);
         if foreign.is_none() {
             self.call_targets.insert(callee.to_string());
         }
-        let summary = match foreign {
-            Some((_, signature)) => signature.clone(),
-            None => self.summaries.get(callee).cloned(),
+        let known = match foreign {
+            Some((_, signature)) => Some(signature),
+            None => self.summaries.get(callee),
         };
-        let Some(summary) = summary else {
-            return;
-        };
-        let boundary = foreign.is_some();
+        let boundary = foreign.is_some() || known.is_none();
+        // A call path never descends into bodies of another module.
+        let opaque = boundary || self.file != self.spec.file;
+        let mut summary = known.cloned().unwrap_or(WriteSummary {
+            unknown_external_write: true,
+            ..Default::default()
+        });
+        summary.writes_receiver |= boundary && receiver.is_some_and(|(_, holds)| *holds);
         if summary.is_empty() {
             return;
         }
         let unknown = BTreeSet::from([Origin::UnknownExternal]);
-        let origins = |found: Option<&Origins>| {
+        let reached = |found: Option<&Passed>| {
             found
+                .map(|(origins, _)| origins)
                 .filter(|origins| !boundary || origins.iter().any(|o| o.is_external()))
+                .or(boundary.then_some(&unknown))
                 .cloned()
-                .or_else(|| boundary.then(|| unknown.clone()))
         };
-        for p_idx in summary.written_params {
-            if let Some(orig) = origins(arg_origins.get(p_idx)) {
-                self.record_callee_write(callee, Demand::Param(p_idx), &orig, at, boundary);
+        // The declared type may be open; the argument's own type settles it.
+        let param = |i: usize| match args.get(i) {
+            Some((_, false)) => None,
+            found => reached(found),
+        };
+        for i in summary.written_params {
+            if let Some(orig) = param(i) {
+                self.record_callee_write(callee, Demand::Param(i), &orig, at, opaque);
             }
         }
         if summary.writes_receiver
-            && let Some(recv) = origins(receiver_origins)
+            && let Some(recv) = reached(receiver)
         {
-            self.record_callee_write(callee, Demand::Receiver, &recv, at, boundary);
+            self.record_callee_write(callee, Demand::Receiver, &recv, at, opaque);
         }
         if summary.unknown_external_write {
-            self.record_callee_write(callee, Demand::Unknown, &unknown, at, boundary);
+            self.record_callee_write(callee, Demand::Unknown, &unknown, at, opaque);
         }
         for (demand, vars) in &summary.conditional {
             let found = match demand {
-                Demand::Param(i) => origins(arg_origins.get(*i)),
-                Demand::Receiver => origins(receiver_origins),
+                Demand::Param(i) => param(*i),
+                Demand::Receiver => reached(receiver),
                 Demand::Unknown => Some(unknown.clone()),
             };
             let Some(orig) = found else { continue };
-            match self.condition_at(vars, lookup) {
+            match self.condition_at(vars, lookup, boundary) {
                 None => {
-                    self.record_callee_write(callee, *demand, &orig, at, boundary);
+                    self.record_callee_write(callee, *demand, &orig, at, opaque);
                 }
                 Some(remaining) if remaining.is_empty() => {}
                 Some(remaining) => {
@@ -1366,29 +1349,30 @@ impl<'a> MirWalker<'a> {
                         &orig,
                         at,
                         &remaining,
-                        boundary,
+                        opaque,
                     );
                 }
             }
         }
     }
 
+    /// Effect parameters that still decide a conditional write at a call, or
+    /// `None` when the write is certain. Across a boundary a parameter without a
+    /// substitution stands for any effect.
     fn condition_at(
         &self,
         vars: &BTreeSet<EffectParamId>,
         at: Span,
+        boundary: bool,
     ) -> Option<BTreeSet<EffectParamId>> {
         let subst = self.ctx.substs.get(&(at.file, at.start, at.end));
         let write = crate::contracts::write_bit();
         let mut remaining = BTreeSet::new();
         for id in vars {
             match subst.and_then(|subst| subst.get(id)) {
-                Some(set) => {
-                    if set.mask.contains(write) {
-                        return None;
-                    }
-                    remaining.extend(set.vars.iter().copied());
-                }
+                Some(set) if set.mask.contains(write) => return None,
+                Some(set) => remaining.extend(set.vars.iter().copied()),
+                None if boundary => return None,
                 None => {
                     remaining.insert(*id);
                 }
@@ -1417,20 +1401,29 @@ fn reachable_blocks(graph: &Graph) -> Vec<bool> {
     seen
 }
 
-fn is_borrowed_mut_ty(ty: &Ty) -> bool {
-    matches!(ty, Ty::MutRef(_) | Ty::MutSpan(_) | Ty::MutPtr(_))
-}
-
-fn is_borrowed_mut_ty_or_opt(ty: &Ty) -> bool {
-    is_borrowed_mut_ty(ty) || matches!(ty, Ty::Optional(inner) if is_borrowed_mut_ty(inner))
+/// Origins behind the arguments a callee can store views into.
+fn mutable_places<'t>(
+    args: &[Reg],
+    ty: &dyn Fn(Reg) -> Option<&'t Ty>,
+    reach: &BTreeMap<Reg, Reach>,
+) -> Origins {
+    args.iter()
+        .filter(|reg| matches!(ty(**reg), Some(Ty::MutRef(_) | Ty::MutPtr(_))))
+        .filter_map(|reg| reach.get(reg))
+        .flat_map(|reach| reach.at.iter().copied())
+        .collect()
 }
 
 fn collect_bodies(
     program: &Program,
     resolution: &Resolution,
     functions: &HashMap<&str, Signature>,
+    enums: &HashMap<String, Vec<String>>,
     types: &HashMap<String, TypeInfo>,
 ) -> Vec<BodySpec> {
+    let forbids_write = |effects: Option<&[(String, Span)]>| {
+        ContractSpec::from_effects(effects, &Vec::new()).forbids(crate::WRITE)
+    };
     let mut out = Vec::new();
     for f in &program.functions {
         let param_tys = functions
@@ -1454,11 +1447,9 @@ fn collect_bodies(
             key: f.name.clone(),
             file: f.body.span.file,
             param_bindings,
-            receiver_owned: false,
-            receiver_kind: None,
-            public: f.vis.is_public(),
-            writes_receiver: false,
-            atomic: false,
+            bounds: capabilities::caps_of(&f.generics),
+            forbids_write: forbids_write(f.effects.as_deref()),
+            ..Default::default()
         });
     }
     for d in &program.types {
@@ -1484,10 +1475,8 @@ fn collect_bodies(
                 file: m.body.span.file,
                 param_bindings,
                 receiver_owned: true,
-                receiver_kind: None,
-                public: m.vis.is_public(),
-                writes_receiver: false,
-                atomic: false,
+                forbids_write: forbids_write(m.effects.as_deref()),
+                ..Default::default()
             });
         }
         for m in &d.methods {
@@ -1512,26 +1501,29 @@ fn collect_bodies(
                 key: format!("{}.{}", d.name, m.name),
                 file: m.body.span.file,
                 param_bindings,
-                receiver_owned: false,
                 receiver_kind: Some(if kind_is_cell {
                     ReceiverKind::CellState
                 } else {
                     ReceiverKind::ExternalEntity
                 }),
-                public: m.vis.is_public(),
                 writes_receiver: m.writes,
                 atomic: m.atomic,
+                forbids_write: forbids_write(m.effects.as_deref()),
+                ..Default::default()
             });
         }
     }
-    let enums_empty = HashMap::new();
     for f in crate::nested_functions(program) {
         let generics = crate::generics_around(program, f.name_span);
+        let outer = program.functions.iter().find(|outer| {
+            let (body, at) = (outer.body.span, f.name_span);
+            body.file == at.file && body.start <= at.start && at.end <= body.end
+        });
         let param_bindings = f
             .params
             .iter()
             .map(|p| {
-                let ty = crate::resolve_in(&p.ty, &enums_empty, types, &generics, &[])
+                let ty = crate::resolve_in(&p.ty, enums, types, &generics, &[])
                     .unwrap_or_else(|| Ty::Var("?".into()));
                 (resolution.declared_at(p.name_span, &p.name), ty)
             })
@@ -1540,11 +1532,9 @@ fn collect_bodies(
             key: crate::nested_key(f),
             file: f.body.span.file,
             param_bindings,
-            receiver_owned: false,
-            receiver_kind: None,
-            public: false,
-            writes_receiver: false,
-            atomic: false,
+            bounds: outer.map(|f| capabilities::caps_of(&f.generics)).unwrap_or_default(),
+            forbids_write: forbids_write(f.effects.as_deref()),
+            ..Default::default()
         });
     }
     out
@@ -1709,23 +1699,27 @@ mod tests {
             resolution: &resolution,
             functions: &functions,
             types: &types,
+            payloads: &HashMap::new(),
             interfaces: &HashMap::new(),
             substs: &substs,
         };
-        let mut walker = MirWalker::new(&ctx, &summaries, HashMap::new(), None, false, None);
+        let spec = BodySpec::default();
+        let mut walker = MirWalker::new(&ctx, &summaries, HashMap::new(), None, &spec);
+        walker.apply_callee("ops::lost", None, &[], Span::new(0, 0, 0), Span::new(0, 0, 0));
+        assert!(walker.written_summary.unknown_external_write);
         assert_eq!(
-            walker.origins_of_binding(BindingId(999)),
+            walker.reach_of_binding(BindingId(999)).at,
             BTreeSet::from([Origin::UnknownExternal])
         );
         let empty = BTreeSet::new();
         walker.join_inherited(BindingId(42), true, &empty);
         assert_eq!(
-            walker.origins_of_binding(BindingId(42)),
+            walker.reach_of_binding(BindingId(42)).at,
             BTreeSet::from([Origin::UnknownExternal])
         );
         walker.join_inherited(BindingId(43), false, &empty);
         assert_eq!(
-            walker.origins_of_binding(BindingId(43)),
+            walker.reach_of_binding(BindingId(43)).at,
             BTreeSet::from([Origin::Owned(BindingId(43))])
         );
     }
