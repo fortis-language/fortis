@@ -153,6 +153,43 @@ def holds (env : Env) (e : PureExpr) : Prop := eval env e = some (.bool true)
 
 def allHold (env : Env) (ps : List PureExpr) : Prop := ∀ p ∈ ps, holds env p
 
+/-- What a call with entry conditions gives: the callee's own outcome, an absence
+with reason `R1020 ContractUnmet`, or a fault raised while evaluating a condition. -/
+inductive GuardOutcome (α : Type) where
+  | done (a : α)
+  | unmet
+  | fault
+
+/-- Evaluates conditions in order before the callee. A condition paired with `true`
+has its guard removed: it can neither reject the call nor fault. -/
+def runGuards {α : Type} (env : Env) (callee : GuardOutcome α) :
+    List (PureExpr × Bool) → GuardOutcome α
+  | [] => callee
+  | (_, true) :: rest => runGuards env callee rest
+  | (e, false) :: rest =>
+      match evalResult env e with
+      | .ok => runGuards env callee rest
+      | .false => .unmet
+      | .fault => .fault
+termination_by structural guards => guards
+
+/-- Removing a guard requires its condition to evaluate to `true` without a fault.
+The proof may use the earlier conditions, since a later one runs only after they hold. -/
+def Removable (env : Env) : List (PureExpr × Bool) → Prop
+  | [] => True
+  | (e, removed) :: rest =>
+      (removed = true → evalResult env e = .ok) ∧
+        (evalResult env e = .ok → Removable env rest)
+termination_by structural guards => guards
+
+/-- The same conditions with every guard in place. -/
+def allChecked (guards : List (PureExpr × Bool)) : List (PureExpr × Bool) :=
+  guards.map fun g => (g.1, false)
+
+/-- `3 / d > 0`, a condition that faults at `d = 0`. -/
+def quotientReq (divisorParam : VarId) : PureExpr :=
+  .binOp .gt (.binOp .tdiv64 (.intLit 3) (.var divisorParam)) (.intLit 0)
+
 structure ContractFn where
   params : List VarId
   requires : List PureExpr

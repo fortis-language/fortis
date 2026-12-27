@@ -202,6 +202,7 @@ pub struct EnvField {
 pub struct Body<'a> {
     pub signature: &'a Signature,
     pub graph: &'a fortis_graph::Graph,
+    pub facts: &'a fortis_graph::facts::FactResult,
     /// Machine kind of each graph place (keyed by place ID).
     pub places: &'a HashMap<u32, Kind>,
     /// Machine kind of each binding (keyed by binding ID).
@@ -242,6 +243,7 @@ pub struct Body<'a> {
 
 /// Per-function IR lowering state.
 struct Writing<'a, 'c> {
+    proven_safe: bool,
     context: &'c Context,
     builder: Builder<'c>,
     module: &'a Module<'c>,
@@ -414,6 +416,7 @@ pub fn define<'c>(
     let edges = split_edges(context, function, body.freeing, &exits);
 
     let mut writing = Writing {
+        proven_safe: false,
         context,
         builder,
         module,
@@ -553,6 +556,7 @@ impl<'a, 'c> Writing<'a, 'c> {
         self.phis_at(no)?;
         let block = &self.body.graph.blocks[no];
         for (at, instr) in block.instrs.iter().enumerate() {
+            self.proven_safe = self.body.facts.proven_safe(fortis_graph::BlockId(no as u32), at);
             self.instr(instr)?;
             self.freeing_after(at)?;
         }
@@ -3740,11 +3744,13 @@ impl<'a, 'c> Writing<'a, 'c> {
         let bits = narrow.get_bit_width();
 
         if matches!(op, B::Div | B::Rem) {
-            let zero = narrow.const_zero();
-            let bad = self.compare(IntPredicate::EQ, right, zero)?;
-            self.guard(bad, Reason::DivisionByZero)?;
-            let one = narrow.const_int(1, false);
-            let right = self.softened(bad, one, right)?;
+            if !self.proven_safe {
+                let zero = narrow.const_zero();
+                let bad = self.compare(IntPredicate::EQ, right, zero)?;
+                self.guard(bad, Reason::DivisionByZero)?;
+                let one = narrow.const_int(1, false);
+                right = self.softened(bad, one, right)?;
+            }
             return self.divided(op, left, right, signed);
         }
         if matches!(op, B::Shl | B::Shr) {
@@ -7103,20 +7109,22 @@ impl<'a, 'c> Writing<'a, 'c> {
         dest: fortis_graph::Reg,
     ) -> Result<BasicValueEnum<'c>, Ungenerated> {
         let hdr = self.got(base)?.into_pointer_value();
-        let len = self.list_len(base)?;
         let idx_v = self.whole(index)?;
         let signed = self.is_signed(index);
         let idx = self.widen(idx_v, self.context.i64_type(), signed)?;
-        let bad = self
-            .builder
-            .build_int_compare(IntPredicate::UGE, idx, len, "")
-            .map_err(|_| self.refuse("bounds check failed".into()))?;
-        self.guard_with_details(
-            bad,
-            Reason::IndexOutOfBounds,
-            Some(idx),
-            Some(len),
-        )?;
+        if !self.proven_safe {
+            let len = self.list_len(base)?;
+            let bad = self
+                .builder
+                .build_int_compare(IntPredicate::UGE, idx, len, "")
+                .map_err(|_| self.refuse("bounds check failed".into()))?;
+            self.guard_with_details(
+                bad,
+                Reason::IndexOutOfBounds,
+                Some(idx),
+                Some(len),
+            )?;
+        }
         let i8_t = self.context.i8_type();
         let i64_t = self.context.i64_type();
         let ptr_t = self.context.ptr_type(AddressSpace::default());
@@ -10296,8 +10304,10 @@ impl<'a, 'c> Writing<'a, 'c> {
         let seek = self.map_find(base, key)?;
         let found = self.here()?;
         self.builder.position_at_end(seek.missing);
-        let yes = self.context.bool_type().const_int(1, false);
-        self.guard_with_details(yes, Reason::KeyNotFound, None, None)?;
+        if !self.proven_safe {
+            let yes = self.context.bool_type().const_int(1, false);
+            self.guard_with_details(yes, Reason::KeyNotFound, None, None)?;
+        }
         self.builder
             .build_unreachable()
             .map_err(|_| self.refuse("unreachable failed".into()))?;

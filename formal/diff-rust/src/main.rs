@@ -1582,6 +1582,68 @@ fn user_contracts_cases(cases: &mut FrontEndCases) -> Result<(), Failure> {
             "evenReq".into(),
         ));
     }
+    guard_removal_cases(cases)
+}
+
+/// Compares the compiler's decision to drop a `requires` guard with the model:
+/// the guard goes exactly when both variants of the call give the same outcome.
+fn guard_removal_cases(cases: &mut FrontEndCases) -> Result<(), Failure> {
+    for (clause, wire) in [
+        ("d != 0", "OP ne V 0 I 0"),
+        ("3 / d > 0", "OP gt OP tdiv64 I 3 V 0 I 0"),
+        ("d % 2 == 0", "OP eq OP tmod64 V 0 I 2 I 0"),
+        ("d != 0 && 3 / d > 0", "OP and OP ne V 0 I 0 OP gt OP tdiv64 I 3 V 0 I 0"),
+    ] {
+        for d in [0i64, 1, 2, -1, 5] {
+            let src = format!(
+                "accept(d as int) as ~int (requires({clause})) {{ d }}\n\
+                 main() {{ print(accept({d}).or(0)); }}\n"
+            );
+            let file = SourceFile::new(0, "<guard removal>", src.as_str());
+            let mut sink = Sink::new();
+            let program = fortis_parser::parse(Lexer::new(&file, &mut sink).tokenize(), &mut sink);
+            let checked = fortis_check::check_artifact(&program, &mut sink);
+            if sink.has_errors() {
+                return Err(fortis_diagnostics::render_files(&[file], sink.diagnostics()).into());
+            }
+            let nodes = fortis_check::NodesBySpan::new(&program);
+            let bound = std::collections::HashMap::new();
+            let ctx = fortis_graph::TypedContext {
+                params: &[],
+                result: None,
+                meta: checked.lower_meta(),
+                bound: &bound,
+                program: Some(&program),
+                field_type: Layout::program_field_type,
+                nodes: &nodes,
+            };
+            let main = program.functions.iter().find(|f| f.name == "main").ok_or("no main")?;
+            let (graph, _, meta) =
+                fortis_graph::lower_body_for_analysis("function", "main", &main.body, None, &ctx)
+                    .map_err(|_| "cannot lower guard removal")?;
+            let facts = fortis_graph::facts::analyze(&graph, &meta, &|_| None);
+            let [removed] = facts.requires.values().collect::<Vec<_>>()[..] else {
+                return Err("expected one guard".into());
+            };
+            let vars = BTreeMap::from([("d".to_owned(), Some(0))]);
+            let accept = program.functions.iter().find(|f| f.name == "accept").ok_or("no accept")?;
+            let condition = translate_user_expr(&accept.requires[0], &vars, &BTreeMap::new())
+                .ok_or("clause outside the fragment")?;
+            let outcome = match condition.eval_in(&[(0, UserVal::Int(d))]) {
+                Some(UserVal::Bool(true)) => "done",
+                Some(UserVal::Bool(false)) => "unmet",
+                _ => "fault",
+            };
+            if (*removed == fortis_graph::facts::CheckDisposition::Static) != (outcome == "done") {
+                return Err(format!("guard `{clause}` at {d}: {removed:?}, but {outcome}").into());
+            }
+            cases.cases.push((
+                format!("UC GUARD 0={d} | {wire}"),
+                format!("{outcome} done"),
+                "requires guard removal".into(),
+            ));
+        }
+    }
     Ok(())
 }
 

@@ -332,7 +332,7 @@ fn work() -> ExitCode {
     }
 
     if cmd == "graph" {
-        return show_graph(&files, &sink, &program, checked);
+        return show_graph(&files, &sink, &program, checked, &prepared.constants);
     }
 
     if cmd == "const" {
@@ -805,10 +805,11 @@ fn show_graph(
     sink: &Sink,
     program: &fortis_tree::Program,
     checked: &fortis_check::CheckArtifact,
+    constants: &fortis_interp::ConstValues,
 ) -> ExitCode {
     finish(files, sink, || {
-        for (_, graph) in graphs(program, checked) {
-            print!("{}", fortis_graph::print_graph(&graph));
+        for graph in fortis::checked_graphs(program, checked, constants) {
+            print!("{graph}");
         }
     })
 }

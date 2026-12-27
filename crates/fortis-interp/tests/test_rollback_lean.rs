@@ -201,7 +201,7 @@ main() {{
         .map(|(q, src)| (*q, run_lang(src)))
         .collect();
 
-    let formal_dir = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../../formal");
+    let formal_dir = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../formal");
     if !formal_dir.join("Formal/Diff.lean").is_file() {
         return;
     }

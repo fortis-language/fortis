@@ -345,6 +345,7 @@ pub fn given_reads(
             _ => None,
         })
         .collect();
+    let holding = holding_names(graph, held, &[]);
 
     for (no, block) in graph.blocks.iter().enumerate() {
         let block_id = BlockId(no as u32);
@@ -362,7 +363,12 @@ pub fn given_reads(
                 out.insert((block_id, idx));
                 continue;
             }
-            if !held(*span) {
+            // A `requires` argument is reread at an empty span that has no
+            // type; its minted slot owns whatever was stored there.
+            let minted_owner = graph.is_minted(*binding)
+                && holding.contains(binding)
+                && !looking.contains(binding);
+            if !held(*span) && !minted_owner {
                 continue;
             }
 

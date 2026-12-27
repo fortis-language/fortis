@@ -103,6 +103,7 @@ fn an_entity_field_address_geps_through_the_object() {
     let body = Body {
         signature: &signature,
         graph: &graph,
+        facts: &fortis_graph::facts::FactResult::default(),
         places: &places,
         names: &names,
         params: &[],

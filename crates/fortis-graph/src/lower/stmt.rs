@@ -858,6 +858,10 @@ impl<'a> Lower<'a> {
             },
             span: f.name_span,
         });
+        if let Some(meta) = &mut self.mir_meta {
+            meta.for_steps.insert(next);
+            meta.for_counters.insert(pos_id);
+        }
         let inherits = self.mir_meta.is_some()
             && self.meta.types.get(f.source.id).is_some_and(|t| {
                 let t = match self.active_bound() {

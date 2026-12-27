@@ -142,7 +142,7 @@ fn machine_layout_geometry_matches_lean_model() {
     }
 
     let formal_dir = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-        .join("../../../formal");
+        .join("../../formal");
     if !formal_dir.join("Formal/Diff.lean").is_file() {
         return;
     }

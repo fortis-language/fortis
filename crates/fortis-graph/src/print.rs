@@ -1,5 +1,7 @@
 use fortis_tree::{BinOp, BindingId, UnOp};
 
+use crate::facts::{CheckDisposition, FactResult};
+
 use crate::ir::{
     BlockId, End, Graph, Instr, Letter, Op, Part, Piece, Reg,
     RegionId,
@@ -7,6 +9,15 @@ use crate::ir::{
 
 /// Formats a [`Graph`] as human-readable text, one paragraph per block.
 pub fn print_graph(graph: &Graph) -> String {
+    print(graph, None)
+}
+
+/// Formats a graph with the disposition of each analyzed guard.
+pub fn print_graph_with_facts(graph: &Graph, facts: &FactResult) -> String {
+    print(graph, Some(facts))
+}
+
+fn print(graph: &Graph, facts: Option<&FactResult>) -> String {
     let mut out = String::new();
     out.push_str(&format!("{} {}\n", graph.kind, graph.name));
     for (no, block) in graph.blocks.iter().enumerate() {
@@ -16,12 +27,23 @@ pub fn print_graph(graph: &Graph) -> String {
             format!(" in region {}", block.region.0)
         };
         out.push_str(&format!("  block {no}{where_at}\n"));
-        for i in &block.instrs {
-            out.push_str(&format!("    {}\n", shown_instr(i)));
+        let id = BlockId(no as u32);
+        for (at, instr) in block.instrs.iter().enumerate() {
+            let check = facts.and_then(|f| f.instrs.get(&(id, at)));
+            out.push_str(&format!("    {}{}\n", shown_instr(instr), checked(check)));
         }
-        out.push_str(&format!("    {}\n", shown_end(&block.end)));
+        let check = facts.and_then(|f| f.requires.get(&id));
+        out.push_str(&format!("    {}{}\n", shown_end(&block.end), checked(check)));
     }
     out
+}
+
+fn checked(check: Option<&CheckDisposition>) -> String {
+    match check {
+        Some(CheckDisposition::Static) => " [checked: static]".into(),
+        Some(CheckDisposition::Runtime(reason)) => format!(" [checked: runtime R{:04}]", reason.code()),
+        None => String::new(),
+    }
 }
 
 pub fn shown_instr(instr: &Instr) -> String {

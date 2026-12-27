@@ -1,9 +1,9 @@
 use std::collections::{BTreeMap, HashMap};
 
 use fortis_diagnostics::Span;
-use fortis_tree::{BindingId, NodeId, NodeTable, Resolution};
+use fortis_tree::{BinOp, BindingId, NodeId, NodeTable, Resolution};
 
-use crate::{FnType, Reg, SiteTable, Ty, substituted};
+use crate::{BlockId, FnType, Reg, SiteTable, Ty, substituted};
 
 /// Semantic role of a non-synthetic `Instr::Store` in typed MIR.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -59,6 +59,17 @@ pub struct PlaceUse {
     pub test: Option<Ty>,
 }
 
+/// An inlined clause, from its first instruction to its final branch.
+#[derive(Debug, Clone)]
+pub struct RequiresClause {
+    pub start: (BlockId, usize),
+    pub end: (BlockId, usize),
+    pub calls: Vec<NodeId>,
+    pub condition: NodeId,
+    pub success: BlockId,
+    pub failure: BlockId,
+}
+
 /// Extra analysis metadata recorded alongside a typed [`crate::Graph`].
 /// Kept outside `Graph` so untyped graphs and Lean 4 proofs stay unchanged.
 #[derive(Debug, Clone, Default)]
@@ -79,6 +90,13 @@ pub struct MirMeta {
     pub looking: std::collections::BTreeSet<BindingId>,
     pub stores: BTreeMap<(u32, usize), StoreRole>,
     pub call_values: BTreeMap<(u32, usize), CallValueMeta>,
+    /// Inlined preconditions keyed by the block containing their final branch.
+    pub requires: BTreeMap<BlockId, RequiresClause>,
+    /// Blocks that end in the short-circuit branch of `&&` or `||`.
+    pub logical: BTreeMap<BlockId, BinOp>,
+    /// Next operations driven by the nonnegative counter of a lowered for loop.
+    pub for_steps: std::collections::BTreeSet<Reg>,
+    pub for_counters: std::collections::BTreeSet<BindingId>,
 }
 
 /// Type-parameter bindings recorded at generic call sites.

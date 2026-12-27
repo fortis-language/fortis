@@ -597,4 +597,66 @@ theorem entry_condition_even_witness :
     rw [eval_wrapArgs (evenReq 0) hbind]
     exact h8
 
+theorem evalResult_ok_iff_holds (env : Env) (e : PureExpr) :
+    evalResult env e = .ok ↔ holds env e :=
+  (eval_three_valued_sound env e).1
+
+/-- Removing guards whose conditions are proved true and free of faults leaves
+the outcome of the call unchanged, whatever the callee does. -/
+theorem guard_removal_preserves {α : Type} {env : Env} (callee : GuardOutcome α)
+    {guards : List (PureExpr × Bool)} (h : Removable env guards) :
+    runGuards env callee guards = runGuards env callee (allChecked guards) := by
+  induction guards with
+  | nil => rfl
+  | cons g rest ih =>
+    obtain ⟨e, removed⟩ := g
+    obtain ⟨hhead, htail⟩ := h
+    cases removed with
+    | true =>
+      have hok := hhead rfl
+      have hrest := ih (htail hok)
+      simpa only [runGuards, allChecked, List.map_cons, hok] using hrest
+    | false =>
+      cases he : evalResult env e with
+      | ok =>
+        have hrest := ih (htail he)
+        simpa only [runGuards, allChecked, List.map_cons, he] using hrest
+      | false => simp only [runGuards, allChecked, List.map_cons, he]
+      | fault => simp only [runGuards, allChecked, List.map_cons, he]
+
+/-- For a callee that returns, the premise is also necessary: a false condition
+and a fault are both observable. -/
+theorem guard_removal_iff_ok {α : Type} (env : Env) (e : PureExpr) (a : α) :
+    runGuards env (.done a) [(e, true)] = runGuards env (.done a) [(e, false)] ↔
+      evalResult env e = .ok := by
+  cases he : evalResult env e <;> simp [runGuards, he]
+
+/-- Conditions implied by the caller's assumptions can all lose their guards. -/
+theorem callVC_guards_removable {env calleeEnv : Env} {assumptions : List PureExpr}
+    {callee : ContractFn} {args : List PureExpr}
+    (hvc : callVC assumptions callee.params args callee.requires)
+    (hassume : allHold env assumptions)
+    (hbind : bindArgs callee.params args env = some calleeEnv) :
+    Removable calleeEnv (callee.requires.map fun e => (e, true)) := by
+  have hall := callVC_sound hvc hassume calleeEnv hbind
+  generalize callee.requires = reqs at hall
+  induction reqs with
+  | nil => trivial
+  | cons e rest ih =>
+    have ⟨he, hrest⟩ := (allHold_cons calleeEnv e rest).mp hall
+    exact ⟨fun _ => (evalResult_ok_iff_holds calleeEnv e).mpr he, fun _ => ih hrest⟩
+
+/-- `requires(3 / d > 0)` at `d = 0`: the checked call faults, while the call
+without the guard would run the callee. -/
+theorem guard_removal_fault_witness {α : Type} (a : α) :
+    evalResult [(0, .int 0)] (quotientReq 0) = .fault ∧
+    runGuards [(0, .int 0)] (.done a) [(quotientReq 0, false)] = .fault ∧
+    runGuards [(0, .int 0)] (.done a) [(quotientReq 0, true)] = .done a :=
+  ⟨rfl, rfl, rfl⟩
+
+/-- An earlier condition can justify a later one: `d != 0` before `d != 0`. -/
+theorem guard_removal_uses_earlier_guards (env : Env) (p : VarId) :
+    Removable env [(safeDivReq p, false), (safeDivReq p, true)] :=
+  ⟨nofun, fun h => ⟨fun _ => h, fun _ => trivial⟩⟩
+
 end Formal.Proofs.UserContracts

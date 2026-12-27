@@ -34,6 +34,7 @@ crates/fortis-codegen/src/body.rs
 crates/fortis-codegen/src/lib.rs
 crates/fortis-graph/src/contracts.rs
 crates/fortis-graph/src/decimal.rs
+crates/fortis-graph/src/facts.rs
 crates/fortis-graph/src/freeing.rs
 crates/fortis-graph/src/ir.rs
 crates/fortis-graph/src/liveness.rs
@@ -53,9 +54,13 @@ crates/fortis-graph/src/regions.rs
 crates/fortis-graph/src/sites.rs
 crates/fortis-graph/src/ty.rs
 crates/fortis-graph/src/verify.rs
+crates/fortis-interp/src/const_data.rs
 crates/fortis-interp/src/const_eval.rs
 crates/fortis-interp/src/lib.rs
 crates/fortis-interp/src/vm/lower.rs
 crates/fortis-interp/src/vm/mod.rs
 crates/fortis-interp/src/vm/ops.rs
 crates/fortis-trap/src/lib.rs
+crates/fortis-tree/src/resolution.rs
+crates/fortis/src/bodies.rs
+crates/fortis/src/prepare.rs

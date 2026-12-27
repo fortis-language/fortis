@@ -1,4 +1,4 @@
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 
 use fortis_diagnostics::Span;
 use fortis_tree::{BinOp, BindingId, BindingKind, Program, Resolution, UnOp};
@@ -26,7 +26,7 @@ mod patterns;
 mod stmt;
 mod undo;
 
-pub use meta::{Access, CallValueMeta, Instances, LowerMeta, MirMeta, PlaceUse, StoreRole};
+pub use meta::{Access, CallValueMeta, Instances, LowerMeta, MirMeta, PlaceUse, RequiresClause, StoreRole};
 pub use nodes::{NodesBySpan, node_spans};
 
 /// Synthetic binding holding an argument across a branch that follows it.
@@ -177,6 +177,8 @@ struct Lower<'a> {
     condition_calls: HashMap<(u32, usize), Vec<fortis_tree::NodeId>>,
     /// Extra metadata populated only by [`lower_body_for_analysis`].
     mir_meta: Option<MirMeta>,
+    /// Clause boundaries for callers that consume proof results.
+    requires: Option<BTreeMap<BlockId, RequiresClause>>,
     ownership_scopes: Vec<Reg>,
     rollback: Option<Span>,
     cell_return: bool,
@@ -272,7 +274,7 @@ enum Armed {
 
 /// Whether an expression type can require a move. Ownership of nominal types
 /// is decided by the checker after lowering.
-fn can_move(ty: &Ty) -> bool {
+pub(crate) fn can_move(ty: &Ty) -> bool {
     match ty {
         Ty::Optional(inner) => can_move(inner),
         Ty::Data(..) | Ty::Enum(_) | Ty::Fn(_) | Ty::Var(_) | Ty::Str | Ty::List(_)
@@ -426,6 +428,23 @@ pub fn lower_body_lifted(
     Ok((low.into_graph(kind, name.to_string()), decls))
 }
 
+/// Lowers the native graph and records its inlined clause boundaries.
+pub fn lower_body_lifted_with_requires(
+    kind: &'static str,
+    name: &str,
+    body: &TreeBlock,
+    meta: LowerMeta<'_>,
+    mut_ref: &dyn Fn(Span) -> bool,
+    binding: Option<BindingId>,
+) -> Result<(Graph, Vec<Lifted>, BTreeMap<BlockId, RequiresClause>), Untranslated> {
+    let mut low = Lower::new(meta, mut_ref, name, binding);
+    low.requires = Some(BTreeMap::new());
+    low.lower_block(body)?;
+    let decls = std::mem::take(&mut low.decls);
+    let requires = low.requires.take().unwrap_or_default();
+    Ok((low.into_graph(kind, name.to_string()), decls, requires))
+}
+
 /// Lowers a body while populating typed MIR fields and emitting explicit
 /// [`Op::WrapMaybe`] / [`Op::EmptyMaybe`] operations.
 pub fn lower_body_typed<'a>(
@@ -453,11 +472,10 @@ pub fn lower_body_for_analysis<'a>(
     let mut low = Lower::new(typed.meta, &|_| false, name, binding);
     low.attach_typed(typed);
     low.mir_meta = Some(MirMeta::default());
+    low.requires = Some(BTreeMap::new());
     low.cell_return = kind == "cell handler";
     low.lower_block(body)?;
-    let decls = std::mem::take(&mut low.decls);
-    let meta = low.mir_meta.take().unwrap_or_default();
-    Ok((low.into_graph(kind, name.to_string()), decls, meta))
+    Ok(low.into_analysis(kind, name))
 }
 
 /// Lowers a single top-level scenario statement with typed MIR metadata and
@@ -474,4 +492,19 @@ pub fn lower_stmt_typed<'a>(
     low.lower_stmt(stmt)?;
     let decls = std::mem::take(&mut low.decls);
     Ok((low.into_graph(kind, name.to_string()), decls))
+}
+
+/// Lowers a scenario step with analysis metadata and no enclosing cell frame.
+pub fn lower_stmt_for_analysis<'a>(
+    kind: &'static str,
+    name: &str,
+    stmt: &Stmt,
+    typed: &'a TypedContext<'a>,
+) -> Result<(Graph, Vec<Lifted>, MirMeta), Untranslated> {
+    let mut low = Lower::new(typed.meta, &|_| false, name, None);
+    low.attach_typed(typed);
+    low.mir_meta = Some(MirMeta::default());
+    low.requires = Some(BTreeMap::new());
+    low.lower_stmt(stmt)?;
+    Ok(low.into_analysis(kind, name))
 }

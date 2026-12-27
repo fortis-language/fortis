@@ -62,9 +62,6 @@ pub struct Resolution {
     /// Function entry preconditions (parameters and `requires(...)`
     /// in order), checked at call sites.
     entries: BTreeMap<String, Entry>,
-    /// Call sites whose preconditions are statically proven true and
-    /// require no runtime check.
-    settled: BTreeSet<Span>,
     /// Local `Cell<C>` owners closed at block exit.
     pub(crate) cell_owners: BTreeSet<BindingId>,
     /// Local `~Cell<C>` owners closed at block exit when present.
@@ -90,16 +87,11 @@ impl Resolution {
     pub(crate) fn note_entry(&mut self, function: &str, entry: Entry) {
         self.entries.insert(function.to_string(), entry);
     }
-    /// Returns whether the call at `call` must check entry
-    /// preconditions at runtime.
+    /// Returns whether the call at `call` reaches a function with entry
+    /// preconditions rather than a local value of the same name.
     pub fn checks_entry(&self, function: &str, call: Span) -> bool {
         self.guarded(function)
-            && !self.settled.contains(&call)
             && self.local_call(function, call).is_none()
-    }
-    /// Marks a call site whose precondition is statically proven.
-    pub fn mark_settled(&mut self, at: Span) {
-        self.settled.insert(at);
     }
     pub fn use_at(&self, span: Span) -> Option<BindingId> {
         self.uses.get(&site(span)).copied()

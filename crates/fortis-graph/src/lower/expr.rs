@@ -684,6 +684,10 @@ impl<'a> Lower<'a> {
                 } else {
                     (after, rest)
                 };
+                let branch = self.here();
+                if let Some(meta) = &mut self.mir_meta {
+                    meta.logical.insert(branch, *op);
+                }
                 self.seal_with(End::Branch {
                     cond: got,
                     then,

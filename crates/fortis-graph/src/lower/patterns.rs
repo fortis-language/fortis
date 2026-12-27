@@ -324,6 +324,7 @@ impl<'a> Lower<'a> {
         let outer_bound = local.map(|bound| self.condition_bound.replace(bound));
         self.in_condition.push(call.id);
         for c in &entry.conditions {
+            let start = (self.here(), self.blocks[self.at].instrs.len());
             let ok = self.lowered(c);
             let ok = match ok {
                 Ok(r) => r,
@@ -337,6 +338,17 @@ impl<'a> Lower<'a> {
                 }
             };
             let next = self.opened();
+            let end = (self.here(), self.blocks[self.at].instrs.len());
+            if let Some(requires) = &mut self.requires {
+                requires.insert(end.0, RequiresClause {
+                    start,
+                    end,
+                    calls: self.in_condition.clone(),
+                    condition: c.id,
+                    success: next,
+                    failure: fail,
+                });
+            }
             self.seal_with(End::Branch {
                 cond: ok,
                 then: next,

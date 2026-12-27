@@ -226,7 +226,10 @@ private def userContractsTheorems : List Name := [
   `eval_sub64_eq_of_inI64, `eval_mul64_eq_of_inI64,
   `eval_three_valued_sound,
   `eval_tdiv_neg_witness, `eval_tmod_neg_witness,
-  `eval_add64_overflow_none, `entry_condition_even_witness
+  `eval_add64_overflow_none, `entry_condition_even_witness,
+  `evalResult_ok_iff_holds, `guard_removal_preserves, `guard_removal_iff_ok,
+  `callVC_guards_removable, `guard_removal_fault_witness,
+  `guard_removal_uses_earlier_guards
 ]
 
 private def machineLayoutTheorems : List Name := [
@@ -411,7 +414,8 @@ private def userContractsOperations : List Name := [
   `substUnder, `substOne, `evalArgs,
   `bindValues, `bindArgs, `CallObligation, `evalFailure, `closeScope,
   `argsBound, `paramsBound, `stageArgs, `stageValues, `bindSlots,
-  `wrapArgs, `callVC, `safeDivReq, `evenReq
+  `wrapArgs, `callVC, `safeDivReq, `evenReq,
+  `GuardOutcome, `runGuards, `Removable, `allChecked, `quotientReq
 ]
 
 private def machineLayoutOperations : List Name := [

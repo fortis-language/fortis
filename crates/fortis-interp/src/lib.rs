@@ -17,7 +17,7 @@ mod const_eval;
 mod vm;
 pub use const_data::{ConstValues, Frozen};
 pub use const_eval::{
-    CONST_BUDGET, ConstStop, const_values, prepare_consts,
+    CONST_BUDGET, ConstStop, const_values, prepare_consts, unmet_requires,
 };
 
 use fortis_check::{CheckArtifact, IntWidth, Ty};
@@ -25,7 +25,7 @@ use fortis_diagnostics::{Span, codes};
 use fortis_trap::{Cause, Reason};
 use fortis_tree::text_show::{CHAR_QUOTE, Depth, STRING_QUOTE, quoted};
 use fortis_tree::{
-    BinOp, Expr, ExprKind, Numeric, Program, StrPart, TypeExpr, TypeExprKind, UnOp,
+    BinOp, Numeric, Program, TypeExpr, TypeExprKind, UnOp,
 };
 
 pub use fortis_check::Decimal;
@@ -1460,6 +1460,10 @@ pub(crate) fn unary(op: UnOp, value: Value) -> Outcome<Value> {
     }
 }
 pub(crate) fn binary(op: BinOp, left: Value, right: Value) -> Outcome<Value> {
+    binary_checked(op, left, right, false)
+}
+
+fn binary_checked(op: BinOp, left: Value, right: Value, nonzero: bool) -> Outcome<Value> {
     use BinOp::*;
     let (left, right) = match (left, right) {
         (Value::Dec(a), Value::Int(b, _)) => {
@@ -1482,7 +1486,7 @@ pub(crate) fn binary(op: BinOp, left: Value, right: Value) -> Outcome<Value> {
         return Ok(Value::Bool(compare(op, &left, &right)?));
     }
     match (left, right) {
-        (Value::Int(a, w), Value::Int(b, _)) => int_op(op, a, b, w),
+        (Value::Int(a, w), Value::Int(b, _)) => int_op(op, a, b, w, nonzero),
         (Value::Float(a, bits), Value::Float(b, _)) => {
             float_op(op, a, b, bits)
         }
@@ -1522,14 +1526,14 @@ pub(crate) fn binary(op: BinOp, left: Value, right: Value) -> Outcome<Value> {
 ///
 /// Evaluates in `i128` and checks the result against the declared width,
 /// trapping on overflow instead of wrapping.
-fn int_op(op: BinOp, a: i128, b: i128, w: IntWidth) -> Outcome<Value> {
+fn int_op(op: BinOp, a: i128, b: i128, w: IntWidth, nonzero: bool) -> Outcome<Value> {
     use BinOp::*;
     let r = match op {
         Add => a.checked_add(b),
         Sub => a.checked_sub(b),
         Mul => a.checked_mul(b),
         Div | Rem => {
-            if b == 0 {
+            if !nonzero && b == 0 {
                 return Err(Fault::DivisionByZero.into());
             }
             if op == Div {

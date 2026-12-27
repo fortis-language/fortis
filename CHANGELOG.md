@@ -1,5 +1,39 @@
 # Changelog
 
+## 2026/12/27 — 0.1.22
+
+- feat: add a forward must-analysis of facts on verified typed MIR in
+  `fortis-graph/src/facts.rs` (`CheckDisposition` and `FactResult`).
+  Mutable places are versioned, and facts are dropped conservatively on
+  mutations, aliased writes, `*mut` access, calls to functions
+  (including those across the `R1` module boundary), and rollbacks.
+  `Pool` membership never proves a handle.
+- feat: use the same check decisions in `fortis graph`
+  (`[checked: static]` and `[checked: runtime R####]`), the MIR-VM, and
+  LLVM for `R1002`, `R1004`, `R1005`, and `R1020`. Overflow checks
+  (`R1001`, `MIN / -1`), the LLVM `srem` guard for `MIN % -1`, `Map` key
+  lookup, and the fault and evaluation order of `requires` clauses are
+  preserved.
+- refactor: replace the AST `settle_entries` pass with an `E6018` check
+  on MIR. Each call is evaluated as `$call:<NodeId>` on the MIR-VM with
+  its own `CONST_BUDGET`. Remove `fixed`, `eval_fixed_expr`,
+  `mark_settled`, `requires_bodies`, `lower_requires`,
+  `Resolution::settled`, and `ConstValues::settled`. This fixes a false
+  `E6018` on `may(8)` with `n as ~int` and `requires(n.or(0) > 5)`.
+- feat: extend the Lean 4 `UserContracts` model with
+  `guard_removal_preserves`, `guard_removal_iff_ok`,
+  `guard_removal_fault_witness`, `callVC_guards_removable`,
+  `guard_removal_uses_earlier_guards`, and `evalResult_ok_iff_holds`.
+  Add 20 `UC GUARD` differential cases to `formal/diff-rust` (8,526
+  audited cases in total) and targeted tests in
+  `crates/fortis/tests/test_facts.rs`.
+- fix: treat reads of owning temporary cells emitted by `guarded_into`
+  as moves (`given_reads` in `fortis-graph/src/owning.rs`). This fixes
+  an `I1003` double free in `jit` when an owning argument is passed to a
+  function with `requires`.
+- fix: correct the `formal` directory paths in
+  `test_machine_layout_lean` and `test_rollback_lean`.
+
 ## 2026/12/27 — 0.1.21
 
 - feat: enforce opaque cross-module write boundaries (`R1`) in

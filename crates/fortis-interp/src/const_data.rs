@@ -9,17 +9,9 @@ use std::rc::Rc;
 #[derive(Debug, Clone, PartialEq)]
 pub struct ConstValues {
     pub(crate) entries: Vec<(String, Frozen, u32)>,
-    /// Entry preconditions resolved ahead of time (call span and result)
-    /// for calls whose arguments are literals or constants.
-    pub(crate) settled: Vec<(fortis_diagnostics::Span, bool)>,
 }
 
 impl ConstValues {
-    /// Returns entry preconditions resolved during constant preparation.
-    pub fn settled(&self) -> &[(fortis_diagnostics::Span, bool)] {
-        &self.settled
-    }
-
     pub fn entries(&self) -> &[(String, Frozen, u32)] {
         &self.entries
     }
@@ -62,6 +54,19 @@ impl ConstValues {
                 _ => None,
             },
         )
+    }
+
+    /// A before-run value supported by MIR fact analysis.
+    pub fn fact(&self, name: &str) -> Option<fortis_graph::facts::Constant> {
+        use fortis_graph::facts::Constant;
+        let (_, value, _) = self.entries.iter().find(|(n, _, _)| n == name)?;
+        match value {
+            Frozen::Int(v, w) => Some(Constant::Int(*v, *w)),
+            Frozen::Bool(v) => Some(Constant::Bool(*v)),
+            Frozen::Opt { payload: Some(_), .. } => Some(Constant::Present),
+            Frozen::Opt { payload: None, .. } => Some(Constant::Empty),
+            _ => None,
+        }
     }
 
     pub fn scalars(&self) -> ConstScalars {

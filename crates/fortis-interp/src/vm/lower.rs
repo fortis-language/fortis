@@ -1,14 +1,17 @@
 //! Lowering a whole program into a typed [`MirUnit`] for the MIR-VM.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
 
 use fortis_check::{CheckArtifact, Ty, copy_name};
 use fortis_diagnostics::Span;
+use fortis_graph::facts::{self, FactResult};
 use fortis_graph::{
-    Graph, Instr, Lifted, Op, TypedContext, Untranslated, lower_body_typed, lower_stmt_typed,
+    BlockId, Graph, Instr, Lifted, MirMeta, Op, RequiresClause, TypedContext, Untranslated,
+    lower_body_for_analysis,
+    lower_stmt_for_analysis,
 };
 use fortis_tree::{
-    BindingId, Block as TreeBlock, Expr, ExprKind, Function, GenericParamKind, Param,
+    BinOp, BindingId, Block as TreeBlock, Expr, ExprKind, Function, GenericParamKind, Param,
     Program, ReturnStmt, Stmt, StrPart, TestDecl, TestKind, TypeExpr,
 };
 
@@ -17,18 +20,26 @@ const MAX_SPECIALIZATIONS: usize = 512;
 /// Single lowered executable body with metadata needed by the VM.
 pub(crate) struct MirBody {
     pub(crate) graph: Graph,
+    pub(crate) facts: FactResult,
     pub(crate) params: Vec<(BindingId, Option<TypeExpr>)>,
     pub(crate) result_ty: Option<TypeExpr>,
     pub(crate) captures: Vec<BindingId>,
     pub(crate) receiver: Option<BindingId>,
     pub(crate) is_atomic: bool,
-    /// Map from `requires` condition index to body index.
-    pub(crate) requires_bodies: Vec<usize>,
     /// Span of the original `Stmt` for scenario steps (used for `broke_after`).
     pub(crate) step_span: Option<Span>,
     pub(crate) is_invariant: bool,
     /// Specialized callee body name for generic `Op::MethodCall` sites at `(block, instr)`.
     pub(crate) method_targets: HashMap<(u32, usize), String>,
+}
+
+/// A source call with preconditions, lowered into a body of its own.
+pub(crate) struct GuardedCall {
+    pub(crate) span: Span,
+    pub(crate) body: usize,
+    /// The callee's clauses in declaration order.
+    pub(crate) clauses: Vec<RequiresClause>,
+    pub(crate) logical: BTreeMap<BlockId, BinOp>,
 }
 
 /// Complete lowered program executed by the MIR-VM.
@@ -40,6 +51,8 @@ pub(crate) struct MirUnit {
     pub(crate) field_defaults: HashMap<(String, String), usize>,
     pub(crate) variant_defaults: HashMap<(String, String, String), usize>,
     pub(crate) why_spans: HashSet<Span>,
+    /// Filled only when the unit is built for `unmet_requires`.
+    pub(crate) calls: Vec<GuardedCall>,
 }
 
 impl MirUnit {
@@ -178,6 +191,12 @@ fn typed_params(
         .collect()
 }
 
+fn has_type_generics(f: &Function) -> bool {
+    f.generics
+        .iter()
+        .any(|g| matches!(g.kind, GenericParamKind::Type { .. }))
+}
+
 fn receiver_of_method(
     resolution: &fortis_tree::Resolution,
     m: &fortis_tree::Method,
@@ -187,6 +206,7 @@ fn receiver_of_method(
 
 struct Builder<'a> {
     program: &'a Program,
+    constants: Option<&'a crate::ConstValues>,
     base_checked: &'a CheckArtifact,
     nodes: &'a fortis_check::NodesBySpan,
     layout: fortis_check::Layout,
@@ -227,6 +247,7 @@ impl<'a> Builder<'a> {
         &mut self,
         name: String,
         mut graph: Graph,
+        meta: MirMeta,
         checked: &CheckArtifact,
         bound: &HashMap<String, Ty>,
         params: Vec<(BindingId, Option<TypeExpr>)>,
@@ -234,7 +255,6 @@ impl<'a> Builder<'a> {
         captures: Vec<BindingId>,
         receiver: Option<BindingId>,
         is_atomic: bool,
-        requires_bodies: Vec<usize>,
         step_span: Option<Span>,
         is_invariant: bool,
         nested: Vec<Lifted>,
@@ -248,16 +268,20 @@ impl<'a> Builder<'a> {
             &mut self.queue,
         );
         self.verify(&graph, &name);
+        let facts = self.constants.map_or_else(FactResult::default, |constants| {
+            facts::analyze(&graph, &meta, &|name| constants.fact(name))
+        });
+        facts.apply_requires(&mut graph);
         let idx = self.push_body(
             name,
             MirBody {
                 graph,
+                facts,
                 params,
                 result_ty,
                 captures,
                 receiver,
                 is_atomic,
-                requires_bodies,
                 step_span,
                 is_invariant,
                 method_targets,
@@ -282,7 +306,6 @@ impl<'a> Builder<'a> {
         captures: Vec<BindingId>,
         receiver: Option<BindingId>,
         is_atomic: bool,
-        requires_bodies: Vec<usize>,
     ) -> Result<usize, Untranslated> {
         let ctx = TypedContext {
             params: &typed_p,
@@ -293,7 +316,7 @@ impl<'a> Builder<'a> {
             field_type: fortis_check::Layout::program_field_type,
             nodes: self.nodes,
         };
-        let (graph, nested) = lower_body_typed(
+        let (graph, nested, meta) = lower_body_for_analysis(
             kind,
             &name,
             body,
@@ -303,6 +326,7 @@ impl<'a> Builder<'a> {
         self.finish_body(
             name,
             graph,
+            meta,
             checked,
             bound,
             params,
@@ -310,7 +334,6 @@ impl<'a> Builder<'a> {
             captures,
             receiver,
             is_atomic,
-            requires_bodies,
             None,
             false,
             nested,
@@ -353,43 +376,87 @@ impl<'a> Builder<'a> {
                 cap_ids,
                 None,
                 false,
-                Vec::new(),
             )?;
         }
         Ok(())
     }
 
-    fn lower_requires(
-        &mut self,
-        owner: &str,
-        f: &Function,
-        checked: &CheckArtifact,
-        bound: &HashMap<String, Ty>,
-        typed_p: &[(BindingId, String, Ty)],
-    ) -> Result<Vec<usize>, Untranslated> {
-        let mut out = Vec::new();
-        for (i, req) in f.requires.iter().enumerate() {
-            let block = return_expr_block(req);
-            let name = format!("$req:{owner}:{i}");
-            let idx = self.lower_and_push(
-                "function",
+    /// Lowers every source call with preconditions into its own body, so calls
+    /// in dead code, unused functions, and separate clauses are covered too.
+    /// A generic callee is considered only if the program itself instantiates it.
+    fn lower_calls(&mut self) -> Result<(), Untranslated> {
+        let empty_bound = HashMap::new();
+        let checked = self.base_checked;
+        // Clauses are lowered at call sites, so a function nobody calls has
+        // not queued the generic callees its own clauses instantiate.
+        for f in self.program.functions.iter().filter(|f| !has_type_generics(f)) {
+            for req in &f.requires {
+                fortis_tree::walk::expression_with(req, &mut |e| {
+                    self.queue.extend(checked.instances.get(e.id).cloned());
+                });
+            }
+        }
+        self.drain_specializations()?;
+        let instantiated = self.seen_copies.clone();
+        let mut calls = Vec::new();
+        fortis_tree::walk::expressions(self.program, &mut |e| {
+            if let ExprKind::Call { callee, .. } = &e.kind
+                && checked.resolution.checks_entry(callee, e.span)
+                && checked.instances.get(e.id).is_none_or(|(name, got)| {
+                    instantiated.contains(&copy_name(name, got))
+                })
+            {
+                calls.push(e);
+            }
+        });
+        let ctx = TypedContext {
+            params: &[],
+            result: None,
+            meta: checked.lower_meta(),
+            bound: &empty_bound,
+            program: Some(self.program),
+            field_type: fortis_check::Layout::program_field_type,
+            nodes: self.nodes,
+        };
+        for call in calls {
+            let name = format!("$call:{}", call.id.0);
+            let stmt = Stmt::Expr(call.clone());
+            // An argument that needs the enclosing body has no graph of its own.
+            let Ok((graph, nested, meta)) =
+                lower_stmt_for_analysis("call", &name, &stmt, &ctx)
+            else {
+                continue;
+            };
+            if nested.iter().any(|n| n.condition_calls.is_empty())
+                || fortis_graph::verify_graph(&graph, None, Some(&checked.sites), false).is_err()
+            {
+                continue;
+            }
+            let clauses = meta
+                .requires
+                .values()
+                .filter(|clause| clause.calls == [call.id])
+                .cloned()
+                .collect();
+            let logical = meta.logical.clone();
+            let body = self.finish_body(
                 name,
-                &block,
+                graph,
+                meta,
                 checked,
-                bound,
+                &empty_bound,
+                Vec::new(),
                 None,
-                param_bindings(&checked.resolution, &f.params),
-                typed_p.to_vec(),
-                None,
-                Some(&Ty::Bool),
                 Vec::new(),
                 None,
                 false,
-                Vec::new(),
+                None,
+                false,
+                nested,
             )?;
-            out.push(idx);
+            self.unit.calls.push(GuardedCall { span: call.span, body, clauses, logical });
         }
-        Ok(out)
+        self.drain_specializations()
     }
 
     fn lower_defaults(&mut self) -> Result<(), Untranslated> {
@@ -420,7 +487,6 @@ impl<'a> Builder<'a> {
                     Vec::new(),
                     None,
                     false,
-                    Vec::new(),
                 )?;
                 self.unit
                     .field_defaults
@@ -450,7 +516,6 @@ impl<'a> Builder<'a> {
                         Vec::new(),
                         None,
                         false,
-                        Vec::new(),
                     )?;
                     self.unit
                         .variant_defaults
@@ -481,7 +546,6 @@ impl<'a> Builder<'a> {
                 Vec::new(),
                 None,
                 false,
-                Vec::new(),
             )?;
             self.unit.tests.push((d.name.clone(), d.kind, Vec::new(), Some(idx)));
             return Ok(());
@@ -500,7 +564,7 @@ impl<'a> Builder<'a> {
                 field_type: fortis_check::Layout::program_field_type,
                 nodes: self.nodes,
             };
-            let (mut graph, nested) = lower_body_typed(
+            let (mut graph, nested, meta) = lower_body_for_analysis(
                 "scenario",
                 &name,
                 &body,
@@ -527,6 +591,7 @@ impl<'a> Builder<'a> {
             let idx = self.finish_body(
                 name,
                 graph,
+                meta,
                 checked,
                 &empty_bound,
                 Vec::new(),
@@ -534,7 +599,6 @@ impl<'a> Builder<'a> {
                 Vec::new(),
                 None,
                 false,
-                Vec::new(),
                 None,
                 false,
                 nested,
@@ -553,33 +617,34 @@ impl<'a> Builder<'a> {
             nodes: self.nodes,
         };
         for (i, stmt) in d.body.statements.iter().enumerate() {
-            let (is_invariant, span, name, graph, nested) = match stmt {
+            let (is_invariant, span, name, graph, nested, meta) = match stmt {
                 Stmt::Invariant(cond) => {
                     let block = return_expr_block(cond);
                     let name = format!("$inv:{}:{i}", d.name);
-                    let (g, n) = lower_body_typed(
+                    let (g, n, m) = lower_body_for_analysis(
                         "invariant",
                         &name,
                         &block,
                         None,
                         &ctx,
                     )?;
-                    (true, cond.span, name, g, n)
+                    (true, cond.span, name, g, n, m)
                 }
                 _ => {
                     let name = format!("$step:{}:{i}", d.name);
-                    let (g, n) = lower_stmt_typed(
+                    let (g, n, m) = lower_stmt_for_analysis(
                         "step",
                         &name,
                         stmt,
                         &ctx,
                     )?;
-                    (false, stmt_span(stmt), name, g, n)
+                    (false, stmt_span(stmt), name, g, n, m)
                 }
             };
             let idx = self.finish_body(
                 name,
                 graph,
+                meta,
                 checked,
                 &empty_bound,
                 Vec::new(),
@@ -587,7 +652,6 @@ impl<'a> Builder<'a> {
                 Vec::new(),
                 None,
                 false,
-                Vec::new(),
                 Some(span),
                 is_invariant,
                 nested,
@@ -629,7 +693,6 @@ impl<'a> Builder<'a> {
                         Vec::new(),
                         None,
                         true,
-                        Vec::new(),
                     )?;
                     out.push(Stmt::Expr(Expr::new(
                         ExprKind::Call {
@@ -755,7 +818,6 @@ impl<'a> Builder<'a> {
                     None => (Vec::new(), None),
                 };
                 let t_params = typed_params(&checked.resolution, &f.params, &p_tys);
-                let reqs = self.lower_requires(&copy, f, checked, &bound, &t_params)?;
                 self.lower_and_push(
                     "function",
                     copy,
@@ -770,7 +832,6 @@ impl<'a> Builder<'a> {
                     Vec::new(),
                     None,
                     false,
-                    reqs,
                 )?;
                 continue;
             }
@@ -813,7 +874,6 @@ impl<'a> Builder<'a> {
                         Vec::new(),
                         recv,
                         m.atomic,
-                        Vec::new(),
                     )?;
                 }
                 continue;
@@ -851,7 +911,6 @@ impl<'a> Builder<'a> {
                             Vec::new(),
                             None,
                             false,
-                            Vec::new(),
                         )?;
                         self.unit
                             .field_defaults
@@ -884,7 +943,6 @@ impl<'a> Builder<'a> {
                         Vec::new(),
                         None,
                         false,
-                        Vec::new(),
                     )?;
                 }
             }
@@ -937,17 +995,20 @@ fn stmt_span(s: &Stmt) -> Span {
     }
 }
 
+#[cfg(test)]
 pub(crate) fn build_unit(
     program: &Program,
     checked: &CheckArtifact,
 ) -> Result<MirUnit, Untranslated> {
-    build_unit_with_verify(program, checked, true)
+    build_unit_with_verify(program, checked, true, None, false)
 }
 
 pub(crate) fn build_unit_with_verify(
     program: &Program,
     checked: &CheckArtifact,
     strict_verify: bool,
+    constants: Option<&crate::ConstValues>,
+    calls: bool,
 ) -> Result<MirUnit, Untranslated> {
     let layout = fortis_check::Layout::new(program);
     let sigs: HashMap<String, (Vec<Ty>, Option<Ty>)> = fortis_check::signatures(program)
@@ -962,10 +1023,12 @@ pub(crate) fn build_unit_with_verify(
         field_defaults: HashMap::new(),
         variant_defaults: HashMap::new(),
         why_spans: collect_why_spans(program),
+        calls: Vec::new(),
     };
     let nodes = fortis_check::NodesBySpan::new(program);
     let mut builder = Builder {
         program,
+        constants,
         base_checked: checked,
         nodes: &nodes,
         layout,
@@ -999,17 +1062,12 @@ pub(crate) fn build_unit_with_verify(
             Vec::new(),
             None,
             false,
-            Vec::new(),
         )?;
         builder.unit.consts.push((c.name.clone(), idx, c.ty.clone()));
     }
 
     for f in &program.functions {
-        if strict_verify
-            && f.generics
-                .iter()
-                .any(|g| matches!(g.kind, GenericParamKind::Type { .. }))
-        {
+        if strict_verify && has_type_generics(f) {
             continue;
         }
         let (p_tys, res_ty) = sigs
@@ -1017,7 +1075,6 @@ pub(crate) fn build_unit_with_verify(
             .cloned()
             .unwrap_or_else(|| (Vec::new(), None));
         let t_params = typed_params(&checked.resolution, &f.params, &p_tys);
-        let reqs = builder.lower_requires(&f.name, f, checked, &empty_bound, &t_params)?;
         builder.lower_and_push(
             "function",
             f.name.clone(),
@@ -1032,7 +1089,6 @@ pub(crate) fn build_unit_with_verify(
             Vec::new(),
             None,
             false,
-            reqs,
         )?;
     }
 
@@ -1061,7 +1117,6 @@ pub(crate) fn build_unit_with_verify(
                 Vec::new(),
                 None,
                 false,
-                Vec::new(),
             )?;
         }
         for m in &d.methods {
@@ -1095,7 +1150,6 @@ pub(crate) fn build_unit_with_verify(
                 Vec::new(),
                 recv,
                 m.atomic,
-                Vec::new(),
             )?;
         }
     }
@@ -1107,6 +1161,9 @@ pub(crate) fn build_unit_with_verify(
     }
 
     builder.drain_specializations()?;
+    if calls {
+        builder.lower_calls()?;
+    }
 
     Ok(builder.unit)
 }

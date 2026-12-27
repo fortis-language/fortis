@@ -10,6 +10,8 @@ use fortis_codegen::{
     Signature, Ungenerated,
 };
 use fortis_diagnostics::{SourceFile, Span};
+use fortis_graph::facts::{self, FactResult};
+use fortis_graph::{Graph, MirMeta, TypedContext};
 use fortis_tree::{Capture, Program};
 
 fn cell_method<'a>(
@@ -26,6 +28,7 @@ fn cell_method<'a>(
 pub struct Ready {
     pub signature: Signature,
     pub graph: fortis_graph::Graph,
+    pub facts: FactResult,
     pub places: HashMap<u32, Kind>,
     pub names: HashMap<u32, Kind>,
     pub params: Vec<u32>,
@@ -187,9 +190,11 @@ pub(crate) fn assembled(
         let ty = Ty::Enum(decl.name.clone());
         ctx.kind_of(&ty);
     }
+    let typed = fortis_check::signatures(program);
+    let mut typed_signatures: TypedSignatures = typed.iter()
+        .map(|(name, params, result)| (name.clone(), (params.clone(), result.clone()))).collect();
     let mut signatures: Vec<Signature> =
-        fortis_check::signatures(program)
-            .into_iter()
+        typed.into_iter()
             .map(|(name, params, result)| Signature {
                 name,
                 params: params
@@ -299,10 +304,12 @@ pub(crate) fn assembled(
             ctx: &mut ctx,
             program,
             constants: &constants,
+            evaluated: const_eval.as_ref(),
+            typed_signatures: &typed_signatures,
             queue: &mut queue,
             signatures: &mut signatures,
         };
-        match built(r, signature, params, &[], &none, &mut each) {
+        match built(r, signature, params, &[], None, &none, &mut each) {
             Ok(mut bodies) => ready.append(&mut bodies),
             Err(why) => {
                 skipped.insert(r.name.clone(), why);
@@ -310,6 +317,9 @@ pub(crate) fn assembled(
         }
     }
     let generic = fortis_check::generic_signatures(program);
+    typed_signatures.extend(generic.iter().map(|(name, _, params, result)| {
+        (name.clone(), (params.clone(), result.clone()))
+    }));
     let mut copies: HashSet<String> = HashSet::new();
     while let Some((name, got)) = queue.pop() {
         let copy = copy_name(&name, &got);
@@ -361,10 +371,12 @@ pub(crate) fn assembled(
             ctx: &mut ctx,
             program,
             constants: &constants,
+            evaluated: const_eval.as_ref(),
+            typed_signatures: &typed_signatures,
             queue: &mut queue,
             signatures: &mut signatures,
         };
-        match built(r, signature, params, &[], &bound, &mut each) {
+        match built(r, signature, params, &[], None, &bound, &mut each) {
             Ok(mut bodies) => ready.append(&mut bodies),
             Err(why) => {
                 skipped.insert(copy, why);
@@ -372,6 +384,72 @@ pub(crate) fn assembled(
         }
     }
     (signatures, ready, skipped, ctx.finish())
+}
+
+type TypedSignatures = HashMap<String, (Vec<Ty>, Option<Ty>)>;
+
+/// Typed MIR with the same parameter types and specialization as execution.
+fn typed_routine(
+    r: &crate::Routine<'_>,
+    name: &str,
+    program: &Program,
+    layout: &Layout,
+    checked: &CheckArtifact,
+    nodes: &fortis_check::NodesBySpan,
+    signatures: &TypedSignatures,
+    nested_result: Option<&Ty>,
+    bound: &HashMap<String, Ty>,
+) -> Option<(Graph, MirMeta)> {
+    let (tys, result) = if let Some(params) = r.param_tys {
+        (params.to_vec(), nested_result.cloned())
+    } else {
+        signatures.get(&r.name).cloned()
+            .or_else(|| type_copy_types(layout, &r.name))
+            .unwrap_or_default()
+    };
+    let skip = usize::from(r.kind == "method");
+    let mut params: Vec<_> = r.params.iter().zip(tys.iter().skip(skip)).filter_map(|(p, ty)| {
+        let id = checked.resolution.declared_at(p.name_span, &p.name)?;
+        Some((id, p.name.clone(), ty.clone()))
+    }).collect();
+    if let Some(id) = receiver_of(program, r, &checked.resolution)
+        && let Some(ty) = tys.first()
+    {
+        params.push((fortis_tree::BindingId(id), "state".into(), ty.clone()));
+    }
+    let ctx = TypedContext {
+        params: &params,
+        result: result.as_ref(),
+        meta: checked.lower_meta(),
+        bound,
+        program: Some(program),
+        field_type: Layout::program_field_type,
+        nodes,
+    };
+    let (graph, _, meta) =
+        fortis_graph::lower_body_for_analysis(r.kind, name, r.body, r.binding, &ctx).ok()?;
+    Some((graph, meta))
+}
+
+/// Returns annotated MIR dumps in declaration order.
+pub fn checked_graphs(
+    program: &Program,
+    checked: &CheckArtifact,
+    constants: &fortis_interp::ConstValues,
+) -> Vec<String> {
+    let nodes = fortis_check::NodesBySpan::new(program);
+    let layout = Layout::new(program);
+    let mut signatures: TypedSignatures = fortis_check::signatures(program)
+        .into_iter().map(|(n, p, r)| (n, (p, r))).collect();
+    signatures.extend(fortis_check::generic_signatures(program)
+        .into_iter().map(|(n, _, p, r)| (n, (p, r))));
+    crate::routines(program).iter().filter_map(|r| {
+        let (graph, meta) = typed_routine(
+            r, &r.name, program, &layout, checked, &nodes, &signatures, None, &HashMap::new(),
+        )?;
+        let result = facts::analyze(&graph, &meta, &|name| constants.fact(name));
+        Some(fortis_graph::print_graph_with_facts(&graph, &result))
+    }).collect()
 }
 
 /// Maximum number of generic function specializations assembled per program.
@@ -386,6 +464,8 @@ struct Each<'a, 'p> {
     ctx: &'a mut crate::codegen::ShapesContext<'p>,
     program: &'a Program,
     constants: &'a HashMap<String, ConstLit>,
+    evaluated: Option<&'a fortis_interp::ConstValues>,
+    typed_signatures: &'a TypedSignatures,
     queue: &'a mut Vec<(String, Vec<(String, Ty)>)>,
     /// Signatures of lifted bodies are declared in the module before body generation.
     signatures: &'a mut Vec<Signature>,
@@ -401,6 +481,7 @@ fn built(
     signature: Signature,
     params: Vec<fortis_tree::BindingId>,
     captures: &[Capture],
+    nested_result: Option<&Ty>,
     bound: &HashMap<String, Ty>,
     each: &mut Each<'_, '_>,
 ) -> Result<Vec<Ready>, Skipped> {
@@ -443,7 +524,7 @@ fn built(
             .any(|ty| (each.owns)(&fortis_check::substituted(ty, bound)))
     };
     let mut_ref = |span| matches!(type_at(span), Some(Ty::MutRef(_)));
-    let lowered = fortis_graph::lower_body_lifted(
+    let lowered = fortis_graph::lower_body_lifted_with_requires(
         r.kind,
         &signature.name,
         r.body,
@@ -451,7 +532,7 @@ fn built(
         &mut_ref,
         r.binding,
     );
-    let (mut graph, nested) = match lowered {
+    let (mut graph, nested, requires) = match lowered {
         Ok(pair) => pair,
         Err(fortis_graph::Untranslated(at)) => {
             return Err(Skipped {
@@ -463,6 +544,21 @@ fn built(
             });
         }
     };
+    let facts = typed_routine(
+        r,
+        &signature.name,
+        each.program,
+        each.ctx.layout,
+        each.checked,
+        each.nodes,
+        each.typed_signatures,
+        nested_result,
+        bound,
+    ).map_or_else(FactResult::default, |(typed, meta)| {
+        let result = facts::analyze(&typed, &meta, &|name| each.evaluated?.fact(name));
+        facts::for_native(&typed, &meta, &result, &graph, &requires)
+    });
+    facts.apply_requires(&mut graph);
     copies_called(
         &mut graph,
         each.checked,
@@ -496,7 +592,7 @@ fn built(
     }
     let mut given = given_places(&graph, &given);
     given.extend(crate::given_parts(&graph, &held, &looking));
-    let one = prepared(
+    let mut one = prepared(
         r,
         signature,
         graph,
@@ -512,6 +608,7 @@ fn built(
         &env,
         &env_tys,
     )?;
+    one.facts = facts;
     let mut out = vec![one];
     for fortis_graph::Lifted { name, function: f, captures, condition_calls } in nested {
         let local = each.checked.condition_bound(&condition_calls, bound);
@@ -564,7 +661,7 @@ fn built(
             binding,
             body: &f.body,
         };
-        out.extend(built(&routine, lifted, owning, &captures, bound, each)?);
+        out.extend(built(&routine, lifted, owning, &captures, result.as_ref(), bound, each)?);
     }
     Ok(out)
 }
@@ -647,6 +744,7 @@ pub(crate) fn borrowed<'a>(
         .map(|r| Body {
             signature: &r.signature,
             graph: &r.graph,
+            facts: &r.facts,
             places: &r.places,
             names: &r.names,
             params: &r.params,
@@ -1755,6 +1853,7 @@ fn prepared(
     Ok(Ready {
         signature,
         graph,
+        facts: FactResult::default(),
         places,
         names,
         params,

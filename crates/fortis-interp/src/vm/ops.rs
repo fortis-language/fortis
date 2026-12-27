@@ -11,7 +11,7 @@ use fortis_tree::{BindingId, TypeKind, UnOp};
 
 use crate::{
     CellState, Detail, Escape, Fault, Letter, Mailbox, Opt, Outcome, Place, Store, Value,
-    absent, absent_at_sites, arith_method, behind_with_cells, binary, call_primitive_with_sites,
+    absent, absent_at_sites, arith_method, behind_with_cells, call_primitive_with_sites,
     cell_handle, copy_whole, descend_with_cells, field_of_with_cells,
     list_method_with_sites, machine_of, make_range, map_method, narrow, own_method, pair_index,
     pointed_with_cells, reach_with_cells, retag, retag_spelling, said_index, show_with_sites,
@@ -180,6 +180,7 @@ impl<'a> Vm<'a> {
         op: &Op,
         span: Span,
         method_target: Option<&str>,
+        proven_safe: bool,
         frame: &mut Frame,
         arenas: &mut Vec<(fortis_graph::RegionId, Rc<RefCell<Store>>)>,
     ) -> Outcome<Value> {
@@ -189,7 +190,7 @@ impl<'a> Vm<'a> {
             Op::MethodCall { base, name, args } => {
                 self.exec_method(graph, frame, *base, name, args, span, method_target, dest)
             }
-            _ => self.exec_non_call_op(graph, block, dest, op, span, method_target, frame, arenas),
+            _ => self.exec_non_call_op(graph, block, dest, op, span, method_target, proven_safe, frame, arenas),
         }
     }
 
@@ -293,6 +294,7 @@ impl<'a> Vm<'a> {
         op: &Op,
         span: Span,
         method_target: Option<&str>,
+        proven_safe: bool,
         frame: &mut Frame,
         arenas: &mut Vec<(fortis_graph::RegionId, Rc<RefCell<Store>>)>,
     ) -> Outcome<Value> {
@@ -378,7 +380,7 @@ impl<'a> Vm<'a> {
             Op::Binary { op: b, left, right } => {
                 let l = behind_with_cells(&frame.get_reg(*left), Some(&self.cells))?;
                 let r = behind_with_cells(&frame.get_reg(*right), Some(&self.cells))?;
-                binary(*b, l, r)
+                crate::binary_checked(*b, l, r, proven_safe)
             }
             Op::Join(pieces) => {
                 let mut s = String::new();
@@ -512,7 +514,11 @@ impl<'a> Vm<'a> {
                         None => place,
                     };
                     let taken = pairs.borrow();
-                    return match pair_index(&taken, &place)? {
+                    let found = pair_index(&taken, &place)?;
+                    if proven_safe {
+                        return Ok(taken[found.expect("MIR proved the key present")].1.clone());
+                    }
+                    return match found {
                         Some(i) => Ok(taken[i].1.clone()),
                         None => Err(Fault::KeyNotFound.into()),
                     };
@@ -524,6 +530,9 @@ impl<'a> Vm<'a> {
                     unreachable!("checker saw an integer index");
                 };
                 let taken = items.borrow();
+                if proven_safe {
+                    return Ok(taken[n as usize].clone());
+                }
                 match slot_of(n, taken.len()) {
                     Some(i) => Ok(taken[i].clone()),
                     None => Err(Fault::IndexOutOfBounds

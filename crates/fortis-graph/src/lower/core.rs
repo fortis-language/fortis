@@ -48,6 +48,7 @@ impl<'a> Lower<'a> {
             in_condition: Vec::new(),
             condition_calls: HashMap::new(),
             mir_meta: None,
+            requires: None,
             ownership_scopes: Vec::new(),
             rollback: None,
             cell_return: false,
@@ -1054,6 +1055,13 @@ impl<'a> Lower<'a> {
             ExprKind::Member { base, .. } => self.is_place(base),
             _ => false,
         }
+    }
+
+    pub(super) fn into_analysis(mut self, kind: &'static str, name: &str) -> (Graph, Vec<Lifted>, MirMeta) {
+        let decls = std::mem::take(&mut self.decls);
+        let mut meta = self.mir_meta.take().unwrap_or_default();
+        meta.requires = self.requires.take().unwrap_or_default();
+        (self.into_graph(kind, name.to_string()), decls, meta)
     }
 
     /// Finalizes the graph by closing any unterminated blocks (reachable only at dead

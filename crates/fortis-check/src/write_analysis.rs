@@ -31,7 +31,7 @@
 use std::collections::{BTreeMap, BTreeSet, HashMap, VecDeque};
 
 use fortis_diagnostics::Span;
-use fortis_graph::{BlockId, Graph, Instr, Layer, Op, Reg, StoreRole};
+use fortis_graph::{Instr, Layer, Op, Reg, StoreRole, reachable_blocks};
 use fortis_tree::{
     BindingId, BindingKind, Capability, Caps, Expr, Function, InlineBlock, Program, Resolution,
     TypeKind, UnOp,
@@ -1380,25 +1380,6 @@ impl<'a> MirWalker<'a> {
         }
         Some(remaining)
     }
-}
-
-fn reachable_blocks(graph: &Graph) -> Vec<bool> {
-    let mut seen = vec![false; graph.blocks.len()];
-    if seen.is_empty() {
-        return seen;
-    }
-    let mut queue = VecDeque::from([0usize]);
-    seen[0] = true;
-    while let Some(b) = queue.pop_front() {
-        for succ in graph.after(BlockId(b as u32)) {
-            let s = succ.0 as usize;
-            if s < seen.len() && !seen[s] {
-                seen[s] = true;
-                queue.push_back(s);
-            }
-        }
-    }
-    seen
 }
 
 /// Origins behind the arguments a callee can store views into.

@@ -4,8 +4,8 @@ use std::collections::HashMap;
 
 use fortis_check::{CheckArtifact, Layout};
 use fortis_diagnostics::Span;
-use fortis_graph::{End, Instr};
-use fortis_tree::{BindingId, Program, TestKind, TypeDecl, TypeKind};
+use fortis_graph::{BlockId, End, Instr, Op};
+use fortis_tree::{BinOp, BindingId, Program, TestKind, TypeDecl, TypeKind, UnOp};
 
 use crate::cell_table::{CellAddr, CellTable, OwnerStack};
 use crate::fast_hash::FastMap;
@@ -18,7 +18,9 @@ use crate::{
 mod lower;
 mod ops;
 
-use lower::{MirUnit, build_unit};
+use lower::{GuardedCall, MirUnit};
+#[cfg(test)]
+use lower::build_unit;
 
 /// Per-frame register file and local binding map.
 pub(super) struct Frame {
@@ -157,13 +159,26 @@ impl<'a> Vm<'a> {
     }
 
     fn exec_graph(&mut self, body: &lower::MirBody, frame: &mut Frame) -> Outcome<Value> {
+        self.exec_from(body, frame, (BlockId(0), 0), None)
+    }
+
+    /// Executes from `start`. The branch ending block `until` is not taken: its
+    /// condition becomes the result.
+    fn exec_from(
+        &mut self,
+        body: &lower::MirBody,
+        frame: &mut Frame,
+        start: (BlockId, usize),
+        until: Option<BlockId>,
+    ) -> Outcome<Value> {
         let graph = &body.graph;
-        let mut block_idx = 0usize;
+        let mut block_idx = start.0.0 as usize;
+        let mut skip = start.1;
         let mut arenas: Vec<(fortis_graph::RegionId, std::rc::Rc<std::cell::RefCell<crate::Store>>)> =
             Vec::new();
         let outcome = 'exec: loop {
             let block = &graph.blocks[block_idx];
-            for (instr_idx, instr) in block.instrs.iter().enumerate() {
+            for (instr_idx, instr) in block.instrs.iter().enumerate().skip(skip) {
                 if let Err(e) = self.spend() {
                     break 'exec Err(e);
                 }
@@ -180,6 +195,7 @@ impl<'a> Vm<'a> {
                             op,
                             *span,
                             method_target,
+                            body.facts.proven_safe(BlockId(block_idx as u32), instr_idx),
                             frame,
                             &mut arenas,
                         ) {
@@ -205,6 +221,9 @@ impl<'a> Vm<'a> {
                         Ok(v) => v,
                         Err(e) => break 'exec Err(e),
                     };
+                    if until == Some(BlockId(block_idx as u32)) {
+                        break 'exec Ok(yes);
+                    }
                     if yes == Value::Bool(true) {
                         then.0 as usize
                     } else {
@@ -229,11 +248,98 @@ impl<'a> Vm<'a> {
                 });
             }
             block_idx = next_idx;
+            skip = 0;
         };
         for (_, store) in arenas {
             store.borrow_mut().alive = false;
         }
         outcome
+    }
+
+    /// Whether the first clause of a closed call that is not true is false.
+    fn clause_fails(&mut self, call: &GuardedCall, budget: u32) -> bool {
+        let body = self.unit.body(call.body);
+        let mut frame = Frame::new(body.graph.reg_types.len());
+        self.depth = 1;
+        self.owners.enter();
+        let closed = self.closed_args(body, call, &mut frame).is_some();
+        self.budget = Some(budget);
+        let fails = closed
+            && call
+                .clauses
+                .iter()
+                .map(|c| self.exec_from(body, &mut frame, c.start, Some(c.end.0)))
+                .find(|got| !matches!(got, Ok(Value::Bool(true))))
+                .is_some_and(|got| matches!(got, Ok(Value::Bool(false))));
+        self.owners.leave();
+        fails
+    }
+
+    /// Evaluates arguments built only from literals, constants, and operators.
+    /// Both operands of `&&` and `||` are evaluated, so a fault in either one
+    /// leaves the call undecided. Any other instruction or edge gives `None`.
+    fn closed_args(
+        &mut self,
+        body: &lower::MirBody,
+        call: &GuardedCall,
+        frame: &mut Frame,
+    ) -> Option<()> {
+        let stop = call.clauses.first()?.start;
+        let mut arenas = Vec::new();
+        let mut joins: Vec<(BlockId, BindingId, BinOp, Value)> = Vec::new();
+        let mut at = body.graph.entry();
+        loop {
+            while let Some((_, binding, op, left)) = joins.pop_if(|join| join.0 == at) {
+                let right = frame.bindings.remove(&binding)?;
+                frame.bindings.insert(binding, crate::binary(op, left, right).ok()?);
+            }
+            let block = &body.graph.blocks[at.0 as usize];
+            let end = if at == stop.0 { stop.1 } else { block.instrs.len() };
+            for instr in &block.instrs[..end] {
+                match instr {
+                    Instr::Store { binding, value, .. } => {
+                        frame.bindings.insert(*binding, frame.get_reg(*value));
+                    }
+                    Instr::Set { dest, op, span } => {
+                        let closed = match op {
+                            Op::Const(_)
+                            | Op::BeforeRun { .. }
+                            | Op::WrapMaybe { .. }
+                            | Op::Binary { .. }
+                            | Op::Unary { op: UnOp::Neg | UnOp::Not, .. } => true,
+                            Op::Load { binding, .. } => frame.bindings.contains_key(binding),
+                            _ => false,
+                        };
+                        if !closed {
+                            return None;
+                        }
+                        let value = self
+                            .exec_op(&body.graph, block, *dest, op, *span, None, false, frame, &mut arenas)
+                            .ok()?;
+                        frame.set_reg(*dest, value);
+                    }
+                    Instr::Drop { .. } => return None,
+                }
+            }
+            if at == stop.0 {
+                return Some(());
+            }
+            at = match block.end {
+                End::Goto(to) if joins.last().is_some_and(|join| join.0 == to) => to,
+                End::Branch { cond, then, other } => {
+                    let op = *call.logical.get(&at)?;
+                    let (rest, after) =
+                        if op == BinOp::And { (then, other) } else { (other, then) };
+                    let Some(Instr::Set { op: Op::Load { binding, .. }, .. }) = block.instrs.last()
+                    else {
+                        return None;
+                    };
+                    joins.push((after, *binding, op, frame.get_reg(cond)));
+                    rest
+                }
+                _ => return None,
+            };
+        }
     }
 
     pub(super) fn build_type(
@@ -548,7 +654,7 @@ pub(crate) fn prepare_consts_with_verify(
     budget: u32,
     strict_verify: bool,
 ) -> Result<ConstValues, ConstStop> {
-    let unit = lower::build_unit_with_verify(program, checked, strict_verify)
+    let unit = lower::build_unit_with_verify(program, checked, strict_verify, None, false)
         .map_err(|_| ConstStop::Fell("lowering".into(), Fault::UnresolvedBinding))?;
     let layout = Layout::new(program);
     let mut map = HashMap::new();
@@ -577,137 +683,35 @@ pub(crate) fn prepare_consts_with_verify(
             }
         }
     }
-    let settled = settle_entries(program, checked, &unit, &map, budget);
-    Ok(ConstValues { entries, settled })
+    Ok(ConstValues { entries })
 }
 
-fn settle_entries(
+/// Returns the calls that would always give an absence: every argument is built
+/// from literals, constants, and operators, and the first clause that is not
+/// true is false. A fault or an exhausted budget leaves the call to run time.
+pub(crate) fn unmet_requires(
     program: &Program,
     checked: &CheckArtifact,
-    unit: &MirUnit,
-    consts: &HashMap<String, Value>,
+    constants: &ConstValues,
     budget: u32,
-) -> Vec<(Span, bool)> {
-    let mut calls: Vec<&fortis_tree::Expr> = Vec::new();
-    fortis_tree::walk::expressions(program, &mut |e| {
-        if let fortis_tree::ExprKind::Call { callee, args, .. } = &e.kind {
-            let guarded = program
-                .functions
-                .iter()
-                .any(|f| f.name == *callee && !f.requires.is_empty());
-            if guarded && args.iter().all(|a| crate::const_eval::fixed(a, checked)) {
-                calls.push(e);
-            }
-        }
-    });
+) -> Vec<Span> {
+    if program.functions.iter().all(|f| f.requires.is_empty()) {
+        return Vec::new();
+    }
+    let Ok(unit) = lower::build_unit_with_verify(program, checked, true, None, true) else {
+        return Vec::new();
+    };
     let layout = Layout::new(program);
-    let mut out = Vec::new();
+    let consts = thaw_map(constants);
     let mut sink = Nowhere;
-    for call in calls {
-        let fortis_tree::ExprKind::Call { callee, args, .. } = &call.kind else {
-            continue;
-        };
-        let specialized = checked
-            .instances
-            .get(call.id)
-            .map(|(name, got)| fortis_check::copy_name(name, got));
-        let body_name = specialized.as_deref().unwrap_or(callee.as_str());
-        let Some(f_idx) = unit.body_index(body_name) else {
-            continue;
-        };
-        let req_bodies = unit.body(f_idx).requires_bodies.clone();
-        let mut vm = Vm::new(program, checked, &layout, unit, consts, Some(budget), &mut sink);
-        let mut values = Vec::new();
-        let mut known = true;
-        for a in args {
-            let Some(val) = eval_fixed_expr(a, consts, checked, program) else {
-                known = false;
-                break;
-            };
-            values.push(val);
-        }
-        if !known {
-            continue;
-        }
-        let mut holds = true;
-        let mut ok = true;
-        for req_idx in req_bodies {
-            match vm.call_body(req_idx, values.clone(), None, Vec::new()) {
-                Ok(Value::Bool(true)) => {}
-                Ok(Value::Bool(false)) => {
-                    holds = false;
-                    break;
-                }
-                _ => {
-                    ok = false;
-                    break;
-                }
-            }
-        }
-        if ok {
-            out.push((call.span, holds));
-        }
-    }
-    out
-}
-
-fn eval_fixed_expr(
-    e: &fortis_tree::Expr,
-    consts: &HashMap<String, Value>,
-    checked: &CheckArtifact,
-    program: &Program,
-) -> Option<Value> {
-    use fortis_tree::{ExprKind, StrPart, UnOp};
-    match &e.kind {
-        ExprKind::Int(text) => {
-            let w = match checked.types.get(e.id) {
-                Some(fortis_check::Ty::Int(w)) => *w,
-                _ => fortis_check::IntWidth::signed(64),
-            };
-            Some(Value::Int(text.parse().ok()?, w))
-        }
-        ExprKind::Dec(text) => Some(Value::Dec(fortis_check::Decimal::parse(text)?)),
-        ExprKind::Float(text) => {
-            let bits = match checked.types.get(e.id) {
-                Some(fortis_check::Ty::Float(b)) => *b,
-                _ => 64,
-            };
-            Some(Value::Float(crate::narrow(text.parse().ok()?, bits), bits))
-        }
-        ExprKind::Bool(b) => Some(Value::Bool(*b)),
-        ExprKind::Char(c) => Some(Value::Char(*c)),
-        ExprKind::Str(parts) => {
-            let mut s = String::new();
-            for p in parts {
-                match p {
-                    StrPart::Text(t) => s.push_str(t),
-                    _ => return None,
-                }
-            }
-            Some(Value::Str(std::rc::Rc::new(s)))
-        }
-        ExprKind::Name(n) => consts.get(n).cloned(),
-        ExprKind::Unary { op: UnOp::Neg, value } if matches!(value.kind, ExprKind::Int(_)) => {
-            let ExprKind::Int(text) = &value.kind else {
-                return None;
-            };
-            let w = match checked.types.get(e.id) {
-                Some(fortis_check::Ty::Int(w)) => *w,
-                _ => fortis_check::IntWidth::signed(64),
-            };
-            Some(Value::Int(format!("-{text}").parse().ok()?, w))
-        }
-        ExprKind::Unary { op, value } => {
-            let v = eval_fixed_expr(value, consts, checked, program)?;
-            crate::unary(*op, v).ok()
-        }
-        ExprKind::Binary { op, left, right } => {
-            let l = eval_fixed_expr(left, consts, checked, program)?;
-            let r = eval_fixed_expr(right, consts, checked, program)?;
-            crate::binary(*op, l, r).ok()
-        }
-        _ => None,
-    }
+    unit.calls
+        .iter()
+        .filter(|call| {
+            let mut vm = Vm::new(program, checked, &layout, &unit, &consts, None, &mut sink);
+            vm.clause_fails(call, budget)
+        })
+        .map(|call| call.span)
+        .collect()
 }
 
 /// Runs `main` via the typed MIR-VM using constants evaluated during preparation.
@@ -728,7 +732,7 @@ pub(crate) fn run_prepared_inner(
     strict_verify: bool,
 ) -> Outcome<Ended> {
     crate::record_cell_stats(0, 0);
-    let unit = lower::build_unit_with_verify(program, checked, strict_verify)
+    let unit = lower::build_unit_with_verify(program, checked, strict_verify, Some(constants), false)
         .map_err(|fortis_graph::Untranslated(sp)| Fault::UnresolvedBinding.located(sp))?;
     let consts = thaw_map(constants);
     let layout = Layout::new(program);
@@ -748,7 +752,7 @@ pub fn run_proofs_prepared(
     out: &mut dyn Output,
 ) -> Vec<(String, Proof)> {
     crate::record_cell_stats(0, 0);
-    let unit = match build_unit(program, checked) {
+    let unit = match lower::build_unit_with_verify(program, checked, true, Some(constants), false) {
         Ok(u) => u,
         Err(fortis_graph::Untranslated(sp)) => {
             return vec![(

@@ -10,7 +10,7 @@ use fortis_lexer::Lexer;
 use fortis_tree::UseDecl;
 
 mod bodies;
-pub use bodies::{module_with_bodies, placed_frees};
+pub use bodies::{checked_graphs, module_with_bodies, placed_frees};
 pub(crate) use bodies::{
     assembled, borrowed, explained, file_texts, planned,
 };

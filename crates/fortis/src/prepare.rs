@@ -14,7 +14,7 @@ pub fn prepare(
     program: &Program,
     sink: &mut Sink,
 ) -> Option<Prepared> {
-    let mut checked = fortis_check::check_artifact(program, sink);
+    let checked = fortis_check::check_artifact(program, sink);
     if sink.has_errors() {
         return None;
     }
@@ -50,16 +50,15 @@ pub fn prepare(
         &constants.scalars(),
         sink,
     );
-    for (at, holds) in constants.settled() {
-        if *holds {
-            checked.resolution.mark_settled(*at);
-            continue;
-        }
+    let unmet = fortis_interp::unmet_requires(
+        program, &checked, &constants, CONST_BUDGET,
+    );
+    for at in unmet {
         sink.push(
             Diagnostic::error(
                 codes::E6018,
                 "the condition of `requires` is false for this call",
-                *at,
+                at,
             )
             .with_note(
                 "the arguments are known before the run, and so is \

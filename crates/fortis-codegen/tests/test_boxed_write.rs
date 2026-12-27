@@ -81,6 +81,7 @@ fn pointer_writes_drop_and_replace_only_the_boxed_slot() {
         let body = Body {
             signature: &signature,
             graph: &graph,
+            facts: &fortis_graph::facts::FactResult::default(),
             places: &[(0, Kind::Handle), (1, maybe), (2, int), (3, Kind::Unit)].into(),
             names: &[(0, Kind::Handle), (1, maybe), (2, int)].into(),
             params: &[0, 1, 2],

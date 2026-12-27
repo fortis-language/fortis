@@ -179,8 +179,12 @@ fn check_cfg(graph: &Graph) -> Result<(), VerifyError> {
     Ok(())
 }
 
-fn reachable_blocks(graph: &Graph) -> Vec<bool> {
+/// Marks blocks reachable from the entry, ignoring targets outside the graph.
+pub fn reachable_blocks(graph: &Graph) -> Vec<bool> {
     let mut seen = vec![false; graph.blocks.len()];
+    if seen.is_empty() {
+        return seen;
+    }
     let mut queue = VecDeque::new();
     seen[0] = true;
     queue.push_back(0usize);

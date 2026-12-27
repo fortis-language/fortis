@@ -542,14 +542,24 @@ private def showOptVal : Option Val → String
   | some (.int n) => s!"int {n}"
   | some (.bool b) => s!"bool {digit b}"
 
+private def showGuardOutcome : GuardOutcome Unit → String
+  | .done () => "done"
+  | .unmet => "unmet"
+  | .fault => "fault"
+
 private def userContractsReply (query : String) : Except String String := do
   match query.splitOn " | " with
   | [header, exprPart] =>
-    let ["UC", "EVAL", envTok] := fields header | throw s!"invalid UC EVAL header: {header}"
+    let ["UC", mode, envTok] := fields header | throw s!"invalid UC header: {header}"
     let env ← (items envTok ",").mapM parseEnvEntry
     let toks := fields exprPart
     let (expr, []) ← parsePureExpr (toks.length + 1) toks | throw "trailing UC expr tokens"
-    return showOptVal (eval env expr)
+    match mode with
+    | "EVAL" => return showOptVal (eval env expr)
+    | "GUARD" =>
+      let outcome := fun removed => showGuardOutcome (runGuards env (.done ()) [(expr, removed)])
+      return s!"{outcome false} {outcome true}"
+    | _ => throw s!"invalid UC mode: {mode}"
   | [single] =>
     match fields single with
     | ["UC", "SAFEDIV", nStr] =>

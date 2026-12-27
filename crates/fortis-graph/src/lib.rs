@@ -19,6 +19,7 @@ pub use primitives::{
 pub use sites::{Site, SiteTable};
 pub use ty::{FnType, IntWidth, Ty, substituted, substituted_with_effects};
 
+pub mod facts;
 mod ir;
 mod print;
 
@@ -26,7 +27,7 @@ pub use ir::{
     Block, BlockId, End, Graph, Instr, Layer, Letter, Op, Part, Piece,
     Reg, RegionId, Stepped, UNPLACED,
 };
-pub use print::{print_graph, shown_end, shown_instr, shown_op, sign};
+pub use print::{print_graph, print_graph_with_facts, shown_end, shown_instr, shown_op, sign};
 
 mod lower;
 
@@ -34,6 +35,7 @@ pub use lower::{
     Access, CallValueMeta, Instances, Lifted, LowerMeta, MirMeta, NodesBySpan, PARKED, PlaceUse, StoreRole,
     TypedContext, Untranslated, lower, lower_body, lower_body_for_analysis,
     lower_body_lifted, lower_body_typed, lower_body_with_refs, lower_stmt_typed,
+    lower_body_lifted_with_requires, lower_stmt_for_analysis, RequiresClause,
     node_spans,
 };
 
@@ -63,4 +65,4 @@ pub use owning::{
 
 mod verify;
 
-pub use verify::{VerifyError, bodiless_from, verify_graph, verify_graph_analysis};
+pub use verify::{VerifyError, bodiless_from, reachable_blocks, verify_graph, verify_graph_analysis};
