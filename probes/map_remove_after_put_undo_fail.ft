@@ -1,0 +1,9 @@
+//@ expect: check-fail
+//@ stderr: contains "E5024"
+drop_last(m as MutRef<Map<string, int>>) as ~int {
+    m.put~("a", 1);
+    gone as ~int = m.remove("b");
+    return gone;
+}
+main() {
+}

@@ -117,6 +117,26 @@ def Decimal.div (a b : Decimal) : Option Decimal :=
                   0
               some { units := quotient + bump, scale := scale }
 
+/-- Fueled canonicalization: remove trailing decimal zeros, zero becomes `(0, 0)`. -/
+def Decimal.canonAux : Nat → Decimal → Decimal
+  | 0, d => d
+  | fuel + 1, d =>
+    if d.scale = 0 then d
+    else if Int.tmod d.units 10 = 0 then
+      Decimal.canonAux fuel
+        { units := Int.tdiv d.units 10, scale := d.scale - 1 }
+    else d
+
+/-- Canonical form: trailing decimal zeros are removed and zero is `(0, 0)`. -/
+def Decimal.canon (d : Decimal) : Decimal :=
+  Decimal.canonAux d.scale d
+
+/-- Map-key equality: alignment overflow means "not equal". -/
+def Decimal.keyEq (a b : Decimal) : Bool :=
+  match a.align b with
+  | none => false
+  | some (au, bu, _) => decide (au = bu)
+
 def Decimal.checkedEq (a b : Decimal) : Option Bool :=
   match a.align b with
   | none => none
@@ -126,5 +146,90 @@ def Decimal.checkedCmp (a b : Decimal) : Option Ordering :=
   match a.align b with
   | none => none
   | some (au, bu, _) => some (compare au bu)
+
+/-- Bit length: how many bits a natural number needs, zero for zero. -/
+def bitLen (n : Nat) : Nat :=
+  if n = 0 then 0 else Nat.log2 n + 1
+
+/-- Rounds `x` to a multiple of `2^shift` with nearest-even ties. -/
+def roundDrop (x shift : Nat) : Nat :=
+  if shift = 0 then x
+  else
+    let unit := 2 ^ shift
+    let q := x / unit
+    let r := x % unit
+    let half := 2 ^ (shift - 1)
+    let up := decide (r > half) || (decide (r = half) && decide (q % 2 = 1))
+    (q + if up then 1 else 0) * unit
+
+/-- Exact rounding of a natural number to `p` significant binary bits. -/
+def roundToPrecision (p x : Nat) : Nat :=
+  let len := bitLen x
+  roundDrop x (if len ≤ p then 0 else len - p)
+
+/-- Shift applied to a 128-bit magnitude before folding the lost bits into bit 0. -/
+def stickyShift (m : Nat) : Nat :=
+  if bitLen m ≤ 64 then 0 else bitLen m - 64
+
+/-- Top 64 bits, with bit 0 set to remember any dropped bit. -/
+def stickyOdd (m : Nat) : Nat :=
+  let shift := stickyShift m
+  let top := m / 2 ^ shift
+  if decide (m % 2 ^ shift ≠ 0) && decide (top % 2 = 0) then top + 1 else top
+
+/-- Shift, sticky bit, exact `p`-bit rounding, then the removed power of two. -/
+def stickyRound (p m : Nat) : Nat :=
+  roundToPrecision p (stickyOdd m) * 2 ^ stickyShift m
+
+/-- Floor of `log2 (num / den)` for positive naturals. -/
+def floorLog2Ratio (num den : Nat) : Int :=
+  if num = 0 || den = 0 then 0
+  else
+    let bn := bitLen num
+    let bd := bitLen den
+    if bd ≤ bn then
+      let e := bn - bd
+      if den * 2 ^ e ≤ num then Int.ofNat e else Int.ofNat e - 1
+    else
+      let m := bd - bn
+      if den ≤ num * 2 ^ m then -Int.ofNat m else -Int.ofNat (m + 1)
+
+/-- Rounds `(num / den) * 2^(p - 1 - e)` to an integer with nearest-even ties,
+returning the `p`-bit significand and any incremented exponent. -/
+def roundRatioSignificand (p num den : Nat) (e : Int) : Nat × Int :=
+  let s := Int.ofNat (p - 1) - e
+  let (numerator, denominator) :=
+    if 0 ≤ s then (num * 2 ^ s.toNat, den)
+    else (num, den * 2 ^ (-s).toNat)
+  let q := numerator / denominator
+  let r := numerator % denominator
+  let up := decide (2 * r > denominator) ||
+    (decide (2 * r = denominator) && decide (q % 2 = 1))
+  let q' := q + if up then 1 else 0
+  if q' = 2 ^ p then (q' / 2, e + 1) else (q', e)
+
+/-- IEEE-754 bit pattern for a decimal magnitude and scale. -/
+def floatBits (p bias width : Nat) (negative : Bool) (mag scale : Nat) : Nat :=
+  if mag = 0 then 0
+  else
+    let den := 10 ^ scale
+    let e := floorLog2Ratio mag den
+    let (q, e') := roundRatioSignificand p mag den e
+    let expField := (e' + Int.ofNat bias).toNat
+    let fraction := q - 2 ^ (p - 1)
+    let body := expField * 2 ^ (p - 1) + fraction
+    if negative then body + 2 ^ (width - 1) else body
+
+def decimalFloatBits (p bias width : Nat) (units : Int) (scale : Nat) : Nat :=
+  floatBits p bias width (decide (units < 0)) units.natAbs scale
+
+def Decimal.toF64Bits (d : Decimal) : Nat :=
+  decimalFloatBits 53 1023 64 d.units d.scale
+
+def Decimal.toF32Bits (d : Decimal) : Nat :=
+  decimalFloatBits 24 127 32 d.units d.scale
+
+def intToF64Bits (v : Int) : Nat := decimalFloatBits 53 1023 64 v 0
+def intToF32Bits (v : Int) : Nat := decimalFloatBits 24 127 32 v 0
 
 end Formal.Decimal

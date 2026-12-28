@@ -779,17 +779,31 @@ impl<'a> Lower<'a> {
         Ok(())
     }
 
-    /// Lowers `for x in source { body }`.
+    /// Lowers `for x[, y] in source { body }`.
     ///
     /// Place sources are re-read each iteration (protected against mutation while
     /// iterating); computed sources are evaluated once and parked in a binding. The
     /// `has_more` test sits in the header and `next` sits at the top of the loop
-    /// body.
+    /// body. A wildcard binder `_` is not stored.
     pub(super) fn lower_for(&mut self, f: &ForStmt) -> Result<(), Untranslated> {
-        let item = self
-            .resolution
-            .declared_at(f.name_span, &f.name)
-            .ok_or(Untranslated(f.name_span))?;
+        let item = if f.name == "_" {
+            None
+        } else {
+            Some(
+                self.resolution
+                    .declared_at(f.name_span, &f.name)
+                    .ok_or(Untranslated(f.name_span))?,
+            )
+        };
+        let value = match &f.value {
+            Some(v) if v.name != "_" => Some((
+                self.resolution
+                    .declared_at(v.span, &v.name)
+                    .ok_or(Untranslated(v.span))?,
+                v,
+            )),
+            _ => None,
+        };
         let mut move_walk = None;
         let held = if self.is_place(&f.source) {
             if self.mir_meta.is_some() {
@@ -849,19 +863,6 @@ impl<'a> Lower<'a> {
         self.switch_to(body);
         let source = self.again(&f.source, held, "walk")?;
         let at_reg = self.read_minted(pos_id, "place", f.name_span);
-        let next = self.fresh();
-        self.lay(Instr::Set {
-            dest: next,
-            op: Op::Next {
-                source,
-                at: at_reg,
-            },
-            span: f.name_span,
-        });
-        if let Some(meta) = &mut self.mir_meta {
-            meta.for_steps.insert(next);
-            meta.for_counters.insert(pos_id);
-        }
         let inherits = self.mir_meta.is_some()
             && self.meta.types.get(f.source.id).is_some_and(|t| {
                 let t = match self.active_bound() {
@@ -871,15 +872,31 @@ impl<'a> Lower<'a> {
                 matches!(t, Ty::Ref(_) | Ty::MutRef(_))
                     && matches!(t.behind(), Ty::List(_) | Ty::Map(_, _))
             });
-        self.lay_store_as(
-            StoreRole::Bind { inherits },
-            Instr::Store {
-                binding: item,
-                name: f.name.clone(),
-                value: next,
-                span: f.name_span,
-            },
-        );
+        let mut binders: Vec<(BindingId, String, Span, bool)> = Vec::new();
+        if let Some(binding) = item {
+            binders.push((binding, f.name.clone(), f.name_span, false));
+        }
+        if let Some((binding, v)) = value {
+            binders.push((binding, v.name.clone(), v.span, true));
+        }
+        for (binding, name, span, is_value) in binders {
+            let next = self.fresh();
+            self.lay(Instr::Set {
+                dest: next,
+                op: Op::Next { source, at: at_reg, value: is_value },
+                span,
+            });
+            if !is_value && let Some(meta) = &mut self.mir_meta {
+                meta.for_steps.insert(next);
+            }
+            self.lay_store_as(
+                StoreRole::Bind { inherits },
+                Instr::Store { binding, name, value: next, span },
+            );
+        }
+        if let Some(meta) = &mut self.mir_meta {
+            meta.for_counters.insert(pos_id);
+        }
         let one = self.lay_i64("1", f.name_span);
         let next_pos = self.fresh();
         self.lay(Instr::Set {

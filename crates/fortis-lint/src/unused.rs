@@ -47,7 +47,7 @@ pub fn variables(ctx: &LintContext<'_>, writer: &mut LintWriter<'_>) {
 pub fn mutability(ctx: &LintContext<'_>, writer: &mut LintWriter<'_>) {
     let program = ctx.program;
     let mut writing: HashSet<&str> =
-        HashSet::from(["push", "pop", "put", "mut_ref"]);
+        HashSet::from(["push", "pop", "put", "remove", "mut_ref"]);
     for t in &program.types {
         for m in t.methods.iter().filter(|m| m.writes) {
             writing.insert(&m.name);

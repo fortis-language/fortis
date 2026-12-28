@@ -345,6 +345,37 @@ fn decimal_reply(query: &str) -> String {
                 Some(Ordering::Greater) => "GT",
             }.into()
         }
+        ["D", "KEYEQ", u1, s1, u2, s2] => {
+            let (a, b) = (parse_decimal(u1, s1), parse_decimal(u2, s2));
+            if a.key_eq(b) { "1" } else { "0" }.into()
+        }
+        ["D", "CANON", u, s] => {
+            let (units, scale) = parse_decimal(u, s).canon().parts();
+            format!("{units} {scale}")
+        }
+        ["D", bits @ ("F64" | "F32"), u, s] => {
+            let width = if *bits == "F64" { 64 } else { 32 };
+            let (units, scale) = parse_decimal(u, s).parts();
+            let value = fortis_runtime::fortis_decimal_to_f64(
+                units as u64,
+                (units >> 64) as i64,
+                scale,
+                width,
+            );
+            if width == 64 {
+                value.to_bits().to_string()
+            } else {
+                (value as f32).to_bits().to_string()
+            }
+        }
+        ["D", "I128_F64", v] => {
+            let n: i128 = v.parse().unwrap();
+            (n as f64).to_bits().to_string()
+        }
+        ["D", "I128_F32", v] => {
+            let n: i128 = v.parse().unwrap();
+            (n as f32).to_bits().to_string()
+        }
         _ => panic!("invalid decimal query: {query}"),
     }
 }
@@ -528,6 +559,9 @@ fn decimal_cases() -> Vec<String> {
         }
         cases.push(format!("D EQ {operands}"));
         cases.push(format!("D CMP {operands}"));
+        cases.push(format!("D KEYEQ {operands}"));
+        cases.push(format!("D CANON {u1} {s1}"));
+        cases.push(format!("D CANON {u2} {s2}"));
     };
 
     for scale in 0..=28 {
@@ -571,6 +605,37 @@ fn decimal_cases() -> Vec<String> {
         for divisor in [twice_factor - 1, twice_factor, twice_factor + 1, -twice_factor] {
             add_pair((units, 20), (divisor, 20));
         }
+    }
+    for (units, scale) in [
+        (0i128, 0u32), (1, 0), (-1, 0), (1, 28), (-1, 28),
+        (3908098321120974922, 6), (-3908098321120974922, 6),
+        (i128::MAX, 0), (i128::MIN, 0), (i128::MAX, 28), (i128::MIN, 28),
+        (9007199254740993, 0), (166153499473114502559719956244594689, 0),
+        (123456789012345678901234567890, 28),
+        (167772170000000000001, 13), (167772189999999999999, 13),
+    ] {
+        cases.push(format!("D F64 {units} {scale}"));
+        cases.push(format!("D F32 {units} {scale}"));
+    }
+    for n in [
+        0i128, 1, -1, 9007199254740991, 9007199254740992, 9007199254740993,
+        9007199791611905, 166153499473114502559719956244594689,
+        i128::MAX, i128::MIN,
+    ] {
+        cases.push(format!("D I128_F64 {n}"));
+        cases.push(format!("D I128_F32 {n}"));
+    }
+    let mut state: u128 = 0x9E3779B97F4A7C15F39CC0605CEDC835;
+    for _ in 0..32 {
+        state = state.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407);
+        let n = state as i128;
+        cases.push(format!("D I128_F64 {n}"));
+        cases.push(format!("D I128_F32 {n}"));
+        let mag = (state >> 64) as u64;
+        cases.push(format!("D F64 {mag} 0"));
+        cases.push(format!("D F64 -{mag} 28"));
+        cases.push(format!("D F32 {mag} 0"));
+        cases.push(format!("D F32 -{mag} 28"));
     }
     cases
 }
@@ -1578,7 +1643,9 @@ fn user_contracts_cases(cases: &mut FrontEndCases) -> Result<(), Failure> {
     guard_removal_cases(cases)?;
     ensures_cases(cases)?;
     learned_cases(cases)?;
-    learned_fact_cases(cases)
+    learned_fact_cases(cases)?;
+    map_remove_fact_cases(cases)?;
+    for_map_fact_cases(cases)
 }
 
 /// Compares the compiler's decision to drop a `requires` guard with the model:
@@ -2063,6 +2130,101 @@ main() {{ print(caller(0)); }}
     Ok(())
 }
 
+/// A learned `4 within m` fact is lost after `remove`, even when another key
+/// was removed and the membership itself still holds.
+fn map_remove_fact_cases(cases: &mut FrontEndCases) -> Result<(), Failure> {
+    for (writes, wire) in [
+        ("", "-"),
+        ("m.remove(4)~;", "0=0"),
+        ("m.remove(5)~;", "0=1"),
+        ("n = n + 1;", "1=2"),
+    ] {
+        let src = format!(
+            "slot(m as MutRef<Map<int, int>>) (ensures) {{
+    ensures 4 within m;
+    m.put(4, 5);
+}}
+caller(n as mut int) as int {{
+    m as mut Map<int, int> = Map();
+    r as MutRef<Map<int, int>> = m.mut_ref();
+    slot(r);
+    {writes}
+    return m[4];
+}}
+main() {{ print(caller(0)); }}
+"
+        );
+        let checked = Ensured::new(&src)?;
+        if !checked.proved {
+            return Err(format!("the clause is not proved\n{src}").into());
+        }
+        let guards = checked.guards("caller")?;
+        let [used] = guards[..] else {
+            return Err(format!("expected one guard, found {guards:?}\n{src}").into());
+        };
+        let (_, ended) = checked.run()?;
+        let env = if wire == "1=2" { "0=1,1=1" } else { "0=1" };
+        cases.cases.push((
+            format!("UC FACT {env} | ANY OP ne V 0 I 0 | {wire}"),
+            format!("{} {}", u8::from(used), u8::from(ended)),
+            src,
+        ));
+    }
+    Ok(())
+}
+
+/// Walking a map with `for k[, v] in view` records `WithinMap(k, view)` for a
+/// scalar key; any write drops it, and owning keys stay conservative.
+fn for_map_fact_cases(cases: &mut FrontEndCases) -> Result<(), Failure> {
+    for (binders, key_ty, key_lit, write, wire, expected) in [
+        ("k", "int", "1", false, "-", "1 1"),
+        ("k, v", "int", "1", false, "-", "1 1"),
+        ("k", "int", "1", true, "0=1", "0 1"),
+        ("k, v", "int", "1", true, "0=1", "0 1"),
+        ("k", "string", "\"a\"", false, "0=1", "0 1"),
+    ] {
+        let value = if binders.contains(',') { " + v" } else { "" };
+        let write_stmt = if write { "other.put(0, 0);" } else { "" };
+        let source = format!(
+            "walk(view as Ref<Map<{key_ty}, int>>) as int {{
+    other as mut Map<int, int> = Map();
+    total as mut int = 0;
+    for {binders} in view {{
+        {write_stmt}
+        total = total + view[k]{value};
+    }}
+    return total;
+}}
+main() {{
+    m as mut Map<{key_ty}, int> = Map();
+    m.put({key_lit}, 10);
+    view as Ref<Map<{key_ty}, int>> = m.ref();
+    print(walk(view));
+}}
+"
+        );
+        let checked = Ensured::new(&source)?;
+        if !checked.proved {
+            return Err(format!("unexpected unproved state\n{source}").into());
+        }
+        let guards = checked.guards("walk")?;
+        let [used] = guards[..] else {
+            return Err(format!("expected one guard, found {guards:?}\n{source}").into());
+        };
+        let (_, ended) = checked.run()?;
+        let got = format!("{} {}", u8::from(used), u8::from(ended));
+        if got != expected {
+            return Err(format!("for map fact: got {got}, expected {expected}\n{source}").into());
+        }
+        cases.cases.push((
+            format!("UC FACT 0=1 | ANY OP ne V 0 I 0 | {wire}"),
+            expected.into(),
+            source,
+        ));
+    }
+    Ok(())
+}
+
 fn machine_layout_cases(cases: &mut FrontEndCases) -> Result<(), Failure> {
     let src = "
         struct Inner { flag as bool; n as i16; d as decimal; }
@@ -2505,6 +2667,11 @@ fn synthetic(lean: Option<LeanCommand<'_>>) -> Result<(), Failure> {
     assert_eq!(decimal_reply("D OP div -1 20 20000000000000000000000000000 20"), "SOME -1 28");
     assert_eq!(decimal_reply("D EQ 10 2 1 1"), "1");
     assert_eq!(decimal_reply("D CMP 1000 2 300 2"), "GT");
+    assert_eq!(decimal_reply("D KEYEQ 10 2 1 1"), "1");
+    assert_eq!(decimal_reply("D KEYEQ 1 0 15 1"), "0");
+    assert_eq!(decimal_reply("D KEYEQ 170141183460469231731687303715884105727 0 15 1"), "0");
+    assert_eq!(decimal_reply("D CANON 10 2"), "1 1");
+    assert_eq!(decimal_reply("D CANON 0 7"), "0 0");
     assert_eq!(trap_reply("T FROM_CODE 1013"), "NONE");
     assert_eq!(trap_reply("T CAUSE 1015 0 7"), "NONE");
     assert_eq!(trap_reply("T CAUSE 1004 4294967295 65535,7,99"), "SOME 1004 4294967295 7 R1004");
@@ -4543,6 +4710,10 @@ impl VcEmitter<'_> {
                 let mut body_vars = vars.clone();
                 let mut body_lits = list_lits.clone();
                 body_lits.remove(&f.name);
+                if let Some(v) = &f.value {
+                    body_lits.remove(&v.name);
+                    body_vars.insert(v.name.clone(), None);
+                }
                 let mut body_ass = Vec::new();
                 if let Some(vals) = known_vals {
                     let loop_id = self.next_var;

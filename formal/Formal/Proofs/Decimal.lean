@@ -491,4 +491,867 @@ theorem div_half_away_from_zero_witness :
       some { units := -1, scale := 8 } := by
   decide
 
+private theorem twoPow_pos (e : Nat) : 0 < 2 ^ e := Nat.pow_pos (by decide)
+
+private theorem bitLen_bounds {n : Nat} (h : n ≠ 0) :
+    2 ^ (bitLen n - 1) ≤ n ∧ n < 2 ^ bitLen n := by
+  have hb : bitLen n = Nat.log2 n + 1 := by simp [bitLen, h]
+  constructor
+  · rw [hb]
+    have hsub : Nat.log2 n + 1 - 1 = Nat.log2 n := by omega
+    rw [hsub]
+    exact Nat.log2_self_le h
+  · rw [hb]
+    exact Nat.lt_log2_self
+
+private theorem bitLen_eq_of_bounds {x lo : Nat}
+    (hlo : 2 ^ lo ≤ x) (hhi : x < 2 ^ (lo + 1)) : bitLen x = lo + 1 := by
+  have hx : x ≠ 0 := by
+    intro hz
+    subst hz
+    have hp : 0 < 2 ^ lo := twoPow_pos lo
+    omega
+  have hlog : Nat.log2 x = lo := (Nat.log2_eq_iff hx).2 ⟨hlo, by simpa using hhi⟩
+  simp [bitLen, hx, hlog]
+
+private theorem div_mod_add_mul (a u c : Nat) (_hu : 0 < u) (hc : c < u) :
+    (a * u + c) / u = a ∧ (a * u + c) % u = c := by
+  constructor
+  · have hcomm : a * u + c = c + u * a := by
+      rw [Nat.mul_comm u a, Nat.add_comm]
+    rw [hcomm, Nat.add_mul_div_left c a _hu, Nat.div_eq_of_lt hc]
+    simp
+  · have hcomm : a * u + c = c + u * a := by
+      rw [Nat.mul_comm u a, Nat.add_comm]
+    rw [hcomm, Nat.add_mul_mod_self_left c u a, Nat.mod_eq_of_lt hc]
+
+private theorem mul_add_lt_mul (u b h r : Nat) (_hu : 0 < u) (hr : r < u)
+    (hbh : b < h) : b * u + r < h * u := by
+  have h1 : b + 1 ≤ h := by omega
+  have h2 : (b + 1) * u ≤ h * u := Nat.mul_le_mul_right u h1
+  have h3 : b * u + r < b * u + u := Nat.add_lt_add_left hr (b * u)
+  have h4 : b * u + u = (b + 1) * u := by rw [Nat.add_mul, Nat.one_mul]
+  omega
+
+private theorem mul_add_gt_mul (u b h r : Nat) (hu : 0 < u) (hbh : h < b) :
+    h * u < b * u + r := by
+  have h2 : h * u < b * u := Nat.mul_lt_mul_of_pos_right hbh hu
+  omega
+
+private theorem mul_add_gt_iff (u b h r : Nat) (hu : 0 < u) (hr : r < u) :
+    h * u < b * u + r ↔ h < b ∨ (h = b ∧ r ≠ 0) := by
+  by_cases hb : h < b
+  · constructor
+    · intro _; exact Or.inl hb
+    · intro _; exact mul_add_gt_mul u b h r hu hb
+  · have hle : b ≤ h := by omega
+    by_cases heq : b = h
+    · subst heq
+      constructor
+      · intro hlt
+        exact Or.inr ⟨rfl, by omega⟩
+      · intro hc
+        rcases hc with hlt | ⟨_, hrne⟩
+        · omega
+        · have hpos : 0 < r := by omega
+          omega
+    · have hlt : b < h := by omega
+      have hsmall := mul_add_lt_mul u b h r hu hr hlt
+      constructor
+      · intro hgt; omega
+      · intro hc
+        rcases hc with hlt' | ⟨heq', _⟩
+        · omega
+        · omega
+
+private theorem even_add_one_ne {b h : Nat} (hb : b % 2 = 0) (hh : h % 2 = 0) :
+    b + 1 ≠ h := by
+  rcases Nat.dvd_iff_mod_eq_zero.mpr hb with ⟨b', rfl⟩
+  rcases Nat.dvd_iff_mod_eq_zero.mpr hh with ⟨h', rfl⟩
+  omega
+
+private theorem even_succ_lt {b D : Nat} (hb : b < D)
+    (hbe : b % 2 = 0) (hDe : D % 2 = 0) : b + 1 < D := by
+  rcases Nat.dvd_iff_mod_eq_zero.mpr hbe with ⟨b', rfl⟩
+  rcases Nat.dvd_iff_mod_eq_zero.mpr hDe with ⟨D', rfl⟩
+  have hb' : b' < D' := (Nat.mul_lt_mul_left (by decide : 0 < 2)).mp hb
+  omega
+
+private theorem mul_add_eq_iff (u b h r : Nat) (hu : 0 < u) (hr : r < u) :
+    b * u + r = h * u ↔ b = h ∧ r = 0 := by
+  constructor
+  · intro he
+    by_cases hlt : b < h
+    · have := mul_add_lt_mul u b h r hu hr hlt
+      omega
+    · by_cases hgt : h < b
+      · have := mul_add_gt_mul u b h r hu hgt
+        omega
+      · have hbh : b = h := by omega
+        subst hbh
+        omega
+  · intro hc
+    rcases hc with ⟨rfl, rfl⟩
+    simp
+
+private theorem twoPow_even_aux {e : Nat} (he : 1 ≤ e) : (2 ^ e) % 2 = 0 := by
+  obtain ⟨j, rfl⟩ : ∃ j, e = j + 1 := ⟨e - 1, by omega⟩
+  rw [Nat.pow_succ, Nat.mul_comm]
+  exact Nat.mul_mod_right 2 (2 ^ j)
+
+private theorem mod_two_mul_add (a D b : Nat) (hD : D % 2 = 0) :
+    (a * D + b) % 2 = b % 2 := by
+  have hdvd : 2 ∣ D := Nat.dvd_iff_mod_eq_zero.mpr hD
+  rcases hdvd with ⟨c, rfl⟩
+  have h1 : a * (2 * c) = 2 * (a * c) := by
+    rw [← Nat.mul_assoc, Nat.mul_comm a 2, Nat.mul_assoc]
+  have heq : a * (2 * c) + b = b + 2 * (a * c) := by
+    rw [h1, Nat.add_comm]
+  rw [heq, Nat.add_mul_mod_self_left]
+
+private theorem roundDrop_sticky_step (top r k d : Nat)
+    (hd2 : 2 ≤ d) (hk : 1 ≤ k) (hr : r < 2 ^ k) :
+    roundDrop (top * 2 ^ k + r) (d + k) =
+      roundDrop (if decide (r ≠ 0) && decide (top % 2 = 0) then top + 1 else top) d
+        * 2 ^ k := by
+  let u : Nat := 2 ^ k
+  have hu_def : u = 2 ^ k := rfl
+  let D : Nat := 2 ^ d
+  have hD_def : D = 2 ^ d := rfl
+  let h : Nat := 2 ^ (d - 1)
+  have hh_def : h = 2 ^ (d - 1) := rfl
+  have hu_pos : 0 < u := twoPow_pos k
+  have hD_pos : 0 < D := twoPow_pos d
+  have hD_even : D % 2 = 0 := hD_def ▸ twoPow_even_aux (by omega)
+  have hh_even : h % 2 = 0 := hh_def ▸ twoPow_even_aux (by omega)
+  have hDk_u : D * u = 2 ^ (d + k) := by
+    rw [hD_def, hu_def, ← Nat.pow_add]
+  have hhalf_u : h * u = 2 ^ (d + k - 1) := by
+    rw [hh_def, hu_def, ← Nat.pow_add]
+    congr 1
+    omega
+  have hd_ne : d ≠ 0 := by omega
+  have hdk_ne : d + k ≠ 0 := by omega
+  let a : Nat := top / D
+  let b : Nat := top % D
+  have htop : top = a * D + b := by
+    have := Nat.div_add_mod top D
+    rw [Nat.mul_comm] at this
+    exact this.symm
+  have hb_lt : b < D := Nat.mod_lt top hD_pos
+  have hc_lt : b * u + r < D * u := by
+    have hb1 : b + 1 ≤ D := by omega
+    have hle : (b + 1) * u ≤ D * u := Nat.mul_le_mul_right u hb1
+    have hlt : b * u + r < b * u + u := Nat.add_lt_add_left hr (b * u)
+    have heq : b * u + u = (b + 1) * u := by rw [Nat.add_mul, Nat.one_mul]
+    omega
+  have hm_eq : top * u + r = a * (D * u) + (b * u + r) := by
+    rw [htop, Nat.add_mul, Nat.mul_assoc, Nat.add_assoc]
+  have hU_pos : 0 < D * u := Nat.mul_pos hD_pos hu_pos
+  have hm_div : (top * u + r) / (D * u) = a := by
+    rw [hm_eq]
+    exact (div_mod_add_mul a (D * u) (b * u + r) hU_pos hc_lt).1
+  have hm_mod : (top * u + r) % (D * u) = b * u + r := by
+    rw [hm_eq]
+    exact (div_mod_add_mul a (D * u) (b * u + r) hU_pos hc_lt).2
+  have hodd_formula_top : roundDrop top d =
+      (a + if (decide (b > h) || (decide (b = h) && decide (a % 2 = 1))) = true
+        then 1 else 0) * D := by
+    simp only [roundDrop, hd_ne, ← hD_def, ← hh_def]
+    rw [show top / D = a from rfl, show top % D = b from rfl]
+    simp
+  have hm_formula : roundDrop (top * 2 ^ k + r) (d + k) =
+      (a + if (decide (b * u + r > h * u) ||
+            (decide (b * u + r = h * u) && decide (a % 2 = 1))) = true
+          then 1 else 0) * (D * u) := by
+    simp only [roundDrop, hdk_ne, ← hDk_u, ← hhalf_u, ← hu_def]
+    rw [hm_div, hm_mod]
+    simp
+  by_cases hr0 : r = 0
+  · have hodd : (if (decide (r ≠ 0) && decide (top % 2 = 0)) = true then top + 1 else top) = top := by
+      simp [hr0]
+    rw [hodd, hm_formula, hodd_formula_top]
+    subst r
+    simp only [Nat.add_zero]
+    have hgt : (b * u > h * u) ↔ b > h := by
+      simp only [gt_iff_lt]
+      have := mul_add_gt_iff u b h 0 hu_pos hr
+      simpa using this
+    have heq : (b * u = h * u) ↔ b = h := by
+      have := mul_add_eq_iff u b h 0 hu_pos hr
+      simpa using this
+    simp only [hgt, heq]
+    rw [Nat.mul_assoc]
+  · by_cases hpar : top % 2 = 0
+    · have hodd : (if (decide (r ≠ 0) && decide (top % 2 = 0)) = true then top + 1 else top) = top + 1 := by
+        simp [hr0, hpar]
+      rw [hodd, hm_formula]
+      have hpar_b : b % 2 = 0 := by
+        have := mod_two_mul_add a D b hD_even
+        rw [← htop, hpar] at this
+        exact this.symm
+      have hb1_lt : b + 1 < D := even_succ_lt hb_lt hpar_b hD_even
+      have htop1 : top + 1 = a * D + (b + 1) := by omega
+      have hodd_div : (top + 1) / D = a := by
+        rw [htop1]
+        exact (div_mod_add_mul a D (b + 1) hD_pos hb1_lt).1
+      have hodd_mod : (top + 1) % D = b + 1 := by
+        rw [htop1]
+        exact (div_mod_add_mul a D (b + 1) hD_pos hb1_lt).2
+      have hodd_formula : roundDrop (top + 1) d =
+          (a + if (decide (b + 1 > h) || (decide (b + 1 = h) && decide (a % 2 = 1))) = true
+            then 1 else 0) * D := by
+        simp only [roundDrop, hd_ne, ← hD_def, ← hh_def]
+        rw [hodd_div, hodd_mod]
+        simp
+      rw [hodd_formula]
+      have hgt : (b * u + r > h * u) ↔ b + 1 > h := by
+        simp only [gt_iff_lt]
+        rw [mul_add_gt_iff u b h r hu_pos hr]
+        constructor
+        · intro hc; omega
+        · intro hc; omega
+      have heq_m : (b * u + r = h * u) ↔ False := by
+        rw [mul_add_eq_iff u b h r hu_pos hr]
+        have hne : r ≠ 0 := hr0
+        simp [hne]
+      have heq_o : (b + 1 = h) ↔ False := by
+        have hne_o : b + 1 ≠ h := even_add_one_ne hpar_b hh_even
+        simp [hne_o]
+      simp only [hgt, heq_m, heq_o, decide_false, Bool.false_and, Bool.or_false]
+      rw [Nat.mul_assoc]
+    · have hodd : (if (decide (r ≠ 0) && decide (top % 2 = 0)) = true then top + 1 else top) = top := by
+        simp [hr0, hpar]
+      rw [hodd, hm_formula, hodd_formula_top]
+      have hpar_b : b % 2 = 1 := by
+        have hb2 : b % 2 = top % 2 := by
+          have := mod_two_mul_add a D b hD_even
+          rw [← htop] at this
+          exact this.symm
+        omega
+      have hgt : (b * u + r > h * u) ↔ b > h := by
+        simp only [gt_iff_lt]
+        rw [mul_add_gt_iff u b h r hu_pos hr]
+        constructor
+        · intro hc; omega
+        · intro hc; omega
+      have heq : (b * u + r = h * u) ↔ b = h := by
+        rw [mul_add_eq_iff u b h r hu_pos hr]
+        have hne : r ≠ 0 := hr0
+        have hb_ne : b ≠ h := by
+          have hbpar : b % 2 = 1 := hpar_b
+          have hhpar : h % 2 = 0 := hh_even
+          omega
+        simp [hne, hb_ne]
+      simp only [hgt, heq]
+      rw [Nat.mul_assoc]
+
+/-- The sticky-bit shift computes the same one-step rounding as exact
+rounding of the full 128-bit magnitude. -/
+theorem sticky_round_correct (p m : Nat) (hp2 : 2 ≤ p) (hp62 : p ≤ 62) :
+    stickyRound p m = roundToPrecision p m := by
+  by_cases hL : bitLen m ≤ 64
+  · have hsh : stickyShift m = 0 := by simp [stickyShift, hL]
+    have hodd : stickyOdd m = m := by
+      unfold stickyOdd
+      rw [hsh]
+      simp [Nat.pow_zero, Nat.mod_one, Nat.div_one]
+    unfold stickyRound roundToPrecision
+    rw [hsh, hodd]
+    simp
+  · have hLgt : 64 < bitLen m := by omega
+    have hm_ne : m ≠ 0 := by
+      intro hm
+      have h0 : bitLen m = 0 := by rw [hm]; simp [bitLen]
+      omega
+    let k : Nat := bitLen m - 64
+    have hkdef : k = bitLen m - 64 := rfl
+    have hk : 1 ≤ k := by omega
+    have hL_eq : bitLen m = 64 + k := by omega
+    let unit : Nat := 2 ^ k
+    have hunit : unit = 2 ^ k := rfl
+    let top : Nat := m / unit
+    have htop_def : top = m / unit := rfl
+    let r : Nat := m % unit
+    have hr_def : r = m % unit := rfl
+    have hunit_pos : 0 < unit := twoPow_pos k
+    have hsh : stickyShift m = k := by
+      unfold stickyShift
+      simp [hL, hkdef]
+    have hm_decomp : m = top * 2 ^ k + r := by
+      have h := Nat.div_add_mod m unit
+      rw [← h, ← hunit, ← htop_def, ← hr_def, Nat.mul_comm]
+    have hm_bounds := bitLen_bounds hm_ne
+    have hm_lo_pow : 2 ^ 63 * 2 ^ k ≤ m := by
+      have hsub : bitLen m - 1 = 63 + k := by omega
+      have hlow := hm_bounds.1
+      rw [hsub, Nat.pow_add] at hlow
+      exact hlow
+    have hm_hi_pow : m < 2 ^ 64 * 2 ^ k := by
+      have hhi := hm_bounds.2
+      rw [hL_eq, Nat.pow_add] at hhi
+      exact hhi
+    have htop_lo : 2 ^ 63 ≤ top := by
+      have hle : 2 ^ 63 ≤ m / unit := (Nat.le_div_iff_mul_le hunit_pos).mpr (by
+        rw [hunit]
+        exact hm_lo_pow)
+      simpa [htop_def] using hle
+    have htop_hi : top < 2 ^ 64 := by
+      have hlt : m / unit < 2 ^ 64 := (Nat.div_lt_iff_lt_mul hunit_pos).mpr (by
+        rw [hunit]
+        exact hm_hi_pow)
+      simpa [htop_def] using hlt
+    have htop_bit : bitLen top = 64 := by
+      have := bitLen_eq_of_bounds (x := top) (lo := 63) htop_lo htop_hi
+      simpa using this
+    have hodd_def : stickyOdd m =
+        if (decide (r ≠ 0) && decide (top % 2 = 0)) = true then top + 1 else top := by
+      simp only [stickyOdd, hsh, ← hunit, ← htop_def, ← hr_def]
+    have hodd_lo : 2 ^ 63 ≤ stickyOdd m := by
+      rw [hodd_def]
+      split
+      · omega
+      · exact htop_lo
+    have hodd_hi : stickyOdd m < 2 ^ 64 := by
+      rw [hodd_def]
+      split
+      · rename_i hcond
+        have hpar : top % 2 = 0 := by
+          have hb : decide (top % 2 = 0) = true := by
+            have htmp := hcond
+            simp only [Bool.and_eq_true] at htmp
+            exact htmp.2
+          exact of_decide_eq_true hb
+        exact even_succ_lt htop_hi hpar (twoPow_even_aux (by decide : 1 ≤ 64))
+      · exact htop_hi
+    have hodd_bit : bitLen (stickyOdd m) = 64 := by
+      have := bitLen_eq_of_bounds (x := stickyOdd m) (lo := 63) hodd_lo hodd_hi
+      simpa using this
+    let d : Nat := 64 - p
+    have hd_def : d = 64 - p := rfl
+    have hd2 : 2 ≤ d := by omega
+    have hLp : ¬ bitLen m ≤ p := by omega
+    have hOddp : ¬ bitLen (stickyOdd m) ≤ p := by omega
+    have hm_round : roundToPrecision p m = roundDrop m (d + k) := by
+      have hshift : bitLen m - p = d + k := by omega
+      simp only [roundToPrecision, hLp, hshift]
+      simp
+    have hodd_round : roundToPrecision p (stickyOdd m) = roundDrop (stickyOdd m) d := by
+      have hshift : bitLen (stickyOdd m) - p = d := by omega
+      simp only [roundToPrecision, hOddp, hshift]
+      simp
+    have hr_lt : r < 2 ^ k := by
+      have := Nat.mod_lt m hunit_pos
+      rwa [hr_def, ← hunit]
+    have hstep := roundDrop_sticky_step top r k d hd2 hk hr_lt
+    unfold stickyRound
+    rw [hodd_round, hsh, hodd_def, ← hstep, ← hm_decomp, ← hm_round]
+
+private theorem pow10_int (n : Nat) : Int.ofNat (10 ^ n) = (10 : Int) ^ n := by
+  rw [Int.ofNat_eq_natCast, Int.natCast_pow]
+  rfl
+
+private theorem pow10_int_add (a b : Nat) :
+    Int.ofNat (10 ^ (a + b)) =
+      Int.ofNat (10 ^ a) * Int.ofNat (10 ^ b) := by
+  rw [pow10_int, pow10_int, pow10_int, Int.pow_add]
+
+private theorem pow10_int_pos (n : Nat) : 0 < Int.ofNat (10 ^ n) := by
+  rw [pow10_int]
+  exact Int.pow_pos (by decide : (0 : Int) < 10)
+
+private theorem pow10_int_ne_zero (n : Nat) : Int.ofNat (10 ^ n) ≠ 0 :=
+  Int.ne_of_gt (pow10_int_pos n)
+
+private theorem tmod_mul_pow10 (x : Int) (k : Nat) (hk : 1 ≤ k) :
+    (x * Int.ofNat (10 ^ k)).tmod 10 = 0 := by
+  have hk' : k = (k - 1) + 1 := by omega
+  have hpow : Int.ofNat (10 ^ k) = (10 : Int) * Int.ofNat (10 ^ (k - 1)) := by
+    calc Int.ofNat (10 ^ k) = (10 : Int) ^ k := pow10_int k
+      _ = (10 : Int) ^ ((k - 1) + 1) := congrArg (fun n => (10 : Int) ^ n) hk'
+      _ = (10 : Int) ^ (k - 1) * 10 := Int.pow_succ 10 (k - 1)
+      _ = Int.ofNat (10 ^ (k - 1)) * 10 := by rw [pow10_int]
+      _ = (10 : Int) * Int.ofNat (10 ^ (k - 1)) := by rw [Int.mul_comm]
+  rw [hpow]
+  apply Int.tmod_eq_zero_of_dvd
+  refine ⟨x * Int.ofNat (10 ^ (k - 1)), ?_⟩
+  ac_rfl
+
+private theorem canon_unfold (d : Decimal) :
+    d.canon =
+      if d.scale = 0 then d
+      else if Int.tmod d.units 10 = 0 then
+        ({ units := d.units.tdiv 10, scale := d.scale - 1 } : Decimal).canon
+      else d := by
+  unfold Decimal.canon
+  cases hs : d.scale with
+  | zero =>
+    simp [Decimal.canonAux]
+  | succ n =>
+    simp only [Decimal.canonAux]
+    have h0 : d.scale ≠ 0 := by omega
+    have hsub : d.scale - 1 = n := by omega
+    by_cases hm : Int.tmod d.units 10 = 0
+    · simp [h0, hm, hsub]
+    · simp [h0, hm]
+
+private theorem canon_induct (motive : Decimal → Prop)
+    (case1 : ∀ x : Decimal, x.scale = 0 → motive x)
+    (case2 : ∀ x : Decimal, x.scale ≠ 0 → x.units.tmod 10 = 0 →
+      motive { units := x.units.tdiv 10, scale := x.scale - 1 } → motive x)
+    (case3 : ∀ x : Decimal, x.scale ≠ 0 → x.units.tmod 10 ≠ 0 → motive x)
+    (d : Decimal) : motive d := by
+  have strong : ∀ n, ∀ x : Decimal, x.scale = n → motive x := by
+    intro n
+    refine Nat.strongRecOn n ?_
+    intro n ih x hx
+    by_cases h0 : x.scale = 0
+    · exact case1 x h0
+    · by_cases hm : x.units.tmod 10 = 0
+      · refine case2 x h0 hm ?_
+        have hs : ({ units := x.units.tdiv 10, scale := x.scale - 1 } : Decimal).scale < n := by
+          change x.scale - 1 < n
+          rw [← hx]
+          omega
+        exact ih _ hs _ rfl
+      · exact case3 x h0 hm
+  exact strong d.scale d rfl
+
+private theorem canon_canonical (d : Decimal) :
+    d.canon.scale = 0 ∨ d.canon.units.tmod 10 ≠ 0 := by
+  induction d using canon_induct with
+  | case1 x h =>
+    have hcx : x.canon = x := by
+      rw [canon_unfold]
+      simp [h]
+    rw [hcx]
+    exact Or.inl h
+  | case2 x h1 h2 ih =>
+    have hcx : x.canon =
+        ({ units := x.units.tdiv 10, scale := x.scale - 1 } : Decimal).canon := by
+      rw [canon_unfold]
+      simp [h1, h2]
+    rw [hcx]
+    exact ih
+  | case3 x h1 h2 =>
+    have hcx : x.canon = x := by
+      rw [canon_unfold]
+      simp [h1, h2]
+    rw [hcx]
+    exact Or.inr h2
+
+private def sameValue (a b : Decimal) : Prop :=
+  a.units * Int.ofNat (10 ^ b.scale) = b.units * Int.ofNat (10 ^ a.scale)
+
+private theorem canon_same (d : Decimal) : sameValue d.canon d := by
+  induction d using canon_induct with
+  | case1 x h =>
+    have hcx : x.canon = x := by
+      rw [canon_unfold]
+      simp [h]
+    unfold sameValue
+    rw [hcx]
+  | case2 x h1 h2 ih =>
+    have hcx : x.canon =
+        ({ units := x.units.tdiv 10, scale := x.scale - 1 } : Decimal).canon := by
+      rw [canon_unfold]
+      simp [h1, h2]
+    unfold sameValue at ih ⊢
+    rw [hcx]
+    have hs : x.scale = (x.scale - 1) + 1 := by omega
+    have hx : x.units = x.units.tdiv 10 * 10 := by
+      have := Int.tdiv_mul_add_tmod x.units 10
+      rw [h2, Int.add_zero] at this
+      exact this.symm
+    have hpow : Int.ofNat (10 ^ x.scale) =
+        Int.ofNat (10 ^ (x.scale - 1)) * 10 := by
+      calc Int.ofNat (10 ^ x.scale)
+          = (10 : Int) ^ x.scale := pow10_int _
+        _ = (10 : Int) ^ ((x.scale - 1) + 1) := congrArg (fun n => (10 : Int) ^ n) hs
+        _ = (10 : Int) ^ (x.scale - 1) * 10 := Int.pow_succ 10 (x.scale - 1)
+        _ = Int.ofNat (10 ^ (x.scale - 1)) * 10 := by rw [pow10_int]
+    rw [hpow, ← Int.mul_assoc, ih]
+    let q := Int.ofNat
+      (10 ^ ({ units := x.units.tdiv 10, scale := x.scale - 1 } : Decimal).canon.scale)
+    change (x.units.tdiv 10 * q) * 10 = x.units * q
+    calc (x.units.tdiv 10 * q) * 10
+        = (x.units.tdiv 10 * 10) * q := by ac_rfl
+      _ = x.units * q := by rw [← hx]
+  | case3 x h1 h2 =>
+    have hcx : x.canon = x := by
+      rw [canon_unfold]
+      simp [h1, h2]
+    unfold sameValue
+    rw [hcx]
+
+private theorem canon_idempotent (d : Decimal) : d.canon.canon = d.canon := by
+  induction d using canon_induct with
+  | case1 x h =>
+    have hcx : x.canon = x := by
+      rw [canon_unfold]
+      simp [h]
+    rw [hcx]
+    exact hcx
+  | case2 x h1 h2 ih =>
+    have hcx : x.canon =
+        ({ units := x.units.tdiv 10, scale := x.scale - 1 } : Decimal).canon := by
+      rw [canon_unfold]
+      simp [h1, h2]
+    rw [hcx]
+    exact ih
+  | case3 x h1 h2 =>
+    have hcx : x.canon = x := by
+      rw [canon_unfold]
+      simp [h1, h2]
+    rw [hcx]
+    exact hcx
+
+private theorem canon_valid {d : Decimal} (hd : d.Valid) : d.canon.Valid := by
+  induction d using canon_induct with
+  | case1 x h =>
+    have hcx : x.canon = x := by
+      rw [canon_unfold]
+      simp [h]
+    rw [hcx]
+    exact hd
+  | case2 x h1 h2 ih =>
+    have hstep_valid : ({ units := x.units.tdiv 10, scale := x.scale - 1 } : Decimal).Valid := by
+      refine ⟨?_, Nat.le_trans (Nat.sub_le x.scale 1) hd.2⟩
+      have hle := int_natAbs_le_of_inI128 hd.1
+      have hdiv : (x.units.tdiv 10).natAbs = x.units.natAbs / 10 := Int.natAbs_tdiv x.units 10
+      apply inI128_of_natAbs_le
+      rw [hdiv]
+      omega
+    have hcx : x.canon =
+        ({ units := x.units.tdiv 10, scale := x.scale - 1 } : Decimal).canon := by
+      rw [canon_unfold]
+      simp [h1, h2]
+    rw [hcx]
+    exact ih hstep_valid
+  | case3 x h1 h2 =>
+    have hcx : x.canon = x := by
+      rw [canon_unfold]
+      simp [h1, h2]
+    rw [hcx]
+    exact hd
+
+private theorem canon_reconstruct (d : Decimal) (hd : d.Valid) :
+    d.canon.scale ≤ d.scale ∧
+      d.units = d.canon.units *
+        Int.ofNat (10 ^ (d.scale - d.canon.scale)) := by
+  induction d using canon_induct with
+  | case1 x h =>
+    have hcx : x.canon = x := by
+      rw [canon_unfold]
+      simp [h]
+    rw [hcx]
+    constructor
+    · exact Nat.le_refl _
+    · rw [h]
+      simp
+  | case2 x h1 h2 ih =>
+    let step : Decimal := { units := x.units.tdiv 10, scale := x.scale - 1 }
+    have hstep_valid : step.Valid := by
+      refine ⟨?_, Nat.le_trans (Nat.sub_le x.scale 1) hd.2⟩
+      have hle := int_natAbs_le_of_inI128 hd.1
+      have hdiv : step.units.natAbs = x.units.natAbs / 10 := Int.natAbs_tdiv x.units 10
+      apply inI128_of_natAbs_le
+      change (x.units.tdiv 10).natAbs ≤ 2 ^ 127 - 1
+      rw [hdiv]
+      omega
+    have hcx : x.canon = step.canon := by
+      rw [canon_unfold]
+      simp [h1, h2, step]
+    have his := ih hstep_valid
+    rw [hcx]
+    have hscale_le : step.canon.scale ≤ x.scale := by
+      have : step.canon.scale ≤ step.scale := his.1
+      have hs : step.scale = x.scale - 1 := rfl
+      rw [hs] at this
+      omega
+    refine ⟨hscale_le, ?_⟩
+    have hx : x.units = step.units * 10 := by
+      change x.units = x.units.tdiv 10 * 10
+      have := Int.tdiv_mul_add_tmod x.units 10
+      rw [h2, Int.add_zero] at this
+      exact this.symm
+    have hstep_units : step.units = step.canon.units *
+        Int.ofNat (10 ^ (step.scale - step.canon.scale)) := his.2
+    have hexp : x.scale - step.canon.scale =
+        (step.scale - step.canon.scale) + 1 := by
+      change x.scale - step.canon.scale =
+        (x.scale - 1 - step.canon.scale) + 1
+      have := his.1
+      change step.canon.scale ≤ x.scale - 1 at this
+      omega
+    rw [hx, hstep_units, hexp, pow10_int_add, Int.mul_assoc]
+    rfl
+  | case3 x h1 h2 =>
+    have hcx : x.canon = x := by
+      rw [canon_unfold]
+      simp [h1, h2]
+    rw [hcx]
+    constructor
+    · exact Nat.le_refl _
+    · simp
+
+private theorem sameValue_symm {a b : Decimal} (h : sameValue a b) :
+    sameValue b a := h.symm
+
+private theorem sameValue_trans {a b c : Decimal}
+    (h1 : sameValue a b) (h2 : sameValue b c) : sameValue a c := by
+  unfold sameValue at h1 h2 ⊢
+  let pb := Int.ofNat (10 ^ b.scale)
+  let pa := Int.ofNat (10 ^ a.scale)
+  let pc := Int.ofNat (10 ^ c.scale)
+  have hpb : pb ≠ 0 := pow10_int_ne_zero b.scale
+  have key : (a.units * pc) * pb = (c.units * pa) * pb := by
+    calc (a.units * pc) * pb
+        = (a.units * pb) * pc := by ac_rfl
+      _ = (b.units * pa) * pc := by rw [h1]
+      _ = (b.units * pc) * pa := by ac_rfl
+      _ = (c.units * pb) * pa := by rw [h2]
+      _ = (c.units * pa) * pb := by ac_rfl
+  exact (Int.mul_eq_mul_right_iff hpb).mp key
+
+private theorem canon_eq_of_canonical {a b : Decimal}
+    (hca : a.scale = 0 ∨ a.units.tmod 10 ≠ 0)
+    (hcb : b.scale = 0 ∨ b.units.tmod 10 ≠ 0)
+    (h : sameValue a b) : a = b := by
+  unfold sameValue at h
+  have hs : a.scale = b.scale := by
+    by_cases hsc : a.scale = b.scale
+    · exact hsc
+    · exfalso
+      have hlt : a.scale < b.scale ∨ b.scale < a.scale := by omega
+      rcases hlt with hlt | hlt
+      · let k := b.scale - a.scale
+        have hk1 : 1 ≤ k := by omega
+        have hb_eq : b.scale = a.scale + k := by omega
+        have hpow : Int.ofNat (10 ^ b.scale) =
+            Int.ofNat (10 ^ a.scale) * Int.ofNat (10 ^ k) := by
+          rw [hb_eq]
+          exact pow10_int_add a.scale k
+        rw [hpow] at h
+        have h1 : (a.units * Int.ofNat (10 ^ k)) * Int.ofNat (10 ^ a.scale) =
+            b.units * Int.ofNat (10 ^ a.scale) := by
+          rw [← h]
+          ac_rfl
+        have hbu : b.units = a.units * Int.ofNat (10 ^ k) :=
+          (Int.mul_eq_mul_right_iff (pow10_int_ne_zero a.scale)).mp h1.symm
+        have hbmod : b.units.tmod 10 = 0 := by
+          rw [hbu]
+          exact tmod_mul_pow10 a.units k hk1
+        have hbne : b.scale ≠ 0 := by omega
+        rcases hcb with h0 | hmod
+        · omega
+        · exact hmod hbmod
+      · let k := a.scale - b.scale
+        have hk1 : 1 ≤ k := by omega
+        have ha_eq : a.scale = b.scale + k := by omega
+        have hpow : Int.ofNat (10 ^ a.scale) =
+            Int.ofNat (10 ^ b.scale) * Int.ofNat (10 ^ k) := by
+          rw [ha_eq]
+          exact pow10_int_add b.scale k
+        rw [hpow] at h
+        have h1 : (b.units * Int.ofNat (10 ^ k)) * Int.ofNat (10 ^ b.scale) =
+            a.units * Int.ofNat (10 ^ b.scale) := by
+          calc (b.units * Int.ofNat (10 ^ k)) * Int.ofNat (10 ^ b.scale)
+              = b.units * (Int.ofNat (10 ^ b.scale) * Int.ofNat (10 ^ k)) := by ac_rfl
+            _ = a.units * Int.ofNat (10 ^ b.scale) := h.symm
+        have hau : a.units = b.units * Int.ofNat (10 ^ k) :=
+          (Int.mul_eq_mul_right_iff (pow10_int_ne_zero b.scale)).mp h1.symm
+        have hamod : a.units.tmod 10 = 0 := by
+          rw [hau]
+          exact tmod_mul_pow10 b.units k hk1
+        have hane : a.scale ≠ 0 := by omega
+        rcases hca with h0 | hmod
+        · omega
+        · exact hmod hamod
+  have hu : a.units = b.units := by
+    rw [hs] at h
+    exact (Int.mul_eq_mul_right_iff (pow10_int_ne_zero b.scale)).mp h
+  cases a with
+  | mk au as =>
+    cases b with
+    | mk bu bs =>
+      simp only at hu hs
+      rw [hu, hs]
+
+private theorem canon_unique {a b : Decimal}
+    (h : sameValue a b) : a.canon = b.canon := by
+  have hca := canon_same a
+  have hcb := canon_same b
+  have hsame : sameValue a.canon b.canon :=
+    sameValue_trans (sameValue_trans hca h) (sameValue_symm hcb)
+  have hcanonical_a : a.canon.scale = 0 ∨ a.canon.units.tmod 10 ≠ 0 :=
+    canon_canonical a
+  have hcanonical_b : b.canon.scale = 0 ∨ b.canon.units.tmod 10 ≠ 0 :=
+    canon_canonical b
+  exact canon_eq_of_canonical hcanonical_a hcanonical_b hsame
+
+private theorem align_eq_some_of_canon {a b : Decimal}
+    (ha : a.Valid) (hb : b.Valid) (hc : a.canon = b.canon) :
+    ∃ x s, a.align b = some (x, x, s) := by
+  have ra := canon_reconstruct a ha
+  have rb := canon_reconstruct b hb
+  rw [hc.symm] at rb
+  have rescale_with : ∀ (d : Decimal) (hd : d.Valid) (target : Nat),
+      d.scale ≤ target → target ≤ maxScale →
+      (v : Int) →
+      d.units * Int.ofNat (10 ^ (target - d.scale)) = v →
+      inI128 v = true →
+      d.rescale target = some { units := v, scale := target } := by
+    intro d hd target hle htbig v hprod hvin
+    change target ≤ 28 at htbig
+    unfold Decimal.rescale
+    have hnotlt : ¬ target < d.scale := by omega
+    have hsmall : ¬ target - d.scale > 38 := by omega
+    have hp : pow10 (target - d.scale) =
+        some (Int.ofNat (10 ^ (target - d.scale))) := by
+      unfold pow10
+      simp [hsmall]
+    have hchk : checkedI128 (d.units * Int.ofNat (10 ^ (target - d.scale))) =
+        some v := by
+      rw [hprod]
+      unfold checkedI128
+      simp [hvin]
+    simp only [hnotlt, ↓reduceIte]
+    rw [hp]
+    have hprod' : d.units * (10 : Int) ^ (target - d.scale) = v := by
+      rw [← pow10_int]
+      exact hprod
+    have hchk' : checkedI128 (d.units * Int.ofNat (10 ^ (target - d.scale))) =
+        some v := hchk
+    change (match checkedI128 (d.units * (10 : Int) ^ (target - d.scale)) with
+      | none => none
+      | some units => some ({ units := units, scale := target } : Decimal)) =
+      some ({ units := v, scale := target } : Decimal)
+    rw [← pow10_int, hchk']
+  have rescale_self : ∀ (d : Decimal), d.Valid →
+      d.rescale d.scale = some d := by
+    intro d hd
+    have hnot : ¬ d.scale < d.scale := by omega
+    unfold Decimal.rescale
+    simp only [hnot, ↓reduceIte, Nat.sub_self]
+    simp [pow10, checkedI128, hd.1]
+  have ra_c : a.canon.scale ≤ a.scale ∧
+      a.units = a.canon.units *
+        Int.ofNat (10 ^ (a.scale - a.canon.scale)) := ra
+  have rb_c : a.canon.scale ≤ b.scale ∧
+      b.units = a.canon.units *
+        Int.ofNat (10 ^ (b.scale - a.canon.scale)) := rb
+  by_cases hle : a.scale ≤ b.scale
+  · have hmax : max a.scale b.scale = b.scale := Nat.max_eq_right hle
+    have hprod : a.units * Int.ofNat (10 ^ (b.scale - a.scale)) = b.units := by
+      rw [ra_c.2, rb_c.2]
+      have hexp : (a.scale - a.canon.scale) + (b.scale - a.scale) =
+          b.scale - a.canon.scale := by omega
+      rw [Int.mul_assoc, ← pow10_int_add, hexp]
+    have hra : a.rescale (max a.scale b.scale) =
+        some ({ units := b.units, scale := max a.scale b.scale } : Decimal) := by
+      rw [hmax]
+      exact rescale_with a ha b.scale hle hb.2 b.units hprod hb.1
+    have hrb : b.rescale (max a.scale b.scale) = some b := by
+      rw [hmax]
+      exact rescale_self b hb
+    refine ⟨b.units, b.scale, ?_⟩
+    unfold Decimal.align
+    dsimp only
+    rw [hra, hrb]
+    dsimp only
+    exact congrArg (fun n => some (b.units, b.units, n))
+      (show a.scale.max b.scale = b.scale from Nat.max_eq_right hle)
+  · have hle' : b.scale ≤ a.scale := by omega
+    have hmax : max a.scale b.scale = a.scale := Nat.max_eq_left hle'
+    have hprod : b.units * Int.ofNat (10 ^ (a.scale - b.scale)) = a.units := by
+      rw [ra_c.2, rb_c.2]
+      have hexp : (b.scale - a.canon.scale) + (a.scale - b.scale) =
+          a.scale - a.canon.scale := by omega
+      rw [Int.mul_assoc, ← pow10_int_add, hexp]
+    have hra : a.rescale (max a.scale b.scale) = some a := by
+      rw [hmax]
+      exact rescale_self a ha
+    have hrb : b.rescale (max a.scale b.scale) =
+        some ({ units := a.units, scale := max a.scale b.scale } : Decimal) := by
+      rw [hmax]
+      exact rescale_with b hb a.scale hle' ha.2 a.units hprod ha.1
+    refine ⟨a.units, a.scale, ?_⟩
+    unfold Decimal.align
+    dsimp only
+    rw [hra, hrb]
+    dsimp only
+    exact congrArg (fun n => some (a.units, a.units, n))
+      (show a.scale.max b.scale = a.scale from Nat.max_eq_left hle')
+
+private theorem sameValue_of_align {a b : Decimal} {au bu : Int} {s : Nat}
+    (h : a.align b = some (au, bu, s)) (heq : au = bu) : sameValue a b := by
+  have ⟨hs, _, _, haeq, hbeq⟩ := align_eq_some h
+  unfold sameValue
+  by_cases hle : a.scale ≤ b.scale
+  · have hsb : s = b.scale := by rw [hs]; exact Nat.max_eq_right hle
+    have ha' : au = a.units * Int.ofNat (10 ^ (b.scale - a.scale)) := by
+      simpa [hsb] using haeq
+    have hb' : bu = b.units := by
+      have := hbeq
+      rw [hsb] at this
+      simpa using this
+    have hbu : b.units = a.units * Int.ofNat (10 ^ (b.scale - a.scale)) := by
+      rw [← hb', ← heq, ha']
+    have hexp : b.scale = a.scale + (b.scale - a.scale) := by omega
+    have hpow : Int.ofNat (10 ^ b.scale) =
+        Int.ofNat (10 ^ a.scale) * Int.ofNat (10 ^ (b.scale - a.scale)) := by
+      calc Int.ofNat (10 ^ b.scale)
+          = Int.ofNat (10 ^ (a.scale + (b.scale - a.scale))) :=
+            congrArg (fun n => Int.ofNat (10 ^ n)) hexp
+        _ = Int.ofNat (10 ^ a.scale) * Int.ofNat (10 ^ (b.scale - a.scale)) :=
+            pow10_int_add a.scale (b.scale - a.scale)
+    calc a.units * Int.ofNat (10 ^ b.scale)
+        = a.units * (Int.ofNat (10 ^ a.scale) *
+              Int.ofNat (10 ^ (b.scale - a.scale))) := by rw [hpow]
+      _ = (a.units * Int.ofNat (10 ^ (b.scale - a.scale))) *
+              Int.ofNat (10 ^ a.scale) := by ac_rfl
+      _ = b.units * Int.ofNat (10 ^ a.scale) := by rw [← hbu]
+  · have hle' : b.scale ≤ a.scale := by omega
+    have hsa : s = a.scale := by rw [hs]; exact Nat.max_eq_left hle'
+    have hb' : bu = b.units * Int.ofNat (10 ^ (a.scale - b.scale)) := by
+      simpa [hsa] using hbeq
+    have ha' : au = a.units := by
+      have := haeq
+      rw [hsa] at this
+      simpa using this
+    have hau : a.units = b.units * Int.ofNat (10 ^ (a.scale - b.scale)) := by
+      rw [← ha', heq, hb']
+    have hexp : (a.scale - b.scale) + b.scale = a.scale := by omega
+    calc a.units * Int.ofNat (10 ^ b.scale)
+        = (b.units * Int.ofNat (10 ^ (a.scale - b.scale))) *
+              Int.ofNat (10 ^ b.scale) := by rw [hau]
+      _ = b.units * (Int.ofNat (10 ^ (a.scale - b.scale)) *
+              Int.ofNat (10 ^ b.scale)) := by ac_rfl
+      _ = b.units * Int.ofNat (10 ^ a.scale) := by
+          rw [← pow10_int_add, hexp]
+
+private theorem keyEq_true_of_canon_eq {a b : Decimal}
+    (ha : a.Valid) (hb : b.Valid) (hc : a.canon = b.canon) :
+    a.keyEq b = true := by
+  have ⟨x, s, hal⟩ := align_eq_some_of_canon ha hb hc
+  unfold Decimal.keyEq
+  rw [hal]
+  simp
+
+private theorem canon_eq_of_keyEq_true {a b : Decimal}
+    (h : a.keyEq b = true) : a.canon = b.canon := by
+  cases hal : a.align b with
+  | none => simp [Decimal.keyEq, hal] at h
+  | some triple =>
+    rcases triple with ⟨au, bu, s⟩
+    simp [Decimal.keyEq, hal] at h
+    exact canon_unique (sameValue_of_align hal h)
+
+theorem keyEq_iff_canon_eq (a b : Decimal) (ha : a.Valid) (hb : b.Valid) :
+    a.keyEq b = true ↔ a.canon = b.canon :=
+  ⟨canon_eq_of_keyEq_true, keyEq_true_of_canon_eq ha hb⟩
+
+
+
 end Formal.Proofs.Decimal

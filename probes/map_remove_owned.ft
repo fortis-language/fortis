@@ -1,0 +1,20 @@
+//@ expect: run-pass
+//@ stdout: contains "v0"
+//@ stdout: contains "v1"
+//@ stdout: contains "-"
+main() {
+    m as mut Map<string, string> = Map();
+    for i in 0..2 {
+        key as string = "a{i}";
+        val as string = "v{i}";
+        m.put(key, val);
+    }
+    for i in 0..2 {
+        got as ~string = m.remove("a{i}");
+        print("{got.or("-")}");
+    }
+    for i in 0..2 {
+        none as ~string = m.remove("missing{i}");
+        print("{none.or("-")}");
+    }
+}

@@ -93,7 +93,11 @@ impl Body<'_, '_> {
             }
             (Ty::Int(w), Ty::Float(bits)) => {
                 let Val::One(v) = val else { return Err(refused()) };
-                Val::One(to_float(&mut self.f, &v, w.signed, *bits))
+                Val::One(if w.bits == 128 {
+                    self.wide_float(&v, *bits)
+                } else {
+                    to_float(&mut self.f, &v, w.signed, *bits)
+                })
             }
             (Ty::Int(w), Ty::Decimal) => {
                 let Val::One(v) = val else { return Err(refused()) };
@@ -144,6 +148,9 @@ impl Body<'_, '_> {
 
     fn converted(&mut self, from: &Ty, val: &Val, to: &Ty, on: &Failure, sure: bool) -> Result<Val, Error> {
         Ok(match (from, to) {
+            (Ty::Int(_), Ty::Float(_) | Ty::Decimal) => {
+                self.coerce(from, val.clone(), to)?
+            }
             (_, Ty::Int(w)) => {
                 let wide = self.whole_part(from, val, on)?;
                 if !sure && w.bits < 128 {
@@ -155,7 +162,7 @@ impl Body<'_, '_> {
                 Val::One(if w.bits == 128 { wide } else { self.f.cast(Cast::Trunc, &wide, LlvmTy::Int(w.bits)) })
             }
             (_, Ty::Float(bits)) => {
-                let v = self.as_double(from, val)?;
+                let v = self.as_double(from, val, *bits)?;
                 if *bits == 64 {
                     return Ok(Val::One(v));
                 }
@@ -222,19 +229,28 @@ impl Body<'_, '_> {
         self.f.part(&pair, 0, LlvmTy::Int(128))
     }
 
-    fn as_double(&mut self, from: &Ty, val: &Val) -> Result<Value, Error> {
+    fn as_double(&mut self, from: &Ty, val: &Val, bits: u32) -> Result<Value, Error> {
         match (from, val) {
-            (Ty::Int(w), Val::One(v)) if w.bits == 128 => Ok(self.wide_float(v)),
-            (Ty::Int(w), Val::One(v)) => Ok(to_float(&mut self.f, v, w.signed, 64)),
             (Ty::Float(32), Val::One(v)) => Ok(self.f.cast(Cast::Fpext, v, LlvmTy::F64)),
             (Ty::Float(_), Val::One(v)) => Ok(v.clone()),
-            (Ty::Decimal, Val::Mem(at)) => {
-                let units = self.f.load(LlvmTy::Int(128), at);
-                let factor = self.decimal_factor(at);
-                let (a, b) = (self.wide_float(&units), self.wide_float(&factor));
-                Ok(self.f.bin(Binary::Fdiv, &a, &b))
-            }
+            (Ty::Decimal, Val::Mem(at)) => Ok(self.decimal_as_float(at, bits)),
             _ => Err(Error::new(format!("{} is not a number", plain(from).name()))),
         }
+    }
+
+    /// Exact decimal to float through the runtime's single rounding step.
+    fn decimal_as_float(&mut self, at: &Value, bits: u32) -> Value {
+        let units = self.f.load(LlvmTy::Int(128), at);
+        let lo = self.f.cast(Cast::Trunc, &units, LlvmTy::Int(64));
+        let top = self.f.bin(Binary::Lshr, &units, &Value::int(128, 64));
+        let hi = self.f.cast(Cast::Trunc, &top, LlvmTy::Int(64));
+        let place = self.f.at(at, 16);
+        let scale = self.f.load(LlvmTy::Int(8), &place);
+        let scale = self.f.cast(Cast::Zext, &scale, LlvmTy::Int(32));
+        self.f.call(
+            LlvmTy::F64,
+            "@fortis_decimal_to_f64",
+            &[lo, hi, scale, Value::int(32, bits)],
+        )
     }
 }

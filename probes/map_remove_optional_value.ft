@@ -1,0 +1,30 @@
+//@ expect: run-pass
+//@ stdout: contains "value 7"
+//@ stdout: contains "inner empty"
+//@ stdout: contains "missing"
+main() {
+    m as mut Map<string, ~int> = Map();
+    seven as ~int = 7;
+    m.put("seven", seven);
+    empty_src as List<int> = [];
+    none as ~int = empty_src.first();
+    m.put("none", none);
+    hit as ~(~int) = m.remove("seven");
+    match hit {
+        v as int => { print("value {v}"); },
+        _w as ~int => { print("inner empty"); },
+        ~ => { print("missing"); },
+    };
+    inner as ~(~int) = m.remove("none");
+    match inner {
+        v as int => { print("value {v}"); },
+        _w as ~int => { print("inner empty"); },
+        ~ => { print("missing"); },
+    };
+    miss as ~(~int) = m.remove("absent");
+    match miss {
+        v as int => { print("value {v}"); },
+        _w as ~int => { print("inner empty"); },
+        ~ => { print("missing"); },
+    };
+}

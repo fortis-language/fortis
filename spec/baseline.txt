@@ -17731,6 +17731,123 @@ error[E2001]: expected `;`, found `?`
   = note: for more information, try `fortis --explain E2001`
 error: could not compile `probes/explicit_cost_concept/17_question_mark_removed_from_emit.ft` due to 1 previous error
 выход: 1
+=== check probes/for_pair.ft
+вывод:
+ok
+сообщения:
+выход: 0
+=== run probes/for_pair.ft
+вывод:
+2 20
+1 10
+сообщения:
+выход: 0
+=== check probes/for_pair_list_fail.ft
+вывод:
+сообщения:
+error[E4021]: two names are only for a map, but this is `List<i64>`
+ --> probes/for_pair_list_fail.ft:5:17
+  |
+5 |     for k, v in xs {
+  |                 ^^
+  |
+  = note: a map is walked through a read-only reference: `view as Ref<Map<K, V>> = m.ref(); for key, value in view`
+  = note: for more information, try `fortis --explain E4021`
+error: could not compile `probes/for_pair_list_fail.ft` due to 1 previous error
+выход: 1
+=== run probes/for_pair_list_fail.ft
+вывод:
+сообщения:
+error[E4021]: two names are only for a map, but this is `List<i64>`
+ --> probes/for_pair_list_fail.ft:5:17
+  |
+5 |     for k, v in xs {
+  |                 ^^
+  |
+  = note: a map is walked through a read-only reference: `view as Ref<Map<K, V>> = m.ref(); for key, value in view`
+  = note: for more information, try `fortis --explain E4021`
+error: could not compile `probes/for_pair_list_fail.ft` due to 1 previous error
+выход: 1
+=== check probes/for_pair_mutref_fail.ft
+вывод:
+сообщения:
+error[E4021]: two names need a read-only view, but this is `MutRef<Map<i64, i64>>`
+ --> probes/for_pair_mutref_fail.ft:7:17
+  |
+7 |     for k, v in view {
+  |                 ^^^^
+  |
+  = note: take a read-only view with `.ref()` and walk it: `view as Ref<Map<K, V>> = m.ref(); for key, value in view`
+  = note: for more information, try `fortis --explain E4021`
+error: could not compile `probes/for_pair_mutref_fail.ft` due to 1 previous error
+выход: 1
+=== run probes/for_pair_mutref_fail.ft
+вывод:
+сообщения:
+error[E4021]: two names need a read-only view, but this is `MutRef<Map<i64, i64>>`
+ --> probes/for_pair_mutref_fail.ft:7:17
+  |
+7 |     for k, v in view {
+  |                 ^^^^
+  |
+  = note: take a read-only view with `.ref()` and walk it: `view as Ref<Map<K, V>> = m.ref(); for key, value in view`
+  = note: for more information, try `fortis --explain E4021`
+error: could not compile `probes/for_pair_mutref_fail.ft` due to 1 previous error
+выход: 1
+=== check probes/for_pair_owned.ft
+вывод:
+ok
+сообщения:
+выход: 0
+=== run probes/for_pair_owned.ft
+вывод:
+alpha 2
+beta 1
+3
+сообщения:
+выход: 0
+=== check probes/for_pair_wildcard.ft
+вывод:
+ok
+сообщения:
+выход: 0
+=== run probes/for_pair_wildcard.ft
+вывод:
+10
+20
+a
+b
+x
+x
+сообщения:
+выход: 0
+=== check probes/for_wildcard_nested.ft
+вывод:
+ok
+сообщения:
+выход: 0
+=== run probes/for_wildcard_nested.ft
+вывод:
+9
+сообщения:
+выход: 0
+=== check probes/int_to_float_exact.ft
+вывод:
+ok
+сообщения:
+выход: 0
+=== run probes/int_to_float_exact.ft
+вывод:
+0 1 -1
+9007199791611904 9007200328482816
+166153499473114520000000000000000000
+-170141183460469230000000000000000000000
+3908098321120.975
+9007200328482816
+16777218 16777218
+3908098321120.975
+сообщения:
+выход: 0
 === check probes/leetcode/0001_two_sum.ft
 вывод:
 ok
@@ -18457,6 +18574,347 @@ warning[W1003]: field `address` of `User` is never read
    = note: it is written but never read, shown or compared
 warning: `probes/main.ft` compiled with 4 warnings
 выход: 0
+=== check probes/map_decimal_key_no_overflow.ft
+вывод:
+ok
+сообщения:
+выход: 0
+=== run probes/map_decimal_key_no_overflow.ft
+вывод:
+11 11 0 9 10
+true
+true
+11 10 -1
+сообщения:
+выход: 0
+=== check probes/map_index_growth.ft
+вывод:
+ok
+сообщения:
+выход: 0
+=== run probes/map_index_growth.ft
+вывод:
+18 7 19 18 100 99
+99 50 -1 51
+100 50 true
+1 7
+100 -1
+100 10
+сообщения:
+выход: 0
+=== check probes/map_remove_after_put_undo_fail.ft
+вывод:
+сообщения:
+error[E5024]: `m` changes without `~` after an undoable change
+ --> probes/map_remove_after_put_undo_fail.ft:5:22
+  |
+4 |     m.put~("a", 1);
+  |       ---- undone on an absence from here on
+  |
+5 |     gone as ~int = m.remove("b");
+  |                      ^^^^^^
+  |
+  = help: make it undoable as well, or make it before the first undoable change
+  = note: on an absence this change would be undone too
+  = note: for more information, try `fortis --explain E5024`
+error: could not compile `probes/map_remove_after_put_undo_fail.ft` due to 1 previous error
+выход: 1
+=== run probes/map_remove_after_put_undo_fail.ft
+вывод:
+сообщения:
+error[E5024]: `m` changes without `~` after an undoable change
+ --> probes/map_remove_after_put_undo_fail.ft:5:22
+  |
+4 |     m.put~("a", 1);
+  |       ---- undone on an absence from here on
+  |
+5 |     gone as ~int = m.remove("b");
+  |                      ^^^^^^
+  |
+  = help: make it undoable as well, or make it before the first undoable change
+  = note: on an absence this change would be undone too
+  = note: for more information, try `fortis --explain E5024`
+error: could not compile `probes/map_remove_after_put_undo_fail.ft` due to 1 previous error
+выход: 1
+=== check probes/map_remove_atomic.ft
+вывод:
+ok
+сообщения:
+выход: 0
+=== run probes/map_remove_atomic.ft
+вывод:
+failed missing 2 one two
+committed one 1 - two
+сообщения:
+выход: 0
+=== check probes/map_remove_discard_fail.ft
+вывод:
+сообщения:
+error[E7010]: the absence is thrown away
+ --> probes/map_remove_discard_fail.ft:6:5
+  |
+6 |     m.remove("a");
+  |     ^^^^^^^^^^^^^ this value is never used
+  |
+  = help: store the result, handle the absence, or end it on purpose: `expression~;`
+  = note: its type is `~i64`: the value or the reason why there is none is lost
+  = note: for more information, try `fortis --explain E7010`
+error: could not compile `probes/map_remove_discard_fail.ft` due to 1 previous error
+выход: 1
+=== run probes/map_remove_discard_fail.ft
+вывод:
+сообщения:
+error[E7010]: the absence is thrown away
+ --> probes/map_remove_discard_fail.ft:6:5
+  |
+6 |     m.remove("a");
+  |     ^^^^^^^^^^^^^ this value is never used
+  |
+  = help: store the result, handle the absence, or end it on purpose: `expression~;`
+  = note: its type is `~i64`: the value or the reason why there is none is lost
+  = note: for more information, try `fortis --explain E7010`
+error: could not compile `probes/map_remove_discard_fail.ft` due to 1 previous error
+выход: 1
+=== check probes/map_remove_hit.ft
+вывод:
+ok
+сообщения:
+выход: 0
+=== run probes/map_remove_hit.ft
+вывод:
+1 1 2
+сообщения:
+выход: 0
+=== check probes/map_remove_in_walk_fail.ft
+вывод:
+сообщения:
+error[E5020]: `view` is walked: it is not changed until the walk ends
+ --> probes/map_remove_in_walk_fail.ft:8:24
+  |
+7 |     for k in view {
+  |              ---- walked here
+  |
+8 |         gone as ~int = view.remove(k);
+  |                        ^^^^
+  |
+  = note: a walk holds its place to the end of the loop
+  = note: for more information, try `fortis --explain E5020`
+error: could not compile `probes/map_remove_in_walk_fail.ft` due to 1 previous error
+выход: 1
+=== run probes/map_remove_in_walk_fail.ft
+вывод:
+сообщения:
+error[E5020]: `view` is walked: it is not changed until the walk ends
+ --> probes/map_remove_in_walk_fail.ft:8:24
+  |
+7 |     for k in view {
+  |              ---- walked here
+  |
+8 |         gone as ~int = view.remove(k);
+  |                        ^^^^
+  |
+  = note: a walk holds its place to the end of the loop
+  = note: for more information, try `fortis --explain E5020`
+error: could not compile `probes/map_remove_in_walk_fail.ft` due to 1 previous error
+выход: 1
+=== check probes/map_remove_miss.ft
+вывод:
+ok
+сообщения:
+выход: 0
+=== run probes/map_remove_miss.ft
+вывод:
+empty R1005 KeyNotFound: m.remove("b") — probes/map_remove_miss.ft:7
+0 1 1
+сообщения:
+выход: 0
+=== check probes/map_remove_optional_value.ft
+вывод:
+ok
+сообщения:
+выход: 0
+=== run probes/map_remove_optional_value.ft
+вывод:
+value 7
+inner empty
+missing
+сообщения:
+выход: 0
+=== check probes/map_remove_order.ft
+вывод:
+ok
+сообщения:
+выход: 0
+=== run probes/map_remove_order.ft
+вывод:
+[1, 3, 4]
+[3, 4]
+[3] 20 10 40
+сообщения:
+выход: 0
+=== check probes/map_remove_owned.ft
+вывод:
+ok
+сообщения:
+выход: 0
+=== run probes/map_remove_owned.ft
+вывод:
+v0
+v1
+-
+-
+сообщения:
+выход: 0
+=== check probes/map_remove_reinsert.ft
+вывод:
+ok
+сообщения:
+выход: 0
+=== run probes/map_remove_reinsert.ft
+вывод:
+[1, 3, 2] 99 20
+сообщения:
+выход: 0
+=== check probes/map_remove_twice.ft
+вывод:
+ok
+сообщения:
+выход: 0
+=== run probes/map_remove_twice.ft
+вывод:
+1 0
+empty R1005 KeyNotFound: m.remove("a") — probes/map_remove_twice.ft:11
+0 0
+сообщения:
+выход: 0
+=== check probes/map_remove_undo_fail.ft
+вывод:
+сообщения:
+error[E5027]: `remove~` is not a change the compiler can undo
+ --> probes/map_remove_undo_fail.ft:6:21
+  |
+6 |     got as ~int = m.remove~("a");
+  |                     ^^^^^^^
+  |
+  = note: the compiler undoes `push~` on a list and `put~` on a map
+  = note: for more information, try `fortis --explain E5027`
+error: could not compile `probes/map_remove_undo_fail.ft` due to 1 previous error
+выход: 1
+=== run probes/map_remove_undo_fail.ft
+вывод:
+сообщения:
+error[E5027]: `remove~` is not a change the compiler can undo
+ --> probes/map_remove_undo_fail.ft:6:21
+  |
+6 |     got as ~int = m.remove~("a");
+  |                     ^^^^^^^
+  |
+  = note: the compiler undoes `push~` on a list and `put~` on a map
+  = note: for more information, try `fortis --explain E5027`
+error: could not compile `probes/map_remove_undo_fail.ft` due to 1 previous error
+выход: 1
+=== check probes/map_with_seed.ft
+вывод:
+ok
+сообщения:
+выход: 0
+=== run probes/map_with_seed.ft
+вывод:
+20 7 19
+true
+18 17 9 -1 999
+612
+18 11
+сообщения:
+выход: 0
+=== check probes/mut_ref_field_write_fail.ft
+вывод:
+сообщения:
+error[E5005]: `remove` changes the map, but it is a `Ref`, which only reads
+  --> probes/mut_ref_field_write_fail.ft:11:20
+   |
+11 |     gone as ~int = s.m.remove(1);
+   |                    ^^^
+   |
+   = note: to change through it, make a `MutRef<T>` with `.mut_ref()`
+   = note: for more information, try `fortis --explain E5005`
+
+error[E5005]: `pop` changes the list, but it is a `Ref`, which only reads
+  --> probes/mut_ref_field_write_fail.ft:12:5
+   |
+12 |     s.xs.pop();
+   |     ^^^^
+   |
+   = note: to change through it, make a `MutRef<T>` with `.mut_ref()`
+   = note: for more information, try `fortis --explain E5005`
+error: could not compile `probes/mut_ref_field_write_fail.ft` due to 2 previous errors
+выход: 1
+=== run probes/mut_ref_field_write_fail.ft
+вывод:
+сообщения:
+error[E5005]: `remove` changes the map, but it is a `Ref`, which only reads
+  --> probes/mut_ref_field_write_fail.ft:11:20
+   |
+11 |     gone as ~int = s.m.remove(1);
+   |                    ^^^
+   |
+   = note: to change through it, make a `MutRef<T>` with `.mut_ref()`
+   = note: for more information, try `fortis --explain E5005`
+
+error[E5005]: `pop` changes the list, but it is a `Ref`, which only reads
+  --> probes/mut_ref_field_write_fail.ft:12:5
+   |
+12 |     s.xs.pop();
+   |     ^^^^
+   |
+   = note: to change through it, make a `MutRef<T>` with `.mut_ref()`
+   = note: for more information, try `fortis --explain E5005`
+error: could not compile `probes/mut_ref_field_write_fail.ft` due to 2 previous errors
+выход: 1
+=== check probes/mut_ref_map_write_fail.ft
+вывод:
+сообщения:
+error[E5005]: `put` changes the map, but it is a `Ref`, which only reads
+ --> probes/mut_ref_map_write_fail.ft:8:5
+  |
+8 |     r.put(2, 3);
+  |     ^
+  |
+  = note: to change through it, make a `MutRef<T>` with `.mut_ref()`
+  = note: for more information, try `fortis --explain E5005`
+
+error[E5005]: `remove` changes the map, but it is a `Ref`, which only reads
+ --> probes/mut_ref_map_write_fail.ft:9:20
+  |
+9 |     gone as ~int = r.remove(1);
+  |                    ^
+  |
+  = note: to change through it, make a `MutRef<T>` with `.mut_ref()`
+  = note: for more information, try `fortis --explain E5005`
+error: could not compile `probes/mut_ref_map_write_fail.ft` due to 2 previous errors
+выход: 1
+=== run probes/mut_ref_map_write_fail.ft
+вывод:
+сообщения:
+error[E5005]: `put` changes the map, but it is a `Ref`, which only reads
+ --> probes/mut_ref_map_write_fail.ft:8:5
+  |
+8 |     r.put(2, 3);
+  |     ^
+  |
+  = note: to change through it, make a `MutRef<T>` with `.mut_ref()`
+  = note: for more information, try `fortis --explain E5005`
+
+error[E5005]: `remove` changes the map, but it is a `Ref`, which only reads
+ --> probes/mut_ref_map_write_fail.ft:9:20
+  |
+9 |     gone as ~int = r.remove(1);
+  |                    ^
+  |
+  = note: to change through it, make a `MutRef<T>` with `.mut_ref()`
+  = note: for more information, try `fortis --explain E5005`
+error: could not compile `probes/mut_ref_map_write_fail.ft` due to 2 previous errors
+выход: 1
 === check probes/numeric_methods/01_clamp/main.ft
 вывод:
 ok

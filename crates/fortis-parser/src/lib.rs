@@ -64,7 +64,8 @@
 //!                    | "invariant" expr ";"
 //! if_stmt          = "if" condition block [ "else" ( if_stmt | block ) ]
 //! while_stmt       = "while" condition block
-//! for_stmt         = "for" ident "in" expr block
+//! for_stmt         = "for" binder [ "," binder ] "in" expr block
+//! binder           = ident | "_"
 //! return_stmt      = "return" [ expr ] ";"
 //! assign_stmt      = assign_place ( "=" | "+=" | "-=" | "*=" | "/="
 //!                    | "%=" | "&=" | "|=" | "^=" | "<<=" | ">>=" ) expr ";"
@@ -118,7 +119,9 @@
 //! create           = "create" name_path "("
 //!                    [ expr { "," expr } [ "," ] ] ")"
 //! variant_path     = name_path "::" ident [ "{" fields "}" ]
-//! module_call      = ident "::" name_path "(" [ args ] ")"
+//! module_call      = ( ident "::" name_path [ expr_type_args ]
+//!                    | name_path expr_type_args "::" name_path )
+//!                    "(" [ args ] ")"
 //! struct_lit       = name_path "{" fields "}"
 //! name_path        = ident { "::" ident }
 //! call             = ident "(" [ args ] ")"
@@ -135,7 +138,7 @@ use fortis_tree::{
     Anonymous, ArenaExpr, Arm, AssignStmt, BinOp, Block, Bound, Capture,
     Capability, ChainOp,
     ConstDecl,
-    EnsureClause, EnumDecl, Expr, ExprKind, Field, FieldPattern, ForStmt, Function,
+    EnsureClause, EnumDecl, Expr, ExprKind, Field, FieldPattern, ForStmt, ForValue, Function,
     GenericParam, GenericParamKind,
     IfStmt, InlineBlock, LetStmt, Make, MatchExpr, Method, NodeId, Param,
     Pattern, Program, ReturnStmt, SearchHead, SearchOp, Step, Stmt,
@@ -2593,18 +2596,32 @@ impl<'a> Parser<'a> {
     }
 
     /// ```text
-    /// for_stmt = "for" ident "in" expr block
+    /// for_stmt = "for" binder [ "," binder ] "in" expr block
+    /// binder   = ident | "_"
     /// ```
     fn for_stmt(&mut self) -> Option<Stmt> {
         self.expect(&TokenKind::Keyword(Keyword::For), "`for`")?;
         let (name, name_span) = self.ident("loop variable name")?;
+        let value = if self.eat(&TokenKind::Comma) {
+            let (name, span) = self.ident("loop value name")?;
+            Some((name, span))
+        } else {
+            None
+        };
         self.expect(&TokenKind::Keyword(Keyword::In), "`in`")?;
         let source = self.header_expr(false)?;
         let body = self.block()?;
-        Some(Stmt::For(ForStmt {
+        let id = self.next_id();
+        let value = value.map(|(name, span)| ForValue {
             id: self.next_id(),
             name,
+            span,
+        });
+        Some(Stmt::For(ForStmt {
+            id,
+            name,
             name_span,
+            value,
             source,
             body,
         }))
@@ -5297,7 +5314,9 @@ impl<'a> Parser<'a> {
 
 impl<'a> Parser<'a> {
     /// ```text
-    /// module_call = ident "::" name_path [ expr_type_args ] "(" [ args ] ")"
+    /// module_call = ( ident "::" name_path [ expr_type_args ]
+    ///               | name_path expr_type_args "::" name_path )
+    ///               "(" [ args ] ")"
     /// name_path   = ident { "::" ident }
     /// ```
     ///
@@ -5317,6 +5336,17 @@ impl<'a> Parser<'a> {
             path.push(name);
         }
         let args = self.type_args()?;
+        let mut path = path;
+        let mut last = last;
+        while !args.is_empty()
+            && self.at(&TokenKind::ColonColon)
+            && !self.type_args_ahead()
+        {
+            self.bump();
+            let (name, at) = self.ident("function name")?;
+            last = at;
+            path.push(name);
+        }
         self.qualified_tail(path, module_span, last, args)
     }
 

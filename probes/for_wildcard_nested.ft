@@ -1,0 +1,16 @@
+//@ expect: run-pass
+//@ stdout: contains "9"
+main() {
+    m as mut Map<int, int> = Map();
+    m.put(1, 10);
+    m.put(2, 20);
+    m.put(3, 30);
+    view as Ref<Map<int, int>> = m.ref();
+    count as mut int = 0;
+    for _ in view {
+        for _ in 0..3 {
+            count = count + 1;
+        }
+    }
+    print("{count}");
+}

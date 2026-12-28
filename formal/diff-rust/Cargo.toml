@@ -2,7 +2,7 @@
 
 [package]
 name = "diff-rust"
-version = "0.1.24"
+version = "0.1.25"
 edition = "2024"
 license = "MIT OR Apache-2.0"
 
@@ -16,3 +16,4 @@ fortis-diagnostics = { path = "../../crates/fortis-diagnostics" }
 fortis-trap = { path = "../../crates/fortis-trap" }
 fortis-lexer = { path = "../../crates/fortis-lexer" }
 fortis-parser = { path = "../../crates/fortis-parser" }
+fortis-runtime = { path = "../../crates/fortis-runtime" }

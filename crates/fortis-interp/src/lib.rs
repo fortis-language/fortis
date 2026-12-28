@@ -848,6 +848,26 @@ pub(crate) fn narrow(value: f64, bits: u32) -> f64 {
     }
 }
 
+/// Rounds an integer to the target float in one step.
+fn int_to_float(value: i128, bits: u32) -> f64 {
+    if bits == 32 {
+        (value as f32) as f64
+    } else {
+        value as f64
+    }
+}
+
+/// Rounds a decimal to the target float through its exact decimal text, as the
+/// runtime does.
+fn decimal_to_f64(units: i128, scale: u32, bits: u32) -> f64 {
+    let text = format!("{units}e-{scale}");
+    if bits == 32 {
+        f64::from(text.parse::<f32>().unwrap())
+    } else {
+        text.parse::<f64>().unwrap()
+    }
+}
+
 /// Applies the declared type to numeric values and collection slots.
 ///
 /// Overflow cannot occur here because type checking already verified
@@ -924,7 +944,7 @@ pub(crate) fn retag(value: Value, ty: &TypeExpr, program: &Program) -> Value {
             Value::Dec(Decimal::from_int(*v))
         }
         (Value::Int(v, _), Some(Ty::Float(bits))) => {
-            Value::Float(narrow(*v as f64, bits), bits)
+            Value::Float(int_to_float(*v, bits), bits)
         }
         (Value::Float(v, _), Some(Ty::Float(bits))) => {
             Value::Float(narrow(*v, bits), bits)
@@ -1062,12 +1082,11 @@ fn converted(owner: Value, to: Numeric) -> Option<Value> {
         }
         Numeric::Float(bits) => {
             let v = match owner {
-                Value::Int(v, w) if w.bits == 128 => wide_to_f64(v),
-                Value::Int(v, _) => v as f64,
+                Value::Int(v, _) => int_to_float(v, bits),
                 Value::Float(v, _) => v,
                 Value::Dec(d) => {
                     let (units, scale) = d.parts();
-                    wide_to_f64(units) / wide_to_f64(10i128.pow(scale))
+                    decimal_to_f64(units, scale, bits)
                 }
                 _ => unreachable!("checker saw a number"),
             };
@@ -1079,16 +1098,6 @@ fn converted(owner: Value, to: Numeric) -> Option<Value> {
             Value::Int(v, _) => Some(Value::Dec(Decimal::from_int(v))),
             _ => unreachable!("checker allows only integers"),
         },
-    }
-}
-
-fn wide_to_f64(n: i128) -> f64 {
-    match i64::try_from(n) {
-        Ok(small) => small as f64,
-        Err(_) => {
-            let hi = (n >> 64) as i64 as f64;
-            hi * 2f64.powi(64) + n as u64 as f64
-        }
     }
 }
 
@@ -1475,10 +1484,10 @@ fn binary_checked(op: BinOp, left: Value, right: Value, nonzero: bool) -> Outcom
         }
         (Value::Float(a, bits), Value::Int(b, _)) => (
             Value::Float(a, bits),
-            Value::Float(narrow(b as f64, bits), bits),
+            Value::Float(int_to_float(b, bits), bits),
         ),
         (Value::Int(a, _), Value::Float(b, bits)) => (
-            Value::Float(narrow(a as f64, bits), bits),
+            Value::Float(int_to_float(a, bits), bits),
             Value::Float(b, bits),
         ),
         pair => pair,
@@ -1612,13 +1621,37 @@ pub fn same(left: &Value, right: &Value) -> bool {
 /// Uses an explicit stack instead of recursion to handle deeply nested
 /// linked structures safely, short-circuiting on the first mismatch.
 pub fn checked_same(left: &Value, right: &Value) -> Outcome<bool> {
-    let mut todo = vec![(left.clone(), right.clone())];
-    while let Some((a, b)) = todo.pop() {
-        if !same_one(&a, &b, &mut todo)? {
+    checked_same_with(left, right, false)
+}
+
+/// Map-key equality: decimal scale overflow means "not equal" instead of a
+/// trap, because both keys can never denote the same value through it.
+fn key_same(left: &Value, right: &Value) -> Outcome<bool> {
+    checked_same_with(left, right, true)
+}
+
+fn checked_same_with(
+    left: &Value,
+    right: &Value,
+    keys: bool,
+) -> Outcome<bool> {
+    let mut todo = vec![(left.clone(), right.clone(), keys)];
+    while let Some((a, b, keys)) = todo.pop() {
+        if !same_one(&a, &b, &mut todo, keys)? {
             return Ok(false);
         }
     }
     Ok(true)
+}
+
+fn decimal_same(a: Decimal, b: Decimal, keys: bool) -> Outcome<bool> {
+    if keys {
+        return Ok(a.key_eq(b));
+    }
+    match a.checked_eq(b) {
+        Some(same) => Ok(same),
+        None => Err(Fault::ArithmeticOverflow.into()),
+    }
 }
 
 /// Compares a single pair of values, pushing composite children onto the
@@ -1627,17 +1660,18 @@ pub fn checked_same(left: &Value, right: &Value) -> Outcome<bool> {
 fn same_one(
     left: &Value,
     right: &Value,
-    todo: &mut Vec<(Value, Value)>,
+    todo: &mut Vec<(Value, Value, bool)>,
+    keys: bool,
 ) -> Outcome<bool> {
     Ok(match (left, right) {
         (Value::Int(a, _), Value::Int(b, _)) => a == b,
         (Value::Int(a, _), Value::Dec(b))
-        | (Value::Dec(b), Value::Int(a, _)) => Decimal::from_int(*a)
-            .checked_eq(*b)
-            .ok_or(Fault::ArithmeticOverflow)?,
+        | (Value::Dec(b), Value::Int(a, _)) => {
+            decimal_same(Decimal::from_int(*a), *b, keys)?
+        }
         (Value::Int(a, _), Value::Float(b, bits))
         | (Value::Float(b, bits), Value::Int(a, _)) => {
-            narrow(*a as f64, *bits) == *b
+            int_to_float(*a, *bits) == *b
         }
         (Value::List(a, _), Value::List(b, _)) => {
             let (x, y) = (a.borrow().clone(), b.borrow().clone());
@@ -1645,7 +1679,7 @@ fn same_one(
                 return Ok(false);
             }
             for (x, y) in x.into_iter().zip(y).rev() {
-                todo.push((x, y));
+                todo.push((x, y, keys));
             }
             true
         }
@@ -1654,10 +1688,10 @@ fn same_one(
             if x.len() != y.len() {
                 return Ok(false);
             }
-            for (k, v) in x.into_iter().rev() {
+            for (k, v) in x {
                 let mut found = None;
                 for (k2, v2) in &y {
-                    if checked_same(&k, k2)? {
+                    if key_same(&k, k2)? {
                         found = Some(v2.clone());
                         break;
                     }
@@ -1665,7 +1699,14 @@ fn same_one(
                 let Some(v2) = found else {
                     return Ok(false);
                 };
-                todo.push((v, v2));
+                let mark = todo.len();
+                todo.push((v, v2, keys));
+                while todo.len() > mark {
+                    let (a, b, inner) = todo.pop().expect("pushed a pair");
+                    if !same_one(&a, &b, todo, inner)? {
+                        return Ok(false);
+                    }
+                }
             }
             true
         }
@@ -1683,7 +1724,7 @@ fn same_one(
                 return Ok(false);
             }
             let (x, y) = (af.borrow().clone(), bf.borrow().clone());
-            same_fields(&x, &y, todo)
+            same_fields(&x, &y, todo, keys)
         }
         (
             Value::Cell { addr: a, .. },
@@ -1706,7 +1747,7 @@ fn same_one(
                 type_name: bn,
                 fields: bf,
             },
-        ) => an == bn && same_fields(af, bf, todo),
+        ) => an == bn && same_fields(af, bf, todo, keys),
         (
             Value::Variant {
                 enum_name: ae,
@@ -1718,18 +1759,16 @@ fn same_one(
                 variant: bv,
                 fields: bf,
             },
-        ) => ae == be && av == bv && same_fields(af, bf, todo),
+        ) => ae == be && av == bv && same_fields(af, bf, todo, keys),
         (Value::Opt(Opt::Some(a)), Value::Opt(Opt::Some(b))) => {
-            todo.push(((**a).clone(), (**b).clone()));
+            todo.push(((**a).clone(), (**b).clone(), keys));
             true
         }
         (Value::Opt(Opt::Empty(_)), Value::Opt(Opt::Empty(_))) => true,
         (Value::Bool(a), Value::Bool(b)) => a == b,
         (Value::Char(a), Value::Char(b)) => a == b,
         (Value::Str(a), Value::Str(b)) => a == b,
-        (Value::Dec(a), Value::Dec(b)) => {
-            a.checked_eq(*b).ok_or(Fault::ArithmeticOverflow)?
-        }
+        (Value::Dec(a), Value::Dec(b)) => decimal_same(*a, *b, keys)?,
         (Value::Float(a, _), Value::Float(b, _)) => a == b,
         (Value::Resource(a), Value::Resource(b)) => a == b,
         (Value::Unit, Value::Unit) => true,
@@ -1799,7 +1838,8 @@ fn same_one(
 fn same_fields(
     a: &[(String, Value)],
     b: &[(String, Value)],
-    todo: &mut Vec<(Value, Value)>,
+    todo: &mut Vec<(Value, Value, bool)>,
+    keys: bool,
 ) -> bool {
     if a.len() != b.len()
         || a.iter().zip(b).any(|((an, _), (bn, _))| an != bn)
@@ -1807,7 +1847,7 @@ fn same_fields(
         return false;
     }
     for ((_, av), (_, bv)) in a.iter().zip(b).rev() {
-        todo.push((av.clone(), bv.clone()));
+        todo.push((av.clone(), bv.clone(), keys));
     }
     true
 }
@@ -1818,7 +1858,7 @@ pub(crate) fn pair_index(
     key: &Value,
 ) -> Outcome<Option<usize>> {
     for (index, (candidate, _)) in items.iter().enumerate() {
-        if checked_same(candidate, key)? {
+        if key_same(candidate, key)? {
             return Ok(Some(index));
         }
     }
@@ -4307,8 +4347,7 @@ pub(crate) fn put_pair(
         }
         None => (key, value),
     };
-    let candidates = pairs.borrow().clone();
-    let index = pair_index(&candidates, &key)?;
+    let index = { pair_index(&pairs.borrow(), &key)? };
     let mut taken = pairs.borrow_mut();
     if let Some(i) = index {
         taken[i].1 = value;

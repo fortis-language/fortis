@@ -183,9 +183,11 @@ impl<'a> Lower<'a> {
                 );
                 let given = matches!(access, Access::Give | Access::ReturnCell | Access::Capture | Access::Letter | Access::Take);
                 let test = self.meta.types.get(e.id).cloned();
+                let takes = matches!((behind, name.as_str()), (Some(Ty::Map(..)), "remove"));
+                let mir_name = if takes { "take~" } else { name.as_str() };
                 let base_mode = match (behind, name.as_str()) {
                     (_, "mut_ref") => Access::Write,
-                    (Some(Ty::List(_)), "pop") => Access::Pop,
+                    (Some(Ty::List(_) | Ty::Map(..)), "pop" | "remove") => Access::Pop,
                     (Some(Ty::List(_)), "push") | (Some(Ty::Map(..)), "put") => Access::Update,
                     (Some(Ty::Data(t, _)), method) if self.mutating_method(t, method) => Access::Write,
                     _ if given && query && test.as_ref().is_some_and(can_move) => Access::Take,
@@ -219,7 +221,7 @@ impl<'a> Lower<'a> {
                 let base = base_reg;
                 Op::MethodCall {
                     base,
-                    name: name.clone(),
+                    name: mir_name.to_string(),
                     args: got,
                 }
             }

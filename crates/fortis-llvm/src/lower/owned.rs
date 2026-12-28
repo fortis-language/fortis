@@ -63,7 +63,7 @@ fn rename(op: &mut Op, alias: &BTreeMap<Reg, Reg>) {
             one(start);
             end.iter_mut().for_each(one);
         }
-        Op::More { source, at } | Op::Next { source, at } => {
+        Op::More { source, at } | Op::Next { source, at, .. } => {
             one(source);
             one(at);
         }

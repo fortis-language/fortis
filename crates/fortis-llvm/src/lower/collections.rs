@@ -127,7 +127,7 @@ impl Body<'_, '_> {
         }
     }
 
-    pub fn next(&mut self, source: Reg, at: Reg) -> Result<(Ty, Val), Error> {
+    pub fn next(&mut self, source: Reg, at: Reg, value: bool) -> Result<(Ty, Val), Error> {
         let (ty, val) = self.plain(source)?;
         let i = self.index(at)?;
         match (&ty, &val) {
@@ -139,11 +139,24 @@ impl Body<'_, '_> {
                 }
                 Ok((Ty::Int(*w), Val::One(now)))
             }
-            (Ty::List(inner) | Ty::Map(inner, _), Val::One(head)) => {
+            (Ty::List(inner), Val::One(head)) => {
                 let (_, items) = header(&mut self.f, head);
                 let stride = self.cx.item_stride(&ty)?;
                 let at = item(&mut self.f, &items, &i, stride);
                 Ok(((**inner).clone(), self.read(inner, &at)?))
+            }
+            (Ty::Map(key, value_ty), Val::One(head)) => {
+                let (_, items) = header(&mut self.f, head);
+                let stride = self.cx.item_stride(&ty)?;
+                let entry = item(&mut self.f, &items, &i, stride);
+                let (part, at) = if value {
+                    let off = u64::from(self.cx.types.size(key)?);
+                    ((**value_ty).clone(), self.f.at(&entry, off))
+                } else {
+                    ((**key).clone(), entry)
+                };
+                let val = self.read(&part, &at)?;
+                Ok((part, val))
             }
             (Ty::Str, Val::One(text)) => {
                 Ok((Ty::Char, Val::One(self.f.call(LlvmTy::Int(32), "@ft.text_nth", &[text.clone(), i]))))
@@ -152,11 +165,11 @@ impl Body<'_, '_> {
         }
     }
 
-    pub fn within(&mut self, at: Reg, list: Reg, span: Span) -> Result<Value, Error> {
+    pub fn within(&mut self, at: Reg, list: Reg) -> Result<Value, Error> {
         let (ty, val) = self.plain(list)?;
         let Val::One(head) = val else { return Err(Error::new(format!("{} has no members", ty.name()))) };
         if matches!(ty, Ty::Map(..)) {
-            let i = self.key_index(&ty, &head, at, span)?;
+            let i = self.key_index(&ty, &head, at)?;
             return Ok(self.f.icmp(IntPred::Sge, &i, &i64v(0)));
         }
         let i = self.index(at)?;
@@ -164,12 +177,10 @@ impl Body<'_, '_> {
         Ok(self.f.icmp(IntPred::Ult, &i, &len))
     }
 
-    fn key_index(&mut self, ty: &Ty, head: &Value, key: Reg, span: Span) -> Result<Value, Error> {
+    fn key_index(&mut self, ty: &Ty, head: &Value, key: Reg) -> Result<Value, Error> {
         let Ty::Map(key_ty, _) = ty else { return Err(Error::new(format!("{} is not a map", ty.name()))) };
         let key = self.value(key, key_ty)?;
-        let key = self.mem(&key, key_ty)?;
-        let site = self.site_value(span, Reason::ArithmeticOverflow);
-        self.cx.find(&mut self.f, ty, head, &key, &site)
+        self.cx.find(&mut self.f, ty, head, &key)
     }
 
     // ---- methods ----
@@ -322,24 +333,56 @@ impl Body<'_, '_> {
             "put" => {
                 let k = self.consume(args[0], key)?;
                 let v = self.consume(args[1], value)?;
-                self.put(ty, head, &k, &v, span)?;
+                self.put(ty, head, &k, &v)?;
                 self.none()
             }
             "swap~" => {
                 let k = self.consume(args[0], key)?;
                 let v = self.consume(args[1], value)?;
-                (maybe, Val::Mem(self.swap(ty, head, &k, &v, span)?))
+                (maybe, Val::Mem(self.swap(ty, head, &k, &v)?))
             }
-            "find~" => (int(), Val::One(self.key_index(ty, head, args[0], span)?)),
+            "find~" => (int(), Val::One(self.key_index(ty, head, args[0])?)),
             "get" => {
                 let whole = want.cloned().unwrap_or(maybe);
-                let i = self.key_index(ty, head, args[0], span)?;
+                let i = self.key_index(ty, head, args[0])?;
                 let (_, items) = header(&mut self.f, head);
                 let some = self.f.icmp(IntPred::Sge, &i, &i64v(0));
                 let entry = item(&mut self.f, &items, &i, stride);
                 let at = self.f.at(&entry, off);
                 let cause = self.cause(span, Reason::KeyNotFound);
                 let val = self.view(&whole, value, &some, &at, &cause)?;
+                (whole, val)
+            }
+            "take~" => {
+                let whole = want.cloned().unwrap_or(maybe);
+                let i = self.key_index(ty, head, args[0])?;
+                let some = self.f.icmp(IntPred::Sge, &i, &i64v(0));
+                let (len, items) = header(&mut self.f, head);
+                let entry = item(&mut self.f, &items, &i, stride);
+                let at = self.f.at(&entry, off);
+                let cause = self.cause(span, Reason::KeyNotFound);
+                let size = self.cx.types.size(value)?;
+                let val = self.maybe(&whole, &some, &cause, |body, out| {
+                    body.f.copy(out, &at, size);
+                    body.cx.drop_at(&mut body.f, key, &entry)?;
+                    let last = body.f.add(&len, -1);
+                    let count = body.f.bin(Binary::Sub, &last, &i);
+                    let bytes = body.f.bin(Binary::Mul, &count, &i64v(i64::from(stride)));
+                    let next = body.f.bin(Binary::Add, &i, &i64v(1));
+                    let from = item(&mut body.f, &items, &next, stride);
+                    body.f.call(
+                        LlvmTy::Void,
+                        "@llvm.memmove.p0.p0.i64",
+                        &[entry.clone(), from, bytes, no()],
+                    );
+                    body.f.store(&last, head);
+                    body.f.call(
+                        LlvmTy::Void,
+                        "@ft.map_remove",
+                        &[head.clone(), i.clone()],
+                    );
+                    Ok(())
+                })?;
                 (whole, val)
             }
             "keys" => {
@@ -373,6 +416,11 @@ impl Body<'_, '_> {
                 });
                 self.f.when(&added, |f| {
                     f.store(&last, head);
+                    f.call(
+                        LlvmTy::Void,
+                        "@ft.map_remove",
+                        &[head.clone(), last.clone()],
+                    );
                     self.cx.drop_at(f, key, &entry)
                 })?;
                 self.none()

@@ -6,7 +6,7 @@ use fortis_trap::Reason;
 
 use super::body::{Body, Place, packed};
 use super::fun::{I1, I64, i64v, yes};
-use super::glue::{header, item};
+use super::glue::{Glue, header, item};
 use super::scalar::float_bits;
 use super::types::{Field, Val, plain};
 use crate::Error;
@@ -317,7 +317,7 @@ impl<'a> Body<'a, '_> {
                     let Ty::Map(key, _) = &ty else { unreachable!("matched above") };
                     let head = self.f.load(LlvmTy::Ptr, &place.at);
                     let key = self.consume(*at, key)?;
-                    return self.put(&ty, &head, &key, &val, span);
+                    return self.put(&ty, &head, &key, &val);
                 }
                 Part::Index(at) => self.item_place(&ty, place, *at, Some(span))?,
             };
@@ -339,9 +339,7 @@ impl<'a> Body<'a, '_> {
         let (count, items) = header(&mut self.f, head);
         if let Ty::Map(key, value) = ty {
             let want = self.value(at, key)?;
-            let want = self.mem(&want, key)?;
-            let site = check.map_or_else(|| Value::int(32, 0), |s| self.site_value(s, Reason::ArithmeticOverflow));
-            let i = self.cx.find(&mut self.f, ty, head, &want, &site)?;
+            let i = self.cx.find(&mut self.f, ty, head, &want)?;
             if let Some(span) = check {
                 let missing = self.f.icmp(IntPred::Slt, &i, &i64v(0));
                 self.guard(&missing, span, Reason::KeyNotFound)?;
@@ -360,9 +358,9 @@ impl<'a> Body<'a, '_> {
     }
 
     /// `m[key] = value`: an existing key keeps its position.
-    pub fn put(&mut self, ty: &Ty, head: &Value, key: &Val, val: &Val, span: Span) -> Result<(), Error> {
+    pub fn put(&mut self, ty: &Ty, head: &Value, key: &Val, val: &Val) -> Result<(), Error> {
         let Ty::Map(_, val_ty) = ty else { return Err(Error::new(format!("{} is not a map", ty.name()))) };
-        let old = self.swap(ty, head, key, val, span)?;
+        let old = self.swap(ty, head, key, val)?;
         let present = self.f.load(I1, &old);
         self.f.when(&present, |f| {
             let at = f.at(&old, 1);
@@ -371,7 +369,7 @@ impl<'a> Body<'a, '_> {
     }
 
     /// Puts an entry and leaves the previous value in the returned `~V` bytes.
-    pub fn swap(&mut self, ty: &Ty, head: &Value, key: &Val, val: &Val, span: Span) -> Result<Value, Error> {
+    pub fn swap(&mut self, ty: &Ty, head: &Value, key: &Val, val: &Val) -> Result<Value, Error> {
         let Ty::Map(key_ty, val_ty) = ty else { return Err(Error::new(format!("{} is not a map", ty.name()))) };
         let key = self.snapshot(key, key_ty)?;
         let key = self.mem(&key, key_ty)?;
@@ -381,8 +379,7 @@ impl<'a> Body<'a, '_> {
         let size = self.cx.types.size(&Ty::Optional(val_ty.clone()))?;
         let old = self.f.slot(size);
         self.f.zero(&old, size);
-        let site = self.site_value(span, Reason::ArithmeticOverflow);
-        let i = self.cx.find(&mut self.f, ty, head, &key, &site)?;
+        let i = self.cx.find(&mut self.f, ty, head, &Val::Mem(key.clone()))?;
         let found = self.f.icmp(IntPred::Sge, &i, &i64v(0));
         let missing = self.f.not(&found);
         self.f.when(&found, |f| {
@@ -395,6 +392,8 @@ impl<'a> Body<'a, '_> {
             f.store(&yes(), &old);
             self.cx.drop_at(f, key_ty, &key)
         })?;
+        let hash_name = self.cx.glue(Glue::Hash, key_ty);
+        let hash_fn = Value::new(LlvmTy::Ptr, hash_name);
         self.f.when(&missing, |f| {
             let entry = f.call(LlvmTy::Ptr, "@ft.list_push", &[head.clone(), i64v(i64::from(stride))]);
             f.copy(&entry, &key, key_size);
@@ -402,6 +401,9 @@ impl<'a> Body<'a, '_> {
             f.copy(&at, &val, val_size);
             let cause = f.at(&old, 1);
             f.store(&packed(Reason::KeyNotFound, UNPLACED), &cause);
+            f.call(LlvmTy::Void, "@ft.map_insert", &[
+                head.clone(), i64v(i64::from(stride)), hash_fn,
+            ]);
         });
         Ok(old)
     }

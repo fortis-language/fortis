@@ -864,7 +864,7 @@ impl<'a> MirWalker<'a> {
                                     let writes = matches!(
                                         (kind, plain),
                                         (Some(Ty::List(_)), "push" | "pop" | "cut")
-                                            | (Some(Ty::Map(_, _)), "put" | "swap" | "back")
+                                            | (Some(Ty::Map(_, _)), "put" | "swap" | "back" | "take")
                                             | (Some(Ty::MutSpan(_)), "set")
                                     );
                                     if writes {

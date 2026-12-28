@@ -30,6 +30,8 @@ fn the_library_exports_exactly_the_promised_names() {
         "fortis_write_int",
         "fortis_write_text",
         "fortis_float_text",
+        "fortis_decimal_to_f64",
+        "fortis_hash",
         "fortis_read_line",
         "fortis_utf8_char_at",
         "fortis_utf8_from_bytes",
@@ -47,7 +49,52 @@ fn the_library_exports_exactly_the_promised_names() {
     }
     let ours: Vec<&&str> =
         defined.iter().filter(|n| n.starts_with("fortis_")).collect();
-    assert_eq!(ours.len(), 18, "{ours:?}");
+    assert_eq!(ours.len(), 20, "{ours:?}");
+}
+
+#[test]
+fn decimal_export_rounds_once() {
+    use fortis_runtime::fortis_decimal_to_f64;
+
+    assert_eq!(fortis_decimal_to_f64(0, 0, 0, 64).to_bits(), 0);
+    assert_eq!(fortis_decimal_to_f64(0, 0, 28, 64).to_bits(), 0);
+    assert_eq!(fortis_decimal_to_f64(123, 0, 0, 64), 123.0);
+    assert_eq!(
+        fortis_decimal_to_f64(3908098321120974922, 0, 6, 64),
+        3908098321120.975
+    );
+    let max = i128::MAX;
+    assert_eq!(
+        fortis_decimal_to_f64(max as u64, (max >> 64) as i64, 0, 64).to_bits(),
+        0x47e0000000000000
+    );
+    let min = i128::MIN;
+    assert_eq!(
+        fortis_decimal_to_f64(min as u64, (min >> 64) as i64, 0, 64).to_bits(),
+        0xc7e0000000000000
+    );
+    assert_eq!(
+        fortis_decimal_to_f64(min as u64, (min >> 64) as i64, 28, 64).to_bits(),
+        0xc20fb0f6be506019
+    );
+    let up: i128 = 167772170000000000001;
+    let down: i128 = 167772189999999999999;
+    assert_eq!(
+        fortis_decimal_to_f64(up as u64, (up >> 64) as i64, 13, 32).to_bits(),
+        f64::from(16777218f32).to_bits()
+    );
+    assert_eq!(
+        fortis_decimal_to_f64(down as u64, (down >> 64) as i64, 13, 32).to_bits(),
+        f64::from(16777218f32).to_bits()
+    );
+    assert_eq!(
+        fortis_decimal_to_f64(up as u64, (up >> 64) as i64, 13, 64),
+        16777217.0
+    );
+    assert_eq!(
+        fortis_decimal_to_f64(down as u64, (down >> 64) as i64, 13, 64),
+        16777219.0
+    );
 }
 
 /// Locates the built static runtime library.

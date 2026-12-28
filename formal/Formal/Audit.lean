@@ -37,8 +37,9 @@ private def graphTheorems : List Name := [
 private def decimalTheorems : List Name := [
   `pow10_inI128, `add_valid, `sub_valid, `mul_valid, `rem_valid, `div_valid,
   `add_exact, `sub_exact, `mul_exact, `div_no_min_div_neg_one, `div_bump_no_overflow,
-  `checkedEq_refl, `div_by_zero_none, `rem_by_zero_none, `mul_scale_overflow_none,
-  `div_min_divisor_none, `add_tenth_fifth_exact, `div_half_away_from_zero_witness
+  `checkedEq_refl, `keyEq_iff_canon_eq, `div_by_zero_none, `rem_by_zero_none, `mul_scale_overflow_none,
+  `div_min_divisor_none, `add_tenth_fifth_exact, `div_half_away_from_zero_witness,
+  `sticky_round_correct
 ]
 
 private def trapTheorems : List Name := [
@@ -328,7 +329,14 @@ private def graphOperations : List Name := [
 ]
 
 private def decimalOperations : List Name := [
-  `fromInt, `rescale, `align, `add, `sub, `mul, `rem, `div, `checkedEq, `checkedCmp, `Valid
+  `fromInt, `rescale, `align, `add, `sub, `mul, `rem, `div, `checkedEq, `checkedCmp,
+  `canonAux, `canon, `keyEq, `Valid, `toF64Bits, `toF32Bits
+]
+
+private def decimalTopOperations : List Name := [
+  `bitLen, `roundDrop, `roundToPrecision, `stickyShift, `stickyOdd, `stickyRound,
+  `floorLog2Ratio, `roundRatioSignificand, `floatBits, `decimalFloatBits,
+  `intToF64Bits, `intToF32Bits
 ]
 
 private def trapOperations : List Name := [
@@ -473,6 +481,7 @@ private def specTargets : List Name :=
   [`Formal.Contracts.widen] ++ qualified `Formal.Contracts.ContractSpec contractOperations ++
     qualified `Formal.Graph graphOperations ++
     [`Formal.Decimal.pow10] ++ qualified `Formal.Decimal.Decimal decimalOperations ++
+    qualified `Formal.Decimal decimalTopOperations ++
     qualified `Formal.Trap trapOperations ++
     qualified `Formal.Layout layoutOperations ++
     qualified `Formal.Capabilities.Caps capsOperations ++

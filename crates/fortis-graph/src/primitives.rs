@@ -329,7 +329,7 @@ pub fn primitive(name: &str) -> Option<&'static StdPrimitive> {
 /// Built-in `print` and `bytes` borrow; ordinary functions and primitives
 /// marked `ArgMode::Give` take ownership.
 pub fn builtin_reads(callee: &str, idx: usize) -> bool {
-    if callee == "print" || callee == "bytes" {
+    if callee == "print" || callee == "bytes" || callee == "Map::with_seed" {
         return true;
     }
     primitive(callee).is_some_and(|p| {

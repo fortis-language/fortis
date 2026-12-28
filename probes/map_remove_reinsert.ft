@@ -1,0 +1,13 @@
+//@ expect: run-pass
+//@ stdout: contains "[1, 3, 2] 99 20"
+main() {
+    m as mut Map<int, int> = Map();
+    m.put(1, 10);
+    m.put(2, 20);
+    m.put(3, 30);
+    gone as ~int = m.remove(2);
+    m.put(2, 99);
+    keys as List<int> = m.keys();
+    val as int = m[2];
+    print("{keys} {val} {gone.or(0)}");
+}

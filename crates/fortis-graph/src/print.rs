@@ -136,8 +136,9 @@ pub fn shown_op(op: &Op) -> String {
         Op::More { source, at } => {
             format!("more in r{} from r{}", source.0, at.0)
         }
-        Op::Next { source, at } => {
-            format!("next of r{} from r{}", source.0, at.0)
+        Op::Next { source, at, value } => {
+            let what = if *value { "next value" } else { "next" };
+            format!("{what} of r{} from r{}", source.0, at.0)
         }
         Op::Record { name, fields } => {
             let each: Vec<String> = fields

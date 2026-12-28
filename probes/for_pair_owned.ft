@@ -1,0 +1,21 @@
+//@ expect: run-pass
+//@ stdout: contains "alpha 2\nbeta 1"
+walk(view as Ref<Map<string, List<int>>>) as int (no_alloc) {
+    total as mut int = 0;
+    for k, v in view {
+        if k.len() > 0 {
+            total = total + v.len();
+        }
+    }
+    return total;
+}
+main() {
+    m as mut Map<string, List<int>> = Map();
+    m.put("alpha", [1, 2]);
+    m.put("beta", [3]);
+    view as Ref<Map<string, List<int>>> = m.ref();
+    for k, v in view {
+        print("{k} {v.len()}");
+    }
+    print("{walk(view)}");
+}

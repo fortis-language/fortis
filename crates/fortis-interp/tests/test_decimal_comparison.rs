@@ -58,7 +58,7 @@ fn nested_optional_equality_propagates_overflow() {
 }
 
 #[test]
-fn map_search_propagates_overflow() {
+fn map_search_treats_scale_overflow_as_not_equal() {
     assert_eq!(
         run_source(
             "main() {
@@ -67,19 +67,25 @@ fn map_search_propagates_overflow() {
                     170141183460469231731687303715884105727,
                     1);
                 print(values.get(1.5d).or(0));
+                print(1.0d == 1.00d);
             }"
-        ),
-        Err(Escape::Fault(Fault::ArithmeticOverflow))
+        )
+        .unwrap(),
+        ["0", "true"]
     );
 }
 
 #[test]
-fn every_language_key_search_preserves_failure() {
-    for operation in [
-        "if 1.5d within values { print(1); }",
-        "print(values[1.5d]);",
-        "values.put(1.5d, 2);",
-        "values[1.5d] = 2;",
+fn every_language_key_search_never_traps_on_scale_overflow() {
+    for (operation, expected) in [
+        ("if 1.5d within values { print(1); }", Vec::<&str>::new()),
+        ("print(values.get(1.5d).or(0));", vec!["0"]),
+        ("values.put(1.5d, 2); print(values.len());", vec!["2"]),
+        (
+            "values[1.5d] = 2;
+                if 1.5d within values { print(\"yes\"); }",
+            vec!["yes"],
+        ),
     ] {
         let source = format!(
             "main() {{
@@ -91,8 +97,9 @@ fn every_language_key_search_preserves_failure() {
             }}"
         );
         assert_eq!(
-            run_source(&source),
-            Err(Escape::Fault(Fault::ArithmeticOverflow))
+            run_source(&source).unwrap(),
+            expected,
+            "{operation}"
         );
     }
 }

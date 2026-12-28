@@ -152,10 +152,12 @@ pub enum Op {
         source: Reg,
         at: Reg,
     },
-    /// Fetches the next element of a walk at position `at`.
+    /// Fetches the next key or value of a walk at position `at`.
     Next {
         source: Reg,
         at: Reg,
+        /// Take the map value part instead of the key.
+        value: bool,
     },
     /// Copy-with-updated-part used to lower path assignments like `p.x = 9`.
     ///
@@ -252,7 +254,7 @@ impl Op {
                 out.extend(end.iter().copied());
                 out
             }
-            Op::More { source, at } | Op::Next { source, at } => {
+            Op::More { source, at } | Op::Next { source, at, .. } => {
                 vec![*source, *at]
             }
             Op::Record { fields, .. } | Op::Variant { fields, .. } => {

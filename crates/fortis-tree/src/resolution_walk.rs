@@ -309,11 +309,22 @@ impl Resolver {
                 Stmt::For(f) => {
                     self.expr(&f.source);
                     self.open(f.body.span);
-                    self.declare(
-                        &f.name,
-                        f.name_span,
-                        BindingKind::Iteration,
-                    );
+                    if f.name != "_" {
+                        self.declare(
+                            &f.name,
+                            f.name_span,
+                            BindingKind::Iteration,
+                        );
+                    }
+                    if let Some(v) = &f.value
+                        && v.name != "_"
+                    {
+                        self.declare(
+                            &v.name,
+                            v.span,
+                            BindingKind::Iteration,
+                        );
+                    }
                     self.statements(&f.body.statements);
                     self.close();
                 }

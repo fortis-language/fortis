@@ -1,0 +1,13 @@
+//@ expect: check-fail
+//@ stderr: contains "E5005"
+//@ stderr: contains "MutRef"
+struct Box {
+    m as mut Map<int, int>;
+    xs as mut List<int>;
+}
+main() {
+    b as mut Box = Box { m = Map(), xs = [1] };
+    s as mut Ref<Box> = b.ref();
+    gone as ~int = s.m.remove(1);
+    s.xs.pop();
+}

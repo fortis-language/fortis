@@ -1,0 +1,30 @@
+//@ expect: run-pass
+//@ stdout: contains "0 1 -1"
+//@ stdout: contains "9007199791611904 9007200328482816"
+//@ stdout: contains "166153499473114520000000000000000000"
+//@ stdout: contains "-170141183460469230000000000000000000000"
+//@ stdout: contains "3908098321120.975"
+//@ stdout: contains "16777218 16777218"
+conv(d as decimal) as f64 (no_alloc) {
+    return d.to_f64();
+}
+main() {
+    zero as i128 = 0;
+    one as i128 = 1;
+    minus as i128 = -1;
+    print("{zero.to_f64()} {one.to_f64()} {minus.to_f64()}");
+    n as i128 = 9007199791611905;
+    print("{n.to_f64()} {n.to_f32()}");
+    big as i128 = 166153499473114502559719956244594689;
+    print("{big.to_f64()}");
+    mn as i128 = -170141183460469231731687303715884105728;
+    print("{mn.to_f64()}");
+    d as decimal = 3908098321120.974922d;
+    print("{d.to_f64()}");
+    small as int = 9007199791611905;
+    print("{small.to_f32()}");
+    first as decimal = 16777217.0000000000001d;
+    second as decimal = 16777218.9999999999999d;
+    print("{first.to_f32()} {second.to_f32()}");
+    print("{conv(d)}");
+}

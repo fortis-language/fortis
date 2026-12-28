@@ -686,22 +686,26 @@ impl<'a> Checker<'a> {
                     if !self.takes_declared(
                         &actual, &want, v.id, v.span, declared,
                     ) {
-                        self.sink.push(
-                            Diagnostic::error(
-                                codes::E4001,
-                                format!(
-                                    "declared result `{}`, but `{}` \
-                                         is returned",
-                                    want.name(),
-                                    actual.name()
+                        if holds_ref(&actual) {
+                            self.ref_left(&actual, v.span);
+                        } else {
+                            self.sink.push(
+                                Diagnostic::error(
+                                    codes::E4001,
+                                    format!(
+                                        "declared result `{}`, but `{}` \
+                                             is returned",
+                                        want.name(),
+                                        actual.name()
+                                    ),
+                                    v.span,
+                                )
+                                .with_note(
+                                    "the language has no implicit \
+                                            conversions",
                                 ),
-                                v.span,
-                            )
-                            .with_note(
-                                "the language has no implicit \
-                                        conversions",
-                            ),
-                        );
+                            );
+                        }
                     }
                 }
             }
@@ -813,16 +817,15 @@ impl<'a> Checker<'a> {
         None
     }
 
-    /// Checks an empty map literal, deriving key and value types from explicit
-    /// type arguments or the expected target type.
-    pub(crate) fn empty_map(
+    /// Derives the key and value types of an empty map from explicit type
+    /// arguments or the expected target type.
+    fn map_type(
         &mut self,
         explicit: &[TypeExpr],
-        args: &[Expr],
         span: Span,
         expected: Option<&Ty>,
     ) -> Option<Ty> {
-        let out = if !explicit.is_empty() {
+        if !explicit.is_empty() {
             if explicit.len() != 2 {
                 self.type_arity("Map", 2, explicit, span, false);
                 None
@@ -847,22 +850,32 @@ impl<'a> Checker<'a> {
                     None
                 }
             }
+        } else if let Some(Ty::Map(k, v)) = expected {
+            Some(Ty::Map(k.clone(), v.clone()))
         } else {
-            if let Some(Ty::Map(k, v)) = expected {
-                Some(Ty::Map(k.clone(), v.clone()))
-            } else {
-                self.sink.push(
-                    Diagnostic::error(
-                        codes::E4024,
-                        "an empty map has nowhere to take its type \
-                         from",
-                        span,
-                    )
-                    .with_note("declare it: `as Map<string, int>`"),
-                );
-                None
-            }
-        };
+            self.sink.push(
+                Diagnostic::error(
+                    codes::E4024,
+                    "an empty map has nowhere to take its type \
+                     from",
+                    span,
+                )
+                .with_note("declare it: `as Map<string, int>`"),
+            );
+            None
+        }
+    }
+
+    /// Checks an empty map literal, deriving key and value types from explicit
+    /// type arguments or the expected target type.
+    pub(crate) fn empty_map(
+        &mut self,
+        explicit: &[TypeExpr],
+        args: &[Expr],
+        span: Span,
+        expected: Option<&Ty>,
+    ) -> Option<Ty> {
+        let out = self.map_type(explicit, span, expected);
         if !args.is_empty() && (explicit.is_empty() || out.is_some()) {
             self.sink.push(
                 Diagnostic::error(
@@ -879,6 +892,44 @@ impl<'a> Checker<'a> {
         }
         for a in args {
             self.expr(a, None);
+        }
+        out
+    }
+
+    /// Checks `Map::with_seed(seed)`: an empty map whose hash index uses `seed`.
+    pub(crate) fn with_seed_map(
+        &mut self,
+        explicit: &[TypeExpr],
+        args: &[Expr],
+        span: Span,
+        expected: Option<&Ty>,
+    ) -> Option<Ty> {
+        let out = self.map_type(explicit, span, expected);
+        if args.len() != 1 {
+            self.sink.error(
+                codes::E4009,
+                format!(
+                    "`Map::with_seed` takes one seed, passed {}",
+                    args.len()
+                ),
+                span,
+            );
+        }
+        let want = Ty::Int(IntWidth::unsigned(64));
+        for a in args {
+            if let Some(t) = self.expr(a, Some(&want))
+                && t != want
+            {
+                self.sink.error(
+                    codes::E4001,
+                    format!(
+                        "the seed of `Map::with_seed` is `u64`, \
+                         passed `{}`",
+                        t.name()
+                    ),
+                    a.span,
+                );
+            }
         }
         out
     }
@@ -1013,6 +1064,9 @@ impl<'a> Checker<'a> {
     ) -> Option<Ty> {
         if callee == "Map" {
             return self.empty_map(explicit, args, span, expected);
+        }
+        if callee == "Map::with_seed" {
+            return self.with_seed_map(explicit, args, span, expected);
         }
         if self.types.contains_key(callee) {
             return self.build(expr_id, callee, explicit, args, span, expected);

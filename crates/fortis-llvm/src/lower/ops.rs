@@ -72,10 +72,10 @@ impl<'a> Body<'a, '_> {
                     self.held(ty, val)
                 }
             },
-            Op::Next { source, at } => match self.looked(dest, want)? {
+            Op::Next { source, at, value } => match self.looked(dest, want)? {
                 Some(found) => Ok(found),
                 None => {
-                    let (ty, val) = self.next(*source, *at)?;
+                    let (ty, val) = self.next(*source, *at, *value)?;
                     self.held(ty, val)
                 }
             },
@@ -106,7 +106,7 @@ impl<'a> Body<'a, '_> {
             }
             Op::Range { start, end } => self.range(*start, *end),
             Op::More { source, at } => flag(self.more(*source, *at, span)?),
-            Op::Within { at, list } => flag(self.within(*at, *list, span)?),
+            Op::Within { at, list } => flag(self.within(*at, *list)?),
             Op::Record { name, fields } => {
                 let ty = typed()?.clone();
                 let val = self.record(name, fields, &ty)?;
@@ -164,7 +164,9 @@ impl<'a> Body<'a, '_> {
         let owner = plain(&self.raw(*base)?.0).clone();
         let part = match (self.op_of(dest), &owner) {
             (Some(Op::Inside(_)), Ty::Optional(inner)) => (**inner).clone(),
-            (Some(Op::Next { .. }), Ty::List(inner) | Ty::Map(inner, _)) => (**inner).clone(),
+            (Some(Op::Next { value: false, .. }), Ty::Map(key, _))
+            | (Some(Op::Next { .. }), Ty::List(key)) => (**key).clone(),
+            (Some(Op::Next { value: true, .. }), Ty::Map(_, value)) => (**value).clone(),
             (Some(Op::Field { name, .. }), _) => {
                 let mut ty = owner;
                 while let Ty::Ptr(inner) | Ty::MutPtr(inner) = ty {
@@ -233,7 +235,14 @@ impl<'a> Body<'a, '_> {
             "bytes" => return Ok((Ty::Resource, Val::One(self.index(args[0])?))),
             "Map" => {
                 let ty = want.map(plain).ok_or_else(|| Error::new("a map without a type"))?.clone();
-                let head = self.new_list(&ty, &i64v(0))?;
+                let head = self.f.call(LlvmTy::Ptr, "@ft.map_new", &[i64v(0)]);
+                return Ok((ty, Val::One(head)));
+            }
+            "Map::with_seed" => {
+                let ty = want.map(plain).ok_or_else(|| Error::new("a map without a type"))?.clone();
+                let seed_ty = Ty::Int(fortis_graph::IntWidth::unsigned(64));
+                let seed = self.scalar(args[0], &seed_ty)?;
+                let head = self.f.call(LlvmTy::Ptr, "@ft.map_new", &[seed]);
                 return Ok((ty, Val::One(head)));
             }
             _ if callee.starts_with('$') => return Err(Error::unsupported(format!("scenario step {callee}"))),

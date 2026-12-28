@@ -190,12 +190,12 @@ impl<'a> Checker<'a> {
         {
             root = base;
         }
-        let reads = match &root.kind {
-            ExprKind::Name(n) => self
-                .lookup(n)
-                .is_some_and(|b| matches!(b.ty, Ty::Ref(_))),
-            _ => false,
+        let kind = match &root.kind {
+            ExprKind::Name(n) => self.lookup(n).map(|b| b.ty.clone()),
+            _ => None,
         };
+        let reads = matches!(kind, Some(Ty::Ref(_)));
+        let reads_span = matches!(kind, Some(Ty::Span(_)));
         let ptr_reads = match &root.kind {
             ExprKind::Unary {
                 op: UnOp::Deref,
@@ -210,6 +210,11 @@ impl<'a> Checker<'a> {
                 "is a `Ref`, which only reads",
                 "to change through it, make a `MutRef<T>` with \
                  `.mut_ref()`",
+            )
+        } else if reads_span {
+            (
+                "is a `Span`, which only reads",
+                "declare a `MutSpan<T>` for writing",
             )
         } else if ptr_reads {
             (

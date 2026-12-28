@@ -1037,7 +1037,7 @@ pub fn bodiless_from<'a>(
                 };
                 let callee = match op {
                     Op::Call { callee, .. } => {
-                        if matches!(callee.as_str(), "print" | "bytes" | "Map" | "read_line")
+                        if matches!(callee.as_str(), "print" | "bytes" | "Map" | "Map::with_seed" | "read_line")
                             || crate::primitive(callee).is_some()
                         {
                             None

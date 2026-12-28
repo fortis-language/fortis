@@ -923,13 +923,18 @@ impl<'a> Lower<'a> {
                     _ => None,
                 }
             }),
-            Op::Next { source, .. } => at_ty().or_else(|| {
+            Op::Next { source, value, .. } => at_ty().or_else(|| {
                 let bt = reg_ty(*source)?;
                 match bt.behind() {
                     Ty::List(item)
                     | Ty::Span(item)
                     | Ty::MutSpan(item) => Some((**item).clone()),
                     Ty::Range(w) => Some(Ty::Int(*w)),
+                    Ty::Map(key, item) => Some(if *value {
+                        (**item).clone()
+                    } else {
+                        (**key).clone()
+                    }),
                     _ => None,
                 }
             }),

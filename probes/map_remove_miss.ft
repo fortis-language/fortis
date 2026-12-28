@@ -1,0 +1,12 @@
+//@ expect: run-pass
+//@ stdout: contains "empty R1005"
+//@ stdout: contains "0 1 1"
+main() {
+    m as mut Map<string, int> = Map();
+    m.put("a", 1);
+    got as ~int = m.remove("b");
+    v as int = got.or_else { print("empty {~}"); 0 };
+    left as int = m.len();
+    val as int = m["a"];
+    print("{v} {left} {val}");
+}

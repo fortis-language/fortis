@@ -59,7 +59,7 @@ fn aggregate_and_generic_decimal_comparisons_require_panic() {
 }
 
 #[test]
-fn decimal_map_key_searches_and_patterns_require_panic() {
+fn decimal_map_key_searches_do_not_require_panic() {
     for body in [
         "if 1.5d within values {}",
         "values.get(1.5d)~;",
@@ -71,7 +71,7 @@ fn decimal_map_key_searches_and_patterns_require_panic() {
                 {body} }} main() {{}}"
         ));
         assert!(
-            got.iter().any(|e| e.contains("panic")),
+            got.iter().all(|e| !e.contains("panic")),
             "{body}: {got:?}"
         );
     }

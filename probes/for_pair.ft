@@ -1,0 +1,11 @@
+//@ expect: run-pass
+//@ stdout: contains "2 20\n1 10"
+main() {
+    m as mut Map<int, int> = Map();
+    m.put(2, 20);
+    m.put(1, 10);
+    view as Ref<Map<int, int>> = m.ref();
+    for k, v in view {
+        print("{k} {v}");
+    }
+}

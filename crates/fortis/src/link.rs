@@ -700,10 +700,11 @@ impl Rewrite<'_, '_> {
                         generic_args: Vec::new(),
                         fields,
                     };
-                } else if let Some(name) =
-                    self.resolve(callee, expr.span, |k| {
-                        matches!(k, Kind::Function | Kind::Type)
-                    })
+                } else if callee != "Map::with_seed"
+                    && let Some(name) =
+                        self.resolve(callee, expr.span, |k| {
+                            matches!(k, Kind::Function | Kind::Type)
+                        })
                 {
                     *callee = name;
                 }

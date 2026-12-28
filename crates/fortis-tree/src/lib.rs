@@ -1133,7 +1133,15 @@ fn print_stmt(s: &Stmt, depth: usize, out: &mut String) {
             }
         }
         Stmt::For(f) => {
-            out.push_str(&format!("{pad}{} {}\n", "for", f.name));
+            let value = f
+                .value
+                .as_ref()
+                .map(|v| format!(", {}", v.name))
+                .unwrap_or_default();
+            out.push_str(&format!(
+                "{pad}{} {}{value}\n",
+                "for", f.name
+            ));
             print_expr(&f.source, depth + 1, out);
             for s in &f.body.statements {
                 print_stmt(s, depth + 1, out);
@@ -1720,6 +1728,22 @@ pub fn as_place(e: &Expr) -> Option<(String, Span, Vec<Step>)> {
     }
 }
 
+/// Optional second binder of a `for key, value in source` loop.
+#[derive(Debug, Clone)]
+pub struct ForValue {
+    pub id: NodeId,
+    pub name: String,
+    pub span: Span,
+}
+
+impl PartialEq for ForValue {
+    fn eq(&self, other: &Self) -> bool {
+        self.name == other.name && self.span == other.span
+    }
+}
+
+impl Eq for ForValue {}
+
 /// `for` loop statement.
 ///
 /// The source is an arbitrary iterable expression (such as a range or
@@ -1729,6 +1753,7 @@ pub struct ForStmt {
     pub id: NodeId,
     pub name: String,
     pub name_span: Span,
+    pub value: Option<ForValue>,
     pub source: Expr,
     pub body: Block,
 }
@@ -1737,6 +1762,7 @@ impl PartialEq for ForStmt {
     fn eq(&self, other: &Self) -> bool {
         self.name == other.name
             && self.name_span == other.name_span
+            && self.value == other.value
             && self.source == other.source
             && self.body == other.body
     }
@@ -2158,6 +2184,9 @@ fn assign_stmt(s: &mut Stmt, bump: &mut impl FnMut() -> NodeId) {
         Stmt::Undo(b) => assign_block(b, bump),
         Stmt::For(f) => {
             f.id = bump();
+            if let Some(v) = &mut f.value {
+                v.id = bump();
+            }
             assign_expr(&mut f.source, bump);
             assign_block(&mut f.body, bump);
         }

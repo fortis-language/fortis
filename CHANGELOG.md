@@ -1,5 +1,47 @@
 # Changelog
 
+## 2026/12/28 — 0.1.25
+
+- feat: round integer and `decimal` conversions exactly once, to nearest
+  with ties to even (IEEE-754). This covers `i128.to_f64()`,
+  `i128.to_f32()`, integers of up to 64 bits to `f32`, and
+  `decimal.to_f64()` / `decimal.to_f32()`. Wide integers use pure LLVM IR
+  (`@ft.wide_f64`, `@ft.wide_f32`), with no calls to `__floattidf` or
+  `__floattisf` on MSVC or Linux. Decimals use the 19th runtime export,
+  `fortis_decimal_to_f64`, which works in a stack buffer, allocates
+  nothing, and is safe under `no_alloc`.
+- feat: add `Map.remove(k) -> ~V`, which takes the value out of the map
+  and allocates nothing (`no_alloc`). It lowers to the MIR operation
+  `take~`. A missing key is the absence `R1005` (`KeyNotFound`), and an
+  optional value type gives `~(~T)`. Misuse is reported as `E7010`,
+  `E5005`, `E5020`, `E5024`, or `E5027`.
+- feat: add map loops with two names, `for k, v in view` and
+  `for _, v in view`, with no new keywords and no allocations. For scalar
+  keys the loop establishes the `WithinMap` fact, so lookups by `k` are
+  `[checked: static]`. Nested `for _` loops now work.
+- feat: give `Map<K, V>` a hash index (`IndexMap`) behind a 48-byte
+  header. It is built above 16 pairs; inserts into smaller maps do not
+  hash. The index uses open addressing with linear probing and backshift
+  deletion, and its growth path enforces a limit of `2^32 − 1` pairs.
+  Hashing is the 20th runtime export, `fortis_hash` (`no_alloc`,
+  `memory(argmem: read)`). `Map::with_seed(seed)` and
+  `Map::<K, V>::with_seed(seed)` pass `seed` through every component of
+  the key. `bench_map` runs about 11.9 times faster.
+- fix: treat `decimal` keys whose scales cannot be aligned without
+  overflow as unequal in `Map` lookups. Whether a lookup stopped with
+  `R1001` no longer depends on collisions. The `==` operator still
+  reports `R1001`, and the MIR-VM now matches native code for `==` on
+  `Map<int, decimal>`.
+- fix: reject writes through `mut Ref<T>` and `mut Span<T>` bindings
+  (`writable` in `fortis-check/src/methods.rs`). This closes a
+  use-after-free and a way around `(pure)`.
+- formal: prove `sticky_round_correct` and `keyEq_iff_canon_eq` in Lean 4
+  (`Formal/Proofs/Decimal.lean`) with no `sorry` and no new axioms. Add
+  the `D F64`, `D F32`, `D I128_F64`, `D I128_F32`, `D KEYEQ`, and
+  `D CANON` queries to `formal/diff-rust`, and `UC` cases for
+  `Map.remove` and `for k, v` (9,193 audited cases in total).
+  `Audit.lean` passes without forbidden axioms.
+
 ## 2026/12/27 — 0.1.24
 
 - feat: replace `fortis-codegen` and its `inkwell` / `llvm-sys` bindings

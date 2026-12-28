@@ -1,0 +1,35 @@
+//@ expect: run-pass
+//@ stdout: contains "20 7 19"
+//@ stdout: contains "true"
+//@ stdout: contains "18 17 9 -1 999"
+//@ stdout: contains "612"
+//@ stdout: contains "18 11"
+main() {
+    a as mut Map<string, int> = Map::with_seed(42);
+    b as mut Map<string, int> = Map::<string, int>::with_seed(99);
+    for i in 0..20 {
+        a.put("k{i}", i);
+        b.put("k{i}", i);
+    }
+    print("{a.len()} {a.get("k7").or(-1)} {b.get("k19").or(-1)}");
+    print("{a == b}");
+    c as mut Map<int, int> = Map::<int, int>::with_seed(7);
+    for i in 0..18 {
+        c.put(i, i * 3);
+    }
+    d as mut Map<int, int> = c.copy();
+    d.put(4, 999);
+    r as ~int = d.remove(3);
+    print("{c.len()} {d.len()} {r.or(-1)} {d.get(3).or(-1)} {d.get(4).or(-1)}");
+    view as Ref<Map<int, int>> = c.ref();
+    total as mut int = 0;
+    for k, v in view {
+        total = total + k + v;
+    }
+    print("{total}");
+    e as mut Map<int, int> = Map::<int, int>::with_seed(18446744073709551615);
+    for i in 0..18 {
+        e.put(i, i);
+    }
+    print("{e.len()} {e.get(11).or(-1)}");
+}

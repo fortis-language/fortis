@@ -1,0 +1,17 @@
+//@ expect: run-pass
+//@ stdout: contains "10\n20\na\nb\nx\nx"
+main() {
+    m as mut Map<string, int> = Map();
+    m.put("a", 10);
+    m.put("b", 20);
+    view as Ref<Map<string, int>> = m.ref();
+    for _, v in view {
+        print("{v}");
+    }
+    for k, _ in view {
+        print("{k}");
+    }
+    for _, _ in view {
+        print("x");
+    }
+}

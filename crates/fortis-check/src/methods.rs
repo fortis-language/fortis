@@ -299,14 +299,6 @@ impl<'a> Checker<'a> {
                 Step::Index(at) => {
                     let list = matches!(current, Ty::List(_));
                     let map_key = matches!(current, Ty::Map(_, _));
-                    let comparison_fault = match &current {
-                        Ty::Map(key, _) => decimal_comparison(
-                            key,
-                            self.types,
-                            self.payloads,
-                        ),
-                        _ => false,
-                    };
                     current =
                         self.item_at(&current, at, at.span, false)?;
                     let prefix = root_span.to(end);
@@ -316,11 +308,6 @@ impl<'a> Checker<'a> {
                         self.notes
                             .sites
                             .note(prefix, Reason::IndexOutOfBounds);
-                    } else if comparison_fault {
-                        self.panics.push(at.span);
-                        self.notes
-                            .sites
-                            .note(prefix, Reason::ArithmeticOverflow);
                     }
                     if map_key {
                         self.notes
@@ -740,13 +727,6 @@ impl<'a> Checker<'a> {
         {
             self.notes.sites.note(whole, Reason::StackLimitExceeded);
         }
-        if let Ty::Map(key, _) = owner.behind() {
-            if key_may_overflow(key, &self.types) {
-                self.notes
-                    .sites
-                    .note(whole, Reason::ArithmeticOverflow);
-            }
-        }
         if let Some(plain) = name.strip_suffix('~') {
             self.undoable_change(expr_id, &owner, base, plain, span);
             let got =
@@ -852,7 +832,7 @@ impl<'a> Checker<'a> {
         }
         let writes = match owner.behind() {
             Ty::List(_) => matches!(name, "push" | "pop"),
-            Ty::Map(_, _) => name == "put",
+            Ty::Map(_, _) => matches!(name, "put" | "remove"),
             Ty::Data(t, _) => self
                 .types
                 .get(t)
@@ -1558,7 +1538,9 @@ impl<'a> Checker<'a> {
         match &place.kind {
             ExprKind::Index { base, .. } => self.writable(base),
             ExprKind::Name(name) => self.lookup(name).is_some_and(|b| {
-                b.is_mut || matches!(b.ty, Ty::MutRef(_))
+                matches!(b.ty, Ty::MutRef(_) | Ty::MutSpan(_))
+                    || b.is_mut
+                        && !matches!(b.ty, Ty::Ref(_) | Ty::Span(_))
             }),
             ExprKind::Unary {
                 op: UnOp::Deref,

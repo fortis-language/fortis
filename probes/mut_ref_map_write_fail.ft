@@ -1,0 +1,10 @@
+//@ expect: check-fail
+//@ stderr: contains "E5005"
+//@ stderr: contains "MutRef"
+main() {
+    m as mut Map<int, int> = Map();
+    m.put(1, 2);
+    r as mut Ref<Map<int, int>> = m.ref();
+    r.put(2, 3);
+    gone as ~int = r.remove(1);
+}

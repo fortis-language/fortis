@@ -1554,7 +1554,7 @@ impl<'a> Analysis<'a> {
                     ),
                 );
             }
-            Op::Next { source, at }
+            Op::Next { source, at, value: _ }
                 if self.meta.for_steps.contains(&dest)
                     && matches!(
                         self.ty(*source),
@@ -1575,6 +1575,19 @@ impl<'a> Analysis<'a> {
                     }
                 }
             }
+            Op::Next { source, value: false, .. }
+                if self.meta.for_steps.contains(&dest)
+                    && matches!(
+                        self.ty(*source).map(Ty::behind),
+                        Some(Ty::Map(..))
+                    )
+                    && scalar(self.ty(dest)) =>
+            {
+                s.known.record(
+                    Predicate::WithinMap(result, s.place(*source)),
+                    true,
+                );
+            }
             Op::MethodCall { base, name, args } => {
                 self.method(s, dest, *base, name, args);
             }
@@ -1591,7 +1604,7 @@ impl<'a> Analysis<'a> {
             Op::Call { callee, args }
                 if !matches!(
                     callee.as_str(),
-                    "print" | "bytes" | "Map"
+                    "print" | "bytes" | "Map" | "Map::with_seed"
                 ) =>
             {
                 let contract = self.contracts.of(callee);
@@ -1832,6 +1845,10 @@ impl<'a> Analysis<'a> {
             ("put" | "swap~", [key, _]) if map && scalar(self.ty(*key)) => {
                 let key = s.value(*key);
                 told.push((Predicate::WithinMap(key, place), true));
+            }
+            ("take~", [key]) if map && scalar(self.ty(*key)) => {
+                let key = s.value(*key);
+                told.push((Predicate::WithinMap(key, place), false));
             }
             // Rollback restores the slot unless the key left the map meanwhile.
             ("back~", [at, _]) if map => {

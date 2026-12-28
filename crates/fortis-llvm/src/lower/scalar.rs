@@ -6,7 +6,7 @@ use fortis_trap::Reason;
 use fortis_tree::{BinOp, UnOp};
 
 use super::body::Body;
-use super::fun::{Fun, I1, I64, i64v, no, yes};
+use super::fun::{Fun, I1, i64v, no, yes};
 use super::types::Val;
 use crate::writer::{Binary, Cast, FloatPred, IntPred, Label, LlvmTy, Value};
 use crate::{Error, Target};
@@ -43,10 +43,10 @@ fn finite(f: &mut Fun, value: &Value, bits: u32) -> Value {
     f.icmp(IntPred::Ult, &magnitude, &Value::int(bits, inf))
 }
 
-/// Converts through `f64`, as the VM does even for an `f32` operand.
+/// Converts an integer of up to 64 bits to a float in one rounding step.
 pub(super) fn to_float(f: &mut Fun, value: &Value, signed: bool, bits: u32) -> Value {
-    let wide = f.cast(if signed { Cast::Sitofp } else { Cast::Uitofp }, value, LlvmTy::F64);
-    if bits == 32 { f.cast(Cast::Fptrunc, &wide, LlvmTy::F32) } else { wide }
+    let target = if bits == 32 { LlvmTy::F32 } else { LlvmTy::F64 };
+    f.cast(if signed { Cast::Sitofp } else { Cast::Uitofp }, value, target)
 }
 
 impl Body<'_, '_> {
@@ -365,20 +365,13 @@ impl Body<'_, '_> {
         self.f.cast(if w.signed { Cast::Sext } else { Cast::Zext }, v, LlvmTy::Int(128))
     }
 
-    /// Exact `i128` to `f64` the way the VM rounds it.
-    pub fn wide_float(&mut self, v: &Value) -> Value {
-        let f = &mut self.f;
-        let short = f.cast(Cast::Trunc, v, I64);
-        let back = f.cast(Cast::Sext, &short, LlvmTy::Int(128));
-        let small = f.icmp(IntPred::Eq, &back, v);
-        let near = f.cast(Cast::Sitofp, &short, LlvmTy::F64);
-        let top = f.bin(Binary::Ashr, v, &Value::int(128, 64));
-        let top = f.cast(Cast::Trunc, &top, I64);
-        let high = f.cast(Cast::Sitofp, &top, LlvmTy::F64);
-        let low = f.cast(Cast::Uitofp, &short, LlvmTy::F64);
-        let scale = Value::new(LlvmTy::F64, float_bits(2f64.powi(64)));
-        let high = f.bin(Binary::Fmul, &high, &scale);
-        let far = f.bin(Binary::Fadd, &high, &low);
-        f.pick(&small, &near, &far)
+    /// Exact `i128` to `f64` or `f32` in one rounding step.
+    pub fn wide_float(&mut self, v: &Value, bits: u32) -> Value {
+        let (ty, name) = if bits == 32 {
+            (LlvmTy::F32, "@ft.wide_f32")
+        } else {
+            (LlvmTy::F64, "@ft.wide_f64")
+        };
+        self.f.call(ty, name, std::slice::from_ref(v))
     }
 }

@@ -377,7 +377,7 @@ impl<'a> Checker<'a> {
                 } else {
                     let t = self.expr(arg, Some(item));
                     if let Some(ty) = &t
-                        && key_may_overflow(ty, &self.types)
+                        && decimal_comparison(ty, &self.types, &self.payloads)
                     {
                         self.notes.sites.note(
                             whole,

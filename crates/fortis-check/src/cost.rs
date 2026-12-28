@@ -270,7 +270,22 @@ impl<'a> Cost<'a> {
                             }
                         }
                         Stmt::While(w) => visit_block(&w.body, target, res, typed, out),
-                        Stmt::For(f) => visit_block(&f.body, target, res, typed, out),
+                        Stmt::For(f) => {
+                            if res.declared_at(f.name_span, &f.name)
+                                == Some(target)
+                            {
+                                *out = typed.get(f.id).cloned();
+                                return;
+                            }
+                            if let Some(v) = &f.value
+                                && res.declared_at(v.span, &v.name)
+                                    == Some(target)
+                            {
+                                *out = typed.get(v.id).cloned();
+                                return;
+                            }
+                            visit_block(&f.body, target, res, typed, out);
+                        }
                         Stmt::Undo(u) => visit_block(u, target, res, typed, out),
                         Stmt::Fn(f) => visit_block(&f.body, target, res, typed, out),
                         _ => {}

@@ -180,19 +180,16 @@ impl<'a> Checker<'a> {
             }
         };
         if writes && !self.writable(receiver) {
+            let (why, note) = self.not_writable(receiver);
             self.sink.push(
                 Diagnostic::error(
                     codes::E5005,
                     format!(
-                        "`{name}` changes the list, but it is \
-                             declared without `mut`"
+                        "`{name}` changes the list, but it {why}"
                     ),
                     receiver.span,
                 )
-                .with_note(
-                    "if it must change, write `as mut` on the \
-                            declaration",
-                ),
+                .with_note(note),
             );
         }
         if args.len() != params.len() {
@@ -470,54 +467,6 @@ pub(crate) fn unfit_inside(
     found
 }
 
-/// Returns whether comparing map keys of type `t` can trap due to decimal scale
-/// overflow at any nesting depth.
-pub(crate) fn key_may_overflow(
-    t: &Ty,
-    types: &HashMap<String, TypeInfo>,
-) -> bool {
-    fn walk(
-        t: &Ty,
-        types: &HashMap<String, TypeInfo>,
-        way: &mut Vec<String>,
-    ) -> bool {
-        match t {
-            Ty::Decimal => true,
-            Ty::Map(key, value) => {
-                walk(key, types, way) || walk(value, types, way)
-            }
-            Ty::List(inner) | Ty::Optional(inner) => {
-                walk(inner, types, way)
-            }
-            Ty::Data(..) => {
-                if way.contains(&t.name()) {
-                    return false;
-                }
-                way.push(t.name());
-                let found = match t {
-                    Ty::Data(name, args) => {
-                        let info = types.get(name);
-                        let bound = info.map(|i| {
-                            bind_of(&i.generics, args)
-                        });
-                        info.zip(bound).map_or(false, |(i, b)| {
-                            i.fields.iter().any(|(_, f, _)| {
-                                let c = Checker::substitute(f, &b);
-                                walk(&c, types, way)
-                            })
-                        })
-                    }
-                    _ => false,
-                };
-                way.pop();
-                found
-            }
-            _ => false,
-        }
-    }
-    walk(t, types, &mut Vec::new())
-}
-
 /// Returns the inner part of a map key type that lacks exact equality.
 /// Lists, maps, `struct`, and `entity` are valid when all contents are exact;
 /// cell handles compare by identity rather than content.
@@ -670,16 +619,10 @@ impl<'a> Checker<'a> {
         &mut self,
         at: &Expr,
         list: &Expr,
-        span: Span,
     ) -> Option<Ty> {
         let right = self.expr(list, None).map(|t| t.behind().clone());
         if let Some(Ty::Map(key, _)) = right {
             let key = *key;
-            if key_may_overflow(&key, &self.types) {
-                self.notes
-                    .sites
-                    .note(span, Reason::ArithmeticOverflow);
-            }
             if let Some(t) = self.expr(at, Some(&key)) {
                 if *t.behind() != key {
                     self.sink.error(
@@ -724,7 +667,6 @@ but this is `{}`",
                 );
             }
         }
-        let _ = span;
         Some(Ty::Bool)
     }
 }
@@ -751,6 +693,11 @@ impl<'a> Checker<'a> {
                 vec![key.clone()],
                 Ty::Optional(Box::new(value.clone())),
                 false,
+            ),
+            "remove" => (
+                vec![key.clone()],
+                Ty::Optional(Box::new(value.clone())),
+                true,
             ),
             "keys" => {
                 if !self.copyable(key) {
@@ -807,24 +754,24 @@ impl<'a> Checker<'a> {
                     said.with_note("ask and replace: `m.get(k).or(d)`")
                 } else {
                     said.with_note(
-                        "there are: len, is_empty, put, get, keys, \
-                         copy",
+                        "there are: len, is_empty, put, get, remove, \
+                         keys, copy",
                     )
                 });
                 return None;
             }
         };
         if writes && !self.writable(receiver) {
+            let (why, note) = self.not_writable(receiver);
             self.sink.push(
                 Diagnostic::error(
                     codes::E5005,
                     format!(
-                        "`{name}` changes the map, but it is \
-declared without `mut`"
+                        "`{name}` changes the map, but it {why}"
                     ),
                     receiver.span,
                 )
-                .with_note("if it must change, write `as mut`"),
+                .with_note(note),
             );
         }
         if args.len() != params.len() {
@@ -839,7 +786,7 @@ declared without `mut`"
                 span,
             );
         }
-        if name == "get" {
+        if matches!(name, "get" | "remove") {
             self.read_arguments(args, &params);
         } else {
             self.arguments(args, &params);

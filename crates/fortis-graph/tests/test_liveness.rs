@@ -216,7 +216,7 @@ fn read_places(block: &Block) -> Vec<Reg> {
                     out.push(*start);
                     out.extend(end.iter().copied());
                 }
-                Op::More { source, at } | Op::Next { source, at } => {
+                Op::More { source, at } | Op::Next { source, at, .. } => {
                     out.push(*source);
                     out.push(*at);
                 }

@@ -204,6 +204,26 @@ private def decimalReply (query : String) : Except String String := do
     | some .lt => return "LT"
     | some .eq => return "EQ"
     | some .gt => return "GT"
+  | ["D", "KEYEQ", u1, s1, u2, s2] =>
+    let a ← parseDecimal u1 s1
+    let b ← parseDecimal u2 s2
+    return digit (a.keyEq b)
+  | ["D", "CANON", u1, s1] =>
+    let a ← parseDecimal u1 s1
+    let c := a.canon
+    return s!"{c.units} {c.scale}"
+  | ["D", "F64", u1, s1] =>
+    let a ← parseDecimal u1 s1
+    return toString a.toF64Bits
+  | ["D", "F32", u1, s1] =>
+    let a ← parseDecimal u1 s1
+    return toString a.toF32Bits
+  | ["D", "I128_F64", u] =>
+    let n ← parseSignedInt u
+    return toString (intToF64Bits n)
+  | ["D", "I128_F32", u] =>
+    let n ← parseSignedInt u
+    return toString (intToF32Bits n)
   | _ => throw s!"invalid decimal query: {query}"
 
 private def trapReply (query : String) : Except String String := do

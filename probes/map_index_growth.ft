@@ -1,0 +1,68 @@
+//@ expect: run-pass
+//@ stdout: contains "18 7 19 18 100 99"
+//@ stdout: contains "99 50 -1 51"
+//@ stdout: contains "100 50 true"
+//@ stdout: contains "1 7"
+//@ stdout: contains "100 -1"
+//@ stdout: contains "100 10"
+put_undo(m as MutRef<Map<int, int>>) as ~int {
+    m.put~(1000, 5);
+    found as List<int> = [];
+    return found.first();
+}
+cell Vault {
+    items as mut Map<int, int> = Map();
+    fill(n as int) mut {
+        for i in 0..n {
+            state.items.put(i, i);
+        }
+    }
+    atomic drop_and_fail(k as int) as ~int mut {
+        _gone as ~int = state.items.remove(k);
+        found as List<int> = [];
+        return found.first();
+    }
+    count() as int {
+        return state.items.len();
+    }
+    value(k as int) as int {
+        return state.items.get(k).or(-1);
+    }
+}
+main() {
+    m as mut Map<int, int> = Map();
+    for i in 0..18 {
+        m.put(i, i);
+    }
+    a as int = m.len();
+    b as int = m.get(7).or(-1);
+    m.put(18, 18);
+    c as int = m.len();
+    d as int = m.get(18).or(-1);
+    for i in 19..100 {
+        m.put(i, i);
+    }
+    print("{a} {b} {c} {d} {m.len()} {m.get(99).or(-1)}");
+    got as ~int = m.remove(50);
+    print("{m.len()} {got.or(-1)} {m.get(50).or(-1)} {m.get(51).or(-1)}");
+    m.put(50, 50);
+    print("{m.len()} {m.get(50).or(-1)} {m == m.copy()}");
+    outer as mut Map<Map<int, int>, int> = Map();
+    small as mut Map<int, int> = Map();
+    small.put(1, 2);
+    small.put(3, 4);
+    small.put(5, 6);
+    reversed as mut Map<int, int> = Map();
+    reversed.put(5, 6);
+    reversed.put(3, 4);
+    reversed.put(1, 2);
+    outer.put(small, 7);
+    print("{outer.len()} {outer.get(reversed).or(-1)}");
+    view as MutRef<Map<int, int>> = m.mut_ref();
+    put_undo(view).or(-1)~;
+    print("{m.len()} {m.get(1000).or(-1)}");
+    vault as Cell<Vault> = create Vault();
+    vault.post().fill(100);
+    vault.ask().drop_and_fail(10).or(-1)~;
+    print("{vault.ask().count()} {vault.ask().value(10)}");
+}

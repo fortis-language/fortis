@@ -12,6 +12,8 @@ declare void @fortis_trap_because(i32, ptr, i64, i64, i64) noreturn
 declare void @fortis_write_int(i64)
 declare void @fortis_write_text(ptr)
 declare ptr @fortis_float_text(double)
+declare double @fortis_decimal_to_f64(i64, i64, i32, i32)
+declare i64 @fortis_hash(i64, ptr, i64) memory(argmem: read)
 declare ptr @fortis_read_line(i64, ptr)
 declare i32 @fortis_utf8_char_at(ptr, i64)
 declare ptr @fortis_utf8_from_bytes(ptr, i64)

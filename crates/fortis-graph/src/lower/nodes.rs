@@ -88,6 +88,9 @@ fn record_stmt_spans(s: &Stmt, out: &mut NodeTable<Span>) {
         Stmt::Undo(b) => record_block_spans(b, out),
         Stmt::For(f) => {
             out.insert(f.id, f.name_span);
+            if let Some(v) = &f.value {
+                out.insert(v.id, v.span);
+            }
             record_expr_spans(&f.source, out);
             record_block_spans(&f.body, out);
         }

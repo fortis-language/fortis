@@ -162,6 +162,21 @@ impl Decimal {
         Some(a == b)
     }
 
+    /// Canonical form: trailing decimal zeros removed, zero becomes `(0, 0)`.
+    pub fn canon(self) -> Decimal {
+        let (mut units, mut scale) = (self.units, self.scale);
+        while scale > 0 && units % 10 == 0 {
+            units /= 10;
+            scale -= 1;
+        }
+        Decimal { units, scale }
+    }
+
+    /// Map-key equality: alignment overflow means "not equal", never a trap.
+    pub fn key_eq(self, other: Decimal) -> bool {
+        self.align(other).is_some_and(|(a, b, _)| a == b)
+    }
+
     pub fn is_zero(self) -> bool {
         self.units == 0
     }

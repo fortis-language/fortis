@@ -4,7 +4,7 @@ use fortis_graph::Ty;
 
 use super::Cx;
 use super::fun::{Fun, I1, I64, i64v, no, null, yes};
-use super::types::{Field, plain};
+use super::types::{Field, Val, plain};
 use crate::Error;
 use crate::writer::{Binary, Cast, FloatPred, IntPred, LlvmTy, Value};
 
@@ -13,6 +13,8 @@ pub(super) enum Glue {
     Drop,
     Copy,
     Eq,
+    KeyEq,
+    Hash,
     Show,
 }
 
@@ -52,7 +54,8 @@ impl Cx<'_> {
             self.pending.push((which, id));
         }
         format!("@ft.{}.{id}", match which {
-            Glue::Drop => "drop", Glue::Copy => "copy", Glue::Eq => "eq", Glue::Show => "show",
+            Glue::Drop => "drop", Glue::Copy => "copy", Glue::Eq => "eq",
+            Glue::KeyEq => "keyeq", Glue::Hash => "hash", Glue::Show => "show",
         })
     }
 
@@ -71,8 +74,16 @@ impl Cx<'_> {
                     ("copy", "ptr %to, ptr %p", "void")
                 }
                 Glue::Eq => {
-                    self.eq_body(&mut f, &ty)?;
+                    self.eq_body_with(&mut f, &ty, false)?;
                     ("eq", "ptr %p, ptr %q, i32 %site", "i1")
+                }
+                Glue::KeyEq => {
+                    self.eq_body_with(&mut f, &ty, true)?;
+                    ("keyeq", "ptr %p, ptr %q", "i1")
+                }
+                Glue::Hash => {
+                    self.hash_body(&mut f, &ty)?;
+                    ("hash", "ptr %p, i64 %state", "i64")
                 }
                 Glue::Show => {
                     self.show_body(&mut f, &ty)?;
@@ -80,7 +91,8 @@ impl Cx<'_> {
                 }
             };
             match which {
-                Glue::Eq => f.w.ret(Some(&yes())),
+                Glue::Eq | Glue::KeyEq => f.w.ret(Some(&yes())),
+                Glue::Hash => {}
                 _ => f.w.ret(None),
             }
             self.out.push_str(&f.finish(&format!("{result} @ft.{name}.{id}({params})")));
@@ -121,6 +133,21 @@ impl Cx<'_> {
 
     /// Structural equality. `site` is reported when decimal scales cannot align.
     pub fn eq_at(&mut self, f: &mut Fun, ty: &Ty, a: &Value, b: &Value, site: &Value) -> Result<Value, Error> {
+        self.eq_at_with(f, ty, a, b, site, false)
+    }
+
+    fn eq_at_with(
+        &mut self,
+        f: &mut Fun,
+        ty: &Ty,
+        a: &Value,
+        b: &Value,
+        site: &Value,
+        total: bool,
+    ) -> Result<Value, Error> {
+        if total && matches!(ty, Ty::Decimal) {
+            return Ok(f.call(I1, "@ft.dec_key_eq", &[a.clone(), b.clone()]));
+        }
         Ok(match ty {
             Ty::Int(_) | Ty::Bool | Ty::Char | Ty::Resource | Ty::Cell(_) | Ty::Addr(_) | Ty::Ptr(_) | Ty::MutPtr(_) => {
                 let as_ty = self.types.scalar(ty)?.unwrap_or(I64);
@@ -139,11 +166,19 @@ impl Cx<'_> {
             Ty::Unit => yes(),
             Ty::Ref(inner) | Ty::MutRef(inner) => {
                 let (x, y) = (f.load(LlvmTy::Ptr, a), f.load(LlvmTy::Ptr, b));
-                self.eq_at(f, inner, &x, &y, site)?
+                self.eq_at_with(f, inner, &x, &y, site, total)?
             }
             _ => {
-                let name = self.glue(Glue::Eq, ty);
-                f.call(I1, &name, &[a.clone(), b.clone(), site.clone()])
+                let name = if total {
+                    self.glue(Glue::KeyEq, ty)
+                } else {
+                    self.glue(Glue::Eq, ty)
+                };
+                if total {
+                    f.call(I1, &name, &[a.clone(), b.clone()])
+                } else {
+                    f.call(I1, &name, &[a.clone(), b.clone(), site.clone()])
+                }
             }
         })
     }
@@ -410,6 +445,11 @@ impl Cx<'_> {
                         Ok::<_, Error>(())
                     })?;
                 }
+                if matches!(ty, Ty::Map(..)) {
+                    let slots_at = f.at(&head, 24);
+                    let slots = f.load(LlvmTy::Ptr, &slots_at);
+                    f.call(LlvmTy::Void, "@fortis_free", &[slots]);
+                }
                 f.call(LlvmTy::Void, "@fortis_free", &[items]);
                 f.call(LlvmTy::Void, "@fortis_free", &[head]);
             }
@@ -480,7 +520,13 @@ impl Cx<'_> {
                 let (count, items) = header(f, &head);
                 let parts = self.item_parts(ty)?;
                 let stride = self.item_stride(ty)?;
-                let new = f.call(LlvmTy::Ptr, "@ft.list_new", &[count.clone(), i64v(i64::from(stride))]);
+                let new = if matches!(ty, Ty::Map(..)) {
+                    f.call(LlvmTy::Ptr, "@ft.map_copy_head", &[
+                        head.clone(), count.clone(), i64v(i64::from(stride)),
+                    ])
+                } else {
+                    f.call(LlvmTy::Ptr, "@ft.list_new", &[count.clone(), i64v(i64::from(stride))])
+                };
                 f.store(&new, &to);
                 let (_, room) = header(f, &new);
                 f.each(&count, |f, i| {
@@ -566,10 +612,24 @@ impl Cx<'_> {
         });
     }
 
-    fn eq_body(&mut self, f: &mut Fun, ty: &Ty) -> Result<(), Error> {
+    fn eq_body_with(&mut self, f: &mut Fun, ty: &Ty, total: bool) -> Result<(), Error> {
         let (p, q) = (ptr("%p"), ptr("%q"));
         let site = Value::int(32, "%site");
         match ty {
+            Ty::Int(_) | Ty::Bool | Ty::Char | Ty::Resource | Ty::Cell(_) | Ty::Addr(_) | Ty::Ptr(_) | Ty::MutPtr(_)
+            | Ty::Float(_) | Ty::Str | Ty::Unit => {
+                let same = self.eq_at_with(f, ty, &p, &q, &site, total)?;
+                self.differ(f, &same);
+            }
+            Ty::Ref(inner) | Ty::MutRef(inner) => {
+                let (x, y) = (f.load(LlvmTy::Ptr, &p), f.load(LlvmTy::Ptr, &q));
+                let same = self.eq_at_with(f, inner, &x, &y, &site, total)?;
+                self.differ(f, &same);
+            }
+            Ty::Decimal if total => {
+                let same = self.eq_at_with(f, ty, &p, &q, &site, total)?;
+                self.differ(f, &same);
+            }
             Ty::Decimal => {
                 let pair = LlvmTy::Struct(vec![LlvmTy::Int(32), I1]);
                 let both = f.call(pair, "@ft.dec_cmp", &[p, q]);
@@ -604,7 +664,7 @@ impl Cx<'_> {
                 self.differ(f, &same);
                 f.when(&x, |f| {
                     let (a, b) = (f.at(&p, 1), f.at(&q, 1));
-                    let same = self.eq_at(f, inner, &a, &b, &site)?;
+                    let same = self.eq_at_with(f, inner, &a, &b, &site, total)?;
                     self.differ(f, &same);
                     Ok::<_, Error>(())
                 })?;
@@ -616,7 +676,7 @@ impl Cx<'_> {
                     b = f.load(LlvmTy::Ptr, &b);
                 }
                 for field in self.types.fields(ty)? {
-                    self.eq_field(f, &field, &a, &b, &site)?;
+                    self.eq_field_with(f, &field, &a, &b, &site, total)?;
                 }
             }
             Ty::Enum(_) => {
@@ -627,7 +687,7 @@ impl Cx<'_> {
                 }
                 self.by_case(f, ty, &p, false, |cx, f, case| {
                     for field in &case.fields {
-                        cx.eq_field(f, field, &p, &q, &site)?;
+                        cx.eq_field_with(f, field, &p, &q, &site, total)?;
                     }
                     Ok(())
                 })?;
@@ -645,14 +705,14 @@ impl Cx<'_> {
                         item(f, &ys, i, stride)
                     } else {
                         // Maps compare by key, whatever the insertion order.
-                        let at = self.find(f, ty, &b, &x, &site)?;
+                        let at = self.find(f, ty, &b, &Val::Mem(x.clone()))?;
                         let found = f.icmp(IntPred::Sge, &at, &i64v(0));
                         self.differ(f, &found);
                         item(f, &ys, &at, stride)
                     };
                     let (value, off) = &parts[parts.len() - 1];
                     let (x, y) = (f.at(&x, *off), f.at(&y, *off));
-                    let same = self.eq_at(f, value, &x, &y, &site)?;
+                    let same = self.eq_at_with(f, value, &x, &y, &site, total)?;
                     self.differ(f, &same);
                     Ok::<_, Error>(())
                 })?;
@@ -662,36 +722,204 @@ impl Cx<'_> {
         Ok(())
     }
 
-    fn eq_field(&mut self, f: &mut Fun, field: &Field, a: &Value, b: &Value, site: &Value) -> Result<(), Error> {
+    fn eq_field_with(
+        &mut self,
+        f: &mut Fun,
+        field: &Field,
+        a: &Value,
+        b: &Value,
+        site: &Value,
+        total: bool,
+    ) -> Result<(), Error> {
         let (x, y) = (self.field_view(f, field, a)?, self.field_view(f, field, b)?);
-        let same = self.eq_at(f, &field.ty, &x, &y, site)?;
+        let same = self.eq_at_with(f, &field.ty, &x, &y, site, total)?;
         self.differ(f, &same);
         Ok(())
     }
 
     /// Position of the key at `key` in the map, or -1.
-    pub fn find(&mut self, f: &mut Fun, map: &Ty, head: &Value, key: &Value, site: &Value) -> Result<Value, Error> {
+    pub fn find(&mut self, f: &mut Fun, map: &Ty, head: &Value, key: &Val) -> Result<Value, Error> {
         let parts = self.item_parts(map)?;
         let stride = self.item_stride(map)?;
-        let (count, items) = header(f, head);
+        let key_ty = parts[0].0.clone();
+        let hash_name = self.glue(Glue::Hash, &key_ty);
+        let eq_name = self.glue(Glue::KeyEq, &key_ty);
+        let slots = f.at(head, 24);
+        let slots = f.load(LlvmTy::Ptr, &slots);
+        let indexed = f.icmp(IntPred::Ne, &slots, &null());
         let found = f.slot(8);
         f.store(&i64v(-1), &found);
-        // ponytail: linear search, a hash index when maps grow past hundreds of keys
-        let done = f.w.fresh_label();
-        f.each(&count, |f, i| {
-            let at = item(f, &items, i, stride);
-            let same = self.eq_at(f, &parts[0].0, &at, key, site)?;
-            f.when(&same, |f| {
-                f.store(i, &found);
-                f.w.br(done);
-                let dead = f.w.fresh_label();
-                f.w.block(dead);
-            });
+        f.when(&indexed, |f| {
+            let at = match key {
+                Val::One(v) => {
+                    let size = self.types.size(&key_ty)?;
+                    let place = f.slot(size);
+                    f.store(v, &place);
+                    place
+                }
+                Val::Mem(place) => place.clone(),
+            };
+            let hash = Value::new(LlvmTy::Ptr, hash_name);
+            let eq = Value::new(LlvmTy::Ptr, eq_name);
+            let i = f.call(I64, "@ft.map_find", &[
+                head.clone(), at, i64v(i64::from(stride)), hash, eq,
+            ]);
+            f.store(&i, &found);
             Ok::<_, Error>(())
         })?;
-        f.w.br(done);
-        f.w.block(done);
+        let linear = f.not(&indexed);
+        f.when(&linear, |f| {
+            let (count, items) = header(f, head);
+            let done = f.w.fresh_label();
+            f.each(&count, |f, i| {
+                let at = item(f, &items, i, stride);
+                let same = self.eq_key_at(f, &key_ty, &at, key)?;
+                f.when(&same, |f| {
+                    f.store(i, &found);
+                    f.w.br(done);
+                    let dead = f.w.fresh_label();
+                    f.w.block(dead);
+                });
+                Ok::<_, Error>(())
+            })?;
+            f.w.br(done);
+            f.w.block(done);
+            Ok::<_, Error>(())
+        })?;
         Ok(f.load(I64, &found))
+    }
+
+    /// Compares map entry bytes at `at` with a key value, avoiding a spill for scalars.
+    fn eq_key_at(&mut self, f: &mut Fun, ty: &Ty, at: &Value, key: &Val) -> Result<Value, Error> {
+        let Val::One(held) = key else {
+            let Val::Mem(place) = key else { unreachable!() };
+            let name = self.glue(Glue::KeyEq, ty);
+            return Ok(f.call(I1, &name, &[at.clone(), place.clone()]));
+        };
+        Ok(match ty {
+            Ty::Int(_) | Ty::Bool | Ty::Char | Ty::Resource | Ty::Cell(_) | Ty::Addr(_)
+            | Ty::Ptr(_) | Ty::MutPtr(_) => {
+                let as_ty = self.types.scalar(ty)?.unwrap_or(I64);
+                let x = f.load(as_ty, at);
+                f.icmp(IntPred::Eq, &x, held)
+            }
+            Ty::Str => {
+                let x = f.load(LlvmTy::Ptr, at);
+                f.call(I1, "@ft.text_eq", &[x, held.clone()])
+            }
+            _ => {
+                let size = self.types.size(ty)?;
+                let place = f.slot(size);
+                f.store(held, &place);
+                let name = self.glue(Glue::KeyEq, ty);
+                f.call(I1, &name, &[at.clone(), place])
+            }
+        })
+    }
+
+    /// Hashes the value at `at`, continuing from `state`.
+    fn hash_at(&mut self, f: &mut Fun, ty: &Ty, at: &Value, state: &Value) -> Result<Value, Error> {
+        match ty {
+            Ty::Str => {
+                let text = f.load(LlvmTy::Ptr, at);
+                let raw = f.call(LlvmTy::Ptr, "@ft.raw", &[text]);
+                let len = f.load(I64, &raw);
+                let total = f.bin(Binary::Add, &len, &i64v(8));
+                Ok(f.call(I64, "@fortis_hash", &[state.clone(), raw, total]))
+            }
+            Ty::Decimal => {
+                let slot = f.slot(24);
+                f.call(LlvmTy::Void, "@ft.dec_canon", &[slot.clone(), at.clone()]);
+                Ok(f.call(I64, "@fortis_hash", &[state.clone(), slot, i64v(24)]))
+            }
+            Ty::Optional(inner) => {
+                let present = f.load(I1, at);
+                let flag = f.slot(1);
+                f.store(&present, &flag);
+                let slot = f.slot(8);
+                let start = f.call(I64, "@fortis_hash", &[state.clone(), flag, i64v(1)]);
+                f.store(&start, &slot);
+                f.when(&present, |f| -> Result<(), Error> {
+                    let payload = f.at(at, 1);
+                    let now = f.load(I64, &slot);
+                    let next = self.hash_at(f, inner, &payload, &now)?;
+                    f.store(&next, &slot);
+                    Ok(())
+                })?;
+                Ok(f.load(I64, &slot))
+            }
+            Ty::List(inner) => {
+                let head = f.load(LlvmTy::Ptr, at);
+                let slot = f.slot(8);
+                let start = f.call(I64, "@fortis_hash", &[state.clone(), head.clone(), i64v(8)]);
+                f.store(&start, &slot);
+                let (count, items) = header(f, &head);
+                let stride = self.item_stride(ty)?;
+                f.each(&count, |f, i| -> Result<(), Error> {
+                    let entry = item(f, &items, i, stride);
+                    let now = f.load(I64, &slot);
+                    let next = self.hash_at(f, inner, &entry, &now)?;
+                    f.store(&next, &slot);
+                    Ok(())
+                })?;
+                Ok(f.load(I64, &slot))
+            }
+            Ty::Map(key, value) => {
+                let head = f.load(LlvmTy::Ptr, at);
+                let base = f.call(I64, "@fortis_hash", &[state.clone(), head.clone(), i64v(8)]);
+                let sum = f.slot(8);
+                f.store(&i64v(0), &sum);
+                let (count, items) = header(f, &head);
+                let stride = self.item_stride(ty)?;
+                let key_size = self.types.size(key)?;
+                f.each(&count, |f, i| -> Result<(), Error> {
+                    let entry = item(f, &items, i, stride);
+                    let kh = self.hash_at(f, key, &entry, state)?;
+                    let vat = f.at(&entry, u64::from(key_size));
+                    let pair = self.hash_at(f, value, &vat, &kh)?;
+                    let total = f.load(I64, &sum);
+                    let next = f.bin(Binary::Add, &total, &pair);
+                    f.store(&next, &sum);
+                    Ok(())
+                })?;
+                let total = f.load(I64, &sum);
+                Ok(f.bin(Binary::Add, &base, &total))
+            }
+            Ty::Data(..) => {
+                let base = if self.types.handle(ty) {
+                    f.load(LlvmTy::Ptr, at)
+                } else {
+                    at.clone()
+                };
+                let slot = f.slot(8);
+                f.store(state, &slot);
+                for field in self.types.fields(ty)? {
+                    let view = self.field_view(f, &field, &base)?;
+                    let now = f.load(I64, &slot);
+                    let next = self.hash_at(f, &field.ty, &view, &now)?;
+                    f.store(&next, &slot);
+                }
+                Ok(f.load(I64, &slot))
+            }
+            _ => {
+                if self.types.scalar(ty)?.is_some() {
+                    let size = self.types.size(ty)?;
+                    Ok(f.call(I64, "@fortis_hash", &[
+                        state.clone(), at.clone(), i64v(i64::from(size)),
+                    ]))
+                } else {
+                    Err(Error::new(format!("cannot hash {}", ty.name())))
+                }
+            }
+        }
+    }
+
+    fn hash_body(&mut self, f: &mut Fun, ty: &Ty) -> Result<(), Error> {
+        let p = ptr("%p");
+        let state = Value::int(64, "%state");
+        let out = self.hash_at(f, ty, &p, &state)?;
+        f.w.ret(Some(&out));
+        Ok(())
     }
 
     fn show_fields(&mut self, f: &mut Fun, fields: &[Field], base: &Value) -> Result<(), Error> {

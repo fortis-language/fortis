@@ -615,7 +615,8 @@ related: E4022
     leaves `b` out, or `a..`, which goes up to the largest value of
     the type. A map is walked through a reference, and its keys come
     in their place: `view as Ref<Map<string, int>> = m.ref();` and
-    then `for key in view`.
+    then `for key in view`. A read-only view can give both key and
+    value: `for k, v in view`.
 
 E4022 range_bounds
 title: the range bounds are not one integer type
@@ -862,9 +863,11 @@ related: E5007
     Changing a value requires a mutable place. A declaration without
     `mut`, a loop variable, a method receiver that was not declared
     mutable, and the receiver of a value's method cannot be changed.
-    A `mut` method on a value is refused: it only reads its state;
-    return a new value, or make the type an `entity`. Declare the
-    place with `as mut` when it must change.
+    A write through a `Ref` is refused too: it only reads, so take a
+    `MutRef` with `.mut_ref()` when the value must change. A `mut`
+    method on a value is refused: it only reads its state; return a
+    new value, or make the type an `entity`. Declare the place with
+    `as mut` when it must change.
 
 E5007 cell_changes_name
 title: a cell changes its contents, not its name
@@ -1093,8 +1096,9 @@ related: E5025 E5026
     After the first `push~` or `put~` into a place, the compiler undoes
     the place on an absence: a list is cut back to its old length, a key
     gets its old value back. A later change of the same place without
-    `~` would be undone too, or would break the undo. Make it undoable as
-    well, or make it before the first undoable change.
+    `~`, such as `remove`, would be undone too, or would break the
+    undo. Make it undoable as well, or make it before the first
+    undoable change.
 
 E5025 undo_put_in_loop
 title: `put~` inside a loop
@@ -1121,7 +1125,8 @@ example: n as int = log.len~();
 related: E5024
     `~` before the arguments marks a change the compiler undoes on an
     absence. It knows two: `push~` on a list and `put~` on a map. Any
-    other method with `~` means nothing.
+    other method with `~` means nothing; `remove~` is refused, because
+    removing a pair is not undone: write `remove` without `~`.
 
 E5028 map_get_moves
 title: getting an owning value from a map would take the map

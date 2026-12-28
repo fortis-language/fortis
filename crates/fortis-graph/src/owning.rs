@@ -679,6 +679,7 @@ fn is_given_reg(
                                     | "mut_ref"
                                     | "find~"
                                     | "cut~"
+                                    | "take~"
                             ) {
                                 return true;
                             }

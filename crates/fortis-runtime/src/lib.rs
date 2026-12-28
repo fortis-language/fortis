@@ -1,6 +1,6 @@
 //! Runtime: the C-ABI entry points that generated code calls rather than emits.
 //!
-//! There are 18 functions, and this list forms a fixed contract. Everything
+//! There are 20 functions, and this list forms a fixed contract. Everything
 //! generated code cannot perform inline it requests here by name, and each symbol
 //! appears in emitted LLVM IR as a `declare`. The contract is kept small on
 //! purpose so as much of the language as possible stays in the language itself.
@@ -8,6 +8,7 @@
 //! This crate has no knowledge of the AST, type checker, or code generator — only
 //! the signatures.
 
+use core::fmt::Write as _;
 use std::cell::RefCell;
 use std::collections::HashMap;
 use std::ffi::c_void;
@@ -37,7 +38,7 @@ pub fn ledger_out(addr: usize) -> Option<usize> {
 
 /// Returns how many blocks allocated on this thread have not yet been freed.
 ///
-/// This is a Rust helper, not part of the 18-symbol C ABI contract called by
+/// This is a Rust helper, not part of the 20-symbol C ABI contract called by
 /// generated code.
 pub fn outstanding() -> usize {
     LEDGER.with(|l| l.borrow().len())
@@ -302,6 +303,61 @@ fn text_block(text: &str) -> *mut c_void {
         );
     }
     block as *mut c_void
+}
+
+struct StackText {
+    bytes: [u8; 64],
+    len: usize,
+}
+
+impl core::fmt::Write for StackText {
+    fn write_str(&mut self, text: &str) -> core::fmt::Result {
+        let Some(end) = self.len.checked_add(text.len()) else {
+            return Err(core::fmt::Error);
+        };
+        if end > self.bytes.len() {
+            return Err(core::fmt::Error);
+        }
+        self.bytes[self.len..end].copy_from_slice(text.as_bytes());
+        self.len = end;
+        Ok(())
+    }
+}
+
+/// Converts decimal units and scale to the nearest float of `bits` width in
+/// one rounding step.
+///
+/// Generated code passes the 128-bit units as two `i64` halves. Rendering the
+/// exact decimal text into a stack buffer and parsing it lets the standard
+/// library perform the correctly-rounded conversion without heap allocation,
+/// matching the interpreter bit for bit.
+#[unsafe(no_mangle)]
+pub extern "C" fn fortis_decimal_to_f64(lo: u64, hi: i64, scale: u32, bits: u32) -> f64 {
+    let units = (((hi as u64 as u128) << 64) | lo as u128) as i128;
+    let mut text = StackText { bytes: [0; 64], len: 0 };
+    let _ = write!(&mut text, "{units}e-{scale}");
+    let text = core::str::from_utf8(&text.bytes[..text.len]).expect("decimal text is UTF-8");
+    if bits == 32 {
+        f64::from(text.parse::<f32>().expect("decimal fits an f32"))
+    } else {
+        text.parse::<f64>().expect("decimal fits an f64")
+    }
+}
+
+/// Hashes `len` bytes at `ptr` after folding in a previous 64-bit state.
+///
+/// Used by generated map indexes. A null pointer is never dereferenced when
+/// `len == 0`; the call allocates nothing on the heap.
+#[unsafe(no_mangle)]
+pub extern "C" fn fortis_hash(state: u64, ptr: *const u8, len: u64) -> u64 {
+    use std::hash::{DefaultHasher, Hasher};
+    let mut hasher = DefaultHasher::new();
+    hasher.write_u64(state);
+    if len > 0 && !ptr.is_null() {
+        let bytes = unsafe { std::slice::from_raw_parts(ptr, len as usize) };
+        hasher.write(bytes);
+    }
+    hasher.finish()
 }
 
 /// Writes a signed integer to stdout without a trailing newline.

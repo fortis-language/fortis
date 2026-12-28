@@ -406,7 +406,7 @@ impl<'a> Checker<'a> {
                 self.item_at(owner.behind(), at, e.span, true)
             }
             ExprKind::Within { at, list } => {
-                self.within(at, list, e.span)
+                self.within(at, list)
             }
             ExprKind::Empty => self.empty_literal(e.span, expected),
             ExprKind::Member {
@@ -445,31 +445,7 @@ impl<'a> Checker<'a> {
             ExprKind::Index { .. } | ExprKind::Arena(_) => {
                 ty.is_some()
             }
-            ExprKind::MethodCall { base, name, .. } => {
-                let key_fault = match self.typed.get(base.id) {
-                    Some(Ty::Map(key, _)) => {
-                        matches!(name.trim_end_matches('~'), "put" | "get")
-                            && decimal_comparison(
-                                key,
-                                self.types,
-                                self.payloads,
-                            )
-                    }
-                    _ => false,
-                };
-                ty.is_some() && key_fault
-            }
-            ExprKind::Within { list, .. } => self
-                .typed
-                .get(list.id)
-                .is_some_and(|t| match t {
-                    Ty::Map(key, _) => decimal_comparison(
-                        key,
-                        self.types,
-                        self.payloads,
-                    ),
-                    _ => false,
-                }),
+            ExprKind::MethodCall { .. } | ExprKind::Within { .. } => false,
             ExprKind::Match(m) => {
                 m.arms
                     .iter()
@@ -726,13 +702,8 @@ impl<'a> Checker<'a> {
     pub(crate) fn note_answer_sites(&mut self, e: &Expr) {
         if let ExprKind::Index { base, .. } = &e.kind {
             let owner = self.typed.get(base.id).map(behind_ref);
-            if let Some(Ty::Map(key, _)) = owner {
+            if let Some(Ty::Map(_, _)) = owner {
                 self.notes.sites.note(e.span, Reason::KeyNotFound);
-                if key_may_overflow(key, &self.types) {
-                    self.notes
-                        .sites
-                        .note(e.span, Reason::ArithmeticOverflow);
-                }
             }
             return;
         }
@@ -761,7 +732,9 @@ impl<'a> Checker<'a> {
             (Some(Ty::Arena), "alloc" | "alloc_zeroed") => SPEND,
             (Some(Ty::Arena), "copy_out")
             | (Some(Ty::Span(_) | Ty::MutSpan(_)), "get") => DEAD,
-            (Some(Ty::Map(_, _)), "get") => &[Reason::KeyNotFound],
+            (Some(Ty::Map(_, _)), "get" | "remove") => {
+                &[Reason::KeyNotFound]
+            }
             (Some(t), "neg") if t.is_number() => {
                 &[Reason::ArithmeticOverflow]
             }
@@ -1355,7 +1328,7 @@ impl<'a> Checker<'a> {
     ) {
         let may = |self_: &Self, e: &Expr| {
             self_.typed.get(e.id).is_some_and(|ty| {
-                key_may_overflow(ty, &self_.types)
+                decimal_comparison(ty, &self_.types, &self_.payloads)
             })
         };
         let said = vec![Part::Source(shown.file, shown.start, shown.end)];
@@ -2560,6 +2533,33 @@ impl<'a> Checker<'a> {
         self.loops -= 1;
     }
 
+    fn two_names_only_map(&mut self, span: Span, ty: &Ty) {
+        let (said, note) = if matches!(ty, Ty::MutRef(_)) {
+            (
+                format!(
+                    "two names need a read-only view, but this is `{}`",
+                    ty.name()
+                ),
+                "take a read-only view with `.ref()` and walk it: \
+                 `view as Ref<Map<K, V>> = m.ref(); \
+                 for key, value in view`",
+            )
+        } else {
+            (
+                format!(
+                    "two names are only for a map, but this is `{}`",
+                    ty.name()
+                ),
+                "a map is walked through a read-only reference: \
+                 `view as Ref<Map<K, V>> = m.ref(); \
+                 for key, value in view`",
+            )
+        };
+        self.sink.push(
+            Diagnostic::error(codes::E4021, said, span).with_note(note),
+        );
+    }
+
     /// Checks a `for` loop.
     ///
     /// The source must be a range, a list, or a reference to a list or map.
@@ -2572,24 +2572,45 @@ impl<'a> Checker<'a> {
                 Reason::CollectionModifiedDuringIteration,
             );
         }
-        let item = match source {
-            Some(Ty::Range(w)) => Some(Ty::Int(w)),
-            Some(Ty::List(t)) => Some(*t),
+        let pair = f.value.is_some();
+        let mut item = None;
+        let mut value = None;
+        match source {
+            Some(Ty::Range(w)) if !pair => item = Some(Ty::Int(w)),
+            Some(Ty::List(t)) if !pair => item = Some(*t),
             Some(source @ (Ty::Ref(_) | Ty::MutRef(_)))
-                if matches!(source.behind(), Ty::List(_)) =>
+                if !pair && matches!(source.behind(), Ty::List(_)) =>
             {
                 let Ty::List(t) = source.behind().clone() else {
                     unreachable!("checked just above")
                 };
-                Some(self.through(&source, *t))
+                item = Some(self.through(&source, *t));
             }
             Some(source @ (Ty::Ref(_) | Ty::MutRef(_)))
                 if matches!(source.behind(), Ty::Map(_, _)) =>
             {
-                let Ty::Map(key, _) = source.behind().clone() else {
+                let Ty::Map(key, val) = source.behind().clone() else {
                     unreachable!("checked just above")
                 };
-                Some(self.through(&Ty::Ref(key.clone()), *key))
+                if pair && matches!(source, Ty::MutRef(_)) {
+                    self.two_names_only_map(f.source.span, &source);
+                } else {
+                    item = Some(self.through(
+                        &Ty::Ref(key.clone()),
+                        *key,
+                    ));
+                    if pair {
+                        value = Some(self.through(
+                            &Ty::Ref(val.clone()),
+                            *val,
+                        ));
+                    }
+                }
+            }
+            Some(other)
+                if pair && !matches!(other, Ty::Map(_, _)) =>
+            {
+                self.two_names_only_map(f.source.span, &other);
             }
             Some(other) => {
                 let note = if matches!(other, Ty::Map(_, _)) {
@@ -2611,44 +2632,61 @@ impl<'a> Checker<'a> {
                     )
                     .with_note(note),
                 );
-                None
             }
-            None => None,
-        };
-        if self.lookup(&f.name).is_some() {
-            self.sink.push(
-                Diagnostic::error(
-                    codes::E3004,
-                    format!("name `{}` shadows an outer one", f.name),
-                    f.name_span,
-                )
-                .with_label("this name hides an outer one")
-                .with_note(
-                    "choose another name: a loop variable cannot use \
-                     `shadow`",
-                ),
-            );
+            None => {}
+        }
+        for (name, span) in std::iter::once((&f.name, f.name_span))
+            .chain(f.value.as_ref().map(|v| (&v.name, v.span)))
+            .filter(|(name, _)| **name != "_")
+        {
+            let duplicate = f.value.as_ref().is_some_and(|v| {
+                v.name != "_" && v.name == f.name && span == v.span
+            });
+            if duplicate || self.lookup(name).is_some() {
+                let (said, label, note) = if duplicate {
+                    (
+                        format!("name `{name}` is used twice in one loop"),
+                        "the second binder repeats the first",
+                        "choose another name",
+                    )
+                } else {
+                    (
+                        format!("name `{name}` shadows an outer one"),
+                        "this name hides an outer one",
+                        "choose another name: a loop variable cannot use \
+                         `shadow`",
+                    )
+                };
+                self.sink.push(
+                    Diagnostic::error(codes::E3004, said, span)
+                        .with_label(label)
+                        .with_note(note),
+                );
+            }
         }
         self.scopes.push(HashMap::new());
-        if let Some(ty) = item {
-            self.typed.insert(f.id, ty.clone());
-            self.scopes.last_mut().expect("scope exists").insert(
-                f.name.clone(),
-                Binding {
-                    ty,
-                    is_mut: false,
-                    kind: BindKind::LoopVar,
-                },
-            );
-        } else {
-            self.scopes.last_mut().expect("scope exists").insert(
-                f.name.clone(),
-                Binding {
-                    ty: Ty::Unit,
-                    is_mut: false,
-                    kind: BindKind::Refused,
-                },
-            );
+        let value_binding =
+            f.value.as_ref().map(|v| (&v.name, v.id, &value));
+        for (name, id, ty) in
+            std::iter::once((&f.name, f.id, &item)).chain(value_binding)
+        {
+            if name == "_" {
+                continue;
+            }
+            let (ty, kind) = match ty {
+                Some(ty) => {
+                    self.typed.insert(id, ty.clone());
+                    (ty.clone(), BindKind::LoopVar)
+                }
+                None => (Ty::Unit, BindKind::Refused),
+            };
+            self.scopes
+                .last_mut()
+                .expect("scope exists")
+                .insert(
+                    name.clone(),
+                    Binding { ty, is_mut: false, kind },
+                );
         }
         self.loops += 1;
         self.block(&f.body.statements);

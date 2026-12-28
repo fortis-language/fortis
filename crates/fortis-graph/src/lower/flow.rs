@@ -706,6 +706,7 @@ impl<'a> Lower<'a> {
             op: Op::Next {
                 source,
                 at: at_reg,
+                value: false,
             },
             span: elem_span,
         });

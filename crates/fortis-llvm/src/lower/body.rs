@@ -549,7 +549,7 @@ impl<'a> Body<'a, '_> {
                 let ty = plain(&self.raw(*base)?.0).clone();
                 Some(self.item_place(&ty, from, *at, None)?.1)
             }
-            Op::Next { source, at } => {
+            Op::Next { source, at, value } => {
                 let ty = plain(&self.raw(*source)?.0).clone();
                 if !matches!(ty, Ty::List(_) | Ty::Map(..)) {
                     return Ok(None);
@@ -559,7 +559,10 @@ impl<'a> Body<'a, '_> {
                 let i = self.index(*at)?;
                 let (_, items) = super::glue::header(&mut self.f, &head);
                 let stride = self.cx.item_stride(&ty)?;
-                let at = super::glue::item(&mut self.f, &items, &i, stride);
+                let mut at = super::glue::item(&mut self.f, &items, &i, stride);
+                if *value && let Ty::Map(key, _) = &ty {
+                    at = self.f.at(&at, u64::from(self.cx.types.size(key)?));
+                }
                 Some(Place { at, root: from.root.behind() })
             }
             Op::Inside(base) => {

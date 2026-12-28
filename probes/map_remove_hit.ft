@@ -1,0 +1,11 @@
+//@ expect: run-pass
+//@ stdout: contains "1 1 2"
+main() {
+    m as mut Map<string, int> = Map();
+    m.put("a", 1);
+    m.put("b", 2);
+    got as ~int = m.remove("a");
+    left as int = m.len();
+    other as int = m["b"];
+    print("{got.or(0)} {left} {other}");
+}

@@ -196,7 +196,7 @@ impl<'a> Vm<'a> {
         for r in args {
             vals.push(frame.get_reg(*r));
         }
-        if callee == "Map" {
+        if callee == "Map" || callee == "Map::with_seed" {
             return Ok(Value::Map(Rc::new(RefCell::new(Vec::new())), None));
         }
         if callee == "print" {
@@ -437,7 +437,7 @@ impl<'a> Vm<'a> {
                 };
                 Ok(Value::Bool(more))
             }
-            Op::Next { source, at } => {
+            Op::Next { source, at, value } => {
                 let raw_src = frame.get_reg(*source);
                 let pos = behind_with_cells(&frame.get_reg(*at), Some(&self.cells))?;
                 let Value::Int(i, _) = pos else {
@@ -465,7 +465,11 @@ impl<'a> Vm<'a> {
                         let taken = pairs.borrow();
                         let idx = slot_of(i, taken.len())
                             .ok_or(Fault::IndexOutOfBounds)?;
-                        Ok(taken[idx].0.clone())
+                        Ok(if *value {
+                            taken[idx].1.clone()
+                        } else {
+                            taken[idx].0.clone()
+                        })
                     }
                     Value::Str(text) => {
                         let c = text.chars().nth(i as usize)
@@ -948,6 +952,28 @@ impl<'a> Vm<'a> {
                         taken.push((key, val));
                         Ok(absent(Reason::KeyNotFound))
                     }
+                };
+            }
+            "take~" => {
+                let Value::Map(pairs, types) = &owner else {
+                    unreachable!("take~ on map");
+                };
+                let key = behind_with_cells(&vals[0], Some(&self.cells))?;
+                let key = match types {
+                    Some((k, _)) => retag_spelling(key, k, self.program),
+                    None => key,
+                };
+                let mut taken = pairs.borrow_mut();
+                return match pair_index(&taken, &key)? {
+                    Some(i) => {
+                        let (_, value) = taken.remove(i);
+                        Ok(Value::Opt(Opt::Some(Box::new(value))))
+                    }
+                    None => Ok(absent_at_sites(
+                        Reason::KeyNotFound,
+                        span,
+                        &self.checked.sites,
+                    )),
                 };
             }
             "back~" => {

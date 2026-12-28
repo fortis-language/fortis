@@ -1,5 +1,5 @@
-native: 510
-programs: 510
+native: 526
+programs: 526
 faults: 48
 trapped: 48
 examples/aliases.ft
@@ -423,6 +423,11 @@ probes/control_flow_short_circuit_when_needed.ft
 probes/errors/06_or_default.ft
 probes/explicit_cost_concept/09_effect_io_allows_print.ft
 probes/explicit_cost_concept/11_arena_returns_tail_value.ft
+probes/for_pair.ft
+probes/for_pair_owned.ft
+probes/for_pair_wildcard.ft
+probes/for_wildcard_nested.ft
+probes/int_to_float_exact.ft
 probes/leetcode/0001_two_sum.ft
 probes/leetcode/0002_add_two_numbers.ft
 probes/leetcode/0003_longest_substring.ft
@@ -461,6 +466,17 @@ probes/leetcode/1143_longest_common_subsequence.ft
 probes/lexis_contextual_words.ft
 probes/lexis_delimiters.ft
 probes/main.ft
+probes/map_decimal_key_no_overflow.ft
+probes/map_index_growth.ft
+probes/map_remove_atomic.ft
+probes/map_remove_hit.ft
+probes/map_remove_miss.ft
+probes/map_remove_optional_value.ft
+probes/map_remove_order.ft
+probes/map_remove_owned.ft
+probes/map_remove_reinsert.ft
+probes/map_remove_twice.ft
+probes/map_with_seed.ft
 probes/numeric_methods/01_clamp/main.ft
 probes/numeric_methods/02_is_zero/main.ft
 probes/numeric_methods/03_floor/main.ft

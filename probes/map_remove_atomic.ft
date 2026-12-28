@@ -1,0 +1,31 @@
+//@ expect: run-pass
+//@ stdout: contains "failed missing 2 one two"
+//@ stdout: contains "committed one 1 - two"
+cell Shelf {
+    items as mut Map<string, string> = Map();
+    fill() mut {
+        state.items.put("a", "one");
+        state.items.put("b", "two");
+    }
+    atomic take_and_fail(k as string, keep as bool) as ~string mut {
+        gone as ~string = state.items.remove(k);
+        return gone.when { |_v| keep };
+    }
+    summary() as string {
+        view as Ref<Map<string, string>> = state.items.ref();
+        a as string = view.get("a").then { |s| s.copy() }.or("-");
+        b as string = view.get("b").then { |s| s.copy() }.or("-");
+        n as int = state.items.len();
+        return "{n} {a} {b}";
+    }
+}
+main() {
+    shelf as Cell<Shelf> = create Shelf();
+    shelf.post().fill();
+    failed as ~string = shelf.ask().take_and_fail("a", false);
+    stopped as string = failed.or("missing");
+    print("failed {stopped} {shelf.ask().summary()}");
+    committed as ~string = shelf.ask().take_and_fail("a", true);
+    kept as string = committed.or("missing");
+    print("committed {kept} {shelf.ask().summary()}");
+}

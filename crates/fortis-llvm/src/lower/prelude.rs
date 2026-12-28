@@ -38,7 +38,9 @@ fn declaration(name: &str) -> String {
     match name {
         "@memcmp" => "declare i32 @memcmp(ptr, ptr, i64)".into(),
         "@llvm.sqrt.f64" => "declare double @llvm.sqrt.f64(double)".into(),
+        "@llvm.ctlz.i128" => "declare i128 @llvm.ctlz.i128(i128, i1)".into(),
         "@llvm.memcpy.p0.p0.i64" => format!("declare void {name}(ptr, ptr, i64, i1 immarg)"),
+        "@llvm.memmove.p0.p0.i64" => format!("declare void {name}(ptr, ptr, i64, i1 immarg)"),
         "@llvm.memset.p0.i64" => format!("declare void {name}(ptr, i8, i64, i1 immarg)"),
         _ if name.contains("with.overflow") => format!("declare {{ {int}, i1 }} {name}({int}, {int})"),
         _ => format!("declare {int} {name}({int})"),
@@ -609,6 +611,58 @@ define internal { i128, i128 } @ft.sdivrem(i128 %a, i128 %b) {
   ret { i128, i128 } %out
 }
 
+define internal double @ft.wide_f64(i128 %v) {
+entry:
+  %neg = icmp slt i128 %v, 0
+  %minus = sub i128 0, %v
+  %m = select i1 %neg, i128 %minus, i128 %v
+  %lz = call i128 @llvm.ctlz.i128(i128 %m, i1 false)
+  %small = icmp uge i128 %lz, 64
+  %raw = sub i128 64, %lz
+  %k = select i1 %small, i128 0, i128 %raw
+  %shifted = lshr i128 %m, %k
+  %top = trunc i128 %shifted to i64
+  %back = shl i128 %shifted, %k
+  %lost = icmp ne i128 %back, %m
+  %sticky = zext i1 %lost to i64
+  %odd = or i64 %top, %sticky
+  %mag = uitofp i64 %odd to double
+  %exp = add i128 %k, 1023
+  %exp64 = trunc i128 %exp to i64
+  %bits = shl i64 %exp64, 52
+  %scale = bitcast i64 %bits to double
+  %scaled = fmul double %mag, %scale
+  %out = fneg double %scaled
+  %r = select i1 %neg, double %out, double %scaled
+  ret double %r
+}
+
+define internal float @ft.wide_f32(i128 %v) {
+entry:
+  %neg = icmp slt i128 %v, 0
+  %minus = sub i128 0, %v
+  %m = select i1 %neg, i128 %minus, i128 %v
+  %lz = call i128 @llvm.ctlz.i128(i128 %m, i1 false)
+  %small = icmp uge i128 %lz, 64
+  %raw = sub i128 64, %lz
+  %k = select i1 %small, i128 0, i128 %raw
+  %shifted = lshr i128 %m, %k
+  %top = trunc i128 %shifted to i64
+  %back = shl i128 %shifted, %k
+  %lost = icmp ne i128 %back, %m
+  %sticky = zext i1 %lost to i64
+  %odd = or i64 %top, %sticky
+  %mag = uitofp i64 %odd to float
+  %exp = add i128 %k, 127
+  %exp32 = trunc i128 %exp to i32
+  %bits = shl i32 %exp32, 23
+  %scale = bitcast i32 %bits to float
+  %scaled = fmul float %mag, %scale
+  %out = fneg float %scaled
+  %r = select i1 %neg, float %out, float %scaled
+  ret float %r
+}
+
 define internal i128 @ft.float_units(double %v) {
   %bits = bitcast double %v to i64
   %neg = icmp slt i64 %bits, 0
@@ -699,6 +753,57 @@ define internal { i32, i1 } @ft.dec_cmp(ptr %a, ptr %b) {
   %r0 = insertvalue { i32, i1 } poison, i32 %sign, 0
   %r1 = insertvalue { i32, i1 } %r0, i1 %bad, 1
   ret { i32, i1 } %r1
+}
+
+define internal void @ft.dec_canon(ptr %out, ptr %d) {
+entry:
+  %u0 = load i128, ptr %d, align 1
+  %sp = getelementptr i8, ptr %d, i64 16
+  %s8 = load i8, ptr %sp, align 1
+  %s0 = zext i8 %s8 to i64
+  %neg = icmp slt i128 %u0, 0
+  %minus = sub i128 0, %u0
+  %u1 = select i1 %neg, i128 %minus, i128 %u0
+  br label %loop
+loop:
+  %s = phi i64 [ %s0, %entry ], [ %snext, %step ]
+  %u = phi i128 [ %u1, %entry ], [ %q, %step ]
+  %more = icmp ugt i64 %s, 0
+  br i1 %more, label %ask, label %done
+ask:
+  %pair = call { i128, i128 } @ft.udivrem(i128 %u, i128 10)
+  %q = extractvalue { i128, i128 } %pair, 0
+  %r = extractvalue { i128, i128 } %pair, 1
+  %zero = icmp eq i128 %r, 0
+  br i1 %zero, label %step, label %done
+step:
+  %snext = sub i64 %s, 1
+  br label %loop
+done:
+  %signed = sub i128 0, %u
+  %units = select i1 %neg, i128 %signed, i128 %u
+  store i128 %units, ptr %out, align 1
+  %op = getelementptr i8, ptr %out, i64 16
+  store i64 %s, ptr %op, align 1
+  ret void
+}
+
+define internal i1 @ft.dec_key_eq(ptr %a, ptr %b) {
+entry:
+  %ta = alloca [24 x i8], align 16
+  %tb = alloca [24 x i8], align 16
+  call void @ft.dec_canon(ptr %ta, ptr %a)
+  call void @ft.dec_canon(ptr %tb, ptr %b)
+  %ua = load i128, ptr %ta, align 1
+  %ub = load i128, ptr %tb, align 1
+  %sa = getelementptr i8, ptr %ta, i64 16
+  %sb = getelementptr i8, ptr %tb, i64 16
+  %xa = load i64, ptr %sa, align 1
+  %xb = load i64, ptr %sb, align 1
+  %eu = icmp eq i128 %ua, %ub
+  %es = icmp eq i64 %xa, %xb
+  %same = and i1 %eu, %es
+  ret i1 %same
 }
 
 define internal i1 @ft.dec_add(ptr %out, ptr %a, ptr %b) {
@@ -817,6 +922,335 @@ go:
   ret i1 false
 fail:
   ret i1 true
+}
+
+define internal ptr @ft.map_new(i64 %seed) {
+entry:
+  %head = call ptr @fortis_alloc(i64 48)
+  store i64 0, ptr %head, align 8
+  %cap = getelementptr i8, ptr %head, i64 8
+  store i64 0, ptr %cap, align 8
+  %items = call ptr @fortis_alloc(i64 0)
+  %ip = getelementptr i8, ptr %head, i64 16
+  store ptr %items, ptr %ip, align 8
+  %sp = getelementptr i8, ptr %head, i64 24
+  store ptr null, ptr %sp, align 8
+  %mp = getelementptr i8, ptr %head, i64 32
+  store i64 0, ptr %mp, align 8
+  %sd = getelementptr i8, ptr %head, i64 40
+  store i64 %seed, ptr %sd, align 8
+  ret ptr %head
+}
+
+define internal ptr @ft.map_copy_head(ptr %old, i64 %count, i64 %stride) {
+entry:
+  %isempty = icmp eq i64 %count, 0
+  br i1 %isempty, label %capzero, label %capstart
+capstart:
+  %p = phi i64 [ 4, %entry ], [ %pnext, %caploop ]
+  %enough = icmp uge i64 %p, %count
+  br i1 %enough, label %capdone, label %caploop
+caploop:
+  %pnext = shl i64 %p, 1
+  br label %capstart
+capzero:
+  br label %capdone
+capdone:
+  %capv = phi i64 [ 0, %capzero ], [ %p, %capstart ]
+  %head = call ptr @fortis_alloc(i64 48)
+  store i64 %count, ptr %head, align 8
+  %cap = getelementptr i8, ptr %head, i64 8
+  store i64 %capv, ptr %cap, align 8
+  %bytes = mul i64 %capv, %stride
+  %items = call ptr @fortis_alloc(i64 %bytes)
+  %ip = getelementptr i8, ptr %head, i64 16
+  store ptr %items, ptr %ip, align 8
+  %oldsp = getelementptr i8, ptr %old, i64 24
+  %slots = load ptr, ptr %oldsp, align 8
+  %none = icmp eq ptr %slots, null
+  br i1 %none, label %empty, label %copy
+empty:
+  %newsp0 = getelementptr i8, ptr %head, i64 24
+  store ptr null, ptr %newsp0, align 8
+  %newmp0 = getelementptr i8, ptr %head, i64 32
+  store i64 0, ptr %newmp0, align 8
+  br label %seed
+copy:
+  %oldmp = getelementptr i8, ptr %old, i64 32
+  %mask = load i64, ptr %oldmp, align 8
+  %countslots = add i64 %mask, 1
+  %slotbytes = mul i64 %countslots, 8
+  %newslots = call ptr @fortis_alloc(i64 %slotbytes)
+  call void @llvm.memcpy.p0.p0.i64(ptr %newslots, ptr %slots, i64 %slotbytes, i1 false)
+  %newsp = getelementptr i8, ptr %head, i64 24
+  store ptr %newslots, ptr %newsp, align 8
+  %newmp = getelementptr i8, ptr %head, i64 32
+  store i64 %mask, ptr %newmp, align 8
+  br label %seed
+seed:
+  %oldsd = getelementptr i8, ptr %old, i64 40
+  %seedval = load i64, ptr %oldsd, align 8
+  %newsd = getelementptr i8, ptr %head, i64 40
+  store i64 %seedval, ptr %newsd, align 8
+  ret ptr %head
+}
+
+define internal i64 @ft.map_find(ptr %head, ptr %key, i64 %stride, ptr %hashfn, ptr %eqfn) {
+entry:
+  %sp = getelementptr i8, ptr %head, i64 24
+  %slots = load ptr, ptr %sp, align 8
+  %items0 = getelementptr i8, ptr %head, i64 16
+  %items = load ptr, ptr %items0, align 8
+  %sdp = getelementptr i8, ptr %head, i64 40
+  %seed = load i64, ptr %sdp, align 8
+  %hash64 = call i64 %hashfn(ptr %key, i64 %seed)
+  %hash32 = lshr i64 %hash64, 32
+  %mp = getelementptr i8, ptr %head, i64 32
+  %mask = load i64, ptr %mp, align 8
+  %idx0 = and i64 %hash32, %mask
+  br label %probe
+probe:
+  %idx = phi i64 [ %idx0, %entry ], [ %masked, %probecont ]
+  %slotoff = mul i64 %idx, 8
+  %slotp = getelementptr i8, ptr %slots, i64 %slotoff
+  %slot = load i64, ptr %slotp, align 8
+  %empty = icmp eq i64 %slot, 0
+  br i1 %empty, label %notfound, label %occupied
+occupied:
+  %sh = lshr i64 %slot, 32
+  %hmatch = icmp eq i64 %sh, %hash32
+  br i1 %hmatch, label %check, label %probecont
+check:
+  %posplus = and i64 %slot, 4294967295
+  %pos = sub i64 %posplus, 1
+  %off = mul i64 %pos, %stride
+  %keyptr = getelementptr i8, ptr %items, i64 %off
+  %same = call i1 %eqfn(ptr %keyptr, ptr %key)
+  br i1 %same, label %foundpos, label %probecont
+foundpos:
+  ret i64 %pos
+probecont:
+  %probeinc = add i64 %idx, 1
+  %masked = and i64 %probeinc, %mask
+  br label %probe
+notfound:
+  ret i64 -1
+}
+
+; Inserts a slot `(hash32 << 32) | (pos + 1)` at its home bucket, probing
+; linearly until an empty slot appears. The low 32 bits hold the pair position
+; plus one, so 0 is the empty-slot sentinel; a map holds at most
+; 2^32 - 1 = 0xFFFF_FFFF pairs. map_insert computes `%len` (the new pair
+; count, equal to `pos + 1`) and places it in the low 32 bits when adding a
+; pair. In `grow:` it guards `%len > 0xFFFF_FFFF` and forces the allocation
+; request to -1 (`u64::MAX`), so `fortis_alloc` reports I1003 out of memory
+; instead of wrapping the 32-bit position field; the compare and select stay
+; only on the cold grow path.
+define internal void @ft.map_place(ptr %slots, i64 %mask, i64 %slot) {
+entry:
+  %h = lshr i64 %slot, 32
+  %idx0 = and i64 %h, %mask
+  br label %probe
+probe:
+  %idx = phi i64 [ %idx0, %entry ], [ %next, %probecont ]
+  %off = mul i64 %idx, 8
+  %p = getelementptr i8, ptr %slots, i64 %off
+  %held = load i64, ptr %p, align 8
+  %occupied = icmp ne i64 %held, 0
+  br i1 %occupied, label %probecont, label %place
+place:
+  store i64 %slot, ptr %p, align 8
+  ret void
+probecont:
+  %inc = add i64 %idx, 1
+  %next = and i64 %inc, %mask
+  br label %probe
+}
+
+define internal void @ft.map_insert(ptr %head, i64 %stride, ptr %hashfn) {
+entry:
+  %sp = getelementptr i8, ptr %head, i64 24
+  %slots = load ptr, ptr %sp, align 8
+  %len = load i64, ptr %head, align 8
+  %sdp = getelementptr i8, ptr %head, i64 40
+  %seed = load i64, ptr %sdp, align 8
+  %items0 = getelementptr i8, ptr %head, i64 16
+  %items = load ptr, ptr %items0, align 8
+  %pos = sub i64 %len, 1
+  %newoff = mul i64 %pos, %stride
+  %newentry = getelementptr i8, ptr %items, i64 %newoff
+  %noslots = icmp eq ptr %slots, null
+  br i1 %noslots, label %maybe_build, label %have_slots
+maybe_build:
+  %few = icmp ule i64 %len, 16
+  br i1 %few, label %done, label %build
+build:
+  ; gated by len > 16, so the items capacity is at least 32
+  %capp = getelementptr i8, ptr %head, i64 8
+  %cap = load i64, ptr %capp, align 8
+  %sc = shl i64 %cap, 1
+  %nbytes = mul i64 %sc, 8
+  %newslots = call ptr @fortis_alloc(i64 %nbytes)
+  call void @llvm.memset.p0.i64(ptr %newslots, i8 0, i64 %nbytes, i1 false)
+  %newmask = sub i64 %sc, 1
+  br label %buildloop
+buildloop:
+  %bi = phi i64 [ 0, %build ], [ %bnext, %buildstep ]
+  %bmore = icmp ult i64 %bi, %len
+  br i1 %bmore, label %buildbody, label %builddone
+buildbody:
+  %boff = mul i64 %bi, %stride
+  %bentry = getelementptr i8, ptr %items, i64 %boff
+  %bh = call i64 %hashfn(ptr %bentry, i64 %seed)
+  %bh32 = lshr i64 %bh, 32
+  %bhsh = shl i64 %bh32, 32
+  %bip1 = add i64 %bi, 1
+  %bslot = or i64 %bhsh, %bip1
+  call void @ft.map_place(ptr %newslots, i64 %newmask, i64 %bslot)
+  br label %buildstep
+buildstep:
+  %bnext = add i64 %bi, 1
+  br label %buildloop
+builddone:
+  store ptr %newslots, ptr %sp, align 8
+  %bmp = getelementptr i8, ptr %head, i64 32
+  store i64 %newmask, ptr %bmp, align 8
+  br label %done
+have_slots:
+  %hash = call i64 %hashfn(ptr %newentry, i64 %seed)
+  %hash32 = lshr i64 %hash, 32
+  %mp = getelementptr i8, ptr %head, i64 32
+  %mask = load i64, ptr %mp, align 8
+  %scount = add i64 %mask, 1
+  %twolen = shl i64 %len, 1
+  %full = icmp uge i64 %twolen, %scount
+  br i1 %full, label %grow, label %putnew
+grow:
+  %newcount = shl i64 %scount, 1
+  %gbytes = mul i64 %newcount, 8
+  %toomany = icmp ugt i64 %len, 4294967295
+  %gwant = select i1 %toomany, i64 -1, i64 %gbytes
+  %gs = call ptr @fortis_alloc(i64 %gwant)
+  call void @llvm.memset.p0.i64(ptr %gs, i8 0, i64 %gbytes, i1 false)
+  %gm = sub i64 %newcount, 1
+  br label %gloop
+gloop:
+  %gi = phi i64 [ 0, %grow ], [ %gnext, %gstep ]
+  %gmore = icmp ult i64 %gi, %scount
+  br i1 %gmore, label %gbody, label %gdone
+gbody:
+  %goff = mul i64 %gi, 8
+  %gsp = getelementptr i8, ptr %slots, i64 %goff
+  %gslot = load i64, ptr %gsp, align 8
+  %gempty = icmp eq i64 %gslot, 0
+  br i1 %gempty, label %gstep, label %gmove
+gmove:
+  call void @ft.map_place(ptr %gs, i64 %gm, i64 %gslot)
+  br label %gstep
+gstep:
+  %gnext = add i64 %gi, 1
+  br label %gloop
+gdone:
+  call void @fortis_free(ptr %slots)
+  store ptr %gs, ptr %sp, align 8
+  store i64 %gm, ptr %mp, align 8
+  br label %putnew
+putnew:
+  %uslots = phi ptr [ %slots, %have_slots ], [ %gs, %gdone ]
+  %umask = phi i64 [ %mask, %have_slots ], [ %gm, %gdone ]
+  %uhsh = shl i64 %hash32, 32
+  %uslot = or i64 %uhsh, %len
+  call void @ft.map_place(ptr %uslots, i64 %umask, i64 %uslot)
+  br label %done
+done:
+  ret void
+}
+
+define internal void @ft.map_remove(ptr %head, i64 %pos) {
+entry:
+  %sp = getelementptr i8, ptr %head, i64 24
+  %slots = load ptr, ptr %sp, align 8
+  %none = icmp eq ptr %slots, null
+  br i1 %none, label %done, label %scan
+scan:
+  %mp = getelementptr i8, ptr %head, i64 32
+  %mask = load i64, ptr %mp, align 8
+  %scount = add i64 %mask, 1
+  %want = add i64 %pos, 1
+  br label %sloop
+sloop:
+  %si = phi i64 [ 0, %scan ], [ %snext, %sstep ]
+  %smore = icmp ult i64 %si, %scount
+  br i1 %smore, label %sbody, label %done
+sbody:
+  %soff = mul i64 %si, 8
+  %ssp = getelementptr i8, ptr %slots, i64 %soff
+  %slot = load i64, ptr %ssp, align 8
+  %low = and i64 %slot, 4294967295
+  %hit = icmp eq i64 %low, %want
+  br i1 %hit, label %bsstart, label %sstep
+sstep:
+  %snext = add i64 %si, 1
+  br label %sloop
+bsstart:
+  %jstart0 = add i64 %si, 1
+  %jstart = and i64 %jstart0, %mask
+  br label %bsloop
+bsloop:
+  %hole = phi i64 [ %si, %bsstart ], [ %hole2, %bsnext ]
+  %j = phi i64 [ %jstart, %bsstart ], [ %jnextm, %bsnext ]
+  %joff = mul i64 %j, 8
+  %jsp = getelementptr i8, ptr %slots, i64 %joff
+  %jslot = load i64, ptr %jsp, align 8
+  %jempty = icmp eq i64 %jslot, 0
+  br i1 %jempty, label %bsdone, label %bscheck
+bscheck:
+  %jh32 = lshr i64 %jslot, 32
+  %jhome = and i64 %jh32, %mask
+  %dj = sub i64 %j, %jhome
+  %djw = and i64 %dj, %mask
+  %dh = sub i64 %hole, %jhome
+  %dhw = and i64 %dh, %mask
+  %moveit = icmp uge i64 %djw, %dhw
+  br i1 %moveit, label %move, label %bsnext
+move:
+  %hoff = mul i64 %hole, 8
+  %hsp = getelementptr i8, ptr %slots, i64 %hoff
+  store i64 %jslot, ptr %hsp, align 8
+  br label %bsnext
+bsnext:
+  %hole2 = phi i64 [ %j, %move ], [ %hole, %bscheck ]
+  %jnext = add i64 %j, 1
+  %jnextm = and i64 %jnext, %mask
+  br label %bsloop
+bsdone:
+  %finaloff = mul i64 %hole, 8
+  %finalp = getelementptr i8, ptr %slots, i64 %finaloff
+  store i64 0, ptr %finalp, align 8
+  br label %sfloop
+sfloop:
+  %fi = phi i64 [ 0, %bsdone ], [ %fnext, %fstep ]
+  %fmore = icmp ult i64 %fi, %scount
+  br i1 %fmore, label %fbody, label %done
+fbody:
+  %foff = mul i64 %fi, 8
+  %fsp = getelementptr i8, ptr %slots, i64 %foff
+  %fslot = load i64, ptr %fsp, align 8
+  %fempty = icmp eq i64 %fslot, 0
+  br i1 %fempty, label %fstep, label %fdec
+fdec:
+  %flow = and i64 %fslot, 4294967295
+  %greater = icmp ugt i64 %flow, %want
+  br i1 %greater, label %fsub, label %fstep
+fsub:
+  %fnew = sub i64 %fslot, 1
+  store i64 %fnew, ptr %fsp, align 8
+  br label %fstep
+fstep:
+  %fnext = add i64 %fi, 1
+  br label %sfloop
+done:
+  ret void
 }
 
 define internal ptr @ft.list_new(i64 %n, i64 %size) {

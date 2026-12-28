@@ -197,14 +197,14 @@ pub(super) fn spend_expr(e: &Expr, ctx: &Cost, out: &mut Vec<Spend>) {
             }
         }
         ExprKind::Call { callee, args, .. } => {
-            if callee == "Map"
+            if callee == "Map" || callee == "Map::with_seed"
                 || ctx.shared(&ctx.ty(e))
                     && ctx.types.contains_key(callee.as_str())
             {
                 ctx.add(
                     e,
                     alloc,
-                    if callee == "Map" { "map" } else { "reference" },
+                    if callee.starts_with("Map") { "map" } else { "reference" },
                     ctx.ty(e),
                     None,
                     out,
