@@ -1,0 +1,14 @@
+//@ expect: check-fail
+//@ stderr: contains "error[E5023]"
+//@ stderr: contains "a rollback does not leave the function"
+f(n as int) as ~int {
+    ~{
+        if n > 0 {
+            return n;
+        }
+    }
+    return 0;
+}
+
+main() {
+}

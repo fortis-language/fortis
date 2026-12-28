@@ -37,6 +37,7 @@ pub(crate) fn is_builtin_type(name: &str) -> bool {
             name,
             "List"
                 | "Map"
+                | "TreeMap"
                 | "Outcome"
                 | "Cell"
                 | "Addr"

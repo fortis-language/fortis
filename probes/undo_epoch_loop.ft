@@ -1,0 +1,29 @@
+//@ expect: run-pass
+//@ stdout: contains "before=2"
+//@ stdout: contains "-1 final=0"
+step() as ~int {
+    x as int = 1;
+    return x.div(0);
+}
+
+fill(xs as MutRef<List<int>>, n as int) as ~int {
+    i as mut int = 0;
+    while i < n {
+        xs.push~(i);
+        i = i + 1;
+    }
+    ~{
+        print("before={xs.len()}");
+    }
+    for k in 0..n {
+        xs.push~(k + 10);
+    }
+    step().or_return();
+    return 0;
+}
+
+main() {
+    xs as mut List<int> = [];
+    v as MutRef<List<int>> = xs.mut_ref();
+    print("{fill(v, 2).or(-1)} final={xs.len()}");
+}

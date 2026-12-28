@@ -24,6 +24,11 @@ declare void @fortis_write_err(ptr)
 declare i64 @fortis_cell_open(ptr)
 declare ptr @fortis_cell_get(i64)
 declare ptr @fortis_cell_close(i64)
+declare i64 @fortis_tree_find(ptr, ptr, i64, ptr)
+declare ptr @fortis_tree_at(ptr, i64, i64)
+declare ptr @fortis_tree_insert(ptr, i64, i64)
+declare void @fortis_tree_remove(ptr, i64, i64)
+declare void @fortis_tree_free(ptr)
 declare void @fortis_finish()
 
 @fortis_depth = internal global i32 0, align 4";
@@ -32,8 +37,9 @@ pub fn declare(writer: &mut LlvmWriter) {
     writer.line(format_args!("{DECLARATIONS}\n"));
 }
 
-pub(crate) fn entry(writer: &mut LlvmWriter) {
+pub(crate) fn entry(writer: &mut LlvmWriter, dbg: (u32, u32)) {
+    let (scope, location) = dbg;
     writer.line(format_args!(
-        "define i32 @main() {{\nentry:\n  store i32 1, ptr @fortis_depth, align 4\n  call void @fortis_main()\n  call void @fortis_finish()\n  ret i32 0\n}}"
+        "define i32 @main() !dbg !{scope} {{\nentry:\n  store i32 1, ptr @fortis_depth, align 4\n  call void @fortis_main(), !dbg !{location}\n  call void @fortis_finish()\n  ret i32 0\n}}"
     ));
 }

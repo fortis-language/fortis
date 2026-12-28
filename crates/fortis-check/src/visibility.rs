@@ -460,7 +460,7 @@ impl Visibility<'_> {
                             Step::Index(_) => {
                                 cur = match cur {
                                     Some(Ty::List(t)) => Some(*t),
-                                    Some(Ty::Map(_, v)) => Some(*v),
+                                    Some(Ty::Map(_, v, _)) => Some(*v),
                                     _ => None,
                                 };
                             }

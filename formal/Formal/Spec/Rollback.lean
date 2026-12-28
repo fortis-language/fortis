@@ -16,8 +16,11 @@ reverse arming order as the reversible inverses. `scope body aborted` models
 a nested call body: a fresh empty frame, rolled back when `aborted = true`
 and dropped (committed) when `aborted = false`.
 
-The compiler records one `Cut(savedLen)` per list per frame; recording one
-`popList id` per `push~` is the unoptimized per-push inverse log.
+The compiler records one `Cut(savedLen)` per list per epoch (the stretch
+between neighbouring `~{ ... }` blocks); recording one `popList id` per
+`push~` is the unoptimized per-push inverse log. Epochs roll back in strict
+LIFO order, so each `~{ ... }` observes the store restored to the boundary
+before the epoch that follows it.
 
 Self-contained: no Lean imports; total, pure, constructive definitions.
 -/
@@ -159,5 +162,34 @@ frame's undo log head-first on exit; `aborted = false` (commit) drops the
 frame and keeps the mutations. -/
 def runRollback (s : Store) (body : List RbOp) (aborted : Bool) : Store :=
   (execOps s [] [RbOp.scope body aborted]).1
+
+/-! ## Epoch model for `~{ ... }` blocks -/
+
+/-- A frame split into epochs at each `~{ ... }` block. A handler sits
+between every two adjacent epochs and runs only on abort, after the later
+epochs have been restored. -/
+abbrev Epochs := List (List RbOp)
+
+/-- State after each epoch in source order (the snapshots at epoch
+boundaries, starting from `s`). -/
+def epochStates (s : Store) : Epochs → List Store
+  | [] => [s]
+  | e :: rest =>
+      let (s1, _) := execLocal s e
+      s :: epochStates s1 rest
+
+/-- Aborts a frame split into epochs: epochs are restored in reverse order
+(strict LIFO), and each handler observes the boundary store between its
+neighbouring epochs. Returns the restored store and the observed stores in
+execution order. -/
+def rollbackEpochs (s : Store) : Epochs → Store × List Store
+  | [] => (s, [])
+  | e :: rest =>
+      let (s1, frame) := execLocal s e
+      match rest with
+      | [] => (applyUndoLog s1 frame, [])
+      | _ :: _ =>
+          let (sBack, seen) := rollbackEpochs s1 rest
+          (applyUndoLog sBack frame, seen ++ [sBack])
 
 end Formal.Rollback

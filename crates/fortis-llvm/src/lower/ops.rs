@@ -164,9 +164,9 @@ impl<'a> Body<'a, '_> {
         let owner = plain(&self.raw(*base)?.0).clone();
         let part = match (self.op_of(dest), &owner) {
             (Some(Op::Inside(_)), Ty::Optional(inner)) => (**inner).clone(),
-            (Some(Op::Next { value: false, .. }), Ty::Map(key, _))
+            (Some(Op::Next { value: false, .. }), Ty::Map(key, _, _))
             | (Some(Op::Next { .. }), Ty::List(key)) => (**key).clone(),
-            (Some(Op::Next { value: true, .. }), Ty::Map(_, value)) => (**value).clone(),
+            (Some(Op::Next { value: true, .. }), Ty::Map(_, value, _)) => (**value).clone(),
             (Some(Op::Field { name, .. }), _) => {
                 let mut ty = owner;
                 while let Ty::Ptr(inner) | Ty::MutPtr(inner) = ty {
@@ -236,6 +236,11 @@ impl<'a> Body<'a, '_> {
             "Map" => {
                 let ty = want.map(plain).ok_or_else(|| Error::new("a map without a type"))?.clone();
                 let head = self.f.call(LlvmTy::Ptr, "@ft.map_new", &[i64v(0)]);
+                return Ok((ty, Val::One(head)));
+            }
+            "TreeMap" => {
+                let ty = want.map(plain).ok_or_else(|| Error::new("a tree map without a type"))?.clone();
+                let head = self.f.call(LlvmTy::Ptr, "@ft.tree_new", &[]);
                 return Ok((ty, Val::One(head)));
             }
             "Map::with_seed" => {
@@ -442,6 +447,7 @@ impl<'a> Body<'a, '_> {
             _ => self.scalar(message, &Ty::Str)?,
         };
         let site = self.cx.site(span, Reason::ExpectationFailed)?;
+        let dbg = self.cx.dbg_location(span, &self.name);
         let bad = self.f.not(present);
         self.f.when(&bad, |f| {
             let raw = f.call(LlvmTy::Ptr, "@ft.raw", std::slice::from_ref(&said));
@@ -450,7 +456,7 @@ impl<'a> Body<'a, '_> {
             let bytes = f.cast(Cast::Ptrtoint, &bytes, I64);
             let cause = f.load(I64, cause);
             let table = Value::new(LlvmTy::Ptr, "@fortis_site_table");
-            f.call(LlvmTy::Void, "@fortis_trap_because", &[Value::int(32, site), table, bytes, len, cause]);
+            f.call_at(LlvmTy::Void, "@fortis_trap_because", &[Value::int(32, site), table, bytes, len, cause], dbg);
         });
         Ok(())
     }

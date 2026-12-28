@@ -1963,7 +1963,7 @@ fn the_build_command_writes_a_program_that_runs_alone() {
     let told = String::from_utf8(built.stdout).unwrap();
     assert!(told.starts_with("written "), "{told}");
     assert!(told.trim_end().ends_with("main.exe"), "{told}");
-    assert_eq!(listed(&case), ["main.exe", "main.ft", "main.o"]);
+    assert_eq!(listed(&case), ["main.exe", "main.ft", "main.o", "main.pdb"]);
     let mine = fs::read_to_string(case.0.join("main.o")).unwrap();
     assert_eq!(mine, "мой");
     let ran = Command::new(case.0.join("main.exe"))

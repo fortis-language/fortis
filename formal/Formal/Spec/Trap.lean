@@ -65,23 +65,58 @@ def Reason.channel (r : Reason) : Channel := r.entry.2.2
 def Reason.fromCode (code : Nat) : Option Reason :=
   Reason.all.find? (fun r => r.code == code)
 
+/-- Sentinel site index meaning "no place": `2^24 - 1 = 0xFFFFFF`. -/
+def unplaced : Nat := 2^24 - 1
+
+/-- Maximum number of sites in one program (`2^24 - 1`). -/
+def maxSites : Nat := 2^24 - 1
+
+/-- Bit shift of the reason code in a packed cause. -/
+def codeShift : Nat := 48
+
+/-- Bit shift of the origin site in a packed cause. -/
+def siteShift : Nat := 24
+
+/-- Mask of each 24-bit cause field. -/
+def fieldMask : Nat := 2^24 - 1
+
 structure Cause where
   code : Nat
   received : Nat
   site : Nat
   deriving DecidableEq, Repr, BEq, Inhabited
 
--- The Rust caller supplies a u32 site. The model stores that value directly.
+/-- Creates a cause at `site`; the site field is 24 bits wide. -/
 def Cause.new (r : Reason) (site : Nat) : Option Cause :=
-  if r.channel.isCause then some ⟨r.code, 0, site⟩ else none
+  if r.channel.isCause then some ⟨r.code, 0, site % 2^24⟩ else none
 
 def Cause.received? (c : Cause) : Option Nat :=
   match c.received with
   | 0 => none
   | n + 1 => some n
 
+/-- Records the first received site; a site at or beyond `2^24 - 1`
+(including the sentinel) cannot be stored. -/
 def Cause.receivedAt (c : Cause) (site : Nat) : Cause :=
-  if c.received != 0 || site >= 65535 then c else { c with received := site + 1 }
+  if c.received != 0 || site >= 2^24 - 1 then c else { c with received := site + 1 }
+
+/-- Packs the fields into the 8-byte cause layout: `code` in bits 48–63,
+`site` in bits 24–47, and `received` in bits 0–23. -/
+def Cause.pack (c : Cause) : Nat :=
+  2^24 * (c.code * 2^24 + c.site % 2^24) + c.received % 2^24
+
+/-- Unpacks a cause from the 8-byte layout. -/
+def Cause.unpack (bits : Nat) : Cause :=
+  let upper := bits / 2^24
+  { code := upper / 2^24,
+    received := bits % 2^24,
+    site := upper % 2^24 }
+
+/-- A boxed `~T` stores its cause as `(cause << 1) | 1`. -/
+def Cause.tag (c : Cause) : Nat := Cause.pack c * 2 + 1
+
+/-- The runtime reads a tagged cause with a logical right shift by 1. -/
+def Cause.untag (bits : Nat) : Cause := Cause.unpack (bits / 2)
 
 def Cause.reason (c : Cause) : Option Reason := Reason.fromCode c.code
 

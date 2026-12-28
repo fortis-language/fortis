@@ -62,6 +62,22 @@ impl IntWidth {
     }
 }
 
+/// Storage and ordering of a map.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum MapKind {
+    Hash,
+    Tree,
+}
+
+impl MapKind {
+    pub fn name(self) -> &'static str {
+        match self {
+            MapKind::Hash => "Map",
+            MapKind::Tree => "TreeMap",
+        }
+    }
+}
+
 /// Value type.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Ty {
@@ -94,7 +110,7 @@ pub enum Ty {
     /// generic definition.
     Var(String),
     /// Map type; both key and value types are part of the type.
-    Map(Box<Ty>, Box<Ty>),
+    Map(Box<Ty>, Box<Ty>, MapKind),
     /// Capacity in bytes; a distinct type so byte counts cannot be confused with arbitrary integers.
     Resource,
     /// Opaque arena handle; cannot be constructed directly, escaped, or accessed via fields.
@@ -371,8 +387,8 @@ impl Ty {
             Ty::MutRef(t) => Ty::MutRef(Box::new(t.machine())),
             Ty::Ptr(t) => Ty::Ptr(Box::new(t.machine())),
             Ty::MutPtr(t) => Ty::MutPtr(Box::new(t.machine())),
-            Ty::Map(k, v) => {
-                Ty::Map(Box::new(k.machine()), Box::new(v.machine()))
+            Ty::Map(k, v, kind) => {
+                Ty::Map(Box::new(k.machine()), Box::new(v.machine()), *kind)
             }
             Ty::Data(name, args) => Ty::Data(
                 name.clone(),
@@ -394,7 +410,7 @@ impl Ty {
             | Ty::MutRef(t)
             | Ty::Ptr(t)
             | Ty::MutPtr(t) => t.mentions_var(name),
-            Ty::Map(k, v) => k.mentions_var(name) || v.mentions_var(name),
+            Ty::Map(k, v, _) => k.mentions_var(name) || v.mentions_var(name),
             Ty::Data(_, args) => {
                 args.iter().any(|a| a.mentions_var(name))
             }
@@ -421,8 +437,8 @@ impl Ty {
             Ty::MutRef(t) => Ty::MutRef(Box::new(t.erased_effects())),
             Ty::Ptr(t) => Ty::Ptr(Box::new(t.erased_effects())),
             Ty::MutPtr(t) => Ty::MutPtr(Box::new(t.erased_effects())),
-            Ty::Map(k, v) => {
-                Ty::Map(Box::new(k.erased_effects()), Box::new(v.erased_effects()))
+            Ty::Map(k, v, kind) => {
+                Ty::Map(Box::new(k.erased_effects()), Box::new(v.erased_effects()), *kind)
             }
             Ty::Data(name, args) => {
                 Ty::Data(name.clone(), args.iter().map(Ty::erased_effects).collect())
@@ -469,8 +485,8 @@ impl Ty {
             Ty::MutRef(t) => format!("MutRef<{}>", t.name()),
             Ty::Ptr(t) => format!("*{}", t.name()),
             Ty::MutPtr(t) => format!("*mut {}", t.name()),
-            Ty::Map(k, v) => {
-                format!("Map<{}, {}>", k.name(), v.name())
+            Ty::Map(k, v, kind) => {
+                format!("{}<{}, {}>", kind.name(), k.name(), v.name())
             }
             Ty::Fn(signature) => signature.name(),
             Ty::Unit => "unit".to_string(),
@@ -494,8 +510,8 @@ impl Ty {
             Ty::MutRef(t) => format!("MutRef<{}>", t.key()),
             Ty::Ptr(t) => format!("*({})", t.key()),
             Ty::MutPtr(t) => format!("*mut ({})", t.key()),
-            Ty::Map(k, v) => {
-                format!("Map<{}, {}>", k.key(), v.key())
+            Ty::Map(k, v, kind) => {
+                format!("{}<{}, {}>", kind.name(), k.key(), v.key())
             }
             Ty::Fn(signature) => signature.key(),
             other => other.name(),
@@ -570,9 +586,10 @@ pub fn substituted_with_effects(
         Ty::MutPtr(t) => Ty::MutPtr(Box::new(substituted_with_effects(
             t, bound, effects,
         ))),
-        Ty::Map(k, v) => Ty::Map(
+        Ty::Map(k, v, kind) => Ty::Map(
             Box::new(substituted_with_effects(k, bound, effects)),
             Box::new(substituted_with_effects(v, bound, effects)),
+            *kind,
         ),
         Ty::Data(name, args) => Ty::Data(
             name.clone(),

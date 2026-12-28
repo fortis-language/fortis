@@ -1,0 +1,12 @@
+//@ expect: check-fail
+//@ stderr: contains "E5025"
+fill(m as MutRef<TreeMap<int, int>>, n as int) as ~int {
+    i as mut int = 0;
+    while i < n {
+        m.put~(i, i);
+        i = i + 1;
+    }
+    empty as List<int> = [];
+    return empty.first();
+}
+main() { }

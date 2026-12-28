@@ -17503,6 +17503,58 @@ ok
 byte: 0 7 0 0
 сообщения:
 выход: 0
+=== check probes/atomic_snapshot_alloc_fail.ft
+вывод:
+сообщения:
+error[E6002]: contract `no_alloc`: body allocates memory
+ --> probes/atomic_snapshot_alloc_fail.ft:7:12
+  |
+7 |     atomic try_set() as ~int mut (no_alloc) {
+  |            ^^^^^^^
+  |
+  = note: here the body has effect `alloc`
+  = note: for more information, try `fortis --explain E6002`
+error: could not compile `probes/atomic_snapshot_alloc_fail.ft` due to 1 previous error
+выход: 1
+=== run probes/atomic_snapshot_alloc_fail.ft
+вывод:
+сообщения:
+error[E6002]: contract `no_alloc`: body allocates memory
+ --> probes/atomic_snapshot_alloc_fail.ft:7:12
+  |
+7 |     atomic try_set() as ~int mut (no_alloc) {
+  |            ^^^^^^^
+  |
+  = note: here the body has effect `alloc`
+  = note: for more information, try `fortis --explain E6002`
+error: could not compile `probes/atomic_snapshot_alloc_fail.ft` due to 1 previous error
+выход: 1
+=== check probes/atomic_snapshot_no_alloc_ok.ft
+вывод:
+ok
+сообщения:
+warning[W1003]: type `C` is never used
+ --> probes/atomic_snapshot_no_alloc_ok.ft:3:6
+  |
+3 | cell C {
+  |      ^
+  |
+  = note: it is named nowhere outside its own declaration
+warning: `probes/atomic_snapshot_no_alloc_ok.ft` compiled with 1 warning
+выход: 0
+=== run probes/atomic_snapshot_no_alloc_ok.ft
+вывод:
+ok
+сообщения:
+warning[W1003]: type `C` is never used
+ --> probes/atomic_snapshot_no_alloc_ok.ft:3:6
+  |
+3 | cell C {
+  |      ^
+  |
+  = note: it is named nowhere outside its own declaration
+warning: `probes/atomic_snapshot_no_alloc_ok.ft` compiled with 1 warning
+выход: 0
 === check probes/control_flow_eq_chain.ft
 вывод:
 сообщения:
@@ -18600,6 +18652,16 @@ ok
 1 7
 100 -1
 100 10
+сообщения:
+выход: 0
+=== check probes/map_put_undo_nested.ft
+вывод:
+ok
+сообщения:
+выход: 0
+=== run probes/map_put_undo_nested.ft
+вывод:
+Map { 9 = 9 } -1
 сообщения:
 выход: 0
 === check probes/map_remove_after_put_undo_fail.ft
@@ -20028,6 +20090,903 @@ ok
 продуктовый код
 сообщения:
 выход: 0
+=== check probes/treemap_atomic.ft
+вывод:
+ok
+сообщения:
+выход: 0
+=== run probes/treemap_atomic.ft
+вывод:
+failed 2 one two
+committed one 1 - two
+сообщения:
+выход: 0
+=== check probes/treemap_basic.ft
+вывод:
+ok
+сообщения:
+warning[W1004]: `e` is declared `mut` but never written
+  --> probes/treemap_basic.ft:24:5
+   |
+24 |     e as mut TreeMap<string, int> = TreeMap::<string, int>();
+   |     ^
+   |
+   = help: remove `mut`
+warning: `probes/treemap_basic.ft` compiled with 1 warning
+выход: 0
+=== run probes/treemap_basic.ft
+вывод:
+empty TreeMap {}
+len 3 empty false
+TreeMap { 1 = 10, 2 = 20, 3 = 30 }
+within true
+get 25 index 25
+removed 25 len 2 get -1
+explicit len 0 empty true
+сообщения:
+warning[W1004]: `e` is declared `mut` but never written
+  --> probes/treemap_basic.ft:24:5
+   |
+24 |     e as mut TreeMap<string, int> = TreeMap::<string, int>();
+   |     ^
+   |
+   = help: remove `mut`
+warning: `probes/treemap_basic.ft` compiled with 1 warning
+выход: 0
+=== check probes/treemap_decimal_extreme.ft
+вывод:
+ok
+сообщения:
+выход: 0
+=== run probes/treemap_decimal_extreme.ft
+вывод:
+len 5
+-170141183460469231731687303715884105728.00 = 2
+0.0000000000000000000000000001 = 3
+1.00 = 6
+1234567890.1234567890123456789012345678 = 4
+170141183460469231731687303715884105727.00 = 1
+сообщения:
+выход: 0
+=== check probes/treemap_discard_absence_fail.ft
+вывод:
+сообщения:
+error[E7010]: the absence is thrown away
+ --> probes/treemap_discard_absence_fail.ft:6:5
+  |
+6 |     m.remove(1);
+  |     ^^^^^^^^^^^ this value is never used
+  |
+  = help: store the result, handle the absence, or end it on purpose: `expression~;`
+  = note: its type is `~i64`: the value or the reason why there is none is lost
+  = note: for more information, try `fortis --explain E7010`
+error: could not compile `probes/treemap_discard_absence_fail.ft` due to 1 previous error
+выход: 1
+=== run probes/treemap_discard_absence_fail.ft
+вывод:
+сообщения:
+error[E7010]: the absence is thrown away
+ --> probes/treemap_discard_absence_fail.ft:6:5
+  |
+6 |     m.remove(1);
+  |     ^^^^^^^^^^^ this value is never used
+  |
+  = help: store the result, handle the absence, or end it on purpose: `expression~;`
+  = note: its type is `~i64`: the value or the reason why there is none is lost
+  = note: for more information, try `fortis --explain E7010`
+error: could not compile `probes/treemap_discard_absence_fail.ft` due to 1 previous error
+выход: 1
+=== check probes/treemap_eq_copy.ft
+вывод:
+ok
+сообщения:
+выход: 0
+=== run probes/treemap_eq_copy.ft
+вывод:
+equal true unequal false
+copied true
+independent true orig 20
+copy 99
+after remove false 2 10
+сообщения:
+выход: 0
+=== check probes/treemap_first_fail.ft
+вывод:
+сообщения:
+error[E4012]: TreeMap has no method `first`
+ --> probes/treemap_first_fail.ft:5:19
+  |
+5 |     v as ~int = m.first();
+  |                   ^^^^^
+  |
+  = note: there are: len, is_empty, put, get, remove, copy
+  = note: for more information, try `fortis --explain E4012`
+error: could not compile `probes/treemap_first_fail.ft` due to 1 previous error
+выход: 1
+=== run probes/treemap_first_fail.ft
+вывод:
+сообщения:
+error[E4012]: TreeMap has no method `first`
+ --> probes/treemap_first_fail.ft:5:19
+  |
+5 |     v as ~int = m.first();
+  |                   ^^^^^
+  |
+  = note: there are: len, is_empty, put, get, remove, copy
+  = note: for more information, try `fortis --explain E4012`
+error: could not compile `probes/treemap_first_fail.ft` due to 1 previous error
+выход: 1
+=== check probes/treemap_for_pair.ft
+вывод:
+ok
+сообщения:
+выход: 0
+=== run probes/treemap_for_pair.ft
+вывод:
+1
+2
+3
+1=10
+2=20
+3=30
+mut 1
+mut 2
+mut 3
+сообщения:
+выход: 0
+=== check probes/treemap_key_addr_fail.ft
+вывод:
+сообщения:
+error[E4005]: `Addr<C>` cannot be a map key
+ --> probes/treemap_key_addr_fail.ft:5:10
+  |
+5 |     m as TreeMap<Addr<C>, int> = TreeMap();
+  |          ^^^^^^^^^^^^^^^^^^^^^
+  |
+  = note: a `TreeMap` key is ordered; allowed: integers and decimals, strings, chars
+  = note: for more information, try `fortis --explain E4005`
+error: could not compile `probes/treemap_key_addr_fail.ft` due to 1 previous error
+выход: 1
+=== run probes/treemap_key_addr_fail.ft
+вывод:
+сообщения:
+error[E4005]: `Addr<C>` cannot be a map key
+ --> probes/treemap_key_addr_fail.ft:5:10
+  |
+5 |     m as TreeMap<Addr<C>, int> = TreeMap();
+  |          ^^^^^^^^^^^^^^^^^^^^^
+  |
+  = note: a `TreeMap` key is ordered; allowed: integers and decimals, strings, chars
+  = note: for more information, try `fortis --explain E4005`
+error: could not compile `probes/treemap_key_addr_fail.ft` due to 1 previous error
+выход: 1
+=== check probes/treemap_key_bool_fail.ft
+вывод:
+сообщения:
+error[E4005]: `bool` cannot be a map key
+ --> probes/treemap_key_bool_fail.ft:4:10
+  |
+4 |     m as TreeMap<bool, int> = TreeMap();
+  |          ^^^^^^^^^^^^^^^^^^
+  |
+  = note: a `TreeMap` key is ordered; allowed: integers and decimals, strings, chars
+  = note: for more information, try `fortis --explain E4005`
+error: could not compile `probes/treemap_key_bool_fail.ft` due to 1 previous error
+выход: 1
+=== run probes/treemap_key_bool_fail.ft
+вывод:
+сообщения:
+error[E4005]: `bool` cannot be a map key
+ --> probes/treemap_key_bool_fail.ft:4:10
+  |
+4 |     m as TreeMap<bool, int> = TreeMap();
+  |          ^^^^^^^^^^^^^^^^^^
+  |
+  = note: a `TreeMap` key is ordered; allowed: integers and decimals, strings, chars
+  = note: for more information, try `fortis --explain E4005`
+error: could not compile `probes/treemap_key_bool_fail.ft` due to 1 previous error
+выход: 1
+=== check probes/treemap_key_entity_fail.ft
+вывод:
+сообщения:
+error[E4005]: `En` cannot be a map key
+ --> probes/treemap_key_entity_fail.ft:5:10
+  |
+5 |     m as TreeMap<En, int> = TreeMap();
+  |          ^^^^^^^^^^^^^^^^
+  |
+  = note: a `TreeMap` key is ordered; allowed: integers and decimals, strings, chars
+  = note: for more information, try `fortis --explain E4005`
+error: could not compile `probes/treemap_key_entity_fail.ft` due to 1 previous error
+выход: 1
+=== run probes/treemap_key_entity_fail.ft
+вывод:
+сообщения:
+error[E4005]: `En` cannot be a map key
+ --> probes/treemap_key_entity_fail.ft:5:10
+  |
+5 |     m as TreeMap<En, int> = TreeMap();
+  |          ^^^^^^^^^^^^^^^^
+  |
+  = note: a `TreeMap` key is ordered; allowed: integers and decimals, strings, chars
+  = note: for more information, try `fortis --explain E4005`
+error: could not compile `probes/treemap_key_entity_fail.ft` due to 1 previous error
+выход: 1
+=== check probes/treemap_key_enum_fail.ft
+вывод:
+сообщения:
+error[E4005]: `E` cannot be a map key
+ --> probes/treemap_key_enum_fail.ft:5:10
+  |
+5 |     m as TreeMap<E, int> = TreeMap();
+  |          ^^^^^^^^^^^^^^^
+  |
+  = note: a `TreeMap` key is ordered; allowed: integers and decimals, strings, chars
+  = note: for more information, try `fortis --explain E4005`
+error: could not compile `probes/treemap_key_enum_fail.ft` due to 1 previous error
+выход: 1
+=== run probes/treemap_key_enum_fail.ft
+вывод:
+сообщения:
+error[E4005]: `E` cannot be a map key
+ --> probes/treemap_key_enum_fail.ft:5:10
+  |
+5 |     m as TreeMap<E, int> = TreeMap();
+  |          ^^^^^^^^^^^^^^^
+  |
+  = note: a `TreeMap` key is ordered; allowed: integers and decimals, strings, chars
+  = note: for more information, try `fortis --explain E4005`
+error: could not compile `probes/treemap_key_enum_fail.ft` due to 1 previous error
+выход: 1
+=== check probes/treemap_key_float_fail.ft
+вывод:
+сообщения:
+error[E4005]: `f64` cannot be a map key
+ --> probes/treemap_key_float_fail.ft:4:10
+  |
+4 |     m as TreeMap<float, int> = TreeMap();
+  |          ^^^^^^^^^^^^^^^^^^^
+  |
+  = note: a `TreeMap` key is ordered; allowed: integers and decimals, strings, chars
+  = note: for more information, try `fortis --explain E4005`
+error: could not compile `probes/treemap_key_float_fail.ft` due to 1 previous error
+выход: 1
+=== run probes/treemap_key_float_fail.ft
+вывод:
+сообщения:
+error[E4005]: `f64` cannot be a map key
+ --> probes/treemap_key_float_fail.ft:4:10
+  |
+4 |     m as TreeMap<float, int> = TreeMap();
+  |          ^^^^^^^^^^^^^^^^^^^
+  |
+  = note: a `TreeMap` key is ordered; allowed: integers and decimals, strings, chars
+  = note: for more information, try `fortis --explain E4005`
+error: could not compile `probes/treemap_key_float_fail.ft` due to 1 previous error
+выход: 1
+=== check probes/treemap_key_list_fail.ft
+вывод:
+сообщения:
+error[E4005]: `List<i64>` cannot be a map key
+ --> probes/treemap_key_list_fail.ft:4:10
+  |
+4 |     m as TreeMap<List<int>, int> = TreeMap();
+  |          ^^^^^^^^^^^^^^^^^^^^^^^
+  |
+  = note: a `TreeMap` key is ordered; allowed: integers and decimals, strings, chars
+  = note: for more information, try `fortis --explain E4005`
+error: could not compile `probes/treemap_key_list_fail.ft` due to 1 previous error
+выход: 1
+=== run probes/treemap_key_list_fail.ft
+вывод:
+сообщения:
+error[E4005]: `List<i64>` cannot be a map key
+ --> probes/treemap_key_list_fail.ft:4:10
+  |
+4 |     m as TreeMap<List<int>, int> = TreeMap();
+  |          ^^^^^^^^^^^^^^^^^^^^^^^
+  |
+  = note: a `TreeMap` key is ordered; allowed: integers and decimals, strings, chars
+  = note: for more information, try `fortis --explain E4005`
+error: could not compile `probes/treemap_key_list_fail.ft` due to 1 previous error
+выход: 1
+=== check probes/treemap_key_map_fail.ft
+вывод:
+сообщения:
+error[E4005]: `Map<i64, i64>` cannot be a map key
+ --> probes/treemap_key_map_fail.ft:4:10
+  |
+4 |     m as TreeMap<Map<int, int>, int> = TreeMap();
+  |          ^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  |
+  = note: a `TreeMap` key is ordered; allowed: integers and decimals, strings, chars
+  = note: for more information, try `fortis --explain E4005`
+error: could not compile `probes/treemap_key_map_fail.ft` due to 1 previous error
+выход: 1
+=== run probes/treemap_key_map_fail.ft
+вывод:
+сообщения:
+error[E4005]: `Map<i64, i64>` cannot be a map key
+ --> probes/treemap_key_map_fail.ft:4:10
+  |
+4 |     m as TreeMap<Map<int, int>, int> = TreeMap();
+  |          ^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  |
+  = note: a `TreeMap` key is ordered; allowed: integers and decimals, strings, chars
+  = note: for more information, try `fortis --explain E4005`
+error: could not compile `probes/treemap_key_map_fail.ft` due to 1 previous error
+выход: 1
+=== check probes/treemap_key_map_treemap_fail.ft
+вывод:
+сообщения:
+error[E4005]: `TreeMap<i64, i64>` cannot be a map key
+ --> probes/treemap_key_map_treemap_fail.ft:4:10
+  |
+4 |     m as Map<TreeMap<int, int>, int> = Map();
+  |          ^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  |
+  = note: a key is found by equality, and it must be exact; allowed: integers and decimals, strings, chars, `bool`, and lists, maps, `struct` and `entity` of them
+  = note: for more information, try `fortis --explain E4005`
+error: could not compile `probes/treemap_key_map_treemap_fail.ft` due to 1 previous error
+выход: 1
+=== run probes/treemap_key_map_treemap_fail.ft
+вывод:
+сообщения:
+error[E4005]: `TreeMap<i64, i64>` cannot be a map key
+ --> probes/treemap_key_map_treemap_fail.ft:4:10
+  |
+4 |     m as Map<TreeMap<int, int>, int> = Map();
+  |          ^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  |
+  = note: a key is found by equality, and it must be exact; allowed: integers and decimals, strings, chars, `bool`, and lists, maps, `struct` and `entity` of them
+  = note: for more information, try `fortis --explain E4005`
+error: could not compile `probes/treemap_key_map_treemap_fail.ft` due to 1 previous error
+выход: 1
+=== check probes/treemap_key_optional_fail.ft
+вывод:
+сообщения:
+error[E4005]: `~i64` cannot be a map key
+ --> probes/treemap_key_optional_fail.ft:4:10
+  |
+4 |     m as TreeMap<~int, int> = TreeMap();
+  |          ^^^^^^^^^^^^^^^^^^
+  |
+  = note: a `TreeMap` key is ordered; allowed: integers and decimals, strings, chars
+  = note: for more information, try `fortis --explain E4005`
+error: could not compile `probes/treemap_key_optional_fail.ft` due to 1 previous error
+выход: 1
+=== run probes/treemap_key_optional_fail.ft
+вывод:
+сообщения:
+error[E4005]: `~i64` cannot be a map key
+ --> probes/treemap_key_optional_fail.ft:4:10
+  |
+4 |     m as TreeMap<~int, int> = TreeMap();
+  |          ^^^^^^^^^^^^^^^^^^
+  |
+  = note: a `TreeMap` key is ordered; allowed: integers and decimals, strings, chars
+  = note: for more information, try `fortis --explain E4005`
+error: could not compile `probes/treemap_key_optional_fail.ft` due to 1 previous error
+выход: 1
+=== check probes/treemap_key_param_fail.ft
+вывод:
+сообщения:
+error[E4005]: `T` cannot be a map key
+ --> probes/treemap_key_param_fail.ft:4:10
+  |
+4 |     m as TreeMap<T, int> = TreeMap();
+  |          ^^^^^^^^^^^^^^^
+  |
+  = note: a `TreeMap` key is ordered; allowed: integers and decimals, strings, chars
+  = note: for more information, try `fortis --explain E4005`
+error: could not compile `probes/treemap_key_param_fail.ft` due to 1 previous error
+выход: 1
+=== run probes/treemap_key_param_fail.ft
+вывод:
+сообщения:
+error[E4005]: `T` cannot be a map key
+ --> probes/treemap_key_param_fail.ft:4:10
+  |
+4 |     m as TreeMap<T, int> = TreeMap();
+  |          ^^^^^^^^^^^^^^^
+  |
+  = note: a `TreeMap` key is ordered; allowed: integers and decimals, strings, chars
+  = note: for more information, try `fortis --explain E4005`
+error: could not compile `probes/treemap_key_param_fail.ft` due to 1 previous error
+выход: 1
+=== check probes/treemap_key_struct_fail.ft
+вывод:
+сообщения:
+error[E4005]: `S` cannot be a map key
+ --> probes/treemap_key_struct_fail.ft:5:10
+  |
+5 |     m as TreeMap<S, int> = TreeMap();
+  |          ^^^^^^^^^^^^^^^
+  |
+  = note: a `TreeMap` key is ordered; allowed: integers and decimals, strings, chars
+  = note: for more information, try `fortis --explain E4005`
+error: could not compile `probes/treemap_key_struct_fail.ft` due to 1 previous error
+выход: 1
+=== run probes/treemap_key_struct_fail.ft
+вывод:
+сообщения:
+error[E4005]: `S` cannot be a map key
+ --> probes/treemap_key_struct_fail.ft:5:10
+  |
+5 |     m as TreeMap<S, int> = TreeMap();
+  |          ^^^^^^^^^^^^^^^
+  |
+  = note: a `TreeMap` key is ordered; allowed: integers and decimals, strings, chars
+  = note: for more information, try `fortis --explain E4005`
+error: could not compile `probes/treemap_key_struct_fail.ft` due to 1 previous error
+выход: 1
+=== check probes/treemap_key_treemap_fail.ft
+вывод:
+сообщения:
+error[E4005]: `TreeMap<i64, i64>` cannot be a map key
+ --> probes/treemap_key_treemap_fail.ft:4:10
+  |
+4 |     m as TreeMap<TreeMap<int, int>, int> = TreeMap();
+  |          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  |
+  = note: a `TreeMap` key is ordered; allowed: integers and decimals, strings, chars
+  = note: for more information, try `fortis --explain E4005`
+error: could not compile `probes/treemap_key_treemap_fail.ft` due to 1 previous error
+выход: 1
+=== run probes/treemap_key_treemap_fail.ft
+вывод:
+сообщения:
+error[E4005]: `TreeMap<i64, i64>` cannot be a map key
+ --> probes/treemap_key_treemap_fail.ft:4:10
+  |
+4 |     m as TreeMap<TreeMap<int, int>, int> = TreeMap();
+  |          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  |
+  = note: a `TreeMap` key is ordered; allowed: integers and decimals, strings, chars
+  = note: for more information, try `fortis --explain E4005`
+error: could not compile `probes/treemap_key_treemap_fail.ft` due to 1 previous error
+выход: 1
+=== check probes/treemap_keys_fail.ft
+вывод:
+сообщения:
+error[E4012]: TreeMap has no method `keys`
+ --> probes/treemap_keys_fail.ft:5:24
+  |
+5 |     k as List<int> = m.keys();
+  |                        ^^^^
+  |
+  = note: there are: len, is_empty, put, get, remove, copy
+  = note: for more information, try `fortis --explain E4012`
+error: could not compile `probes/treemap_keys_fail.ft` due to 1 previous error
+выход: 1
+=== run probes/treemap_keys_fail.ft
+вывод:
+сообщения:
+error[E4012]: TreeMap has no method `keys`
+ --> probes/treemap_keys_fail.ft:5:24
+  |
+5 |     k as List<int> = m.keys();
+  |                        ^^^^
+  |
+  = note: there are: len, is_empty, put, get, remove, copy
+  = note: for more information, try `fortis --explain E4012`
+error: could not compile `probes/treemap_keys_fail.ft` due to 1 previous error
+выход: 1
+=== check probes/treemap_last_fail.ft
+вывод:
+сообщения:
+error[E4012]: TreeMap has no method `last`
+ --> probes/treemap_last_fail.ft:5:19
+  |
+5 |     v as ~int = m.last();
+  |                   ^^^^
+  |
+  = note: there are: len, is_empty, put, get, remove, copy
+  = note: for more information, try `fortis --explain E4012`
+error: could not compile `probes/treemap_last_fail.ft` due to 1 previous error
+выход: 1
+=== run probes/treemap_last_fail.ft
+вывод:
+сообщения:
+error[E4012]: TreeMap has no method `last`
+ --> probes/treemap_last_fail.ft:5:19
+  |
+5 |     v as ~int = m.last();
+  |                   ^^^^
+  |
+  = note: there are: len, is_empty, put, get, remove, copy
+  = note: for more information, try `fortis --explain E4012`
+error: could not compile `probes/treemap_last_fail.ft` due to 1 previous error
+выход: 1
+=== check probes/treemap_name_builtin_fail.ft
+вывод:
+сообщения:
+error[E3006]: `TreeMap` is a built-in type
+ --> probes/treemap_name_builtin_fail.ft:3:8
+  |
+3 | struct TreeMap { x as int; }
+  |        ^^^^^^^ this name is reserved
+  |
+  = note: choose another name
+  = note: for more information, try `fortis --explain E3006`
+error: could not compile `probes/treemap_name_builtin_fail.ft` due to 1 previous error
+выход: 1
+=== run probes/treemap_name_builtin_fail.ft
+вывод:
+сообщения:
+error[E3006]: `TreeMap` is a built-in type
+ --> probes/treemap_name_builtin_fail.ft:3:8
+  |
+3 | struct TreeMap { x as int; }
+  |        ^^^^^^^ this name is reserved
+  |
+  = note: choose another name
+  = note: for more information, try `fortis --explain E3006`
+error: could not compile `probes/treemap_name_builtin_fail.ft` due to 1 previous error
+выход: 1
+=== check probes/treemap_no_alloc_remove.ft
+вывод:
+ok
+сообщения:
+выход: 0
+=== run probes/treemap_no_alloc_remove.ft
+вывод:
+20 2
+сообщения:
+выход: 0
+=== check probes/treemap_order_char.ft
+вывод:
+ok
+сообщения:
+выход: 0
+=== run probes/treemap_order_char.ft
+вывод:
+0
+a
+b
+я
+ё
+сообщения:
+выход: 0
+=== check probes/treemap_order_decimal.ft
+вывод:
+ok
+сообщения:
+выход: 0
+=== run probes/treemap_order_decimal.ft
+вывод:
+-3.50 -35
+0.10 1
+1.00 11
+2.50 26
+len 4
+сообщения:
+выход: 0
+=== check probes/treemap_order_i128.ft
+вывод:
+ok
+сообщения:
+выход: 0
+=== run probes/treemap_order_i128.ft
+вывод:
+-170141183460469231731687303715884105728
+-1
+0
+170141183460469231731687303715884105727
+сообщения:
+выход: 0
+=== check probes/treemap_order_int.ft
+вывод:
+ok
+сообщения:
+выход: 0
+=== run probes/treemap_order_int.ft
+вывод:
+-10
+-5
+0
+1
+3
+-10:-100
+-5:-50
+0:0
+1:10
+3:30
+remove first -100 4
+сообщения:
+выход: 0
+=== check probes/treemap_order_string.ft
+вывод:
+ok
+сообщения:
+выход: 0
+=== run probes/treemap_order_string.ft
+вывод:
+a
+ab
+b
+а
+б
+я
+сообщения:
+выход: 0
+=== check probes/treemap_order_u64.ft
+вывод:
+ok
+сообщения:
+выход: 0
+=== run probes/treemap_order_u64.ft
+вывод:
+1
+9223372036854775808
+18446744073709551615
+сообщения:
+выход: 0
+=== check probes/treemap_owned_values.ft
+вывод:
+ok
+сообщения:
+выход: 0
+=== run probes/treemap_owned_values.ft
+вывод:
+TreeMap { 1 = "a", 2 = "b" }
+List 2
+Nested TreeMap { 1 = TreeMap { 1 = 10 } }
+seq 2
+cell 1
+addr 2
+removed a
+сообщения:
+выход: 0
+=== check probes/treemap_put_undo_insert.ft
+вывод:
+ok
+сообщения:
+выход: 0
+=== run probes/treemap_put_undo_insert.ft
+вывод:
+TreeMap { 1 = 10 } 1 -1
+сообщения:
+выход: 0
+=== check probes/treemap_put_undo_many.ft
+вывод:
+ok
+сообщения:
+выход: 0
+=== run probes/treemap_put_undo_many.ft
+вывод:
+TreeMap { 1 = 10, 2 = 20 } 2 -1
+сообщения:
+выход: 0
+=== check probes/treemap_put_undo_nested.ft
+вывод:
+ok
+сообщения:
+выход: 0
+=== run probes/treemap_put_undo_nested.ft
+вывод:
+TreeMap { 9 = 9 } -1
+сообщения:
+выход: 0
+=== check probes/treemap_put_undo_replace.ft
+вывод:
+ok
+сообщения:
+выход: 0
+=== run probes/treemap_put_undo_replace.ft
+вывод:
+TreeMap { 1 = 10, 2 = 20 } 2 -1
+сообщения:
+выход: 0
+=== check probes/treemap_remove.ft
+вывод:
+ok
+сообщения:
+выход: 0
+=== run probes/treemap_remove.ft
+вывод:
+30 4 20
+20 4 20
+10 -1 2 50
+3 70
+сообщения:
+выход: 0
+=== check probes/treemap_remove_undo_fail.ft
+вывод:
+сообщения:
+error[E5027]: `remove~` is not a change the compiler can undo
+ --> probes/treemap_remove_undo_fail.ft:6:21
+  |
+6 |     got as ~int = m.remove~(1);
+  |                     ^^^^^^^
+  |
+  = note: the compiler undoes `push~` on a list and `put~` on a map
+  = note: for more information, try `fortis --explain E5027`
+error: could not compile `probes/treemap_remove_undo_fail.ft` due to 1 previous error
+выход: 1
+=== run probes/treemap_remove_undo_fail.ft
+вывод:
+сообщения:
+error[E5027]: `remove~` is not a change the compiler can undo
+ --> probes/treemap_remove_undo_fail.ft:6:21
+  |
+6 |     got as ~int = m.remove~(1);
+  |                     ^^^^^^^
+  |
+  = note: the compiler undoes `push~` on a list and `put~` on a map
+  = note: for more information, try `fortis --explain E5027`
+error: could not compile `probes/treemap_remove_undo_fail.ft` due to 1 previous error
+выход: 1
+=== check probes/treemap_undo_discipline_fail.ft
+вывод:
+сообщения:
+error[E5024]: `m` changes without `~` after an undoable change
+ --> probes/treemap_undo_discipline_fail.ft:5:22
+  |
+4 |     m.put~(2, 20);
+  |       ---- undone on an absence from here on
+  |
+5 |     gone as ~int = m.remove(1);
+  |                      ^^^^^^
+  |
+  = help: make it undoable as well, or make it before the first undoable change
+  = note: on an absence this change would be undone too
+  = note: for more information, try `fortis --explain E5024`
+error: could not compile `probes/treemap_undo_discipline_fail.ft` due to 1 previous error
+выход: 1
+=== run probes/treemap_undo_discipline_fail.ft
+вывод:
+сообщения:
+error[E5024]: `m` changes without `~` after an undoable change
+ --> probes/treemap_undo_discipline_fail.ft:5:22
+  |
+4 |     m.put~(2, 20);
+  |       ---- undone on an absence from here on
+  |
+5 |     gone as ~int = m.remove(1);
+  |                      ^^^^^^
+  |
+  = help: make it undoable as well, or make it before the first undoable change
+  = note: on an absence this change would be undone too
+  = note: for more information, try `fortis --explain E5024`
+error: could not compile `probes/treemap_undo_discipline_fail.ft` due to 1 previous error
+выход: 1
+=== check probes/treemap_undo_loop_fail.ft
+вывод:
+сообщения:
+error[E5025]: `put~` inside a loop: each write would need its own old value
+ --> probes/treemap_undo_loop_fail.ft:6:11
+  |
+6 |         m.put~(i, i);
+  |           ^^^^
+  |
+  = help: put the loop into its own function with a `~` answer, or write the map after the last step that may be absent
+  = note: for more information, try `fortis --explain E5025`
+error: could not compile `probes/treemap_undo_loop_fail.ft` due to 1 previous error
+выход: 1
+=== run probes/treemap_undo_loop_fail.ft
+вывод:
+сообщения:
+error[E5025]: `put~` inside a loop: each write would need its own old value
+ --> probes/treemap_undo_loop_fail.ft:6:11
+  |
+6 |         m.put~(i, i);
+  |           ^^^^
+  |
+  = help: put the loop into its own function with a `~` answer, or write the map after the last step that may be absent
+  = note: for more information, try `fortis --explain E5025`
+error: could not compile `probes/treemap_undo_loop_fail.ft` due to 1 previous error
+выход: 1
+=== check probes/treemap_undo_no_absence_fail.ft
+вывод:
+сообщения:
+error[E5026]: `put~` is undone on an absence, but the function has no `~` answer
+ --> probes/treemap_undo_no_absence_fail.ft:4:7
+  |
+4 |     m.put~(1, 2);
+  |       ^^^^
+  |
+  = help: give the function a `~T` answer, or write `put`
+  = note: for more information, try `fortis --explain E5026`
+error: could not compile `probes/treemap_undo_no_absence_fail.ft` due to 1 previous error
+выход: 1
+=== run probes/treemap_undo_no_absence_fail.ft
+вывод:
+сообщения:
+error[E5026]: `put~` is undone on an absence, but the function has no `~` answer
+ --> probes/treemap_undo_no_absence_fail.ft:4:7
+  |
+4 |     m.put~(1, 2);
+  |       ^^^^
+  |
+  = help: give the function a `~T` answer, or write `put`
+  = note: for more information, try `fortis --explain E5026`
+error: could not compile `probes/treemap_undo_no_absence_fail.ft` due to 1 previous error
+выход: 1
+=== check probes/treemap_walk_live_value_fail.ft
+вывод:
+сообщения:
+error[E5020]: `view` is walked: it is not changed until the walk ends
+ --> probes/treemap_walk_live_value_fail.ft:8:24
+  |
+7 |     for k in view {
+  |              ---- walked here
+  |
+8 |         gone as ~int = view.remove(k);
+  |                        ^^^^
+  |
+  = note: a walk holds its place to the end of the loop
+  = note: for more information, try `fortis --explain E5020`
+error: could not compile `probes/treemap_walk_live_value_fail.ft` due to 1 previous error
+выход: 1
+=== run probes/treemap_walk_live_value_fail.ft
+вывод:
+сообщения:
+error[E5020]: `view` is walked: it is not changed until the walk ends
+ --> probes/treemap_walk_live_value_fail.ft:8:24
+  |
+7 |     for k in view {
+  |              ---- walked here
+  |
+8 |         gone as ~int = view.remove(k);
+  |                        ^^^^
+  |
+  = note: a walk holds its place to the end of the loop
+  = note: for more information, try `fortis --explain E5020`
+error: could not compile `probes/treemap_walk_live_value_fail.ft` due to 1 previous error
+выход: 1
+=== check probes/treemap_walk_noref_fail.ft
+вывод:
+сообщения:
+error[E4021]: a range or a list can be walked, but this is `TreeMap<i64, i64>`
+ --> probes/treemap_walk_noref_fail.ft:5:14
+  |
+5 |     for k in m { }
+  |              ^
+  |
+  = note: a map is walked through a reference: `view as Ref<...> = m.ref(); for key in view`
+  = note: for more information, try `fortis --explain E4021`
+error: could not compile `probes/treemap_walk_noref_fail.ft` due to 1 previous error
+выход: 1
+=== run probes/treemap_walk_noref_fail.ft
+вывод:
+сообщения:
+error[E4021]: a range or a list can be walked, but this is `TreeMap<i64, i64>`
+ --> probes/treemap_walk_noref_fail.ft:5:14
+  |
+5 |     for k in m { }
+  |              ^
+  |
+  = note: a map is walked through a reference: `view as Ref<...> = m.ref(); for key in view`
+  = note: for more information, try `fortis --explain E4021`
+error: could not compile `probes/treemap_walk_noref_fail.ft` due to 1 previous error
+выход: 1
+=== check probes/treemap_write_immutable_fail.ft
+вывод:
+сообщения:
+error[E5005]: `put` changes the map, but it is declared without `mut`
+ --> probes/treemap_write_immutable_fail.ft:5:5
+  |
+5 |     m.put(1, 2);
+  |     ^
+  |
+  = note: if it must change, write `as mut` on the declaration
+  = note: for more information, try `fortis --explain E5005`
+error: could not compile `probes/treemap_write_immutable_fail.ft` due to 1 previous error
+выход: 1
+=== run probes/treemap_write_immutable_fail.ft
+вывод:
+сообщения:
+error[E5005]: `put` changes the map, but it is declared without `mut`
+ --> probes/treemap_write_immutable_fail.ft:5:5
+  |
+5 |     m.put(1, 2);
+  |     ^
+  |
+  = note: if it must change, write `as mut` on the declaration
+  = note: for more information, try `fortis --explain E5005`
+error: could not compile `probes/treemap_write_immutable_fail.ft` due to 1 previous error
+выход: 1
 === check probes/types_decimal_division.ft
 вывод:
 ok
@@ -20153,6 +21112,287 @@ ok
 -128 -32768 -2147483648
 сообщения:
 выход: 0
+=== check probes/undo_break_outer_fail.ft
+вывод:
+сообщения:
+error[E5023]: a rollback is armed only at the top of the body
+ --> probes/undo_break_outer_fail.ft:7:10
+  |
+7 |         ~{
+  |          ^
+  |
+  = help: move it out, right after what it undoes, or put the branch into its own function with a `~` answer
+  = note: inside a branch or a loop it would be armed on some paths and not on others
+  = note: for more information, try `fortis --explain E5023`
+
+error[E5023]: a rollback does not jump to an outer loop
+ --> probes/undo_break_outer_fail.ft:8:13
+  |
+8 |             break;
+  |             ^^^^^
+  |
+  = note: a rollback runs only when the function leaves with an absence, not on a loop exit
+  = note: for more information, try `fortis --explain E5023`
+error: could not compile `probes/undo_break_outer_fail.ft` due to 2 previous errors
+выход: 1
+=== run probes/undo_break_outer_fail.ft
+вывод:
+сообщения:
+error[E5023]: a rollback is armed only at the top of the body
+ --> probes/undo_break_outer_fail.ft:7:10
+  |
+7 |         ~{
+  |          ^
+  |
+  = help: move it out, right after what it undoes, or put the branch into its own function with a `~` answer
+  = note: inside a branch or a loop it would be armed on some paths and not on others
+  = note: for more information, try `fortis --explain E5023`
+
+error[E5023]: a rollback does not jump to an outer loop
+ --> probes/undo_break_outer_fail.ft:8:13
+  |
+8 |             break;
+  |             ^^^^^
+  |
+  = note: a rollback runs only when the function leaves with an absence, not on a loop exit
+  = note: for more information, try `fortis --explain E5023`
+error: could not compile `probes/undo_break_outer_fail.ft` due to 2 previous errors
+выход: 1
+=== check probes/undo_closure_return_ok.ft
+вывод:
+ok
+сообщения:
+выход: 0
+=== run probes/undo_closure_return_ok.ft
+вывод:
+1 2
+0
+сообщения:
+выход: 0
+=== check probes/undo_continue_outer_fail.ft
+вывод:
+сообщения:
+error[E5023]: a rollback is armed only at the top of the body
+ --> probes/undo_continue_outer_fail.ft:6:10
+  |
+6 |         ~{
+  |          ^
+  |
+  = help: move it out, right after what it undoes, or put the branch into its own function with a `~` answer
+  = note: inside a branch or a loop it would be armed on some paths and not on others
+  = note: for more information, try `fortis --explain E5023`
+
+error[E5023]: a rollback does not jump to an outer loop
+ --> probes/undo_continue_outer_fail.ft:7:13
+  |
+7 |             continue;
+  |             ^^^^^^^^
+  |
+  = note: a rollback runs only when the function leaves with an absence, not on a loop exit
+  = note: for more information, try `fortis --explain E5023`
+error: could not compile `probes/undo_continue_outer_fail.ft` due to 2 previous errors
+выход: 1
+=== run probes/undo_continue_outer_fail.ft
+вывод:
+сообщения:
+error[E5023]: a rollback is armed only at the top of the body
+ --> probes/undo_continue_outer_fail.ft:6:10
+  |
+6 |         ~{
+  |          ^
+  |
+  = help: move it out, right after what it undoes, or put the branch into its own function with a `~` answer
+  = note: inside a branch or a loop it would be armed on some paths and not on others
+  = note: for more information, try `fortis --explain E5023`
+
+error[E5023]: a rollback does not jump to an outer loop
+ --> probes/undo_continue_outer_fail.ft:7:13
+  |
+7 |             continue;
+  |             ^^^^^^^^
+  |
+  = note: a rollback runs only when the function leaves with an absence, not on a loop exit
+  = note: for more information, try `fortis --explain E5023`
+error: could not compile `probes/undo_continue_outer_fail.ft` due to 2 previous errors
+выход: 1
+=== check probes/undo_epoch_loop.ft
+вывод:
+ok
+сообщения:
+выход: 0
+=== run probes/undo_epoch_loop.ft
+вывод:
+before=2
+-1 final=0
+сообщения:
+выход: 0
+=== check probes/undo_epoch_push.ft
+вывод:
+ok
+сообщения:
+выход: 0
+=== run probes/undo_epoch_push.ft
+вывод:
+len=1
+-1 final=0
+len=0
+-1 final=0
+сообщения:
+выход: 0
+=== check probes/undo_epoch_put.ft
+вывод:
+ok
+сообщения:
+выход: 0
+=== run probes/undo_epoch_put.ft
+вывод:
+keys=1
+-1 final=0
+keys=0
+-1 final=0
+сообщения:
+выход: 0
+=== check probes/undo_inner_loop_ok.ft
+вывод:
+ok
+сообщения:
+выход: 0
+=== run probes/undo_inner_loop_ok.ft
+вывод:
+undo loop
+0 ok
+сообщения:
+выход: 0
+=== check probes/undo_or_return_if_fail.ft
+вывод:
+сообщения:
+error[E5023]: a rollback does not leave the function
+ --> probes/undo_or_return_if_fail.ft:7:24
+  |
+7 |             v as int = xs.first().or_return();
+  |                        ^^^^^^^^^^^^^^^^^^^^^^
+  |
+  = note: it runs while the function leaves with an absence already
+  = note: for more information, try `fortis --explain E5023`
+error: could not compile `probes/undo_or_return_if_fail.ft` due to 1 previous error
+выход: 1
+=== run probes/undo_or_return_if_fail.ft
+вывод:
+сообщения:
+error[E5023]: a rollback does not leave the function
+ --> probes/undo_or_return_if_fail.ft:7:24
+  |
+7 |             v as int = xs.first().or_return();
+  |                        ^^^^^^^^^^^^^^^^^^^^^^
+  |
+  = note: it runs while the function leaves with an absence already
+  = note: for more information, try `fortis --explain E5023`
+error: could not compile `probes/undo_or_return_if_fail.ft` due to 1 previous error
+выход: 1
+=== check probes/undo_return_for_fail.ft
+вывод:
+сообщения:
+error[E5023]: a rollback does not leave the function
+ --> probes/undo_return_for_fail.ft:7:13
+  |
+7 |             return x;
+  |             ^^^^^^
+  |
+  = note: it runs while the function leaves with an absence already
+  = note: for more information, try `fortis --explain E5023`
+error: could not compile `probes/undo_return_for_fail.ft` due to 1 previous error
+выход: 1
+=== run probes/undo_return_for_fail.ft
+вывод:
+сообщения:
+error[E5023]: a rollback does not leave the function
+ --> probes/undo_return_for_fail.ft:7:13
+  |
+7 |             return x;
+  |             ^^^^^^
+  |
+  = note: it runs while the function leaves with an absence already
+  = note: for more information, try `fortis --explain E5023`
+error: could not compile `probes/undo_return_for_fail.ft` due to 1 previous error
+выход: 1
+=== check probes/undo_return_if_fail.ft
+вывод:
+сообщения:
+error[E5023]: a rollback does not leave the function
+ --> probes/undo_return_if_fail.ft:7:13
+  |
+7 |             return n;
+  |             ^^^^^^
+  |
+  = note: it runs while the function leaves with an absence already
+  = note: for more information, try `fortis --explain E5023`
+error: could not compile `probes/undo_return_if_fail.ft` due to 1 previous error
+выход: 1
+=== run probes/undo_return_if_fail.ft
+вывод:
+сообщения:
+error[E5023]: a rollback does not leave the function
+ --> probes/undo_return_if_fail.ft:7:13
+  |
+7 |             return n;
+  |             ^^^^^^
+  |
+  = note: it runs while the function leaves with an absence already
+  = note: for more information, try `fortis --explain E5023`
+error: could not compile `probes/undo_return_if_fail.ft` due to 1 previous error
+выход: 1
+=== check probes/undo_return_match_fail.ft
+вывод:
+сообщения:
+error[E5023]: a rollback does not leave the function
+ --> probes/undo_return_match_fail.ft:7:20
+  |
+7 |             1 => { return n; },
+  |                    ^^^^^^
+  |
+  = note: it runs while the function leaves with an absence already
+  = note: for more information, try `fortis --explain E5023`
+error: could not compile `probes/undo_return_match_fail.ft` due to 1 previous error
+выход: 1
+=== run probes/undo_return_match_fail.ft
+вывод:
+сообщения:
+error[E5023]: a rollback does not leave the function
+ --> probes/undo_return_match_fail.ft:7:20
+  |
+7 |             1 => { return n; },
+  |                    ^^^^^^
+  |
+  = note: it runs while the function leaves with an absence already
+  = note: for more information, try `fortis --explain E5023`
+error: could not compile `probes/undo_return_match_fail.ft` due to 1 previous error
+выход: 1
+=== check probes/undo_return_while_fail.ft
+вывод:
+сообщения:
+error[E5023]: a rollback does not leave the function
+ --> probes/undo_return_while_fail.ft:7:13
+  |
+7 |             return n;
+  |             ^^^^^^
+  |
+  = note: it runs while the function leaves with an absence already
+  = note: for more information, try `fortis --explain E5023`
+error: could not compile `probes/undo_return_while_fail.ft` due to 1 previous error
+выход: 1
+=== run probes/undo_return_while_fail.ft
+вывод:
+сообщения:
+error[E5023]: a rollback does not leave the function
+ --> probes/undo_return_while_fail.ft:7:13
+  |
+7 |             return n;
+  |             ^^^^^^
+  |
+  = note: it runs while the function leaves with an absence already
+  = note: for more information, try `fortis --explain E5023`
+error: could not compile `probes/undo_return_while_fail.ft` due to 1 previous error
+выход: 1
 === check probes/unicode/01_codecs_roundtrip.ft
 вывод:
 ok

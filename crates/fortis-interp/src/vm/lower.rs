@@ -19,6 +19,7 @@ const MAX_SPECIALIZATIONS: usize = 512;
 
 /// Single lowered executable body with metadata needed by the VM.
 pub struct MirBody {
+    pub name: String,
     pub graph: Graph,
     pub facts: FactResult,
     pub(crate) params: Vec<(BindingId, Option<TypeExpr>)>,
@@ -278,8 +279,9 @@ impl<'a> Builder<'a> {
         });
         facts.apply_requires(&mut graph);
         let idx = self.push_body(
-            name,
+            name.clone(),
             MirBody {
+                name,
                 graph,
                 facts,
                 params,

@@ -1,0 +1,40 @@
+//@ expect: run-pass
+//@ stdout: contains "TreeMap { 1 = \"a\", 2 = \"b\" }"
+//@ stdout: contains "List 2"
+//@ stdout: contains "Nested TreeMap { 1 = TreeMap { 1 = 10 } }"
+//@ stdout: contains "seq 2"
+//@ stdout: contains "addr 2"
+//@ stdout: contains "removed a"
+cell C {
+    n as int = 1;
+    read() as int { return state.n; }
+}
+main() {
+    s as mut TreeMap<int, string> = TreeMap();
+    s.put(2, "b");
+    s.put(1, "a");
+    print("{s}");
+    l as mut TreeMap<int, List<int>> = TreeMap();
+    l.put(2, [2, 3]);
+    l.put(1, [1]);
+    print("List {l.len()}");
+    inner as mut TreeMap<int, int> = TreeMap();
+    inner.put(1, 10);
+    nested as mut TreeMap<int, TreeMap<int, int>> = TreeMap();
+    nested.put(1, inner);
+    print("Nested {nested}");
+    seq as mut TreeMap<int, ~int> = TreeMap();
+    seven as ~int = 7;
+    seq.put(2, seven);
+    seq.put(1, 1);
+    print("seq {seq.len()}");
+    c as Cell<C> = create C();
+    print("cell {c.ask().read()}");
+    addr as mut TreeMap<int, Addr<C>> = TreeMap();
+    a2 as Addr<C> = &c;
+    addr.put(2, a2);
+    addr.put(1, a2);
+    print("addr {addr.len()}");
+    gone as ~string = s.remove(1);
+    print("removed {gone.or("-")}");
+}

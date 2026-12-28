@@ -919,7 +919,7 @@ impl<'a> Lower<'a> {
                 let bt = reg_ty(*base)?;
                 match bt.behind() {
                     Ty::List(item) => Some((**item).clone()),
-                    Ty::Map(_, val) => Some((**val).clone()),
+                    Ty::Map(_, val, _) => Some((**val).clone()),
                     _ => None,
                 }
             }),
@@ -930,7 +930,7 @@ impl<'a> Lower<'a> {
                     | Ty::Span(item)
                     | Ty::MutSpan(item) => Some((**item).clone()),
                     Ty::Range(w) => Some(Ty::Int(*w)),
-                    Ty::Map(key, item) => Some(if *value {
+                    Ty::Map(key, item, _) => Some(if *value {
                         (**item).clone()
                     } else {
                         (**key).clone()

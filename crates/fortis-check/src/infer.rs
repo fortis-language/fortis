@@ -702,7 +702,7 @@ impl<'a> Checker<'a> {
     pub(crate) fn note_answer_sites(&mut self, e: &Expr) {
         if let ExprKind::Index { base, .. } = &e.kind {
             let owner = self.typed.get(base.id).map(behind_ref);
-            if let Some(Ty::Map(_, _)) = owner {
+            if let Some(Ty::Map(_, _, _)) = owner {
                 self.notes.sites.note(e.span, Reason::KeyNotFound);
             }
             return;
@@ -732,7 +732,7 @@ impl<'a> Checker<'a> {
             (Some(Ty::Arena), "alloc" | "alloc_zeroed") => SPEND,
             (Some(Ty::Arena), "copy_out")
             | (Some(Ty::Span(_) | Ty::MutSpan(_)), "get") => DEAD,
-            (Some(Ty::Map(_, _)), "get" | "remove") => {
+            (Some(Ty::Map(_, _, _)), "get" | "remove") => {
                 &[Reason::KeyNotFound]
             }
             (Some(t), "neg") if t.is_number() => {
@@ -2587,9 +2587,9 @@ impl<'a> Checker<'a> {
                 item = Some(self.through(&source, *t));
             }
             Some(source @ (Ty::Ref(_) | Ty::MutRef(_)))
-                if matches!(source.behind(), Ty::Map(_, _)) =>
+                if matches!(source.behind(), Ty::Map(_, _, _)) =>
             {
-                let Ty::Map(key, val) = source.behind().clone() else {
+                let Ty::Map(key, val, _) = source.behind().clone() else {
                     unreachable!("checked just above")
                 };
                 if pair && matches!(source, Ty::MutRef(_)) {
@@ -2608,12 +2608,12 @@ impl<'a> Checker<'a> {
                 }
             }
             Some(other)
-                if pair && !matches!(other, Ty::Map(_, _)) =>
+                if pair && !matches!(other, Ty::Map(_, _, _)) =>
             {
                 self.two_names_only_map(f.source.span, &other);
             }
             Some(other) => {
-                let note = if matches!(other, Ty::Map(_, _)) {
+                let note = if matches!(other, Ty::Map(_, _, _)) {
                     "a map is walked through a reference: \
                      `view as Ref<...> = m.ref(); for key in view`"
                 } else {

@@ -10,6 +10,7 @@ mod cell;
 mod collections;
 mod convert;
 mod data;
+mod debug;
 mod decimal;
 mod fun;
 mod glue;
@@ -69,6 +70,7 @@ pub fn lower(unit: &Unit<'_>, target: Target) -> Result<String, Error> {
         queue: vec![(Part::Body, "main".into())], causes: false,
         captured_as: captured_types(unit),
         numbers: unit.routines.keys().enumerate().map(|(i, name)| (name.as_str(), i)).collect(),
+        debug: debug::DebugInfo::new(unit, unit.program, target),
     };
     let mut done = BTreeSet::new();
     while let Some(next) = cx.queue.pop() {
@@ -129,6 +131,7 @@ struct Cx<'a> {
     /// Types of captured values by closure, taken where the closure is created.
     captured_as: BTreeMap<&'a str, Vec<Ty>>,
     causes: bool,
+    debug: debug::DebugInfo,
 }
 
 impl<'a> Cx<'a> {
@@ -165,8 +168,26 @@ impl<'a> Cx<'a> {
             ));
         }
         writer.line(format_args!("{causes}\n{}", self.out));
-        abi::entry(&mut writer);
-        Ok(prelude::complete(writer.finish()))
+        abi::entry(&mut writer, self.debug.entry_dbg());
+        let mut text = prelude::complete(writer.finish());
+        if !text.ends_with('\n') {
+            text.push('\n');
+        }
+        text.push_str(&self.debug.render());
+        Ok(text)
+    }
+
+    /// Resolves a source span to a debug location scoped to `routine`.
+    pub(super) fn dbg_location(&mut self, span: Span, routine: &str) -> Option<u32> {
+        let scope = self.debug.scope(routine)?;
+        let file = self.unit.files.iter().find(|f| f.id == span.file)?;
+        let (line, column) = file.line_col(span.start);
+        Some(self.debug.location(scope, line, column))
+    }
+
+    /// `!dbg` reference attached to a function definition.
+    pub(super) fn dbg_scope(&self, routine: &str) -> Option<u32> {
+        self.debug.scope(routine)
     }
 
     /// Printed forms of every reason, indexed the way packed causes are.

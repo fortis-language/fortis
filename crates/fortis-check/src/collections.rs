@@ -291,27 +291,34 @@ pub fn check_map_keys(
         else {
             continue;
         };
-        let Some(why) = unfit_key(&ty, types, &mut Vec::new()) else {
+        let Some((why, kind)) = unfit_key_kind(&ty, types, &mut Vec::new()) else {
             continue;
         };
-        say_unfit_key(sink, &why, span);
+        say_unfit_key(sink, &why, kind, span);
     }
 }
 
 /// Emits the shared diagnostic for an invalid map key type.
-pub(crate) fn say_unfit_key(sink: &mut Sink, why: &str, span: Span) {
+pub(crate) fn say_unfit_key(sink: &mut Sink, why: &str, kind: MapKind, span: Span) {
+    let note = match kind {
+        MapKind::Hash => {
+            "a key is found by equality, and it must be exact; \
+             allowed: integers and decimals, strings, chars, \
+             `bool`, and lists, maps, `struct` and `entity` of \
+             them"
+        }
+        MapKind::Tree => {
+            "a `TreeMap` key is ordered; allowed: integers and \
+             decimals, strings, chars"
+        }
+    };
     sink.push(
         Diagnostic::error(
             codes::E4005,
             format!("`{why}` cannot be a map key"),
             span,
         )
-        .with_note(
-            "a key is found by equality, and it must be exact; \
-             allowed: integers and decimals, strings, chars, \
-             `bool`, and lists, maps, `struct` and `entity` of \
-             them",
-        ),
+        .with_note(note),
     );
 }
 
@@ -360,14 +367,15 @@ pub(crate) fn check_map_instances(
                 continue;
             }
             let ty = Checker::substitute(&ty, &bound);
-            let Some(why) =
-                unfit_key(&ty, types, &mut Vec::new())
+            let Some((why, kind)) =
+                unfit_key_kind(&ty, types, &mut Vec::new())
             else {
                 continue;
             };
             say_unfit_key(
                 sink,
                 &why,
+                kind,
                 Span::new(file, start, end),
             );
         }
@@ -405,27 +413,50 @@ pub(crate) fn unfit_key(
     types: &HashMap<String, TypeInfo>,
     seen: &mut Vec<Ty>,
 ) -> Option<String> {
+    unfit_key_kind(t, types, seen).map(|(why, _)| why)
+}
+
+/// Returns the first invalid map key with the map kind that rejected it.
+pub(crate) fn unfit_key_kind(
+    t: &Ty,
+    types: &HashMap<String, TypeInfo>,
+    seen: &mut Vec<Ty>,
+) -> Option<(String, MapKind)> {
     match t {
-        Ty::Map(key, value) => {
-            unfit_part(key, types)
-                .or_else(|| unfit_key(value, types, seen))
+        Ty::Map(key, value, kind) => {
+            let bad = match kind {
+                MapKind::Hash => unfit_part(key, types)
+                    .map(|why| (why, MapKind::Hash)),
+                MapKind::Tree => unfit_tree_key(key)
+                    .map(|why| (why, MapKind::Tree)),
+            };
+            bad.or_else(|| unfit_key_kind(value, types, seen))
         }
         Ty::List(inner) | Ty::Optional(inner) => {
-            unfit_key(inner, types, seen)
+            unfit_key_kind(inner, types, seen)
         }
         Ty::Ref(inner)
         | Ty::MutRef(inner)
         | Ty::Ptr(inner)
         | Ty::MutPtr(inner)
         | Ty::Span(inner)
-        | Ty::MutSpan(inner) => unfit_key(inner, types, seen),
+        | Ty::MutSpan(inner) => unfit_key_kind(inner, types, seen),
         Ty::Fn(sig) => sig
             .params
             .iter()
             .chain(sig.result.as_deref())
-            .find_map(|part| unfit_key(part, types, seen)),
+            .find_map(|part| unfit_key_kind(part, types, seen)),
         Ty::Data(..) => unfit_inside(t, types, seen),
         _ => None,
+    }
+}
+
+/// Reported key that is not ordered by the language's key order.
+pub(crate) fn unfit_tree_key(t: &Ty) -> Option<String> {
+    if t.is_ordered() && !matches!(t, Ty::Float(_)) {
+        None
+    } else {
+        Some(t.name())
     }
 }
 
@@ -436,7 +467,7 @@ pub(crate) fn unfit_inside(
     t: &Ty,
     types: &HashMap<String, TypeInfo>,
     seen: &mut Vec<Ty>,
-) -> Option<String> {
+) -> Option<(String, MapKind)> {
     let Ty::Data(name, args) = t else {
         return None;
     };
@@ -454,12 +485,12 @@ pub(crate) fn unfit_inside(
     let bound = info.map(|i| bind_of(&i.generics, args));
     let found = args
         .iter()
-        .find_map(|arg| unfit_key(arg, types, seen))
+        .find_map(|arg| unfit_key_kind(arg, types, seen))
         .or_else(|| {
             info.zip(bound).and_then(|(i, b)| {
                 i.fields.iter().find_map(|(_, ty, _)| {
                     let concrete = Checker::substitute(ty, &b);
-                    unfit_key(&concrete, types, seen)
+                    unfit_key_kind(&concrete, types, seen)
                 })
             })
         });
@@ -492,8 +523,11 @@ pub(crate) fn unfit_seen(
         Ty::Optional(inner) | Ty::List(inner) => {
             unfit_seen(inner, types, seen)
         }
-        Ty::Map(key, value) => unfit_seen(key, types, seen)
-            .or_else(|| unfit_seen(value, types, seen)),
+        Ty::Map(_, _, MapKind::Tree) => Some(t.name()),
+        Ty::Map(key, value, MapKind::Hash) => {
+            unfit_seen(key, types, seen)
+                .or_else(|| unfit_seen(value, types, seen))
+        }
         Ty::Data(name, args) => {
             let info = types.get(name)?;
             if info.kind == TypeKind::Cell {
@@ -539,7 +573,7 @@ impl<'a> Checker<'a> {
         span: Span,
         reads: bool,
     ) -> Option<Ty> {
-        if let Ty::Map(key, value) = owner {
+        if let Ty::Map(key, value, _) = owner {
             let (key, value) = ((**key).clone(), (**value).clone());
             if let Some(t) = self.expr(at, Some(&key)) {
                 let t = if reads { t.behind().clone() } else { t };
@@ -621,7 +655,7 @@ impl<'a> Checker<'a> {
         list: &Expr,
     ) -> Option<Ty> {
         let right = self.expr(list, None).map(|t| t.behind().clone());
-        if let Some(Ty::Map(key, _)) = right {
+        if let Some(Ty::Map(key, _, _)) = right {
             let key = *key;
             if let Some(t) = self.expr(at, Some(&key)) {
                 if *t.behind() != key {
@@ -677,6 +711,7 @@ impl<'a> Checker<'a> {
         &mut self,
         key: &Ty,
         value: &Ty,
+        kind: MapKind,
         name: &str,
         span: Span,
         args: &[Expr],
@@ -699,12 +734,13 @@ impl<'a> Checker<'a> {
                 Ty::Optional(Box::new(value.clone())),
                 true,
             ),
-            "keys" => {
+            "keys" if matches!(kind, MapKind::Hash) => {
                 if !self.copyable(key) {
                     if self.missing_copyable(key).is_some() {
                         let whole = Ty::Map(
                             Box::new(key.clone()),
                             Box::new(value.clone()),
+                            kind,
                         );
                         self.refuse_copy(key, &whole, span);
                     } else {
@@ -733,6 +769,7 @@ impl<'a> Checker<'a> {
                 let whole = Ty::Map(
                     Box::new(key.clone()),
                     Box::new(value.clone()),
+                    kind,
                 );
                 if !self.copyable(key) {
                     self.refuse_copy(key, &whole, span);
@@ -745,13 +782,22 @@ impl<'a> Checker<'a> {
                 (vec![], whole, false)
             }
             other => {
+                let owner_name = match kind {
+                    MapKind::Hash => "map",
+                    MapKind::Tree => "TreeMap",
+                };
                 let said = Diagnostic::error(
                     codes::E4012,
-                    format!("map has no method `{other}`"),
+                    format!("{owner_name} has no method `{other}`"),
                     span,
                 );
                 self.sink.push(if other == "get_or" {
                     said.with_note("ask and replace: `m.get(k).or(d)`")
+                } else if matches!(kind, MapKind::Tree) {
+                    said.with_note(
+                        "there are: len, is_empty, put, get, remove, \
+                         copy",
+                    )
                 } else {
                     said.with_note(
                         "there are: len, is_empty, put, get, remove, \

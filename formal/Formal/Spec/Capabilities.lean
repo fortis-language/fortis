@@ -74,7 +74,7 @@ inductive Ty where
   | cause
   | resource
   | list (t : Ty)
-  | map (k v : Ty)
+  | map (tree : Bool) (k v : Ty)
   | opt (t : Ty)
   | ref (t : Ty)
   | mutRef (t : Ty)
@@ -104,7 +104,7 @@ def subst (env : Nat → Ty) : Ty → Ty
   | .cause => .cause
   | .resource => .resource
   | .list t => .list (subst env t)
-  | .map k v => .map (subst env k) (subst env v)
+  | .map tree k v => .map tree (subst env k) (subst env v)
   | .opt t => .opt (subst env t)
   | .ref t => .ref (subst env t)
   | .mutRef t => .mutRef (subst env t)
@@ -131,7 +131,7 @@ def isClosed : Ty → Bool
   | .cause => true
   | .resource => true
   | .list t => isClosed t
-  | .map k v => isClosed k && isClosed v
+  | .map _ k v => isClosed k && isClosed v
   | .opt t => isClosed t
   | .ref t => isClosed t
   | .mutRef t => isClosed t
@@ -158,7 +158,7 @@ def unwrapOptional : Ty → Ty
   | .cause => .cause
   | .resource => .resource
   | .list t => .list t
-  | .map k v => .map k v
+  | .map tree k v => .map tree k v
   | .opt t => unwrapOptional t
   | .ref t => .ref t
   | .mutRef t => .mutRef t
@@ -185,7 +185,7 @@ def movesWhole : Ty → Bool
   | .cause => false
   | .resource => false
   | .list _ => true
-  | .map _ _ => true
+  | .map _ _ _ => true
   | .opt t => movesWhole t
   | .ref _ => false
   | .mutRef _ => false
@@ -212,7 +212,7 @@ def holdsRef : Ty → Bool
   | .cause => false
   | .resource => false
   | .list t => holdsRef t
-  | .map k v => holdsRef k || holdsRef v
+  | .map _ k v => holdsRef k || holdsRef v
   | .opt t => holdsRef t
   | .ref _ => true
   | .mutRef _ => true
@@ -239,7 +239,7 @@ def holdsPtr : Ty → Bool
   | .cause => false
   | .resource => false
   | .list t => holdsPtr t
-  | .map k v => holdsPtr k || holdsPtr v
+  | .map _ k v => holdsPtr k || holdsPtr v
   | .opt t => holdsPtr t
   | .ref t => holdsPtr t
   | .mutRef t => holdsPtr t
@@ -266,7 +266,7 @@ def holdsCell : Ty → Bool
   | .cause => false
   | .resource => false
   | .list t => holdsCell t
-  | .map k v => holdsCell k || holdsCell v
+  | .map _ k v => holdsCell k || holdsCell v
   | .opt t => holdsCell t
   | .ref t => holdsCell t
   | .mutRef t => holdsCell t
@@ -293,7 +293,7 @@ def holdsFn : Ty → Bool
   | .cause => false
   | .resource => false
   | .list t => holdsFn t
-  | .map k v => holdsFn k || holdsFn v
+  | .map _ k v => holdsFn k || holdsFn v
   | .opt t => holdsFn t
   | .ref t => holdsFn t
   | .mutRef t => holdsFn t
@@ -320,7 +320,7 @@ def isOrdered : Ty → Bool
   | .cause => false
   | .resource => false
   | .list _ => false
-  | .map _ _ => false
+  | .map _ _ _ => false
   | .opt _ => false
   | .ref _ => false
   | .mutRef _ => false
@@ -347,7 +347,7 @@ def isEquatable (env : Nat → Caps) : Ty → Bool
   | .cause => false
   | .resource => true
   | .list t => isEquatable env t
-  | .map k v => isEquatable env k && isEquatable env v
+  | .map _ k v => isEquatable env k && isEquatable env v
   | .opt t => isEquatable env t
   | .ref _ => false
   | .mutRef _ => false
@@ -374,7 +374,7 @@ def isCopyable (env : Nat → Caps) : Ty → Bool
   | .cause => false
   | .resource => true
   | .list _ => false
-  | .map _ _ => false
+  | .map _ _ _ => false
   | .opt t => isCopyable env t
   | .ref _ => false
   | .mutRef _ => false
@@ -402,7 +402,7 @@ def isMutRefPrintableHead : Ty → Bool
   | .cause => false
   | .resource => false
   | .list _ => true
-  | .map _ _ => true
+  | .map _ _ _ => true
   | .opt _ => false
   | .ref _ => false
   | .mutRef _ => false
@@ -429,7 +429,7 @@ def isPrintable (env : Nat → Caps) : Ty → Bool
   | .cause => true
   | .resource => true
   | .list t => isPrintable env t
-  | .map k v => isPrintable env k && isPrintable env v
+  | .map _ k v => isPrintable env k && isPrintable env v
   | .opt _ => false
   | .ref t => isPrintable env t
   | .mutRef t => isMutRefPrintableHead t && isPrintable env t
@@ -459,7 +459,7 @@ def hasCapability (ty : Ty) (cap : Capability) (env : Nat → Caps) : Bool :=
     | .cause => isOrdered .cause
     | .resource => isOrdered .resource
     | .list t => isOrdered (.list t)
-    | .map k v => isOrdered (.map k v)
+    | .map tree k v => isOrdered (.map tree k v)
     | .opt t => isOrdered (.opt t)
     | .ref t => isOrdered (.ref t)
     | .mutRef t => isOrdered (.mutRef t)
@@ -508,7 +508,7 @@ private def isFnHead : Ty → Bool
   | .cause => false
   | .resource => false
   | .list _ => false
-  | .map _ _ => false
+  | .map _ _ _ => false
   | .opt _ => false
   | .ref _ => false
   | .mutRef _ => false
@@ -534,7 +534,7 @@ private def isPtrForbiddenLeaf : Ty → Bool
   | .cause => true
   | .resource => true
   | .list _ => false
-  | .map _ _ => false
+  | .map _ _ _ => false
   | .opt _ => false
   | .ref _ => false
   | .mutRef _ => false

@@ -1,0 +1,21 @@
+//@ expect: run-pass
+//@ stdout: contains "1\n2\n3"
+//@ stdout: contains "1=10\n2=20\n3=30"
+//@ stdout: contains "mut 1\nmut 2\nmut 3"
+main() {
+    m as mut TreeMap<int, int> = TreeMap();
+    m.put(3, 30);
+    m.put(1, 10);
+    m.put(2, 20);
+    view as Ref<TreeMap<int, int>> = m.ref();
+    for k in view {
+        print("{k}");
+    }
+    for k, v in view {
+        print("{k}={v}");
+    }
+    mut_view as MutRef<TreeMap<int, int>> = m.mut_ref();
+    for k in mut_view {
+        print("mut {k}");
+    }
+}

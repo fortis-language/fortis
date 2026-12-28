@@ -1,0 +1,15 @@
+//@ expect: run-pass
+//@ stdout: contains "TreeMap { 1 = 10, 2 = 20 } 2 -1"
+step(m as MutRef<TreeMap<int, int>>) as ~int {
+    m.put~(1, 99);
+    missing as List<int> = [];
+    return missing.first();
+}
+main() {
+    m as mut TreeMap<int, int> = TreeMap();
+    m.put(1, 10);
+    m.put(2, 20);
+    v as MutRef<TreeMap<int, int>> = m.mut_ref();
+    r as ~int = step(v);
+    print("{m} {m.len()} {r.or(-1)}");
+}

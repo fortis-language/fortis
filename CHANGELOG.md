@@ -1,5 +1,34 @@
 # Changelog
 
+## 2026/12/28 — 0.1.26
+
+- fix: check `E5023` recursively at every depth inside `~{ ... }`.
+  `return` and `.or_return()` are rejected anywhere inside a rollback,
+  and `break` or `continue` cannot target an outer loop.
+- fix: keep `push~` and `put~` rollback epochs separate across nested
+  `~{ ... }` blocks (`Formal/Proofs/Rollback.lean`,
+  `rollbackEpochs_observes`). Evaluate `put~` in the order key, value,
+  `find~`, `swap~`, so a failing argument leaves no partial change.
+- feat: pack `Cause` into 8 bytes with 16/24/24 fields: `code: u16` in
+  bits 48–63, `site: u24`, and `received: u24`. A program whose site
+  table exceeds 24 bits reports `E9014` (`cause_table_overflow`).
+  `Formal/Proofs/Trap.lean` proves the tag shift is lossless.
+- fix: count an `atomic` snapshot on a `may_fail && writes` path as an
+  `alloc` effect and report `snapshot` in `fortis cost`. Check
+  `decimal_comparison` on `Ty::Map(K, V)` against `V` only.
+- feat: add `FORTIS_TRACE=1` call traces from `!dbg` metadata
+  (`CodeView` and `.pdb` on Windows, `Dwarf Version 4` on Linux),
+  compiled with `llc -pick-merged-source-locations`.
+  `Backtrace::force_capture()` reports `.ft` and `.lang` callers, and
+  the MIR-VM prints matching traces.
+- feat: add `TreeMap<K: ordered, V>`, an honest order-statistic B-tree
+  (`t = 8`) in `fortis-runtime/src/tree.rs` with 5 new exports (25 in
+  total). `Ty::Map(K, V, MapKind)` distinguishes maps and tree maps,
+  `Glue::Cmp` orders keys through a total `Decimal::key_cmp`
+  (`@ft.dec_key_cmp`, proved `keyCmp_exact` in Lean). The MIR-VM uses a
+  sorted `Vec` as its oracle, and `Capabilities.lean` covers both map
+  kinds.
+
 ## 2026/12/28 — 0.1.25
 
 - feat: round integer and `decimal` conversions exactly once, to nearest

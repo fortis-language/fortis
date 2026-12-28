@@ -71,6 +71,8 @@ pub(super) struct Vm<'a> {
     pub(super) depth: u32,
     pub(super) scenario_invs: Vec<(usize, Span)>,
     pub(super) inv_broke_after: Option<Span>,
+    /// Callers collected while a trap unwinds; empty on the normal path.
+    pub(super) trace: Vec<(String, Span)>,
 }
 
 impl<'a> Vm<'a> {
@@ -97,7 +99,23 @@ impl<'a> Vm<'a> {
             depth: 0,
             scenario_invs: Vec::new(),
             inv_broke_after: None,
+            trace: Vec::new(),
         }
+    }
+
+    /// Records the caller frame only when the callee unwinds with a fault.
+    pub(super) fn traced<T>(
+        &mut self,
+        caller: Option<(&str, Span)>,
+        call: impl FnOnce(&mut Self) -> Outcome<T>,
+    ) -> Outcome<T> {
+        let res = call(self);
+        if res.is_err()
+            && let Some((name, site)) = caller
+        {
+            self.trace.push((name.to_string(), site));
+        }
+        res
     }
 
     fn spend(&mut self) -> Outcome<()> {
@@ -174,6 +192,7 @@ impl<'a> Vm<'a> {
         until: Option<BlockId>,
     ) -> Outcome<Value> {
         let graph = &body.graph;
+        let caller = body.name.as_str();
         let mut block_idx = start.0.0 as usize;
         let mut skip = start.1;
         let mut arenas: Vec<(fortis_graph::RegionId, std::rc::Rc<std::cell::RefCell<crate::Store>>)> =
@@ -191,6 +210,7 @@ impl<'a> Vm<'a> {
                             .get(&(block_idx as u32, instr_idx))
                             .map(String::as_str);
                         let val = match self.exec_op(
+                            caller,
                             graph,
                             block,
                             *dest,
@@ -287,6 +307,7 @@ impl<'a> Vm<'a> {
         frame: &mut Frame,
     ) -> Option<()> {
         let stop = call.clauses.first()?.start;
+        let caller = body.name.as_str();
         let mut arenas = Vec::new();
         let mut joins: Vec<(BlockId, BindingId, BinOp, Value)> = Vec::new();
         let mut at = body.graph.entry();
@@ -316,7 +337,7 @@ impl<'a> Vm<'a> {
                             return None;
                         }
                         let value = self
-                            .exec_op(&body.graph, block, *dest, op, *span, None, false, frame, &mut arenas)
+                            .exec_op(caller, &body.graph, block, *dest, op, *span, None, false, frame, &mut arenas)
                             .ok()?;
                         frame.set_reg(*dest, value);
                     }
@@ -349,9 +370,10 @@ impl<'a> Vm<'a> {
         decl: &TypeDecl,
         name: &str,
         args: Vec<Value>,
+        caller: Option<(&str, Span)>,
     ) -> Outcome<Value> {
         let val = if let Some(idx) = self.unit.body_index(name) {
-            self.call_body(idx, args, None, Vec::new())?
+            self.traced(caller, |vm| vm.call_body(idx, args, None, Vec::new()))?
         } else {
             let mut laid = Vec::with_capacity(decl.fields.len());
             for f in &decl.fields {
@@ -424,7 +446,7 @@ impl<'a> Vm<'a> {
         }
     }
 
-    fn work_cell(&mut self, addr: CellAddr) -> Outcome<()> {
+    fn work_cell(&mut self, addr: CellAddr, caller: Option<(&str, Span)>) -> Outcome<()> {
         loop {
             let next = self.cells.pop_next(addr);
             let letter = match next {
@@ -432,13 +454,13 @@ impl<'a> Vm<'a> {
                 Ok(None) | Err(_) => return Ok(()),
             };
             self.set_cell_busy(addr, true);
-            let done = self.run_letter(addr, letter);
+            let done = self.run_letter(addr, letter, caller);
             self.set_cell_busy(addr, false);
             done?;
         }
     }
 
-    fn run_letter(&mut self, addr: CellAddr, letter: Letter) -> Outcome<Value> {
+    fn run_letter(&mut self, addr: CellAddr, letter: Letter, caller: Option<(&str, Span)>) -> Outcome<Value> {
         let type_name = self
             .cells
             .resolve(addr)
@@ -448,7 +470,7 @@ impl<'a> Vm<'a> {
             type_name: type_name.clone(),
             addr,
         };
-        self.call_user_method_at(&cell, &type_name, &letter.handler, letter.args, Span::new(0, 0, 0), None)
+        self.call_user_method_at(&cell, &type_name, &letter.handler, letter.args, Span::new(0, 0, 0), None, caller)
     }
 
     pub(super) fn cell_deliver(&mut self, cell: &Value, letter: Letter) -> Outcome<()> {
@@ -457,23 +479,25 @@ impl<'a> Vm<'a> {
         if self.cells.resolve(addr).map(|s| s.post.busy).unwrap_or(true) {
             return Ok(());
         }
-        self.work_cell(addr)
+        self.work_cell(addr, None)
     }
 
     pub(super) fn cell_answer(
         &mut self,
+        caller: &str,
         cell: &Value,
         letter: Letter,
-        _span: Span,
+        span: Span,
     ) -> Outcome<Value> {
         let (_, addr) = crate::cell_handle(cell).expect("checker ensured cell");
         self.ready_for_answer(addr)?;
-        self.work_cell(addr)?;
+        let site = Some((caller, span));
+        self.work_cell(addr, site)?;
         self.set_cell_busy(addr, true);
-        let got = self.run_letter(addr, letter);
+        let got = self.run_letter(addr, letter, site);
         self.set_cell_busy(addr, false);
         if !matches!(got, Err(Escape::Fault(_) | Escape::Broken(_))) {
-            self.work_cell(addr)?;
+            self.work_cell(addr, site)?;
         }
         got
     }
@@ -485,7 +509,7 @@ impl<'a> Vm<'a> {
 
     fn stop_addr(&mut self, addr: CellAddr) -> Outcome<()> {
         self.ready_for_answer(addr)?;
-        self.work_cell(addr)?;
+        self.work_cell(addr, None)?;
         self.cells.begin_close(addr).map_err(|e| Escape::Fault(fault_of(e)))?;
         self.cells.finish_close(addr).map_err(|e| Escape::Fault(fault_of(e)))?;
         self.owners.drain(addr);
@@ -496,7 +520,7 @@ impl<'a> Vm<'a> {
         if !self.cells.is_alive(addr) {
             return Ok(());
         }
-        let played = if work { self.work_cell(addr) } else { Ok(()) };
+        let played = if work { self.work_cell(addr, None) } else { Ok(()) };
         let closed = if self.cells.is_alive(addr) {
             while let Ok(Some(_)) = self.cells.pop_next(addr) {}
             self.cells
@@ -513,6 +537,7 @@ impl<'a> Vm<'a> {
 
     pub(super) fn cell_turn(
         &mut self,
+        caller: Option<(&str, Span)>,
         cell: &Value,
         body_idx: usize,
         args: Vec<Value>,
@@ -528,7 +553,9 @@ impl<'a> Vm<'a> {
             .map(|(n, v)| (n.clone(), snapshot(v, &mut linked)))
             .collect();
         self.held_letters.push(Vec::new());
-        let got = self.call_body(body_idx, args, Some(cell.clone()), Vec::new());
+        let got = self.traced(caller, |vm| {
+            vm.call_body(body_idx, args, Some(cell.clone()), Vec::new())
+        });
         let mine = self.held_letters.pop().unwrap_or_default();
         match got {
             Ok(Value::Opt(Opt::Empty(_))) => {
@@ -724,7 +751,18 @@ pub fn run_prepared(
     constants: &ConstValues,
     out: &mut dyn Output,
 ) -> Outcome<Ended> {
-    run_prepared_inner(program, checked, constants, out, true)
+    run_prepared_inner(program, checked, constants, out, true, None)
+}
+
+/// Runs `main` and also returns the caller frames collected on a fault.
+pub fn run_prepared_traced(
+    program: &Program,
+    checked: &CheckArtifact,
+    constants: &ConstValues,
+    out: &mut dyn Output,
+    trace: &mut Vec<(String, Span)>,
+) -> Outcome<Ended> {
+    run_prepared_inner(program, checked, constants, out, true, Some(trace))
 }
 
 /// Lowers a checked program into the specialized bodies that the VM executes,
@@ -743,6 +781,7 @@ pub(crate) fn run_prepared_inner(
     constants: &ConstValues,
     out: &mut dyn Output,
     strict_verify: bool,
+    trace: Option<&mut Vec<(String, Span)>>,
 ) -> Outcome<Ended> {
     crate::record_cell_stats(0, 0);
     let unit = lower::build_unit_with_verify(program, checked, strict_verify, Some(constants), false)
@@ -753,6 +792,11 @@ pub(crate) fn run_prepared_inner(
     let mut vm = Vm::new(program, checked, &layout, &unit, &consts, None, out);
     let res = vm.call_body(main_idx, Vec::new(), None, Vec::new());
     crate::record_cell_stats(vm.cells.alive_slots(), vm.cells.slots());
+    if res.is_err()
+        && let Some(trace) = trace
+    {
+        *trace = vm.trace;
+    }
     res?;
     Ok(Ended::Fine)
 }

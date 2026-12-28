@@ -1,10 +1,31 @@
 //! Emits runtime costs for every expression and statement form.
 use super::{Cost, Spend, SpendKind};
+use crate::effects::is_atomic_snapshot;
 use crate::{Size, Ty};
 use fortis_tree::{
-    Expr, ExprKind, SearchHead, SearchOp, Stmt,
-    StrPart,
+    Expr, ExprKind, Method, SearchHead, SearchOp, Stmt,
+    StrPart, TypeDecl,
 };
+
+/// An `atomic` handler that writes and may leave empty takes a deep snapshot
+/// of the cell state before entering, and codegen allocates it on the heap.
+pub(super) fn spend_atomic_snapshot(
+    decl: &TypeDecl,
+    method: &Method,
+    ctx: &Cost,
+    out: &mut Vec<Spend>,
+) {
+    if is_atomic_snapshot(method) {
+        ctx.add_at(
+            method.name_span,
+            SpendKind::Allocation,
+            "snapshot",
+            Ty::Data(decl.name.clone(), Vec::new()),
+            None,
+            out,
+        );
+    }
+}
 
 pub(super) fn spend_in(
     statements: &[Stmt],
@@ -111,7 +132,7 @@ pub(super) fn spend_expr(e: &Expr, ctx: &Cost, out: &mut Vec<Spend>) {
             let owner = ctx.ty(base).behind().clone();
             let ty = ctx.ty(e);
             match (&owner, name.trim_end_matches('~')) {
-                (Ty::List(_), "push") | (Ty::Map(_, _), "put") => {
+                (Ty::List(_), "push") | (Ty::Map(_, _, _), "put") => {
                     ctx.add(
                         e,
                         alloc,
@@ -124,7 +145,7 @@ pub(super) fn spend_expr(e: &Expr, ctx: &Cost, out: &mut Vec<Spend>) {
                 (Ty::List(_), "copy" | "all" | "found")
                 | (Ty::Str | Ty::Data(_, _), "copy")
                 | (Ty::Enum(_) | Ty::Optional(_), "copy")
-                | (Ty::Map(_, _), "keys" | "copy")
+                | (Ty::Map(_, _, _), "keys" | "copy")
                 | (Ty::Arena, "copy_out") => {
                     ctx.add(
                         e,
@@ -180,7 +201,7 @@ pub(super) fn spend_expr(e: &Expr, ctx: &Cost, out: &mut Vec<Spend>) {
             if matches!(
                 (&owner, name.as_str()),
                 (Ty::List(_), "first" | "last" | "at")
-                    | (Ty::Map(_, _), "get")
+                    | (Ty::Map(_, _, _), "get")
                     | (Ty::Span(_) | Ty::MutSpan(_), "get")
             ) {
                 ctx.place_read(e, out);
@@ -197,14 +218,20 @@ pub(super) fn spend_expr(e: &Expr, ctx: &Cost, out: &mut Vec<Spend>) {
             }
         }
         ExprKind::Call { callee, args, .. } => {
-            if callee == "Map" || callee == "Map::with_seed"
+            if callee == "Map"
+                || callee == "TreeMap"
+                || callee == "Map::with_seed"
                 || ctx.shared(&ctx.ty(e))
                     && ctx.types.contains_key(callee.as_str())
             {
                 ctx.add(
                     e,
                     alloc,
-                    if callee.starts_with("Map") { "map" } else { "reference" },
+                    if callee.starts_with("Map") || callee.starts_with("TreeMap") {
+                        "map"
+                    } else {
+                        "reference"
+                    },
                     ctx.ty(e),
                     None,
                     out,

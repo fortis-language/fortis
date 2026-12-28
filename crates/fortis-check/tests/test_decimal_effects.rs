@@ -84,6 +84,26 @@ fn decimal_map_key_searches_do_not_require_panic() {
 }
 
 #[test]
+fn map_comparison_checks_decimal_values_but_not_keys() {
+    for (ty, wants_panic) in [
+        ("Map<decimal, int>", false),
+        ("Map<int, decimal>", true),
+        ("Map<Map<decimal, int>, int>", false),
+    ] {
+        let got = messages(&format!(
+            "f(a as {ty}, b as {ty}) as bool (alloc) {{
+                return a == b;
+            }} main() {{}}"
+        ));
+        assert_eq!(
+            got.iter().any(|e| e.contains("panic")),
+            wants_panic,
+            "{ty}: {got:?}"
+        );
+    }
+}
+
+#[test]
 fn expanding_generic_comparison_terminates_with_conservative_effect() {
     let got = messages(
         "struct Grow<T> { next as Grow<List<T>>; }

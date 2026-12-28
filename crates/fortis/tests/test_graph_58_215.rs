@@ -150,7 +150,7 @@ main() {
     print("{fill(second, true).or(-1)} {log}");
 }"#,
         "[\"start\"]\n-1 [\"start\"]\n\
-         [\"start\", \"before true\", \"after true\"]\n-1 \
+         [\"start\", \"before true\"]\n-1 \
          [\"start\"]\n",
     );
 }

@@ -1,5 +1,6 @@
 use super::*;
 use fortis_graph::contracts::forbidden;
+use fortis_tree::Method;
 
 impl<'a> Checker<'a> {
     /// Checks a `requires(...)` precondition: must be `bool` over parameters, and
@@ -658,6 +659,28 @@ pub(crate) fn contract_words_of(f: &Function) -> Vec<&'static str> {
     out
 }
 
+/// An `atomic` handler that writes and may leave empty: codegen snapshots
+/// the cell state through `@fortis_alloc` for exactly those handlers.
+pub(crate) fn is_atomic_snapshot(m: &Method) -> bool {
+    m.atomic
+        && m.writes
+        && m.result
+            .as_ref()
+            .is_some_and(|r| matches!(r.kind, TypeExprKind::Optional(_)))
+}
+
+/// Returns the handler name span when `body` is an `atomic` handler that
+/// may fail and writes state: codegen snapshots `state` through
+/// `@fortis_alloc` for exactly those handlers.
+fn deal_snapshot_alloc(body: &Block, program: &Program) -> Option<Span> {
+    program.types.iter().flat_map(|d| d.methods.iter().map(move |m| (d, m))).find_map(
+        |(_, m)| {
+            (is_atomic_snapshot(m) && m.body.span == body.span)
+                .then_some(m.name_span)
+        },
+    )
+}
+
 /// Computes the direct effects produced by a body itself, excluding its callees:
 /// allocation from cost analysis, I/O from call scanning, and external writes.
 pub(crate) fn own_effects(
@@ -690,6 +713,9 @@ pub(crate) fn own_effects(
         .find(|s| s.kind.requests_memory())
     {
         used.push(("alloc", first.span, None));
+    }
+    if let Some(at) = deal_snapshot_alloc(body, program) {
+        used.push(("alloc", at, None));
     }
     let printed = first_output(&body.statements).or_else(|| {
         defaults.iter().find_map(|(d, site)| {

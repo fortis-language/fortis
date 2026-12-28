@@ -1,0 +1,21 @@
+//@ expect: run-pass
+//@ stdout: contains "-10\n-5\n0\n1\n3"
+//@ stdout: contains "-10:-100\n-5:-50\n0:0\n1:10\n3:30"
+//@ stdout: contains "remove first -100 4"
+main() {
+    m as mut TreeMap<int, int> = TreeMap();
+    m.put(3, 30);
+    m.put(-5, -50);
+    m.put(1, 10);
+    m.put(-10, -100);
+    m.put(0, 0);
+    view as Ref<TreeMap<int, int>> = m.ref();
+    for k in view {
+        print("{k}");
+    }
+    for k, v in view {
+        print("{k}:{v}");
+    }
+    first as ~int = m.remove(-10);
+    print("remove first {first.or(-99)} {m.len()}");
+}

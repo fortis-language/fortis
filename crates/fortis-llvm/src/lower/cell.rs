@@ -46,7 +46,7 @@ impl<'a> Cx<'a> {
     }
 
     /// Symbol that callers use: the deal around an `atomic` handler, or the body.
-    pub fn entry(&mut self, name: &str) -> String {
+    pub fn routine_entry(&mut self, name: &str) -> String {
         self.queue.push((Part::Body, name.to_string()));
         if self.deal(name).is_none() {
             return self.symbol(name);
@@ -96,9 +96,9 @@ impl<'a> Cx<'a> {
             }
         }
         args.push(f.load(LlvmTy::Ptr, &mailbox));
-        let entry = self.entry(name);
+        let entry = self.routine_entry(name);
         let site = f.load(I32, &global("cell_deep"));
-        f.deeper(&site, |f| f.call(LlvmTy::Void, &entry, &args));
+        f.deeper(&site, None, |f| f.call(LlvmTy::Void, &entry, &args));
         f.w.ret(None);
         self.out.push_str(&f.finish(&format!("void @ft.l{}(ptr %box, ptr %letter)", self.numbers[name])));
         Ok(())
@@ -218,13 +218,14 @@ impl Body<'_, '_> {
             });
         }
         let busy = self.idle(&mailbox, span)?;
+        let dbg = self.cx.dbg_location(span, &self.name);
         self.sited(span, |body| {
-            body.f.call(LlvmTy::Void, "@ft.cell_work", std::slice::from_ref(&mailbox));
+            body.f.call_at(LlvmTy::Void, "@ft.cell_work", std::slice::from_ref(&mailbox), dbg);
             body.f.store(&Value::int(8, 1), &busy);
             vals.push(Val::One(body.f.load(LlvmTy::Ptr, &mailbox)));
             let answer = body.call_body(&handler, &vals, Some(span))?;
             body.f.store(&Value::int(8, 0), &busy);
-            body.f.call(LlvmTy::Void, "@ft.cell_work", std::slice::from_ref(&mailbox));
+            body.f.call_at(LlvmTy::Void, "@ft.cell_work", std::slice::from_ref(&mailbox), dbg);
             Ok(answer)
         })
     }

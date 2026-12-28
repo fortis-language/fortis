@@ -1,12 +1,14 @@
 //! Runtime: the C-ABI entry points that generated code calls rather than emits.
 //!
-//! There are 20 functions, and this list forms a fixed contract. Everything
+//! There are 25 functions, and this list forms a fixed contract. Everything
 //! generated code cannot perform inline it requests here by name, and each symbol
 //! appears in emitted LLVM IR as a `declare`. The contract is kept small on
 //! purpose so as much of the language as possible stays in the language itself.
 //!
 //! This crate has no knowledge of the AST, type checker, or code generator — only
 //! the signatures.
+
+mod tree;
 
 use core::fmt::Write as _;
 use std::cell::RefCell;
@@ -38,7 +40,7 @@ pub fn ledger_out(addr: usize) -> Option<usize> {
 
 /// Returns how many blocks allocated on this thread have not yet been freed.
 ///
-/// This is a Rust helper, not part of the 20-symbol C ABI contract called by
+/// This is a Rust helper, not part of the 25-symbol C ABI contract called by
 /// generated code.
 pub fn outstanding() -> usize {
     LEDGER.with(|l| l.borrow().len())
@@ -403,6 +405,81 @@ pub extern "C" fn fortis_finish() {
 /// passed via `(dynamic_ptr, dynamic_len)`.
 ///
 /// Exits with status code `101`, matching the interpreter.
+/// Splits an `at <file>:<line>[:<column>]` backtrace location.
+fn trace_place(text: &str) -> Option<(&str, u32)> {
+    let (rest, last) = text.rsplit_once(':')?;
+    let last: u32 = last.trim().parse().ok()?;
+    if let Some((file, second)) = rest.rsplit_once(':')
+        && let Ok(line) = second.trim().parse::<u32>()
+    {
+        return Some((file, line));
+    }
+    Some((rest, last))
+}
+
+/// Prints user Fortis callers when `FORTIS_TRACE=1`, skipping the innermost
+/// frame when it names the trap line already printed above. At `-O3` the
+/// innermost inline frame can be folded into its caller, so that caller line
+/// must still be reported.
+///
+/// `Backtrace::frames()` is still unstable, so this parses the full display
+/// form instead; the trace tests pin the resulting names and lines.
+fn print_call_trace(trap: Option<(&str, u32)>) {
+    if std::env::var_os("FORTIS_TRACE").as_deref() != Some(std::ffi::OsStr::new("1"))
+    {
+        return;
+    }
+    let trace = std::backtrace::Backtrace::force_capture();
+    let text = format!("{trace:#}");
+    let mut pending: Option<String> = None;
+    let mut innermost = true;
+    for line in text.lines() {
+        let trimmed = line.trim_start();
+        if let Some(place) = trimmed.strip_prefix("at ") {
+            let Some(name) = pending.take() else { continue };
+            let Some((file, line)) = trace_place(place.trim()) else {
+                continue;
+            };
+            if !(file.ends_with(".ft") || file.ends_with(".lang")) {
+                continue;
+            }
+            let mut file = file.replace('\\', "/");
+            if cfg!(windows) {
+                file = file.trim_start_matches('/').to_string();
+            }
+            if innermost {
+                innermost = false;
+                if let Some((trap_file, trap_line)) = trap
+                    && trap_file == file
+                    && trap_line == line
+                {
+                    continue;
+                }
+            }
+            eprintln!("  called from: {name} — {file}:{line}");
+        } else if !trimmed.is_empty() {
+            let name = line
+                .split_once(" - ")
+                .map_or(trimmed, |(_, rest)| rest.trim());
+            pending = Some(name.to_string());
+        }
+    }
+}
+
+/// Source location of the trap site, when the table is well formed.
+fn trap_place(site: u32, table: *const FortisSiteTable) -> Option<(String, u32)> {
+    if table.is_null() {
+        return None;
+    }
+    let table = unsafe { &*table };
+    let view = unsafe { table.site(site) }?;
+    let mut file = view.file.replace('\\', "/");
+    if cfg!(windows) {
+        file = file.trim_start_matches('/').to_string();
+    }
+    Some((file, view.line))
+}
+
 #[unsafe(no_mangle)]
 pub extern "C" fn fortis_trap(
     site: u32,
@@ -411,6 +488,8 @@ pub extern "C" fn fortis_trap(
     detail1: usize,
 ) -> ! {
     eprintln!("{}", trap_message(site, table, detail0, detail1));
+    let place = trap_place(site, table);
+    print_call_trace(place.as_ref().map(|(file, line)| (file.as_str(), *line)));
     std::process::exit(101)
 }
 
@@ -430,6 +509,8 @@ pub extern "C" fn fortis_trap_because(
     if let Some(said) = cause_text(table, cause) {
         eprintln!("  пусто из-за: {said}");
     }
+    let place = trap_place(site, table);
+    print_call_trace(place.as_ref().map(|(file, line)| (file.as_str(), *line)));
     std::process::exit(101)
 }
 
@@ -440,13 +521,13 @@ fn cause_text(table: *const FortisSiteTable, cause: u64) -> Option<String> {
         return None;
     }
     let table = unsafe { &*table };
-    let reason = Reason::from_code((cause & 0xFFFF) as u16)?;
-    let origin = unsafe { table.site((cause >> 32) as u32) }?;
+    let cause = fortis_trap::Cause::unpack(cause);
+    let reason = cause.reason()?;
+    let origin = unsafe { table.site(cause.site()) }?;
     let mut said =
         fortis_trap::cause_line(reason, origin.operation, origin.file, origin.line);
-    let received = ((cause >> 16) & 0xFFFF) as u32;
-    if received != 0 {
-        if let Some(at) = unsafe { table.site(received - 1) } {
+    if let Some(received) = cause.received() {
+        if let Some(at) = unsafe { table.site(received) } {
             said.push_str(&fortis_trap::received_line(at.file, at.line));
         }
     }

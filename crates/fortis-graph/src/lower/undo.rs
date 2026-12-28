@@ -157,30 +157,24 @@ impl<'a> Lower<'a> {
         at: Span,
         whole: Span,
     ) -> (BindingId, BindingId, usize) {
-        let mut earlier = None;
-        let mut across_undo = false;
         for undo in self.armed.iter().rev() {
             match undo {
-                Armed::Undo(_) => across_undo = true,
+                // A rollback block ends the epoch: pushes after it must
+                // not share slots with pushes before it, or its cut would
+                // trip over a later epoch in strict LIFO order.
+                Armed::Undo(_) => break,
                 Armed::Cut { base: other, flag, len, mark, whole:
                 site, .. }
                     if *site == whole
                         || same_place(self.resolution, other, base) =>
                 {
-                    if *site == whole || !across_undo {
-                        return (*flag, *len, *mark);
-                    }
-                    earlier = Some((*flag, *len));
-                    break;
+                    return (*flag, *len, *mark);
                 }
                 _ => {}
             }
         }
-        let (flag, len) = earlier.unwrap_or_else(|| {
-            let flag = self.undo_slot(ARMED, "0", at);
-            let len = self.undo_slot("len", "0", at);
-            (flag, len)
-        });
+        let flag = self.undo_slot(ARMED, "0", at);
+        let len = self.undo_slot("len", "0", at);
         let mark = self.armed.len() + 1;
         self.armed.push(Armed::Cut {
             base: base.clone(),
@@ -291,6 +285,7 @@ impl<'a> Lower<'a> {
             old_ty.as_ref(),
         );
         let k = self.lowered_as(key, Access::Give)?;
+        let v = self.lowered_as(value, Access::Give)?;
         let map = self.lowered(base)?;
         let i = self.method_op(map, "find~", vec![k], at);
         self.lay(Instr::Store {
@@ -299,7 +294,6 @@ impl<'a> Lower<'a> {
             value: i,
             span: at,
         });
-        let v = self.lowered_as(value, Access::Give)?;
         let map = self.lowered_as(base, Access::Update)?;
         let o = self.method_op(map, "swap~", vec![k, v], at);
         if let Some(ty) = old_ty {

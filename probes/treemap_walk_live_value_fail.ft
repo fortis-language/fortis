@@ -1,0 +1,11 @@
+//@ expect: check-fail
+//@ stderr: contains "E5020"
+main() {
+    m as mut TreeMap<int, int> = TreeMap();
+    m.put(1, 1);
+    view as MutRef<TreeMap<int, int>> = m.mut_ref();
+    for k in view {
+        gone as ~int = view.remove(k);
+        print("{gone.or(0)}");
+    }
+}

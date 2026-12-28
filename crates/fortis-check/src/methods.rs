@@ -298,7 +298,7 @@ impl<'a> Checker<'a> {
             let (field, span) = match step {
                 Step::Index(at) => {
                     let list = matches!(current, Ty::List(_));
-                    let map_key = matches!(current, Ty::Map(_, _));
+                    let map_key = matches!(current, Ty::Map(_, _, _));
                     current =
                         self.item_at(&current, at, at.span, false)?;
                     let prefix = root_span.to(end);
@@ -755,7 +755,7 @@ impl<'a> Checker<'a> {
     ) {
         let known = matches!(
             (owner.behind(), plain),
-            (Ty::List(_), "push") | (Ty::Map(_, _), "put")
+            (Ty::List(_), "push") | (Ty::Map(_, _, _), "put")
         );
         if !known {
             self.sink.push(
@@ -810,7 +810,7 @@ impl<'a> Checker<'a> {
             }
         }
         if plain == "put"
-            && let Ty::Map(_, value) = owner.behind()
+            && let Ty::Map(_, value, _) = owner.behind()
         {
             self.notes
                 .undo_old
@@ -832,7 +832,7 @@ impl<'a> Checker<'a> {
         }
         let writes = match owner.behind() {
             Ty::List(_) => matches!(name, "push" | "pop"),
-            Ty::Map(_, _) => matches!(name, "put" | "remove"),
+            Ty::Map(_, _, _) => matches!(name, "put" | "remove"),
             Ty::Data(t, _) => self
                 .types
                 .get(t)
@@ -1106,7 +1106,7 @@ impl<'a> Checker<'a> {
     pub(crate) fn inline(&self, ty: &Ty, seen: &mut Vec<String>) -> bool {
         match ty {
             Ty::Fn(sig) => sig.has("no_capture"),
-            Ty::Str | Ty::List(_) | Ty::Map(_, _) | Ty::Var(_) => false,
+            Ty::Str | Ty::List(_) | Ty::Map(_, _, _) | Ty::Var(_) => false,
             Ty::Arena | Ty::Span(_) | Ty::MutSpan(_) | Ty::Cell(_) => {
                 false
             }
@@ -1167,7 +1167,7 @@ impl<'a> Checker<'a> {
             Ty::Optional(t) | Ty::List(t) => {
                 return Checker::ring_in(t, types, payloads, seen);
             }
-            Ty::Map(k, v) => {
+            Ty::Map(k, v, _) => {
                 return Checker::ring_in(k, types, payloads, seen)
                     .or_else(|| {
                         Checker::ring_in(v, types, payloads, seen)
@@ -1312,10 +1312,11 @@ impl<'a> Checker<'a> {
             let query = matches!(name, "first" | "last" | "at");
             return Some(self.viewed_answer(through && query, &item, got));
         }
-        if let Ty::Map(key, value) = &owner {
+        if let Ty::Map(key, value, kind) = &owner {
             let (key, value) = ((**key).clone(), (**value).clone());
+            let kind = *kind;
             let got = self
-                .map_method(&key, &value, name, span, args, base)?;
+                .map_method(&key, &value, kind, name, span, args, base)?;
             if !through
                 && name == "get"
                 && !self.inline(&value, &mut Vec::new())
@@ -1592,7 +1593,7 @@ impl<'a> Checker<'a> {
     /// Rejects types containing capturing functions inside a cell signature or state;
     /// cells may only hold or receive `(no_capture)` functions.
     pub(crate) fn cell_callback_type(&mut self, ty: &Ty, span: Span) -> bool {
-        if !reaches_with_growth(ty, self.types, self.payloads, false, &mut |t| {
+        if !reaches_with_growth(ty, self.types, self.payloads, false, false, &mut |t| {
             matches!(t, Ty::Fn(sig) if !sig.has("no_capture"))
         }) {
             return true;

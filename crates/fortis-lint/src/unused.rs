@@ -541,7 +541,7 @@ pub fn types(ctx: &LintContext<'_>, writer: &mut LintWriter<'_>) {
             }
         }
         if let Some(ty) = ctx.facts.ty_id(e.id) {
-            if let Ty::Map(key, _) = unwrap_ty(ty) {
+            if let Ty::Map(key, _, _) = unwrap_ty(ty) {
                 mark_ty_fields(
                     key,
                     program,
@@ -713,7 +713,7 @@ fn mark_ty_fields<'a>(
         | Ty::MutRef(elem) => {
             mark_ty_fields(elem, program, read_fields, visited);
         }
-        Ty::Map(k, v) => {
+        Ty::Map(k, v, _) => {
             mark_ty_fields(k, program, read_fields, visited);
             mark_ty_fields(v, program, read_fields, visited);
         }

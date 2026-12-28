@@ -153,7 +153,12 @@ impl Body<'_, '_> {
 
 fn choose(f: &mut super::fun::Fun, code: &Value, known: &[(u16, Value)]) -> Value {
     let wide = f.cast(Cast::Zext, code, I64);
-    let mut out = f.bin(Binary::Or, &wide, &i64v((u64::from(UNPLACED) << 32) as i64));
+    let shifted = f.bin(Binary::Shl, &wide, &i64v(48));
+    let mut out = f.bin(
+        Binary::Or,
+        &shifted,
+        &i64v((u64::from(UNPLACED) << 24) as i64),
+    );
     for (reason, cause) in known {
         let same = f.icmp(IntPred::Eq, code, &Value::int(32, reason));
         out = f.pick(&same, cause, &out);

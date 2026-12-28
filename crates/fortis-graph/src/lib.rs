@@ -17,7 +17,7 @@ pub use primitives::{
     is_nondet_primitive, is_pure_primitive, primitive, with_std,
 };
 pub use sites::{Site, SiteTable};
-pub use ty::{FnType, IntWidth, Ty, substituted, substituted_with_effects};
+pub use ty::{FnType, IntWidth, MapKind, Ty, substituted, substituted_with_effects};
 
 pub mod ensures;
 pub mod facts;

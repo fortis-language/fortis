@@ -90,7 +90,9 @@ pub fn compile_to_object(ll: &str, opt_level: OptLevel, obj_path: &Path, pic: bo
         ll.as_bytes(),
     )?;
     let mut cmd = Command::new(&llc);
-    cmd.args([&format!("-O={level}"), "-filetype=obj"]);
+    // Tail merging folds identical trap calls and keeps one callsite's debug
+    // location, losing the inlined frames of the other callsites.
+    cmd.args([&format!("-O={level}"), "-filetype=obj", "-pick-merged-source-locations"]);
     if pic || cfg!(target_os = "linux") {
         cmd.arg("-relocation-model=pic");
     }
@@ -123,10 +125,19 @@ fn create_build_dir() -> Result<PathBuf, Error> {
 pub fn build_executable(ll: &str, level: OptLevel, runtime: &Path, exe: &Path) -> Result<(), Error> {
     let temp = create_build_dir()?;
     let object = temp.join("main.o");
-    let binary = temp.join("main.exe");
+    let name = exe.file_name().unwrap_or_else(|| std::ffi::OsStr::new("main.exe"));
+    let binary = temp.join(name);
     let result = compile_to_object(ll, level, &object, false)
         .and_then(|()| link_executable(&object, runtime, &binary))
-        .and_then(|()| write_output(exe, std::fs::copy(&binary, exe)));
+        .and_then(|()| {
+            write_output(exe, std::fs::copy(&binary, exe))?;
+            let pdb = binary.with_extension("pdb");
+            if pdb.is_file() {
+                let target = exe.with_extension("pdb");
+                write_output(&target, std::fs::copy(&pdb, &target))?;
+            }
+            Ok(())
+        });
     let _ = std::fs::remove_dir_all(temp);
     result
 }
@@ -184,10 +195,11 @@ fn link_msvc(object: &Path, runtime: &Path, exe: &Path) -> Result<(), Error> {
         libraries.extend([tools.join(MSVC_LIB), sdk.join(UCRT), sdk.join(UM)]);
         tools.join(LINK)
     };
+    let exe = std::path::absolute(exe).unwrap_or_else(|_| exe.to_path_buf());
     let mut out = std::ffi::OsString::from("/OUT:");
-    out.push(exe);
+    out.push(&exe);
     let mut cmd = Command::new(&linker);
-    cmd.args(["/NOLOGO", "/MACHINE:X64", "/SUBSYSTEM:CONSOLE", "/STACK:67108864"])
+    cmd.args(["/NOLOGO", "/MACHINE:X64", "/SUBSYSTEM:CONSOLE", "/STACK:67108864", "/DEBUG", "/INCREMENTAL:NO"])
         .arg(out).args([object, runtime]).args([
             "libcmt.lib", "libvcruntime.lib", "libucrt.lib", "kernel32.lib",
             "ntdll.lib", "ws2_32.lib", "userenv.lib", "advapi32.lib", "synchronization.lib",

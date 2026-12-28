@@ -870,7 +870,7 @@ impl<'a> Lower<'a> {
                     None => t.clone(),
                 };
                 matches!(t, Ty::Ref(_) | Ty::MutRef(_))
-                    && matches!(t.behind(), Ty::List(_) | Ty::Map(_, _))
+                    && matches!(t.behind(), Ty::List(_) | Ty::Map(_, _, _))
             });
         let mut binders: Vec<(BindingId, String, Span, bool)> = Vec::new();
         if let Some(binding) = item {

@@ -114,6 +114,7 @@ pub fn spending_with_constants(
         }
         for m in &d.methods {
             spend_in(&m.body.statements, &ctx, &mut out);
+            walk::spend_atomic_snapshot(d, m, &ctx, &mut out);
         }
     }
     for t in &program.tests {
@@ -375,7 +376,7 @@ impl<'a> Cost<'a> {
 
     fn shared(&self, ty: &Ty) -> bool {
         match ty {
-            Ty::Str | Ty::List(_) | Ty::Map(_, _) | Ty::Cell(_) => {
+            Ty::Str | Ty::List(_) | Ty::Map(_, _, _) | Ty::Cell(_) => {
                 true
             }
             Ty::Data(n, _) => self

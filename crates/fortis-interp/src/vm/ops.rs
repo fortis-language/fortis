@@ -13,7 +13,7 @@ use crate::{
     CellState, Detail, Escape, Fault, Letter, Mailbox, Opt, Outcome, Place, Store, Value,
     absent, absent_at_sites, arith_method, behind_with_cells, call_primitive_with_sites,
     cell_handle, copy_whole, descend_with_cells, field_of_with_cells,
-    list_method_with_sites, machine_of, make_range, map_method, narrow, own_method, pair_index,
+    list_method_with_sites, machine_of, make_range, map_method, narrow, own_method, slot,
     pointed_with_cells, reach_with_cells, retag, retag_spelling, said_index, show_with_sites,
     slot_of, unary, write_at_with_cells,
 };
@@ -142,6 +142,7 @@ fn mark_received(value: Value, call: Span, sites: &fortis_check::SiteTable) -> V
 impl<'a> Vm<'a> {
     pub(super) fn exec_op(
         &mut self,
+        caller: &str,
         graph: &Graph,
         block: &Block,
         dest: Reg,
@@ -153,18 +154,19 @@ impl<'a> Vm<'a> {
         arenas: &mut Vec<(fortis_graph::RegionId, Rc<RefCell<Store>>)>,
     ) -> Outcome<Value> {
         match op {
-            Op::Call { callee, args } => self.exec_call_op(callee, args, span, frame),
-            Op::CallValue { callee, args } => self.exec_call_value_op(*callee, args, span, frame),
+            Op::Call { callee, args } => self.exec_call_op(caller, callee, args, span, frame),
+            Op::CallValue { callee, args } => self.exec_call_value_op(caller, *callee, args, span, frame),
             Op::MethodCall { base, name, args } => {
-                self.exec_method(graph, frame, *base, name, args, span, method_target, dest)
+                self.exec_method(caller, graph, frame, *base, name, args, span, method_target, dest)
             }
-            _ => self.exec_non_call_op(graph, block, dest, op, span, method_target, proven_safe, frame, arenas),
+            _ => self.exec_non_call_op(caller, graph, block, dest, op, span, method_target, proven_safe, frame, arenas),
         }
     }
 
     #[inline(never)]
     fn exec_call_value_op(
         &mut self,
+        caller: &str,
         callee: Reg,
         args: &[Reg],
         span: Span,
@@ -180,13 +182,14 @@ impl<'a> Vm<'a> {
         };
         let target = *target;
         let caps = environment.as_ref().map(|e| e.to_vec()).unwrap_or_default();
-        let res = self.call_body(target, vals, None, caps)?;
+        let res = self.traced(Some((caller, span)), |vm| vm.call_body(target, vals, None, caps))?;
         Ok(mark_received(res, span, &self.checked.sites))
     }
 
     #[inline(never)]
     fn exec_call_op(
         &mut self,
+        caller: &str,
         callee: &str,
         args: &[Reg],
         span: Span,
@@ -196,8 +199,12 @@ impl<'a> Vm<'a> {
         for r in args {
             vals.push(frame.get_reg(*r));
         }
-        if callee == "Map" || callee == "Map::with_seed" {
-            return Ok(Value::Map(Rc::new(RefCell::new(Vec::new())), None));
+        if callee == "Map" || callee == "Map::with_seed" || callee == "TreeMap" {
+            return Ok(Value::Map(
+                Rc::new(RefCell::new(Vec::new())),
+                None,
+                callee == "TreeMap",
+            ));
         }
         if callee == "print" {
             self.out.line(&show_with_sites(&vals[0], &self.checked.sites));
@@ -244,10 +251,10 @@ impl<'a> Vm<'a> {
             );
         }
         if let Some(d) = self.program.types.iter().find(|t| t.name == callee) {
-            return self.build_type(d, callee, vals);
+            return self.build_type(d, callee, vals, Some((caller, span)));
         }
         if let Some(idx) = self.unit.body_index(callee) {
-            let res = self.call_body(idx, vals, None, Vec::new())?;
+            let res = self.traced(Some((caller, span)), |vm| vm.call_body(idx, vals, None, Vec::new()))?;
             return Ok(mark_received(res, span, &self.checked.sites));
         }
         Err(Fault::UnresolvedBinding.into())
@@ -256,6 +263,7 @@ impl<'a> Vm<'a> {
     #[inline(never)]
     fn exec_non_call_op(
         &mut self,
+        caller: &str,
         graph: &Graph,
         block: &Block,
         dest: Reg,
@@ -420,7 +428,7 @@ impl<'a> Vm<'a> {
                         }
                         slot_of(i, len).is_some()
                     }
-                    Value::Map(pairs, _) => {
+                    Value::Map(pairs, _, _) => {
                         let len = pairs.borrow().len();
                         if let Some(b) = pos_binding {
                             let expected = *frame.walk_lens.entry(b).or_insert(len);
@@ -461,7 +469,7 @@ impl<'a> Vm<'a> {
                             .ok_or(Fault::IndexOutOfBounds)?;
                         Ok(taken[idx].clone())
                     }
-                    Value::Map(pairs, _) => {
+                    Value::Map(pairs, _, _) => {
                         let taken = pairs.borrow();
                         let idx = slot_of(i, taken.len())
                             .ok_or(Fault::IndexOutOfBounds)?;
@@ -482,19 +490,23 @@ impl<'a> Vm<'a> {
             Op::Index { base, at } => {
                 let owner = behind_with_cells(&frame.get_reg(*base), Some(&self.cells))?;
                 let place = behind_with_cells(&frame.get_reg(*at), Some(&self.cells))?;
-                if let Value::Map(pairs, types) = &owner {
+                if let Value::Map(pairs, types, sorted) = &owner {
                     let place = match types {
                         Some((k, _)) => retag_spelling(place, k, self.program),
                         None => place,
                     };
                     let taken = pairs.borrow();
-                    let found = pair_index(&taken, &place)?;
+                    let found = slot(&taken, &place, *sorted)?;
                     if proven_safe {
-                        return Ok(taken[found.expect("MIR proved the key present")].1.clone());
+                        let i = match found {
+                            Ok(i) => i,
+                            Err(_) => unreachable!("MIR proved the key present"),
+                        };
+                        return Ok(taken[i].1.clone());
                     }
                     return match found {
-                        Some(i) => Ok(taken[i].1.clone()),
-                        None => Err(Fault::KeyNotFound.into()),
+                        Ok(i) => Ok(taken[i].1.clone()),
+                        Err(_) => Err(Fault::KeyNotFound.into()),
                     };
                 }
                 let Value::List(items, _) = &owner else {
@@ -517,12 +529,12 @@ impl<'a> Vm<'a> {
             Op::Within { at, list } => {
                 let place = behind_with_cells(&frame.get_reg(*at), Some(&self.cells))?;
                 let owner = behind_with_cells(&frame.get_reg(*list), Some(&self.cells))?;
-                if let Value::Map(pairs, types) = &owner {
+                if let Value::Map(pairs, types, sorted) = &owner {
                     let place = match types {
                         Some((k, _)) => retag_spelling(place, k, self.program),
                         None => place,
                     };
-                    let has = pair_index(&pairs.borrow(), &place)?.is_some();
+                    let has = matches!(slot(&pairs.borrow(), &place, *sorted)?, Ok(_));
                     return Ok(Value::Bool(has));
                 }
                 let (Value::Int(n, _), Value::List(items, _)) = (&place, &owner) else {
@@ -775,7 +787,7 @@ impl<'a> Vm<'a> {
                 for r in args {
                     vals.push(frame.get_reg(*r));
                 }
-                self.build_type(d, name, vals)
+                self.build_type(d, name, vals, Some((caller, span)))
             }
             Op::Message { letter, base, name, args } => {
                 let cell = behind_with_cells(&frame.get_reg(*base), Some(&self.cells))?;
@@ -788,7 +800,7 @@ impl<'a> Vm<'a> {
                     args: vals,
                 };
                 match letter {
-                    GraphLetter::Ask => self.cell_answer(&cell, msg, span),
+                    GraphLetter::Ask => self.cell_answer(caller, &cell, msg, span),
                     GraphLetter::Post => {
                         self.cell_deliver(&cell, msg)?;
                         Ok(Value::Unit)
@@ -886,6 +898,7 @@ impl<'a> Vm<'a> {
 
     fn exec_method(
         &mut self,
+        caller: &str,
         graph: &Graph,
         frame: &mut Frame,
         base: Reg,
@@ -917,7 +930,7 @@ impl<'a> Vm<'a> {
                 return Ok(Value::Unit);
             }
             "find~" => {
-                let Value::Map(pairs, types) = &owner else {
+                let Value::Map(pairs, types, sorted) = &owner else {
                     unreachable!("find~ on map");
                 };
                 let key = behind_with_cells(&vals[0], Some(&self.cells))?;
@@ -925,11 +938,20 @@ impl<'a> Vm<'a> {
                     Some((k, _)) => retag_spelling(key, k, self.program),
                     None => key,
                 };
-                let idx = pair_index(&pairs.borrow(), &key)?.map_or(-1, |i| i as i128);
+                let idx = match slot(&pairs.borrow(), &key, *sorted)? {
+                    Ok(i) => i as i128,
+                    Err(i) => {
+                        if *sorted {
+                            !(i as i128)
+                        } else {
+                            -1
+                        }
+                    }
+                };
                 return Ok(Value::Int(idx, IntWidth::signed(64)));
             }
             "swap~" => {
-                let Value::Map(pairs, types) = &owner else {
+                let Value::Map(pairs, types, sorted) = &owner else {
                     unreachable!("swap~ on map");
                 };
                 let key = behind_with_cells(&vals[0], Some(&self.cells))?;
@@ -941,21 +963,25 @@ impl<'a> Vm<'a> {
                     ),
                     None => (key, val),
                 };
-                let idx = pair_index(&pairs.borrow(), &key)?;
+                let idx = slot(&pairs.borrow(), &key, *sorted)?;
                 let mut taken = pairs.borrow_mut();
                 return match idx {
-                    Some(i) => {
+                    Ok(i) => {
                         let old = std::mem::replace(&mut taken[i].1, val);
                         Ok(Value::Opt(Opt::Some(Box::new(old))))
                     }
-                    None => {
-                        taken.push((key, val));
+                    Err(i) => {
+                        if *sorted {
+                            taken.insert(i, (key, val));
+                        } else {
+                            taken.push((key, val));
+                        }
                         Ok(absent(Reason::KeyNotFound))
                     }
                 };
             }
             "take~" => {
-                let Value::Map(pairs, types) = &owner else {
+                let Value::Map(pairs, types, sorted) = &owner else {
                     unreachable!("take~ on map");
                 };
                 let key = behind_with_cells(&vals[0], Some(&self.cells))?;
@@ -964,12 +990,12 @@ impl<'a> Vm<'a> {
                     None => key,
                 };
                 let mut taken = pairs.borrow_mut();
-                return match pair_index(&taken, &key)? {
-                    Some(i) => {
+                return match slot(&taken, &key, *sorted)? {
+                    Ok(i) => {
                         let (_, value) = taken.remove(i);
                         Ok(Value::Opt(Opt::Some(Box::new(value))))
                     }
-                    None => Ok(absent_at_sites(
+                    Err(_) => Ok(absent_at_sites(
                         Reason::KeyNotFound,
                         span,
                         &self.checked.sites,
@@ -977,7 +1003,7 @@ impl<'a> Vm<'a> {
                 };
             }
             "back~" => {
-                let Value::Map(pairs, _) = &owner else {
+                let Value::Map(pairs, _, sorted) = &owner else {
                     unreachable!("back~ on map");
                 };
                 let Value::Int(idx, _) = vals[0] else {
@@ -990,6 +1016,11 @@ impl<'a> Vm<'a> {
                         && let Some(slot) = taken.get_mut(idx as usize)
                     {
                         slot.1 = *prev;
+                    }
+                } else if *sorted {
+                    let at = (!idx) as usize;
+                    if at < taken.len() {
+                        taken.remove(at);
                     }
                 } else {
                     taken.pop();
@@ -1089,7 +1120,7 @@ impl<'a> Vm<'a> {
             | Value::Addr { type_name, .. } => type_name.clone(),
             _ => unreachable!("checker ensured receiver has methods"),
         };
-        self.call_user_method_at(&owner, &type_name, name, vals, span, method_target)
+        self.call_user_method_at(&owner, &type_name, name, vals, span, method_target, Some((caller, span)))
     }
 
     pub(super) fn call_user_method_at(
@@ -1100,6 +1131,7 @@ impl<'a> Vm<'a> {
         args: Vec<Value>,
         _span: Span,
         method_target: Option<&str>,
+        caller: Option<(&str, Span)>,
     ) -> Outcome<Value> {
         let full = match method_target {
             Some(target) => target.to_string(),
@@ -1119,8 +1151,8 @@ impl<'a> Vm<'a> {
             owner.clone()
         };
         if is_cell && self.unit.body(idx).is_atomic {
-            return self.cell_turn(&recv, idx, args);
+            return self.cell_turn(caller, &recv, idx, args);
         }
-        self.call_body(idx, args, Some(recv), Vec::new())
+        self.traced(caller, |vm| vm.call_body(idx, args, Some(recv), Vec::new()))
     }
 }

@@ -1,0 +1,28 @@
+//@ expect: run-pass
+//@ stdout: contains "keys=1"
+//@ stdout: contains "keys=0"
+//@ stdout: contains "-1 final=0"
+step() as ~int {
+    x as int = 1;
+    return x.div(0);
+}
+
+fill(m as MutRef<Map<string, int>>, c as bool) as ~int {
+    if c {
+        m.put~("a", 1);
+    }
+    ~{
+        print("keys={m.len()}");
+    }
+    m.put~("b", 2);
+    step().or_return();
+    return 0;
+}
+
+main() {
+    m as mut Map<string, int> = Map();
+    v as MutRef<Map<string, int>> = m.mut_ref();
+    print("{fill(v, true).or(-1)} final={m.len()}");
+    w as MutRef<Map<string, int>> = m.mut_ref();
+    print("{fill(w, false).or(-1)} final={m.len()}");
+}

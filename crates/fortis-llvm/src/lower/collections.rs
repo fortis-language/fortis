@@ -1,7 +1,7 @@
 //! Lists, maps, walks, ranges, and the operations that undo list and map writes.
 
 use fortis_diagnostics::Span;
-use fortis_graph::{BlockId, Instr, IntWidth, Op, Reg, Ty};
+use fortis_graph::{BlockId, Instr, IntWidth, MapKind, Op, Reg, Ty};
 use fortis_trap::Reason;
 
 use super::body::Body;
@@ -145,10 +145,8 @@ impl Body<'_, '_> {
                 let at = item(&mut self.f, &items, &i, stride);
                 Ok(((**inner).clone(), self.read(inner, &at)?))
             }
-            (Ty::Map(key, value_ty), Val::One(head)) => {
-                let (_, items) = header(&mut self.f, head);
-                let stride = self.cx.item_stride(&ty)?;
-                let entry = item(&mut self.f, &items, &i, stride);
+            (Ty::Map(key, value_ty, _), Val::One(head)) => {
+                let entry = self.cx.entry(&mut self.f, &ty, head, &i)?;
                 let (part, at) = if value {
                     let off = u64::from(self.cx.types.size(key)?);
                     ((**value_ty).clone(), self.f.at(&entry, off))
@@ -178,7 +176,7 @@ impl Body<'_, '_> {
     }
 
     fn key_index(&mut self, ty: &Ty, head: &Value, key: Reg) -> Result<Value, Error> {
-        let Ty::Map(key_ty, _) = ty else { return Err(Error::new(format!("{} is not a map", ty.name()))) };
+        let Ty::Map(key_ty, _, _) = ty else { return Err(Error::new(format!("{} is not a map", ty.name()))) };
         let key = self.value(key, key_ty)?;
         self.cx.find(&mut self.f, ty, head, &key)
     }
@@ -320,7 +318,8 @@ impl Body<'_, '_> {
     }
 
     pub fn map_method(&mut self, ty: &Ty, head: &Value, name: &str, args: &[Reg], span: Span, want: Option<&Ty>) -> Result<(Ty, Val), Error> {
-        let Ty::Map(key, value) = ty else { return Err(Error::new(format!("{} is not a map", ty.name()))) };
+        let Ty::Map(key, value, kind) = ty else { return Err(Error::new(format!("{} is not a map", ty.name()))) };
+        let kind = *kind;
         let stride = self.cx.item_stride(ty)?;
         let off = u64::from(self.cx.types.size(key)?);
         let maybe = Ty::Optional(value.clone());
@@ -345,9 +344,8 @@ impl Body<'_, '_> {
             "get" => {
                 let whole = want.cloned().unwrap_or(maybe);
                 let i = self.key_index(ty, head, args[0])?;
-                let (_, items) = header(&mut self.f, head);
                 let some = self.f.icmp(IntPred::Sge, &i, &i64v(0));
-                let entry = item(&mut self.f, &items, &i, stride);
+                let entry = self.cx.entry(&mut self.f, ty, head, &i)?;
                 let at = self.f.at(&entry, off);
                 let cause = self.cause(span, Reason::KeyNotFound);
                 let val = self.view(&whole, value, &some, &at, &cause)?;
@@ -357,35 +355,46 @@ impl Body<'_, '_> {
                 let whole = want.cloned().unwrap_or(maybe);
                 let i = self.key_index(ty, head, args[0])?;
                 let some = self.f.icmp(IntPred::Sge, &i, &i64v(0));
-                let (len, items) = header(&mut self.f, head);
-                let entry = item(&mut self.f, &items, &i, stride);
-                let at = self.f.at(&entry, off);
                 let cause = self.cause(span, Reason::KeyNotFound);
                 let size = self.cx.types.size(value)?;
                 let val = self.maybe(&whole, &some, &cause, |body, out| {
+                    let entry = body.cx.entry(&mut body.f, ty, head, &i)?;
+                    let at = body.f.at(&entry, off);
                     body.f.copy(out, &at, size);
                     body.cx.drop_at(&mut body.f, key, &entry)?;
-                    let last = body.f.add(&len, -1);
-                    let count = body.f.bin(Binary::Sub, &last, &i);
-                    let bytes = body.f.bin(Binary::Mul, &count, &i64v(i64::from(stride)));
-                    let next = body.f.bin(Binary::Add, &i, &i64v(1));
-                    let from = item(&mut body.f, &items, &next, stride);
-                    body.f.call(
-                        LlvmTy::Void,
-                        "@llvm.memmove.p0.p0.i64",
-                        &[entry.clone(), from, bytes, no()],
-                    );
-                    body.f.store(&last, head);
-                    body.f.call(
-                        LlvmTy::Void,
-                        "@ft.map_remove",
-                        &[head.clone(), i.clone()],
-                    );
+                    match kind {
+                        MapKind::Hash => {
+                            let (len, items) = header(&mut body.f, head);
+                            let last = body.f.add(&len, -1);
+                            let count = body.f.bin(Binary::Sub, &last, &i);
+                            let bytes = body.f.bin(Binary::Mul, &count, &i64v(i64::from(stride)));
+                            let next = body.f.bin(Binary::Add, &i, &i64v(1));
+                            let from = item(&mut body.f, &items, &next, stride);
+                            body.f.call(
+                                LlvmTy::Void,
+                                "@llvm.memmove.p0.p0.i64",
+                                &[entry.clone(), from, bytes, no()],
+                            );
+                            body.f.store(&last, head);
+                            body.f.call(
+                                LlvmTy::Void,
+                                "@ft.map_remove",
+                                &[head.clone(), i.clone()],
+                            );
+                        }
+                        MapKind::Tree => {
+                            body.f.call(
+                                LlvmTy::Void,
+                                "@fortis_tree_remove",
+                                &[head.clone(), i.clone(), i64v(i64::from(stride))],
+                            );
+                        }
+                    }
                     Ok(())
                 })?;
                 (whole, val)
             }
-            "keys" => {
+            "keys" if matches!(kind, MapKind::Hash) => {
                 let result = Ty::List(key.clone());
                 let (len, items) = header(&mut self.f, head);
                 let new = self.new_list(&result, &len)?;
@@ -402,27 +411,54 @@ impl Body<'_, '_> {
                 let old = self.consume(args[1], &maybe)?;
                 let old = self.mem(&old, &maybe)?;
                 let size = self.cx.types.size(value)?;
-                let (len, items) = header(&mut self.f, head);
                 let replaced = self.f.icmp(IntPred::Sge, &i, &i64v(0));
                 let added = self.f.not(&replaced);
-                let last = self.f.add(&len, -1);
-                let i = self.f.pick(&replaced, &i, &last);
-                let entry = item(&mut self.f, &items, &i, stride);
-                let at = self.f.at(&entry, off);
-                self.cx.drop_at(&mut self.f, value, &at)?;
-                self.f.when(&replaced, |f| {
-                    let from = f.at(&old, 1);
-                    f.copy(&at, &from, size);
-                });
-                self.f.when(&added, |f| {
-                    f.store(&last, head);
-                    f.call(
-                        LlvmTy::Void,
-                        "@ft.map_remove",
-                        &[head.clone(), last.clone()],
-                    );
-                    self.cx.drop_at(f, key, &entry)
-                })?;
+                match kind {
+                    MapKind::Hash => {
+                        let (len, items) = header(&mut self.f, head);
+                        let last = self.f.add(&len, -1);
+                        let at_i = self.f.pick(&replaced, &i, &last);
+                        let entry = item(&mut self.f, &items, &at_i, stride);
+                        let at = self.f.at(&entry, off);
+                        self.cx.drop_at(&mut self.f, value, &at)?;
+                        self.f.when(&replaced, |f| {
+                            let from = f.at(&old, 1);
+                            f.copy(&at, &from, size);
+                        });
+                        self.f.when(&added, |f| {
+                            f.store(&last, head);
+                            f.call(
+                                LlvmTy::Void,
+                                "@ft.map_remove",
+                                &[head.clone(), last.clone()],
+                            );
+                            self.cx.drop_at(f, key, &entry)
+                        })?;
+                    }
+                    MapKind::Tree => {
+                        self.f.when(&replaced, |f| {
+                            let entry = self.cx.entry(f, ty, head, &i)?;
+                            let at = f.at(&entry, off);
+                            self.cx.drop_at(f, value, &at)?;
+                            let from = f.at(&old, 1);
+                            f.copy(&at, &from, size);
+                            Ok(())
+                        })?;
+                        self.f.when(&added, |f| {
+                            let rank = f.bin(Binary::Xor, &i, &i64v(-1));
+                            let entry = self.cx.entry(f, ty, head, &rank)?;
+                            let at = f.at(&entry, off);
+                            self.cx.drop_at(f, value, &at)?;
+                            self.cx.drop_at(f, key, &entry)?;
+                            f.call(
+                                LlvmTy::Void,
+                                "@fortis_tree_remove",
+                                &[head.clone(), rank, i64v(i64::from(stride))],
+                            );
+                            Ok(())
+                        })?;
+                    }
+                }
                 self.none()
             }
             _ => return Err(Error::new(format!("unknown map method {name}"))),

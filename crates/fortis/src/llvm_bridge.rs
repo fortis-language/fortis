@@ -75,10 +75,10 @@ fn literal(value: &Frozen, program: &Program) -> Option<ConstLit> {
         Frozen::Str(s) => ConstLit::Text(s.clone()),
         Frozen::Opt { payload: Some(inner), .. } => ConstLit::Some(Box::new(literal(inner, program)?)),
         Frozen::Opt { cause, .. } => {
-            let bits = cause.map_or(u64::from(UNPLACED) << 32, |c| {
-                let received = c.received().map_or(0, |n| u64::from(n) + 1);
-                u64::from(c.code()) | received << 16 | u64::from(c.site()) << 32
-            });
+            let bits = cause.map_or(
+                fortis_trap::packed_cause(0, UNPLACED, 0),
+                |c| c.pack(),
+            );
             ConstLit::Empty(bits)
         }
         Frozen::Struct { type_name, fields } => {

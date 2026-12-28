@@ -112,6 +112,28 @@ impl Reason {
     }
 }
 
+/// Bit shift of the 16-bit reason code field in a packed cause.
+pub const CODE_SHIFT: u32 = 48;
+/// Bit shift of the 24-bit site field in a packed cause.
+pub const SITE_SHIFT: u32 = 24;
+/// Mask of each 24-bit field (`site` and `received`).
+pub const FIELD_MASK: u64 = 0x00FF_FFFF;
+
+/// Sentinel site index meaning "no place" (`2^24 - 1`).
+pub const UNPLACED: u32 = 0x00FF_FFFF;
+
+/// Maximum number of sites in one program (`2^24 - 1`). Site indices run
+/// `0..=UNPLACED - 1`, leaving `UNPLACED` as the sentinel.
+pub const MAX_SITES: usize = 0x00FF_FFFF;
+
+/// Packs `code`, `site`, and `received` into the 8-byte cause layout:
+/// `code` in bits 48–63, `site` in bits 24–47, `received` in bits 0–23.
+pub const fn packed_cause(code: u16, site: u32, received: u32) -> u64 {
+    ((code as u64) << CODE_SHIFT)
+        | (((site as u64) & FIELD_MASK) << SITE_SHIFT)
+        | ((received as u64) & FIELD_MASK)
+}
+
 /// Cause carried by an empty optional: reason code, received site,
 /// and origin site, packed into exactly 8 bytes.
 ///
@@ -124,9 +146,7 @@ impl Reason {
 #[repr(C)]
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub struct Cause {
-    code: u16,
-    received: u16,
-    site: u32,
+    bits: u64,
 }
 
 impl Cause {
@@ -137,16 +157,28 @@ impl Cause {
         if !reason.channel().is_cause() {
             return None;
         }
+        debug_assert!(
+            site <= UNPLACED,
+            "site {site} does not fit in 24 bits"
+        );
         Some(Cause {
-            code: reason.code(),
-            received: 0,
-            site,
+            bits: packed_cause(reason.code(), site, 0),
         })
+    }
+
+    /// Returns the packed 8-byte representation.
+    pub const fn pack(self) -> u64 {
+        self.bits
+    }
+
+    /// Restores a cause from its packed 8-byte representation.
+    pub const fn unpack(bits: u64) -> Cause {
+        Cause { bits }
     }
 
     /// Returns the recorded received site index, if any.
     pub const fn received(self) -> Option<u32> {
-        match self.received {
+        match self.bits & FIELD_MASK {
             0 => None,
             n => Some(n as u32 - 1),
         }
@@ -156,25 +188,24 @@ impl Cause {
     /// Keeps the first site because subsequent propagation only passes
     /// the empty value along.
     pub fn received_at(self, site: u32) -> Cause {
-        if self.received != 0 || site >= u32::from(u16::MAX) {
+        if self.received().is_some() || site >= UNPLACED {
             return self;
         }
         Cause {
-            received: site as u16 + 1,
-            ..self
+            bits: packed_cause(self.code(), self.site(), site + 1),
         }
     }
 
     pub const fn code(self) -> u16 {
-        self.code
+        (self.bits >> CODE_SHIFT) as u16
     }
 
     pub const fn site(self) -> u32 {
-        self.site
+        ((self.bits >> SITE_SHIFT) & FIELD_MASK) as u32
     }
 
     pub fn reason(self) -> Option<Reason> {
-        Reason::from_code(self.code)
+        Reason::from_code(self.code())
     }
 }
 
@@ -386,6 +417,67 @@ mod tests {
             cause.reason(),
             Some(Reason::IndexOutOfBounds)
         );
+    }
+
+    #[test]
+    fn cause_fields_pack_and_unpack_at_the_boundaries() {
+        for code in [0u16, 1005, 0x7FFF] {
+            for site in [0u32, 1, 0xFF_FFFE, UNPLACED] {
+                for received in [0u32, 1, 0xFF_FFFF] {
+                    let bits = packed_cause(code, site, received);
+                    let cause = Cause::unpack(bits);
+                    assert_eq!(cause.pack(), bits);
+                    assert_eq!(cause.code(), code);
+                    assert_eq!(cause.site(), site);
+                    assert_eq!(
+                        cause.received(),
+                        if received == 0 {
+                            None
+                        } else {
+                            Some(received - 1)
+                        }
+                    );
+                }
+            }
+        }
+        for reason in Reason::ALL {
+            for site in [0u32, 1, 0xFF_FFFE, UNPLACED] {
+                let cause = Cause::new(*reason, site);
+                assert_eq!(
+                    cause.is_some(),
+                    reason.channel().is_cause(),
+                    "{reason:?}"
+                );
+                if let Some(cause) = cause {
+                    assert_eq!(cause.code(), reason.code());
+                    assert_eq!(cause.site(), site);
+                    assert_eq!(Cause::unpack(cause.pack()), cause);
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn tagging_a_cause_for_a_boxed_optional_is_lossless() {
+        for code in [0u16, 1005, 0x7FFF] {
+            for site in [0u32, 1, 0xFF_FFFE, UNPLACED] {
+                for received in [0u32, 1, 0xFF_FFFF] {
+                    let bits = packed_cause(code, site, received);
+                    assert!(bits < 1u64 << 63, "bit 63 must stay clear: {bits:#x}");
+                    assert_eq!(((bits << 1) | 1) >> 1, bits);
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn received_at_respects_the_24_bit_boundary() {
+        let cause = Cause::new(Reason::IndexOutOfBounds, 7).unwrap();
+        let marked = cause.received_at(0xFF_FFFE);
+        assert_eq!(marked.received(), Some(0xFF_FFFE));
+        assert_eq!(marked.received_at(3).received(), Some(0xFF_FFFE));
+        assert_eq!(cause.received_at(UNPLACED), cause);
+        assert_eq!(cause.received_at(UNPLACED + 1), cause);
     }
 
     #[test]

@@ -1,0 +1,14 @@
+//@ expect: run-pass
+//@ stdout: contains "0\na\nb\nя\nё"
+main() {
+    m as mut TreeMap<char, int> = TreeMap();
+    m.put('я', 5);
+    m.put('a', 1);
+    m.put('0', 0);
+    m.put('ё', 4);
+    m.put('b', 2);
+    view as Ref<TreeMap<char, int>> = m.ref();
+    for k in view {
+        print("{k}");
+    }
+}

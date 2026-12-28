@@ -882,7 +882,7 @@ mod static_program {
             .map(|e| e.unwrap().file_name().into_string().unwrap())
             .collect();
         left.sort();
-        assert_eq!(left, ["probe.exe", "probe.ft"]);
+        assert_eq!(left, ["probe.exe", "probe.ft", "probe.pdb"]);
 
         let ran = alone(&exe);
         assert!(ran.status.success(), "код {:?}", ran.status.code());

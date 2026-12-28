@@ -1,0 +1,6 @@
+//@ expect: check-fail
+//@ stderr: contains "E4005"
+entity En { n as int; }
+main() {
+    m as TreeMap<En, int> = TreeMap();
+}

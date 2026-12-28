@@ -480,6 +480,19 @@ printing by these names",
                 sink,
             );
         }
+        if let Some(at) = notes.sites.overflow() {
+            sink.push(
+                Diagnostic::error(
+                    codes::E9014,
+                    "the program has too many sites for a cause",
+                    at,
+                )
+                .with_note(
+                    "a cause stores a site index in 24 bits: at most \
+                     16777215 places",
+                ),
+            );
+        }
     }
 
     resolution

@@ -1354,4 +1354,119 @@ theorem keyEq_iff_canon_eq (a b : Decimal) (ha : a.Valid) (hb : b.Valid) :
 
 
 
+
+private theorem compare_mul_pos (x y : Int) {c : Int} (hc : 0 < c) :
+    compare (x * c) (y * c) = compare x y := by
+  simp only [Int.compare_eq_ite_lt, Int.mul_lt_mul_right hc]
+
+private theorem pow_split {m n : Nat} (h : m ≤ n) :
+    ((10 ^ n : Nat) : Int) = ((10 ^ (n - m) : Nat) : Int) * ((10 ^ m : Nat) : Int) := by
+  rw [← Int.natCast_mul, ← Nat.pow_add, Nat.sub_add_cancel h]
+
+private theorem pow_pos' (n : Nat) : (0 : Int) < ((10 ^ n : Nat) : Int) :=
+  Int.natCast_pos.mpr (Nat.pow_pos (by decide))
+
+private theorem rescale_same (d : Decimal) (h : d.Valid) : d.rescale d.scale = some d := by
+  have hu := h.1
+  simp [Decimal.rescale, pow10, checkedI128, hu]
+
+private theorem rescale_up (d : Decimal) (t : Nat) (hle : d.scale ≤ t) (ht : t ≤ maxScale) :
+    d.rescale t = (checkedI128 (d.units * ((10 ^ (t - d.scale) : Nat) : Int))).map
+      (fun u => { units := u, scale := t }) := by
+  have h1 : ¬ t < d.scale := by omega
+  have h2 : ¬ t - d.scale > 38 := by unfold maxScale at ht; omega
+  simp only [Decimal.rescale, h1, pow10, h2, ite_false]
+  cases h : checkedI128 (d.units * ((10 ^ (t - d.scale) : Nat) : Int)) <;> simp_all
+
+/-- A scaled value outside `i128` compares with any `i128` value by its own sign. -/
+private theorem overflow_side (u v c : Int) (hc : 0 < c) (hv : inI128 v = true)
+    (ho : inI128 (u * c) = false) : compare (u * c) v = compare u 0 := by
+  simp only [inI128, decide_eq_true_eq, decide_eq_false_iff_not] at hv ho
+  have hmin : minI128 < 0 := by decide
+  have hmax : 0 < maxI128 := by decide
+  rcases Int.lt_trichotomy u 0 with h | h | h
+  · have hp : u * c < 0 := Int.mul_neg_of_neg_of_pos h hc
+    have h1 : u * c < v := by omega
+    rw [Int.compare_eq_lt.mpr h1, Int.compare_eq_lt.mpr h]
+  · subst h; simp at ho; omega
+  · have hp : 0 < u * c := Int.mul_pos h hc
+    have h1 : v < u * c := by omega
+    rw [Int.compare_eq_gt.mpr h1, Int.compare_eq_gt.mpr h]
+
+private theorem overflow_side' (u v c : Int) (hc : 0 < c) (hv : inI128 v = true)
+    (ho : inI128 (u * c) = false) : compare v (u * c) = compare 0 u := by
+  have h := congrArg Ordering.swap (overflow_side u v c hc hv ho)
+  simpa [Int.compare_swap] using h
+
+theorem keyCmp_exact (a b : Decimal) (ha : a.Valid) (hb : b.Valid) :
+    a.keyCmp b = a.exactCmp b := by
+  unfold Decimal.exactCmp Decimal.keyCmp Decimal.align
+  by_cases hle : a.scale ≤ b.scale
+  · have hm : Nat.max a.scale b.scale = b.scale := Nat.max_eq_right hle
+    have goal : compare (a.units * ((10 ^ b.scale : Nat) : Int)) (b.units * ((10 ^ a.scale : Nat) : Int))
+        = compare (a.units * ((10 ^ (b.scale - a.scale) : Nat) : Int)) b.units := by
+      rw [pow_split hle, ← Int.mul_assoc, compare_mul_pos _ _ (pow_pos' _)]
+    simp only [hm, rescale_same b hb, rescale_up a _ hle hb.2]
+    rw [goal]
+    cases hr : inI128 (a.units * ((10 ^ (b.scale - a.scale) : Nat) : Int)) with
+    | true => simp only [checkedI128, hr, Option.map, ite_true]
+    | false =>
+      have hlt : a.scale < b.scale := by
+        rcases Nat.lt_or_eq_of_le hle with h | h
+        · exact h
+        · rw [h] at hr; simp [ha.1] at hr
+      simp only [checkedI128, hr, Option.map, hlt, ite_true, Bool.false_eq_true, ite_false]
+      exact (overflow_side _ _ _ (pow_pos' _) hb.1 hr).symm
+  · have hle' : b.scale ≤ a.scale := by omega
+    have hm : Nat.max a.scale b.scale = a.scale := Nat.max_eq_left hle'
+    have goal : compare (a.units * ((10 ^ b.scale : Nat) : Int)) (b.units * ((10 ^ a.scale : Nat) : Int))
+        = compare a.units (b.units * ((10 ^ (a.scale - b.scale) : Nat) : Int)) := by
+      rw [pow_split hle', ← Int.mul_assoc, compare_mul_pos _ _ (pow_pos' _)]
+    simp only [hm, rescale_same a ha, rescale_up b _ hle' ha.2]
+    rw [goal]
+    cases hr : inI128 (b.units * ((10 ^ (a.scale - b.scale) : Nat) : Int)) with
+    | true => simp only [checkedI128, hr, Option.map, ite_true]
+    | false =>
+      have hlt : ¬ a.scale < b.scale := by omega
+      simp only [checkedI128, hr, Option.map, hlt, Bool.false_eq_true, ite_false]
+      exact (overflow_side' _ _ _ (pow_pos' _) ha.1 hr).symm
+
+theorem keyCmp_swap (a b : Decimal) (ha : a.Valid) (hb : b.Valid) :
+    (a.keyCmp b).swap = b.keyCmp a := by
+  rw [keyCmp_exact a b ha hb, keyCmp_exact b a hb ha]
+  exact Int.compare_swap _ _
+
+theorem keyCmp_trans (a b c : Decimal) (ha : a.Valid) (hb : b.Valid) (hc : c.Valid)
+    (hab : a.keyCmp b = .lt) (hbc : b.keyCmp c = .lt) : a.keyCmp c = .lt := by
+  rw [keyCmp_exact _ _ ‹_› ‹_›] at *
+  simp only [Decimal.exactCmp, Int.compare_eq_lt] at *
+  have pa := pow_pos' a.scale
+  have pb := pow_pos' b.scale
+  have pc := pow_pos' c.scale
+  generalize ((10 ^ a.scale : Nat) : Int) = x at *
+  generalize ((10 ^ b.scale : Nat) : Int) = y at *
+  generalize ((10 ^ c.scale : Nat) : Int) = z at *
+  have h1 := Int.mul_lt_mul_of_pos_right hab pc
+  have h2 := Int.mul_lt_mul_of_pos_right hbc pa
+  have h3 : a.units * z * y < c.units * x * y := by
+    calc a.units * z * y = a.units * y * z := by ac_rfl
+      _ < b.units * x * z := h1
+      _ = b.units * z * x := by ac_rfl
+      _ < c.units * y * x := h2
+      _ = c.units * x * y := by ac_rfl
+  exact Int.lt_of_mul_lt_mul_right h3 (Int.le_of_lt pb)
+
+theorem keyCmp_eq_iff_keyEq (a b : Decimal) (ha : a.Valid) (hb : b.Valid) :
+    a.keyCmp b = .eq ↔ a.keyEq b = true := by
+  constructor
+  · intro h
+    rw [keyCmp_exact a b ha hb] at h
+    exact keyEq_true_of_canon_eq ha hb (canon_unique (Int.compare_eq_eq.mp h))
+  · intro h
+    unfold Decimal.keyEq at h
+    unfold Decimal.keyCmp
+    cases hal : a.align b with
+    | some t => obtain ⟨x, y, s⟩ := t; simpa [hal, Int.compare_eq_eq] using h
+    | none => simp [hal] at h
+
 end Formal.Proofs.Decimal

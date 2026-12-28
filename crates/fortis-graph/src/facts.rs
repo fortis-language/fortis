@@ -1604,7 +1604,7 @@ impl<'a> Analysis<'a> {
             Op::Call { callee, args }
                 if !matches!(
                     callee.as_str(),
-                    "print" | "bytes" | "Map" | "Map::with_seed"
+                    "print" | "bytes" | "Map" | "TreeMap" | "Map::with_seed"
                 ) =>
             {
                 let contract = self.contracts.of(callee);

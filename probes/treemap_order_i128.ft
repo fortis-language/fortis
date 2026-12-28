@@ -1,0 +1,15 @@
+//@ expect: run-pass
+//@ stdout: contains "-170141183460469231731687303715884105728\n-1\n0\n170141183460469231731687303715884105727"
+main() {
+    low as i128 = -170141183460469231731687303715884105728;
+    high as i128 = 170141183460469231731687303715884105727;
+    m as mut TreeMap<i128, int> = TreeMap();
+    m.put(0, 0);
+    m.put(high, 1);
+    m.put(-1, 2);
+    m.put(low, 3);
+    view as Ref<TreeMap<i128, int>> = m.ref();
+    for k in view {
+        print("{k}");
+    }
+}

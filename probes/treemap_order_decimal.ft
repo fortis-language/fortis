@@ -1,0 +1,17 @@
+//@ expect: run-pass
+//@ stdout: contains "-3.50 -35\n0.10 1\n1.00 11\n2.50 26"
+//@ stdout: contains "len 4"
+main() {
+    m as mut TreeMap<decimal, int> = TreeMap();
+    m.put(2.5d, 25);
+    m.put(0.10d, 1);
+    m.put(1.0d, 10);
+    m.put(-3.5d, -35);
+    m.put(1.00d, 11);
+    m.put(2.500d, 26);
+    view as Ref<TreeMap<decimal, int>> = m.ref();
+    for k, v in view {
+        print("{k} {v}");
+    }
+    print("len {m.len()}");
+}

@@ -604,15 +604,12 @@ impl<'a> Checker<'a> {
                 .with_help("the answer of the function is `~T`"),
             );
         }
-        let leaves = first_where(&b.statements, &mut |e| match &e.kind {
-            ExprKind::OrReturn { .. } => Some(e.span),
+        let leaves = walk_body(&b.statements, &mut |node| match node {
+            BodyNode::Stmt(Stmt::Return(r)) => Some(r.span),
+            BodyNode::Expr(e) if matches!(e.kind, ExprKind::OrReturn { .. }) => {
+                Some(e.span)
+            }
             _ => None,
-        })
-        .or_else(|| {
-            b.statements.iter().find_map(|s| match s {
-                Stmt::Return(r) => Some(r.span),
-                _ => None,
-            })
         });
         if let Some(span) = leaves {
             self.sink.push(
@@ -624,6 +621,38 @@ impl<'a> Checker<'a> {
                 .with_note(
                     "it runs while the function leaves with an absence \
                      already",
+                ),
+            );
+        }
+        let mut loops: Vec<Span> = Vec::new();
+        let mut jumps: Vec<Span> = Vec::new();
+        walk_body(&b.statements, &mut |node| {
+            match node {
+                BodyNode::Stmt(Stmt::While(w)) => loops.push(w.body.span),
+                BodyNode::Stmt(Stmt::For(f)) => loops.push(f.body.span),
+                BodyNode::Stmt(Stmt::Break(span) | Stmt::Continue(span)) => {
+                    jumps.push(*span)
+                }
+                _ => {}
+            }
+            None
+        });
+        if let Some(span) = jumps.into_iter().find(|jump| {
+            !loops.iter().any(|body| {
+                body.file == jump.file
+                    && body.start <= jump.start
+                    && jump.end <= body.end
+            })
+        }) {
+            self.sink.push(
+                Diagnostic::error(
+                    codes::E5023,
+                    "a rollback does not jump to an outer loop",
+                    span,
+                )
+                .with_note(
+                    "a rollback runs only when the function leaves with \
+                     an absence, not on a loop exit",
                 ),
             );
         }
@@ -824,10 +853,12 @@ impl<'a> Checker<'a> {
         explicit: &[TypeExpr],
         span: Span,
         expected: Option<&Ty>,
+        kind: MapKind,
     ) -> Option<Ty> {
+        let name = kind.name();
         if !explicit.is_empty() {
             if explicit.len() != 2 {
-                self.type_arity("Map", 2, explicit, span, false);
+                self.type_arity(name, 2, explicit, span, false);
                 None
             } else {
                 let mut bound = HashMap::new();
@@ -835,23 +866,33 @@ impl<'a> Checker<'a> {
                 if self.explicit_bound(explicit, &places, &mut bound) {
                     let key = bound["K"].clone();
                     let value = bound["V"].clone();
-                    if unfit_key(&key, self.types, &mut Vec::new())
-                        .is_none()
-                        && let Some(why) = unfit_part(&key, self.types)
-                    {
+                    let why = match kind {
+                        MapKind::Hash => {
+                            if unfit_key(&key, self.types, &mut Vec::new())
+                                .is_none()
+                            {
+                                unfit_part(&key, self.types)
+                            } else {
+                                None
+                            }
+                        }
+                        MapKind::Tree => unfit_tree_key(&key),
+                    };
+                    if let Some(why) = why {
                         say_unfit_key(
                             self.sink,
                             &why,
+                            kind,
                             explicit[0].span,
                         );
                     }
-                    Some(Ty::Map(Box::new(key), Box::new(value)))
+                    Some(Ty::Map(Box::new(key), Box::new(value), kind))
                 } else {
                     None
                 }
             }
-        } else if let Some(Ty::Map(k, v)) = expected {
-            Some(Ty::Map(k.clone(), v.clone()))
+        } else if let Some(Ty::Map(k, v, _)) = expected {
+            Some(Ty::Map(k.clone(), v.clone(), kind))
         } else {
             self.sink.push(
                 Diagnostic::error(
@@ -860,7 +901,7 @@ impl<'a> Checker<'a> {
                      from",
                     span,
                 )
-                .with_note("declare it: `as Map<string, int>`"),
+                .with_note(format!("declare it: `as {name}<string, int>`")),
             );
             None
         }
@@ -874,14 +915,16 @@ impl<'a> Checker<'a> {
         args: &[Expr],
         span: Span,
         expected: Option<&Ty>,
+        kind: MapKind,
     ) -> Option<Ty> {
-        let out = self.map_type(explicit, span, expected);
+        let out = self.map_type(explicit, span, expected, kind);
+        let name = kind.name();
         if !args.is_empty() && (explicit.is_empty() || out.is_some()) {
             self.sink.push(
                 Diagnostic::error(
                     codes::E4009,
                     format!(
-                        "`Map` is built without arguments, but \
+                        "`{name}` is built without arguments, but \
                          {} were passed",
                         args.len()
                     ),
@@ -904,7 +947,7 @@ impl<'a> Checker<'a> {
         span: Span,
         expected: Option<&Ty>,
     ) -> Option<Ty> {
-        let out = self.map_type(explicit, span, expected);
+        let out = self.map_type(explicit, span, expected, MapKind::Hash);
         if args.len() != 1 {
             self.sink.error(
                 codes::E4009,
@@ -1063,7 +1106,14 @@ impl<'a> Checker<'a> {
         expected: Option<&Ty>,
     ) -> Option<Ty> {
         if callee == "Map" {
-            return self.empty_map(explicit, args, span, expected);
+            return self.empty_map(
+                explicit, args, span, expected, MapKind::Hash,
+            );
+        }
+        if callee == "TreeMap" {
+            return self.empty_map(
+                explicit, args, span, expected, MapKind::Tree,
+            );
         }
         if callee == "Map::with_seed" {
             return self.with_seed_map(explicit, args, span, expected);

@@ -1,0 +1,7 @@
+//@ expect: check-fail
+//@ stderr: contains "E7010"
+main() {
+    m as mut TreeMap<int, int> = TreeMap();
+    m.put(1, 2);
+    m.remove(1);
+}

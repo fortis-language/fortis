@@ -575,7 +575,7 @@ fn summary_of_signature(
     if !spec.forbids_write {
         let mut callbacks = Vec::new();
         for (_, ty) in &spec.param_bindings {
-            reaches_with_growth(ty, types, payloads, false, &mut |t| {
+            reaches_with_growth(ty, types, payloads, false, false, &mut |t| {
                 if let Ty::Fn(sig) = t {
                     callbacks.extend(callback_write(Some(sig)));
                 }
@@ -837,7 +837,7 @@ impl<'a> MirWalker<'a> {
                             Op::Next { source, .. } => {
                                 let aliases = reg_ty(*source).is_some_and(|ty| {
                                     matches!(ty, Ty::Ref(_) | Ty::MutRef(_))
-                                        && matches!(ty.behind(), Ty::List(_) | Ty::Map(_, _))
+                                        && matches!(ty.behind(), Ty::List(_) | Ty::Map(_, _, _))
                                 });
                                 if aliases || holds {
                                     part(source)
@@ -864,7 +864,7 @@ impl<'a> MirWalker<'a> {
                                     let writes = matches!(
                                         (kind, plain),
                                         (Some(Ty::List(_)), "push" | "pop" | "cut")
-                                            | (Some(Ty::Map(_, _)), "put" | "swap" | "back" | "take")
+                                            | (Some(Ty::Map(_, _, _)), "put" | "swap" | "back" | "take")
                                             | (Some(Ty::MutSpan(_)), "set")
                                     );
                                     if writes {

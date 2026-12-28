@@ -1,0 +1,25 @@
+//@ expect: run-pass
+//@ stdout: contains "equal true unequal false"
+//@ stdout: contains "copied true"
+//@ stdout: contains "independent true orig 20"
+//@ stdout: contains "copy 99"
+//@ stdout: contains "after remove false 2 10"
+main() {
+    a as mut TreeMap<int, int> = TreeMap();
+    a.put(2, 20);
+    a.put(1, 10);
+    a.put(3, 30);
+    b as mut TreeMap<int, int> = TreeMap();
+    b.put(3, 30);
+    b.put(1, 10);
+    b.put(2, 20);
+    print("equal {a == b} unequal {a != b}");
+    c as mut TreeMap<int, int> = a.copy();
+    print("copied {c == a}");
+    c.put(2, 99);
+    print("independent {a != c} orig {a.get(2).or(0)}");
+    print("copy {c.get(2).or(0)}");
+    d as mut TreeMap<int, int> = a.copy();
+    gone as ~int = d.remove(1);
+    print("after remove {a == d} {d.len()} {gone.or(-1)}");
+}

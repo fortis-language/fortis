@@ -137,6 +137,19 @@ def Decimal.keyEq (a b : Decimal) : Bool :=
   | none => false
   | some (au, bu, _) => decide (au = bu)
 
+/-- Exact mathematical comparison without any `i128` overflow. -/
+def Decimal.exactCmp (a b : Decimal) : Ordering :=
+  compare (a.units * ((10 ^ b.scale : Nat) : Int))
+    (b.units * ((10 ^ a.scale : Nat) : Int))
+
+/-- Total map-key order: alignment overflow compares by the overflowing side's sign. -/
+def Decimal.keyCmp (a b : Decimal) : Ordering :=
+  match a.align b with
+  | some (au, bu, _) => compare au bu
+  | none =>
+    if a.scale < b.scale then compare a.units 0
+    else compare 0 b.units
+
 def Decimal.checkedEq (a b : Decimal) : Option Bool :=
   match a.align b with
   | none => none

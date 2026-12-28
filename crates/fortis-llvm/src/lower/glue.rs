@@ -1,6 +1,6 @@
 //! Per-type helpers: release, deep copy, equality, and printing.
 
-use fortis_graph::Ty;
+use fortis_graph::{MapKind, Ty};
 
 use super::Cx;
 use super::fun::{Fun, I1, I64, i64v, no, null, yes};
@@ -16,6 +16,7 @@ pub(super) enum Glue {
     KeyEq,
     Hash,
     Show,
+    Cmp,
 }
 
 fn ptr(name: &str) -> Value {
@@ -56,6 +57,7 @@ impl Cx<'_> {
         format!("@ft.{}.{id}", match which {
             Glue::Drop => "drop", Glue::Copy => "copy", Glue::Eq => "eq",
             Glue::KeyEq => "keyeq", Glue::Hash => "hash", Glue::Show => "show",
+            Glue::Cmp => "cmp",
         })
     }
 
@@ -89,10 +91,14 @@ impl Cx<'_> {
                     self.show_body(&mut f, &ty)?;
                     ("show", "ptr %sink, ptr %p, i1 %inside", "void")
                 }
+                Glue::Cmp => {
+                    self.cmp_body(&mut f, &ty)?;
+                    ("cmp", "ptr %p, ptr %q", "i32")
+                }
             };
             match which {
                 Glue::Eq | Glue::KeyEq => f.w.ret(Some(&yes())),
-                Glue::Hash => {}
+                Glue::Hash | Glue::Cmp => {}
                 _ => f.w.ret(None),
             }
             self.out.push_str(&f.finish(&format!("{result} @ft.{name}.{id}({params})")));
@@ -426,7 +432,27 @@ impl Cx<'_> {
         let p = ptr("%p");
         match ty {
             Ty::Str => self.drop_at(f, ty, &p)?,
-            Ty::List(_) | Ty::Map(..) => {
+            Ty::Map(_, _, MapKind::Tree) => {
+                let head = self.live_handle(f);
+                let count = f.load(I64, &head);
+                let parts = self.item_parts(ty)?;
+                let mut owns = false;
+                for (t, _) in &parts {
+                    owns |= self.types.owns(t)?;
+                }
+                if owns {
+                    f.each(&count, |f, i| {
+                        let at = self.entry(f, ty, &head, i)?;
+                        for (t, off) in &parts {
+                            let part = f.at(&at, *off);
+                            self.drop_at(f, t, &part)?;
+                        }
+                        Ok::<_, Error>(())
+                    })?;
+                }
+                f.call(LlvmTy::Void, "@fortis_tree_free", &[head]);
+            }
+            Ty::List(_) | Ty::Map(_, _, MapKind::Hash) => {
                 let head = self.live_handle(f);
                 let (count, items) = header(f, &head);
                 let parts = self.item_parts(ty)?;
@@ -498,23 +524,56 @@ impl Cx<'_> {
     pub fn item_parts(&mut self, ty: &Ty) -> Result<Vec<(Ty, u64)>, Error> {
         Ok(match plain(ty) {
             Ty::List(t) => vec![((**t).clone(), 0)],
-            Ty::Map(k, v) => vec![((**k).clone(), 0), ((**v).clone(), u64::from(self.types.size(k)?))],
+            Ty::Map(k, v, _) => vec![((**k).clone(), 0), ((**v).clone(), u64::from(self.types.size(k)?))],
             _ => return Err(Error::new(format!("{} is not a collection", ty.name()))),
         })
     }
 
     pub fn item_stride(&mut self, ty: &Ty) -> Result<u32, Error> {
         Ok(match plain(ty) {
-            Ty::Map(k, v) => (self.types.size(k)? + self.types.size(v)?).max(1),
+            Ty::Map(k, v, _) => (self.types.size(k)? + self.types.size(v)?).max(1),
             Ty::List(t) => self.types.stride(t)?,
             _ => return Err(Error::new(format!("{} is not a collection", ty.name()))),
         })
     }
 
+    /// Address of entry `i` in a list or map handle.
+    pub fn entry(&mut self, f: &mut Fun, ty: &Ty, head: &Value, i: &Value) -> Result<Value, Error> {
+        if matches!(plain(ty), Ty::Map(_, _, MapKind::Tree)) {
+            let stride = self.item_stride(ty)?;
+            return Ok(f.call(LlvmTy::Ptr, "@fortis_tree_at", &[
+                head.clone(), i.clone(), i64v(i64::from(stride)),
+            ]));
+        }
+        let (_, items) = header(f, head);
+        let stride = self.item_stride(ty)?;
+        Ok(item(f, &items, i, stride))
+    }
+
     fn copy_body(&mut self, f: &mut Fun, ty: &Ty) -> Result<(), Error> {
         let (to, p) = (ptr("%to"), ptr("%p"));
         match ty {
-            Ty::List(_) | Ty::Map(..) => {
+            Ty::Map(_, _, MapKind::Tree) => {
+                f.store(&null(), &to);
+                let head = self.live_handle(f);
+                let count = f.load(I64, &head);
+                let parts = self.item_parts(ty)?;
+                let stride = self.item_stride(ty)?;
+                let new = f.call(LlvmTy::Ptr, "@ft.tree_new", &[]);
+                f.store(&new, &to);
+                f.each(&count, |f, i| {
+                    let from = self.entry(f, ty, &head, i)?;
+                    let into = f.call(LlvmTy::Ptr, "@fortis_tree_insert", &[
+                        new.clone(), i.clone(), i64v(i64::from(stride)),
+                    ]);
+                    for (t, off) in &parts {
+                        let (a, b) = (f.at(&into, *off), f.at(&from, *off));
+                        self.copy_at(f, t, &a, &b)?;
+                    }
+                    Ok::<_, Error>(())
+                })?;
+            }
+            Ty::List(_) | Ty::Map(_, _, MapKind::Hash) => {
                 f.store(&null(), &to);
                 let head = self.live_handle(f);
                 let (count, items) = header(f, &head);
@@ -692,7 +751,27 @@ impl Cx<'_> {
                     Ok(())
                 })?;
             }
-            Ty::List(_) | Ty::Map(..) => {
+            Ty::Map(key, value, MapKind::Tree) => {
+                let (a, b) = (f.load(LlvmTy::Ptr, &p), f.load(LlvmTy::Ptr, &q));
+                let (n, m) = (f.load(I64, &a), f.load(I64, &b));
+                let same = f.icmp(IntPred::Eq, &n, &m);
+                self.differ(f, &same);
+                let cmp_name = self.glue(Glue::Cmp, key);
+                let cmp = Value::new(LlvmTy::Ptr, cmp_name);
+                let off = u64::from(self.types.size(key)?);
+                f.each(&n, |f, i| {
+                    let x = self.entry(f, ty, &a, i)?;
+                    let y = self.entry(f, ty, &b, i)?;
+                    let keys = f.call(LlvmTy::Int(32), &cmp.name, &[x.clone(), y.clone()]);
+                    let same = f.icmp(IntPred::Eq, &keys, &Value::int(32, 0));
+                    self.differ(f, &same);
+                    let (x, y) = (f.at(&x, off), f.at(&y, off));
+                    let same = self.eq_at_with(f, value, &x, &y, &site, total)?;
+                    self.differ(f, &same);
+                    Ok::<_, Error>(())
+                })?;
+            }
+            Ty::List(_) | Ty::Map(_, _, MapKind::Hash) => {
                 let (a, b) = (f.load(LlvmTy::Ptr, &p), f.load(LlvmTy::Ptr, &q));
                 let ((n, xs), (m, ys)) = (header(f, &a), header(f, &b));
                 let same = f.icmp(IntPred::Eq, &n, &m);
@@ -742,6 +821,22 @@ impl Cx<'_> {
         let parts = self.item_parts(map)?;
         let stride = self.item_stride(map)?;
         let key_ty = parts[0].0.clone();
+        if matches!(plain(map), Ty::Map(_, _, MapKind::Tree)) {
+            let at = match key {
+                Val::One(v) => {
+                    let size = self.types.size(&key_ty)?;
+                    let place = f.slot(size);
+                    f.store(v, &place);
+                    place
+                }
+                Val::Mem(place) => place.clone(),
+            };
+            let cmp_name = self.glue(Glue::Cmp, &key_ty);
+            let cmp = Value::new(LlvmTy::Ptr, cmp_name);
+            return Ok(f.call(I64, "@fortis_tree_find", &[
+                head.clone(), at, i64v(i64::from(stride)), cmp,
+            ]));
+        }
         let hash_name = self.glue(Glue::Hash, &key_ty);
         let eq_name = self.glue(Glue::KeyEq, &key_ty);
         let slots = f.at(head, 24);
@@ -864,7 +959,10 @@ impl Cx<'_> {
                 })?;
                 Ok(f.load(I64, &slot))
             }
-            Ty::Map(key, value) => {
+            Ty::Map(_, _, MapKind::Tree) => {
+                Err(Error::new("cannot hash a TreeMap"))
+            }
+            Ty::Map(key, value, MapKind::Hash) => {
                 let head = f.load(LlvmTy::Ptr, at);
                 let base = f.call(I64, "@fortis_hash", &[state.clone(), head.clone(), i64v(8)]);
                 let sum = f.slot(8);
@@ -912,6 +1010,43 @@ impl Cx<'_> {
                 }
             }
         }
+    }
+
+    fn signed_rank(&self, f: &mut Fun, x: &Value, y: &Value, gt: IntPred, lt: IntPred) -> Value {
+        let up = f.icmp(gt, x, y);
+        let down = f.icmp(lt, x, y);
+        let up = f.cast(Cast::Zext, &up, LlvmTy::Int(32));
+        let down = f.cast(Cast::Sext, &down, LlvmTy::Int(32));
+        f.bin(Binary::Or, &up, &down)
+    }
+
+    fn cmp_body(&mut self, f: &mut Fun, ty: &Ty) -> Result<(), Error> {
+        let (p, q) = (ptr("%p"), ptr("%q"));
+        let r = match ty {
+            Ty::Int(w) => {
+                let as_ty = LlvmTy::Int(w.bits);
+                let (x, y) = (f.load(as_ty.clone(), &p), f.load(as_ty, &q));
+                let (gt, lt) = if w.signed {
+                    (IntPred::Sgt, IntPred::Slt)
+                } else {
+                    (IntPred::Ugt, IntPred::Ult)
+                };
+                self.signed_rank(f, &x, &y, gt, lt)
+            }
+            Ty::Char => {
+                let as_ty = LlvmTy::Int(32);
+                let (x, y) = (f.load(as_ty.clone(), &p), f.load(as_ty, &q));
+                self.signed_rank(f, &x, &y, IntPred::Ugt, IntPred::Ult)
+            }
+            Ty::Str => {
+                let (x, y) = (f.load(LlvmTy::Ptr, &p), f.load(LlvmTy::Ptr, &q));
+                f.call(LlvmTy::Int(32), "@ft.text_cmp", &[x, y])
+            }
+            Ty::Decimal => f.call(LlvmTy::Int(32), "@ft.dec_key_cmp", &[p, q]),
+            other => return Err(Error::new(format!("cannot compare {} keys", other.name()))),
+        };
+        f.w.ret(Some(&r));
+        Ok(())
     }
 
     fn hash_body(&mut self, f: &mut Fun, ty: &Ty) -> Result<(), Error> {
@@ -983,13 +1118,16 @@ impl Cx<'_> {
                 cx.show_fields(f, &case.fields, &p)
                 })?;
             }
-            Ty::List(_) | Ty::Map(..) => {
+            Ty::List(_) | Ty::Map(_, _, _) => {
                 let head = f.load(LlvmTy::Ptr, &p);
-                let (count, items) = header(f, &head);
-                let (open, close) = if matches!(ty, Ty::List(_)) { ("[", "]") } else { ("Map {", "}") };
+                let count = f.load(I64, &head);
+                let (open, close) = match ty {
+                    Ty::List(_) => ("[", "]"),
+                    Ty::Map(_, _, MapKind::Tree) => ("TreeMap {", "}"),
+                    _ => ("Map {", "}"),
+                };
                 self.put(f, &sink, open);
                 let parts = self.item_parts(ty)?;
-                let stride = self.item_stride(ty)?;
                 f.each(&count, |f, i| {
                     let later = f.icmp(IntPred::Sgt, i, &i64v(0));
                     f.when(&later, |f| self.put(f, &sink, ","));
@@ -998,7 +1136,7 @@ impl Cx<'_> {
                     } else {
                         self.put(f, &sink, " ");
                     }
-                    let at = item(f, &items, i, stride);
+                    let at = self.entry(f, ty, &head, i)?;
                     for (n, (t, off)) in parts.iter().enumerate() {
                         if n > 0 {
                             self.put(f, &sink, " = ");

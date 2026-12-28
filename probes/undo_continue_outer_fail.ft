@@ -1,0 +1,14 @@
+//@ expect: check-fail
+//@ stderr: contains "error[E5023]"
+//@ stderr: contains "a rollback does not jump to an outer loop"
+f(xs as List<int>) as ~int {
+    for x in xs {
+        ~{
+            continue;
+        }
+    }
+    return 0;
+}
+
+main() {
+}

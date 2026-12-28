@@ -15,7 +15,7 @@ use fortis_check::{
 };
 use fortis_diagnostics::{Code, Diagnostic, Severity, Sink, SourceFile, Span, codes};
 use fortis_graph::{
-    Block, BlockId, End, Freed, Graph, Instr, Op, Reach, Reg, RegionId, Where, ends_on_edge,
+    Block, BlockId, End, Freed, Graph, Instr, MapKind, Op, Reach, Reg, RegionId, Where, ends_on_edge,
     freeing, last_needed, leaves, placeholders, reachable, returned_reads,
 };
 use fortis_lexer::Lexer;
@@ -349,6 +349,14 @@ fn decimal_reply(query: &str) -> String {
             let (a, b) = (parse_decimal(u1, s1), parse_decimal(u2, s2));
             if a.key_eq(b) { "1" } else { "0" }.into()
         }
+        ["D", "KEYCMP", u1, s1, u2, s2] => {
+            let (a, b) = (parse_decimal(u1, s1), parse_decimal(u2, s2));
+            match a.key_cmp(b) {
+                Ordering::Less => "LT",
+                Ordering::Equal => "EQ",
+                Ordering::Greater => "GT",
+            }.into()
+        }
         ["D", "CANON", u, s] => {
             let (units, scale) = parse_decimal(u, s).canon().parts();
             format!("{units} {scale}")
@@ -560,6 +568,7 @@ fn decimal_cases() -> Vec<String> {
         cases.push(format!("D EQ {operands}"));
         cases.push(format!("D CMP {operands}"));
         cases.push(format!("D KEYEQ {operands}"));
+        cases.push(format!("D KEYCMP {operands}"));
         cases.push(format!("D CANON {u1} {s1}"));
         cases.push(format!("D CANON {u2} {s2}"));
     };
@@ -646,8 +655,11 @@ fn trap_cases() -> Vec<String> {
         .collect();
     for reason in Reason::ALL {
         let code = reason.code();
-        for site in [0, 1, 65534, 65535, 65536, u32::MAX] {
-            for received in ["-", "0", "7", "65534", "65535", "65536", "7,99", "65535,12,34", "0,0"] {
+        for site in [0, 1, 65534, 65535, 65536, 16_777_214, 16_777_215] {
+            for received in [
+                "-", "0", "7", "65534", "65535", "16777214", "16777215",
+                "16777214,7,99", "16777215,12,34", "0,0",
+            ] {
                 cases.push(format!("T CAUSE {code} {site} {received}"));
             }
         }
@@ -720,7 +732,7 @@ fn layout_desc(
         Ty::Resource => "R".into(),
         Ty::Cause => "K".into(),
         Ty::Str | Ty::Span(_) | Ty::MutSpan(_) => "Y".into(),
-        Ty::List(_) | Ty::Map(_, _) | Ty::Cell(_) | Ty::Addr(_) | Ty::Ref(_) | Ty::MutRef(_)
+        Ty::List(_) | Ty::Map(_, _, _) | Ty::Cell(_) | Ty::Addr(_) | Ty::Ref(_) | Ty::MutRef(_)
         | Ty::Ptr(_) | Ty::MutPtr(_) => "H".into(),
         Ty::Fn(_) => "S 2 H H".into(),
         Ty::Optional(inner) => format!("O {}", layout_desc(program, layout, inner, active)),
@@ -1046,14 +1058,16 @@ fn capability_cases(cases: &mut FrontEndCases) -> Result<(), Failure> {
     for (t, ty) in [("int", Ty::from_name("int").unwrap()), ("str", Ty::Str), ("bool", Ty::Bool)] {
         for (u, other) in [("int", Ty::from_name("int").unwrap()), ("str", Ty::Str), ("bool", Ty::Bool)] {
             let bindings = [("T".into(), ty.clone()), ("U".into(), other.clone())].into_iter().collect();
-            let template = Ty::Map(Box::new(Ty::Var("T".into())), Box::new(Ty::Optional(
-                Box::new(Ty::List(Box::new(Ty::Var("U".into())))))));
-            let actual = fortis_check::substituted(&template, &bindings);
-            for (candidate, inner) in [(u, other.clone()), ("decimal", Ty::Decimal)] {
-                let expected = Ty::Map(Box::new(ty.clone()),
-                    Box::new(Ty::Optional(Box::new(Ty::List(Box::new(inner))))));
-                cases.api(format!("CAP SUBST map:T:opt:list:U {t} {u} map:{t}:opt:list:{candidate}"),
-                    actual == expected);
+            for (tag, kind) in [("map", MapKind::Hash), ("treemap", MapKind::Tree)] {
+                let template = Ty::Map(Box::new(Ty::Var("T".into())), Box::new(Ty::Optional(
+                    Box::new(Ty::List(Box::new(Ty::Var("U".into())))))), kind);
+                let actual = fortis_check::substituted(&template, &bindings);
+                for (candidate, inner) in [(u, other.clone()), ("decimal", Ty::Decimal)] {
+                    let expected = Ty::Map(Box::new(ty.clone()),
+                        Box::new(Ty::Optional(Box::new(Ty::List(Box::new(inner))))), kind);
+                    cases.api(format!("CAP SUBST {tag}:T:opt:list:U {t} {u} {tag}:{t}:opt:list:{candidate}"),
+                        actual == expected);
+                }
             }
         }
     }
@@ -2674,7 +2688,18 @@ fn synthetic(lean: Option<LeanCommand<'_>>) -> Result<(), Failure> {
     assert_eq!(decimal_reply("D CANON 0 7"), "0 0");
     assert_eq!(trap_reply("T FROM_CODE 1013"), "NONE");
     assert_eq!(trap_reply("T CAUSE 1015 0 7"), "NONE");
-    assert_eq!(trap_reply("T CAUSE 1004 4294967295 65535,7,99"), "SOME 1004 4294967295 7 R1004");
+    assert_eq!(
+        trap_reply("T CAUSE 1004 16777215 7,99"),
+        "SOME 1004 16777215 7 R1004"
+    );
+    assert_eq!(
+        trap_reply("T CAUSE 1004 16777214 16777214"),
+        "SOME 1004 16777214 16777214 R1004"
+    );
+    assert_eq!(
+        trap_reply("T CAUSE 1004 1 16777215,12"),
+        "SOME 1004 1 12 R1004"
+    );
     assert_eq!(layout_reply("L TAG 256"), "1");
     assert_eq!(layout_reply("L TAG 257"), "2");
     assert_eq!(layout_reply("L OPT 1"), "9");

@@ -20,7 +20,7 @@ pub(super) fn alike(a: &Ty, b: &Ty) -> bool {
         (Ty::Span(x) | Ty::MutSpan(x), Ty::Span(y) | Ty::MutSpan(y)) => alike(x, y),
         (Ty::Ptr(x) | Ty::MutPtr(x), Ty::Ptr(y) | Ty::MutPtr(y)) => alike(x, y),
         (Ty::Ref(x) | Ty::MutRef(x), Ty::Ref(y) | Ty::MutRef(y)) => alike(x, y),
-        (Ty::Map(k, v), Ty::Map(l, w)) => alike(k, l) && alike(v, w),
+        (Ty::Map(k, v, a), Ty::Map(l, w, b)) => a == b && alike(k, l) && alike(v, w),
         (Ty::Data(n, x), Ty::Data(m, y)) => {
             n == m && x.len() == y.len() && x.iter().zip(y).all(|(x, y)| alike(x, y))
         }

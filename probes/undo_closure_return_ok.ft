@@ -1,0 +1,19 @@
+//@ expect: run-pass
+//@ stdout: contains "1 2"
+f() as ~int {
+    ~{
+        g as () as int = () as int {
+            return 1;
+        };
+        inner() as int {
+            return 2;
+        }
+        print("{g()} {inner()}");
+    }
+    x as int = 1;
+    return x.div(0);
+}
+
+main() {
+    print("{f().or(0)}");
+}

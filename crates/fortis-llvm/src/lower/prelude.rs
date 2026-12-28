@@ -924,6 +924,39 @@ fail:
   ret i1 true
 }
 
+define internal i32 @ft.dec_key_cmp(ptr %a, ptr %b) {
+  %all = call { i128, i128, i32, i1 } @ft.dec_align(ptr %a, ptr %b)
+  %x = extractvalue { i128, i128, i32, i1 } %all, 0
+  %y = extractvalue { i128, i128, i32, i1 } %all, 1
+  %over = extractvalue { i128, i128, i32, i1 } %all, 3
+  %gt = icmp sgt i128 %x, %y
+  %lt = icmp slt i128 %x, %y
+  %up = zext i1 %gt to i32
+  %down = sext i1 %lt to i32
+  %near = or i32 %up, %down
+  %ap = getelementptr i8, ptr %a, i64 16
+  %bp = getelementptr i8, ptr %b, i64 16
+  %sa = load i8, ptr %ap, align 1
+  %sb = load i8, ptr %bp, align 1
+  %scaled = icmp ult i8 %sa, %sb
+  %who = select i1 %scaled, ptr %a, ptr %b
+  %units = load i128, ptr %who, align 1
+  %neg = icmp slt i128 %units, 0
+  %above = xor i1 %neg, %scaled
+  %far = select i1 %above, i32 1, i32 -1
+  %r = select i1 %over, i32 %far, i32 %near
+  ret i32 %r
+}
+
+define internal ptr @ft.tree_new() {
+entry:
+  %head = call ptr @fortis_alloc(i64 16)
+  store i64 0, ptr %head, align 8
+  %rp = getelementptr i8, ptr %head, i64 8
+  store ptr null, ptr %rp, align 8
+  ret ptr %head
+}
+
 define internal ptr @ft.map_new(i64 %seed) {
 entry:
   %head = call ptr @fortis_alloc(i64 48)
@@ -1501,10 +1534,10 @@ out:
 
 define internal void @ft.put_cause(ptr %sink, i64 %cause) {
 entry:
-  %code = and i64 %cause, 65535
-  %site = lshr i64 %cause, 32
-  %got = lshr i64 %cause, 16
-  %from = and i64 %got, 65535
+  %code = lshr i64 %cause, 48
+  %raw = lshr i64 %cause, 24
+  %site = and i64 %raw, 16777215
+  %from = and i64 %cause, 16777215
   %count = load i64, ptr @ft.cause_count, align 8
   %known = icmp ult i64 %site, %count
   br i1 %known, label %placed, label %unplaced

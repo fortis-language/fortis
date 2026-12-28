@@ -408,13 +408,15 @@ fn run_with_room(
         std::thread::Builder::new()
             .stack_size(ROOM)
             .spawn_scoped(s, || {
-                fortis_interp::run_prepared(
+                let mut trace = Vec::new();
+                fortis_interp::run_prepared_traced(
                     program,
                     checked,
                     constants,
                     &mut fortis_interp::Stdout,
+                    &mut trace,
                 )
-                .map_err(|e| trap_report(files, &e))
+                .map_err(|e| trap_report_with(files, &e, &trace))
             })
             .expect("execution flow")
             .join()
@@ -545,6 +547,33 @@ fn trap_report(
     files: &[SourceFile],
     why: &fortis_interp::Escape,
 ) -> String {
+    trap_report_with(files, why, &[])
+}
+
+fn with_trace(
+    mut said: String,
+    files: &[SourceFile],
+    trace: &[(String, fortis_diagnostics::Span)],
+) -> String {
+    if std::env::var_os("FORTIS_TRACE").as_deref()
+        == Some(std::ffi::OsStr::new("1"))
+    {
+        for (name, site) in trace {
+            if let Some((file, line)) = place(files, *site) {
+                said.push_str(&format!(
+                    "\n  called from: {name} — {file}:{line}"
+                ));
+            }
+        }
+    }
+    said
+}
+
+fn trap_report_with(
+    files: &[SourceFile],
+    why: &fortis_interp::Escape,
+    trace: &[(String, fortis_diagnostics::Span)],
+) -> String {
     let fault = match why {
         fortis_interp::Escape::Fault(fault) => fault,
         fortis_interp::Escape::Broken(at) => {
@@ -553,7 +582,11 @@ fn trap_report(
                 return invariant("a broken assertion points outside");
             };
             let text = text_at(files, *at).unwrap_or("assert");
-            return fortis_trap::trap_line(reason, text, &file, line);
+            return with_trace(
+                fortis_trap::trap_line(reason, text, &file, line),
+                files,
+                trace,
+            );
         }
         fortis_interp::Escape::Left(_) => {
             return invariant("an exit escaped its body");
@@ -617,7 +650,7 @@ fn trap_report(
     if let Some(why) = fault.because_said() {
         said.push_str(&format!("\n  пусто из-за: {why}"));
     }
-    said
+    with_trace(said, files, trace)
 }
 
 fn invariant(why: &str) -> String {

@@ -1,0 +1,4 @@
+//@ expect: check-fail
+//@ stderr: contains "E3006"
+struct TreeMap { x as int; }
+main() { }

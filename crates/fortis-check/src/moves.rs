@@ -1523,7 +1523,7 @@ impl GiveCheck<'_> {
         let inside: Vec<&Ty> = match t {
             Ty::Str => return false,
             Ty::List(item) => vec![item],
-            Ty::Map(k, v) => vec![k, v],
+            Ty::Map(k, v, _) => vec![k, v],
             t => vec![t],
         };
         let storage = |x: &Ty| {
@@ -1531,7 +1531,7 @@ impl GiveCheck<'_> {
                 x,
                 Ty::Str
                     | Ty::List(_)
-                    | Ty::Map(_, _)
+                    | Ty::Map(_, _, _)
                     | Ty::Arena
                     | Ty::Span(_)
                     | Ty::MutSpan(_)

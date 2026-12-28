@@ -1,0 +1,21 @@
+//@ expect: run-pass
+//@ stdout: contains "Map { 9 = 9 }"
+step(m as MutRef<Map<int, int>>, n as int) as ~int {
+    m.put~(5, match n {
+        1 => {
+            m.put~(5, 1);
+            2
+        },
+        _ => 3,
+    });
+    missing as List<int> = [];
+    return missing.first();
+}
+
+main() {
+    m as mut Map<int, int> = Map();
+    m.put(9, 9);
+    v as MutRef<Map<int, int>> = m.mut_ref();
+    r as ~int = step(v, 1);
+    print("{m} {r.or(-1)}");
+}

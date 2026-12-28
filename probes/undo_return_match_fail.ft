@@ -1,0 +1,16 @@
+//@ expect: check-fail
+//@ stderr: contains "error[E5023]"
+//@ stderr: contains "a rollback does not leave the function"
+f(n as int) as ~int {
+    ~{
+        m as int = match n {
+            1 => { return n; },
+            _ => 0,
+        };
+        print("{m}");
+    }
+    return 0;
+}
+
+main() {
+}

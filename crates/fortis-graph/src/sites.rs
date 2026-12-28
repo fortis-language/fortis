@@ -17,21 +17,48 @@ pub struct Site {
 ///
 /// Indices are assigned in traversal order, and each `(span, reason)` pair
 /// receives a single index even if checked multiple times (such as generic bodies).
-#[derive(Debug, Clone, Default)]
+#[derive(Debug, Clone)]
 pub struct SiteTable {
     entries: Vec<Site>,
     keys: BTreeMap<(Span, u16), u32>,
     /// Resolved source locations: file name, line number, and operation text.
     /// Empty until source files are provided via `locate`.
     places: Vec<(String, u32, String)>,
+    limit: usize,
+    overflow: Option<Span>,
+}
+
+impl Default for SiteTable {
+    fn default() -> Self {
+        Self {
+            entries: Vec::new(),
+            keys: BTreeMap::new(),
+            places: Vec::new(),
+            limit: fortis_trap::MAX_SITES,
+            overflow: None,
+        }
+    }
 }
 
 impl SiteTable {
+    /// Sets the maximum number of sites, for exercising E9014 in tests.
+    pub fn set_limit(&mut self, limit: usize) {
+        self.limit = limit;
+    }
+
+    /// Returns the span of the first site beyond the limit, if any.
+    pub fn overflow(&self) -> Option<Span> {
+        self.overflow
+    }
+
     /// Records a site and returns its index.
     pub fn note(&mut self, at: Span, reason: Reason) -> u32 {
         let key = (at, reason.code());
         if let Some(index) = self.keys.get(&key) {
             return *index;
+        }
+        if self.entries.len() >= self.limit && self.overflow.is_none() {
+            self.overflow = Some(at);
         }
         let index = self.entries.len() as u32;
         self.keys.insert(key, index);

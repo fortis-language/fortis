@@ -46,6 +46,7 @@ struct Temp {
 pub(super) struct Body<'a, 'm> {
     pub cx: &'m mut Cx<'a>,
     pub f: Fun,
+    pub name: String,
     pub graph: &'a Graph,
     pub routine: &'a Routine<'a>,
     owned: Owned,
@@ -87,11 +88,16 @@ pub(super) fn emit(cx: &mut Cx<'_>, name: &str) -> Result<(), Error> {
         _ => None,
     }).collect();
     let mut body = Body {
-        f: Fun::new(graph.blocks.len() as u32), graph, routine, owned, slots: BTreeMap::new(),
-        regs: BTreeMap::new(), temps: BTreeMap::new(), last: LastUse::new(), defs,
-        walks: BTreeMap::new(), arenas: Vec::new(), here: (BlockId(0), 0), cx,
+        f: Fun::new(graph.blocks.len() as u32), name: name.to_string(), graph, routine, owned,
+        slots: BTreeMap::new(), regs: BTreeMap::new(), temps: BTreeMap::new(),
+        last: LastUse::new(), defs, walks: BTreeMap::new(), arenas: Vec::new(),
+        here: (BlockId(0), 0), cx,
     };
     let head = body.head(name)?;
+    let head = match body.cx.dbg_scope(name) {
+        Some(id) => format!("{head} !dbg !{id}"),
+        None => head,
+    };
     body.function(name)?;
     let Body { f, cx, .. } = body;
     cx.out.push_str(&f.finish(&head));
@@ -557,10 +563,8 @@ impl<'a> Body<'a, '_> {
                 let Some(from) = self.owner_place(*source)? else { return Ok(None) };
                 let head = self.f.load(LlvmTy::Ptr, &from.at);
                 let i = self.index(*at)?;
-                let (_, items) = super::glue::header(&mut self.f, &head);
-                let stride = self.cx.item_stride(&ty)?;
-                let mut at = super::glue::item(&mut self.f, &items, &i, stride);
-                if *value && let Ty::Map(key, _) = &ty {
+                let mut at = self.cx.entry(&mut self.f, &ty, &head, &i)?;
+                if *value && let Ty::Map(key, _, _) = &ty {
                     at = self.f.at(&at, u64::from(self.cx.types.size(key)?));
                 }
                 Some(Place { at, root: from.root.behind() })
@@ -791,7 +795,8 @@ impl<'a> Body<'a, '_> {
 
     pub fn guard_with(&mut self, bad: &Value, span: Span, reason: Reason, a: &Value, b: &Value) -> Result<(), Error> {
         let site = self.cx.site(span, reason)?;
-        self.f.trap_when(bad, &Value::int(32, site), a, b);
+        let dbg = self.cx.dbg_location(span, &self.name);
+        self.f.trap_when_at(bad, &Value::int(32, site), a, b, dbg);
         Ok(())
     }
 
@@ -810,7 +815,7 @@ impl<'a> Body<'a, '_> {
                 Val::Mem(_) => list.push(self.mem(arg, ty)?),
             }
         }
-        let symbol = self.cx.entry(name);
+        let symbol = self.cx.routine_entry(name);
         let val = self.call_symbol(&symbol, list, &result, span)?;
         Ok((result, val))
     }
@@ -829,7 +834,8 @@ impl<'a> Body<'a, '_> {
         let got = match span {
             Some(span) => {
                 let site = self.cx.site(span, Reason::StackLimitExceeded)?;
-                self.f.deeper(&Value::int(32, site), |f| f.call(ty, symbol, &args))
+                let dbg = self.cx.dbg_location(span, &self.name);
+                self.f.deeper(&Value::int(32, site), dbg, |f| f.call(ty, symbol, &args))
             }
             None => self.f.call(ty, symbol, &args),
         };
@@ -839,7 +845,7 @@ impl<'a> Body<'a, '_> {
     /// Notes where an absence was received; the first place wins.
     pub fn mark_received(&mut self, ty: &Ty, val: &Val, span: Span) {
         let Some(site) = self.cx.unit.sites.index_of(span, Reason::StackLimitExceeded) else { return };
-        let (Val::Mem(at), true) = (val, site < u32::from(u16::MAX)) else { return };
+        let (Val::Mem(at), true) = (val, site < fortis_trap::MAX_SITES as u32) else { return };
         let mut at = at.clone();
         let mut ty = ty;
         let done = self.f.w.fresh_label();
@@ -850,9 +856,13 @@ impl<'a> Body<'a, '_> {
             self.f.w.branch(&present, next, absent);
             self.f.w.block(absent);
             let cause = self.f.load(I64, &payload);
-            let seen = self.f.bin(Binary::And, &cause, &i64v(0xffff_0000));
+            let seen = self.f.bin(
+                Binary::And,
+                &cause,
+                &i64v(fortis_trap::FIELD_MASK as i64),
+            );
             let first = self.f.icmp(IntPred::Eq, &seen, &i64v(0));
-            let marked = self.f.bin(Binary::Or, &cause, &i64v(i64::from(site + 1) << 16));
+            let marked = self.f.bin(Binary::Or, &cause, &i64v(i64::from(site + 1)));
             let kept = self.f.pick(&first, &marked, &cause);
             self.f.store(&kept, &payload);
             self.f.w.br(done);
@@ -922,7 +932,7 @@ fn cause_at_of(f: &mut Fun, at: &Value) -> Value {
 }
 
 pub(super) fn packed(reason: Reason, site: u32) -> Value {
-    Value::int(64, (u64::from(reason.code()) | u64::from(site) << 32) as i64)
+    Value::int(64, fortis_trap::packed_cause(reason.code(), site, 0) as i64)
 }
 
 impl Root {

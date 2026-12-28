@@ -354,7 +354,7 @@ pub(crate) fn moves_whole(
         }
         Ty::Optional(inner) => moves_whole(inner, types, payloads),
         Ty::Fn(sig) => !sig.has("no_capture"),
-        Ty::Str | Ty::List(_) | Ty::Map(_, _) | Ty::Var(_)
+        Ty::Str | Ty::List(_) | Ty::Map(_, _, _) | Ty::Var(_)
         | Ty::Cell(_)
         | Ty::Ptr(_)
         | Ty::MutPtr(_)
@@ -371,7 +371,7 @@ pub(crate) fn holds_ref(ty: &Ty) -> bool {
         | Ty::Ptr(t)
         | Ty::MutPtr(t)
         => holds_ref(t),
-        Ty::Map(k, v) => holds_ref(k) || holds_ref(v),
+        Ty::Map(k, v, _) => holds_ref(k) || holds_ref(v),
         Ty::Data(_, args) => args.iter().any(holds_ref),
         Ty::Fn(sig) => fn_answer(sig, holds_ref),
         _ => false,
@@ -398,7 +398,7 @@ pub(crate) fn holds_ptr(ty: &Ty) -> bool {
         | Ty::MutSpan(t)
         | Ty::Ref(t)
         | Ty::MutRef(t) => holds_ptr(t),
-        Ty::Map(k, v) => holds_ptr(k) || holds_ptr(v),
+        Ty::Map(k, v, _) => holds_ptr(k) || holds_ptr(v),
         Ty::Data(_, args) => args.iter().any(holds_ptr),
         Ty::Fn(sig) => fn_answer(sig, holds_ptr),
         _ => false,
@@ -417,7 +417,7 @@ pub(crate) fn holds_cell(ty: &Ty) -> bool {
         | Ty::MutRef(t)
         | Ty::Ptr(t)
         | Ty::MutPtr(t) => holds_cell(t),
-        Ty::Map(k, v) => holds_cell(k) || holds_cell(v),
+        Ty::Map(k, v, _) => holds_cell(k) || holds_cell(v),
         Ty::Data(_, args) => args.iter().any(holds_cell),
         Ty::Fn(sig) => fn_holds(sig, holds_cell),
         _ => false,
@@ -1027,7 +1027,7 @@ impl<'a> Checker<'a> {
                 ExprKind::Index { base, .. } => {
                     if matches!(
                         self.typed.get(base.id).map(Ty::behind),
-                        Some(Ty::Map(_, _))
+                        Some(Ty::Map(_, _, _))
                     ) {
                         self.sink.push(Diagnostic::error(
                             codes::E4017,

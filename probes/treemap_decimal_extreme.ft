@@ -1,0 +1,30 @@
+//@ expect: run-pass
+//@ stdout: contains "len 5"
+//@ stdout: contains "-170141183460469231731687303715884105728.00 = 2"
+//@ stdout: contains "0.0000000000000000000000000001 = 3"
+//@ stdout: contains "1.00 = 6"
+//@ stdout: contains "1234567890.1234567890123456789012345678 = 4"
+//@ stdout: contains "170141183460469231731687303715884105727.00 = 1"
+use std::parse;
+main() {
+    max_int as decimal = parse::decimal(
+        "170141183460469231731687303715884105727"
+    ).or(0.00d);
+    min_int as decimal = parse::decimal(
+        "-170141183460469231731687303715884105728"
+    ).or(0.00d);
+    tiny as decimal = 0.0000000000000000000000000001d;
+    huge as decimal = 1234567890.1234567890123456789012345678d;
+    m as mut TreeMap<decimal, int> = TreeMap();
+    m.put(max_int, 1);
+    m.put(min_int, 2);
+    m.put(tiny, 3);
+    m.put(huge, 4);
+    m.put(1.0d, 5);
+    m.put(1.00d, 6);
+    print("len {m.len()}");
+    view as Ref<TreeMap<decimal, int>> = m.ref();
+    for k, v in view {
+        print("{k} = {v}");
+    }
+}

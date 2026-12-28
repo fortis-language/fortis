@@ -208,6 +208,14 @@ private def decimalReply (query : String) : Except String String := do
     let a ← parseDecimal u1 s1
     let b ← parseDecimal u2 s2
     return digit (a.keyEq b)
+  | ["D", "KEYCMP", u1, s1, u2, s2] =>
+    let a ← parseDecimal u1 s1
+    let b ← parseDecimal u2 s2
+    match a.keyCmp b with
+    | .lt => return "LT"
+    | .eq => return "EQ"
+    | .gt => return "GT"
+
   | ["D", "CANON", u1, s1] =>
     let a ← parseDecimal u1 s1
     let c := a.canon
@@ -707,7 +715,11 @@ private def capTypeGo : Nat → List String → Except String (Ty × List String
   | fuel + 1, "map" :: rest => do
     let (k, rest) ← capTypeGo fuel rest
     let (v, rest) ← capTypeGo fuel rest
-    return (.map k v, rest)
+    return (.map false k v, rest)
+  | fuel + 1, "treemap" :: rest => do
+    let (k, rest) ← capTypeGo fuel rest
+    let (v, rest) ← capTypeGo fuel rest
+    return (.map true k v, rest)
   | fuel + 1, "list" :: rest => do
     let (t, rest) ← capTypeGo fuel rest
     return (.list t, rest)

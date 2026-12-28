@@ -1,7 +1,7 @@
 //! Constants, optional layers, records, variants, and writes through a path.
 
 use fortis_diagnostics::Span;
-use fortis_graph::{Part, Reg, Ty, UNPLACED};
+use fortis_graph::{MapKind, Part, Reg, Ty, UNPLACED};
 use fortis_trap::Reason;
 
 use super::body::{Body, Place, packed};
@@ -11,7 +11,7 @@ use super::scalar::float_bits;
 use super::types::{Field, Val, plain};
 use crate::Error;
 use crate::layout::ConstLit;
-use crate::writer::{IntPred, LlvmTy, Value};
+use crate::writer::{Binary, IntPred, LlvmTy, Value};
 
 /// Whether reading the constant builds blocks the reader has to release.
 pub(super) fn allocates(literal: &ConstLit) -> bool {
@@ -293,7 +293,7 @@ impl<'a> Body<'a, '_> {
             }
             ty = match (part, &ty) {
                 (Part::Field(name), _) => self.field_info(&ty, name)?.ty,
-                (Part::Index(_), Ty::List(item) | Ty::Map(_, item)) => (**item).clone(),
+                (Part::Index(_), Ty::List(item) | Ty::Map(_, item, _)) => (**item).clone(),
                 _ => return Err(Error::new(format!("no part of {} at {part:?}", ty.name()))),
             };
         }
@@ -314,7 +314,7 @@ impl<'a> Body<'a, '_> {
             (ty, place) = match part {
                 Part::Field(name) => self.field_place(&ty, place, name)?,
                 Part::Index(at) if i + 1 == path.len() && matches!(ty, Ty::Map(..)) => {
-                    let Ty::Map(key, _) = &ty else { unreachable!("matched above") };
+                    let Ty::Map(key, _, _) = &ty else { unreachable!("matched above") };
                     let head = self.f.load(LlvmTy::Ptr, &place.at);
                     let key = self.consume(*at, key)?;
                     return self.put(&ty, &head, &key, &val);
@@ -335,20 +335,20 @@ impl<'a> Body<'a, '_> {
 
     /// Address of the element `at` selects behind a collection handle.
     pub fn element(&mut self, ty: &Ty, head: &Value, at: Reg, check: Option<Span>) -> Result<(Ty, Value), Error> {
-        let stride = self.cx.item_stride(ty)?;
-        let (count, items) = header(&mut self.f, head);
-        if let Ty::Map(key, value) = ty {
+        if let Ty::Map(key, value, _) = ty {
             let want = self.value(at, key)?;
             let i = self.cx.find(&mut self.f, ty, head, &want)?;
             if let Some(span) = check {
                 let missing = self.f.icmp(IntPred::Slt, &i, &i64v(0));
                 self.guard(&missing, span, Reason::KeyNotFound)?;
             }
-            let at = item(&mut self.f, &items, &i, stride);
+            let entry = self.cx.entry(&mut self.f, ty, head, &i)?;
             let off = self.cx.types.size(key)?;
-            return Ok(((**value).clone(), self.f.at(&at, u64::from(off))));
+            return Ok(((**value).clone(), self.f.at(&entry, u64::from(off))));
         }
         let Ty::List(inner) = ty else { return Err(Error::new(format!("{} has no elements", ty.name()))) };
+        let stride = self.cx.item_stride(ty)?;
+        let (count, items) = header(&mut self.f, head);
         let i = self.index(at)?;
         if let Some(span) = check {
             let bad = self.f.icmp(IntPred::Uge, &i, &count);
@@ -359,7 +359,7 @@ impl<'a> Body<'a, '_> {
 
     /// `m[key] = value`: an existing key keeps its position.
     pub fn put(&mut self, ty: &Ty, head: &Value, key: &Val, val: &Val) -> Result<(), Error> {
-        let Ty::Map(_, val_ty) = ty else { return Err(Error::new(format!("{} is not a map", ty.name()))) };
+        let Ty::Map(_, val_ty, _) = ty else { return Err(Error::new(format!("{} is not a map", ty.name()))) };
         let old = self.swap(ty, head, key, val)?;
         let present = self.f.load(I1, &old);
         self.f.when(&present, |f| {
@@ -370,7 +370,8 @@ impl<'a> Body<'a, '_> {
 
     /// Puts an entry and leaves the previous value in the returned `~V` bytes.
     pub fn swap(&mut self, ty: &Ty, head: &Value, key: &Val, val: &Val) -> Result<Value, Error> {
-        let Ty::Map(key_ty, val_ty) = ty else { return Err(Error::new(format!("{} is not a map", ty.name()))) };
+        let Ty::Map(key_ty, val_ty, kind) = ty else { return Err(Error::new(format!("{} is not a map", ty.name()))) };
+        let kind = *kind;
         let key = self.snapshot(key, key_ty)?;
         let key = self.mem(&key, key_ty)?;
         let val = self.mem(val, val_ty)?;
@@ -383,8 +384,7 @@ impl<'a> Body<'a, '_> {
         let found = self.f.icmp(IntPred::Sge, &i, &i64v(0));
         let missing = self.f.not(&found);
         self.f.when(&found, |f| {
-            let (_, items) = header(f, head);
-            let entry = item(f, &items, &i, stride);
+            let entry = self.cx.entry(f, ty, head, &i)?;
             let at = f.at(&entry, u64::from(key_size));
             let into = f.at(&old, 1);
             f.copy(&into, &at, val_size);
@@ -392,18 +392,32 @@ impl<'a> Body<'a, '_> {
             f.store(&yes(), &old);
             self.cx.drop_at(f, key_ty, &key)
         })?;
-        let hash_name = self.cx.glue(Glue::Hash, key_ty);
-        let hash_fn = Value::new(LlvmTy::Ptr, hash_name);
+        let hash_fn = matches!(kind, MapKind::Hash).then(|| {
+            let hash_name = self.cx.glue(Glue::Hash, key_ty);
+            Value::new(LlvmTy::Ptr, hash_name)
+        });
         self.f.when(&missing, |f| {
-            let entry = f.call(LlvmTy::Ptr, "@ft.list_push", &[head.clone(), i64v(i64::from(stride))]);
+            let entry = match kind {
+                MapKind::Hash => f.call(LlvmTy::Ptr, "@ft.list_push", &[
+                    head.clone(), i64v(i64::from(stride)),
+                ]),
+                MapKind::Tree => {
+                    let rank = f.bin(Binary::Xor, &i, &i64v(-1));
+                    f.call(LlvmTy::Ptr, "@fortis_tree_insert", &[
+                        head.clone(), rank, i64v(i64::from(stride)),
+                    ])
+                }
+            };
             f.copy(&entry, &key, key_size);
             let at = f.at(&entry, u64::from(key_size));
             f.copy(&at, &val, val_size);
             let cause = f.at(&old, 1);
             f.store(&packed(Reason::KeyNotFound, UNPLACED), &cause);
-            f.call(LlvmTy::Void, "@ft.map_insert", &[
-                head.clone(), i64v(i64::from(stride)), hash_fn,
-            ]);
+            if let Some(hash_fn) = hash_fn {
+                f.call(LlvmTy::Void, "@ft.map_insert", &[
+                    head.clone(), i64v(i64::from(stride)), hash_fn,
+                ]);
+            }
         });
         Ok(old)
     }

@@ -1,0 +1,5 @@
+//@ expect: check-fail
+//@ stderr: contains "E4005"
+main() {
+    m as Map<TreeMap<int, int>, int> = Map();
+}

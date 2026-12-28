@@ -359,4 +359,140 @@ theorem witness_nested_commit_outer_abort :
   simp [runRollback, execOps, execOp, recordEntry, pushList, popList, dropLast,
     listSet, listGet, applyUndoLog, applyUndoEntry, emptyStore]
 
+/-! ## Epoch rollback around `~{ ... }` blocks -/
+
+theorem rollbackEpochs_restores (s : Store) (epochs : Epochs)
+    (h : ∀ e ∈ epochs, direct e = true) :
+    (rollbackEpochs s epochs).1 = s := by
+  induction epochs generalizing s with
+  | nil => rfl
+  | cons e rest ih =>
+    have he : direct e = true := h e (by simp)
+    have hr : ∀ x ∈ rest, direct x = true := by
+      intro x hx
+      exact h x (by simp [hx])
+    rcases hstep : execLocal s e with ⟨s1, frame⟩
+    have hun : applyUndoLog s1 frame = s := by
+      have h := execLocal_undo_direct s e he
+      simpa only [hstep] using h
+    cases rest with
+    | nil =>
+      rw [show rollbackEpochs s [e] =
+          (applyUndoLog (execLocal s e).1 (execLocal s e).2, []) from rfl,
+        hstep]
+      simp [hun]
+    | cons e2 rest2 =>
+      have hrest : (rollbackEpochs s1 (e2 :: rest2)).1 = s1 :=
+        ih s1 hr
+      rw [show rollbackEpochs s (e :: e2 :: rest2) =
+          let (s1, frame) := execLocal s e
+          let (sBack, seen) := rollbackEpochs s1 (e2 :: rest2)
+          (applyUndoLog sBack frame, seen ++ [sBack]) from rfl, hstep]
+      simp only [hrest, hun]
+
+/-- With two epochs separated by one `~{ ... }` block, aborting restores the
+store before epoch 0 and the handler observes the store after epoch 0. -/
+theorem rollbackEpochs_pair (s : Store) (e0 e1 : List RbOp)
+    (h0 : direct e0 = true) (h1 : direct e1 = true) :
+    rollbackEpochs s [e0, e1] = (s, [(execLocal s e0).1]) := by
+  rcases hstep0 : execLocal s e0 with ⟨s1, frame0⟩
+  rcases hstep1 : execLocal s1 e1 with ⟨s2, frame1⟩
+  have hun0 : applyUndoLog s1 frame0 = s := by
+    have h := execLocal_undo_direct s e0 h0
+    simpa only [hstep0] using h
+  have hun1 : applyUndoLog s2 frame1 = s1 := by
+    have h := execLocal_undo_direct s1 e1 h1
+    simpa only [hstep1] using h
+  have hsingle : rollbackEpochs s1 [e1] = (s1, []) := by
+    rw [show rollbackEpochs s1 [e1] =
+        (applyUndoLog (execLocal s1 e1).1 (execLocal s1 e1).2, []) from rfl,
+      hstep1]
+    simp [hun1]
+  rw [show rollbackEpochs s [e0, e1] =
+      let (s1, frame0) := execLocal s e0
+      let (sBack, seen) := rollbackEpochs s1 [e1]
+      (applyUndoLog sBack frame0, seen ++ [sBack]) from rfl,
+    hstep0]
+  simp only [hsingle, hun0]
+  simp
+
+/-- For any number of epochs with reversible operations at the frame level,
+aborting restores the store before epoch 0. Each handler observes the store
+after the epoch that follows it, in strict LIFO order: the observed sequence is
+`epochStates` without the initial and final boundaries, reversed. -/
+theorem rollbackEpochs_observes (s : Store) (epochs : Epochs)
+    (h : ∀ e ∈ epochs, direct e = true) :
+    (rollbackEpochs s epochs).1 = s ∧
+    (rollbackEpochs s epochs).2 =
+      (((epochStates s epochs).drop 1).dropLast).reverse := by
+  induction epochs generalizing s with
+  | nil =>
+      simp [rollbackEpochs, epochStates]
+  | cons e rest ih =>
+    have he : direct e = true := h e (by simp)
+    have hr : ∀ x ∈ rest, direct x = true := by
+      intro x hx
+      exact h x (by simp [hx])
+    rcases hstep : execLocal s e with ⟨s1, frame⟩
+    have hun : applyUndoLog s1 frame = s := by
+      have h := execLocal_undo_direct s e he
+      simpa only [hstep] using h
+    have hrec := ih s1 hr
+    cases rest with
+    | nil =>
+        have hout : rollbackEpochs s [e] = (s, []) := by
+          rw [show rollbackEpochs s [e] =
+              (applyUndoLog (execLocal s e).1 (execLocal s e).2, []) from rfl,
+            hstep]
+          simp only [hun]
+        constructor
+        · rw [hout]
+        · rw [hout]
+          simp [epochStates, hstep]
+    | cons e2 rest2 =>
+        have hout : rollbackEpochs s (e :: e2 :: rest2) =
+            (applyUndoLog s1 frame, (rollbackEpochs s1 (e2 :: rest2)).2 ++ [s1]) := by
+          rw [show rollbackEpochs s (e :: e2 :: rest2) =
+              let (sBack, seen) := rollbackEpochs s1 (e2 :: rest2)
+              (applyUndoLog sBack frame, seen ++ [sBack]) from by
+                rw [show rollbackEpochs s (e :: e2 :: rest2) =
+                    let (s0, frame0) := execLocal s e
+                    let (sBack, seen) := rollbackEpochs s0 (e2 :: rest2)
+                    (applyUndoLog sBack frame0, seen ++ [sBack]) from rfl,
+                  hstep]]
+          simp only [hrec.1]
+        constructor
+        · rw [hout]
+          exact hun
+        · rw [hout, hrec.2]
+          simp only [epochStates, hstep, List.drop_succ_cons, List.drop_zero]
+          have hX : epochStates (execLocal s1 e2).fst rest2 ≠ [] := by
+            cases rest2 <;> simp [epochStates]
+          rw [List.dropLast_cons_of_ne_nil hX, List.reverse_cons]
+
+/-- Concrete witness: a push before the block, a push after it; the handler
+sees length 1 and the final list is empty. -/
+def epochDemo : Epochs :=
+  [[RbOp.push 0 1], [RbOp.push 0 2]]
+
+theorem epoch_lifo_witness :
+    let out := rollbackEpochs emptyStore epochDemo
+    listGet out.1 0 = [] ∧
+    out.2.map (fun s => (listGet s 0).length) = [1] := by
+  simp [epochDemo, rollbackEpochs, emptyStore, execLocal, localStep,
+    applyUndoLog, applyUndoEntry, pushList, popList, dropLast, listSet,
+    listGet, List.map]
+
+/-- Concrete witness for `put~` epochs: the old value returns and the handler
+sees the value written before the block. -/
+def epochPutDemo : Epochs :=
+  [[RbOp.put 0 1 10], [RbOp.put 0 1 20]]
+
+theorem epoch_put_lifo_witness :
+    let out := rollbackEpochs (mapSet emptyStore 0 1 5) epochPutDemo
+    mapLookup out.1 0 1 = some 5 ∧
+    out.2.map (fun s => mapLookup s 0 1) = [some 10] := by
+  simp [epochPutDemo, rollbackEpochs, emptyStore, execLocal, localStep,
+    applyUndoLog, applyUndoEntry, putMap, mapSet, mapLookup, List.map]
+
 end Formal.Proofs.Rollback

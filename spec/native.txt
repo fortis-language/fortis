@@ -1,5 +1,5 @@
-native: 526
-programs: 526
+native: 551
+programs: 551
 faults: 48
 trapped: 48
 examples/aliases.ft
@@ -417,6 +417,7 @@ probes/arena_methods/11_effect_alloc_declared/main.ft
 probes/arena_methods/17_nested_arenas/main.ft
 probes/arena_methods/20_set_out_of_bounds/main.ft
 probes/arena_methods/21_byte_alias/main.ft
+probes/atomic_snapshot_no_alloc_ok.ft
 probes/control_flow_short_circuit_guard.ft
 probes/control_flow_short_circuit_side_effect.ft
 probes/control_flow_short_circuit_when_needed.ft
@@ -468,6 +469,7 @@ probes/lexis_delimiters.ft
 probes/main.ft
 probes/map_decimal_key_no_overflow.ft
 probes/map_index_growth.ft
+probes/map_put_undo_nested.ft
 probes/map_remove_atomic.ft
 probes/map_remove_hit.ft
 probes/map_remove_miss.ft
@@ -568,11 +570,34 @@ probes/stdlib_bytes/17_stdin_to_end_limit/main.ft
 probes/stdlib_bytes/18_shared_cursor/main.ft
 probes/stdlib_bytes/19_chunk_large_bound/main.ft
 probes/testing_not_run_in_production.ft
+probes/treemap_atomic.ft
+probes/treemap_basic.ft
+probes/treemap_decimal_extreme.ft
+probes/treemap_eq_copy.ft
+probes/treemap_for_pair.ft
+probes/treemap_no_alloc_remove.ft
+probes/treemap_order_char.ft
+probes/treemap_order_decimal.ft
+probes/treemap_order_i128.ft
+probes/treemap_order_int.ft
+probes/treemap_order_string.ft
+probes/treemap_order_u64.ft
+probes/treemap_owned_values.ft
+probes/treemap_put_undo_insert.ft
+probes/treemap_put_undo_many.ft
+probes/treemap_put_undo_nested.ft
+probes/treemap_put_undo_replace.ft
+probes/treemap_remove.ft
 probes/types_decimal_division.ft
 probes/types_decimal_exact.ft
 probes/types_decimal_overflow.ft
 probes/types_decimal_whole_number.ft
 probes/types_signed_minimum.ft
+probes/undo_closure_return_ok.ft
+probes/undo_epoch_loop.ft
+probes/undo_epoch_push.ft
+probes/undo_epoch_put.ft
+probes/undo_inner_loop_ok.ft
 probes/unicode/01_codecs_roundtrip.ft
 probes/unicode/02_decode_invalid.ft
 probes/unicode/03_case.ft

@@ -1,0 +1,6 @@
+//@ expect: check-fail
+//@ stderr: contains "E4005"
+bad<T>() {
+    m as TreeMap<T, int> = TreeMap();
+}
+main() { }

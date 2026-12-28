@@ -171,6 +171,7 @@ pub struct LlvmWriter {
     text: String,
     next_reg: u32,
     next_label: u32,
+    pub(crate) dbg: Option<u32>,
 }
 
 impl LlvmWriter {
@@ -267,11 +268,15 @@ impl LlvmWriter {
 
     pub fn call(&mut self, ty: LlvmTy, callee: &str, args: &[Value]) -> Option<Reg> {
         let args = list(args);
+        let dbg = match self.dbg {
+            Some(id) => format!(", !dbg !{id}"),
+            None => String::new(),
+        };
         if ty == LlvmTy::Void {
-            self.instruction(format_args!("call {ty} {callee}({args})"));
+            self.instruction(format_args!("call {ty} {callee}({args}){dbg}"));
             None
         } else {
-            Some(self.assign(ty.clone(), format_args!("call {ty} {callee}({args})")))
+            Some(self.assign(ty.clone(), format_args!("call {ty} {callee}({args}){dbg}")))
         }
     }
 

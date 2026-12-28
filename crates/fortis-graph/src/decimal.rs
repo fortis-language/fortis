@@ -177,6 +177,15 @@ impl Decimal {
         self.align(other).is_some_and(|(a, b, _)| a == b)
     }
 
+    /// Total map-key order: alignment overflow compares magnitudes by sign.
+    pub fn key_cmp(self, other: Decimal) -> std::cmp::Ordering {
+        match self.align(other) {
+            Some((a, b, _)) => a.cmp(&b),
+            None if self.scale < other.scale => self.units.cmp(&0),
+            None => 0.cmp(&other.units),
+        }
+    }
+
     pub fn is_zero(self) -> bool {
         self.units == 0
     }
@@ -245,6 +254,18 @@ mod tests {
 
     fn d(text: &str) -> Decimal {
         Decimal::parse(text).expect("разбирается")
+    }
+
+    #[test]
+    fn key_order_handles_distant_scales() {
+        use std::cmp::Ordering;
+        assert_eq!(d("1.0").key_cmp(d("1.00")), Ordering::Equal);
+        assert_eq!(d("0.1").key_cmp(d("0.01")), Ordering::Greater);
+        assert_eq!(d("-0.1").key_cmp(d("0.01")), Ordering::Less);
+        let big = Decimal { units: i128::MAX, scale: 0 };
+        let tiny = Decimal { units: 1, scale: 28 };
+        assert_eq!(big.key_cmp(tiny), Ordering::Greater);
+        assert_eq!(tiny.key_cmp(big), Ordering::Less);
     }
 
     #[test]

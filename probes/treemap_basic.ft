@@ -1,0 +1,26 @@
+//@ expect: run-pass
+//@ stdout: contains "empty TreeMap {}"
+//@ stdout: contains "len 3 empty false"
+//@ stdout: contains "TreeMap { 1 = 10, 2 = 20, 3 = 30 }"
+//@ stdout: contains "within true"
+//@ stdout: contains "get 25 index 25"
+//@ stdout: contains "removed 25 len 2 get -1"
+//@ stdout: contains "explicit len 0 empty true"
+main() {
+    m as mut TreeMap<int, int> = TreeMap();
+    print("empty {m}");
+    m.put(2, 20);
+    m.put(1, 10);
+    m.put(3, 30);
+    print("len {m.len()} empty {m.is_empty()}");
+    print("{m}");
+    if 2 within m {
+        print("within true");
+    }
+    m[2] = 25;
+    print("get {m.get(2).or(-1)} index {m[2]}");
+    removed as ~int = m.remove(2);
+    print("removed {removed.or(-1)} len {m.len()} get {m.get(2).or(-1)}");
+    e as mut TreeMap<string, int> = TreeMap::<string, int>();
+    print("explicit len {e.len()} empty {e.is_empty()}");
+}

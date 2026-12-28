@@ -191,7 +191,7 @@ fn missing_in(
             _ => None,
         },
         Ty::Span(_) | Ty::MutSpan(_) => None,
-        Ty::Map(key, value) => missing_in(key, capability, env, tables, seen)
+        Ty::Map(key, value, _) => missing_in(key, capability, env, tables, seen)
             .or_else(|| {
                 missing_in(value, capability, env, tables, seen)
             }),
@@ -250,7 +250,7 @@ fn equatable(
         Ty::Optional(inner) | Ty::List(inner) => {
             equatable(inner, env, tables, seen)
         }
-        Ty::Map(key, value) => {
+        Ty::Map(key, value, _) => {
             equatable(key, env, tables, seen)
                 && equatable(value, env, tables, seen)
         }
@@ -295,7 +295,7 @@ fn grows_walk(ty: &Ty, tables: &Tables, seen: &mut Vec<Ty>) -> bool {
         Ty::Optional(inner) | Ty::List(inner) => {
             grows_walk(inner, tables, seen)
         }
-        Ty::Map(k, v) => {
+        Ty::Map(k, v, _) => {
             grows_walk(k, tables, seen) || grows_walk(v, tables, seen)
         }
         Ty::Enum(name) => !enum_parts(
@@ -388,7 +388,7 @@ fn collect_data_names<'a>(
             visited_enums,
             todo,
         ),
-        Ty::Map(k, v) => {
+        Ty::Map(k, v, _) => {
             collect_data_names(
                 k,
                 target,
@@ -519,7 +519,7 @@ fn printable(
         | Ty::Cause => true,
         Ty::Var(name) => env(name).has(Capability::Printable),
         Ty::List(inner) => printable(inner, env, tables, seen),
-        Ty::Map(key, value) => {
+        Ty::Map(key, value, _) => {
             printable(key, env, tables, seen)
                 && printable(value, env, tables, seen)
         }
@@ -527,7 +527,7 @@ fn printable(
         Ty::MutRef(inner) => {
             matches!(
                 &**inner,
-                Ty::Data(..) | Ty::Enum(_) | Ty::List(_) | Ty::Map(_, _)
+                Ty::Data(..) | Ty::Enum(_) | Ty::List(_) | Ty::Map(_, _, _)
             ) && printable(inner, env, tables, seen)
         }
         Ty::Enum(name) => enum_parts(
@@ -630,7 +630,7 @@ pub(crate) fn holds_fn(ty: &Ty, tables: &Tables) -> bool {
             | Ty::MutRef(t)
             | Ty::Ptr(t)
             | Ty::MutPtr(t) => visit(t, tables, seen),
-            Ty::Map(k, v) => {
+            Ty::Map(k, v, _) => {
                 visit(k, tables, seen) || visit(v, tables, seen)
             }
             Ty::Data(name, args) => {
@@ -965,6 +965,7 @@ fn has_capture(ty: &Ty, tables: &Tables) -> bool {
         tables.types,
         tables.payloads,
         false,
+        false,
         &mut |t| matches!(t, Ty::Fn(sig) if !sig.has("no_capture")),
     )
 }
@@ -1233,7 +1234,7 @@ fn check_ty_refs(
         | Ty::MutRef(inner)
         | Ty::Ptr(inner)
         | Ty::MutPtr(inner) => check_ty_refs(inner, span, tables, sink),
-        Ty::Map(k, v) => {
+        Ty::Map(k, v, _) => {
             check_ty_refs(k, span, tables, sink);
             check_ty_refs(v, span, tables, sink);
         }

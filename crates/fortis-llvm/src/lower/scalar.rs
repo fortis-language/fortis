@@ -210,7 +210,12 @@ impl Body<'_, '_> {
         }
         let (x, y) = (self.mem(a, ty)?, self.mem(b, ty)?);
         let site = self.site_value(span, Reason::ArithmeticOverflow);
-        let same = self.cx.eq_at(&mut self.f, ty, &x, &y, &site)?;
+        let dbg = self.cx.dbg_location(span, &self.name);
+        let saved = self.f.w.dbg;
+        self.f.w.dbg = dbg;
+        let same = self.cx.eq_at(&mut self.f, ty, &x, &y, &site);
+        self.f.w.dbg = saved;
+        let same = same?;
         Ok(if op == BinOp::Ne { self.f.not(&same) } else { same })
     }
 

@@ -262,7 +262,7 @@ impl Layout {
             Ty::Char => Size::Fixed(4),
             Ty::Resource | Ty::Cause => Size::Fixed(8),
             Ty::List(_)
-            | Ty::Map(_, _)
+            | Ty::Map(_, _, _)
             | Ty::Cell(_)
             | Ty::Addr(_)
             | Ty::Ref(_)
@@ -450,7 +450,7 @@ impl Layout {
     /// here, matching the 8-byte handle size model.
     pub fn handle(&self, ty: &Ty) -> bool {
         match ty {
-            Ty::List(_) | Ty::Map(_, _) | Ty::Cell(_) => true,
+            Ty::List(_) | Ty::Map(_, _, _) | Ty::Cell(_) => true,
             Ty::Resource => true,
             Ty::Data(name, _) => {
                 self.types.get(name).is_some_and(|info| {

@@ -437,15 +437,18 @@ related: E4032
     are inferred from the call.
 
 E4005 map_key
-title: the value cannot be a `Map` key
+title: the value cannot be a map key
 example: seen as Map<float, bool> = Map();
+example: ordered as TreeMap<float, bool> = TreeMap();
 related: E4026
-    A pair is found by its key, and the key is compared by equality.
-    That equality must be exact. A float is computed approximately and
-    compared exactly, so a key computed slightly differently is never
-    found. A cell handle is not a value. Allowed keys are integers,
-    decimals, strings, chars, `bool`, and lists, maps, structs and
-    entities made of them. The key does not change after it is
+    A `Map` pair is found by its key, and the key is compared by
+    equality. That equality must be exact. A float is computed
+    approximately and compared exactly, so a key computed slightly
+    differently is never found. A cell handle is not a value. Allowed
+    `Map` keys are integers, decimals, strings, chars, `bool`, and
+    lists, maps, structs and entities made of them, but no `TreeMap`.
+    A `TreeMap` orders its keys, so its key must be ordered: integers,
+    decimals, strings or chars. The key does not change after it is
     stored: storing gives it to the map.
 
 E4006 absence_where_value
@@ -525,10 +528,11 @@ example: xs as List<int> = [1];
 example: xs.append(2);
 related: E4010
     A method is called by a name the receiver's type does not declare.
-    Built-in methods of lists, maps, strings and arenas are a fixed
-    list; declared types have exactly the methods written in their
-    body. The help names the available methods, sorted so the message
-    is stable.
+    Built-in methods of lists, maps, `TreeMap`s, strings and arenas
+    are a fixed list; declared types have exactly the methods written
+    in their body. The help names the available methods, sorted so the
+    message is stable. A `TreeMap` has no `keys` method: it is walked
+    through a reference in key order.
 
 E4013 missing_field
 title: a field is not filled in
@@ -1086,8 +1090,10 @@ related: E5022 E5026
     `~{ ... }` is armed where it is written and runs on every exit with
     an absence below, newest first. Inside a branch or a loop it would
     be armed on some paths only, and the ladder of rollbacks would not
-    be one. The rollback itself does not leave the function: `return`
-    and `.or_return()` are not written inside it.
+    be one. The rollback itself does not leave the function or jump
+    to an enclosing loop: `return` and `.or_return()` are forbidden
+    at any depth inside `~{ … }`, and `break` or `continue` cannot
+    target an outer loop.
 
 E5024 undo_discipline
 title: the place changes without `~` after an undoable change
@@ -1612,6 +1618,17 @@ related: E9005
     Code generation finished, but the object file could not be written
     to the named path. The message carries the operating-system
     reason. Check the directory, the permissions, and the free space.
+
+E9014 cause_table_overflow
+title: the cause table overflows its 24-bit site field
+example: fortis check shop.ft
+related: E9010
+    A cause stores a site index in 24 bits, so a program may name at
+    most 16 777 215 sites (2^24 - 1), with 0xFFFFFF reserved as the
+    unplaced sentinel. More than 32 768 distinct user failure atoms
+    would overflow the 16-bit code field in the same way. The compiler
+    never truncates these tables silently: split the program or remove
+    operations.
 
 I1001 unresolved_binding
 title: internal compiler error: unresolved binding

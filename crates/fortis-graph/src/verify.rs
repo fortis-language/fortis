@@ -405,7 +405,7 @@ fn has_trace_vars(ty: &Ty) -> bool {
         | Ty::MutRef(t)
         | Ty::Ptr(t)
         | Ty::MutPtr(t) => has_trace_vars(t),
-        Ty::Map(k, v) => has_trace_vars(k) || has_trace_vars(v),
+        Ty::Map(k, v, _) => has_trace_vars(k) || has_trace_vars(v),
         Ty::Data(_, args) => args.iter().any(has_trace_vars),
         _ => false,
     }
@@ -1037,7 +1037,7 @@ pub fn bodiless_from<'a>(
                 };
                 let callee = match op {
                     Op::Call { callee, .. } => {
-                        if matches!(callee.as_str(), "print" | "bytes" | "Map" | "Map::with_seed" | "read_line")
+                        if matches!(callee.as_str(), "print" | "bytes" | "Map" | "TreeMap" | "Map::with_seed" | "read_line")
                             || crate::primitive(callee).is_some()
                         {
                             None

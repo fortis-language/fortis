@@ -42,6 +42,34 @@ pub(crate) fn diagnostics(
     sink.diagnostics().to_vec()
 }
 
+#[test]
+fn site_table_overflow_is_e9014() {
+    let src = "main() { xs as List<int> = []; print(\"{xs[0]}\"); \
+               ys as List<int> = []; print(\"{ys[0]}\"); }";
+    let file = SourceFile::new(0, "проба", src);
+    let mut sink = Sink::new();
+    let tokens = Lexer::new(&file, &mut sink).tokenize();
+    let program = fortis_parser::parse(tokens, &mut sink);
+    let mut notes = crate::Notes::default();
+    notes.sites.set_limit(1);
+    let mut typed = fortis_tree::NodeTable::new();
+    crate::check_typed(
+        &program,
+        &mut sink,
+        &mut typed,
+        &mut notes,
+        true,
+        false,
+    );
+    assert!(
+        sink.diagnostics()
+            .iter()
+            .any(|d| d.code == fortis_diagnostics::codes::E9014),
+        "{:?}",
+        sink.diagnostics()
+    );
+}
+
 mod undo_tests {
     use super::{fails_with, ok};
 
@@ -86,6 +114,93 @@ mod undo_tests {
              }",
             "a rollback does not leave the function",
         );
+    }
+
+    #[test]
+    fn a_rollback_does_not_leave_from_a_nested_statement() {
+        for src in [
+            "f(n as int) as ~int {
+                 ~{ if n > 0 { return n; } }
+                 return 0; }
+             main() { }",
+            "f(n as int) as ~int {
+                 ~{ while n > 0 { return n; } }
+                 return 0; }
+             main() { }",
+            "f(xs as List<int>) as ~int {
+                 ~{ for x in xs { return x; } }
+                 return 0; }
+             main() { }",
+            "f(n as int) as ~int {
+                 ~{ m as int = match n { 1 => { return n; }, _ => 0 }; }
+                 return 0; }
+             main() { }",
+        ] {
+            fails_with(src, "a rollback does not leave the function");
+        }
+        fails_with(
+            "f(xs as List<int>) as ~int {
+                 ~{ if xs.len() > 0 {
+                        v as int = xs.first().or_return();
+                        print(\"{v}\");
+                    } }
+                 return 0; }
+             main() { }",
+            "a rollback does not leave the function",
+        );
+    }
+
+    #[test]
+    fn a_rollback_does_not_jump_to_an_outer_loop() {
+        fails_with(
+            "f(n as int) as ~int {
+                 i as mut int = 0;
+                 while i < n { ~{ break; } i = i + 1; }
+                 return 0; }
+             main() { }",
+            "a rollback does not jump to an outer loop",
+        );
+        fails_with(
+            "f(xs as List<int>) as ~int {
+                 for x in xs { ~{ continue; } }
+                 return 0; }
+             main() { }",
+            "a rollback does not jump to an outer loop",
+        );
+    }
+
+    #[test]
+    fn loops_and_closures_inside_a_rollback_stay_inside() {
+        ok("f() as ~int {
+                ~{
+                    i as mut int = 0;
+                    while i < 5 {
+                        i = i + 1;
+                        if i == 2 { continue; }
+                        if i == 4 { break; }
+                    }
+                    xs as List<int> = [1, 2, 3];
+                    for x in xs {
+                        if x == 1 { continue; }
+                        if x == 2 { break; }
+                    }
+                }
+                return 1; }
+            main() { print(\"{f().or(0)}\"); }");
+        ok("f() as ~int {
+                ~{
+                    g as () as int = () as int { return 1; };
+                    print(\"{g()}\");
+                }
+                return 2; }
+            main() { print(\"{f().or(0)}\"); }");
+        ok("f() as ~int {
+                ~{
+                    inner() as int { return 1; }
+                    print(\"{inner()}\");
+                }
+                return 2; }
+            main() { print(\"{f().or(0)}\"); }");
     }
 
     #[test]
@@ -4087,6 +4202,39 @@ mod cost_tests {
     }
 
     #[test]
+    fn an_atomic_snapshot_is_an_allocation_place() {
+        let snapshots = |src: &str| {
+            spent(src).iter().filter(|what| **what == "snapshot").count()
+        };
+        assert_eq!(
+            snapshots(
+                "cell C {
+                     n as mut int = 0;
+                     atomic try_set() as ~int mut {
+                         state.n = 7;
+                         return state.n.div(1);
+                     }
+                 }
+                 main() {}"
+            ),
+            1
+        );
+        assert_eq!(
+            snapshots(
+                "cell C {
+                     n as mut int = 0;
+                     atomic read() as ~int {
+                         return state.n.div(1);
+                     }
+                     atomic set() mut { state.n = 7; }
+                 }
+                 main() {}"
+            ),
+            0
+        );
+    }
+
+    #[test]
     fn a_value_costs_nothing_and_a_reference_costs() {
         assert!(spent(
             "struct Point { x as int; }
@@ -5242,7 +5390,7 @@ mod reach_tests {
 }
 
 mod write_analysis_tests {
-    use super::{diagnostics, errors, ok};
+    use super::{diagnostics, errors, fails_with, ok};
     use fortis_diagnostics::codes;
 
     #[test]
@@ -5838,6 +5986,29 @@ mod write_analysis_tests {
             ),
             vec!["contract `pure`: body touches the outside world"]
         );
+    }
+
+    #[test]
+    fn atomic_snapshot_allocates_only_for_a_writing_handler_that_may_fail() {
+        fails_with(
+            "cell C {
+                 n as mut int = 0;
+                 atomic try_set() as ~int mut (no_alloc) {
+                     state.n = 7;
+                     return state.n.div(1);
+                 }
+             }
+             main() {}",
+            "contract `no_alloc`: body allocates memory",
+        );
+        ok("cell C {
+                n as mut int = 0;
+                atomic read() as ~int (no_alloc) {
+                    return state.n.div(1);
+                }
+                atomic set() mut (no_alloc) { state.n = 7; }
+            }
+            main() {}");
     }
 
     #[test]

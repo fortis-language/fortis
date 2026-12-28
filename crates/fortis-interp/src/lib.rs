@@ -114,7 +114,7 @@ pub enum Value {
     /// Backed by a `Vec` rather than a hash table so iteration order is
     /// deterministic and identical across all platforms. Optional key and
     /// value type names are kept for empty maps.
-    Map(Rc<RefCell<Vec<(Value, Value)>>>, Option<(String, String)>),
+    Map(Rc<RefCell<Vec<(Value, Value)>>>, Option<(String, String)>, bool),
     /// Struct (record) value whose fields are stored inline in declaration order.
     ///
     /// Field order matches declaration order because names are already
@@ -259,7 +259,7 @@ pub fn run(program: &Program, out: &mut dyn Output) -> Outcome<Ended> {
         vm::prepare_consts_with_verify(program, &checked, CONST_BUDGET, false)
             .map_err(|why| const_eval::preparation_fault(why, out))?
     };
-    vm::run_prepared_inner(program, &checked, &values, out, strict_verify)
+    vm::run_prepared_inner(program, &checked, &values, out, strict_verify, None)
 }
 
 /// Produces a `CheckArtifact` for callers executing without a full build
@@ -279,6 +279,17 @@ pub fn run_prepared(
     out: &mut dyn Output,
 ) -> Outcome<Ended> {
     vm::run_prepared(program, checked, constants, out)
+}
+
+/// Runs `main` and returns the caller frames collected on a fault.
+pub fn run_prepared_traced(
+    program: &Program,
+    checked: &CheckArtifact,
+    constants: &ConstValues,
+    out: &mut dyn Output,
+    trace: &mut Vec<(String, Span)>,
+) -> Outcome<Ended> {
+    vm::run_prepared_traced(program, checked, constants, out, trace)
 }
 
 /// Normal program completion marker. Faults propagate through `Escape`.
@@ -351,7 +362,7 @@ pub struct Store {
     pub(crate) label: Span,
 }
 
-pub(crate) const UNPLACED: u32 = u32::MAX;
+pub(crate) const UNPLACED: u32 = fortis_trap::UNPLACED;
 
 /// Determines the cause of non-operational emptiness: place reset
 pub(crate) fn absent(reason: Reason) -> Value {
@@ -729,12 +740,13 @@ fn show_one(
         Value::Opt(Opt::Some(v)) => {
             todo.push(Shown::Value((**v).clone(), depth));
         }
-        Value::Map(pairs, _) => {
+        Value::Map(pairs, _, sorted) => {
+            let name = if *sorted { "TreeMap" } else { "Map" };
             let taken = pairs.borrow().clone();
             if taken.is_empty() {
-                out.push_str("Map {}");
+                out.push_str(&format!("{name} {{}}"));
             } else {
-                out.push_str("Map { ");
+                out.push_str(&format!("{name} {{ "));
                 todo.push(Shown::Text(" }".to_string()));
             }
             for (i, (k, v)) in taken.into_iter().enumerate().rev() {
@@ -910,13 +922,18 @@ pub(crate) fn retag(value: Value, ty: &TypeExpr, program: &Program) -> Value {
         }
         return value;
     }
-    if let Some([k, v]) = container_args(ty, "Map") {
-        if let Value::Map(pairs, old_types) = &value {
+    let map = container_args(ty, "Map")
+        .map(|args| (args, false))
+        .or_else(|| container_args(ty, "TreeMap").map(|args| (args, true)));
+    if let Some(([k, v], sorted)) = map {
+        if let Value::Map(pairs, old_types, old_sorted) = &value {
             let key_type = k.to_string();
             let value_type = format!(" {v}");
-            if old_types.as_ref().is_some_and(|(old_k, old_v)| {
-                old_k == &key_type && old_v == &value_type
-            }) {
+            if *old_sorted == sorted
+                && old_types.as_ref().is_some_and(|(old_k, old_v)| {
+                    old_k == &key_type && old_v == &value_type
+                })
+            {
                 return value;
             }
             let laid: Vec<(Value, Value)> = pairs
@@ -934,7 +951,7 @@ pub(crate) fn retag(value: Value, ty: &TypeExpr, program: &Program) -> Value {
                 ),
                 None => (key_type, value_type),
             };
-            return Value::Map(pairs.clone(), Some(types));
+            return Value::Map(pairs.clone(), Some(types), sorted);
         }
         return value;
     }
@@ -1683,10 +1700,26 @@ fn same_one(
             }
             true
         }
-        (Value::Map(a, _), Value::Map(b, _)) => {
+        (Value::Map(a, _, sa), Value::Map(b, _, sb)) => {
             let (x, y) = (a.borrow().clone(), b.borrow().clone());
             if x.len() != y.len() {
                 return Ok(false);
+            }
+            if *sa && *sb {
+                for ((k, v), (k2, v2)) in x.into_iter().zip(y) {
+                    if !key_same(&k, &k2)? {
+                        return Ok(false);
+                    }
+                    let mark = todo.len();
+                    todo.push((v, v2, keys));
+                    while todo.len() > mark {
+                        let (a, b, inner) = todo.pop().expect("pushed a pair");
+                        if !same_one(&a, &b, todo, inner)? {
+                            return Ok(false);
+                        }
+                    }
+                }
+                return Ok(true);
             }
             for (k, v) in x {
                 let mut found = None;
@@ -1863,6 +1896,50 @@ pub(crate) fn pair_index(
         }
     }
     Ok(None)
+}
+
+/// Total order of `TreeMap` keys.
+pub(crate) fn key_order(
+    left: &Value,
+    right: &Value,
+) -> std::cmp::Ordering {
+    match (left, right) {
+        (Value::Int(a, _), Value::Int(b, _)) => a.cmp(b),
+        (Value::Int(a, _), Value::Dec(b)) => {
+            Decimal::from_int(*a).key_cmp(*b)
+        }
+        (Value::Dec(a), Value::Int(b, _)) => {
+            a.key_cmp(Decimal::from_int(*b))
+        }
+        (Value::Dec(a), Value::Dec(b)) => a.key_cmp(*b),
+        (Value::Char(a), Value::Char(b)) => a.cmp(b),
+        (Value::Str(a), Value::Str(b)) => a.cmp(b),
+        _ => unreachable!("TreeMap keys share one ordered type"),
+    }
+}
+
+/// Position of `key` in a map, or the insertion place for a sorted map.
+pub(crate) fn slot(
+    items: &[(Value, Value)],
+    key: &Value,
+    sorted: bool,
+) -> Outcome<Result<usize, usize>> {
+    if !sorted {
+        return Ok(match pair_index(items, key)? {
+            Some(i) => Ok(i),
+            None => Err(items.len()),
+        });
+    }
+    let (mut low, mut high) = (0usize, items.len());
+    while low < high {
+        let mid = low + (high - low) / 2;
+        match key_order(&items[mid].0, key) {
+            std::cmp::Ordering::Less => low = mid + 1,
+            std::cmp::Ordering::Greater => high = mid,
+            std::cmp::Ordering::Equal => return Ok(Ok(mid)),
+        }
+    }
+    Ok(Err(low))
 }
 
 fn is_comparison(op: BinOp) -> bool {
@@ -2944,25 +3021,25 @@ pub(crate) fn descend_with_cells(
 ) -> Outcome<()> {
     let (first, rest) = path.split_first().expect("path is not empty");
     match (owner, first) {
-        (Value::Map(pairs, types), Place::Index(key)) => {
+        (Value::Map(pairs, types, sorted), Place::Index(key)) => {
             let key = match types {
                 Some((k, _)) => retag_spelling(key.clone(), k, program),
                 None => key.clone(),
             };
             if rest.is_empty() {
-                put_pair(program, pairs, types.as_ref(), key, value)?;
+                put_pair(program, pairs, types.as_ref(), key, value, *sorted)?;
             } else {
                 let taken = {
                     let seen = pairs.borrow();
-                    let Some(i) = pair_index(&seen, &key)? else {
+                    let Ok(i) = slot(&seen, &key, *sorted)? else {
                         return Err(Fault::KeyNotFound.into());
                     };
                     seen[i].1.clone()
                 };
                 let mut inner = taken;
                 descend_with_cells(program, &mut inner, rest, value, cells)?;
-                let index = pair_index(&pairs.borrow(), &key)?;
-                if let Some(i) = index {
+                let index = slot(&pairs.borrow(), &key, *sorted)?;
+                if let Ok(i) = index {
                     pairs.borrow_mut()[i].1 = inner;
                 }
             }
@@ -3103,8 +3180,9 @@ pub(crate) fn keep_type(program: &Program, slot: &Value, value: Value) -> Value 
         Value::List(_, Some(inner)) => {
             retag_spelling(value, &format!("List<{inner}>"), program)
         }
-        Value::Map(_, Some((key, val))) => {
-            retag_spelling(value, &format!("Map<{key}, \
+        Value::Map(_, Some((key, val)), sorted) => {
+            let name = if *sorted { "TreeMap" } else { "Map" };
+            retag_spelling(value, &format!("{name}<{key}, \
                                             {val}>"), program)
         }
         _ => value,
@@ -3290,7 +3368,7 @@ impl Value {
                     }
                 }
             }
-            Value::Map(pairs, _) => {
+            Value::Map(pairs, _, _) => {
                 if Rc::strong_count(pairs) == 1 {
                     if let Ok(mut own) = pairs.try_borrow_mut() {
                         for (k, v) in std::mem::take(&mut *own) {
@@ -3410,9 +3488,10 @@ pub(crate) fn copy_whole(value: &Value) -> Value {
             Rc::new(RefCell::new(items.borrow().clone())),
             item_type.clone(),
         ),
-        Value::Map(pairs, types) => Value::Map(
+        Value::Map(pairs, types, sorted) => Value::Map(
             Rc::new(RefCell::new(pairs.borrow().clone())),
             types.clone(),
+            *sorted,
         ),
         other => other.clone(),
     }
@@ -3905,9 +3984,11 @@ pub(crate) fn read_at_with_cells(
                     .map(|(_, v)| v.clone())
                     .expect("checker found this field")
             }
-            (Place::Index(key), Value::Map(pairs, _)) => {
-                let at = pair_index(&pairs.borrow(), key)?
-                    .ok_or(Fault::KeyNotFound)?;
+            (Place::Index(key), Value::Map(pairs, _, sorted)) => {
+                let at = match slot(&pairs.borrow(), key, *sorted)? {
+                    Ok(i) => i,
+                    Err(_) => return Err(Fault::KeyNotFound.into()),
+                };
                 pairs.borrow()[at].1.clone()
             }
             _ => unreachable!("checker walked this path"),
@@ -3933,10 +4014,10 @@ pub(crate) fn reach_with_cells(
                     .into());
             }
         }
-        if let (Place::Index(key), Value::Map(pairs, _)) =
+        if let (Place::Index(key), Value::Map(pairs, _, sorted)) =
             (step, &here)
         {
-            if pair_index(&pairs.borrow(), key)?.is_none() {
+            if matches!(slot(&pairs.borrow(), key, *sorted)?, Err(_)) {
                 return Err(Fault::KeyNotFound.into());
             }
         }
@@ -4284,7 +4365,7 @@ pub(crate) fn map_method(
     span: Span,
     sites: &fortis_check::SiteTable,
 ) -> Outcome<Value> {
-    let Value::Map(pairs, types) = owner else {
+    let Value::Map(pairs, types, sorted) = owner else {
         unreachable!("checker ensured this is a map");
     };
     Ok(match name {
@@ -4296,7 +4377,7 @@ pub(crate) fn map_method(
         "put" => {
             let value = args.remove(1);
             let key = args.remove(0);
-            put_pair(program, pairs, types.as_ref(), key, value)?;
+            put_pair(program, pairs, types.as_ref(), key, value, *sorted)?;
             Value::Unit
         }
         "get" => {
@@ -4306,11 +4387,11 @@ pub(crate) fn map_method(
                 None => key,
             };
             let taken = pairs.borrow();
-            match pair_index(&taken, &key)? {
-                Some(i) => {
+            match slot(&taken, &key, *sorted)? {
+                Ok(i) => {
                     Value::Opt(Opt::Some(Box::new(taken[i].1.clone())))
                 }
-                None => absent_at_sites(Reason::KeyNotFound, span, sites),
+                Err(_) => absent_at_sites(Reason::KeyNotFound, span, sites),
             }
         }
         "keys" => {
@@ -4327,6 +4408,7 @@ pub(crate) fn map_method(
         "copy" => Value::Map(
             Rc::new(RefCell::new(pairs.borrow().clone())),
             types.clone(),
+            *sorted,
         ),
         other => unreachable!("checker missed method `{other}`"),
     })
@@ -4340,6 +4422,7 @@ pub(crate) fn put_pair(
     types: Option<&(String, String)>,
     key: Value,
     value: Value,
+    sorted: bool,
 ) -> Outcome<()> {
     let (key, value) = match types {
         Some((k, v)) => {
@@ -4347,13 +4430,13 @@ pub(crate) fn put_pair(
         }
         None => (key, value),
     };
-    let index = { pair_index(&pairs.borrow(), &key)? };
+    let index = { slot(&pairs.borrow(), &key, sorted)? };
     let mut taken = pairs.borrow_mut();
-    if let Some(i) = index {
-        taken[i].1 = value;
-        return Ok(());
+    match index {
+        Ok(i) => taken[i].1 = value,
+        Err(i) if sorted => taken.insert(i, (key, value)),
+        Err(_) => taken.push((key, value)),
     }
-    taken.push((key, value));
     Ok(())
 }
 
@@ -4993,7 +5076,7 @@ pub(crate) fn snapshot(value: &Value, linked: &mut Linked) -> Value {
                 todo.extend(taken.iter().cloned());
                 linked.push(Held::Items(Rc::clone(items), taken));
             }
-            Value::Map(pairs, _) => {
+            Value::Map(pairs, _, _) => {
                 let taken = pairs.borrow().clone();
                 for (k, v) in &taken {
                     todo.push(k.clone());

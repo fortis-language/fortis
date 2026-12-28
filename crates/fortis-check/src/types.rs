@@ -28,7 +28,7 @@ pub(crate) fn type_complexity(ty: &Ty) -> usize {
         | Ty::List(t)
         | Ty::Span(t)
         | Ty::MutSpan(t) => 1 + type_complexity(t),
-        Ty::Map(k, v) => 1 + type_complexity(k) + type_complexity(v),
+        Ty::Map(k, v, _) => 1 + type_complexity(k) + type_complexity(v),
         Ty::Fn(sig) => 1 + sig.params.iter().map(type_complexity).sum::<usize>()
             + sig.result.as_deref().map_or(0, type_complexity),
         _ => 1,
@@ -42,9 +42,14 @@ pub(crate) fn decimal_comparison(
     types: &HashMap<String, TypeInfo>,
     payloads: &HashMap<String, Vec<(String, Ty)>>,
 ) -> bool {
-    reaches(ty, types, payloads, &|t| {
-        matches!(t, Ty::Decimal | Ty::Var(_))
-    })
+    reaches_with_growth(
+        ty,
+        types,
+        payloads,
+        true,
+        true,
+        &mut |t| matches!(t, Ty::Decimal | Ty::Var(_)),
+    )
 }
 
 /// Returns whether a value of `ty` may be absent directly or nested inside.
@@ -79,7 +84,7 @@ pub(crate) fn reaches(
     payloads: &HashMap<String, Vec<(String, Ty)>>,
     leaf: &dyn Fn(&Ty) -> bool,
 ) -> bool {
-    reaches_with_growth(ty, types, payloads, true, &mut |t| leaf(t))
+    reaches_with_growth(ty, types, payloads, true, false, &mut |t| leaf(t))
 }
 
 pub(crate) fn reaches_with_growth(
@@ -87,6 +92,7 @@ pub(crate) fn reaches_with_growth(
     types: &HashMap<String, TypeInfo>,
     payloads: &HashMap<String, Vec<(String, Ty)>>,
     assume_match_on_growth: bool,
+    only_map_values: bool,
     leaf: &mut dyn FnMut(&Ty) -> bool,
 ) -> bool {
     fn visit(
@@ -94,6 +100,7 @@ pub(crate) fn reaches_with_growth(
         types: &HashMap<String, TypeInfo>,
         payloads: &HashMap<String, Vec<(String, Ty)>>,
         assume_match_on_growth: bool,
+        only_map_values: bool,
         leaf: &mut dyn FnMut(&Ty) -> bool,
         seen: &mut Vec<Ty>,
     ) -> bool {
@@ -108,10 +115,11 @@ pub(crate) fn reaches_with_growth(
             | Ty::Ref(t)
             | Ty::MutRef(t)
             | Ty::Ptr(t)
-            | Ty::MutPtr(t) => visit(t, types, payloads, assume_match_on_growth, leaf, seen),
-            Ty::Map(k, v) => {
-                visit(k, types, payloads, assume_match_on_growth, leaf, seen)
-                    || visit(v, types, payloads, assume_match_on_growth, leaf, seen)
+            | Ty::MutPtr(t) => visit(t, types, payloads, assume_match_on_growth, only_map_values, leaf, seen),
+            Ty::Map(k, v, _) => {
+                (!only_map_values
+                    && visit(k, types, payloads, assume_match_on_growth, only_map_values, leaf, seen))
+                    || visit(v, types, payloads, assume_match_on_growth, only_map_values, leaf, seen)
             }
             Ty::Data(name, args) => {
                 if seen.contains(ty) {
@@ -122,7 +130,7 @@ pub(crate) fn reaches_with_growth(
                         && type_complexity(ty) >= type_complexity(prev)
                 }) {
                     return assume_match_on_growth || args.iter().any(|arg| {
-                        visit(arg, types, payloads, assume_match_on_growth, leaf, seen)
+                        visit(arg, types, payloads, assume_match_on_growth, only_map_values, leaf, seen)
                     });
                 }
                 seen.push(ty.clone());
@@ -139,6 +147,7 @@ pub(crate) fn reaches_with_growth(
                             types,
                             payloads,
                             assume_match_on_growth,
+                            only_map_values,
                             leaf,
                             seen,
                         )
@@ -156,7 +165,7 @@ pub(crate) fn reaches_with_growth(
                     payloads.iter().any(|(variant, fields)| {
                         variant.starts_with(&format!("{name}."))
                             && fields.iter().any(|(_, t)| {
-                                visit(t, types, payloads, assume_match_on_growth, leaf, seen)
+                                visit(t, types, payloads, assume_match_on_growth, only_map_values, leaf, seen)
                             })
                     });
                 seen.pop();
@@ -179,7 +188,15 @@ pub(crate) fn reaches_with_growth(
             | Ty::Unit => false,
         }
     }
-    visit(ty, types, payloads, assume_match_on_growth, leaf, &mut Vec::new())
+    visit(
+        ty,
+        types,
+        payloads,
+        assume_match_on_growth,
+        only_map_values,
+        leaf,
+        &mut Vec::new(),
+    )
 }
 
 /// Counts how many `~` layers wrap `actual` inside `expected` (for example,
@@ -531,9 +548,10 @@ pub(crate) fn resolve_in(
                     Ty::Addr(cell.to_string())
                 })
             }
-            "Map" => {
+            "Map" | "TreeMap" => {
                 let [key, value] = args.as_slice() else { return None };
-                Some(Ty::Map(Box::new(resolve(key)?), Box::new(resolve(value)?)))
+                let kind = if name == "TreeMap" { MapKind::Tree } else { MapKind::Hash };
+                Some(Ty::Map(Box::new(resolve(key)?), Box::new(resolve(value)?), kind))
             }
             "Range" | "List" | "Span" | "MutSpan" | "Ref" | "std::Ref"
             | "MutRef" | "std::MutRef" => {
@@ -694,7 +712,7 @@ pub(crate) fn carries_parts(ty: &Ty, tables: &Tables) -> (Carries, bool) {
                 owned = true;
                 queue.push(((**inner).clone(), ancestors.clone()));
             }
-            Ty::Map(key, value) => {
+            Ty::Map(key, value, _) => {
                 answer = answer.max(Carries::Owned);
                 owned = true;
                 queue.push(((**key).clone(), ancestors.clone()));

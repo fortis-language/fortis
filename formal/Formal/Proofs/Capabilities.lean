@@ -33,7 +33,7 @@ private theorem isEquatable_subst_sound (ty : Ty) (env env' : Nat → Caps) (sub
     exact hSub id .equatable hEq
   | list t ih | opt t ih =>
     exact ih hEq
-  | map k v ihk ihv =>
+  | map _ k v ihk ihv =>
     simp only [Ty.isEquatable, Bool.and_eq_true] at hEq
     simp only [Ty.subst, Ty.isEquatable, Bool.and_eq_true]
     exact ⟨ihk hEq.1, ihv hEq.2⟩
@@ -45,7 +45,7 @@ private theorem isCopyable_subst_sound (ty : Ty) (env env' : Nat → Caps) (sub 
   induction ty with
   | int | float | bool | char | decimal | range | resource | addr =>
     simp [Ty.subst, Ty.isCopyable]
-  | str | unit | arena | cause | list _ | map _ _ | ref _ | mutRef _
+  | str | unit | arena | cause | list _ | map _ _ _ | ref _ | mutRef _
   | ptr _ | mutPtr _ | span _ | mutSpan _ | cell =>
     simp [Ty.isCopyable] at hCopy
   | fnTy nc ret _ =>
@@ -71,7 +71,7 @@ private theorem isPrintable_subst_sound (ty : Ty) (env env' : Nat → Caps) (sub
     exact ih hPr
   | ref t ih =>
     exact ih hPr
-  | map k v ihk ihv =>
+  | map _ k v ihk ihv =>
     simp only [Ty.isPrintable, Bool.and_eq_true] at hPr
     simp only [Ty.subst, Ty.isPrintable, Bool.and_eq_true]
     exact ⟨ihk hPr.1, ihv hPr.2⟩
@@ -81,7 +81,7 @@ private theorem isPrintable_subst_sound (ty : Ty) (env env' : Nat → Caps) (sub
       simp only [Ty.isPrintable, Ty.isMutRefPrintableHead, Bool.true_and] at hPr
       simp only [Ty.subst, Ty.isPrintable, Ty.isMutRefPrintableHead, Bool.true_and]
       exact ih hPr
-    | map k v =>
+    | map _ k v =>
       simp only [Ty.isPrintable, Ty.isMutRefPrintableHead, Bool.true_and] at hPr ⊢
       exact ih hPr
     | int | float | bool | char | str | decimal | unit | range | arena | cause
@@ -104,7 +104,7 @@ theorem hasCapability_subst_sound (ty : Ty) (cap : Capability)
       simp [Ty.subst, Ty.hasCapability, Ty.isOrdered]
     | var id =>
       exact hSub id .ordered hCap
-    | bool | unit | range | arena | cause | resource | list _ | map _ _ | opt _
+    | bool | unit | range | arena | cause | resource | list _ | map _ _ _ | opt _
     | ref _ | mutRef _ | ptr _ | mutPtr _ | span _ | mutSpan _ | fnTy _ _ | cell | addr =>
       simp [Ty.hasCapability, Ty.isOrdered] at hCap
   | equatable =>
@@ -122,7 +122,7 @@ theorem subst_id (ty : Ty) : ty.subst Ty.var = ty := by
   | list t ih | opt t ih | ref t ih | mutRef t ih | ptr t ih | mutPtr t ih
   | span t ih | mutSpan t ih | fnTy _ t ih =>
     simp [Ty.subst, ih]
-  | map k v ihk ihv =>
+  | map _ k v ihk ihv =>
     simp [Ty.subst, ihk, ihv]
 
 /-- Substitution commutes with composition. -/
@@ -134,7 +134,7 @@ theorem subst_comp (ty : Ty) (s1 s2 : Nat → Ty) :
   | list t ih | opt t ih | ref t ih | mutRef t ih | ptr t ih | mutPtr t ih
   | span t ih | mutSpan t ih | fnTy _ t ih =>
     simp [Ty.subst, ih]
-  | map k v ihk ihv =>
+  | map _ k v ihk ihv =>
     simp [Ty.subst, ihk, ihv]
 
 /-- A closed, function-free `copyable` type never holds a `Cell` owner.
@@ -147,7 +147,7 @@ theorem copyable_not_holdsCell_closed (ty : Ty) (env : Nat → Caps)
     ty.holdsCell = false := by
   induction ty with
   | int | float | bool | char | decimal | range | resource | addr => rfl
-  | str | unit | arena | cause | list _ | map _ _ | ref _ | mutRef _
+  | str | unit | arena | cause | list _ | map _ _ _ | ref _ | mutRef _
   | ptr _ | mutPtr _ | span _ | mutSpan _ | cell =>
     simp [Ty.hasCapability, Ty.isCopyable] at hCopy
   | var _ =>

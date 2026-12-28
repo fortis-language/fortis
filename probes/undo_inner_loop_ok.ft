@@ -1,0 +1,33 @@
+//@ expect: run-pass
+//@ stdout: contains "undo loop"
+//@ stdout: contains "0 ok"
+f() as ~int {
+    ~{
+        i as mut int = 0;
+        while i < 4 {
+            i = i + 1;
+            if i == 1 {
+                continue;
+            }
+            if i == 3 {
+                break;
+            }
+        }
+        xs as List<int> = [1, 2, 3];
+        for x in xs {
+            if x == 1 {
+                continue;
+            }
+            if x == 2 {
+                break;
+            }
+        }
+        print("undo loop");
+    }
+    x as int = 1;
+    return x.div(0);
+}
+
+main() {
+    print("{f().or(0)} ok");
+}

@@ -5,7 +5,7 @@ use fortis_diagnostics::Span;
 use fortis_tree::{BinOp, BindingId, UnOp};
 
 /// Sentinel site index used when no [`crate::SiteTable`] entry is attached.
-pub const UNPLACED: u32 = u32::MAX;
+pub const UNPLACED: u32 = fortis_trap::UNPLACED;
 
 /// Virtual register holding the result of a single lowered operation.
 ///

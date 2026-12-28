@@ -27,7 +27,8 @@ pub fn cli(command: &str, source: &Path, input: &[u8], level: &str) -> Output {
     }
     let exe = source.with_extension("exe");
     let mut ran = fed(Command::new(&exe).env("FORTIS_CHECK_LEAKS", "1"), input);
-    std::fs::remove_file(exe).unwrap();
+    std::fs::remove_file(&exe).unwrap();
+    let _ = std::fs::remove_file(exe.with_extension("pdb"));
     let mut stderr = built.stderr;
     stderr.append(&mut ran.stderr);
     ran.stderr = stderr;

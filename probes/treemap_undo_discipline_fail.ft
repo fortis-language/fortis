@@ -1,0 +1,8 @@
+//@ expect: check-fail
+//@ stderr: contains "E5024"
+drop_last(m as MutRef<TreeMap<int, int>>) as ~int {
+    m.put~(2, 20);
+    gone as ~int = m.remove(1);
+    return gone;
+}
+main() { }

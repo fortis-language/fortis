@@ -144,22 +144,39 @@ impl Fun {
     }
 
     /// Stops at `site` when `bad` holds.
-    pub fn trap_when(&mut self, bad: &Value, site: &Value, a: &Value, b: &Value) {
+    pub fn trap_when_at(&mut self, bad: &Value, site: &Value, a: &Value, b: &Value, dbg: Option<u32>) {
         self.when(bad, |f| {
             let table = Value::new(LlvmTy::Ptr, "@fortis_site_table");
-            f.call(LlvmTy::Void, "@fortis_trap", &[site.clone(), table, a.clone(), b.clone()]);
+            f.call_at(LlvmTy::Void, "@fortis_trap", &[site.clone(), table, a.clone(), b.clone()], dbg);
         });
     }
 
+    /// Stops at `site` without a source location.
+    pub fn trap_when(&mut self, bad: &Value, site: &Value, a: &Value, b: &Value) {
+        self.trap_when_at(bad, site, a, b, None);
+    }
+
+    /// Emits a call with an optional debug location attached.
+    pub fn call_at(&mut self, ty: LlvmTy, name: &str, args: &[Value], dbg: Option<u32>) -> Value {
+        let saved = self.w.dbg;
+        self.w.dbg = dbg;
+        let out = self.w.call(ty, name, args).map_or_else(unit, Value::from);
+        self.w.dbg = saved;
+        out
+    }
+
     /// Runs `call` one level deeper than the current frame.
-    pub fn deeper(&mut self, site: &Value, call: impl FnOnce(&mut Self) -> Value) -> Value {
+    pub fn deeper(&mut self, site: &Value, dbg: Option<u32>, call: impl FnOnce(&mut Self) -> Value) -> Value {
         let depth = Value::new(LlvmTy::Ptr, "@fortis_depth");
         let saved = self.load(LlvmTy::Int(32), &depth);
         let bad = self.icmp(IntPred::Uge, &saved, &Value::int(32, CALL_DEPTH));
-        self.trap_when(&bad, site, &i64v(0), &i64v(0));
+        self.trap_when_at(&bad, site, &i64v(0), &i64v(0), dbg);
         let next = self.bin(Binary::Add, &saved, &Value::int(32, 1));
         self.store(&next, &depth);
+        let old = self.w.dbg;
+        self.w.dbg = dbg;
         let out = call(self);
+        self.w.dbg = old;
         self.store(&saved, &depth);
         out
     }

@@ -1,0 +1,14 @@
+//@ expect: run-pass
+//@ stdout: contains "20 2"
+take(m as MutRef<TreeMap<int, int>>) as ~int (no_alloc) {
+    return m.remove(2);
+}
+main() {
+    m as mut TreeMap<int, int> = TreeMap();
+    m.put(1, 10);
+    m.put(2, 20);
+    m.put(3, 30);
+    v as MutRef<TreeMap<int, int>> = m.mut_ref();
+    r as ~int = take(v);
+    print("{r.or(-1)} {m.len()}");
+}

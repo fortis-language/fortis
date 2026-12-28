@@ -37,7 +37,8 @@ private def graphTheorems : List Name := [
 private def decimalTheorems : List Name := [
   `pow10_inI128, `add_valid, `sub_valid, `mul_valid, `rem_valid, `div_valid,
   `add_exact, `sub_exact, `mul_exact, `div_no_min_div_neg_one, `div_bump_no_overflow,
-  `checkedEq_refl, `keyEq_iff_canon_eq, `div_by_zero_none, `rem_by_zero_none, `mul_scale_overflow_none,
+  `checkedEq_refl, `keyEq_iff_canon_eq, `keyCmp_exact, `keyCmp_swap, `keyCmp_trans,
+  `keyCmp_eq_iff_keyEq, `div_by_zero_none, `rem_by_zero_none, `mul_scale_overflow_none,
   `div_min_divisor_none, `add_tenth_fifth_exact, `div_half_away_from_zero_witness,
   `sticky_round_correct
 ]
@@ -45,9 +46,11 @@ private def decimalTheorems : List Name := [
 private def trapTheorems : List Name := [
   `reason_code_roundtrip, `reason_code_injective, `reason_name_injective,
   `reason_id_injective, `retired_r1013_absent, `cause_new_only_cause_channel,
+  `cause_new_site_fits,
   `trap_only_never_cause, `cause_new_reason_roundtrip, `receivedAt_sets_first,
   `receivedAt_preserves_first, `receivedAt_chain_keeps_first, `receivedAt_oob_noop,
-  `receivedAt_preserves_code_and_site, `cause_lifecycle_witness
+  `receivedAt_preserves_code_and_site, `cause_pack_unpack,
+  `cause_tag_lossless, `cause_lifecycle_witness
 ]
 
 private def layoutTheorems : List Name := [
@@ -283,7 +286,9 @@ private def rollbackTheorems : List Name := [
   `localStep_scope_commit, `nested_commit_not_spliced, `putMap_putMap,
   `nested_commit_then_outer_abort_restores,
   `witness_push_put_abort, `witness_push_put_commit,
-  `witness_nested_abort_preserves_outer, `witness_nested_commit_outer_abort
+  `witness_nested_abort_preserves_outer, `witness_nested_commit_outer_abort,
+  `rollbackEpochs_restores, `rollbackEpochs_observes, `rollbackEpochs_pair,
+  `epoch_lifo_witness, `epoch_put_lifo_witness
 ]
 
 private def cellsTheorems : List Name := [
@@ -330,7 +335,7 @@ private def graphOperations : List Name := [
 
 private def decimalOperations : List Name := [
   `fromInt, `rescale, `align, `add, `sub, `mul, `rem, `div, `checkedEq, `checkedCmp,
-  `canonAux, `canon, `keyEq, `Valid, `toF64Bits, `toF32Bits
+  `canonAux, `canon, `keyEq, `exactCmp, `keyCmp, `Valid, `toF64Bits, `toF32Bits
 ]
 
 private def decimalTopOperations : List Name := [
@@ -341,7 +346,9 @@ private def decimalTopOperations : List Name := [
 
 private def trapOperations : List Name := [
   `Reason.fromCode, `Reason.code, `Reason.id, `Reason.name, `Reason.channel,
-  `Cause.new, `Cause.received?, `Cause.receivedAt, `Cause.reason
+  `unplaced, `maxSites, `codeShift, `siteShift, `fieldMask,
+  `Cause.new, `Cause.received?, `Cause.receivedAt, `Cause.pack,
+  `Cause.unpack, `Cause.tag, `Cause.untag, `Cause.reason
 ]
 
 private def layoutOperations : List Name := [
@@ -464,7 +471,7 @@ private def rollbackOperations : List Name := [
   `emptyStore, `listGet, `listSet, `mapLookup, `mapGet, `mapSet, `mapRemove,
   `pushList, `dropLast, `popList, `putMap, `applyUndoEntry, `applyUndoLog,
   `recordEntry, `execOp, `execOps, `localStep, `execLocal, `direct,
-  `runRollback
+  `runRollback, `Epochs, `epochStates, `rollbackEpochs
 ]
 
 private def cellsOperations : List Name := [

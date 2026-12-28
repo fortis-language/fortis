@@ -1,0 +1,15 @@
+//@ expect: run-pass
+//@ stdout: contains "1\n9223372036854775808\n18446744073709551615"
+main() {
+    big as u64 = 18446744073709551615;
+    mid as u64 = 9223372036854775808;
+    one as u64 = 1;
+    m as mut TreeMap<u64, int> = TreeMap();
+    m.put(big, 3);
+    m.put(mid, 2);
+    m.put(one, 1);
+    view as Ref<TreeMap<u64, int>> = m.ref();
+    for k in view {
+        print("{k}");
+    }
+}

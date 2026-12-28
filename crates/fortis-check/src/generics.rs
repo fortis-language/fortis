@@ -61,7 +61,7 @@ impl<'a> Checker<'a> {
             (Ty::Optional(a), Ty::Optional(b)) => {
                 self.bind_vars(a, b, bound, at)
             }
-            (Ty::Map(ka, va), Ty::Map(kb, vb)) => {
+            (Ty::Map(ka, va, ma), Ty::Map(kb, vb, mb)) if ma == mb => {
                 self.bind_vars(ka, kb, bound, at);
                 self.bind_vars(va, vb, bound, at);
             }
@@ -184,7 +184,7 @@ impl<'a> Checker<'a> {
         match ty {
             Ty::Var(_) => true,
             Ty::List(t) | Ty::Optional(t) => Self::holds_var(t),
-            Ty::Map(k, v) => Self::holds_var(k) || Self::holds_var(v),
+            Ty::Map(k, v, _) => Self::holds_var(k) || Self::holds_var(v),
             Ty::Data(_, args) => args.iter().any(Self::holds_var),
             Ty::Fn(sig) => sig.params.iter().any(Self::holds_var)
                 || sig.result.as_deref().is_some_and(Self::holds_var),
@@ -256,7 +256,7 @@ pub(crate) fn effect_symbol(ty: &Ty) -> bool {
         | Ty::Ref(t) | Ty::MutRef(t) | Ty::Ptr(t) | Ty::MutPtr(t) => {
             effect_symbol(t)
         }
-        Ty::Map(k, v) => effect_symbol(k) || effect_symbol(v),
+        Ty::Map(k, v, _) => effect_symbol(k) || effect_symbol(v),
         Ty::Data(_, args) => args.iter().any(effect_symbol),
         _ => false,
     }
