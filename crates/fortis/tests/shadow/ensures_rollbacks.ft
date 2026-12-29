@@ -8,30 +8,30 @@ enum C {
     Later(days as int),
 }
 
-undo(p as MutRef<P>, k as ~int) out as ~int (ensures) {
+undo(p as MutRef<P>, k as ~int) out as ~int
     ensures match out {
         _v as int => p.n == 7,
         ~ => p.n == 1,
-    };
+    } {
     ~{ p.n = 1; }
     p.n = 7;
     v as int = k.or_return();
     v
 }
-reserve(xs as MutRef<List<int>>, k as ~int) out as ~int (ensures) {
+reserve(xs as MutRef<List<int>>, k as ~int) out as ~int
     ensures match out {
         _v as int => 0 within xs,
         ~ => true,
-    };
+    } {
     xs.push~(5);
     v as int = k.or_return();
     return v;
 }
-slot(m as MutRef<Map<int, int>>, at as int, k as ~int) out as ~int (ensures) {
+slot(m as MutRef<Map<int, int>>, at as int, k as ~int) out as ~int
     ensures match out {
         _v as int => at within m,
         ~ => true,
-    };
+    } {
     m.put~(at, 5);
     v as int = k.or_return();
     return v;

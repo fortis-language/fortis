@@ -231,6 +231,16 @@ fn a_recursive_trace_keeps_every_level() {
 }
 
 #[test]
+fn a_requires_trap_trace_matches_the_vm_at_both_levels() {
+    let case = Case::new();
+    let source = case.write(
+        "main.ft",
+        "half(n as int) as int requires n % 2 == 0 {\n    return n / 2;\n}\nmid(n as int) as int {\n    return half(n);\n}\nmain() {\n    print(\"{mid(7)}\");\n}\n",
+    );
+    check(&source, &["main"], "R1020");
+}
+
+#[test]
 fn a_decimal_overflow_in_map_equality_trace_matches_the_vm_at_both_levels() {
     let case = Case::new();
     let source = case.write(

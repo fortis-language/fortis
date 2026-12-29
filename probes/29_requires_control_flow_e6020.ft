@@ -1,6 +1,6 @@
 //@ expect: check-fail
 //@ stderr: contains "E6020"
-f(x as ~int) as ~int (requires(x.or_return() > 0)) {
+f(x as ~int) as ~int requires x.or_return() > 0 {
     return x;
 }
 

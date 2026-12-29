@@ -1,0 +1,14 @@
+//@ expect: check-fail
+//@ stderr: contains "E6021"
+clear(r as MutRef<~string>) { r~; }
+
+bad() out as int ensures out > 0 {
+    x as mut ~string = "x";
+    r as MutRef<~string> = x.mut_ref();
+    clear(r);
+    x.then { |s| return 5; }~;
+    return -1;
+}
+
+main() {
+}

@@ -1,5 +1,5 @@
 //! Checking, constant evaluation, and capacity verification.
-use fortis_diagnostics::{Code, Diagnostic, Sink, codes};
+use fortis_diagnostics::{Code, Diagnostic, Sink, Span, codes};
 use fortis_check::CheckArtifact;
 use fortis_interp::{CONST_BUDGET, ConstStop, ConstValues};
 use fortis_tree::Program;
@@ -27,6 +27,22 @@ pub fn prepare(
     let constants = match prepared {
         Ok(values) => values,
         Err(why) => {
+            if let ConstStop::Fell(_, fault) = &why
+                && fault.reason() == Some(fortis_trap::Reason::ContractUnmet)
+            {
+                let at = fault
+                    .site()
+                    .or_else(|| {
+                        let name = stopped_on(&why);
+                        program
+                            .consts
+                            .iter()
+                            .find(|c| c.name == name)
+                            .map(|c| c.value.span)
+                    });
+                sink.push(requires_false(at));
+                return None;
+            }
             let name = stopped_on(&why);
             let at = program
                 .consts
@@ -54,17 +70,7 @@ pub fn prepare(
         program, &checked, &constants, CONST_BUDGET,
     );
     for at in unmet {
-        sink.push(
-            Diagnostic::error(
-                codes::E6018,
-                "the condition of `requires` is false for this call",
-                at,
-            )
-            .with_note(
-                "the arguments are known before the run, and so is \
-                 the answer: the call would always give an absence",
-            ),
-        );
+        sink.push(requires_false(at));
     }
     crate::bodies::prove_postconditions(
         program, &mut checked, &constants, sink,
@@ -72,7 +78,21 @@ pub fn prepare(
     if sink.has_errors() {
         return None;
     }
+    checked.unproved_entries =
+        crate::bodies::unproved_entries(program, &checked, &constants);
     Some(Prepared { checked, constants })
+}
+
+fn requires_false(at: impl Into<Option<Span>>) -> Diagnostic {
+    Diagnostic::error(
+        codes::E6018,
+        "the condition of `requires` is false for this call",
+        at,
+    )
+    .with_note(
+        "the arguments are known before the run, and so is the \
+         condition: the call would always stop the program",
+    )
 }
 
 fn stopped_on(why: &ConstStop) -> &str {

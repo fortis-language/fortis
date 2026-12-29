@@ -1,0 +1,40 @@
+//@ expect: check-fail
+//@ stderr: contains "E5001"
+
+struct S { xs as List<int>; }
+
+eat(xs as List<int>) as int {
+    return xs.len();
+}
+
+eat_map(m as Map<int, List<int>>) as int {
+    return m.len();
+}
+
+eat_nested(xs as List<List<int>>) as int {
+    return xs.len();
+}
+
+eat_s(s as S) as int {
+    return s.xs.len();
+}
+
+main() {
+    xs as mut List<int> = [1, 2];
+    print("{xs[eat(xs)]}");
+    m as mut Map<int, List<int>> = Map();
+    print("{m[eat_map(m)]}");
+    ns as mut List<List<int>> = [[1, 2]];
+    print("{ns[0][eat_nested(ns)]}");
+    s as mut S = S { xs = [1, 2] };
+    print("{s.xs[eat_s(s)]}");
+    xs2 as mut List<List<int>> = [[1, 2]];
+    for x in xs2[eat_nested(xs2)] {
+        print("{x}");
+    }
+    xs3 as mut List<List<int>> = [[1, 2]];
+    print("{xs3[eat_nested(xs3)].any[x](x > 0)}");
+    xs4 as mut List<List<int>> = [[1, 2]];
+    v as Ref<List<int>> = xs4[eat_nested(xs4)].ref();
+    print("{v.len()}");
+}

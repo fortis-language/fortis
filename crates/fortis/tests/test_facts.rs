@@ -36,7 +36,7 @@ unproved(x as int, d as int) as int {
     return x / d;
 }
 
-accept(d as int) as ~int (requires(d != 0)) { d }
+accept(d as int) as ~int requires d != 0 { d }
 
 call(d as int) as int {
     if d != 0 { return accept(d).or(-1); }
@@ -62,7 +62,7 @@ fn graph_and_execution_share_proven_guards() {
     let divide = dump.split("function unproved").next().unwrap();
     checked(divide, " / ", "[checked: static]");
     checked(&dump, " / ", "[checked: runtime R1002]");
-    checked(&dump, " goto block ", "[checked: static]");
+    checked(&dump, "require", "[checked: static]");
     let main = dump.split("function main").nth(1).unwrap();
     assert_eq!(main.matches("[checked: static]").count(), 3, "{main}");
     let llvm = run_compiler("llvm", GUARDED);
@@ -131,13 +131,13 @@ main() {
 #[test]
 fn requires_keeps_a_possible_trap_during_condition_evaluation() {
     let source = r#"
-accept(d as int) as ~int (requires(3 / d > 0)) { d }
-call(d as int) as int { return accept(d).or(0); }
+accept(d as int) as int requires 3 / d > 0 { return d; }
+call(d as int) as int { return accept(d); }
 main() { print(call(0)); }
 "#;
     let dump = graph(source);
     checked(&dump, " / ", "[checked: runtime R1002]");
-    checked(&dump, " goto block ", "[checked: runtime R1020]");
+    checked(&dump, "require", "[checked: runtime R1020]");
     trap(source, "R1002");
 }
 
@@ -147,12 +147,12 @@ fn constants_and_paths_discharge_requires_the_same_way() {
 use std::math;
 const TWO as int = 2;
 const YES as bool = true;
-accept(d as int, ok as bool) as ~int (requires(d != 0), requires(ok)) { d }
+accept(d as int, ok as bool) as ~int requires d != 0 requires ok { d }
 call(d as int, ok as bool) as int {
     if d != 0 && ok { return accept(d, ok).or(-1); }
     return 0;
 }
-constant() as int { return accept(TWO, YES).or(-1) + math::clamp(5, 0, TWO).or(-1); }
+constant() as int { return accept(TWO, YES).or(-1) + math::clamp(5, 0, TWO); }
 open(d as int) as int { return accept(d, true).or(-1); }
 main() {
     print(constant());
@@ -171,25 +171,30 @@ main() {
         assert_eq!(body.matches("[checked: static]").count(), removed, "{body}");
         assert!(!body.contains("R1020"), "{body}");
     }
-    checked(&body("open"), " goto block ", "[checked: runtime R1020]");
-    let out = three_ways(source, 0);
-    assert_eq!(out.stdout, b"4\n2\n-1\n");
+    checked(&body("open"), "require", "[checked: runtime R1020]");
+    let out = three_ways(source, 101);
+    assert_eq!(out.stdout, b"4\n2\n");
+    assert!(
+        String::from_utf8_lossy(&out.stderr).contains("R1020"),
+        "{out:?}"
+    );
 }
 
-/// A clause that is certainly false on a path stays a runtime absence.
+/// A clause that is certainly false on a path stays a runtime trap.
 #[test]
 fn a_false_clause_on_a_path_is_not_a_build_error() {
     let source = r#"
-accept(d as int) as ~int (requires(d != 0)) { d }
+accept(d as int) as int requires d != 0 { return d; }
 call(d as int) as int {
-    if d == 0 { return accept(d).or_else { print("{~}"); -1 }; }
+    if d == 0 { return accept(d); }
     return 1;
 }
 main() { print(call(0)); }
 "#;
-    checked(&graph(source), " goto block ", "[checked: runtime R1020]");
-    let out = three_ways(source, 0);
-    let text = String::from_utf8(out.stdout).unwrap();
+    checked(&graph(source), "require", "[checked: runtime R1020]");
+    let out = three_ways(source, 101);
+    assert!(out.stdout.is_empty(), "{out:?}");
+    let text = String::from_utf8(out.stderr).unwrap();
     assert!(text.contains("R1020"), "{text}");
 }
 
@@ -415,47 +420,52 @@ fn owned_argument(source: &str, expected: &str) {
 #[test]
 fn an_owned_argument_of_a_proven_clause_is_freed_once() {
     let source = r#"
-check(xs as List<int>, i as int) as ~int (requires(i < 5)) {
+check(xs as List<int>, i as int) as int requires i < 5 {
     return 1;
 }
 main() {
     xs as List<int> = [1];
-    r as ~int = check(xs, 1);
-    print("{r.or(-1)}");
+    r as int = check(xs, 1);
+    print("{r}");
 }
 "#;
-    checked(&graph(source), " goto block ", "[checked: static]");
+    checked(&graph(source), "require", "[checked: static]");
     owned_argument(source, "1\n");
 }
 
 const OWNED: &str = r#"
-check(xs as List<int>, i as int) as ~int (requires(i < 5)) {
+check(xs as List<int>, i as int) as int requires i < 5 {
     return xs.len();
 }
 call(n as int) {
     xs as List<int> = [1, 2];
-    print(check(xs, n).or_else { print("{~}"); -1 });
+    print(check(xs, n));
 }
 "#;
 
 #[test]
 fn an_owned_argument_of_a_clause_true_at_run_time_is_freed_once() {
     let source = format!("{OWNED}main() {{ call(1); }}\n");
-    checked(&graph(&source), " goto block ", "[checked: runtime R1020]");
+    checked(&graph(&source), "require", "[checked: runtime R1020]");
     owned_argument(&source, "2\n");
 }
 
 #[test]
 fn an_owned_argument_of_an_unmet_clause_is_freed_once() {
     let source = format!("{OWNED}main() {{ call(9); }}\n");
-    checked(&graph(&source), " goto block ", "[checked: runtime R1020]");
-    owned_argument(&source, "R1020 ContractUnmet\n-1\n");
+    checked(&graph(&source), "require", "[checked: runtime R1020]");
+    let out = three_ways(&source, 101);
+    assert!(out.stdout.is_empty(), "{out:?}");
+    assert!(
+        String::from_utf8_lossy(&out.stderr).contains("R1020"),
+        "{out:?}"
+    );
 }
 
 /// The first example of the book page on `requires`.
 #[test]
 fn the_book_example_of_requires_runs_natively() {
-    let source = r#"check(xs as List<int>, i as int) as ~int (requires(i < xs.len())) {
+    let source = r#"check(xs as List<int>, i as int) as int requires i < xs.len() {
     return xs[i];
 }
 
@@ -463,13 +473,236 @@ main() {
     xs as List<int> = [10, 20];
     one as int = 1;
     five as int = 5;
-    print(check(xs.copy(), one).or(-1));
-    r as int = check(xs, five).or_else {
-        print("{~}");
-        -1
-    };
-    print(r);
+    print(check(xs.copy(), one));
+    print(check(xs, five));
 }
 "#;
-    owned_argument(source, "20\nR1020 ContractUnmet\n-1\n");
+    let out = three_ways(source, 101);
+    assert_eq!(out.stdout, b"20\n");
+    assert!(
+        String::from_utf8_lossy(&out.stderr).contains("R1020"),
+        "{out:?}"
+    );
+}
+
+/// Runs a program through the MIR-VM and native code at `-O0` and `-O3`.
+fn every_backend(source: &str, code: i32) -> (Vec<u8>, Vec<u8>) {
+    let path = std::env::temp_dir().join(format!(
+        "fortis-backends-{}-{:?}.ft",
+        std::process::id(),
+        std::thread::current().id()
+    ));
+    std::fs::write(&path, source).unwrap();
+    let vm = native::cli("run", &path, b"", "0");
+    let o0 = native::cli("native", &path, b"", "0");
+    let o3 = native::cli("native", &path, b"", "3");
+    std::fs::remove_file(&path).unwrap();
+    assert_eq!(vm.status.code(), Some(code), "{vm:?}\n{source}");
+    for (level, got) in [("0", &o0), ("3", &o3)] {
+        assert_eq!(got.status.code(), Some(code), "-O{level}: {got:?}\n{source}");
+        assert_eq!(got.stdout, vm.stdout, "-O{level}: {got:?}\n{source}");
+        assert_eq!(got.stderr, vm.stderr, "-O{level}: {got:?}\n{source}");
+    }
+    (vm.stdout, vm.stderr)
+}
+
+#[test]
+fn requires_has_three_outcomes() {
+    let proven = r#"
+half(n as int) as int requires n % 2 == 0 { return n / 2; }
+main() { print("{half(8)}"); }
+"#;
+    checked(&graph(proven), "require", "[checked: static]");
+    let (stdout, _) = every_backend(proven, 0);
+    assert_eq!(stdout, b"4\n");
+
+    let disproved = r#"
+half(n as int) as int (pure) requires n % 2 == 0 { return n / 2; }
+main() { print("{half(3)}"); }
+"#;
+    let out = run_compiler("check", disproved);
+    assert!(!out.status.success(), "{out:?}");
+    let said = String::from_utf8_lossy(&out.stderr);
+    assert!(said.contains("E6018"), "{said}");
+
+    let runtime = r#"
+half(n as int) as int requires n % 2 == 0 { return n / 2; }
+main() { n as int = 3; print("{half(n)}"); }
+"#;
+    checked(&graph(runtime), "require", "[checked: runtime R1020]");
+    let (stdout, stderr) = every_backend(runtime, 101);
+    assert!(stdout.is_empty(), "{stdout:?}");
+    let stderr = String::from_utf8(stderr).unwrap();
+    assert!(stderr.contains("R1020"), "{stderr}");
+    assert!(
+        !stderr
+            .chars()
+            .any(|c| ('\u{0400}'..='\u{04FF}').contains(&c)),
+        "{stderr}"
+    );
+}
+
+#[test]
+fn requires_entry_facts_guard_the_body_but_not_the_caller() {
+    let source = r#"
+at_pos(xs as Ref<List<int>>, i as int) as int requires i within xs {
+    return xs[i];
+}
+divide(d as int) as int requires d != 0 {
+    return 10 / d;
+}
+main() {
+    xs as List<int> = [7];
+    view as Ref<List<int>> = xs.ref();
+    print("{at_pos(view, 0)} {divide(2)}");
+}
+"#;
+    let dump = graph(source);
+    let body = |name: &str| {
+        dump.split_once(&format!("function {name}\n"))
+            .unwrap()
+            .1
+            .split("\nfunction ")
+            .next()
+            .unwrap()
+            .to_owned()
+    };
+    let at_pos = body("at_pos");
+    assert!(at_pos
+        .lines()
+        .any(|l| l.contains("[r") && l.contains("[checked: static]")), "{at_pos}");
+    let divide = body("divide");
+    assert!(divide
+        .lines()
+        .any(|l| l.contains(" / ") && l.contains("[checked: static]")), "{divide}");
+    let (stdout, _) = every_backend(source, 0);
+    assert_eq!(stdout, b"7 5\n");
+
+    let negative = r#"
+pop1(xs as MutRef<List<int>>) requires xs.len() > 0 {
+    xs.pop()~;
+}
+take(xs as MutRef<List<int>>) as int {
+    if xs.len() > 0 {
+        pop1(xs);
+    }
+    return xs[0];
+}
+main() {
+    xs as mut List<int> = [1];
+    view as MutRef<List<int>> = xs.mut_ref();
+    print("{take(view)}");
+}
+"#;
+    let dump = graph(negative);
+    let take = dump
+        .split_once("function take\n")
+        .unwrap()
+        .1
+        .split("\nfunction ")
+        .next()
+        .unwrap();
+    assert!(take
+        .lines()
+        .any(|l| l.contains("require") && l.contains("[checked: static]")), "{take}");
+    assert!(take
+        .lines()
+        .any(|l| l.contains("[r") && l.contains("[checked: runtime R1004]")), "{take}");
+    let (_, stderr) = every_backend(negative, 101);
+    assert!(String::from_utf8_lossy(&stderr).contains("R1004"));
+}
+
+#[test]
+fn requires_allows_pure_and_demands_panic_effect() {
+    let pure = r#"
+half(n as int) as int (pure) requires n > 0 { return n; }
+main() { print("{half(1)}"); }
+"#;
+    let out = run_compiler("check", pure);
+    assert!(out.status.success(), "{out:?}");
+    for effect in ["()", "(alloc)", "(io)"] {
+        let source = format!(
+            "half(n as int) as int {effect} requires n > 0 {{ return n; }}\n\
+             caller() {effect} {{ half(1)~; }}\n\
+             main() {{ caller(); }}\n"
+        );
+        let out = run_compiler("check", &source);
+        assert!(!out.status.success(), "{effect}: {out:?}");
+        let text = String::from_utf8_lossy(&out.stderr);
+        let errors = text
+            .lines()
+            .filter(|l| l.starts_with("error[E6001]"))
+            .count();
+        assert_eq!(errors, 2, "{effect}: {text}");
+    }
+}
+
+#[test]
+fn void_function_with_requires_runs_on_every_backend() {
+    let source = r#"
+log(n as int) requires n > 0 {
+    print("{n}");
+}
+main() {
+    log(3);
+}
+"#;
+    let (stdout, _) = every_backend(source, 0);
+    assert_eq!(stdout, b"3\n");
+}
+
+#[test]
+fn unproved_requires_in_atomic_warns_only_on_direct_calls() {
+    let source = r#"
+half(n as int) as int requires n > 0 { return n; }
+q(n as int) as int requires half(n) > 1 { return n; }
+helper(n as int) as int { return half(n); }
+cell C {
+    atomic proved(x as int) as int {
+        if x > 0 {
+            return half(x);
+        }
+        return 0;
+    }
+    atomic unproved(x as int) as int { return half(x); }
+    atomic via_helper(x as int) as int { return helper(x); }
+    atomic via_header(n as int) as int { return q(n); }
+}
+main() {
+}
+"#;
+    let out = run_compiler("check", source);
+    assert!(out.status.success(), "{out:?}");
+    let text = String::from_utf8_lossy(&out.stderr);
+    let warnings = text
+        .lines()
+        .filter(|l| l.starts_with("warning[W3005]"))
+        .count();
+    assert_eq!(warnings, 2, "{text}");
+    assert!(!text.contains("half(n) > 1"), "{text}");
+}
+
+#[test]
+fn clamp_nan_value_and_bound_agree_on_every_backend() {
+    let value_nan = r#"
+use std::math;
+main() {
+    v as f64 = math::div_f64(0.0, 0.0);
+    n as f64 = math::clamp_f64(v, 0.0, 1.0);
+    print("{math::is_nan_f64(n)}");
+}
+"#;
+    let (stdout, _) = every_backend(value_nan, 0);
+    assert_eq!(stdout, b"true\n");
+    let bound_nan = r#"
+use std::math;
+main() {
+    v as f64 = math::div_f64(0.0, 0.0);
+    n as f64 = math::clamp_f64(0.5, v, 1.0);
+    print("{n}");
+}
+"#;
+    let (stdout, stderr) = every_backend(bound_nan, 101);
+    assert!(stdout.is_empty(), "{stdout:?}");
+    assert!(String::from_utf8_lossy(&stderr).contains("R1020"));
 }

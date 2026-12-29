@@ -1,0 +1,12 @@
+//@ expect: check-fail
+//@ stderr: contains "E6024"
+struct S {
+    n as int;
+
+    f() as int ensures true {
+        return 1;
+    }
+}
+
+main() {
+}

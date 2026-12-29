@@ -1,0 +1,45 @@
+//@ expect: check-fail
+//@ stderr: contains "E6002"
+put_map(m as MutRef<Map<string, int>>) (no_alloc) {
+    m["k"] = 1;
+}
+
+put_tree(m as MutRef<TreeMap<int, int>>) (no_alloc) {
+    m[1] = 2;
+}
+
+struct Node {
+    v as int;
+    next as ~Node;
+}
+
+mk_node(n as Node) as Node (no_alloc) {
+    return Node { v = 1, next = n };
+}
+
+box_assign(n as Node) (no_alloc) {
+    node as mut Node = Node { v = 1, next~ };
+    node.next = n;
+    node.next~;
+}
+
+enum Chain {
+    Nil,
+    Cons(head as int, tail as ~Chain),
+}
+
+mk_chain() as Chain (no_alloc) {
+    return Chain::Cons { head = 1, tail = Chain::Nil };
+}
+
+cell Counter {
+    n as mut int = 0;
+    add() mut { state.n = state.n + 1; }
+}
+
+send_msg(c as Addr<Counter>) (no_alloc) {
+    c.post().add();
+}
+
+main() {
+}

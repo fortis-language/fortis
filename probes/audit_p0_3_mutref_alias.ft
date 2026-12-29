@@ -1,0 +1,14 @@
+//@ expect: check-fail
+//@ stderr: contains "E5020"
+alias_uaf(v as MutRef<List<string>>) {
+    s as Ref<string> = v[0].ref();
+    w as MutRef<List<string>> = v;
+    w.pop()~;
+    print(s);
+}
+
+main() {
+    xs as mut List<string> = ["a"];
+    r as MutRef<List<string>> = xs.mut_ref();
+    alias_uaf(r);
+}

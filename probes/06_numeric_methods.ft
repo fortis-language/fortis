@@ -13,7 +13,7 @@ main() {
     print("abs = {math::abs_i64(a)}");
     print("min = {math::min_i64(a, 0)}");
     print("max = {math::max_i64(a, 0)}");
-    print("clamp = {math::clamp_i64(a, -10, 10).or(0)}");
+    print("clamp = {math::clamp_i64(a, -10, 10)}");
     print("is_zero = {a == 0}");
     z as int = 0;
     print("0.is_zero = {z == 0}");

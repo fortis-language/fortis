@@ -10,6 +10,10 @@ has<T>(x as ~T) as bool {
     return x.then { |_v| true }.or(false);
 }
 
+empty_node() as ~ListNode {
+    return ~;
+}
+
 build(values as List<int>, tail as ~ListNode) as ~ListNode {
     head as mut ~ListNode = tail;
     i as mut int = values.len() - 1;
@@ -47,8 +51,7 @@ meet(one as ~ListNode, two as ~ListNode) as ~ListNode {
 }
 
 main() {
-    nothing as List<ListNode> = [];
-    none as ~ListNode = nothing.first();
+    none as ~ListNode = empty_node();
     common as ~ListNode = build([8, 4, 5], none);
     first as ~ListNode = build([4, 1], common);
     found as ~ListNode = meet(first, build([5, 6, 1], common));

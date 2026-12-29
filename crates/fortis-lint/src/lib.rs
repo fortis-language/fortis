@@ -4,6 +4,7 @@
 //! accidentally emit `W` diagnostics and has no dependency on lints.
 //! Rules requiring types read the completed check artifact through
 //! `Facts` rather than rerunning the checker.
+mod atomic;
 mod config;
 mod context;
 mod facts;
@@ -80,6 +81,11 @@ pub static RULES: &[LintSpec] = &[
         code: codes::W3004,
         default: Level::Deny,
         run: trap::unconditional,
+    },
+    LintSpec {
+        code: codes::W3005,
+        default: Level::Warn,
+        run: atomic::unproved_requires,
     },
 ];
 

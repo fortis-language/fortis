@@ -52,20 +52,6 @@ pub(crate) fn decimal_comparison(
     )
 }
 
-/// Returns whether a value of `ty` may be absent directly or nested inside.
-///
-/// Type parameters count as potentially absent because a caller may instantiate
-/// them with `~T`, and printing must remain valid for every instantiation.
-pub(crate) fn may_be_absent(
-    ty: &Ty,
-    types: &HashMap<String, TypeInfo>,
-    payloads: &HashMap<String, Vec<(String, Ty)>>,
-) -> bool {
-    reaches(ty, types, payloads, &|t| {
-        matches!(t, Ty::Optional(_) | Ty::Var(_))
-    })
-}
-
 /// Returns whether `ty` contains an explicit optional (`~`), ignoring bare
 /// type parameters (which are checked via the `printable` capability).
 pub(crate) fn holds_optional(
@@ -259,7 +245,8 @@ pub struct Signature {
     /// True when a parameter or return type failed to resolve and was already
     /// reported. The function stays registered to avoid false undeclared-function errors.
     pub(crate) refused: bool,
-    /// Spans of `requires(...)` preconditions: a call may return empty before entering the body.
+    /// Spans of `requires ...` preconditions: a false condition stops the
+    /// program with `R1020` before the body runs.
     pub(crate) requires: Vec<(u32, u32, u32)>,
     /// Declared contract: positive effect boundary and guarantees.
     pub(crate) spec: ContractSpec,

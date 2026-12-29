@@ -1,9 +1,9 @@
 public slice_u8(
     source as Ref<List<u8>>, from as int, to as int,
-) as ~List<u8> (
-    alloc,
-    requires(0 <= from && from <= to && to <= source.len())
-) {
+) as ~List<u8> (alloc) {
+    if from < 0 || to < from || to > source.len() {
+        return ~;
+    }
     out as mut List<u8> = [];
     for at in from..to {
         out.push(source.at(at).or(0));

@@ -1,5 +1,5 @@
 //@ печатает: сохранили
-store(n as int) as ~int (requires(n != 0)) {
+store(n as int) as ~int requires n != 0 {
     return n;
 }
 

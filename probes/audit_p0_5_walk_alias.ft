@@ -1,0 +1,30 @@
+//@ expect: check-fail
+//@ stderr: contains "E5020"
+walk_alias(s as MutRef<List<List<int>>>) {
+    for r in s[0] {
+        w as MutRef<List<List<int>>> = s.mut_ref();
+        w[0] = [4, 5, 6];
+        print("{r}");
+    }
+}
+
+clr(v as MutRef<List<List<int>>>) { v[0] = []; }
+
+walk_call(s as MutRef<List<List<int>>>) {
+    for r in s[0] {
+        clr(s);
+        print("{r}");
+    }
+}
+
+walk_ptr() {
+    s as mut List<List<int>> = [[1, 2]];
+    for r in s[0] {
+        p as *mut List<List<int>> = &mut s;
+        (*p)[0] = [];
+        print("{r}");
+    }
+}
+
+main() {
+}

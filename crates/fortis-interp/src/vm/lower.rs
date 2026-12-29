@@ -277,7 +277,6 @@ impl<'a> Builder<'a> {
                 &checked.contracts,
             )
         });
-        facts.apply_requires(&mut graph);
         let idx = self.push_body(
             name.clone(),
             MirBody {
@@ -441,7 +440,7 @@ impl<'a> Builder<'a> {
             }
             let clauses = meta
                 .requires
-                .values()
+                .iter()
                 .filter(|clause| clause.calls == [call.id])
                 .cloned()
                 .collect();

@@ -1,0 +1,12 @@
+//@ expect: check-fail
+//@ stderr: contains "E5020"
+main() {
+    empty as List<string> = [];
+    ev as Ref<List<string>> = empty.ref();
+    xs as mut List<string> = ["a", "b"];
+    v as MutRef<List<string>> = xs.mut_ref();
+    fallback as Ref<string> = v[0].ref();
+    s as Ref<string> = ev.first().or(fallback);
+    v.pop()~;
+    print(s);
+}

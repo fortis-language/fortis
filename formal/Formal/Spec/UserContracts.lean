@@ -153,8 +153,9 @@ def holds (env : Env) (e : PureExpr) : Prop := eval env e = some (.bool true)
 
 def allHold (env : Env) (ps : List PureExpr) : Prop := ∀ p ∈ ps, holds env p
 
-/-- What a call with entry conditions gives: the callee's own outcome, an absence
-with reason `R1020 ContractUnmet`, or a fault raised while evaluating a condition. -/
+/-- What a call with entry conditions gives: the callee's own outcome, a stop of
+the program with `R1020 ContractUnmet`, or a fault raised while evaluating a
+condition. -/
 inductive GuardOutcome (α : Type) where
   | done (a : α)
   | unmet
@@ -389,10 +390,10 @@ structure Exit where
   undo : List (VarId × PureExpr)
   result : ResultExpr
 
-/-- What a call gives. `entryRejected` is an absence with reason `R1020
-ContractUnmet`: the body did not start and no `ensures` speaks about it. -/
+/-- What a call gives. `unmet` stops the program with `R1020 ContractUnmet`:
+the body did not start and the caller observes no result. -/
 inductive CallOutcome where
-  | entryRejected
+  | unmet
   | fault
   | returned (r : Layered) (post : Env)
 
@@ -427,7 +428,7 @@ structure EnsuredFn where
 
 def call (env : Env) (f : EnsuredFn) : CallOutcome :=
   match runGuards env (.done ()) (f.requires.map fun e => (e, false)) with
-  | .unmet => .entryRejected
+  | .unmet => .unmet
   | .fault => .fault
   | .done () => runBody env f.body
 
@@ -448,22 +449,16 @@ termination_by structural _ exits => exits
 
 def exitVC (f : EnsuredFn) : Prop := exitVCFrom f.requires f.posts [] f.body
 
-/-- The result as the caller sees it: a refused entry looks like an absence. -/
+/-- The result as the caller sees it: `unmet` and `fault` stop the program. -/
 def observed : CallOutcome → Option Layered
-  | .entryRejected => some .empty
+  | .unmet => none
   | .fault => none
   | .returned r _ => some r
 
-/-- The state after the call. A refused entry changes nothing. -/
+/-- The state after the call. `unmet` and `fault` change nothing. -/
 def stateAfter (env : Env) : CallOutcome → Env
-  | .entryRejected | .fault => env
+  | .unmet | .fault => env
   | .returned _ post => post
-
-/-- Clauses the caller learns. An absence is explained only by an entry already
-proved at the call. -/
-def learned (entryProved : Bool) (posts : List Post) : Layered → List Post
-  | .empty => if entryProved then posts else []
-  | .val _ | .present _ => posts
 
 /-- The same function without its clauses. -/
 def eraseEnsures (f : EnsuredFn) : EnsuredFn := { f with posts := [] }
@@ -479,7 +474,7 @@ termination_by structural posts => posts
 def callChecked (env : Env) (f : EnsuredFn) : CallOutcome :=
   match call env f with
   | .returned r post => if postsCheck post r f.posts then .returned r post else .fault
-  | .entryRejected => .entryRejected
+  | .unmet => .unmet
   | .fault => .fault
 
 /-- The state of a caller with a version for every place. -/
@@ -522,8 +517,8 @@ def importFact (s : Store) (r : Layered) (p : Post) : Fact :=
 def Fact.usable (f : Fact) (s : Store) : Bool :=
   f.versions.all fun (x, n) => decide (s.version x = n)
 
-/-- `f(k, d) out as ~int (requires(k > 0), ensures)` with the clause
-`match out { v as int => v == 0, ~ => d != 0 }`. -/
+/-- `f(k as int, d as int) out as ~int requires k > 0` with the clause
+`ensures match out { v as int => v == 0, ~ => d != 0 }`. -/
 def guardedFn : EnsuredFn where
   requires := [.binOp .gt (.var 0) (.intLit 0)]
   body := [⟨.binOp .eq (.var 1) (.intLit 0), [], [], .present (.val (.var 1))⟩,

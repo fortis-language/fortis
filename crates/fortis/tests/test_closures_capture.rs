@@ -438,12 +438,12 @@ fn capture_syntax_and_the_stage_b_polish() {
     let requires = Source::new(
         r#"main() {
                f as (int) as int =
-                   (x as int) as int (pure, requires(x > 0)) { x };
+                   (x as int) as int (pure) requires x > 0 { x };
                print("{f(1)}");
            }"#,
     )
     .failed("an anonymous function has no `requires`");
-    assert!(requires.contains("E2001"), "{requires}");
+    assert!(requires.contains("E6024"), "{requires}");
 
     let shadow = Source::new(
         r#"main() {

@@ -1,0 +1,101 @@
+//@ expect: check-fail
+//@ stderr: contains "E5020"
+
+struct S { xs as mut List<string>; }
+struct B { xs as mut List<string>; }
+
+entity Holder {
+    xs as mut List<string>;
+    make() as Holder { Holder { xs = ["1", "2{2}"] } }
+    c() mut { state.xs = []; }
+    pop_probe() mut {
+        state.xs.find[x](x.len() > 1).then { |v| state.xs.pop()~; print(v); }~;
+    }
+    call_probe() mut {
+        state.xs.find[x](x.len() > 1).then { |v| state.c(); print(v); }~;
+    }
+}
+
+entity E {
+    xs as mut List<string>;
+    make() as E { E { xs = ["1", "2{2}"] } }
+    c() mut { state.xs = []; }
+}
+
+z(p as *mut List<string>) as int {
+    *p = [];
+    return 1;
+}
+
+local_assign() {
+    xs as mut List<string> = ["1", "2{2}"];
+    xs.find[x](x.len() > 1).then { |v| xs = []; print(v); }~;
+}
+
+field_assign() {
+    s as mut S = S { xs = ["1", "2{2}"] };
+    s.xs.find[x](x.len() > 1).then { |v| s.xs = []; print(v); }~;
+}
+
+outside_entity() {
+    e as mut E = E();
+    e.xs.find[x](x.len() > 1).then { |v| e.c(); print(v); }~;
+}
+
+ptr_pop() {
+    xs as mut List<string> = ["1", "2{2}"];
+    p as *mut List<string> = &mut xs;
+    (*p).find[x](x.len() > 1).then { |s| (*p).pop()~; print(s); }~;
+}
+
+ptr_assign() {
+    xs as mut List<string> = ["1", "2{2}"];
+    p as *mut List<string> = &mut xs;
+    (*p).find[x](x.len() > 1).then { |s| *p = []; print(s); }~;
+}
+
+owner_assign() {
+    xs as mut List<string> = ["1", "2{2}"];
+    p as *mut List<string> = &mut xs;
+    (*p).find[x](x.len() > 1).then { |s| xs = []; print(s); }~;
+}
+
+ptr_call() {
+    xs as mut List<string> = ["1", "2{2}"];
+    p as *mut List<string> = &mut xs;
+    (*p).find[x](x.len() > 1).then { |s| z(p); print(s); }~;
+}
+
+ptr_field() {
+    b as mut B = B { xs = ["1", "2{2}"] };
+    p as *mut B = &mut b;
+    (*p).xs.find[x](x.len() > 1).then { |s| (*p).xs = []; print(s); }~;
+}
+
+ptr_index() {
+    rows as mut List<List<string>> = [["1"], ["2{2}"]];
+    p as *mut List<List<string>> = &mut rows;
+    (*p)[0].find[x](x.len() > 1).then { |s| (*p)[0] = []; print(s); }~;
+}
+
+double_then() {
+    xs as mut List<string> = ["1", "2{2}"];
+    p as *mut List<string> = &mut xs;
+    (*p).find[x](x.len() > 1).then { |s| s }.then { |t| z(p) + t.len() }~;
+}
+
+main() {
+    local_assign();
+    field_assign();
+    h as mut Holder = Holder();
+    h.pop_probe();
+    h.call_probe();
+    outside_entity();
+    ptr_pop();
+    ptr_assign();
+    owner_assign();
+    ptr_call();
+    ptr_field();
+    ptr_index();
+    double_then();
+}

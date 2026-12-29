@@ -51,7 +51,17 @@ theorem post_requires_conc_and_panic (d : DeclaredEffects)
     (h : opEffectsSatisfied .post d = true) :
     d.hasConc = true ∧ d.hasPanic = true := by
   unfold opEffectsSatisfied at h
-  exact Bool.and_eq_true_iff.mp h
+  exact Bool.and_eq_true_iff.mp (Bool.and_eq_true_iff.mp h).1
+
+theorem emit_requires_alloc (d : DeclaredEffects)
+    (h : opEffectsSatisfied .emit d = true) : d.hasAlloc = true := by
+  unfold opEffectsSatisfied at h
+  exact (Bool.and_eq_true_iff.mp h).2
+
+theorem post_requires_alloc (d : DeclaredEffects)
+    (h : opEffectsSatisfied .post d = true) : d.hasAlloc = true := by
+  unfold opEffectsSatisfied at h
+  exact (Bool.and_eq_true_iff.mp h).2
 
 theorem drain_requires_wait (d : DeclaredEffects)
     (h : opEffectsSatisfied .drain d = true) : d.hasWait = true := by

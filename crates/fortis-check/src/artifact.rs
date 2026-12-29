@@ -45,6 +45,9 @@ pub struct CheckArtifact {
     pub ensures: Contracts,
     /// Postconditions proved on every exit. Only these inform a caller.
     pub contracts: Contracts,
+    /// Direct calls in `atomic` bodies whose `requires` condition is not
+    /// proved statically, reported by `W3005`.
+    pub unproved_entries: Vec<Span>,
 }
 
 impl CheckArtifact {

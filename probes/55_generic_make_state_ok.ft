@@ -18,7 +18,7 @@ entity Object<T> {
     }
 }
 
-accepted<T>(v as T, ok as bool) as ~T (requires(ok)) {
+accepted<T>(v as T, ok as bool) as ~T requires ok {
     return v;
 }
 
@@ -26,6 +26,9 @@ struct MaybeBox<T> {
     value as T;
 
     make(v as T, ok as bool) as ~State {
+        if !ok {
+            return ~;
+        }
         got as T = accepted(v, ok).or_return();
         State { value = got }
     }

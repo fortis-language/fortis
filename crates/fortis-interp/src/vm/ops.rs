@@ -344,6 +344,27 @@ impl<'a> Vm<'a> {
                     Err(Escape::Broken(span))
                 }
             }
+            Op::Require(value) => {
+                if proven_safe {
+                    return Ok(Value::Bool(true));
+                }
+                let v = behind_with_cells(&frame.get_reg(*value), Some(&self.cells))?;
+                if v == Value::Bool(true) {
+                    Ok(Value::Bool(true))
+                } else {
+                    let detail = self
+                        .checked
+                        .sites
+                        .index_of(span, Reason::ContractUnmet)
+                        .and_then(|site| self.checked.sites.text(site))
+                        .map(|text| Detail::Said(said_index(text)))
+                        .unwrap_or(Detail::None);
+                    Err(Fault::ContractUnmet
+                        .located(span)
+                        .with_detail(detail)
+                        .into())
+                }
+            }
             Op::Unary { op: u @ (UnOp::Addr | UnOp::AddrMut), value } => {
                 self.make_addr(graph, frame, *u, *value)
             }
@@ -758,9 +779,11 @@ impl<'a> Vm<'a> {
                 let Value::Resource(n) = cap_val else {
                     unreachable!("checker asked for bytes");
                 };
-                usize::try_from(n).map_err(|_| Fault::ArenaExhausted)?;
-                let _ = behind_with_cells(&frame.get_reg(*site), Some(&self.cells))?;
                 let label = find_def(graph, *site).map(|(_, sp)| sp).unwrap_or(span);
+                usize::try_from(n).map_err(|_| {
+                    Fault::ArenaExhausted.located(label).with_detail(Detail::Arena(label))
+                })?;
+                let _ = behind_with_cells(&frame.get_reg(*site), Some(&self.cells))?;
                 let store = Rc::new(RefCell::new(Store {
                     slots: Vec::new(),
                     costs: Vec::new(),

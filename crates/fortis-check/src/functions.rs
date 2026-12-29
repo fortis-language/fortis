@@ -665,10 +665,14 @@ impl<'a> Checker<'a> {
 
     /// Checks a `return` statement against the enclosing function's declared return type.
     pub(crate) fn return_stmt(&mut self, r: &ReturnStmt) {
+        let empty = r.value.as_ref()
+            .is_some_and(|v| matches!(v.kind, ExprKind::Empty));
         match (&self.result, &r.value) {
             (None, None) => {}
             (None, Some(v)) => {
-                self.expr(v, None);
+                if !empty {
+                    self.expr(v, None);
+                }
                 let (said, note) = if self.in_check {
                     (
                         "a check gives no result",
@@ -693,14 +697,19 @@ impl<'a> Checker<'a> {
                     r.span,
                 );
                 if matches!(want, Ty::Optional(_)) {
-                    said = said.with_help(
-                        "say why there is no answer: a condition on the \
-                         arguments — `(requires(...))`; a check of a \
-                         value — `x.when { |v| ... }.or_return()`; a \
-                         search — `xs.find[x](...)`",
-                    );
+                    said = said.with_help("write `return ~;`");
                 }
                 self.sink.push(said);
+            }
+            (Some(want), Some(v)) if empty && !matches!(want, Ty::Optional(_)) => {
+                self.sink.push(
+                    Diagnostic::error(
+                        codes::E4001,
+                        format!("the function must return `{}`", want.name()),
+                        v.span,
+                    )
+                    .with_help("declare the result as `~T`"),
+                );
             }
             (Some(want), Some(v)) => {
                 let want = want.clone();

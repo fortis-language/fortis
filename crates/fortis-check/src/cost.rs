@@ -413,6 +413,35 @@ impl<'a> Cost<'a> {
         self.add_at(e.span, kind, what, ty, size, out);
     }
 
+    /// Records the heap block for a recursive optional field holding a value.
+    pub(super) fn boxed(
+        &self,
+        owner: &Ty,
+        declared: Option<&Vec<(String, Ty)>>,
+        field: &str,
+        span: fortis_diagnostics::Span,
+        value: &Expr,
+        out: &mut Vec<Spend>,
+    ) {
+        let Some(ty) = declared.and_then(|fs| {
+            fs.iter().find(|(n, _)| n == field).map(|(_, t)| t)
+        }) else {
+            return;
+        };
+        if self.layout.is_boxed_field(owner, ty)
+            && !matches!(value.kind, ExprKind::Empty)
+        {
+            self.add_at(
+                span,
+                SpendKind::Allocation,
+                "box",
+                ty.clone(),
+                None,
+                out,
+            );
+        }
+    }
+
     fn add_at(
         &self,
         span: fortis_diagnostics::Span,
@@ -471,6 +500,8 @@ impl<'a> Cost<'a> {
         out: &mut Vec<Spend>,
     ) {
         if let Some(d) = self.types.get(name) {
+            let owner = self.ty(e);
+            let declared = self.layout.field_types(&owner);
             for field in &d.fields {
                 if written.iter().any(|(n, _, _)| n == &field.name) {
                     continue;
@@ -482,6 +513,14 @@ impl<'a> Cost<'a> {
                     }
                     self.unfolding.borrow_mut().push(key);
                     let mut inner = Vec::new();
+                    self.boxed(
+                        &owner,
+                        declared.as_ref(),
+                        &field.name,
+                        e.span,
+                        def,
+                        &mut inner,
+                    );
                     spend_expr(def, self, &mut inner);
                     self.unfolding.borrow_mut().pop();
                     for mut hidden in inner {

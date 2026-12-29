@@ -1,0 +1,12 @@
+//@ expect: run-pass
+//@ stdout: contains "4"
+either(n as int) out as int ensures out > 0 || out < 0 || out == 0 {
+    if n > 0 {
+        return n;
+    }
+    return 0;
+}
+
+main() {
+    print("{either(4)}");
+}

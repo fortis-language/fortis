@@ -1,0 +1,8 @@
+//@ expect: run-pass
+//@ stdout: contains "2[\"a\", \"bb\"]"
+
+main() {
+    xs as List<string> = ["a", "bb"];
+    n as ~int = xs.find[x](x.len() > 1).when { |s| s.len() > 1 }.then { |s| s.len() };
+    print("{n.or(0)}{xs}");
+}

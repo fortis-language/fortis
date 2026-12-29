@@ -22,7 +22,12 @@ impl<'a> Lower<'a> {
         let held = if self.is_place(subject) {
             None
         } else {
-            let value = self.lowered(subject)?;
+            let access = if super::flow::finds(subject) {
+                Access::Give
+            } else {
+                Access::Read
+            };
+            let value = self.lowered_as(subject, access)?;
             let id = self.minted();
             self.lay(Instr::Store {
                 binding: id,
@@ -272,9 +277,9 @@ impl<'a> Lower<'a> {
 
     /// Lowers a call to a function with `requires` preconditions.
     ///
-    /// Arguments are evaluated in order into temporary bindings and checked against
-    /// the preconditions. If any condition fails, the target receives emptiness
-    /// carrying the call-site reason and the callee is not invoked.
+    /// Arguments are evaluated in order into temporary bindings, each clause
+    /// becomes an `Op::Require` check at the call site, and the callee is
+    /// invoked only after all clauses pass.
     pub(super) fn guarded_into(
         &mut self,
         (binding, name, span): (BindingId, &str, Span),
@@ -317,8 +322,6 @@ impl<'a> Lower<'a> {
             map.insert(declared, id);
             places.push((id, param.clone(), quiet));
         }
-        let fail = self.opened();
-        let after = self.opened();
         let outer = std::mem::replace(&mut self.params_at_call, map);
         let local = self.active_bound().and_then(|bound| self.meta.call_bound(call.id, bound));
         let outer_bound = local.map(|bound| self.condition_bound.replace(bound));
@@ -337,24 +340,20 @@ impl<'a> Lower<'a> {
                     return Err(e);
                 }
             };
-            let next = self.opened();
             let end = (self.here(), self.blocks[self.at].instrs.len());
             if let Some(requires) = &mut self.requires {
-                requires.insert(end.0, RequiresClause {
+                requires.push(RequiresClause {
                     start,
                     end,
                     calls: self.in_condition.clone(),
-                    condition: c.id,
-                    success: next,
-                    failure: fail,
                 });
             }
-            self.seal_with(End::Branch {
-                cond: ok,
-                then: next,
-                other: fail,
+            let checked = self.fresh();
+            self.lay(Instr::Set {
+                dest: checked,
+                op: Op::Require(ok),
+                span: at,
             });
-            self.switch_to(next);
         }
         self.in_condition.pop();
         if let Some(outer_bound) = outer_bound {
@@ -380,18 +379,6 @@ impl<'a> Lower<'a> {
             value: answer,
             span,
         });
-        self.seal_with(End::Goto(after));
-        self.switch_to(fail);
-        let empty = self.fresh();
-        self.lay_empty(empty, at, Some(binding), None);
-        self.lay(Instr::Store {
-            binding,
-            name: name.to_string(),
-            value: empty,
-            span,
-        });
-        self.seal_with(End::Goto(after));
-        self.switch_to(after);
         Ok(())
     }
 

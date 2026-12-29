@@ -1,6 +1,7 @@
-//@ отвергается: the answer of `.or` would be a copy
+//@ отвергается: the answer looks at an element in place
 main() {
     names as List<List<string>> = [["а"], ["в", "г"]];
-    print("{names.at(0).or(["б"]).len()}");
+    view as Ref<List<List<string>>> = names.ref();
+    print("{view.at(0).or(["б"]).len()}");
     print("{names}");
 }

@@ -1,0 +1,50 @@
+//@ expect: run-pass
+//@ stdout: contains "7[S { n = 7, tag = 1, v = \"a7\" }]"
+//@ stdout: contains "8[S { n = 8, tag = 2, v = \"b8\" }]"
+//@ stdout: contains "81[S { n = 9, tag = 3, v = \"c9\" }]"
+//@ stdout: contains "10[W { s = S { n = 10, tag = 4, v = \"d10\" }, ls = [] }]"
+//@ stdout: contains "13[W { s = S { n = 11, tag = 5, v = \"e11\" }, ls = [13] }]"
+//@ stdout: contains "0[]"
+
+struct S {
+    n as int;
+    tag as int;
+    v as string;
+}
+
+struct W {
+    s as S;
+    ls as List<int>;
+}
+
+sq(v as int) as int { return v * v; }
+
+main() {
+    xs as List<S> = [S { n = 7, tag = 1, v = "a7" }];
+    a as ~int = xs.find[x](true).then { |s| s.n };
+    print("{a.or(0)}{xs}");
+
+    ys as List<S> = [S { n = 8, tag = 2, v = "b8" }];
+    b as ~int = ys.find[x](true).then {
+        |s|
+        k as int = s.n;
+        k
+    };
+    print("{b.or(0)}{ys}");
+
+    zs as List<S> = [S { n = 9, tag = 3, v = "c9" }];
+    c as ~int = zs.find[x](true).then { |s| sq(s.n) };
+    print("{c.or(0)}{zs}");
+
+    ws as List<W> = [W { s = S { n = 10, tag = 4, v = "d10" }, ls = [] }];
+    d as ~int = ws.find[x](true).then { |w| w.s.n };
+    print("{d.or(0)}{ws}");
+
+    ls as List<W> = [W { s = S { n = 11, tag = 5, v = "e11" }, ls = [13] }];
+    e as ~int = ls.find[x](true).then { |w| w.ls[0] };
+    print("{e.or(0)}{ls}");
+
+    empty as List<S> = [];
+    f as ~int = empty.find[x](true).then { |s| s.n };
+    print("{f.or(0)}{empty}");
+}

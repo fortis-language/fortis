@@ -1,5 +1,4 @@
-ensure(xs as MutRef<List<int>>) (ensures) {
-    ensures xs.len() > 0;
+ensure(xs as MutRef<List<int>>) ensures xs.len() > 0 {
     if xs.len() == 0 { xs.push(4); }
 }
 touch(xs as MutRef<List<int>>) { xs.pop()~; }

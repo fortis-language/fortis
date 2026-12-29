@@ -1,7 +1,7 @@
 //@ expect: check-fail
 //@ stderr: contains "may be absent where `i64` is required"
 //@ stderr: contains "reach the value first"
-found(id as int) as ~int (requires(id == 1)) {
+found(id as int) as ~int requires id == 1 {
     return 7;
 }
 

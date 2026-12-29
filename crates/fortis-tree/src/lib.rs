@@ -416,14 +416,15 @@ pub struct Function {
     /// Stored as raw words for the checker to validate. An explicit
     /// empty `()` (`Some(vec![])`) is distinct from omission (`None`).
     pub effects: Option<Vec<(String, Span)>>,
-    /// Preconditions (`requires(count > 0)`), checked at call sites
-    /// in declaration order; a false condition returns empty without
-    /// invoking the function.
+    /// Preconditions (`requires count > 0`) written before the body,
+    /// checked at call sites in declaration order; a false condition
+    /// stops the program with the trap `R1020` without entering the
+    /// function.
     pub requires: Vec<Expr>,
     /// Name of the result (`out as T`), visible only in `ensures`.
     pub result_name: Option<(String, Span)>,
-    /// Postconditions that open the body, proved at every exit and absent
-    /// from executable code.
+    /// Postconditions (`ensures condition`) written before the body,
+    /// proved at every exit and absent from executable code.
     pub ensures: Vec<EnsureClause>,
     /// Generic parameters (`identity<T, (E)>(...)`); empty for ordinary
     /// functions. Stored by name until instantiated at call sites.
@@ -464,7 +465,7 @@ impl Function {
     }
 }
 
-/// Postcondition `ensures condition;`. The `match` form holds a match whose
+/// Postcondition `ensures condition`. The `match` form holds a match whose
 /// arms are conditions.
 #[derive(Debug, Clone)]
 pub struct EnsureClause {
@@ -1707,22 +1708,30 @@ impl Step {
 /// (for example, `node.next` or `xs[i]`). Returns `None` for pure
 /// values such as calls, literals, or sums.
 pub fn as_place(e: &Expr) -> Option<(String, Span, Vec<Step>)> {
+    let (deref, root, at, path) = as_place_or_deref(e)?;
+    deref.is_none().then_some((root, at, path))
+}
+
+/// Parses a place rooted at a pointer dereference (`(*p)`, `(*q).field`,
+/// `(*q)[i]`), returning the pointer expression, root name, root span, and
+/// step path. Named places return `None` as the pointer expression.
+pub fn as_place_or_deref(
+    e: &Expr,
+) -> Option<(Option<Expr>, String, Span, Vec<Step>)> {
     match &e.kind {
-        ExprKind::Name(name) => Some((name.clone(), e.span, Vec::new())),
-        ExprKind::Member {
-            base,
-            name,
-            name_span,
-            ..
-        } => {
-            let (root, at, mut path) = as_place(base)?;
+        ExprKind::Unary { op: UnOp::Deref, value } => {
+            Some((Some((**value).clone()), String::new(), e.span, Vec::new()))
+        }
+        ExprKind::Name(name) => Some((None, name.clone(), e.span, Vec::new())),
+        ExprKind::Member { base, name, name_span, .. } => {
+            let (deref, root, at, mut path) = as_place_or_deref(base)?;
             path.push(Step::Field(name.clone(), *name_span));
-            Some((root, at, path))
+            Some((deref, root, at, path))
         }
         ExprKind::Index { base, at } => {
-            let (root, root_at, mut path) = as_place(base)?;
+            let (deref, root, root_at, mut path) = as_place_or_deref(base)?;
             path.push(Step::Index((**at).clone()));
-            Some((root, root_at, path))
+            Some((deref, root, root_at, path))
         }
         _ => None,
     }
@@ -1771,7 +1780,8 @@ impl PartialEq for ForStmt {
 impl Eq for ForStmt {}
 
 /// `return` statement. The value is optional for functions with no
-/// return type; the span is stored explicitly for bare `return;`.
+/// return type; `return ~;` holds an `Empty` expression spanning `return ~`;
+/// the span is stored explicitly for bare `return;`.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ReturnStmt {
     pub value: Option<Expr>,

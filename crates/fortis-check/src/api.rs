@@ -67,6 +67,7 @@ fn artifact(program: &Program, sink: &mut Sink, arena: bool) -> CheckArtifact {
         variant_fields: notes.variant_fields,
         ensures: notes.ensures,
         contracts: Default::default(),
+        unproved_entries: Vec::new(),
     }
 }
 
@@ -399,6 +400,7 @@ printing by these names",
         moves::check_given(
             &mir,
             &resolution,
+            &enums,
             &types,
             &payloads,
             sink,

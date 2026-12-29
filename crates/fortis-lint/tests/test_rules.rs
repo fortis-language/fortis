@@ -94,10 +94,7 @@ fn requires_reads_are_not_unused() {
          within_limit(n as int) as bool {
              return n < 150;
          }
-         greet(p as Person) as ~string (
-             requires(p.age > 0 && positive(p.age)),
-             requires(within_limit(p.age))
-         ) {
+         greet(p as Person) as ~string requires p.age > 0 && positive(p.age) requires within_limit(p.age) {
              return \"hi\";
          }
          main() {
@@ -121,7 +118,7 @@ fn the_stranger_is_still_named_unused() {
          stranger() as bool {
              return true;
          }
-         greet(p as Person) as ~string (requires(positive(p.age))) {
+         greet(p as Person) as ~string requires positive(p.age) {
              return \"hi\";
          }
          main() {

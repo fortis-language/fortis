@@ -647,7 +647,7 @@ theorem callVC_guards_removable {env calleeEnv : Env} {assumptions : List PureEx
     have ⟨he, hrest⟩ := (allHold_cons calleeEnv e rest).mp hall
     exact ⟨fun _ => (evalResult_ok_iff_holds calleeEnv e).mpr he, fun _ => ih hrest⟩
 
-/-- `requires(3 / d > 0)` at `d = 0`: the checked call faults, while the call
+/-- `requires 3 / d > 0` at `d = 0`: the checked call faults, while the call
 without the guard would run the callee. -/
 theorem guard_removal_fault_witness {α : Type} (a : α) :
     evalResult [(0, .int 0)] (quotientReq 0) = .fault ∧
@@ -685,7 +685,7 @@ theorem call_returned_entered {env : Env} {f : EnsuredFn} {r : Layered} {post : 
     exact (runGuards_done_iff env f.requires).mp hg
 
 theorem call_entered_not_rejected {env : Env} {f : EnsuredFn} (h : allHold env f.requires) :
-    call env f ≠ .entryRejected := by
+    call env f ≠ .unmet := by
   rw [call_eq_runBody h]
   generalize f.body = exits
   induction exits with
@@ -732,40 +732,15 @@ theorem exitVC_sound {f : EnsuredFn} (hvc : exitVC f) {env : Env} {r : Layered} 
 
 /-- Everything the caller learns after a call is true in the state after it. -/
 theorem learned_sound {f : EnsuredFn} (hvc : exitVC f) {env : Env} {r : Layered}
-    {entryProved : Bool} (hentry : entryProved = true → allHold env f.requires)
     (hsees : observed (call env f) = some r) :
-    postsHold (stateAfter env (call env f)) r (learned entryProved f.posts r) := by
+    postsHold (stateAfter env (call env f)) r f.posts := by
   cases hc : call env f with
   | fault => rw [hc] at hsees; cases hsees
-  | entryRejected =>
-    rw [hc] at hsees
-    cases hsees
-    cases entryProved with
-    | false => exact fun _ hp => nomatch hp
-    | true => exact absurd hc (call_entered_not_rejected (hentry rfl))
+  | unmet => rw [hc] at hsees; cases hsees
   | returned r' post =>
     rw [hc] at hsees
     cases hsees
-    have hall := exitVC_sound hvc hc
-    cases r with
-    | val _ => exact hall
-    | present _ => exact hall
-    | empty =>
-      cases entryProved with
-      | false => exact fun _ hp => nomatch hp
-      | true => exact hall
-
-/-- A present result comes only from the body, so its clauses need no proof of entry. -/
-theorem import_present_sound {f : EnsuredFn} (hvc : exitVC f) {env : Env} {inner : Layered}
-    (hsees : observed (call env f) = some (.present inner)) :
-    postsHold (stateAfter env (call env f)) (.present inner) f.posts :=
-  learned_sound hvc (entryProved := false) nofun hsees
-
-/-- An absence is explained by the clauses once every `requires` is proved. -/
-theorem import_empty_sound {f : EnsuredFn} (hvc : exitVC f) {env : Env}
-    (hreq : allHold env f.requires) (hsees : observed (call env f) = some .empty) :
-    postsHold (stateAfter env (call env f)) .empty f.posts :=
-  learned_sound hvc (entryProved := true) (fun _ => hreq) hsees
+    exact exitVC_sound hvc hc
 
 /-- Execution does not depend on the clauses at all. -/
 theorem erasure_preserves_call (env : Env) (f : EnsuredFn) :
@@ -785,7 +760,7 @@ theorem erasure_equals_checked {f : EnsuredFn} (hvc : exitVC f) (env : Env) :
   rw [erasure_preserves_call]
   unfold callChecked
   cases hc : call env f with
-  | entryRejected => rfl
+  | unmet => rfl
   | fault => rfl
   | returned r post => simp [postsCheck_of_hold (exitVC_sound hvc hc)]
 
@@ -951,22 +926,20 @@ theorem guardedFn_exitVC : exitVC guardedFn := by
           simp [evalResult, eval, evalBin, valEq, hd, h] at hfalse
         simp [postResult, armEnv, peel, evalResult, safeDivReq, eval, evalBin, valEq, hd, hne]
 
-/-- `R1020`: with `k = 0` and `d = 0` the proved clause says `d != 0` about an
-absence, the caller sees an absence, and `d` is zero. Only the present branch may
-be learned there; with `k = 1` the absence is explained. -/
+/-- `R1020`: with `k = 0` and `d = 0` the proved clause says `d != 0` about a
+body that never runs: the call is `unmet` and the caller sees no result. With
+`k = 1` the absence returned by the body is explained by the clause. -/
 theorem rejected_entry_witness :
     let bad : Env := [(0, .int 0), (1, .int 0)]
     let good : Env := [(0, .int 1), (1, .int 5)]
-    exitVC guardedFn ∧ call bad guardedFn = .entryRejected ∧
-      observed (call bad guardedFn) = some .empty ∧
-      ¬ postsHold (stateAfter bad (call bad guardedFn)) .empty guardedFn.posts ∧
-      learned false guardedFn.posts .empty = [] ∧
+    exitVC guardedFn ∧ call bad guardedFn = .unmet ∧
+      observed (call bad guardedFn) = none ∧
+      stateAfter bad (call bad guardedFn) = bad ∧
       call good guardedFn = .returned .empty good ∧
-      postsHold good .empty (learned true guardedFn.posts .empty) := by
-  refine ⟨guardedFn_exitVC, rfl, rfl, fun h => ?_, rfl, rfl, fun p hp => ?_⟩
-  · exact nomatch h _ (List.mem_singleton.mpr rfl)
-  · cases List.mem_singleton.mp hp
-    rfl
+      postsHold good .empty guardedFn.posts := by
+  refine ⟨guardedFn_exitVC, rfl, rfl, rfl, rfl, fun p hp => ?_⟩
+  cases List.mem_singleton.mp hp
+  rfl
 
 /-- `Present(Empty)` of `~(~T)` belongs to the arm `w as ~T`. A true arm `~` does not
 save a false arm `w as ~T`, and a true arm `w as ~T` needs nothing from `~`. -/

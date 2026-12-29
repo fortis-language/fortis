@@ -1,0 +1,11 @@
+//@ expect: check-fail
+//@ stderr: contains "E4039"
+struct Boxed {
+    b as int;
+}
+
+main() {
+    box as mut Boxed = Boxed { b = 5 };
+    q as *mut Boxed = &mut box;
+    (*q).b~;
+}

@@ -9,7 +9,7 @@ unproved(x as int, d as int) as int {
     return x / d;
 }
 
-accept(d as int) as ~int (requires(d != 0)) { d }
+accept(d as int) as ~int requires d != 0 { d }
 
 call(d as int) as int {
     if d != 0 { return accept(d).or(-1); }

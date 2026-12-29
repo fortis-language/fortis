@@ -249,7 +249,8 @@ main() {
     first as string = b.items[0];
     print("{first} {b.tag}");
     b.items = ["z"];
-    head as string = b.items.first().or("none");
+    view as Ref<List<string>> = b.items.ref();
+    head as string = view.first().then { |r| r.copy() }.or("none");
     print("{head} {b.tag}");
     b.items = ["p", "q"];
     for s in b.items {
@@ -321,8 +322,7 @@ fn an_optional_field_is_given_through_or_return_beside_its_neighbour() {
     other as string;
 }
 none() as ~string {
-    nothing as List<string> = [];
-    return nothing.first();
+    return ~;
 }
 extract(w as Wrap) as ~string {
     v as string = w.opt.or_return();

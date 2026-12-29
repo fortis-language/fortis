@@ -140,7 +140,7 @@ main() { }",
 #[test]
 fn const_initializer_checks_requires_false() {
     let out = command(
-        "accept(n as int) as ~int (pure, requires(n > 0)) { return n; }
+        "accept(n as int) as ~int (pure) requires n > 0 { return n; }
 const BAD as ~int = accept(0);
 main() { }",
         "check",
@@ -148,4 +148,19 @@ main() { }",
     assert!(!out.status.success(), "{:?}", out);
     let err = String::from_utf8(out.stderr).unwrap();
     assert!(err.contains("E6018"), "{err}");
+}
+
+#[test]
+fn const_false_requires_and_nan_clamp_are_e6018() {
+    for source in [
+        "accept(n as int) as int (pure) requires n > 0 { return n; }\n\
+         const BAD as int = accept(0);\nmain() { }",
+        "use std::math;\n\
+         const BAD as f64 = math::clamp_f64(0.0, math::NAN, 1.0);\nmain() { }",
+    ] {
+        let out = command(source, "check");
+        assert!(!out.status.success(), "{source}: {out:?}");
+        let err = String::from_utf8(out.stderr).unwrap();
+        assert!(err.contains("E6018"), "{source}: {err}");
+    }
 }

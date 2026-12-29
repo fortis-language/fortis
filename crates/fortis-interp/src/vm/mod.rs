@@ -182,14 +182,14 @@ impl<'a> Vm<'a> {
         self.exec_from(body, frame, (BlockId(0), 0), None)
     }
 
-    /// Executes from `start`. The branch ending block `until` is not taken: its
-    /// condition becomes the result.
+    /// Executes from `start`. At instruction `until` execution stops before it
+    /// runs and its `Op::Require` condition becomes the result.
     fn exec_from(
         &mut self,
         body: &lower::MirBody,
         frame: &mut Frame,
         start: (BlockId, usize),
-        until: Option<BlockId>,
+        until: Option<(BlockId, usize)>,
     ) -> Outcome<Value> {
         let graph = &body.graph;
         let caller = body.name.as_str();
@@ -200,6 +200,13 @@ impl<'a> Vm<'a> {
         let outcome = 'exec: loop {
             let block = &graph.blocks[block_idx];
             for (instr_idx, instr) in block.instrs.iter().enumerate().skip(skip) {
+                if until == Some((BlockId(block_idx as u32), instr_idx)) {
+                    let cond = match instr {
+                        Instr::Set { op: Op::Require(cond), .. } => *cond,
+                        _ => unreachable!("until points at Op::Require"),
+                    };
+                    break 'exec Ok(frame.get_reg(cond));
+                }
                 if let Err(e) = self.spend() {
                     break 'exec Err(e);
                 }
@@ -243,9 +250,6 @@ impl<'a> Vm<'a> {
                         Ok(v) => v,
                         Err(e) => break 'exec Err(e),
                     };
-                    if until == Some(BlockId(block_idx as u32)) {
-                        break 'exec Ok(yes);
-                    }
                     if yes == Value::Bool(true) {
                         then.0 as usize
                     } else {
@@ -290,7 +294,7 @@ impl<'a> Vm<'a> {
             && call
                 .clauses
                 .iter()
-                .map(|c| self.exec_from(body, &mut frame, c.start, Some(c.end.0)))
+                .map(|c| self.exec_from(body, &mut frame, c.start, Some(c.end)))
                 .find(|got| !matches!(got, Ok(Value::Bool(true))))
                 .is_some_and(|got| matches!(got, Ok(Value::Bool(false))));
         self.owners.leave();

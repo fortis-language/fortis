@@ -312,7 +312,7 @@ impl<'a> Body<'a, '_> {
             }
             (ty, place) = self.through_pointer(ty, place);
             (ty, place) = match part {
-                Part::Field(name) => self.field_place(&ty, place, name)?,
+                Part::Field(name) => self.field_place(&ty, place, name, true)?,
                 Part::Index(at) if i + 1 == path.len() && matches!(ty, Ty::Map(..)) => {
                     let Ty::Map(key, _, _) = &ty else { unreachable!("matched above") };
                     let head = self.f.load(LlvmTy::Ptr, &place.at);

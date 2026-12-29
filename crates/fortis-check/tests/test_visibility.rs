@@ -75,7 +75,7 @@ fn private_names_are_unavailable_in_another_file() {
         "main() { print(LIMIT); }",
         "main() { s as S = S { n = 1 }; }",
         "main() { e as E = E::X; }",
-        "guard() as ~int (requires(hidden() == 1)) { return 1; }
+        "guard() as ~int requires hidden() == 1 { return 1; }
          main() {}",
     ] {
         let said = check(module, entry);
@@ -253,14 +253,14 @@ fn conditions_deals_and_writes_use_foreign_signatures() {
     assert_eq!(
         check(
             "public pred() as bool { return true; }",
-            "f() as ~int (requires(pred())) { return 1; } main() {}"
+            "f() as ~int requires pred() { return 1; } main() {}"
         ),
         [(codes::E6005, 0)]
     );
     assert_eq!(
         check(
             "public pred() as bool (pure) { return true; }",
-            "f() as ~int (requires(pred())) { return 1; } main() {}"
+            "f() as ~int requires pred() { return 1; } main() {}"
         ),
         []
     );

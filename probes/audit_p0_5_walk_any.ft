@@ -1,0 +1,16 @@
+//@ expect: check-fail
+//@ stderr: contains "E5020"
+replace(s as MutRef<List<List<int>>>) as bool {
+    s[0] = [];
+    return true;
+}
+
+any_bug(s as MutRef<List<List<int>>>) as bool {
+    return s[0].any[k](replace(s) && k > 0);
+}
+
+main() {
+    xs as mut List<List<int>> = [[1, 2]];
+    r as MutRef<List<List<int>>> = xs.mut_ref();
+    print("{any_bug(r)}");
+}

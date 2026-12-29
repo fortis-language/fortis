@@ -29,7 +29,7 @@ via_helper(b as MutRef<Box>) (pure) {
     helper(b);
 }
 
-in_requires(b as MutRef<Box>) as ~int (requires(helper(b))) {
+in_requires(b as MutRef<Box>) as ~int requires helper(b) {
     return 1;
 }
 

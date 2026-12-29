@@ -1,0 +1,16 @@
+//@ expect: check-fail
+//@ stderr: contains "E5020"
+entity N {
+    xs as mut List<int>;
+    go() mut {
+        for s in state.xs {
+            state.wipe();
+            print("{s}");
+        }
+    }
+    wipe() mut { state.xs = [7, 8]; }
+}
+
+main() {
+    n as mut N = N { xs = [1, 2] };
+}

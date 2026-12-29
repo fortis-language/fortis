@@ -27,6 +27,32 @@ pub(super) fn spend_atomic_snapshot(
     }
 }
 
+/// Type of the owner of the last assignment path step.
+fn path_owners(ctx: &Cost, root: &Ty, path: &[fortis_tree::Step]) -> Option<Ty> {
+    let mut current = root.behind().clone();
+    let mut owner = current.clone();
+    for (i, step) in path.iter().enumerate() {
+        owner = current.clone();
+        let next = match step {
+            fortis_tree::Step::Field(name, _) => ctx
+                .layout
+                .field_types(&current)?
+                .into_iter()
+                .find(|(n, _)| n == name)
+                .map(|(_, t)| t)?,
+            fortis_tree::Step::Index(_) => match current.behind() {
+                Ty::List(item) | Ty::Span(item) | Ty::MutSpan(item) => (**item).clone(),
+                Ty::Map(_, value, _) => (**value).clone(),
+                _ => return None,
+            },
+        };
+        if i + 1 < path.len() {
+            current = next.behind().clone();
+        }
+    }
+    Some(owner)
+}
+
 pub(super) fn spend_in(
     statements: &[Stmt],
     ctx: &Cost,
@@ -35,11 +61,17 @@ pub(super) fn spend_in(
     for s in statements {
         match s {
             Stmt::Let(l) => spend_expr(&l.value, ctx, out),
+            Stmt::Post(e) => {
+                ctx.add(e, SpendKind::Allocation, "request", Ty::Unit, None, out);
+                spend_expr(e, ctx, out);
+            }
+            Stmt::Emit(e) => {
+                ctx.add(e, SpendKind::Allocation, "request", Ty::Unit, None, out);
+                spend_expr(e, ctx, out);
+            }
             Stmt::Expr(e)
             | Stmt::Discard(e)
-            | Stmt::Post(e)
             | Stmt::Drain(e)
-            | Stmt::Emit(e)
             | Stmt::Assert(e)
             | Stmt::Invariant(e) => spend_expr(e, ctx, out),
             Stmt::Assign(a) => {
@@ -49,6 +81,28 @@ pub(super) fn spend_in(
                 for step in &a.path {
                     if let fortis_tree::Step::Index(at) = step {
                         spend_expr(at, ctx, out);
+                    }
+                }
+                if let Some(root) = ctx.ty_id(a.root_id)
+                    && let Some(owner) = path_owners(ctx, &root, &a.path)
+                    && let Some(last) = a.path.last()
+                {
+                    match last {
+                        fortis_tree::Step::Index(_) if matches!(owner, Ty::Map(..)) => {
+                            ctx.add_at(
+                                a.name_span,
+                                SpendKind::Allocation,
+                                "growth",
+                                owner.clone(),
+                                Some(Size::Dynamic),
+                                out,
+                            );
+                        }
+                        fortis_tree::Step::Field(name, _) => {
+                            let declared = ctx.layout.field_types(&owner);
+                            ctx.boxed(&owner, declared.as_ref(), name, a.name_span, &a.value, out);
+                        }
+                        _ => {}
                     }
                 }
                 if a.op.is_some() {
@@ -102,10 +156,12 @@ pub(super) fn spend_expr(e: &Expr, ctx: &Cost, out: &mut Vec<Spend>) {
         ExprKind::StructLit { name, fields, .. } => {
             let ty = ctx.ty(e);
             if ctx.shared(&ty) {
-                ctx.add(e, alloc, "reference", ty, None, out);
+                ctx.add(e, alloc, "reference", ty.clone(), None, out);
             }
             ctx.defaults(e, name, fields, out);
-            for (_, _, value) in fields {
+            let declared = ctx.layout.field_types(&ty);
+            for (field, span, value) in fields {
+                ctx.boxed(&ty, declared.as_ref(), field, *span, value, out);
                 spend_expr(value, ctx, out);
             }
         }
@@ -311,8 +367,14 @@ pub(super) fn spend_expr(e: &Expr, ctx: &Cost, out: &mut Vec<Spend>) {
             spend_expr(base, ctx, out);
             ctx.place_read(e, out);
         }
-        ExprKind::VariantLit { fields, .. } => {
-            for (_, _, v) in fields {
+        ExprKind::VariantLit { variant, fields, .. } => {
+            let owner = ctx.ty(e);
+            let declared = match &owner {
+                Ty::Enum(name) => ctx.layout.variant_types(name, variant),
+                _ => None,
+            };
+            for (field, span, v) in fields {
+                ctx.boxed(&owner, declared.as_ref(), field, *span, v, out);
                 spend_expr(v, ctx, out);
             }
         }

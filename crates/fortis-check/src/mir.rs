@@ -30,7 +30,7 @@ pub(crate) struct ProgramMir {
     /// Field default expressions keyed by `(type_name, field_name)`, with the
     /// file of the module that declares the type.
     pub(crate) defaults: HashMap<(String, String), (u32, MirBody)>,
-    /// `requires(...)` precondition MIR keyed by condition `Expr.id`.
+    /// `requires ...` precondition MIR keyed by condition `Expr.id`.
     pub(crate) requires: NodeTable<MirBody>,
     /// `.when { |...| body }` condition MIR keyed by `block.body.id`.
     pub(crate) whens: NodeTable<MirBody>,

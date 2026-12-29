@@ -1,0 +1,7 @@
+//@ expect: run-fail
+//@ stderr: contains "R1006"
+main() {
+    arena(bytes(-5), "t") { |a|
+        print("in");
+    };
+}

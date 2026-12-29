@@ -1,5 +1,124 @@
 # Changelog
 
+## 2026/12/29 — 0.1.27
+
+### Added / Changed
+
+- feat(contracts): move `requires` and `ensures` clauses into the contract
+  section between the signature and `{` (C2): `requires condition` and
+  `ensures condition` (or `ensures match ... { ... }`). A function may carry
+  several clauses of either kind. `requires` no longer requires the result
+  to be `~T`; a false condition stops the program with `R1020` before the
+  body runs. Old spellings `(requires(...))`, `(ensures)`, and in-body
+  `ensures ...;` report `E2015` with a rewrite hint; clauses in the wrong
+  place report `E6024`; clauses or a result name on `main`, `test`, or
+  `scenario` report `E3008`. `requires` and `ensures` remain contextual
+  words and ordinary identifiers elsewhere.
+- feat(contracts): support `||` in `ensures`, desugared to `!(!a && !b)`
+  with `!!` collapsed so flat chains stay a single conjunction. Parse
+  `within` at comparison precedence, tighter than `&&` and `||`, instead
+  of only after a whole condition.
+- feat(language): add `return ~;` for an explicit absence in a `~T`
+  function. The returned `~` carries the `R1012 Rejected: return ~` cause,
+  works inside `~{ ... }` rollbacks, with `ensures`, and under `no_alloc`;
+  a non-optional result reports `E4001`, and a missing result type reports
+  `E4029`.
+- feat(mir): add `Op::Require` as a first-class guard. Move
+  `Reason::ContractUnmet` (`R1020`) from `Cause` to `Trap`: an unmet
+  condition exits with status `101` and prints `requires ... at <callee>`
+  in English. Diagnostics and `FORTIS_TRACE=1` traces match across the
+  MIR-VM, `-O0`, and `-O3`.
+- feat(effects): `requires` now adds an unconditional `panic` effect, so
+  any function with a condition must declare `panic` (`E6001` otherwise).
+  Retire `E6017`; `E6018` now reports that the call would stop the program.
+- feat(facts): R3 imports entry facts from `requires` into the function
+  body without re-learning them after calls and excludes float comparisons
+  from learning. Constant-false `requires` at a call or in a constant
+  initializer reports `E6018`.
+- feat(lint): add `W3005` (`unproved_requires_in_atomic`) for direct calls
+  inside an `atomic` body whose `requires` condition is not proved. Calls
+  through helpers, nested functions, and anonymous functions are not
+  reported, preserving the module boundary.
+- feat(std): `std/math.ft::clamp`, `clamp_i64`, `clamp_i8`,
+  `clamp_decimal`, and `clamp_f64` return `T` instead of `~T` and declare
+  `(pure) requires low <= high`. `clamp_f64` returns a `NaN` input
+  unchanged; `NaN` bounds fail the condition (`R1020` at run time,
+  `E6018` for constants). `std/list.ft::slice_u8` keeps `(alloc)` and
+  returns `~List<u8>` with an explicit `return ~;` for invalid ranges.
+- feat(generics): apply `<T: printable>` identically to string
+  interpolation `"{item}"` and `print(item)`, reporting `E4006` with a
+  `<T: printable>` hint when the capability is absent.
+
+### Breaking changes
+
+1. Old contract forms `(requires(...))`, `(ensures)`, and in-body
+   `ensures ...;` now fail with `E2015`; `E6017` is retired;
+   `requires`/`ensures` on `main`, `test`, or `scenario` fail with `E3008`.
+2. `requires` always adds the `panic` effect (`()`/`(alloc)`/`(io)`
+   without `panic` now fail `E6001`), and `R1020` is a `Trap` (exit code
+   `101`) that cannot be caught as an absence.
+3. `std/math.ft::clamp*` return `T` instead of `~T`; `NaN` bounds in
+   `clamp_f64` produce `R1020` (`E6018` for constants).
+4. `m[k] = v`, non-empty recursive boxed `~T` fields (including defaults),
+   `post`, and `emit` require `alloc` (`E6002`/`E6001`).
+5. Direct `List.first()`/`last()`/`at(i)` on an owning `List` with
+   non-inline elements give `E5028`; use `.ref()` instead.
+6. `for` over a field (`state.xs`, `v`) forbids `mut` methods on the owner
+   (`E5020`).
+7. Moving or returning an element out of `.find[…](…)` (including via
+   `.then`, `.when`, `.with`, `match`, `.or_else`, or
+   `find.when { … }?.v` with an owning field) moves the source list
+   (`E5001` on a later read). `match state.xs.find…`,
+   `match (*p).find…`, and escaping parts of `state`/`Ref`/`*p` from a
+   giving `.then` now consistently report `E5015`.
+
+### Fixed (soundness & memory safety)
+
+- fix(P0-1): `facts.rs` tracks projections and `.mut_ref()` in
+  `addressed`, preventing stale facts after mutation or reset through a
+  `MutRef`.
+- fix(P0-2, B1, R1): track mutable-handle aliasing across calls, methods,
+  closures, and cells; keep `retain = true` on `Index` and string
+  interpolation `Str`. Fixes use-after-free crashes (`0xC0000005` /
+  `I1003`) while preserving `E5001` on `xs[eat(xs)]`.
+- fix(P0-3): detect `MutRef`/`MutPtr` aliasing introduced by `Store`
+  bindings.
+- fix(P0-4, B2): `.or(...)` preserves both the `loans` and `place` of its
+  fallback argument.
+- fix(P0-5, B3, B4, R2, P2-3): extend `for`-walk protection across
+  `walk.value.loans`, `Ref`/`MutRef`/`*mut` aliases, `entity`/`state`
+  fields, and `Map`/`TreeMap.put` at any nested path. Fixes silent memory
+  corruption (`1 88 99`).
+- fix(P1-1, B5): remove hidden `@ft.text_copy` on owning
+  `List.first`/`last`/`at`; rejected by `E5028` and `.with` consumption.
+- fix(P1-2, B6a-B6d, R3): account for hidden heap allocations in
+  `m[k] = v`, recursive boxed `~T` literals, assignments, defaults,
+  `post`, and `emit`; remove hidden `@ft.copy`/`@ft.text_copy` on pointer
+  dereference reads (`for x in *p`, `(*p)[0]`, `.any`/`.find`) restoring
+  VM==native `R1010`; remove the empty-branch `@fortis_alloc` on
+  `return n.next;`.
+- fix(P1-3): support `(*p)~;` and `(*q).b~;` reset without leaking owned
+  heap values, with `E4039`/`E5005` on invalid places.
+- fix(P2-1): unify negative arena budget reporting (`R1006`) across VM and
+  native.
+- fix(N1, N2, M1, M2, K1, B2/finds()): complete ownership and borrow
+  tracking for `.find[…](…)` across `.then`, `.when`, `.with`, `match`,
+  and `.or_else`, nested `find`, generic `<T>` and `W<T>`, and scalar
+  field extraction (`held(*span)`), with zero hidden copies under
+  `no_alloc` (verified on 1,045 chain combinations).
+
+### Formal verification (Lean 4)
+
+- formal: `Spec/Trap.lean` maps `R1020` to `.Trap`.
+- formal: `UserContracts.lean` uses a three-state `GuardOutcome`
+  (`done | unmet | fault`) and `CallOutcome.unmet`; `observed` and
+  `stateAfter` treat `unmet` as a program stop, and the `UC CALL` query
+  checks `R1020` against `R1002`.
+- formal: `Cells.lean` records `alloc` for `post` and `emit` and proves
+  `post_requires_alloc` and `emit_requires_alloc`.
+- formal: `Audit.lean` passes for `918 + 71` audited declarations and
+  helper theorems, with 0 `sorry` and 0 new axioms.
+
 ## 2026/12/28 — 0.1.26
 
 - fix: check `E5023` recursively at every depth inside `~{ ... }`.

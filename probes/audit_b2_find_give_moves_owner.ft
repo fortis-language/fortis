@@ -1,0 +1,88 @@
+//@ expect: check-fail
+//@ stderr: contains "E5001"
+
+eat(s as string) {
+    print(s);
+}
+
+struct S { v as string; }
+struct Holder { xs as List<string>; }
+
+direct() {
+    xs as List<string> = ["a"];
+    n as ~string = xs.find[x](true).then { |v| v };
+    print("{xs} {n.or("b")}");
+}
+
+generic<T: printable>(xs as List<T>) as ~T {
+    n as ~T = xs.find[x](true).then { |v| v };
+    print("{xs}");
+    return n;
+}
+
+pushed(xs as List<string>) {
+    ys as mut List<string> = [];
+    xs.find[x](true).then { |n| ys.push(n); }~;
+    print("{xs} {ys}");
+}
+
+eaten() {
+    xs as List<string> = ["a"];
+    xs.find[x](true).then { |n| eat(n) }~;
+    print("{xs}");
+}
+
+bound() {
+    xs as List<string> = ["a"];
+    xs.find[x](true).then {
+        |n|
+        b as string = n;
+        print(b);
+    }~;
+    print("{xs}");
+}
+
+field_value() {
+    xs as List<S> = [S { v = "a" }];
+    b as ~string = xs.find[x](true).then { |n| n.v };
+    print("{xs} {b.or("c")}");
+}
+
+listed() {
+    xs as List<string> = ["a"];
+    ys as List<string> = xs.find[x](true).then { |n| [n] }.or([]);
+    print("{xs} {ys}");
+}
+
+when_then() {
+    xs as List<string> = ["a"];
+    n as ~string = xs.find[x](true).when { |v| v.len() > 0 }
+        .then { |v| v };
+    print("{xs} {n.or("b")}");
+}
+
+looped() {
+    xs as List<string> = ["a"];
+    for i in 0..2 {
+        n as ~string = xs.find[x](true).then { |v| v };
+        print("{xs} {n.or("b")}");
+    }
+}
+
+field_owner() {
+    s as Holder = Holder { xs = ["a"] };
+    n as ~string = s.xs.find[x](true).then { |v| v };
+    print("{s.xs} {n.or("b")}");
+}
+
+matched() {
+    xs as List<string> = ["a"];
+    n as ~string = match xs.find[x](true) {
+        v as string => v,
+        ~ => "b",
+    };
+    print("{xs} {n.or("c")}");
+}
+
+main() {
+}

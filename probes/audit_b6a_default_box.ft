@@ -1,0 +1,14 @@
+//@ expect: check-fail
+//@ stderr: contains "E6002"
+
+struct N {
+    v as int;
+    next as ~N = N { v = 7, next~ };
+}
+
+mk() as N (no_alloc) {
+    return N { v = 1 };
+}
+
+main() {
+}

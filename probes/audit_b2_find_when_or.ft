@@ -1,0 +1,8 @@
+//@ expect: check-fail
+//@ stderr: contains "E5001"
+
+main() {
+    xs as List<string> = ["a"];
+    a as string = xs.find[x](true).when { |s| s.len() > 0 }.or("z");
+    print("{a}{xs}");
+}

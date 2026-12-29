@@ -1,0 +1,56 @@
+//@ expect: run-pass
+//@ stdout: contains "[1, 2, 2]"
+//@ stdout: contains "[P { x = 1 }, P { x = 2 }, P { x = 2 }]"
+//@ stdout: contains "[1, 2, 2, 2]"
+//@ stdout: contains "[1, 2, 3]"
+//@ stdout: contains "bb!"
+
+struct P { x as int; }
+
+entity Hold {
+    xs as mut List<int>;
+    make() as Hold { Hold { xs = [1, 2] } }
+    probe() mut {
+        state.xs.find[x](x > 1).then { |v| state.xs.push(v); }~;
+    }
+    text() as string mut {
+        return "{state.xs}";
+    }
+}
+
+main() {
+    xs as mut List<int> = [1, 2];
+    xs.find[x](x > 1).then { |v| xs.push(v); }~;
+    print("{xs}");
+
+    ps as mut List<P> = [P { x = 1 }, P { x = 2 }];
+    ps.find[x](x.x > 1).then { |v| ps.push(v); }~;
+    print("{ps}");
+
+    h as mut Hold = Hold();
+    h.probe();
+    print("{h.text()}");
+
+    p as *mut List<int> = &mut xs;
+    (*p).find[x](x > 1).then { |v| (*p).push(v); }~;
+    print("{xs}");
+
+    ws as mut List<int> = [1, 2];
+    ws.find[x](x > 1).when { |v| v > 1 }.then { |v| ws.push(v); }~;
+    print("{ws}");
+
+    ms as mut List<int> = [1, 2];
+    match ms.find[x](x > 1) {
+        v as int => { ms.push(v); },
+        ~ => {},
+    };
+    print("{ms}");
+
+    ns as mut List<int> = [1, 2];
+    ns.find[x](x > 1).then { |v| v + 1 }.then { |w| ns.push(w); }~;
+    print("{ns}");
+
+    ss as mut List<string> = ["a", "bb"];
+    ss.find[x](x.len() > 1).then { |v| "{v}!" }.then { |t| ss.push(t); }~;
+    print("{ss}");
+}

@@ -1,0 +1,9 @@
+//@ expect: check-fail
+//@ stderr: contains "E5001"
+
+main() {
+    xs as List<string> = ["a"];
+    b as ~string = "b";
+    r as ~string = xs.find[x](true).with(b).then { |x, y| x };
+    print("{r.or("z")}{xs}");
+}

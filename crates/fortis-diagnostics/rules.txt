@@ -257,6 +257,9 @@ related: E2014 E4006
     `surface { ... }` block with `public` and `private` on
     declarations or visibility sections, and prefix `post`/`ask`/`drain`
     with chain calls `c.post().m(...)`, `c.ask().m(...)`, `c.drain()`.
+    Contract clauses now stand before `{`: write `requires c` and
+    `ensures c` instead of `(requires(c))`, `(ensures)`, or `ensures c;`
+    in the body.
 
 E2016 removed_const_function
 title: `const` cannot declare a function
@@ -1270,32 +1273,23 @@ related: E6013
     ordinary value. Write `create Name(...)` and keep the result as
     `Cell<Name>`.
 
-E6017 requires_needs_absence
-title: `requires` needs an answer that may be absent
-example: half(n as int) as int (requires(n % 2 == 0)) { return n / 2; }
-related: E6002 E6019
-    A false condition means the function is not called and there is no
-    answer. Only an answer `~T` can say so: the caller then handles the
-    absence like any other. Write the result as `~T`, or check the
-    argument inside the body and answer something for every input.
-
 E6018 requires_false
 title: the entry condition is false for this call
-example: half(n as int) as ~int (requires(n % 2 == 0)) { return n / 2; }
-example: main() { print("{half(3).or(0)}"); }
-related: E6017
+example: half(n as int) as int requires n % 2 == 0 { return n / 2; }
+example: main() { print("{half(3)}"); }
+related: E6019
     Every argument of the call is a literal or a constant, so the
     condition is computed before the run, like a constant. It is false:
-    the call would always give an absence, and the function would never
-    run here. Pass an argument the condition accepts. A condition that is
-    true before the run is not checked at this call at all. This also
-    applies to `const` initializers.
+    the call would always stop the program with R1020, and the function
+    would never run here. Pass an argument the condition accepts. A
+    condition that is true before the run is not checked at this call at
+    all. This also applies to `const` initializers.
 
 E6019 requires_takes_argument
 title: the condition of `requires` takes an argument
 example: keep(s as string) as bool (pure) { return true; }
-example: f(s as string) as ~int (requires(keep(s))) { return 1; }
-related: E6017 E6002
+example: f(s as string) as int requires keep(s) { return 1; }
+related: E6002
     The condition is checked at the call, before the arguments are
     handed over. It looks at them and must leave them whole: if it
     gave an argument away, the call would have nothing to hand over.
@@ -1305,8 +1299,8 @@ related: E6017 E6002
 
 E6020 requires_control_flow
 title: control flow or blocks are not allowed in `requires`
-example: f(x as ~int) as ~int (requires(x.or_return() > 0)) { return x; }
-related: E6017 E6002
+example: f(x as ~int) as ~int requires x.or_return() > 0 { return x; }
+related: E6002
     A `requires` condition is a single pure boolean expression checked
     before entering the function. It may not exit the caller with
     `.or_return()`, halt with `.or_stop(...)`, or contain `{ ... }` blocks
@@ -1314,8 +1308,8 @@ related: E6017 E6002
 
 E6021 ensures_unproved
 title: a postcondition is not proved at an exit
-example: size(xs as Ref<List<int>>) as int (ensures) { ensures xs.len() > 0; return 1; }
-related: E6022 E6017
+example: size(xs as Ref<List<int>>) as int ensures xs.len() > 0 { return 1; }
+related: E6022
     Every `ensures` clause must hold at every `return`, at the tail of the
     body, and at every `.or_return()`. It is proved from the conditions on
     the way to that exit, after the armed rollbacks have run. Nothing is
@@ -1324,9 +1318,9 @@ related: E6022 E6017
 
 E6022 ensures_unsupported
 title: this is not supported in a postcondition
-example: f(xs as List<int>) out as int (ensures) { ensures out == xs.len(); return 1; }
+example: f(xs as List<int>) out as int ensures out == xs.len() { return 1; }
 related: E6021 E6002
-    A postcondition uses `true`, `false`, `!`, `&&`, comparisons of
+    A postcondition uses `true`, `false`, `!`, `&&`, `||`, comparisons of
     integers, fields, `.len()`, `within`, and one `match` on the result.
     It names the result, copied parameters, parameters passed by
     reference, and constants. A parameter given into ownership is gone
@@ -1334,7 +1328,7 @@ related: E6021 E6002
 
 E6023 return_name_in_body
 title: the result name is used outside the postconditions
-example: f() out as int (ensures) { ensures out > 0; return out; }
+example: f() out as int ensures out > 0 { return out; }
 related: E6024 E3004
     The name before `as` in the header stands for the returned value and
     exists only in the `ensures` clauses. No such variable exists while
@@ -1342,13 +1336,12 @@ related: E6024 E3004
 
 E6024 ensures_placement
 title: `ensures` is written in the wrong place
-example: f() as int (ensures(true)) { return 1; }
+example: f() out as int { return 1; }
 related: E6021 E6023
-    The word `ensures` in the round brackets of the header announces
-    postconditions, and the clauses `ensures condition;` open the body
-    before its first statement. The word needs at least one clause, a
-    clause needs the word, and so does a result name `name as T`. Only
-    free functions declared in a module can have postconditions.
+    The clauses `requires condition` and `ensures condition` stand
+    after the signature and before `{`. A result name `name as T` needs
+    at least one `ensures` clause, and only free functions declared in a
+    module can have either clause.
 
 E7001 match_incomplete
 title: the match is incomplete
@@ -1756,6 +1749,19 @@ related: W3001
     the `else` of `if true`, the body of `while false`, the right side
     of `false && ...` and `true || ...`.
 
+W3005 unproved_requires_in_atomic
+title: a `requires` check in a deal is not proved
+example: half(n as int) as int requires n > 0 { return n; }
+example: cell C { atomic go(x as int) { half(x); } }
+related: E6018
+    A direct call inside an `atomic` body has a `requires` condition
+    that the analyzer did not prove. A deal cannot roll back a trap, so
+    an unmet condition would stop the program with R1020 in the middle
+    of it. Prove the condition before the call, check it inside the
+    body, or move the call out of the deal. Only direct calls in the
+    `atomic` body are considered: calls inside helpers and nested or
+    anonymous functions are not reported, keeping the module boundary.
+
 retired E7003 unhandled_failure
 replaced-by: E4006
     the failure model was replaced by `~T`; a value that may be absent
@@ -1819,3 +1825,9 @@ retired E3011 ambiguous_call
 replaced-by: E8017
     a name from another module is never bare: the ambiguity E3011
     described cannot arise, and the name must be qualified
+
+retired E6017 requires_needs_absence
+replaced-by: E6018
+    a false `requires` no longer returns an absence: it stops the
+    program with the trap R1020, so the result type does not need an
+    answer that may be absent

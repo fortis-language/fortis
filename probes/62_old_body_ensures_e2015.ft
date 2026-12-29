@@ -1,0 +1,10 @@
+//@ expect: check-fail
+//@ stderr: contains "E2015"
+//@ stderr: contains "move `ensures c` before `{`, without `;`"
+f() as int {
+    ensures true;
+    return 1;
+}
+
+main() {
+}

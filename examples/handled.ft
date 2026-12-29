@@ -1,7 +1,10 @@
 //@ печатает: 5
 //@ печатает: 0
 //@ печатает: сюда дошли
-divide(a as int, b as int) as ~int (requires(b != 0)) {
+divide(a as int, b as int) as ~int {
+    if b == 0 {
+        return ~;
+    }
     return a / b;
 }
 

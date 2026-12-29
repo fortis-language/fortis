@@ -28,11 +28,11 @@
 //! variant_field    = ident "as" type
 //!
 //! function         = ident [ "<" ident { "," ident } ">" ] "("
-//!                    [ params ] ")" [ result ] [ contract ]
-//!                    ( fn_body | ensured_body )
+//!                    [ params ] ")" [ result ] [ contract ] { clause }
+//!                    fn_body
 //! result           = [ ident ] "as" type
-//! ensured_body     = "{" { ensure_clause } { stmt } [ expr ] "}"
-//! ensure_clause    = "ensures" ( condition | ensure_match ) ";"
+//! clause           = "requires" condition
+//!                    | "ensures" ( condition | ensure_match )
 //! ensure_match     = "match" expr "{" pattern "=>" condition
 //!                    { "," pattern "=>" condition } [ "," ] "}"
 //! nested_function  = ident "(" [ params ] ")" [ "as" type ]
@@ -44,7 +44,7 @@
 //! params           = [ ident "as" [ "mut" ] type { "," ident "as"
 //!                    [ "mut" ] type } [ "," ] ]
 //! contract         = [ "(" contract_item { "," contract_item } ")" ]
-//! contract_item    = ident | "requires" "(" expr ")" | "ensures"
+//! contract_item    = ident
 //! type             = "~" ( "(" type ")" | type_path )
 //!                    | "*" [ "mut" ] type
 //!                    | "(" [ type { "," type } ] ")"
@@ -66,13 +66,13 @@
 //! while_stmt       = "while" condition block
 //! for_stmt         = "for" binder [ "," binder ] "in" expr block
 //! binder           = ident | "_"
-//! return_stmt      = "return" [ expr ] ";"
+//! return_stmt      = "return" [ expr | "~" ] ";"
 //! assign_stmt      = assign_place ( "=" | "+=" | "-=" | "*=" | "/="
 //!                    | "%=" | "&=" | "|=" | "^=" | "<<=" | ">>=" ) expr ";"
 //! assign_place     = ( "*" unary | "(" assign_place ")" | ident )
 //!                    { "." ident | "[" expr "]" }
 //! decl_stmt        = [ "shadow" ] ident "as" [ "mut" ] type "=" expr ";"
-//! condition        = expr [ "within" expr ]
+//! condition        = expr
 //!
 //! expr             = range
 //! range            = or [ ".." [ or ] ]
@@ -82,7 +82,8 @@
 //! bit_or           = bit_xor { "|" bit_xor }
 //! bit_xor          = bit_and { "^" bit_and }
 //! bit_and          = comparison { "&" comparison }
-//! comparison       = shift { ( "<" | "<=" | ">" | ">=" ) shift }
+//! comparison       = shift [ "within" shift ]
+//!                    | shift { ( "<" | "<=" | ">" | ">=" ) shift }
 //! shift            = sum { ( "<<" | ">>" ) sum }
 //! sum              = product { ( "+" | "-" ) product }
 //! product          = unary { ( "*" | "/" | "%" ) unary }
@@ -162,7 +163,6 @@ fn parser(tokens: Vec<Token>, sink: &mut Sink) -> Parser<'_> {
         no_bare_block: false,
         in_substitution: false,
         dropped_arm: false,
-        ensured: false,
         tail_ok: false,
         tail_statement: false,
         enclosing: None,
@@ -209,8 +209,6 @@ struct Parser<'a> {
     /// Whether the just-parsed `match` arm used a removed pattern (already diagnosed
     /// and omitted from the AST).
     dropped_arm: bool,
-    /// Inside a body whose header announces postconditions.
-    ensured: bool,
     /// Whether a trailing expression without `;` is permitted (true inside arena
     /// bodies).
     tail_ok: bool,
@@ -533,7 +531,9 @@ impl<'a> Parser<'a> {
     }
     /// ```text
     /// function      = ident [ generic_params ] "(" [ params ] ")"
-    ///                 [ result ] [ contract ] ( fn_body | ensured_body )
+    ///                 [ result ] [ contract ] { clause } fn_body
+    /// clause        = "requires" condition
+    ///               | "ensures" ( condition | ensure_match )
     /// generic_params = "<" generic_param { "," generic_param } ">"
     /// generic_param  = ident [ ":" capability { "+" capability } ]
     ///                | "(" ident ")"
@@ -546,33 +546,32 @@ impl<'a> Parser<'a> {
         let params = self.params()?;
         self.expect(&TokenKind::RParen, "`)`")?;
         let (result_name, result) = self.result()?;
-        let Written { words, requires, ensures } = self.effects()?;
-        if name == "main"
-            && let Some(at) =
-                ensures.map(|(at, _)| at).or(result_name.as_ref().map(|(_, at)| *at))
-        {
-            self.sink.push(
-                Diagnostic::error(
-                    codes::E3008,
-                    "`main` has no postconditions",
-                    at,
-                )
-                .with_note(
-                    "the program starts here: no caller could use them",
-                ),
-            );
-        } else if ensures.is_none()
-            && let Some((out, at)) = &result_name
-        {
-            self.misplaced(
-                *at,
-                &format!("the result name `{out}` needs `(ensures)`"),
-                "the name exists only for postconditions: write \
-                 `(ensures)` after the type, or remove the name",
+        let Written { words, requires: old_requires, marked } = self.effects()?;
+        let (new_requires, clauses, first_clause) = self.clauses(None)?;
+        let mut requires = old_requires;
+        requires.extend(new_requires);
+        if name == "main" {
+            if let Some(at) = first_clause
+                .or(result_name.as_ref().map(|(_, at)| *at))
+            {
+                self.sink.push(
+                    Diagnostic::error(
+                        codes::E3008,
+                        "`main` has no clauses",
+                        at,
+                    )
+                    .with_note(
+                        "the program starts here: no caller could use them",
+                    ),
+                );
+            }
+        } else {
+            self.name_needs_ensures(
+                &result_name,
+                marked || !clauses.is_empty(),
             );
         }
-        let answers = result.is_some();
-        let (clauses, body) = self.ensured_body(answers, ensures)?;
+        let body = self.body(result.is_some())?;
         Some(Function {
             id: self.next_id(),
             vis,
@@ -735,6 +734,9 @@ impl<'a> Parser<'a> {
         if close > open + 1 && !self.params_until(open + 1, close) {
             return false;
         }
+        if self.clause_word_at(close + 1) {
+            return true;
+        }
         match self.tokens.get(close + 1).map(|t| &t.kind) {
             Some(TokenKind::LBrace) => true,
             Some(TokenKind::Keyword(Keyword::As)) => {
@@ -749,7 +751,7 @@ impl<'a> Parser<'a> {
                     matches!(
                         self.tokens.get(after).map(|t| &t.kind),
                         Some(TokenKind::LBrace)
-                    )
+                    ) || self.clause_word_at(after)
                 })
             }
             _ => false,
@@ -827,20 +829,13 @@ impl<'a> Parser<'a> {
         self.expect(&TokenKind::RParen, "`)`")?;
         let (result_name, result) = self.result()?;
         let written = self.effects()?;
-        self.no_ensures(&written, &result_name, "an anonymous function");
-        let Written { words: effects, requires, .. } = written;
-        if let Some(c) = requires.first() {
-            self.sink.push(
-                Diagnostic::error(
-                    codes::E2001,
-                    "an anonymous function has no `requires`",
-                    c.span,
-                )
-                .with_note(
-                    "check the argument in the body or at the call",
-                ),
-            );
-        }
+        let (_, _, clause_seen) =
+            self.clauses(Some("an anonymous function"))?;
+        self.name_needs_ensures(
+            &result_name,
+            written.marked || clause_seen.is_some(),
+        );
+        let Written { words: effects, .. } = written;
         let body = self.body(result.is_some())?;
         let span = opening.to(body.span);
         Some(Expr {
@@ -1001,6 +996,9 @@ impl<'a> Parser<'a> {
         if close > open + 1 && !self.looks_like_params(open + 1) {
             return false;
         }
+        if self.clause_word_at(close + 1) {
+            return true;
+        }
         match self.tokens.get(close + 1).map(|t| &t.kind) {
             Some(TokenKind::LBrace) => true,
             Some(TokenKind::LParen) => {
@@ -1008,7 +1006,7 @@ impl<'a> Parser<'a> {
                     matches!(
                         self.tokens.get(after).map(|t| &t.kind),
                         Some(TokenKind::LBrace)
-                    )
+                    ) || self.clause_word_at(after)
                 })
             }
             Some(TokenKind::Keyword(Keyword::As)) => {
@@ -1073,8 +1071,8 @@ impl<'a> Parser<'a> {
 
     /// Returns the index immediately past a contract list `( [ item { "," item } ] )`.
     ///
-    /// Skips `requires(...)` and a wrong `ensures(...)` whole so the following
-    /// `{` is found; both are diagnosed separately where they are not allowed.
+    /// Skips removed `requires(...)` and `ensures(...)` forms whole so the
+    /// following `{` is found; both are diagnosed separately where they occur.
     fn contracts_end(&self, open: usize) -> Option<usize> {
         let mut at = open + 1;
         if self.tokens.get(at).map(|t| &t.kind)
@@ -1083,12 +1081,9 @@ impl<'a> Parser<'a> {
             return Some(at + 1);
         }
         loop {
-            let requires = matches!(
-                self.tokens.get(at).map(|t| &t.kind),
-                Some(TokenKind::Ident(name))
-                    if name == "requires" || name == "ensures"
-            ) && self.tokens.get(at + 1).map(|t| &t.kind)
-                == Some(&TokenKind::LParen);
+            let requires = self.clause_word_at(at)
+                && self.tokens.get(at + 1).map(|t| &t.kind)
+                    == Some(&TokenKind::LParen);
             if requires {
                 at = self.matching(at + 1)? + 1;
             } else if matches!(
@@ -1108,10 +1103,16 @@ impl<'a> Parser<'a> {
     }
 
     /// Reports whether tokens from `from` form a type followed by `{` at depth zero.
+    ///
+    /// A clause word at depth zero signals a declaration too: its condition is
+    /// not walked, because the caller only needs to recognize the signature.
     fn brace_after_type(&self, from: usize) -> bool {
         let mut at = from;
         let mut deep = 0i32;
         while let Some(token) = self.tokens.get(at) {
+            if deep == 0 && self.clause_word_at(at) {
+                return true;
+            }
             match &token.kind {
                 TokenKind::Eof => return false,
                 TokenKind::LParen => {
@@ -1168,7 +1169,7 @@ impl<'a> Parser<'a> {
     /// nested_function = ident "(" [ params ] ")" [ "as" type ] [ contract ] fn_body
     /// ```
     ///
-    /// Nested functions have no own generic parameters or `requires` clauses; they
+    /// Nested functions have no own generic parameters or contract clauses; they
     /// inherit type parameters from the enclosing function.
     fn nested_function(&mut self) -> Option<Stmt> {
         let (name, name_span) = self.ident("function name")?;
@@ -1177,20 +1178,13 @@ impl<'a> Parser<'a> {
         self.expect(&TokenKind::RParen, "`)`")?;
         let (result_name, result) = self.result()?;
         let written = self.effects()?;
-        self.no_ensures(&written, &result_name, "a nested function");
-        let Written { words: effects, requires, .. } = written;
-        if let Some(c) = requires.first() {
-            self.sink.push(
-                Diagnostic::error(
-                    codes::E2001,
-                    "a nested function has no `requires`",
-                    c.span,
-                )
-                .with_note(
-                    "check the argument in the body or at the call",
-                ),
-            );
-        }
+        let (_, _, clause_seen) =
+            self.clauses(Some("a nested function"))?;
+        self.name_needs_ensures(
+            &result_name,
+            written.marked || clause_seen.is_some(),
+        );
+        let Written { words: effects, .. } = written;
         let body = self.body(result.is_some())?;
         Some(Stmt::Fn(Box::new(Function {
             id: self.next_id(),
@@ -1243,19 +1237,9 @@ impl<'a> Parser<'a> {
     /// Parses a braced block. When `tail` is `true`, allows a trailing expression
     /// without `;`; nested blocks (`if` branches, loop bodies) do not inherit it.
     fn braced(&mut self, tail: bool) -> Option<Block> {
-        self.braced_with(tail, |_| {})
-    }
-
-    /// Parses a braced block after `prologue` consumed what opens it.
-    fn braced_with(
-        &mut self,
-        tail: bool,
-        prologue: impl FnOnce(&mut Self),
-    ) -> Option<Block> {
         let open = self.expect(&TokenKind::LBrace, "`{`")?;
         self.deeper()?;
         let outer = std::mem::replace(&mut self.tail_ok, tail);
-        prologue(self);
         let mut statements = Vec::new();
         while !self.at(&TokenKind::RBrace) && !self.at(&TokenKind::Eof)
         {
@@ -2349,13 +2333,28 @@ fn keyword_word(k: Keyword) -> &'static str {
 
 impl<'a> Parser<'a> {
     /// ```text
-    /// comparison = shift { ( "<" | "<=" | ">" | ">=" ) shift }
+    /// comparison = shift [ "within" shift ]
+    ///            | shift { ( "<" | "<=" | ">" | ">=" ) shift }
     /// ```
     ///
     /// The only precedence level that builds a chained node: `0 <= i < n` parses as
-    /// a single chained comparison rather than `(0 <= i) < n`.
+    /// a single chained comparison rather than `(0 <= i) < n`. `within` binds at
+    /// the same level, tighter than `&&` and `||`.
     fn comparison(&mut self) -> Option<Expr> {
         let first = self.shift()?;
+        if self.at_word("within") {
+            self.pos += 1;
+            let list = self.shift()?;
+            let span = first.span.to(list.span);
+            return Some(Expr {
+                id: self.next_id(),
+                kind: ExprKind::Within {
+                    at: Box::new(first),
+                    list: Box::new(list),
+                },
+                span,
+            });
+        }
         let mut rest: Vec<(BinOp, Expr)> = Vec::new();
         loop {
             let op = if self.eat(&TokenKind::Lt) {
@@ -2496,7 +2495,6 @@ fn parse_fragment(
         no_bare_block: false,
         in_substitution: true,
         dropped_arm: false,
-        ensured: false,
         tail_ok: false,
         tail_statement: false,
         enclosing,
@@ -2918,16 +2916,23 @@ impl<'a> Parser<'a> {
 
 impl<'a> Parser<'a> {
     /// ```text
-    /// return_stmt = "return" [ expr ] ";"
+    /// return_stmt = "return" [ expr | "~" ] ";"
     /// ```
     ///
-    /// A `;` immediately after `return` denotes an empty return; no further lookahead
-    /// is needed.
+    /// A `;` immediately after `return` denotes an empty return; `return ~;`
+    /// returns an explicit absence whose expression spans `return ~`.
     fn return_stmt(&mut self) -> Option<Stmt> {
         let span = self.peek().span;
         self.expect(&TokenKind::Keyword(Keyword::Return), "`return`")?;
         let value = if self.at(&TokenKind::Semi) {
             None
+        } else if self.at(&TokenKind::Tilde) {
+            let tilde = self.bump().span;
+            Some(Expr {
+                id: self.next_id(),
+                kind: ExprKind::Empty,
+                span: span.to(tilde),
+            })
         } else {
             Some(self.expression()?)
         };
@@ -2945,15 +2950,7 @@ impl<'a> Parser<'a> {
     /// explicit `return` node. When `false`, it is diagnosed as a missing `;` with a
     /// hint if a return value was intended.
     fn body(&mut self, answers: bool) -> Option<Block> {
-        Some(self.ensured_body(answers, None)?.1)
-    }
-
-    fn body_with(
-        &mut self,
-        answers: bool,
-        prologue: impl FnOnce(&mut Self),
-    ) -> Option<Block> {
-        let mut body = self.braced_with(true, prologue)?;
+        let mut body = self.braced(true)?;
         if !body.tail {
             return Some(body);
         }
@@ -3114,6 +3111,15 @@ impl<'a> Parser<'a> {
             return false;
         };
         name == word
+    }
+
+    /// Reports whether token `at` is the contextual word of a contract clause.
+    fn clause_word_at(&self, at: usize) -> bool {
+        matches!(
+            self.tokens.get(at).map(|t| &t.kind),
+            Some(TokenKind::Ident(name))
+                if name == "requires" || name == "ensures"
+        )
     }
 }
 
@@ -3402,29 +3408,15 @@ impl<'a> Parser<'a> {
 
 impl<'a> Parser<'a> {
     /// ```text
-    /// condition = expr [ "within" expr ]
+    /// condition = expr
     /// ```
     fn condition(&mut self) -> Option<Expr> {
         self.check()
     }
 
-    /// Parses a condition expression with an optional trailing `within` clause.
+    /// Parses a condition expression.
     fn check(&mut self) -> Option<Expr> {
-        let subject = self.expression()?;
-        if self.at_word("within") {
-            self.pos += 1;
-            let list = self.expression()?;
-            let span = subject.span.to(list.span);
-            return Some(Expr {
-                id: self.next_id(),
-                kind: ExprKind::Within {
-                    at: Box::new(subject),
-                    list: Box::new(list),
-                },
-                span,
-            });
-        }
-        Some(subject)
+        self.expression()
     }
 }
 
@@ -4810,52 +4802,59 @@ impl<'a> Parser<'a> {
 impl<'a> Parser<'a> {
     /// ```text
     /// contract      = [ "(" [ contract_item { "," contract_item } ] ")" ]
-    /// contract_item = ident | "requires" "(" expr ")" | "ensures"
+    /// contract_item = ident
     /// ```
     ///
     /// Contract names (such as `pure` and `stateless`) are contextual keywords
-    /// recognized only inside this signature clause.
+    /// recognized only inside this signature clause. The removed `(requires(...))`
+    /// and `(ensures)` forms are still consumed here so their conditions survive
+    /// and one targeted `E2015` replaces the old spelling.
     fn effects(&mut self) -> Option<Written> {
         let mut out = Vec::new();
         let mut requires = Vec::new();
-        let mut ensures = None;
+        let mut marked = false;
         let open = self.eat(&TokenKind::LParen);
         if !open || self.eat(&TokenKind::RParen) {
             return Some(Written {
                 words: open.then(Vec::new),
                 requires,
-                ensures,
+                marked,
             });
         }
         loop {
-            let word = (self.peek().kind
-                == TokenKind::Ident("requires".to_string()))
+            let word = self.at_word("requires")
                 && self.next_is(&TokenKind::LParen);
             if word {
+                let start = self.peek().span;
                 self.bump();
                 self.bump();
-                requires.push(self.expression()?);
-                self.expect(&TokenKind::RParen, "`)`")?;
+                let condition = self.expression()?;
+                let close = self.expect(&TokenKind::RParen, "`)`")?;
+                requires.push(condition);
+                self.removed(
+                    start.to(close),
+                    "`(requires(...))` was removed",
+                    "write `requires c` before `{`",
+                );
             } else if self.at_word("ensures") {
                 let at = self.bump().span;
-                let refused = self.at(&TokenKind::LParen);
-                if refused {
-                    self.misplaced(
-                        at,
-                        "the word `ensures` takes no condition here",
-                        "write `(ensures)` in the header and the clause \
-                         `ensures condition;` first in the body",
+                if self.at(&TokenKind::LParen) {
+                    let close = self.matching(self.pos)?;
+                    let end = self.tokens[close].span;
+                    self.pos = close + 1;
+                    self.removed(
+                        at.to(end),
+                        "`(ensures(...))` was removed",
+                        "write `ensures c` before `{`",
                     );
-                    self.pos = self.matching(self.pos)? + 1;
-                } else if ensures.is_some() {
-                    self.misplaced(
+                } else {
+                    self.removed(
                         at,
-                        "`ensures` is already in the list",
-                        "the word is written once, the clauses open the \
-                         body",
+                        "`(ensures)` was removed",
+                        "write `ensures c` before `{`",
                     );
                 }
-                ensures = Some((at, refused));
+                marked = true;
             } else {
                 out.push(self.ident("contract name")?);
             }
@@ -4865,45 +4864,35 @@ impl<'a> Parser<'a> {
         }
         self.expect(&TokenKind::RParen, "`)`")?;
         let bare = out.is_empty()
-            && (!requires.is_empty() || ensures.is_some());
-        Some(Written { words: (!bare).then_some(out), requires, ensures })
+            && (!requires.is_empty() || marked);
+        Some(Written { words: (!bare).then_some(out), requires, marked })
     }
 
-    /// Parses contracts for methods and constructors, where `requires` is disallowed
-    /// (preconditions are supported only on free functions).
+    /// Parses contracts for methods and constructors, where clauses are refused
+    /// with `E6024` (conditions are supported only on free functions).
     fn signed_effects(
         &mut self,
         result_name: &Option<(String, Span)>,
         what: &str,
     ) -> Option<Option<Vec<(String, Span)>>> {
         let written = self.effects()?;
-        self.no_ensures(&written, result_name, what);
-        let Written { words: out, requires, .. } = written;
-        if let Some(c) = requires.first() {
-            self.sink.push(
-                Diagnostic::error(
-                    codes::E2001,
-                    "`requires` is written on a function",
-                    c.span,
-                )
-                .with_note(
-                    "a method checks its arguments itself: \
-                     `x.when { |v| ... }.or_return()`",
-                ),
-            );
-        }
-        Some(out)
+        let (_, _, clause_seen) = self.clauses(Some(what))?;
+        self.name_needs_ensures(
+            result_name,
+            written.marked || clause_seen.is_some(),
+        );
+        Some(written.words)
     }
 }
 
 /// Parsed contract clause.
 struct Written {
-    /// `None` when omitted. `(requires(...))` or `(ensures)` alone does not
-    /// declare an effect bound; an explicit `()` does.
+    /// `None` when omitted. Removed clause forms alone do not declare an effect
+    /// bound; an explicit `()` does.
     words: Option<Vec<(String, Span)>>,
     requires: Vec<Expr>,
-    /// Where the word `ensures` stands, and whether it was refused there.
-    ensures: Option<(Span, bool)>,
+    /// Whether the removed `(ensures)` marker stood in the contract list.
+    marked: bool,
 }
 
 impl<'a> Parser<'a> {
@@ -4934,64 +4923,12 @@ impl<'a> Parser<'a> {
         Some((name, ty))
     }
 
-    /// ```text
-    /// ensured_body  = "{" { ensure_clause } { stmt } [ expr ] "}"
-    /// ```
-    ///
-    /// `ensures` opens a clause only here, in a function whose header announces
-    /// postconditions at `marker`. Elsewhere it is an ordinary name.
-    fn ensured_body(
-        &mut self,
-        answers: bool,
-        marker: Option<(Span, bool)>,
-    ) -> Option<(Vec<EnsureClause>, Block)> {
-        let outer = std::mem::replace(&mut self.ensured, marker.is_some());
-        let mut clauses = Vec::new();
-        let mut written = false;
-        let body = self.body_with(answers, |p| {
-            while marker.is_some() && p.at_clause() {
-                written = true;
-                let from = p.pos;
-                match p.ensure_clause() {
-                    Some(c) => clauses.push(c),
-                    None => p.recover_to_statement(from),
-                }
-            }
-        });
-        self.ensured = outer;
-        // `ensures(...)` in the header has already been refused.
-        if let Some((at, false)) = marker.filter(|_| !written) {
-            self.misplaced(
-                at,
-                "`(ensures)` has no clause `ensures condition;`",
-                "write the clauses before the first statement of the body",
-            );
-        }
-        Some((clauses, body?))
-    }
-
-    /// Whether a clause starts here, in a body that can have one.
-    fn at_clause(&self) -> bool {
-        let operand = matches!(
-            self.tokens.get(self.pos + 1).map(|t| &t.kind),
-            Some(
-                TokenKind::Minus | TokenKind::Star | TokenKind::Amp
-            )
-        );
-        self.at_clause_word()
-            || (self.at_word("ensures") && operand)
-    }
-
-    /// Whether `ensures` is followed by a condition that no statement starting
-    /// with an ordinary name can have. Where the header announces postconditions,
-    /// a parenthesis opens a condition too, not a call.
+    /// Whether `ensures` starts a removed in-body clause rather than an
+    /// ordinary name statement. A parenthesis stays a call.
     fn at_clause_word(&self) -> bool {
         self.at_word("ensures")
             && match self.tokens.get(self.pos + 1).map(|t| &t.kind) {
                 Some(TokenKind::Ident(name)) => name != "within",
-                Some(TokenKind::LParen) => {
-                    self.ensured && !self.looks_like_nested_function()
-                }
                 Some(
                     TokenKind::Int(_)
                     | TokenKind::Dec(_)
@@ -5008,7 +4945,51 @@ impl<'a> Parser<'a> {
     }
 
     /// ```text
-    /// ensure_clause = "ensures" ( condition | ensure_match ) ";"
+    /// clauses = { "requires" condition | ensure_clause }
+    /// ```
+    ///
+    /// `None` accepts clauses on a free function; `Some(what)` consumes them
+    /// for a signature that cannot have any and reports `E6024`.
+    fn clauses(
+        &mut self,
+        what: Option<&str>,
+    ) -> Option<(Vec<Expr>, Vec<EnsureClause>, Option<Span>)> {
+        let mut requires = Vec::new();
+        let mut ensures = Vec::new();
+        let mut first = None;
+        while self.at_word("requires") || self.at_word("ensures") {
+            let at = self.peek().span;
+            first.get_or_insert(at);
+            if self.at_word("requires") {
+                self.bump();
+                let condition = self.header_expr(true)?;
+                match what {
+                    None => requires.push(condition),
+                    Some(what) => self.misplaced(
+                        at,
+                        &format!("{what} has no `requires`"),
+                        "`requires` and `ensures` belong to a free function \
+                         declared in a module",
+                    ),
+                }
+            } else {
+                let clause = self.ensure_clause()?;
+                match what {
+                    None => ensures.push(clause),
+                    Some(what) => self.misplaced(
+                        at,
+                        &format!("{what} has no postconditions"),
+                        "`requires` and `ensures` belong to a free function \
+                         declared in a module",
+                    ),
+                }
+            }
+        }
+        Some((requires, ensures, first))
+    }
+
+    /// ```text
+    /// ensure_clause = "ensures" ( condition | ensure_match )
     /// ensure_match  = "match" expr "{" pattern "=>" condition
     ///                 { "," pattern "=>" condition } [ "," ] "}"
     /// ```
@@ -5017,9 +4998,8 @@ impl<'a> Parser<'a> {
         let condition = if self.at(&TokenKind::Keyword(Keyword::Match)) {
             self.match_with(true)?
         } else {
-            self.condition()?
+            self.header_expr(true)?
         };
-        self.end_statement();
         Some(EnsureClause {
             id: self.next_id(),
             span: start.to(condition.span),
@@ -5029,19 +5009,11 @@ impl<'a> Parser<'a> {
 
     fn late_clause(&mut self) {
         let at = self.peek().span;
-        let (says, note) = if self.ensured {
-            (
-                "a clause `ensures` stands after the start of the body",
-                "write the clauses before the first statement of the body",
-            )
-        } else {
-            (
-                "a clause `ensures` needs `(ensures)` in the header",
-                "only a free function that announces `(ensures)` opens its \
-                 body with such clauses",
-            )
-        };
-        self.misplaced(at, says, note);
+        self.removed(
+            at,
+            "`ensures` in the body was removed",
+            "move `ensures c` before `{`, without `;`",
+        );
     }
 
     fn misplaced(&mut self, at: Span, says: &str, note: &str) {
@@ -5050,41 +5022,45 @@ impl<'a> Parser<'a> {
         );
     }
 
-    /// Refuses postconditions on a signature that cannot have them.
-    fn no_ensures(
+    /// Reports a result name that no `ensures` clause gives a meaning.
+    fn name_needs_ensures(
         &mut self,
-        written: &Written,
         name: &Option<(String, Span)>,
-        what: &str,
+        satisfied: bool,
     ) {
-        if let Some(at) =
-            written.ensures.map(|(at, _)| at).or(name.as_ref().map(|(_, at)| *at))
-        {
+        if satisfied {
+            return;
+        }
+        if let Some((out, at)) = name {
             self.misplaced(
-                at,
-                &format!("{what} has no postconditions"),
-                "`(ensures)` and a result name belong to a function \
-                 declared in a module",
+                *at,
+                &format!(
+                    "the result name `{out}` needs an `ensures` clause"
+                ),
+                "the name exists only for postconditions: write \
+                 `ensures c` before `{`, or remove the name",
             );
         }
     }
 
-    /// A test has no caller, so it has neither a result nor postconditions.
+    /// A test has no caller, so it has neither a result nor clauses.
     fn check_header(&mut self, kind: TestKind) {
         let named = self.at_result_name(self.pos);
-        let end = self.contracts_end(self.pos).filter(|end| {
-            self.at(&TokenKind::LParen)
-                && self.tokens[self.pos..*end].iter().any(|t| {
-                    matches!(&t.kind, TokenKind::Ident(w) if w == "ensures")
+        let clause = self.at_word("requires") || self.at_word("ensures");
+        let old = self.at(&TokenKind::LParen)
+            && self.contracts_end(self.pos).is_some_and(|end| {
+                self.tokens[self.pos..end].iter().any(|t| {
+                    matches!(&t.kind, TokenKind::Ident(w)
+                        if w == "requires" || w == "ensures")
                 })
-        });
-        if !named && end.is_none() {
+            });
+        if !named && !clause && !old {
             return;
         }
         self.sink.push(
             Diagnostic::error(
                 codes::E3008,
-                format!("`{}` has no postconditions", kind.word()),
+                format!("`{}` has no clauses", kind.word()),
                 self.peek().span,
             )
             .with_note("nothing calls a check: assert inside its body"),

@@ -89,9 +89,9 @@ fn unsigned_indices_and_temporary_within_match_interp() {
 #[test]
 fn empty_optional_string_arena_costs_one_byte_everywhere() {
     let said = assert_links_and_matches_interp(
-        "main() {
-             xs as List<string> = [];
-             e as ~string = xs.first();
+        "empty() as ~string { return ~; }
+         main() {
+             e as ~string = empty();
              n as int = arena(bytes(1), \"s\") { |a|
                  v as Span<~string> = a.alloc(e);
                  v.len

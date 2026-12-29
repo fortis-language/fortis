@@ -34,7 +34,8 @@ fn rename(op: &mut Op, alias: &BTreeMap<Reg, Reg>) {
     };
     match op {
         Op::Const(_) | Op::Load { .. } | Op::BeforeRun { .. } | Op::EmptyMaybe { .. } => {}
-        Op::Unary { value, .. } | Op::Present(value) | Op::Inside(value) | Op::Assert(value)
+        Op::Unary { value, .. } | Op::Present(value) | Op::Inside(value)
+        | Op::Assert(value) | Op::Require(value)
         | Op::WrapMaybe { value } | Op::Is { value, .. } => one(value),
         Op::Binary { left, right, .. } => {
             one(left);

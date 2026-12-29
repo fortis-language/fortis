@@ -6,7 +6,7 @@ use std::collections::{BTreeSet, HashSet};
 
 use fortis_diagnostics::Span;
 use crate::{BlockId, End, Graph, Instr, Op, Reg};
-use fortis_tree::{BindingId, BindingKind, Resolution};
+use fortis_tree::{BindingId, BindingKind, Resolution, UnOp};
 
 /// Graph bindings backed by an owning heap value.
 ///
@@ -78,7 +78,10 @@ pub fn looking_names(
     params: &[BindingId],
     resolution: &Resolution,
 ) -> BTreeSet<BindingId> {
-    let mut out = when_params(graph, resolution);
+    let when = when_params(graph, resolution);
+    let mut out: BTreeSet<BindingId> = when.iter().copied()
+        .filter(|b| !reads_give(graph, *b, held, &when, true))
+        .collect();
     let holding = holding_names(graph, held, params);
     let empty = crate::placeholders(graph);
     let forks: BTreeSet<BindingId> = graph
@@ -126,7 +129,7 @@ pub fn looking_names(
         seen.extend(kept.iter().copied());
         let gone = kept.iter().copied().find(|f| {
             !borrowed_only(graph, *f, &sources, &empty)
-                || reads_give(graph, *f, held, &seen)
+                || reads_give(graph, *f, held, &seen, false)
         });
         match gone {
             Some(f) => {
@@ -165,9 +168,8 @@ pub fn ref_bindings(
     out
 }
 
-/// `.when` parameters that borrow the receiver already stored in the answer
-/// binding. (For `.then`/`.with` the answer holds a placeholder until the
-/// branch, and `.or_else` reads the answer binding instead.)
+/// Inline block parameters that borrow the payload of a checked optional
+/// receiver rather than owning a copy of it.
 fn when_params(
     graph: &Graph,
     resolution: &Resolution,
@@ -185,7 +187,12 @@ fn when_params(
             matches!(i, Instr::Store { value, .. } if *value == asked)
                 && !empty.contains(&(BlockId(no as u32), at))
         });
-        if !kept {
+        let minted = block.instrs.iter().any(|i| matches!(
+            i,
+            Instr::Set { dest, op: Op::Load { binding, .. }, .. }
+                if *dest == asked && graph.is_minted(*binding)
+        ));
+        if !kept && !minted {
             continue;
         }
         for i in &block.instrs {
@@ -276,6 +283,7 @@ fn taken_from(
             | Op::Index { base, .. }
             | Op::Next { source: base, .. },
         ) => taken_from(graph, *base, sources),
+        Some(Op::Unary { op: UnOp::Deref, value }) => taken_from(graph, *value, sources),
         _ => false,
     }
 }
@@ -289,21 +297,50 @@ fn reads_give(
     binding: BindingId,
     held: &dyn Fn(Span) -> bool,
     looking: &BTreeSet<BindingId>,
+    follow_parts: bool,
 ) -> bool {
     let returned = returned_regs(graph);
     let to = Taker {
         held,
         returned: &returned,
         looking,
+        empty: crate::placeholders(graph),
     };
-    graph.blocks.iter().flat_map(|b| b.instrs.iter()).any(|i| {
-        matches!(i, Instr::Set {
-            dest,
-            op: Op::Load { binding: read, .. },
-            ..
-        } if *read == binding
-            && (returned.contains(dest)
-                || is_given_reg(graph, *dest, binding, &to)))
+    let mut parts: BTreeSet<Reg> = graph
+        .blocks
+        .iter()
+        .flat_map(|b| b.instrs.iter())
+        .filter_map(|i| match i {
+            Instr::Set {
+                dest,
+                op: Op::Load { binding: read, .. },
+                ..
+            } if *read == binding => Some(*dest),
+            _ => None,
+        })
+        .collect();
+    if follow_parts {
+        loop {
+            let before = parts.len();
+            for i in graph.blocks.iter().flat_map(|b| b.instrs.iter()) {
+                if let Instr::Set {
+                    dest,
+                    op: Op::Field { base, .. } | Op::Index { base, .. },
+                    span,
+                } = i
+                    && parts.contains(base)
+                    && held(*span)
+                {
+                    parts.insert(*dest);
+                }
+            }
+            if parts.len() == before {
+                break;
+            }
+        }
+    }
+    parts.iter().any(|reg| {
+        returned.contains(reg) || is_given_reg(graph, *reg, binding, &to)
     })
 }
 
@@ -332,6 +369,7 @@ pub fn given_reads(
         held,
         returned: &returned,
         looking,
+        empty: crate::placeholders(graph),
     };
     let replaced: BTreeSet<Reg> = graph
         .blocks
@@ -534,6 +572,7 @@ pub fn given_parts(
         held,
         returned: &returned,
         looking,
+        empty: crate::placeholders(graph),
     };
     for block in &graph.blocks {
         for instr in &block.instrs {
@@ -603,6 +642,7 @@ struct Taker<'a> {
     held: &'a dyn Fn(Span) -> bool,
     returned: &'a BTreeSet<Reg>,
     looking: &'a BTreeSet<BindingId>,
+    empty: BTreeSet<(BlockId, usize)>,
 }
 
 /// Whether a step's write to its binding carries only the absence of a
@@ -637,13 +677,14 @@ fn is_given_reg(
     src_binding: BindingId,
     to: &Taker<'_>,
 ) -> bool {
-    for b in &graph.blocks {
-        for i in &b.instrs {
+    for (no, b) in graph.blocks.iter().enumerate() {
+        for (at, i) in b.instrs.iter().enumerate() {
             match i {
                 Instr::Store { binding, value, .. }
                     if *value == reg
                         && *binding != src_binding
                         && !to.looking.contains(binding)
+                        && !to.empty.contains(&(BlockId(no as u32), at))
                         && !carries_only_absence(graph, *binding, reg) =>
                 {
                     return true;

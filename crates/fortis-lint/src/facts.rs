@@ -46,4 +46,9 @@ impl<'a> Facts<'a> {
     pub fn predicate_at(&self, id: NodeId) -> Option<bool> {
         self.artifact.predicate_at(id)
     }
+
+    /// Spans of unproved direct `requires` checks in `atomic` bodies.
+    pub fn unproved_entries(&self) -> &[Span] {
+        &self.artifact.unproved_entries
+    }
 }

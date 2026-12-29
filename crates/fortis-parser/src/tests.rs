@@ -1028,7 +1028,7 @@ mod qualified_tests {
     }
 }
 
-/// Postconditions: header forms, the prologue, and `ensures` as a plain name.
+/// Contract clauses before the body, and `requires`/`ensures` as plain names.
 mod ensures {
     use super::*;
 
@@ -1040,7 +1040,7 @@ mod ensures {
     #[test]
     fn the_header_names_the_result_only_before_as() {
         let prog = clean(
-            "a() out as int (ensures) { ensures out > 0; return 1; }",
+            "a() out as int ensures out > 0 { return 1; }",
         );
         let f = &prog.functions[0];
         assert_eq!(f.result_name.as_ref().unwrap().0, "out");
@@ -1048,9 +1048,8 @@ mod ensures {
         assert_eq!(f.ensures.len(), 1);
         assert!(f.effects.is_none());
         let prog = clean(
-            "b(xs as MutRef<List<int>>) (pure, ensures) {
-                ensures xs.len() > 0;
-                ensures 0 within xs;
+            "b(xs as MutRef<List<int>>) (pure) ensures xs.len() > 0
+             ensures 0 within xs {
                 xs.push(1);
             }",
         );
@@ -1065,12 +1064,12 @@ mod ensures {
     fn match_arms_of_a_clause_are_conditions() {
         let prog = clean(
             "c(xs as Ref<List<int>>, i as int) out as ~int
-             (requires(i > 0), ensures) {
-                ensures match out {
-                    v as int => v within xs,
-                    ~ => (xs.len() == 0),
-                };
-                ensures (i > 0);
+             requires i > 0
+             ensures match out {
+                 v as int => v within xs,
+                 ~ => (xs.len() == 0),
+             }
+             ensures (i > 0) {
                 xs.at(i)
             }",
         );
@@ -1086,21 +1085,70 @@ mod ensures {
     }
 
     #[test]
-    fn ensures_stays_an_ordinary_name() {
+    fn requires_within_and_multiple_clauses() {
+        let prog = clean(
+            "find(xs as Ref<List<int>>, i as int) as ~int
+             requires i within xs
+             requires i >= 0
+             ensures true {
+                return xs.at(i).or_return();
+            }",
+        );
+        let f = &prog.functions[0];
+        assert_eq!(f.requires.len(), 2);
+        assert!(matches!(
+            f.requires[0].kind,
+            ExprKind::Within { .. }
+        ));
+        assert_eq!(f.ensures.len(), 1);
+    }
+
+    #[test]
+    fn within_binds_tighter_than_logical_operators() {
+        let prog = clean(
+            "c(xs as Ref<List<int>>, i as int, flag as bool) as bool
+             ensures i within xs || flag { return true; }",
+        );
+        let ExprKind::Binary { op, left, .. } =
+            &prog.functions[0].ensures[0].condition.kind
+        else {
+            panic!("expected `||`");
+        };
+        assert_eq!(*op, fortis_tree::BinOp::Or);
+        assert!(matches!(left.kind, ExprKind::Within { .. }));
+        let prog = clean(
+            "d(xs as Ref<List<int>>, i as int, flag as bool) as bool
+             ensures flag && i within xs { return true; }",
+        );
+        let ExprKind::Binary { op, right, .. } =
+            &prog.functions[0].ensures[0].condition.kind
+        else {
+            panic!("expected `&&`");
+        };
+        assert_eq!(*op, fortis_tree::BinOp::And);
+        assert!(matches!(right.kind, ExprKind::Within { .. }));
+    }
+
+    #[test]
+    fn requires_and_ensures_stay_ordinary_names() {
         clean(
             "ensures(n as int) as int { return n; }
+             requires(n as int) as int { return n; }
              use_it() as int {
+                 requires(5);
+                 requires as mut int = 1;
+                 requires = 2;
+                 requires += 1;
                  ensures(5);
                  ensures as mut int = 1;
                  ensures = 2;
                  ensures += 1;
-                 return ensures - 1;
+                 return requires - ensures - 1;
              }",
         );
-        // A nested function of this name does not open the prologue.
+        // A nested function of this name is not a clause.
         let prog = clean(
-            "g() as int (ensures) {
-                ensures true;
+            "g() as int ensures true {
                 ensures(n as int) as int { return n; }
                 return ensures(1);
             }",
@@ -1108,8 +1156,7 @@ mod ensures {
         assert_eq!(prog.functions[0].ensures.len(), 1);
         assert_eq!(prog.functions[0].body.statements.len(), 2);
         clean(
-            "g() as int (ensures) {
-                ensures true;
+            "g() as int ensures true {
                 x as int = 1;
                 ensures(n as int) as int { return n; }
                 own() { ensures(2); }
@@ -1121,7 +1168,7 @@ mod ensures {
     #[test]
     fn clause_ids_are_dense_and_equality_ignores_them() {
         let (prog, _) = build(
-            "a() out as int (ensures) { ensures out > 0; return 1; }",
+            "a() out as int ensures out > 0 { return 1; }",
         );
         let mut again = prog.clone();
         let count = fortis_tree::reassign_ids(&mut again);
@@ -1131,42 +1178,61 @@ mod ensures {
     }
 
     #[test]
+    fn return_tilde_holds_an_empty_value() {
+        let prog = clean(
+            "half() as ~int { return ~; }",
+        );
+        let Stmt::Return(r) = &prog.functions[0].body.statements[0] else {
+            panic!("{:?}", prog.functions[0].body.statements[0]);
+        };
+        let Some(value) = &r.value else { panic!("no value") };
+        assert!(matches!(value.kind, ExprKind::Empty));
+        assert_eq!(
+            &"half() as ~int { return ~; }"
+                [value.span.start as usize..value.span.end as usize],
+            "return ~"
+        );
+    }
+
+    #[test]
     fn misplaced_forms_are_refused() {
         let placement = [
-            "a() as int (ensures(true)) { ensures true; return 1; }",
             "a() out as int { return 1; }",
             "a() out as int (pure) { return 1; }",
-            "a() as int (ensures) { return 1; }",
-            "a() (ensures) { }",
-            "a() as int (ensures, ensures) { ensures true; return 1; }",
-            "a() as int { ensures true; return 1; }",
-            "a() as int (ensures) {
-                ensures true; x as int = 1; ensures x > 0; return 1;
-            }",
-            "a() out as int (ensures) {
-                ensures (out > 0); x as int = 1; ensures (out > 0); return x;
-            }",
-            "a(n as int) (ensures) {
-                ensures true; if n > 0 { ensures n > 0; }
-            }",
-            "a(n as int) (ensures) {
-                ensures true; while n > 0 { ensures match n { _ => true }; }
-            }",
-            "struct S { n as int; f() as int (ensures) { return 1; } }",
+            "struct S { n as int; f() as int ensures true { return 1; } }",
+            "struct S { n as int; f() requires true { } }",
             "struct S { n as int; f() out as int { return 1; } }",
+            "struct S { n as int; make() ensures true { } }",
             "struct S { n as int; make() out as S { return S { n = 1 }; } }",
-            "main() { f() as int (ensures) { return 1; } print(f()); }",
+            "main() { f() as int ensures true { return 1; } print(f()); }",
+            "main() { f() as int requires true { return 1; } print(f()); }",
             "main() { f() out as int { return 1; } print(f()); }",
             "main() { f as () as int = () out as int { return 1; }; }",
-            "main() { f as () as int = () as int (ensures) { return 1; }; }",
+            "main() { f as () as int = () as int ensures true { return 1; }; }",
+            "main() { f as () as int = () as int requires true { return 1; }; }",
         ];
         for src in placement {
             assert_eq!(found_codes(src), [codes::E6024], "{src}");
         }
+        let removed = [
+            "a(n as int) as ~int (requires(n > 0)) { return n; }",
+            "a() as int (ensures) { return 1; }",
+            "a() out as int (ensures) { return 1; }",
+            "a() as int (ensures(true)) { return 1; }",
+            "a() as int { ensures true; return 1; }",
+        ];
+        for src in removed {
+            assert_eq!(found_codes(src), [codes::E2015], "{src}");
+        }
         for src in [
-            "main() (ensures) { ensures true; }",
+            "main() requires true { }",
+            "main() ensures true { }",
             "main() out as int { return 1; }",
+            "test t requires true { assert true; }",
+            "test t ensures true { assert true; }",
+            "test t out as int { assert true; }",
             "test t (ensures) { assert true; }",
+            "scenario s requires true { assert true; }",
             "scenario s out as int { assert true; }",
         ] {
             assert_eq!(found_codes(src), [codes::E3008], "{src}");

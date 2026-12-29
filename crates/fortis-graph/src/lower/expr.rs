@@ -227,7 +227,7 @@ impl<'a> Lower<'a> {
             }
             ExprKind::Index { base, at } => {
                 let got = self.operands_as(
-                    &[base, at], |i| if i == 0 { Access::Project } else { Access::Read }, false,
+                    &[base, at], |i| if i == 0 { Access::Project } else { Access::Read }, true,
                 )?;
                 Op::Index {
                     base: got[0],
@@ -300,7 +300,9 @@ impl<'a> Lower<'a> {
                         StrPart::Text(_) | StrPart::Why(_) => None,
                     })
                     .collect();
-                let mut values = self.operands(&inner)?.into_iter();
+                let mut values = self
+                    .operands_as(&inner, |_| Access::Read, true)?
+                    .into_iter();
                 let mut pieces = Vec::with_capacity(parts.len());
                 for p in parts {
                     match p {

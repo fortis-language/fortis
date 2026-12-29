@@ -3,28 +3,8 @@ use fortis_graph::contracts::forbidden;
 use fortis_tree::Method;
 
 impl<'a> Checker<'a> {
-    /// Checks a `requires(...)` precondition: must be `bool` over parameters, and
-    /// is allowed only on functions returning `~T` because a false condition returns empty.
+    /// Checks a `requires ...` precondition: must be `bool` over parameters.
     pub(crate) fn entry_condition(&mut self, c: &Expr) {
-        if !matches!(self.result, Some(Ty::Optional(_))) {
-            let shown = self
-                .result
-                .as_ref()
-                .map(|t| format!("`~{}`", t.name()))
-                .unwrap_or_else(|| "`~T`".to_string());
-            self.sink.push(
-                Diagnostic::error(
-                    codes::E6017,
-                    "`requires` needs an answer that may be absent",
-                    c.span,
-                )
-                .with_note(
-                    "a false condition leaves the call without an \
-                     answer",
-                )
-                .with_help(format!("declare the result as {shown}")),
-            );
-        }
         let Some(t) = self.expr(c, Some(&Ty::Bool)) else {
             return;
         };
@@ -52,13 +32,13 @@ impl<'a> Checker<'a> {
                     ),
                     c.span,
                 )
-                .with_note("compare: `requires(count > 0)`"),
+                .with_note("compare: `requires count > 0`"),
             );
         }
     }
 }
 
-/// Rejects `.or_return()`, `.or_stop(...)`, and `{ ... }` blocks inside `requires(...)`.
+/// Rejects `.or_return()`, `.or_stop(...)`, and `{ ... }` blocks inside `requires ...`.
 pub(crate) fn requires_control_flow(c: &Expr) -> Option<(&'static str, Span)> {
     let mut hit: Option<(&'static str, Span)> = None;
     expr_where(c, &mut |e| {
@@ -81,27 +61,6 @@ pub(crate) fn requires_control_flow(c: &Expr) -> Option<(&'static str, Span)> {
         hit.map(|(_, at)| at)
     });
     hit
-}
-
-/// Returns the first potential trap inside a function's `requires(...)` clauses.
-pub(crate) fn requires_panic(
-    requires: &[Expr],
-    panics: &[Span],
-    program: &Program,
-    resolution: &Resolution,
-) -> Option<Span> {
-    let stmts: Vec<Stmt> =
-        requires.iter().cloned().map(Stmt::Expr).collect();
-    first_abort(&stmts, panics).or_else(|| {
-        defaults_in(&stmts, program, resolution)
-            .into_iter()
-            .find_map(|(d, site)| {
-                expr_where(d, &mut |e| {
-                    panics.contains(&e.span).then_some(e.span)
-                })
-                .map(|_| site)
-            })
-    })
 }
 
 /// A call site inside a function body used to build the effect call graph.
@@ -371,15 +330,10 @@ pub(crate) fn check_effects(
     }
 
     let mut used = own_effects(&f.body, cost, panics, program);
-    if !used.iter().any(|(e, _, _)| *e == "panic")
-        && let Some(span) = requires_panic(
-            &f.requires,
-            panics,
-            program,
-            &cost.resolution,
-        )
+    if !f.requires.is_empty()
+        && !used.iter().any(|(e, _, _)| *e == "panic")
     {
-        used.push(("panic", span, None));
+        used.push(("panic", f.requires[0].span, None));
     }
     if let Some(at) = writes.own_write(&f.name) {
         used.push((WRITE, at, None));

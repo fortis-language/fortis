@@ -1,0 +1,13 @@
+//@ expect: run-pass
+//@ stdout: contains "1\n"
+//@ stdout: contains "text\n"
+//@ stdout: contains "true\n"
+show<T: printable>(item as T) {
+    print("{item}");
+}
+
+main() {
+    show(1);
+    show("text");
+    show(true);
+}

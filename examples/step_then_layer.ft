@@ -1,6 +1,9 @@
 //@ печатает: 4
 //@ печатает: -1
-half(n as int) as ~int (requires(n % 2 == 0)) {
+half(n as int) as ~int {
+    if n % 2 != 0 {
+        return ~;
+    }
     return n / 2;
 }
 

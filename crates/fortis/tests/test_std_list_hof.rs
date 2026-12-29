@@ -133,8 +133,7 @@ keep_long(s as string) as ~string (pure) {
 keep_pack(s as string) as ~Pack (alloc) {
     n as int = s.len();
     if n <= 1 {
-        empty as List<Pack> = [];
-        return empty.first();
+        return ~;
     }
     return Pack { label = s, nums = [n] };
 }

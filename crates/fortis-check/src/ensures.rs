@@ -53,13 +53,10 @@ fn outside(e: &Expr, top: bool) -> Option<Diagnostic> {
         ExprKind::Unary { op: UnOp::Addr | UnOp::AddrMut, .. } => {
             beyond("taking an address")
         }
-        ExprKind::Binary { op: BinOp::Or, .. } => {
-            beyond("`||`").map(|d| {
-                d.with_help("write `a || b` as `!(!a && !b)`")
-            })
-        }
         ExprKind::Binary { op, left, right }
-            if *op == BinOp::And || comparison(*op) =>
+            if *op == BinOp::And
+                || *op == BinOp::Or
+                || comparison(*op) =>
         {
             outside(left, false).or_else(|| outside(right, false))
         }
@@ -78,7 +75,7 @@ fn outside(e: &Expr, top: bool) -> Option<Diagnostic> {
         }
         ExprKind::Member { .. } => {
             beyond("comparing with a variant").map(|d| {
-                d.with_help("write `ensures match name { ... };`")
+                d.with_help("write `ensures match name { ... }`")
             })
         }
         ExprKind::MethodCall { base, name, args, .. } => {
@@ -126,8 +123,8 @@ fn comparison(op: BinOp) -> bool {
 
 fn unsupported(at: Span, says: impl Into<String>) -> Diagnostic {
     Diagnostic::error(codes::E6022, says.into(), at).with_note(
-        "a postcondition uses `!`, `&&`, comparisons of integers, fields, \
-         `.len()`, `within`, and one `match` on the result",
+        "a postcondition uses `!`, `&&`, `||`, comparisons of integers, \
+         fields, `.len()`, `within`, and one `match` on the result",
     )
 }
 
@@ -141,7 +138,7 @@ impl<'a> Checker<'a> {
     /// Checks the `ensures` clauses, records their formulas, and reserves the
     /// result name for the body.
     pub(crate) fn postconditions(&mut self, f: &Function) {
-        if f.ensures.is_empty() {
+        if f.ensures.is_empty() && f.requires.is_empty() {
             return;
         }
         let entry = self.names(f, false);
@@ -343,7 +340,7 @@ impl<'a> Checker<'a> {
                     ),
                     e.span,
                 )
-                .with_note("compare: `ensures count > 0;`"),
+                .with_note("compare: `ensures count > 0`"),
             );
             return None;
         }
@@ -374,13 +371,19 @@ impl<'a> Checker<'a> {
         match &e.kind {
             ExprKind::Bool(b) => Ok(Formula::Bool(*b)),
             ExprKind::Unary { op: UnOp::Not, value } => {
-                Ok(Formula::Not(Box::new(self.formula(names, value)?)))
+                Ok(not(self.formula(names, value)?))
             }
             ExprKind::Binary { op: BinOp::And, left, right } => {
                 Ok(Formula::And(
                     Box::new(self.formula(names, left)?),
                     Box::new(self.formula(names, right)?),
                 ))
+            }
+            ExprKind::Binary { op: BinOp::Or, left, right } => {
+                Ok(not(Formula::And(
+                    Box::new(not(self.formula(names, left)?)),
+                    Box::new(not(self.formula(names, right)?)),
+                )))
             }
             ExprKind::Binary { op, left, right } => {
                 compare(*op, left, right)
@@ -612,6 +615,15 @@ impl<'a> Checker<'a> {
             });
         }
         out.ok_or_else(|| pattern_refused(m.scrutinee.span))
+    }
+}
+
+/// Negates a formula, collapsing `!!` so a flat `a || b || c` chain
+/// stays one conjunction of negations.
+fn not(f: Formula) -> Formula {
+    match f {
+        Formula::Not(inner) => *inner,
+        f => Formula::Not(Box::new(f)),
     }
 }
 

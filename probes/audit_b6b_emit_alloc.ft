@@ -1,0 +1,13 @@
+//@ expect: check-fail
+//@ stderr: contains "E6002"
+
+cell Log {
+    n as mut int = 0;
+    hit() mut { state.n = state.n + 1; }
+    atomic send(a as Addr<Log>) (no_alloc) {
+        emit a.hit();
+    }
+}
+
+main() {
+}

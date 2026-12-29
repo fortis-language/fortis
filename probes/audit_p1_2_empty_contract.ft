@@ -1,0 +1,26 @@
+//@ expect: check-fail
+//@ stderr: contains "E6001"
+put_map(m as MutRef<Map<string, int>>) () {
+    m["k"] = 1;
+}
+
+struct Node {
+    v as int;
+    next as ~Node;
+}
+
+mk_node(n as Node) as Node () {
+    return Node { v = 1, next = n };
+}
+
+cell Counter {
+    n as mut int = 0;
+    add() mut { state.n = state.n + 1; }
+}
+
+send_msg(c as Addr<Counter>) () {
+    c.post().add();
+}
+
+main() {
+}

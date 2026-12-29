@@ -13,7 +13,7 @@ has<T>(x as ~T) as bool {
     return x.then { |_v| true }.or(false);
 }
 
-find_user(id as int) as ~User (requires(id == 1)) {
+find_user(id as int) as ~User requires id == 1 {
     return User("alice");
 }
 

@@ -341,7 +341,7 @@ impl WriteAnalysis {
         best
     }
 
-    /// Searches for an external write inside a `requires(...)` condition.
+    /// Searches for an external write inside a `requires ...` condition.
     pub fn requires_write(
         &self,
         f: &Function,

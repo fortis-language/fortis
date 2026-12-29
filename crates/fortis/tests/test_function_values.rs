@@ -334,7 +334,7 @@ fn unsupported_forms_are_rejected_by_the_compiler() {
         ),
         (
             concat!(
-                "inc(x as int) as ~int (requires(x > 0)) { x } ",
+                "inc(x as int) as ~int requires x > 0 { x } ",
                 "main() { f as (int) as ~int = inc; }",
             ),
             "with `requires` cannot be taken as a value",

@@ -1055,7 +1055,7 @@ mod scope_tests {
             ),
             (
                 "step",
-                "half(n as int) as ~int (requires(n % 2 == 0)) {
+                "half(n as int) as ~int requires n % 2 == 0 {
                  return n / 2; }
                  main() {
                      x as int = 9;
@@ -1380,8 +1380,7 @@ mod function_tests {
             "half(n as int) as ~int { return; } main() { }",
         );
         let help = said[0].help.join(" ");
-        assert!(help.contains("requires"), "{said:?}");
-        assert!(help.contains(".when"), "{said:?}");
+        assert!(help.contains("return ~;"), "{said:?}");
     }
 
     #[test]
@@ -2115,7 +2114,7 @@ mod optional_tests {
         fails_with(
             "same<T>(a as T) { print(\"{a}\"); }
              main() { same(1); }",
-            "`T` may be absent: a string shows a value",
+            "`T` has no printed form",
         );
     }
 
@@ -2231,10 +2230,10 @@ mod handling_tests {
 
     #[test]
     fn or_return_leaves_with_the_same_absence() {
-        ok("g(x as ~string) as ~int { s as string = x.or_return();
+        ok("empty() as ~string { return ~; }
+            g(x as ~string) as ~int { s as string = x.or_return();
                 return s.len(); }
-            main() { nothing as List<string> = [];
-                n as int = g(nothing.first()).or(0); }");
+            main() { n as int = g(empty()).or(0); }");
         fails_with(
             "g(x as ~int) { x.or_return(); } main() { }",
             "but the function returns nothing",
@@ -3197,8 +3196,9 @@ mod method_tests {
                                 touch() mut { }
                             }";
         ok(&format!(
-            "{NODE} main() {{
-                 p_from as List<N> = []; p as ~N = p_from.first();
+            "none() as ~N {{ return ~; }}
+             {NODE} main() {{
+                 p as ~N = none();
                  a as ~int = p?.v;
                  c as ~int = p?.next?.v;
                  d as int = a.or(0);
@@ -3215,8 +3215,8 @@ mod method_tests {
         );
         fails_with(
             &format!(
-                "{NODE} main() {{ p_from as List<N> = []; p as ~N =
-                 p_from.first();
+                "none() as ~N {{ return ~; }}
+                 {NODE} main() {{ p as ~N = none();
                          p?.touch(); }}"
             ),
             "`?.touch(...)` calls a method through `?.`",
@@ -3980,9 +3980,17 @@ mod generic_tests {
     #[test]
     fn a_parameter_is_inferred_through_shape() {
         ok("firstOf<T>(items as List<T>, fallback as T) as T {
-                return items.at(0).or(fallback); }
+                if items.len() == 0 { return fallback; }
+                return items[0]; }
             main() { n as int = firstOf([1, 2], 0); print(\"{n}\");
             }");
+        fails_with(
+            "firstOf<T>(items as List<T>, fallback as T) as T {
+                if items.len() == 0 { return fallback; }
+                return items[0]; }
+            main() { s as string = firstOf([1, 2], \"x\"); print(\"{s}\"); }",
+            "`T` is already inferred as `i64`, but here it is `string`",
+        );
     }
 
     #[test]
@@ -4844,7 +4852,10 @@ mod effect_tests {
         ] {
             assert_eq!(
                 errors(&format!("{cell} {body} main() {{ }}")),
-                ["contract `pure`: body touches the outside world"],
+                [
+                    "contract `no_alloc`: body allocates memory",
+                    "contract `pure`: body touches the outside world",
+                ],
                 "{body}"
             );
         }
@@ -4885,7 +4896,7 @@ mod requires_argument_tests {
             r#"struct Person { name as string; }
                count(s as string) as int { return s.len(); }
                greet(p as Person) as ~string
-                   (requires(count(p.name) > 0)) {
+                   requires count(p.name) > 0 {
                    return p.name;
                }
                main() {
@@ -4912,7 +4923,7 @@ mod requires_argument_tests {
             r#"consume(xs as ~List<int>) as bool {
                    return xs.then { |v| v.len() > 0 }.or(false);
                }
-               guard(xs as ~List<int>) as ~int (requires(consume(xs)))
+               guard(xs as ~List<int>) as ~int requires consume(xs)
                {
                    return xs.then { |v| v.len() };
                }
@@ -4935,7 +4946,7 @@ mod requires_argument_tests {
             let src = format!(
                 "struct Box {{ s as string; }}
                  take(x as string) as bool {{ return x.len() > 0; }}
-                 f(o as ~Box) as ~int (requires(take({expr}))) {{
+                 f(o as ~Box) as ~int requires take({expr}) {{
                      return o.then {{ |b| b.s.len() }}.or(0);
                  }}
                  main() {{
@@ -4956,7 +4967,7 @@ mod requires_argument_tests {
         let said = diagnostics(
             r#"count(s as string) as int { return s.len(); }
                f(p as string) as ~int
-                   (requires(count(p.copy()) > 0)) {
+                   requires count(p.copy()) > 0 {
                    return 1;
                }
                main() { print("{f("a").or(0)}"); }"#,
@@ -4973,7 +4984,7 @@ mod requires_argument_tests {
             r#"eat(xs as List<string>) as bool {
                    return xs.len() > 0;
                }
-               f(s as string) as ~int (requires(eat([s]))) {
+               f(s as string) as ~int requires eat([s]) {
                    return 1;
                }
                main() { print("{f("a").or(0)}"); }"#,
@@ -4988,7 +4999,7 @@ mod requires_argument_tests {
     fn the_advice_is_executable() {
         let said = diagnostics(
             r#"count(s as string) as int { return s.len(); }
-               f(s as string) as ~int (requires(count(s) > 0)) {
+               f(s as string) as ~int requires count(s) > 0 {
                    return 1;
                }
                main() { print("{f("a").or(0)}"); }"#,
@@ -5015,13 +5026,13 @@ mod requires_argument_tests {
             r#"struct Box { value as string; }
                wrap(b as Box) as bool { return b.value.len() > 0; }
                f(s as string) as ~int
-                   (requires(wrap(Box { value = s }))) {
+                   requires wrap(Box { value = s }) {
                    return 1;
                }
                main() { print("{f("a").or(0)}"); }"#,
             r#"count(s as string) as int { return s.len(); }
                f(s as ~string) as ~int
-                   (requires(s.then { |v| count(v) > 0 }.or(false))) {
+                   requires (s.then { |v| count(v) > 0 }.or(false)) {
                    return 1;
                }
                main() { print("{f("a").or(0)}"); }"#,
@@ -5038,7 +5049,7 @@ mod requires_argument_tests {
     fn reading_a_field_passes() {
         ok(r#"struct Person { name as string; }
               greet(p as Person) as ~string
-                  (requires(p.name.len() > 0)) {
+                  requires p.name.len() > 0 {
                   return p.name;
               }
               main() {
@@ -5300,16 +5311,14 @@ mod reach_tests {
     #[test]
     fn requires_forbids_exits_blocks_and_leaks_panic_to_caller() {
         for bad in [
-            "f(x as ~int) as ~int (requires(x.or_return() > 0)) { return 1; }
+            "f(x as ~int) as ~int requires x.or_return() > 0 { return 1; }
              main() {}",
-            "f(x as ~int) as ~int (requires(x.or_stop(\"no\") > 0)) { return 1; }
+            "f(x as ~int) as ~int requires x.or_stop(\"no\") > 0 { return 1; }
              main() {}",
-            "f(n as int) as ~int (requires(arena(bytes(8), \"s\") {
-             |a| true })) {
-                 return 1;
-             }
+            "f(n as int) as ~int requires arena(bytes(8), \"s\") {
+             |a| true } { return 1; }
              main() {}",
-            "f(x as ~int) as ~int (requires(x.then { |v| v > 0 }.or(false))) {
+            "f(x as ~int) as ~int requires (x.then { |v| v > 0 }.or(false)) {
                  return 1;
              }
              main() {}",
@@ -5321,7 +5330,7 @@ mod reach_tests {
             );
         }
         let caller = super::diagnostics(
-            "accept(d as int) as ~int (requires(3 / d > 0)) { return
+            "accept(d as int) as ~int requires 3 / d > 0 { return
              d; }
              call(d as int) as int (io) { return accept(d).or(-1); }
              main() { print(call(1)); }",
@@ -5333,7 +5342,7 @@ mod reach_tests {
             }),
             "{caller:?}"
         );
-        ok("accept(d as int) as ~int (requires(3 / d > 0)) { return d;
+        ok("accept(d as int) as ~int requires 3 / d > 0 { return d;
             }
             call(d as int) as int (io, panic) { return
             accept(d).or(-1); }
@@ -5538,7 +5547,7 @@ mod write_analysis_tests {
                 "entity Box { n as mut int = 0; }
                  bump(b as MutRef<Box>) as bool { b.n = b.n + 1;
                  return true; }
-                 f(b as MutRef<Box>) as ~int (requires(bump(b))) {
+                 f(b as MutRef<Box>) as ~int requires bump(b) {
                  return 1; }
                  main() { }"
             ),
@@ -5565,7 +5574,7 @@ mod write_analysis_tests {
     #[test]
     fn r08_requires_direct_block_keeps_e6020_without_duplicate_e6002() {
         let said = diagnostics(
-            "f(x as ~int) as ~int (requires(x.then { |v| v > 0 }.or(false))) {
+            "f(x as ~int) as ~int requires (x.then { |v| v > 0 }.or(false)) {
                  return 1;
              }
              main() {}",
@@ -7008,7 +7017,7 @@ mod drain_tests {
 }
 
 mod atomic_tests {
-    use crate::codes::{E6001, E6003, E6007};
+    use crate::codes::{E6001, E6002, E6003, E6007};
     use super::{diagnostics, fails_with, ok};
 
     const LOG: &str = "cell Log {
@@ -7100,6 +7109,33 @@ mod atomic_tests {
                 }
             }
         }
+    }
+
+    #[test]
+    fn an_emit_requires_alloc_in_its_declared_effects() {
+        let said = diagnostics(&format!(
+            "{LOG}
+             run(a as Addr<Log>) (conc, panic) {{
+                 emit a.hit(1);
+             }}
+             main() {{}}"
+        ));
+        assert!(
+            said.iter().any(|d| d.code == E6001
+                && d.message.contains("alloc")),
+            "{said:?}"
+        );
+        let no_alloc = diagnostics(&format!(
+            "{LOG}
+             send(a as Addr<Log>) (no_alloc) {{
+                 emit a.hit(1);
+             }}
+             main() {{}}"
+        ));
+        assert!(
+            no_alloc.iter().any(|d| d.code == E6002),
+            "{no_alloc:?}"
+        );
     }
 
     #[test]

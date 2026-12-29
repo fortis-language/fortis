@@ -58,6 +58,14 @@ impl<'a> Body<'a, '_> {
                 self.guard(&bad, span, Reason::AssertionFailed)?;
                 Ok(self.none())
             }
+            Op::Require(reg) => {
+                if !safe {
+                    let held = self.scalar(*reg, &Ty::Bool)?;
+                    let bad = self.f.not(&held);
+                    self.guard(&bad, span, Reason::ContractUnmet)?;
+                }
+                Ok(self.none())
+            }
             Op::Inside(base) => match self.looked(dest, want)? {
                 Some(found) => Ok(found),
                 None => {

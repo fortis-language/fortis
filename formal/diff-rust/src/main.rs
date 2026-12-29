@@ -1656,7 +1656,6 @@ fn user_contracts_cases(cases: &mut FrontEndCases) -> Result<(), Failure> {
     }
     guard_removal_cases(cases)?;
     ensures_cases(cases)?;
-    learned_cases(cases)?;
     learned_fact_cases(cases)?;
     map_remove_fact_cases(cases)?;
     for_map_fact_cases(cases)
@@ -1673,7 +1672,7 @@ fn guard_removal_cases(cases: &mut FrontEndCases) -> Result<(), Failure> {
     ] {
         for d in [0i64, 1, 2, -1, 5] {
             let src = format!(
-                "accept(d as int) as ~int (requires({clause})) {{ d }}\n\
+                "accept(d as int) as ~int requires {clause} {{ d }}\n\
                  main() {{ print(accept({d}).or(0)); }}\n"
             );
             let file = SourceFile::new(0, "<guard removal>", src.as_str());
@@ -1699,9 +1698,26 @@ fn guard_removal_cases(cases: &mut FrontEndCases) -> Result<(), Failure> {
                 fortis_graph::lower_body_for_analysis("function", "main", &main.body, None, &ctx)
                     .map_err(|_| "cannot lower guard removal")?;
             let facts = fortis_graph::facts::analyze(&graph, &meta, &|_| None);
-            let [removed] = facts.requires.values().collect::<Vec<_>>()[..] else {
+            let guards: Vec<_> = graph
+                .blocks
+                .iter()
+                .enumerate()
+                .flat_map(|(b, block)| {
+                    block.instrs.iter().enumerate().filter_map(move |(i, instr)| {
+                        match instr {
+                            Instr::Set { op: Op::Require(_), .. } => {
+                                Some((BlockId(b as u32), i))
+                            }
+                            _ => None,
+                        }
+                    })
+                })
+                .collect();
+            let [guard] = guards[..] else {
                 return Err("expected one guard".into());
             };
+            let removed = facts.instrs.get(&guard)
+                == Some(&fortis_graph::facts::CheckDisposition::Static);
             let vars = BTreeMap::from([("d".to_owned(), Some(0))]);
             let accept = program.functions.iter().find(|f| f.name == "accept").ok_or("no accept")?;
             let condition = translate_user_expr(&accept.requires[0], &vars, &BTreeMap::new())
@@ -1711,7 +1727,7 @@ fn guard_removal_cases(cases: &mut FrontEndCases) -> Result<(), Failure> {
                 Some(UserVal::Bool(false)) => "unmet",
                 _ => "fault",
             };
-            if (*removed == fortis_graph::facts::CheckDisposition::Static) != (outcome == "done") {
+            if removed != (outcome == "done") {
                 return Err(format!("guard `{clause}` at {d}: {removed:?}, but {outcome}").into());
             }
             cases.cases.push((
@@ -1790,15 +1806,36 @@ impl Ensured {
             .map(|d| *d == fortis_graph::facts::CheckDisposition::Static).collect())
     }
 
-    /// Lines printed in the VM, and whether the program ended without a fault.
-    fn run(&self) -> Result<(Vec<String>, bool), Failure> {
+    /// Lines printed in the VM and the call outcome classification.
+    fn run(&self) -> Result<RunOutcome, Failure> {
         let consts = fortis_interp::prepare_consts(
             &self.program, &self.checked, fortis_interp::CONST_BUDGET,
         ).map_err(|_| "cannot prepare constants")?;
         let mut lines = Vec::new();
         let ended =
             fortis_interp::run_prepared(&self.program, &self.checked, &consts, &mut lines);
-        Ok((lines, ended.is_ok()))
+        Ok(match ended {
+            Ok(_) => RunOutcome::Normal(lines),
+            Err(fortis_interp::Escape::Fault(f))
+                if f.reason() == Some(fortis_trap::Reason::ContractUnmet) =>
+            {
+                RunOutcome::Unmet
+            }
+            Err(_) => RunOutcome::Fault,
+        })
+    }
+}
+
+#[derive(Debug, PartialEq, Eq)]
+enum RunOutcome {
+    Normal(Vec<String>),
+    Unmet,
+    Fault,
+}
+
+impl RunOutcome {
+    fn ended(&self) -> bool {
+        matches!(self, Self::Normal(_))
     }
 }
 
@@ -1836,8 +1873,9 @@ const MAYBE: &str = "five as ~int = 5; k as ~int = five.when { |_v| has };";
 
 const ENSURES: &[EnsuresCase] = &[
     EnsuresCase {
-        function: "f(k as int, d as int) out as ~int (requires(k > 0), ensures) {
+        function: "f(k as int, d as int) out as ~int requires k > 0
     @
+{
     return d.when { |v| v == 0 };
 }
 show(k as int, d as int) {",
@@ -1858,8 +1896,9 @@ show(k as int, d as int) {",
         ],
     },
     EnsuresCase {
-        function: "f(d as int) out as int (ensures) {
+        function: "f(d as int) out as int
     @
+{
     if d > 0 { return d; }
     1
 }
@@ -1879,8 +1918,9 @@ show(d as int) {",
     },
     EnsuresCase {
         function: "struct P { n as mut int; }
-f(p as MutRef<P>, k as ~int) out as ~int (ensures) {
+f(p as MutRef<P>, k as ~int) out as ~int
     @
+{
     ~{ p.n = 1; }
     ~{ p.n = 2; }
     p.n = 7;
@@ -1903,8 +1943,9 @@ show(has as bool) {",
         inputs: &[("true", "0=0,1=true"), ("false", "0=0,1=false")],
     },
     EnsuresCase {
-        function: "f(xs as MutRef<List<int>>, k as ~int) out as ~int (ensures) {
+        function: "f(xs as MutRef<List<int>>, k as ~int) out as ~int
     @
+{
     xs.push~(5);
     v as int = k.or_return();
     v
@@ -1927,8 +1968,9 @@ show(has as bool, one as bool) {",
         ],
     },
     EnsuresCase {
-        function: "f(m as MutRef<Map<int, int>>, k as ~int) out as ~int (ensures) {
+        function: "f(m as MutRef<Map<int, int>>, k as ~int) out as ~int
     @
+{
     m.put~(4, 5);
     v as int = k.or_return();
     v
@@ -1952,8 +1994,9 @@ show(has as bool, one as bool) {",
     },
     EnsuresCase {
         function: "struct P { n as mut int; }
-f(p as MutRef<P>, k as int) out as ~(~int) (requires(k < 9), ensures) {
+f(p as MutRef<P>, k as int) out as ~(~int) requires k < 9
     @
+{
     ~{ p.n = 1; }
     p.n = 7;
     if k > 1 { some as ~int = k; return some; }
@@ -1982,6 +2025,21 @@ show(k as int) {",
         ],
         inputs: &[("3", "0=0,1=3"), ("1", "0=0,1=1"), ("0", "0=0,1=0"), ("9", "0=0,1=9")],
     },
+    EnsuresCase {
+        function: "f(d as int) out as int requires 10 / d > 0
+    @
+{
+    return 1;
+}
+show(d as int) {",
+        before: "out as int = f(d);",
+        result: PLAIN,
+        places: "int {d}",
+        requires: "OP gt OP tdiv64 I 10 V 0 I 0",
+        exits: "G B 1 R VAL I 1",
+        clauses: &[("out > 0", "T 0 9 OP gt V 9 I 0", true)],
+        inputs: &[("0", "0=0"), ("1", "0=1")],
+    },
 ];
 
 /// Runs functions with postconditions in the VM and asks the model for the same
@@ -1990,13 +2048,9 @@ show(k as int) {",
 fn ensures_cases(cases: &mut FrontEndCases) -> Result<(), Failure> {
     for case in ENSURES {
         for (clause, wire, proved) in case.clauses {
-            let mut calls = String::new();
-            for (args, _) in case.inputs {
-                write!(calls, "show({args}); ")?;
-            }
             // `within` is written only in conditions.
             let asked = clause.replace("0 within xs", "xs.len() > 0").replace("4 within m", "there");
-            let source = |contract: &str| {
+            let source = |contract: &str, calls: &str| {
                 let has = if case.before.contains("r, k)") && case.places.contains("{has}") {
                     MAYBE
                 } else {
@@ -2008,89 +2062,61 @@ fn ensures_cases(cases: &mut FrontEndCases) -> Result<(), Failure> {
                     case.function.replace('@', contract), case.before, case.result, case.places,
                 )
             };
-            let written = source(&format!("ensures {clause};"));
+            let mut all_calls = String::new();
+            for (args, _) in case.inputs {
+                write!(all_calls, "show({args}); ")?;
+            }
+            let written = source(&format!("ensures {clause}"), &all_calls);
             let with = Ensured::new(&written)?;
             if with.proved != *proved {
                 return Err(format!("`{clause}`: proved = {}\n{written}", with.proved).into());
             }
-            let bare = source("").replace(", ensures)", ")").replace(" (ensures)", "")
-                .replace(") out as ", ") as ");
-            let (lines, ended) = Ensured::new(&bare)?.run()?;
-            if !ended || (*proved && with.run()? != (lines.clone(), true)) {
-                return Err(format!("the clause changes the run\n{written}").into());
-            }
             let mut always = true;
-            let (runs, []) = lines.as_chunks::<3>() else {
-                return Err(format!("unexpected output {lines:?}\n{written}").into());
-            };
-            for ([outcome, places, held], (_, env)) in runs.iter().zip(case.inputs) {
-                let refused = outcome.starts_with("empty R1020");
-                let outcome = match outcome.split_once("empty R") {
-                    Some(("", _)) if refused => "rejected",
-                    Some(("", _)) => "empty",
-                    _ => outcome,
-                };
-                let held = held == "true";
-                always &= held || refused;
-                let held = if refused { "-".to_string() } else { u8::from(held).to_string() };
-                cases.cases.push((
-                    format!("UC CALL {env} | {} | {} | {wire}", case.requires, case.exits),
-                    format!("{outcome} / {} / {held}", places.replace("true", "1").replace("false", "0")),
-                    written.clone(),
-                ));
+            for (args, env) in case.inputs {
+                let calls = format!("show({args});");
+                let with_src = source(&format!("ensures {clause}"), &calls);
+                let bare_src = source("", &calls).replace(") out as ", ") as ");
+                let with_outcome = Ensured::new(&with_src)?.run()?;
+                let bare_outcome = Ensured::new(&bare_src)?.run()?;
+                if *proved && with_outcome != bare_outcome {
+                    return Err(format!("the clause changes the run\n{with_src}").into());
+                }
+                let query = format!(
+                    "UC CALL {env} | {} | {} | {wire}",
+                    case.requires, case.exits
+                );
+                match bare_outcome {
+                    RunOutcome::Unmet => {
+                        cases.cases.push((query, "unmet".into(), written.clone()));
+                    }
+                    RunOutcome::Fault => {
+                        cases.cases.push((query, "fault".into(), written.clone()));
+                    }
+                    RunOutcome::Normal(lines) => {
+                        let [outcome, places, held] = lines.as_slice() else {
+                            return Err(format!("unexpected output {lines:?}\n{with_src}").into());
+                        };
+                        let outcome = match outcome.as_str().split_once("empty R") {
+                            Some(("", _)) => "empty",
+                            _ => outcome.as_str(),
+                        };
+                        let held = held.as_str() == "true";
+                        always &= held;
+                        cases.cases.push((
+                            query,
+                            format!(
+                                "{outcome} / {} / {}",
+                                places.as_str().replace("true", "1").replace("false", "0"),
+                                u8::from(held)
+                            ),
+                            with_src,
+                        ));
+                    }
+                }
             }
             if always != *proved {
                 return Err(format!("`{clause}` holds on every return: {always}\n{written}").into());
             }
-        }
-    }
-    Ok(())
-}
-
-/// Compares the guards R3 removes in the arms of a caller with the clauses the model
-/// lets it learn: an absence teaches only after a proved entry.
-fn learned_cases(cases: &mut FrontEndCases) -> Result<(), Failure> {
-    for (requires, before, entry) in [
-        ("requires(k > 0), ", "", false),
-        ("requires(k > 0), ", "if k <= 0 { return 0; }", true),
-        ("requires(k > 0), ", "if k <= -1 { return 0; }", false),
-        // Without `requires` every call enters the body.
-        ("", "", true),
-    ] {
-        let src = format!(
-            "struct P {{ n as mut int; }}
-f(k as int, p as MutRef<P>) out as ~(~int) ({requires}ensures) {{
-    ensures match out {{ _v as int => p.n != 0, _w as ~int => p.n != 0, ~ => p.n != 0 }};
-    if p.n == 0 {{ p.n = 4; }}
-    some as ~int = k;
-    if p.n == 1 {{ return some; }}
-    if p.n == 2 {{ return some.when {{ |_v| false }}; }}
-    xs as List<~int> = [];
-    return xs.first();
-}}
-caller(k as int, p as MutRef<P>) as int {{
-    {before}
-    return match f(k, p) {{ _v as int => 6 / p.n, _w as ~int => 6 / p.n, ~ => 6 / p.n }};
-}}
-main() {{ }}
-"
-        );
-        let checked = Ensured::new(&src)?;
-        if !checked.proved {
-            return Err(format!("the clause is not proved\n{src}").into());
-        }
-        let guards = checked.guards("caller")?;
-        let [value, inner, outer] = guards[..] else {
-            return Err(format!("expected three guards, found {guards:?}\n{src}").into());
-        };
-        for (result, learned) in
-            [("SOME SOME VAL I 1", value), ("SOME EMPTY", inner), ("EMPTY", outer)]
-        {
-            cases.cases.push((
-                format!("UC LEARN {} | {result}", u8::from(entry)),
-                u8::from(learned).to_string(),
-                src.clone(),
-            ));
         }
     }
     Ok(())
@@ -2113,8 +2139,7 @@ fn learned_fact_cases(cases: &mut FrontEndCases) -> Result<(), Failure> {
     ] {
         let src = format!(
             "struct P {{ n as mut int; m as mut int; }}
-set(p as MutRef<P>) (ensures) {{
-    ensures p.n != 0;
+set(p as MutRef<P>) ensures p.n != 0 {{
     if p.n == 0 {{ p.n = 3; }}
 }}
 caller(z as int) as int {{
@@ -2134,7 +2159,7 @@ main() {{ print(caller(0)); }}
         let (Some(&used), true) = (guards.last(), checked.proved) else {
             return Err(format!("no guard or no proof\n{src}").into());
         };
-        let (_, ended) = checked.run()?;
+        let ended = checked.run()?.ended();
         cases.cases.push((
             format!("UC FACT 0=3,1=1,2=1,3=1 | ANY OP ne V 0 I 0 | {wire}"),
             format!("{} {}", u8::from(used), u8::from(ended)),
@@ -2154,8 +2179,7 @@ fn map_remove_fact_cases(cases: &mut FrontEndCases) -> Result<(), Failure> {
         ("n = n + 1;", "1=2"),
     ] {
         let src = format!(
-            "slot(m as MutRef<Map<int, int>>) (ensures) {{
-    ensures 4 within m;
+            "slot(m as MutRef<Map<int, int>>) ensures 4 within m {{
     m.put(4, 5);
 }}
 caller(n as mut int) as int {{
@@ -2176,7 +2200,7 @@ main() {{ print(caller(0)); }}
         let [used] = guards[..] else {
             return Err(format!("expected one guard, found {guards:?}\n{src}").into());
         };
-        let (_, ended) = checked.run()?;
+        let ended = checked.run()?.ended();
         let env = if wire == "1=2" { "0=1,1=1" } else { "0=1" };
         cases.cases.push((
             format!("UC FACT {env} | ANY OP ne V 0 I 0 | {wire}"),
@@ -2225,7 +2249,7 @@ main() {{
         let [used] = guards[..] else {
             return Err(format!("expected one guard, found {guards:?}\n{source}").into());
         };
-        let (_, ended) = checked.run()?;
+        let ended = checked.run()?.ended();
         let got = format!("{} {}", u8::from(used), u8::from(ended));
         if got != expected {
             return Err(format!("for map fact: got {got}, expected {expected}\n{source}").into());
@@ -2475,7 +2499,7 @@ fn cells_cases(cases: &mut FrontEndCases) -> Result<(), Failure> {
 
     for (query, src) in [
         (
-            "CELL MESSAGE owner post void 0 1 1 0 0",
+            "CELL MESSAGE owner post void 0 1 1 1 1",
             format!("{base_cell}\nrun_ok() (conc, panic, wait, alloc) {{ c as Cell<Worker> = create Worker(); c.post().hit(1); }} main() {{}}"),
         ),
         (
@@ -2526,6 +2550,10 @@ fn cells_cases(cases: &mut FrontEndCases) -> Result<(), Failure> {
             "CELL MESSAGE addr emit void 0 1 1 0 0",
             format!("{base_cell}\nrun_bad(a as Addr<Worker>) (conc, panic) {{ emit a.hit(1); }} main() {{}}"),
         ),
+        (
+            "CELL MESSAGE addr emit void 0 1 1 0 1",
+            format!("{base_cell}\nrun_bad(a as Addr<Worker>) (conc, panic, alloc) {{ emit a.hit(1); }} main() {{}}"),
+        ),
     ] {
         cases.snippet(query.into(), &src, cell_codes, unique_checker_codes)?;
     }
@@ -2572,7 +2600,7 @@ fn cells_cases(cases: &mut FrontEndCases) -> Result<(), Failure> {
 
 fn const_spec_cases(cases: &mut FrontEndCases) -> Result<(), Failure> {
     let requires = "ok() as ~int (pure) { return 1; }\n\
-                    f() as ~int (pure, requires(LIMIT > 0)) { return 1; }";
+                    f() as ~int (pure) requires LIMIT > 0 { return 1; }";
     let requires_const = "const ANSWER as ~int = match true { true => ok(), false => f() };";
     let method = "struct Box {
                       value as int;
@@ -4280,7 +4308,7 @@ const CONTRACTS_VC_HEADER: &str = r#"import Formal
 Contour B user-contract verification conditions generated from `fortis-check`.
 Scope:
 - Entry-file calls (including functions, nested/anonymous functions, consts,
-  type defaults/make/methods, and tests) to functions declaring `requires(...)`
+  type defaults/make/methods, and tests) to functions declaring `requires ...`
   within the checked 64-bit scalar fragment (`int` = `i64`, `bool`, checked
   `+`/`-`/`*`/`/`/`%`/unary `-`, comparisons `==`/`!=`/`<`/`<=`/`>`/`>=`,
   boolean connectives `!`/`&&`/`||`, `let`-equalities, immutable scalar

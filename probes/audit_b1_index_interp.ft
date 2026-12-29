@@ -1,0 +1,74 @@
+//@ expect: check-fail
+//@ stderr: contains "E5020"
+
+struct Q { xs as mut List<int>; }
+struct E { t as mut string; }
+
+zr(r as MutRef<List<List<int>>>) as int {
+    r[0] = [];
+    return 0;
+}
+
+zm(m as MutRef<Map<int, List<int>>>) as int {
+    m[1] = [];
+    return 0;
+}
+
+zq(q as MutRef<Q>) as int {
+    q.xs = [];
+    return 0;
+}
+
+zstr(v as MutRef<List<string>>) as int {
+    v = [];
+    return 0;
+}
+
+ze(e as MutRef<E>) as int {
+    e.t = "";
+    return 0;
+}
+
+zc(p as *mut string) as int {
+    *p = "";
+    return 0;
+}
+
+bad_index(r as MutRef<List<List<int>>>) as int {
+    return r[0][zr(r)];
+}
+
+bad_map(m as MutRef<Map<int, List<int>>>) as int {
+    return m[1][zm(m)];
+}
+
+bad_q(q as MutRef<Q>) as int {
+    return q.xs[zq(q)];
+}
+
+bad_str(v as MutRef<List<string>>) as string {
+    return "{v[0]}{zstr(v)}";
+}
+
+bad_e(e as MutRef<E>) as string {
+    return "{e.t} {ze(e)}";
+}
+
+bad_c() as string {
+    c as mut string = "a";
+    return "{c} {zc(&mut c)}";
+}
+
+cell C {
+    xs as mut List<int> = [];
+    z() as int mut {
+        state.xs = [];
+        return 0;
+    }
+    bad() as int mut {
+        return state.xs[state.z()];
+    }
+}
+
+main() {
+}

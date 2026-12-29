@@ -1,7 +1,10 @@
 //@ печатает: нашли 7
 //@ печатает: увеличили: 8
 //@ печатает: ничего не нашли
-half(n as int) as ~int (requires(n % 2 == 0)) {
+half(n as int) as ~int {
+    if n % 2 != 0 {
+        return ~;
+    }
     return n / 2;
 }
 

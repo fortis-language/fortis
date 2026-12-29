@@ -1,0 +1,30 @@
+//@ expect: check-fail
+//@ stderr: contains "E5020"
+
+struct Q { xs as mut List<int>; }
+
+walk_mut(s as MutRef<List<List<int>>>) {
+    w as MutRef<List<List<int>>> = s.mut_ref();
+    for r in w[0] {
+        s[0] = [];
+        print("{r}");
+    }
+}
+
+walk_ref(s as MutRef<List<List<int>>>) {
+    v as Ref<List<List<int>>> = s.ref();
+    for r in v[0] {
+        s = [];
+        print("{r}");
+    }
+}
+
+walk_field(s as MutRef<List<Q>>) {
+    for r in s[0].xs {
+        s[0].xs = [1];
+        print("{r}");
+    }
+}
+
+main() {
+}

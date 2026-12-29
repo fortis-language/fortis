@@ -656,16 +656,11 @@ private def postCallReply (envTok reqs exits posts : String) : Except String Str
   let post := stateAfter env outcome
   let state := csv (env.map fun (x, _) => showOptVal (envLookup post x))
   match outcome with
+  | .unmet => return "unmet"
   | .fault => return "fault"
-  | .entryRejected => return s!"rejected / {state} / -"
   | .returned r _ =>
     let answers := csv (f.posts.map fun p => showEval (postResult post r p))
     return s!"{showLayered r} / {state} / {answers}"
-
-/-- `UC LEARN entryProved | result`: whether the caller learns the clauses. -/
-private def learnReply (entry result : String) : Except String String := do
-  let some r := evalLayered [] (← whole (layeredTok 8) result) | throw "open result"
-  return digit (!(learned (← flag entry) [[]] r).isEmpty)
 
 /-- `UC FACT env | clause | writes`: whether a clause learned before the writes is
 still used after them, and whether it is still true. -/
@@ -686,7 +681,6 @@ private def userContractsReply (query : String) : Except String String := do
     factReply env clause writes
   | [header, exprPart] =>
     let ["UC", mode, envTok] := fields header | throw s!"invalid UC header: {header}"
-    if mode == "LEARN" then return ← learnReply envTok exprPart
     let env ← (items envTok ",").mapM parseEnvEntry
     let toks := fields exprPart
     let (expr, []) ← parsePureExpr (toks.length + 1) toks | throw "trailing UC expr tokens"

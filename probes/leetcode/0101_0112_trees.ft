@@ -18,6 +18,10 @@ leaf(v as int) as ~TreeNode {
     return TreeNode { val = v, left~, right~ };
 }
 
+empty_tree() as ~TreeNode {
+    return ~;
+}
+
 join(v as int, l as ~TreeNode, r as ~TreeNode) as ~TreeNode {
     node as mut TreeNode = TreeNode { val = v, left~, right~ };
     node.left = l;
@@ -96,8 +100,7 @@ main() {
     small as ~TreeNode = join(1, leaf(2), leaf(3));
     part as Ref<~TreeNode> = small.ref();
     print("112, пример 2: {path(part, 0, 5)}");
-    none_source as List<TreeNode> = [];
-    none as ~TreeNode = none_source.first();
+    none as ~TreeNode = empty_tree();
     nothing as Ref<~TreeNode> = none.ref();
     print("112, пример 3: {path(nothing, 0, 0)}");
 }

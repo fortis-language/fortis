@@ -1,0 +1,11 @@
+//@ expect: run-fail
+//@ stderr: contains "R1020"
+use std::math;
+
+show(low as int, high as int) {
+    print("{math::clamp(0, low, high)}");
+}
+
+main() {
+    show(10, -10);
+}

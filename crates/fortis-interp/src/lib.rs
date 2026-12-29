@@ -1228,6 +1228,8 @@ impl Fault {
     pub const CellStopped: Fault = Fault::named(Reason::CellStopped);
     pub const ExpectationFailed: Fault =
         Fault::named(Reason::ExpectationFailed);
+    pub const ContractUnmet: Fault =
+        Fault::named(Reason::ContractUnmet);
     pub const ConstBudgetExhausted: Fault =
         Fault::inside(Internal::ConstBudgetExhausted);
     pub const CollectionModifiedDuringIteration: Fault =
@@ -1250,6 +1252,7 @@ impl Fault {
         Fault::ConstBudgetExhausted,
         Fault::CollectionModifiedDuringIteration,
         Fault::ExpectationFailed,
+        Fault::ContractUnmet,
     ];
 
     /// Converts a trapping `Reason` into a `Fault`. Returns `None` for
@@ -3392,9 +3395,9 @@ mod deep_tests {
     fn long_list(n: usize, then: &str) -> String {
         format!(
             "entity N {{ v as int; next as mut ~N; }}
+             empty_chain() as ~N {{ return ~; }}
              build(n as int) as ~N {{
-                 head_from as List<N> = []; head as mut ~N =
-                 head_from.first();
+                 head as mut ~N = empty_chain();
                  for i in 0..n {{
                      node as mut N = N {{ v = 1, next~ }};
                      node.next = head;
@@ -5269,11 +5272,11 @@ mod atomic_tests {
     #[test]
     fn a_long_chain_survives_a_failed_deal() {
         let src = "entity N { v as int; next as mut ~N; }
+            empty_chain() as ~N { return ~; }
             cell Keep {
                 head as mut ~N;
                 make(n as int) as State {
-                    head_from as List<N> = []; head as mut ~N =
-                    head_from.first();
+                    head as mut ~N = empty_chain();
                     for i in 0..n {
                         node as mut N = N { v = i, next~ };
                         node.next = head;

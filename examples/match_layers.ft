@@ -1,6 +1,9 @@
 //@ печатает: есть 7
-//@ печатает: нет: R1020 ContractUnmet: requires(n % 2 == 0) у half — examples/match_layers.ft:17
-half(n as int) as ~int (requires(n % 2 == 0)) {
+//@ печатает: нет: R1012 Rejected: return ~ — examples/match_layers.ft:5; получено: examples/match_layers.ft:20
+half(n as int) as ~int {
+    if n % 2 != 0 {
+        return ~;
+    }
     return n / 2;
 }
 

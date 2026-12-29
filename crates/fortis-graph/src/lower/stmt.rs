@@ -72,18 +72,18 @@ impl<'a> Lower<'a> {
                 }
             }
             Stmt::Discard(e) if self.meta.is_reset(e.id) => {
-                let (name, name_span, path) = fortis_tree::as_place(e)
+                let (deref, name, name_span, path) = fortis_tree::as_place_or_deref(e)
                     .ok_or(Untranslated(e.span))?;
                 let write = Stmt::Assign(fortis_tree::AssignStmt {
                     id: fortis_tree::NodeId::DUMMY,
-                    root_id: if path.is_empty() {
+                    root_id: if deref.is_none() && path.is_empty() {
                         e.id
                     } else {
                         fortis_tree::NodeId::DUMMY
                     },
                     name,
                     name_span,
-                    deref: None,
+                    deref: deref.map(Box::new),
                     path,
                     op: None,
                     ends: Vec::new(),
@@ -266,7 +266,9 @@ impl<'a> Lower<'a> {
                                 let wraps = need.unwrap_or_else(|| {
                                     opt_depth(res_behind).saturating_sub(opt_depth(cur_behind))
                                 });
-                                if wraps > 0 {
+                                if wraps > 0
+                                    && !matches!(e.kind, ExprKind::Empty)
+                                {
                                     reg = self.wrap_n(reg, wraps, e.span);
                                 }
                             }

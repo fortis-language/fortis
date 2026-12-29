@@ -68,7 +68,7 @@ impl Body<'_, '_> {
             .map(|i| sites::operation(&table.entries()[i as usize], self.cx.unit.files)).unwrap_or_default();
         let label = self.cx.text(&label);
         let bad = self.f.icmp(IntPred::Slt, &cap, &i64v(0));
-        self.exhausted(&bad, &label, span)?;
+        self.exhausted(&bad, &label, named)?;
         let record = self.arenas.iter().find(|a| a.at == self.here).map(|a| a.record.clone())
             .ok_or_else(|| Error::new("arena outside the body order"))?;
         let id = self.f.call(LlvmTy::Ptr, "@ft.arena_open", &[record, cap, label]);
@@ -77,9 +77,6 @@ impl Body<'_, '_> {
 
     /// Stops when the budget is spent; the message names the arena.
     fn exhausted(&mut self, bad: &Value, label: &Value, span: Span) -> Result<(), Error> {
-        if self.cx.unit.sites.index_of(span, Reason::ArenaExhausted).is_none() {
-            return Ok(());
-        }
         let raw = self.f.call(LlvmTy::Ptr, "@ft.raw", std::slice::from_ref(label));
         let len = self.f.call(I64, "@ft.text_len", std::slice::from_ref(label));
         let bytes = self.f.at(&raw, 8);

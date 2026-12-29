@@ -1,5 +1,4 @@
-ensure(xs as MutRef<List<int>>) (ensures) {
-    ensures xs.len() >= 1;
+ensure(xs as MutRef<List<int>>) ensures xs.len() >= 1 {
     if xs.len() > 0 {
         return;
     }

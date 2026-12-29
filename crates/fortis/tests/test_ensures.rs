@@ -48,6 +48,48 @@ fn assert_guards(source: &str, function: &str, expected: &[&str]) {
     assert_eq!(guards(source, function), expected, "{source}");
 }
 
+/// Replaces clauses before `{` with spaces, keeping every body position.
+fn without_clauses(source: &str) -> String {
+    let mut out = String::new();
+    let mut rest = source;
+    while let Some(at) = rest.find(" ensures ") {
+        out.push_str(&rest[..at]);
+        let tail = &rest[at..];
+        let open = tail.find('{').expect("body brace");
+        let mut depth = 0usize;
+        let mut close = open;
+        for (i, ch) in tail.char_indices().skip_while(|(i, _)| *i < open) {
+            match ch {
+                '{' => depth += 1,
+                '}' => {
+                    depth -= 1;
+                    if depth == 0 {
+                        close = i;
+                        break;
+                    }
+                }
+                _ => {}
+            }
+        }
+        let after = tail[close + 1..].trim_start();
+        let body = if after.starts_with('{') {
+            tail.len() - after.len()
+        } else {
+            open
+        };
+        for ch in tail[..body].chars() {
+            if ch == '\n' || ch == '\r' {
+                out.push(ch);
+            } else {
+                out.push(' ');
+            }
+        }
+        rest = &tail[body..];
+    }
+    out.push_str(rest);
+    out.replace(" out as ", "     as ")
+}
+
 /// Declarations shared by most programs.
 const TYPES: &str = r#"
 const LOW as int = 1;
@@ -62,53 +104,37 @@ enum C {
 "#;
 
 const VALUES: &str = r#"
-nonempty(xs as Ref<List<int>>) out as List<int> (ensures) {
-    ensures out.len() > 0;
-    ensures 0 within out;
-    r as mut List<int> = xs.copy();
+nonempty(xs as Ref<List<int>>) out as List<int> ensures out.len() > 0 ensures 0 within out{r as mut List<int> = xs.copy();
     if r.len() == 0 {
         r.push(1);
     }
     return r;
 }
-divisor(d as int) out as int (pure, ensures) {
-    ensures out != 0 && out >= LOW;
-    ensures !(out < 1);
-    ensures 0 < LOW <= out;
-    if d > 0 {
+divisor(d as int) out as int (pure) ensures out != 0 && out >= LOW ensures !(out < 1) ensures 0 < LOW <= out{if d > 0 {
         return d;
     }
     1
 }
-clamp_index(xs as Ref<List<int>>, i as int) out as ~int (ensures) {
-    ensures match out {
+clamp_index(xs as Ref<List<int>>, i as int) out as ~int ensures match out {
         k as int => k within xs,
         ~ => xs.len() == 0,
-    };
-    if i within xs {
+    }{if i within xs {
         return i;
     }
     zero as int = 0;
     return zero.when { |_v| xs.len() > 0 };
 }
-pick(k as int) out as C (ensures) {
-    ensures match out {
+pick(k as int) out as C ensures match out {
         C::Red => k <= 0,
         C::Later(days) => days == k && days > 0,
-    };
-    if k <= 0 {
+    }{if k <= 0 {
         return C::Red;
     }
     return C::Later { days = k };
 }
-build(k as int) out as P (ensures) {
-    ensures out.n == k;
-    ensures out.xs.len() == 1;
-    return P { n = k, xs = [k] };
+build(k as int) out as P ensures out.n == k ensures out.xs.len() == 1{return P { n = k, xs = [k] };
 }
-flag(k as int) out as bool (ensures) {
-    ensures out;
-    return k == k;
+flag(k as int) out as bool ensures out{return k == k;
 }
 "#;
 
@@ -148,31 +174,25 @@ test uses { assert later(4) == 3; }
 }
 
 const ROLLBACKS: &str = r#"
-undo(p as MutRef<P>, k as ~int) out as ~int (ensures) {
-    ensures match out {
+undo(p as MutRef<P>, k as ~int) out as ~int ensures match out {
         _v as int => p.n == 7,
         ~ => p.n == 1,
-    };
-    ~{ p.n = 1; }
+    }{~{ p.n = 1; }
     p.n = 7;
     v as int = k.or_return();
     v
 }
-reserve(xs as MutRef<List<int>>, k as ~int) out as ~int (ensures) {
-    ensures match out {
+reserve(xs as MutRef<List<int>>, k as ~int) out as ~int ensures match out {
         _v as int => 0 within xs,
         ~ => true,
-    };
-    xs.push~(5);
+    }{xs.push~(5);
     v as int = k.or_return();
     return v;
 }
-slot(m as MutRef<Map<int, int>>, at as int, k as ~int) out as ~int (ensures) {
-    ensures match out {
+slot(m as MutRef<Map<int, int>>, at as int, k as ~int) out as ~int ensures match out {
         _v as int => at within m,
         ~ => true,
-    };
-    m.put~(at, 5);
+    }{m.put~(at, 5);
     v as int = k.or_return();
     return v;
 }
@@ -226,9 +246,7 @@ main() {
 fn a_fact_true_only_before_a_rollback_is_refused() {
     let undo = |clause: &str| {
         format!(
-            "{TYPES}undo(p as MutRef<P>, k as ~int) out as ~int (ensures) {{
-    ensures {clause};
-    ~{{ p.n = 1; }}
+            "{TYPES}undo(p as MutRef<P>, k as ~int) out as ~int ensures {clause}{{~{{ p.n = 1; }}
     p.n = 7;
     v as int = k.or_return();
     v
@@ -244,9 +262,7 @@ main() {{ }}"
 
     let push = |clause: &str| {
         format!(
-            "reserve(xs as MutRef<List<int>>, k as ~int) out as ~int (ensures) {{
-    ensures {clause};
-    n as int = xs.len();
+            "reserve(xs as MutRef<List<int>>, k as ~int) out as ~int ensures {clause}{{n as int = xs.len();
     xs.push~(5);
     v as int = k.or_return();
     return v;
@@ -260,9 +276,7 @@ main() {{ }}"
 
     let put = |clause: &str| {
         format!(
-            "slot(m as MutRef<Map<int, int>>, k as ~int) out as ~int (ensures) {{
-    ensures {clause};
-    m.put~(4, 5);
+            "slot(m as MutRef<Map<int, int>>, k as ~int) out as ~int ensures {clause}{{m.put~(4, 5);
     v as int = k.or_return();
     return v;
 }}
@@ -274,9 +288,7 @@ main() {{ }}"
 
     // The restored state is known when it was known before the change.
     accepted(
-        "fill(xs as MutRef<List<int>>, k as ~int) out as ~int (ensures) {
-    ensures xs.len() == 1;
-    if xs.len() != 1 {
+        "fill(xs as MutRef<List<int>>, k as ~int) out as ~int ensures xs.len() == 1{if xs.len() != 1 {
         fresh as List<int> = [1];
         xs = fresh;
         return 1;
@@ -290,9 +302,7 @@ main() { }"
             .as_str(),
     );
     accepted(
-        "keep(xs as MutRef<List<int>>, k as ~int) out as ~int (ensures) {
-    ensures match out { _v as int => true, ~ => xs.len() == 2 };
-    if xs.len() != 2 {
+        "keep(xs as MutRef<List<int>>, k as ~int) out as ~int ensures match out { _v as int => true, ~ => xs.len() == 2 }{if xs.len() != 2 {
         return 0;
     }
     xs.push~(5);
@@ -309,98 +319,65 @@ main() { }",
 fn a_clause_survives_only_what_the_body_allows() {
     let program = |function: &str| format!("{TYPES}{function}\nmain() {{ }}");
     for function in [
-        "f(n as int) out as List<int> (ensures) {
-    ensures out.len() > 0;
-    r as mut List<int> = [1];
+        "f(n as int) out as List<int> ensures out.len() > 0{r as mut List<int> = [1];
     for i in 0..n { r.push(i); }
     return r;
 }",
-        "f(n as int) out as int (ensures) {
-    ensures out >= 10;
-    i as mut int = n;
+        "f(n as int) out as int ensures out >= 10{i as mut int = n;
     while i < 10 { i = i + 1; }
     return i;
 }",
-        "f(k as int) out as C (ensures) {
-    ensures match out { C::Red => k == 0, _ => k != 0 };
-    if k == 0 { return C::Red; }
+        "f(k as int) out as C ensures match out { C::Red => k == 0, _ => k != 0 }{if k == 0 { return C::Red; }
     return C::Later { days = k };
 }",
-        "f(p as MutRef<P>) (ensures) {
-    ensures p.n == 3;
-    ensures p.xs.len() == 2;
-    q as P = P { n = 3, xs = [1, 2] };
+        "f(p as MutRef<P>) ensures p.n == 3 ensures p.xs.len() == 2{q as P = P { n = 3, xs = [1, 2] };
     p = q;
 }",
-        "f(p as MutRef<P>, q as MutRef<P>) (ensures) {
-    ensures q.n == 4;
-    p.n = 3;
+        "f(p as MutRef<P>, q as MutRef<P>) ensures q.n == 4{p.n = 3;
     q.n = 4;
 }",
-        "f(p as MutRef<P>, k as ~int) out as ~int (ensures) {
-    ensures match out { _v as int => p.n == 9, ~ => p.n == 1 };
-    ~{ p.n = 1; }
+        "f(p as MutRef<P>, k as ~int) out as ~int ensures match out { _v as int => p.n == 9, ~ => p.n == 1 }{~{ p.n = 1; }
     ~{ p.n = 2; }
     p.n = 9;
     v as int = k.or_return();
     return v;
 }",
-        "f(i as int) out as ~int (requires(i > 3 && i < 9), ensures) {
-    ensures match out { v as int => 3 < v < 9, ~ => false };
-    return i;
+        "f(i as int) out as ~int requires i > 3 && i < 9 ensures match out { v as int => 3 < v < 9, ~ => false }{return i;
 }",
-        "f(n as i128) out as i128 (ensures) {
-    ensures out < 170141183460469231731687303715884105727;
-    if n > 3 { return 3; }
+        "f(n as i128) out as i128 ensures out < 170141183460469231731687303715884105727{if n > 3 { return 3; }
     return n;
 }",
     ] {
         accepted(&program(function));
     }
     for function in [
-        "f(n as int) out as List<int> (ensures) {
-    ensures out.len() > 0;
-    r as mut List<int> = [1];
+        "f(n as int) out as List<int> ensures out.len() > 0{r as mut List<int> = [1];
     for i in 0..n { r.pop()~; }
     return r;
 }",
-        "f(n as int) out as int (ensures) {
-    ensures out == 10;
-    i as mut int = n;
+        "f(n as int) out as int ensures out == 10{i as mut int = n;
     while i < 10 { i = i + 1; }
     return i;
 }",
-        "f(k as int) out as C (ensures) {
-    ensures match out { C::Red => k != 0, _ => k != 0 };
-    if k == 0 { return C::Red; }
+        "f(k as int) out as C ensures match out { C::Red => k != 0, _ => k != 0 }{if k == 0 { return C::Red; }
     return C::Later { days = k };
 }",
-        "f(xs as MutRef<List<int>>, g as (MutRef<List<int>>) as int) out as int (ensures) {
-    ensures xs.len() > 0;
-    xs.push(1);
+        "f(xs as MutRef<List<int>>, g as (MutRef<List<int>>) as int) out as int ensures xs.len() > 0{xs.push(1);
     return g(xs);
 }",
-        "f(p as MutRef<P>, q as MutRef<P>) (ensures) {
-    ensures p.n == 3;
-    p.n = 3;
+        "f(p as MutRef<P>, q as MutRef<P>) ensures p.n == 3{p.n = 3;
     q.n = 4;
 }",
-        "f(p as MutRef<P>, q as *mut P) (ensures) {
-    ensures p.n == 3;
-    p.n = 3;
+        "f(p as MutRef<P>, q as *mut P) ensures p.n == 3{p.n = 3;
     (*q).n = 4;
 }",
-        "f(p as MutRef<P>, k as ~int) out as ~int (ensures) {
-    ensures match out { _v as int => true, ~ => p.n == 2 };
-    ~{ p.n = 1; }
+        "f(p as MutRef<P>, k as ~int) out as ~int ensures match out { _v as int => true, ~ => p.n == 2 }{~{ p.n = 1; }
     ~{ p.n = 2; }
     p.n = 9;
     v as int = k.or_return();
     return v;
 }",
-        "f(xs as MutRef<List<int>>, k as ~int) out as ~int (ensures) {
-    ensures xs.len() > 0;
-    for i in 0..3 {
+        "f(xs as MutRef<List<int>>, k as ~int) out as ~int ensures xs.len() > 0{for i in 0..3 {
         xs.push~(i);
         k.or_return()~;
     }
@@ -412,13 +389,11 @@ fn a_clause_survives_only_what_the_body_allows() {
 }
 
 const LAYERS: &str = r#"
-layered(k as int, inner as ~int) out as ~(~int) (ensures) {
-    ensures match out {
+layered(k as int, inner as ~int) out as ~(~int) ensures match out {
         _v as int => k > 1,
         _w as ~int => k == 1,
         ~ => k < 1,
-    };
-    if k > 1 {
+    }{if k > 1 {
         some as ~int = k;
         return some;
     }
@@ -442,9 +417,7 @@ fn layers_of_emptiness_are_told_apart() {
     // false, however true the clause of `~` is.
     let inner = |clause: &str| {
         format!(
-            "inner(k as int) out as ~(~int) (ensures) {{
-    ensures match out {{ _v as int => true, {clause} }};
-    no as ~int = k.when {{ |_v| false }};
+            "inner(k as int) out as ~(~int) ensures match out {{ _v as int => true, {clause} }}{{no as ~int = k.when {{ |_v| false }};
     return no;
 }}
 main() {{ }}"
@@ -457,9 +430,7 @@ main() {{ }}"
 #[test]
 fn void_functions_are_checked_where_the_body_ends() {
     let source = r#"
-ensure(xs as MutRef<List<int>>) (ensures) {
-    ensures xs.len() >= 1;
-    if xs.len() > 0 {
+ensure(xs as MutRef<List<int>>) ensures xs.len() >= 1{if xs.len() > 0 {
         return;
     }
     xs.push(4);
@@ -475,15 +446,15 @@ main() {
     three_ways(source, 0);
     let broken = source.replace("    xs.push(4);\n", "");
     let said = refused(&broken, &["E6021"]);
-    assert!(said.contains("7 | }"), "{said}");
+    assert!(said.contains("5 | }"), "{said}");
 }
 
 #[test]
 fn a_missing_branch_names_the_clause_and_the_exit() {
     let said = refused(
-        "f(d as int) out as int (ensures) {
-    ensures out > 0;
-    ensures out != 7;
+        "f(d as int) out as int
+    ensures out > 0
+    ensures out != 7 {
     if d > 7 {
         return d;
     }
@@ -492,20 +463,19 @@ fn a_missing_branch_names_the_clause_and_the_exit() {
 main() { }",
         &["E6021", "E6021"],
     );
-    assert_eq!(said.matches("ensures out > 0;").count(), 1, "{said}");
+    assert_eq!(said.matches("ensures out > 0").count(), 1, "{said}");
     assert!(said.contains("7 |     return d;"), "{said}");
     assert!(!said.contains("5 |         return d;"), "{said}");
 }
 
-/// `R1020` leaves an absence before the body starts, so the clause about an
-/// absence speaks only when every `requires` is known to hold.
+/// An unmet `requires` stops the program instead of producing an absence;
+/// a proved entry lets the postcondition speak about the absence path.
 #[test]
 fn an_absence_is_explained_only_after_a_proved_entry() {
+
     let source = |k: &str, d: &str| {
         format!(
-            "f(k as int, d as int) out as ~int (requires(k > 0), ensures) {{
-    ensures match out {{ v as int => v == 0 && k > 0, ~ => d != 0 }};
-    return d.when {{ |v| v == 0 }};
+            "f(k as int, d as int) out as ~int requires k > 0 ensures match out {{ v as int => v == 0 && k > 0, ~ => d != 0 }}{{return d.when {{ |v| v == 0 }};
 }}
 blind(k as int, d as int) as int {{
     return match f(k, d) {{ _v as int => 6 / k, ~ => 1 / d }};
@@ -526,7 +496,7 @@ main() {{
     let bad = source("0", "0");
     let kept = guards(&bad, "blind");
     assert_eq!(
-        kept.iter().filter(|g| *g == "runtime R1002").count(),
+        kept.iter().filter(|g| *g == "runtime R1020").count(),
         1,
         "{kept:?}"
     );
@@ -534,16 +504,14 @@ main() {{
     let run = three_ways(&bad, 101);
     assert_eq!(run.stdout, b"4\n2\n");
     let said = String::from_utf8(run.stderr).unwrap();
-    assert!(said.contains("R1002"), "{said}");
+    assert!(said.contains("R1020"), "{said}");
     three_ways(&source("2", "0"), 0);
 }
 
 #[test]
 fn a_function_value_erases_the_clause_and_teaches_nothing() {
     let source = r#"
-divisor(d as int) out as int (pure, ensures) {
-    ensures out != 0;
-    if d == 0 { return 1; }
+divisor(d as int) out as int (pure) ensures out != 0{if d == 0 { return 1; }
     return d;
 }
 through(f as (int) as int, d as int) as int { return 12 / f(d); }
@@ -565,7 +533,7 @@ main() {
     three_ways(source, 0);
     // The word alone is not a contract on effects.
     refused(
-        "say(d as int) as int (ensures) { ensures true; print(d); return d; }
+        "say(d as int) as int ensures true{print(d); return d; }
 main() { f as (int) as int (pure) = say; f(1); }",
         &["E4001"],
     );
@@ -574,9 +542,7 @@ main() { f as (int) as int (pure) = say; f(1); }",
 #[test]
 fn a_write_after_the_call_ends_the_imported_fact() {
     let source = r#"
-ensure(xs as MutRef<List<int>>) (ensures) {
-    ensures xs.len() > 0;
-    if xs.len() == 0 { xs.push(4); }
+ensure(xs as MutRef<List<int>>) ensures xs.len() > 0{if xs.len() == 0 { xs.push(4); }
 }
 touch(xs as MutRef<List<int>>) { xs.pop()~; }
 main() {
@@ -597,9 +563,7 @@ main() {
 #[test]
 fn an_index_from_a_clause_expires_with_the_list() {
     let source = r#"
-index(xs as Ref<List<int>>) out as ~int (ensures) {
-    ensures match out { i as int => i within xs, ~ => xs.len() == 0 };
-    zero as int = 0;
+index(xs as Ref<List<int>>) out as ~int ensures match out { i as int => i within xs, ~ => xs.len() == 0 }{zero as int = 0;
     return zero.when { |_z| xs.len() > 0 };
 }
 main() {
@@ -618,30 +582,24 @@ main() {
 #[test]
 fn proofs_use_only_proved_contracts() {
     accepted(
-        "one(d as int) out as int (ensures) { ensures out > 0; return two(d); }
-two(d as int) out as int (ensures) {
-    ensures out > 1;
-    if d > 1 { return d; }
+        "one(d as int) out as int ensures out > 0{return two(d); }
+two(d as int) out as int ensures out > 1{if d > 1 { return d; }
     return 2;
 }
 main() { print(one(0)); }",
     );
     refused(
-        "a(d as int) out as int (ensures) {
-    ensures out > 0;
-    if d > 5 { return d; }
+        "a(d as int) out as int ensures out > 0{if d > 5 { return d; }
     return b(d + 1);
 }
-b(d as int) out as int (ensures) {
-    ensures out > 0;
-    if d > 5 { return d; }
+b(d as int) out as int ensures out > 0{if d > 5 { return d; }
     return a(d + 1);
 }
 main() { print(a(0)); }",
         &["E6021", "E6021"],
     );
     refused(
-        "a(d as int) out as int (ensures) { ensures out > 0; return a(d); }
+        "a(d as int) out as int ensures out > 0{return a(d); }
 main() { print(a(0)); }",
         &["E6021"],
     );
@@ -650,9 +608,7 @@ main() { print(a(0)); }",
 #[test]
 fn generic_functions_state_facts_about_lengths() {
     let source = r#"
-filled<T>(one as T, two as T) out as List<T> (ensures) {
-    ensures out.len() > 0;
-    r as mut List<T> = [one];
+filled<T>(one as T, two as T) out as List<T> ensures out.len() > 0{r as mut List<T> = [one];
     r.push(two);
     return r;
 }
@@ -689,9 +645,7 @@ main() {
             dir.join("m.ft"),
             format!(
                 "public const LEAST as int = 1;
-public stated(d as int) out as int (ensures) {{
-    ensures out >= LEAST;
-    {body}
+public stated(d as int) out as int ensures out >= LEAST{{{body}
 }}
 public silent(d as int) as int {{
     if d > 0 {{ return d; }}
@@ -735,21 +689,7 @@ main() {
 }
 "#;
     let written = format!("{TYPES}{VALUES}{ROLLBACKS}{tail}");
-    let mut depth = 0;
-    let bare: String = written
-        .replace(" out as ", " as ")
-        .replace(" (pure, ensures)", " (pure)")
-        .replace(" (ensures)", "")
-        .lines()
-        .map(|line| {
-            let clause = depth > 0 || line.trim().starts_with("ensures ");
-            if clause {
-                depth += line.matches('{').count();
-                depth -= line.matches('}').count();
-            }
-            if clause { "\n".into() } else { format!("{line}\n") }
-        })
-        .collect();
+    let bare = without_clauses(&written);
     assert!(!bare.contains("ensures"), "{bare}");
     for command in ["graph", "cost", "llvm"] {
         let text = |source| {
@@ -772,9 +712,7 @@ fn clause(clause: &str) -> String {
         "{TYPES}
 helper(n as int) as int (pure) {{ return n; }}
 f(n as int, b as bool, f64s as f64, xs as Ref<List<int>>, m as Ref<Map<int, int>>,
-  p as Ref<P>, own as List<int>, name as string) out as int (ensures) {{
-    ensures {clause};
-    return 1;
+  p as Ref<P>, own as List<int>, name as string) out as int ensures {clause}{{return 1;
 }}
 main() {{ }}"
     )
@@ -783,7 +721,6 @@ main() {{ }}"
 #[test]
 fn conditions_outside_the_subset_are_unsupported() {
     for text in [
-        "out > 0 || true",
         "out + 1 > 0",
         "-out < 0",
         "xs[0] == 1",
@@ -810,6 +747,7 @@ fn conditions_outside_the_subset_are_unsupported() {
     let said = refused(&clause("own.len() > 0"), &["E6022"]);
     assert!(said.contains("Ref<T>"), "{said}");
     accepted(&clause("(n < 3) == (n < 3) && b").replace("(n < 3) == (n < 3) && b", "!(b && !b)"));
+    accepted(&clause("out > 0 || true"));
 }
 
 #[test]
@@ -819,7 +757,7 @@ fn effects_and_exits_in_a_clause_are_impure() {
         "p.xs.push(1)",
         "xs.at(0).or_return() == 1",
         "xs.at(0).or_stop(\"no\") == 1",
-        "xs.at(0).then { |v| v } == 1",
+        "(xs.at(0).then { |v| v }) == 1",
     ] {
         refused(&clause(text), &["E6002"]);
     }
@@ -829,36 +767,32 @@ fn effects_and_exits_in_a_clause_are_impure() {
 fn places_the_caller_does_not_share_are_unsupported() {
     // A pointer, and a struct that is moved even though it is flat.
     refused(
-        "f(p as *mut int) (ensures) { ensures *p > 0; } main() { }",
+        "f(p as *mut int) ensures *p > 0{} main() { }",
         &["E6022"],
     );
     refused(
         "struct S { n as mut int; }
-f(p as *mut S) (ensures) { ensures p.n > 0; } main() { }",
+f(p as *mut S) ensures p.n > 0{} main() { }",
         &["E4010"],
     );
     let said = refused(
         "struct S { n as int; }
-f(s as S) out as int (ensures) { ensures out == s.n; return s.n; }
+f(s as S) out as int ensures out == s.n{return s.n; }
 main() { }",
         &["E6022"],
     );
     assert!(said.contains("given into ownership"), "{said}");
     accepted(
         "struct S { n as int; }
-f(s as Ref<S>) out as int (ensures) { ensures out == s.n; return s.n; }
-g(n as mut int) out as int (ensures) {
-    ensures out == n;
-    old as int = n;
+f(s as Ref<S>) out as int ensures out == s.n{return s.n; }
+g(n as mut int) out as int ensures out == n{old as int = n;
     n = 9;
     return old;
 }
 main() { }",
     );
     refused(
-        "g(n as mut int) out as int (ensures) {
-    ensures out == n;
-    n = 9;
+        "g(n as mut int) out as int ensures out == n{n = 9;
     return n;
 }
 main() { }",
@@ -869,18 +803,14 @@ main() { }",
 #[test]
 fn matches_in_clauses_are_complete() {
     refused(
-        "f(d as int) out as ~int (ensures) {
-    ensures match out { v as int => v == 0 };
-    return d.when { |v| v == 0 };
+        "f(d as int) out as ~int ensures match out { v as int => v == 0 }{return d.when { |v| v == 0 };
 }
 main() { }",
         &["E7001"],
     );
     refused(
         "enum C { Red, Blue }
-f() out as C (ensures) {
-    ensures match out { C::Red => true };
-    return C::Red;
+f() out as C ensures match out { C::Red => true }{return C::Red;
 }
 main() { }",
         &["E7001"],
@@ -891,9 +821,7 @@ main() { }",
 fn the_result_name_belongs_to_the_clauses() {
     let body = |statement: &str| {
         format!(
-            "f(xs as List<int>) out as int (ensures) {{
-    ensures out == 1;
-    {statement}
+            "f(xs as List<int>) out as int ensures out == 1{{{statement}
     return 1;
 }}
 main() {{ }}"
@@ -923,12 +851,12 @@ main() {{ }}"
     // A nested function has names of its own.
     accepted(&body("own(out as int) as int { return out; } print(own(1));"));
     refused(
-        "f(out as int) out as int (ensures) { ensures out > 0; return 1; } main() { }",
+        "f(out as int) out as int ensures out > 0{return 1; } main() { }",
         &["E3004"],
     );
     refused(
         "const OUT as int = 1;
-f() OUT as int (ensures) { ensures OUT > 0; return 1; } main() { }",
+f() OUT as int ensures OUT > 0{return 1; } main() { }",
         &["E3004"],
     );
 }
@@ -936,18 +864,150 @@ f() OUT as int (ensures) { ensures OUT > 0; return 1; } main() { }",
 #[test]
 fn misplaced_forms_are_refused() {
     for source in [
-        "f() as int (ensures(true)) { return 1; } main() { }",
         "f() out as int { return 1; } main() { }",
-        "f() as int (ensures) { return 1; } main() { }",
-        "f() (ensures) { ensures true; print(1); ensures true; } main() { }",
+        "struct S { f() as int ensures true { return 1; } }",
     ] {
         refused(source, &["E6024"]);
     }
-    refused("main() (ensures) { ensures true; }", &["E3008"]);
+    for source in [
+        "f() as int (ensures(true)) { return 1; } main() { }",
+        "f() as int (ensures) { return 1; } main() { }",
+        "f() out as int (ensures) { return 1; } main() { }",
+        "f() as int { ensures true; return 1; } main() { }",
+    ] {
+        refused(source, &["E2015"]);
+    }
+    refused("main() ensures true { }", &["E3008"]);
     accepted(
         "ensures(n as int) { print(n); }
 main() { ensures(5); ensures as int = 1; print(ensures); }",
     );
+}
+
+#[test]
+fn disjunctions_are_proved_and_imported() {
+    accepted(
+        "pick(n as int) out as int ensures out > 0 || out == 0 {
+    if n > 0 { return n; }
+    return 0;
+}
+main() { print(pick(0)); }",
+    );
+    let both = r#"
+either(n as int) out as int ensures out > 0 || out < 0 {
+    if n > 0 { return n; }
+    return 1;
+}
+main() {
+    x as int = either(0);
+    if x <= 0 { print("{10 / x}"); }
+    if x >= 0 { print("{10 / x}"); }
+}
+"#;
+    assert_guards(both, "main", &["static", "static"]);
+    three_ways(both, 0);
+    let chain = r#"
+nonzero(n as int) out as int
+    ensures out > 10 || out < -10 || out != 0 {
+    if n > 10 { return n; }
+    if n < -10 { return n; }
+    if n != 0 { return n; }
+    return 1;
+}
+main() {
+    x as int = nonzero(0);
+    if x <= 10 && x >= -10 {
+        print("{10 / x}");
+    }
+}
+"#;
+    assert_guards(chain, "main", &["static"]);
+    three_ways(chain, 0);
+    accepted(
+        "check(n as int) out as ~int ensures match out {
+    v as int => v > 0 || v < -5,
+    ~ => true,
+} {
+    if n == 0 { return ~; }
+    if n > 0 { return n; }
+    if n < -5 { return n; }
+    return ~;
+}
+main() { }",
+    );
+    refused(
+        "f() out as int ensures out > 0 || out < 0 { return 0; }
+main() { }",
+        &["E6021"],
+    );
+}
+
+#[test]
+fn explicit_return_absence_reports_its_site() {
+    let source = "half() as ~int {\n    return ~;\n}\nmain() {\n    no as ~int = half();\n    no.or_else { print(\"{~}\"); 0 }~;\n}\n";
+    let text = output("run", source);
+    assert!(text.contains("R1012 Rejected: return ~ — "), "{text}");
+    assert!(text.contains("probe.ft:2"), "{text}");
+    three_ways(source, 0);
+    let said = refused("f() as int { return ~; } main() { }", &["E4001"]);
+    assert!(said.contains("declare the result as `~T`"), "{said}");
+    refused("f() { return ~; } main() { }", &["E4029"]);
+    refused(
+        "f() as ~int { ~{ return ~; } return 1; } main() { }",
+        &["E5023"],
+    );
+}
+
+#[test]
+fn explicit_return_absence_rolls_back_and_closes_cells() {
+    let source = r#"
+struct P { n as mut int; }
+cell Counter {
+    count as mut int = 0;
+
+    bump() mut {
+        state.count = state.count + 1;
+    }
+}
+
+undo(p as MutRef<P>, xs as MutRef<List<int>>, m as MutRef<Map<int, int>>)
+    out as ~int
+    ensures match out {
+        _v as int => true,
+        ~ => p.n == 1,
+    } {
+    ~{ p.n = 1; }
+    xs.push~(1);
+    m.put~(2, 3);
+    return ~;
+}
+
+make_cell(xs as MutRef<List<int>>) as ~int {
+    c as Cell<Counter> = create Counter();
+    c.post().bump();
+    xs.push~(9);
+    return ~;
+}
+
+main() {
+    p as mut P = P { n = 0 };
+    pv as MutRef<P> = p.mut_ref();
+    xs as mut List<int> = [];
+    xv as MutRef<List<int>> = xs.mut_ref();
+    m as mut Map<int, int> = Map();
+    mv as MutRef<Map<int, int>> = m.mut_ref();
+    no as ~int = undo(pv, xv, mv);
+    no.then { |_v| print("unexpected"); };
+    print("{p.n} {xs.len()} {m.len()}");
+    ys as mut List<int> = [];
+    yv as MutRef<List<int>> = ys.mut_ref();
+    stopped as ~int = make_cell(yv);
+    stopped.then { |_v| print("unexpected"); };
+    print("{ys.len()}");
+}
+"#;
+    let run = three_ways(source, 0);
+    assert_eq!(run.stdout, b"1 0 0\n0\n");
 }
 
 #[test]

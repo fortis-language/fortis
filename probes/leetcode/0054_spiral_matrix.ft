@@ -22,7 +22,7 @@ spiral(matrix as List<List<int>>) as List<int> {
         seen[i][j] = true;
         x as int = i + dirs[k];
         y as int = j + dirs[k + 1];
-        if x < 0 || x >= m || y < 0 || y >= n || seen.at(x).or([]).at(y).or(true) {
+        if x < 0 || x >= m || y < 0 || y >= n || seen[x][y] {
             k = (k + 1) % 4;
         }
         i = i + dirs[k];

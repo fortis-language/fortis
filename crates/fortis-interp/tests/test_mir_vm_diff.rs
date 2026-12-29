@@ -222,18 +222,17 @@ fn const_and_requires_respect_budget() {
     let src = r#"
 const BASE as int = 7;
 const DOUBLED as int = BASE * 2 + 3;
-checked(x as int) as ~int (pure, requires(x > 0)) {
+checked(x as int) as ~int (pure) requires x > 0 {
     return x + DOUBLED;
 }
 main() {
     a as ~int = checked(5);
-    b as ~int = checked(-1);
-    print("{a.or(-99)} {b.or(-99)}");
+    print("{a.or(-99)}");
 }
 "#;
     let (res, out) = run_vm(src);
     assert_eq!(res, Ok(Ended::Fine));
-    assert_eq!(out.stdout, "22 -99\n");
+    assert_eq!(out.stdout, "22\n");
 
     let loop_src = r#"
 spin(n as int) as int (pure) {

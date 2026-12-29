@@ -1,6 +1,6 @@
 //@ печатает: 2
 //@ печатает: делить на ноль не стали
-divide(a as int, b as int) as ~int (requires(b != 0)) {
+divide(a as int, b as int) as ~int requires b != 0 {
     return a / b;
 }
 

@@ -1,5 +1,5 @@
 //@ отвергается: may be absent where `i64` is required
-read(n as int) as ~int (requires(n != 0)) {
+read(n as int) as ~int requires n != 0 {
     return n;
 }
 

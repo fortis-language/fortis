@@ -213,7 +213,7 @@ impl<'a> Checker<'a> {
                             .with_note("print what you read from it"),
                         );
                     }
-                    if may_be_absent(
+                    if holds_optional(
                         &t,
                         self.types,
                         self.payloads,
@@ -223,6 +223,28 @@ impl<'a> Checker<'a> {
                             x.span,
                             "a string shows",
                         );
+                    } else {
+                        let tables = self.tables();
+                        if let Some(name) = capabilities::missing(
+                            &t,
+                            Capability::Printable,
+                            &cap_env(&self.caps),
+                            &tables,
+                        ) {
+                            self.sink.push(
+                                Diagnostic::error(
+                                    codes::E4006,
+                                    format!(
+                                        "`{name}` has no printed form"
+                                    ),
+                                    x.span,
+                                )
+                                .with_note(format!(
+                                    "declare the parameter as \
+                                     `<{name}: printable>`"
+                                )),
+                            );
+                        }
                     }
                 }
                 Some(Ty::Str)
@@ -1176,12 +1198,21 @@ impl<'a> Checker<'a> {
         match &e.kind {
             ExprKind::Empty if !e.id.is_dummy() => {
                 let at = (e.span.file, e.span.start, e.span.end);
-                let field = self.notes.unset.get(&at).cloned();
-                let said = vec![Part::Word(format!(
-                    "конец: {}",
-                    field.unwrap_or_default()
-                ))];
-                self.notes.sites.note_said(e.span, Reason::FieldUnset, said);
+                match self.notes.unset.get(&at).cloned() {
+                    Some(field) => {
+                        let said = vec![Part::Word(format!(
+                            "конец: {field}"
+                        ))];
+                        self.notes.sites.note_said(
+                            e.span,
+                            Reason::FieldUnset,
+                            said,
+                        );
+                    }
+                    None => {
+                        self.notes.sites.note(e.span, Reason::Rejected);
+                    }
+                }
             }
             ExprKind::Binary { op, .. } => {
                 let ty = self.typed.get(e.id);
@@ -1206,12 +1237,13 @@ impl<'a> Checker<'a> {
                     for (i, (file, start, end)) in
                         conditions.into_iter().enumerate()
                     {
-                        let lead = if i == 0 { "requires(" } else { ", requires(" };
-                        said.push(Part::Word(lead.to_string()));
+                        if i > 0 {
+                            said.push(Part::Word(", ".to_string()));
+                        }
+                        said.push(Part::Word("requires ".to_string()));
                         said.push(Part::Source(file, start, end));
-                        said.push(Part::Word(")".to_string()));
                     }
-                    said.push(Part::Word(format!(" у {callee}")));
+                    said.push(Part::Word(format!(" at {callee}")));
                     self.notes.sites.note_said(
                         e.span,
                         Reason::ContractUnmet,
@@ -2081,7 +2113,7 @@ impl<'a> Checker<'a> {
             self.sink.push(said.with_note("remove the `~`"));
             return;
         }
-        let Some((name, name_span, path)) = fortis_tree::as_place(e) else {
+        let Some((deref, name, name_span, path)) = fortis_tree::as_place_or_deref(e) else {
             return;
         };
         let Some(ty) = ty else {
@@ -2091,26 +2123,31 @@ impl<'a> Checker<'a> {
             || (path.is_empty()
                 && matches!(&ty, Ty::MutRef(inner) if matches!(inner.as_ref(), Ty::Optional(_))));
         if !resets_optional {
-            if !path.is_empty() {
-                self.sink.push(
-                    Diagnostic::error(
-                        codes::E4039,
-                        format!(
-                            "`{}` has no absence: this part cannot be \
-                             ended",
-                            ty.name()
-                        ),
-                        e.span,
-                    )
-                    .with_label("only a `~T` place can stay empty")
-                    .with_note(format!(
+            if deref.is_some() || !path.is_empty() {
+                let mut said = Diagnostic::error(
+                    codes::E4039,
+                    format!(
+                        "`{}` has no absence: this part cannot be \
+                         ended",
+                        ty.name()
+                    ),
+                    e.span,
+                )
+                .with_label("only a `~T` place can stay empty");
+                if deref.is_some() {
+                    said = said.with_note(
+                        "write a value through the pointer to replace it",
+                    );
+                } else {
+                    said = said.with_note(format!(
                         "to end the whole value, write `{name}~;`"
-                    )),
-                );
+                    ));
+                }
+                self.sink.push(said);
             }
             return;
         }
-        if path.is_empty() {
+        if deref.is_none() && path.is_empty() {
             let open = self.lookup(&name).is_some_and(|b| {
                 b.is_mut || matches!(b.ty, Ty::MutRef(_))
             });
@@ -2121,10 +2158,10 @@ impl<'a> Checker<'a> {
         self.notes.resets.insert(e.id, ());
         let write = AssignStmt {
             id: NodeId::DUMMY,
-            root_id: if path.is_empty() { e.id } else { NodeId::DUMMY },
+            root_id: if deref.is_none() && path.is_empty() { e.id } else { NodeId::DUMMY },
             name,
             name_span,
-            deref: None,
+            deref: deref.map(Box::new),
             path,
             op: None,
             ends: Vec::new(),

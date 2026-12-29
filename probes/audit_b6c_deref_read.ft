@@ -1,0 +1,11 @@
+//@ expect: run-fail
+//@ stderr: contains "R1010"
+
+main() {
+    xs as mut List<List<int>> = [[1, 2, 3]];
+    p as *mut List<List<int>> = &mut xs;
+    for x in (*p)[0] {
+        (*p)[0].push(9);
+        print("{x}");
+    }
+}

@@ -1,7 +1,7 @@
-native: 551
-programs: 551
-faults: 48
-trapped: 48
+native: 561
+programs: 561
+faults: 53
+trapped: 53
 examples/aliases.ft
 examples/all_one.ft
 examples/answer_variants.ft
@@ -27,6 +27,7 @@ examples/compound_assign.ft
 examples/const_known.ft
 examples/const_module_order.ft
 examples/const_values.ft
+examples/contract_narrow.ft
 examples/contract_wider.ft
 examples/cost_modules.ft
 examples/count_up.ft
@@ -371,11 +372,15 @@ probes/55_generic_effect_pool_ok.ft
 probes/55_generic_explicit_const_ok.ft
 probes/55_generic_explicit_ok.ft
 probes/55_generic_make_state_ok.ft
+probes/55_generic_math_bounds_trap.ft
 probes/55_generic_math_ok.ft
 probes/55_generic_span_eq_ok.ft
 probes/55_std_list_hof_ok.ft
 probes/56_const_module_order_ok/main.ft
 probes/61_ref_step_borrow_chain_ok.ft
+probes/62_clauses_syntax.ft
+probes/62_ensures_or.ft
+probes/62_return_tilde.ft
 probes/67_boxed_field_entity_ok.ft
 probes/67_boxed_field_nested_read_ok.ft
 probes/67_boxed_field_owner_ok.ft
@@ -418,6 +423,15 @@ probes/arena_methods/17_nested_arenas/main.ft
 probes/arena_methods/20_set_out_of_bounds/main.ft
 probes/arena_methods/21_byte_alias/main.ft
 probes/atomic_snapshot_no_alloc_ok.ft
+probes/audit_b2_find_scalar_then.ft
+probes/audit_b2_find_when_len_ok.ft
+probes/audit_b6c_deref_read.ft
+probes/audit_b6d_empty_next.ft
+probes/audit_m2_find_scalar_and_fresh.ft
+probes/audit_p0_1_facts_div.ft
+probes/audit_p0_1_facts_index.ft
+probes/audit_p1_3_deref_reset.ft
+probes/audit_p2_1_negative_arena.ft
 probes/control_flow_short_circuit_guard.ft
 probes/control_flow_short_circuit_side_effect.ft
 probes/control_flow_short_circuit_when_needed.ft
@@ -428,6 +442,7 @@ probes/for_pair.ft
 probes/for_pair_owned.ft
 probes/for_pair_wildcard.ft
 probes/for_wildcard_nested.ft
+probes/generic_printable_interp.ft
 probes/int_to_float_exact.ft
 probes/leetcode/0001_two_sum.ft
 probes/leetcode/0002_add_two_numbers.ft

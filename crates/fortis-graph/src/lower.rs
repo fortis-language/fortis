@@ -1,4 +1,4 @@
-use std::collections::{BTreeMap, HashMap};
+use std::collections::HashMap;
 
 use fortis_diagnostics::Span;
 use fortis_tree::{BinOp, BindingId, BindingKind, Program, Resolution, UnOp};
@@ -178,7 +178,7 @@ struct Lower<'a> {
     /// Extra metadata populated only by [`lower_body_for_analysis`].
     mir_meta: Option<MirMeta>,
     /// Clause boundaries for callers that consume proof results.
-    requires: Option<BTreeMap<BlockId, RequiresClause>>,
+    requires: Option<Vec<RequiresClause>>,
     ownership_scopes: Vec<Reg>,
     rollback: Option<Span>,
     cell_return: bool,
@@ -428,23 +428,6 @@ pub fn lower_body_lifted(
     Ok((low.into_graph(kind, name.to_string()), decls))
 }
 
-/// Lowers the native graph and records its inlined clause boundaries.
-pub fn lower_body_lifted_with_requires(
-    kind: &'static str,
-    name: &str,
-    body: &TreeBlock,
-    meta: LowerMeta<'_>,
-    mut_ref: &dyn Fn(Span) -> bool,
-    binding: Option<BindingId>,
-) -> Result<(Graph, Vec<Lifted>, BTreeMap<BlockId, RequiresClause>), Untranslated> {
-    let mut low = Lower::new(meta, mut_ref, name, binding);
-    low.requires = Some(BTreeMap::new());
-    low.lower_block(body)?;
-    let decls = std::mem::take(&mut low.decls);
-    let requires = low.requires.take().unwrap_or_default();
-    Ok((low.into_graph(kind, name.to_string()), decls, requires))
-}
-
 /// Lowers a body while populating typed MIR fields and emitting explicit
 /// [`Op::WrapMaybe`] / [`Op::EmptyMaybe`] operations.
 pub fn lower_body_typed<'a>(
@@ -472,7 +455,7 @@ pub fn lower_body_for_analysis<'a>(
     let mut low = Lower::new(typed.meta, &|_| false, name, binding);
     low.attach_typed(typed);
     low.mir_meta = Some(MirMeta::default());
-    low.requires = Some(BTreeMap::new());
+    low.requires = Some(Vec::new());
     low.cell_return = kind == "cell handler";
     low.lower_block(body)?;
     Ok(low.into_analysis(kind, name))
@@ -504,7 +487,7 @@ pub fn lower_stmt_for_analysis<'a>(
     let mut low = Lower::new(typed.meta, &|_| false, name, None);
     low.attach_typed(typed);
     low.mir_meta = Some(MirMeta::default());
-    low.requires = Some(BTreeMap::new());
+    low.requires = Some(Vec::new());
     low.lower_stmt(stmt)?;
     Ok(low.into_analysis(kind, name))
 }

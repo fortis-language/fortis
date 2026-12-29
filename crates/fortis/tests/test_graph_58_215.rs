@@ -270,13 +270,13 @@ main() {{
 #[test]
 fn with_empty_first() {
     check(
-        r#"pick(a as ~string, b as ~string) as ~string {
+        r#"empty() as ~string { return ~; }
+pick(a as ~string, b as ~string) as ~string {
     return a.with(b).then { |v, u| u };
 }
 main() {
     n as int = 2;
-    none as List<string> = [];
-    print(pick(none.first(), "right {n}").or("empty"));
+    print(pick(empty(), "right {n}").or("empty"));
 }"#,
         "empty\n",
     );
@@ -293,8 +293,7 @@ fn optional_value(ty: &str, value: &str) -> String {
     if present {{
         return {value};
     }}
-    none as List<{ty}> = [];
-    return none.first();
+    return ~;
 }}
 "#,
     )

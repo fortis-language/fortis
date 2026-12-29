@@ -212,7 +212,7 @@ fn b3_direct_create_in_atomic_is_rejected() {
 fn b2c_condition_purity_sees_named_helpers_and_methods_in_defaults() {
     let helper = r#"noisy() as bool (io) { print(1); return true; }
         struct S { ok as bool = noisy(); }
-        check_it() as ~int (requires((S {}).ok)) { return 1; }
+        check_it() as ~int requires (S {}).ok { return 1; }
         main() { check_it()~; }"#;
     let diags = diagnostics(helper);
     assert!(
@@ -261,7 +261,7 @@ fn b2d_write_analysis_sees_defaults_and_capture_copy() {
             return f(1);
         }
         struct S { ok as int = uncertain(); }
-        f(x as int) as ~int (requires((S {}).ok > 0)) { return x; }
+        f(x as int) as ~int requires (S {}).ok > 0 { return x; }
         main() { f(1)~; }"#;
     let diags = diagnostics(requires_write);
     assert!(
@@ -280,7 +280,7 @@ fn b2d_write_analysis_sees_defaults_and_capture_copy() {
             bad() as int { return uncertain(); }
         }
         struct S { ok as int = (H {}).bad(); }
-        f(x as int) as ~int (requires((S {}).ok > 0)) { return x; }
+        f(x as int) as ~int requires (S {}).ok > 0 { return x; }
         main() { f(1)~; }"#;
     let diags = diagnostics(requires_method_write);
     assert!(

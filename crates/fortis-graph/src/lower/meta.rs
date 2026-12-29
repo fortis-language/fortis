@@ -59,15 +59,13 @@ pub struct PlaceUse {
     pub test: Option<Ty>,
 }
 
-/// An inlined clause, from its first instruction to its final branch.
+/// The evaluation window of one inlined `requires` clause: from its first
+/// instruction to its `Op::Require` at `end`.
 #[derive(Debug, Clone)]
 pub struct RequiresClause {
     pub start: (BlockId, usize),
     pub end: (BlockId, usize),
     pub calls: Vec<NodeId>,
-    pub condition: NodeId,
-    pub success: BlockId,
-    pub failure: BlockId,
 }
 
 /// Extra analysis metadata recorded alongside a typed [`crate::Graph`].
@@ -90,8 +88,8 @@ pub struct MirMeta {
     pub looking: std::collections::BTreeSet<BindingId>,
     pub stores: BTreeMap<(u32, usize), StoreRole>,
     pub call_values: BTreeMap<(u32, usize), CallValueMeta>,
-    /// Inlined preconditions keyed by the block containing their final branch.
-    pub requires: BTreeMap<BlockId, RequiresClause>,
+    /// Inlined preconditions in declaration order.
+    pub requires: Vec<RequiresClause>,
     /// Blocks that end in the short-circuit branch of `&&` or `||`.
     pub logical: BTreeMap<BlockId, BinOp>,
     /// Next operations driven by the nonnegative counter of a lowered for loop.

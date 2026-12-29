@@ -6,19 +6,15 @@
 
 use std::cell::RefCell;
 use std::cmp::Ordering;
-use std::collections::{
-    BTreeMap, BTreeSet, HashMap, HashSet, VecDeque,
-};
+use std::collections::{BTreeMap, BTreeSet, VecDeque};
 
-use fortis_diagnostics::Span;
 use fortis_trap::Reason;
-use fortis_tree::{BinOp, BindingId, NodeId, UnOp};
+use fortis_tree::{BinOp, BindingId, UnOp};
 
 use crate::ensures::Contracts;
 use crate::{
     Access, BlockId, End, Graph, Instr, IntWidth, MirMeta, Op, Part,
-    Reg, RequiresClause, StoreRole, Ty, reachable_blocks,
-    verify_graph_analysis,
+    Reg, StoreRole, Ty, reachable_blocks, verify_graph_analysis,
 };
 
 /// Whether a specific guard is proved redundant.
@@ -32,25 +28,12 @@ pub enum CheckDisposition {
 #[derive(Clone, Debug, Default)]
 pub struct FactResult {
     pub instrs: BTreeMap<(BlockId, usize), CheckDisposition>,
-    pub requires: BTreeMap<BlockId, CheckDisposition>,
 }
 
 impl FactResult {
     pub fn proven_safe(&self, block: BlockId, instr: usize) -> bool {
         self.instrs.get(&(block, instr))
             == Some(&CheckDisposition::Static)
-    }
-
-    /// Keep the condition instructions and bypass only the failure edge.
-    pub fn apply_requires(&self, graph: &mut Graph) {
-        for (&block, &check) in &self.requires {
-            if check == CheckDisposition::Static
-                && let End::Branch { then, .. } =
-                    graph.blocks[block.0 as usize].end
-            {
-                graph.blocks[block.0 as usize].end = End::Goto(then);
-            }
-        }
     }
 }
 
@@ -979,16 +962,32 @@ impl<'a> Analysis<'a> {
         constant: &'a dyn Fn(&str) -> Option<Constant>,
         contracts: &'a Contracts,
     ) -> Self {
-        let mut roots = BTreeMap::new();
+        let defs: BTreeMap<Reg, &Op> = graph.blocks.iter()
+            .flat_map(|b| &b.instrs)
+            .filter_map(|instr| match instr {
+                Instr::Set { dest, op, .. } => Some((*dest, op)),
+                _ => None,
+            }).collect();
+        fn root_of(reg: Reg, defs: &BTreeMap<Reg, &Op>, seen: &mut BTreeSet<Reg>) -> Option<BindingId> {
+            if !seen.insert(reg) { return None; }
+            match defs.get(&reg)? {
+                Op::Load { binding, .. } => Some(*binding),
+                Op::Field { base, .. } | Op::Index { base, .. }
+                | Op::Inside(base) | Op::WrapMaybe { value: base }
+                | Op::Next { source: base, .. } => root_of(*base, defs, seen),
+                Op::Unary { op: UnOp::Deref, value } => root_of(*value, defs, seen),
+                _ => None,
+            }
+        }
         let mut addressed = BTreeSet::new();
         for instr in graph.blocks.iter().flat_map(|b| &b.instrs) {
-            let Instr::Set { dest, op, .. } = instr else { continue };
+            let Instr::Set { op, .. } = instr else { continue };
             match op {
-                Op::Load { binding, .. } => {
-                    roots.insert(*dest, *binding);
-                }
                 Op::Unary { op: UnOp::Addr | UnOp::AddrMut, value } => {
-                    addressed.extend(roots.get(value));
+                    addressed.extend(root_of(*value, &defs, &mut BTreeSet::new()));
+                }
+                Op::MethodCall { base, name, .. } if name == "mut_ref" => {
+                    addressed.extend(root_of(*base, &defs, &mut BTreeSet::new()));
                 }
                 _ => {}
             }
@@ -1119,6 +1118,7 @@ impl<'a> Analysis<'a> {
                 Some(Ty::Map(..)) => Some(Reason::KeyNotFound),
                 _ => None,
             },
+            Op::Require(_) => Some(Reason::ContractUnmet),
             _ => None,
         }
     }
@@ -1150,92 +1150,7 @@ impl<'a> Analysis<'a> {
                     _ => false,
                 }
             }
-            _ => false,
-        }
-    }
-
-    fn no_trap(&self, instr: &Instr, s: &State) -> bool {
-        let Instr::Set { dest, op, .. } = instr else {
-            return matches!(instr, Instr::Store { binding, value, .. }
-                if self.graph.is_minted(*binding) && scalar(self.ty(*value)));
-        };
-        match *op {
-            Op::Const(_)
-            | Op::WrapMaybe { .. }
-            | Op::EmptyMaybe { .. } => true,
-            Op::BeforeRun { ref name } => {
-                (self.constant)(name).is_some()
-            }
-            Op::Load { .. } => {
-                scalar(self.ty(*dest))
-                    || matches!(self.ty(*dest), Some(Ty::Optional(_)))
-            }
-            Op::Present(v) => {
-                matches!(self.ty(v), Some(Ty::Optional(_)))
-            }
-            Op::Inside(v) => {
-                s.known.proves(Predicate::Present(s.value(v)), true)
-            }
-            Op::Unary {
-                op: UnOp::Not,
-                value,
-            } => self.ty(value) == Some(&Ty::Bool),
-            Op::Unary {
-                op: UnOp::Neg,
-                value,
-            } => {
-                matches!((self.ty(value), s.value(value)), (Some(Ty::Int(w)), Value::Int(n))
-                    if n.checked_neg().is_some_and(|v| w.holds(v)))
-            }
-            Op::Binary { op: bin, left, right } => {
-                let a = s.value(left);
-                let b = s.value(right);
-                if comparison(bin, a, b).is_some() {
-                    return self.int_width(left, right).is_some()
-                        || (self.ty(left) == Some(&Ty::Bool)
-                            && self.ty(right) == Some(&Ty::Bool));
-                }
-                let Some(w) = self.int_width(left, right) else {
-                    return false;
-                };
-                integer(bin, a, b, w).is_some()
-                    || (self.safe(op, s)
-                        && (bin == BinOp::Rem
-                            || !w.signed
-                            || s.known.proves(
-                                Predicate::Compare(
-                                    Compare::Ne,
-                                    a,
-                                    Value::Int(w.min()),
-                                ),
-                                true,
-                            )
-                            || s.known.proves(
-                                Predicate::Compare(
-                                    Compare::Ne,
-                                    b,
-                                    Value::Int(-1),
-                                ),
-                                true,
-                            )))
-            }
-            Op::Within { at, list } => {
-                matches!(self.ty(list), Some(Ty::List(_)))
-                    && matches!(self.ty(at), Some(Ty::Int(_)))
-            }
-            Op::Index { base, .. } => {
-                matches!(self.ty(base), Some(Ty::List(_)))
-                    && self.safe(op, s)
-            }
-            Op::MethodCall {
-                base,
-                ref name,
-                ref args,
-            } => {
-                matches!(self.ty(base), Some(Ty::List(_)))
-                    && name == "len"
-                    && args.is_empty()
-            }
+            Op::Require(v) => s.truth(s.value(v)) == Some(true),
             _ => false,
         }
     }
@@ -1624,7 +1539,9 @@ impl<'a> Analysis<'a> {
                     );
                 }
             }
-            Op::Assert(value) => s.assume(s.value(*value), true),
+            Op::Assert(value) | Op::Require(value) => {
+                s.assume(s.value(*value), true)
+            }
             _ => {}
         }
     }
@@ -2027,25 +1944,40 @@ pub fn analyze_with(
             }
         }
     }
-    for &b in meta.requires.keys() {
-        out.requires.insert(
-            b,
-            CheckDisposition::Runtime(Reason::ContractUnmet),
-        );
-    }
     if graph.reg_types.is_empty()
         || verify_graph_analysis(graph, None).is_err()
     {
         return out;
     }
-    let Some(solved) = analysis.solve(analysis.entry()) else {
+    let mut start = analysis.entry();
+    if graph.kind == "function"
+        && let Some(contract) = contracts.of(&graph.name)
+    {
+        let fresh = Reg(u32::MAX);
+        let params: Vec<_> = graph
+            .params
+            .iter()
+            .map(|(b, _, ty)| {
+                if valued(Some(ty)) {
+                    Place::of(Value::Entry(*b))
+                } else {
+                    Place::bound(*b)
+                }
+            })
+            .collect();
+        analysis.learn(
+            &mut start,
+            contract.requires.iter(),
+            None,
+            &params,
+            fresh,
+        );
+    }
+    let Some(solved) = analysis.solve(start) else {
         return out;
     };
 
     // Replay the stable inputs once so an optimistic loop entry never decides a guard.
-    let mut total = BTreeSet::new();
-    let mut true_branches = BTreeSet::new();
-    let mut successors = vec![Vec::new(); graph.blocks.len()];
     for (b, entry) in solved.entries.into_iter().enumerate() {
         let Some(mut state) = entry else { continue };
         let id = BlockId(b as u32);
@@ -2059,170 +1991,9 @@ pub fn analyze_with(
             {
                 out.instrs.insert(at, CheckDisposition::Static);
             }
-            if !meta.requires.is_empty()
-                && analysis.no_trap(instr, &state)
-            {
-                total.insert(at);
-            }
             analysis.transfer(&mut state, instr, at);
         }
         analysis.uses(&mut state, (id, block.instrs.len()));
-        if let End::Branch { cond, .. } = block.end
-            && analysis.ty(cond) == Some(&Ty::Bool)
-            && state.truth(state.value(cond)) == Some(true)
-        {
-            true_branches.insert(id);
-        }
-        successors[b] = analysis
-            .edges(id, &state)
-            .into_iter()
-            .map(|(to, _)| to)
-            .collect();
-    }
-    for (&b, clause) in &meta.requires {
-        if true_branches.contains(&b)
-            && clause_total(graph, clause, &successors, &total)
-        {
-            out.requires.insert(b, CheckDisposition::Static);
-        }
-    }
-    out
-}
-
-fn clause_total(
-    graph: &Graph,
-    clause: &RequiresClause,
-    successors: &[Vec<BlockId>],
-    total: &BTreeSet<(BlockId, usize)>,
-) -> bool {
-    let (branch, end) = clause.end;
-    if !matches!(graph.blocks[branch.0 as usize].end, End::Branch { then, other, .. }
-        if then == clause.success && other == clause.failure)
-    {
-        return false;
-    }
-    let mut work = vec![(clause.start, false)];
-    let mut active = BTreeSet::new();
-    let mut proved = BTreeSet::new();
-    while let Some((at @ (b, start), done)) = work.pop() {
-        if done {
-            active.remove(&at);
-            proved.insert(at);
-            continue;
-        }
-        if proved.contains(&at) {
-            continue;
-        }
-        if !active.insert(at) {
-            return false;
-        }
-        let Some(block) = graph.blocks.get(b.0 as usize) else {
-            return false;
-        };
-        let stop = if b == branch { end } else { block.instrs.len() };
-        if start > stop
-            || stop > block.instrs.len()
-            || !(start..stop).all(|i| total.contains(&(b, i)))
-        {
-            return false;
-        }
-        work.push((at, true));
-        if b != branch {
-            let next = &successors[b.0 as usize];
-            if next.is_empty() {
-                return false;
-            }
-            work.extend(next.iter().map(|&to| ((to, 0), false)));
-        }
-    }
-    true
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
-enum Guard {
-    Div,
-    Rem,
-    Index,
-}
-
-fn source_guards(
-    graph: &Graph,
-) -> HashMap<(Span, Guard, Vec<NodeId>), Vec<(BlockId, usize)>> {
-    let mut sites = HashMap::<_, Vec<_>>::new();
-    for (b, block) in graph.blocks.iter().enumerate() {
-        for (i, instr) in block.instrs.iter().enumerate() {
-            let Instr::Set { op, span, .. } = instr else {
-                continue;
-            };
-            let guard = match op {
-                Op::Binary { op: BinOp::Div, .. } => Guard::Div,
-                Op::Binary { op: BinOp::Rem, .. } => Guard::Rem,
-                Op::Index { .. } => Guard::Index,
-                _ => continue,
-            };
-            let calls = graph
-                .condition_calls
-                .get(&(b as u32, i))
-                .cloned()
-                .unwrap_or_default();
-            sites
-                .entry((*span, guard, calls))
-                .or_default()
-                .push((BlockId(b as u32), i));
-        }
-    }
-    sites
-}
-
-/// Transfers proofs to the legacy native encoding of the same body. Optional
-/// wrapping and operand parking may change coordinates. All occurrences of the
-/// same operation must be accounted for and proved before any is transferred.
-pub fn for_native(
-    typed: &Graph,
-    meta: &MirMeta,
-    facts: &FactResult,
-    native: &Graph,
-    native_requires: &BTreeMap<BlockId, RequiresClause>,
-) -> FactResult {
-    let mut out = FactResult::default();
-    let typed_sites = source_guards(typed);
-    for (source, positions) in source_guards(native) {
-        if let Some(proved) = typed_sites.get(&source)
-            && proved.len() == positions.len()
-            && proved.iter().all(|&(b, i)| facts.proven_safe(b, i))
-        {
-            out.instrs.extend(
-                positions
-                    .into_iter()
-                    .map(|at| (at, CheckDisposition::Static)),
-            );
-        }
-    }
-    let mut clauses = HashMap::new();
-    for (block, clause) in &meta.requires {
-        let key = (&clause.calls, clause.condition);
-        let proof = facts.requires.get(block)
-            == Some(&CheckDisposition::Static);
-        clauses
-            .entry(key)
-            .and_modify(|proved| *proved = false)
-            .or_insert(proof);
-    }
-    let mut seen = HashSet::new();
-    let mut ambiguous = HashSet::new();
-    for clause in native_requires.values() {
-        let key = (&clause.calls, clause.condition);
-        if !seen.insert(key) {
-            ambiguous.insert(key);
-        }
-    }
-    for (&block, clause) in native_requires {
-        let key = (&clause.calls, clause.condition);
-        if clauses.get(&key) == Some(&true)
-            && !ambiguous.contains(&key)
-        {
-            out.requires.insert(block, CheckDisposition::Static);
-        }
     }
     out
 }

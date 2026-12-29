@@ -80,7 +80,7 @@ const REQ_FIELD: &str = r#"struct Person {
 count(s as string) as int {
     return s.len();
 }
-greet(p as Person) as ~string (requires(count(p.name) > 0)) {
+greet(p as Person) as ~string requires count(p.name) > 0 {
     return p.name;
 }
 main() {
@@ -95,7 +95,7 @@ main() {
 const REQ_OPTIONAL: &str = r#"consume(xs as ~List<int>) as bool {
     return xs.then { |v| v.len() > 0 }.or(false);
 }
-guard(xs as ~List<int>) as ~int (requires(consume(xs))) {
+guard(xs as ~List<int>) as ~int requires consume(xs) {
     return xs.then { |v| v.len() };
 }
 load(n as int) as ~List<int> { return [n]; }
@@ -105,7 +105,7 @@ main() { print("{guard(load(2)).or(0)}"); }
 const REQ_READS: &str = r#"struct Person {
     name as string;
 }
-greet(p as Person) as ~string (requires(p.name.len() > 0)) {
+greet(p as Person) as ~string requires p.name.len() > 0 {
     return p.name;
 }
 main() {

@@ -49,7 +49,7 @@ private def Reason.entry : Reason → Nat × String × Channel
   | .R1017 => (1017, "EndOfInput", .Cause)
   | .R1018 => (1018, "LineTooLong", .Cause)
   | .R1019 => (1019, "NotUtf8", .Cause)
-  | .R1020 => (1020, "ContractUnmet", .Cause)
+  | .R1020 => (1020, "ContractUnmet", .Trap)
   | .R1021 => (1021, "FieldUnset", .Cause)
   | .R1022 => (1022, "LetGo", .Cause)
   | .R1023 => (1023, "StaleHandle", .Cause)

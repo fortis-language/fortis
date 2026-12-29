@@ -1,0 +1,8 @@
+//@ expect: check-fail
+//@ stderr: contains "E6021"
+f() out as int ensures out > 0 || out < 0 {
+    return 0;
+}
+
+main() {
+}

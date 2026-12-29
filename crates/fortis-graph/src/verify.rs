@@ -481,6 +481,15 @@ fn check_types_and_erasure(graph: &Graph, reachable: &[bool]) -> Result<(), Veri
                                 ));
                             }
                         }
+                        Op::Require(v) => {
+                            if reg_ty(*v) != Some(&Ty::Bool) {
+                                return Err(VerifyError::at(
+                                    bid,
+                                    Some(i_idx),
+                                    format!("require operand r{} must be bool", v.0),
+                                ));
+                            }
+                        }
                         Op::Present(v) => {
                             let is_opt = matches!(
                                 reg_ty(*v),

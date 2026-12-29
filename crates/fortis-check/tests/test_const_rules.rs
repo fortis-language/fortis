@@ -338,7 +338,7 @@ fn indirect_const_through_pure_method_is_e9007() {
 #[test]
 fn indirect_const_through_pure_requires_is_e9007() {
     let source = "ok() as ~int (pure) { return 1; }
-        f() as ~int (pure, requires(LATE > 0)) { return 1; }
+        f() as ~int (pure) requires LATE > 0 { return 1; }
         const A as ~int = match true {
             true => ok(),
             false => f(),

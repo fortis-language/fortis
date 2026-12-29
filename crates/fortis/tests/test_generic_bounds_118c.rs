@@ -35,7 +35,7 @@ max<T: ordered>(a as T, b as T) as T (pure) {
 
 clamp<T: ordered>(
     x as T, low as T, high as T,
-) as ~T (pure, requires(low <= high)) {
+) as T (pure) requires low <= high {
     if x < low { return low; }
     if x > high { return high; }
     return x;
@@ -57,9 +57,9 @@ fn ordered_works_for_every_ordered_type() {
 main() {{
     print(\"{{min(2, 3)}} {{max(2, 3)}} {{relay(2, 3)}}\");
     print(\"{{min(\"b\", \"a\")}} {{max(\"b\", \"a\")}}\");
-    print(\"{{clamp(5, 0, 3).or(-1)}}\");
-    print(\"{{clamp(\"bb\", \"aa\", \"cc\").or(\"x\")}}\");
-    print(\"{{min('b', 'a')}} {{clamp('b', 'a', 'c').or('x')}}\");
+    print(\"{{clamp(5, 0, 3)}}\");
+    print(\"{{clamp(\"bb\", \"aa\", \"cc\")}}\");
+    print(\"{{min('b', 'a')}} {{clamp('b', 'a', 'c')}}\");
     print(\"{{same(\"a\", \"a\")}} {{same(1, 2)}}\");
 }}
 "
@@ -77,7 +77,7 @@ main() {{
     c as char = 'b';
     d as char = 'a';
     print(\"{{min(x, y)}} {{max(x, y)}}\");
-    print(\"{{min(c, d)}} {{clamp(5d, 0d, 3d).or(-1d)}}\");
+    print(\"{{min(c, d)}} {{clamp(5d, 0d, 3d)}}\");
 }}
 "
     );
@@ -541,11 +541,11 @@ use std::math;
 
 main() {
     print("{math::min_i64(3, 2)} {math::max_i64(3, 2)}");
-    print("{math::clamp_i64(5, 0, 3).or(-1)}");
-    print("{math::clamp_i8(5, 0, 3).or(-1)}");
-    print("{math::clamp_decimal(5d, 0d, 3d).or(-1d)}");
+    print("{math::clamp_i64(5, 0, 3)}");
+    print("{math::clamp_i8(5, 0, 3)}");
+    print("{math::clamp_decimal(5d, 0d, 3d)}");
     print("{math::min(2, 3)} {math::max("a", "b")}");
-    print("{math::clamp(2, 0, 5).or(-1)}");
+    print("{math::clamp(2, 0, 5)}");
 }
 "#;
 
@@ -559,20 +559,20 @@ fn std_math_rejects_a_false_condition_before_run() {
     let text = r#"
 use std::math;
 main() {
-    n as ~int = math::clamp(0, 10, -10);
-    print("{n.or(1)}");
+    n as int = math::clamp(0, 10, -10);
+    print("{n}");
 }
 "#;
     failed(text, "E6018");
 }
 
 #[test]
-fn std_math_returns_absence_for_dynamic_bounds() {
+fn std_math_traps_for_dynamic_bounds() {
     let text = r#"
 use std::math;
 
 show(low as int, high as int) {
-    print("{math::clamp(0, low, high).or(99)}");
+    print("{math::clamp(0, low, high)}");
 }
 
 main() {
@@ -580,7 +580,12 @@ main() {
     show(10, -10);
 }
 "#;
-    two_lines(text, "4", "99");
+    let out = three_ways(text, 101);
+    assert_eq!(out.stdout, b"4\n");
+    assert!(
+        String::from_utf8_lossy(&out.stderr).contains("R1020"),
+        "{out:?}"
+    );
 }
 
 fn two_lines(text: &str, first: &str, second: &str) {
@@ -634,7 +639,7 @@ before<T: ordered>(a as T, b as T) as bool (pure) {
 }
 
 pass<U: ordered>(a as U, b as U)
-as ~U (pure, requires(before::<U>(a, b))) {
+as ~U (pure) requires before::<U>(a, b) {
     return a;
 }
 
@@ -644,10 +649,10 @@ show(a as int, b as int, s as string, t as string) {
 
 main() {
     show(1, 2, "a", "b");
-    show(2, 1, "z", "a");
+    show(2, 2, "z", "z");
 }
 "#;
-    two_lines(text, "1 a", "99 no");
+    two_lines(text, "1 a", "2 z");
 
     let nested = r#"
 before<T: ordered>(a as T, b as T) as bool (pure) {
@@ -655,12 +660,12 @@ before<T: ordered>(a as T, b as T) as bool (pure) {
 }
 
 middle<V: ordered>(a as V, b as V)
-as ~bool (pure, requires(before::<V>(a, b))) {
+as ~bool (pure) requires before::<V>(a, b) {
     return true;
 }
 
 pass<U: ordered>(a as U, b as U)
-as ~U (pure, requires(middle::<U>(a, b).or(false))) {
+as ~U (pure) requires middle::<U>(a, b).or(false) {
     return a;
 }
 
@@ -670,13 +675,13 @@ show(a as int, b as int, s as string, t as string) {
 
 main() {
     show(1, 2, "a", "b");
-    show(2, 1, "z", "a");
+    show(2, 2, "z", "z");
 }
 "#;
-    two_lines(nested, "1 a", "99 no");
+    two_lines(nested, "1 a", "2 z");
 
     let opt_req = r#"
-id<T: equatable>(x as ~T) as ~T (pure, requires(x == x)) {
+id<T: equatable>(x as ~T) as ~T (pure) requires x == x {
     return x;
 }
 
@@ -697,16 +702,16 @@ apply<T>(f as (T, T) as bool (pure), x as T, y as T) as bool (pure) {
     return f(x, y);
 }
 pass<U: ordered>(value as U, high as U) as ~U
-(pure, requires(apply::<U>(
+(pure) requires apply::<U>(
     (x as U, y as U) as bool (pure) { x <= y }, value, high,
-))) {
+) {
     return value;
 }
 main() {
     x as int = 7;
     y as string = "text";
     print(pass(x, 8).or(0));
-    print(pass(y, "z").or("missing"));
+    print(pass(y, "zz").or("missing"));
 }
 "#;
     two_lines(source, "7", "text");

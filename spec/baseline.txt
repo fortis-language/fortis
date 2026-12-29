@@ -321,7 +321,7 @@ error[E4001]: the function must return `~i64`
 4 |         return;
   |         ^^^^^^
   |
-  = help: say why there is no answer: a condition on the arguments — `(requires(...))`; a check of a value — `x.when { |v| ... }.or_return()`; a search — `xs.find[x](...)`
+  = help: write `return ~;`
   = note: for more information, try `fortis --explain E4001`
 error: could not compile `examples/bare_return.ft` due to 1 previous error
 выход: 1
@@ -334,7 +334,7 @@ error[E4001]: the function must return `~i64`
 4 |         return;
   |         ^^^^^^
   |
-  = help: say why there is no answer: a condition on the arguments — `(requires(...))`; a check of a value — `x.when { |v| ... }.or_return()`; a search — `xs.find[x](...)`
+  = help: write `return ~;`
   = note: for more information, try `fortis --explain E4001`
 error: could not compile `examples/bare_return.ft` due to 1 previous error
 выход: 1
@@ -530,8 +530,8 @@ ok
 выход: 0
 === run examples/cause.ft
 вывод:
-почему: R1012 Rejected: не прошло: v > 10 — examples/cause.ft:10
-почему: R1020 ContractUnmet: requires(n % 2 == 0) у half — examples/cause.ft:17
+почему: R1012 Rejected: не прошло: v > 10 — examples/cause.ft:13
+почему: R1012 Rejected: return ~ — examples/cause.ft:6; получено: examples/cause.ft:20
 0 0
 сообщения:
 выход: 0
@@ -1017,32 +1017,14 @@ error: could not compile `examples/constmod/limits.ft` due to 1 previous error
 выход: 1
 === check examples/contract_narrow.ft
 вывод:
+ok
 сообщения:
-error[E6017]: `requires` needs an answer that may be absent
- --> examples/contract_narrow.ft:2:34
-  |
-2 | store(n as int) as int (requires(n != 0)) {
-  |                                  ^^^^^^
-  |
-  = help: declare the result as `~i64`
-  = note: a false condition leaves the call without an answer
-  = note: for more information, try `fortis --explain E6017`
-error: could not compile `examples/contract_narrow.ft` due to 1 previous error
-выход: 1
+выход: 0
 === run examples/contract_narrow.ft
 вывод:
+7
 сообщения:
-error[E6017]: `requires` needs an answer that may be absent
- --> examples/contract_narrow.ft:2:34
-  |
-2 | store(n as int) as int (requires(n != 0)) {
-  |                                  ^^^^^^
-  |
-  = help: declare the result as `~i64`
-  = note: a false condition leaves the call without an answer
-  = note: for more information, try `fortis --explain E6017`
-error: could not compile `examples/contract_narrow.ft` due to 1 previous error
-выход: 1
+выход: 0
 === check examples/contract_wider.ft
 вывод:
 ok
@@ -1420,8 +1402,7 @@ ok
 вывод:
 4
 3
--1
-R1020 ContractUnmet: requires(n % 2 == 0) у half — examples/entry_condition.ft:16
+2
 сообщения:
 выход: 0
 === check examples/enum_incomplete.ft
@@ -1813,6 +1794,15 @@ ok
 === check examples/generic_no_source.ft
 вывод:
 сообщения:
+error[E5028]: getting `T` from a list takes the whole list
+ --> examples/generic_no_source.ft:4:17
+  |
+4 |     return none.first();
+  |                 ^^^^^ this query would copy the element out
+  |
+  = help: take a view with `.ref()` first and call the query on it
+  = note: for more information, try `fortis --explain E5028`
+
 error[E4004]: nothing to infer `T` from
  --> examples/generic_no_source.ft:8:16
   |
@@ -1821,11 +1811,20 @@ error[E4004]: nothing to infer `T` from
   |
   = note: a type parameter is inferred from the arguments, not from where the answer goes
   = note: for more information, try `fortis --explain E4004`
-error: could not compile `examples/generic_no_source.ft` due to 1 previous error
+error: could not compile `examples/generic_no_source.ft` due to 2 previous errors
 выход: 1
 === run examples/generic_no_source.ft
 вывод:
 сообщения:
+error[E5028]: getting `T` from a list takes the whole list
+ --> examples/generic_no_source.ft:4:17
+  |
+4 |     return none.first();
+  |                 ^^^^^ this query would copy the element out
+  |
+  = help: take a view with `.ref()` first and call the query on it
+  = note: for more information, try `fortis --explain E5028`
+
 error[E4004]: nothing to infer `T` from
  --> examples/generic_no_source.ft:8:16
   |
@@ -1834,7 +1833,7 @@ error[E4004]: nothing to infer `T` from
   |
   = note: a type parameter is inferred from the arguments, not from where the answer goes
   = note: for more information, try `fortis --explain E4004`
-error: could not compile `examples/generic_no_source.ft` due to 1 previous error
+error: could not compile `examples/generic_no_source.ft` due to 2 previous errors
 выход: 1
 === check examples/generic_one_type.ft
 вывод:
@@ -2626,7 +2625,7 @@ ok
 === run examples/match_layers.ft
 вывод:
 есть 7
-нет: R1020 ContractUnmet: requires(n % 2 == 0) у half — examples/match_layers.ft:17
+нет: R1012 Rejected: return ~ — examples/match_layers.ft:5; получено: examples/match_layers.ft:20
 сообщения:
 выход: 0
 === check examples/match_optional.ft
@@ -3424,29 +3423,29 @@ ok
 === check examples/or_over_view.ft
 вывод:
 сообщения:
-error[E5016]: the answer of `.or` would be a copy: one word does not copy `List<string>`
- --> examples/or_over_view.ft:4:13
+error[E4001]: the replacement has type `List<string>`, but `Ref<List<string>>` is needed
+ --> examples/or_over_view.ft:5:27
   |
-4 |     print("{names.at(0).or(["б"]).len()}");
-  |             ^^^^^^^^^^^^^^^^^^^^^
+5 |     print("{view.at(0).or(["б"]).len()}");
+  |                           ^^^^^ this is `List<string>`
   |
-  = help: name the default, `spare as List<string> = ...;`, and ask `.or(spare)`: the answer then looks at one of the two
-  = note: the value stays with its owner, and the default is new: the answer would be one or the other
-  = note: for more information, try `fortis --explain E5016`
+  = help: use a string without substitutions, `.or("нет")`, look at a named spare: `seen as Ref<List<string>> = spare.ref();` and `.or(seen)`, or take your own first: `.then { |w| w.copy() }.or(...)`
+  = note: the answer looks at an element in place, so the spare is a view too
+  = note: for more information, try `fortis --explain E4001`
 error: could not compile `examples/or_over_view.ft` due to 1 previous error
 выход: 1
 === run examples/or_over_view.ft
 вывод:
 сообщения:
-error[E5016]: the answer of `.or` would be a copy: one word does not copy `List<string>`
- --> examples/or_over_view.ft:4:13
+error[E4001]: the replacement has type `List<string>`, but `Ref<List<string>>` is needed
+ --> examples/or_over_view.ft:5:27
   |
-4 |     print("{names.at(0).or(["б"]).len()}");
-  |             ^^^^^^^^^^^^^^^^^^^^^
+5 |     print("{view.at(0).or(["б"]).len()}");
+  |                           ^^^^^ this is `List<string>`
   |
-  = help: name the default, `spare as List<string> = ...;`, and ask `.or(spare)`: the answer then looks at one of the two
-  = note: the value stays with its owner, and the default is new: the answer would be one or the other
-  = note: for more information, try `fortis --explain E5016`
+  = help: use a string without substitutions, `.or("нет")`, look at a named spare: `seen as Ref<List<string>> = spare.ref();` and `.or(seen)`, or take your own first: `.then { |w| w.copy() }.or(...)`
+  = note: the answer looks at an element in place, so the spare is a view too
+  = note: for more information, try `fortis --explain E4001`
 error: could not compile `examples/or_over_view.ft` due to 1 previous error
 выход: 1
 === check examples/or_return_needs_optional_result.ft
@@ -11563,10 +11562,10 @@ called
 вывод:
 сообщения:
 error[E6020]: `.or_return()` is not allowed in `requires`
- --> probes/29_requires_control_flow_e6020.ft:3:32
+ --> probes/29_requires_control_flow_e6020.ft:3:31
   |
-3 | f(x as ~int) as ~int (requires(x.or_return() > 0)) {
-  |                                ^^^^^^^^^^^^^
+3 | f(x as ~int) as ~int requires x.or_return() > 0 {
+  |                               ^^^^^^^^^^^^^
   |
   = help: move exits or blocks into the function body
   = note: a `requires` condition must be a single pure boolean expression
@@ -11577,10 +11576,10 @@ error: could not compile `probes/29_requires_control_flow_e6020.ft` due to 1 pre
 вывод:
 сообщения:
 error[E6020]: `.or_return()` is not allowed in `requires`
- --> probes/29_requires_control_flow_e6020.ft:3:32
+ --> probes/29_requires_control_flow_e6020.ft:3:31
   |
-3 | f(x as ~int) as ~int (requires(x.or_return() > 0)) {
-  |                                ^^^^^^^^^^^^^
+3 | f(x as ~int) as ~int requires x.or_return() > 0 {
+  |                               ^^^^^^^^^^^^^
   |
   = help: move exits or blocks into the function body
   = note: a `requires` condition must be a single pure boolean expression
@@ -13261,10 +13260,10 @@ error[E6002]: the condition of `.when` must be pure
    = note: for more information, try `fortis --explain E6002`
 
 error[E6002]: the condition of `requires` must be pure
-  --> probes/42_mutref_write_contracts_fail.ft:32:49
+  --> probes/42_mutref_write_contracts_fail.ft:32:48
    |
-32 | in_requires(b as MutRef<Box>) as ~int (requires(helper(b))) {
-   |                                                 ^^^^^^^^^
+32 | in_requires(b as MutRef<Box>) as ~int requires helper(b) {
+   |                                                ^^^^^^^^^
    |
    = note: `helper` has effect `write`
    = note: a condition only answers yes or no: act on the value after the check
@@ -13322,10 +13321,10 @@ error[E6002]: the condition of `.when` must be pure
    = note: for more information, try `fortis --explain E6002`
 
 error[E6002]: the condition of `requires` must be pure
-  --> probes/42_mutref_write_contracts_fail.ft:32:49
+  --> probes/42_mutref_write_contracts_fail.ft:32:48
    |
-32 | in_requires(b as MutRef<Box>) as ~int (requires(helper(b))) {
-   |                                                 ^^^^^^^^^
+32 | in_requires(b as MutRef<Box>) as ~int requires helper(b) {
+   |                                                ^^^^^^^^^
    |
    = note: `helper` has effect `write`
    = note: a condition only answers yes or no: act on the value after the check
@@ -15864,16 +15863,26 @@ ok
 false false false false
 сообщения:
 выход: 0
+=== check probes/55_generic_math_bounds_trap.ft
+вывод:
+ok
+сообщения:
+выход: 0
+=== run probes/55_generic_math_bounds_trap.ft
+вывод:
+сообщения:
+runtime trap[R1020]: ContractUnmet: requires low <= high at std::math::clamp — probes/55_generic_math_bounds_trap.ft:6
+выход: 101
 === check probes/55_generic_math_condition_fail.ft
 вывод:
 сообщения:
 error[E6018]: the condition of `requires` is false for this call
- --> probes/55_generic_math_condition_fail.ft:6:17
+ --> probes/55_generic_math_condition_fail.ft:6:16
   |
-6 |     n as ~int = math::clamp(0, 10, -10);
-  |                 ^^^^^^^^^^^^^^^^^^^^^^^
+6 |     n as int = math::clamp(0, 10, -10);
+  |                ^^^^^^^^^^^^^^^^^^^^^^^
   |
-  = note: the arguments are known before the run, and so is the answer: the call would always give an absence
+  = note: the arguments are known before the run, and so is the condition: the call would always stop the program
   = note: for more information, try `fortis --explain E6018`
 error: could not compile `probes/55_generic_math_condition_fail.ft` due to 1 previous error
 выход: 1
@@ -15881,12 +15890,12 @@ error: could not compile `probes/55_generic_math_condition_fail.ft` due to 1 pre
 вывод:
 сообщения:
 error[E6018]: the condition of `requires` is false for this call
- --> probes/55_generic_math_condition_fail.ft:6:17
+ --> probes/55_generic_math_condition_fail.ft:6:16
   |
-6 |     n as ~int = math::clamp(0, 10, -10);
-  |                 ^^^^^^^^^^^^^^^^^^^^^^^
+6 |     n as int = math::clamp(0, 10, -10);
+  |                ^^^^^^^^^^^^^^^^^^^^^^^
   |
-  = note: the arguments are known before the run, and so is the answer: the call would always give an absence
+  = note: the arguments are known before the run, and so is the condition: the call would always stop the program
   = note: for more information, try `fortis --explain E6018`
 error: could not compile `probes/55_generic_math_condition_fail.ft` due to 1 previous error
 выход: 1
@@ -15903,7 +15912,6 @@ ok
 3.00
 a
 4
-99
 сообщения:
 выход: 0
 === check probes/55_generic_span_eq_ok.ft
@@ -16248,6 +16256,227 @@ f
 f
 сообщения:
 выход: 0
+=== check probes/62_clause_wrong_place_e6024.ft
+вывод:
+сообщения:
+error[E6024]: a method has no postconditions
+ --> probes/62_clause_wrong_place_e6024.ft:6:16
+  |
+6 |     f() as int ensures true {
+  |                ^^^^^^^
+  |
+  = note: `requires` and `ensures` belong to a free function declared in a module
+  = note: for more information, try `fortis --explain E6024`
+error: could not compile `probes/62_clause_wrong_place_e6024.ft` due to 1 previous error
+выход: 1
+=== run probes/62_clause_wrong_place_e6024.ft
+вывод:
+сообщения:
+error[E6024]: a method has no postconditions
+ --> probes/62_clause_wrong_place_e6024.ft:6:16
+  |
+6 |     f() as int ensures true {
+  |                ^^^^^^^
+  |
+  = note: `requires` and `ensures` belong to a free function declared in a module
+  = note: for more information, try `fortis --explain E6024`
+error: could not compile `probes/62_clause_wrong_place_e6024.ft` due to 1 previous error
+выход: 1
+=== check probes/62_clauses_syntax.ft
+вывод:
+ok
+сообщения:
+выход: 0
+=== run probes/62_clauses_syntax.ft
+вывод:
+names: 9 3 6
+pick: 4
+checked: 3 -1
+сообщения:
+выход: 0
+=== check probes/62_ensures_or.ft
+вывод:
+ok
+сообщения:
+выход: 0
+=== run probes/62_ensures_or.ft
+вывод:
+4
+сообщения:
+выход: 0
+=== check probes/62_ensures_or_false.ft
+вывод:
+сообщения:
+error[E6021]: this postcondition of `f` is not proved
+ --> probes/62_ensures_or_false.ft:3:16
+  |
+3 | f() out as int ensures out > 0 || out < 0 {
+  |                ^^^^^^^^^^^^^^^^^^^^^^^^^^
+  |
+4 |     return 0;
+  |     ------ it may be false when the body ends here
+  |
+  = note: it is proved from the conditions on the way to the exit; nothing is checked at run time
+  = note: for more information, try `fortis --explain E6021`
+error: could not compile `probes/62_ensures_or_false.ft` due to 1 previous error
+выход: 1
+=== run probes/62_ensures_or_false.ft
+вывод:
+сообщения:
+error[E6021]: this postcondition of `f` is not proved
+ --> probes/62_ensures_or_false.ft:3:16
+  |
+3 | f() out as int ensures out > 0 || out < 0 {
+  |                ^^^^^^^^^^^^^^^^^^^^^^^^^^
+  |
+4 |     return 0;
+  |     ------ it may be false when the body ends here
+  |
+  = note: it is proved from the conditions on the way to the exit; nothing is checked at run time
+  = note: for more information, try `fortis --explain E6021`
+error: could not compile `probes/62_ensures_or_false.ft` due to 1 previous error
+выход: 1
+=== check probes/62_main_clause_e3008.ft
+вывод:
+сообщения:
+error[E3008]: `main` has no clauses
+ --> probes/62_main_clause_e3008.ft:3:8
+  |
+3 | main() requires true {
+  |        ^^^^^^^^
+  |
+  = note: the program starts here: no caller could use them
+  = note: for more information, try `fortis --explain E3008`
+error: could not compile `probes/62_main_clause_e3008.ft` due to 1 previous error
+выход: 1
+=== run probes/62_main_clause_e3008.ft
+вывод:
+сообщения:
+error[E3008]: `main` has no clauses
+ --> probes/62_main_clause_e3008.ft:3:8
+  |
+3 | main() requires true {
+  |        ^^^^^^^^
+  |
+  = note: the program starts here: no caller could use them
+  = note: for more information, try `fortis --explain E3008`
+error: could not compile `probes/62_main_clause_e3008.ft` due to 1 previous error
+выход: 1
+=== check probes/62_old_body_ensures_e2015.ft
+вывод:
+сообщения:
+error[E2015]: `ensures` in the body was removed
+ --> probes/62_old_body_ensures_e2015.ft:5:5
+  |
+5 |     ensures true;
+  |     ^^^^^^^ this form is not in the language
+  |
+  = note: move `ensures c` before `{`, without `;`
+  = note: for more information, try `fortis --explain E2015`
+error: could not compile `probes/62_old_body_ensures_e2015.ft` due to 1 previous error
+выход: 1
+=== run probes/62_old_body_ensures_e2015.ft
+вывод:
+сообщения:
+error[E2015]: `ensures` in the body was removed
+ --> probes/62_old_body_ensures_e2015.ft:5:5
+  |
+5 |     ensures true;
+  |     ^^^^^^^ this form is not in the language
+  |
+  = note: move `ensures c` before `{`, without `;`
+  = note: for more information, try `fortis --explain E2015`
+error: could not compile `probes/62_old_body_ensures_e2015.ft` due to 1 previous error
+выход: 1
+=== check probes/62_old_ensures_marker_e2015.ft
+вывод:
+сообщения:
+error[E2015]: `(ensures)` was removed
+ --> probes/62_old_ensures_marker_e2015.ft:4:17
+  |
+4 | f() out as int (ensures) {
+  |                 ^^^^^^^ this form is not in the language
+  |
+  = note: write `ensures c` before `{`
+  = note: for more information, try `fortis --explain E2015`
+error: could not compile `probes/62_old_ensures_marker_e2015.ft` due to 1 previous error
+выход: 1
+=== run probes/62_old_ensures_marker_e2015.ft
+вывод:
+сообщения:
+error[E2015]: `(ensures)` was removed
+ --> probes/62_old_ensures_marker_e2015.ft:4:17
+  |
+4 | f() out as int (ensures) {
+  |                 ^^^^^^^ this form is not in the language
+  |
+  = note: write `ensures c` before `{`
+  = note: for more information, try `fortis --explain E2015`
+error: could not compile `probes/62_old_ensures_marker_e2015.ft` due to 1 previous error
+выход: 1
+=== check probes/62_old_requires_clause_e2015.ft
+вывод:
+сообщения:
+error[E2015]: `(requires(...))` was removed
+ --> probes/62_old_requires_clause_e2015.ft:4:22
+  |
+4 | f(x as int) as ~int (requires(x > 0)) {
+  |                      ^^^^^^^^^^^^^^^ this form is not in the language
+  |
+  = note: write `requires c` before `{`
+  = note: for more information, try `fortis --explain E2015`
+error: could not compile `probes/62_old_requires_clause_e2015.ft` due to 1 previous error
+выход: 1
+=== run probes/62_old_requires_clause_e2015.ft
+вывод:
+сообщения:
+error[E2015]: `(requires(...))` was removed
+ --> probes/62_old_requires_clause_e2015.ft:4:22
+  |
+4 | f(x as int) as ~int (requires(x > 0)) {
+  |                      ^^^^^^^^^^^^^^^ this form is not in the language
+  |
+  = note: write `requires c` before `{`
+  = note: for more information, try `fortis --explain E2015`
+error: could not compile `probes/62_old_requires_clause_e2015.ft` due to 1 previous error
+выход: 1
+=== check probes/62_return_tilde.ft
+вывод:
+ok
+сообщения:
+выход: 0
+=== run probes/62_return_tilde.ft
+вывод:
+R1012 Rejected: return ~ — probes/62_return_tilde.ft:6; получено: probes/62_return_tilde.ft:12
+4
+сообщения:
+выход: 0
+=== check probes/62_return_tilde_int.ft
+вывод:
+сообщения:
+error[E4001]: the function must return `i64`
+ --> probes/62_return_tilde_int.ft:5:5
+  |
+5 |     return ~;
+  |     ^^^^^^^^
+  |
+  = help: declare the result as `~T`
+  = note: for more information, try `fortis --explain E4001`
+error: could not compile `probes/62_return_tilde_int.ft` due to 1 previous error
+выход: 1
+=== run probes/62_return_tilde_int.ft
+вывод:
+сообщения:
+error[E4001]: the function must return `i64`
+ --> probes/62_return_tilde_int.ft:5:5
+  |
+5 |     return ~;
+  |     ^^^^^^^^
+  |
+  = help: declare the result as `~T`
+  = note: for more information, try `fortis --explain E4001`
+error: could not compile `probes/62_return_tilde_int.ft` due to 1 previous error
+выход: 1
 === check probes/67_boxed_field_entity_ok.ft
 вывод:
 ok
@@ -17555,6 +17784,2575 @@ warning[W1003]: type `C` is never used
   = note: it is named nowhere outside its own declaration
 warning: `probes/atomic_snapshot_no_alloc_ok.ft` compiled with 1 warning
 выход: 0
+=== check probes/audit_b1_index_interp.ft
+вывод:
+сообщения:
+error[E5020]: `r` is already borrowed for reading in this call: it cannot change at the same time
+  --> probes/audit_b1_index_interp.ft:38:20
+   |
+38 |     return r[0][zr(r)];
+   |            ----    ^
+   |            |
+   |            borrowed here
+   |
+   = note: one place cannot have an exclusive borrow alongside another access
+   = note: for more information, try `fortis --explain E5020`
+
+error[E5020]: `m` is already borrowed for reading in this call: it cannot change at the same time
+  --> probes/audit_b1_index_interp.ft:42:20
+   |
+42 |     return m[1][zm(m)];
+   |            ----    ^
+   |            |
+   |            borrowed here
+   |
+   = note: one place cannot have an exclusive borrow alongside another access
+   = note: for more information, try `fortis --explain E5020`
+
+error[E5020]: `q` is already borrowed for reading in this call: it cannot change at the same time
+  --> probes/audit_b1_index_interp.ft:46:20
+   |
+46 |     return q.xs[zq(q)];
+   |            ----    ^
+   |            |
+   |            borrowed here
+   |
+   = note: one place cannot have an exclusive borrow alongside another access
+   = note: for more information, try `fortis --explain E5020`
+
+error[E5020]: `v` is already borrowed for reading in this call: it cannot change at the same time
+  --> probes/audit_b1_index_interp.ft:50:25
+   |
+50 |     return "{v[0]}{zstr(v)}";
+   |              ----       ^
+   |              |
+   |              borrowed here
+   |
+   = note: one place cannot have an exclusive borrow alongside another access
+   = note: for more information, try `fortis --explain E5020`
+
+error[E5020]: `e` is already borrowed for reading in this call: it cannot change at the same time
+  --> probes/audit_b1_index_interp.ft:54:23
+   |
+54 |     return "{e.t} {ze(e)}";
+   |              ---      ^
+   |              |
+   |              borrowed here
+   |
+   = note: one place cannot have an exclusive borrow alongside another access
+   = note: for more information, try `fortis --explain E5020`
+
+error[E5020]: `c` is already borrowed for reading in this call: it cannot change at the same time
+  --> probes/audit_b1_index_interp.ft:59:21
+   |
+59 |     return "{c} {zc(&mut c)}";
+   |              -      ^^^^^^
+   |              |
+   |              borrowed here
+   |
+   = note: one place cannot have an exclusive borrow alongside another access
+   = note: for more information, try `fortis --explain E5020`
+
+error[E5020]: `state` is already borrowed for reading in this call: it cannot change at the same time
+  --> probes/audit_b1_index_interp.ft:69:25
+   |
+69 |         return state.xs[state.z()];
+   |                -------- ^^^^^
+   |                |
+   |                borrowed here
+   |
+   = note: one place cannot have an exclusive borrow alongside another access
+   = note: for more information, try `fortis --explain E5020`
+error: could not compile `probes/audit_b1_index_interp.ft` due to 7 previous errors
+выход: 1
+=== run probes/audit_b1_index_interp.ft
+вывод:
+сообщения:
+error[E5020]: `r` is already borrowed for reading in this call: it cannot change at the same time
+  --> probes/audit_b1_index_interp.ft:38:20
+   |
+38 |     return r[0][zr(r)];
+   |            ----    ^
+   |            |
+   |            borrowed here
+   |
+   = note: one place cannot have an exclusive borrow alongside another access
+   = note: for more information, try `fortis --explain E5020`
+
+error[E5020]: `m` is already borrowed for reading in this call: it cannot change at the same time
+  --> probes/audit_b1_index_interp.ft:42:20
+   |
+42 |     return m[1][zm(m)];
+   |            ----    ^
+   |            |
+   |            borrowed here
+   |
+   = note: one place cannot have an exclusive borrow alongside another access
+   = note: for more information, try `fortis --explain E5020`
+
+error[E5020]: `q` is already borrowed for reading in this call: it cannot change at the same time
+  --> probes/audit_b1_index_interp.ft:46:20
+   |
+46 |     return q.xs[zq(q)];
+   |            ----    ^
+   |            |
+   |            borrowed here
+   |
+   = note: one place cannot have an exclusive borrow alongside another access
+   = note: for more information, try `fortis --explain E5020`
+
+error[E5020]: `v` is already borrowed for reading in this call: it cannot change at the same time
+  --> probes/audit_b1_index_interp.ft:50:25
+   |
+50 |     return "{v[0]}{zstr(v)}";
+   |              ----       ^
+   |              |
+   |              borrowed here
+   |
+   = note: one place cannot have an exclusive borrow alongside another access
+   = note: for more information, try `fortis --explain E5020`
+
+error[E5020]: `e` is already borrowed for reading in this call: it cannot change at the same time
+  --> probes/audit_b1_index_interp.ft:54:23
+   |
+54 |     return "{e.t} {ze(e)}";
+   |              ---      ^
+   |              |
+   |              borrowed here
+   |
+   = note: one place cannot have an exclusive borrow alongside another access
+   = note: for more information, try `fortis --explain E5020`
+
+error[E5020]: `c` is already borrowed for reading in this call: it cannot change at the same time
+  --> probes/audit_b1_index_interp.ft:59:21
+   |
+59 |     return "{c} {zc(&mut c)}";
+   |              -      ^^^^^^
+   |              |
+   |              borrowed here
+   |
+   = note: one place cannot have an exclusive borrow alongside another access
+   = note: for more information, try `fortis --explain E5020`
+
+error[E5020]: `state` is already borrowed for reading in this call: it cannot change at the same time
+  --> probes/audit_b1_index_interp.ft:69:25
+   |
+69 |         return state.xs[state.z()];
+   |                -------- ^^^^^
+   |                |
+   |                borrowed here
+   |
+   = note: one place cannot have an exclusive borrow alongside another access
+   = note: for more information, try `fortis --explain E5020`
+error: could not compile `probes/audit_b1_index_interp.ft` due to 7 previous errors
+выход: 1
+=== check probes/audit_b2_find_give_moves_owner.ft
+вывод:
+сообщения:
+error[E5001]: value was moved; name still needed
+  --> probes/audit_b2_find_give_moves_owner.ft:13:48
+   |
+13 |     n as ~string = xs.find[x](true).then { |v| v };
+   |                                                ^
+   |
+14 |     print("{xs} {n.or("b")}");
+   |             -- and it is still needed here
+   |
+   = note: a copy must be asked for by name: `xs.copy()`
+   = note: for more information, try `fortis --explain E5001`
+
+error[E5001]: value was moved; name still needed
+  --> probes/audit_b2_find_give_moves_owner.ft:18:43
+   |
+18 |     n as ~T = xs.find[x](true).then { |v| v };
+   |                                           ^
+   |
+19 |     print("{xs}");
+   |             -- and it is still needed here
+   |
+   = note: a value of a type parameter has no copy: look at it through a reference, `view as Ref<T> = xs.ref();`
+   = note: for more information, try `fortis --explain E5001`
+
+error[E5001]: value was moved; name still needed
+  --> probes/audit_b2_find_give_moves_owner.ft:25:41
+   |
+25 |     xs.find[x](true).then { |n| ys.push(n); }~;
+   |                                         ^
+   |
+26 |     print("{xs} {ys}");
+   |             -- and it is still needed here
+   |
+   = note: a copy must be asked for by name: `xs.copy()`
+   = note: for more information, try `fortis --explain E5001`
+
+error[E5001]: value was moved; name still needed
+  --> probes/audit_b2_find_give_moves_owner.ft:31:37
+   |
+31 |     xs.find[x](true).then { |n| eat(n) }~;
+   |                                     ^
+   |
+32 |     print("{xs}");
+   |             -- and it is still needed here
+   |
+   = note: a copy must be asked for by name: `xs.copy()`
+   = note: for more information, try `fortis --explain E5001`
+
+error[E5001]: value was moved; name still needed
+  --> probes/audit_b2_find_give_moves_owner.ft:39:23
+   |
+39 |         b as string = n;
+   |                       ^
+   |
+42 |     print("{xs}");
+   |             -- and it is still needed here
+   |
+   = note: a copy must be asked for by name: `xs.copy()`
+   = note: for more information, try `fortis --explain E5001`
+
+error[E5001]: value was moved; name still needed
+  --> probes/audit_b2_find_give_moves_owner.ft:47:48
+   |
+47 |     b as ~string = xs.find[x](true).then { |n| n.v };
+   |                                                ^^^
+   |
+48 |     print("{xs} {b.or("c")}");
+   |             -- and it is still needed here
+   |
+   = note: a copy must be asked for by name: `xs.v.copy()`
+   = note: for more information, try `fortis --explain E5001`
+
+error[E5001]: value was moved; name still needed
+  --> probes/audit_b2_find_give_moves_owner.ft:53:55
+   |
+53 |     ys as List<string> = xs.find[x](true).then { |n| [n] }.or([]);
+   |                                                       ^
+   |
+54 |     print("{xs} {ys}");
+   |             -- and it is still needed here
+   |
+   = note: a copy must be asked for by name: `xs.copy()`
+   = note: for more information, try `fortis --explain E5001`
+
+error[E5001]: value was moved; name still needed
+  --> probes/audit_b2_find_give_moves_owner.ft:60:21
+   |
+60 |         .then { |v| v };
+   |                     ^
+   |
+61 |     print("{xs} {n.or("b")}");
+   |             -- and it is still needed here
+   |
+   = note: a copy must be asked for by name: `xs.copy()`
+   = note: for more information, try `fortis --explain E5001`
+
+error[E5001]: value was moved; name still needed
+  --> probes/audit_b2_find_give_moves_owner.ft:67:52
+   |
+67 |         n as ~string = xs.find[x](true).then { |v| v };
+   |                        --                          ^
+   |                        |
+   |                        and it is still needed here
+   |
+   = note: a copy must be asked for by name: `xs.copy()`
+   = note: for more information, try `fortis --explain E5001`
+
+error[E5001]: value was moved; name still needed
+  --> probes/audit_b2_find_give_moves_owner.ft:74:50
+   |
+74 |     n as ~string = s.xs.find[x](true).then { |v| v };
+   |                                                  ^
+   |
+75 |     print("{s.xs} {n.or("b")}");
+   |             ---- and it is still needed here
+   |
+   = note: a copy must be asked for by name: `s.xs.copy()`
+   = note: for more information, try `fortis --explain E5001`
+
+error[E5001]: value was moved; name still needed
+  --> probes/audit_b2_find_give_moves_owner.ft:80:26
+   |
+80 |     n as ~string = match xs.find[x](true) {
+   |                          ^^
+   |
+84 |     print("{xs} {n.or("c")}");
+   |             -- and it is still needed here
+   |
+   = note: one word does not copy `List<string>`: look at it through a reference, `view as Ref<List<string>> = xs.ref();`
+   = note: for more information, try `fortis --explain E5001`
+error: could not compile `probes/audit_b2_find_give_moves_owner.ft` due to 11 previous errors
+выход: 1
+=== run probes/audit_b2_find_give_moves_owner.ft
+вывод:
+сообщения:
+error[E5001]: value was moved; name still needed
+  --> probes/audit_b2_find_give_moves_owner.ft:13:48
+   |
+13 |     n as ~string = xs.find[x](true).then { |v| v };
+   |                                                ^
+   |
+14 |     print("{xs} {n.or("b")}");
+   |             -- and it is still needed here
+   |
+   = note: a copy must be asked for by name: `xs.copy()`
+   = note: for more information, try `fortis --explain E5001`
+
+error[E5001]: value was moved; name still needed
+  --> probes/audit_b2_find_give_moves_owner.ft:18:43
+   |
+18 |     n as ~T = xs.find[x](true).then { |v| v };
+   |                                           ^
+   |
+19 |     print("{xs}");
+   |             -- and it is still needed here
+   |
+   = note: a value of a type parameter has no copy: look at it through a reference, `view as Ref<T> = xs.ref();`
+   = note: for more information, try `fortis --explain E5001`
+
+error[E5001]: value was moved; name still needed
+  --> probes/audit_b2_find_give_moves_owner.ft:25:41
+   |
+25 |     xs.find[x](true).then { |n| ys.push(n); }~;
+   |                                         ^
+   |
+26 |     print("{xs} {ys}");
+   |             -- and it is still needed here
+   |
+   = note: a copy must be asked for by name: `xs.copy()`
+   = note: for more information, try `fortis --explain E5001`
+
+error[E5001]: value was moved; name still needed
+  --> probes/audit_b2_find_give_moves_owner.ft:31:37
+   |
+31 |     xs.find[x](true).then { |n| eat(n) }~;
+   |                                     ^
+   |
+32 |     print("{xs}");
+   |             -- and it is still needed here
+   |
+   = note: a copy must be asked for by name: `xs.copy()`
+   = note: for more information, try `fortis --explain E5001`
+
+error[E5001]: value was moved; name still needed
+  --> probes/audit_b2_find_give_moves_owner.ft:39:23
+   |
+39 |         b as string = n;
+   |                       ^
+   |
+42 |     print("{xs}");
+   |             -- and it is still needed here
+   |
+   = note: a copy must be asked for by name: `xs.copy()`
+   = note: for more information, try `fortis --explain E5001`
+
+error[E5001]: value was moved; name still needed
+  --> probes/audit_b2_find_give_moves_owner.ft:47:48
+   |
+47 |     b as ~string = xs.find[x](true).then { |n| n.v };
+   |                                                ^^^
+   |
+48 |     print("{xs} {b.or("c")}");
+   |             -- and it is still needed here
+   |
+   = note: a copy must be asked for by name: `xs.v.copy()`
+   = note: for more information, try `fortis --explain E5001`
+
+error[E5001]: value was moved; name still needed
+  --> probes/audit_b2_find_give_moves_owner.ft:53:55
+   |
+53 |     ys as List<string> = xs.find[x](true).then { |n| [n] }.or([]);
+   |                                                       ^
+   |
+54 |     print("{xs} {ys}");
+   |             -- and it is still needed here
+   |
+   = note: a copy must be asked for by name: `xs.copy()`
+   = note: for more information, try `fortis --explain E5001`
+
+error[E5001]: value was moved; name still needed
+  --> probes/audit_b2_find_give_moves_owner.ft:60:21
+   |
+60 |         .then { |v| v };
+   |                     ^
+   |
+61 |     print("{xs} {n.or("b")}");
+   |             -- and it is still needed here
+   |
+   = note: a copy must be asked for by name: `xs.copy()`
+   = note: for more information, try `fortis --explain E5001`
+
+error[E5001]: value was moved; name still needed
+  --> probes/audit_b2_find_give_moves_owner.ft:67:52
+   |
+67 |         n as ~string = xs.find[x](true).then { |v| v };
+   |                        --                          ^
+   |                        |
+   |                        and it is still needed here
+   |
+   = note: a copy must be asked for by name: `xs.copy()`
+   = note: for more information, try `fortis --explain E5001`
+
+error[E5001]: value was moved; name still needed
+  --> probes/audit_b2_find_give_moves_owner.ft:74:50
+   |
+74 |     n as ~string = s.xs.find[x](true).then { |v| v };
+   |                                                  ^
+   |
+75 |     print("{s.xs} {n.or("b")}");
+   |             ---- and it is still needed here
+   |
+   = note: a copy must be asked for by name: `s.xs.copy()`
+   = note: for more information, try `fortis --explain E5001`
+
+error[E5001]: value was moved; name still needed
+  --> probes/audit_b2_find_give_moves_owner.ft:80:26
+   |
+80 |     n as ~string = match xs.find[x](true) {
+   |                          ^^
+   |
+84 |     print("{xs} {n.or("c")}");
+   |             -- and it is still needed here
+   |
+   = note: one word does not copy `List<string>`: look at it through a reference, `view as Ref<List<string>> = xs.ref();`
+   = note: for more information, try `fortis --explain E5001`
+error: could not compile `probes/audit_b2_find_give_moves_owner.ft` due to 11 previous errors
+выход: 1
+=== check probes/audit_b2_find_match_move.ft
+вывод:
+сообщения:
+error[E5001]: value was moved; name still needed
+  --> probes/audit_b2_find_match_move.ft:6:11
+   |
+ 6 |     match xs.find[x](true) {
+   |           ^^
+   |
+10 |     print("{xs}");
+   |             -- and it is still needed here
+   |
+   = note: one word does not copy `List<string>`: look at it through a reference, `view as Ref<List<string>> = xs.ref();`
+   = note: for more information, try `fortis --explain E5001`
+error: could not compile `probes/audit_b2_find_match_move.ft` due to 1 previous error
+выход: 1
+=== run probes/audit_b2_find_match_move.ft
+вывод:
+сообщения:
+error[E5001]: value was moved; name still needed
+  --> probes/audit_b2_find_match_move.ft:6:11
+   |
+ 6 |     match xs.find[x](true) {
+   |           ^^
+   |
+10 |     print("{xs}");
+   |             -- and it is still needed here
+   |
+   = note: one word does not copy `List<string>`: look at it through a reference, `view as Ref<List<string>> = xs.ref();`
+   = note: for more information, try `fortis --explain E5001`
+error: could not compile `probes/audit_b2_find_match_move.ft` due to 1 previous error
+выход: 1
+=== check probes/audit_b2_find_nested.ft
+вывод:
+сообщения:
+error[E5001]: value was moved; name still needed
+ --> probes/audit_b2_find_nested.ft:7:32
+  |
+7 |     a as string = c.then { |q| xs.find[x](true) }.or_else { "z" };
+  |                                ^^
+  |
+8 |     print("{a}{xs}");
+  |                -- and it is still needed here
+  |
+  = note: one word does not copy `List<string>`: look at it through a reference, `view as Ref<List<string>> = xs.ref();`
+  = note: for more information, try `fortis --explain E5001`
+error: could not compile `probes/audit_b2_find_nested.ft` due to 1 previous error
+выход: 1
+=== run probes/audit_b2_find_nested.ft
+вывод:
+сообщения:
+error[E5001]: value was moved; name still needed
+ --> probes/audit_b2_find_nested.ft:7:32
+  |
+7 |     a as string = c.then { |q| xs.find[x](true) }.or_else { "z" };
+  |                                ^^
+  |
+8 |     print("{a}{xs}");
+  |                -- and it is still needed here
+  |
+  = note: one word does not copy `List<string>`: look at it through a reference, `view as Ref<List<string>> = xs.ref();`
+  = note: for more information, try `fortis --explain E5001`
+error: could not compile `probes/audit_b2_find_nested.ft` due to 1 previous error
+выход: 1
+=== check probes/audit_b2_find_or_else_move.ft
+вывод:
+сообщения:
+error[E5001]: value was moved; name still needed
+ --> probes/audit_b2_find_or_else_move.ft:6:19
+  |
+6 |     a as string = xs.find[x](true).or_else { "z" };
+  |                   ^^
+  |
+7 |     print("{a}{xs}");
+  |                -- and it is still needed here
+  |
+  = note: one word does not copy `List<string>`: look at it through a reference, `view as Ref<List<string>> = xs.ref();`
+  = note: for more information, try `fortis --explain E5001`
+error: could not compile `probes/audit_b2_find_or_else_move.ft` due to 1 previous error
+выход: 1
+=== run probes/audit_b2_find_or_else_move.ft
+вывод:
+сообщения:
+error[E5001]: value was moved; name still needed
+ --> probes/audit_b2_find_or_else_move.ft:6:19
+  |
+6 |     a as string = xs.find[x](true).or_else { "z" };
+  |                   ^^
+  |
+7 |     print("{a}{xs}");
+  |                -- and it is still needed here
+  |
+  = note: one word does not copy `List<string>`: look at it through a reference, `view as Ref<List<string>> = xs.ref();`
+  = note: for more information, try `fortis --explain E5001`
+error: could not compile `probes/audit_b2_find_or_else_move.ft` due to 1 previous error
+выход: 1
+=== check probes/audit_b2_find_scalar_then.ft
+вывод:
+ok
+сообщения:
+выход: 0
+=== run probes/audit_b2_find_scalar_then.ft
+вывод:
+7[S { n = 7, tag = 1, v = "a7" }]
+8[S { n = 8, tag = 2, v = "b8" }]
+81[S { n = 9, tag = 3, v = "c9" }]
+10[W { s = S { n = 10, tag = 4, v = "d10" }, ls = [] }]
+13[W { s = S { n = 11, tag = 5, v = "e11" }, ls = [13] }]
+0[]
+сообщения:
+выход: 0
+=== check probes/audit_b2_find_then_match.ft
+вывод:
+сообщения:
+error[E5001]: value was moved; name still needed
+  --> probes/audit_b2_find_then_match.ft:6:54
+   |
+ 6 |     r as string = match (xs.find[x](true).then { |s| s }) {
+   |                                                      ^
+   |
+10 |     print("{r}{xs}");
+   |                -- and it is still needed here
+   |
+   = note: a copy must be asked for by name: `xs.copy()`
+   = note: for more information, try `fortis --explain E5001`
+error: could not compile `probes/audit_b2_find_then_match.ft` due to 1 previous error
+выход: 1
+=== run probes/audit_b2_find_then_match.ft
+вывод:
+сообщения:
+error[E5001]: value was moved; name still needed
+  --> probes/audit_b2_find_then_match.ft:6:54
+   |
+ 6 |     r as string = match (xs.find[x](true).then { |s| s }) {
+   |                                                      ^
+   |
+10 |     print("{r}{xs}");
+   |                -- and it is still needed here
+   |
+   = note: a copy must be asked for by name: `xs.copy()`
+   = note: for more information, try `fortis --explain E5001`
+error: could not compile `probes/audit_b2_find_then_match.ft` due to 1 previous error
+выход: 1
+=== check probes/audit_b2_find_then_or_else.ft
+вывод:
+сообщения:
+error[E5001]: value was moved; name still needed
+ --> probes/audit_b2_find_then_or_else.ft:6:47
+  |
+6 |     a as string = xs.find[x](true).then { |s| s }.or_else { "z" };
+  |                                               ^
+  |
+7 |     print("{a}{xs}");
+  |                -- and it is still needed here
+  |
+  = note: a copy must be asked for by name: `xs.copy()`
+  = note: for more information, try `fortis --explain E5001`
+error: could not compile `probes/audit_b2_find_then_or_else.ft` due to 1 previous error
+выход: 1
+=== run probes/audit_b2_find_then_or_else.ft
+вывод:
+сообщения:
+error[E5001]: value was moved; name still needed
+ --> probes/audit_b2_find_then_or_else.ft:6:47
+  |
+6 |     a as string = xs.find[x](true).then { |s| s }.or_else { "z" };
+  |                                               ^
+  |
+7 |     print("{a}{xs}");
+  |                -- and it is still needed here
+  |
+  = note: a copy must be asked for by name: `xs.copy()`
+  = note: for more information, try `fortis --explain E5001`
+error: could not compile `probes/audit_b2_find_then_or_else.ft` due to 1 previous error
+выход: 1
+=== check probes/audit_b2_find_when_len_ok.ft
+вывод:
+ok
+сообщения:
+выход: 0
+=== run probes/audit_b2_find_when_len_ok.ft
+вывод:
+2["a", "bb"]
+сообщения:
+выход: 0
+=== check probes/audit_b2_find_when_or.ft
+вывод:
+сообщения:
+error[E5001]: value was moved; name still needed
+ --> probes/audit_b2_find_when_or.ft:6:19
+  |
+6 |     a as string = xs.find[x](true).when { |s| s.len() > 0 }.or("z");
+  |                   ^^
+  |
+7 |     print("{a}{xs}");
+  |                -- and it is still needed here
+  |
+  = note: one word does not copy `List<string>`: look at it through a reference, `view as Ref<List<string>> = xs.ref();`
+  = note: for more information, try `fortis --explain E5001`
+error: could not compile `probes/audit_b2_find_when_or.ft` due to 1 previous error
+выход: 1
+=== run probes/audit_b2_find_when_or.ft
+вывод:
+сообщения:
+error[E5001]: value was moved; name still needed
+ --> probes/audit_b2_find_when_or.ft:6:19
+  |
+6 |     a as string = xs.find[x](true).when { |s| s.len() > 0 }.or("z");
+  |                   ^^
+  |
+7 |     print("{a}{xs}");
+  |                -- and it is still needed here
+  |
+  = note: one word does not copy `List<string>`: look at it through a reference, `view as Ref<List<string>> = xs.ref();`
+  = note: for more information, try `fortis --explain E5001`
+error: could not compile `probes/audit_b2_find_when_or.ft` due to 1 previous error
+выход: 1
+=== check probes/audit_b2_find_with.ft
+вывод:
+сообщения:
+error[E5001]: value was moved; name still needed
+ --> probes/audit_b2_find_with.ft:7:20
+  |
+7 |     r as ~string = xs.find[x](true).with(b).then { |x, y| x };
+  |                    ^^
+  |
+8 |     print("{r.or("z")}{xs}");
+  |                        -- and it is still needed here
+  |
+  = note: one word does not copy `List<string>`: look at it through a reference, `view as Ref<List<string>> = xs.ref();`
+  = note: for more information, try `fortis --explain E5001`
+error: could not compile `probes/audit_b2_find_with.ft` due to 1 previous error
+выход: 1
+=== run probes/audit_b2_find_with.ft
+вывод:
+сообщения:
+error[E5001]: value was moved; name still needed
+ --> probes/audit_b2_find_with.ft:7:20
+  |
+7 |     r as ~string = xs.find[x](true).with(b).then { |x, y| x };
+  |                    ^^
+  |
+8 |     print("{r.or("z")}{xs}");
+  |                        -- and it is still needed here
+  |
+  = note: one word does not copy `List<string>`: look at it through a reference, `view as Ref<List<string>> = xs.ref();`
+  = note: for more information, try `fortis --explain E5001`
+error: could not compile `probes/audit_b2_find_with.ft` due to 1 previous error
+выход: 1
+=== check probes/audit_b2_or_place.ft
+вывод:
+сообщения:
+error[E5020]: `v[?][?]` is lent to `s` for reading: it does not change while `s` lives
+  --> probes/audit_b2_or_place.ft:6:5
+   |
+ 5 |     s as Ref<string> = ev.first().or(v.first().or_stop("z"));
+   |                        ------------------------------------- lent here
+   |
+ 6 |     v.pop()~;
+   |     ^
+   |
+ 7 |     print(s);
+   |           - `s` is still used here
+   |
+   = note: a reference lives until its last use
+   = note: for more information, try `fortis --explain E5020`
+
+error[E5020]: `v[?][?]` is lent to `s` for reading: it does not change while `s` lives
+  --> probes/audit_b2_or_place.ft:12:5
+   |
+11 |     s as Ref<string> = ev.first().or(ev.first().or(v.first().or_stop("z")));
+   |                        ---------------------------------------------------- lent here
+   |
+12 |     v.pop()~;
+   |     ^
+   |
+13 |     print(s);
+   |           - `s` is still used here
+   |
+   = note: a reference lives until its last use
+   = note: for more information, try `fortis --explain E5020`
+
+error[E5020]: `v[?][?]` is lent to `s` for reading: it does not change while `s` lives
+  --> probes/audit_b2_or_place.ft:18:5
+   |
+17 |     s as Ref<string> = v.get("a").or_stop("z");
+   |                        ----------------------- lent here
+   |
+18 |     v.put("a", "q");
+   |     ^
+   |
+19 |     print(s);
+   |           - `s` is still used here
+   |
+   = note: a reference lives until its last use
+   = note: for more information, try `fortis --explain E5020`
+
+error[E5020]: `m[?][?]` is lent to `s` for reading: it does not change while `s` lives
+  --> probes/audit_b2_or_place.ft:24:5
+   |
+23 |     s as Ref<string> = ev.first().or(m.get("a").or_stop("z"));
+   |                        -------------------------------------- lent here
+   |
+24 |     m.put("a", "q");
+   |     ^
+   |
+25 |     print(s);
+   |           - `s` is still used here
+   |
+   = note: a reference lives until its last use
+   = note: for more information, try `fortis --explain E5020`
+error: could not compile `probes/audit_b2_or_place.ft` due to 4 previous errors
+выход: 1
+=== run probes/audit_b2_or_place.ft
+вывод:
+сообщения:
+error[E5020]: `v[?][?]` is lent to `s` for reading: it does not change while `s` lives
+  --> probes/audit_b2_or_place.ft:6:5
+   |
+ 5 |     s as Ref<string> = ev.first().or(v.first().or_stop("z"));
+   |                        ------------------------------------- lent here
+   |
+ 6 |     v.pop()~;
+   |     ^
+   |
+ 7 |     print(s);
+   |           - `s` is still used here
+   |
+   = note: a reference lives until its last use
+   = note: for more information, try `fortis --explain E5020`
+
+error[E5020]: `v[?][?]` is lent to `s` for reading: it does not change while `s` lives
+  --> probes/audit_b2_or_place.ft:12:5
+   |
+11 |     s as Ref<string> = ev.first().or(ev.first().or(v.first().or_stop("z")));
+   |                        ---------------------------------------------------- lent here
+   |
+12 |     v.pop()~;
+   |     ^
+   |
+13 |     print(s);
+   |           - `s` is still used here
+   |
+   = note: a reference lives until its last use
+   = note: for more information, try `fortis --explain E5020`
+
+error[E5020]: `v[?][?]` is lent to `s` for reading: it does not change while `s` lives
+  --> probes/audit_b2_or_place.ft:18:5
+   |
+17 |     s as Ref<string> = v.get("a").or_stop("z");
+   |                        ----------------------- lent here
+   |
+18 |     v.put("a", "q");
+   |     ^
+   |
+19 |     print(s);
+   |           - `s` is still used here
+   |
+   = note: a reference lives until its last use
+   = note: for more information, try `fortis --explain E5020`
+
+error[E5020]: `m[?][?]` is lent to `s` for reading: it does not change while `s` lives
+  --> probes/audit_b2_or_place.ft:24:5
+   |
+23 |     s as Ref<string> = ev.first().or(m.get("a").or_stop("z"));
+   |                        -------------------------------------- lent here
+   |
+24 |     m.put("a", "q");
+   |     ^
+   |
+25 |     print(s);
+   |           - `s` is still used here
+   |
+   = note: a reference lives until its last use
+   = note: for more information, try `fortis --explain E5020`
+error: could not compile `probes/audit_b2_or_place.ft` due to 4 previous errors
+выход: 1
+=== check probes/audit_b3_walk_second_name.ft
+вывод:
+сообщения:
+error[E5020]: `s` is walked: it is not given away or replaced until the walk ends
+  --> probes/audit_b3_walk_second_name.ft:9:9
+   |
+ 8 |     for r in w[0] {
+   |              ---- walked here
+   |
+ 9 |         s[0] = [];
+   |         ^
+   |
+   = note: a walk holds its place to the end of the loop
+   = note: for more information, try `fortis --explain E5020`
+
+error[E5020]: `s` is walked: it is not given away or replaced until the walk ends
+  --> probes/audit_b3_walk_second_name.ft:17:9
+   |
+16 |     for r in v[0] {
+   |              ---- walked here
+   |
+17 |         s = [];
+   |         ^
+   |
+   = note: a walk holds its place to the end of the loop
+   = note: for more information, try `fortis --explain E5020`
+
+error[E5020]: `s` is walked: it is not given away or replaced until the walk ends
+  --> probes/audit_b3_walk_second_name.ft:24:9
+   |
+23 |     for r in s[0].xs {
+   |              ------- walked here
+   |
+24 |         s[0].xs = [1];
+   |         ^
+   |
+   = note: a walk holds its place to the end of the loop
+   = note: for more information, try `fortis --explain E5020`
+error: could not compile `probes/audit_b3_walk_second_name.ft` due to 3 previous errors
+выход: 1
+=== run probes/audit_b3_walk_second_name.ft
+вывод:
+сообщения:
+error[E5020]: `s` is walked: it is not given away or replaced until the walk ends
+  --> probes/audit_b3_walk_second_name.ft:9:9
+   |
+ 8 |     for r in w[0] {
+   |              ---- walked here
+   |
+ 9 |         s[0] = [];
+   |         ^
+   |
+   = note: a walk holds its place to the end of the loop
+   = note: for more information, try `fortis --explain E5020`
+
+error[E5020]: `s` is walked: it is not given away or replaced until the walk ends
+  --> probes/audit_b3_walk_second_name.ft:17:9
+   |
+16 |     for r in v[0] {
+   |              ---- walked here
+   |
+17 |         s = [];
+   |         ^
+   |
+   = note: a walk holds its place to the end of the loop
+   = note: for more information, try `fortis --explain E5020`
+
+error[E5020]: `s` is walked: it is not given away or replaced until the walk ends
+  --> probes/audit_b3_walk_second_name.ft:24:9
+   |
+23 |     for r in s[0].xs {
+   |              ------- walked here
+   |
+24 |         s[0].xs = [1];
+   |         ^
+   |
+   = note: a walk holds its place to the end of the loop
+   = note: for more information, try `fortis --explain E5020`
+error: could not compile `probes/audit_b3_walk_second_name.ft` due to 3 previous errors
+выход: 1
+=== check probes/audit_b4_map_put_walk.ft
+вывод:
+сообщения:
+error[E5020]: `state` is walked: its map does not change until the walk ends
+  --> probes/audit_b4_map_put_walk.ft:10:13
+   |
+ 9 |         for r in state.m[1] {
+   |                  ---------- walked here
+   |
+10 |             state.m.put(1, [4, 5, 6]);
+   |             ^^^^^
+   |
+   = note: a walk holds its place to the end of the loop
+   = note: for more information, try `fortis --explain E5020`
+
+error[E5020]: `m` is walked: its map does not change until the walk ends
+  --> probes/audit_b4_map_put_walk.ft:18:9
+   |
+17 |     for r in m[1] {
+   |              ---- walked here
+   |
+18 |         m.put(1, []);
+   |         ^
+   |
+   = note: a walk holds its place to the end of the loop
+   = note: for more information, try `fortis --explain E5020`
+
+error[E5020]: `m` is walked: its map does not change until the walk ends
+  --> probes/audit_b4_map_put_walk.ft:25:9
+   |
+24 |     for r in m[1] {
+   |              ---- walked here
+   |
+25 |         m.put(1, []);
+   |         ^
+   |
+   = note: a walk holds its place to the end of the loop
+   = note: for more information, try `fortis --explain E5020`
+
+error[E5020]: `s` is walked: its map does not change until the walk ends
+  --> probes/audit_b4_map_put_walk.ft:40:9
+   |
+39 |     for r in s.m[1] {
+   |              ------ walked here
+   |
+40 |         s.m.put(1, [4, 5, 6]);
+   |         ^
+   |
+   = note: a walk holds its place to the end of the loop
+   = note: for more information, try `fortis --explain E5020`
+
+error[E5020]: `s` is walked: its map does not change until the walk ends
+  --> probes/audit_b4_map_put_walk.ft:48:9
+   |
+47 |     for r in s[0][1] {
+   |              ------- walked here
+   |
+48 |         s[0].put(1, []);
+   |         ^
+   |
+   = note: a walk holds its place to the end of the loop
+   = note: for more information, try `fortis --explain E5020`
+
+error[E5020]: `s` is walked: its map does not change until the walk ends
+  --> probes/audit_b4_map_put_walk.ft:57:9
+   |
+56 |     for r in w[1] {
+   |              ---- walked here
+   |
+57 |         s.m.put(1, []);
+   |         ^
+   |
+   = note: a walk holds its place to the end of the loop
+   = note: for more information, try `fortis --explain E5020`
+error: could not compile `probes/audit_b4_map_put_walk.ft` due to 6 previous errors
+выход: 1
+=== run probes/audit_b4_map_put_walk.ft
+вывод:
+сообщения:
+error[E5020]: `state` is walked: its map does not change until the walk ends
+  --> probes/audit_b4_map_put_walk.ft:10:13
+   |
+ 9 |         for r in state.m[1] {
+   |                  ---------- walked here
+   |
+10 |             state.m.put(1, [4, 5, 6]);
+   |             ^^^^^
+   |
+   = note: a walk holds its place to the end of the loop
+   = note: for more information, try `fortis --explain E5020`
+
+error[E5020]: `m` is walked: its map does not change until the walk ends
+  --> probes/audit_b4_map_put_walk.ft:18:9
+   |
+17 |     for r in m[1] {
+   |              ---- walked here
+   |
+18 |         m.put(1, []);
+   |         ^
+   |
+   = note: a walk holds its place to the end of the loop
+   = note: for more information, try `fortis --explain E5020`
+
+error[E5020]: `m` is walked: its map does not change until the walk ends
+  --> probes/audit_b4_map_put_walk.ft:25:9
+   |
+24 |     for r in m[1] {
+   |              ---- walked here
+   |
+25 |         m.put(1, []);
+   |         ^
+   |
+   = note: a walk holds its place to the end of the loop
+   = note: for more information, try `fortis --explain E5020`
+
+error[E5020]: `s` is walked: its map does not change until the walk ends
+  --> probes/audit_b4_map_put_walk.ft:40:9
+   |
+39 |     for r in s.m[1] {
+   |              ------ walked here
+   |
+40 |         s.m.put(1, [4, 5, 6]);
+   |         ^
+   |
+   = note: a walk holds its place to the end of the loop
+   = note: for more information, try `fortis --explain E5020`
+
+error[E5020]: `s` is walked: its map does not change until the walk ends
+  --> probes/audit_b4_map_put_walk.ft:48:9
+   |
+47 |     for r in s[0][1] {
+   |              ------- walked here
+   |
+48 |         s[0].put(1, []);
+   |         ^
+   |
+   = note: a walk holds its place to the end of the loop
+   = note: for more information, try `fortis --explain E5020`
+
+error[E5020]: `s` is walked: its map does not change until the walk ends
+  --> probes/audit_b4_map_put_walk.ft:57:9
+   |
+56 |     for r in w[1] {
+   |              ---- walked here
+   |
+57 |         s.m.put(1, []);
+   |         ^
+   |
+   = note: a walk holds its place to the end of the loop
+   = note: for more information, try `fortis --explain E5020`
+error: could not compile `probes/audit_b4_map_put_walk.ft` due to 6 previous errors
+выход: 1
+=== check probes/audit_b6a_default_box.ft
+вывод:
+сообщения:
+error[E6002]: contract `no_alloc`: body allocates memory
+  --> probes/audit_b6a_default_box.ft:10:12
+   |
+10 |     return N { v = 1 };
+   |            ^^^^^^^^^^^
+   |
+   = note: here the body has effect `alloc`
+   = note: for more information, try `fortis --explain E6002`
+error: could not compile `probes/audit_b6a_default_box.ft` due to 1 previous error
+выход: 1
+=== run probes/audit_b6a_default_box.ft
+вывод:
+сообщения:
+error[E6002]: contract `no_alloc`: body allocates memory
+  --> probes/audit_b6a_default_box.ft:10:12
+   |
+10 |     return N { v = 1 };
+   |            ^^^^^^^^^^^
+   |
+   = note: here the body has effect `alloc`
+   = note: for more information, try `fortis --explain E6002`
+error: could not compile `probes/audit_b6a_default_box.ft` due to 1 previous error
+выход: 1
+=== check probes/audit_b6b_emit_alloc.ft
+вывод:
+сообщения:
+error[E6002]: contract `no_alloc`: body allocates memory
+ --> probes/audit_b6b_emit_alloc.ft:8:14
+  |
+8 |         emit a.hit();
+  |              ^^^^^^^
+  |
+  = note: here the body has effect `alloc`
+  = note: for more information, try `fortis --explain E6002`
+error: could not compile `probes/audit_b6b_emit_alloc.ft` due to 1 previous error
+выход: 1
+=== run probes/audit_b6b_emit_alloc.ft
+вывод:
+сообщения:
+error[E6002]: contract `no_alloc`: body allocates memory
+ --> probes/audit_b6b_emit_alloc.ft:8:14
+  |
+8 |         emit a.hit();
+  |              ^^^^^^^
+  |
+  = note: here the body has effect `alloc`
+  = note: for more information, try `fortis --explain E6002`
+error: could not compile `probes/audit_b6b_emit_alloc.ft` due to 1 previous error
+выход: 1
+=== check probes/audit_b6c_deref_read.ft
+вывод:
+ok
+сообщения:
+выход: 0
+=== run probes/audit_b6c_deref_read.ft
+вывод:
+1
+сообщения:
+runtime trap[R1010]: CollectionModifiedDuringIteration: x in (*p)[0] — probes/audit_b6c_deref_read.ft:7
+выход: 101
+=== check probes/audit_b6d_empty_next.ft
+вывод:
+ok
+сообщения:
+выход: 0
+=== run probes/audit_b6d_empty_next.ft
+вывод:
+-1
+сообщения:
+выход: 0
+=== check probes/audit_k1_generic_find.ft
+вывод:
+сообщения:
+error[E5020]: `xs` is lent to `n` for reading: it does not change while `n` lives
+  --> probes/audit_k1_generic_find.ft:8:9
+   |
+ 6 |     xs.find[x](true).then {
+   |     ---------------- lent here
+   |
+ 8 |         xs = [];
+   |         ^^
+   |
+ 9 |         b as bool = n < k;
+   |                     - `n` is still used here
+   |
+   = note: a reference lives until its last use
+   = note: for more information, try `fortis --explain E5020`
+
+error[E5020]: `xs` is lent to `n` for reading: it does not change while `n` lives
+  --> probes/audit_k1_generic_find.ft:17:9
+   |
+15 |     xs.find[x](true).then {
+   |     ---------------- lent here
+   |
+17 |         xs = [];
+   |         ^^
+   |
+18 |         b as bool = n == k;
+   |                     - `n` is still used here
+   |
+   = note: a reference lives until its last use
+   = note: for more information, try `fortis --explain E5020`
+
+error[E5020]: `p` is lent to `n` for reading: it does not change while `n` lives
+  --> probes/audit_k1_generic_find.ft:26:9
+   |
+24 |     (*p).find[x](true).then {
+   |     ------------------ lent here
+   |
+26 |         *p = [];
+   |         ^^
+   |
+27 |         b as bool = n < k;
+   |                     - `n` is still used here
+   |
+   = note: a reference lives until its last use
+   = note: for more information, try `fortis --explain E5020`
+
+error[E5020]: `xs` is lent to `n` for reading: it does not change while `n` lives
+  --> probes/audit_k1_generic_find.ft:39:9
+   |
+37 |     xs.find[x](true).then {
+   |     ---------------- lent here
+   |
+39 |         xs = [];
+   |         ^^
+   |
+40 |         b as bool = n.v < k;
+   |                     - `n` is still used here
+   |
+   = note: a reference lives until its last use
+   = note: for more information, try `fortis --explain E5020`
+
+error[E5015]: cannot move an owned value out of a pointer
+  --> probes/audit_k1_generic_find.ft:46:42
+   |
+46 |     return (*p).find[x](true).then { |n| n };
+   |                                          ^
+   |
+   = help: a value of a type parameter has no copy: leave it there and look at it through a reference, `view as Ref<T> = n.ref();`
+   = note: for more information, try `fortis --explain E5015`
+
+error[E5015]: a part of `state` stays with its owner
+  --> probes/audit_k1_generic_find.ft:52:50
+   |
+52 |         return state.xs.find[x](true).then { |n| n };
+   |                                                  ^
+   |
+   = help: a value of a type parameter has no copy: leave it there and look at it through a reference, `view as Ref<T> = n.ref();`
+   = note: for more information, try `fortis --explain E5015`
+error: could not compile `probes/audit_k1_generic_find.ft` due to 6 previous errors
+выход: 1
+=== run probes/audit_k1_generic_find.ft
+вывод:
+сообщения:
+error[E5020]: `xs` is lent to `n` for reading: it does not change while `n` lives
+  --> probes/audit_k1_generic_find.ft:8:9
+   |
+ 6 |     xs.find[x](true).then {
+   |     ---------------- lent here
+   |
+ 8 |         xs = [];
+   |         ^^
+   |
+ 9 |         b as bool = n < k;
+   |                     - `n` is still used here
+   |
+   = note: a reference lives until its last use
+   = note: for more information, try `fortis --explain E5020`
+
+error[E5020]: `xs` is lent to `n` for reading: it does not change while `n` lives
+  --> probes/audit_k1_generic_find.ft:17:9
+   |
+15 |     xs.find[x](true).then {
+   |     ---------------- lent here
+   |
+17 |         xs = [];
+   |         ^^
+   |
+18 |         b as bool = n == k;
+   |                     - `n` is still used here
+   |
+   = note: a reference lives until its last use
+   = note: for more information, try `fortis --explain E5020`
+
+error[E5020]: `p` is lent to `n` for reading: it does not change while `n` lives
+  --> probes/audit_k1_generic_find.ft:26:9
+   |
+24 |     (*p).find[x](true).then {
+   |     ------------------ lent here
+   |
+26 |         *p = [];
+   |         ^^
+   |
+27 |         b as bool = n < k;
+   |                     - `n` is still used here
+   |
+   = note: a reference lives until its last use
+   = note: for more information, try `fortis --explain E5020`
+
+error[E5020]: `xs` is lent to `n` for reading: it does not change while `n` lives
+  --> probes/audit_k1_generic_find.ft:39:9
+   |
+37 |     xs.find[x](true).then {
+   |     ---------------- lent here
+   |
+39 |         xs = [];
+   |         ^^
+   |
+40 |         b as bool = n.v < k;
+   |                     - `n` is still used here
+   |
+   = note: a reference lives until its last use
+   = note: for more information, try `fortis --explain E5020`
+
+error[E5015]: cannot move an owned value out of a pointer
+  --> probes/audit_k1_generic_find.ft:46:42
+   |
+46 |     return (*p).find[x](true).then { |n| n };
+   |                                          ^
+   |
+   = help: a value of a type parameter has no copy: leave it there and look at it through a reference, `view as Ref<T> = n.ref();`
+   = note: for more information, try `fortis --explain E5015`
+
+error[E5015]: a part of `state` stays with its owner
+  --> probes/audit_k1_generic_find.ft:52:50
+   |
+52 |         return state.xs.find[x](true).then { |n| n };
+   |                                                  ^
+   |
+   = help: a value of a type parameter has no copy: leave it there and look at it through a reference, `view as Ref<T> = n.ref();`
+   = note: for more information, try `fortis --explain E5015`
+error: could not compile `probes/audit_k1_generic_find.ft` due to 6 previous errors
+выход: 1
+=== check probes/audit_m2_find_scalar_and_fresh.ft
+вывод:
+ok
+сообщения:
+выход: 0
+=== run probes/audit_m2_find_scalar_and_fresh.ft
+вывод:
+[1, 2, 2]
+[P { x = 1 }, P { x = 2 }, P { x = 2 }]
+[1, 2, 2]
+[1, 2, 2, 2]
+[1, 2, 2]
+[1, 2, 2]
+[1, 2, 3]
+["a", "bb", "bb!"]
+сообщения:
+выход: 0
+=== check probes/audit_n1_find_then_borrow.ft
+вывод:
+сообщения:
+error[E5020]: `state.xs` is lent to `v` for reading: it does not change while `v` lives
+  --> probes/audit_n1_find_then_borrow.ft:12:50
+   |
+12 |         state.xs.find[x](x.len() > 1).then { |v| state.xs.pop()~; print(v); }~;
+   |         -----------------------------            ^^^^^                  - `v` is still used here
+   |         |
+   |         lent here
+   |
+   = note: a reference lives until its last use
+   = note: for more information, try `fortis --explain E5020`
+
+error[E5020]: `state.xs` is lent to `v` for reading: it does not change while `v` lives
+  --> probes/audit_n1_find_then_borrow.ft:15:50
+   |
+15 |         state.xs.find[x](x.len() > 1).then { |v| state.c(); print(v); }~;
+   |         -----------------------------            ^^^^^            - `v` is still used here
+   |         |
+   |         lent here
+   |
+   = note: a reference lives until its last use
+   = note: for more information, try `fortis --explain E5020`
+
+error[E5020]: `xs` is lent to `v` for reading: it does not change while `v` lives
+  --> probes/audit_n1_find_then_borrow.ft:32:40
+   |
+32 |     xs.find[x](x.len() > 1).then { |v| xs = []; print(v); }~;
+   |     -----------------------            ^^             - `v` is still used here
+   |     |
+   |     lent here
+   |
+   = note: a reference lives until its last use
+   = note: for more information, try `fortis --explain E5020`
+
+error[E5020]: `s.xs` is lent to `v` for reading: it does not change while `v` lives
+  --> probes/audit_n1_find_then_borrow.ft:37:42
+   |
+37 |     s.xs.find[x](x.len() > 1).then { |v| s.xs = []; print(v); }~;
+   |     -------------------------            ^                - `v` is still used here
+   |     |
+   |     lent here
+   |
+   = note: a reference lives until its last use
+   = note: for more information, try `fortis --explain E5020`
+
+error[E5020]: `e.xs` is lent to `v` for reading: it does not change while `v` lives
+  --> probes/audit_n1_find_then_borrow.ft:42:42
+   |
+42 |     e.xs.find[x](x.len() > 1).then { |v| e.c(); print(v); }~;
+   |     -------------------------            ^            - `v` is still used here
+   |     |
+   |     lent here
+   |
+   = note: a reference lives until its last use
+   = note: for more information, try `fortis --explain E5020`
+
+error[E5020]: `p` is lent to `s` for reading: it does not change while `s` lives
+  --> probes/audit_n1_find_then_borrow.ft:48:42
+   |
+48 |     (*p).find[x](x.len() > 1).then { |s| (*p).pop()~; print(s); }~;
+   |     -------------------------            ^^^^               - `s` is still used here
+   |     |
+   |     lent here
+   |
+   = note: a reference lives until its last use
+   = note: for more information, try `fortis --explain E5020`
+
+error[E5020]: `p` is lent to `s` for reading: it does not change while `s` lives
+  --> probes/audit_n1_find_then_borrow.ft:54:42
+   |
+54 |     (*p).find[x](x.len() > 1).then { |s| *p = []; print(s); }~;
+   |     -------------------------            ^^             - `s` is still used here
+   |     |
+   |     lent here
+   |
+   = note: a reference lives until its last use
+   = note: for more information, try `fortis --explain E5020`
+
+error[E5020]: `xs` is lent to `s` for reading: it does not change while `s` lives
+  --> probes/audit_n1_find_then_borrow.ft:60:42
+   |
+60 |     (*p).find[x](x.len() > 1).then { |s| xs = []; print(s); }~;
+   |     -------------------------            ^^             - `s` is still used here
+   |     |
+   |     lent here
+   |
+   = note: a reference lives until its last use
+   = note: for more information, try `fortis --explain E5020`
+
+error[E5020]: `p` is lent to `s` for reading: it does not change while `s` lives
+  --> probes/audit_n1_find_then_borrow.ft:66:44
+   |
+66 |     (*p).find[x](x.len() > 1).then { |s| z(p); print(s); }~;
+   |     -------------------------              ^         - `s` is still used here
+   |     |
+   |     lent here
+   |
+   = note: a reference lives until its last use
+   = note: for more information, try `fortis --explain E5020`
+
+error[E5020]: `p.xs` is lent to `s` for reading: it does not change while `s` lives
+  --> probes/audit_n1_find_then_borrow.ft:72:46
+   |
+72 |     (*p).xs.find[x](x.len() > 1).then { |s| (*p).xs = []; print(s); }~;
+   |     ----------------------------             ^^                 - `s` is still used here
+   |     |
+   |     lent here
+   |
+   = note: a reference lives until its last use
+   = note: for more information, try `fortis --explain E5020`
+
+error[E5020]: `p[0]` is lent to `s` for reading: it does not change while `s` lives
+  --> probes/audit_n1_find_then_borrow.ft:78:46
+   |
+78 |     (*p)[0].find[x](x.len() > 1).then { |s| (*p)[0] = []; print(s); }~;
+   |     ----------------------------             ^^                 - `s` is still used here
+   |     |
+   |     lent here
+   |
+   = note: a reference lives until its last use
+   = note: for more information, try `fortis --explain E5020`
+
+error[E5015]: cannot move an owned value out of a pointer
+  --> probes/audit_n1_find_then_borrow.ft:84:42
+   |
+84 |     (*p).find[x](x.len() > 1).then { |s| s }.then { |t| z(p) + t.len() }~;
+   |                                          ^
+   |
+   = help: copy it: `s.copy()`
+   = note: for more information, try `fortis --explain E5015`
+
+error[E5020]: `p` is lent to `t` for reading: it does not change while `t` lives
+  --> probes/audit_n1_find_then_borrow.ft:84:59
+   |
+84 |     (*p).find[x](x.len() > 1).then { |s| s }.then { |t| z(p) + t.len() }~;
+   |     -------------------------                             ^    - `t` is still used here
+   |     |
+   |     lent here
+   |
+   = note: a reference lives until its last use
+   = note: for more information, try `fortis --explain E5020`
+error: could not compile `probes/audit_n1_find_then_borrow.ft` due to 13 previous errors
+выход: 1
+=== run probes/audit_n1_find_then_borrow.ft
+вывод:
+сообщения:
+error[E5020]: `state.xs` is lent to `v` for reading: it does not change while `v` lives
+  --> probes/audit_n1_find_then_borrow.ft:12:50
+   |
+12 |         state.xs.find[x](x.len() > 1).then { |v| state.xs.pop()~; print(v); }~;
+   |         -----------------------------            ^^^^^                  - `v` is still used here
+   |         |
+   |         lent here
+   |
+   = note: a reference lives until its last use
+   = note: for more information, try `fortis --explain E5020`
+
+error[E5020]: `state.xs` is lent to `v` for reading: it does not change while `v` lives
+  --> probes/audit_n1_find_then_borrow.ft:15:50
+   |
+15 |         state.xs.find[x](x.len() > 1).then { |v| state.c(); print(v); }~;
+   |         -----------------------------            ^^^^^            - `v` is still used here
+   |         |
+   |         lent here
+   |
+   = note: a reference lives until its last use
+   = note: for more information, try `fortis --explain E5020`
+
+error[E5020]: `xs` is lent to `v` for reading: it does not change while `v` lives
+  --> probes/audit_n1_find_then_borrow.ft:32:40
+   |
+32 |     xs.find[x](x.len() > 1).then { |v| xs = []; print(v); }~;
+   |     -----------------------            ^^             - `v` is still used here
+   |     |
+   |     lent here
+   |
+   = note: a reference lives until its last use
+   = note: for more information, try `fortis --explain E5020`
+
+error[E5020]: `s.xs` is lent to `v` for reading: it does not change while `v` lives
+  --> probes/audit_n1_find_then_borrow.ft:37:42
+   |
+37 |     s.xs.find[x](x.len() > 1).then { |v| s.xs = []; print(v); }~;
+   |     -------------------------            ^                - `v` is still used here
+   |     |
+   |     lent here
+   |
+   = note: a reference lives until its last use
+   = note: for more information, try `fortis --explain E5020`
+
+error[E5020]: `e.xs` is lent to `v` for reading: it does not change while `v` lives
+  --> probes/audit_n1_find_then_borrow.ft:42:42
+   |
+42 |     e.xs.find[x](x.len() > 1).then { |v| e.c(); print(v); }~;
+   |     -------------------------            ^            - `v` is still used here
+   |     |
+   |     lent here
+   |
+   = note: a reference lives until its last use
+   = note: for more information, try `fortis --explain E5020`
+
+error[E5020]: `p` is lent to `s` for reading: it does not change while `s` lives
+  --> probes/audit_n1_find_then_borrow.ft:48:42
+   |
+48 |     (*p).find[x](x.len() > 1).then { |s| (*p).pop()~; print(s); }~;
+   |     -------------------------            ^^^^               - `s` is still used here
+   |     |
+   |     lent here
+   |
+   = note: a reference lives until its last use
+   = note: for more information, try `fortis --explain E5020`
+
+error[E5020]: `p` is lent to `s` for reading: it does not change while `s` lives
+  --> probes/audit_n1_find_then_borrow.ft:54:42
+   |
+54 |     (*p).find[x](x.len() > 1).then { |s| *p = []; print(s); }~;
+   |     -------------------------            ^^             - `s` is still used here
+   |     |
+   |     lent here
+   |
+   = note: a reference lives until its last use
+   = note: for more information, try `fortis --explain E5020`
+
+error[E5020]: `xs` is lent to `s` for reading: it does not change while `s` lives
+  --> probes/audit_n1_find_then_borrow.ft:60:42
+   |
+60 |     (*p).find[x](x.len() > 1).then { |s| xs = []; print(s); }~;
+   |     -------------------------            ^^             - `s` is still used here
+   |     |
+   |     lent here
+   |
+   = note: a reference lives until its last use
+   = note: for more information, try `fortis --explain E5020`
+
+error[E5020]: `p` is lent to `s` for reading: it does not change while `s` lives
+  --> probes/audit_n1_find_then_borrow.ft:66:44
+   |
+66 |     (*p).find[x](x.len() > 1).then { |s| z(p); print(s); }~;
+   |     -------------------------              ^         - `s` is still used here
+   |     |
+   |     lent here
+   |
+   = note: a reference lives until its last use
+   = note: for more information, try `fortis --explain E5020`
+
+error[E5020]: `p.xs` is lent to `s` for reading: it does not change while `s` lives
+  --> probes/audit_n1_find_then_borrow.ft:72:46
+   |
+72 |     (*p).xs.find[x](x.len() > 1).then { |s| (*p).xs = []; print(s); }~;
+   |     ----------------------------             ^^                 - `s` is still used here
+   |     |
+   |     lent here
+   |
+   = note: a reference lives until its last use
+   = note: for more information, try `fortis --explain E5020`
+
+error[E5020]: `p[0]` is lent to `s` for reading: it does not change while `s` lives
+  --> probes/audit_n1_find_then_borrow.ft:78:46
+   |
+78 |     (*p)[0].find[x](x.len() > 1).then { |s| (*p)[0] = []; print(s); }~;
+   |     ----------------------------             ^^                 - `s` is still used here
+   |     |
+   |     lent here
+   |
+   = note: a reference lives until its last use
+   = note: for more information, try `fortis --explain E5020`
+
+error[E5015]: cannot move an owned value out of a pointer
+  --> probes/audit_n1_find_then_borrow.ft:84:42
+   |
+84 |     (*p).find[x](x.len() > 1).then { |s| s }.then { |t| z(p) + t.len() }~;
+   |                                          ^
+   |
+   = help: copy it: `s.copy()`
+   = note: for more information, try `fortis --explain E5015`
+
+error[E5020]: `p` is lent to `t` for reading: it does not change while `t` lives
+  --> probes/audit_n1_find_then_borrow.ft:84:59
+   |
+84 |     (*p).find[x](x.len() > 1).then { |s| s }.then { |t| z(p) + t.len() }~;
+   |     -------------------------                             ^    - `t` is still used here
+   |     |
+   |     lent here
+   |
+   = note: a reference lives until its last use
+   = note: for more information, try `fortis --explain E5020`
+error: could not compile `probes/audit_n1_find_then_borrow.ft` due to 13 previous errors
+выход: 1
+=== check probes/audit_p0_1_facts_div.ft
+вывод:
+ok
+сообщения:
+выход: 0
+=== run probes/audit_p0_1_facts_div.ft
+вывод:
+сообщения:
+runtime trap[R1002]: DivisionByZero: 10 / d — probes/audit_p0_1_facts_div.ft:11
+выход: 101
+=== check probes/audit_p0_1_facts_ensures.ft
+вывод:
+сообщения:
+error[E6021]: this postcondition of `bad` is not proved
+  --> probes/audit_p0_1_facts_ensures.ft:5:18
+   |
+ 5 | bad() out as int ensures out > 0 {
+   |                  ^^^^^^^^^^^^^^^
+   |
+10 |     return -1;
+   |     ------ it may be false when the body ends here
+   |
+   = note: it is proved from the conditions on the way to the exit; nothing is checked at run time
+   = note: for more information, try `fortis --explain E6021`
+error: could not compile `probes/audit_p0_1_facts_ensures.ft` due to 1 previous error
+выход: 1
+=== run probes/audit_p0_1_facts_ensures.ft
+вывод:
+сообщения:
+error[E6021]: this postcondition of `bad` is not proved
+  --> probes/audit_p0_1_facts_ensures.ft:5:18
+   |
+ 5 | bad() out as int ensures out > 0 {
+   |                  ^^^^^^^^^^^^^^^
+   |
+10 |     return -1;
+   |     ------ it may be false when the body ends here
+   |
+   = note: it is proved from the conditions on the way to the exit; nothing is checked at run time
+   = note: for more information, try `fortis --explain E6021`
+error: could not compile `probes/audit_p0_1_facts_ensures.ft` due to 1 previous error
+выход: 1
+=== check probes/audit_p0_1_facts_index.ft
+вывод:
+ok
+сообщения:
+выход: 0
+=== run probes/audit_p0_1_facts_index.ft
+вывод:
+сообщения:
+runtime trap[R1004]: IndexOutOfBounds: index 5, length 0 — probes/audit_p0_1_facts_index.ft:12
+выход: 101
+=== check probes/audit_p0_2_mutref_call.ft
+вывод:
+сообщения:
+error[E5020]: `v[?]` is lent to `s` for reading: it does not change while `s` lives
+  --> probes/audit_p0_2_mutref_call.ft:6:30
+   |
+ 6 |     v.first().then { |s| clr(v); print(s); };
+   |                       -      ^         - `s` is still used here
+   |                       |
+   |                       lent here
+   |
+   = note: a reference lives until its last use
+   = note: for more information, try `fortis --explain E5020`
+
+error[E5020]: `v[?]` is lent to `s` for reading: it does not change while `s` lives
+  --> probes/audit_p0_2_mutref_call.ft:11:35
+   |
+10 |     match v.first() {
+   |           --------- lent here
+   |
+11 |         s as Ref<string> => { clr(v); print(s); },
+   |                                   ^         - `s` is still used here
+   |
+   = note: a reference lives until its last use
+   = note: for more information, try `fortis --explain E5020`
+
+error[E5020]: `m[?]` is lent to `s` for reading: it does not change while `s` lives
+  --> probes/audit_p0_2_mutref_call.ft:17:35
+   |
+17 |     m.get("a").then { |s| clr_map(m); print(s); };
+   |                        -          ^         - `s` is still used here
+   |                        |
+   |                        lent here
+   |
+   = note: a reference lives until its last use
+   = note: for more information, try `fortis --explain E5020`
+
+error[E5020]: `m[?]` is lent to `s` for reading: it does not change while `s` lives
+  --> probes/audit_p0_2_mutref_call.ft:23:36
+   |
+23 |     m.get("a").then { |s| clr_tree(m); print(s); };
+   |                        -           ^         - `s` is still used here
+   |                        |
+   |                        lent here
+   |
+   = note: a reference lives until its last use
+   = note: for more information, try `fortis --explain E5020`
+
+error[E5020]: `v[?]` is lent to `s` for reading: it does not change while `s` lives
+  --> probes/audit_p0_2_mutref_call.ft:30:28
+   |
+30 |     v.first().then { |s| f(v); print(s); };
+   |                       -    ^         - `s` is still used here
+   |                       |
+   |                       lent here
+   |
+   = note: a reference lives until its last use
+   = note: for more information, try `fortis --explain E5020`
+
+error[E5020]: `v` is lent to `r` for reading: it does not change while `r` lives
+  --> probes/audit_p0_2_mutref_call.ft:42:10
+   |
+41 |     r as Ref<List<string>> = v.ref();
+   |                              ------- lent here
+   |
+42 |     use2(v, r);
+   |          ^  - `r` is still used here
+   |
+   = note: a reference lives until its last use
+   = note: for more information, try `fortis --explain E5020`
+error: could not compile `probes/audit_p0_2_mutref_call.ft` due to 6 previous errors
+выход: 1
+=== run probes/audit_p0_2_mutref_call.ft
+вывод:
+сообщения:
+error[E5020]: `v[?]` is lent to `s` for reading: it does not change while `s` lives
+  --> probes/audit_p0_2_mutref_call.ft:6:30
+   |
+ 6 |     v.first().then { |s| clr(v); print(s); };
+   |                       -      ^         - `s` is still used here
+   |                       |
+   |                       lent here
+   |
+   = note: a reference lives until its last use
+   = note: for more information, try `fortis --explain E5020`
+
+error[E5020]: `v[?]` is lent to `s` for reading: it does not change while `s` lives
+  --> probes/audit_p0_2_mutref_call.ft:11:35
+   |
+10 |     match v.first() {
+   |           --------- lent here
+   |
+11 |         s as Ref<string> => { clr(v); print(s); },
+   |                                   ^         - `s` is still used here
+   |
+   = note: a reference lives until its last use
+   = note: for more information, try `fortis --explain E5020`
+
+error[E5020]: `m[?]` is lent to `s` for reading: it does not change while `s` lives
+  --> probes/audit_p0_2_mutref_call.ft:17:35
+   |
+17 |     m.get("a").then { |s| clr_map(m); print(s); };
+   |                        -          ^         - `s` is still used here
+   |                        |
+   |                        lent here
+   |
+   = note: a reference lives until its last use
+   = note: for more information, try `fortis --explain E5020`
+
+error[E5020]: `m[?]` is lent to `s` for reading: it does not change while `s` lives
+  --> probes/audit_p0_2_mutref_call.ft:23:36
+   |
+23 |     m.get("a").then { |s| clr_tree(m); print(s); };
+   |                        -           ^         - `s` is still used here
+   |                        |
+   |                        lent here
+   |
+   = note: a reference lives until its last use
+   = note: for more information, try `fortis --explain E5020`
+
+error[E5020]: `v[?]` is lent to `s` for reading: it does not change while `s` lives
+  --> probes/audit_p0_2_mutref_call.ft:30:28
+   |
+30 |     v.first().then { |s| f(v); print(s); };
+   |                       -    ^         - `s` is still used here
+   |                       |
+   |                       lent here
+   |
+   = note: a reference lives until its last use
+   = note: for more information, try `fortis --explain E5020`
+
+error[E5020]: `v` is lent to `r` for reading: it does not change while `r` lives
+  --> probes/audit_p0_2_mutref_call.ft:42:10
+   |
+41 |     r as Ref<List<string>> = v.ref();
+   |                              ------- lent here
+   |
+42 |     use2(v, r);
+   |          ^  - `r` is still used here
+   |
+   = note: a reference lives until its last use
+   = note: for more information, try `fortis --explain E5020`
+error: could not compile `probes/audit_p0_2_mutref_call.ft` due to 6 previous errors
+выход: 1
+=== check probes/audit_p0_3_mutref_alias.ft
+вывод:
+сообщения:
+error[E5020]: `v[0]` is lent to `s` for reading: it does not change while `s` lives
+ --> probes/audit_p0_3_mutref_alias.ft:5:33
+  |
+4 |     s as Ref<string> = v[0].ref();
+  |                        ---------- lent here
+  |
+5 |     w as MutRef<List<string>> = v;
+  |                                 ^
+  |
+7 |     print(s);
+  |           - `s` is still used here
+  |
+  = note: a reference lives until its last use
+  = note: for more information, try `fortis --explain E5020`
+error: could not compile `probes/audit_p0_3_mutref_alias.ft` due to 1 previous error
+выход: 1
+=== run probes/audit_p0_3_mutref_alias.ft
+вывод:
+сообщения:
+error[E5020]: `v[0]` is lent to `s` for reading: it does not change while `s` lives
+ --> probes/audit_p0_3_mutref_alias.ft:5:33
+  |
+4 |     s as Ref<string> = v[0].ref();
+  |                        ---------- lent here
+  |
+5 |     w as MutRef<List<string>> = v;
+  |                                 ^
+  |
+7 |     print(s);
+  |           - `s` is still used here
+  |
+  = note: a reference lives until its last use
+  = note: for more information, try `fortis --explain E5020`
+error: could not compile `probes/audit_p0_3_mutref_alias.ft` due to 1 previous error
+выход: 1
+=== check probes/audit_p0_4_or_fallback.ft
+вывод:
+сообщения:
+error[E5020]: `v[0]` is lent to `s` for reading: it does not change while `s` lives
+  --> probes/audit_p0_4_or_fallback.ft:10:5
+   |
+ 9 |     s as Ref<string> = ev.first().or(fallback);
+   |                        ----------------------- lent here
+   |
+10 |     v.pop()~;
+   |     ^
+   |
+11 |     print(s);
+   |           - `s` is still used here
+   |
+   = note: a reference lives until its last use
+   = note: for more information, try `fortis --explain E5020`
+error: could not compile `probes/audit_p0_4_or_fallback.ft` due to 1 previous error
+выход: 1
+=== run probes/audit_p0_4_or_fallback.ft
+вывод:
+сообщения:
+error[E5020]: `v[0]` is lent to `s` for reading: it does not change while `s` lives
+  --> probes/audit_p0_4_or_fallback.ft:10:5
+   |
+ 9 |     s as Ref<string> = ev.first().or(fallback);
+   |                        ----------------------- lent here
+   |
+10 |     v.pop()~;
+   |     ^
+   |
+11 |     print(s);
+   |           - `s` is still used here
+   |
+   = note: a reference lives until its last use
+   = note: for more information, try `fortis --explain E5020`
+error: could not compile `probes/audit_p0_4_or_fallback.ft` due to 1 previous error
+выход: 1
+=== check probes/audit_p0_5_walk_alias.ft
+вывод:
+сообщения:
+error[E5020]: `s` is walked: it is not given away or replaced until the walk ends
+  --> probes/audit_p0_5_walk_alias.ft:5:40
+   |
+ 4 |     for r in s[0] {
+   |              ---- walked here
+   |
+ 5 |         w as MutRef<List<List<int>>> = s.mut_ref();
+   |                                        ^
+   |
+   = note: a walk holds its place to the end of the loop
+   = note: for more information, try `fortis --explain E5020`
+
+error[E5020]: `w` is walked: it is not given away or replaced until the walk ends
+  --> probes/audit_p0_5_walk_alias.ft:6:9
+   |
+ 4 |     for r in s[0] {
+   |              ---- walked here
+   |
+ 6 |         w[0] = [4, 5, 6];
+   |         ^
+   |
+   = note: a walk holds its place to the end of the loop
+   = note: for more information, try `fortis --explain E5020`
+
+error[E5020]: `s` is walked: it is not given away or replaced until the walk ends
+  --> probes/audit_p0_5_walk_alias.ft:15:13
+   |
+14 |     for r in s[0] {
+   |              ---- walked here
+   |
+15 |         clr(s);
+   |             ^
+   |
+   = note: a walk holds its place to the end of the loop
+   = note: for more information, try `fortis --explain E5020`
+
+error[E5020]: `s` is walked: it is not given away or replaced until the walk ends
+  --> probes/audit_p0_5_walk_alias.ft:23:37
+   |
+22 |     for r in s[0] {
+   |              ---- walked here
+   |
+23 |         p as *mut List<List<int>> = &mut s;
+   |                                     ^^^^^^
+   |
+   = note: a walk holds its place to the end of the loop
+   = note: for more information, try `fortis --explain E5020`
+
+error[E5020]: `p` is walked: it is not given away or replaced until the walk ends
+  --> probes/audit_p0_5_walk_alias.ft:24:10
+   |
+22 |     for r in s[0] {
+   |              ---- walked here
+   |
+24 |         (*p)[0] = [];
+   |          ^^
+   |
+   = note: a walk holds its place to the end of the loop
+   = note: for more information, try `fortis --explain E5020`
+error: could not compile `probes/audit_p0_5_walk_alias.ft` due to 5 previous errors
+выход: 1
+=== run probes/audit_p0_5_walk_alias.ft
+вывод:
+сообщения:
+error[E5020]: `s` is walked: it is not given away or replaced until the walk ends
+  --> probes/audit_p0_5_walk_alias.ft:5:40
+   |
+ 4 |     for r in s[0] {
+   |              ---- walked here
+   |
+ 5 |         w as MutRef<List<List<int>>> = s.mut_ref();
+   |                                        ^
+   |
+   = note: a walk holds its place to the end of the loop
+   = note: for more information, try `fortis --explain E5020`
+
+error[E5020]: `w` is walked: it is not given away or replaced until the walk ends
+  --> probes/audit_p0_5_walk_alias.ft:6:9
+   |
+ 4 |     for r in s[0] {
+   |              ---- walked here
+   |
+ 6 |         w[0] = [4, 5, 6];
+   |         ^
+   |
+   = note: a walk holds its place to the end of the loop
+   = note: for more information, try `fortis --explain E5020`
+
+error[E5020]: `s` is walked: it is not given away or replaced until the walk ends
+  --> probes/audit_p0_5_walk_alias.ft:15:13
+   |
+14 |     for r in s[0] {
+   |              ---- walked here
+   |
+15 |         clr(s);
+   |             ^
+   |
+   = note: a walk holds its place to the end of the loop
+   = note: for more information, try `fortis --explain E5020`
+
+error[E5020]: `s` is walked: it is not given away or replaced until the walk ends
+  --> probes/audit_p0_5_walk_alias.ft:23:37
+   |
+22 |     for r in s[0] {
+   |              ---- walked here
+   |
+23 |         p as *mut List<List<int>> = &mut s;
+   |                                     ^^^^^^
+   |
+   = note: a walk holds its place to the end of the loop
+   = note: for more information, try `fortis --explain E5020`
+
+error[E5020]: `p` is walked: it is not given away or replaced until the walk ends
+  --> probes/audit_p0_5_walk_alias.ft:24:10
+   |
+22 |     for r in s[0] {
+   |              ---- walked here
+   |
+24 |         (*p)[0] = [];
+   |          ^^
+   |
+   = note: a walk holds its place to the end of the loop
+   = note: for more information, try `fortis --explain E5020`
+error: could not compile `probes/audit_p0_5_walk_alias.ft` due to 5 previous errors
+выход: 1
+=== check probes/audit_p0_5_walk_any.ft
+вывод:
+сообщения:
+error[E5020]: `s` is walked: it is not given away or replaced until the walk ends
+ --> probes/audit_p0_5_walk_any.ft:9:32
+  |
+9 |     return s[0].any[k](replace(s) && k > 0);
+  |            ----                ^
+  |            |
+  |            walked here
+  |
+  = note: a walk holds its place to the end of the loop
+  = note: for more information, try `fortis --explain E5020`
+error: could not compile `probes/audit_p0_5_walk_any.ft` due to 1 previous error
+выход: 1
+=== run probes/audit_p0_5_walk_any.ft
+вывод:
+сообщения:
+error[E5020]: `s` is walked: it is not given away or replaced until the walk ends
+ --> probes/audit_p0_5_walk_any.ft:9:32
+  |
+9 |     return s[0].any[k](replace(s) && k > 0);
+  |            ----                ^
+  |            |
+  |            walked here
+  |
+  = note: a walk holds its place to the end of the loop
+  = note: for more information, try `fortis --explain E5020`
+error: could not compile `probes/audit_p0_5_walk_any.ft` due to 1 previous error
+выход: 1
+=== check probes/audit_p1_1_first_place.ft
+вывод:
+сообщения:
+error[E5028]: getting `string` from a list takes the whole list
+  --> probes/audit_p1_1_first_place.ft:5:15
+   |
+ 5 |     return xs.first().then { |s| s };
+   |               ^^^^^ this query would copy the element out
+   |
+   = help: take a view with `.ref()` first and call the query on it
+   = note: for more information, try `fortis --explain E5028`
+
+error[E5028]: getting `string` from a list takes the whole list
+  --> probes/audit_p1_1_first_place.ft:9:15
+   |
+ 9 |     return xs.last().then { |s| s.len() }.or(0);
+   |               ^^^^ this query would copy the element out
+   |
+   = help: take a view with `.ref()` first and call the query on it
+   = note: for more information, try `fortis --explain E5028`
+
+error[E5028]: getting `string` from a list takes the whole list
+  --> probes/audit_p1_1_first_place.ft:13:15
+   |
+13 |     return xs.at(0).then { |s| s.len() }.or(0);
+   |               ^^ this query would copy the element out
+   |
+   = help: take a view with `.ref()` first and call the query on it
+   = note: for more information, try `fortis --explain E5028`
+error: could not compile `probes/audit_p1_1_first_place.ft` due to 3 previous errors
+выход: 1
+=== run probes/audit_p1_1_first_place.ft
+вывод:
+сообщения:
+error[E5028]: getting `string` from a list takes the whole list
+  --> probes/audit_p1_1_first_place.ft:5:15
+   |
+ 5 |     return xs.first().then { |s| s };
+   |               ^^^^^ this query would copy the element out
+   |
+   = help: take a view with `.ref()` first and call the query on it
+   = note: for more information, try `fortis --explain E5028`
+
+error[E5028]: getting `string` from a list takes the whole list
+  --> probes/audit_p1_1_first_place.ft:9:15
+   |
+ 9 |     return xs.last().then { |s| s.len() }.or(0);
+   |               ^^^^ this query would copy the element out
+   |
+   = help: take a view with `.ref()` first and call the query on it
+   = note: for more information, try `fortis --explain E5028`
+
+error[E5028]: getting `string` from a list takes the whole list
+  --> probes/audit_p1_1_first_place.ft:13:15
+   |
+13 |     return xs.at(0).then { |s| s.len() }.or(0);
+   |               ^^ this query would copy the element out
+   |
+   = help: take a view with `.ref()` first and call the query on it
+   = note: for more information, try `fortis --explain E5028`
+error: could not compile `probes/audit_p1_1_first_place.ft` due to 3 previous errors
+выход: 1
+=== check probes/audit_p1_2_empty_contract.ft
+вывод:
+сообщения:
+error[E6001]: effect `alloc` is not declared
+  --> probes/audit_p1_2_empty_contract.ft:4:5
+   |
+ 4 |     m["k"] = 1;
+   |     ^
+   |
+   = note: declared: ()
+   = note: for more information, try `fortis --explain E6001`
+
+error[E6001]: effect `alloc` is not declared
+  --> probes/audit_p1_2_empty_contract.ft:13:26
+   |
+13 |     return Node { v = 1, next = n };
+   |                          ^^^^
+   |
+   = note: declared: ()
+   = note: for more information, try `fortis --explain E6001`
+
+error[E6001]: effect `alloc` is not declared
+  --> probes/audit_p1_2_empty_contract.ft:22:5
+   |
+22 |     c.post().add();
+   |     ^^^^^^^^^^^^^^
+   |
+   = note: declared: ()
+   = note: for more information, try `fortis --explain E6001`
+
+error[E6001]: effect `conc` is not declared
+  --> probes/audit_p1_2_empty_contract.ft:22:5
+   |
+22 |     c.post().add();
+   |     ^^^^^^^^^^^^^^
+   |
+   = note: declared: ()
+   = note: for more information, try `fortis --explain E6001`
+
+error[E6001]: effect `panic` is not declared
+  --> probes/audit_p1_2_empty_contract.ft:22:5
+   |
+22 |     c.post().add();
+   |     ^^^^^^^^^^^^^^
+   |
+   = note: declared: ()
+   = note: for more information, try `fortis --explain E6001`
+error: could not compile `probes/audit_p1_2_empty_contract.ft` due to 5 previous errors
+выход: 1
+=== run probes/audit_p1_2_empty_contract.ft
+вывод:
+сообщения:
+error[E6001]: effect `alloc` is not declared
+  --> probes/audit_p1_2_empty_contract.ft:4:5
+   |
+ 4 |     m["k"] = 1;
+   |     ^
+   |
+   = note: declared: ()
+   = note: for more information, try `fortis --explain E6001`
+
+error[E6001]: effect `alloc` is not declared
+  --> probes/audit_p1_2_empty_contract.ft:13:26
+   |
+13 |     return Node { v = 1, next = n };
+   |                          ^^^^
+   |
+   = note: declared: ()
+   = note: for more information, try `fortis --explain E6001`
+
+error[E6001]: effect `alloc` is not declared
+  --> probes/audit_p1_2_empty_contract.ft:22:5
+   |
+22 |     c.post().add();
+   |     ^^^^^^^^^^^^^^
+   |
+   = note: declared: ()
+   = note: for more information, try `fortis --explain E6001`
+
+error[E6001]: effect `conc` is not declared
+  --> probes/audit_p1_2_empty_contract.ft:22:5
+   |
+22 |     c.post().add();
+   |     ^^^^^^^^^^^^^^
+   |
+   = note: declared: ()
+   = note: for more information, try `fortis --explain E6001`
+
+error[E6001]: effect `panic` is not declared
+  --> probes/audit_p1_2_empty_contract.ft:22:5
+   |
+22 |     c.post().add();
+   |     ^^^^^^^^^^^^^^
+   |
+   = note: declared: ()
+   = note: for more information, try `fortis --explain E6001`
+error: could not compile `probes/audit_p1_2_empty_contract.ft` due to 5 previous errors
+выход: 1
+=== check probes/audit_p1_2_hidden_alloc.ft
+вывод:
+сообщения:
+error[E5005]: field `next` cannot be written: declared without `mut`
+  --> probes/audit_p1_2_hidden_alloc.ft:22:10
+   |
+22 |     node.next = n;
+   |          ^^^^
+   |
+   = note: if it must change, write `as mut` on the field
+   = note: for more information, try `fortis --explain E5005`
+
+error[E5005]: field `next` cannot be written: declared without `mut`
+  --> probes/audit_p1_2_hidden_alloc.ft:23:10
+   |
+23 |     node.next~;
+   |          ^^^^
+   |
+   = note: if it must change, write `as mut` on the field
+   = note: for more information, try `fortis --explain E5005`
+
+error[E6002]: contract `no_alloc`: body allocates memory
+  --> probes/audit_p1_2_hidden_alloc.ft:4:5
+   |
+ 4 |     m["k"] = 1;
+   |     ^
+   |
+   = note: here the body has effect `alloc`
+   = note: for more information, try `fortis --explain E6002`
+
+error[E6002]: contract `no_alloc`: body allocates memory
+  --> probes/audit_p1_2_hidden_alloc.ft:8:5
+   |
+ 8 |     m[1] = 2;
+   |     ^
+   |
+   = note: here the body has effect `alloc`
+   = note: for more information, try `fortis --explain E6002`
+
+error[E6002]: contract `no_alloc`: body allocates memory
+  --> probes/audit_p1_2_hidden_alloc.ft:17:26
+   |
+17 |     return Node { v = 1, next = n };
+   |                          ^^^^
+   |
+   = note: here the body has effect `alloc`
+   = note: for more information, try `fortis --explain E6002`
+
+error[E6002]: contract `no_alloc`: body allocates memory
+  --> probes/audit_p1_2_hidden_alloc.ft:22:5
+   |
+22 |     node.next = n;
+   |     ^^^^
+   |
+   = note: here the body has effect `alloc`
+   = note: for more information, try `fortis --explain E6002`
+
+error[E6002]: contract `no_alloc`: body allocates memory
+  --> probes/audit_p1_2_hidden_alloc.ft:32:36
+   |
+32 |     return Chain::Cons { head = 1, tail = Chain::Nil };
+   |                                    ^^^^
+   |
+   = note: here the body has effect `alloc`
+   = note: for more information, try `fortis --explain E6002`
+
+error[E6002]: contract `no_alloc`: body allocates memory
+  --> probes/audit_p1_2_hidden_alloc.ft:41:5
+   |
+41 |     c.post().add();
+   |     ^^^^^^^^^^^^^^
+   |
+   = note: here the body has effect `alloc`
+   = note: for more information, try `fortis --explain E6002`
+error: could not compile `probes/audit_p1_2_hidden_alloc.ft` due to 8 previous errors
+выход: 1
+=== run probes/audit_p1_2_hidden_alloc.ft
+вывод:
+сообщения:
+error[E5005]: field `next` cannot be written: declared without `mut`
+  --> probes/audit_p1_2_hidden_alloc.ft:22:10
+   |
+22 |     node.next = n;
+   |          ^^^^
+   |
+   = note: if it must change, write `as mut` on the field
+   = note: for more information, try `fortis --explain E5005`
+
+error[E5005]: field `next` cannot be written: declared without `mut`
+  --> probes/audit_p1_2_hidden_alloc.ft:23:10
+   |
+23 |     node.next~;
+   |          ^^^^
+   |
+   = note: if it must change, write `as mut` on the field
+   = note: for more information, try `fortis --explain E5005`
+
+error[E6002]: contract `no_alloc`: body allocates memory
+  --> probes/audit_p1_2_hidden_alloc.ft:4:5
+   |
+ 4 |     m["k"] = 1;
+   |     ^
+   |
+   = note: here the body has effect `alloc`
+   = note: for more information, try `fortis --explain E6002`
+
+error[E6002]: contract `no_alloc`: body allocates memory
+  --> probes/audit_p1_2_hidden_alloc.ft:8:5
+   |
+ 8 |     m[1] = 2;
+   |     ^
+   |
+   = note: here the body has effect `alloc`
+   = note: for more information, try `fortis --explain E6002`
+
+error[E6002]: contract `no_alloc`: body allocates memory
+  --> probes/audit_p1_2_hidden_alloc.ft:17:26
+   |
+17 |     return Node { v = 1, next = n };
+   |                          ^^^^
+   |
+   = note: here the body has effect `alloc`
+   = note: for more information, try `fortis --explain E6002`
+
+error[E6002]: contract `no_alloc`: body allocates memory
+  --> probes/audit_p1_2_hidden_alloc.ft:22:5
+   |
+22 |     node.next = n;
+   |     ^^^^
+   |
+   = note: here the body has effect `alloc`
+   = note: for more information, try `fortis --explain E6002`
+
+error[E6002]: contract `no_alloc`: body allocates memory
+  --> probes/audit_p1_2_hidden_alloc.ft:32:36
+   |
+32 |     return Chain::Cons { head = 1, tail = Chain::Nil };
+   |                                    ^^^^
+   |
+   = note: here the body has effect `alloc`
+   = note: for more information, try `fortis --explain E6002`
+
+error[E6002]: contract `no_alloc`: body allocates memory
+  --> probes/audit_p1_2_hidden_alloc.ft:41:5
+   |
+41 |     c.post().add();
+   |     ^^^^^^^^^^^^^^
+   |
+   = note: here the body has effect `alloc`
+   = note: for more information, try `fortis --explain E6002`
+error: could not compile `probes/audit_p1_2_hidden_alloc.ft` due to 8 previous errors
+выход: 1
+=== check probes/audit_p1_3_deref_reset.ft
+вывод:
+ok
+сообщения:
+выход: 0
+=== run probes/audit_p1_3_deref_reset.ft
+вывод:
+-1
+-1
+none
+сообщения:
+выход: 0
+=== check probes/audit_p1_3_deref_reset_type.ft
+вывод:
+сообщения:
+error[E4039]: `i64` has no absence: this part cannot be ended
+  --> probes/audit_p1_3_deref_reset_type.ft:10:5
+   |
+10 |     (*q).b~;
+   |     ^^^^^^ only a `~T` place can stay empty
+   |
+   = note: write a value through the pointer to replace it
+   = note: for more information, try `fortis --explain E4039`
+error: could not compile `probes/audit_p1_3_deref_reset_type.ft` due to 1 previous error
+выход: 1
+=== run probes/audit_p1_3_deref_reset_type.ft
+вывод:
+сообщения:
+error[E4039]: `i64` has no absence: this part cannot be ended
+  --> probes/audit_p1_3_deref_reset_type.ft:10:5
+   |
+10 |     (*q).b~;
+   |     ^^^^^^ only a `~T` place can stay empty
+   |
+   = note: write a value through the pointer to replace it
+   = note: for more information, try `fortis --explain E4039`
+error: could not compile `probes/audit_p1_3_deref_reset_type.ft` due to 1 previous error
+выход: 1
+=== check probes/audit_p2_1_negative_arena.ft
+вывод:
+ok
+сообщения:
+выход: 0
+=== run probes/audit_p2_1_negative_arena.ft
+вывод:
+сообщения:
+runtime trap[R1006]: ArenaExhausted: "t" in arena "t" — probes/audit_p2_1_negative_arena.ft:4
+выход: 101
+=== check probes/audit_p2_3_entity_walk.ft
+вывод:
+сообщения:
+error[E5020]: `state` is walked: it is not given away or replaced until the walk ends
+ --> probes/audit_p2_3_entity_walk.ft:7:13
+  |
+6 |         for s in state.xs {
+  |                  -------- walked here
+  |
+7 |             state.wipe();
+  |             ^^^^^
+  |
+  = note: a walk holds its place to the end of the loop
+  = note: for more information, try `fortis --explain E5020`
+error: could not compile `probes/audit_p2_3_entity_walk.ft` due to 1 previous error
+выход: 1
+=== run probes/audit_p2_3_entity_walk.ft
+вывод:
+сообщения:
+error[E5020]: `state` is walked: it is not given away or replaced until the walk ends
+ --> probes/audit_p2_3_entity_walk.ft:7:13
+  |
+6 |         for s in state.xs {
+  |                  -------- walked here
+  |
+7 |             state.wipe();
+  |             ^^^^^
+  |
+  = note: a walk holds its place to the end of the loop
+  = note: for more information, try `fortis --explain E5020`
+error: could not compile `probes/audit_p2_3_entity_walk.ft` due to 1 previous error
+выход: 1
+=== check probes/audit_r1_give_in_index.ft
+вывод:
+сообщения:
+error[E5001]: value was moved; name still needed
+  --> probes/audit_r1_give_in_index.ft:24:20
+   |
+24 |     print("{xs[eat(xs)]}");
+   |             -------^^--
+   |             |
+   |             and it is still needed here
+   |
+   = note: a copy must be asked for by name: `xs.copy()`
+   = note: for more information, try `fortis --explain E5001`
+
+error[E5001]: value was moved; name still needed
+  --> probes/audit_r1_give_in_index.ft:26:23
+   |
+26 |     print("{m[eat_map(m)]}");
+   |             ----------^--
+   |             |
+   |             and it is still needed here
+   |
+   = note: one word does not copy `Map<i64, List<i64>>`: look at it through a reference, `view as Ref<Map<i64, List<i64>>> = m.ref();`
+   = note: for more information, try `fortis --explain E5001`
+
+error[E5001]: value was moved; name still needed
+  --> probes/audit_r1_give_in_index.ft:28:30
+   |
+28 |     print("{ns[0][eat_nested(ns)]}");
+   |             -----------------^^--
+   |             |
+   |             and it is still needed here
+   |
+   = note: one word does not copy `List<List<i64>>`: look at it through a reference, `view as Ref<List<List<i64>>> = ns.ref();`
+   = note: for more information, try `fortis --explain E5001`
+
+error[E5001]: value was moved; name still needed
+  --> probes/audit_r1_give_in_index.ft:30:24
+   |
+30 |     print("{s.xs[eat_s(s)]}");
+   |             -----------^--
+   |             |
+   |             and it is still needed here
+   |
+   = note: one word does not copy `S`: look at it through a reference, `view as Ref<S> = s.ref();`
+   = note: for more information, try `fortis --explain E5001`
+
+error[E5001]: value was moved; name still needed
+  --> probes/audit_r1_give_in_index.ft:32:29
+   |
+32 |     for x in xs2[eat_nested(xs2)] {
+   |              ---------------^^^--
+   |              |
+   |              and it is still needed here
+   |
+   = note: one word does not copy `List<List<i64>>`: look at it through a reference, `view as Ref<List<List<i64>>> = xs2.ref();`
+   = note: for more information, try `fortis --explain E5001`
+
+error[E5001]: value was moved; name still needed
+  --> probes/audit_r1_give_in_index.ft:36:28
+   |
+36 |     print("{xs3[eat_nested(xs3)].any[x](x > 0)}");
+   |             ---------------^^^--
+   |             |
+   |             and it is still needed here
+   |
+   = note: one word does not copy `List<List<i64>>`: look at it through a reference, `view as Ref<List<List<i64>>> = xs3.ref();`
+   = note: for more information, try `fortis --explain E5001`
+
+error[E5001]: value was moved; name still needed
+  --> probes/audit_r1_give_in_index.ft:38:42
+   |
+38 |     v as Ref<List<int>> = xs4[eat_nested(xs4)].ref();
+   |                           ---------------^^^--
+   |                           |
+   |                           and it is still needed here
+   |
+   = note: one word does not copy `List<List<i64>>`: look at it through a reference, `view as Ref<List<List<i64>>> = xs4.ref();`
+   = note: for more information, try `fortis --explain E5001`
+error: could not compile `probes/audit_r1_give_in_index.ft` due to 7 previous errors
+выход: 1
+=== run probes/audit_r1_give_in_index.ft
+вывод:
+сообщения:
+error[E5001]: value was moved; name still needed
+  --> probes/audit_r1_give_in_index.ft:24:20
+   |
+24 |     print("{xs[eat(xs)]}");
+   |             -------^^--
+   |             |
+   |             and it is still needed here
+   |
+   = note: a copy must be asked for by name: `xs.copy()`
+   = note: for more information, try `fortis --explain E5001`
+
+error[E5001]: value was moved; name still needed
+  --> probes/audit_r1_give_in_index.ft:26:23
+   |
+26 |     print("{m[eat_map(m)]}");
+   |             ----------^--
+   |             |
+   |             and it is still needed here
+   |
+   = note: one word does not copy `Map<i64, List<i64>>`: look at it through a reference, `view as Ref<Map<i64, List<i64>>> = m.ref();`
+   = note: for more information, try `fortis --explain E5001`
+
+error[E5001]: value was moved; name still needed
+  --> probes/audit_r1_give_in_index.ft:28:30
+   |
+28 |     print("{ns[0][eat_nested(ns)]}");
+   |             -----------------^^--
+   |             |
+   |             and it is still needed here
+   |
+   = note: one word does not copy `List<List<i64>>`: look at it through a reference, `view as Ref<List<List<i64>>> = ns.ref();`
+   = note: for more information, try `fortis --explain E5001`
+
+error[E5001]: value was moved; name still needed
+  --> probes/audit_r1_give_in_index.ft:30:24
+   |
+30 |     print("{s.xs[eat_s(s)]}");
+   |             -----------^--
+   |             |
+   |             and it is still needed here
+   |
+   = note: one word does not copy `S`: look at it through a reference, `view as Ref<S> = s.ref();`
+   = note: for more information, try `fortis --explain E5001`
+
+error[E5001]: value was moved; name still needed
+  --> probes/audit_r1_give_in_index.ft:32:29
+   |
+32 |     for x in xs2[eat_nested(xs2)] {
+   |              ---------------^^^--
+   |              |
+   |              and it is still needed here
+   |
+   = note: one word does not copy `List<List<i64>>`: look at it through a reference, `view as Ref<List<List<i64>>> = xs2.ref();`
+   = note: for more information, try `fortis --explain E5001`
+
+error[E5001]: value was moved; name still needed
+  --> probes/audit_r1_give_in_index.ft:36:28
+   |
+36 |     print("{xs3[eat_nested(xs3)].any[x](x > 0)}");
+   |             ---------------^^^--
+   |             |
+   |             and it is still needed here
+   |
+   = note: one word does not copy `List<List<i64>>`: look at it through a reference, `view as Ref<List<List<i64>>> = xs3.ref();`
+   = note: for more information, try `fortis --explain E5001`
+
+error[E5001]: value was moved; name still needed
+  --> probes/audit_r1_give_in_index.ft:38:42
+   |
+38 |     v as Ref<List<int>> = xs4[eat_nested(xs4)].ref();
+   |                           ---------------^^^--
+   |                           |
+   |                           and it is still needed here
+   |
+   = note: one word does not copy `List<List<i64>>`: look at it through a reference, `view as Ref<List<List<i64>>> = xs4.ref();`
+   = note: for more information, try `fortis --explain E5001`
+error: could not compile `probes/audit_r1_give_in_index.ft` due to 7 previous errors
+выход: 1
 === check probes/control_flow_eq_chain.ft
 вывод:
 сообщения:
@@ -17883,6 +20681,44 @@ ok
 9
 сообщения:
 выход: 0
+=== check probes/generic_printable_interp.ft
+вывод:
+ok
+сообщения:
+выход: 0
+=== run probes/generic_printable_interp.ft
+вывод:
+1
+text
+true
+сообщения:
+выход: 0
+=== check probes/generic_printable_interp_neg.ft
+вывод:
+сообщения:
+error[E4006]: `T` has no printed form
+ --> probes/generic_printable_interp_neg.ft:4:13
+  |
+4 |     print("{item}");
+  |             ^^^^
+  |
+  = note: declare the parameter as `<T: printable>`
+  = note: for more information, try `fortis --explain E4006`
+error: could not compile `probes/generic_printable_interp_neg.ft` due to 1 previous error
+выход: 1
+=== run probes/generic_printable_interp_neg.ft
+вывод:
+сообщения:
+error[E4006]: `T` has no printed form
+ --> probes/generic_printable_interp_neg.ft:4:13
+  |
+4 |     print("{item}");
+  |             ^^^^
+  |
+  = note: declare the parameter as `<T: printable>`
+  = note: for more information, try `fortis --explain E4006`
+error: could not compile `probes/generic_printable_interp_neg.ft` due to 1 previous error
+выход: 1
 === check probes/int_to_float_exact.ft
 вывод:
 ok
@@ -18213,81 +21049,81 @@ getMin после pop: -2
 вывод:
 сообщения:
 error[E5001]: value was moved; name still needed
-  --> probes/leetcode/0160_intersection.ft:27:15
+  --> probes/leetcode/0160_intersection.ft:31:15
    |
-27 |     while has(at) {
+31 |     while has(at) {
    |               ^^
    |
-28 |         node as ListNode = at.or_stop("список кончился неожиданно");
+32 |         node as ListNode = at.or_stop("список кончился неожиданно");
    |                            -- and it is still needed here
    |
    = note: an object has no copy: look at it through a reference, `view as Ref<~ListNode> = at.ref();`
    = note: for more information, try `fortis --explain E5001`
 
 error[E5001]: value was moved; name still needed
-  --> probes/leetcode/0160_intersection.ft:29:34
+  --> probes/leetcode/0160_intersection.ft:33:34
    |
-29 |         marked as mut ListNode = node;
+33 |         marked as mut ListNode = node;
    |                                  ^^^^
    |
-31 |         at = node.next;
+35 |         at = node.next;
    |              --------- and it is still needed here
    |
    = note: an object has no copy: look at it through a reference, `view as Ref<ListNode> = node.ref();`
    = note: for more information, try `fortis --explain E5001`
 
 error[E5001]: value was moved; name still needed
-  --> probes/leetcode/0160_intersection.ft:38:15
+  --> probes/leetcode/0160_intersection.ft:42:15
    |
-38 |     while has(at) {
+42 |     while has(at) {
    |               ^^
    |
-39 |         node as ListNode = at.or_stop("список кончился неожиданно");
+43 |         node as ListNode = at.or_stop("список кончился неожиданно");
    |                            -- and it is still needed here
    |
    = note: an object has no copy: look at it through a reference, `view as Ref<~ListNode> = at.ref();`
    = note: for more information, try `fortis --explain E5001`
 
 error[E5001]: value was moved; name still needed
-  --> probes/leetcode/0160_intersection.ft:36:10
+  --> probes/leetcode/0160_intersection.ft:40:10
    |
-36 |     mark(one, true);
+40 |     mark(one, true);
    |          ^^^
    |
-45 |     mark(one, false);
+49 |     mark(one, false);
    |          --- and it is still needed here
    |
    = note: an object has no copy: look at it through a reference, `view as Ref<~ListNode> = one.ref();`
    = note: for more information, try `fortis --explain E5001`
 
 error[E5001]: value was moved; name still needed
-  --> probes/leetcode/0160_intersection.ft:53:40
+  --> probes/leetcode/0160_intersection.ft:56:40
    |
-53 |     first as ~ListNode = build([4, 1], common);
+56 |     first as ~ListNode = build([4, 1], common);
    |                                        ^^^^^^
    |
-54 |     found as ~ListNode = meet(first, build([5, 6, 1], common));
+57 |     found as ~ListNode = meet(first, build([5, 6, 1], common));
    |                                                       ------ and it is still needed here
    |
    = note: an object has no copy: look at it through a reference, `view as Ref<~ListNode> = common.ref();`
    = note: for more information, try `fortis --explain E5001`
 
 error[E5001]: value was moved; name still needed
-  --> probes/leetcode/0160_intersection.ft:52:44
+  --> probes/leetcode/0160_intersection.ft:55:44
    |
-52 |     common as ~ListNode = build([8, 4, 5], none);
+55 |     common as ~ListNode = build([8, 4, 5], none);
    |                                            ^^^^
    |
-57 |     tail as ~ListNode = build([2, 4], none);
+60 |     tail as ~ListNode = build([2, 4], none);
    |                                       ---- and it is still needed here
    |
    = note: an object has no copy: look at it through a reference, `view as Ref<~ListNode> = none.ref();`
    = note: for more information, try `fortis --explain E5001`
 
 error[E5001]: value was moved; name still needed
-  --> probes/leetcode/0160_intersection.ft:58:49
+  --> probes/leetcode/0160_intersection.ft:61:49
    |
-58 |     second as ~ListNode = meet(build([1, 9, 1], tail), build([3], tail));
+61 |     second as ~ListNode = meet(build([1, 9, 1], tail), build([3], tail));
    |                                                 ^^^^              ---- and it is still needed here
    |
    = note: an object has no copy: look at it through a reference, `view as Ref<~ListNode> = tail.ref();`
@@ -18298,81 +21134,81 @@ error: could not compile `probes/leetcode/0160_intersection.ft` due to 7 previou
 вывод:
 сообщения:
 error[E5001]: value was moved; name still needed
-  --> probes/leetcode/0160_intersection.ft:27:15
+  --> probes/leetcode/0160_intersection.ft:31:15
    |
-27 |     while has(at) {
+31 |     while has(at) {
    |               ^^
    |
-28 |         node as ListNode = at.or_stop("список кончился неожиданно");
+32 |         node as ListNode = at.or_stop("список кончился неожиданно");
    |                            -- and it is still needed here
    |
    = note: an object has no copy: look at it through a reference, `view as Ref<~ListNode> = at.ref();`
    = note: for more information, try `fortis --explain E5001`
 
 error[E5001]: value was moved; name still needed
-  --> probes/leetcode/0160_intersection.ft:29:34
+  --> probes/leetcode/0160_intersection.ft:33:34
    |
-29 |         marked as mut ListNode = node;
+33 |         marked as mut ListNode = node;
    |                                  ^^^^
    |
-31 |         at = node.next;
+35 |         at = node.next;
    |              --------- and it is still needed here
    |
    = note: an object has no copy: look at it through a reference, `view as Ref<ListNode> = node.ref();`
    = note: for more information, try `fortis --explain E5001`
 
 error[E5001]: value was moved; name still needed
-  --> probes/leetcode/0160_intersection.ft:38:15
+  --> probes/leetcode/0160_intersection.ft:42:15
    |
-38 |     while has(at) {
+42 |     while has(at) {
    |               ^^
    |
-39 |         node as ListNode = at.or_stop("список кончился неожиданно");
+43 |         node as ListNode = at.or_stop("список кончился неожиданно");
    |                            -- and it is still needed here
    |
    = note: an object has no copy: look at it through a reference, `view as Ref<~ListNode> = at.ref();`
    = note: for more information, try `fortis --explain E5001`
 
 error[E5001]: value was moved; name still needed
-  --> probes/leetcode/0160_intersection.ft:36:10
+  --> probes/leetcode/0160_intersection.ft:40:10
    |
-36 |     mark(one, true);
+40 |     mark(one, true);
    |          ^^^
    |
-45 |     mark(one, false);
+49 |     mark(one, false);
    |          --- and it is still needed here
    |
    = note: an object has no copy: look at it through a reference, `view as Ref<~ListNode> = one.ref();`
    = note: for more information, try `fortis --explain E5001`
 
 error[E5001]: value was moved; name still needed
-  --> probes/leetcode/0160_intersection.ft:53:40
+  --> probes/leetcode/0160_intersection.ft:56:40
    |
-53 |     first as ~ListNode = build([4, 1], common);
+56 |     first as ~ListNode = build([4, 1], common);
    |                                        ^^^^^^
    |
-54 |     found as ~ListNode = meet(first, build([5, 6, 1], common));
+57 |     found as ~ListNode = meet(first, build([5, 6, 1], common));
    |                                                       ------ and it is still needed here
    |
    = note: an object has no copy: look at it through a reference, `view as Ref<~ListNode> = common.ref();`
    = note: for more information, try `fortis --explain E5001`
 
 error[E5001]: value was moved; name still needed
-  --> probes/leetcode/0160_intersection.ft:52:44
+  --> probes/leetcode/0160_intersection.ft:55:44
    |
-52 |     common as ~ListNode = build([8, 4, 5], none);
+55 |     common as ~ListNode = build([8, 4, 5], none);
    |                                            ^^^^
    |
-57 |     tail as ~ListNode = build([2, 4], none);
+60 |     tail as ~ListNode = build([2, 4], none);
    |                                       ---- and it is still needed here
    |
    = note: an object has no copy: look at it through a reference, `view as Ref<~ListNode> = none.ref();`
    = note: for more information, try `fortis --explain E5001`
 
 error[E5001]: value was moved; name still needed
-  --> probes/leetcode/0160_intersection.ft:58:49
+  --> probes/leetcode/0160_intersection.ft:61:49
    |
-58 |     second as ~ListNode = meet(build([1, 9, 1], tail), build([3], tail));
+61 |     second as ~ListNode = meet(build([1, 9, 1], tail), build([3], tail));
    |                                                 ^^^^              ---- and it is still needed here
    |
    = note: an object has no copy: look at it through a reference, `view as Ref<~ListNode> = tail.ref();`

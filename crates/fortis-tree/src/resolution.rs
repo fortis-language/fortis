@@ -71,7 +71,7 @@ pub struct Resolution {
     block_scopes: BTreeMap<Site, ScopeId>,
     symbols: BTreeSet<Site>,
     functions: BTreeSet<String>,
-    /// Function entry preconditions (parameters and `requires(...)`
+    /// Function entry preconditions (parameters and `requires ...`
     /// in order), checked at call sites.
     entries: BTreeMap<String, Entry>,
     /// Local `Cell<C>` owners closed at block exit.

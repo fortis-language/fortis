@@ -1,5 +1,5 @@
 //@ отвергается: the language has no postfix `?`
-read(n as int) as ~int (requires(n != 0)) {
+read(n as int) as ~int requires n != 0 {
     return n;
 }
 

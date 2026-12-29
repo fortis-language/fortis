@@ -32,8 +32,7 @@ fn print(graph: &Graph, facts: Option<&FactResult>) -> String {
             let check = facts.and_then(|f| f.instrs.get(&(id, at)));
             out.push_str(&format!("    {}{}\n", shown_instr(instr), checked(check)));
         }
-        let check = facts.and_then(|f| f.requires.get(&id));
-        out.push_str(&format!("    {}{}\n", shown_end(&block.end), checked(check)));
+        out.push_str(&format!("    {}\n", shown_end(&block.end)));
     }
     out
 }
@@ -190,6 +189,7 @@ pub fn shown_op(op: &Op) -> String {
         Op::Present(value) => format!("has r{}", value.0),
         Op::Inside(value) => format!("inside r{}", value.0),
         Op::Assert(value) => format!("assert r{}", value.0),
+        Op::Require(value) => format!("require r{}", value.0),
         Op::WrapMaybe { value } => format!("wrap r{}", value.0),
         Op::EmptyMaybe { site } => {
             if *site == crate::ir::UNPLACED {

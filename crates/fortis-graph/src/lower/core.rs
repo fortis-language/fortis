@@ -835,7 +835,8 @@ impl<'a> Lower<'a> {
             | Op::Is { .. }
             | Op::More { .. }
             | Op::Within { .. }
-            | Op::Assert(_) => Some(Ty::Bool),
+            | Op::Assert(_)
+            | Op::Require(_) => Some(Ty::Bool),
             Op::Binary {
                 op:
                     BinOp::Eq
@@ -1068,6 +1069,7 @@ impl<'a> Lower<'a> {
                 self.resolution.use_at(e.span).is_some()
             }
             ExprKind::Member { base, .. } => self.is_place(base),
+            ExprKind::Unary { op: UnOp::Deref, value } => self.is_place(value),
             _ => false,
         }
     }

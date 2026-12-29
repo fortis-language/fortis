@@ -4,7 +4,9 @@ use std::collections::HashMap;
 use fortis_check::{CheckArtifact, Layout, Ty};
 use fortis_diagnostics::{Diagnostic, Sink, Span, codes};
 use fortis_graph::ensures::{self, Unproved};
-use fortis_graph::{Graph, MirMeta, TypedContext, facts};
+use fortis_graph::facts::CheckDisposition;
+use fortis_graph::{Graph, Instr, MirMeta, Op, TypedContext, facts};
+use fortis_trap::Reason;
 use fortis_tree::Program;
 
 type TypedSignatures = HashMap<String, (Vec<Ty>, Option<Ty>)>;
@@ -93,6 +95,11 @@ pub(crate) fn prove_postconditions(
     if checked.ensures.0.is_empty() {
         return;
     }
+    for (name, contract) in &checked.ensures.0 {
+        if contract.ensures.is_empty() {
+            checked.contracts.0.insert(name.clone(), contract.clone());
+        }
+    }
     let nodes = fortis_check::NodesBySpan::new(program);
     let layout = Layout::new(program);
     let signatures = typed_signatures(program);
@@ -102,7 +109,10 @@ pub(crate) fn prove_postconditions(
         .iter()
         .zip(&routines)
         .filter_map(|(f, r)| {
-            checked.ensures.0.get(&f.name)?;
+            let contract = checked.ensures.0.get(&f.name)?;
+            if contract.ensures.is_empty() {
+                return None;
+            }
             let body = typed_routine(
                 r, &r.name, program, &layout, checked, &nodes, &signatures, None, &HashMap::new(),
             );
@@ -155,6 +165,81 @@ pub(crate) fn prove_postconditions(
             ));
         }
     }
+}
+
+/// Spans of direct `requires` checks in `atomic` bodies that stayed
+/// `Runtime(ContractUnmet)`. Calls inside helpers and lifted nested bodies
+/// live in other graphs and are not included.
+pub(crate) fn unproved_entries(
+    program: &Program,
+    checked: &CheckArtifact,
+    constants: &fortis_interp::ConstValues,
+) -> Vec<Span> {
+    let nodes = fortis_check::NodesBySpan::new(program);
+    let layout = Layout::new(program);
+    let signatures = typed_signatures(program);
+    let mut out = Vec::new();
+    for d in &program.types {
+        for m in &d.methods {
+            if !m.atomic {
+                continue;
+            }
+            let r = crate::Routine {
+                kind: "method",
+                name: format!("{}.{}", d.name, m.name),
+                params: &m.params,
+                param_tys: None,
+                binding: None,
+                body: &m.body,
+            };
+            let Some((graph, meta)) = typed_routine(
+                &r,
+                &r.name,
+                program,
+                &layout,
+                checked,
+                &nodes,
+                &signatures,
+                None,
+                &HashMap::new(),
+            ) else {
+                continue;
+            };
+            let facts = facts::analyze_with(
+                &graph,
+                &meta,
+                &|name| constants.fact(name),
+                &checked.contracts,
+            );
+            for (&(block, index), check) in &facts.instrs {
+                if *check != CheckDisposition::Runtime(Reason::ContractUnmet) {
+                    continue;
+                }
+                if graph
+                    .condition_calls
+                    .get(&(block.0, index))
+                    .is_some_and(|c| c.len() > 1)
+                {
+                    continue;
+                }
+                let Some(Instr::Set {
+                    op: Op::Require(_),
+                    span,
+                    ..
+                }) = graph
+                    .blocks
+                    .get(block.0 as usize)
+                    .and_then(|b| b.instrs.get(index))
+                else {
+                    continue;
+                };
+                if !out.contains(span) {
+                    out.push(*span);
+                }
+            }
+        }
+    }
+    out
 }
 
 /// Signature types of a generic type's constructor or method, with `T` substituted.

@@ -1,5 +1,17 @@
 use super::*;
 
+/// Whether a chain hands on the element answered by `.find`.
+pub(super) fn finds(e: &Expr) -> bool {
+    match &e.kind {
+        ExprKind::SearchCall { op: SearchOp::Find, .. } => true,
+        ExprKind::ChainCall { base, op: ChainOp::Then | ChainOp::When, block, .. } => {
+            finds(base)
+                || matches!(block.body.statements.last(), Some(Stmt::Expr(tail)) if finds(tail))
+        }
+        _ => false,
+    }
+}
+
 impl<'a> Lower<'a> {
     /// Lowers `name = base.then/when/or_else { ... }`.
     ///
@@ -43,11 +55,19 @@ impl<'a> Lower<'a> {
         let Some((Stmt::Expr(tail), head)) = parts else {
             return refused;
         };
+        let giving = op == ChainOp::Then && (test.is_some() || finds(base));
         let prev_bound = self.bound_create;
         if op == ChainOp::Then {
             self.bound_create = Self::create_expr_span(base);
         }
-        let held = self.lowered_as(base, Access::Project)?;
+        let access = if finds(base)
+            && (op == ChainOp::OrElse || (op == ChainOp::When && test.is_some()))
+        {
+            Access::Give
+        } else {
+            Access::Project
+        };
+        let held = self.lowered_as(base, access)?;
         self.place_use(held, Access::EnterStep, base.span);
         self.bound_create = prev_bound;
         if let Some(src) = self.moved_cell_source(base) {
@@ -150,7 +170,11 @@ impl<'a> Lower<'a> {
             });
             self.stepped(binding, empty, Layer::Carried, whole);
         } else {
-            let value = self.lowered(tail)?;
+            let value = if giving {
+                self.lowered_as(tail, Access::Give)?
+            } else {
+                self.lowered(tail)?
+            };
             let value = self.wrap_for_binding(value, binding, span);
             self.lay(Instr::Store {
                 binding,
@@ -431,7 +455,12 @@ impl<'a> Lower<'a> {
             self.set_binding_ty(id, ty);
         }
         let mut park = |expr: &Expr| {
-            let value = self.lowered(expr)?;
+            let access = if finds(expr) {
+                Access::Give
+            } else {
+                Access::Read
+            };
+            let value = self.lowered_as(expr, access)?;
             let kept = self.minted();
             self.lay(Instr::Store {
                 binding: kept,
@@ -452,6 +481,7 @@ impl<'a> Lower<'a> {
             } else {
                 missing
             };
+            self.edge_use(full, value, Access::Chain, expr.span, None);
             self.seal_with(End::Branch {
                 cond,
                 then: full,

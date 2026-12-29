@@ -166,6 +166,7 @@ fn composite_values_are_equal_by_contents_in_machine_code() {
         "struct P { x as int; name as string; tag as ~int; }
          struct Item { d as decimal; r as Range<int>; }
          entity Box { v as int; }
+         empty_p() as ~P { return ~; }
          main() {
              a as P = P { x = 1, name = \"{1}a\", tag = 5 };
              b as P = P { x = 1, name = \"1a\", tag = 5 };
@@ -185,7 +186,7 @@ fn composite_values_are_equal_by_contents_in_machine_code() {
              q as Box = Box { v = 2 };
              print(\"{o == q}\");
              p as ~P = P { x = 2, name = \"q\", tag~ };
-             r_from as List<P> = []; r as ~P = r_from.first();
+             r as ~P = empty_p();
              print(\"{p == r}\");
              i1 as Item = Item { d = 1.50d, r = 1..5 };
              i2 as Item = Item { d = 1.5d, r = 1..5 };
@@ -803,6 +804,8 @@ fn a_maybe_nested_three_and_four_deep_runs_in_machine_code() {
          word(x as ~(~string)) as ~(~(~string)) {
              return x;
          }
+         empty_one() as ~string { return ~; }
+         empty_two() as ~(~string) { return ~; }
          main() {
              a as ~int = 5;
              b as ~(~int) = a;
@@ -817,10 +820,10 @@ fn a_maybe_nested_three_and_four_deep_runs_in_machine_code() {
              one as ~string = \"слово {1}\";
              two as ~(~string) = one;
              three as ~(~(~string)) = word(two);
-             s1 as List<string> = [];
-             s2 as List<~string> = [];
-             print(three.or(s2.first()).or(s1.first()).or(\"нет\"));
-             print(\"{three == word(s2.first())}\");
+             none2 as ~(~string) = empty_two();
+             none1 as ~string = empty_one();
+             print(three.or(none2).or(none1).or(\"нет\"));
+             print(\"{three == word(none2)}\");
          }",
     );
     let interpreted = case.run("run");
@@ -846,6 +849,7 @@ fn a_step_answer_gets_its_own_layer_in_machine_code() {
              z as ~(~int) = eight;
              return x.or(z).or(7).or(-1);
          }
+         empty_string() as ~string { return ~; }
          main() {
              nothing as List<int> = [];
              xs as List<~int> = [1, nothing.first(), 3];
@@ -871,8 +875,7 @@ fn a_step_answer_gets_its_own_layer_in_machine_code() {
              q as ~(~int) = k?.note;
              print(\"{two(w)} {two(o)} {two(h)} {two(q)}\");
              one as ~string = \"{1}a\";
-             none_from as List<string> = []; none as ~string =
-             none_from.first();
+             none as ~string = empty_string();
              s as ~(~string) = one.then { |v| none };
              print(s.or(\"снаружи\").or(\"внутри\"));
          }",
@@ -929,9 +932,10 @@ fn a_step_that_only_looks_frees_nothing_twice() {
          t as ~List<int> = o?.inner?.tags;
          print(\"{t.or_stop(\"y\").len()}\");",
         "xs as List<List<string>> = [[\"a\"], [\"b\", \"c\"]];
+         view as Ref<List<List<string>>> = xs.ref();
          n as int = xs.find[v](v.len() > 1)
              .or_stop(\"none\").len();
-         print(\"{n} {xs.at(1).or_stop(\"none\").len()}\");
+         print(\"{n} {view.at(1).or_stop(\"none\").len()}\");
          a as string = \"{1}a\";
          print(\"{a < mid() < \"{3}c\"}\");",
     ];
@@ -1067,10 +1071,10 @@ fn a_refused_step_frees_its_source_when_the_answer_is_inline() {
 #[test]
 fn an_or_over_a_condition_answer_runs_in_machine_code() {
     let case = Case::new(
-        "main() {
+        "empty_list() as ~List<string> { return ~; }
+         main() {
              x as ~List<string> = [\"а\", \"б\"];
-             y_from as List<List<string>> = []; y as ~List<string> =
-             y_from.first();
+             y as ~List<string> = empty_list();
              a as int = x.when { |v| v.len() > 0 }.or([\"в\"]).len();
              b as int = y.when { |v| v.len() > 0 }.or([\"в\"]).len();
              print(\"{a}\");
@@ -1092,12 +1096,15 @@ fn an_or_over_a_step_answer_matches_the_interpreter() {
         }
         struct Box {
             items as List<int>;
-        }";
+        }
+        empty_list() as ~List<string> { return ~; }
+        empty_box() as ~Box { return ~; }
+        empty_string() as ~string { return ~; }
+        empty_bag() as ~Bag { return ~; }";
     let bodies = [
         (
             "x as ~List<string> = [\"а\", \"б\"];
-             y_from as List<List<string>> = []; y as ~List<string> =
-             y_from.first();
+             y as ~List<string> = empty_list();
              a as int = x.then { |v| v }.or([\"в\"]).len();
              b as int = y.then { |v| v }.or([\"в\"]).len();
              print(\"{a} {b}\");",
@@ -1106,12 +1113,10 @@ fn an_or_over_a_step_answer_matches_the_interpreter() {
         (
             "a as ~List<string> = [\"а\", \"б\"];
              b as ~List<string> = [\"в\"];
-             c_from as List<List<string>> = []; c as ~List<string> =
-             c_from.first();
+             c as ~List<string> = empty_list();
              d as ~List<string> = [\"г\"];
              e as ~List<string> = [\"д\"];
-             f_from as List<List<string>> = []; f as ~List<string> =
-             f_from.first();
+             f as ~List<string> = empty_list();
              x as int = a.with(b).then { |v, _w| v }.or([\"ж\"]).len();
              y as int = c.with(d).then { |v, _w| v }.or([\"ж\"]).len();
              z as int = e.with(f).then { |v, _w| v }.or([\"ж\"]).len();
@@ -1120,7 +1125,7 @@ fn an_or_over_a_step_answer_matches_the_interpreter() {
         ),
         (
             "x as ~Box = Box { items = [1, 2] };
-             y_from as List<Box> = []; y as ~Box = y_from.first();
+             y as ~Box = empty_box();
              a as int = x?.items.or([3]).len();
              b as int = y?.items.or([3]).len();
              print(\"{a} {b}\");",
@@ -1128,8 +1133,7 @@ fn an_or_over_a_step_answer_matches_the_interpreter() {
         ),
         (
             "x as ~string = \"abc\";
-             y_from as List<string> = []; y as ~string =
-             y_from.first();
+             y as ~string = empty_string();
              a as int = x.when { |v| v.len() > 0 }.or(\"{1}b\").len();
              b as int = y.when { |v| v.len() > 0 }.or(\"{1}b\").len();
              print(\"{a} {b}\");",
@@ -1137,7 +1141,7 @@ fn an_or_over_a_step_answer_matches_the_interpreter() {
         ),
         (
             "x as ~Bag = Bag { text = \"abc\" };
-             y_from as List<Bag> = []; y as ~Bag = y_from.first();
+             y as ~Bag = empty_bag();
              a as int = x.when { |v| v.text.len() > 0 }
                  .or(Bag { text = \"b\" }).text.len();
              b as int = y.when { |v| v.text.len() > 0 }
@@ -1147,8 +1151,7 @@ fn an_or_over_a_step_answer_matches_the_interpreter() {
         ),
         (
             "x as ~List<string> = [\"а\", \"б\"];
-             y_from as List<List<string>> = []; y as ~List<string> =
-             y_from.first();
+             y as ~List<string> = empty_list();
              spare as mut List<string> = [\"в\"];
              a as int = x.when { |v| v.len() > 0 }.or(spare).len();
              b as int = y.when { |v| v.len() > 0 }.or(spare).len();
@@ -1158,8 +1161,11 @@ fn an_or_over_a_step_answer_matches_the_interpreter() {
         ),
         (
             "xs as List<List<int>> = [[1, 2]];
-             a as int = xs.at(0).when { |v| v.len() > 0 }
-                 .or([3]).len();
+             view as Ref<List<List<int>>> = xs.ref();
+             spare as List<int> = [3];
+             spare_view as Ref<List<int>> = spare.ref();
+             a as int = view.at(0).when { |v| v.len() > 0 }
+                 .or(spare_view).len();
              print(\"{a}\");",
             "2\n",
         ),
@@ -1193,7 +1199,7 @@ fn an_or_over_a_borrowed_step_answer_is_refused_during_check() {
     let out = case.run("check");
     assert_eq!(out.status.code(), Some(1), "{out:?}");
     let said = String::from_utf8(out.stderr).unwrap();
-    assert!(said.contains("E5016"), "{said}");
+    assert!(said.contains("E5028"), "{said}");
     assert!(!said.contains("E9005"), "{said}");
 }
 
@@ -1235,6 +1241,7 @@ fn a_map_view_can_be_written_after_its_walk() {
 fn a_walk_over_any_list_ends_in_machine_code() {
     let walks = Case::new(
         "struct P { a as int; }
+         empty_string() as ~string { return ~; }
          index(xs as Ref<List<~int>>) as int {
              n as mut int = 0;
              for x in xs {
@@ -1247,8 +1254,7 @@ fn a_walk_over_any_list_ends_in_machine_code() {
              nothing as List<int> = [];
              xs as List<~int> = [1, nothing.first(), 3];
              for x in xs { print(\"{x.or(0)}\"); }
-             no_words as List<string> = [];
-             ss as List<~string> = [\"а\", no_words.first(), \"в\"];
+             ss as List<~string> = [\"а\", empty_string(), \"в\"];
              for s in ss {
                  if s.or(\"\") == \"а\" { continue; }
                  print(\"{s.or(\"-\")}\");
@@ -2159,9 +2165,9 @@ fn a_name_lives_while_any_of_its_reads_is_used() {
 
 #[test]
 fn or_over_a_part_of_a_temporary_owns_it_in_machine_code() {
-    let list = "mk() as List<~string> {\n    n as int = 2;\n    \
-        nothing as List<string> = [];\n    \
-        return [\"{n}a\", nothing.first()];\n}\n";
+    let list = "empty_string() as ~string { return ~; }\n\
+        mk() as List<~string> {\n    n as int = 2;\n    \
+        return [\"{n}a\", empty_string()];\n}\n";
     both_answer(
         &format!(
             "{list}main() {{\n    print(mk()[0].or(\"no\"));\n}}"

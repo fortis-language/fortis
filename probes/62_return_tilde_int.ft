@@ -1,0 +1,9 @@
+//@ expect: check-fail
+//@ stderr: contains "E4001"
+//@ stderr: contains "declare the result as `~T`"
+f() as int {
+    return ~;
+}
+
+main() {
+}

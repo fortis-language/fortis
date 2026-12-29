@@ -194,6 +194,9 @@ pub enum Op {
     /// Modeled as an action rather than a branch because failure does not transfer
     /// control to another block in the function.
     Assert(Reg),
+    /// `requires` check: halts the program with `R1020` if the operand is
+    /// `false`, and otherwise assumes it for the following code.
+    Require(Reg),
     /// Explicit single-layer injection `T -> ~T`.
     WrapMaybe {
         value: Reg,
@@ -235,6 +238,7 @@ impl Op {
             | Op::Present(value)
             | Op::Inside(value)
             | Op::Assert(value)
+            | Op::Require(value)
             | Op::WrapMaybe { value } => vec![*value],
             Op::Binary { left, right, .. } => vec![*left, *right],
             Op::Call { args, .. } => args.clone(),

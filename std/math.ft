@@ -120,7 +120,7 @@ public max_f64(a as f64, b as f64) as f64 (pure) {
 
 public clamp_f64(
     x as f64, low as f64, high as f64,
-) as ~f64 (pure, requires(low <= high)) {
+) as f64 (pure) requires low <= high {
     if is_nan_f64(x) {
         return x;
     }
@@ -172,7 +172,7 @@ public max<T: ordered>(a as T, b as T) as T (pure) {
 
 public clamp<T: ordered>(
     x as T, low as T, high as T,
-) as ~T (pure, requires(low <= high)) {
+) as T (pure) requires low <= high {
     if x < low {
         return low;
     }
@@ -192,19 +192,19 @@ public max_i64(a as i64, b as i64) as i64 (pure) {
 
 public clamp_i64(
     x as i64, low as i64, high as i64,
-) as ~i64 (pure, requires(low <= high)) {
+) as i64 (pure) requires low <= high {
     return clamp(x, low, high);
 }
 
 public clamp_i8(
     x as i8, low as i8, high as i8,
-) as ~i8 (pure, requires(low <= high)) {
+) as i8 (pure) requires low <= high {
     return clamp(x, low, high);
 }
 
 public clamp_decimal(
     x as decimal, low as decimal, high as decimal,
-) as ~decimal (pure, requires(low <= high)) {
+) as decimal (pure) requires low <= high {
     return clamp(x, low, high);
 }
 

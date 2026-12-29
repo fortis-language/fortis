@@ -273,8 +273,8 @@ fn a_nested_then_with_owning_string_and_list_is_clean() {
     }
     listed(a as ~List<string>) as ~string {
         return a.then { |xs|
-            first as ~string = xs.first().or_return();
-            first.then { |s| s }
+            view as Ref<List<string>> = xs.ref();
+            view.first().then { |r| r.copy() }
         };
     }
     main() {
@@ -594,6 +594,7 @@ fn nested_and_optional_views_compare_cleanly() {
 #[test]
 fn boxed_field_writes_through_pointer_and_lists_are_clean() {
     let text = r#"struct Node { next as mut ~Node; adjacent as int; }
+    empty_node() as ~Node { return ~; }
     struct Branch { node as mut Node; }
     struct Root { branch as mut Branch; items as mut List<List<Node>>;
     }
@@ -604,9 +605,8 @@ fn boxed_field_writes_through_pointer_and_lists_are_clean() {
         (*p).next = Node { next = Node { next~, adjacent = 2 },
         adjacent = 3 };
         print("{h.next?.adjacent.or(0)} {h.adjacent}");
-        none as List<Node> = [];
         clear as *mut Node = &mut h;
-        (*clear).next = none.first();
+        (*clear).next = empty_node();
         print("{h.next?.adjacent.or(0)} {h.adjacent}");
         r as mut Root = Root {
             branch = Branch { node = Node { next~, adjacent = 43 } },

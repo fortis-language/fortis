@@ -418,15 +418,8 @@ pub(crate) fn graph(
     for f in &program.functions {
         if !f.requires.is_empty() {
             let entry = own.entry(f.name.clone()).or_default();
-            if !entry.iter().any(|(e, _, _)| *e == "panic")
-                && let Some(span) = requires_panic(
-                    &f.requires,
-                    panics,
-                    program,
-                    &cost.resolution,
-                )
-            {
-                entry.push(("panic", span, None));
+            if !entry.iter().any(|(e, _, _)| *e == "panic") {
+                entry.push(("panic", f.requires[0].span, None));
             }
             let req_stmts: Vec<Stmt> =
                 f.requires.iter().cloned().map(Stmt::Expr).collect();
@@ -1234,7 +1227,7 @@ pub(crate) fn check_conditions(
     }
 }
 
-/// Checks that a `requires(...)` precondition does not move ownership out of any
+/// Checks that a `requires ...` precondition does not move ownership out of any
 /// parameter (directly, via field/element access, unwrapping `~T`, or `.then`),
 /// since parameters must remain intact for the function body.
 pub(crate) fn took_argument(

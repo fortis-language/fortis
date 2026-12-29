@@ -1,0 +1,17 @@
+//@ expect: run-fail
+//@ stderr: contains "R1004"
+clear(r as MutRef<~string>) { r~; }
+
+bad() as int {
+    d as mut int = 5;
+    xs as mut List<int> = [];
+    x as mut ~string = "x";
+    r as MutRef<~string> = x.mut_ref();
+    clear(r);
+    x.then { |s| xs = [1, 2]; d = 0; }~;
+    return xs[d];
+}
+
+main() {
+    print("{bad()}");
+}

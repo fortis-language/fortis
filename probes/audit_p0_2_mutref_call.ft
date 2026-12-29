@@ -1,0 +1,46 @@
+//@ expect: check-fail
+//@ stderr: contains "E5020"
+clr(v as MutRef<List<string>>) { v = []; }
+
+uaf_then(v as MutRef<List<string>>) {
+    v.first().then { |s| clr(v); print(s); };
+}
+
+uaf_match(v as MutRef<List<string>>) {
+    match v.first() {
+        s as Ref<string> => { clr(v); print(s); },
+        ~ => {},
+    };
+}
+
+uaf_map(m as MutRef<Map<string, string>>) {
+    m.get("a").then { |s| clr_map(m); print(s); };
+}
+
+clr_map(m as MutRef<Map<string, string>>) { m = Map(); }
+
+uaf_tree(m as MutRef<TreeMap<string, string>>) {
+    m.get("a").then { |s| clr_tree(m); print(s); };
+}
+
+clr_tree(m as MutRef<TreeMap<string, string>>) { m = TreeMap(); }
+
+uaf_closure(v as MutRef<List<string>>) {
+    f as (MutRef<List<string>>) as () = (w as MutRef<List<string>>) { w = []; };
+    v.first().then { |s| f(v); print(s); };
+}
+
+use2(a as MutRef<List<string>>, b as Ref<List<string>>) {
+    a = [];
+    print(b);
+}
+
+uaf_names() {
+    xs as mut List<string> = ["a"];
+    v as MutRef<List<string>> = xs.mut_ref();
+    r as Ref<List<string>> = v.ref();
+    use2(v, r);
+}
+
+main() {
+}

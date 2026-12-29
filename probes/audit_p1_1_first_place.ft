@@ -1,0 +1,17 @@
+//@ expect: check-fail
+//@ stderr: contains "E5028"
+
+f(xs as List<string>) as ~string (no_alloc) {
+    return xs.first().then { |s| s };
+}
+
+g(xs as List<string>) as int (no_alloc) {
+    return xs.last().then { |s| s.len() }.or(0);
+}
+
+h(xs as List<string>) as int (no_alloc) {
+    return xs.at(0).then { |s| s.len() }.or(0);
+}
+
+main() {
+}

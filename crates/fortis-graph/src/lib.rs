@@ -36,7 +36,7 @@ pub use lower::{
     Access, CallValueMeta, Instances, Lifted, LowerMeta, MirMeta, NodesBySpan, PARKED, PlaceUse, StoreRole,
     TypedContext, Untranslated, lower, lower_body, lower_body_for_analysis,
     lower_body_lifted, lower_body_typed, lower_body_with_refs, lower_stmt_typed,
-    lower_body_lifted_with_requires, lower_stmt_for_analysis, RequiresClause,
+    lower_stmt_for_analysis, RequiresClause,
     node_spans,
 };
 

@@ -1318,7 +1318,7 @@ fn a_condition_takes_the_substitution() {
         "use ops;\n\n\
          pass(x as int) as int (pure) { return x; }\n\n\
          f(n as int) as ~int \
-         (pure, requires(ops::apply(n, pass) > 0)) {\n\
+         (pure) requires ops::apply(n, pass) > 0 {\n\
              return n;\n\
          }\n\n\
          main() { f(1).or(0)~; }\n",
@@ -1334,7 +1334,7 @@ fn a_condition_takes_the_substitution() {
         "check",
         "use ops;\n\n\
          loud(x as int) as int (io) { print(x); return x; }\n\n\
-         f(n as int) as ~int (requires(ops::apply(n, loud) > 0)) {\n\
+         f(n as int) as ~int requires ops::apply(n, loud) > 0 {\n\
              return n;\n\
          }\n\n\
          main() { f(1).or(0)~; }\n",
@@ -1654,7 +1654,7 @@ main() {
 }
 relay<(F)>(cb as (int) as bool (F)) as bool (F) { return apply(cb); }
 noisy(x as int) as bool (nondet) { return x > 0; }
-check_it(n as int) as ~int (requires(relay(noisy))) { return n; }
+check_it(n as int) as ~int requires relay(noisy) { return n; }
 main() { check_it(1)~; }
 "#;
     let out = run_compiler("check", req_2hop);

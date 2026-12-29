@@ -1,5 +1,5 @@
 //@ отвергается: declared result `string`, but `~i64` is returned
-divide(a as int, b as int) as ~int (requires(b != 0)) {
+divide(a as int, b as int) as ~int requires b != 0 {
     return a / b;
 }
 

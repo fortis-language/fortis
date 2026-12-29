@@ -386,7 +386,7 @@ fn unmet(source: &str) -> Vec<&str> {
 
 #[test]
 fn a_guarded_call_in_a_nested_function_is_refused() {
-    let source = "accept(n as int) as ~int (pure, requires(n > 0)) \
+    let source = "accept(n as int) as ~int (pure) requires n > 0 \
                   { return n; }
         main() {
             inner() as int { accept(0).or(0) }
@@ -397,7 +397,7 @@ fn a_guarded_call_in_a_nested_function_is_refused() {
 
 #[test]
 fn a_guarded_call_in_an_anonymous_function_is_refused() {
-    let source = "accept(n as int) as ~int (pure, requires(n > 0)) \
+    let source = "accept(n as int) as ~int (pure) requires n > 0 \
                   { return n; }
         main() {
             f as (int) as int = (x as int) as int {
@@ -410,7 +410,7 @@ fn a_guarded_call_in_an_anonymous_function_is_refused() {
 
 #[test]
 fn a_guarded_call_in_a_field_default_is_refused() {
-    let source = "accept(n as int) as ~int (pure, requires(n > 0)) \
+    let source = "accept(n as int) as ~int (pure) requires n > 0 \
                   { return n; }
         struct S { x as ~int = accept(0); }
         main() {
@@ -422,16 +422,16 @@ fn a_guarded_call_in_a_field_default_is_refused() {
 
 #[test]
 fn a_guarded_call_in_a_requires_clause_is_refused() {
-    let source = "accept(n as int) as ~int (pure, requires(n > 0)) \
+    let source = "accept(n as int) as ~int (pure) requires n > 0 \
                   { return n; }
-        outer() as ~int (pure, requires(accept(0).or(0) > 0)) {
+        outer() as ~int (pure) requires accept(0).or(0) > 0 {
             return 1;
         }
         main() { }";
     assert_eq!(unmet(source), ["accept(0)"]);
 }
 
-const ACCEPT: &str = "accept(n as int) as ~int (pure, requires(n > 0)) { return n; }
+const ACCEPT: &str = "accept(n as int) as ~int (pure) requires n > 0 { return n; }
 ";
 
 /// Code that no execution reaches still names its false calls, once each.
@@ -452,10 +452,10 @@ fn a_guarded_call_outside_every_execution_is_refused_once() {
 #[test]
 fn a_call_with_an_open_argument_is_left_to_run_time() {
     for body in [
-        "main() { d as int = 0; print(accept(d).or(1)); }",
-        "zero() as int (pure) { return 0; } main() { print(accept(zero()).or(1)); }",
-        "main() { print(accept(match 1 { _ => 0 }).or(1)); }",
-        "main() { print(accept(accept(1).or(0) - 1).or(1)); }",
+        "main() { d as int = 1; print(accept(d).or(1)); }",
+        "zero() as int (pure) { return 1; } main() { print(accept(zero()).or(1)); }",
+        "main() { print(accept(match 1 { _ => 1 }).or(1)); }",
+        "main() { print(accept(accept(1).or(1)).or(1)); }",
     ] {
         let source = format!("{ACCEPT}{body}");
         assert!(unmet(&source).is_empty(), "{body}");
@@ -467,8 +467,8 @@ fn a_call_with_an_open_argument_is_left_to_run_time() {
 #[test]
 fn a_fault_in_an_argument_or_a_clause_is_left_to_run_time() {
     let guards = "const ZERO as int = 0;
-        no(b as bool) as ~int (pure, requires(!b)) { return 1; }
-        ratio(d as int) as ~int (pure, requires(3 / d > 0), requires(d > 9)) { return d; }
+        no(b as bool) as ~int (pure) requires !b { return 1; }
+        ratio(d as int) as ~int (pure) requires 3 / d > 0 requires d > 9 { return d; }
         ";
     for (call, refused) in [
         ("no(true || false)", true),
@@ -494,7 +494,7 @@ fn a_clause_beyond_the_budget_is_left_to_run_time() {
             while m < 100 { m = m + 1; }
             return false;
         }
-        accept(n as int) as ~int (pure, requires(slow(n))) { return n; }
+        accept(n as int) as ~int (pure) requires slow(n) { return n; }
         main() { print(accept(0).or(1)); print(accept(100).or(1)); }";
     assert_eq!(unmet(source), ["accept(0)", "accept(100)"]);
     // Each call has the whole budget to itself.
@@ -503,7 +503,7 @@ fn a_clause_beyond_the_budget_is_left_to_run_time() {
 
 #[test]
 fn an_optional_parameter_reaches_the_clause_wrapped() {
-    let source = "accept(n as ~int) as ~int (pure, requires(n.or(0) > 5)) { return 1; }
+    let source = "accept(n as ~int) as ~int (pure) requires n.or(0) > 5 { return 1; }
         main() { print(accept(8).or(2)); }";
     assert!(unmet(source).is_empty());
     assert_eq!(output(source), ["1"]);
@@ -513,10 +513,10 @@ fn an_optional_parameter_reaches_the_clause_wrapped() {
 /// Inside a generic function the callee's type argument may still be open.
 #[test]
 fn a_generic_callee_needs_a_concrete_instance() {
-    let guard = "accept<U>(n as int) as ~int (pure, requires(n > 0)) { return n; }
+    let guard = "accept<U>(n as int) as ~int (pure) requires n > 0 { return n; }
         ";
     let open = format!(
-        "{guard}f<T: printable>(x as T) {{ print(accept::<T>(0).or(1)); }} main() {{ f(1); }}"
+        "{guard}f<T: printable>(x as T) {{ print(accept::<T>(1).or(1)); }} main() {{ f(1); }}"
     );
     assert!(unmet(&open).is_empty());
     assert_eq!(output(&open), ["1"]);
@@ -524,7 +524,7 @@ fn a_generic_callee_needs_a_concrete_instance() {
     assert_eq!(unmet(&closed), ["accept::<int>(0)"]);
     // Instantiated only by the clause of a function nobody calls.
     let clause = format!(
-        "{guard}outer() as ~int (pure, requires(accept::<int>(0).or(0) > 0)) {{ return 1; }} main() {{ }}"
+        "{guard}outer() as ~int (pure) requires accept::<int>(0).or(0) > 0 {{ return 1; }} main() {{ }}"
     );
     assert_eq!(unmet(&clause), ["accept::<int>(0)"]);
 }

@@ -8,9 +8,9 @@ use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet, VecDeque};
 
 use fortis_diagnostics::{Diagnostic, Sink, Span, codes};
 use fortis_graph::{Access, BlockId, Graph, Instr, Op, Part, PlaceUse, Reg, StoreRole};
-use fortis_tree::{BindingId, Resolution, TypeKind, UnOp};
+use fortis_tree::{BindingId, BindingKind, Resolution, TypeKind, UnOp};
 
-use crate::{Checker, Ty, TypeInfo, mir::{MirBody, ProgramMir}, moves_whole, reaches};
+use crate::{Checker, Tables, Ty, TypeInfo, carries_owned, mir::{MirBody, ProgramMir}, moves_whole, reaches};
 
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
 enum Step {
@@ -124,6 +124,8 @@ struct Value {
     span: Option<Span>,
     deref: bool,
     loans: BTreeSet<Loan>,
+    /// Places a found element may be borrowed from before wrapping it into `~`.
+    origins: BTreeSet<Place>,
     /// Bindings whose spans this value may hold. A span is copied by reading, so
     /// this set does not forbid touching the source; it only tells arguments of
     /// one call apart.
@@ -147,6 +149,10 @@ impl Value {
             loan.place = loan.place.projected(path, limit);
             loan
         }).collect();
+        self.origins = self.origins.into_iter()
+            .map(|place| place.projected(path, limit))
+            .collect();
+        self.held.clear();
         self
     }
 
@@ -161,6 +167,7 @@ impl Value {
         self.viewed |= other.viewed;
         self.taken |= other.taken;
         self.loans.extend(other.loans.iter().cloned());
+        self.origins.extend(other.origins.iter().cloned());
         self.spans.extend(&other.spans);
         self.held.extend(other.held.iter().cloned());
     }
@@ -171,6 +178,7 @@ struct ScopedUse {
     value: Value,
     frozen: bool,
     step: bool,
+    search: bool,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -224,6 +232,7 @@ enum Touch {
 
 struct GiveCheck<'a> {
     resolution: &'a Resolution,
+    enums: &'a HashMap<String, Vec<String>>,
     types: &'a HashMap<String, TypeInfo>,
     payloads: &'a HashMap<String, Vec<(String, Ty)>>,
     span_typed: HashMap<(u32, u32, u32), Ty>,
@@ -274,12 +283,13 @@ impl Facts {
 pub(crate) fn check_given(
     program: &ProgramMir,
     resolution: &Resolution,
+    enums: &HashMap<String, Vec<String>>,
     types: &HashMap<String, TypeInfo>,
     payloads: &HashMap<String, Vec<(String, Ty)>>,
     sink: &mut Sink,
 ) {
     let mut check = GiveCheck {
-        resolution, types, payloads,
+        resolution, enums, types, payloads,
         span_typed: HashMap::new(),
         said: HashSet::new(),
         lent_said: HashSet::new(),
@@ -528,6 +538,16 @@ impl GiveCheck<'_> {
         moves_whole(ty, self.types, self.payloads)
     }
 
+    fn owns(&self, ty: &Ty) -> bool {
+        carries_owned(ty, &Tables {
+            enums: self.enums,
+            types: self.types,
+            payloads: self.payloads,
+        }) || reaches(ty, self.types, self.payloads, &|t| {
+            matches!(t, Ty::Var(_))
+        })
+    }
+
     fn check_body(&mut self, body: &Body<'_>, sink: &mut Sink) {
         let graph = body.graph();
         let mut incoming = vec![None; graph.blocks.len()];
@@ -632,11 +652,33 @@ impl GiveCheck<'_> {
                             let place = Place::local(*binding);
                             self.conflicts(&point, state, &regs, &place, *span, Touch::Replace, None, sink);
                         }
+                        if !matches!(role, Some(StoreRole::Assign))
+                            && mutable_handle(body.graph().binding_types.get(binding))
+                            && let Some(sink) = sink.as_deref_mut()
+                            && let Some(place) = v.place.as_ref()
+                        {
+                            let at = v.span.unwrap_or(*span);
+                            self.conflicts(&point, state, &regs, place, at, Touch::Write, Some(*value), sink);
+                        }
                         state.moved.retain(|m| m.place.root != *binding);
                         if role == Some(StoreRole::BindByType) && let Some(sink) = sink.as_deref_mut() {
                             self.check_cell_scope(body, *binding, *value, &v, sink);
                         }
                         let mut saved = v;
+                        // A carried pre-fill holds only the absence path; the produced
+                        // path writes its own value and loans.
+                        let stepped = |layer| body.graph().stepped.iter().any(|s| {
+                            s.binding == *binding && s.value == *value && s.layer == layer
+                        });
+                        if stepped(fortis_graph::Layer::Carried)
+                            && body.graph().stepped.iter().any(|s| {
+                                s.binding == *binding
+                                    && s.layer == fortis_graph::Layer::Produced
+                            })
+                        {
+                            saved.loans.clear();
+                            saved.origins.clear();
+                        }
                         if !body.graph().binding_types.get(binding).or(body.ty(*value))
                             .is_some_and(|ty| self.holds_span(ty))
                         {
@@ -664,7 +706,15 @@ impl GiveCheck<'_> {
                             if role == Some(StoreRole::BindByType) {
                                 saved.loans = saved.loans.into_iter().map(|l| Loan { made, ..l }).collect();
                             }
-                            if !ty.is_some_and(carries_loan) {
+                            let param = self.resolution.binding(*binding)
+                                .is_some_and(|b| matches!(
+                                    b.kind,
+                                    BindingKind::BlockParam | BindingKind::PatternBinding
+                                ));
+                            let keep = ty.is_some_and(|t| {
+                                carries_loan(t) || param && self.owns(t)
+                            });
+                            if !keep {
                                 saved.loans.clear();
                             }
                             saved.place = None;
@@ -722,12 +772,21 @@ impl GiveCheck<'_> {
             Op::BeforeRun { .. } => Value { viewed: true, ..Value::default() },
             Op::Field { base, name } => reg(base).project(&[Step::Field(name.clone())], body.projection_limit),
             Op::Index { base, at } => reg(base).project(&[body.index(*at)], body.projection_limit),
-            Op::Inside(base) | Op::WrapMaybe { value: base } => reg(base),
+            Op::Inside(base) => reg(base),
+            Op::WrapMaybe { value: base } => {
+                let mut v = reg(base);
+                for place in std::mem::take(&mut v.origins) {
+                    v.loans.insert(Loan { place, change: false, made: span });
+                }
+                v
+            }
             Op::Next { source, .. } => {
                 let mut v = reg(source);
-                v.place = None;
+                if let Some(place) = v.place.take() {
+                    v.origins.insert(place);
+                }
                 for loan in std::mem::take(&mut v.loans) {
-                    v.loans.insert(Loan { change: false, ..loan });
+                    v.origins.insert(loan.place);
                 }
                 v
             }
@@ -744,15 +803,32 @@ impl GiveCheck<'_> {
             Op::MethodCall { base, name, args } if args.is_empty() && matches!(name.as_str(), "ref" | "mut_ref") => {
                 self.borrow(reg(base), name == "mut_ref", span)
             }
-            Op::MethodCall { base, name, .. }
+            Op::MethodCall { base, name, args }
                 if matches!(name.as_str(), "get" | "first" | "last" | "at" | "or" | "or_stop") =>
             {
                 let v = reg(base);
+                let mut loans: BTreeSet<Loan> = v.loans.into_iter()
+                    .map(|l| Loan { change: false, ..l }).collect();
+                if name == "or" {
+                    for arg in args {
+                        if let Some(a) = regs.get(arg) {
+                            loans.extend(a.loans.iter().cloned());
+                            if let Some(place) = &a.place {
+                                loans.insert(Loan {
+                                    place: place.clone(),
+                                    change: false,
+                                    made: span,
+                                });
+                            }
+                        }
+                    }
+                }
                 Value {
                     // An answer that looks inside keeps the path it was found by.
-                    place: v.place.filter(|_| body.ty(dest).is_some_and(carries_loan))
+                    place: v.place
+                        .filter(|_| body.ty(dest).is_some_and(carries_loan))
                         .map(|p| p.projected(&[Step::Index], body.projection_limit)),
-                    loans: v.loans.into_iter().map(|l| Loan { change: false, ..l }).collect(),
+                    loans,
                     via: v.via,
                     root_span: v.root_span,
                     viewed: v.viewed,
@@ -858,7 +934,7 @@ impl GiveCheck<'_> {
         let PlaceUse { value: reg, access, span, rollback, test } = usage;
         let Some(value) = regs.get(reg).cloned() else { return };
         if *access == Access::EnterStep {
-            state.scopes.insert(*reg, ScopedUse { value: value.clone(), frozen: false, step: true });
+            state.scopes.insert(*reg, ScopedUse { value: value.clone(), frozen: false, step: true, search: false });
         }
         let Some(place) = &value.place else { return };
         if point.body.graph().is_minted(place.root) {
@@ -881,24 +957,40 @@ impl GiveCheck<'_> {
             _ => false,
         };
         let owned = place.owned();
-        let touch = match access {
-            Access::Write | Access::MutBorrow | Access::FinishWrite => Touch::Write,
-            Access::Update => Touch::Update,
-            Access::Pop => Touch::Pop,
-            _ if gives => Touch::Give,
-            _ => Touch::Read,
+        let touch = if mutable_handle(ty)
+            && matches!(access, Access::Give | Access::Letter | Access::Capture)
+        {
+            Touch::Write
+        } else {
+            match access {
+                Access::Write | Access::MutBorrow | Access::FinishWrite => Touch::Write,
+                Access::Update => Touch::Update,
+                Access::Pop => Touch::Pop,
+                _ if gives => Touch::Give,
+                _ => Touch::Read,
+            }
         };
         if matches!(access, Access::Walk | Access::Search) && !gives {
             let frozen = matches!(ty, Some(Ty::Ref(t) | Ty::MutRef(t)) if matches!(t.as_ref(), Ty::Map(..))
                 || matches!(t.as_ref(), Ty::List(item) if self.whole(item)));
-            state.scopes.insert(*reg, ScopedUse { value: value.clone(), frozen, step: false });
+            state.scopes.insert(*reg, ScopedUse {
+                value: value.clone(),
+                frozen,
+                step: false,
+                search: *access == Access::Search,
+            });
         }
         let refusal = if !gives {
             None
-        } else if value.deref {
+        } else if value.deref
+            || value.loans.iter().any(|l| point.body.graph().binding_types.get(&l.place.root)
+                .is_some_and(|t| matches!(t, Ty::Ptr(_) | Ty::MutPtr(_))))
+        {
             Some("cannot move an owned value out of a pointer".to_string())
         } else if self.name_of(place.root) == "state" {
             Some(if projected { "a part of `state` stays with its owner" } else { "`state` stays with its owner" }.to_string())
+        } else if let Some(loan) = value.loans.iter().find(|l| self.name_of(l.place.root) == "state") {
+            Some(if loan.place.path.is_empty() { "`state` stays with its owner" } else { "a part of `state` stays with its owner" }.to_string())
         } else if point.body.mir.meta.looking.contains(&place.root) {
             Some(format!("`{}` only looks at the value the step asks about: the value stays with the answer", self.name_of(place.root)))
         } else if matches!(root_type, Some(Ty::Ref(_) | Ty::MutRef(_))) {
@@ -919,14 +1011,15 @@ impl GiveCheck<'_> {
             } else if gives || *access != Access::Chain || point.edge.is_none() {
                 self.conflicts(point, state, regs, place, at, touch, Some(*reg), sink);
             } // Otherwise the step checked this read on entry, before its own name borrowed the place.
-            if let Some(moved) = state.moved.iter().find(|m| m.place.overlaps(&owned)) {
-                let use_at = if matches!(access, Access::Borrow | Access::MutBorrow) {
-                    value.span.unwrap_or(*span)
-                } else if finishing {
-                    value.root_span.unwrap_or(*span)
-                } else {
-                    *span
-                };
+            let use_at = if matches!(access, Access::Borrow | Access::MutBorrow) {
+                value.span.unwrap_or(*span)
+            } else if finishing {
+                value.root_span.unwrap_or(*span)
+            } else {
+                *span
+            };
+            let moved = state.moved.iter().find(|m| m.place.overlaps(&owned));
+            if let Some(moved) = moved {
                 self.moved_use(place.root, use_at, moved, *rollback, sink);
             }
             let text = self.place_text(place, value.deref);
@@ -937,6 +1030,16 @@ impl GiveCheck<'_> {
             }
         }
         if gives && refusal.is_none() && !capture {
+            if !ty.is_some_and(carries_loan) {
+                for loan in &value.loans {
+                    state.moved.insert(Moved {
+                        span: *span,
+                        place: loan.place.owned(),
+                        text: self.place_text(&loan.place, false),
+                        access: *access,
+                    });
+                }
+            }
             state.moved.insert(Moved {
                 span: *span,
                 place: owned,
@@ -1006,6 +1109,11 @@ fn carries_loan(ty: &Ty) -> bool {
     }
 }
 
+/// Types whose value can change a place it names when handed to another body.
+fn mutable_handle(ty: Option<&Ty>) -> bool {
+    matches!(ty, Some(Ty::MutRef(_) | Ty::MutPtr(_) | Ty::MutSpan(_)))
+}
+
 fn span_key(s: Span) -> (u32, u32, u32) {
     (s.file, s.start, s.end)
 }
@@ -1044,7 +1152,9 @@ impl GiveCheck<'_> {
                     _ => false,
                 };
                 let passed: Vec<_> = own.then_some(*base).into_iter().chain(args.iter().copied()).collect();
-                self.check_twice(point, regs, &passed, sink);
+                if !self.check_twice(point, regs, &passed, sink) {
+                    self.check_mutable_args(point, state, regs, args, None, span, sink);
+                }
                 let Some(receiver) = regs.get(base) else { return };
                 if name == "or"
                     && receiver.viewed && !receiver.taken
@@ -1062,20 +1172,44 @@ impl GiveCheck<'_> {
             }
             Op::Call { args, .. } | Op::CallValue { args, .. } | Op::Create { args, .. }
             | Op::Message { args, .. } => {
-                self.check_twice(point, regs, args, sink);
-                for (index, arg) in args.iter().enumerate() {
-                    if matches!(op, Op::Call { callee, .. } if fortis_graph::builtin_reads(callee, index)) {
-                        continue;
-                    }
-                    if matches!(point.body.ty(*arg), Some(Ty::MutRef(_)))
-                        && let Some(v) = regs.get(arg)
-                        && let (Some(place), Some(at)) = (&v.place, v.span)
-                    {
-                        self.check_walk(point, state, place, at, Touch::Write, sink);
-                    }
+                if !self.check_twice(point, regs, args, sink) {
+                    self.check_mutable_args(point, state, regs, args, Some(op), span, sink);
                 }
             }
             _ => {}
+        }
+    }
+
+    fn check_mutable_args(
+        &mut self,
+        point: &Point<'_>,
+        state: &State,
+        regs: &BTreeMap<Reg, Value>,
+        args: &[Reg],
+        call: Option<&Op>,
+        span: Span,
+        sink: &mut Sink,
+    ) {
+        for (index, arg) in args.iter().enumerate() {
+            if matches!(call, Some(Op::Call { callee, .. }) if fortis_graph::builtin_reads(callee, index)) {
+                continue;
+            }
+            let ty = point.body.ty(*arg);
+            if !mutable_handle(ty) {
+                continue;
+            }
+            let Some(v) = regs.get(arg) else { continue };
+            let at = v.span.unwrap_or(span);
+            let places: BTreeSet<Place> = if matches!(ty, Some(Ty::MutSpan(_))) {
+                self.changes(ty, v)
+            } else if let Some(place) = &v.place {
+                BTreeSet::from([place.clone()])
+            } else {
+                v.loans.iter().map(|l| l.place.clone()).collect()
+            };
+            for place in places {
+                self.conflicts(point, state, regs, &place, at, Touch::Write, Some(*arg), sink);
+            }
         }
     }
 
@@ -1085,21 +1219,26 @@ impl GiveCheck<'_> {
         regs: &BTreeMap<Reg, Value>,
         args: &[Reg],
         sink: &mut Sink,
-    ) {
+    ) -> bool {
         let mut seen = Vec::<Place>::new();
+        let mut found = false;
         for arg in args {
             let Some(v) = regs.get(arg) else { continue };
             let Some(at) = v.span else { continue };
             let places = self.changes(point.body.ty(*arg), v);
             let clash = places.iter().find(|p| seen.iter().any(|q| p.loan_conflicts(q)));
-            if let Some(clash) = clash && self.lent_said.insert(at) {
-                let name = self.name_of(v.place.as_ref().unwrap_or(clash).root);
-                sink.push(Diagnostic::error(
-                    codes::E5020, format!("`{name}` is passed twice: two names would change one place"), at,
-                ).with_note("one place has one name that changes it"));
+            if let Some(clash) = clash {
+                found = true;
+                if self.lent_said.insert(at) {
+                    let name = self.name_of(v.place.as_ref().unwrap_or(clash).root);
+                    sink.push(Diagnostic::error(
+                        codes::E5020, format!("`{name}` is passed twice: two names would change one place"), at,
+                    ).with_note("one place has one name that changes it"));
+                }
             }
             seen.extend(places);
         }
+        found
     }
 
     fn conflicts(
@@ -1230,6 +1369,43 @@ impl GiveCheck<'_> {
             .with_note("a reference lives until its last use"));
     }
 
+    /// Type of a place, stepping from its root binding along its path.
+    fn place_ty(&self, body: &Body<'_>, place: &Place) -> Option<Ty> {
+        let graph = body.graph();
+        let mut ty = graph.binding_types.get(&place.root).cloned().or_else(|| {
+            graph.blocks.iter().flat_map(|b| &b.instrs).find_map(|i| match i {
+                Instr::Set { dest, op: Op::Load { binding, .. }, .. } if *binding == place.root => {
+                    body.ty(*dest).cloned()
+                }
+                _ => None,
+            })
+        })?;
+        for step in &place.path {
+            while let Ty::Ref(inner) | Ty::MutRef(inner) | Ty::Ptr(inner) | Ty::MutPtr(inner) = ty {
+                ty = *inner;
+            }
+            ty = match step {
+                Step::Field(name) => {
+                    let Ty::Data(owner, args) = &ty else { return None };
+                    let info = self.types.get(owner)?;
+                    let bound = crate::bind_of(&info.generics, args);
+                    let (_, field, _) = info.fields.iter().find(|(n, _, _)| n == name)?;
+                    Checker::substitute(field, &bound)
+                }
+                Step::Number(_) | Step::Index => match &ty {
+                    Ty::List(item) => (**item).clone(),
+                    Ty::Map(_, value, _) => (**value).clone(),
+                    _ => return None,
+                },
+                Step::Tail => return None,
+            };
+        }
+        while let Ty::Ref(inner) | Ty::MutRef(inner) | Ty::Ptr(inner) | Ty::MutPtr(inner) = ty {
+            ty = *inner;
+        }
+        Some(ty)
+    }
+
     fn check_walk(&mut self, point: &Point<'_>, state: &State, place: &Place, at: Span, touch: Touch, sink: &mut Sink) {
         if self.lent_said.contains(&at) {
             return;
@@ -1248,28 +1424,63 @@ impl GiveCheck<'_> {
             if touch == Touch::Read {
                 continue;
             }
-            let (Some(held), Some(source)) = (&walk.value.place, walk.value.span) else { continue };
+            let Some(source) = walk.value.span else { continue };
+            let helds: Vec<&Place> = walk.value.place.iter()
+                .chain(walk.value.loans.iter().map(|l| &l.place))
+                .collect();
+            if helds.is_empty() {
+                continue;
+            }
             let root = self.name_of(place.root);
-            let same = held.root == place.root;
-            let aliases = state.bindings.get(&place.root).into_iter()
+            let aliases: Vec<Place> = state.bindings.get(&place.root).into_iter()
                 .flat_map(|v| v.loans.iter())
-                .map(|loan| loan.place.projected(&place.path, point.body.projection_limit));
-            let frozen = walk.frozen && std::iter::once(place.clone()).chain(aliases).any(|p| {
-                p.loan_conflicts(held) || walk.value.loans.iter().any(|l| l.place.loan_conflicts(&p))
+                .map(|loan| loan.place.projected(&place.path, point.body.projection_limit))
+                .collect();
+            let candidates: Vec<Place> = std::iter::once(place.clone()).chain(aliases).collect();
+            let frozen = walk.frozen && candidates.iter().any(|p| {
+                walk.value.place.as_ref().is_some_and(|held| p.loan_conflicts(held))
+                    || walk.value.loans.iter().any(|l| l.place.loan_conflicts(p))
             });
-            let (said, note) = if frozen || same && touch == Touch::Give {
-                let action = if frozen { "changed" } else { "given away or replaced" };
-                (format!("`{root}` is walked: it is not {action} until the walk ends"),
+            let replaces = candidates.iter()
+                .any(|p| helds.iter().any(|held| p.replaces(held)));
+            let strictly_above = candidates.iter().any(|p| {
+                helds.iter().any(|held| {
+                    p.replaces(held) && p.path.len() < held.path.len()
+                })
+            });
+            let same = helds.iter().any(|held| held.root == place.root);
+            let map_owner = candidates.iter()
+                .any(|p| matches!(self.place_ty(point.body, p), Some(Ty::Map(..))));
+            let triggered = if walk.search {
+                frozen
+                    || (same && matches!(touch, Touch::Give | Touch::Pop))
+                    || (touch == Touch::Replace && helds.iter().any(|held| place.replaces(held)))
+                    || strictly_above
+            } else {
+                frozen
+                    || (matches!(touch, Touch::Write | Touch::Replace | Touch::Give | Touch::Pop)
+                        && replaces)
+                    || (touch == Touch::Update && strictly_above && map_owner)
+            };
+            if !triggered {
+                continue;
+            }
+            let (said, note) = if frozen {
+                (format!("`{root}` is walked: it is not changed until the walk ends"),
                     "a walk holds its place to the end of the loop")
-            } else if same && touch == Touch::Pop {
+            } else if touch == Touch::Pop {
                 (format!("`{root}` is walked: its length does not change until the walk ends"),
                     "a walk visits every element it started with")
-            } else if touch == Touch::Replace && place.replaces(held) {
+            } else if touch == Touch::Update {
+                (format!("`{root}` is walked: its map does not change until the walk ends"),
+                    "a walk holds its place to the end of the loop")
+            } else if touch == Touch::Replace && !walk.search {
                 let name = self.place_text(place, false);
                 (format!("`{name}` is walked: it is not replaced until the walk ends"),
                     "a walk holds its place to the end of the loop; an element may be written, the whole place may not")
             } else {
-                continue;
+                (format!("`{root}` is walked: it is not given away or replaced until the walk ends"),
+                    "a walk holds its place to the end of the loop")
             };
             self.lent_said.insert(at);
             sink.push(Diagnostic::error(codes::E5020, said, at).with_place(source, "walked here").with_note(note));
@@ -2181,10 +2392,11 @@ mod tests {
                 "{xs} s as string = xs.first().or(\"\");
                  print(\"{{xs}}\");"
             )),
-            vec![codes::E5001]
+            vec![codes::E5028]
         );
         fine(&format!(
-            "{xs} s as string = xs.first().copy().or(\"\");
+            "{xs} view as Ref<List<string>> = xs.ref();
+             s as string = view.first().then {{ |r| r.copy() }}.or(\"\");
              print(\"{{s}} {{xs}}\");"
         ));
     }
@@ -2209,32 +2421,30 @@ mod tests {
 
     #[test]
     fn an_answer_read_over_a_view_is_not_copied_deep() {
-        let names = "names as List<List<string>> = [[\"а\"]];";
+        let names = "names as List<List<string>> = [[\"а\"]];
+                     view as Ref<List<List<string>>> = names.ref();";
         assert_eq!(
             said(&format!(
-                "{names} print(\"{{names.at(0).or([\"б\"]).len()}}\");"
+                "{names} print(\"{{view.at(0).or([\"б\"]).len()}}\");"
             )),
-            vec![codes::E5016]
+            vec![codes::E4001]
         );
         let got = advice(&format!(
             "main() {{ {names}
-                 n as int = names.at(0).or([\"б\"]).len(); }}"
+                 n as int = view.at(0).or([\"б\"]).len(); }}"
         ));
-        let named = got.iter().any(|n| n.contains(".or(spare)"));
+        let named = got.iter().any(|n| n.contains(".or(seen)"));
         assert!(named, "{got:?}");
         fine(&format!(
             "{names} spare as List<string> = [\"б\"];
-             print(\"{{names.at(0).or(spare).len()}} {{names}}\");"
-        ));
-        fine(&format!(
-            "{names} got as List<string> = names.at(0).or([\"б\"]);
-             print(\"{{got}}\");"
+             spare_view as Ref<List<string>> = spare.ref();
+             print(\"{{view.at(0).or(spare_view).len()}} {{names}}\");"
         ));
         fine(
             "words as List<string> = [\"а\"]; k as int = 1;
-             nums as List<List<int>> = [[1]];
-             print(\"{words.at(5).or(\"{k} б\")}\");
-             print(\"{nums.at(0).or([2]).len()} {words} {nums}\");",
+             nums as List<int> = [1];
+             print(\"{nums.at(5).or(k)}\");
+             print(\"{nums.at(0).or(k)} {words} {nums}\");",
         );
     }
 
@@ -2353,7 +2563,7 @@ mod tests {
             zs as mut List<string>;
         }
         enum Wrap { Empty, Full(bag as Bag), }
-        none() as ~Bag { xs as List<Bag> = []; return xs.first(); }
+        none() as ~Bag { return ~; }
         grow(b as MutRef<Bag>) { b.ys.push(\"q\"); }";
 
     fn bag(params: &str, body: &str) -> Vec<Code> {

@@ -524,6 +524,10 @@ impl<'a> Body<'a, '_> {
 
     /// Address the register was read from, when it names a place.
     pub fn place(&mut self, reg: Reg) -> Result<Option<Place>, Error> {
+        self.place_mode(reg, true)
+    }
+
+    fn place_mode(&mut self, reg: Reg, materialize: bool) -> Result<Option<Place>, Error> {
         let Some(op) = self.op_of(reg) else { return Ok(None) };
         Ok(match op {
             Op::Load { binding, .. } => {
@@ -548,7 +552,7 @@ impl<'a> Body<'a, '_> {
                 let Some(from) = self.owner_place(*base)? else { return Ok(None) };
                 let ty = plain(&self.raw(*base)?.0).clone();
                 let (ty, from) = self.through_pointer(ty, from);
-                Some(self.field_place(&ty, from, name)?.1)
+                Some(self.field_place(&ty, from, name, materialize)?.1)
             }
             Op::Index { base, at } => {
                 let Some(from) = self.owner_place(*base)? else { return Ok(None) };
@@ -616,8 +620,9 @@ impl<'a> Body<'a, '_> {
         }
     }
 
-    /// Place of a field. A boxed absence is given a block so it has an address.
-    pub fn field_place(&mut self, ty: &Ty, from: Place, name: &str) -> Result<(Ty, Place), Error> {
+    /// Place of a field. A boxed absence is given a block so it has an address
+    /// when `materialize` is set; a move reads it from a stack room instead.
+    pub fn field_place(&mut self, ty: &Ty, from: Place, name: &str, materialize: bool) -> Result<(Ty, Place), Error> {
         let field = self.field_info(ty, name)?;
         let mut from = from;
         if self.cx.types.handle(ty) {
@@ -635,6 +640,13 @@ impl<'a> Body<'a, '_> {
         let absent = self.f.bin(Binary::Or, &tagged, &none);
         let size = self.cx.types.size(&field.ty)?;
         let room = self.f.slot(size);
+        if !materialize {
+            self.f.when(&absent, |f| {
+                self.cx.unbox(f, &field.ty, &at, &room)
+            })?;
+            let at = self.f.pick(&absent, &room, &held);
+            return Ok((field.ty, Place { at, root: from.root.behind() }));
+        }
         self.f.when(&absent, |f| {
             self.cx.unbox(f, &field.ty, &at, &room)?;
             let block = f.call(LlvmTy::Ptr, "@fortis_alloc", &[i64v(i64::from(size))]);
@@ -742,7 +754,7 @@ impl<'a> Body<'a, '_> {
     fn take_part(&mut self, reg: Reg, ty: &Ty, val: &Val) -> Result<Val, Error> {
         let (block, at) = self.here;
         if !self.graph.condition_calls.contains_key(&(block.0, at))
-            && let Some(place) = self.place(reg)?
+            && let Some(place) = self.place_mode(reg, false)?
             && matches!(place.root, Root::Own | Root::Look(true))
         {
             let val = self.read(ty, &place.at)?;

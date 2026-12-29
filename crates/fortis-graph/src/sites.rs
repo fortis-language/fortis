@@ -9,7 +9,7 @@ pub struct Site {
     pub at: (u32, u32, u32),
     pub reason: Reason,
     /// Structured reason text when the operation slice alone does not explain
-    /// why a value is absent (e.g., failed `v > 0` or `requires(...)` on `half`).
+    /// why a value is absent (e.g., failed `v > 0` or `requires ...` on `half`).
     pub said: Option<Vec<Part>>,
 }
 
@@ -90,6 +90,14 @@ impl SiteTable {
 
     pub fn entries(&self) -> &[Site] {
         &self.entries
+    }
+
+    /// Text of a located site: its structured `said` text when present,
+    /// otherwise the operation snippet.
+    pub fn text(&self, index: u32) -> Option<&str> {
+        self.places
+            .get(index as usize)
+            .map(|(_, _, text)| text.as_str())
     }
 
     /// Populates file names, line numbers, and source snippets for recorded sites.

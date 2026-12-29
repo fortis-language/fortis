@@ -156,15 +156,16 @@ def messageErrors (recv : ReceiverKind) (op : MsgOp) (handler : HandlerKind)
 
 /-- Effects required by a message operation. -/
 def opRequiredEffects : MsgOp → DeclaredEffects
-  | .post => { hasConc := true, hasPanic := true }
-  | .emit => { hasConc := true, hasPanic := true }
+  | .post => { hasConc := true, hasPanic := true, hasAlloc := true }
+  | .emit => { hasConc := true, hasPanic := true, hasAlloc := true }
   | .drain => { hasConc := true, hasPanic := true, hasWait := true }
   | .ask => { hasConc := true, hasPanic := true, hasWait := true, hasAlloc := true }
 
 /-- Does `decl` include every effect required by `op`? -/
 def opEffectsSatisfied (op : MsgOp) (decl : DeclaredEffects) : Bool :=
   match op with
-  | .post | .emit => decl.hasConc && decl.hasPanic
+  | .post => decl.hasConc && decl.hasPanic && decl.hasAlloc
+  | .emit => decl.hasConc && decl.hasPanic && decl.hasAlloc
   | .drain => decl.hasConc && decl.hasPanic && decl.hasWait
   | .ask => decl.hasConc && decl.hasPanic && decl.hasWait && decl.hasAlloc
 

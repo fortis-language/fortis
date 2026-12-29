@@ -1,0 +1,57 @@
+//@ expect: check-fail
+//@ stderr: contains "E5020"
+//@ stderr: contains "E5015"
+
+f_order<T: ordered>(xs as mut List<T>, k as T) {
+    xs.find[x](true).then {
+        |n|
+        xs = [];
+        b as bool = n < k;
+        print("{b}");
+    }~;
+}
+
+f_eq<T: equatable>(xs as mut List<T>, k as T) {
+    xs.find[x](true).then {
+        |n|
+        xs = [];
+        b as bool = n == k;
+        print("{b}");
+    }~;
+}
+
+f_ptr<T: ordered>(p as *mut List<T>, k as T) {
+    (*p).find[x](true).then {
+        |n|
+        *p = [];
+        b as bool = n < k;
+        print("{b}");
+    }~;
+}
+
+struct W<T> {
+    v as T;
+}
+
+f_wrap<T: ordered>(xs as mut List<W<T>>, k as T) {
+    xs.find[x](true).then {
+        |n|
+        xs = [];
+        b as bool = n.v < k;
+        print("{b}");
+    }~;
+}
+
+f_ret<T>(p as *List<T>) as ~T (no_alloc) {
+    return (*p).find[x](true).then { |n| n };
+}
+
+entity Boxed<T> {
+    xs as mut List<T>;
+    take() as ~T (no_alloc) {
+        return state.xs.find[x](true).then { |n| n };
+    }
+}
+
+main() {
+}

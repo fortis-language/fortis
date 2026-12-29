@@ -236,8 +236,8 @@ private def userContractsTheorems : List Name := [
   `guard_removal_uses_earlier_guards,
   `runGuards_done_iff, `call_eq_runBody, `call_returned_entered,
   `call_entered_not_rejected, `exitVC_sound, `learned_sound,
-  `import_present_sound, `import_empty_sound, `erasure_preserves_call,
-  `erasure_equals_checked, `eval_congr_reads, `postResult_congr_reads,
+  `erasure_preserves_call, `erasure_equals_checked, `eval_congr_reads,
+  `postResult_congr_reads,
   `usable_fact_holds, `write_invalidates_fact, `unrelated_write_keeps_fact,
   `stale_fact_witness, `guardedFn_exitVC, `rejected_entry_witness,
   `present_empty_witness, `rollback_refutes_earlier_fact,
@@ -295,7 +295,7 @@ private def cellsTheorems : List Name := [
   `accepted_owner_placement_cases, `accepted_payload_excludes_forbidden,
   `drain_accepted_implies_owner, `ask_accepted_implies_hasAnswer,
   `post_accepted_implies_void, `emit_accepted_implies_inAtomic_and_void,
-  `post_requires_conc_and_panic, `drain_requires_wait, `ask_requires_alloc,
+  `post_requires_conc_and_panic, `post_requires_alloc, `emit_requires_alloc, `drain_requires_wait, `ask_requires_alloc,
   `ask_requires_wait,
   `atomic_accepted_excludes_immediate_post_and_ask,
   `emit_in_atomic_defers_recipient_io, `stopped_cell_always_traps_R1009,
@@ -442,7 +442,7 @@ private def userContractsOperations : List Name := [
   `Layered, `Pat, `Post, `peel, `armEnv, `postResult, `postsHold,
   `ResultExpr, `evalLayered, `runWrites, `Exit, `CallOutcome, `rolledBack,
   `leave, `runBody, `EnsuredFn, `call, `ExitObligation, `exitVCFrom, `exitVC,
-  `observed, `stateAfter, `learned, `eraseEnsures, `postsCheck, `callChecked,
+  `observed, `stateAfter, `eraseEnsures, `postsCheck, `callChecked,
   `Store, `Store.write, `Store.trace, `exprReads, `postReads, `Fact,
   `importFact, `Fact.usable, `guardedFn, `undoFn, `placeIs
 ]

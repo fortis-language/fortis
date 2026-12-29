@@ -1,0 +1,18 @@
+//@ expect: run-pass
+//@ stdout: contains "R1012 Rejected: return ~"
+//@ stdout: contains "4"
+half(n as int) as ~int {
+    if n % 2 != 0 {
+        return ~;
+    }
+    return n / 2;
+}
+
+main() {
+    no as ~int = half(3);
+    no.or_else {
+        print("{~}");
+        0
+    }~;
+    print("{half(8).or(-1)}");
+}

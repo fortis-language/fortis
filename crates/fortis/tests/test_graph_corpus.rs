@@ -14,6 +14,7 @@ fn read_places(instr: &Instr) -> Vec<Reg> {
             | Op::Present(value)
             | Op::Inside(value)
             | Op::Assert(value)
+            | Op::Require(value)
             | Op::WrapMaybe { value } => out.push(*value),
             Op::Binary { left, right, .. } => {
                 out.push(*left);

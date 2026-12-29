@@ -1,5 +1,16 @@
 use super::*;
 
+/// Reports whether a receiver path reads through a pointer dereference.
+fn behind_pointer(e: &Expr) -> bool {
+    match &e.kind {
+        ExprKind::Unary { op: UnOp::Deref, .. } => true,
+        ExprKind::Member { base, .. } | ExprKind::Index { base, .. } => {
+            behind_pointer(base)
+        }
+        _ => false,
+    }
+}
+
 impl<'a> Checker<'a> {
     /// Checks a struct literal such as `Point { x = 1, y = 2 }`.
     /// Every field without a declared default must be explicitly supplied.
@@ -1260,7 +1271,8 @@ impl<'a> Checker<'a> {
             return None;
         }
         let readonly = matches!(owner, Ty::Ref(_));
-        let through = matches!(owner, Ty::Ref(_) | Ty::MutRef(_));
+        let through = matches!(owner, Ty::Ref(_) | Ty::MutRef(_))
+            || behind_pointer(base);
         let owner = owner.behind().clone();
         if name == "copy" && args.is_empty() && self.has_copy(&owner) {
             let own = match &owner {
@@ -1310,6 +1322,30 @@ impl<'a> Checker<'a> {
             }
             let got = self.list_method(&item, name, span, args, base)?;
             let query = matches!(name, "first" | "last" | "at");
+            if !through
+                && query
+                && !self.inline(&item, &mut Vec::new())
+            {
+                self.sink.push(
+                    Diagnostic::error(
+                        codes::E5028,
+                        format!(
+                            "getting `{}` from a list takes the whole \
+                             list",
+                            item.name()
+                        ),
+                        span,
+                    )
+                    .with_label(
+                        "this query would copy the element out",
+                    )
+                    .with_help(
+                        "take a view with `.ref()` first and call \
+                         the query on it",
+                    ),
+                );
+                return None;
+            }
             return Some(self.viewed_answer(through && query, &item, got));
         }
         if let Ty::Map(key, value, kind) = &owner {
