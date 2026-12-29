@@ -119,6 +119,9 @@ pub const SITE_SHIFT: u32 = 24;
 /// Mask of each 24-bit field (`site` and `received`).
 pub const FIELD_MASK: u64 = 0x00FF_FFFF;
 
+/// First `code` of named faults; smaller codes are language reasons.
+pub const NAMED_FAULT: u16 = 0x8000;
+
 /// Sentinel site index meaning "no place" (`2^24 - 1`).
 pub const UNPLACED: u32 = 0x00FF_FFFF;
 
@@ -164,6 +167,19 @@ impl Cause {
         Some(Cause {
             bits: packed_cause(reason.code(), site, 0),
         })
+    }
+
+    /// Cause of a named fault born at `site`.
+    pub const fn named(site: u32) -> Cause {
+        Cause {
+            bits: packed_cause(NAMED_FAULT, site, 0),
+        }
+    }
+
+    /// Reports whether this cause names a user fault rather than a
+    /// language reason.
+    pub const fn is_named(self) -> bool {
+        self.code() >= NAMED_FAULT
     }
 
     /// Returns the packed 8-byte representation.
@@ -264,6 +280,11 @@ pub fn cause_line(
 /// (`; received: file:line`).
 pub fn received_line(file: &str, line: u32) -> String {
     format!("; received: {file}:{line}")
+}
+
+/// Formats a named fault such as `Card::Expired — shop.ft:7`.
+pub fn fault_line(name: &str, file: &str, line: u32) -> String {
+    format!("{name} — {file}:{line}")
 }
 
 /// Formats a trap line such as
@@ -478,6 +499,44 @@ mod tests {
         assert_eq!(marked.received_at(3).received(), Some(0xFF_FFFE));
         assert_eq!(cause.received_at(UNPLACED), cause);
         assert_eq!(cause.received_at(UNPLACED + 1), cause);
+    }
+
+    #[test]
+    fn named_causes_stay_named_at_the_field_boundaries() {
+        for site in [0u32, 1, 0xFF_FFFE, UNPLACED] {
+            let cause = Cause::named(site);
+            assert_eq!(cause.code(), NAMED_FAULT);
+            assert!(cause.is_named());
+            assert_eq!(cause.reason(), None);
+            assert_eq!(cause.site(), site);
+            assert_eq!(cause.received(), None);
+            let marked = cause.received_at(0xFF_FFFE);
+            assert_eq!(marked.received(), Some(0xFF_FFFE));
+            assert_eq!(marked.received_at(3).received(), Some(0xFF_FFFE));
+            assert_eq!(marked.site(), site);
+            assert!(marked.is_named());
+            assert_eq!(marked.reason(), None);
+            assert_eq!(cause.received_at(UNPLACED), cause);
+            assert_eq!(cause.received_at(UNPLACED + 1), cause);
+            let bits = cause.pack();
+            assert_eq!(Cause::unpack(bits), cause);
+        }
+        for code in [NAMED_FAULT, 0x8001, 0xFFFF] {
+            for site in [0u32, 0xFF_FFFE] {
+                for received in [0u32, 0xFF_FFFF] {
+                    let cause =
+                        Cause::unpack(packed_cause(code, site, received));
+                    assert!(cause.is_named());
+                    assert_eq!(cause.reason(), None);
+                    assert_eq!(cause.code(), code);
+                    assert_eq!(cause.site(), site);
+                    assert_eq!(
+                        cause.received(),
+                        if received == 0 { None } else { Some(received - 1) }
+                    );
+                }
+            }
+        }
     }
 
     #[test]

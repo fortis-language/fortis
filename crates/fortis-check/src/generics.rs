@@ -252,15 +252,19 @@ pub(crate) fn fault_pairs<'t>(
     want: &'t Faults,
     got: &'t Faults,
 ) -> impl Iterator<Item = (&'t Ty, &'t Ty)> {
-    want.types().filter_map(|want| {
-        let Ty::Data(name, _) = want else {
+    let open = |want: &Ty| Checker::holds_var(want);
+    want.types().filter(move |w| open(w)).filter_map(move |w| {
+        let Ty::Data(name, _) = w else {
             return None;
         };
-        let mut same = got
+        let named = |t: &&'t Ty| matches!(*t, Ty::Data(n, _) if n == name);
+        let mut left = got
             .types()
-            .filter(|got| matches!(got, Ty::Data(n, _) if n == name));
-        match (same.next(), same.next()) {
-            (Some(got), None) => Some((want, got)),
+            .filter(named)
+            .filter(|g| !want.types().any(|w| w == *g));
+        let mut rivals = want.types().filter(named).filter(|w| Checker::holds_var(w));
+        match (rivals.next(), rivals.next(), left.next(), left.next()) {
+            (Some(_), None, Some(got), None) => Some((w, got)),
             _ => None,
         }
     })

@@ -328,6 +328,33 @@ impl<'a> Lower<'a> {
                 Op::Join(pieces)
             }
             ExprKind::Empty => self.empty_op(e.span),
+            ExprKind::Fault(inner) => {
+                let value = self.lowered_as(inner, Access::Give)?;
+                let cause = if let Some(arm) =
+                    self.meta.passed_fault(e.id)
+                {
+                    let binding = *self
+                        .arm_reasons
+                        .get(&arm)
+                        .ok_or(Untranslated(e.span))?;
+                    let held =
+                        self.read_minted(binding, PARKED, e.span);
+                    Some(self.method_op(
+                        held,
+                        "cause~",
+                        Vec::new(),
+                        e.span,
+                    ))
+                } else {
+                    None
+                };
+                let site = if cause.is_some() {
+                    crate::ir::UNPLACED
+                } else {
+                    self.site_at(e.span)
+                };
+                Op::Fault { value, cause, site }
+            }
             _ => return Err(Untranslated(e.span)),
         };
         let dest = self.fresh();

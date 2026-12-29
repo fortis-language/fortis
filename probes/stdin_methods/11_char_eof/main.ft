@@ -5,7 +5,7 @@ main() {
     result.then { |value|
         value.then { |character|
             print("unexpected: {character}");
-        };
+        }~;
     }.or_else {
         print("char: empty");
     };

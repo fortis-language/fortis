@@ -1,0 +1,8 @@
+//@ expect: check-fail
+//@ stderr: contains "error[E7010]"
+//@ stderr: contains "its type is `i64 ~ Short`"
+struct Short { missing as int; }
+make() as int ~ Short { return ~Short { missing = 1 }; }
+main() {
+    make();
+}

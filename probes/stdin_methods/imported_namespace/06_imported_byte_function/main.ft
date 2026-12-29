@@ -7,5 +7,5 @@ main() {
     result as ~u8 = io::byte();
     result.then { |byte|
         print("function byte: {byte}");
-    };
+    }~;
 }

@@ -1,0 +1,18 @@
+//@ expect: run-pass
+//@ stdout: "2\n"
+struct Bag {
+    s as string;
+}
+
+len_of(r as Ref<int ~ Bag>) as int (no_alloc) {
+    return match r {
+        ~Bag { s } => s.len(),
+        v as int => v,
+    };
+}
+
+main() {
+    x as int ~ Bag = ~Bag { s = "hi" };
+    view as Ref<int ~ Bag> = x.ref();
+    print("{len_of(view)}");
+}

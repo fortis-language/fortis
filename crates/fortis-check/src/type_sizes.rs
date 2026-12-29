@@ -274,8 +274,22 @@ impl Layout {
             Ty::Span(_) | Ty::MutSpan(_) if slot => Size::Fixed(24),
             Ty::Range(_) if slot => Size::Fixed(17),
             Ty::Str | Ty::Span(_) | Ty::MutSpan(_) => Size::Dynamic,
-            // The slot of a named fault is not laid out yet: refuse, never guess.
-            Ty::Optional(_, faults) if !faults.is_unnamed_only() => Size::Unknown,
+            Ty::Optional(_, faults) if !faults.is_unnamed_only() => {
+                let inner = match ty {
+                    Ty::Optional(inner, _) => inner,
+                    _ => unreachable!("matched optional above"),
+                };
+                let mut slot_size = self
+                    .measure(inner, active, slot)
+                    .max(Size::Fixed(8));
+                for atom in faults.types() {
+                    let cost = self
+                        .measure(atom, active, slot)
+                        .add(Size::Fixed(8));
+                    slot_size = slot_size.max(cost);
+                }
+                slot_size.add(Size::Fixed(1))
+            }
             Ty::Optional(inner, _) => {
                 match self.measure(inner, active, slot) {
                     Size::Fixed(n) => {

@@ -67,6 +67,8 @@ impl ProgramMir {
             lazy_stops: &notes.lazy_stops,
             predicates: &notes.predicates,
             variant_fields: &notes.variant_fields,
+            fault_atoms: &notes.fault_atoms,
+            passed_faults: &notes.passed_faults,
         };
         let empty_bound = HashMap::new();
         let mut out = Self {

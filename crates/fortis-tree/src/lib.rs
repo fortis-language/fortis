@@ -802,6 +802,8 @@ pub enum ExprKind {
     /// `empty`: absence of a value. Has no inherent type; its concrete
     /// `~T` is determined by context.
     Empty,
+    /// A fault written in place: `~Short { missing = 1 }`, `~c`.
+    Fault(Box<Expr>),
     /// Field access (`p.x`) or enum variant path (`Color::Red`, with
     /// `path == true`).
     Member {
@@ -1223,6 +1225,10 @@ fn print_expr(e: &Expr, depth: usize, out: &mut String) {
         ExprKind::Empty => {
             out.push_str(&format!("{pad}{}\n", "empty"))
         }
+        ExprKind::Fault(inner) => {
+            out.push_str(&format!("{pad}{}\n", "fault"));
+            print_expr(inner, depth + 1, out);
+        }
         ExprKind::Member { base, name, .. } => {
             out.push_str(&format!("{pad}{} {name}\n", "member"));
             print_expr(base, depth + 1, out);
@@ -1465,6 +1471,13 @@ fn print_pattern(pattern: &Pattern, depth: usize, out: &mut String) {
         Pattern::Wildcard => out.push_str(&format!("{pad}{}\n", "else")),
         Pattern::Absent(_) => {
             out.push_str(&format!("{pad}{}\n", "absent"))
+        }
+        Pattern::Unit(_) => {
+            out.push_str(&format!("{pad}{}\n", "unit"))
+        }
+        Pattern::Fault { inner, .. } => {
+            out.push_str(&format!("{pad}{}\n", "fault"));
+            print_pattern(inner, depth + 1, out);
         }
         Pattern::Typed { name, ty, .. } => {
             out.push_str(&format!("{pad}{} {name} as {ty}\n", "typed"))
@@ -1850,6 +1863,16 @@ pub enum Pattern {
     },
     /// Empty pattern matching the absent outer layer of `~T`.
     Absent(Span),
+    /// Success of `() ~ E`: `()`.
+    Unit(Span),
+    /// A fault: `~_`, `~c as Card`, `~Card::Declined(code)`,
+    /// `~Limit { sku, .. }`. `inner` matches the payload; `Wildcard`
+    /// takes any fault.
+    Fault {
+        id: NodeId,
+        inner: Box<Pattern>,
+        span: Span,
+    },
     /// Typed value pattern, e.g. `v as int`.
     Typed {
         id: NodeId,
@@ -1927,6 +1950,19 @@ impl PartialEq for Pattern {
                 },
             ) => b1 == b2 && v1 == v2 && vs1 == vs2 && a1 == a2,
             (Pattern::Absent(a), Pattern::Absent(b)) => a == b,
+            (Pattern::Unit(a), Pattern::Unit(b)) => a == b,
+            (
+                Pattern::Fault {
+                    inner: a,
+                    span: sa,
+                    ..
+                },
+                Pattern::Fault {
+                    inner: b,
+                    span: sb,
+                    ..
+                },
+            ) => a == b && sa == sb,
             (
                 Pattern::Typed {
                     name: n1,
@@ -1975,7 +2011,9 @@ pub fn pattern_span(pattern: &Pattern) -> Option<Span> {
         Pattern::Range { span, .. }
         | Pattern::Bind { span, .. }
         | Pattern::Record { span, .. }
-        | Pattern::Absent(span) => Some(*span),
+        | Pattern::Absent(span)
+        | Pattern::Unit(span)
+        | Pattern::Fault { span, .. } => Some(*span),
         Pattern::VariantWith { variant_span, .. } => {
             Some(*variant_span)
         }
@@ -2010,10 +2048,12 @@ impl Pattern {
             Pattern::Typed {
                 name, name_span, ..
             } => out.push((name.clone(), *name_span)),
+            Pattern::Fault { inner, .. } => inner.collect_bindings(out),
             Pattern::Literal(_)
             | Pattern::Range { .. }
             | Pattern::Wildcard
-            | Pattern::Absent(_) => {}
+            | Pattern::Absent(_)
+            | Pattern::Unit(_) => {}
         }
     }
 
@@ -2027,6 +2067,8 @@ impl Pattern {
             | Pattern::Literal(_)
             | Pattern::Range { .. }
             | Pattern::Absent(_)
+            | Pattern::Unit(_)
+            | Pattern::Fault { .. }
             | Pattern::Typed { .. } => false,
         }
     }
@@ -2051,9 +2093,11 @@ impl Pattern {
                     arg.visit_exprs(f);
                 }
             }
+            Pattern::Fault { inner, .. } => inner.visit_exprs(f),
             Pattern::Wildcard
             | Pattern::Bind { .. }
             | Pattern::Absent(_)
+            | Pattern::Unit(_)
             | Pattern::Typed { .. } => {}
         }
     }
@@ -2078,9 +2122,11 @@ impl Pattern {
                     arg.pattern_visit_mut(f);
                 }
             }
+            Pattern::Fault { inner, .. } => inner.visit_exprs_mut(f),
             Pattern::Wildcard
             | Pattern::Bind { .. }
             | Pattern::Absent(_)
+            | Pattern::Unit(_)
             | Pattern::Typed { .. } => {}
         }
     }
@@ -2246,10 +2292,14 @@ fn assign_pattern(p: &mut Pattern, bump: &mut impl FnMut() -> NodeId) {
                 assign_pattern(arg, bump);
             }
         }
+        Pattern::Fault { id, inner, .. } => {
+            *id = bump();
+            assign_pattern(inner, bump);
+        }
         Pattern::Typed { id, .. } | Pattern::Bind { id, .. } => {
             *id = bump();
         }
-        Pattern::Wildcard | Pattern::Absent(_) => {}
+        Pattern::Wildcard | Pattern::Absent(_) | Pattern::Unit(_) => {}
     }
 }
 
@@ -2263,7 +2313,9 @@ fn assign_expr(e: &mut Expr, bump: &mut impl FnMut() -> NodeId) {
                 }
             }
         }
-        ExprKind::Unary { value, .. } | ExprKind::Ask(value) => {
+        ExprKind::Unary { value, .. }
+        | ExprKind::Ask(value)
+        | ExprKind::Fault(value) => {
             assign_expr(value, bump);
         }
         ExprKind::Member { base, .. }

@@ -189,6 +189,27 @@ pub enum Op {
     Present(Reg),
     /// Extracts the inner payload of a `~T`. Valid only where `Present` succeeded.
     Inside(Reg),
+    /// Builds a named fault of `T ~ E`. The fault is the type of `value`.
+    /// `cause` keeps the origin of a fault passed on by `return ~c;`.
+    Fault {
+        value: Reg,
+        cause: Option<Reg>,
+        site: u32,
+    },
+    /// Whether `T ~ E` holds this fault; `None` asks about the unnamed one.
+    IsFault {
+        value: Reg,
+        fault: Option<String>,
+    },
+    /// Payload of a named fault. Valid only where `IsFault` succeeded.
+    FaultPart {
+        value: Reg,
+        fault: String,
+    },
+    /// Moves `T ~ A` into `T ~ A | B`: same bytes, larger slot.
+    Widen {
+        value: Reg,
+    },
     /// `assert` statement: halts the program if the operand is `false`.
     ///
     /// Modeled as an action rather than a branch because failure does not transfer
@@ -237,9 +258,17 @@ impl Op {
             Op::Unary { value, .. }
             | Op::Present(value)
             | Op::Inside(value)
+            | Op::IsFault { value, .. }
+            | Op::FaultPart { value, .. }
+            | Op::Widen { value }
             | Op::Assert(value)
             | Op::Require(value)
             | Op::WrapMaybe { value } => vec![*value],
+            Op::Fault { value, cause, .. } => {
+                let mut out = vec![*value];
+                out.extend(cause.iter().copied());
+                out
+            }
             Op::Binary { left, right, .. } => vec![*left, *right],
             Op::Call { args, .. } => args.clone(),
             Op::FnValue { captured, .. } => captured.clone(),

@@ -172,7 +172,15 @@ fn read_places(block: &Block) -> Vec<Reg> {
                 | Op::Inside(value)
                 | Op::Assert(value)
                 | Op::Require(value)
-                | Op::WrapMaybe { value } => out.push(*value),
+                | Op::WrapMaybe { value }
+                | Op::Widen { value } => out.push(*value),
+                Op::IsFault { value, .. } | Op::FaultPart { value, .. } => {
+                    out.push(*value)
+                }
+                Op::Fault { value, cause, .. } => {
+                    out.push(*value);
+                    out.extend(cause.iter().copied());
+                }
                 Op::Binary { left, right, .. } => {
                     out.push(*left);
                     out.push(*right);

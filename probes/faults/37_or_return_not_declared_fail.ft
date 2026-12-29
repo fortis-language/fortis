@@ -1,0 +1,7 @@
+//@ expect: check-fail
+//@ stderr: contains "error[E4006]"
+//@ stderr: contains "missing faults: Short"
+struct Short { missing as int; }
+inner() as int ~ Short { return ~Short { missing = 1 }; }
+outer() as int ~ ~ { return inner().or_return(); }
+main() { print("{outer().or(-1)}"); }

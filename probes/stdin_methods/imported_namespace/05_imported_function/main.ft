@@ -8,6 +8,6 @@ main() {
     result.then { |inner|
         inner.then { |line|
             print("function import: {line}");
-        };
-    };
+        }~;
+    }~;
 }

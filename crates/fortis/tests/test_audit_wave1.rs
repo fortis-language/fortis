@@ -329,7 +329,7 @@ fn mut_ref_pop_moves_the_element_and_leaves_nothing() {
         xs.push("{seed}_b");
         r as MutRef<List<string>> = xs.mut_ref();
         v as ~string = r.pop();
-        v.then { |s| print("{s}"); };
+        v.then { |s| print("{s}"); }~;
         print("{xs.len()}");
         ys as mut List<int> = [3];
         q as MutRef<List<int>> = ys.mut_ref();

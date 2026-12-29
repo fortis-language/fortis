@@ -6,6 +6,6 @@ main() {
         v as ~int = item.get(0);
         v.then { |value|
             print("no-site: {value}");
-        };
+        }~;
     };
 }

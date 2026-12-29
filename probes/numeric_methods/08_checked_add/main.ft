@@ -6,7 +6,7 @@ main() {
     present_sum as ~u8 = value.add(5);
     present_sum.then { |sum|
         print("checked_add present: {sum}");
-    };
+    }~;
 
     overflow as ~u8 = value.add(6);
     overflow.then { |sum|

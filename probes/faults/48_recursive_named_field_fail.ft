@@ -1,0 +1,5 @@
+//@ expect: check-fail
+//@ stderr: contains "error[E4036]"
+//@ stderr: contains "lies in itself by value"
+struct Node { next as Node ~ Node; }
+main() { }

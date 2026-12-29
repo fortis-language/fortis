@@ -46,12 +46,14 @@
 //!                    [ "mut" ] type } [ "," ] ]
 //! contract         = [ "(" contract_item { "," contract_item } ")" ]
 //! contract_item    = ident
-//! type             = "~" ( "(" type ")" | type_path )
-//!                    | "*" [ "mut" ] type
+//! type             = "~" ( "(" type ")" | "()" | type_path )
+//!                    | core [ "~" fault_set ]
+//! core             = "()" | "*" [ "mut" ] type
 //!                    | "(" [ type { "," type } ] ")"
 //!                      [ "as" ( type | "()" ) ]
 //!                      [ "(" ident { "," ident } ")" ]
 //!                    | type_path
+//! fault_set        = "~" | type_path { "|" type_path } [ "|" "~" ]
 //! type_path        = ident { "::" ident } [ "<" type { "," type } ">" ]
 //!
 //! block            = "{" { stmt } "}"
@@ -153,9 +155,26 @@ pub fn parse(tokens: Vec<Token>, sink: &mut Sink) -> Program {
     parser(tokens, sink).program()
 }
 
+fn brace_prefix(tokens: &[Token]) -> Vec<i64> {
+    let mut out = Vec::with_capacity(tokens.len() + 1);
+    let mut open = 0i64;
+    out.push(0);
+    for token in tokens {
+        match token.kind {
+            TokenKind::LBrace => open += 1,
+            TokenKind::RBrace => open -= 1,
+            _ => {}
+        }
+        out.push(open);
+    }
+    out
+}
+
 fn parser(tokens: Vec<Token>, sink: &mut Sink) -> Parser<'_> {
+    let braces = brace_prefix(&tokens);
     Parser {
         tokens,
+        braces,
         pos: 0,
         sink,
         depth: 0,
@@ -183,6 +202,7 @@ pub fn parse_type(source: &str) -> Option<TypeExpr> {
 
 struct Parser<'a> {
     tokens: Vec<Token>,
+    braces: Vec<i64>,
     pos: usize,
     sink: &'a mut Sink,
     /// Current recursive nesting depth of the parser.
@@ -243,14 +263,16 @@ impl<'a> Parser<'a> {
                 section = None;
                 continue;
             }
+            let before = self.pos;
             let Some(vis) = self.visibility(&mut section, false)
             else {
                 continue;
             };
             if !self.top_declaration(&mut program, vis) {
-                self.recover_to_declaration(i64::from(
-                    section.is_some(),
-                ));
+                self.recover_to_declaration(
+                    i64::from(section.is_some()),
+                    before,
+                );
             }
         }
         if section.is_some() {
@@ -1159,6 +1181,7 @@ impl<'a> Parser<'a> {
                 | TokenKind::Tilde
                 | TokenKind::Star
                 | TokenKind::Comma
+                | TokenKind::Pipe
                 | TokenKind::Keyword(Keyword::Mut)
                 | TokenKind::Keyword(Keyword::As) => {}
                 _ => return false,
@@ -1577,9 +1600,17 @@ impl<'a> Parser<'a> {
     }
 
     /// ```text
-    /// unary = ( "-" | "!" | "&" [ "mut" ] | "*" ) unary | primary
+    /// unary = ( "-" | "!" | "&" [ "mut" ] | "*" ) unary
+    ///       | "~" fault_expr | primary
+    /// fault_expr = "(" expr ")" | struct_lit | variant_lit | name_path
     /// ```
+    ///
+    /// A fault expression starts with `~` in operand position and is a closed
+    /// operand: no postfix follows it.
     fn unary(&mut self) -> Option<Expr> {
+        if self.at(&TokenKind::Tilde) && self.starts_fault() {
+            return self.fault_expr();
+        }
         let start = self.peek().span;
         let op = if self.eat(&TokenKind::Minus) {
             UnOp::Neg
@@ -1608,6 +1639,66 @@ impl<'a> Parser<'a> {
                 value: Box::new(value),
             },
             span,
+        })
+    }
+
+    /// Reports whether the token after the current `~` starts a fault
+    /// expression (`~(expr)` or a path/literal).
+    fn starts_fault(&self) -> bool {
+        matches!(
+            self.tokens.get(self.pos + 1).map(|t| &t.kind),
+            Some(TokenKind::Ident(_) | TokenKind::LParen)
+        )
+    }
+
+    /// Parses `~E`, `~c`, `~(expr)`, `~E { ... }`, `~E::V`, `~E::V { ... }`.
+    ///
+    /// A field access or a call after `~name` is refused: only a value or a
+    /// name is a fault; write `~(expr)` for anything else.
+    fn fault_expr(&mut self) -> Option<Expr> {
+        let start = self.bump().span;
+        if self.at(&TokenKind::LParen) {
+            let open = self.bump().span;
+            self.deeper()?;
+            let outer = self.lift();
+            let inner = self.expression();
+            self.restore(outer);
+            self.depth -= 1;
+            let mut inner = inner?;
+            let close = self.expect(&TokenKind::RParen, "`)`")?;
+            inner.span = open.to(close);
+            return Some(Expr {
+                id: self.next_id(),
+                span: start.to(close),
+                kind: ExprKind::Fault(Box::new(inner)),
+            });
+        }
+        let expr = self.name_or_call()?;
+        let allowed = matches!(
+            &expr.kind,
+            ExprKind::Name(_)
+                | ExprKind::StructLit { .. }
+                | ExprKind::VariantLit { .. }
+                | ExprKind::Member { path: true, .. }
+        );
+        if !allowed {
+            self.sink.push(
+                Diagnostic::error(
+                    codes::E2001,
+                    "a fault is written as a value or a name",
+                    start.to(expr.span),
+                )
+                .with_label("this is not a fault value")
+                .with_help(
+                    "bind the value first or write `~(expr)`",
+                ),
+            );
+            return None;
+        }
+        Some(Expr {
+            id: self.next_id(),
+            span: start.to(expr.span),
+            kind: ExprKind::Fault(Box::new(expr)),
         })
     }
 
@@ -2143,30 +2234,63 @@ impl<'a> Parser<'a> {
 
     /// Advances past the end of the current top-level declaration by balancing brace
     /// nesting from file scope (`level`).
-    fn recover_to_declaration(&mut self, level: i64) {
-        let mut open: i64 = self.tokens[..self.pos]
-            .iter()
-            .map(|t| match t.kind {
-                TokenKind::LBrace => 1,
-                TokenKind::RBrace => -1,
-                _ => 0,
-            })
-            .sum();
+    fn recover_to_declaration(&mut self, level: i64, from: usize) {
+        let base = self.braces.get(from).copied().unwrap_or_default();
+        let mut open = self
+            .braces
+            .get(self.pos)
+            .copied()
+            .unwrap_or_default()
+            - base;
+        let boundary = self.pos > from
+            && open == 0
+            && self.after_declaration()
+            && self.starts_top_declaration();
+        let mut opened = false;
         while !self.at(&TokenKind::Eof) {
+            if boundary {
+                return;
+            }
             if self.at(&TokenKind::LBrace) {
                 open += 1;
+                opened = true;
             }
             if self.at(&TokenKind::RBrace) {
-                if level != 0 && open == level {
+                if level != 0 && open <= 0 {
                     return;
                 }
                 open -= 1;
-                if open <= level {
+                if open <= 0 {
                     self.bump();
                     return;
                 }
             }
+            if self.at(&TokenKind::Semi) && open <= 0 {
+                self.bump();
+                return;
+            }
             self.bump();
+        }
+        if open > 0 && opened {
+            self.unexpected("`}`");
+        }
+    }
+
+    fn after_declaration(&self) -> bool {
+        self.pos > 0
+            && matches!(
+                self.tokens.get(self.pos - 1).map(|t| &t.kind),
+                Some(TokenKind::Semi | TokenKind::RBrace)
+            )
+    }
+
+    fn starts_top_declaration(&self) -> bool {
+        match &self.peek().kind {
+            TokenKind::Ident(_) | TokenKind::Keyword(Keyword::Use)
+            | TokenKind::Keyword(Keyword::Enum)
+            | TokenKind::Keyword(Keyword::Test)
+            | TokenKind::Keyword(Keyword::Scenario) => true,
+            _ => false,
         }
     }
 }
@@ -2488,8 +2612,10 @@ fn parse_fragment(
         sink.push(d);
     }
     sink.absorb_hidden(&inner);
+    let braces = brace_prefix(&tokens);
     let mut inner = Parser {
         tokens,
+        braces,
         pos: 0,
         sink,
         depth,
@@ -2930,7 +3056,9 @@ impl<'a> Parser<'a> {
         self.expect(&TokenKind::Keyword(Keyword::Return), "`return`")?;
         let value = if self.at(&TokenKind::Semi) {
             None
-        } else if self.at(&TokenKind::Tilde) {
+        } else if self.at(&TokenKind::Tilde)
+            && self.next_is(&TokenKind::Semi)
+        {
             let tilde = self.bump().span;
             Some(Expr {
                 id: self.next_id(),
@@ -3026,8 +3154,10 @@ impl<'a> Parser<'a> {
 
     /// ```text
     /// arm     = pattern "=>" ( fn_body | expr )
-    /// pattern = "_" | "~" | ident "as" type | record_pattern
-    ///         | variant_pattern | expr
+    /// pattern = "_" | "()" | "~" | "~_" | "~" ident "as" type
+    ///         | "~" record_pattern | "~" variant_pattern
+    ///         | "~" name_path "::" ident | ident "as" type
+    ///         | record_pattern | variant_pattern | expr
     /// ```
     ///
     /// `_` is recognized contextually as a single-underscore identifier rather than a
@@ -3040,10 +3170,16 @@ impl<'a> Parser<'a> {
         let pattern = if self.at_wildcard() {
             self.pos += 1;
             Pattern::Wildcard
-        } else if self.at(&TokenKind::Tilde)
-            && self.next_is(&TokenKind::FatArrow)
+        } else if self.at(&TokenKind::LParen)
+            && self.next_is(&TokenKind::RParen)
+            && self.tokens.get(self.pos + 2).map(|t| &t.kind)
+                == Some(&TokenKind::FatArrow)
         {
-            Pattern::Absent(self.bump().span)
+            let open = self.bump().span;
+            let close = self.bump().span;
+            Pattern::Unit(open.to(close))
+        } else if self.at(&TokenKind::Tilde) {
+            self.fault_pattern()?
         } else if matches!(self.peek().kind, TokenKind::Ident(_))
             && self.next_is(&TokenKind::Keyword(Keyword::As))
         {
@@ -3108,6 +3244,86 @@ impl<'a> Parser<'a> {
         self.at_word("_")
     }
 
+    /// Parses a fault pattern starting at `~`.
+    ///
+    /// `~` alone matches the unnamed fault; `~_` matches any fault;
+    /// `~c as A` binds the payload of `A`; `~A { .. }`,
+    /// `~A::V(..)` and `~E::V` match the payload itself.
+    fn fault_pattern(&mut self) -> Option<Pattern> {
+        let open = self.bump().span;
+        if self.at(&TokenKind::FatArrow) {
+            return Some(Pattern::Absent(open));
+        }
+        let inner = if self.at_wildcard() {
+            self.pos += 1;
+            Pattern::Wildcard
+        } else if matches!(self.peek().kind, TokenKind::Ident(_))
+            && self.next_is(&TokenKind::Keyword(Keyword::As))
+        {
+            let (name, name_span) = self.ident("name")?;
+            self.bump();
+            let ty = self.type_path("type of the fault")?;
+            Pattern::Typed {
+                id: self.next_id(),
+                name,
+                name_span,
+                ty,
+            }
+        } else if self.record_follows() {
+            self.record_pattern(true)?
+        } else if let Some(variant) = self.variant_pattern() {
+            variant
+        } else if matches!(self.peek().kind, TokenKind::Ident(_))
+            && self.next_is(&TokenKind::ColonColon)
+        {
+            let literal = self.parse_pattern(true, false, false)?;
+            if !matches!(
+                &literal,
+                Pattern::Literal(Expr {
+                    kind: ExprKind::Member { path: true, .. },
+                    ..
+                })
+            ) {
+                let at = self.peek().span;
+                self.sink.push(
+                    Diagnostic::error(
+                        codes::E2001,
+                        "expected a fault pattern",
+                        at,
+                    )
+                    .with_label("this is not a fault pattern")
+                    .with_help(
+                        "write `~c as Card`, `~Card::Expired`, \
+                         `~_` or `~`",
+                    ),
+                );
+                return None;
+            }
+            literal
+        } else {
+            let at = self.peek().span;
+            self.sink.push(
+                Diagnostic::error(
+                    codes::E2001,
+                    "expected a fault pattern",
+                    at,
+                )
+                .with_label("this is not a fault pattern")
+                .with_help(
+                    "write `~c as Card`, `~Card::Expired`, `~_` or \
+                     `~`",
+                ),
+            );
+            return None;
+        };
+        let span = open.to(pattern_span(&inner, open));
+        Some(Pattern::Fault {
+            id: self.next_id(),
+            inner: Box::new(inner),
+            span,
+        })
+    }
+
     /// Reports whether the current token is an identifier matching `word` (used for
     /// contextual words such as `_` and `within`).
     fn at_word(&self, word: &str) -> bool {
@@ -3134,10 +3350,13 @@ const MAX_NESTING: u32 = 256;
 
 impl<'a> Parser<'a> {
     /// ```text
-    /// type = "~" ( "(" type ")" | type_path ) | "*" [ "mut" ] type
+    /// type = "~" ( "(" type ")" | "()" | type_path )
+    ///      | core [ "~" fault_set ]
+    /// core = "()" | "*" [ "mut" ] type
     ///      | "(" [ type { "," type } ] ")" [ "as" ( type | "()" ) ]
     ///        [ "(" [ ident { "," ident } ] ")" ]
     ///      | type_path
+    /// fault_set = "~" | type_path { "|" type_path } [ "|" "~" ]
     /// ```
     fn type_name(&mut self, what: &str) -> Option<TypeExpr> {
         let entry = self.depth;
@@ -3155,10 +3374,22 @@ impl<'a> Parser<'a> {
                 return None;
             }
             let inner = if self.at(&TokenKind::LParen) {
-                self.paren_type(what)?
+                if self.next_is(&TokenKind::RParen) {
+                    let open = self.bump().span;
+                    let close = self.bump().span;
+                    TypeExpr::named("()", open.to(close))
+                } else {
+                    self.paren_type(what)?
+                }
             } else {
                 self.type_path(what)?
             };
+            if self.at(&TokenKind::Tilde) {
+                self.double_optional_fault();
+                self.bump();
+                let _ = self.fault_set_after_tilde(what);
+                return None;
+            }
             return Some(TypeExpr {
                 span: start.to(inner.span),
                 kind: TypeExprKind::Optional(
@@ -3178,10 +3409,59 @@ impl<'a> Parser<'a> {
                 },
             });
         }
-        if self.at(&TokenKind::LParen) {
-            return self.paren_type(what);
+        let core = if self.at(&TokenKind::LParen) {
+            self.paren_type(what)?
+        } else {
+            self.type_path(what)?
+        };
+        if !self.eat(&TokenKind::Tilde) {
+            return Some(core);
         }
-        self.type_path(what)
+        let faults = self.fault_set_after_tilde(what)?;
+        let last = self.tokens[self.pos - 1].span;
+        Some(TypeExpr {
+            span: core.span.to(last),
+            kind: TypeExprKind::Optional(Box::new(core), faults),
+        })
+    }
+
+    /// Parses a fault set after `T ~` has consumed its leading `~`.
+    ///
+    /// ```text
+    /// fault_set = "~" | type_path { "|" type_path } [ "|" "~" ]
+    /// ```
+    ///
+    /// `~` closes the set: `|` cannot follow it.
+    fn fault_set_after_tilde(
+        &mut self,
+        what: &str,
+    ) -> Option<Vec<FaultExpr>> {
+        if self.eat(&TokenKind::Tilde) {
+            return Some(vec![FaultExpr::Unnamed]);
+        }
+        let mut faults =
+            vec![FaultExpr::Type(self.type_path(what)?)];
+        while self.eat(&TokenKind::Pipe) {
+            if self.eat(&TokenKind::Tilde) {
+                faults.push(FaultExpr::Unnamed);
+                break;
+            }
+            faults.push(FaultExpr::Type(self.type_path(what)?));
+        }
+        Some(faults)
+    }
+
+    /// Diagnoses a fault set written right after a `~`-prefixed type.
+    fn double_optional_fault(&mut self) {
+        self.sink.push(
+            Diagnostic::error(
+                codes::E2006,
+                "a fault set after `~` needs brackets",
+                self.peek().span,
+            )
+            .with_label("this `~` follows another `~`")
+            .with_help("write `T ~ E | ~` or `~(T ~ E)`"),
+        );
     }
 
     /// ```text
@@ -3325,6 +3605,9 @@ impl<'a> Parser<'a> {
             return None;
         }
         if !self.eat(&TokenKind::Keyword(Keyword::As)) {
+            if params.is_empty() && self.at(&TokenKind::Tilde) {
+                return Some(TypeExpr::named("()", open.to(close)));
+            }
             if params.len() != 1 {
                 self.expect(&TokenKind::Keyword(Keyword::As), "`as`")?;
                 return None;
@@ -3334,7 +3617,11 @@ impl<'a> Parser<'a> {
                 span: open.to(close),
             });
         }
-        let result = if self.at(&TokenKind::LParen) && self.next_is(&TokenKind::RParen) {
+        let bare_result = self.at(&TokenKind::LParen)
+            && self.next_is(&TokenKind::RParen)
+            && self.tokens.get(self.pos + 2).map(|t| &t.kind)
+                != Some(&TokenKind::Tilde);
+        let result = if bare_result {
             self.bump();
             self.bump();
             None
@@ -4712,7 +4999,9 @@ fn pattern_span(pattern: &Pattern, fallback: Span) -> Span {
         Pattern::Range { span, .. }
         | Pattern::Bind { span, .. }
         | Pattern::Record { span, .. }
-        | Pattern::Absent(span) => *span,
+        | Pattern::Absent(span)
+        | Pattern::Unit(span)
+        | Pattern::Fault { span, .. } => *span,
         Pattern::VariantWith {
             base, variant_span, ..
         } => base.span.to(*variant_span),

@@ -1,0 +1,29 @@
+//@ expect: run-pass
+//@ stdout: "card\nunnamed\nvalue 7\n"
+enum Card {
+    Expired,
+}
+
+pick(k as int) as int ~ Card | ~ {
+    if k == 1 {
+        return ~Card::Expired;
+    }
+    if k == 2 {
+        return ~;
+    }
+    return 7;
+}
+
+show(r as int ~ Card | ~) as string {
+    return match r {
+        v as int => "value {v}",
+        ~Card::Expired => "card",
+        ~ => "unnamed",
+    };
+}
+
+main() {
+    print(show(pick(1)));
+    print(show(pick(2)));
+    print(show(pick(3)));
+}

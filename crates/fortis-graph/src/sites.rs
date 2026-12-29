@@ -4,10 +4,13 @@ use fortis_diagnostics::{SourceFile, Span};
 use fortis_trap::{Part, Reason};
 
 /// A program site that may produce emptiness or a trap: operation span and reason.
+///
+/// `reason` is `None` for a named fault, whose site carries its display name
+/// in `said` instead.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Site {
     pub at: (u32, u32, u32),
-    pub reason: Reason,
+    pub reason: Option<Reason>,
     /// Structured reason text when the operation slice alone does not explain
     /// why a value is absent (e.g., failed `v > 0` or `requires ...` on `half`).
     pub said: Option<Vec<Part>>,
@@ -64,8 +67,27 @@ impl SiteTable {
         self.keys.insert(key, index);
         self.entries.push(Site {
             at: (at.file, at.start, at.end),
-            reason,
+            reason: Some(reason),
             said: None,
+        });
+        index
+    }
+
+    /// Records where a named fault is born; `name` is what `{~}` prints.
+    pub fn note_fault(&mut self, at: Span, name: String) -> u32 {
+        let key = (at, fortis_trap::NAMED_FAULT);
+        if let Some(index) = self.keys.get(&key) {
+            return *index;
+        }
+        if self.entries.len() >= self.limit && self.overflow.is_none() {
+            self.overflow = Some(at);
+        }
+        let index = self.entries.len() as u32;
+        self.keys.insert(key, index);
+        self.entries.push(Site {
+            at: (at.file, at.start, at.end),
+            reason: None,
+            said: Some(vec![Part::Word(name)]),
         });
         index
     }
@@ -133,14 +155,23 @@ impl SiteTable {
     ///
     /// If the site was not located, formats a placeholder word rather than inventing a location.
     pub fn show(&self, cause: fortis_trap::Cause) -> String {
-        let Some(reason) = cause.reason() else {
-            return format!("R{} unknown reason", cause.code());
-        };
-        let mut said = match self.places.get(cause.site() as usize) {
-            Some((file, line, text)) if !file.is_empty() => {
-                fortis_trap::cause_line(reason, text, file, *line)
+        let mut said = if cause.is_named() {
+            match self.places.get(cause.site() as usize) {
+                Some((file, line, text)) if !file.is_empty() => {
+                    fortis_trap::fault_line(text, file, *line)
+                }
+                _ => "a fault at an unknown place".to_string(),
             }
-            _ => format!("{} at an unknown place", reason.label()),
+        } else {
+            let Some(reason) = cause.reason() else {
+                return format!("R{} unknown reason", cause.code());
+            };
+            match self.places.get(cause.site() as usize) {
+                Some((file, line, text)) if !file.is_empty() => {
+                    fortis_trap::cause_line(reason, text, file, *line)
+                }
+                _ => format!("{} at an unknown place", reason.label()),
+            }
         };
         let got = cause.received().and_then(|r| self.places.get(r as usize));
         if let Some((file, line, _)) = got {

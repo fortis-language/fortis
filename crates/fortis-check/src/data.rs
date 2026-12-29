@@ -382,6 +382,15 @@ pub(crate) fn leads_back(
     payloads: &HashMap<String, Vec<(String, Ty)>>,
     walk: &mut RingWalk,
 ) -> bool {
+    if let Ty::Optional(inner, faults) = ty {
+        if faults.is_unnamed_only() {
+            return false;
+        }
+        return leads_back(inner, name, types, payloads, walk)
+            || faults
+                .types()
+                .any(|t| leads_back(t, name, types, payloads, walk));
+    }
     let (now, inner): (&String, Vec<Ty>) = match ty {
         Ty::Data(n, args) => {
             let Some(t) = types.get(n) else {

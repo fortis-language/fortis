@@ -1098,6 +1098,7 @@ pub(crate) fn written_expr<'a>(
         }
         ExprKind::Unary { value, .. }
         | ExprKind::Ask(value)
+        | ExprKind::Fault(value)
         | ExprKind::OrReturn { base: value } => written_expr(value, out),
         ExprKind::Member { base, .. }
         | ExprKind::Maybe { base, .. } => written_expr(base, out),
@@ -1234,7 +1235,11 @@ fn pattern_<'a>(p: &'a Pattern, out: &mut Vec<(&'a TypeExpr, Span)>) {
                 pattern_(arg, out);
             }
         }
-        Pattern::Wildcard | Pattern::Bind { .. } | Pattern::Absent(_) => {}
+        Pattern::Fault { inner, .. } => pattern_(inner, out),
+        Pattern::Wildcard
+        | Pattern::Bind { .. }
+        | Pattern::Absent(_)
+        | Pattern::Unit(_) => {}
     }
 }
 

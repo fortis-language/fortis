@@ -22,7 +22,7 @@ entity Contact {
         view as Ref<~Address> = state.address.ref();
         view.then { |a|
             return "{state.name} @ {a.city}, {a.street}";
-        };
+        }~;
         return "{state.name} (нет адреса)";
     }
 }

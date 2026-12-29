@@ -188,6 +188,27 @@ pub fn shown_op(op: &Op) -> String {
         }
         Op::Present(value) => format!("has r{}", value.0),
         Op::Inside(value) => format!("inside r{}", value.0),
+        Op::Fault { value, cause, site } => {
+            let at = if *site == crate::ir::UNPLACED {
+                String::new()
+            } else {
+                format!("@{site}")
+            };
+            match cause {
+                Some(cause) => {
+                    format!("fault r{} cause r{}{at}", value.0, cause.0)
+                }
+                None => format!("fault r{}{at}", value.0),
+            }
+        }
+        Op::IsFault { value, fault } => match fault {
+            Some(key) => format!("r{} is fault {key}", value.0),
+            None => format!("r{} is unnamed fault", value.0),
+        },
+        Op::FaultPart { value, fault } => {
+            format!("fault part {fault} of r{}", value.0)
+        }
+        Op::Widen { value } => format!("widen r{}", value.0),
         Op::Assert(value) => format!("assert r{}", value.0),
         Op::Require(value) => format!("require r{}", value.0),
         Op::WrapMaybe { value } => format!("wrap r{}", value.0),

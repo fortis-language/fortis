@@ -213,6 +213,7 @@ fn check_expr(e: &Expr, scope: &EffectScope, sink: &mut Sink) {
         }
         ExprKind::Unary { value, .. }
         | ExprKind::Ask(value)
+        | ExprKind::Fault(value)
         | ExprKind::OrReturn { base: value } => {
             check_expr(value, scope, sink)
         }
@@ -347,7 +348,13 @@ fn check_pattern(p: &Pattern, scope: &EffectScope, sink: &mut Sink) {
                 check_pattern(arg, scope, sink);
             }
         }
-        Pattern::Wildcard | Pattern::Bind { .. } | Pattern::Absent(_) => {}
+        Pattern::Fault { inner, .. } => {
+            check_pattern(inner, scope, sink)
+        }
+        Pattern::Wildcard
+        | Pattern::Bind { .. }
+        | Pattern::Absent(_)
+        | Pattern::Unit(_) => {}
     }
 }
 

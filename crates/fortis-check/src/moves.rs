@@ -772,7 +772,10 @@ impl GiveCheck<'_> {
             Op::BeforeRun { .. } => Value { viewed: true, ..Value::default() },
             Op::Field { base, name } => reg(base).project(&[Step::Field(name.clone())], body.projection_limit),
             Op::Index { base, at } => reg(base).project(&[body.index(*at)], body.projection_limit),
-            Op::Inside(base) => reg(base),
+            Op::Inside(base)
+            | Op::FaultPart { value: base, .. }
+            | Op::Widen { value: base }
+            | Op::Fault { value: base, .. } => reg(base),
             Op::WrapMaybe { value: base } => {
                 let mut v = reg(base);
                 for place in std::mem::take(&mut v.origins) {
@@ -2376,7 +2379,7 @@ mod tests {
                  w.then { |b|
                      bump(b);
                      print(\"{f.or(z).n}\");
-                 };"
+                 }~;"
             ),
             vec![codes::E5020]
         );
@@ -2634,11 +2637,11 @@ mod tests {
                 Wrap::Full(bag) => { r = Wrap::Empty; print(bag.ys.len()); }, _ => {}, };"),
             ("r as MutRef<~Bag>", "match r {
                 bag as Bag => { r = none(); print(bag.ys.len()); }, ~ => {}, };"),
-            ("r as MutRef<~Bag>", "r.then { |bag| r = none(); print(bag.ys.len()); };"),
+            ("r as MutRef<~Bag>", "r.then { |bag| r = none(); print(bag.ys.len()); }~;"),
             ("r as MutRef<List<string>>",
-                r#"r.first().then { |s| r.push("z"); print(s); };"#),
+                r#"r.first().then { |s| r.push("z"); print(s); }~;"#),
             ("r as MutRef<Map<string, string>>",
-                r#"r.get("a").then { |s| r.put("a", "z"); print(s); };"#),
+                r#"r.get("a").then { |s| r.put("a", "z"); print(s); }~;"#),
             ("r as MutRef<Bag>", r#"v as MutRef<Bag> = r; w as MutRef<Bag> = v;
                 s as Ref<string> = w.ys[0].ref(); r.ys.push("z"); print(s);"#),
             ("", r#"b as mut Bag = Bag { ys = ["a"], zs = [] };
@@ -2648,11 +2651,11 @@ mod tests {
             assert_eq!(bag(params, body), vec![codes::E5020], "{body}");
         }
         for (params, body) in [
-            ("r as MutRef<~Bag>", "r.then { |bag| print(bag.ys.len()); r = none(); };"),
+            ("r as MutRef<~Bag>", "r.then { |bag| print(bag.ys.len()); r = none(); }~;"),
             ("r as MutRef<List<string>>",
-                r#"r.first().then { |s| print(s); r.push("z"); };"#),
+                r#"r.first().then { |s| print(s); r.push("z"); }~;"#),
             ("r as MutRef<List<int>>",
-                "r.first().then { |n| r.push(n + 1); print(n); };"),
+                "r.first().then { |n| r.push(n + 1); print(n); }~;"),
             ("r as MutRef<Bag>", r#"v as MutRef<Bag> = r; v.ys.push("a");
                 r.ys.push("z");"#),
         ] {

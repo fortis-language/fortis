@@ -1,0 +1,15 @@
+//@ expect: check-fail
+//@ stderr: contains "error[E4001]"
+//@ stderr: not-contains "I1004"
+struct Bag {
+    s as string;
+}
+
+take(r as Ref<int ~ Bag>) as int ~ Bag {
+    return match r {
+        v as int => v,
+        ~b as Bag => { return ~b; },
+    };
+}
+
+main() { }

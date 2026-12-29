@@ -1,0 +1,13 @@
+//@ expect: check-fail
+//@ stderr: contains "error[E7001]"
+//@ stderr: contains "the match is incomplete"
+struct Pair { a as int; b as int; }
+show(p as Pair) as int {
+    return match p {
+        Pair { a = 1, b } => b,
+    };
+}
+main() {
+    n as int = show(Pair { a = 2, b = 3 });
+    print("{n}");
+}

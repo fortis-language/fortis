@@ -9,7 +9,7 @@ main() {
         first.then { |a|
             second.then { |b|
                 print("chunk: {data.len()} {a} {b}");
-            };
-        };
-    };
+            }~;
+        }~;
+    }~;
 }

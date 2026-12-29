@@ -21,9 +21,9 @@ main() {
 
     x as i32 = 10;
     diff as ~i32 = x.sub(3);
-    diff.then { |v| print("checked_sub: {v}"); };
+    diff.then { |v| print("checked_sub: {v}"); }~;
 
     y as i32 = 6;
     prod as ~i32 = y.mul(7);
-    prod.then { |v| print("checked_mul: {v}"); };
+    prod.then { |v| print("checked_mul: {v}"); }~;
 }

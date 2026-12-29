@@ -6,7 +6,7 @@ main() {
     result.then { |value|
         value.then { |character|
             print("char: {character}");
-        };
+        }~;
     }.or_else {
         print("unexpected eof");
     };

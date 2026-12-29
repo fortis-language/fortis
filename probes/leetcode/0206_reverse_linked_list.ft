@@ -30,7 +30,7 @@ values_of(head as ~ListNode) as List<int> {
             out.push(node.val);
             at = node.next;
             going = true;
-        };
+        }~;
     }
     return out;
 }
@@ -50,7 +50,7 @@ reverse(head as ~ListNode) as ~ListNode {
             done = cur;
             at = rest;
             going = true;
-        };
+        }~;
     }
     return done;
 }

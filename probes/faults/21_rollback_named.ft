@@ -1,0 +1,23 @@
+//@ expect: run-pass
+//@ stdout: "rolled\n0\nbad\n"
+struct Problem {
+    s as string;
+}
+
+undo(xs as MutRef<List<int>>) as () ~ Problem {
+    xs.push~(1);
+    ~{ print("rolled"); }
+    return ~Problem { s = "bad" };
+}
+
+main() {
+    xs as mut List<int> = [];
+    xv as MutRef<List<int>> = xs.mut_ref();
+    r as () ~ Problem = undo(xv);
+    print("{xs.len()}");
+    line as string = match r {
+        () => "ok",
+        ~p as Problem => p.s,
+    };
+    print(line);
+}

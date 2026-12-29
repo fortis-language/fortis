@@ -1,0 +1,27 @@
+//@ expect: run-fail
+//@ stderr: contains "m 1 B"
+//@ stderr: contains "; received:"
+//@ stderr: contains "absent because: B"
+struct A {
+    s as string;
+}
+
+struct B {
+    s as string;
+}
+
+f(k as int) as string ~ A | B {
+    if k == 0 {
+        return ~A { s = "a" };
+    }
+    if k == 1 {
+        return ~B { s = "b" };
+    }
+    return "v";
+}
+
+main() {
+    k as int = 1;
+    x as string = f(k).or_stop("m {k} {~}");
+    print(x);
+}

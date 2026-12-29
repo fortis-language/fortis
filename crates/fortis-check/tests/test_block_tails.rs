@@ -63,7 +63,7 @@ fn a_semicolon_takes_the_answer_away_from_an_arena() {
     assert!(
         got.iter()
             .any(|(code, said)| *code == "E4001"
-                && said.contains("unit")),
+                && said.contains("has type `()`")),
         "{got:?}"
     );
 }

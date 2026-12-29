@@ -241,6 +241,78 @@ main() {
     assert_eq!(run.stdout, b"8\n2\n5\n5\n");
 }
 
+/// Named fault arms take part in `ensures match out` and rollback facts.
+#[test]
+fn named_fault_arms_carry_ensures_and_rollback_facts() {
+    let complete = r#"struct Short { missing as int; }
+check(n as int) out as () ~ Short | ~
+    ensures match out {
+        () => true,
+        ~Short { missing, .. } => missing > 0,
+        ~_ => true,
+    }
+{
+    if n == 0 { return; }
+    if n == 1 { return ~; }
+    return ~Short { missing = 2 };
+}
+main() { }"#;
+    accepted(complete);
+    let missing = r#"struct Short { missing as int; }
+check(n as int) out as () ~ Short | ~
+    ensures match out {
+        () => true,
+        ~Short { missing, .. } => missing > 0,
+    }
+{
+    if n == 0 { return; }
+    if n == 1 { return ~; }
+    return ~Short { missing = 2 };
+}
+main() { }"#;
+    refused(missing, &["E7001"]);
+    let dead = r#"struct Short { missing as int; }
+check(n as int) out as () ~ Short | ~
+    ensures match out {
+        () => true,
+        ~_ => true,
+        ~Short { missing, .. } => missing > 0,
+    }
+{
+    if n == 0 { return; }
+    if n == 1 { return ~; }
+    return ~Short { missing = 2 };
+}
+main() { }"#;
+    refused(dead, &["E7002"]);
+
+    let rollback = |clause: &str, expected: &[&str]| {
+        let src = format!(
+            "struct Short {{ missing as int; }}
+             struct P {{ n as mut int; }}
+             check(p as MutRef<P>, k as int) out as int ~ Short
+                 ensures match out {{
+                     v as int => p.n == 7,
+                     ~Short {{ missing, .. }} => {clause},
+                 }}
+             {{
+                 ~{{ p.n = 1; }}
+                 p.n = 7;
+                 if k < 0 {{ return ~Short {{ missing = 1 }}; }}
+                 return k;
+             }}
+             main() {{ }}"
+        );
+        if expected.is_empty() {
+            accepted(&src);
+        } else {
+            refused(&src, expected);
+        }
+    };
+    rollback("p.n == 7", &["E6021"]);
+    rollback("p.n == 1", &[]);
+}
+
 /// A fact that holds before the rollback proves nothing about the state after it.
 #[test]
 fn a_fact_true_only_before_a_rollback_is_refused() {
@@ -997,12 +1069,12 @@ main() {
     m as mut Map<int, int> = Map();
     mv as MutRef<Map<int, int>> = m.mut_ref();
     no as ~int = undo(pv, xv, mv);
-    no.then { |_v| print("unexpected"); };
+    no.then { |_v| print("unexpected"); }~;
     print("{p.n} {xs.len()} {m.len()}");
     ys as mut List<int> = [];
     yv as MutRef<List<int>> = ys.mut_ref();
     stopped as ~int = make_cell(yv);
-    stopped.then { |_v| print("unexpected"); };
+    stopped.then { |_v| print("unexpected"); }~;
     print("{ys.len()}");
 }
 "#;

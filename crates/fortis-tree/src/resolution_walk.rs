@@ -380,7 +380,8 @@ impl Resolver {
                 let id = self.declare(name, *name_span, kind);
                 self.mark_cell_type(id, ty);
             }
-            Pattern::Wildcard | Pattern::Absent(_) => {}
+            Pattern::Fault { inner, .. } => self.pattern(inner, kind),
+            Pattern::Wildcard | Pattern::Absent(_) | Pattern::Unit(_) => {}
         }
     }
     fn expr(&mut self, e: &Expr) {
@@ -393,9 +394,9 @@ impl Resolver {
                     }
                 }
             }
-            ExprKind::Unary { value, .. } | ExprKind::Ask(value) => {
-                self.expr(value)
-            }
+            ExprKind::Unary { value, .. }
+            | ExprKind::Ask(value)
+            | ExprKind::Fault(value) => self.expr(value),
             ExprKind::Member { base, path: true, .. } => self.enum_head(base),
             ExprKind::Member { base, .. } => self.expr(base),
             ExprKind::Binary { left, right, .. } => {

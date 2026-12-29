@@ -3,27 +3,32 @@
 //! Matches `COPIES` in `fortis/src/bodies.rs`. The limit is a language rule
 //! rather than a backend quirk: exceeding it fails consistently with a single
 //! diagnostic across all modes instead of silently dropping a function.
-use std::collections::{HashMap, HashSet, VecDeque};
+use std::collections::{BTreeSet, HashMap, HashSet, VecDeque};
 
 use fortis_diagnostics::{codes, Diagnostic, Sink, Span};
 use fortis_tree::{
-    BinOp, Block, Caps, Expr, ExprKind, Pattern, Program, TypeExpr, UnOp,
+    BinOp, Block, Caps, Expr, ExprKind, NodeId, Pattern, Program, TypeExpr, UnOp,
     walk,
 };
 
 use crate::{
-    boxed_field_diagnostic, capabilities, substituted, Instances, Layout,
-    Tables, Ty, Types,
+    boxed_field_diagnostic, capabilities, substituted, Instances, Layout, Tables,
+    Ty, Types,
 };
 
 /// Matches `COPIES` in `fortis/src/bodies.rs`.
 pub const MAX_SPECIALIZATIONS: usize = 256;
+
+/// Maximum distinct named fault types the program may contain.
+pub const MAX_FAULT_TYPES: usize = 32_768;
 
 /// Generic body paired with its declared parameter types and bounds.
 struct Generic<'a> {
     /// Written parameter types for a function, method, constructor, or nested
     /// function, including declarations nested inside bodies.
     params: Vec<(&'a TypeExpr, Span)>,
+    /// Written result type, if any.
+    result: Option<&'a TypeExpr>,
     /// Type parameter names referenced in `params`.
     generics: Vec<String>,
     /// Declared capability bounds for those type parameters.
@@ -32,13 +37,211 @@ struct Generic<'a> {
     body: &'a Block,
 }
 
+/// Collects unique resolved named fault types across the program.
+struct FaultTypes<'a> {
+    keys: BTreeSet<String>,
+    expanded: HashSet<String>,
+    active: HashSet<String>,
+    overflow: Option<Span>,
+    limit: usize,
+    layout: &'a Layout,
+    program: &'a Program,
+    tables: &'a Tables<'a>,
+}
+
+impl<'a> FaultTypes<'a> {
+    fn record(&mut self, key: String, at: Span) {
+        if self.keys.insert(key)
+            && self.keys.len() > self.limit
+            && self.overflow.is_none()
+        {
+            self.overflow = Some(at);
+        }
+    }
+
+    fn walk(&mut self, ty: &Ty, at: Span) {
+        match ty {
+            Ty::Optional(inner, faults) => {
+                for atom in faults.types() {
+                    if !atom.mentions_var(None) {
+                        self.record(atom.key(), at);
+                    }
+                    self.walk(atom, at);
+                }
+                self.walk(inner, at);
+            }
+            Ty::List(t)
+            | Ty::Span(t)
+            | Ty::MutSpan(t)
+            | Ty::Ref(t)
+            | Ty::MutRef(t)
+            | Ty::Ptr(t)
+            | Ty::MutPtr(t) => self.walk(t, at),
+            Ty::Map(k, v, _) => {
+                self.walk(k, at);
+                self.walk(v, at);
+            }
+            Ty::Data(name, args) => {
+                for arg in args {
+                    self.walk(arg, at);
+                }
+                if ty.mentions_var(None) {
+                    return;
+                }
+                if self.active.contains(name)
+                    || !self.expanded.insert(ty.key())
+                {
+                    return;
+                }
+                if let Some(fields) = self.layout.field_types(ty) {
+                    self.active.insert(name.clone());
+                    for (_, field) in fields {
+                        self.walk(&field, at);
+                    }
+                    self.active.remove(name);
+                }
+            }
+            Ty::Enum(name) => {
+                if !self.expanded.insert(format!("enum:{name}")) {
+                    return;
+                }
+                let Some(decl) = self
+                    .program
+                    .enums
+                    .iter()
+                    .find(|e| e.name == *name)
+                else {
+                    return;
+                };
+                for variant in &decl.variants {
+                    if let Some(fields) = self
+                        .layout
+                        .variant_types(name, &variant.name)
+                    {
+                        for (_, field) in fields {
+                            self.walk(&field, at);
+                        }
+                    }
+                }
+            }
+            Ty::Fn(sig) => {
+                for param in &sig.params {
+                    self.walk(param, at);
+                }
+                if let Some(result) = &sig.result {
+                    self.walk(result, at);
+                }
+            }
+            _ => {}
+        }
+    }
+
+    fn ty(&mut self, ty: &Ty, at: Span) {
+        self.walk(ty, at);
+    }
+
+    fn texpr(
+        &mut self,
+        tex: &TypeExpr,
+        generics: &[String],
+        bound: Option<&HashMap<String, Ty>>,
+        at: Span,
+    ) {
+        let Some(mut ty) = crate::resolve_in(
+            tex,
+            self.tables.enums,
+            self.tables.types,
+            generics,
+            &[],
+        ) else {
+            return;
+        };
+        if let Some(bound) = bound {
+            ty = substituted(&ty, bound);
+        }
+        self.ty(&ty, at);
+    }
+
+    fn expr_ty(
+        &mut self,
+        typed: &Types,
+        injections: &Types,
+        id: NodeId,
+        bound: Option<&HashMap<String, Ty>>,
+        at: Span,
+    ) {
+        for table in [typed, injections] {
+            let Some(ty) = table.get(id) else {
+                continue;
+            };
+            let ty = match bound {
+                Some(bound) => substituted(ty, bound),
+                None => ty.clone(),
+            };
+            self.ty(&ty, at);
+        }
+    }
+
+    fn exprs(
+        &mut self,
+        body: &Block,
+        requires: &[Expr],
+        typed: &Types,
+        injections: &Types,
+        bound: Option<&HashMap<String, Ty>>,
+    ) {
+        self.exprs_with(body.statements.as_slice(), requires, typed, injections, bound);
+    }
+
+    fn exprs_with(
+        &mut self,
+        statements: &[fortis_tree::Stmt],
+        requires: &[Expr],
+        typed: &Types,
+        injections: &Types,
+        bound: Option<&HashMap<String, Ty>>,
+    ) {
+        let mut visit = |e: &Expr| {
+            self.expr_ty(typed, injections, e.id, bound, e.span);
+        };
+        walk::statements_with(statements, &mut visit);
+        for req in requires {
+            walk::expression_with(req, &mut visit);
+        }
+    }
+
+    fn expr(&mut self, expr: &Expr, typed: &Types, injections: &Types) {
+        let mut visit = |e: &Expr| {
+            self.expr_ty(typed, injections, e.id, None, e.span);
+        };
+        walk::expression_with(expr, &mut visit);
+    }
+
+    fn signature(
+        &mut self,
+        params: &[fortis_tree::Param],
+        result: &Option<TypeExpr>,
+        generics: &[String],
+        bound: Option<&HashMap<String, Ty>>,
+    ) {
+        for p in params {
+            self.texpr(&p.ty, generics, bound, p.ty.span);
+        }
+        if let Some(result) = result {
+            self.texpr(result, generics, bound, result.span);
+        }
+    }
+}
+
 /// Counts specializations the same way codegen collects them: starting from
 /// non-generic bodies and following call records with substitution at each step.
 pub fn check(
     program: &Program,
     instances: &Instances,
     typed: &Types,
+    injections: &Types,
     tables: &Tables<'_>,
+    fault_limit: usize,
     sink: &mut Sink,
 ) {
     let generic = generic_bodies(program);
@@ -49,9 +252,51 @@ pub fn check(
         .map(|d| (d.name.as_str(), d))
         .collect();
     let layout = Layout::new(program);
+    let mut scan = FaultTypes {
+        keys: BTreeSet::new(),
+        expanded: HashSet::new(),
+        active: HashSet::new(),
+        overflow: None,
+        limit: fault_limit,
+        layout: &layout,
+        program,
+        tables,
+    };
+    for f in &program.functions {
+        let generics = crate::type_names(&f.generics);
+        scan.signature(&f.params, &f.result, &generics, None);
+    }
+    for d in &program.types {
+        let generics = names(&d.generics);
+        for field in &d.fields {
+            scan.texpr(&field.ty, &generics, None, field.ty.span);
+        }
+        if let Some(make) = &d.make {
+            scan.signature(&make.params, &make.result, &generics, None);
+        }
+        for m in &d.methods {
+            scan.signature(&m.params, &m.result, &generics, None);
+        }
+    }
+    for e in &program.enums {
+        for v in &e.variants {
+            for field in &v.fields {
+                scan.texpr(&field.ty, &[], None, field.ty.span);
+            }
+        }
+    }
+    for c in &program.consts {
+        scan.texpr(&c.ty, &[], None, c.ty.span);
+        scan.expr(&c.value, typed, injections);
+    }
+    for f in crate::nested_functions(program) {
+        let generics = crate::generics_around(program, f.name_span);
+        scan.signature(&f.params, &f.result, &generics, None);
+    }
     let mut queue: VecDeque<(String, Vec<(String, Ty)>, Span)> =
         VecDeque::new();
     for (body, requires) in plain_bodies(program) {
+        scan.exprs(body, requires, typed, injections, None);
         enqueue_instances(
             body,
             requires,
@@ -63,6 +308,7 @@ pub fn check(
         );
     }
     for expr in plain_exprs(program) {
+        scan.expr(expr, typed, injections);
         enqueue_expr(
             expr,
             instances,
@@ -109,6 +355,25 @@ pub fn check(
             continue;
         };
         let bound: HashMap<String, Ty> = got.into_iter().collect();
+        for (tex, span) in &body.params {
+            scan.texpr(tex, &body.generics, Some(&bound), *span);
+        }
+        if let Some(result) = body.result {
+            scan.texpr(result, &body.generics, Some(&bound), result.span);
+        }
+        for nested in crate::nested_functions(program) {
+            if span_within(nested.name_span, body.body.span) {
+                let generics =
+                    crate::generics_around(program, nested.name_span);
+                scan.signature(
+                    &nested.params,
+                    &nested.result,
+                    &generics,
+                    Some(&bound),
+                );
+            }
+        }
+        scan.exprs(&body.body, body.requires, typed, injections, Some(&bound));
         let mut comparison = None;
         let mut check_cmp = |e: &Expr| {
             if comparison.is_some() {
@@ -185,6 +450,19 @@ pub fn check(
             &generic_types,
             Some(&bound),
             &mut queue,
+        );
+    }
+    if let Some(at) = scan.overflow {
+        sink.push(
+            Diagnostic::error(
+                codes::E9014,
+                "the program has too many fault types",
+                at,
+            )
+            .with_note(format!(
+                "a named fault code uses 15 bits: at most {fault_limit} \
+                 fault types"
+            )),
         );
     }
 }
@@ -459,6 +737,12 @@ fn names(g: &[(String, Span)]) -> Vec<String> {
     g.iter().map(|(name, _)| name.clone()).collect()
 }
 
+fn span_within(inner: Span, outer: Span) -> bool {
+    inner.file == outer.file
+        && outer.start <= inner.start
+        && inner.end <= outer.end
+}
+
 /// Collects all bodies that declare generic type parameters.
 fn generic_bodies(program: &Program) -> HashMap<String, Generic<'_>> {
     let mut out = HashMap::new();
@@ -482,6 +766,7 @@ fn generic_bodies(program: &Program) -> HashMap<String, Generic<'_>> {
                         .iter()
                         .map(|p| (&p.ty, p.ty.span))
                         .collect(),
+                    result: m.result.as_ref(),
                     generics: generics.clone(),
                     bounds: Vec::new(),
                     requires: &[],
@@ -498,6 +783,7 @@ fn generic_bodies(program: &Program) -> HashMap<String, Generic<'_>> {
                         .iter()
                         .map(|p| (&p.ty, p.ty.span))
                         .collect(),
+                    result: m.result.as_ref(),
                     generics: generics.clone(),
                     bounds: Vec::new(),
                     requires: &[],
@@ -516,6 +802,7 @@ fn generic(f: &fortis_tree::Function) -> Generic<'_> {
             .iter()
             .map(|p| (&p.ty, p.ty.span))
             .collect(),
+        result: f.result.as_ref(),
         generics: crate::type_names(&f.generics),
         bounds: capabilities::caps_of(&f.generics)
             .into_iter()

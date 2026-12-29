@@ -5632,25 +5632,25 @@ error: could not compile `probes/02_no_ternary.ft` due to 2 previous errors
 === check probes/02_no_tilde_expr.ft
 вывод:
 сообщения:
-error[E2001]: expected expression, found `~`
- --> probes/02_no_tilde_expr.ft:4:16
+error[E4001]: a fault is a `struct` or an `enum`, this is `i64`
+ --> probes/02_no_tilde_expr.ft:4:17
   |
 4 |     y as int = ~x;
-  |                ^
+  |                 ^ this is not a fault type
   |
-  = note: for more information, try `fortis --explain E2001`
+  = note: for more information, try `fortis --explain E4001`
 error: could not compile `probes/02_no_tilde_expr.ft` due to 1 previous error
 выход: 1
 === run probes/02_no_tilde_expr.ft
 вывод:
 сообщения:
-error[E2001]: expected expression, found `~`
- --> probes/02_no_tilde_expr.ft:4:16
+error[E4001]: a fault is a `struct` or an `enum`, this is `i64`
+ --> probes/02_no_tilde_expr.ft:4:17
   |
 4 |     y as int = ~x;
-  |                ^
+  |                 ^ this is not a fault type
   |
-  = note: for more information, try `fortis --explain E2001`
+  = note: for more information, try `fortis --explain E4001`
 error: could not compile `probes/02_no_tilde_expr.ft` due to 1 previous error
 выход: 1
 === check probes/02_present_within_contains_ok_failed_as_ids.ft
@@ -19536,7 +19536,7 @@ runtime trap[R1004]: IndexOutOfBounds: index 5, length 0 — probes/audit_p0_1_f
 error[E5020]: `v[?]` is lent to `s` for reading: it does not change while `s` lives
   --> probes/audit_p0_2_mutref_call.ft:6:30
    |
- 6 |     v.first().then { |s| clr(v); print(s); };
+ 6 |     v.first().then { |s| clr(v); print(s); }~;
    |                       -      ^         - `s` is still used here
    |                       |
    |                       lent here
@@ -19547,11 +19547,10 @@ error[E5020]: `v[?]` is lent to `s` for reading: it does not change while `s` li
 error[E5020]: `v[?]` is lent to `s` for reading: it does not change while `s` lives
   --> probes/audit_p0_2_mutref_call.ft:11:35
    |
-10 |     match v.first() {
-   |           --------- lent here
-   |
 11 |         s as Ref<string> => { clr(v); print(s); },
-   |                                   ^         - `s` is still used here
+   |         -                         ^         - `s` is still used here
+   |         |
+   |         lent here
    |
    = note: a reference lives until its last use
    = note: for more information, try `fortis --explain E5020`
@@ -19559,7 +19558,7 @@ error[E5020]: `v[?]` is lent to `s` for reading: it does not change while `s` li
 error[E5020]: `m[?]` is lent to `s` for reading: it does not change while `s` lives
   --> probes/audit_p0_2_mutref_call.ft:17:35
    |
-17 |     m.get("a").then { |s| clr_map(m); print(s); };
+17 |     m.get("a").then { |s| clr_map(m); print(s); }~;
    |                        -          ^         - `s` is still used here
    |                        |
    |                        lent here
@@ -19570,7 +19569,7 @@ error[E5020]: `m[?]` is lent to `s` for reading: it does not change while `s` li
 error[E5020]: `m[?]` is lent to `s` for reading: it does not change while `s` lives
   --> probes/audit_p0_2_mutref_call.ft:23:36
    |
-23 |     m.get("a").then { |s| clr_tree(m); print(s); };
+23 |     m.get("a").then { |s| clr_tree(m); print(s); }~;
    |                        -           ^         - `s` is still used here
    |                        |
    |                        lent here
@@ -19581,7 +19580,7 @@ error[E5020]: `m[?]` is lent to `s` for reading: it does not change while `s` li
 error[E5020]: `v[?]` is lent to `s` for reading: it does not change while `s` lives
   --> probes/audit_p0_2_mutref_call.ft:30:28
    |
-30 |     v.first().then { |s| f(v); print(s); };
+30 |     v.first().then { |s| f(v); print(s); }~;
    |                       -    ^         - `s` is still used here
    |                       |
    |                       lent here
@@ -19608,7 +19607,7 @@ error: could not compile `probes/audit_p0_2_mutref_call.ft` due to 6 previous er
 error[E5020]: `v[?]` is lent to `s` for reading: it does not change while `s` lives
   --> probes/audit_p0_2_mutref_call.ft:6:30
    |
- 6 |     v.first().then { |s| clr(v); print(s); };
+ 6 |     v.first().then { |s| clr(v); print(s); }~;
    |                       -      ^         - `s` is still used here
    |                       |
    |                       lent here
@@ -19619,11 +19618,10 @@ error[E5020]: `v[?]` is lent to `s` for reading: it does not change while `s` li
 error[E5020]: `v[?]` is lent to `s` for reading: it does not change while `s` lives
   --> probes/audit_p0_2_mutref_call.ft:11:35
    |
-10 |     match v.first() {
-   |           --------- lent here
-   |
 11 |         s as Ref<string> => { clr(v); print(s); },
-   |                                   ^         - `s` is still used here
+   |         -                         ^         - `s` is still used here
+   |         |
+   |         lent here
    |
    = note: a reference lives until its last use
    = note: for more information, try `fortis --explain E5020`
@@ -19631,7 +19629,7 @@ error[E5020]: `v[?]` is lent to `s` for reading: it does not change while `s` li
 error[E5020]: `m[?]` is lent to `s` for reading: it does not change while `s` lives
   --> probes/audit_p0_2_mutref_call.ft:17:35
    |
-17 |     m.get("a").then { |s| clr_map(m); print(s); };
+17 |     m.get("a").then { |s| clr_map(m); print(s); }~;
    |                        -          ^         - `s` is still used here
    |                        |
    |                        lent here
@@ -19642,7 +19640,7 @@ error[E5020]: `m[?]` is lent to `s` for reading: it does not change while `s` li
 error[E5020]: `m[?]` is lent to `s` for reading: it does not change while `s` lives
   --> probes/audit_p0_2_mutref_call.ft:23:36
    |
-23 |     m.get("a").then { |s| clr_tree(m); print(s); };
+23 |     m.get("a").then { |s| clr_tree(m); print(s); }~;
    |                        -           ^         - `s` is still used here
    |                        |
    |                        lent here
@@ -19653,7 +19651,7 @@ error[E5020]: `m[?]` is lent to `s` for reading: it does not change while `s` li
 error[E5020]: `v[?]` is lent to `s` for reading: it does not change while `s` lives
   --> probes/audit_p0_2_mutref_call.ft:30:28
    |
-30 |     v.first().then { |s| f(v); print(s); };
+30 |     v.first().then { |s| f(v); print(s); }~;
    |                       -    ^         - `s` is still used here
    |                       |
    |                       lent here
@@ -20690,6 +20688,1591 @@ error[E2001]: expected `;`, found `?`
   = note: for more information, try `fortis --explain E2001`
 error: could not compile `probes/explicit_cost_concept/17_question_mark_removed_from_emit.ft` due to 1 previous error
 выход: 1
+=== check probes/faults/01_named_result.ft
+вывод:
+ok
+сообщения:
+выход: 0
+=== run probes/faults/01_named_result.ft
+вывод:
+left 3
+short 3
+сообщения:
+выход: 0
+=== check probes/faults/02_same_type_channels.ft
+вывод:
+ok
+сообщения:
+выход: 0
+=== run probes/faults/02_same_type_channels.ft
+вывод:
+value 0
+fault 3
+сообщения:
+выход: 0
+=== check probes/faults/03_unit_result.ft
+вывод:
+ok
+сообщения:
+выход: 0
+=== run probes/faults/03_unit_result.ft
+вывод:
+ok
+short 2
+ok
+сообщения:
+выход: 0
+=== check probes/faults/04_unnamed_and_named.ft
+вывод:
+ok
+сообщения:
+выход: 0
+=== run probes/faults/04_unnamed_and_named.ft
+вывод:
+card
+unnamed
+value 7
+сообщения:
+выход: 0
+=== check probes/faults/05_struct_fault_patterns.ft
+вывод:
+ok
+сообщения:
+warning[W1003]: field `note` of `Limit` is never read
+ --> probes/faults/05_struct_fault_patterns.ft:7:5
+  |
+7 |     note as int;
+  |     ^^^^
+  |
+  = note: it is written but never read, shown or compared
+warning: `probes/faults/05_struct_fault_patterns.ft` compiled with 1 warning
+выход: 0
+=== run probes/faults/05_struct_fault_patterns.ft
+вывод:
+skip
+limit 42
+value 9
+сообщения:
+warning[W1003]: field `note` of `Limit` is never read
+ --> probes/faults/05_struct_fault_patterns.ft:7:5
+  |
+7 |     note as int;
+  |     ^^^^
+  |
+  = note: it is written but never read, shown or compared
+warning: `probes/faults/05_struct_fault_patterns.ft` compiled with 1 warning
+выход: 0
+=== check probes/faults/06_widening.ft
+вывод:
+ok
+сообщения:
+выход: 0
+=== run probes/faults/06_widening.ft
+вывод:
+value 2
+a 1
+a 1
+value 2
+a 1
+сообщения:
+выход: 0
+=== check probes/faults/07_pass_on_keeps_origin.ft
+вывод:
+ok
+сообщения:
+выход: 0
+=== run probes/faults/07_pass_on_keeps_origin.ft
+вывод:
+Short — probes/faults/07_pass_on_keeps_origin.ft:9; received: probes/faults/07_pass_on_keeps_origin.ft:20 1
+сообщения:
+выход: 0
+=== check probes/faults/08_new_fault_new_origin.ft
+вывод:
+ok
+сообщения:
+выход: 0
+=== run probes/faults/08_new_fault_new_origin.ft
+вывод:
+Short — probes/faults/08_new_fault_new_origin.ft:15; received: probes/faults/08_new_fault_new_origin.ft:20 1
+сообщения:
+выход: 0
+=== check probes/faults/09_owned_payload_or.ft
+вывод:
+ok
+сообщения:
+warning[W1003]: field `s` of `Box` is never read
+ --> probes/faults/09_owned_payload_or.ft:4:5
+  |
+4 |     s as string;
+  |     ^
+  |
+  = note: it is written but never read, shown or compared
+warning: `probes/faults/09_owned_payload_or.ft` compiled with 1 warning
+выход: 0
+=== run probes/faults/09_owned_payload_or.ft
+вывод:
+ok 1
+spare
+сообщения:
+warning[W1003]: field `s` of `Box` is never read
+ --> probes/faults/09_owned_payload_or.ft:4:5
+  |
+4 |     s as string;
+  |     ^
+  |
+  = note: it is written but never read, shown or compared
+warning: `probes/faults/09_owned_payload_or.ft` compiled with 1 warning
+выход: 0
+=== check probes/faults/10_owned_payload_or_else.ft
+вывод:
+ok
+сообщения:
+warning[W1003]: field `s` of `Box` is never read
+ --> probes/faults/10_owned_payload_or_else.ft:4:5
+  |
+4 |     s as string;
+  |     ^
+  |
+  = note: it is written but never read, shown or compared
+warning: `probes/faults/10_owned_payload_or_else.ft` compiled with 1 warning
+выход: 0
+=== run probes/faults/10_owned_payload_or_else.ft
+вывод:
+fallback
+ok 1
+unused
+сообщения:
+warning[W1003]: field `s` of `Box` is never read
+ --> probes/faults/10_owned_payload_or_else.ft:4:5
+  |
+4 |     s as string;
+  |     ^
+  |
+  = note: it is written but never read, shown or compared
+warning: `probes/faults/10_owned_payload_or_else.ft` compiled with 1 warning
+выход: 0
+=== check probes/faults/11_owned_payload_discard.ft
+вывод:
+ok
+сообщения:
+warning[W1003]: field `s` of `Box` is never read
+ --> probes/faults/11_owned_payload_discard.ft:4:5
+  |
+4 |     s as string;
+  |     ^
+  |
+  = note: it is written but never read, shown or compared
+warning: `probes/faults/11_owned_payload_discard.ft` compiled with 1 warning
+выход: 0
+=== run probes/faults/11_owned_payload_discard.ft
+вывод:
+done
+сообщения:
+warning[W1003]: field `s` of `Box` is never read
+ --> probes/faults/11_owned_payload_discard.ft:4:5
+  |
+4 |     s as string;
+  |     ^
+  |
+  = note: it is written but never read, shown or compared
+warning: `probes/faults/11_owned_payload_discard.ft` compiled with 1 warning
+выход: 0
+=== check probes/faults/12_owned_payload_wildcard.ft
+вывод:
+ok
+сообщения:
+warning[W1003]: field `s` of `Box` is never read
+ --> probes/faults/12_owned_payload_wildcard.ft:4:5
+  |
+4 |     s as string;
+  |     ^
+  |
+  = note: it is written but never read, shown or compared
+warning: `probes/faults/12_owned_payload_wildcard.ft` compiled with 1 warning
+выход: 0
+=== run probes/faults/12_owned_payload_wildcard.ft
+вывод:
+ok 1
+fault
+сообщения:
+warning[W1003]: field `s` of `Box` is never read
+ --> probes/faults/12_owned_payload_wildcard.ft:4:5
+  |
+4 |     s as string;
+  |     ^
+  |
+  = note: it is written but never read, shown or compared
+warning: `probes/faults/12_owned_payload_wildcard.ft` compiled with 1 warning
+выход: 0
+=== check probes/faults/13_owned_payload_moved_out.ft
+вывод:
+ok
+сообщения:
+выход: 0
+=== run probes/faults/13_owned_payload_moved_out.ft
+вывод:
+ok 1
+owned 2
+сообщения:
+выход: 0
+=== check probes/faults/14_owned_payload_or_return.ft
+вывод:
+ok
+сообщения:
+warning[W1003]: field `s` of `Box` is never read
+ --> probes/faults/14_owned_payload_or_return.ft:4:5
+  |
+4 |     s as string;
+  |     ^
+  |
+  = note: it is written but never read, shown or compared
+warning: `probes/faults/14_owned_payload_or_return.ft` compiled with 1 warning
+выход: 0
+=== run probes/faults/14_owned_payload_or_return.ft
+вывод:
+got ok 1
+none
+сообщения:
+warning[W1003]: field `s` of `Box` is never read
+ --> probes/faults/14_owned_payload_or_return.ft:4:5
+  |
+4 |     s as string;
+  |     ^
+  |
+  = note: it is written but never read, shown or compared
+warning: `probes/faults/14_owned_payload_or_return.ft` compiled with 1 warning
+выход: 0
+=== check probes/faults/15_or_stop_named.ft
+вывод:
+ok
+сообщения:
+warning[W1003]: field `missing` of `Short` is never read
+ --> probes/faults/15_or_stop_named.ft:5:5
+  |
+5 |     missing as int;
+  |     ^^^^^^^
+  |
+  = note: it is written but never read, shown or compared
+warning: `probes/faults/15_or_stop_named.ft` compiled with 1 warning
+выход: 0
+=== run probes/faults/15_or_stop_named.ft
+вывод:
+2
+сообщения:
+warning[W1003]: field `missing` of `Short` is never read
+ --> probes/faults/15_or_stop_named.ft:5:5
+  |
+5 |     missing as int;
+  |     ^^^^^^^
+  |
+  = note: it is written but never read, shown or compared
+warning: `probes/faults/15_or_stop_named.ft` compiled with 1 warning
+runtime trap[R1015]: ExpectationFailed: expected — probes/faults/15_or_stop_named.ft:17
+  absent because: Short — probes/faults/15_or_stop_named.ft:10; received: probes/faults/15_or_stop_named.ft:17
+выход: 101
+=== check probes/faults/16_layers.ft
+вывод:
+ok
+сообщения:
+выход: 0
+=== run probes/faults/16_layers.ft
+вывод:
+value 5
+e2 2
+e1 7
+сообщения:
+выход: 0
+=== check probes/faults/17_generic_merge.ft
+вывод:
+ok
+сообщения:
+выход: 0
+=== run probes/faults/17_generic_merge.ft
+вывод:
+bad 5
+сообщения:
+выход: 0
+=== check probes/faults/18_atomic_restores_state.ft
+вывод:
+ok
+сообщения:
+выход: 0
+=== run probes/faults/18_atomic_restores_state.ft
+вывод:
+boom 99
+7
+сообщения:
+выход: 0
+=== check probes/faults/19_ask_named.ft
+вывод:
+ok
+сообщения:
+выход: 0
+=== run probes/faults/19_ask_named.ft
+вывод:
+short 2
+value 4
+сообщения:
+выход: 0
+=== check probes/faults/20_ensures_faults.ft
+вывод:
+ok
+сообщения:
+выход: 0
+=== run probes/faults/20_ensures_faults.ft
+вывод:
+ok
+short 2
+unnamed
+сообщения:
+выход: 0
+=== check probes/faults/21_rollback_named.ft
+вывод:
+ok
+сообщения:
+выход: 0
+=== run probes/faults/21_rollback_named.ft
+вывод:
+rolled
+0
+bad
+сообщения:
+выход: 0
+=== check probes/faults/22_fault_in_list_and_field.ft
+вывод:
+ok
+сообщения:
+выход: 0
+=== run probes/faults/22_fault_in_list_and_field.ft
+вывод:
+2
+1
+-1
+true
+-1
+сообщения:
+выход: 0
+=== check probes/faults/23_module_faults/main.ft
+вывод:
+ok
+сообщения:
+выход: 0
+=== run probes/faults/23_module_faults/main.ft
+вывод:
+short 2
+value 3
+сообщения:
+выход: 0
+=== check probes/faults/23_module_faults/shop.ft
+вывод:
+сообщения:
+error[E3007]: the program has no `main` function
+  = note: for more information, try `fortis --explain E3007`
+error: could not compile `probes/faults/23_module_faults/shop.ft` due to 1 previous error
+выход: 1
+=== run probes/faults/23_module_faults/shop.ft
+вывод:
+сообщения:
+error[E3007]: the program has no `main` function
+  = note: for more information, try `fortis --explain E3007`
+error: could not compile `probes/faults/23_module_faults/shop.ft` due to 1 previous error
+выход: 1
+=== check probes/faults/24_no_alloc.ft
+вывод:
+ok
+сообщения:
+выход: 0
+=== run probes/faults/24_no_alloc.ft
+вывод:
+3
+1
+1
+сообщения:
+выход: 0
+=== check probes/faults/30_double_tilde_fail.ft
+вывод:
+сообщения:
+error[E2006]: a fault set after `~` needs brackets
+ --> probes/faults/30_double_tilde_fail.ft:5:17
+  |
+5 | takes(x as ~int ~ Short) { }
+  |                 ^ this `~` follows another `~`
+  |
+  = help: write `T ~ E | ~` or `~(T ~ E)`
+  = note: for more information, try `fortis --explain E2006`
+error: could not compile `probes/faults/30_double_tilde_fail.ft` due to 1 previous error
+выход: 1
+=== run probes/faults/30_double_tilde_fail.ft
+вывод:
+сообщения:
+error[E2006]: a fault set after `~` needs brackets
+ --> probes/faults/30_double_tilde_fail.ft:5:17
+  |
+5 | takes(x as ~int ~ Short) { }
+  |                 ^ this `~` follows another `~`
+  |
+  = help: write `T ~ E | ~` or `~(T ~ E)`
+  = note: for more information, try `fortis --explain E2006`
+error: could not compile `probes/faults/30_double_tilde_fail.ft` due to 1 previous error
+выход: 1
+=== check probes/faults/31_duplicate_fault_fail.ft
+вывод:
+сообщения:
+error[E3003]: fault `Short` is repeated in the fault set
+ --> probes/faults/31_duplicate_fault_fail.ft:5:22
+  |
+5 | f(x as int ~ Short | Short) { }
+  |                      ^^^^^
+  |
+  = note: for more information, try `fortis --explain E3003`
+error: could not compile `probes/faults/31_duplicate_fault_fail.ft` due to 1 previous error
+выход: 1
+=== run probes/faults/31_duplicate_fault_fail.ft
+вывод:
+сообщения:
+error[E3003]: fault `Short` is repeated in the fault set
+ --> probes/faults/31_duplicate_fault_fail.ft:5:22
+  |
+5 | f(x as int ~ Short | Short) { }
+  |                      ^^^^^
+  |
+  = note: for more information, try `fortis --explain E3003`
+error: could not compile `probes/faults/31_duplicate_fault_fail.ft` due to 1 previous error
+выход: 1
+=== check probes/faults/32_fault_not_in_type_fail.ft
+вывод:
+сообщения:
+error[E4001]: `i64 ~ Short` has no fault `Card`
+ --> probes/faults/32_fault_not_in_type_fail.ft:6:29
+  |
+6 | f() as int ~ Short { return ~Card::Expired; }
+  |                             ^^^^^^^^^^^^^^ this fault is `Card`
+  |
+  = help: add it: `i64 ~ Card | Short`
+  = note: for more information, try `fortis --explain E4001`
+error: could not compile `probes/faults/32_fault_not_in_type_fail.ft` due to 1 previous error
+выход: 1
+=== run probes/faults/32_fault_not_in_type_fail.ft
+вывод:
+сообщения:
+error[E4001]: `i64 ~ Short` has no fault `Card`
+ --> probes/faults/32_fault_not_in_type_fail.ft:6:29
+  |
+6 | f() as int ~ Short { return ~Card::Expired; }
+  |                             ^^^^^^^^^^^^^^ this fault is `Card`
+  |
+  = help: add it: `i64 ~ Card | Short`
+  = note: for more information, try `fortis --explain E4001`
+error: could not compile `probes/faults/32_fault_not_in_type_fail.ft` due to 1 previous error
+выход: 1
+=== check probes/faults/33_fault_without_place_fail.ft
+вывод:
+сообщения:
+error[E4001]: a fault needs a place of type `T ~ Short`
+ --> probes/faults/33_fault_without_place_fail.ft:6:5
+  |
+6 |     ~Short { missing = 1 };
+  |     ^^^^^^^^^^^^^^^^^^^^^^ there is no fault channel here
+  |
+  = help: leave with it: `return ~E { ... };`
+  = note: for more information, try `fortis --explain E4001`
+error: could not compile `probes/faults/33_fault_without_place_fail.ft` due to 1 previous error
+выход: 1
+=== run probes/faults/33_fault_without_place_fail.ft
+вывод:
+сообщения:
+error[E4001]: a fault needs a place of type `T ~ Short`
+ --> probes/faults/33_fault_without_place_fail.ft:6:5
+  |
+6 |     ~Short { missing = 1 };
+  |     ^^^^^^^^^^^^^^^^^^^^^^ there is no fault channel here
+  |
+  = help: leave with it: `return ~E { ... };`
+  = note: for more information, try `fortis --explain E4001`
+error: could not compile `probes/faults/33_fault_without_place_fail.ft` due to 1 previous error
+выход: 1
+=== check probes/faults/34_return_unnamed_not_declared_fail.ft
+вывод:
+сообщения:
+error[E4001]: `return ~;` names the unnamed fault, but `i64 ~ Short` has none
+ --> probes/faults/34_return_unnamed_not_declared_fail.ft:5:22
+  |
+5 | f() as int ~ Short { return ~; }
+  |                      ^^^^^^^^ there is no `~` in the result
+  |
+  = help: name the fault: `return ~Card { ... };` or add `| ~`
+  = note: for more information, try `fortis --explain E4001`
+error: could not compile `probes/faults/34_return_unnamed_not_declared_fail.ft` due to 1 previous error
+выход: 1
+=== run probes/faults/34_return_unnamed_not_declared_fail.ft
+вывод:
+сообщения:
+error[E4001]: `return ~;` names the unnamed fault, but `i64 ~ Short` has none
+ --> probes/faults/34_return_unnamed_not_declared_fail.ft:5:22
+  |
+5 | f() as int ~ Short { return ~; }
+  |                      ^^^^^^^^ there is no `~` in the result
+  |
+  = help: name the fault: `return ~Card { ... };` or add `| ~`
+  = note: for more information, try `fortis --explain E4001`
+error: could not compile `probes/faults/34_return_unnamed_not_declared_fail.ft` due to 1 previous error
+выход: 1
+=== check probes/faults/35_dot_on_named_fail.ft
+вывод:
+сообщения:
+error[E4006]: `Short ~ Short` may be a fault: `missing` belongs to its value
+ --> probes/faults/35_dot_on_named_fail.ft:8:18
+  |
+8 |     y as int = x.missing;
+  |                  ^^^^^^^ `missing` needs a plain value
+  |
+  = help: handle the fault first: `match`, `.or(...)` or `.or_else { ... }`
+  = note: `x` may fail with Short
+  = note: for more information, try `fortis --explain E4006`
+error: could not compile `probes/faults/35_dot_on_named_fail.ft` due to 1 previous error
+выход: 1
+=== run probes/faults/35_dot_on_named_fail.ft
+вывод:
+сообщения:
+error[E4006]: `Short ~ Short` may be a fault: `missing` belongs to its value
+ --> probes/faults/35_dot_on_named_fail.ft:8:18
+  |
+8 |     y as int = x.missing;
+  |                  ^^^^^^^ `missing` needs a plain value
+  |
+  = help: handle the fault first: `match`, `.or(...)` or `.or_else { ... }`
+  = note: `x` may fail with Short
+  = note: for more information, try `fortis --explain E4006`
+error: could not compile `probes/faults/35_dot_on_named_fail.ft` due to 1 previous error
+выход: 1
+=== check probes/faults/36_then_named_fail.ft
+вывод:
+сообщения:
+error[E4006]: `i64 ~ Short` carries named faults, and `then` keeps only an unnamed one
+ --> probes/faults/36_then_named_fail.ft:7:21
+  |
+7 |     r as ~bool = f().then { |v| v > 0 };
+  |                     ^^^^^ this step loses the fault
+  |
+  = help: handle the fault first with `match` or `.or(...)`
+  = note: for more information, try `fortis --explain E4006`
+error: could not compile `probes/faults/36_then_named_fail.ft` due to 1 previous error
+выход: 1
+=== run probes/faults/36_then_named_fail.ft
+вывод:
+сообщения:
+error[E4006]: `i64 ~ Short` carries named faults, and `then` keeps only an unnamed one
+ --> probes/faults/36_then_named_fail.ft:7:21
+  |
+7 |     r as ~bool = f().then { |v| v > 0 };
+  |                     ^^^^^ this step loses the fault
+  |
+  = help: handle the fault first with `match` or `.or(...)`
+  = note: for more information, try `fortis --explain E4006`
+error: could not compile `probes/faults/36_then_named_fail.ft` due to 1 previous error
+выход: 1
+=== check probes/faults/37_or_return_not_declared_fail.ft
+вывод:
+сообщения:
+error[E4006]: `.or_return()` may leave with `i64 ~ Short`, but the function returns `~i64`
+ --> probes/faults/37_or_return_not_declared_fail.ft:6:29
+  |
+6 | outer() as int ~ ~ { return inner().or_return(); }
+  |                             ^^^^^^^^^^^^^^^^^^^ a fault does not leave here
+  |
+  = help: declare them in the result of the function, or handle them here
+  = note: missing faults: Short
+  = note: for more information, try `fortis --explain E4006`
+error: could not compile `probes/faults/37_or_return_not_declared_fail.ft` due to 1 previous error
+выход: 1
+=== run probes/faults/37_or_return_not_declared_fail.ft
+вывод:
+сообщения:
+error[E4006]: `.or_return()` may leave with `i64 ~ Short`, but the function returns `~i64`
+ --> probes/faults/37_or_return_not_declared_fail.ft:6:29
+  |
+6 | outer() as int ~ ~ { return inner().or_return(); }
+  |                             ^^^^^^^^^^^^^^^^^^^ a fault does not leave here
+  |
+  = help: declare them in the result of the function, or handle them here
+  = note: missing faults: Short
+  = note: for more information, try `fortis --explain E4006`
+error: could not compile `probes/faults/37_or_return_not_declared_fail.ft` due to 1 previous error
+выход: 1
+=== check probes/faults/38_or_unit_fail.ft
+вывод:
+сообщения:
+error[E4007]: `.or` needs a value of its own, but `() ~ Short` has no value to offer
+ --> probes/faults/38_or_unit_fail.ft:7:10
+  |
+7 |     go().or(0);
+  |          ^^ there is no value here
+  |
+  = help: use `.or_else { ... }` or end it: `e~;`
+  = note: for more information, try `fortis --explain E4007`
+error: could not compile `probes/faults/38_or_unit_fail.ft` due to 1 previous error
+выход: 1
+=== run probes/faults/38_or_unit_fail.ft
+вывод:
+сообщения:
+error[E4007]: `.or` needs a value of its own, but `() ~ Short` has no value to offer
+ --> probes/faults/38_or_unit_fail.ft:7:10
+  |
+7 |     go().or(0);
+  |          ^^ there is no value here
+  |
+  = help: use `.or_else { ... }` or end it: `e~;`
+  = note: for more information, try `fortis --explain E4007`
+error: could not compile `probes/faults/38_or_unit_fail.ft` due to 1 previous error
+выход: 1
+=== check probes/faults/39_fault_arm_not_in_type_fail.ft
+вывод:
+сообщения:
+error[E4035]: `i64 ~ Short` has no unnamed fault to match with `~`
+ --> probes/faults/39_fault_arm_not_in_type_fail.ft:9:9
+  |
+9 |         ~ => 0,
+  |         ^
+  |
+  = note: name a fault: `~Card { ... }`, `~c as Card` or `~_`
+  = note: for more information, try `fortis --explain E4035`
+error: could not compile `probes/faults/39_fault_arm_not_in_type_fail.ft` due to 1 previous error
+выход: 1
+=== run probes/faults/39_fault_arm_not_in_type_fail.ft
+вывод:
+сообщения:
+error[E4035]: `i64 ~ Short` has no unnamed fault to match with `~`
+ --> probes/faults/39_fault_arm_not_in_type_fail.ft:9:9
+  |
+9 |         ~ => 0,
+  |         ^
+  |
+  = note: name a fault: `~Card { ... }`, `~c as Card` or `~_`
+  = note: for more information, try `fortis --explain E4035`
+error: could not compile `probes/faults/39_fault_arm_not_in_type_fail.ft` due to 1 previous error
+выход: 1
+=== check probes/faults/40_unit_discard_fail.ft
+вывод:
+сообщения:
+error[E7010]: the absence is thrown away
+ --> probes/faults/40_unit_discard_fail.ft:6:5
+  |
+6 |     x.then { |v| print("done {v}"); };
+  |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ this value is never used
+  |
+  = help: store the result, handle the absence, or end it on purpose: `expression~;`
+  = note: its type is `~()`: the value or the reason why there is none is lost
+  = note: for more information, try `fortis --explain E7010`
+error: could not compile `probes/faults/40_unit_discard_fail.ft` due to 1 previous error
+выход: 1
+=== run probes/faults/40_unit_discard_fail.ft
+вывод:
+сообщения:
+error[E7010]: the absence is thrown away
+ --> probes/faults/40_unit_discard_fail.ft:6:5
+  |
+6 |     x.then { |v| print("done {v}"); };
+  |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ this value is never used
+  |
+  = help: store the result, handle the absence, or end it on purpose: `expression~;`
+  = note: its type is `~()`: the value or the reason why there is none is lost
+  = note: for more information, try `fortis --explain E7010`
+error: could not compile `probes/faults/40_unit_discard_fail.ft` due to 1 previous error
+выход: 1
+=== check probes/faults/41_unit_discard_ok.ft
+вывод:
+ok
+сообщения:
+выход: 0
+=== run probes/faults/41_unit_discard_ok.ft
+вывод:
+done 1
+after
+сообщения:
+выход: 0
+=== check probes/faults/42_struct_match_complete.ft
+вывод:
+ok
+сообщения:
+выход: 0
+=== run probes/faults/42_struct_match_complete.ft
+вывод:
+5
+сообщения:
+выход: 0
+=== check probes/faults/43_struct_match_partial_fail.ft
+вывод:
+сообщения:
+error[E7001]: the match is incomplete: not every value is covered
+ --> probes/faults/43_struct_match_partial_fail.ft:6:12
+  |
+6 |     return match p {
+  |            ^^^^^^^^^
+  |
+  = note: add the arm `_ => ...`
+  = note: for more information, try `fortis --explain E7001`
+error: could not compile `probes/faults/43_struct_match_partial_fail.ft` due to 1 previous error
+выход: 1
+=== run probes/faults/43_struct_match_partial_fail.ft
+вывод:
+сообщения:
+error[E7001]: the match is incomplete: not every value is covered
+ --> probes/faults/43_struct_match_partial_fail.ft:6:12
+  |
+6 |     return match p {
+  |            ^^^^^^^^^
+  |
+  = note: add the arm `_ => ...`
+  = note: for more information, try `fortis --explain E7001`
+error: could not compile `probes/faults/43_struct_match_partial_fail.ft` due to 1 previous error
+выход: 1
+=== check probes/faults/44_when_named_fail.ft
+вывод:
+сообщения:
+error[E4006]: `i64 ~ Short` carries named faults, and `when` keeps only an unnamed one
+ --> probes/faults/44_when_named_fail.ft:7:20
+  |
+7 |     r as ~int = f().when { |v| v > 0 };
+  |                    ^^^^^ this step loses the fault
+  |
+  = help: handle the fault first with `match` or `.or(...)`
+  = note: for more information, try `fortis --explain E4006`
+error: could not compile `probes/faults/44_when_named_fail.ft` due to 1 previous error
+выход: 1
+=== run probes/faults/44_when_named_fail.ft
+вывод:
+сообщения:
+error[E4006]: `i64 ~ Short` carries named faults, and `when` keeps only an unnamed one
+ --> probes/faults/44_when_named_fail.ft:7:20
+  |
+7 |     r as ~int = f().when { |v| v > 0 };
+  |                    ^^^^^ this step loses the fault
+  |
+  = help: handle the fault first with `match` or `.or(...)`
+  = note: for more information, try `fortis --explain E4006`
+error: could not compile `probes/faults/44_when_named_fail.ft` due to 1 previous error
+выход: 1
+=== check probes/faults/45_with_named_fail.ft
+вывод:
+сообщения:
+error[E4006]: `i64 ~ Short` carries named faults, and `with` keeps only an unnamed one
+ --> probes/faults/45_with_named_fail.ft:8:9
+  |
+8 |     f().with(g()).then { |a, b| a + b };
+  |         ^^^^ this step loses the fault
+  |
+  = help: handle the fault first with `match` or `.or(...)`
+  = note: for more information, try `fortis --explain E4006`
+error: could not compile `probes/faults/45_with_named_fail.ft` due to 1 previous error
+выход: 1
+=== run probes/faults/45_with_named_fail.ft
+вывод:
+сообщения:
+error[E4006]: `i64 ~ Short` carries named faults, and `with` keeps only an unnamed one
+ --> probes/faults/45_with_named_fail.ft:8:9
+  |
+8 |     f().with(g()).then { |a, b| a + b };
+  |         ^^^^ this step loses the fault
+  |
+  = help: handle the fault first with `match` or `.or(...)`
+  = note: for more information, try `fortis --explain E4006`
+error: could not compile `probes/faults/45_with_named_fail.ft` due to 1 previous error
+выход: 1
+=== check probes/faults/46_success_pattern_fail.ft
+вывод:
+сообщения:
+error[E4035]: `i64 ~ Short` is matched by layers
+ --> probes/faults/46_success_pattern_fail.ft:7:9
+  |
+7 |         0 => 1,
+  |         ^^^^^^
+  |
+  = note: write `v as T` for a value, `~` for a fault, `~_` for any fault, or `_`
+  = note: for more information, try `fortis --explain E4035`
+error: could not compile `probes/faults/46_success_pattern_fail.ft` due to 1 previous error
+выход: 1
+=== run probes/faults/46_success_pattern_fail.ft
+вывод:
+сообщения:
+error[E4035]: `i64 ~ Short` is matched by layers
+ --> probes/faults/46_success_pattern_fail.ft:7:9
+  |
+7 |         0 => 1,
+  |         ^^^^^^
+  |
+  = note: write `v as T` for a value, `~` for a fault, `~_` for any fault, or `_`
+  = note: for more information, try `fortis --explain E4035`
+error: could not compile `probes/faults/46_success_pattern_fail.ft` due to 1 previous error
+выход: 1
+=== check probes/faults/47_struct_success_pattern_fail.ft
+вывод:
+сообщения:
+error[E4035]: `Short ~ Short` is matched by layers
+ --> probes/faults/47_struct_success_pattern_fail.ft:7:9
+  |
+7 |         Short { missing, .. } => missing,
+  |         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  |
+  = note: write `v as T` for a value, `~` for a fault, `~_` for any fault, or `_`
+  = note: for more information, try `fortis --explain E4035`
+error: could not compile `probes/faults/47_struct_success_pattern_fail.ft` due to 1 previous error
+выход: 1
+=== run probes/faults/47_struct_success_pattern_fail.ft
+вывод:
+сообщения:
+error[E4035]: `Short ~ Short` is matched by layers
+ --> probes/faults/47_struct_success_pattern_fail.ft:7:9
+  |
+7 |         Short { missing, .. } => missing,
+  |         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  |
+  = note: write `v as T` for a value, `~` for a fault, `~_` for any fault, or `_`
+  = note: for more information, try `fortis --explain E4035`
+error: could not compile `probes/faults/47_struct_success_pattern_fail.ft` due to 1 previous error
+выход: 1
+=== check probes/faults/48_recursive_named_field_fail.ft
+вывод:
+сообщения:
+error[E4036]: `Node` lies in itself by value: such a value has no size
+ --> probes/faults/48_recursive_named_field_fail.ft:4:23
+  |
+4 | struct Node { next as Node ~ Node; }
+  |                       ^^^^^^^^^^^ this field holds `Node` again
+  |
+  = help: keep the inner one apart from the value: behind `~` or in a list
+  = note: for more information, try `fortis --explain E4036`
+error: could not compile `probes/faults/48_recursive_named_field_fail.ft` due to 1 previous error
+выход: 1
+=== run probes/faults/48_recursive_named_field_fail.ft
+вывод:
+сообщения:
+error[E4036]: `Node` lies in itself by value: such a value has no size
+ --> probes/faults/48_recursive_named_field_fail.ft:4:23
+  |
+4 | struct Node { next as Node ~ Node; }
+  |                       ^^^^^^^^^^^ this field holds `Node` again
+  |
+  = help: keep the inner one apart from the value: behind `~` or in a list
+  = note: for more information, try `fortis --explain E4036`
+error: could not compile `probes/faults/48_recursive_named_field_fail.ft` due to 1 previous error
+выход: 1
+=== check probes/faults/49_field_tilde_fail.ft
+вывод:
+сообщения:
+error[E4039]: `i64 ~ Card` has no unnamed absence: this field cannot start empty
+ --> probes/faults/49_field_tilde_fail.ft:7:18
+  |
+7 |     s as S = S { x~ };
+  |                  ^^ only a `~T` field can be named so
+  |
+  = help: name the fault and leave with it: `return ~E { ... };`
+  = note: for more information, try `fortis --explain E4039`
+error: could not compile `probes/faults/49_field_tilde_fail.ft` due to 1 previous error
+выход: 1
+=== run probes/faults/49_field_tilde_fail.ft
+вывод:
+сообщения:
+error[E4039]: `i64 ~ Card` has no unnamed absence: this field cannot start empty
+ --> probes/faults/49_field_tilde_fail.ft:7:18
+  |
+7 |     s as S = S { x~ };
+  |                  ^^ only a `~T` field can be named so
+  |
+  = help: name the fault and leave with it: `return ~E { ... };`
+  = note: for more information, try `fortis --explain E4039`
+error: could not compile `probes/faults/49_field_tilde_fail.ft` due to 1 previous error
+выход: 1
+=== check probes/faults/50_part_tilde_fail.ft
+вывод:
+сообщения:
+error[E4039]: `i64 ~ Short` has no absence: this part cannot be ended
+ --> probes/faults/50_part_tilde_fail.ft:8:5
+  |
+8 |     s.x~;
+  |     ^^^ only a `~T` place can stay empty
+  |
+  = note: to end the whole value, write `s~;`
+  = note: for more information, try `fortis --explain E4039`
+error: could not compile `probes/faults/50_part_tilde_fail.ft` due to 1 previous error
+выход: 1
+=== run probes/faults/50_part_tilde_fail.ft
+вывод:
+сообщения:
+error[E4039]: `i64 ~ Short` has no absence: this part cannot be ended
+ --> probes/faults/50_part_tilde_fail.ft:8:5
+  |
+8 |     s.x~;
+  |     ^^^ only a `~T` place can stay empty
+  |
+  = note: to end the whole value, write `s~;`
+  = note: for more information, try `fortis --explain E4039`
+error: could not compile `probes/faults/50_part_tilde_fail.ft` due to 1 previous error
+выход: 1
+=== check probes/faults/51_ref_fault_fail.ft
+вывод:
+сообщения:
+error[E5018]: a reference does not leave its block: `Ref<Point>` would keep it
+ --> probes/faults/51_ref_fault_fail.ft:5:14
+  |
+5 | f(r as int ~ Ref<Point>) { }
+  |              ^^^^^^^^^^
+  |
+  = note: a fault is a value carried in the result, not a view
+  = note: for more information, try `fortis --explain E5018`
+
+error[E4002]: unknown type `int ~ Ref<Point>`
+ --> probes/faults/51_ref_fault_fail.ft:5:8
+  |
+5 | f(r as int ~ Ref<Point>) { }
+  |        ^^^^^^^^^^^^^^^^
+  |
+  = note: for more information, try `fortis --explain E4002`
+error: could not compile `probes/faults/51_ref_fault_fail.ft` due to 2 previous errors
+выход: 1
+=== run probes/faults/51_ref_fault_fail.ft
+вывод:
+сообщения:
+error[E5018]: a reference does not leave its block: `Ref<Point>` would keep it
+ --> probes/faults/51_ref_fault_fail.ft:5:14
+  |
+5 | f(r as int ~ Ref<Point>) { }
+  |              ^^^^^^^^^^
+  |
+  = note: a fault is a value carried in the result, not a view
+  = note: for more information, try `fortis --explain E5018`
+
+error[E4002]: unknown type `int ~ Ref<Point>`
+ --> probes/faults/51_ref_fault_fail.ft:5:8
+  |
+5 | f(r as int ~ Ref<Point>) { }
+  |        ^^^^^^^^^^^^^^^^
+  |
+  = note: for more information, try `fortis --explain E4002`
+error: could not compile `probes/faults/51_ref_fault_fail.ft` due to 2 previous errors
+выход: 1
+=== check probes/faults/52_post_named_fail.ft
+вывод:
+сообщения:
+error[E6010]: `post` takes no answer, but handler `C.value` gives one
+  --> probes/faults/52_post_named_fail.ft:11:5
+   |
+11 |     c.post().value();
+   |     ^^^^^^^^^^^^^^^^
+   |
+   = note: ask for the answer: `c.ask().handler()`
+   = note: for more information, try `fortis --explain E6010`
+error: could not compile `probes/faults/52_post_named_fail.ft` due to 1 previous error
+выход: 1
+=== run probes/faults/52_post_named_fail.ft
+вывод:
+сообщения:
+error[E6010]: `post` takes no answer, but handler `C.value` gives one
+  --> probes/faults/52_post_named_fail.ft:11:5
+   |
+11 |     c.post().value();
+   |     ^^^^^^^^^^^^^^^^
+   |
+   = note: ask for the answer: `c.ask().handler()`
+   = note: for more information, try `fortis --explain E6010`
+error: could not compile `probes/faults/52_post_named_fail.ft` due to 1 previous error
+выход: 1
+=== check probes/faults/53_emit_named_fail.ft
+вывод:
+сообщения:
+error[E6010]: `emit` takes no answer, but handler `Worker.value` gives one
+  --> probes/faults/53_emit_named_fail.ft:13:14
+   |
+13 |         emit state.worker.value();
+   |              ^^^^^^^^^^^^^^^^^^^^
+   |
+   = note: no one can wait for an answer: the deal is still running
+   = note: for more information, try `fortis --explain E6010`
+error: could not compile `probes/faults/53_emit_named_fail.ft` due to 1 previous error
+выход: 1
+=== run probes/faults/53_emit_named_fail.ft
+вывод:
+сообщения:
+error[E6010]: `emit` takes no answer, but handler `Worker.value` gives one
+  --> probes/faults/53_emit_named_fail.ft:13:14
+   |
+13 |         emit state.worker.value();
+   |              ^^^^^^^^^^^^^^^^^^^^
+   |
+   = note: no one can wait for an answer: the deal is still running
+   = note: for more information, try `fortis --explain E6010`
+error: could not compile `probes/faults/53_emit_named_fail.ft` due to 1 previous error
+выход: 1
+=== check probes/faults/54_match_incomplete_fail.ft
+вывод:
+сообщения:
+error[E7001]: the match is incomplete: `~` are not covered
+ --> probes/faults/54_match_incomplete_fail.ft:6:12
+  |
+6 |     return match r {
+  |            ^^^^^^^^^
+  |
+  = note: add the missing arm, or cover the rest with `_ => ...`
+  = note: for more information, try `fortis --explain E7001`
+error: could not compile `probes/faults/54_match_incomplete_fail.ft` due to 1 previous error
+выход: 1
+=== run probes/faults/54_match_incomplete_fail.ft
+вывод:
+сообщения:
+error[E7001]: the match is incomplete: `~` are not covered
+ --> probes/faults/54_match_incomplete_fail.ft:6:12
+  |
+6 |     return match r {
+  |            ^^^^^^^^^
+  |
+  = note: add the missing arm, or cover the rest with `_ => ...`
+  = note: for more information, try `fortis --explain E7001`
+error: could not compile `probes/faults/54_match_incomplete_fail.ft` due to 1 previous error
+выход: 1
+=== check probes/faults/55_match_dead_fault_fail.ft
+вывод:
+сообщения:
+error[E7002]: this arm never runs
+ --> probes/faults/55_match_dead_fault_fail.ft:9:9
+  |
+9 |         ~ => 0,
+  |         ^^^^^^
+  |
+  = note: the arms above take every such case
+  = note: for more information, try `fortis --explain E7002`
+error: could not compile `probes/faults/55_match_dead_fault_fail.ft` due to 1 previous error
+выход: 1
+=== run probes/faults/55_match_dead_fault_fail.ft
+вывод:
+сообщения:
+error[E7002]: this arm never runs
+ --> probes/faults/55_match_dead_fault_fail.ft:9:9
+  |
+9 |         ~ => 0,
+  |         ^^^^^^
+  |
+  = note: the arms above take every such case
+  = note: for more information, try `fortis --explain E7002`
+error: could not compile `probes/faults/55_match_dead_fault_fail.ft` due to 1 previous error
+выход: 1
+=== check probes/faults/56_lost_named_fail.ft
+вывод:
+сообщения:
+error[E7010]: the absence is thrown away
+ --> probes/faults/56_lost_named_fail.ft:7:5
+  |
+7 |     make();
+  |     ^^^^^^ this value is never used
+  |
+  = help: store the result, handle the absence, or end it on purpose: `expression~;`
+  = note: its type is `i64 ~ Short`: the value or the reason why there is none is lost
+  = note: for more information, try `fortis --explain E7010`
+error: could not compile `probes/faults/56_lost_named_fail.ft` due to 1 previous error
+выход: 1
+=== run probes/faults/56_lost_named_fail.ft
+вывод:
+сообщения:
+error[E7010]: the absence is thrown away
+ --> probes/faults/56_lost_named_fail.ft:7:5
+  |
+7 |     make();
+  |     ^^^^^^ this value is never used
+  |
+  = help: store the result, handle the absence, or end it on purpose: `expression~;`
+  = note: its type is `i64 ~ Short`: the value or the reason why there is none is lost
+  = note: for more information, try `fortis --explain E7010`
+error: could not compile `probes/faults/56_lost_named_fail.ft` due to 1 previous error
+выход: 1
+=== check probes/faults/57_fallible_layout_names.ft
+вывод:
+ok
+сообщения:
+warning[W1003]: field `n` of `Bag` is never read
+  --> probes/faults/57_fallible_layout_names.ft:4:5
+   |
+ 4 |     n as int;
+   |     ^
+   |
+   = note: it is written but never read, shown or compared
+
+warning[W1003]: field `next` of `Node` is never read
+  --> probes/faults/57_fallible_layout_names.ft:19:5
+   |
+19 |     next as ~Node;
+   |     ^^^^
+   |
+   = note: it is written but never read, shown or compared
+warning: `probes/faults/57_fallible_layout_names.ft` compiled with 2 warnings
+выход: 0
+=== run probes/faults/57_fallible_layout_names.ft
+вывод:
+12
+8
+5
+сообщения:
+warning[W1003]: field `n` of `Bag` is never read
+  --> probes/faults/57_fallible_layout_names.ft:4:5
+   |
+ 4 |     n as int;
+   |     ^
+   |
+   = note: it is written but never read, shown or compared
+
+warning[W1003]: field `next` of `Node` is never read
+  --> probes/faults/57_fallible_layout_names.ft:19:5
+   |
+19 |     next as ~Node;
+   |     ^^^^
+   |
+   = note: it is written but never read, shown or compared
+warning: `probes/faults/57_fallible_layout_names.ft` compiled with 2 warnings
+выход: 0
+=== check probes/faults/58_named_match_through_ref.ft
+вывод:
+ok
+сообщения:
+выход: 0
+=== run probes/faults/58_named_match_through_ref.ft
+вывод:
+4
+3
+7
+сообщения:
+выход: 0
+=== check probes/faults/59_named_match_ref_no_alloc.ft
+вывод:
+ok
+сообщения:
+выход: 0
+=== run probes/faults/59_named_match_ref_no_alloc.ft
+вывод:
+2
+сообщения:
+выход: 0
+=== check probes/faults/60_named_match_ref_mut_fail.ft
+вывод:
+сообщения:
+error[E5020]: `r.s` is lent to `s`, which changes it: nothing else touches it while `s` lives
+  --> probes/faults/60_named_match_ref_mut_fail.ft:10:29
+   |
+10 |         ~Bag { s, xs } => { r = 5; print(s); xs.len() },
+   |                -            ^            - `s` is still used here
+   |                |
+   |                lent here
+   |
+   = note: a reference lives until its last use
+   = note: for more information, try `fortis --explain E5020`
+error: could not compile `probes/faults/60_named_match_ref_mut_fail.ft` due to 1 previous error
+выход: 1
+=== run probes/faults/60_named_match_ref_mut_fail.ft
+вывод:
+сообщения:
+error[E5020]: `r.s` is lent to `s`, which changes it: nothing else touches it while `s` lives
+  --> probes/faults/60_named_match_ref_mut_fail.ft:10:29
+   |
+10 |         ~Bag { s, xs } => { r = 5; print(s); xs.len() },
+   |                -            ^            - `s` is still used here
+   |                |
+   |                lent here
+   |
+   = note: a reference lives until its last use
+   = note: for more information, try `fortis --explain E5020`
+error: could not compile `probes/faults/60_named_match_ref_mut_fail.ft` due to 1 previous error
+выход: 1
+=== check probes/faults/61_named_match_ref_move_fail.ft
+вывод:
+сообщения:
+error[E4001]: a fault is a `struct` or an `enum`, this is `Ref<Bag>`
+  --> probes/faults/61_named_match_ref_move_fail.ft:11:32
+   |
+11 |         ~b as Bag => { return ~b; },
+   |                                ^ this is not a fault type
+   |
+   = note: for more information, try `fortis --explain E4001`
+error: could not compile `probes/faults/61_named_match_ref_move_fail.ft` due to 1 previous error
+выход: 1
+=== run probes/faults/61_named_match_ref_move_fail.ft
+вывод:
+сообщения:
+error[E4001]: a fault is a `struct` or an `enum`, this is `Ref<Bag>`
+  --> probes/faults/61_named_match_ref_move_fail.ft:11:32
+   |
+11 |         ~b as Bag => { return ~b; },
+   |                                ^ this is not a fault type
+   |
+   = note: for more information, try `fortis --explain E4001`
+error: could not compile `probes/faults/61_named_match_ref_move_fail.ft` due to 1 previous error
+выход: 1
+=== check probes/faults/62_or_stop_named_message.ft
+вывод:
+ok
+сообщения:
+warning[W1003]: field `missing` of `Short` is never read
+ --> probes/faults/62_or_stop_named_message.ft:6:5
+  |
+6 |     missing as int;
+  |     ^^^^^^^
+  |
+  = note: it is written but never read, shown or compared
+warning: `probes/faults/62_or_stop_named_message.ft` compiled with 1 warning
+выход: 0
+=== run probes/faults/62_or_stop_named_message.ft
+вывод:
+сообщения:
+warning[W1003]: field `missing` of `Short` is never read
+ --> probes/faults/62_or_stop_named_message.ft:6:5
+  |
+6 |     missing as int;
+  |     ^^^^^^^
+  |
+  = note: it is written but never read, shown or compared
+warning: `probes/faults/62_or_stop_named_message.ft` compiled with 1 warning
+runtime trap[R1015]: ExpectationFailed: bad 1 — probes/faults/62_or_stop_named_message.ft:18
+  absent because: Short — probes/faults/62_or_stop_named_message.ft:11; received: probes/faults/62_or_stop_named_message.ft:18
+выход: 101
+=== check probes/faults/63_maybe_named_field_fail.ft
+вывод:
+сообщения:
+error[E4006]: `?.` reads `i64 ~ A`, and a named fault cannot leave a step
+  --> probes/faults/63_maybe_named_field_fail.ft:14:20
+   |
+14 |     print(match p?.v { v as int => v, ~a as A => a.n });
+   |                    ^ this step keeps only an unnamed absence
+   |
+   = help: handle the field's fault with `match` or `.or(...)` first
+   = note: for more information, try `fortis --explain E4006`
+error: could not compile `probes/faults/63_maybe_named_field_fail.ft` due to 1 previous error
+выход: 1
+=== run probes/faults/63_maybe_named_field_fail.ft
+вывод:
+сообщения:
+error[E4006]: `?.` reads `i64 ~ A`, and a named fault cannot leave a step
+  --> probes/faults/63_maybe_named_field_fail.ft:14:20
+   |
+14 |     print(match p?.v { v as int => v, ~a as A => a.n });
+   |                    ^ this step keeps only an unnamed absence
+   |
+   = help: handle the field's fault with `match` or `.or(...)` first
+   = note: for more information, try `fortis --explain E4006`
+error: could not compile `probes/faults/63_maybe_named_field_fail.ft` due to 1 previous error
+выход: 1
+=== check probes/faults/64_ensures_merged_generic_fail.ft
+вывод:
+сообщения:
+error[E6021]: this postcondition of `f` is not proved
+  --> probes/faults/64_ensures_merged_generic_fail.ft:7:5
+   |
+ 7 |     ensures match out {
+   |     ^^^^^^^^^^^^^^^^^^^
+   |
+13 |     return ~Bad::<U> {};
+   |     ------ it may be false when the body ends here
+   |
+   = note: it is proved from the conditions on the way to the exit; nothing is checked at run time
+   = note: for more information, try `fortis --explain E6021`
+error: could not compile `probes/faults/64_ensures_merged_generic_fail.ft` due to 1 previous error
+выход: 1
+=== run probes/faults/64_ensures_merged_generic_fail.ft
+вывод:
+сообщения:
+error[E6021]: this postcondition of `f` is not proved
+  --> probes/faults/64_ensures_merged_generic_fail.ft:7:5
+   |
+ 7 |     ensures match out {
+   |     ^^^^^^^^^^^^^^^^^^^
+   |
+13 |     return ~Bad::<U> {};
+   |     ------ it may be false when the body ends here
+   |
+   = note: it is proved from the conditions on the way to the exit; nothing is checked at run time
+   = note: for more information, try `fortis --explain E6021`
+error: could not compile `probes/faults/64_ensures_merged_generic_fail.ft` due to 1 previous error
+выход: 1
+=== check probes/faults/65_ensures_merged_generic_ok.ft
+вывод:
+ok
+сообщения:
+выход: 0
+=== run probes/faults/65_ensures_merged_generic_ok.ft
+вывод:
+сообщения:
+выход: 0
+=== check probes/faults/66_recursive_generic_type.ft
+вывод:
+ok
+сообщения:
+warning[W1003]: field `next` of `N` is never read
+ --> probes/faults/66_recursive_generic_type.ft:3:5
+  |
+3 |     next as ~N<List<T>>;
+  |     ^^^^
+  |
+  = note: it is written but never read, shown or compared
+
+warning[W1003]: function `f` is never used
+ --> probes/faults/66_recursive_generic_type.ft:6:1
+  |
+6 | f(x as N<int>) { }
+  | ^
+  |
+  = note: it is not reachable from `main`, a test, a method or a `public` function
+
+warning[W1001]: variable `x` is never used
+ --> probes/faults/66_recursive_generic_type.ft:6:3
+  |
+6 | f(x as N<int>) { }
+  |   ^
+  |
+  = help: prefix the name with `_` if the binding is deliberate
+warning: `probes/faults/66_recursive_generic_type.ft` compiled with 3 warnings
+выход: 0
+=== run probes/faults/66_recursive_generic_type.ft
+вывод:
+сообщения:
+warning[W1003]: field `next` of `N` is never read
+ --> probes/faults/66_recursive_generic_type.ft:3:5
+  |
+3 |     next as ~N<List<T>>;
+  |     ^^^^
+  |
+  = note: it is written but never read, shown or compared
+
+warning[W1003]: function `f` is never used
+ --> probes/faults/66_recursive_generic_type.ft:6:1
+  |
+6 | f(x as N<int>) { }
+  | ^
+  |
+  = note: it is not reachable from `main`, a test, a method or a `public` function
+
+warning[W1001]: variable `x` is never used
+ --> probes/faults/66_recursive_generic_type.ft:6:3
+  |
+6 | f(x as N<int>) { }
+  |   ^
+  |
+  = help: prefix the name with `_` if the binding is deliberate
+warning: `probes/faults/66_recursive_generic_type.ft` compiled with 3 warnings
+выход: 0
+=== check probes/faults/67_parser_recovery.ft
+вывод:
+сообщения:
+error[E2006]: a fault set after `~` needs brackets
+ --> probes/faults/67_parser_recovery.ft:5:19
+  |
+5 | const bad as ~int ~ A = 1;
+  |                   ^ this `~` follows another `~`
+  |
+  = help: write `T ~ E | ~` or `~(T ~ E)`
+  = note: for more information, try `fortis --explain E2006`
+
+error[E2001]: expected type name, found `;`
+ --> probes/faults/67_parser_recovery.ft:6:15
+  |
+6 | next() { x as ; }
+  |               ^
+  |
+  = note: for more information, try `fortis --explain E2001`
+error: could not compile `probes/faults/67_parser_recovery.ft` due to 2 previous errors
+выход: 1
+=== run probes/faults/67_parser_recovery.ft
+вывод:
+сообщения:
+error[E2006]: a fault set after `~` needs brackets
+ --> probes/faults/67_parser_recovery.ft:5:19
+  |
+5 | const bad as ~int ~ A = 1;
+  |                   ^ this `~` follows another `~`
+  |
+  = help: write `T ~ E | ~` or `~(T ~ E)`
+  = note: for more information, try `fortis --explain E2006`
+
+error[E2001]: expected type name, found `;`
+ --> probes/faults/67_parser_recovery.ft:6:15
+  |
+6 | next() { x as ; }
+  |               ^
+  |
+  = note: for more information, try `fortis --explain E2001`
+error: could not compile `probes/faults/67_parser_recovery.ft` due to 2 previous errors
+выход: 1
+=== check probes/faults/68_atomic_restores_state_loop.ft
+вывод:
+ok
+сообщения:
+выход: 0
+=== run probes/faults/68_atomic_restores_state_loop.ft
+вывод:
+7
+сообщения:
+выход: 0
+=== check probes/faults/69_fault_pattern_full_type_fail.ft
+вывод:
+сообщения:
+error[E2001]: expected `=>`, found `~`
+ --> probes/faults/69_fault_pattern_full_type_fail.ft:9:19
+  |
+9 |         ~a as int ~ E => 0,
+  |                   ^
+  |
+  = note: for more information, try `fortis --explain E2001`
+error: could not compile `probes/faults/69_fault_pattern_full_type_fail.ft` due to 1 previous error
+выход: 1
+=== run probes/faults/69_fault_pattern_full_type_fail.ft
+вывод:
+сообщения:
+error[E2001]: expected `=>`, found `~`
+ --> probes/faults/69_fault_pattern_full_type_fail.ft:9:19
+  |
+9 |         ~a as int ~ E => 0,
+  |                   ^
+  |
+  = note: for more information, try `fortis --explain E2001`
+error: could not compile `probes/faults/69_fault_pattern_full_type_fail.ft` due to 1 previous error
+выход: 1
+=== check probes/faults/70_nested_named_absence_or_stop.ft
+вывод:
+ok
+сообщения:
+warning[W1003]: field `s` of `Own` is never read
+ --> probes/faults/70_nested_named_absence_or_stop.ft:4:5
+  |
+4 |     s as string;
+  |     ^
+  |
+  = note: it is written but never read, shown or compared
+warning: `probes/faults/70_nested_named_absence_or_stop.ft` compiled with 1 warning
+выход: 0
+=== run probes/faults/70_nested_named_absence_or_stop.ft
+вывод:
+pay0
+b 42
+deep2
+pay0
+pay1
+pay7
+сообщения:
+warning[W1003]: field `s` of `Own` is never read
+ --> probes/faults/70_nested_named_absence_or_stop.ft:4:5
+  |
+4 |     s as string;
+  |     ^
+  |
+  = note: it is written but never read, shown or compared
+warning: `probes/faults/70_nested_named_absence_or_stop.ft` compiled with 1 warning
+выход: 0
+=== check probes/faults/71_or_stop_inner_named_fault.ft
+вывод:
+ok
+сообщения:
+warning[W1003]: field `s` of `Own` is never read
+ --> probes/faults/71_or_stop_inner_named_fault.ft:6:5
+  |
+6 |     s as string;
+  |     ^
+  |
+  = note: it is written but never read, shown or compared
+warning: `probes/faults/71_or_stop_inner_named_fault.ft` compiled with 1 warning
+выход: 0
+=== run probes/faults/71_or_stop_inner_named_fault.ft
+вывод:
+pay1
+сообщения:
+warning[W1003]: field `s` of `Own` is never read
+ --> probes/faults/71_or_stop_inner_named_fault.ft:6:5
+  |
+6 |     s as string;
+  |     ^
+  |
+  = note: it is written but never read, shown or compared
+warning: `probes/faults/71_or_stop_inner_named_fault.ft` compiled with 1 warning
+runtime trap[R1015]: ExpectationFailed: inner 1 — probes/faults/71_or_stop_inner_named_fault.ft:30
+  absent because: S — probes/faults/71_or_stop_inner_named_fault.ft:14; received: probes/faults/71_or_stop_inner_named_fault.ft:27
+выход: 101
+=== check probes/faults/72_ref_unnamed_arm_first.ft
+вывод:
+ok
+сообщения:
+выход: 0
+=== run probes/faults/72_ref_unnamed_arm_first.ft
+вывод:
+named
+named
+unnamed
+unnamed
+v ok
+v ok
+сообщения:
+выход: 0
+=== check probes/faults/73_or_stop_why_named.ft
+вывод:
+ok
+сообщения:
+warning[W1003]: field `s` of `A` is never read
+  --> probes/faults/73_or_stop_why_named.ft:6:5
+   |
+ 6 |     s as string;
+   |     ^
+   |
+   = note: it is written but never read, shown or compared
+
+warning[W1003]: field `s` of `B` is never read
+  --> probes/faults/73_or_stop_why_named.ft:10:5
+   |
+10 |     s as string;
+   |     ^
+   |
+   = note: it is written but never read, shown or compared
+warning: `probes/faults/73_or_stop_why_named.ft` compiled with 2 warnings
+выход: 0
+=== run probes/faults/73_or_stop_why_named.ft
+вывод:
+сообщения:
+warning[W1003]: field `s` of `A` is never read
+  --> probes/faults/73_or_stop_why_named.ft:6:5
+   |
+ 6 |     s as string;
+   |     ^
+   |
+   = note: it is written but never read, shown or compared
+
+warning[W1003]: field `s` of `B` is never read
+  --> probes/faults/73_or_stop_why_named.ft:10:5
+   |
+10 |     s as string;
+   |     ^
+   |
+   = note: it is written but never read, shown or compared
+warning: `probes/faults/73_or_stop_why_named.ft` compiled with 2 warnings
+runtime trap[R1015]: ExpectationFailed: m 1 B — probes/faults/73_or_stop_why_named.ft:18; received: probes/faults/73_or_stop_why_named.ft:25 — probes/faults/73_or_stop_why_named.ft:25
+  absent because: B — probes/faults/73_or_stop_why_named.ft:18; received: probes/faults/73_or_stop_why_named.ft:25
+выход: 101
+=== check probes/faults/74_or_stop_why_mixed_unnamed.ft
+вывод:
+ok
+сообщения:
+warning[W1003]: field `s` of `A` is never read
+ --> probes/faults/74_or_stop_why_mixed_unnamed.ft:5:5
+  |
+5 |     s as string;
+  |     ^
+  |
+  = note: it is written but never read, shown or compared
+warning: `probes/faults/74_or_stop_why_mixed_unnamed.ft` compiled with 1 warning
+выход: 0
+=== run probes/faults/74_or_stop_why_mixed_unnamed.ft
+вывод:
+сообщения:
+warning[W1003]: field `s` of `A` is never read
+ --> probes/faults/74_or_stop_why_mixed_unnamed.ft:5:5
+  |
+5 |     s as string;
+  |     ^
+  |
+  = note: it is written but never read, shown or compared
+warning: `probes/faults/74_or_stop_why_mixed_unnamed.ft` compiled with 1 warning
+runtime trap[R1015]: ExpectationFailed: m 1 R1012 Rejected: return ~ — probes/faults/74_or_stop_why_mixed_unnamed.ft:13; received: probes/faults/74_or_stop_why_mixed_unnamed.ft:20 — probes/faults/74_or_stop_why_mixed_unnamed.ft:20
+  absent because: R1012 Rejected: return ~ — probes/faults/74_or_stop_why_mixed_unnamed.ft:13; received: probes/faults/74_or_stop_why_mixed_unnamed.ft:20
+выход: 101
 === check probes/for_pair.ft
 вывод:
 ok

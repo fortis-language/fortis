@@ -1,0 +1,9 @@
+//@ expect: check-fail
+//@ stderr: contains "error[E4039]"
+//@ stderr: contains "has no absence: this part cannot be ended"
+struct Short { missing as int; }
+struct S { x as int ~ Short; }
+main() {
+    s as mut S = S { x = 1 };
+    s.x~;
+}

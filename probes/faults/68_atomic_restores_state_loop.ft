@@ -1,0 +1,39 @@
+//@ expect: run-pass
+//@ stdout: "7\n"
+struct Bomb {
+    s as string;
+}
+
+cell Counter {
+    n as mut int = 0;
+
+    make(start as int) as State {
+        State { n = start }
+    }
+
+    atomic step() as int ~ Bomb mut {
+        state.n = 99;
+        return ~Bomb { s = "boom {state.n}" };
+    }
+
+    get() as int {
+        return state.n;
+    }
+}
+
+main() {
+    c as Cell<Counter> = create Counter(7);
+    i as mut int = 0;
+    while i < 1000 {
+        r as int ~ Bomb = c.ask().step();
+        line as string = match r {
+            v as int => "value {v}",
+            ~b as Bomb => b.s,
+        };
+        if line.len() == 0 {
+            print("bad");
+        }
+        i = i + 1;
+    }
+    print(c.ask().get());
+}

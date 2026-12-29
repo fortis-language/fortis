@@ -974,7 +974,9 @@ pub(crate) fn walk_expr<'a>(
             .or_else(|| {
                 rest.iter().find_map(|(_, x)| walk_expr(x, mark))
             }),
-        ExprKind::Unary { value, .. } => walk_expr(value, mark),
+        ExprKind::Unary { value, .. } | ExprKind::Fault(value) => {
+            walk_expr(value, mark)
+        }
         ExprKind::Index { base, at } => {
             walk_expr(base, mark).or_else(|| walk_expr(at, mark))
         }

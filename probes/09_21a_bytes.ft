@@ -5,5 +5,5 @@ main() {
     first as ~u8 = payload.at(0);
     first.then { |byte|
         print("bytes: {payload.len()} {byte}");
-    };
+    }~;
 }

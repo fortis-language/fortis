@@ -331,6 +331,7 @@ pub(super) fn spend_expr(e: &Expr, ctx: &Cost, out: &mut Vec<Spend>) {
                 spend_expr(end, ctx, out);
             }
         }
+        ExprKind::Fault(inner) => spend_expr(inner, ctx, out),
         ExprKind::Unary { op, value } => {
             if matches!(
                 op,

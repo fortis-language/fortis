@@ -1,0 +1,58 @@
+//@ expect: run-pass
+//@ stdout: "pay0\nb 42\ndeep2\npay0\npay1\npay7\n"
+struct Own {
+    s as string;
+}
+
+struct S {
+    t as string;
+}
+
+struct B {
+    n as int;
+}
+
+gs(k as int) as (int ~ S) ~ Own {
+    v as int ~ S = ~S { t = "pay{k}" };
+    return v;
+}
+
+gb(k as int) as (int ~ B) ~ Own {
+    v as int ~ B = ~B { n = 41 + k };
+    return v;
+}
+
+gu(k as int) as ~(int ~ S) {
+    v as int ~ S = ~S { t = "deep{k}" };
+    return v;
+}
+
+show_s(v as int ~ S) as string {
+    return match v {
+        x as int => "value {x}",
+        ~b as S => b.t,
+    };
+}
+
+show_b(v as int ~ B) as string {
+    return match v {
+        x as int => "value {x}",
+        ~b as B => "b {b.n}",
+    };
+}
+
+main() {
+    k as int = 0;
+    x as int ~ S = gs(k).or_stop("zz {k}");
+    print(show_s(x));
+    print(show_b(gb(1).or_stop("b {k}")));
+    print(show_s(gu(2).or_stop("u {k}")));
+    y as mut int ~ S = 0;
+    i as mut int = 0;
+    while i < 2 {
+        y = gs(i).or_stop("loop {i}");
+        print(show_s(y));
+        i = i + 1;
+    }
+    print(show_s(gs(7).or_stop("arg {k}")));
+}

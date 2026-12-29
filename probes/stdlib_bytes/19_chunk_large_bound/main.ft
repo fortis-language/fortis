@@ -7,6 +7,6 @@ main() {
         first as ~u8 = data.at(0);
         first.then { |byte|
             print("large bound: {data.len()} {byte}");
-        };
-    };
+        }~;
+    }~;
 }

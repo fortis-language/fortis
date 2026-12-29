@@ -9,7 +9,7 @@ main() {
         middle.then { |b|
             last.then { |c|
                 print("order: {data.len()} {a} {b} {c}");
-            };
-        };
-    };
+            }~;
+        }~;
+    }~;
 }

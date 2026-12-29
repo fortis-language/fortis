@@ -88,6 +88,7 @@ pub(crate) fn check_proofs(
             caps: HashMap::new(),
             effect_scope: Vec::new(),
             in_check: true,
+            fault_statement: false,
             frames: Vec::new(),
             top_undos: BTreeSet::new(),
             undoable: Vec::new(),

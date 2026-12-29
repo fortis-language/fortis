@@ -1,0 +1,19 @@
+//@ expect: run-pass
+//@ stdout: "ok 1\nspare\n"
+struct Box {
+    s as string;
+}
+
+make(fail as bool, n as int) as string ~ Box {
+    if fail {
+        return ~Box { s = "owned {n}" };
+    }
+    return "ok {n}";
+}
+
+main() {
+    a as string = make(false, 1).or("spare");
+    b as string = make(true, 2).or("spare");
+    print(a);
+    print(b);
+}

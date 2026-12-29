@@ -8,9 +8,10 @@ use fortis_tree::Numeric;
 use super::{Cx, Part};
 use super::body::Body;
 use super::fun::{Fun, I1, I64, i64v, no, null};
-use super::types::{Val, plain};
+use super::glue::cause_code;
+use super::types::{Val, fault_atom, plain};
 use crate::Error;
-use crate::writer::{Cast, LlvmTy, Value};
+use crate::writer::{Binary, Cast, IntPred, LlvmTy, Value};
 
 fn is_ref(ty: &Ty) -> bool {
     matches!(ty, Ty::Ref(_) | Ty::MutRef(_))
@@ -73,6 +74,87 @@ impl<'a> Body<'a, '_> {
                     self.held(ty, val)
                 }
             },
+            Op::Fault { value, cause, site } => {
+                let whole = typed()?.clone();
+                let Ty::Optional(_, faults) = &whole else {
+                    return Err(Error::new(format!("{} is not optional", whole.name())));
+                };
+                let (atom_ty, _) = self.plain(*value)?;
+                if !faults.types().any(|atom| atom == &atom_ty) {
+                    return Err(Error::new(format!(
+                        "{} has no fault {}",
+                        whole.name(),
+                        atom_ty.name()
+                    )));
+                }
+                let payload = self.value(*value, &atom_ty)?;
+                let cause = match cause {
+                    Some(reg) => self.scalar(*reg, &Ty::Cause)?,
+                    None => {
+                        let code = self.cx.fault_code(&atom_ty)?;
+                        Value::int(64, fortis_trap::packed_cause(code, *site, 0) as i64)
+                    }
+                };
+                let out = self.make_fault(&whole, &payload, &atom_ty, &cause)?;
+                Ok((whole, out))
+            }
+            Op::IsFault { value, fault } => {
+                let (ty, val) = self.plain(*value)?;
+                let Ty::Optional(..) = &ty else {
+                    return Err(Error::new(format!("{} is not optional", ty.name())));
+                };
+                let at = self.mem(&val, &ty)?;
+                let present = self.f.load(I1, &at);
+                let absent = self.f.not(&present);
+                let found = match fault {
+                    None => {
+                        let code = cause_code(&mut self.f, &at);
+                        let unnamed = self.f.icmp(
+                            IntPred::Ult,
+                            &code,
+                            &i64v(i64::from(fortis_trap::NAMED_FAULT)),
+                        );
+                        self.f.bin(Binary::And, &absent, &unnamed)
+                    }
+                    Some(key) => {
+                        let atom = fault_atom(&ty, key).ok_or_else(|| {
+                            Error::new(format!("no fault {key} in {}", ty.name()))
+                        })?;
+                        let want = self.cx.fault_code(&atom)?;
+                        let code = cause_code(&mut self.f, &at);
+                        let same = self.f.icmp(
+                            IntPred::Eq,
+                            &code,
+                            &i64v(i64::from(want)),
+                        );
+                        self.f.bin(Binary::And, &absent, &same)
+                    }
+                };
+                flag(found)
+            }
+            Op::FaultPart { value, fault } => match self.looked(dest, want)? {
+                Some(found) => Ok(found),
+                None => {
+                    let atom = typed()?.clone();
+                    let (ty, val) = self.plain(*value)?;
+                    let Ty::Optional(..) = &ty else {
+                        return Err(Error::new(format!("{} is not optional", ty.name())));
+                    };
+                    let _ = fault_atom(&ty, fault).ok_or_else(|| {
+                        Error::new(format!("no fault {fault} in {}", ty.name()))
+                    })?;
+                    let at = self.mem(&val, &ty)?;
+                    let at = self.f.at(&at, 9);
+                    let val = self.read(&atom, &at)?;
+                    self.held(atom, val)
+                }
+            },
+            Op::Widen { value } => {
+                let whole = typed()?.clone();
+                let (from_ty, val) = self.plain(*value)?;
+                let out = self.widen(&from_ty, &val, &whole)?;
+                Ok((whole, out))
+            }
             Op::Field { base, name } => match self.looked(dest, want)? {
                 Some(found) => Ok(found),
                 None => {
@@ -166,12 +248,23 @@ impl<'a> Body<'a, '_> {
     /// Address of a part when the register is typed as a reference to it.
     fn looked(&mut self, dest: Reg, want: Option<&Ty>) -> Result<Option<(Ty, Val)>, Error> {
         let Some(want) = want.filter(|t| is_ref(t)) else { return Ok(None) };
-        let Some(Op::Field { base, .. } | Op::Inside(base) | Op::Next { source: base, .. }) = self.op_of(dest) else {
+        let Some(
+            Op::Field { base, .. }
+            | Op::Inside(base)
+            | Op::FaultPart { value: base, .. }
+            | Op::Next { source: base, .. },
+        ) = self.op_of(dest) else {
             return Ok(None);
         };
         let owner = plain(&self.raw(*base)?.0).clone();
         let part = match (self.op_of(dest), &owner) {
             (Some(Op::Inside(_)), Ty::Optional(inner, _)) => (**inner).clone(),
+            (Some(Op::FaultPart { fault, .. }), Ty::Optional(_, faults)) => {
+                let Some(atom) = faults.types().find(|t| t.key() == *fault).cloned() else {
+                    return Ok(None);
+                };
+                atom
+            }
             (Some(Op::Next { value: false, .. }), Ty::Map(key, _, _))
             | (Some(Op::Next { .. }), Ty::List(key)) => (**key).clone(),
             (Some(Op::Next { value: true, .. }), Ty::Map(_, value, _)) => (**value).clone(),
@@ -368,8 +461,22 @@ impl<'a> Body<'a, '_> {
                 let val = self.coerce(&ty, val, &to)?;
                 return Ok((to, val));
             }
+            let named = |t: &Ty| {
+                matches!(t, Ty::Optional(_, f) if !f.is_unnamed_only())
+            };
+            let val = if named(&ty) || named(&to) {
+                self.consume(base, &ty)?
+            } else {
+                val
+            };
             let at = self.absence(&ty, &val, &to)?;
             return Ok((to, Val::Mem(at)));
+        }
+        if name == "cause~" {
+            let at = self.mem(&val, &ty)?;
+            let cause_at = self.f.at(&at, 1);
+            let cause = self.f.load(I64, &cause_at);
+            return Ok((Ty::Cause, Val::One(cause)));
         }
         if matches!(ty, Ty::Int(_) | Ty::Float(_) | Ty::Decimal) {
             return match Numeric::from_method(name) {

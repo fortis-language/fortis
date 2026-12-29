@@ -22,6 +22,6 @@ main() {
         v as ~int = b.view.get(0);
         v.then { |x|
             print("достали {x}");
-        };
+        }~;
     };
 }

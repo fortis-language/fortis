@@ -1,0 +1,38 @@
+//@ expect: run-pass
+//@ stdout: "12\n8\n5\n"
+struct Bag {
+    n as int;
+}
+
+struct Has {
+    r as int ~ Bag;
+}
+
+struct Pt {
+    x as int;
+    y as int;
+    z as int;
+}
+
+struct Node {
+    v as int;
+    next as ~Node;
+}
+
+show(a as Pt, b as Pt) as int {
+    return a.x + b.y + b.z;
+}
+
+v_of(n as Node) as int {
+    return n.v;
+}
+
+main() {
+    h as Has = Has { r = ~Bag { n = 1 } };
+    p as Pt = Pt { x = 1, y = 2, z = 3 };
+    q as Pt = Pt { x = 4, y = 5, z = 6 };
+    n as Node = Node { v = 5, next~ };
+    print("{show(p, q)}");
+    print("{h.r.or(8)}");
+    print("{v_of(n)}");
+}

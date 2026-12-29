@@ -262,7 +262,8 @@ impl Capacity<'_> {
                     lhs + self.expr(right, arena)
                 }
             }
-            ExprKind::Unary { value, .. } => self.expr(value, arena),
+            ExprKind::Unary { value, .. }
+            | ExprKind::Fault(value) => self.expr(value, arena),
             ExprKind::Index { base, at } => {
                 self.expr(base, arena) + self.expr(at, arena)
             }

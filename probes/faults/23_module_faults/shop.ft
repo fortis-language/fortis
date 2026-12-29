@@ -1,0 +1,10 @@
+public struct Short {
+    public missing as int;
+}
+
+public take(have as int, need as int) as int ~ Short {
+    if need > have {
+        return ~Short { missing = need - have };
+    }
+    return have - need;
+}

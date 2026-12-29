@@ -1,0 +1,32 @@
+//@ expect: run-pass
+//@ stdout: "skip\nlimit 42\nvalue 9\n"
+struct Skip {}
+
+struct Limit {
+    sku as int;
+    note as int;
+}
+
+pick(k as int) as int ~ Skip | Limit {
+    if k == 1 {
+        return ~Skip {};
+    }
+    if k == 2 {
+        return ~Limit { sku = 42, note = 0 };
+    }
+    return 9;
+}
+
+show(r as int ~ Skip | Limit) as string {
+    return match r {
+        v as int => "value {v}",
+        ~Skip {} => "skip",
+        ~Limit { sku, .. } => "limit {sku}",
+    };
+}
+
+main() {
+    print(show(pick(1)));
+    print(show(pick(2)));
+    print(show(pick(3)));
+}

@@ -110,7 +110,7 @@ impl<'a> Body<'a, '_> {
 
     pub fn empty_maybe(&mut self, ty: &Ty, site: u32, span: Span) -> Result<Val, Error> {
         let sites = self.cx.unit.sites;
-        let known = (site != UNPLACED).then(|| sites.entries().get(site as usize).map(|s| s.reason)).flatten();
+        let known = (site != UNPLACED).then(|| sites.entries().get(site as usize).and_then(|s| s.reason)).flatten();
         let reason = known.unwrap_or_else(|| {
             [Reason::LetGo, Reason::FieldUnset, Reason::NotFound, Reason::KeyNotFound].into_iter()
                 .find(|r| sites.index_of(span, *r).is_some()).unwrap_or(Reason::FieldUnset)

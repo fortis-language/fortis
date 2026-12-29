@@ -154,7 +154,22 @@ fn machine_layout_geometry_matches_lean_model() {
     drop(stdin);
     let status = child.wait().unwrap();
     assert!(status.success(), "Lean Diff.lean exited with {status}");
-    eprintln!("validated {} machine-layout queries with Lean", queries.len());
+
+    let mut fallible = Shape::record("Fallible", vec![]);
+    fallible.payload_bytes = 16;
+    let shapes = [fallible];
+    let holds = Shape::record("Holds", vec![Kind::Fallible(0), int]);
+    assert_eq!(kind_size(Kind::Fallible(0), &shapes).unwrap(), 17);
+    assert_eq!(kind_size(Kind::Record(1), &[shapes[0].clone(), holds.clone()]).unwrap(), 25);
+    assert_eq!(offsets(&holds, &[shapes[0].clone(), holds.clone()]).unwrap(), vec![0, 17]);
+    assert_eq!(
+        kind_size(
+            Kind::Maybe(Inner::from_kind(Kind::Fallible(0)).unwrap()),
+            &[shapes[0].clone(), Shape::record("Holds", vec![])]
+        ).unwrap(),
+        18
+    );
+    eprintln!("validated {} machine-layout queries with Lean plus fallible shapes", queries.len());
 }
 
 fn optional(kind: Kind) -> Kind {

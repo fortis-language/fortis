@@ -1,0 +1,20 @@
+//@ expect: run-fail
+//@ stderr: contains "R1015"
+//@ stderr: contains "bad 1"
+//@ stderr: contains "absent because: Short"
+struct Short {
+    missing as int;
+}
+
+make(k as int) as string ~ Short {
+    if k > 0 {
+        return ~Short { missing = k };
+    }
+    return "ok";
+}
+
+main() {
+    k as int = 1;
+    x as string = make(k).or_stop("bad {k}");
+    print(x);
+}

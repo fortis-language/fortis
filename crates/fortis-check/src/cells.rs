@@ -246,9 +246,13 @@ impl<'a> Checker<'a> {
         at: Span,
         block: &InlineBlock,
     ) -> Option<Ty> {
-        let Ty::Optional(inner, _) = source.behind().clone() else {
+        let Ty::Optional(inner, faults) = source.behind().clone() else {
             return self.then_step(source.behind(), at, block);
         };
+        if faults.has_named() {
+            self.refuse_named_channel(source.behind(), "then", at);
+            return None;
+        }
         let param = self.through(source, *inner);
         if let Some(&pid) = block.param_ids.first() {
             self.name_ref(&param, pid);
@@ -515,6 +519,7 @@ pub(crate) fn check_ref_types(
         }
     }
     for (text, span, top, g) in written {
+        check_fault_atoms(text, enums, types, &g, sink);
         let Some(ty) = resolve_in(text, enums, types, &g, &[]) else {
             continue;
         };
@@ -565,6 +570,117 @@ pub(crate) fn check_ref_types(
         let tables = Tables { enums, types, payloads };
         if let Some(issue) = capabilities::ref_issue(&ty, &tables) {
             sink.push(issue.diagnostic(&ty, span));
+        }
+    }
+}
+
+/// Checks written fault sets for repeated atoms and invalid atom types.
+fn check_fault_atoms(
+    text: &TypeExpr,
+    enums: &HashMap<String, Vec<String>>,
+    types: &HashMap<String, TypeInfo>,
+    generics: &[String],
+    sink: &mut Sink,
+) {
+    match &text.kind {
+        TypeExprKind::Optional(inner, faults) => {
+            check_fault_atoms(inner, enums, types, generics, sink);
+            let mut seen: Vec<Ty> = Vec::new();
+            let mut unnamed = false;
+            for fault in faults {
+                let (atom_ty, span) = match fault {
+                    FaultExpr::Unnamed => {
+                        if unnamed {
+                            sink.push(Diagnostic::error(
+                                codes::E3003,
+                                "fault `~` is repeated in the fault set",
+                                text.span,
+                            ));
+                        }
+                        unnamed = true;
+                        continue;
+                    }
+                    FaultExpr::Type(ty) => {
+                        check_fault_atoms(ty, enums, types, generics, sink);
+                        let Some(resolved) =
+                            resolve_in(ty, enums, types, generics, &[])
+                        else {
+                            continue;
+                        };
+                        let valid = match &resolved {
+                            Ty::Enum(_) => true,
+                            Ty::Data(name, _) => types
+                                .get(name)
+                                .is_some_and(|info| {
+                                    info.kind == TypeKind::Struct
+                                }),
+                            _ => false,
+                        };
+                        if holds_ref(&resolved) {
+                            sink.push(
+                                Diagnostic::error(
+                                    codes::E5018,
+                                    format!(
+                                        "a reference does not leave \
+                                         its block: `{}` would keep it",
+                                        resolved.name()
+                                    ),
+                                    ty.span,
+                                )
+                                .with_note(
+                                    "a fault is a value carried in \
+                                     the result, not a view",
+                                ),
+                            );
+                            continue;
+                        }
+                        if !valid {
+                            sink.push(
+                                Diagnostic::error(
+                                    codes::E4001,
+                                    format!(
+                                        "a fault is a `struct` or an \
+                                         `enum`, this is `{}`",
+                                        resolved.name()
+                                    ),
+                                    ty.span,
+                                )
+                                .with_label("this is not a fault type"),
+                            );
+                            continue;
+                        }
+                        (resolved, ty.span)
+                    }
+                };
+                if seen.iter().any(|known| known == &atom_ty) {
+                    sink.push(Diagnostic::error(
+                        codes::E3003,
+                        format!(
+                            "fault `{}` is repeated in the fault set",
+                            atom_ty.name()
+                        ),
+                        span,
+                    ));
+                } else {
+                    seen.push(atom_ty);
+                }
+            }
+        }
+        TypeExprKind::Named { args, .. } => {
+            for arg in args {
+                check_fault_atoms(arg, enums, types, generics, sink);
+            }
+        }
+        TypeExprKind::Ptr { inner, .. } | TypeExprKind::Group(inner) => {
+            check_fault_atoms(inner, enums, types, generics, sink);
+        }
+        TypeExprKind::Fn { params, result, .. } => {
+            for param in params {
+                check_fault_atoms(param, enums, types, generics, sink);
+            }
+            if let Some(result) = result {
+                check_fault_atoms(result, enums, types, generics, sink);
+            }
         }
     }
 }

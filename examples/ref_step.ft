@@ -22,12 +22,12 @@ main() {
     view as Ref<~Rect> = found.ref();
     view.then { |r|
         print("{r.width}");
-    };
+    }~;
 
     edit as MutRef<~Rect> = found.mut_ref();
     edit.then { |r|
         r.width = r.width + 1;
-    };
+    }~;
     spare as Rect = Rect { width = 0, height = 0 };
     print("{found.or(spare).width}");
 

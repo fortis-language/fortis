@@ -30,7 +30,7 @@ values_of(head as ~ListNode) as List<int> {
             out.push(node.val);
             at = node.next;
             going = true;
-        };
+        }~;
     }
     return out;
 }
@@ -48,12 +48,12 @@ add(one as ~ListNode, two as ~ListNode) as ~ListNode {
             s = s + n.val;
             a = n.next;
             going = true;
-        };
+        }~;
         b.then { |n|
             s = s + n.val;
             b = n.next;
             going = true;
-        };
+        }~;
         if going || s > 0 {
             digits.push(s % 10);
             carry = s / 10;

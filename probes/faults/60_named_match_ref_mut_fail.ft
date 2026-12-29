@@ -1,0 +1,15 @@
+//@ expect: check-fail
+//@ stderr: contains "error[E5020]"
+struct Bag {
+    s as string;
+    xs as List<int>;
+}
+
+edit(r as MutRef<int ~ Bag>) as int {
+    return match r {
+        ~Bag { s, xs } => { r = 5; print(s); xs.len() },
+        v as int => v,
+    };
+}
+
+main() { }
