@@ -1,0 +1,60 @@
+name: Bug report
+description: Wrong result, wrong rejection, a crash of a built program, or a confusing diagnostic
+type: Bug
+labels:
+  - needs-triage
+body:
+  - type: input
+    id: version
+    attributes:
+      label: Fortis version
+      description: Output of `fortis --version` (or commit SHA if built from source)
+      placeholder: fortis 0.1.27
+    validations:
+      required: true
+  - type: dropdown
+    id: symptom
+    attributes:
+      label: What went wrong
+      options:
+        - A valid program is rejected
+        - An invalid program is accepted
+        - The program produces a wrong result or traps unexpectedly
+        - "`fortis run` and the built executable behave differently"
+        - The diagnostic message or span is wrong or unclear
+        - Too slow or excessive memory usage
+        - Other
+    validations:
+      required: true
+  - type: textarea
+    id: program
+    attributes:
+      label: Minimal reproducing program
+      description: Smallest `.ft` snippet that reproduces the issue
+      render: text
+    validations:
+      required: true
+  - type: textarea
+    id: actual
+    attributes:
+      label: Commands and actual output
+      description: Exact commands, full output, and exit code. If `fortis run` and `fortis build` differ, include both.
+      render: text
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: Expected behavior
+    validations:
+      required: true
+  - type: input
+    id: platform
+    attributes:
+      label: OS, architecture, and LLVM version
+      placeholder: Windows 11 x64 / Linux x86_64, LLVM 21.1
+  - type: input
+    id: worked
+    attributes:
+      label: Last version that worked (if any)
+      placeholder: fortis 0.1.26

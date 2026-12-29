@@ -1,0 +1,5 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Fortis Discord
+    url: https://discord.gg/AxTqU6cd
+    about: Ask usage questions, share ideas, or discuss language design before opening a proposal.

@@ -1,0 +1,34 @@
+name: Language or library proposal
+description: Propose a change to the Fortis language, standard library, or compiler tooling
+title: "Proposal: "
+type: Feature
+labels:
+  - proposal
+  - needs-triage
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: Problem
+      description: Show a real Fortis program that is impossible, unsafe, or awkward today.
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Proposal
+      description: Describe the syntax, semantics, and what the compiler must accept and reject.
+    validations:
+      required: true
+  - type: textarea
+    id: cost
+    attributes:
+      label: Costs and compatibility
+      description: Does this introduce any hidden allocation, copy, or indirection? Which existing programs would stop compiling or change behavior?
+    validations:
+      required: true
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: Alternatives considered
+      description: Workarounds in current Fortis or alternative designs considered.
