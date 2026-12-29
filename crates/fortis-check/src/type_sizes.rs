@@ -146,7 +146,7 @@ impl Layout {
     pub fn least(&self, ty: &Ty) -> Option<u64> {
         match self.size_of(ty) {
             Size::Fixed(n) => Some(n),
-            Size::Dynamic if matches!(ty, Ty::Optional(_)) => Some(1),
+            Size::Dynamic if matches!(ty, Ty::Optional(..)) => Some(1),
             _ => None,
         }
     }
@@ -212,7 +212,7 @@ impl Layout {
         active: &mut Vec<(Ty, String)>,
         slot: bool,
     ) -> Size {
-        let key = format!("{ty:?}");
+        let key = ty.layout_key();
         if !slot
             && let Some(size) = self.cache.borrow().get(&key).copied()
         {
@@ -274,7 +274,9 @@ impl Layout {
             Ty::Span(_) | Ty::MutSpan(_) if slot => Size::Fixed(24),
             Ty::Range(_) if slot => Size::Fixed(17),
             Ty::Str | Ty::Span(_) | Ty::MutSpan(_) => Size::Dynamic,
-            Ty::Optional(inner) => {
+            // The slot of a named fault is not laid out yet: refuse, never guess.
+            Ty::Optional(_, faults) if !faults.is_unnamed_only() => Size::Unknown,
+            Ty::Optional(inner, _) => {
                 match self.measure(inner, active, slot) {
                     Size::Fixed(n) => {
                         Size::Fixed(n.max(8)).add(Size::Fixed(1))
@@ -369,7 +371,7 @@ impl Layout {
             info.generics.iter().map(|g| Ty::Var(g.clone())).collect();
         let target = Ty::Data(name.to_string(), own);
         let result = if info.make_leaves {
-            Ty::Optional(Box::new(target))
+            Ty::optional(target)
         } else {
             target
         };
@@ -520,8 +522,11 @@ impl Layout {
                 }
                 false
             }
-            Ty::Optional(inner) => {
+            Ty::Optional(inner, faults) => {
                 self.reaches_with(inner, target, visited)
+                    || faults
+                        .types()
+                        .any(|t| self.reaches_with(t, target, visited))
             }
             _ => false,
         }
@@ -529,11 +534,14 @@ impl Layout {
 
     /// Reports whether a field is heap-boxed: a `~T` holding the owning type or
     /// a type that reaches it by value. Objects and handles store no fields inline.
+    ///
+    /// The tagged pointer has room for a cause alone, so a field with named
+    /// faults is never boxed.
     pub fn is_boxed_field(&self, owner: &Ty, field: &Ty) -> bool {
-        let Ty::Optional(inner) = field else {
+        let Ty::Optional(inner, faults) = field else {
             return false;
         };
-        if self.handle(owner) {
+        if !faults.is_unnamed_only() || self.handle(owner) {
             return false;
         }
         let target = match owner {

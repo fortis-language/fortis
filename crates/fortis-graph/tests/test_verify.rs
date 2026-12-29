@@ -269,14 +269,14 @@ fn typing_and_erasure_checks() {
     good_wrap.result = Some(int_ty());
     good_wrap.reg_types = vec![
         Some(int_ty()),
-        Some(Ty::Optional(Box::new(int_ty()))),
+        Some(Ty::optional(int_ty())),
         Some(Ty::Bool),
         Some(int_ty()),
     ];
     assert!(verify_graph(&good_wrap, None, None, false).is_ok());
 
     let mut bad_wrap = good_wrap.clone();
-    bad_wrap.reg_types[1] = Some(Ty::Optional(Box::new(Ty::Bool)));
+    bad_wrap.reg_types[1] = Some(Ty::optional(Ty::Bool));
     assert!(verify_graph(&bad_wrap, None, None, false).is_err());
 
     let mut unerased = good_wrap.clone();
@@ -716,7 +716,7 @@ fn typed_lowering_emits_wrap_and_empty_maybe_and_verifies() {
     ";
     let (mut g, checked, owning) = lower_typed(src, "wrap");
     assert_eq!(g.params.len(), 2);
-    assert_eq!(g.result, Some(Ty::Optional(Box::new(int_ty()))));
+    assert_eq!(g.result, Some(Ty::optional(int_ty())));
     assert!(!g.reg_types.is_empty());
 
     let has_wrap = g.blocks.iter().any(|b| {
@@ -1060,7 +1060,7 @@ fn erasure_checked_on_params_and_result_even_without_body_types() {
         end: End::Stop,
         region: RegionId(0),
     }]);
-    bad_result.result = Some(Ty::Optional(Box::new(Ty::Var("U".into()))));
+    bad_result.result = Some(Ty::optional(Ty::Var("U".into())));
     assert!(bad_result.reg_types.is_empty());
     assert!(bad_result.binding_types.is_empty());
     assert!(verify_graph(&bad_result, None, None, false).is_err());

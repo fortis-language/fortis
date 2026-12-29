@@ -334,7 +334,7 @@ impl<'a> Checker<'a> {
                     at,
                     Some(&Ty::Int(IntWidth::signed(64))),
                 );
-                Some(Ty::Optional(item.clone()))
+                Some(Ty::optional(item.clone()))
             }
             (Ty::MutSpan(item), "set") => {
                 let [at, value] = args else {
@@ -352,7 +352,7 @@ impl<'a> Checker<'a> {
                 let want = (**item).clone();
                 let got = self.expr(value, Some(&want));
                 self.same_type(&Some(want), &got, value.span);
-                Some(Ty::Optional(Box::new(Ty::Unit)))
+                Some(Ty::optional(Ty::Unit))
             }
             (Ty::Span(_), "set") => {
                 self.sink.push(

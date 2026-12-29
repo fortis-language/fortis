@@ -117,7 +117,7 @@ impl<'a> Checker<'a> {
             "len" => (vec![], Ty::Int(IntWidth::signed(64)), false),
             "is_empty" => (vec![], Ty::Bool, false),
             "push" => (vec![item.clone()], Ty::Unit, true),
-            "pop" => (vec![], Ty::Optional(Box::new(item.clone())), true),
+            "pop" => (vec![], Ty::optional(item.clone()), true),
             "copy" => {
                 let whole = Ty::List(Box::new(item.clone()));
                 if !self.copyable(item) {
@@ -127,15 +127,15 @@ impl<'a> Checker<'a> {
                 (vec![], whole, false)
             }
             "first" | "last" => {
-                (vec![], Ty::Optional(Box::new(item.clone())), false)
+                (vec![], Ty::optional(item.clone()), false)
             }
             "at" => (
                 vec![Ty::Int(IntWidth::signed(64))],
-                Ty::Optional(Box::new(item.clone())),
+                Ty::optional(item.clone()),
                 false,
             ),
             "all" | "found" => {
-                let Ty::Optional(inside) = item else {
+                let Ty::Optional(inside, _) = item else {
                     self.sink.push(
                         Diagnostic::error(
                             codes::E4007,
@@ -157,7 +157,7 @@ impl<'a> Checker<'a> {
                 }
                 let list = Ty::List(inside.clone());
                 if name == "all" {
-                    (vec![], Ty::Optional(Box::new(list)), false)
+                    (vec![], Ty::optional(list), false)
                 } else {
                     (vec![], list, false)
                 }
@@ -432,10 +432,14 @@ pub(crate) fn unfit_key_kind(
             };
             bad.or_else(|| unfit_key_kind(value, types, seen))
         }
-        Ty::List(inner) | Ty::Optional(inner) => {
-            unfit_key_kind(inner, types, seen)
-        }
-        Ty::Ref(inner)
+        Ty::Optional(inner, faults) => unfit_key_kind(inner, types, seen)
+            .or_else(|| {
+                faults
+                    .types()
+                    .find_map(|t| unfit_key_kind(t, types, seen))
+            }),
+        Ty::List(inner)
+        | Ty::Ref(inner)
         | Ty::MutRef(inner)
         | Ty::Ptr(inner)
         | Ty::MutPtr(inner)
@@ -520,9 +524,11 @@ pub(crate) fn unfit_seen(
         | Ty::Char
         | Ty::Str
         | Ty::Addr(_) => None,
-        Ty::Optional(inner) | Ty::List(inner) => {
-            unfit_seen(inner, types, seen)
-        }
+        Ty::Optional(inner, faults) => unfit_seen(inner, types, seen)
+            .or_else(|| {
+                faults.types().find_map(|t| unfit_seen(t, types, seen))
+            }),
+        Ty::List(inner) => unfit_seen(inner, types, seen),
         Ty::Map(_, _, MapKind::Tree) => Some(t.name()),
         Ty::Map(key, value, MapKind::Hash) => {
             unfit_seen(key, types, seen)
@@ -558,7 +564,7 @@ pub(crate) fn unfit_seen(
 pub(crate) fn supplied_key_type(ty: &Ty) -> bool {
     match ty {
         Ty::Var(_) => true,
-        Ty::Optional(inner) => supplied_key_type(inner),
+        Ty::Optional(inner, _) => supplied_key_type(inner),
         _ => false,
     }
 }
@@ -726,12 +732,12 @@ impl<'a> Checker<'a> {
             }
             "get" => (
                 vec![key.clone()],
-                Ty::Optional(Box::new(value.clone())),
+                Ty::optional(value.clone()),
                 false,
             ),
             "remove" => (
                 vec![key.clone()],
-                Ty::Optional(Box::new(value.clone())),
+                Ty::optional(value.clone()),
                 true,
             ),
             "keys" if matches!(kind, MapKind::Hash) => {

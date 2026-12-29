@@ -14,7 +14,7 @@ use fortis_tree::{
     ReturnStmt, SearchHead, SearchOp, Step, Stmt, StrPart, TestKind,
     TypeDecl, TypeKind, UnOp, Vis, WhileStmt,
 };
-use fortis_tree::{Capability, Caps, TypeExpr, TypeExprKind};
+use fortis_tree::{Capability, Caps, FaultExpr, TypeExpr, TypeExprKind};
 use fortis_trap::{Part, Reason};
 
 mod capabilities;
@@ -53,7 +53,7 @@ pub use const_scalars::{ConstScalar, ConstScalars};
 pub use contracts::effect_scope;
 pub use fortis_graph::{
     ArgMode, Builtin, ContractSpec, Decimal, EffectMask, EffectParamId, EffectScope,
-    EffectSet, EffectSubst, FnType, Instances, IntWidth, MapKind, NodesBySpan, PrimAlloc,
+    EffectSet, EffectSubst, FaultAtom, Faults, FnType, Instances, IntWidth, MapKind, NodesBySpan, PrimAlloc,
     Site, SiteTable, StdPrimitive, Ty, builtin_reads, is_io_primitive,
     is_nondet_primitive, is_pure_primitive, node_spans, primitive, substituted,
     with_std,

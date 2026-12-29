@@ -6557,9 +6557,9 @@ mod escape_tests {
         };
         let view = |t: &Ty| carries_view(t, &tables);
         assert!(view(&Ty::Span(Box::new(Ty::Bool))));
-        assert!(view(&Ty::Optional(Box::new(Ty::MutSpan(Box::new(
+        assert!(view(&Ty::optional(Ty::MutSpan(Box::new(
             Ty::Int(IntWidth::signed(64))
-        ))))));
+        )))));
         assert!(view(&Ty::List(Box::new(Ty::Span(Box::new(
             Ty::Bool
         ))))));
@@ -7866,4 +7866,79 @@ mod capability_tests {
             Size::Unknown
         );
     }
+}
+
+/// Every question about a whole value must look into its named faults too.
+#[test]
+fn type_walks_enter_named_faults() {
+    use crate::*;
+
+    let src = "struct Flat { n as int; }
+               struct Text { s as string; }
+               struct Bad<T> { value as T; }
+               enum Card { Declined(why as string), Expired }
+               enum Plain { A, B }";
+    let file = SourceFile::new(0, "проба", src);
+    let mut sink = Sink::new();
+    let tokens = Lexer::new(&file, &mut sink).tokenize();
+    let program = fortis_parser::parse(tokens, &mut sink);
+    let enums = collect_enums(&program, &mut sink);
+    let types = collect_types(&program, &enums, &mut sink);
+    let payloads = collect_payloads(&program, &enums, &types, &mut sink);
+    assert!(sink.diagnostics().is_empty());
+    let tables = Tables { enums: &enums, types: &types, payloads: &payloads };
+    let generics = ["T".to_string()];
+    let ty = |text: &str| {
+        let written = fortis_tree::parse_canonical(text).unwrap();
+        resolve_in(&written, &enums, &types, &generics, &[]).expect(text)
+    };
+    let bare = |_: &str| Caps::default();
+    let has = |text, cap| capabilities::missing(&ty(text), cap, &bare, &tables).is_none();
+
+    for (plain, heavy) in [
+        ("int ~ Plain", "int ~ Card"),
+        ("int ~ Plain | ~", "int ~ Text | ~"),
+        ("~int", "int ~ Bad<string>"),
+    ] {
+        assert!(!carries_owned(&ty(plain), &tables), "{plain}");
+        assert!(carries_owned(&ty(heavy), &tables), "{heavy}");
+    }
+    assert!(!moves_whole(&ty("int ~ Plain"), &types, &payloads));
+    assert!(moves_whole(&ty("int ~ Card"), &types, &payloads));
+    assert!(moves_whole(&ty("int ~ Flat"), &types, &payloads));
+
+    assert!(!Checker::holds_var(&ty("int ~ Bad<int>")));
+    assert!(Checker::holds_var(&ty("int ~ Bad<T>")));
+    assert!(!holds_ref(&ty("int ~ Bad<int>")));
+    assert!(holds_ref(&ty("int ~ Bad<Ref<string>>")));
+    assert!(holds_ptr(&ty("int ~ Bad<*int>")));
+    assert!(capabilities::holds_fn(&ty("int ~ Bad<(int) as int>"), &tables));
+    assert!(!capabilities::holds_fn(&ty("int ~ Bad<int>"), &tables));
+
+    assert!(has("int ~ Bad<int>", Capability::Equatable));
+    assert!(!has("int ~ Bad<T>", Capability::Equatable));
+    assert!(!has("int ~ Bad<T>", Capability::Copyable));
+
+    assert_eq!(type_complexity(&ty("~int")), 2);
+    assert_eq!(type_complexity(&ty("int ~ Bad<int> | ~")), 4);
+}
+
+/// Inference pairs a generic fault with the only actual fault of its name.
+#[test]
+fn generic_faults_pair_by_name() {
+    use crate::*;
+
+    let int = Ty::from_name("int").unwrap();
+    let bad = |arg: &Ty| FaultAtom::Type(Ty::Data("Bad".into(), vec![arg.clone()]));
+    let var = Ty::Var("T".into());
+    let want = Faults::from_atoms([bad(&var), FaultAtom::Unnamed]);
+    let pairs = |got: &Faults| {
+        fault_pairs(&want, got)
+            .map(|(a, b)| (a.name(), b.name()))
+            .collect::<Vec<_>>()
+    };
+    let one = Faults::from_atoms([FaultAtom::Unnamed, bad(&int)]);
+    assert_eq!(pairs(&one), [("Bad<T>".to_string(), "Bad<i64>".to_string())]);
+    assert!(pairs(&Faults::from_atoms([bad(&int), bad(&Ty::Str)])).is_empty());
+    assert!(pairs(&Faults::unnamed()).is_empty());
 }

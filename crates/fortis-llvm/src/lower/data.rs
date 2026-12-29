@@ -79,8 +79,8 @@ impl<'a> Body<'a, '_> {
             (ConstLit::Bool(b), Ty::Bool) => Val::One(Value::int(1, u8::from(*b))),
             (ConstLit::Char(c), Ty::Char) => Val::One(Value::int(32, u32::from(*c))),
             (ConstLit::Text(text), Ty::Str) => Val::One(self.cx.text(text)),
-            (ConstLit::Empty(cause), Ty::Optional(_)) => self.empty(ty, &Value::int(64, *cause as i64))?,
-            (ConstLit::Some(inner), Ty::Optional(to)) => {
+            (ConstLit::Empty(cause), Ty::Optional(..)) => self.empty(ty, &Value::int(64, *cause as i64))?,
+            (ConstLit::Some(inner), Ty::Optional(to, _)) => {
                 let val = self.constant(inner, to)?;
                 self.wrap(&val, ty, to)?
             }
@@ -130,7 +130,7 @@ impl<'a> Body<'a, '_> {
 
     pub fn present(&mut self, reg: Reg) -> Result<Value, Error> {
         let (ty, val) = self.plain(reg)?;
-        if !matches!(ty, Ty::Optional(_)) {
+        if !matches!(ty, Ty::Optional(..)) {
             return Err(Error::new(format!("{} has no presence", ty.name())));
         }
         let at = self.mem(&val, &ty)?;
@@ -139,7 +139,7 @@ impl<'a> Body<'a, '_> {
 
     pub fn inside(&mut self, reg: Reg) -> Result<(Ty, Val), Error> {
         let (ty, val) = self.plain(reg)?;
-        let Ty::Optional(inner) = &ty else { return Ok((ty, val)) };
+        let Ty::Optional(inner, _) = &ty else { return Ok((ty, val)) };
         let at = self.mem(&val, &ty)?;
         let at = self.f.at(&at, 1);
         let val = self.read(inner, &at)?;
@@ -181,7 +181,7 @@ impl<'a> Body<'a, '_> {
 
     fn default(&mut self, owners: &[&str], field: &Field) -> Result<Val, Error> {
         let Some(name) = owners.iter().find_map(|o| self.cx.unit.defaults.get(&format!("{o}.{}", field.name))) else {
-            if matches!(field.ty, Ty::Optional(_)) {
+            if matches!(field.ty, Ty::Optional(..)) {
                 return self.empty(&field.ty, &packed(Reason::FieldUnset, UNPLACED));
             }
             return Err(Error::new(format!("no default for {}.{}", owners[0], field.name)));
@@ -377,7 +377,7 @@ impl<'a> Body<'a, '_> {
         let val = self.mem(val, val_ty)?;
         let (key_size, val_size) = (self.cx.types.size(key_ty)?, self.cx.types.size(val_ty)?);
         let stride = self.cx.item_stride(ty)?;
-        let size = self.cx.types.size(&Ty::Optional(val_ty.clone()))?;
+        let size = self.cx.types.size(&Ty::optional(val_ty.clone()))?;
         let old = self.f.slot(size);
         self.f.zero(&old, size);
         let i = self.cx.find(&mut self.f, ty, head, &Val::Mem(key.clone()))?;

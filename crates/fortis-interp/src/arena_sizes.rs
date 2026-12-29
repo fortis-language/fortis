@@ -25,7 +25,7 @@ fn measure(layout: &Layout, ty: &Ty, value: &Value) -> Outcome<i128> {
     }
     match (ty, value) {
         (Ty::Str, Value::Str(text)) => Ok(text.len() as i128),
-        (Ty::Optional(inner), Value::Opt(value)) => match value {
+        (Ty::Optional(inner, _), Value::Opt(value)) => match value {
             crate::Opt::Some(value) => {
                 add(1, measure(layout, inner, value)?)
             }

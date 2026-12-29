@@ -383,7 +383,9 @@ impl<'a> Cost<'a> {
                 .types
                 .get(n.as_str())
                 .is_some_and(|d| d.kind != TypeKind::Struct),
-            Ty::Optional(t) => self.shared(t),
+            Ty::Optional(t, faults) => {
+                self.shared(t) || faults.types().any(|t| self.shared(t))
+            }
             _ => false,
         }
     }
@@ -396,7 +398,9 @@ impl<'a> Cost<'a> {
                 .get(n.as_str())
                 .filter(|d| d.kind != TypeKind::Struct)
                 .map(|d| (d.kind, d.name_span)),
-            Ty::Optional(t) => self.declared(t),
+            Ty::Optional(t, faults) => self.declared(t).or_else(|| {
+                faults.types().find_map(|t| self.declared(t))
+            }),
             _ => None,
         }
     }

@@ -176,7 +176,7 @@ impl<'a> Body<'a, '_> {
             let size = self.cx.types.size(&ty)?;
             let at = self.f.slot(size);
             // A scope closes its cells even on a path that created none.
-            let cell = matches!(&ty, Ty::Cell(_)) || matches!(&ty, Ty::Optional(t) if matches!(**t, Ty::Cell(_)));
+            let cell = matches!(&ty, Ty::Cell(_)) || matches!(&ty, Ty::Optional(t, _) if matches!(**t, Ty::Cell(_)));
             if cell || self.owned.bindings.contains(&binding) {
                 self.f.zero(&at, size);
             }
@@ -693,7 +693,7 @@ impl<'a> Body<'a, '_> {
         }
         match self.op_of(reg) {
             Some(Op::WrapMaybe { value }) => {
-                let Ty::Optional(inner) = &ty else {
+                let Ty::Optional(inner, _) = &ty else {
                     return Err(Error::new(format!("{} is not optional", ty.name())));
                 };
                 let held = self.consume(*value, inner)?;
@@ -776,7 +776,7 @@ impl<'a> Body<'a, '_> {
         let mut at = out.clone();
         let (mut a, mut b) = (from, want);
         let done = self.f.w.fresh_label();
-        while let (Ty::Optional(x), Ty::Optional(y)) = (a, b) {
+        while let (Ty::Optional(x, _), Ty::Optional(y, _)) = (a, b) {
             let present = self.f.load(I1, &held);
             let (more, stop) = (self.f.w.fresh_label(), self.f.w.fresh_label());
             self.f.w.branch(&present, more, stop);
@@ -786,7 +786,7 @@ impl<'a> Body<'a, '_> {
             self.f.store(&cause, &to);
             self.f.w.br(done);
             self.f.w.block(more);
-            if matches!((&**x, &**y), (Ty::Optional(_), Ty::Optional(_))) {
+            if matches!((&**x, &**y), (Ty::Optional(..), Ty::Optional(..))) {
                 self.f.store(&yes(), &at);
             }
             held = cause_at_of(&mut self.f, &held);
@@ -861,7 +861,7 @@ impl<'a> Body<'a, '_> {
         let mut at = at.clone();
         let mut ty = ty;
         let done = self.f.w.fresh_label();
-        while let Ty::Optional(inner) = ty {
+        while let Ty::Optional(inner, _) = ty {
             let present = self.f.load(I1, &at);
             let payload = self.f.at(&at, 1);
             let (absent, next) = (self.f.w.fresh_label(), self.f.w.fresh_label());

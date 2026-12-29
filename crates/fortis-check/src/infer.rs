@@ -134,7 +134,7 @@ impl<'a> Checker<'a> {
     /// Displaying reads a value, and absence has no value to read until handled.
     /// Type parameters are rejected for the same reason: callers may pass `~T`.
     pub(crate) fn refuse_show(&mut self, ty: &Ty, at: Span, shows: &str) {
-        let says = if matches!(ty, Ty::Optional(_) | Ty::Var(_)) {
+        let says = if matches!(ty, Ty::Optional(..) | Ty::Var(_)) {
             format!(
                 "`{}` may be absent: {shows} a value, not an absence",
                 ty.name()
@@ -147,7 +147,7 @@ impl<'a> Checker<'a> {
             )
         };
         let note = match ty {
-            Ty::Optional(_) => {
+            Ty::Optional(..) => {
                 "decide whether there is a value first: `.or(...)` \
                  or `.then { |v| ... }`"
             }
@@ -575,7 +575,7 @@ impl<'a> Checker<'a> {
             let got = self.expr(arg, Some(owner));
             self.same_type(&Some(owner.clone()), &got, arg.span);
         }
-        Some(Ty::Optional(Box::new(owner.clone())))
+        Some(Ty::optional(owner.clone()))
     }
 
     /// Checks built-in methods on `~T`: `or` and `or_stop`. `with` appears only
@@ -775,7 +775,7 @@ impl<'a> Checker<'a> {
         for reason in reasons {
             self.notes.sites.note(e.span, *reason);
         }
-        let optional = matches!(owner, Some(Ty::Optional(_)));
+        let optional = matches!(owner, Some(Ty::Optional(..)));
         if name == "or_stop" && optional {
             self.notes.sites.note(e.span, Reason::ExpectationFailed);
             self.panics.push(e.span);
@@ -936,7 +936,7 @@ impl<'a> Checker<'a> {
         expected: Option<&Ty>,
     ) -> Option<Ty> {
         let place = match expected {
-            Some(Ty::Optional(inner)) => Some(&**inner),
+            Some(Ty::Optional(inner, _)) => Some(&**inner),
             other => other,
         }
         .filter(|t| t.is_number());
@@ -1409,14 +1409,16 @@ impl<'a> Checker<'a> {
         fn fits(actual: &Ty, expected: &Ty) -> bool {
             match (actual, expected) {
                 (Ty::Fn(got), Ty::Fn(want)) => want.accepts(got),
-                (Ty::Optional(got), Ty::Optional(want)) => fits(got, want),
+                (Ty::Optional(got, from), Ty::Optional(want, to)) => {
+                    from == to && fits(got, want)
+                }
                 _ => actual == expected,
             }
         }
         if fits(actual, expected) {
             return true;
         }
-        let Ty::Optional(inner) = expected else {
+        let Ty::Optional(inner, _) = expected else {
             return false;
         };
         if !fits(actual, inner) {
@@ -1480,7 +1482,7 @@ impl<'a> Checker<'a> {
             );
             return true;
         }
-        let Ty::Optional(inner) = actual else {
+        let Ty::Optional(inner, _) = actual else {
             return false;
         };
         if **inner != *expected {
@@ -1541,7 +1543,7 @@ impl<'a> Checker<'a> {
     /// suggest declaring both sides with the same type.
     pub(crate) fn how_to_match(&self, a: &Ty, b: &Ty) -> String {
         let narrows = |x: &Ty, y: &Ty| match x {
-            Ty::Optional(inner) => inner.as_ref() == y,
+            Ty::Optional(inner, _) => inner.as_ref() == y,
             _ => false,
         };
         if narrows(a, b) || narrows(b, a) {
@@ -1674,7 +1676,7 @@ impl<'a> Checker<'a> {
         };
         match to.holds(from) {
             true => Some(ty),
-            false => Some(Ty::Optional(Box::new(ty))),
+            false => Some(Ty::optional(ty)),
         }
     }
 
@@ -2072,7 +2074,7 @@ impl<'a> Checker<'a> {
                     "the language has no truthiness: compare \
                     the length"
                 }
-                Ty::Optional(_) => {
+                Ty::Optional(..) => {
                     "ask the optional with a step: `name.then \
                     { |_v| true }.or(false)`; in a header, put the \
                     whole question in parentheses"
@@ -2118,9 +2120,9 @@ impl<'a> Checker<'a> {
         let Some(ty) = ty else {
             return;
         };
-        let resets_optional = matches!(ty, Ty::Optional(_))
+        let resets_optional = matches!(ty, Ty::Optional(..))
             || (path.is_empty()
-                && matches!(&ty, Ty::MutRef(inner) if matches!(inner.as_ref(), Ty::Optional(_))));
+                && matches!(&ty, Ty::MutRef(inner) if matches!(inner.as_ref(), Ty::Optional(..))));
         if !resets_optional {
             if deref.is_some() || !path.is_empty() {
                 let mut said = Diagnostic::error(
@@ -2891,7 +2893,7 @@ impl<'a> Checker<'a> {
         expected: Option<&Ty>,
     ) -> Option<Ty> {
         match expected {
-            Some(Ty::Optional(_)) => expected.cloned(),
+            Some(Ty::Optional(..)) => expected.cloned(),
             Some(other) => {
                 self.sink.push(
                     Diagnostic::error(
@@ -2921,7 +2923,7 @@ impl<'a> Checker<'a> {
         if self.taken_behind(&t, base) {
             return None;
         }
-        let Ty::Optional(inner) = t else {
+        let Ty::Optional(inner, _) = t else {
             self.sink.push(
                 Diagnostic::error(
                     codes::E4007,
@@ -2938,7 +2940,7 @@ impl<'a> Checker<'a> {
             );
             return None;
         };
-        if !matches!(self.result, Some(Ty::Optional(_))) {
+        if !matches!(self.result, Some(Ty::Optional(..))) {
             let has = match &self.result {
                 Some(t) => format!("returns `{}`", t.name()),
                 None => "returns nothing".to_string(),

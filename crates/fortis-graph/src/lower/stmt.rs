@@ -247,7 +247,7 @@ impl<'a> Lower<'a> {
                                 let res_behind = res_ty.behind();
                                 let cur_behind = cur_ty.behind();
                                 let mut need = None;
-                                if let Ty::Optional(inner) = res_behind {
+                                if let Ty::Optional(inner, _) = res_behind {
                                     let mut depth = 0usize;
                                     let mut opt: &Ty = inner.as_ref();
                                     loop {
@@ -255,7 +255,7 @@ impl<'a> Lower<'a> {
                                             need = Some(depth + 1);
                                             break;
                                         }
-                                        if let Ty::Optional(next) = opt {
+                                        if let Ty::Optional(next, _) = opt {
                                             depth += 1;
                                             opt = next;
                                         } else {

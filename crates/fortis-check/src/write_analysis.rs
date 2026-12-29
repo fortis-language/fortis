@@ -878,7 +878,7 @@ impl<'a> MirWalker<'a> {
                                             .then(|| format!("{data}.{name}"))
                                     };
                                     let callee = match kind {
-                                        Some(Ty::Optional(inner)) if plain == "copy" => {
+                                        Some(Ty::Optional(inner, _)) if plain == "copy" => {
                                             match inner.as_ref() {
                                                 Ty::Data(data, _) => method(data, "copy"),
                                                 _ => None,

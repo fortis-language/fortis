@@ -297,7 +297,8 @@ impl<'a> Builder<'a> {
             Ty::Span(_) | Ty::MutSpan(_) => Kind::View,
             Ty::Fn(_) => Kind::Closure,
             Ty::Unit => Kind::Unit,
-            Ty::Optional(inside) => Kind::Maybe(Inner::from_kind(self.kind(inside)?).ok_or_else(unsupported)?),
+            // `~T` stores a cause in the absent slot; a named fault needs its own geometry.
+            Ty::Optional(inside, faults) if faults.is_unnamed_only() => Kind::Maybe(Inner::from_kind(self.kind(inside)?).ok_or_else(unsupported)?),
             Ty::Ref(_) | Ty::MutRef(_) | Ty::Ptr(_) | Ty::MutPtr(_) => Kind::Handle,
             Ty::Arena => Kind::Handle,
             _ if self.layout.handle(ty) => Kind::Handle,
@@ -319,8 +320,8 @@ impl<'a> Builder<'a> {
         }
         if self.active.iter().any(|i| matches!(
             (&self.ids[*i as usize], ty),
-            (Ty::Data(owner, earlier), Ty::Data(current, args)) if owner == current
-                && format!("{args:?}").len() >= format!("{earlier:?}").len()
+            (earlier @ Ty::Data(owner, _), Ty::Data(current, _)) if owner == current
+                && ty.layout_key().len() >= earlier.layout_key().len()
         )) {
             return Err(Error::new(format!("non-finite packed layout for {name}")));
         }

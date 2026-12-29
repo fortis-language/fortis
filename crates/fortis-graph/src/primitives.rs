@@ -60,7 +60,7 @@ fn byte() -> Ty {
 }
 
 fn optional(ty: Ty) -> Ty {
-    Ty::Optional(Box::new(ty))
+    Ty::optional(ty)
 }
 
 fn text_ref() -> Ty {

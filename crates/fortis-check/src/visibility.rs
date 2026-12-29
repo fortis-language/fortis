@@ -161,7 +161,7 @@ impl Visibility<'_> {
     }
 
     fn decl_of(&self, mut ty: &Ty) -> Option<&TypeDecl> {
-        while let Ty::Optional(inner)
+        while let Ty::Optional(inner, _)
         | Ty::Ptr(inner)
         | Ty::MutPtr(inner) = ty
         {

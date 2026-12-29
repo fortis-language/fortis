@@ -200,7 +200,7 @@ pub(super) fn spend_expr(e: &Expr, ctx: &Cost, out: &mut Vec<Spend>) {
                 }
                 (Ty::List(_), "copy" | "all" | "found")
                 | (Ty::Str | Ty::Data(_, _), "copy")
-                | (Ty::Enum(_) | Ty::Optional(_), "copy")
+                | (Ty::Enum(_) | Ty::Optional(..), "copy")
                 | (Ty::Map(_, _, _), "keys" | "copy")
                 | (Ty::Arena, "copy_out") => {
                     ctx.add(

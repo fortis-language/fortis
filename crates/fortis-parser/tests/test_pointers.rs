@@ -56,7 +56,7 @@ fn nested_type_spans_include_only_their_own_delimiters() {
     let TypeExprKind::Named { args, .. } = &ty.kind else {
         panic!("ожидался Map");
     };
-    let TypeExprKind::Optional(group) = &args[1].kind else {
+    let TypeExprKind::Optional(group, _) = &args[1].kind else {
         panic!("ожидался необязательный тип");
     };
     assert_eq!(fragment(group.span), "((List<List<имя::T>>))");

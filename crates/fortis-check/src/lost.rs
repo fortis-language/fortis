@@ -16,7 +16,8 @@ fn ty_at<'a>(typed: &'a Types, e: &Expr) -> Option<&'a Ty> {
 
 /// Reports whether `ty` is `~T` with non-unit `T` (`~()` carries no value to lose).
 fn carries(ty: &Ty) -> bool {
-    matches!(ty, Ty::Optional(inner) if **inner != Ty::Unit)
+    matches!(ty, Ty::Optional(inner, faults)
+        if **inner != Ty::Unit || !faults.is_unnamed_only())
 }
 
 pub(crate) fn check(
@@ -83,7 +84,7 @@ fn leaves(e: &Expr, typed: &Types) -> bool {
         ExprKind::MethodCall { base, name, .. } => {
             name == "or_stop"
                 && ty_at(typed, base).is_some_and(|t| {
-                    matches!(t, Ty::Optional(_))
+                    matches!(t, Ty::Optional(..))
                 })
         }
         _ => false,

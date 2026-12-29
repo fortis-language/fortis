@@ -620,7 +620,7 @@ pub(crate) fn is_atomic_snapshot(m: &Method) -> bool {
         && m.writes
         && m.result
             .as_ref()
-            .is_some_and(|r| matches!(r.kind, TypeExprKind::Optional(_)))
+            .is_some_and(|r| matches!(r.kind, TypeExprKind::Optional(..)))
 }
 
 /// Returns the handler name span when `body` is an `atomic` handler that

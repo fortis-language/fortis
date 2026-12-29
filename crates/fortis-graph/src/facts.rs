@@ -572,7 +572,7 @@ impl State {
             .collect();
         let mut joined = BTreeMap::new();
         for b in keys {
-            let Some(ty @ (Ty::Bool | Ty::Optional(_))) =
+            let Some(ty @ (Ty::Bool | Ty::Optional(..))) =
                 graph.binding_types.get(&b)
             else {
                 continue;
@@ -590,7 +590,7 @@ impl State {
                 }
                 continue;
             }
-            let present = matches!(ty, Ty::Optional(_));
+            let present = matches!(ty, Ty::Optional(..));
             let cases = [false, true].map(|yes| {
                 let case = |s: &State| {
                     s.evidence(
@@ -930,13 +930,13 @@ fn scalar(ty: Option<&Ty>) -> bool {
 
 /// Tracked as a value; every other type is tracked by its place.
 pub fn valued(ty: Option<&Ty>) -> bool {
-    scalar(ty) || matches!(ty, Some(Ty::Optional(_)))
+    scalar(ty) || matches!(ty, Some(Ty::Optional(..)))
 }
 
 /// A value that no write through an alias can change in part.
 fn fixed(ty: Option<&Ty>) -> bool {
     match ty {
-        Some(Ty::Optional(inner)) => fixed(Some(inner)),
+        Some(Ty::Optional(inner, _)) => fixed(Some(inner)),
         _ => scalar(ty),
     }
 }
@@ -1315,7 +1315,7 @@ impl<'a> Analysis<'a> {
                         Some(
                             c @ (Constant::Present | Constant::Empty),
                         ),
-                        Some(Ty::Optional(_)),
+                        Some(Ty::Optional(..)),
                     ) => {
                         s.known.record(
                             Predicate::Present(result),
@@ -1414,7 +1414,7 @@ impl<'a> Analysis<'a> {
                 }
             }
             Op::Present(v)
-                if matches!(self.ty(*v), Some(Ty::Optional(_))) =>
+                if matches!(self.ty(*v), Some(Ty::Optional(..))) =>
             {
                 s.tests.insert(
                     result,
@@ -1429,7 +1429,7 @@ impl<'a> Analysis<'a> {
             }
             Op::Inside(value)
                 if matches!((self.ty(*value), ty),
-                    (Some(Ty::Optional(inner)), Some(ty))
+                    (Some(Ty::Optional(inner, _)), Some(ty))
                         if inner.as_ref() == ty) =>
             {
                 let place =
@@ -1665,7 +1665,7 @@ impl<'a> Analysis<'a> {
                 s.owned.insert(dest);
             }
             // Control goes on only with a value.
-            "or_stop" if matches!(self.ty(base), Some(Ty::Optional(inner))
+            "or_stop" if matches!(self.ty(base), Some(Ty::Optional(inner, _))
                 if Some(&**inner) == self.ty(dest)) =>
             {
                 let held = s.value(base);

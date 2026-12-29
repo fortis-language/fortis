@@ -131,7 +131,7 @@ impl<'a> Checker<'a> {
         let (Ty::Ref(inner) | Ty::MutRef(inner)) = owner else {
             return false;
         };
-        let Ty::Optional(value) = inner.as_ref() else {
+        let Ty::Optional(value, _) = inner.as_ref() else {
             return false;
         };
         let name = match &base.kind {
@@ -246,14 +246,14 @@ impl<'a> Checker<'a> {
         at: Span,
         block: &InlineBlock,
     ) -> Option<Ty> {
-        let Ty::Optional(inner) = source.behind().clone() else {
+        let Ty::Optional(inner, _) = source.behind().clone() else {
             return self.then_step(source.behind(), at, block);
         };
         let param = self.through(source, *inner);
         if let Some(&pid) = block.param_ids.first() {
             self.name_ref(&param, pid);
         }
-        let wrapped = Ty::Optional(Box::new(param));
+        let wrapped = Ty::optional(param);
         let answer = self.then_step(&wrapped, at, block)?;
         self.ref_left(&answer, at);
         Some(answer)
@@ -352,7 +352,10 @@ pub(crate) fn moves_whole(
                 .iter()
                 .any(|(k, v)| k.starts_with(&head) && !v.is_empty())
         }
-        Ty::Optional(inner) => moves_whole(inner, types, payloads),
+        Ty::Optional(inner, faults) => {
+            moves_whole(inner, types, payloads)
+                || faults.types().any(|t| moves_whole(t, types, payloads))
+        }
         Ty::Fn(sig) => !sig.has("no_capture"),
         Ty::Str | Ty::List(_) | Ty::Map(_, _, _) | Ty::Var(_)
         | Ty::Cell(_)
@@ -367,7 +370,10 @@ pub(crate) fn moves_whole(
 pub(crate) fn holds_ref(ty: &Ty) -> bool {
     match ty {
         Ty::Ref(_) | Ty::MutRef(_) => true,
-        Ty::Optional(t) | Ty::List(t) | Ty::Span(t) | Ty::MutSpan(t)
+        Ty::Optional(t, faults) => {
+            holds_ref(t) || faults.types().any(holds_ref)
+        }
+        Ty::List(t) | Ty::Span(t) | Ty::MutSpan(t)
         | Ty::Ptr(t)
         | Ty::MutPtr(t)
         => holds_ref(t),
@@ -392,8 +398,10 @@ pub(crate) fn fn_answer(sig: &FnType, what: fn(&Ty) -> bool) -> bool {
 pub(crate) fn holds_ptr(ty: &Ty) -> bool {
     match ty {
         Ty::Ptr(_) | Ty::MutPtr(_) => true,
-        Ty::Optional(t)
-        | Ty::List(t)
+        Ty::Optional(t, faults) => {
+            holds_ptr(t) || faults.types().any(holds_ptr)
+        }
+        Ty::List(t)
         | Ty::Span(t)
         | Ty::MutSpan(t)
         | Ty::Ref(t)
@@ -409,8 +417,10 @@ pub(crate) fn holds_ptr(ty: &Ty) -> bool {
 pub(crate) fn holds_cell(ty: &Ty) -> bool {
     match ty {
         Ty::Cell(_) => true,
-        Ty::Optional(t)
-        | Ty::List(t)
+        Ty::Optional(t, faults) => {
+            holds_cell(t) || faults.types().any(holds_cell)
+        }
+        Ty::List(t)
         | Ty::Span(t)
         | Ty::MutSpan(t)
         | Ty::Ref(t)
@@ -646,7 +656,7 @@ pub(crate) fn check_cell_types(
         if local {
             let ok = match &ty {
                 Ty::Cell(_) => true,
-                Ty::Optional(inner) => matches!(**inner, Ty::Cell(_)),
+                Ty::Optional(inner, _) => matches!(**inner, Ty::Cell(_)),
                 _ => false,
             };
             if ok {

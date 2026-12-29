@@ -397,8 +397,10 @@ fn has_trace_vars(ty: &Ty) -> bool {
                 || sig.params.iter().any(has_trace_vars)
                 || sig.result.as_deref().is_some_and(has_trace_vars)
         }
-        Ty::Optional(t)
-        | Ty::List(t)
+        Ty::Optional(t, faults) => {
+            has_trace_vars(t) || faults.types().any(has_trace_vars)
+        }
+        Ty::List(t)
         | Ty::Span(t)
         | Ty::MutSpan(t)
         | Ty::Ref(t)
@@ -493,11 +495,11 @@ fn check_types_and_erasure(graph: &Graph, reachable: &[bool]) -> Result<(), Veri
                         Op::Present(v) => {
                             let is_opt = matches!(
                                 reg_ty(*v),
-                                Some(Ty::Optional(_))
+                                Some(Ty::Optional(..))
                             ) || matches!(
                                 reg_ty(*v),
                                 Some(Ty::Ref(inner) | Ty::MutRef(inner))
-                                    if matches!(inner.as_ref(), Ty::Optional(_))
+                                    if matches!(inner.as_ref(), Ty::Optional(..))
                             );
                             if !is_opt {
                                 return Err(VerifyError::at(
@@ -516,9 +518,9 @@ fn check_types_and_erasure(graph: &Graph, reachable: &[bool]) -> Result<(), Veri
                         }
                         Op::Inside(v) => {
                             let expected = match reg_ty(*v) {
-                                Some(Ty::Optional(inner)) => inner.as_ref().clone(),
+                                Some(Ty::Optional(inner, _)) => inner.as_ref().clone(),
                                 Some(Ty::Ref(r)) => match r.as_ref() {
-                                    Ty::Optional(inner) => Ty::Ref(inner.clone()),
+                                    Ty::Optional(inner, _) => Ty::Ref(inner.clone()),
                                     _ => {
                                         return Err(VerifyError::at(
                                             bid,
@@ -528,7 +530,7 @@ fn check_types_and_erasure(graph: &Graph, reachable: &[bool]) -> Result<(), Veri
                                     }
                                 },
                                 Some(Ty::MutRef(r)) => match r.as_ref() {
-                                    Ty::Optional(inner) => Ty::MutRef(inner.clone()),
+                                    Ty::Optional(inner, _) => Ty::MutRef(inner.clone()),
                                     _ => {
                                         return Err(VerifyError::at(
                                             bid,
@@ -567,7 +569,7 @@ fn check_types_and_erasure(graph: &Graph, reachable: &[bool]) -> Result<(), Veri
                                 ));
                             };
                             match dt {
-                                Ty::Optional(inner) if inner.as_ref() == vt => {}
+                                Ty::Optional(inner, _) if inner.as_ref() == vt => {}
                                 _ => {
                                     return Err(VerifyError::at(
                                         bid,
@@ -583,12 +585,15 @@ fn check_types_and_erasure(graph: &Graph, reachable: &[bool]) -> Result<(), Veri
                             }
                         }
                         Op::EmptyMaybe { .. } => {
-                            if !matches!(dt, Ty::Optional(_)) {
+                            if !matches!(
+                                dt,
+                                Ty::Optional(_, faults) if faults.has_unnamed()
+                            ) {
                                 return Err(VerifyError::at(
                                     bid,
                                     Some(i_idx),
                                     format!(
-                                        "empty result r{} has type {}, expected optional",
+                                        "empty result r{} has type {}, expected optional with `~`",
                                         dest.0,
                                         dt.name()
                                     ),
@@ -1072,4 +1077,56 @@ pub fn bodiless_from<'a>(
         }
     }
     None
+}
+
+#[cfg(test)]
+mod empty_maybe_tests {
+    use super::*;
+    use crate::ir::{Block, End, RegionId};
+    use crate::{FaultAtom, Faults, IntWidth};
+    use fortis_diagnostics::Span;
+
+    fn graph_with_empty(ty: Ty) -> Graph {
+        Graph {
+            kind: "function",
+            name: "test".into(),
+            blocks: vec![Block {
+                instrs: vec![Instr::Set {
+                    dest: Reg(0),
+                    op: Op::EmptyMaybe { site: UNPLACED },
+                    span: Span::new(0, 0, 0),
+                }],
+                end: End::Return(None),
+                region: RegionId(0),
+            }],
+            regions: vec![None],
+            stepped: vec![],
+            minted_from: 0,
+            condition_calls: Default::default(),
+            params: vec![],
+            result: None,
+            reg_types: vec![Some(ty)],
+            binding_types: BTreeMap::new(),
+            site_ids: BTreeMap::new(),
+        }
+    }
+
+    #[test]
+    fn empty_maybe_requires_unnamed_fault_in_result_type() {
+        let int = Ty::Int(IntWidth { bits: 64, signed: true });
+        let card = FaultAtom::Type(Ty::Enum("Card".into()));
+        let check = |ty| verify_graph(&graph_with_empty(ty), None, None, false);
+        assert!(check(Ty::optional(int.clone())).is_ok());
+        assert!(check(Ty::Optional(
+            Box::new(int.clone()),
+            Faults::from_atoms([card.clone(), FaultAtom::Unnamed]),
+        ))
+        .is_ok());
+        assert!(check(Ty::Optional(
+            Box::new(int.clone()),
+            Faults::from_atoms([card]),
+        ))
+        .is_err());
+        assert!(check(Ty::Optional(Box::new(int), Faults::empty())).is_err());
+    }
 }

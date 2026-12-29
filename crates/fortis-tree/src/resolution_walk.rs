@@ -100,7 +100,7 @@ impl Resolver {
     fn mark_cell_type(&mut self, id: BindingId, ty: &TypeExpr) {
         if self.is_cell_type(ty) {
             self.table.cell_owners.insert(id);
-        } else if let TypeExprKind::Optional(inner) = &ty.kind
+        } else if let TypeExprKind::Optional(inner, _) = &ty.kind
             && self.is_cell_type(inner)
         {
             self.table.optional_cell_owners.insert(id);

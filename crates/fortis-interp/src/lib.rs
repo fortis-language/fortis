@@ -1861,7 +1861,8 @@ fn same_one(
                     matches!(ty, Ty::Str)
                         || matches!(
                             ty,
-                            Ty::Optional(inner) if matches!(**inner, Ty::Str)
+                            Ty::Optional(inner, faults)
+                                if faults.is_unnamed_only() && matches!(**inner, Ty::Str)
                         )
                 })
             }

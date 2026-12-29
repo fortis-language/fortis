@@ -462,7 +462,7 @@ impl<'a> Body<'a> {
                 Some(Fact::Present) => Some(Fact::Bool(true)),
                 Some(Fact::Empty) => Some(Fact::Bool(false)),
                 _ => self.ty(*reg)
-                    .filter(|ty| !matches!(ty.behind(), Ty::Optional(_) | Ty::Var(_)))
+                    .filter(|ty| !matches!(ty.behind(), Ty::Optional(..) | Ty::Var(_)))
                     .map(|_| Fact::Bool(true)),
             },
             Op::MethodCall { base, name, .. }
@@ -950,7 +950,7 @@ impl GiveCheck<'_> {
             Access::Walk => matches!(ty, Some(Ty::List(item)) if self.whole(item)),
             Access::Search => test.as_ref().is_some_and(|ty| self.whole(ty)),
             Access::Chain | Access::When => match ty {
-                Some(Ty::Optional(t)) => self.whole(t),
+                Some(Ty::Optional(t, _)) => self.whole(t),
                 Some(Ty::Ref(_) | Ty::MutRef(_)) => test.as_ref().is_some_and(|t| self.whole(t)),
                 _ => *access == Access::When && whole,
             },
@@ -1103,7 +1103,7 @@ impl Point<'_> {
 
 fn carries_loan(ty: &Ty) -> bool {
     match ty {
-        Ty::Optional(inner) => carries_loan(inner),
+        Ty::Optional(inner, _) => carries_loan(inner),
         Ty::Ref(_) | Ty::MutRef(_) | Ty::Ptr(_) | Ty::MutPtr(_) => true,
         _ => false,
     }
@@ -1158,7 +1158,7 @@ impl GiveCheck<'_> {
                 let Some(receiver) = regs.get(base) else { return };
                 if name == "or"
                     && receiver.viewed && !receiver.taken
-                    && matches!(point.body.ty(*base).map(Ty::behind), Some(Ty::Optional(_)))
+                    && matches!(point.body.ty(*base).map(Ty::behind), Some(Ty::Optional(..)))
                     && args.iter().any(|a| regs.get(a).is_some_and(|v| !v.viewed)
                         && !matches!(point.body.defs.get(a), Some((Op::EmptyMaybe { .. }, _))))
                 {
@@ -1535,7 +1535,7 @@ impl GiveCheck<'_> {
                         Ty::Cell(cell) => {
                             return Some((cell.clone(), optional));
                         }
-                        Ty::Optional(inner) => {
+                        Ty::Optional(inner, _) => {
                             optional = true;
                             t = inner;
                         }
@@ -1728,7 +1728,11 @@ impl GiveCheck<'_> {
             return false;
         };
         let t = match t.behind() {
-            Ty::Optional(inner) if **inner == Ty::Str => &Ty::Str,
+            Ty::Optional(inner, faults)
+                if faults.is_unnamed_only() && **inner == Ty::Str =>
+            {
+                &Ty::Str
+            }
             t => t,
         };
         let inside: Vec<&Ty> = match t {

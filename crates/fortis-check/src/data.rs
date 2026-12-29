@@ -206,7 +206,7 @@ pub(crate) fn collect_types(
                 .make
                 .as_ref()
                 .and_then(|m| m.result.as_ref())
-                .is_some_and(|r| matches!(r.kind, TypeExprKind::Optional(_)));
+                .is_some_and(|r| matches!(r.kind, TypeExprKind::Optional(..)));
             info.methods = methods;
             info.defaults = d
                 .fields

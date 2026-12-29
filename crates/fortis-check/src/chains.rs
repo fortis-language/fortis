@@ -22,7 +22,7 @@ impl<'a> Checker<'a> {
             && name == "with"
         {
             let owner = self.expr(first, None)?;
-            let Ty::Optional(a) = &owner else {
+            let Ty::Optional(a, _) = &owner else {
                 let t = self.method_on(
                     &owner, first, name, *name_span, args, None,
                 )?;
@@ -51,7 +51,7 @@ impl<'a> Checker<'a> {
             ChainOp::Then => self.then_step(&owner, at, block),
             ChainOp::When => {
                 let owner = self.when_owner(owner, base);
-                let Ty::Optional(inner) = &owner else {
+                let Ty::Optional(inner, _) = &owner else {
                     unreachable!("wrapped above");
                 };
                 if block.params.len() != 1 {
@@ -67,7 +67,7 @@ impl<'a> Checker<'a> {
                 Some(owner)
             }
             ChainOp::OrElse => {
-                let Ty::Optional(inner) = &owner else {
+                let Ty::Optional(inner, _) = &owner else {
                     return self.not_optional(&owner, "or_else", at);
                 };
                 if !block.params.is_empty() {
@@ -103,7 +103,7 @@ impl<'a> Checker<'a> {
         at: Span,
         block: &InlineBlock,
     ) -> Option<Ty> {
-        let Ty::Optional(inner) = owner else {
+        let Ty::Optional(inner, _) = owner else {
             return self.not_optional(owner, "then", at);
         };
         if block.params.len() != 1 {
@@ -130,8 +130,8 @@ impl<'a> Checker<'a> {
     ) -> Option<Ty> {
         let r = self.step_block(block, params, None)?;
         Some(match r {
-            Ty::Optional(_) => r,
-            other => Ty::Optional(Box::new(other)),
+            Ty::Optional(..) => r,
+            other => Ty::optional(other),
         })
     }
 
@@ -146,7 +146,7 @@ impl<'a> Checker<'a> {
             return None;
         };
         let t = self.expr(other, None)?;
-        let Ty::Optional(b) = t else {
+        let Ty::Optional(b, _) = t else {
             self.sink.push(
                 Diagnostic::error(
                     codes::E4007,
@@ -453,7 +453,7 @@ impl<'a> Checker<'a> {
             }
         }
         let answer = match op {
-            SearchOp::Find => Ty::Optional(item.clone()),
+            SearchOp::Find => Ty::optional(item.clone()),
             SearchOp::Any => Ty::Bool,
             SearchOp::Count => Ty::Int(IntWidth::signed(64)),
         };
@@ -617,9 +617,9 @@ impl<'a> Checker<'a> {
     /// `~T` receiver keeps its single layer.
     pub(crate) fn when_owner(&mut self, owner: Ty, base: &Expr) -> Ty {
         match owner {
-            Ty::Optional(_) => owner,
+            Ty::Optional(..) => owner,
             plain => {
-                let wrapped = Ty::Optional(Box::new(plain));
+                let wrapped = Ty::optional(plain);
                 self.notes.injections.insert(base.id, wrapped.clone());
                 wrapped
             }

@@ -43,8 +43,8 @@ impl<'a> Body<'a, '_> {
             }
             Op::WrapMaybe { value } => {
                 let (ty, val) = self.plain(*value)?;
-                let whole = want.cloned().unwrap_or_else(|| Ty::Optional(Box::new(ty.clone())));
-                let Ty::Optional(inner) = &whole else {
+                let whole = want.cloned().unwrap_or_else(|| Ty::optional(ty.clone()));
+                let Ty::Optional(inner, _) = &whole else {
                     return Err(Error::new(format!("{} is not optional", whole.name())));
                 };
                 let val = if is_ref(inner) { self.value(*value, inner)? } else { self.coerce(&ty, val, inner)? };
@@ -171,7 +171,7 @@ impl<'a> Body<'a, '_> {
         };
         let owner = plain(&self.raw(*base)?.0).clone();
         let part = match (self.op_of(dest), &owner) {
-            (Some(Op::Inside(_)), Ty::Optional(inner)) => (**inner).clone(),
+            (Some(Op::Inside(_)), Ty::Optional(inner, _)) => (**inner).clone(),
             (Some(Op::Next { value: false, .. }), Ty::Map(key, _, _))
             | (Some(Op::Next { .. }), Ty::List(key)) => (**key).clone(),
             (Some(Op::Next { value: true, .. }), Ty::Map(_, value, _)) => (**value).clone(),
@@ -202,7 +202,7 @@ impl<'a> Body<'a, '_> {
         };
         let (ty, val) = self.plain(reg)?;
         let why = self.defs.get(&reg).is_some_and(|(_, span)| self.cx.unit.why_spans.contains(span));
-        if why && matches!(ty, Ty::Optional(_)) {
+        if why && matches!(ty, Ty::Optional(..)) {
             let at = self.mem(&val, &ty)?;
             let present = self.f.load(I1, &at);
             let absent = self.f.not(&present);
@@ -364,7 +364,7 @@ impl<'a> Body<'a, '_> {
         let (ty, val) = self.plain(base)?;
         if name == "leave~" {
             let to = want.cloned().unwrap_or_else(|| ty.clone());
-            if !matches!((&ty, &to), (Ty::Optional(_), Ty::Optional(_))) {
+            if !matches!((&ty, &to), (Ty::Optional(..), Ty::Optional(..))) {
                 let val = self.coerce(&ty, val, &to)?;
                 return Ok((to, val));
             }
@@ -391,7 +391,7 @@ impl<'a> Body<'a, '_> {
             return Ok((ty, val));
         }
         match (&ty, &val) {
-            (Ty::Optional(inner), _) => self.or(&ty, inner, &val, name, args, span),
+            (Ty::Optional(inner, _), _) => self.or(&ty, inner, &val, name, args, span),
             (Ty::List(_), Val::One(head)) => self.list_method(&ty, head, name, args, span, want),
             (Ty::Map(..), Val::One(head)) => self.map_method(&ty, head, name, args, span, want),
             (Ty::Arena, Val::One(id)) => self.arena_method(id, name, args, span, want),

@@ -3,7 +3,7 @@
 use fortis_diagnostics::{codes, Diagnostic, Sink, Span};
 use fortis_tree::{
     Block, Expr, ExprKind, Function, Pattern, Program, Stmt,
-    StrPart, TypeExpr, TypeExprKind,
+    FaultExpr, StrPart, TypeExpr, TypeExprKind,
 };
 
 use fortis_graph::contracts::is_effect_word;
@@ -358,9 +358,13 @@ fn check_type(ty: &TypeExpr, scope: &EffectScope, sink: &mut Sink) {
                 check_type(arg, scope, sink);
             }
         }
-        TypeExprKind::Optional(inner) | TypeExprKind::Group(inner) => {
-            check_type(inner, scope, sink)
+        TypeExprKind::Optional(inner, faults) => {
+            check_type(inner, scope, sink);
+            for ty in faults.iter().filter_map(FaultExpr::ty) {
+                check_type(ty, scope, sink);
+            }
         }
+        TypeExprKind::Group(inner) => check_type(inner, scope, sink),
         TypeExprKind::Ptr { inner, .. } => {
             check_type(inner, scope, sink)
         }

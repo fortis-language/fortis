@@ -554,7 +554,7 @@ impl<'a> Checker<'a> {
                     let mut here = &ty;
                     for _ in 0..peeled {
                         asked.push(Formula::Present(path.clone()));
-                        if let Ty::Optional(next) = here {
+                        if let Ty::Optional(next, _) = here {
                             here = next;
                         }
                         path = step(&path, Step::Payload, here);

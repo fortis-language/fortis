@@ -62,7 +62,7 @@ impl<'a> Checker<'a> {
         }
         let from_place = if explicit.is_empty() {
             let place = expected.map(|t| match t {
-                Ty::Optional(inner) => inner.as_ref(),
+                Ty::Optional(inner, _) => inner.as_ref(),
                 other => other,
             });
             match place {
@@ -471,7 +471,7 @@ impl<'a> Checker<'a> {
             .get(name)
             .is_some_and(|t| t.make_leaves);
         if leaves {
-            Ty::Optional(Box::new(built))
+            Ty::optional(built)
         } else {
             built
         }
@@ -573,7 +573,7 @@ impl<'a> Checker<'a> {
             if explicit.is_empty() {
                 said = self.bind_args(args, &params, &mut bound);
                 let place = expected.map(|t| match t {
-                    Ty::Optional(inner) => inner.behind(),
+                    Ty::Optional(inner, _) => inner.behind(),
                     other => other.behind(),
                 });
                 if let Some(Ty::Data(found, args)) = place
@@ -670,7 +670,7 @@ impl<'a> Checker<'a> {
         if self.taken_behind(&owner, base) {
             return None;
         }
-        let Ty::Optional(inner) = owner else {
+        let Ty::Optional(inner, _) = owner else {
             self.sink.push(
                 Diagnostic::error(
                     codes::E4007,
@@ -704,8 +704,8 @@ impl<'a> Checker<'a> {
         let got = self.member(&receiver, name, name_span, false);
         self.scopes.pop();
         Some(match got? {
-            got @ (Ty::Optional(_) | Ty::Unit) => got,
-            other => Ty::Optional(Box::new(other)),
+            got @ (Ty::Optional(..) | Ty::Unit) => got,
+            other => Ty::optional(other),
         })
     }
 
@@ -784,7 +784,7 @@ impl<'a> Checker<'a> {
             );
             return;
         }
-        if !matches!(self.result, Some(Ty::Optional(_))) {
+        if !matches!(self.result, Some(Ty::Optional(..))) {
             self.sink.push(
                 Diagnostic::error(
                     codes::E5026,
@@ -826,7 +826,7 @@ impl<'a> Checker<'a> {
         {
             self.notes
                 .undo_old
-                .insert(expr_id, Ty::Optional(value.clone()));
+                .insert(expr_id, Ty::optional(value.clone()));
         }
     }
 
@@ -1122,7 +1122,10 @@ impl<'a> Checker<'a> {
             Ty::Arena | Ty::Span(_) | Ty::MutSpan(_) | Ty::Cell(_) => {
                 false
             }
-            Ty::Optional(inner) => self.inline(inner, seen),
+            Ty::Optional(inner, faults) => {
+                self.inline(inner, seen)
+                    && faults.types().all(|t| self.inline(t, seen))
+            }
             Ty::Data(name, args) => {
                 let Some(t) = self.types.get(name) else {
                     return false;
@@ -1176,7 +1179,12 @@ impl<'a> Checker<'a> {
         seen: &mut Vec<String>,
     ) -> Option<String> {
         let (name, fields): (String, Vec<Ty>) = match ty {
-            Ty::Optional(t) | Ty::List(t) => {
+            Ty::Optional(t, faults) => {
+                return std::iter::once(&**t)
+                    .chain(faults.types())
+                    .find_map(|t| Checker::ring_in(t, types, payloads, seen));
+            }
+            Ty::List(t) => {
                 return Checker::ring_in(t, types, payloads, seen);
             }
             Ty::Map(k, v, _) => {
@@ -1232,7 +1240,7 @@ impl<'a> Checker<'a> {
                     && !t.methods.contains_key("copy")
             }),
             Ty::Enum(_) => true,
-            Ty::Optional(inner) => {
+            Ty::Optional(inner, _) => {
                 !matches!(
                     **inner,
                     Ty::Data(_, _)
@@ -1254,7 +1262,7 @@ impl<'a> Checker<'a> {
         if !through || self.inline(item, &mut Vec::new()) {
             return got;
         }
-        Ty::Optional(Box::new(Ty::Ref(Box::new(item.clone()))))
+        Ty::optional(Ty::Ref(Box::new(item.clone())))
     }
 
     /// Checks a method call on a receiver whose type is already known.
@@ -1277,7 +1285,9 @@ impl<'a> Checker<'a> {
         let owner = owner.behind().clone();
         if name == "copy" && args.is_empty() && self.has_copy(&owner) {
             let own = match &owner {
-                Ty::Optional(inner) => inner.as_ref(),
+                Ty::Optional(inner, faults) if faults.is_unnamed_only() => {
+                    inner.as_ref()
+                }
                 other => other,
             };
             if *own != Ty::Str && !self.copyable(&owner) {
@@ -1286,7 +1296,7 @@ impl<'a> Checker<'a> {
             }
             return Some(owner);
         }
-        if let Ty::Optional(inner) = &owner {
+        if let Ty::Optional(inner, _) = &owner {
             let inner = (**inner).clone();
             return self
                 .optional_method(&owner, &inner, name, span, args);
@@ -1920,7 +1930,7 @@ impl<'a> Checker<'a> {
             span: d.name_span,
         });
         let written = m.result.as_ref().and_then(resolve);
-        let maybe = |t: Ty| Ty::Optional(Box::new(t));
+        let maybe = |t: Ty| Ty::optional(t);
         match (&own, &written) {
             (Some(o), Some(w)) if o == w => return Some(owner.clone()),
             (Some(o), Some(w)) if maybe(o.clone()) == *w => {

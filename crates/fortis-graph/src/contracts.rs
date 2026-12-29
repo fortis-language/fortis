@@ -293,6 +293,14 @@ impl PartialEq for ContractSpec {
 }
 
 impl ContractSpec {
+    /// Total structural order matching [`PartialEq`] field for field.
+    pub(crate) fn cmp_structural(&self, other: &Self) -> std::cmp::Ordering {
+        (self.mask, self.words, self.no_capture, &self.trace)
+            .cmp(&(other.mask, other.words, other.no_capture, &other.trace))
+    }
+}
+
+impl ContractSpec {
     pub fn from_words(words: impl Iterator<Item = &'static str>) -> Self {
         let mut spec = Self::default();
         for word in words {

@@ -345,7 +345,7 @@ impl Body<'_, '_> {
             (None, []) if name == "neg" => (ty, val.clone(), val),
             _ => return Err(Error::new(format!("unknown method {name} on {}", ty.name()))),
         };
-        let whole = Ty::Optional(Box::new(ty.clone()));
+        let whole = Ty::optional(ty.clone());
         let size = self.cx.types.size(&whole)?;
         let out = self.f.slot(size);
         self.f.zero(&out, size);

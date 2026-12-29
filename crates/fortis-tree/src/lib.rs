@@ -16,7 +16,7 @@ pub use resolution::{
 };
 
 mod type_expr;
-pub use type_expr::{TypeExpr, TypeExprKind, parse_canonical};
+pub use type_expr::{FaultExpr, TypeExpr, TypeExprKind, parse_canonical};
 
 /// Stable dense identifier for an AST node within a [`Program`].
 ///

@@ -9,6 +9,7 @@ pub mod decimal;
 mod primitives;
 mod sites;
 mod ty;
+mod faults;
 
 pub use contracts::{ContractSpec, EffectMask, EffectParamId, EffectScope, EffectSet, EffectSubst};
 pub use decimal::Decimal;
@@ -17,6 +18,7 @@ pub use primitives::{
     is_nondet_primitive, is_pure_primitive, primitive, with_std,
 };
 pub use sites::{Site, SiteTable};
+pub use faults::{FaultAtom, Faults};
 pub use ty::{FnType, IntWidth, MapKind, Ty, substituted, substituted_with_effects};
 
 pub mod ensures;

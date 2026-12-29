@@ -58,8 +58,11 @@ impl<'a> Checker<'a> {
             | (Ty::MutSpan(a), Ty::MutSpan(b)) => {
                 self.bind_vars(a, b, bound, at)
             }
-            (Ty::Optional(a), Ty::Optional(b)) => {
-                self.bind_vars(a, b, bound, at)
+            (Ty::Optional(a, want), Ty::Optional(b, got)) => {
+                self.bind_vars(a, b, bound, at);
+                for (want, got) in fault_pairs(want, got) {
+                    self.bind_vars(want, got, bound, at);
+                }
             }
             (Ty::Map(ka, va, ma), Ty::Map(kb, vb, mb)) if ma == mb => {
                 self.bind_vars(ka, kb, bound, at);
@@ -183,7 +186,10 @@ impl<'a> Checker<'a> {
     pub(crate) fn holds_var(ty: &Ty) -> bool {
         match ty {
             Ty::Var(_) => true,
-            Ty::List(t) | Ty::Optional(t) => Self::holds_var(t),
+            Ty::Optional(t, faults) => Self::holds_var(t)
+                || faults.has_var()
+                || faults.types().any(Self::holds_var),
+            Ty::List(t) => Self::holds_var(t),
             Ty::Map(k, v, _) => Self::holds_var(k) || Self::holds_var(v),
             Ty::Data(_, args) => args.iter().any(Self::holds_var),
             Ty::Fn(sig) => sig.params.iter().any(Self::holds_var)
@@ -238,6 +244,28 @@ impl<'a> Checker<'a> {
     }
 }
 
+/// Pairs declared generic faults with the actual fault of the same name.
+///
+/// Two actual instances of one generic (`Bad<int> | Bad<string>`) give no pair:
+/// the set does not say which argument belongs to which parameter.
+pub(crate) fn fault_pairs<'t>(
+    want: &'t Faults,
+    got: &'t Faults,
+) -> impl Iterator<Item = (&'t Ty, &'t Ty)> {
+    want.types().filter_map(|want| {
+        let Ty::Data(name, _) = want else {
+            return None;
+        };
+        let mut same = got
+            .types()
+            .filter(|got| matches!(got, Ty::Data(n, _) if n == name));
+        match (same.next(), same.next()) {
+            (Some(got), None) => Some((want, got)),
+            _ => None,
+        }
+    })
+}
+
 /// Builds a substitution map zipping declared generic parameter names with type arguments.
 /// Arities must already match.
 pub(crate) fn bind_of(generics: &[String], args: &[Ty]) -> HashMap<String, Ty> {
@@ -252,7 +280,10 @@ pub(crate) fn effect_symbol(ty: &Ty) -> bool {
                 || sig.params.iter().any(effect_symbol)
                 || sig.result.as_deref().is_some_and(effect_symbol)
         }
-        Ty::List(t) | Ty::Optional(t) | Ty::Span(t) | Ty::MutSpan(t)
+        Ty::Optional(t, faults) => {
+            effect_symbol(t) || faults.types().any(effect_symbol)
+        }
+        Ty::List(t) | Ty::Span(t) | Ty::MutSpan(t)
         | Ty::Ref(t) | Ty::MutRef(t) | Ty::Ptr(t) | Ty::MutPtr(t) => {
             effect_symbol(t)
         }

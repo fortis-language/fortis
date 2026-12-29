@@ -490,7 +490,7 @@ impl Cx<'_> {
                     f.call(LlvmTy::Void, "@fortis_free", &[env]);
                 });
             }
-            Ty::Optional(inner) => {
+            Ty::Optional(inner, _) => {
                 let present = f.load(I1, &p);
                 f.when(&present, |f| {
                     let at = f.at(&p, 1);
@@ -612,7 +612,7 @@ impl Cx<'_> {
                     f.store(&new, &at);
                 });
             }
-            Ty::Optional(inner) => {
+            Ty::Optional(inner, _) => {
                 let size = self.types.size(ty)?;
                 f.copy(&to, &p, size);
                 let present = f.load(I1, &p);
@@ -717,7 +717,7 @@ impl Cx<'_> {
                     self.differ(f, &same);
                 }
             }
-            Ty::Optional(inner) => {
+            Ty::Optional(inner, _) => {
                 let (x, y) = (f.load(I1, &p), f.load(I1, &q));
                 let same = f.icmp(IntPred::Eq, &x, &y);
                 self.differ(f, &same);
@@ -927,7 +927,7 @@ impl Cx<'_> {
                 f.call(LlvmTy::Void, "@ft.dec_canon", &[slot.clone(), at.clone()]);
                 Ok(f.call(I64, "@fortis_hash", &[state.clone(), slot, i64v(24)]))
             }
-            Ty::Optional(inner) => {
+            Ty::Optional(inner, _) => {
                 let present = f.load(I1, at);
                 let flag = f.slot(1);
                 f.store(&present, &flag);
@@ -1085,7 +1085,7 @@ impl Cx<'_> {
             }
             Ty::Span(_) | Ty::MutSpan(_) => self.put(f, &sink, "view"),
             Ty::Fn(_) => self.put(f, &sink, "<function>"),
-            Ty::Optional(inner) => {
+            Ty::Optional(inner, _) => {
                 let present = f.load(I1, &p);
                 f.when(&present, |f| {
                     let at = f.at(&p, 1);

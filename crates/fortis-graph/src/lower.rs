@@ -276,7 +276,9 @@ enum Armed {
 /// is decided by the checker after lowering.
 pub(crate) fn can_move(ty: &Ty) -> bool {
     match ty {
-        Ty::Optional(inner) => can_move(inner),
+        Ty::Optional(inner, faults) => {
+            can_move(inner) || faults.types().any(can_move)
+        }
         Ty::Data(..) | Ty::Enum(_) | Ty::Fn(_) | Ty::Var(_) | Ty::Str | Ty::List(_)
         | Ty::Map(..) | Ty::Cell(_) | Ty::Ptr(_) | Ty::MutPtr(_) => true,
         _ => false,

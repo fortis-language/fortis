@@ -103,7 +103,8 @@ fn constant_type(
         | Ty::Char
         | Ty::Str
         | Ty::Resource => true,
-        Ty::Optional(inner) => {
+        // A constant keeps only the cause of an absence, not a named fault.
+        Ty::Optional(inner, faults) if faults.is_unnamed_only() => {
             constant_type(inner, types, payloads, seen)
         }
         Ty::Data(name, args) => {
@@ -569,7 +570,7 @@ impl<'a> ConstScan<'a> {
     fn method_owner(&self, base: &Expr) -> Option<&'a TypeDecl> {
         let typed = self.typed?;
         let mut ty = typed.get(base.id)?;
-        while let Ty::Optional(inner)
+        while let Ty::Optional(inner, _)
         | Ty::Ptr(inner)
         | Ty::MutPtr(inner) = ty
         {

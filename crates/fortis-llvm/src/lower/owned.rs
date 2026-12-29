@@ -222,7 +222,8 @@ pub(super) fn is_fresh(graph: &Graph, op: &Op) -> bool {
 fn points(ty: &Ty) -> bool {
     match ty {
         Ty::Ref(_) | Ty::MutRef(_) | Ty::Ptr(_) | Ty::MutPtr(_) | Ty::Span(_) | Ty::MutSpan(_) | Ty::Fn(_) => true,
-        Ty::Optional(inner) | Ty::List(inner) => points(inner),
+        Ty::Optional(inner, faults) => points(inner) || faults.types().any(points),
+        Ty::List(inner) => points(inner),
         _ => false,
     }
 }

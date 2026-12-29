@@ -425,7 +425,7 @@ impl<'a> Checker<'a> {
         ty: &Ty,
     ) -> Option<Ty> {
         let own = match ty {
-            Ty::Optional(inner) => inner.as_ref(),
+            Ty::Optional(inner, _) => inner.as_ref(),
             other => other,
         };
         if matches!(own, Ty::Fn(sig) if !sig.has("no_capture")) {
@@ -451,7 +451,7 @@ impl<'a> Checker<'a> {
     /// over the built-in shallow copy.
     pub(crate) fn has_own_copy(&self, ty: &Ty) -> bool {
         let own = match ty {
-            Ty::Optional(inner) => inner.as_ref(),
+            Ty::Optional(inner, _) => inner.as_ref(),
             other => other,
         };
         matches!(
@@ -586,7 +586,7 @@ impl<'a> Checker<'a> {
                 ),
             );
         }
-        if !matches!(self.result, Some(Ty::Optional(_))) {
+        if !matches!(self.result, Some(Ty::Optional(..))) {
             let shown = self
                 .result
                 .as_ref()
@@ -696,12 +696,12 @@ impl<'a> Checker<'a> {
                              `{}`", want.name()),
                     r.span,
                 );
-                if matches!(want, Ty::Optional(_)) {
+                if matches!(want, Ty::Optional(..)) {
                     said = said.with_help("write `return ~;`");
                 }
                 self.sink.push(said);
             }
-            (Some(want), Some(v)) if empty && !matches!(want, Ty::Optional(_)) => {
+            (Some(want), Some(v)) if empty && !matches!(want, Ty::Optional(..)) => {
                 self.sink.push(
                     Diagnostic::error(
                         codes::E4001,
@@ -1077,9 +1077,14 @@ impl<'a> Checker<'a> {
             TypeExprKind::Named { args, .. } => {
                 args.iter().all(|a| self.words_ok(a))
             }
-            TypeExprKind::Optional(inner) | TypeExprKind::Group(inner) => {
+            TypeExprKind::Optional(inner, faults) => {
                 self.words_ok(inner)
+                    && faults
+                        .iter()
+                        .filter_map(FaultExpr::ty)
+                        .all(|ty| self.words_ok(ty))
             }
+            TypeExprKind::Group(inner) => self.words_ok(inner),
             TypeExprKind::Ptr { inner, .. } => self.words_ok(inner),
             TypeExprKind::Fn {
                 params,

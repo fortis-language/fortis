@@ -689,7 +689,7 @@ impl<'a> Lower<'a> {
             return dest;
         };
         let target = target.erased_effects();
-        let Ty::Optional(inner) = &target else {
+        let Ty::Optional(inner, _) = &target else {
             return dest;
         };
         let cur = self.reg_types.get(dest.0 as usize).and_then(Option::as_ref);
@@ -742,7 +742,7 @@ impl<'a> Lower<'a> {
         let Some(target_ty) = target_ty else {
             return value;
         };
-        let Ty::Optional(inner) = &target_ty else {
+        let Ty::Optional(inner, _) = &target_ty else {
             return value;
         };
         let def_is_wrap = matches!(self.def_op(value), Some(Op::WrapMaybe { .. }));
@@ -762,7 +762,7 @@ impl<'a> Lower<'a> {
         if let Some(cur_ty) = cur {
             let mut need = 0usize;
             let mut cur_opt = &target_ty;
-            while let Ty::Optional(next) = cur_opt {
+            while let Ty::Optional(next, _) = cur_opt {
                 need += 1;
                 if fits_shape(&cur_ty, next.as_ref()) {
                     return self.wrap_n(value, need, span);
@@ -850,19 +850,19 @@ impl<'a> Lower<'a> {
                 ..
             } => Some(Ty::Bool),
             Op::Inside(held) => match reg_ty(*held) {
-                Some(Ty::Optional(inner)) => Some(*inner),
+                Some(Ty::Optional(inner, _)) => Some(*inner),
                 Some(Ty::Ref(r)) => match *r {
-                    Ty::Optional(inner) => Some(Ty::Ref(inner)),
+                    Ty::Optional(inner, _) => Some(Ty::Ref(inner)),
                     _ => at_ty(),
                 },
                 Some(Ty::MutRef(r)) => match *r {
-                    Ty::Optional(inner) => Some(Ty::MutRef(inner)),
+                    Ty::Optional(inner, _) => Some(Ty::MutRef(inner)),
                     _ => at_ty(),
                 },
                 _ => at_ty(),
             },
             Op::WrapMaybe { value } => {
-                reg_ty(*value).map(|inner| Ty::Optional(Box::new(inner)))
+                reg_ty(*value).map(|inner| Ty::optional(inner))
             }
             Op::EmptyMaybe { .. } => self.effective_at(span).map(|ty| {
                 // A reset through a reference records the root type at this span.
@@ -882,7 +882,7 @@ impl<'a> Lower<'a> {
                 } else if text.starts_with('\'') {
                     Some(Ty::Char)
                 } else if text == "empty" {
-                    checked_ty.filter(|t| matches!(t, Ty::Optional(_)))
+                    checked_ty.filter(|t| matches!(t, Ty::Optional(..)))
                 } else if text.contains('.') {
                     checked_ty
                         .filter(|t| matches!(t, Ty::Float(_) | Ty::Decimal))
@@ -953,14 +953,14 @@ impl<'a> Lower<'a> {
                     let have = opt_depth(&t);
                     if have > want {
                         for _ in 0..(have - want) {
-                            if let Ty::Optional(inner) = t {
+                            if let Ty::Optional(inner, _) = t {
                                 t = *inner;
                             }
                         }
                         return Some(t);
                     } else if have < want {
                         for _ in 0..(want - have) {
-                            t = Ty::Optional(Box::new(t));
+                            t = Ty::optional(t);
                         }
                         return Some(t);
                     }
@@ -1113,7 +1113,7 @@ impl<'a> Lower<'a> {
 pub(super) fn opt_depth(ty: &Ty) -> usize {
     let mut depth = 0;
     let mut cur = ty;
-    while let Ty::Optional(inner) = cur {
+    while let Ty::Optional(inner, _) = cur {
         depth += 1;
         cur = inner;
     }
@@ -1196,7 +1196,9 @@ pub(super) fn fits_shape(actual: &Ty, expected: &Ty) -> bool {
                     _ => false,
                 }
         }
-        (Ty::Optional(a), Ty::Optional(b)) => fits_shape(a, b),
+        (Ty::Optional(a, got), Ty::Optional(b, want)) => {
+            got == want && fits_shape(a, b)
+        }
         _ => actual == expected,
     }
 }

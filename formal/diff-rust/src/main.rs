@@ -702,7 +702,7 @@ fn show_rec_size(size: Size) -> String {
 fn layout_desc(
     program: &Program, layout: &Layout, ty: &Ty, active: &mut Vec<(Ty, String)>,
 ) -> String {
-    let key = format!("{ty:?}");
+    let key = ty.layout_key();
     if active.iter().any(|(previous, previous_key)| {
         previous_key == &key || matches!((previous, ty), (Ty::Data(a, _), Ty::Data(b, _))
             if a == b && key.len() >= previous_key.len())
@@ -735,7 +735,7 @@ fn layout_desc(
         Ty::List(_) | Ty::Map(_, _, _) | Ty::Cell(_) | Ty::Addr(_) | Ty::Ref(_) | Ty::MutRef(_)
         | Ty::Ptr(_) | Ty::MutPtr(_) => "H".into(),
         Ty::Fn(_) => "S 2 H H".into(),
-        Ty::Optional(inner) => format!("O {}", layout_desc(program, layout, inner, active)),
+        Ty::Optional(inner, _) => format!("O {}", layout_desc(program, layout, inner, active)),
         Ty::Data(name, args) => match program.types.iter().find(|decl| &decl.name == name) {
             Some(decl) if args.len() == decl.generics.len() => match decl.kind {
                 TypeKind::Entity | TypeKind::Cell => "H".into(),
@@ -804,7 +804,7 @@ fn layout_reply(query: &str) -> String {
             assert!(sink.diagnostics().is_empty());
             let layout = Layout::new(&program);
             let inner = layout.resolve(ty_name).unwrap();
-            show_size(layout.size_of(&Ty::Optional(Box::new(inner))))
+            show_size(layout.size_of(&Ty::optional(inner)))
         }
         ["L", "OFFSETS", sizes] => {
             let field_tokens: Vec<_> = list(sizes, ',').collect();
@@ -990,7 +990,7 @@ fn capability_cases(cases: &mut FrontEndCases) -> Result<(), Failure> {
         ("unit", Ty::Unit), ("arena", Ty::Arena), ("resource", Ty::Resource),
         ("list:int", Ty::List(Box::new(Ty::from_name("int").unwrap()))),
         ("ref:str", Ty::Ref(Box::new(Ty::Str))),
-        ("opt:str", Ty::Optional(Box::new(Ty::Str))),
+        ("opt:str", Ty::optional(Ty::Str)),
     ] {
         cases.api(format!("CAP ORD {wire}"), ty.is_ordered());
     }
@@ -1059,12 +1059,12 @@ fn capability_cases(cases: &mut FrontEndCases) -> Result<(), Failure> {
         for (u, other) in [("int", Ty::from_name("int").unwrap()), ("str", Ty::Str), ("bool", Ty::Bool)] {
             let bindings = [("T".into(), ty.clone()), ("U".into(), other.clone())].into_iter().collect();
             for (tag, kind) in [("map", MapKind::Hash), ("treemap", MapKind::Tree)] {
-                let template = Ty::Map(Box::new(Ty::Var("T".into())), Box::new(Ty::Optional(
-                    Box::new(Ty::List(Box::new(Ty::Var("U".into())))))), kind);
+                let template = Ty::Map(Box::new(Ty::Var("T".into())), Box::new(Ty::optional(
+                    Ty::List(Box::new(Ty::Var("U".into()))))), kind);
                 let actual = fortis_check::substituted(&template, &bindings);
                 for (candidate, inner) in [(u, other.clone()), ("decimal", Ty::Decimal)] {
                     let expected = Ty::Map(Box::new(ty.clone()),
-                        Box::new(Ty::Optional(Box::new(Ty::List(Box::new(inner))))), kind);
+                        Box::new(Ty::optional(Ty::List(Box::new(inner)))), kind);
                     cases.api(format!("CAP SUBST {tag}:T:opt:list:U {t} {u} {tag}:{t}:opt:list:{candidate}"),
                         actual == expected);
                 }
@@ -3165,7 +3165,7 @@ fn verify_layout(
     }
     let optional = |at: &str, ty: &Ty, verification: &mut Verification<'_>| {
         let mut ty = ty;
-        while let Ty::Optional(inner) = ty {
+        while let Ty::Optional(inner, _) = ty {
             let size = show_size(layout.size_of(inner));
             verification.compare(at, &format!("L OPT {size}"), show_size(layout.size_of(ty)))?;
             ty = inner;
@@ -4068,7 +4068,7 @@ fn ty_may_alias(ty: &fortis_tree::TypeExpr) -> bool {
         TypeExprKind::Named { name, args, .. } => {
             name == "MutRef" || args.iter().any(ty_may_alias)
         }
-        TypeExprKind::Optional(inner) | TypeExprKind::Group(inner) => ty_may_alias(inner),
+        TypeExprKind::Optional(inner, _) | TypeExprKind::Group(inner) => ty_may_alias(inner),
         TypeExprKind::Fn { .. } => false,
     }
 }

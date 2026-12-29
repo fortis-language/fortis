@@ -98,7 +98,7 @@ fn rewrite_generic_calls(
                     .find(|t| t.name == *name && !t.generics.is_empty())
                 && let Some(mut ty) = graph.reg_types.get(dest.0 as usize).and_then(Option::as_ref)
             {
-                while let Ty::Optional(inner) = ty {
+                while let Ty::Optional(inner, _) = ty {
                     ty = inner;
                 }
                 if let Ty::Data(_, args) = ty
@@ -778,7 +778,7 @@ impl<'a> Builder<'a> {
         // Also pick up generic struct types instantiated solely via struct literals.
         for (_, ty) in self.base_checked.types.iter() {
             let mut cur = ty;
-            while let Ty::Optional(inner) = cur {
+            while let Ty::Optional(inner, _) = cur {
                 cur = inner;
             }
             if let Ty::Data(name, args) = cur

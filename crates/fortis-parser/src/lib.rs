@@ -141,7 +141,7 @@ use fortis_tree::{
     Anonymous, ArenaExpr, Arm, AssignStmt, BinOp, Block, Bound, Capture,
     Capability, ChainOp,
     ConstDecl,
-    EnsureClause, EnumDecl, Expr, ExprKind, Field, FieldPattern, ForStmt, ForValue, Function,
+    EnsureClause, EnumDecl, Expr, ExprKind, FaultExpr, Field, FieldPattern, ForStmt, ForValue, Function,
     GenericParam, GenericParamKind,
     IfStmt, InlineBlock, LetStmt, Make, MatchExpr, Method, NodeId, Param,
     Pattern, Program, ReturnStmt, SearchHead, SearchOp, Step, Stmt,
@@ -3161,7 +3161,10 @@ impl<'a> Parser<'a> {
             };
             return Some(TypeExpr {
                 span: start.to(inner.span),
-                kind: TypeExprKind::Optional(Box::new(inner)),
+                kind: TypeExprKind::Optional(
+                    Box::new(inner),
+                    vec![FaultExpr::Unnamed],
+                ),
             });
         }
         if self.eat(&TokenKind::Star) {
@@ -3207,7 +3210,10 @@ impl<'a> Parser<'a> {
             );
             return Some(TypeExpr {
                 span: at,
-                kind: TypeExprKind::Optional(Box::new(inner)),
+                kind: TypeExprKind::Optional(
+                    Box::new(inner),
+                    vec![FaultExpr::Unnamed],
+                ),
             });
         }
         let name_span = start.to(span);

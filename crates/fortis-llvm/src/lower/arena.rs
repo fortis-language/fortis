@@ -161,7 +161,7 @@ impl Body<'_, '_> {
                 let now = self.f.bin(Binary::Sub, &left, &cost);
                 self.f.store(&now, &left_at);
                 let text = |t: &Ty| matches!(t, Ty::Str);
-                let slots = !(text(inner) || matches!(&**inner, Ty::Optional(t) if text(t)));
+                let slots = !(text(inner) || matches!(&**inner, Ty::Optional(t, faults) if faults.is_unnamed_only() && text(t)));
                 self.advance(&record, &i64v(i64::from(slots)));
                 let release = if self.cx.types.owns(inner)? {
                     Value::new(LlvmTy::Ptr, self.cx.glue(Glue::Drop, inner))
@@ -224,14 +224,14 @@ impl Body<'_, '_> {
         let cause = self.cause(span, Reason::IndexOutOfBounds);
         match name {
             "get" => {
-                let whole = Ty::Optional(inner.clone());
+                let whole = Ty::optional(inner.clone());
                 let val = self.view(&whole, inner, &some, &at, &cause)?;
                 Ok((whole, val))
             }
             "set" => {
                 // Writable views hold only numbers, whose cost never changes.
                 let new = self.consume(args[1], inner)?;
-                let whole = Ty::Optional(Box::new(Ty::Unit));
+                let whole = Ty::optional(Ty::Unit);
                 let val = self.maybe(&whole, &some, &cause, |body, _| body.write(&new, inner, &at))?;
                 Ok((whole, val))
             }
@@ -262,7 +262,7 @@ impl Cx<'_> {
                 let len = f.call(I64, "@ft.text_len", &[text]);
                 more(f, &len);
             }
-            Ty::Optional(inner) => {
+            Ty::Optional(inner, _) => {
                 more(f, &i64v(1));
                 let present = f.load(LlvmTy::Int(1), at);
                 f.when(&present, |f| {

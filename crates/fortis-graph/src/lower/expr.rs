@@ -179,7 +179,7 @@ impl<'a> Lower<'a> {
                     (behind, name.as_str()),
                     (Some(Ty::List(_)), "first" | "last" | "at")
                     | (Some(Ty::Map(..)), "get")
-                    | (Some(Ty::Optional(_)), "or" | "or_stop")
+                    | (Some(Ty::Optional(..)), "or" | "or_stop")
                 );
                 let given = matches!(access, Access::Give | Access::ReturnCell | Access::Capture | Access::Letter | Access::Take);
                 let test = self.meta.types.get(e.id).cloned();
@@ -196,7 +196,7 @@ impl<'a> Lower<'a> {
                 let arg_mode = if matches!(receiver, Some(Ty::Cell(_) | Ty::Addr(_))) {
                     Access::Letter
                 } else if owned || matches!(name.as_str(), "push" | "put")
-                    || (given && name == "or" && matches!(behind, Some(Ty::Optional(_))))
+                    || (given && name == "or" && matches!(behind, Some(Ty::Optional(..))))
                 {
                     Access::Give
                 } else {

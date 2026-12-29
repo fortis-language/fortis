@@ -43,7 +43,7 @@ impl<'a> Checker<'a> {
     ) -> Option<Ty> {
         let mut layers = 0usize;
         let mut core = &subject;
-        while let Ty::Optional(inner) = core {
+        while let Ty::Optional(inner, _) = core {
             layers += 1;
             core = inner;
         }
@@ -79,7 +79,7 @@ impl<'a> Checker<'a> {
                         let mut here = &subject;
                         while *here != want {
                             match here {
-                                Ty::Optional(inner) => {
+                                Ty::Optional(inner, _) => {
                                     peel += 1;
                                     here = inner;
                                 }
@@ -215,7 +215,7 @@ impl<'a> Checker<'a> {
             self.sink.error(codes::E7006, "match has no arms", span);
             return None;
         }
-        if let Some(t @ Ty::Optional(_)) = &subject {
+        if let Some(t @ Ty::Optional(..)) = &subject {
             return self.optional_match(m, t.clone(), span, expected);
         }
 
@@ -1015,7 +1015,7 @@ pub(crate) fn absent_help(declared: &[(String, Ty)], missing: &[&str]) -> Option
         .filter(|m| {
             declared
                 .iter()
-                .any(|(n, t)| n == *m && matches!(t, Ty::Optional(_)))
+                .any(|(n, t)| n == *m && matches!(t, Ty::Optional(..)))
         })
         .map(|m| format!("`{m}~`"))
         .collect();

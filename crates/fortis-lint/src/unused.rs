@@ -618,7 +618,7 @@ pub fn types(ctx: &LintContext<'_>, writer: &mut LintWriter<'_>) {
 }
 
 fn unwrap_ty(mut ty: &Ty) -> &Ty {
-    while let Ty::Optional(inner)
+    while let Ty::Optional(inner, _)
     | Ty::Ref(inner)
     | Ty::MutRef(inner) = ty
     {
@@ -705,8 +705,13 @@ fn mark_ty_fields<'a>(
                 visited,
             );
         }
+        Ty::Optional(elem, faults) => {
+            mark_ty_fields(elem, program, read_fields, visited);
+            for ty in faults.types() {
+                mark_ty_fields(ty, program, read_fields, visited);
+            }
+        }
         Ty::List(elem)
-        | Ty::Optional(elem)
         | Ty::Span(elem)
         | Ty::MutSpan(elem)
         | Ty::Ref(elem)
