@@ -1,0 +1,24 @@
+//@ expect: run-pass
+//@ stdout: "value 0\nfault 3\n"
+struct Short {
+    missing as int;
+}
+
+take(have as int, need as int) as Short ~ Short {
+    if have < need {
+        return ~Short { missing = need - have };
+    }
+    return Short { missing = 0 };
+}
+
+show(r as Short ~ Short) as string {
+    return match r {
+        s as Short => "value {s.missing}",
+        ~s as Short => "fault {s.missing}",
+    };
+}
+
+main() {
+    print(show(take(5, 2)));
+    print(show(take(1, 4)));
+}

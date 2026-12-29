@@ -1,0 +1,12 @@
+//@ expect: check-fail
+//@ stderr: contains "error[E4035]"
+//@ stderr: contains "is matched by layers"
+struct Short { missing as int; }
+pick(r as int ~ Short) as int {
+    return match r {
+        0 => 1,
+        v as int => v,
+        ~Short { missing, .. } => missing,
+    };
+}
+main() { }

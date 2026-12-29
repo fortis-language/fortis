@@ -358,7 +358,7 @@ public join(
         }
         items.at(i).then { |item|
             append_bytes(out, item, 0, byte_len(item));
-        };
+        }~;
     }
     return from_bytes(data).or_stop("UTF-8 join");
 }

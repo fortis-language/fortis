@@ -1,0 +1,6 @@
+//@ expect: check-fail
+//@ stderr: contains "error[E5018]"
+//@ stderr: contains "a reference does not leave its block"
+struct Point { x as int; }
+f(r as int ~ Ref<Point>) { }
+main() { }

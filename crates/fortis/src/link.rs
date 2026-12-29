@@ -520,8 +520,10 @@ impl Rewrite<'_, '_> {
                     self.expr(end);
                 }
             }
+            Pattern::Fault { inner, .. } => self.pattern(inner),
             Pattern::Wildcard
             | Pattern::Bind { .. }
+            | Pattern::Unit(_)
             | Pattern::Absent(_) => {}
         }
     }
@@ -709,7 +711,9 @@ impl Rewrite<'_, '_> {
                     *callee = name;
                 }
             }
-            ExprKind::Unary { value, .. } | ExprKind::Ask(value) => {
+            ExprKind::Unary { value, .. }
+            | ExprKind::Ask(value)
+            | ExprKind::Fault(value) => {
                 self.expr(value);
             }
             ExprKind::Fn(f) => {

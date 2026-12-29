@@ -100,6 +100,10 @@ fn trace_root(
                 steps.push(Place::Inside);
                 cur = *base;
             }
+            Op::FaultPart { value: base, .. } if !allow_ptr => {
+                steps.push(Place::Fault);
+                cur = *base;
+            }
             _ => return None,
         }
     }
@@ -130,6 +134,15 @@ fn mark_received(value: Value, call: Span, sites: &fortis_check::SiteTable) -> V
         }
         match value.take_opt().expect("checked as `~T`") {
             Opt::Empty(c) => Value::Opt(Opt::Empty(c.received_at(site))),
+            Opt::Fault {
+                fault,
+                value,
+                cause,
+            } => Value::Opt(Opt::Fault {
+                fault,
+                value,
+                cause: cause.received_at(site),
+            }),
             Opt::Some(inner) if matches!(*inner, Value::Opt(_)) => {
                 Value::Opt(Opt::Some(Box::new(mark(*inner, site))))
             }
@@ -297,7 +310,10 @@ impl<'a> Vm<'a> {
                 .ok_or_else(|| Fault::UnresolvedBinding.into()),
             Op::EmptyMaybe { site } => {
                 let entry_reason = if *site != UNPLACED {
-                    sites.entries().get(*site as usize).map(|s| s.reason)
+                    sites
+                        .entries()
+                        .get(*site as usize)
+                        .and_then(|s| s.reason)
                 } else {
                     None
                 };
@@ -332,9 +348,95 @@ impl<'a> Vm<'a> {
                 match v.take_opt() {
                     Some(Opt::Some(inner)) => Ok(*inner),
                     // Lowering may emit `Inside` before `Branch(Present)` as an unchecked payload extract.
-                    Some(Opt::Empty(_)) => Ok(Value::Unit),
+                    Some(Opt::Empty(_)) | Some(Opt::Fault { .. }) => {
+                        Ok(Value::Unit)
+                    }
                     None => Ok(v),
                 }
+            }
+            Op::Fault { value, cause, site } => {
+                let v = behind_with_cells(
+                    &frame.get_reg(*value),
+                    Some(&self.cells),
+                )?;
+                let key = reg_type(graph, *value)
+                    .map(|t| t.key())
+                    .ok_or(Fault::UnresolvedBinding)?;
+                let cause = match cause {
+                    Some(reg) => match frame.get_reg(*reg) {
+                        Value::Cause(c) => c,
+                        Value::Opt(Opt::Fault {
+                            cause, ..
+                        })
+                        | Value::Opt(Opt::Empty(cause)) => cause,
+                        _ => Cause::named(*site),
+                    },
+                    None => Cause::named(*site),
+                };
+                Ok(Value::Opt(Opt::Fault {
+                    fault: Rc::from(key.as_str()),
+                    value: Box::new(v),
+                    cause,
+                }))
+            }
+            Op::IsFault { value, fault } => {
+                let v = behind_with_cells(
+                    &frame.get_reg(*value),
+                    Some(&self.cells),
+                )?;
+                let found = match &v {
+                    Value::Opt(Opt::Fault {
+                        fault: key, ..
+                    }) => match fault {
+                        Some(want) => key.as_ref() == want.as_str(),
+                        None => false,
+                    },
+                    Value::Opt(Opt::Empty(_)) => {
+                        fault.is_none()
+                    }
+                    _ => false,
+                };
+                Ok(Value::Bool(found))
+            }
+            Op::FaultPart { value, fault } => {
+                let raw = frame.get_reg(*value);
+                if let Value::Ref(at, path) = &raw
+                    && matches!(
+                        reg_type(graph, dest),
+                        Some(Ty::Ref(_) | Ty::MutRef(_))
+                    )
+                {
+                    let mut next = path.as_ref().clone();
+                    next.push(Place::Fault);
+                    return Ok(Value::Ref(
+                        Rc::clone(at),
+                        Rc::new(next),
+                    ));
+                }
+                let mut v = behind_with_cells(
+                    &raw,
+                    Some(&self.cells),
+                )?;
+                match v.take_opt() {
+                    Some(Opt::Fault {
+                        fault: key,
+                        value: payload,
+                        ..
+                    }) => {
+                        if key.as_ref() == fault.as_str() {
+                            Ok(*payload)
+                        } else {
+                            Ok(Value::Unit)
+                        }
+                    }
+                    Some(Opt::Some(inner)) => Ok(*inner),
+                    Some(Opt::Empty(_)) | None => {
+                        Ok(Value::Unit)
+                    }
+                }
+            }
+            Op::Widen { value } => {
+                Ok(frame.get_reg(*value))
             }
             Op::Assert(value) => {
                 let v = behind_with_cells(&frame.get_reg(*value), Some(&self.cells))?;
@@ -391,7 +493,11 @@ impl<'a> Vm<'a> {
                                 .is_some_and(|(_, sp)| self.unit.why_spans.contains(&sp));
                             let v = behind_with_cells(&frame.get_reg(*r), Some(&self.cells))?;
                             if is_why {
-                                if let Value::Opt(Opt::Empty(c)) = v {
+                                if let Value::Opt(
+                                    Opt::Empty(c)
+                                    | Opt::Fault { cause: c, .. },
+                                ) = v
+                                {
                                     s.push_str(&sites.show(c));
                                 } else if let Value::Cause(c) = v {
                                     s.push_str(&sites.show(c));
@@ -1050,6 +1156,15 @@ impl<'a> Vm<'a> {
                 }
                 return Ok(Value::Unit);
             }
+            "cause~" => {
+                let mut owner = owner;
+                let cause = match owner.take_opt() {
+                    Some(Opt::Fault { cause, .. })
+                    | Some(Opt::Empty(cause)) => cause,
+                    _ => Cause::named(UNPLACED),
+                };
+                return Ok(Value::Cause(cause));
+            }
             "leave~" => {
                 return Ok(owner);
             }
@@ -1078,8 +1193,13 @@ impl<'a> Vm<'a> {
             let inside = owner.take_opt().expect("checker saw `~T`");
             return match (name, inside) {
                 (_, Opt::Some(v)) => Ok(*v),
-                ("or", Opt::Empty(_)) => Ok(vals.remove(0)),
-                ("or_stop", Opt::Empty(cause)) => {
+                ("or", Opt::Empty(_) | Opt::Fault { .. }) => {
+                    Ok(vals.remove(0))
+                }
+                (
+                    "or_stop",
+                    Opt::Empty(cause) | Opt::Fault { cause, .. },
+                ) => {
                     let detail = match find_def(graph, args[0]) {
                         Some((Op::Const(t), msg_span))
                             if t.starts_with('"') && t.ends_with('"') && t.len() >= 2 =>

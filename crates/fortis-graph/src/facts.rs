@@ -103,7 +103,7 @@ pub(crate) const LEN: &str = ".len";
 
 /// Interned field paths. Path `0` is empty; every other path extends a parent.
 #[derive(Debug, Default)]
-pub(crate) struct Paths(RefCell<Vec<(u32, String)>>);
+pub(crate) struct Paths(RefCell<Vec<(u32, String)>>, RefCell<BTreeSet<u32>>);
 
 impl Paths {
     fn path(&self, parent: u32, step: &str) -> u32 {
@@ -123,6 +123,46 @@ impl Paths {
 
     pub(crate) fn variant(&self, name: &str) -> u32 {
         self.path(0, name)
+    }
+
+    /// Variant whose type contains a type parameter and may match sibling
+    /// specializations after instantiation.
+    pub(crate) fn open_variant(&self, name: &str, open: bool) -> u32 {
+        let id = self.path(0, name);
+        if open {
+            self.1.borrow_mut().insert(id);
+        }
+        id
+    }
+
+    /// Whether two variant identities can never name the same value.
+    pub(crate) fn disjoint(&self, a: u32, b: u32) -> bool {
+        if a == b {
+            return false;
+        }
+        let name = |id: u32| {
+            let at = (id as usize).checked_sub(1)?;
+            self.0.borrow().get(at).map(|(_, s)| s.clone())
+        };
+        let Some((na, nb)) = name(a).zip(name(b)) else {
+            return false;
+        };
+        let base = |name: &str| {
+            let rest = name.strip_prefix('~')?;
+            if rest.is_empty() {
+                return Some(String::new());
+            }
+            let base = rest.split('<').next().unwrap_or(rest);
+            Some(base.to_string())
+        };
+        let (Some(ba), Some(bb)) = (base(&na), base(&nb)) else {
+            return true;
+        };
+        if ba != bb {
+            return true;
+        }
+        let open = self.1.borrow();
+        !(open.contains(&a) || open.contains(&b))
     }
 
     fn last(&self, path: u32) -> Option<(u32, String)> {
@@ -828,6 +868,15 @@ impl State {
             Predicate::WithinList(index, list) if yes => {
                 self.within_list(paths, index, list)
             }
+            Predicate::Is(place, variant) if !yes => {
+                if self.known.facts.contains(&(test, false)) {
+                    return true;
+                }
+                self.known.facts.iter().any(|f| {
+                    matches!(f, (Predicate::Is(p, v), true)
+                        if *p == place && paths.disjoint(*v, variant))
+                })
+            }
             _ => self.known.proves(test, yes),
         }
     }
@@ -974,6 +1023,8 @@ impl<'a> Analysis<'a> {
                 Op::Load { binding, .. } => Some(*binding),
                 Op::Field { base, .. } | Op::Index { base, .. }
                 | Op::Inside(base) | Op::WrapMaybe { value: base }
+                | Op::FaultPart { value: base, .. } | Op::Widen { value: base }
+                | Op::Fault { value: base, .. }
                 | Op::Next { source: base, .. } => root_of(*base, defs, seen),
                 Op::Unary { op: UnOp::Deref, value } => root_of(*value, defs, seen),
                 _ => None,
@@ -1436,8 +1487,67 @@ impl<'a> Analysis<'a> {
                     self.paths.step(Place::of(s.value(*value)), PAYLOAD);
                 self.part(s, dest, place);
             }
+            Op::Fault { value, .. } => {
+                s.known.record(Predicate::Present(result), false);
+                if let (Some(vt), Some(Ty::Optional(_, faults))) =
+                    (self.ty(*value), ty)
+                    && let Some(atom) =
+                        faults.types().find(|atom| *atom == vt)
+                {
+                    let step = format!("~{}", atom.key());
+                    let place = self.paths.step(Place::of(result), &step);
+                    self.put(s, place, *value);
+                    let variant = self.paths.open_variant(
+                        &step,
+                        atom.mentions_var(None),
+                    );
+                    s.known.record(
+                        Predicate::Is(Place::of(result), variant),
+                        true,
+                    );
+                }
+                s.owned.insert(dest);
+            }
+            Op::IsFault { value, fault } => {
+                let name = fault
+                    .as_deref()
+                    .map_or_else(|| "~".to_string(), |key| format!("~{key}"));
+                let open = fault.as_deref().is_some_and(|key| {
+                    matches!(
+                        self.ty(*value),
+                        Some(Ty::Optional(_, faults))
+                            if faults.types().any(|atom| {
+                                atom.key() == key
+                                    && atom.mentions_var(None)
+                            })
+                    )
+                });
+                let test = Predicate::Is(
+                    s.place(*value),
+                    self.paths.open_variant(&name, open),
+                );
+                s.tests.insert(result, (test, true));
+            }
+            Op::FaultPart { value, fault } => {
+                let place = self.paths.step(
+                    s.place(*value),
+                    &format!("~{fault}"),
+                );
+                self.part(s, dest, place);
+            }
+            Op::Widen { value } => {
+                let v = s.value(*value);
+                s.values.insert(dest, v);
+            }
             Op::EmptyMaybe { .. } => {
                 s.known.record(Predicate::Present(result), false);
+                s.known.record(
+                    Predicate::Is(
+                        Place::of(result),
+                        self.paths.variant("~"),
+                    ),
+                    true,
+                );
             }
             Op::List(items) => {
                 let list = Place::of(result);
@@ -2037,5 +2147,98 @@ mod tests {
         assert!(known
             .facts
             .contains(&(Predicate::Truth(node(0, LONG - 1)), true)));
+    }
+
+    #[test]
+    fn named_fault_facts_are_exclusive_and_widen_keeps_them() {
+        use crate::ir::{Block, End, RegionId};
+        use crate::{FaultAtom, Faults};
+        use fortis_diagnostics::Span;
+        use fortis_tree::BindingId;
+
+        let int = Ty::Int(IntWidth::signed(64));
+        let atom_a = Ty::Data("A".into(), Vec::new());
+        let atom_b = Ty::Data("B".into(), Vec::new());
+        let ty_a = Ty::Optional(
+            Box::new(int.clone()),
+            Faults::from_atoms([FaultAtom::Type(atom_a.clone())]),
+        );
+        let ty_ab = Ty::Optional(
+            Box::new(int.clone()),
+            Faults::from_atoms([
+                FaultAtom::Type(atom_a.clone()),
+                FaultAtom::Type(atom_b.clone()),
+            ]),
+        );
+        let at = Span::new(0, 0, 0);
+        let g = Graph {
+            kind: "function",
+            name: "test".into(),
+            blocks: vec![Block {
+                instrs: vec![
+                    Instr::Set {
+                        dest: Reg(0),
+                        op: Op::Const("1".into()),
+                        span: at,
+                    },
+                    Instr::Set {
+                        dest: Reg(1),
+                        op: Op::Fault {
+                            value: Reg(0),
+                            cause: None,
+                            site: 0,
+                        },
+                        span: at,
+                    },
+                    Instr::Set {
+                        dest: Reg(2),
+                        op: Op::Widen { value: Reg(1) },
+                        span: at,
+                    },
+                ],
+                end: End::Stop,
+                region: RegionId(0),
+            }],
+            regions: vec![None],
+            stepped: vec![],
+            minted_from: 0,
+            condition_calls: Default::default(),
+            params: vec![],
+            result: None,
+            reg_types: vec![Some(atom_a.clone()), Some(ty_a), Some(ty_ab)],
+            binding_types: BTreeMap::new(),
+            site_ids: BTreeMap::new(),
+        };
+        let meta = MirMeta::default();
+        let contracts = Contracts::default();
+        let analysis = Analysis::new(&g, &meta, &|_| None, &contracts);
+        let mut state = analysis.entry();
+        for (i, instr) in g.blocks[0].instrs.iter().enumerate() {
+            analysis.transfer(&mut state, instr, (BlockId(0), i));
+        }
+        let variant_a = analysis.paths.variant(&format!("~{}", atom_a.key()));
+        let variant_b = analysis.paths.variant(&format!("~{}", atom_b.key()));
+        assert!(state
+            .known
+            .proves(Predicate::Present(state.value(Reg(1))), false));
+        assert!(state
+            .known
+            .proves(Predicate::Present(state.value(Reg(2))), false));
+        assert!(state
+            .known
+            .proves(Predicate::Is(state.place(Reg(2)), variant_a), true));
+        assert!(state
+            .known
+            .proves(Predicate::Is(state.place(Reg(2)), variant_b), false));
+        assert!(!state
+            .known
+            .proves(Predicate::Is(state.place(Reg(2)), variant_b), true));
+
+        let mut known = Known::default();
+        let place = Place::bound(BindingId(1));
+        known.record(Predicate::Is(place, variant_a), true);
+        assert!(known.proves(Predicate::Is(place, variant_a), true));
+        assert!(known.proves(Predicate::Is(place, variant_b), false));
+        assert!(!known.proves(Predicate::Is(place, variant_b), true));
     }
 }

@@ -81,6 +81,6 @@ main() {
     alice.then { |a|
         bob.then { |b|
             print("alice: {a.amount}, bob: {b.amount}");
-        };
-    };
+        }~;
+    }~;
 }

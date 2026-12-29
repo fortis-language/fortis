@@ -6,7 +6,7 @@ main() {
     present_product as ~i16 = value.mul(3);
     present_product.then { |product|
         print("checked_mul present: {product}");
-    };
+    }~;
 
     overflow as ~i16 = value.mul(200);
     overflow.then { |product|

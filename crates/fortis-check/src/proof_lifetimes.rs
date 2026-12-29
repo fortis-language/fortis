@@ -307,6 +307,7 @@ fn expression(e: &Expr, visit: &mut dyn FnMut(&Stmt)) {
         }
         ExprKind::Unary { value, .. }
         | ExprKind::Ask(value)
+        | ExprKind::Fault(value)
         | ExprKind::Member { base: value, .. } => {
             expression(value, visit)
         }

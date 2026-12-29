@@ -68,6 +68,7 @@ impl<'a> Checker<'a> {
                     ty,
                     is_mut: p.is_mut,
                     kind: BindKind::Param,
+                    fault_arm: None,
                 },
             );
         }
@@ -101,7 +102,8 @@ impl<'a> Checker<'a> {
         self.undoable.clear();
         self.scopes.pop();
 
-        if self.result.is_some() && !always_returns(&f.body.statements)
+        if needs_return(self.result.as_ref())
+            && !always_returns(&f.body.statements)
         {
             self.sink.push(
                 Diagnostic::error(
@@ -212,12 +214,15 @@ impl<'a> Checker<'a> {
                     ty,
                     is_mut: false,
                     kind: BindKind::Function,
+                    fault_arm: None,
                 },
             );
             self.notes.nested.insert(f.id, (params, result.clone()));
         }
         self.body_of_nested(f, false, &[], &[]);
-        if result.is_some() && !always_returns(&f.body.statements) {
+        if needs_return(result.as_ref())
+            && !always_returns(&f.body.statements)
+        {
             self.sink.push(
                 Diagnostic::error(
                     codes::E4028,
@@ -392,7 +397,9 @@ impl<'a> Checker<'a> {
             .nested
             .insert(f.function.id, (params.clone(), result.clone()));
         self.body_of_nested(&lifted, true, &captures, &refused);
-        if result.is_some() && !always_returns(&lifted.body.statements) {
+        if needs_return(result.as_ref())
+            && !always_returns(&lifted.body.statements)
+        {
             self.sink.push(
                 Diagnostic::error(
                     codes::E4028,
@@ -524,6 +531,7 @@ impl<'a> Checker<'a> {
                     ty: Ty::Unit,
                     is_mut: false,
                     kind: BindKind::Refused,
+                    fault_arm: None,
                 },
             );
         }
@@ -534,6 +542,7 @@ impl<'a> Checker<'a> {
                     ty: ty.clone(),
                     is_mut: false,
                     kind: BindKind::Capture,
+                    fault_arm: None,
                 },
             );
         }
@@ -664,10 +673,13 @@ impl<'a> Checker<'a> {
     }
 
     /// Checks a `return` statement against the enclosing function's declared return type.
+    ///
+    /// `return;` is the success of `() ~ Δ`: the unit value fills the layer.
     pub(crate) fn return_stmt(&mut self, r: &ReturnStmt) {
         let empty = r.value.as_ref()
             .is_some_and(|v| matches!(v.kind, ExprKind::Empty));
-        match (&self.result, &r.value) {
+        let result = self.result.clone();
+        match (result.as_ref(), &r.value) {
             (None, None) => {}
             (None, Some(v)) => {
                 if !empty {
@@ -690,16 +702,19 @@ impl<'a> Checker<'a> {
                 );
             }
             (Some(want), None) => {
-                let mut said = Diagnostic::error(
-                    codes::E4001,
-                    format!("the function must return \
-                             `{}`", want.name()),
-                    r.span,
-                );
-                if matches!(want, Ty::Optional(..)) {
-                    said = said.with_help("write `return ~;`");
+                if !matches!(want, Ty::Optional(inner, _) if **inner == Ty::Unit)
+                {
+                    let mut said = Diagnostic::error(
+                        codes::E4001,
+                        format!("the function must return \
+                                 `{}`", want.name()),
+                        r.span,
+                    );
+                    if matches!(want, Ty::Optional(..)) {
+                        said = said.with_help("write `return ~;`");
+                    }
+                    self.sink.push(said);
                 }
-                self.sink.push(said);
             }
             (Some(want), Some(v)) if empty && !matches!(want, Ty::Optional(..)) => {
                 self.sink.push(
@@ -710,6 +725,31 @@ impl<'a> Checker<'a> {
                     )
                     .with_help("declare the result as `~T`"),
                 );
+            }
+            (Some(want), Some(v)) if empty => {
+                self.note_sites(v);
+                let Ty::Optional(_, faults) = want else {
+                    unreachable!("checked optional just above")
+                };
+                if !faults.has_unnamed() {
+                    self.sink.push(
+                        Diagnostic::error(
+                            codes::E4001,
+                            format!(
+                                "`return ~;` names the unnamed \
+                                 fault, but `{}` has none",
+                                want.name()
+                            ),
+                            v.span,
+                        )
+                        .with_label("there is no `~` in the result")
+                        .with_help(
+                            "name the fault: `return ~Card { ... };` \
+                             or add `| ~`",
+                        ),
+                    );
+                }
+                self.typed.insert(v.id, want.clone());
             }
             (Some(want), Some(v)) => {
                 let want = want.clone();

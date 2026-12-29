@@ -64,6 +64,8 @@ pub fn views_of(
                                 && carrying.insert(*dest)
                         }
                         Op::Inside(base)
+                        | Op::FaultPart { value: base, .. }
+                        | Op::Widen { value: base }
                         | Op::Field { base, .. }
                         | Op::Index { base, .. }
                         | Op::Next { source: base, .. } => {
@@ -135,7 +137,7 @@ pub fn views_of(
                     && carrying.contains(value)
                     && matches!(
                         defining_op(graph, *value),
-                        Some(Op::Inside(src))
+                        Some(Op::Inside(src) | Op::FaultPart { value: src, .. })
                             if matches!(
                                 defining_op(graph, *src),
                                 Some(Op::Load { binding, .. })
@@ -146,7 +148,8 @@ pub fn views_of(
                     && carrying.contains(value)
                     && matches!(
                         defining_op(graph, *value),
-                        Some(Op::Inside(src)) if carrying.contains(src)
+                        Some(Op::Inside(src) | Op::FaultPart { value: src, .. })
+                            if carrying.contains(src)
                     )
                     && written_once(graph, *target);
                 let reffed = reffed || inside_ref || unpacked;
@@ -466,7 +469,9 @@ fn used_until(block: &Block, at: usize, end: usize) -> usize {
                 Op::Field { base, .. } | Op::Index { base, .. } => {
                     seen.contains(base)
                 }
-                Op::Inside(base) => seen.contains(base),
+                Op::Inside(base)
+                | Op::FaultPart { value: base, .. }
+                | Op::Widen { value: base } => seen.contains(base),
                 Op::Unary {
                     op: fortis_tree::UnOp::Addr
                         | fortis_tree::UnOp::AddrMut

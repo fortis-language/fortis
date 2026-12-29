@@ -28,5 +28,5 @@ main() {
     title as ~string = store.ask().lookup(2);
     title.then { |t|
         print("task 2: {t}");
-    };
+    }~;
 }

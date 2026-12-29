@@ -461,6 +461,18 @@ impl<'a> Checker<'a> {
             }
         }
         let t = self.expr(base, None)?;
+        if let Ty::Optional(_, faults) = t.behind()
+            && faults.has_named()
+        {
+            let label = place_words(base);
+            self.refuse_named_step(
+                t.behind(),
+                name,
+                span,
+                label.as_deref(),
+            );
+            return None;
+        }
         self.field_ty(&t, name, span).map(|(ty, _)| ty)
     }
 
@@ -486,6 +498,7 @@ impl<'a> Checker<'a> {
                 ty,
                 is_mut: false,
                 kind,
+                fault_arm: None,
             },
         );
     }
@@ -670,7 +683,7 @@ impl<'a> Checker<'a> {
         if self.taken_behind(&owner, base) {
             return None;
         }
-        let Ty::Optional(inner, _) = owner else {
+        let Ty::Optional(inner, faults) = &owner else {
             self.sink.push(
                 Diagnostic::error(
                     codes::E4007,
@@ -684,6 +697,10 @@ impl<'a> Checker<'a> {
             );
             return None;
         };
+        if faults.has_named() {
+            self.refuse_named_channel(&owner, "?.", name_span);
+            return None;
+        }
         const HIDDEN: &str = "?";
         let receiver = Expr::new(
             ExprKind::Name(HIDDEN.to_string()),
@@ -696,14 +713,36 @@ impl<'a> Checker<'a> {
         self.scopes.push(HashMap::from([(
             HIDDEN.to_string(),
             Binding {
-                ty: (*inner).clone(),
+                ty: (**inner).clone(),
                 is_mut: false,
                 kind: BindKind::Other,
+                fault_arm: None,
             },
         )]));
         let got = self.member(&receiver, name, name_span, false);
         self.scopes.pop();
-        Some(match got? {
+        let got = got?;
+        if let Ty::Optional(_, faults) = &got
+            && faults.has_named()
+        {
+            self.sink.push(
+                Diagnostic::error(
+                    codes::E4006,
+                    format!(
+                        "`?.` reads `{}`, and a named fault cannot \
+                         leave a step",
+                        got.name()
+                    ),
+                    name_span,
+                )
+                .with_label("this step keeps only an unnamed absence")
+                .with_help(
+                    "handle the field's fault with `match` or \
+                     `.or(...)` first",
+                ),
+            );
+        }
+        Some(match got {
             got @ (Ty::Optional(..) | Ty::Unit) => got,
             other => Ty::optional(other),
         })
@@ -1815,7 +1854,7 @@ impl<'a> Checker<'a> {
                     );
                 }
             }
-            let declared = result.is_some();
+            let declared = needs_return(result.as_ref());
             if m.atomic && d.kind != TypeKind::Cell {
                 self.sink.push(
                     Diagnostic::error(
@@ -1889,7 +1928,9 @@ impl<'a> Checker<'a> {
         self.scopes.pop();
         self.making = outer;
         let said = std::mem::replace(&mut self.result, saved);
-        if said.is_some() && !always_returns(&m.body.statements) {
+        if needs_return(said.as_ref())
+            && !always_returns(&m.body.statements)
+        {
             self.sink.push(
                 Diagnostic::error(
                     codes::E4028,

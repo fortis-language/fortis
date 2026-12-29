@@ -11,7 +11,7 @@ use fortis_trap::Reason;
 
 use super::body::Body;
 use super::fun::{Fun, I64, i64v};
-use super::glue::{Glue, item};
+use super::glue::{Glue, cause_code, item};
 use super::types::Val;
 use super::Cx;
 use crate::writer::{Binary, Cast, IntPred, LlvmTy, Value};
@@ -262,13 +262,50 @@ impl Cx<'_> {
                 let len = f.call(I64, "@ft.text_len", &[text]);
                 more(f, &len);
             }
-            Ty::Optional(inner, _) => {
+            Ty::Optional(inner, faults) if faults.is_unnamed_only() => {
                 more(f, &i64v(1));
                 let present = f.load(LlvmTy::Int(1), at);
                 f.when(&present, |f| {
                     let at = f.at(at, 1);
                     self.measure(f, layout, inner, &at, sum)
                 })?;
+            }
+            Ty::Optional(inner, _) => {
+                more(f, &i64v(9));
+                let present = f.load(LlvmTy::Int(1), at);
+                f.when(&present, |f| {
+                    let at = f.at(at, 1);
+                    self.measure(f, layout, inner, &at, sum)
+                })?;
+                let arms = self.named_codes(ty)?;
+                if !arms.is_empty() {
+                    let absent = f.not(&present);
+                    f.when(&absent, |f| {
+                        let code = cause_code(f, at);
+                        let after = f.w.fresh_label();
+                        let prepared: Vec<_> = arms
+                            .iter()
+                            .map(|(code, atom)| {
+                                (*code, f.w.fresh_label(), atom.clone())
+                            })
+                            .collect();
+                        let table = prepared
+                            .iter()
+                            .map(|(code, label, _)| {
+                                (Value::int(64, i64::from(*code)), *label)
+                            })
+                            .collect::<Vec<_>>();
+                        f.w.switch(&code, after, &table);
+                        for (_, label, atom) in prepared {
+                            f.w.block(label);
+                            let at = f.at(at, 9);
+                            self.measure(f, layout, &atom, &at, sum)?;
+                            f.w.br(after);
+                        }
+                        f.w.block(after);
+                        Ok(())
+                    })?;
+                }
             }
             Ty::Data(..) => for field in self.types.fields(ty)? {
                 let at = f.at(at, field.offset);

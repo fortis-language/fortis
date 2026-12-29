@@ -1,0 +1,6 @@
+//@ expect: check-fail
+//@ stderr: contains "error[E3003]"
+//@ stderr: contains "fault `Short` is repeated in the fault set"
+struct Short { missing as int; }
+f(x as int ~ Short | Short) { }
+main() { }

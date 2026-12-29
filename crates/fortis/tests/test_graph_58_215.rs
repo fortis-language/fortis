@@ -322,7 +322,7 @@ fn with_receivers_and_answers() {
             (r#"result as ~string = a.with(b).then { |v, u| "{v}{u}" };
                 print(result.or("none"));"#.to_string(),
              format!("{left}{right}"), "none"),
-            (r#"a.with(b).then { |v, u| print("{v}{u}") };
+            (r#"a.with(b).then { |v, u| print("{v}{u}") }~;
                 print("end");"#.to_string(),
              format!("{left}{right}\nend"), "end"),
             (r#"a.with(b).then { |v, u| "{v}{u}" }~;"#.to_string(),

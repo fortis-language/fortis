@@ -1,0 +1,61 @@
+//@ expect: run-pass
+//@ stdout: "named\nnamed\nunnamed\nunnamed\nv ok\nv ok\n"
+enum E {
+    A,
+}
+
+pick(k as int) as string ~ E | ~ {
+    if k == 1 {
+        return ~E::A;
+    }
+    if k == 2 {
+        return ~;
+    }
+    return "ok";
+}
+
+ref_pick(r as Ref<string ~ E | ~>) as string {
+    return match r {
+        ~ => "unnamed",
+        ~E::A => "named",
+        v as string => "v {v}",
+    };
+}
+
+mut_pick(r as MutRef<string ~ E | ~>) as string {
+    return match r {
+        ~ => "unnamed",
+        ~E::A => "named",
+        v as string => "v {v}",
+    };
+}
+
+named() {
+    k as mut string ~ E | ~ = pick(1);
+    r as Ref<string ~ E | ~> = k.ref();
+    print(ref_pick(r));
+    m as MutRef<string ~ E | ~> = k.mut_ref();
+    print(mut_pick(m));
+}
+
+unnamed() {
+    k as mut string ~ E | ~ = pick(2);
+    r as Ref<string ~ E | ~> = k.ref();
+    print(ref_pick(r));
+    m as MutRef<string ~ E | ~> = k.mut_ref();
+    print(mut_pick(m));
+}
+
+value() {
+    k as mut string ~ E | ~ = pick(3);
+    r as Ref<string ~ E | ~> = k.ref();
+    print(ref_pick(r));
+    m as MutRef<string ~ E | ~> = k.mut_ref();
+    print(mut_pick(m));
+}
+
+main() {
+    named();
+    unnamed();
+    value();
+}

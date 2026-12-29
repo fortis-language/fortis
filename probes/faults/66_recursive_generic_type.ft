@@ -1,0 +1,8 @@
+//@ expect: check-pass
+struct N<T> {
+    next as ~N<List<T>>;
+}
+
+f(x as N<int>) { }
+
+main() { }

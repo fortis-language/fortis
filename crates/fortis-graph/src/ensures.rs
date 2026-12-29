@@ -199,10 +199,16 @@ impl Analysis<'_> {
             Formula::Present(path) => {
                 Predicate::Present(self.resolve(s, names, path)?.value()?)
             }
-            Formula::Is(path, variant) => Predicate::Is(
-                self.resolve(s, names, path)?,
-                self.paths.variant(variant),
-            ),
+            Formula::Is(path, variant) => {
+                let variant = match variant.strip_prefix('?') {
+                    Some(name) => self.paths.open_variant(name, true),
+                    None => self.paths.variant(variant),
+                };
+                Predicate::Is(
+                    self.resolve(s, names, path)?,
+                    variant,
+                )
+            }
             _ => return None,
         };
         Some(Atom::Fact((test, true)))

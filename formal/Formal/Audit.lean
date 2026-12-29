@@ -108,7 +108,7 @@ private def movesTheorems : List Name := [
 ]
 
 private def lostCostTheorems : List Name := [
-  `carries_optional_unit_false, `carries_optional_nonUnit_true,
+  `carries_optional_unit_true, `carries_optional_nonUnit_true,
   `carries_non_optional_false, `tail_answer_never_thrownAway,
   `leaving_never_thrownAway, `thrownAway_iff,
   `compound_assign_never_overwrittenUnread,

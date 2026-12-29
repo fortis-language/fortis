@@ -1,0 +1,11 @@
+//@ expect: check-fail
+//@ stderr: contains "error[E7001]"
+//@ stderr: contains "`~` are not covered"
+struct Short { missing as int; }
+pick(r as int ~ Short | ~) as int {
+    return match r {
+        v as int => v,
+        ~Short { missing, .. } => missing,
+    };
+}
+main() { }

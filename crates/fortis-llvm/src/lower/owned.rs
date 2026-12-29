@@ -36,7 +36,14 @@ fn rename(op: &mut Op, alias: &BTreeMap<Reg, Reg>) {
         Op::Const(_) | Op::Load { .. } | Op::BeforeRun { .. } | Op::EmptyMaybe { .. } => {}
         Op::Unary { value, .. } | Op::Present(value) | Op::Inside(value)
         | Op::Assert(value) | Op::Require(value)
-        | Op::WrapMaybe { value } | Op::Is { value, .. } => one(value),
+        | Op::WrapMaybe { value } | Op::Is { value, .. } | Op::Widen { value }
+        | Op::IsFault { value, .. } | Op::FaultPart { value, .. } => one(value),
+        Op::Fault { value, cause, .. } => {
+            one(value);
+            if let Some(cause) = cause {
+                one(cause);
+            }
+        }
         Op::Binary { left, right, .. } => {
             one(left);
             one(right);
@@ -97,7 +104,9 @@ fn without_wrapping(graph: &Graph) -> Graph {
     for instr in graph.blocks.iter_mut().flat_map(|b| &mut b.instrs) {
         let Instr::Set { dest, op, .. } = instr else { continue };
         let inert = match op {
-            Op::WrapMaybe { value } => {
+            Op::WrapMaybe { value }
+            | Op::Widen { value }
+            | Op::Fault { value, .. } => {
                 alias.insert(*dest, *value);
                 "unit"
             }

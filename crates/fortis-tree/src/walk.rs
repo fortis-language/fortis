@@ -155,7 +155,8 @@ fn expression<'a>(e: &'a Expr, visit: &mut impl FnMut(&'a Block)) {
             }
         }
         ExprKind::Unary { value, .. }
-        | ExprKind::Ask(value) => expression(value, visit),
+        | ExprKind::Ask(value)
+        | ExprKind::Fault(value) => expression(value, visit),
         ExprKind::Member { base, .. } => expression(base, visit),
         ExprKind::Binary { left, right, .. } => {
             expression(left, visit);
@@ -320,7 +321,8 @@ pub fn expression_with<'a>(
             }
         }
         ExprKind::Unary { value, .. }
-        | ExprKind::Ask(value) => expression_with(value, visit),
+        | ExprKind::Ask(value)
+        | ExprKind::Fault(value) => expression_with(value, visit),
         ExprKind::Member { base, .. } => expression_with(base, visit),
         ExprKind::Binary { left, right, .. } => {
             expression_with(left, visit);

@@ -10,7 +10,7 @@ main() {
         r2.then { |text|
             text.then { |character|
                 print("shared: {byte} {character}");
-            };
-        };
-    };
+            }~;
+        }~;
+    }~;
 }

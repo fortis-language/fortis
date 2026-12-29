@@ -1,0 +1,11 @@
+//@ expect: check-fail
+//@ stderr: contains "error[E2001]"
+struct A { n as int; }
+enum E { C }
+main() {
+    r as int ~ E = ~E::C;
+    print(match r {
+        v as int => v,
+        ~a as int ~ E => 0,
+    });
+}

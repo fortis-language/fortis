@@ -1,0 +1,33 @@
+//@ expect: run-pass
+//@ stdout: "short 2\nvalue 4\n"
+struct Short {
+    missing as int;
+}
+
+cell Shop {
+    stock as mut int = 0;
+
+    make(n as int) as State {
+        State { stock = n }
+    }
+
+    buy(n as int) as int ~ Short {
+        if n > state.stock {
+            return ~Short { missing = n - state.stock };
+        }
+        return state.stock - n;
+    }
+}
+
+show(r as int ~ Short) as string {
+    return match r {
+        v as int => "value {v}",
+        ~s as Short => "short {s.missing}",
+    };
+}
+
+main() {
+    c as Cell<Shop> = create Shop(5);
+    print(show(c.ask().buy(7)));
+    print(show(c.ask().buy(1)));
+}

@@ -1099,3 +1099,50 @@ fn verify_rejects_names_of_postconditions() {
     }
     assert!(verify_graph(&end(Vec::new()), None, None, false).is_ok());
 }
+
+#[test]
+fn typed_lowering_emits_named_fault_ops_and_verifies() {
+    let src = "
+        struct Short { missing as int; }
+        struct Other { n as int; }
+        work() as int ~ Short | Other {
+            r as int ~ Short = ~Short { missing = 1 };
+            w as int ~ Short | Other = r;
+            return match w {
+                v as int => v,
+                ~Short { missing, .. } => missing,
+                ~Other { n, .. } => n,
+            };
+        }
+        main() {}
+    ";
+    let (mut g, checked, owning) = lower_typed(src, "work");
+    let mut has_fault = false;
+    let mut has_widen = false;
+    let mut has_part = false;
+    let mut has_is_fault = false;
+    for instr in g.blocks.iter().flat_map(|b| &b.instrs) {
+        let Instr::Set { op, .. } = instr else { continue };
+        match op {
+            Op::Fault { site, .. } => {
+                assert_ne!(*site, UNPLACED);
+                has_fault = true;
+            }
+            Op::Widen { .. } => has_widen = true,
+            Op::FaultPart { .. } => has_part = true,
+            Op::IsFault { .. } => has_is_fault = true,
+            _ => {}
+        }
+    }
+    assert!(has_fault, "expected Op::Fault in lowered graph");
+    assert!(has_widen, "expected Op::Widen in lowered graph");
+    assert!(has_part, "expected Op::FaultPart in lowered graph");
+    assert!(has_is_fault, "expected Op::IsFault in lowered graph");
+
+    let reach = reachable(&g);
+    let owning_vec: Vec<_> = owning.iter().copied().collect();
+    let freed = freeing_all(&g, &reach, &owning_vec, &BTreeSet::new(), &BTreeSet::new());
+    materialize_drops(&mut g, &freed);
+    verify_graph(&g, Some(&owning), Some(&checked.sites), true)
+        .expect("verify named fault graph");
+}

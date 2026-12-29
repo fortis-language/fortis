@@ -50,9 +50,9 @@ fn zeroed_floats_and_decimals_keep_their_types() {
                 arena(bytes(28), \"typed\") { |a|
                     floats as mut MutSpan<f32> = a.alloc_zeroed(2);
                     decimals as MutSpan<decimal> = a.alloc_zeroed(1);
-                    floats.set(0, 1.0);
-                    floats.get(0).then { |x| print(x + 0.5); };
-                    decimals.get(0).then { |x| print(x + 1.5d); };
+                    floats.set(0, 1.0)~;
+                    floats.get(0).then { |x| print(x + 0.5); }~;
+                    decimals.get(0).then { |x| print(x + 1.5d); }~;
                 };
             }"
         )
@@ -68,7 +68,7 @@ fn allocating_a_literal_uses_its_contextual_width() {
             "main() {
                 arena(bytes(1), \"byte\") { |a|
                     value as Span<u8> = a.alloc(255);
-                    value.get(0).then { |x| print(x); };
+                    value.get(0).then { |x| print(x); }~;
                 };
             }"
         )
@@ -194,13 +194,13 @@ fn argument_and_result_contexts_supply_zeroed_element_types() {
                 return a.alloc_zeroed(1);
             }
             read(values as MutSpan<f32>) {
-                values.get(0).then { |x| print(x + 0.5); };
+                values.get(0).then { |x| print(x + 0.5); }~;
             }
             main() {
                 arena(bytes(24), \"context\") { |a|
                     read(a.alloc_zeroed(1));
                     values as MutSpan<decimal> = fill(a);
-                    values.get(0).then { |x| print(x + 1.5d); };
+                    values.get(0).then { |x| print(x + 1.5d); }~;
                 };
             }"
         )
@@ -227,7 +227,7 @@ fn dynamic_slot_growth_consumes_only_the_size_delta() {
             "main() {
                 arena(bytes(5), \"growth\") { |a|
                     value as mut MutSpan<string> = a.alloc(\"abc\");
-                    value.set(0, \"abcdef\");
+                    value.set(0, \"abcdef\")~;
                 };
             }"
         ),
@@ -243,7 +243,7 @@ fn shrinking_a_dynamic_slot_returns_the_size_difference() {
                 arena(bytes(6), \"shrink\") { |a|
                     value as mut MutSpan<string> =
                         a.alloc(\"abcdef\");
-                    value.set(0, \"a\");
+                    value.set(0, \"a\")~;
                     extra as Span<string> = a.alloc(\"12345\");
                     print(extra.len);
                 };
@@ -293,7 +293,7 @@ fn zeroed_resource_uses_the_declared_eight_byte_cost() {
             "main() {
                 arena(bytes(8), \"resource\") { |a|
                     values as MutSpan<Resource> = a.alloc_zeroed(1);
-                    values.get(0).then { |value| print(value); };
+                    values.get(0).then { |value| print(value); }~;
                 };
             }"
         )

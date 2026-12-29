@@ -5,7 +5,7 @@ main() {
     result.then { |c|
         c.then { |ch|
             print("got char: {ch}");
-        };
+        }~;
     }.or_else {
         print("eof");
     };

@@ -202,7 +202,7 @@ fn when_params(
             let inside = block.instrs.iter().any(|j| {
                 matches!(j, Instr::Set {
                     dest,
-                    op: Op::Inside(of),
+                    op: Op::Inside(of) | Op::FaultPart { value: of, .. },
                     ..
                 } if dest == value && *of == asked)
             });
@@ -279,6 +279,8 @@ fn taken_from(
         Some(Op::Load { binding, .. }) => sources.contains(binding),
         Some(
             Op::Inside(base)
+            | Op::FaultPart { value: base, .. }
+            | Op::Widen { value: base }
             | Op::Field { base, .. }
             | Op::Index { base, .. }
             | Op::Next { source: base, .. },
@@ -523,8 +525,9 @@ fn new_value(graph: &Graph, reg: Reg) -> bool {
         Some(Op::CallValue { .. } | Op::FnValue { .. }) => true,
         Some(
             Op::Join(_) | Op::Record { .. } | Op::Variant { .. }
-            | Op::List(_),
+            | Op::List(_) | Op::Fault { .. },
         ) => true,
+        Some(Op::Widen { value }) => new_value(graph, *value),
         Some(Op::MethodCall { name, .. }) => !matches!(
             name.as_str(),
             "ref"
@@ -754,9 +757,15 @@ fn is_given_reg(
                         return true;
                     }
                     Op::Inside(base)
+                    | Op::FaultPart { value: base, .. }
                         if *base == reg
                             && (to.held)(*span)
                             && flows_out(graph, *dest, to) =>
+                    {
+                        return true;
+                    }
+                    Op::Widen { value: base }
+                        if *base == reg && flows_out(graph, *dest, to) =>
                     {
                         return true;
                     }

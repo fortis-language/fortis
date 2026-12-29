@@ -40,6 +40,7 @@ impl<'a> Lower<'a> {
         let saved = self.cell_frames.clone();
         let mut live = Vec::new();
         let after = self.opened();
+        let subject_named = self.subject_has_named_faults(subject);
         for (i, arm) in m.arms.iter().enumerate() {
             let run = self.opened();
             let last = i + 1 == m.arms.len();
@@ -53,12 +54,29 @@ impl<'a> Lower<'a> {
                 let next = self.opened();
                 if matches!(arm.pattern, Pattern::Absent(_)) {
                     let here = self.again(subject, held, "match")?;
-                    let has = self.has_value(here, arm.span);
-                    self.seal_with(End::Branch {
-                        cond: has,
-                        then: next,
-                        other: run,
-                    });
+                    if subject_named {
+                        let found = self.fresh();
+                        self.lay(Instr::Set {
+                            dest: found,
+                            op: Op::IsFault {
+                                value: here,
+                                fault: None,
+                            },
+                            span: arm.span,
+                        });
+                        self.seal_with(End::Branch {
+                            cond: found,
+                            then: run,
+                            other: next,
+                        });
+                    } else {
+                        let has = self.has_value(here, arm.span);
+                        self.seal_with(End::Branch {
+                            cond: has,
+                            then: next,
+                            other: run,
+                        });
+                    }
                 } else {
                     for layer in 0..peel {
                         let here = self.again(subject, held, "match")?;
@@ -78,6 +96,76 @@ impl<'a> Lower<'a> {
                         if layer + 1 < peel {
                             self.switch_to(then);
                         }
+                    }
+                }
+                Some(next)
+            } else if matches!(arm.pattern, Pattern::Unit(_)) {
+                let next = self.opened();
+                let here = self.again(subject, held, "match")?;
+                let has = self.has_value(here, arm.span);
+                self.seal_with(End::Branch {
+                    cond: has,
+                    then: run,
+                    other: next,
+                });
+                Some(next)
+            } else if let Pattern::Fault { id, inner, .. } =
+                &arm.pattern
+            {
+                let next = self.opened();
+                let here = self.again(subject, held, "match")?;
+                if matches!(**inner, Pattern::Wildcard) {
+                    let has = self.has_value(here, arm.span);
+                    self.seal_with(End::Branch {
+                        cond: has,
+                        then: next,
+                        other: run,
+                    });
+                } else {
+                    let key = self
+                        .fault_key(*id)
+                        .ok_or(Untranslated(arm.span))?;
+                    let found = self.fresh();
+                    self.lay(Instr::Set {
+                        dest: found,
+                        op: Op::IsFault {
+                            value: here,
+                            fault: Some(key.clone()),
+                        },
+                        span: arm.span,
+                    });
+                    if matches!(**inner, Pattern::Typed { .. }) {
+                        self.seal_with(End::Branch {
+                            cond: found,
+                            then: run,
+                            other: next,
+                        });
+                    } else {
+                        let payload_blk = self.opened();
+                        self.seal_with(End::Branch {
+                            cond: found,
+                            then: payload_blk,
+                            other: next,
+                        });
+                        self.switch_to(payload_blk);
+                        let here =
+                            self.again(subject, held, "match")?;
+                        let payload = self.fresh();
+                        self.lay(Instr::Set {
+                            dest: payload,
+                            op: Op::FaultPart {
+                                value: here,
+                                fault: key,
+                            },
+                            span: arm.span,
+                        });
+                        self.test_pattern(
+                            payload,
+                            inner,
+                            run,
+                            next,
+                            arm.span,
+                        )?;
                     }
                 }
                 Some(next)
@@ -128,7 +216,11 @@ impl<'a> Lower<'a> {
                     _ => 0,
                 };
                 let deep = self.inside_n(here, peel, subject.span);
-                self.open_reason(deep, arm.id, arm.span);
+                if self.open_reason(deep, arm.id, arm.span)
+                    && let Some(&id) = self.reasons.last()
+                {
+                    self.arm_reasons.insert(arm.id, id);
+                }
             }
             let scrut_borrowed = self.mir_meta.is_some() && self.is_expr_borrowed_mut(subject);
             if let Pattern::Typed {
@@ -141,7 +233,7 @@ impl<'a> Lower<'a> {
                     .ok_or(Untranslated(*name_span))?;
                 let peel = self.layer_test(&arm.pattern).unwrap_or(0);
                 let here = self.again(subject, held, "match")?;
-                let deep = self.inside_n(here, peel, subject.span);
+                let deep = self.inside_n(here, peel, *name_span);
                 self.lay_store_as(
                     StoreRole::Bind { inherits: scrut_borrowed },
                     Instr::Store {
@@ -153,8 +245,85 @@ impl<'a> Lower<'a> {
                 );
                 self.register_cell(id, name, *name_span, None);
             }
-            if !matches!(arm.pattern, Pattern::Typed { .. })
-                && !arm.pattern.bindings().is_empty()
+            if let Pattern::Fault { id: pid, inner, .. } =
+                &arm.pattern
+            {
+                match &**inner {
+                    Pattern::Typed {
+                        name, name_span, ..
+                    } => {
+                        let key = self
+                            .fault_key(*pid)
+                            .ok_or(Untranslated(arm.span))?;
+                        let here = self.again(
+                            subject,
+                            held,
+                            "match",
+                        )?;
+                        let part = self.fresh();
+                        self.lay(Instr::Set {
+                            dest: part,
+                            op: Op::FaultPart {
+                                value: here,
+                                fault: key,
+                            },
+                            span: *name_span,
+                        });
+                        let id = self
+                            .resolution
+                            .declared_at(*name_span, name)
+                            .ok_or(Untranslated(*name_span))?;
+                        self.lay_store_as(
+                            StoreRole::Bind {
+                                inherits: scrut_borrowed,
+                            },
+                            Instr::Store {
+                                binding: id,
+                                name: name.clone(),
+                                value: part,
+                                span: *name_span,
+                            },
+                        );
+                        self.register_cell(
+                            id,
+                            name,
+                            *name_span,
+                            None,
+                        );
+                    }
+                    Pattern::Wildcard => {}
+                    _ => {
+                        let key = self
+                            .fault_key(*pid)
+                            .ok_or(Untranslated(arm.span))?;
+                        let here = self.again(
+                            subject,
+                            held,
+                            "match",
+                        )?;
+                        let part = self.fresh();
+                        self.lay(Instr::Set {
+                            dest: part,
+                            op: Op::FaultPart {
+                                value: here,
+                                fault: key,
+                            },
+                            span: arm.span,
+                        });
+                        if !inner.bindings().is_empty() {
+                            self.bind_pattern_with(
+                                part,
+                                inner,
+                                scrut_borrowed,
+                            )?;
+                        }
+                    }
+                }
+            }
+            if !matches!(
+                arm.pattern,
+                Pattern::Typed { .. } | Pattern::Fault { .. }
+            ) && !arm.pattern.bindings().is_empty()
             {
                 let here = self.again(subject, held, "match")?;
                 self.bind_pattern_with(here, &arm.pattern, scrut_borrowed)?;
@@ -230,6 +399,7 @@ impl<'a> Lower<'a> {
             return Err(Untranslated(whole.span));
         };
         let held = self.lower_query_base(base, test)?;
+        let frame = self.open_reason(held, message.id, message.span);
         let parked = self.minted();
         self.lay(Instr::Store {
             binding: parked,
@@ -237,8 +407,19 @@ impl<'a> Lower<'a> {
             value: held,
             span: base.span,
         });
-        let frame = self.open_reason(held, message.id, message.span);
-        let got = self.store_inside(held, binding, name, span);
+        let inside = self.fresh();
+        self.lay(Instr::Set {
+            dest: inside,
+            op: Op::Inside(held),
+            span,
+        });
+        let got = self.wrap_for_binding(inside, binding, span);
+        self.lay(Instr::Store {
+            binding,
+            name: name.to_string(),
+            value: got,
+            span,
+        });
         self.stepped(binding, got, Layer::Produced, whole.span);
         let has = self.has_value(held, base.span);
         let stop = self.opened();
@@ -261,10 +442,11 @@ impl<'a> Lower<'a> {
             },
             span: whole.span,
         });
+        let stored = self.wrap_for_binding(stopped, binding, span);
         self.lay(Instr::Store {
             binding,
             name: name.to_string(),
-            value: stopped,
+            value: stored,
             span,
         });
         if frame {
@@ -380,6 +562,34 @@ impl<'a> Lower<'a> {
             span,
         });
         Ok(())
+    }
+
+    /// Reports whether the typed subject of a match carries named faults.
+    fn subject_has_named_faults(&self, subject: &Expr) -> bool {
+        let ty = self
+            .meta
+            .types
+            .get(subject.id)
+            .cloned()
+            .or_else(|| self.ty_at(subject.span));
+        let Some(ty) = ty else {
+            return false;
+        };
+        let ty = match self.active_bound() {
+            Some(bound) => substituted(&ty, bound),
+            None => ty,
+        };
+        matches!(ty.behind(), Ty::Optional(_, faults) if faults.has_named())
+    }
+
+    /// Returns the type key of the fault atom a `Pattern::Fault` matches.
+    fn fault_key(&self, id: fortis_tree::NodeId) -> Option<String> {
+        let atom = self.meta.fault_atom(id)?;
+        let atom = match self.active_bound() {
+            Some(bound) => substituted(atom, bound),
+            None => atom.clone(),
+        };
+        Some(atom.key())
     }
 
     /// Returns how many outer `~` layers a layered pattern peels (`~` or `v as T`).
@@ -620,9 +830,10 @@ impl<'a> Lower<'a> {
                 });
                 Ok(())
             }
-            Pattern::Absent(_) | Pattern::Typed { .. } => {
-                Err(Untranslated(at))
-            }
+            Pattern::Absent(_)
+            | Pattern::Typed { .. }
+            | Pattern::Unit(_)
+            | Pattern::Fault { .. } => Err(Untranslated(at)),
         }
     }
 

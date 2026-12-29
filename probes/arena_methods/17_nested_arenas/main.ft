@@ -10,8 +10,8 @@ main() {
             vx.then { |px|
                 vy.then { |py|
                     print("nested: {px} {py}");
-                };
-            };
+                }~;
+            }~;
         };
     };
 }

@@ -350,10 +350,20 @@ fn read_paren_type(text: &mut &str, depth: u32, span: Span) -> Option<TypeExprKi
         }
     }
     if !text.strip_prefix("as").is_some_and(|s| !s.starts_with(ident_continue)) {
+        if params.is_empty() {
+            return Some(TypeExprKind::Named {
+                name: "()".to_string(),
+                name_span: span,
+                args: Vec::new(),
+            });
+        }
         return (params.len() == 1).then(|| TypeExprKind::Group(Box::new(params.remove(0))));
     }
     take(text, "as");
-    let result = if take(text, "()") {
+    let unit_faults = text
+        .strip_prefix("()")
+        .is_some_and(|rest| rest.trim_start().starts_with('~'));
+    let result = if !unit_faults && take(text, "()") {
         None
     } else {
         Some(Box::new(read_type(text, depth)?))
@@ -430,6 +440,11 @@ mod type_expr_tests {
             ("*~T", "*~T"),
             ("(*T) ~ A", "(*T) ~ A"),
             ("Map<K, V ~ A | B>", "Map<K, V ~ A | B>"),
+            ("() ~ Short", "() ~ Short"),
+            ("~()", "~()"),
+            ("*(int ~ E)", "*(int ~ E)"),
+            ("((int) as int) ~ E", "((int) as int) ~ E"),
+            ("(int) as () ~ Short", "(int) as () ~ Short"),
             ("(T ~ A) as T ~ A | ~ (pure)", "(T ~ A) as T ~ A | ~ (pure)"),
             ("((T) as T) ~ A", "((T) as T) ~ A"),
         ] {

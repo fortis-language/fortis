@@ -4,7 +4,7 @@ use std::mem::size_of;
 
 use fortis_diagnostics::SourceFile;
 use fortis_graph::{Site, SiteTable};
-use fortis_trap::{FortisSiteEntry, FortisSiteTable, MAGIC, Reason, VERSION, detail};
+use fortis_trap::{FortisSiteEntry, FortisSiteTable, MAGIC, NAMED_FAULT, Reason, VERSION, detail};
 
 use crate::Error;
 use crate::writer::{LlvmWriter, byte_literal};
@@ -49,12 +49,13 @@ pub fn emit(writer: &mut LlvmWriter, sites: &SiteTable, files: &[SourceFile]) ->
         let (line, column) = file.map_or((0, 0), |file| file.line_col(start));
         let operation = operation(site, files);
         let (op_off, op_len) = append(&mut text, &operation)?;
-        let detail_kind = match site.reason {
-            Reason::IndexOutOfBounds => detail::PAIR,
-            Reason::ExpectationFailed | Reason::ArenaExhausted => detail::DYNAMIC,
-            _ => detail::NONE,
+        let (detail_kind, code) = match site.reason {
+            Some(Reason::IndexOutOfBounds) => (detail::PAIR, Reason::IndexOutOfBounds.code()),
+            Some(Reason::ExpectationFailed) => (detail::DYNAMIC, Reason::ExpectationFailed.code()),
+            Some(Reason::ArenaExhausted) => (detail::DYNAMIC, Reason::ArenaExhausted.code()),
+            Some(reason) => (detail::NONE, reason.code()),
+            None => (detail::NONE, NAMED_FAULT),
         };
-        let code = site.reason.code();
         entries.push(format!(
             "{ENTRY_TY} {{ i16 {code}, i8 {detail_kind}, i8 0, i32 {file_off}, i32 {file_len}, i32 {line}, i32 {column}, i32 {op_off}, i32 {op_len}, i32 0, i32 0 }}"
         ));

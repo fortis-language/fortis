@@ -11,12 +11,12 @@ main() {
             vx.then { |px|
                 vy.then { |py|
                     print("both: {px} {py}");
-                };
-            };
+                }~;
+            }~;
         };
         vx2 as ~int = x.get(0);
         vx2.then { |px|
             print("outer alive: {px}");
-        };
+        }~;
     };
 }

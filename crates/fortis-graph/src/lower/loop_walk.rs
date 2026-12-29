@@ -71,7 +71,8 @@ pub(super) fn expression(
             }
         }
         ExprKind::Unary { value, .. }
-        | ExprKind::Ask(value) => expression(value, visit),
+        | ExprKind::Ask(value)
+        | ExprKind::Fault(value) => expression(value, visit),
         ExprKind::Member { base, .. } => expression(base, visit),
         ExprKind::Binary { left, right, .. } => {
             expression(left, visit);

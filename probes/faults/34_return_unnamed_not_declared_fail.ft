@@ -1,0 +1,6 @@
+//@ expect: check-fail
+//@ stderr: contains "error[E4001]"
+//@ stderr: contains "names the unnamed fault"
+struct Short { missing as int; }
+f() as int ~ Short { return ~; }
+main() { }

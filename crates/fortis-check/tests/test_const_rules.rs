@@ -219,8 +219,8 @@ fn division_notes_both_of_its_reasons() {
     let checked = fortis_check::check_artifact(&program, &mut sink);
     let reasons: Vec<_> =
         checked.sites.entries().iter().map(|s| s.reason).collect();
-    assert!(reasons.contains(&fortis_trap::Reason::DivisionByZero));
-    assert!(reasons.contains(&fortis_trap::Reason::ArithmeticOverflow));
+    assert!(reasons.contains(&Some(fortis_trap::Reason::DivisionByZero)));
+    assert!(reasons.contains(&Some(fortis_trap::Reason::ArithmeticOverflow)));
 }
 
 #[test]

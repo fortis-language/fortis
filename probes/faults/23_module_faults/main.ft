@@ -1,0 +1,15 @@
+//@ expect: run-pass
+//@ stdout: "short 2\nvalue 3\n"
+use shop;
+
+show(r as int ~ shop::Short) as string {
+    return match r {
+        v as int => "value {v}",
+        ~s as shop::Short => "short {s.missing}",
+    };
+}
+
+main() {
+    print(show(shop::take(1, 3)));
+    print(show(shop::take(5, 2)));
+}

@@ -135,7 +135,7 @@ impl<'a> Checker<'a> {
                 false,
             ),
             "all" | "found" => {
-                let Ty::Optional(inside, _) = item else {
+                let Ty::Optional(inside, faults) = item else {
                     self.sink.push(
                         Diagnostic::error(
                             codes::E4007,
@@ -150,6 +150,27 @@ impl<'a> Checker<'a> {
                     );
                     return None;
                 };
+                if faults.has_named() {
+                    self.sink.push(
+                        Diagnostic::error(
+                            codes::E4006,
+                            format!(
+                                "`{}` carries named faults, and \
+                                 `.{}` keeps only an unnamed absence",
+                                Ty::List(Box::new(item.clone()))
+                                    .name(),
+                                name
+                            ),
+                            span,
+                        )
+                        .with_label("this collects values and drops the fault kind")
+                        .with_help(
+                            "match each element with `match`, or \
+                             use a list of plain values",
+                        ),
+                    );
+                    return None;
+                }
                 let whole = Ty::List(Box::new(item.clone()));
                 if !self.copyable(inside) {
                     self.refuse_copy(inside, &whole, span);

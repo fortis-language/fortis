@@ -11,8 +11,8 @@ main() {
             second.then { |b|
                 third.then { |c|
                     print("exact: {data.len()} {a} {b} {c}");
-                };
-            };
-        };
-    };
+                }~;
+            }~;
+        }~;
+    }~;
 }

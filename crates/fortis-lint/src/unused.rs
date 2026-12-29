@@ -884,9 +884,17 @@ fn mark_pattern_uses<'a>(
                 used_types.insert(w.to_string());
             });
         }
+        Pattern::Fault { inner, .. } => mark_pattern_uses(
+            inner,
+            ctx,
+            program,
+            used_types,
+            read_fields,
+        ),
         Pattern::Range { .. }
         | Pattern::Bind { .. }
         | Pattern::Wildcard
+        | Pattern::Unit(_)
         | Pattern::Absent(_) => {}
     }
 }

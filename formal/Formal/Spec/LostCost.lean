@@ -18,15 +18,11 @@ inductive LostTy where
 instance : BEq LostTy where
   beq a b := decide (a = b)
 
-/-- 1-to-1 with `lost.rs:21-23`: `matches!(ty, Ty::Optional(inner) if **inner != Ty::Unit)`. -/
+/-- 1-to-1 with `carries` in `lost.rs`: `matches!(ty, Ty::Optional(..))`. -/
 def carries : LostTy → Bool
   | .unit => false
   | .nonUnit => false
-  | .optional inner =>
-    match inner with
-    | .unit => false
-    | .nonUnit => true
-    | .optional _ => true
+  | .optional _ => true
 
 /-- Statement projection relevant to `lost.rs`.
     `isLeaving` models `leaves(e)` (`OrReturn` or `opt.or_stop()`).

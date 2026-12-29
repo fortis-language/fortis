@@ -34,7 +34,7 @@ values_of(head as ~ListNode) as List<int> {
             out.push(node.val);
             at = node.next;
             going = true;
-        };
+        }~;
     }
     return out;
 }

@@ -8,6 +8,6 @@ main() {
     result.then { |value|
         value.then { |character|
             print("parent namespace: {character}");
-        };
-    };
+        }~;
+    }~;
 }

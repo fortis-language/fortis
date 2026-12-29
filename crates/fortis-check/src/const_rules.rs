@@ -51,6 +51,7 @@ pub(super) fn check_consts(
                     ty: Ty::Unit,
                     is_mut: false,
                     kind: BindKind::Refused,
+                    fault_arm: None,
                 },
             );
             continue;
@@ -83,6 +84,7 @@ pub(super) fn check_consts(
                 ty,
                 is_mut: false,
                 kind: BindKind::Const,
+                fault_arm: None,
             },
         );
     }

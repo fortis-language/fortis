@@ -344,7 +344,12 @@ fn empty_inside_edges(
                     j,
                     fortis_graph::Instr::Set {
                         dest,
-                        op: fortis_graph::Op::Inside(of),
+                        op:
+                            fortis_graph::Op::Inside(of)
+                            | fortis_graph::Op::FaultPart {
+                                value: of,
+                                ..
+                            },
                         ..
                     } if dest == value && *of == asked
                 )

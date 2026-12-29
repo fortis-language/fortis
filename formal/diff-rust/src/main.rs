@@ -735,7 +735,24 @@ fn layout_desc(
         Ty::List(_) | Ty::Map(_, _, _) | Ty::Cell(_) | Ty::Addr(_) | Ty::Ref(_) | Ty::MutRef(_)
         | Ty::Ptr(_) | Ty::MutPtr(_) => "H".into(),
         Ty::Fn(_) => "S 2 H H".into(),
-        Ty::Optional(inner, _) => format!("O {}", layout_desc(program, layout, inner, active)),
+        Ty::Optional(inner, faults) if faults.is_unnamed_only() => {
+            format!("O {}", layout_desc(program, layout, inner, active))
+        }
+        Ty::Optional(inner, faults) => {
+            let atoms: Vec<&Ty> = faults.types().collect();
+            if atoms.len() >= 256 {
+                "X".into()
+            } else {
+                let mut wire = format!("E {}", atoms.len() + 1);
+                wire.push_str(" 1 ");
+                wire.push_str(&layout_desc(program, layout, inner, active));
+                for atom in atoms {
+                    wire.push_str(" 2 K ");
+                    wire.push_str(&layout_desc(program, layout, atom, active));
+                }
+                wire
+            }
+        }
         Ty::Data(name, args) => match program.types.iter().find(|decl| &decl.name == name) {
             Some(decl) if args.len() == decl.generics.len() => match decl.kind {
                 TypeKind::Entity | TypeKind::Cell => "H".into(),
@@ -1191,7 +1208,7 @@ fn lost_cost_cases(cases: &mut FrontEndCases) -> Result<(), Failure> {
         ("n as int", "_x as int = n;", "scalar"),
         ("s as string", "_n as int = s.len();", "str"),
         ("xs as Ref<List<int>>", "_n as int = xs.len();", "list"),
-        ("xs as Ref<~List<int>>", "xs.then { |ys| _n as int = ys.len(); };", "opt-list"),
+        ("xs as Ref<~List<int>>", "xs.then { |ys| _n as int = ys.len(); }~;", "opt-list"),
         ("xs as List<int>", "_ys as List<int> = xs.copy();", "list copy"),
         ("", "_xs as List<int> = [1, 2];", "alloc"),
         ("xs as List<int>", "_ys as List<int> = xs.copy(); _zs as List<int> = [1];", "list copy alloc"),
@@ -3002,7 +3019,11 @@ fn freeing_registers(instr: &Instr) -> (Option<Reg>, Vec<Reg>, Vec<Reg>) {
     match instr {
         Instr::Set { dest, op, .. } => {
             let views = match op {
-                Op::Field { base, .. } | Op::Index { base, .. } | Op::Inside(base) => vec![*base],
+                Op::Field { base, .. }
+                | Op::Index { base, .. }
+                | Op::Inside(base)
+                | Op::FaultPart { value: base, .. }
+                | Op::Widen { value: base } => vec![*base],
                 Op::Unary { op: Addr | AddrMut | Deref, value } => vec![*value],
                 Op::MethodCall { base, name, args }
                     if matches!(name.as_str(), "or" | "or_stop" | "when" | "get" | "first" | "last" | "at") =>
@@ -3165,9 +3186,11 @@ fn verify_layout(
     }
     let optional = |at: &str, ty: &Ty, verification: &mut Verification<'_>| {
         let mut ty = ty;
-        while let Ty::Optional(inner, _) = ty {
-            let size = show_size(layout.size_of(inner));
-            verification.compare(at, &format!("L OPT {size}"), show_size(layout.size_of(ty)))?;
+        while let Ty::Optional(inner, faults) = ty {
+            if faults.is_unnamed_only() {
+                let size = show_size(layout.size_of(inner));
+                verification.compare(at, &format!("L OPT {size}"), show_size(layout.size_of(ty)))?;
+            }
             ty = inner;
         }
         Ok::<_, Failure>(())
@@ -4068,7 +4091,14 @@ fn ty_may_alias(ty: &fortis_tree::TypeExpr) -> bool {
         TypeExprKind::Named { name, args, .. } => {
             name == "MutRef" || args.iter().any(ty_may_alias)
         }
-        TypeExprKind::Optional(inner, _) | TypeExprKind::Group(inner) => ty_may_alias(inner),
+        TypeExprKind::Optional(inner, faults) => {
+            ty_may_alias(inner)
+                || faults
+                    .iter()
+                    .filter_map(fortis_tree::FaultExpr::ty)
+                    .any(ty_may_alias)
+        }
+        TypeExprKind::Group(inner) => ty_may_alias(inner),
         TypeExprKind::Fn { .. } => false,
     }
 }
@@ -5015,6 +5045,7 @@ impl VcEmitter<'_> {
                 }
             }
             ExprKind::Ask(value)
+            | ExprKind::Fault(value)
             | ExprKind::Member { base: value, .. }
             | ExprKind::Maybe { base: value, .. }
             | ExprKind::OrReturn { base: value } => {
@@ -5232,8 +5263,12 @@ impl VcEmitter<'_> {
                     mutated |= self.walk_pattern(arg, vars, assumptions, has_alias)?;
                 }
             }
+            Pattern::Fault { inner, .. } => {
+                mutated |= self.walk_pattern(inner, vars, assumptions, has_alias)?;
+            }
             Pattern::Wildcard
             | Pattern::Bind { .. }
+            | Pattern::Unit(_)
             | Pattern::Absent(_)
             | Pattern::Typed { .. } => {}
         }

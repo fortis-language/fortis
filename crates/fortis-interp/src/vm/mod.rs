@@ -562,7 +562,9 @@ impl<'a> Vm<'a> {
         });
         let mine = self.held_letters.pop().unwrap_or_default();
         match got {
-            Ok(Value::Opt(Opt::Empty(_))) => {
+            Ok(Value::Opt(
+                Opt::Empty(_) | Opt::Fault { .. },
+            )) => {
                 if let Ok(state) = self.cells.resolve_mut(addr) {
                     state.fields = before;
                 }

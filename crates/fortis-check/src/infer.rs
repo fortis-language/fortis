@@ -49,6 +49,8 @@ pub(crate) struct Binding {
     pub(crate) ty: Ty,
     pub(crate) is_mut: bool,
     pub(crate) kind: BindKind,
+    /// Arm that caught this fault payload with `~c as A`, when bound that way.
+    pub(crate) fault_arm: Option<NodeId>,
 }
 
 pub(crate) struct Checker<'a> {
@@ -91,6 +93,8 @@ pub(crate) struct Checker<'a> {
 
     /// Whether the checker is inside a `test` or `scenario` body, which has no return type.
     pub(crate) in_check: bool,
+    /// Whether the expression being checked stands as a statement by itself.
+    pub(crate) fault_statement: bool,
     /// Top-level undo blocks (`~{ ... }`) in the current function body.
     pub(crate) top_undos: BTreeSet<(u32, u32, u32)>,
     /// Places mutated reversibly (`push~`, `put~`) in the current function.
@@ -431,6 +435,9 @@ impl<'a> Checker<'a> {
                 self.within(at, list)
             }
             ExprKind::Empty => self.empty_literal(e.span, expected),
+            ExprKind::Fault(inner) => {
+                self.fault_expr(e, inner, expected)
+            }
             ExprKind::Member {
                 base,
                 name,
@@ -590,6 +597,25 @@ impl<'a> Checker<'a> {
     ) -> Option<Ty> {
         match name {
             "or" => {
+                if *inner == Ty::Unit {
+                    self.sink.push(
+                        Diagnostic::error(
+                            codes::E4007,
+                            format!(
+                                "`.or` needs a value of its own, but \
+                                 `{}` has no value to offer",
+                                owner.name()
+                            ),
+                            span,
+                        )
+                        .with_label("there is no value here")
+                        .with_help(
+                            "use `.or_else { ... }` or end it: \
+                             `e~;`",
+                        ),
+                    );
+                    return None;
+                }
                 let [d] = args else {
                     self.sink.error(
                         codes::E4009,
@@ -691,6 +717,11 @@ impl<'a> Checker<'a> {
                 Some(inner.clone())
             }
             "with" => {
+                if matches!(owner, Ty::Optional(_, faults) if faults.has_named())
+                {
+                    self.refuse_named_channel(owner, name, span);
+                    return None;
+                }
                 self.block_arity(
                     span,
                     "`.with(...)` is followed by \
@@ -699,6 +730,11 @@ impl<'a> Checker<'a> {
                 None
             }
             _ => {
+                if matches!(owner, Ty::Optional(_, faults) if faults.has_named())
+                {
+                    self.refuse_named_step(owner, name, span, None);
+                    return None;
+                }
                 self.sink.push(
                     Diagnostic::error(
                         codes::E4006,
@@ -1418,6 +1454,14 @@ impl<'a> Checker<'a> {
         if fits(actual, expected) {
             return true;
         }
+        if let (Ty::Optional(got, from), Ty::Optional(want, to)) =
+            (actual, expected)
+            && from.is_subset_of(to)
+            && fits(got, want)
+        {
+            self.notes.injections.insert(id, expected.clone());
+            return true;
+        }
         let Ty::Optional(inner, _) = expected else {
             return false;
         };
@@ -1731,6 +1775,7 @@ impl<'a> Checker<'a> {
                             ty: Ty::Unit,
                             is_mut: false,
                             kind: BindKind::Refused,
+                            fault_arm: None,
                         },
                     );
                     return;
@@ -1820,6 +1865,7 @@ impl<'a> Checker<'a> {
                             | ExprKind::Arena(_)
                             | ExprKind::OrReturn { .. }
                             | ExprKind::ChainCall { .. }
+                            | ExprKind::Fault(_)
                     )
                 {
                     self.sink.error(
@@ -1829,7 +1875,10 @@ impl<'a> Checker<'a> {
                     );
                     return;
                 }
+                let was = self.fault_statement;
+                self.fault_statement = matches!(e.kind, ExprKind::Fault(_));
                 self.expr(e, None);
+                self.fault_statement = was;
             }
             Stmt::If(i) => self.if_stmt(i),
             Stmt::Fn(f) => self.nested_function(f),
@@ -2033,6 +2082,7 @@ impl<'a> Checker<'a> {
                 ty: declared,
                 is_mut: l.is_mut,
                 kind: BindKind::Local,
+                fault_arm: None,
             },
         );
     }
@@ -2120,9 +2170,18 @@ impl<'a> Checker<'a> {
         let Some(ty) = ty else {
             return;
         };
-        let resets_optional = matches!(ty, Ty::Optional(..))
-            || (path.is_empty()
-                && matches!(&ty, Ty::MutRef(inner) if matches!(inner.as_ref(), Ty::Optional(..))));
+        let optional = match &ty {
+            Ty::Optional(_, faults) => Some(faults),
+            Ty::MutRef(inner) if path.is_empty() && deref.is_none() => {
+                match inner.as_ref() {
+                    Ty::Optional(_, faults) => Some(faults),
+                    _ => None,
+                }
+            }
+            _ => None,
+        };
+        let resets_optional = optional
+            .is_some_and(|faults| faults.has_unnamed());
         if !resets_optional {
             if deref.is_some() || !path.is_empty() {
                 let mut said = Diagnostic::error(
@@ -2723,7 +2782,7 @@ impl<'a> Checker<'a> {
                 .expect("scope exists")
                 .insert(
                     name.clone(),
-                    Binding { ty, is_mut: false, kind },
+                    Binding { ty, is_mut: false, kind, fault_arm: None },
                 );
         }
         self.loops += 1;
@@ -2835,6 +2894,17 @@ pub(crate) fn missing_return_note(statements: &[Stmt]) -> &'static str {
     }
 }
 
+/// Whether a declared result needs an explicit return on every path.
+///
+/// `() ~ Δ` succeeds with `return;` or by reaching the end of the body.
+pub(crate) fn needs_return(result: Option<&Ty>) -> bool {
+    match result {
+        Some(Ty::Optional(inner, _)) if **inner == Ty::Unit => false,
+        Some(_) => true,
+        None => false,
+    }
+}
+
 pub(crate) fn always_returns(statements: &[Stmt]) -> bool {
     statements.iter().any(|s| match s {
         Stmt::Return(_) => true,
@@ -2893,7 +2963,32 @@ impl<'a> Checker<'a> {
         expected: Option<&Ty>,
     ) -> Option<Ty> {
         match expected {
-            Some(Ty::Optional(..)) => expected.cloned(),
+            Some(Ty::Optional(_, faults)) => {
+                if !faults.has_unnamed() {
+                    self.sink.push(
+                        Diagnostic::error(
+                            codes::E4039,
+                            format!(
+                                "`{}` has no unnamed absence: this \
+                                 field cannot start empty",
+                                expected
+                                    .map(|t| t.name())
+                                    .unwrap_or_default()
+                            ),
+                            span,
+                        )
+                        .with_label(
+                            "only a `~T` field can be named so",
+                        )
+                        .with_help(
+                            "name the fault and leave with it: \
+                             `return ~E { ... };`",
+                        ),
+                    );
+                    return None;
+                }
+                expected.cloned()
+            }
             Some(other) => {
                 self.sink.push(
                     Diagnostic::error(
@@ -2912,6 +3007,251 @@ impl<'a> Checker<'a> {
             None => None,
         }
     }
+
+    /// Returns the fault atom that a literal inside `~E` should take its
+    /// generic arguments from.
+    fn fault_literal_atom(
+        &self,
+        inner: &Expr,
+        faults: &Faults,
+    ) -> Option<Ty> {
+        let base = match &inner.kind {
+            ExprKind::StructLit { name, .. } => name.as_str(),
+            ExprKind::VariantLit { base, .. } => match &base.kind {
+                ExprKind::Name(name) => name.as_str(),
+                _ => return None,
+            },
+            _ => return None,
+        };
+        let mut found = faults.types().filter(|t| match t {
+            Ty::Data(name, _) | Ty::Enum(name) => name == base,
+            _ => false,
+        });
+        let only = found.next()?.clone();
+        found.next().is_none().then_some(only)
+    }
+
+    /// Returns the arm of `~c as A` when `inner` is a direct name of a caught
+    /// fault payload in the same body.
+    fn passed_fault_arm(&self, inner: &Expr) -> Option<NodeId> {
+        let ExprKind::Name(name) = &inner.kind else {
+            return None;
+        };
+        let bytes: usize = name.chars().map(char::len_utf8).sum();
+        if inner.span.end.saturating_sub(inner.span.start)
+            != bytes as u32
+        {
+            return None;
+        }
+        self.lookup(name)?.fault_arm
+    }
+
+    /// Prints the name a named fault carries into `{~}`.
+    fn fault_show_name(&self, inner: &Expr, actual: &Ty) -> String {
+        let variant = match &inner.kind {
+            ExprKind::VariantLit {
+                base, variant, ..
+            } => match &base.kind {
+                ExprKind::Name(en) => {
+                    Some(format!("{en}::{variant}"))
+                }
+                _ => None,
+            },
+            ExprKind::Member {
+                base,
+                name,
+                path: true,
+                ..
+            } => match &base.kind {
+                ExprKind::Name(en) => Some(format!("{en}::{name}")),
+                _ => None,
+            },
+            _ => None,
+        };
+        variant.unwrap_or_else(|| match actual {
+            Ty::Data(name, _) => name.clone(),
+            Ty::Enum(name) => name.clone(),
+            other => other.name(),
+        })
+    }
+
+    /// Checks `~E`: a named fault of the expected fault channel.
+    pub(crate) fn fault_expr(
+        &mut self,
+        e: &Expr,
+        inner: &Expr,
+        expected: Option<&Ty>,
+    ) -> Option<Ty> {
+        let literal_want = expected.and_then(|t| match t {
+            Ty::Optional(_, faults) => {
+                self.fault_literal_atom(inner, faults)
+            }
+            _ => None,
+        });
+        let actual =
+            self.expr(inner, literal_want.as_ref())?;
+        let atom_ok = match &actual {
+            Ty::Enum(_) => true,
+            Ty::Data(name, _) => self.types.get(name).is_some_and(
+                |info| info.kind == TypeKind::Struct,
+            ),
+            _ => false,
+        };
+        if !atom_ok {
+            self.sink.push(
+                Diagnostic::error(
+                    codes::E4001,
+                    format!(
+                        "a fault is a `struct` or an `enum`, this is \
+                         `{}`",
+                        actual.name()
+                    ),
+                    inner.span,
+                )
+                .with_label("this is not a fault type"),
+            );
+            return None;
+        }
+        let passed = self.passed_fault_arm(inner);
+        let Some(want) = expected else {
+            let mut said = Diagnostic::error(
+                codes::E4001,
+                format!(
+                    "a fault needs a place of type `T ~ {}`",
+                    actual.name()
+                ),
+                e.span,
+            )
+            .with_label("there is no fault channel here");
+            said = if self.fault_statement {
+                said.with_help(
+                    "leave with it: `return ~E { ... };`",
+                )
+            } else {
+                said.with_help(format!(
+                    "give the place type `T ~ {}`",
+                    actual.name()
+                ))
+            };
+            self.sink.push(said);
+            return None;
+        };
+        let Ty::Optional(payload, faults) = want else {
+            let mut said = Diagnostic::error(
+                codes::E4001,
+                format!(
+                    "a fault needs a place of type `T ~ {}`",
+                    actual.name()
+                ),
+                e.span,
+            )
+            .with_label("there is no fault channel here");
+            said = if self.fault_statement {
+                said.with_help(
+                    "leave with it: `return ~E { ... };`",
+                )
+            } else {
+                said.with_help(format!(
+                    "give the place type `T ~ {}`",
+                    actual.name()
+                ))
+            };
+            self.sink.push(said);
+            return None;
+        };
+        if !faults.types().any(|atom| atom == &actual) {
+            let added = faults.union(&Faults::from_atoms([
+                FaultAtom::Type(actual.clone()),
+            ]));
+            let full =
+                Ty::Optional(payload.clone(), added).name();
+            self.sink.push(
+                Diagnostic::error(
+                    codes::E4001,
+                    format!(
+                        "`{}` has no fault `{}`",
+                        want.name(),
+                        actual.name()
+                    ),
+                    e.span,
+                )
+                .with_label(format!(
+                    "this fault is `{}`",
+                    actual.name()
+                ))
+                .with_help(format!("add it: `{full}`")),
+            );
+            return None;
+        }
+        if let Some(arm) = passed {
+            self.notes.passed_faults.insert(e.id, arm);
+            self.notes.shown.insert(arm, ());
+        } else {
+            let name = self.fault_show_name(inner, &actual);
+            self.notes.sites.note_fault(e.span, name);
+        }
+        Some(want.clone())
+    }
+
+    /// Refuses a step or member that would keep only an unnamed reason.
+    pub(crate) fn refuse_named_step(
+        &mut self,
+        owner: &Ty,
+        step: &str,
+        span: Span,
+        value: Option<&str>,
+    ) {
+        let Ty::Optional(_, faults) = owner else {
+            return;
+        };
+        let failed: Vec<String> =
+            faults.types().map(Ty::name).collect();
+        let mut said = Diagnostic::error(
+            codes::E4006,
+            format!(
+                "`{}` may be a fault: `{step}` belongs to its value",
+                owner.name()
+            ),
+            span,
+        )
+        .with_label(format!("`{step}` needs a plain value"));
+        if let Some(name) = value {
+            said = said.with_note(format!(
+                "`{name}` may fail with {}",
+                failed.join(", ")
+            ));
+        }
+        said = said.with_help(
+            "handle the fault first: `match`, `.or(...)` or \
+             `.or_else { ... }`",
+        );
+        self.sink.push(said);
+    }
+
+    /// Refuses a step that outputs an unnamed `~U` because its input carries
+    /// named faults.
+    pub(crate) fn refuse_named_channel(
+        &mut self,
+        owner: &Ty,
+        step: &str,
+        span: Span,
+    ) {
+        self.sink.push(
+            Diagnostic::error(
+                codes::E4006,
+                format!(
+                    "`{}` carries named faults, and `{step}` keeps \
+                     only an unnamed one",
+                    owner.name()
+                ),
+                span,
+            )
+            .with_label("this step loses the fault")
+            .with_help(
+                "handle the fault first with `match` or `.or(...)`",
+            ),
+        );
+    }
 }
 
 impl<'a> Checker<'a> {
@@ -2923,7 +3263,7 @@ impl<'a> Checker<'a> {
         if self.taken_behind(&t, base) {
             return None;
         }
-        let Ty::Optional(inner, _) = t else {
+        let Ty::Optional(inner, from) = &t else {
             self.sink.push(
                 Diagnostic::error(
                     codes::E4007,
@@ -2940,7 +3280,7 @@ impl<'a> Checker<'a> {
             );
             return None;
         };
-        if !matches!(self.result, Some(Ty::Optional(..))) {
+        let Some(Ty::Optional(_, to)) = &self.result else {
             let has = match &self.result {
                 Some(t) => format!("returns `{}`", t.name()),
                 None => "returns nothing".to_string(),
@@ -2960,7 +3300,39 @@ impl<'a> Checker<'a> {
                 ),
             );
             return None;
+        };
+        if !from.is_subset_of(to) {
+            let missing: Vec<String> = from
+                .types()
+                .filter(|a| !to.types().any(|b| b == *a))
+                .map(Ty::name)
+                .collect();
+            let want = &self.result;
+            self.sink.push(
+                Diagnostic::error(
+                    codes::E4006,
+                    format!(
+                        "`.or_return()` may leave with `{}`, but the \
+                         function returns `{}`",
+                        t.name(),
+                        want.as_ref()
+                            .map(|t| t.name())
+                            .unwrap_or_default()
+                    ),
+                    span,
+                )
+                .with_label("a fault does not leave here")
+                .with_note(format!(
+                    "missing faults: {}",
+                    missing.join(", ")
+                ))
+                .with_help(
+                    "declare them in the result of the function, \
+                     or handle them here",
+                ),
+            );
+            return None;
         }
-        Some(*inner)
+        Some((**inner).clone())
     }
 }

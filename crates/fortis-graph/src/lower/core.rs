@@ -54,6 +54,7 @@ impl<'a> Lower<'a> {
             cell_return: false,
             store_target: None,
             pending_call_value: None,
+            arm_reasons: HashMap::new(),
         }
     }
 
@@ -607,7 +608,7 @@ impl<'a> Lower<'a> {
         };
         let extra = opt_depth(&target_ty).saturating_sub(opt_depth(&carried_ty));
         if extra > 0 {
-            self.wrap_n(carried, extra, span)
+            self.wrap_n(carried, extra, span, &target_ty)
         } else {
             carried
         }
@@ -632,7 +633,7 @@ impl<'a> Lower<'a> {
         let extra = opt_depth(&target_ty).saturating_sub(opt_depth(&step_ty));
         if extra > 0 {
             self.set_reg_ty(dest, step_ty);
-            self.wrap_n(dest, extra, span)
+            self.wrap_n(dest, extra, span, &target_ty)
         } else {
             dest
         }
@@ -689,20 +690,63 @@ impl<'a> Lower<'a> {
             return dest;
         };
         let target = target.erased_effects();
-        let Ty::Optional(inner, _) = &target else {
+        let Ty::Optional(..) = &target else {
             return dest;
         };
-        let cur = self.reg_types.get(dest.0 as usize).and_then(Option::as_ref);
-        if cur.is_some_and(|c| fits_shape(c, inner)) {
+        if let Some(fitted) = self.fit(dest, &target, span) {
+            return fitted;
+        }
+        dest
+    }
+
+    /// Brings `reg` to `want` when one layer or a fault-set step does it:
+    /// widening an optional, or wrapping a value into an optional.
+    pub(super) fn fit(
+        &mut self,
+        reg: Reg,
+        want: &Ty,
+        span: Span,
+    ) -> Option<Reg> {
+        let have = self
+            .reg_types
+            .get(reg.0 as usize)
+            .and_then(Option::as_ref)
+            .cloned()?;
+        let want = want.erased_effects();
+        if have == want {
+            return None;
+        }
+        if let (
+            Ty::Optional(got, from),
+            Ty::Optional(want_inner, to),
+        ) = (&have, &want)
+            && from != to
+            && from.is_subset_of(to)
+            && fits_shape(got, want_inner)
+        {
+            let widened = self.fresh();
+            self.lay(Instr::Set {
+                dest: widened,
+                op: Op::Widen { value: reg },
+                span,
+            });
+            self.set_reg_ty(widened, want);
+            return Some(widened);
+        }
+        if let Ty::Optional(inner, faults) = &want
+            && fits_shape(&have, inner)
+        {
             let wrapped = self.fresh();
             self.lay(Instr::Set {
                 dest: wrapped,
-                op: Op::WrapMaybe { value: dest },
+                op: Op::WrapMaybe { value: reg },
                 span,
             });
-            return wrapped;
+            let wrapped_ty = Ty::Optional(Box::new(have), faults.clone());
+            self.set_reg_ty(wrapped, wrapped_ty);
+            return Some(wrapped);
         }
-        dest
+        None
     }
 
     fn def_op(&self, reg: Reg) -> Option<&Op> {
@@ -712,17 +756,52 @@ impl<'a> Lower<'a> {
         })
     }
 
-    pub(super) fn wrap_n(&mut self, mut reg: Reg, count: usize, span: Span) -> Reg {
-        if self.typed.is_none() {
+    pub(super) fn wrap_n(
+        &mut self,
+        mut reg: Reg,
+        count: usize,
+        span: Span,
+        target: &Ty,
+    ) -> Reg {
+        if self.typed.is_none() || count == 0 {
             return reg;
         }
-        for _ in 0..count {
+        let mut layers: Vec<Ty> = Vec::with_capacity(count);
+        let mut cur = target;
+        layers.push(cur.clone());
+        for _ in 1..count {
+            match cur {
+                Ty::Optional(inner, _) => {
+                    cur = inner;
+                    layers.push(cur.clone());
+                }
+                _ => break,
+            }
+        }
+        layers.reverse();
+        while layers.len() < count {
+            layers.push(target.clone());
+        }
+        let mut current = self
+            .reg_types
+            .get(reg.0 as usize)
+            .and_then(Option::as_ref)
+            .cloned();
+        for layer in layers.into_iter().take(count) {
+            let wrapped_ty = match (&layer, &current) {
+                (Ty::Optional(_, faults), Some(inner)) => {
+                    Ty::Optional(Box::new(inner.clone()), faults.clone())
+                }
+                _ => layer,
+            };
             let wrapped = self.fresh();
             self.lay(Instr::Set {
                 dest: wrapped,
                 op: Op::WrapMaybe { value: reg },
                 span,
             });
+            self.set_reg_ty(wrapped, wrapped_ty.clone());
+            current = Some(wrapped_ty);
             reg = wrapped;
         }
         reg
@@ -742,8 +821,14 @@ impl<'a> Lower<'a> {
         let Some(target_ty) = target_ty else {
             return value;
         };
-        let Ty::Optional(inner, _) = &target_ty else {
+        if !matches!(target_ty, Ty::Optional(..)) {
             return value;
+        }
+        if let Some(fitted) = self.fit(value, &target_ty, span) {
+            return fitted;
+        }
+        let Ty::Optional(inner, _) = &target_ty else {
+            unreachable!("checked optional just above")
         };
         let def_is_wrap = matches!(self.def_op(value), Some(Op::WrapMaybe { .. }));
         let field_depth = if let Some(program) = typed.program
@@ -756,7 +841,7 @@ impl<'a> Lower<'a> {
         };
         let cur = self.reg_types.get(value.0 as usize).and_then(Option::as_ref).cloned();
         if cur.as_ref().is_some_and(|c| fits_shape(c, inner)) {
-            return self.wrap_n(value, 1, span);
+            return self.wrap_n(value, 1, span, &target_ty);
         }
         // Handle multi-layer wrapping (e.g. `i64` -> `~(~i64)` or `~i64` -> `~(~i64)`).
         if let Some(cur_ty) = cur {
@@ -765,7 +850,12 @@ impl<'a> Lower<'a> {
             while let Ty::Optional(next, _) = cur_opt {
                 need += 1;
                 if fits_shape(&cur_ty, next.as_ref()) {
-                    return self.wrap_n(value, need, span);
+                    return self.wrap_n(
+                        value,
+                        need,
+                        span,
+                        &target_ty,
+                    );
                 }
                 cur_opt = next;
             }
@@ -775,7 +865,12 @@ impl<'a> Lower<'a> {
                 let td = opt_depth(&target_ty);
                 let vd = field_depth.unwrap_or_else(|| opt_depth(&cur_ty));
                 if td > vd {
-                    return self.wrap_n(value, td - vd, span);
+                    return self.wrap_n(
+                        value,
+                        td - vd,
+                        span,
+                        &target_ty,
+                    );
                 }
             }
         }
@@ -832,11 +927,70 @@ impl<'a> Lower<'a> {
         };
         match op {
             Op::Present(_)
+            | Op::IsFault { .. }
             | Op::Is { .. }
             | Op::More { .. }
             | Op::Within { .. }
             | Op::Assert(_)
             | Op::Require(_) => Some(Ty::Bool),
+            Op::Fault { .. } | Op::Widen { .. } => at_ty(),
+            Op::FaultPart { value, fault } => match reg_ty(*value) {
+                Some(Ty::Optional(_, faults)) => faults
+                    .types()
+                    .find(|t| t.key() == *fault)
+                    .cloned()
+                    .or_else(at_ty),
+                Some(Ty::Ref(r)) => match r.as_ref() {
+                    Ty::Optional(_, faults) => {
+                        let atom = faults
+                            .types()
+                            .find(|t| t.key() == *fault)
+                            .cloned();
+                        match atom {
+                            Some(atom) => {
+                                let reffed =
+                                    Ty::Ref(Box::new(atom.clone()));
+                                Some(match at_ty() {
+                                    Some(t)
+                                        if t == atom || t == reffed =>
+                                    {
+                                        t
+                                    }
+                                    _ => reffed,
+                                })
+                            }
+                            None => at_ty(),
+                        }
+                    }
+                    _ => at_ty(),
+                },
+                Some(Ty::MutRef(r)) => match r.as_ref() {
+                    Ty::Optional(_, faults) => {
+                        let atom = faults
+                            .types()
+                            .find(|t| t.key() == *fault)
+                            .cloned();
+                        match atom {
+                            Some(atom) => {
+                                let reffed = Ty::MutRef(Box::new(
+                                    atom.clone(),
+                                ));
+                                Some(match at_ty() {
+                                    Some(t)
+                                        if t == atom || t == reffed =>
+                                    {
+                                        t
+                                    }
+                                    _ => reffed,
+                                })
+                            }
+                            None => at_ty(),
+                        }
+                    }
+                    _ => at_ty(),
+                },
+                _ => at_ty(),
+            },
             Op::Binary {
                 op:
                     BinOp::Eq
@@ -852,11 +1006,25 @@ impl<'a> Lower<'a> {
             Op::Inside(held) => match reg_ty(*held) {
                 Some(Ty::Optional(inner, _)) => Some(*inner),
                 Some(Ty::Ref(r)) => match *r {
-                    Ty::Optional(inner, _) => Some(Ty::Ref(inner)),
+                    Ty::Optional(inner, _) => {
+                        let reffed = Ty::Ref(inner.clone());
+                        Some(match at_ty() {
+                            Some(t)
+                                if t == *inner || t == reffed => t,
+                            _ => reffed,
+                        })
+                    }
                     _ => at_ty(),
                 },
                 Some(Ty::MutRef(r)) => match *r {
-                    Ty::Optional(inner, _) => Some(Ty::MutRef(inner)),
+                    Ty::Optional(inner, _) => {
+                        let reffed = Ty::MutRef(inner.clone());
+                        Some(match at_ty() {
+                            Some(t)
+                                if t == *inner || t == reffed => t,
+                            _ => reffed,
+                        })
+                    }
                     _ => at_ty(),
                 },
                 _ => at_ty(),
@@ -909,6 +1077,9 @@ impl<'a> Lower<'a> {
             }
             Op::MethodCall { name, .. } if name == "leave~" => {
                 self.result.clone().or_else(|| at_ty())
+            }
+            Op::MethodCall { name, .. } if name == "cause~" => {
+                Some(Ty::Cause)
             }
             Op::MethodCall { name, .. } if name == "len" => {
                 at_ty().or(Some(Ty::Int(IntWidth::signed(64))))

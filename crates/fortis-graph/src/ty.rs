@@ -425,6 +425,7 @@ impl Ty {
             "int" => Ty::Int(IntWidth::signed(64)),
             "uint" => Ty::Int(IntWidth::unsigned(64)),
             "byte" => Ty::Int(IntWidth::unsigned(8)),
+            "()" => Ty::Unit,
             _ => {
                 let (signed, digits) = match name.strip_prefix('i') {
                     Some(rest) => (true, rest),
@@ -609,7 +610,7 @@ impl Ty {
                 format!("{}<{}, {}>", kind.name(), k.name(), v.name())
             }
             Ty::Fn(signature) => signature.name(),
-            Ty::Unit => "unit".to_string(),
+            Ty::Unit => "()".to_string(),
         }
     }
 

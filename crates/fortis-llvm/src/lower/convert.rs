@@ -61,6 +61,13 @@ impl Body<'_, '_> {
                 let at = self.f.at(&at, 1);
                 Val::One(self.f.load(I64, &at))
             }
+            (Ty::Optional(x, held), Ty::Optional(y, kept))
+                if !(held.is_unnamed_only() && kept.is_unnamed_only())
+                    && held.is_subset_of(kept)
+                    && alike(x, y) =>
+            {
+                self.widen(from, &val, want)?
+            }
             (Ty::Optional(_, held), Ty::Optional(_, kept))
                 if !(held.is_unnamed_only() && kept.is_unnamed_only()) => return Err(refused()),
             (Ty::Optional(inner, _), Ty::Optional(to, _)) => {

@@ -1,0 +1,37 @@
+//@ expect: run-pass
+//@ stdout: "value 2\na 1\na 1\nvalue 2\na 1\n"
+struct A {
+    n as int;
+}
+
+struct B {
+    n as int;
+}
+
+narrow(fail as bool) as int ~ A {
+    if fail {
+        return ~A { n = 1 };
+    }
+    return 2;
+}
+
+by_return(fail as bool) as int ~ A | B {
+    return narrow(fail);
+}
+
+by_arg(r as int ~ A | B) as string {
+    return match r {
+        v as int => "value {v}",
+        ~a as A => "a {a.n}",
+        ~b as B => "b {b.n}",
+    };
+}
+
+main() {
+    print(by_arg(narrow(false)));
+    print(by_arg(narrow(true)));
+    n as int ~ A | B = narrow(true);
+    print(by_arg(n));
+    print(by_arg(by_return(false)));
+    print(by_arg(by_return(true)));
+}

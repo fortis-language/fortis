@@ -6,8 +6,8 @@ open Formal.LostCost
 
 -- Part 1: Lost absence proofs (`lost.rs`)
 
-theorem carries_optional_unit_false :
-    carries (.optional .unit) = false := rfl
+theorem carries_optional_unit_true :
+    carries (.optional .unit) = true := rfl
 
 theorem carries_optional_nonUnit_true :
     carries (.optional .nonUnit) = true := rfl

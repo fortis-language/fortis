@@ -1,0 +1,12 @@
+//@ expect: check-fail
+//@ stderr: contains "error[E4035]"
+//@ stderr: contains "has no unnamed fault to match with `~`"
+struct Short { missing as int; }
+pick(r as int ~ Short) as int {
+    return match r {
+        v as int => v,
+        ~Short { missing, .. } => missing,
+        ~ => 0,
+    };
+}
+main() { }

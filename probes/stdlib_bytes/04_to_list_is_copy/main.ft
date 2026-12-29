@@ -9,6 +9,6 @@ main() {
     original.then { |a|
         changed.then { |b|
             print("copy: {a} {b}");
-        };
-    };
+        }~;
+    }~;
 }

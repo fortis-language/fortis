@@ -38,7 +38,7 @@ fn condition_extracts_the_value_from_its_only_evaluation() {
         output(&format!(
             "{COUNTER} main() {{
                 counter as Cell<Counter> = create Counter();
-                counter.ask().next().then {{ |n| print(n); }};
+                counter.ask().next().then {{ |n| print(n); }}~;
                 print(counter.ask().current());
             }}"
         )),
@@ -59,7 +59,7 @@ fn narrowed_value_survives_container_mutation_and_shadowing() {
                     print(value);
                 }
                 print("{value} {box.or(-1)}");
-            };
+            }~;
         }"#
         ),
         ["7", "7 -1"]

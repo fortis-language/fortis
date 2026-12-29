@@ -1,0 +1,7 @@
+//@ expect: check-fail
+//@ stderr: contains "error[E4001]"
+//@ stderr: contains "has no fault `Card`"
+enum Card { Expired }
+struct Short { missing as int; }
+f() as int ~ Short { return ~Card::Expired; }
+main() { }

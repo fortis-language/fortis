@@ -54,7 +54,7 @@ main() {
     maybe as ~Cell<C> = create C();
     maybe.then { |x|
         print(x.ask().bump());
-    };
+    }~;
     n as Cell<Nest> = create Nest();
     print(n.ask().twice());
     c.drain();
