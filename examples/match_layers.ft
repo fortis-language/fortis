@@ -1,5 +1,5 @@
 //@ печатает: есть 7
-//@ печатает: нет: R1012 Rejected: return ~ — examples/match_layers.ft:5; получено: examples/match_layers.ft:20
+//@ печатает: нет: R1012 Rejected: return ~ — examples/match_layers.ft:5; received: examples/match_layers.ft:20
 half(n as int) as ~int {
     if n % 2 != 0 {
         return ~;

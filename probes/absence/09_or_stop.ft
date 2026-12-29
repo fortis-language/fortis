@@ -1,5 +1,6 @@
 //@ expect: run-fail
 //@ stderr: contains "runtime trap[R1015]: ExpectationFailed: the list must not be empty"
+//@ stderr: contains "  absent because: R1004 IndexOutOfBounds: nothing.first() — "
 main() {
     nothing as List<int> = [];
     xs as List<~int> = [nothing.first()];

@@ -691,7 +691,7 @@ main() {
     assert_eq!(lines[2], "вернули на полку 2", "{said}");
     assert!(lines[3].starts_with("не вышло: R1012 \
                                   Rejected"), "{said}");
-    assert!(lines[3].contains("; получено:"), "{said}");
+    assert!(lines[3].contains("; received:"), "{said}");
     assert_eq!(lines[4], "на полке 3, в кошельке 60", "{said}");
 }
 

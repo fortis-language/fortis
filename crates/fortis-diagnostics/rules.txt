@@ -602,7 +602,7 @@ related: E4017
 
 E4020 condition_not_bool
 title: the condition is not `bool`
-example: if count { print("есть"); }
+example: if count { print("some"); }
 related: E4001 E4006
     A condition must be a `bool`. The language has no truthiness: a
     number, a string or an optional is not true or false by itself.
@@ -666,7 +666,7 @@ related: E4026 E4021
 E4026 index_type
 title: the place or key has a different type
 example: xs as List<int> = [1];
-example: x as int = xs["ноль"];
+example: x as int = xs["zero"];
 related: E4025 E4023
     A list place is an integer, and a map key has the type the map
     declares. The language does not convert the written value to that
@@ -703,7 +703,7 @@ related: E4028
 
 E4032 inference_conflict
 title: the type parameter is already bound
-example: pair(1, "два");
+example: pair(1, "two");
 related: E4004
     A type parameter is inferred from the arguments of one call, and
     the first binding wins. A later argument that binds the same
@@ -713,12 +713,13 @@ related: E4004
 
 E4033 type_not_value
 title: this is a type, not a value
-example: x as Point = Point;
+example: struct Point { x as int; }
+example: main() { print(Point.x); }
 related: E4034
-    A type name stands where a value is needed. Declarations do not
-    produce values: build one with a literal `Name { ... }` or with
-    the constructor call, and use the type name only after `as`,
-    `new`-like forms or `create`.
+    A type name stands left of a dot, where a value is needed. A field
+    belongs to a value, not to its type: build a value with a literal
+    `Name { ... }` or with the constructor call, and read the field
+    from it.
 
 E4034 struct_with_constructor
 title: the type is built by its constructor
@@ -762,7 +763,7 @@ related: E4034 E4028
 
 E4038 reason_outside_handling
 title: `{~}` is written where no absence is handled
-example: s as string = 7.to_string().then { |t| "готово: {~}" }.or("нет");
+example: s as string = 7.to_string().then { |t| "done: {~}" }.or("none");
 related: E4006
     `{~}` writes into a string why a value is absent. That is known only
     where the absence is handled: the block of `.or_else { ... }`, the
@@ -845,7 +846,7 @@ related: E5003 E5015 E5016
 
 E5003 escaped_arena
 title: the value does not outlive the arena
-example: view as Span<int> = arena a { ... };
+example: main() { arena(bytes(64), "rows") { |a| a.alloc(1) }; }
 related: E5014 E5012
     A view points into an arena's memory. Once the arena ends, the
     memory is gone, and a view outside could reach it. A view may stay
@@ -854,8 +855,7 @@ related: E5014 E5012
 
 E5004 region_outlives
 title: the check outlives the name it asks about
-example: scenario { if yes { x as int = 1; }
-example: invariant x > 0; }
+example: scenario stock { if true { x as int = 1; invariant x > 0; } }
 related: E5011
     An `invariant` in a scenario holds until the end of the scenario.
     Every name its condition mentions must still exist there. A name
@@ -889,21 +889,22 @@ related: E6013 E5013 E5005
 
 E5008 arena_size_unproven
 title: the size of the placement is not proven
-example: arena a { s = a.alloc(row); }
+example: put<T>(x as T) { arena(bytes(64), "rows") { |a| a.alloc(x); }; }
+example: main() { put(1); }
 related: E5009
-    The static arena needs the size of every placement before the run.
-    A type whose layout the checker cannot compute (for example one
-    carrying a reference or an unknown field) cannot be placed. Use a
-    fixed-size value, or keep the value outside the arena.
+    An arena needs to know the size of every placement. Inside a
+    generic function the size of a type parameter `T` is not known, so
+    a value of type `T` cannot be placed. Place a value of a concrete
+    type, or keep the value outside the arena.
 
 E5009 arena_capacity
 title: the arena is too small for its placements
-example: arena a { a.alloc(1); }   // bytes(1)
+example: main() { arena(bytes(1), "rows") { |a| a.alloc(1); }; }
 related: E5008
-    The capacity written for an arena is smaller than the sum of the
-    placements the body makes. The check is static, so the body cannot
-    depend on runtime values. Raise the capacity or place fewer
-    values.
+    The constant capacity written for an arena is smaller than the
+    least number of bytes its body places. Raise the capacity or place
+    fewer values. A capacity known only at run time is not checked
+    here: a placement that does not fit stops the program with R1006.
 
 E5010 cell_move_only
 title: a view does not cross a cell boundary
@@ -923,7 +924,7 @@ related: E5003 E5013
 
 E5011 invariant_outside_scenario
 title: `invariant` belongs to a scenario
-example: test { invariant 1 > 0; }
+example: test sums { invariant 1 > 0; }
 related: E5004
     An `invariant` is held until the end of a scenario, where later
     steps can rely on it. A `test` and an ordinary function have no
@@ -1185,7 +1186,13 @@ related: E6001
 
 E6003 ask_in_deal
 title: `ask` inside a deal
-example: atomic bump() as ~int mut { return state.c.ask().value(); }
+example: cell Counter { value() as int { return 1; } }
+example: cell Shop {
+example:     atomic take(c as Addr<Counter>) as int {
+example:         return c.ask().value();
+example:     }
+example: }
+example: main() { }
 related: E6007 E6009
     A deal rolls its state back if it fails. An answer received with
     `ask` comes from another cell that has already acted, and that
@@ -1205,6 +1212,7 @@ related: E6002
 E6006 deal_requires_cell
 title: a deal belongs to a cell
 example: struct S { n as int; atomic bump() as int { return 1; } }
+example: main() { }
 related: E6003
     Only cell handlers can run as an `atomic` deal. The deal stages
     changes to the cell state and commits them on success. Use a
@@ -1213,7 +1221,8 @@ related: E6003
 
 E6007 deal_forbidden_call
 title: the call leaves a trace
-example: atomic bump() mut { print("a"); }
+example: cell C { atomic bump() { print("a"); } }
+example: main() { }
 related: E6003 E6009
     A deal may change only what can be rolled back. Printing, posting,
     stopping a cell and any call that reaches such an effect leave a
@@ -1381,7 +1390,7 @@ related: E7001
 
 E7008 match_arm_types
 title: the arms give different types
-example: x as int = match n { 0 => 1, _ => "много" };
+example: x as int = match n { 0 => 1, _ => "many" };
 related: E4001 E7001
     A `match` is one expression, so all its arms must give one type.
     The first arm fixes the expectation for the rest, and a later arm
@@ -1618,10 +1627,8 @@ example: fortis check shop.ft
 related: E9010
     A cause stores a site index in 24 bits, so a program may name at
     most 16 777 215 sites (2^24 - 1), with 0xFFFFFF reserved as the
-    unplaced sentinel. More than 32 768 distinct user failure atoms
-    would overflow the 16-bit code field in the same way. The compiler
-    never truncates these tables silently: split the program or remove
-    operations.
+    unplaced sentinel. The compiler never truncates the site table
+    silently: split the program or remove operations.
 
 I1001 unresolved_binding
 title: internal compiler error: unresolved binding
@@ -1641,12 +1648,15 @@ related: I1001 I1004
     disagree about the table, which is a compiler defect.
 
 I1003 halt_without_reason
-title: internal error: the runtime stopped without a reason
-example: fortis run shop.ft
+title: internal error: the runtime stopped without an `R` reason
+example: fortis build shop.ft
 related: I1002
-    The runtime reached a halt with no named reason. Every halt
-    carries a reason from the shared table; a missing one means the
-    runtime broke its own contract.
+    A compiled program stopped for a cause that has no `R` code. The
+    message names it: `out of memory` when the system gives no memory,
+    `print failed` when standard output or standard error cannot be
+    written, `freed twice or never allocated` when a block is released
+    wrongly. The first two come from the environment; the last one is
+    a compiler defect, so report the program that triggered it.
 
 I1004 internal_invariant
 title: internal compiler error: broken invariant
@@ -1750,17 +1760,19 @@ related: W3001
     of `false && ...` and `true || ...`.
 
 W3005 unproved_requires_in_atomic
-title: a `requires` check in a deal is not proved
+title: a `requires` check in a transaction is not proved
 example: half(n as int) as int requires n > 0 { return n; }
 example: cell C { atomic go(x as int) { half(x); } }
+example: main() { }
 related: E6018
     A direct call inside an `atomic` body has a `requires` condition
-    that the analyzer did not prove. A deal cannot roll back a trap, so
-    an unmet condition would stop the program with R1020 in the middle
-    of it. Prove the condition before the call, check it inside the
-    body, or move the call out of the deal. Only direct calls in the
-    `atomic` body are considered: calls inside helpers and nested or
-    anonymous functions are not reported, keeping the module boundary.
+    that the analyzer did not prove. A transaction cannot roll back a
+    trap, so an unmet condition would stop the program with R1020 in
+    the middle of it. Prove the condition before the call, check it
+    inside the body, or move the call out of the transaction. Only
+    direct calls in the `atomic` body are considered: calls inside
+    helpers and nested or anonymous functions are not reported,
+    keeping the module boundary.
 
 retired E7003 unhandled_failure
 replaced-by: E4006

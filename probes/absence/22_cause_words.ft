@@ -1,0 +1,45 @@
+//@ expect: run-pass
+//@ stdout: contains "R1012 Rejected: failed: v > 10 — "
+//@ stdout: contains "R1014 NotFound: no x where x > 5 — "
+//@ stdout: contains "R1014 NotFound: no [Mark::On(level)] where level > 5 — "
+//@ stdout: contains "R1014 NotFound: no element matching Mark::On — "
+//@ stdout: contains "R1014 NotFound: no element for rule big — "
+//@ stdout: contains "R1022 LetGo: released: head.next — "
+//@ stdout: contains "R1021 FieldUnset: ended: next of Node — "
+//@ stdout: contains "; received: "
+struct Node {
+    v as int;
+    next as mut ~Node;
+}
+
+enum Mark { On(level as int), Off }
+
+big(x as int) as bool {
+    return x > 9;
+}
+
+half(n as int) as ~int {
+    if n % 2 != 0 {
+        return ~;
+    }
+    return n / 2;
+}
+
+main() {
+    a as ~int = 8;
+    xs as List<int> = [1, 2];
+    marks as List<Mark> = [Mark::On { level = 1 }, Mark::Off];
+    other as List<Mark> = [Mark::Off];
+    a.when { |v| v > 10 }.or_else { print("{~}"); 0 }~;
+    xs.find[x](x > 5).or_else { print("{~}"); 0 }~;
+    marks.find[Mark::On(level)](level > 5).or_else { print("{~}"); Mark::Off }~;
+    other.find(Mark::On(9)).or_else { print("{~}"); Mark::Off }~;
+    xs.find(big).or_else { print("{~}"); 0 }~;
+    tail as Node = Node { v = 2, next~ };
+    print(match tail.next { n as Node => "{n.v}", ~ => "{~}" });
+    head as mut Node = Node { v = 1, next = Node { v = 3, next~ } };
+    head.next~;
+    print(match head.next { n as Node => "{n.v}", ~ => "{~}" });
+    odd as ~int = half(3);
+    odd.or_else { print("{~}"); 0 }~;
+}

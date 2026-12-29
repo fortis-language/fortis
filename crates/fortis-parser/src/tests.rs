@@ -1238,4 +1238,76 @@ mod ensures {
             assert_eq!(found_codes(src), [codes::E3008], "{src}");
         }
     }
+
+    #[test]
+    fn generic_cell_recovery_respects_declaration_boundaries() {
+        for src in [
+            "cell Box<T> { n as mut int = 0; }\nmain() { }",
+            "cell Box<T: ordered> { n as mut int = 0; }\nmain() { }",
+            "cell Box<> { n as mut int = 0; }\nmain() { }",
+            "cell Box<T, List<int>> { n as mut int = 0; }\nmain() { }",
+            "cell Box<struct> { n as mut int = 0; }\nmain() { }",
+            "cell Box<T { n as mut int = 0; }\nmain() { }",
+            "cell Box<T>\nmain() { print(\"ok\"); }",
+            "cell Box<T\nmain() { print(\"ok\"); }",
+            "cell Box<T> main() { print(\"ok\"); }",
+            "cell Box<T",
+            "public {\n    cell Box<T>\n}\nmain() { print(\"ok\"); }",
+            "public {\n    cell Box<T\n}\nmain() { print(\"ok\"); }",
+            "cell Box<T>\nstruct S { x as int; }\nmain() { }",
+            "cell Box<T\nstruct S { x as int; }\nmain() { }",
+        ] {
+            assert_eq!(found_codes(src), [codes::E2001], "{src}");
+        }
+        for src in [
+            "cell Box<T>\nmain() { print(,); }",
+            "cell Box<T>\nhelper<U>() { print(,); }",
+            "cell Box<T\nhelper<U>() { print(,); }",
+            "cell Box<T>;\nhelper<U>() { print(,); }",
+            "cell Box<T;\nhelper<U>() { print(,); }",
+        ] {
+            assert_eq!(found_codes(src), [codes::E2001, codes::E2001], "{src}");
+        }
+        for src in [
+            "cell Box<T\npublic test t { assert true; }",
+            "cell Box<T\npublic scenario s { assert true; }",
+        ] {
+            assert_eq!(found_codes(src), [codes::E2001, codes::E8015], "{src}");
+        }
+        let deep_unclosed =
+            format!("cell Box<{}", "A<".repeat(4000));
+        assert_eq!(found_codes(&deep_unclosed), [codes::E2001]);
+        let (prog, errors) = build("struct S { x method() {} }\nmain() { }");
+        assert_eq!(errors, 1);
+        assert_eq!(prog.functions.len(), 1);
+        assert_eq!(prog.functions[0].name, "main");
+        let (prog, errors) =
+            build("public { struct S { x } item() {} }\nmain() { }");
+        assert_eq!(errors, 1);
+        let names: Vec<&str> =
+            prog.functions.iter().map(|f| f.name.as_str()).collect();
+        assert_eq!(names, ["item", "main"]);
+        for src in [
+            "cell Box<T>\nmain() { print(\"ok\"); }",
+            "cell Box<T\nmain() { print(\"ok\"); }",
+            "public {\n    cell Box<T>\n}\nmain() { print(\"ok\"); }",
+            "public {\n    cell Box<T\n}\nmain() { print(\"ok\"); }",
+        ] {
+            let (prog, errors) = build(src);
+            assert_eq!(errors, 1, "{src}");
+            assert_eq!(prog.functions.len(), 1, "{src}");
+            assert_eq!(prog.functions[0].name, "main", "{src}");
+        }
+        for src in [
+            "cell Box<T>\nstruct S { x as int; }\nmain() { }",
+            "cell Box<T\nstruct S { x as int; }\nmain() { }",
+        ] {
+            let (prog, errors) = build(src);
+            assert_eq!(errors, 1, "{src}");
+            assert_eq!(prog.types.len(), 1, "{src}");
+            assert_eq!(prog.types[0].name, "S", "{src}");
+            assert_eq!(prog.functions.len(), 1, "{src}");
+            assert_eq!(prog.functions[0].name, "main", "{src}");
+        }
+    }
 }

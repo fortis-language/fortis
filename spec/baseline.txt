@@ -530,8 +530,8 @@ ok
 выход: 0
 === run examples/cause.ft
 вывод:
-почему: R1012 Rejected: не прошло: v > 10 — examples/cause.ft:13
-почему: R1012 Rejected: return ~ — examples/cause.ft:6; получено: examples/cause.ft:20
+почему: R1012 Rejected: failed: v > 10 — examples/cause.ft:13
+почему: R1012 Rejected: return ~ — examples/cause.ft:6; received: examples/cause.ft:20
 0 0
 сообщения:
 выход: 0
@@ -544,7 +544,7 @@ error[E4008]: `.or_else` takes a block without parameters
 5 |     print(a.or_else { |x| false });
   |            ^^^^^^^^ this step
   |
-  = help: show the reason in a string: `.or_else { "нет: {~}" }`
+  = help: show the reason in a string: `.or_else { "none: {~}" }`
   = note: the block runs when there is no value: there is nothing to name
   = note: for more information, try `fortis --explain E4008`
 error: could not compile `examples/cause_compare.ft` due to 1 previous error
@@ -558,7 +558,7 @@ error[E4008]: `.or_else` takes a block without parameters
 5 |     print(a.or_else { |x| false });
   |            ^^^^^^^^ this step
   |
-  = help: show the reason in a string: `.or_else { "нет: {~}" }`
+  = help: show the reason in a string: `.or_else { "none: {~}" }`
   = note: the block runs when there is no value: there is nothing to name
   = note: for more information, try `fortis --explain E4008`
 error: could not compile `examples/cause_compare.ft` due to 1 previous error
@@ -1914,7 +1914,7 @@ ok
 === run examples/greet.ft
 вывод:
 Как вас зовут?
-ввода нет: R1017 EndOfInput: read_line(limit) — std/io.ft:2; получено: examples/greet.ft:5
+ввода нет: R1017 EndOfInput: read_line(limit) — std/io.ft:2; received: examples/greet.ft:5
 сообщения:
 выход: 0
 === check examples/guarded_failure.ft
@@ -2074,8 +2074,8 @@ ok
 выход: 0
 === run examples/line_limit.ft
 вывод:
-R1017 EndOfInput: read_line(limit) — std/io.ft:2; получено: examples/line_limit.ft:6
-R1017 EndOfInput: read_line(limit) — std/io.ft:2; получено: examples/line_limit.ft:11
+R1017 EndOfInput: read_line(limit) — std/io.ft:2; received: examples/line_limit.ft:6
+R1017 EndOfInput: read_line(limit) — std/io.ft:2; received: examples/line_limit.ft:11
 сообщения:
 выход: 0
 === check examples/list_basics.ft
@@ -2625,7 +2625,7 @@ ok
 === run examples/match_layers.ft
 вывод:
 есть 7
-нет: R1012 Rejected: return ~ — examples/match_layers.ft:5; получено: examples/match_layers.ft:20
+нет: R1012 Rejected: return ~ — examples/match_layers.ft:5; received: examples/match_layers.ft:20
 сообщения:
 выход: 0
 === check examples/match_optional.ft
@@ -3429,7 +3429,7 @@ error[E4001]: the replacement has type `List<string>`, but `Ref<List<string>>` i
 5 |     print("{view.at(0).or(["б"]).len()}");
   |                           ^^^^^ this is `List<string>`
   |
-  = help: use a string without substitutions, `.or("нет")`, look at a named spare: `seen as Ref<List<string>> = spare.ref();` and `.or(seen)`, or take your own first: `.then { |w| w.copy() }.or(...)`
+  = help: use a string without substitutions, `.or("none")`, look at a named spare: `seen as Ref<List<string>> = spare.ref();` and `.or(seen)`, or take your own first: `.then { |w| w.copy() }.or(...)`
   = note: the answer looks at an element in place, so the spare is a view too
   = note: for more information, try `fortis --explain E4001`
 error: could not compile `examples/or_over_view.ft` due to 1 previous error
@@ -3443,7 +3443,7 @@ error[E4001]: the replacement has type `List<string>`, but `Ref<List<string>>` i
 5 |     print("{view.at(0).or(["б"]).len()}");
   |                           ^^^^^ this is `List<string>`
   |
-  = help: use a string without substitutions, `.or("нет")`, look at a named spare: `seen as Ref<List<string>> = spare.ref();` and `.or(seen)`, or take your own first: `.then { |w| w.copy() }.or(...)`
+  = help: use a string without substitutions, `.or("none")`, look at a named spare: `seen as Ref<List<string>> = spare.ref();` and `.or(seen)`, or take your own first: `.then { |w| w.copy() }.or(...)`
   = note: the answer looks at an element in place, so the spare is a view too
   = note: for more information, try `fortis --explain E4001`
 error: could not compile `examples/or_over_view.ft` due to 1 previous error
@@ -3483,7 +3483,7 @@ ok
 вывод:
 сообщения:
 runtime trap[R1015]: ExpectationFailed: нет записи 4 — examples/or_stop.ft:5
-  пусто из-за: R1012 Rejected: не прошло: v > 10 — examples/or_stop.ft:4
+  absent because: R1012 Rejected: failed: v > 10 — examples/or_stop.ft:4
 выход: 101
 === check examples/outcome_removed.ft
 вывод:
@@ -4243,7 +4243,7 @@ ok
 === run examples/rollback.ft
 вывод:
 открыли
-откат: R1012 Rejected: не прошло: c > 0 — examples/rollback.ft:11
+откат: R1012 Rejected: failed: c > 0 — examples/rollback.ft:11
 -1
 открыли
 6
@@ -5431,7 +5431,7 @@ ok
 === run probes/02_cause.ft
 вывод:
 120 -1
-R1002 DivisionByZero: a.div(b) — probes/02_cause.ft:6; получено: probes/02_cause.ft:16
+R1002 DivisionByZero: a.div(b) — probes/02_cause.ft:6; received: probes/02_cause.ft:16
 ноль: 0
 сообщения:
 выход: 0
@@ -6090,7 +6090,7 @@ ok
 === run probes/03_cause_not_declared.ft
 вывод:
 5 -1
-R1002 DivisionByZero: a.div(b) — probes/03_cause_not_declared.ft:6; получено: probes/03_cause_not_declared.ft:11
+R1002 DivisionByZero: a.div(b) — probes/03_cause_not_declared.ft:6; received: probes/03_cause_not_declared.ft:11
 0
 сообщения:
 выход: 0
@@ -8404,9 +8404,9 @@ ok
 === run probes/09_04_parse_int.ft
 вывод:
 parsed = 42
-signed overflow: R1001 ArithmeticOverflow: value.to_i64() — std/parse.ft:3; получено: probes/09_04_parse_int.ft:35
-unsigned overflow: R1001 ArithmeticOverflow: value.to_u64() — std/parse.ft:8; получено: probes/09_04_parse_int.ft:41
-invalid: R1012 Rejected: не прошло: d >= 0 && d < radix — std/parse.ft:141; получено: std/parse.ft:2
+signed overflow: R1001 ArithmeticOverflow: value.to_i64() — std/parse.ft:3; received: probes/09_04_parse_int.ft:35
+unsigned overflow: R1001 ArithmeticOverflow: value.to_u64() — std/parse.ft:8; received: probes/09_04_parse_int.ft:41
+invalid: R1012 Rejected: failed: d >= 0 && d < radix — std/parse.ft:141; received: std/parse.ft:2
 сообщения:
 выход: 0
 === check probes/09_05_parse_float.ft
@@ -8421,9 +8421,9 @@ mid2 = 9007199254740996
 tiny = true
 neg_zero = true
 under = true true
-over = R1001 ArithmeticOverflow: parse_f64(text) — std/parse.ft:62; получено: probes/09_05_parse_float.ft:27
-nan = R1012 Rejected: не прошло: v — std/parse.ft:61; получено: probes/09_05_parse_float.ft:33
-inf = R1012 Rejected: не прошло: v — std/parse.ft:61; получено: probes/09_05_parse_float.ft:39
+over = R1001 ArithmeticOverflow: parse_f64(text) — std/parse.ft:62; received: probes/09_05_parse_float.ft:27
+nan = R1012 Rejected: failed: v — std/parse.ft:61; received: probes/09_05_parse_float.ft:33
+inf = R1012 Rejected: failed: v — std/parse.ft:61; received: probes/09_05_parse_float.ft:39
 long = 1
 сообщения:
 выход: 0
@@ -8440,11 +8440,11 @@ c = 0.000
 high = 170141183460469231731687303715884105727.00
 low = -170141183460469231731687303715884105728.00
 s28 = 0.0000000000000000000000000001
-over = R1001 ArithmeticOverflow: units.add(value) — std/parse.ft:101; получено: probes/09_06_parse_decimal.ft:35
-scale29 = R1001 ArithmeticOverflow: factor.mul(tenth) — std/parse.ft:108; получено: probes/09_06_parse_decimal.ft:47
-exp = R1012 Rejected: не прошло: d >= 48 && d <= 57 — std/parse.ft:85; получено: probes/09_06_parse_decimal.ft:53
-dot = R1012 Rejected: не прошло: !seen || scale > 0 — std/parse.ft:91; получено: probes/09_06_parse_decimal.ft:59
-lead = R1012 Rejected: не прошло: d >= 48 && d <= 57 — std/parse.ft:76; получено: probes/09_06_parse_decimal.ft:65
+over = R1001 ArithmeticOverflow: units.add(value) — std/parse.ft:101; received: probes/09_06_parse_decimal.ft:35
+scale29 = R1001 ArithmeticOverflow: factor.mul(tenth) — std/parse.ft:108; received: probes/09_06_parse_decimal.ft:47
+exp = R1012 Rejected: failed: d >= 48 && d <= 57 — std/parse.ft:85; received: probes/09_06_parse_decimal.ft:53
+dot = R1012 Rejected: failed: !seen || scale > 0 — std/parse.ft:91; received: probes/09_06_parse_decimal.ft:59
+lead = R1012 Rejected: failed: d >= 48 && d <= 57 — std/parse.ft:76; received: probes/09_06_parse_decimal.ft:65
 сообщения:
 выход: 0
 === check probes/09_08b_stdin_read_char.ft
@@ -8945,7 +8945,7 @@ ok
 выход: 0
 === run probes/09_22l_unicode_decode_lossy.ft
 вывод:
-lossy=2 strict=failed R1012 Rejected: не прошло: v < INVALID_SCALAR — std/text.ft:577; получено: std/text.ft:593
+lossy=2 strict=failed R1012 Rejected: failed: v < INVALID_SCALAR — std/text.ft:577; received: std/text.ft:593
 сообщения:
 выход: 0
 === check probes/09_enum_match.ft
@@ -14497,7 +14497,7 @@ equal false
 b has a false
 remove R1023 StaleHandle: stale_handle() — std/pool.ft:75
 with_mut R1023 StaleHandle: stale_handle() — std/pool.ft:93
-inspect R1023 StaleHandle: stale_handle() — std/pool.ft:110; получено: probes/50_pool_foreign.ft:41
+inspect R1023 StaleHandle: stale_handle() — std/pool.ft:110; received: probes/50_pool_foreign.ft:41
 b len 1
 intact 9
 сообщения:
@@ -14545,7 +14545,7 @@ same false
 old has false
 fresh has true
 len 1
-old R1023 StaleHandle: stale_handle() — std/pool.ft:110; получено: probes/50_pool_reuse_aba.ft:32
+old R1023 StaleHandle: stale_handle() — std/pool.ft:110; received: probes/50_pool_reuse_aba.ft:32
 fresh 2
 сообщения:
 выход: 0
@@ -14575,7 +14575,7 @@ has false
 len 0
 remove R1023 StaleHandle: stale_handle() — std/pool.ft:75
 with_mut R1023 StaleHandle: stale_handle() — std/pool.ft:93
-inspect R1023 StaleHandle: stale_handle() — std/pool.ft:110; получено: probes/50_pool_stale.ft:41
+inspect R1023 StaleHandle: stale_handle() — std/pool.ft:110; received: probes/50_pool_stale.ft:41
 сообщения:
 выход: 0
 === check probes/50_ptr_conflict_a5_fail.ft
@@ -16336,6 +16336,98 @@ error[E6021]: this postcondition of `f` is not proved
   = note: for more information, try `fortis --explain E6021`
 error: could not compile `probes/62_ensures_or_false.ft` due to 1 previous error
 выход: 1
+=== check probes/62_enum_dot_on_local_fail.ft
+вывод:
+сообщения:
+error[E4010]: `i64` has no fields
+ --> probes/62_enum_dot_on_local_fail.ft:7:22
+  |
+7 |     c as Card = Card.A;
+  |                      ^
+  |
+  = note: fields exist on `struct` and `entity`
+  = note: for more information, try `fortis --explain E4010`
+error: could not compile `probes/62_enum_dot_on_local_fail.ft` due to 1 previous error
+выход: 1
+=== run probes/62_enum_dot_on_local_fail.ft
+вывод:
+сообщения:
+error[E4010]: `i64` has no fields
+ --> probes/62_enum_dot_on_local_fail.ft:7:22
+  |
+7 |     c as Card = Card.A;
+  |                      ^
+  |
+  = note: fields exist on `struct` and `entity`
+  = note: for more information, try `fortis --explain E4010`
+error: could not compile `probes/62_enum_dot_on_local_fail.ft` due to 1 previous error
+выход: 1
+=== check probes/62_enum_name_shadowed_by_local.ft
+вывод:
+ok
+сообщения:
+выход: 0
+=== run probes/62_enum_name_shadowed_by_local.ft
+вывод:
+Card::D { code = 7 } Card::Unit 1
+d 7
+true unit
+d 5
+field 4 Color::Red
+сообщения:
+выход: 0
+=== check probes/62_generic_cell_bound_fail.ft
+вывод:
+сообщения:
+error[E2001]: a cell takes no type parameters
+ --> probes/62_generic_cell_bound_fail.ft:3:9
+  |
+3 | cell Box<T: ordered> {
+  |         ^
+  |
+  = note: write the concrete types in the fields and handlers
+  = note: for more information, try `fortis --explain E2001`
+error: could not compile `probes/62_generic_cell_bound_fail.ft` due to 1 previous error
+выход: 1
+=== run probes/62_generic_cell_bound_fail.ft
+вывод:
+сообщения:
+error[E2001]: a cell takes no type parameters
+ --> probes/62_generic_cell_bound_fail.ft:3:9
+  |
+3 | cell Box<T: ordered> {
+  |         ^
+  |
+  = note: write the concrete types in the fields and handlers
+  = note: for more information, try `fortis --explain E2001`
+error: could not compile `probes/62_generic_cell_bound_fail.ft` due to 1 previous error
+выход: 1
+=== check probes/62_generic_cell_fail.ft
+вывод:
+сообщения:
+error[E2001]: a cell takes no type parameters
+ --> probes/62_generic_cell_fail.ft:3:9
+  |
+3 | cell Box<T> {
+  |         ^
+  |
+  = note: write the concrete types in the fields and handlers
+  = note: for more information, try `fortis --explain E2001`
+error: could not compile `probes/62_generic_cell_fail.ft` due to 1 previous error
+выход: 1
+=== run probes/62_generic_cell_fail.ft
+вывод:
+сообщения:
+error[E2001]: a cell takes no type parameters
+ --> probes/62_generic_cell_fail.ft:3:9
+  |
+3 | cell Box<T> {
+  |         ^
+  |
+  = note: write the concrete types in the fields and handlers
+  = note: for more information, try `fortis --explain E2001`
+error: could not compile `probes/62_generic_cell_fail.ft` due to 1 previous error
+выход: 1
 === check probes/62_main_clause_e3008.ft
 вывод:
 сообщения:
@@ -16447,7 +16539,7 @@ ok
 выход: 0
 === run probes/62_return_tilde.ft
 вывод:
-R1012 Rejected: return ~ — probes/62_return_tilde.ft:6; получено: probes/62_return_tilde.ft:12
+R1012 Rejected: return ~ — probes/62_return_tilde.ft:6; received: probes/62_return_tilde.ft:12
 4
 сообщения:
 выход: 0
@@ -16876,8 +16968,8 @@ ok
 выход: 0
 === run probes/absence/08_cause_shows_its_place.ft
 вывод:
-R1012 Rejected: не прошло: v > 10 — probes/absence/08_cause_shows_its_place.ft:9
-R1014 NotFound: нет x, где x > 5 — probes/absence/08_cause_shows_its_place.ft:10
+R1012 Rejected: failed: v > 10 — probes/absence/08_cause_shows_its_place.ft:9
+R1014 NotFound: no x where x > 5 — probes/absence/08_cause_shows_its_place.ft:10
 0 0
 сообщения:
 выход: 0
@@ -16889,8 +16981,8 @@ ok
 === run probes/absence/09_or_stop.ft
 вывод:
 сообщения:
-runtime trap[R1015]: ExpectationFailed: the list must not be empty — probes/absence/09_or_stop.ft:6
-  пусто из-за: R1004 IndexOutOfBounds: nothing.first() — probes/absence/09_or_stop.ft:5
+runtime trap[R1015]: ExpectationFailed: the list must not be empty — probes/absence/09_or_stop.ft:7
+  absent because: R1004 IndexOutOfBounds: nothing.first() — probes/absence/09_or_stop.ft:6
 выход: 101
 === check probes/absence/10_cause_through_a_view.ft
 вывод:
@@ -16946,7 +17038,7 @@ error[E4008]: `.or_else` takes a block without parameters
 6 |     b as int = a.or_else { |w| 0 };
   |                 ^^^^^^^^ this step
   |
-  = help: show the reason in a string: `.or_else { "нет: {~}" }`
+  = help: show the reason in a string: `.or_else { "none: {~}" }`
   = note: the block runs when there is no value: there is nothing to name
   = note: for more information, try `fortis --explain E4008`
 error: could not compile `probes/absence/12_cause_not_compared.ft` due to 1 previous error
@@ -16960,7 +17052,7 @@ error[E4008]: `.or_else` takes a block without parameters
 6 |     b as int = a.or_else { |w| 0 };
   |                 ^^^^^^^^ this step
   |
-  = help: show the reason in a string: `.or_else { "нет: {~}" }`
+  = help: show the reason in a string: `.or_else { "none: {~}" }`
   = note: the block runs when there is no value: there is nothing to name
   = note: for more information, try `fortis --explain E4008`
 error: could not compile `probes/absence/12_cause_not_compared.ft` due to 1 previous error
@@ -17093,7 +17185,7 @@ error[E4001]: the replacement has type `string`, but `Ref<string>` is needed
 8 |     f as Ref<string> = v.get(1).or("нет {id}");
   |                                    ^^^^^^^^^^ this is `string`
   |
-  = help: use a string without substitutions, `.or("нет")`, look at a named spare: `seen as Ref<string> = spare.ref();` and `.or(seen)`, or take your own first: `.then { |w| w.copy() }.or(...)`
+  = help: use a string without substitutions, `.or("none")`, look at a named spare: `seen as Ref<string> = spare.ref();` and `.or(seen)`, or take your own first: `.then { |w| w.copy() }.or(...)`
   = note: the answer looks at an element in place, so the spare is a view too
   = note: this string is made at run time, and a view cannot look at a value nobody keeps
   = note: for more information, try `fortis --explain E4001`
@@ -17108,12 +17200,29 @@ error[E4001]: the replacement has type `string`, but `Ref<string>` is needed
 8 |     f as Ref<string> = v.get(1).or("нет {id}");
   |                                    ^^^^^^^^^^ this is `string`
   |
-  = help: use a string without substitutions, `.or("нет")`, look at a named spare: `seen as Ref<string> = spare.ref();` and `.or(seen)`, or take your own first: `.then { |w| w.copy() }.or(...)`
+  = help: use a string without substitutions, `.or("none")`, look at a named spare: `seen as Ref<string> = spare.ref();` and `.or(seen)`, or take your own first: `.then { |w| w.copy() }.or(...)`
   = note: the answer looks at an element in place, so the spare is a view too
   = note: this string is made at run time, and a view cannot look at a value nobody keeps
   = note: for more information, try `fortis --explain E4001`
 error: could not compile `probes/absence/21_built_spare.ft` due to 1 previous error
 выход: 1
+=== check probes/absence/22_cause_words.ft
+вывод:
+ok
+сообщения:
+выход: 0
+=== run probes/absence/22_cause_words.ft
+вывод:
+R1012 Rejected: failed: v > 10 — probes/absence/22_cause_words.ft:33
+R1014 NotFound: no x where x > 5 — probes/absence/22_cause_words.ft:34
+R1014 NotFound: no [Mark::On(level)] where level > 5 — probes/absence/22_cause_words.ft:35
+R1014 NotFound: no element matching Mark::On — probes/absence/22_cause_words.ft:36
+R1014 NotFound: no element for rule big — probes/absence/22_cause_words.ft:37
+R1021 FieldUnset: ended: next of Node — probes/absence/22_cause_words.ft:38
+R1022 LetGo: released: head.next — probes/absence/22_cause_words.ft:41
+R1012 Rejected: return ~ — probes/absence/22_cause_words.ft:23; received: probes/absence/22_cause_words.ft:43
+сообщения:
+выход: 0
 === check probes/absence/22_float_question.ft
 вывод:
 ok
@@ -22500,7 +22609,7 @@ ok
 вывод:
 сообщения:
 runtime trap[R1015]: ExpectationFailed: required line — probes/stdin_methods/04_required_eof/main.ft:5
-  пусто из-за: R1017 EndOfInput: read_line(limit) — std/io.ft:2; получено: probes/stdin_methods/04_required_eof/main.ft:4
+  absent because: R1017 EndOfInput: read_line(limit) — std/io.ft:2; received: probes/stdin_methods/04_required_eof/main.ft:4
 выход: 101
 === check probes/stdin_methods/05_required_exact_byte_limit/main.ft
 вывод:
@@ -22520,7 +22629,7 @@ ok
 вывод:
 сообщения:
 runtime trap[R1015]: ExpectationFailed: input ended — probes/stdin_methods/06_required_limit_exceeded/main.ft:6
-  пусто из-за: R1017 EndOfInput: read_line(limit) — std/io.ft:2; получено: probes/stdin_methods/06_required_limit_exceeded/main.ft:5
+  absent because: R1017 EndOfInput: read_line(limit) — std/io.ft:2; received: probes/stdin_methods/06_required_limit_exceeded/main.ft:5
 выход: 101
 === check probes/stdin_methods/07_required_crlf/main.ft
 вывод:
@@ -22617,7 +22726,7 @@ ok
 вывод:
 сообщения:
 runtime trap[R1015]: ExpectationFailed: byte required — probes/stdin_methods/16_shared_cursor_invalid_utf8/main.ft:6
-  пусто из-за: R1017 EndOfInput: stdin_byte() — std/io.ft:6; получено: probes/stdin_methods/16_shared_cursor_invalid_utf8/main.ft:5
+  absent because: R1017 EndOfInput: stdin_byte() — std/io.ft:6; received: probes/stdin_methods/16_shared_cursor_invalid_utf8/main.ft:5
 выход: 101
 === check probes/stdin_methods/17_line_then_char/main.ft
 вывод:
@@ -22655,7 +22764,7 @@ ok
 вывод:
 сообщения:
 runtime trap[R1015]: ExpectationFailed: input ended — probes/stdin_methods/imported_namespace/02_limit_exceeded/main.ft:8
-  пусто из-за: R1017 EndOfInput: read_line(limit) — std/io.ft:2; получено: probes/stdin_methods/imported_namespace/02_limit_exceeded/main.ft:7
+  absent because: R1017 EndOfInput: read_line(limit) — std/io.ft:2; received: probes/stdin_methods/imported_namespace/02_limit_exceeded/main.ft:7
 выход: 101
 === check probes/stdin_methods/imported_namespace/03_utf8_bytes/main.ft
 вывод:
@@ -22849,7 +22958,7 @@ ok
 вывод:
 сообщения:
 runtime trap[R1015]: ExpectationFailed: exact bytes required — probes/stdlib_bytes/15_stdin_exact_eof/main.ft:6
-  пусто из-за: R1017 EndOfInput: stdin_byte() — std/io.ft:38; получено: probes/stdlib_bytes/15_stdin_exact_eof/main.ft:5
+  absent because: R1017 EndOfInput: stdin_byte() — std/io.ft:38; received: probes/stdlib_bytes/15_stdin_exact_eof/main.ft:5
 выход: 101
 === check probes/stdlib_bytes/16_stdin_bytes_to_end/main.ft
 вывод:
@@ -24247,9 +24356,9 @@ ok
 выход: 0
 === run probes/unicode/02_decode_invalid.ft
 вывод:
-invalid=caught R1012 Rejected: не прошло: v < INVALID_SCALAR — std/text.ft:577; получено: std/text.ft:593
+invalid=caught R1012 Rejected: failed: v < INVALID_SCALAR — std/text.ft:577; received: std/text.ft:593
 lossy=2
-utf8=caught R1019 NotUtf8: utf8_from_bytes(data) — std/text.ft:18; получено: std/text.ft:590
+utf8=caught R1019 NotUtf8: utf8_from_bytes(data) — std/text.ft:18; received: std/text.ft:590
 сообщения:
 выход: 0
 === check probes/unicode/03_case.ft

@@ -166,6 +166,17 @@ impl Resolver {
         }
     }
 
+    /// Records the enum named left of `::`. A local with the same name does
+    /// not shadow it: `::` selects a declaration, never a value.
+    fn enum_head(&mut self, base: &Expr) {
+        match &base.kind {
+            ExprKind::Name(name) if self.symbols.contains(name) => {
+                self.table.symbols.insert(site(base.span));
+            }
+            _ => self.expr(base),
+        }
+    }
+
     /// Resolves a nested function with its own name, parameters, and
     /// scope frame.
     ///
@@ -355,7 +366,7 @@ impl Resolver {
                 }
             }
             Pattern::VariantWith { base, args, .. } => {
-                self.expr(base);
+                self.enum_head(base);
                 for a in args {
                     self.pattern(a, kind);
                 }
@@ -385,6 +396,7 @@ impl Resolver {
             ExprKind::Unary { value, .. } | ExprKind::Ask(value) => {
                 self.expr(value)
             }
+            ExprKind::Member { base, path: true, .. } => self.enum_head(base),
             ExprKind::Member { base, .. } => self.expr(base),
             ExprKind::Binary { left, right, .. } => {
                 self.expr(left);
@@ -433,7 +445,7 @@ impl Resolver {
             ExprKind::Maybe { base, .. }
             | ExprKind::OrReturn { base } => self.expr(base),
             ExprKind::VariantLit { base, fields, .. } => {
-                self.expr(base);
+                self.enum_head(base);
                 for (_, _, e) in fields {
                     self.expr(e);
                 }

@@ -333,7 +333,7 @@ fn char_span(
     let (start_line, start_col) = file.line_col(span.start);
     debug_assert_eq!(
         start_line, line,
-        "метка попала не в свою строку"
+        "the label is on the wrong line"
     );
     let start = (start_col as usize).saturating_sub(1).min(line_len);
     let (end_line, end_col) = file.line_col(span.end);

@@ -1,5 +1,5 @@
-native: 561
-programs: 561
+native: 563
+programs: 563
 faults: 53
 trapped: 53
 examples/aliases.ft
@@ -380,6 +380,7 @@ probes/56_const_module_order_ok/main.ft
 probes/61_ref_step_borrow_chain_ok.ft
 probes/62_clauses_syntax.ft
 probes/62_ensures_or.ft
+probes/62_enum_name_shadowed_by_local.ft
 probes/62_return_tilde.ft
 probes/67_boxed_field_entity_ok.ft
 probes/67_boxed_field_nested_read_ok.ft
@@ -397,6 +398,7 @@ probes/absence/14_map_get.ft
 probes/absence/16_entity_handle.ft
 probes/absence/18_static_spare.ft
 probes/absence/19_static_spare_nested.ft
+probes/absence/22_cause_words.ft
 probes/absence/22_float_question.ft
 probes/absence/23_decimal_question.ft
 probes/absence/24_float32_question.ft

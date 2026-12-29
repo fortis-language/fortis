@@ -438,7 +438,7 @@ impl<'a> Checker<'a> {
                 path,
             } => {
                 self.variant_path(base, name, e.span, *path)?;
-                self.member(base, name, *name_span)
+                self.member(base, name, *name_span, *path)
             }
             ExprKind::Maybe {
                 base,
@@ -625,7 +625,7 @@ impl<'a> Checker<'a> {
                             )
                             .with_help(format!(
                                 "use a string without substitutions, \
-                                 `.or(\"нет\")`, look at a named spare: \
+                                 `.or(\"none\")`, look at a named spare: \
                                  `seen as Ref<{ty}> = spare.ref();` and \
                                  `.or(seen)`, or take your own first: \
                                  `.then {{ |w| w.copy() }}.or(...)`"
@@ -657,7 +657,7 @@ impl<'a> Checker<'a> {
                             "`.or_stop` takes one string: the message",
                             span,
                         )
-                        .with_note("`.or_stop(\"нет имени для {id}\")`"),
+                        .with_note("`.or_stop(\"no name for {id}\")`"),
                     );
                     return None;
                 };
@@ -676,7 +676,7 @@ impl<'a> Checker<'a> {
                             ),
                             message.span,
                         )
-                        .with_note("`.or_stop(\"нет имени для {id}\")`"),
+                        .with_note("`.or_stop(\"no name for {id}\")`"),
                     );
                     return None;
                 }
@@ -1185,8 +1185,7 @@ impl<'a> Checker<'a> {
                 && value.span.start == field_span.start
             {
                 let at = (value.span.file, value.span.start, value.span.end);
-                self.notes.unset.insert(at, format!("{field} у \
-                                                     {owner}"));
+                self.notes.unset.insert(at, format!("{field} of {owner}"));
             }
         }
     }
@@ -1201,7 +1200,7 @@ impl<'a> Checker<'a> {
                 match self.notes.unset.get(&at).cloned() {
                     Some(field) => {
                         let said = vec![Part::Word(format!(
-                            "конец: {field}"
+                            "ended: {field}"
                         ))];
                         self.notes.sites.note_said(
                             e.span,
@@ -1275,7 +1274,7 @@ impl<'a> Checker<'a> {
             } => {
                 let c = condition_span(block);
                 let said = vec![
-                    Part::Word("не прошло: ".to_string()),
+                    Part::Word("failed: ".to_string()),
                     Part::Source(c.file, c.start, c.end),
                 ];
                 self.notes.sites.note_said(*op_span, Reason::Rejected, said);
@@ -1296,17 +1295,17 @@ impl<'a> Checker<'a> {
                             let prefix = match pattern {
                                 Pattern::Bind { name, .. } => {
                                     vec![Part::Word(format!(
-                                        "нет {name}, где "
+                                        "no {name} where "
                                     ))]
                                 }
                                 _ => vec![
-                                    Part::Word("нет ".to_string()),
+                                    Part::Word("no ".to_string()),
                                     Part::Source(
                                         pattern_span.file,
                                         pattern_span.start,
                                         pattern_span.end,
                                     ),
-                                    Part::Word(", где ".to_string()),
+                                    Part::Word(" where ".to_string()),
                                 ],
                             };
                             let mut out = prefix;
@@ -1319,13 +1318,13 @@ impl<'a> Checker<'a> {
                         }
                         SearchHead::Pattern { span, .. } => vec![
                             Part::Word(
-                                "нет элемента по образцу ".to_string(),
+                                "no element matching ".to_string(),
                             ),
                             Part::Source(span.file, span.start, span.end),
                         ],
                         SearchHead::Arg(arg) => vec![
                             Part::Word(
-                                "нет элемента по правилу ".to_string(),
+                                "no element for rule ".to_string(),
                             ),
                             Part::Source(
                                 arg.span.file,
@@ -2172,7 +2171,7 @@ impl<'a> Checker<'a> {
             e.span,
             Reason::LetGo,
             vec![
-                Part::Word("отпущено: ".to_string()),
+                Part::Word("released: ".to_string()),
                 Part::Source(e.span.file, e.span.start, e.span.end),
             ],
         );

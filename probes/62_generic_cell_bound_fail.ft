@@ -1,0 +1,8 @@
+//@ expect: check-fail
+//@ stderr: contains "error[E2001]: a cell takes no type parameters"
+cell Box<T: ordered> {
+    n as mut int = 0;
+}
+
+main() {
+}

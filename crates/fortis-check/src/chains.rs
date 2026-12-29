@@ -85,7 +85,7 @@ impl<'a> Checker<'a> {
                         )
                         .with_help(
                             "show the reason in a string: \
-                             `.or_else { \"нет: {~}\" }`",
+                             `.or_else { \"none: {~}\" }`",
                         ),
                     );
                     return None;
@@ -537,7 +537,7 @@ impl<'a> Checker<'a> {
                     .with_label(label)
                     .with_help(
                         "show the reason where the absence is handled: \
-                         `.or_else { \"нет: {~}\" }` or the arm `~ =>
+                         `.or_else { \"none: {~}\" }` or the arm `~ =>
                          ...`",
                     ),
                 );

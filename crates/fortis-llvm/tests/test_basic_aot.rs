@@ -111,7 +111,7 @@ fn differential(source: &str, reason: Option<Reason>) {
             vm.stderr.push_str(&fortis_trap::trap_line(reason, &operation, &file.name, file.line_col(span.start).0));
             vm.stderr.push('\n');
             if let Some(cause) = fault.because_said() {
-                vm.stderr.push_str(&format!("  пусто из-за: {cause}\n"));
+                vm.stderr.push_str(&format!("  absent because: {cause}\n"));
             }
             101
         }

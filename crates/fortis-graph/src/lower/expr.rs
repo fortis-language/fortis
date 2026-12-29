@@ -312,7 +312,7 @@ impl<'a> Lower<'a> {
                         StrPart::Expr(_) => {
                             let r = values
                                 .next()
-                                .expect("значение подстановки есть");
+                                .expect("every interpolation has a value");
                             pieces.push(Piece::Value(r));
                         }
                         StrPart::Why(at) => {

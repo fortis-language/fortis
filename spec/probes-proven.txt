@@ -431,6 +431,10 @@
 62_clauses_syntax.ft
 62_ensures_or.ft
 62_ensures_or_false.ft
+62_enum_dot_on_local_fail.ft
+62_enum_name_shadowed_by_local.ft
+62_generic_cell_bound_fail.ft
+62_generic_cell_fail.ft
 62_main_clause_e3008.ft
 62_old_body_ensures_e2015.ft
 62_old_ensures_marker_e2015.ft
@@ -469,6 +473,7 @@ absence/18_static_spare.ft
 absence/19_static_spare_nested.ft
 absence/20_static_spare_lent.ft
 absence/21_built_spare.ft
+absence/22_cause_words.ft
 absence/22_float_question.ft
 absence/23_decimal_question.ft
 absence/24_float32_question.ft

@@ -261,9 +261,9 @@ pub fn cause_line(
 }
 
 /// Formats the trailing received-site suffix appended to a cause line
-/// (`; <received>: file:line`).
+/// (`; received: file:line`).
 pub fn received_line(file: &str, line: u32) -> String {
-    format!("; получено: {file}:{line}")
+    format!("; received: {file}:{line}")
 }
 
 /// Formats a trap line such as

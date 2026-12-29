@@ -52,7 +52,7 @@ impl Value {
             return None;
         };
         let stand_in = Cause::new(Reason::LetGo, UNPLACED)
-            .expect("причина пустоты ходит значением");
+            .expect("an absence reason can be a value");
         Some(std::mem::replace(inside, Opt::Empty(stand_in)))
     }
 }
@@ -367,7 +367,7 @@ pub(crate) const UNPLACED: u32 = fortis_trap::UNPLACED;
 /// Determines the cause of non-operational emptiness: place reset
 pub(crate) fn absent(reason: Reason) -> Value {
     let cause = Cause::new(reason, UNPLACED)
-        .expect("причина пустоты ходит значением");
+        .expect("an absence reason can be a value");
     Value::Opt(Opt::Empty(cause))
 }
 
@@ -2951,7 +2951,7 @@ pub(crate) fn absent_at_sites(
 ) -> Value {
     let site = sites.index_of(at, reason).unwrap_or(UNPLACED);
     let cause = Cause::new(reason, site)
-        .expect("причина пустоты ходит значением");
+        .expect("an absence reason can be a value");
     Value::Opt(Opt::Empty(cause))
 }
 pub(crate) fn field_of_with_cells(

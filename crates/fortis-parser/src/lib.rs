@@ -13,8 +13,9 @@
 //! use_decl         = "use" ident { "::" ident } ";"
 //! const_decl       = "const" ident "as" type "=" expr ";"
 //!
-//! type_decl        = ( "struct" | "entity" | "cell" ) ident
-//!                    [ "<" ident { "," ident } ">" ] "{" { [ visibility ] member
+//! type_decl        = ( ( "struct" | "entity" ) ident
+//!                    [ "<" ident { "," ident } ">" ] | "cell" ident )
+//!                    "{" { [ visibility ] member
 //!                    | visibility "{" { member } "}" } "}"
 //! member           = field | constructor | method
 //! field            = ident "as" [ "mut" ] type [ "=" expr ] ";"
@@ -95,7 +96,7 @@
 //!                    | name_path ) postfix
 //!
 //! match_expr       = "match" expr "{" [ arm { "," arm } [ "," ] ] "}"
-//! arm              = pattern "=>" expr
+//! arm              = pattern "=>" ( fn_body | expr )
 //! pattern          = "_" | "~" | ident "as" type
 //!                    | record_pattern | variant_pattern | expr
 //! record_pattern   = name_path "{"
@@ -112,7 +113,7 @@
 //! search           = "." ( "find" | "any" | "count" )
 //!                    ( "(" search_rule ")" | "[" pattern "]" "(" expr ")" )
 //! search_rule      = expr | pattern
-//! method_call      = "." ident "(" [ args ] ")"
+//! method_call      = "." ident [ "~" ] "(" [ args ] ")"
 //!
 //! list             = "[" [ expr { "," expr } [ "," ] ] "]"
 //! arena            = "arena" "(" expr "," expr ")" "{"
@@ -126,7 +127,8 @@
 //! struct_lit       = name_path "{" fields "}"
 //! name_path        = ident { "::" ident }
 //! call             = ident "(" [ args ] ")"
-//! fields           = [ ident "=" expr { "," ident "=" expr } [ "," ] ]
+//! fields           = [ field_value { "," field_value } [ "," ] ]
+//! field_value      = ident ( "=" expr | "~" )
 //! args             = [ expr { "," expr } [ "," ] ]
 //! ```
 //!
@@ -316,9 +318,10 @@ impl<'a> Parser<'a> {
             || self.at_word("entity")
             || self.at_word("cell")
         {
-            let made = self.type_decl(vis);
+            let mut recovered = false;
+            let made = self.type_decl(vis, &mut recovered);
             self.enclosing = None;
-            return made.map(|t| p.types.push(t)).is_some();
+            return made.map(|t| p.types.push(t)).is_some() || recovered;
         }
         if self.at(&TokenKind::Keyword(Keyword::Enum)) {
             return self
@@ -1705,7 +1708,8 @@ impl<'a> Parser<'a> {
 
     /// ```text
     /// struct_lit = name_path [ expr_type_args ] "{" fields "}"
-    /// fields     = [ ident "=" expr { "," ident "=" expr } [ "," ] ]
+    /// fields     = [ field_value { "," field_value } [ "," ] ]
+    /// field_value = ident ( "=" expr | "~" )
     /// ```
     ///
     /// Fields are named; source order does not matter because layout follows the
@@ -2956,7 +2960,7 @@ impl<'a> Parser<'a> {
         }
         body.tail = false;
         let Some(Stmt::Expr(value)) = body.statements.pop() else {
-            unreachable!("хвост — всегда выражение");
+            unreachable!("a tail is always an expression");
         };
         if answers {
             let span = value.span;
@@ -3021,7 +3025,7 @@ impl<'a> Parser<'a> {
     }
 
     /// ```text
-    /// arm     = pattern "=>" expr
+    /// arm     = pattern "=>" ( fn_body | expr )
     /// pattern = "_" | "~" | ident "as" type | record_pattern
     ///         | variant_pattern | expr
     /// ```
@@ -3793,9 +3797,91 @@ impl<'a> Parser<'a> {
 
 
 impl<'a> Parser<'a> {
+    /// Reports whether the token at `self.pos` starts a function header (`name(`
+    /// or `name<...>(`, without consuming input). Function type parameter lists
+    /// never nest `<`, and `no_gt_before` caches any span known to contain no
+    /// `>` so recovery stays linear even on unclosed inputs.
+    fn looks_like_fn_header(&self, no_gt_before: &mut usize) -> bool {
+        if !matches!(self.peek().kind, TokenKind::Ident(_)) {
+            return false;
+        }
+        let mut i = self.pos + 1;
+        let Some(tok) = self.tokens.get(i) else {
+            return false;
+        };
+        if tok.kind == TokenKind::LParen {
+            return true;
+        }
+        if tok.kind != TokenKind::Lt || self.pos < *no_gt_before {
+            return false;
+        }
+        i += 1;
+        while let Some(t) = self.tokens.get(i) {
+            match t.kind {
+                TokenKind::Gt => {
+                    return self
+                        .tokens
+                        .get(i + 1)
+                        .is_some_and(|n| n.kind == TokenKind::LParen);
+                }
+                TokenKind::Lt => return false,
+                TokenKind::LBrace
+                | TokenKind::RBrace
+                | TokenKind::Semi
+                | TokenKind::Eof => {
+                    *no_gt_before = i;
+                    return false;
+                }
+                _ => {}
+            }
+            i += 1;
+        }
+        *no_gt_before = i;
+        false
+    }
+
+    /// Reports whether the current token begins a new top-level declaration
+    /// outside an unclosed `cell <...>` parameter list.
+    fn at_top_declaration_start(&self, no_gt_before: &mut usize) -> bool {
+        let next_ident = matches!(
+            self.tokens.get(self.pos + 1).map(|t| &t.kind),
+            Some(TokenKind::Ident(_))
+        );
+        let next_vis_target = matches!(
+            self.tokens.get(self.pos + 1).map(|t| &t.kind),
+            Some(
+                TokenKind::LBrace
+                    | TokenKind::Ident(_)
+                    | TokenKind::Keyword(
+                        Keyword::Enum
+                            | Keyword::Use
+                            | Keyword::Test
+                            | Keyword::Scenario
+                    )
+            )
+        );
+        ((self.at_word("struct")
+            || self.at_word("entity")
+            || self.at_word("cell")
+            || self.at_word("const"))
+            && next_ident)
+            || ((self.at_word("public") || self.at_word("private"))
+                && next_vis_target)
+            || matches!(
+                self.peek().kind,
+                TokenKind::Keyword(
+                    Keyword::Enum
+                        | Keyword::Use
+                        | Keyword::Test
+                        | Keyword::Scenario
+                )
+            )
+            || self.looks_like_fn_header(no_gt_before)
+    }
+
     /// ```text
-    /// type_decl = ( "struct" | "entity" | "cell" ) ident
-    ///             [ "<" ident { "," ident } ">" ]
+    /// type_decl = ( ( "struct" | "entity" ) ident
+    ///             [ "<" ident { "," ident } ">" ] | "cell" ident )
     ///             "{" { [ visibility ] member
     ///             | visibility "{" { member } "}" } "}"
     /// member    = field | constructor | method
@@ -3803,7 +3889,11 @@ impl<'a> Parser<'a> {
     ///
     /// `struct`, `entity`, and `cell` are contextual keywords recognized only at the
     /// start of a type declaration.
-    fn type_decl(&mut self, vis: Vis) -> Option<TypeDecl> {
+    fn type_decl(
+        &mut self,
+        vis: Vis,
+        recovered: &mut bool,
+    ) -> Option<TypeDecl> {
         let kind = if self.at_word("struct") {
             TypeKind::Struct
         } else if self.at_word("cell") {
@@ -3814,7 +3904,55 @@ impl<'a> Parser<'a> {
         self.pos += 1;
         let (name, name_span) = self.ident("type name")?;
         let mut generics = Vec::new();
-        if self.eat(&TokenKind::Lt) {
+        if kind == TypeKind::Cell && self.at(&TokenKind::Lt) {
+            self.sink.push(
+                Diagnostic::error(
+                    codes::E2001,
+                    "a cell takes no type parameters",
+                    self.peek().span,
+                )
+                .with_note(
+                    "write the concrete types in the fields and handlers",
+                ),
+            );
+            let mut depth = 0usize;
+            let mut no_gt_before = 0usize;
+            while !self.at(&TokenKind::LBrace)
+                && !self.at(&TokenKind::RBrace)
+                && !self.at(&TokenKind::Semi)
+                && !self.at(&TokenKind::Eof)
+                && !self.at_top_declaration_start(&mut no_gt_before)
+            {
+                match self.peek().kind {
+                    TokenKind::Lt => {
+                        depth += 1;
+                        self.bump();
+                    }
+                    TokenKind::Gt => {
+                        self.bump();
+                        depth = depth.saturating_sub(1);
+                        if depth == 0 {
+                            break;
+                        }
+                    }
+                    TokenKind::Shr => {
+                        self.bump();
+                        depth = depth.saturating_sub(2);
+                        if depth == 0 {
+                            break;
+                        }
+                    }
+                    _ => {
+                        self.bump();
+                    }
+                }
+            }
+            if !self.at(&TokenKind::LBrace) {
+                self.eat(&TokenKind::Semi);
+                *recovered = true;
+                return None;
+            }
+        } else if self.eat(&TokenKind::Lt) {
             loop {
                 let (param, param_span) =
                     self.ident("type parameter name")?;
@@ -4000,7 +4138,7 @@ impl<'a> Parser<'a> {
 
 impl<'a> Parser<'a> {
     /// ```text
-    /// method_call = "." ident "(" [ args ] ")"
+    /// method_call = "." ident [ "~" ] "(" [ args ] ")"
     /// ```
     ///
     /// Arguments are positional, matching free function calls.

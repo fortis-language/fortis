@@ -244,7 +244,7 @@ fn a_stale_handle_agrees_three_ways() {
     assert!(text.contains("remove R1023 StaleHandle"), "{text}");
     assert!(text.contains("with_mut R1023 StaleHandle"), "{text}");
     assert!(text.contains("inspect R1023 StaleHandle"), "{text}");
-    assert!(text.contains("; получено: "), "{text}");
+    assert!(text.contains("; received: "), "{text}");
     assert!(text.contains("same false"), "{text}");
     assert!(text.contains("old has false"), "{text}");
     assert!(text.contains("fresh has true"), "{text}");

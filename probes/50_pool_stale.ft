@@ -5,7 +5,7 @@
 //@ stdout: contains "remove R1023 StaleHandle"
 //@ stdout: contains "with_mut R1023 StaleHandle"
 //@ stdout: contains "inspect R1023 StaleHandle"
-//@ stdout: contains "; получено: "
+//@ stdout: contains "; received: "
 use std::pool;
 
 struct Node {

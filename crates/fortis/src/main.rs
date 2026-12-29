@@ -648,7 +648,7 @@ fn trap_report_with(
     };
     let mut said = fortis_trap::trap_line(reason, &subject, &file, line);
     if let Some(why) = fault.because_said() {
-        said.push_str(&format!("\n  пусто из-за: {why}"));
+        said.push_str(&format!("\n  absent because: {why}"));
     }
     with_trace(said, files, trace)
 }

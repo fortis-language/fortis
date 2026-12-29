@@ -385,9 +385,7 @@ impl<'a> Checker<'a> {
                 )),
             );
         }
-        let an_enum = self.lookup(head).is_none()
-            && self.enums.contains_key(head);
-        if path && !an_enum {
+        if path && !self.enums.contains_key(head) {
             self.sink.push(
                 Diagnostic::error(
                     codes::E4011,
@@ -411,6 +409,7 @@ impl<'a> Checker<'a> {
         base: &Expr,
         name: &str,
         span: Span,
+        path: bool,
     ) -> Option<Ty> {
         if let ExprKind::Name(head) = &base.kind {
             if self.types.contains_key(head.as_str())
@@ -424,7 +423,9 @@ impl<'a> Checker<'a> {
                 return None;
             }
         }
-        if let ExprKind::Name(head) = &base.kind {
+        if let ExprKind::Name(head) = &base.kind
+            && (path || self.lookup(head).is_none())
+        {
             if let Some(variants) = self.enums.get(head) {
                 if variants.iter().any(|v| v == name) {
                     if self.payload(head, name).is_some() {
@@ -700,7 +701,7 @@ impl<'a> Checker<'a> {
                 kind: BindKind::Other,
             },
         )]));
-        let got = self.member(&receiver, name, name_span);
+        let got = self.member(&receiver, name, name_span, false);
         self.scopes.pop();
         Some(match got? {
             got @ (Ty::Optional(_) | Ty::Unit) => got,

@@ -92,7 +92,7 @@ fn said(files: &[SourceFile], stop: &Escape) -> String {
             };
             let mut out = line(reason, &subject, site) + "\n";
             if let Some(why) = fault.because_said() {
-                out += &format!("  пусто из-за: {why}\n");
+                out += &format!("  absent because: {why}\n");
             }
             out
         }

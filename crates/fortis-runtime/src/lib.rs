@@ -507,7 +507,7 @@ pub extern "C" fn fortis_trap_because(
 ) -> ! {
     eprintln!("{}", trap_message(site, table, detail0, detail1));
     if let Some(said) = cause_text(table, cause) {
-        eprintln!("  пусто из-за: {said}");
+        eprintln!("  absent because: {said}");
     }
     let place = trap_place(site, table);
     print_call_trace(place.as_ref().map(|(file, line)| (file.as_str(), *line)));

@@ -308,7 +308,7 @@ impl<'a> Vm<'a> {
                         .unwrap_or(Reason::FieldUnset)
                 });
                 let cause = Cause::new(reason, *site)
-                    .expect("причина пустоты ходит значением");
+                    .expect("an absence reason can be a value");
                 Ok(Value::Opt(Opt::Empty(cause)))
             }
             Op::WrapMaybe { value } => {

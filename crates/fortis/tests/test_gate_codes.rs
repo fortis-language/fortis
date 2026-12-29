@@ -5,6 +5,8 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
+use fortis_diagnostics::{codes, rule};
+
 struct Case(PathBuf);
 
 /// Command outcome (exit code and captured streams).
@@ -51,6 +53,39 @@ impl Case {
 impl Drop for Case {
     fn drop(&mut self) {
         fs::remove_dir_all(&self.0).unwrap();
+    }
+}
+
+/// The listed `--explain` examples are whole programs: each one is refused
+/// with its own code and no other.
+#[test]
+fn explained_examples_raise_their_own_code() {
+    for code in [
+        codes::E4033,
+        codes::E5003,
+        codes::E5004,
+        codes::E5008,
+        codes::E5009,
+        codes::E5011,
+        codes::E6003,
+        codes::E6006,
+        codes::E6007,
+    ] {
+        let source = rule(code).unwrap().example.join("\n");
+        let got = Case::new(&source).run(&["check", "main.ft"]);
+        assert_eq!(got.code, Some(1), "{code}: {got:?}");
+        let heads: Vec<&str> = got
+            .err
+            .lines()
+            .filter(|line| line.starts_with("error["))
+            .collect();
+        let own = format!("error[{code}]");
+        assert!(
+            !heads.is_empty()
+                && heads.iter().all(|line| line.starts_with(&own)),
+            "{code}: {}",
+            got.err
+        );
     }
 }
 
