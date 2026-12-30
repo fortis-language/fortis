@@ -1,0 +1,30 @@
+//@ expect: check-fail
+//@ stderr: contains "error[E5020]"
+//@ stderr: contains "is lent to"
+use std::parse;
+
+enum Syntax {
+    Empty,
+    NotNumber(text as Ref<string>),
+}
+
+port(line as Ref<string>) as int ~ Syntax {
+    return parse::int(line, 10)? ~Syntax::NotNumber { text = line };
+}
+
+edit(xs as MutRef<List<string>>) {
+    xs.push("b");
+}
+
+main() {
+    xs as mut List<string> = ["a"];
+    line as Ref<string> = xs[0].ref();
+    r as int ~ Syntax = port(line);
+    mv as MutRef<List<string>> = xs.mut_ref();
+    edit(mv);
+    n as int = match r {
+        v as int => v,
+        ~Syntax::Empty => 0,
+        ~Syntax::NotNumber(text) => text.len(),
+    };
+}

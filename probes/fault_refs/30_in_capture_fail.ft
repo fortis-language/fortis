@@ -1,0 +1,12 @@
+//@ expect: check-fail
+//@ stderr: contains "error[E5018]"
+//@ stderr: contains "a closure captures values"
+struct ViewErr {
+    text as Ref<string>;
+}
+
+main() {
+    r as int ~ ViewErr = 0;
+    f as () as int = capture(r) () as int { return 1; };
+    print("{f()}");
+}

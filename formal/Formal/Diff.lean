@@ -823,6 +823,13 @@ private def movesReply (query : String) : Except String String := do
       | "replace" => pure .replace
       | _ => throw s!"invalid loan touch: {action}"
     return digit (!(loanConflicts (← flag change) (← loanPath path) (← loanPath usePath) touch))
+  | ["M", "LEAVE", roots] =>
+    let rs ← (items roots ",").mapM fun root => do
+      match root with
+      | "r" => return Root.reference
+      | "o" => return Root.owner
+      | _ => throw s!"invalid move root: {root}"
+    return digit (mayLeave rs)
   | _ => throw s!"invalid moves query: {query}"
 end
 

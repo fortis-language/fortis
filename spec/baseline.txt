@@ -4065,26 +4065,26 @@ error: could not compile `examples/ref_behind.ft` due to 1 previous error
 === check examples/ref_kept.ft
 вывод:
 сообщения:
-error[E5018]: a reference does not leave its block: `Ref<Rect>` would keep it
+error[E5018]: a reference does not leave its block: `MutRef<Rect>` would keep it
  --> examples/ref_kept.ft:8:14
   |
-8 |     frame as Ref<Rect>;
-  |              ^^^^^^^^^
+8 |     frame as MutRef<Rect>;
+  |              ^^^^^^^^^^^^
   |
-  = note: a reference is written in a declaration or a parameter, and nowhere else
+  = note: only `Ref` is allowed in a field; `MutRef` is written in a declaration or a parameter
   = note: for more information, try `fortis --explain E5018`
 error: could not compile `examples/ref_kept.ft` due to 1 previous error
 выход: 1
 === run examples/ref_kept.ft
 вывод:
 сообщения:
-error[E5018]: a reference does not leave its block: `Ref<Rect>` would keep it
+error[E5018]: a reference does not leave its block: `MutRef<Rect>` would keep it
  --> examples/ref_kept.ft:8:14
   |
-8 |     frame as Ref<Rect>;
-  |              ^^^^^^^^^
+8 |     frame as MutRef<Rect>;
+  |              ^^^^^^^^^^^^
   |
-  = note: a reference is written in a declaration or a parameter, and nowhere else
+  = note: only `Ref` is allowed in a field; `MutRef` is written in a declaration or a parameter
   = note: for more information, try `fortis --explain E5018`
 error: could not compile `examples/ref_kept.ft` due to 1 previous error
 выход: 1
@@ -20849,6 +20849,4037 @@ error[E4007]: `?` handles a value that may be absent, but `emit` gives no value
   = note: there is nothing to handle: the message has no answer
   = note: for more information, try `fortis --explain E4007`
 error: could not compile `probes/explicit_cost_concept/17_question_mark_removed_from_emit.ft` due to 2 previous errors
+выход: 1
+=== check probes/fault_refs/01_view_fault_matched.ft
+вывод:
+ok
+сообщения:
+выход: 0
+=== run probes/fault_refs/01_view_fault_matched.ft
+вывод:
+fail not 42x
+ok 42
+сообщения:
+выход: 0
+=== check probes/fault_refs/01_view_fault_module/main.ft
+вывод:
+ok
+сообщения:
+выход: 0
+=== run probes/fault_refs/01_view_fault_module/main.ft
+вывод:
+fail not 42x
+ok 42
+сообщения:
+выход: 0
+=== check probes/fault_refs/01_view_fault_module/syntax.ft
+вывод:
+сообщения:
+error[E3007]: the program has no `main` function
+  = note: for more information, try `fortis --explain E3007`
+error: could not compile `probes/fault_refs/01_view_fault_module/syntax.ft` due to 1 previous error
+выход: 1
+=== run probes/fault_refs/01_view_fault_module/syntax.ft
+вывод:
+сообщения:
+error[E3007]: the program has no `main` function
+  = note: for more information, try `fortis --explain E3007`
+error: could not compile `probes/fault_refs/01_view_fault_module/syntax.ft` due to 1 previous error
+выход: 1
+=== check probes/fault_refs/02_source_overwritten_fail.ft
+вывод:
+сообщения:
+error[E5020]: `raw` is lent to `r` for reading: it does not change while `r` lives
+  --> probes/fault_refs/02_source_overwritten_fail.ft:19:5
+   |
+18 |     r as int ~ Syntax = port(line);
+   |                         ---------- lent here
+   |
+19 |     raw = "new";
+   |     ^^^
+   |
+20 |     n as int = match r {
+   |                      - `r` is still used here
+   |
+   = note: a reference lives until its last use
+   = note: for more information, try `fortis --explain E5020`
+error: could not compile `probes/fault_refs/02_source_overwritten_fail.ft` due to 1 previous error
+выход: 1
+=== run probes/fault_refs/02_source_overwritten_fail.ft
+вывод:
+сообщения:
+error[E5020]: `raw` is lent to `r` for reading: it does not change while `r` lives
+  --> probes/fault_refs/02_source_overwritten_fail.ft:19:5
+   |
+18 |     r as int ~ Syntax = port(line);
+   |                         ---------- lent here
+   |
+19 |     raw = "new";
+   |     ^^^
+   |
+20 |     n as int = match r {
+   |                      - `r` is still used here
+   |
+   = note: a reference lives until its last use
+   = note: for more information, try `fortis --explain E5020`
+error: could not compile `probes/fault_refs/02_source_overwritten_fail.ft` due to 1 previous error
+выход: 1
+=== check probes/fault_refs/03_source_cleared_fail.ft
+вывод:
+сообщения:
+error[E5020]: `raw` is lent to `r` for reading: it does not change while `r` lives
+  --> probes/fault_refs/03_source_cleared_fail.ft:19:5
+   |
+18 |     r as int ~ Syntax = port(line);
+   |                         ---------- lent here
+   |
+19 |     raw~;
+   |     ^^^
+   |
+20 |     n as int = match r {
+   |                      - `r` is still used here
+   |
+   = note: a reference lives until its last use
+   = note: for more information, try `fortis --explain E5020`
+error: could not compile `probes/fault_refs/03_source_cleared_fail.ft` due to 1 previous error
+выход: 1
+=== run probes/fault_refs/03_source_cleared_fail.ft
+вывод:
+сообщения:
+error[E5020]: `raw` is lent to `r` for reading: it does not change while `r` lives
+  --> probes/fault_refs/03_source_cleared_fail.ft:19:5
+   |
+18 |     r as int ~ Syntax = port(line);
+   |                         ---------- lent here
+   |
+19 |     raw~;
+   |     ^^^
+   |
+20 |     n as int = match r {
+   |                      - `r` is still used here
+   |
+   = note: a reference lives until its last use
+   = note: for more information, try `fortis --explain E5020`
+error: could not compile `probes/fault_refs/03_source_cleared_fail.ft` due to 1 previous error
+выход: 1
+=== check probes/fault_refs/03_source_consumed_fail.ft
+вывод:
+сообщения:
+error[E5020]: `raw` is lent to `r` for reading: it does not change while `r` lives
+  --> probes/fault_refs/03_source_consumed_fail.ft:23:13
+   |
+22 |     r as int ~ Syntax = port(line);
+   |                         ---------- lent here
+   |
+23 |     consume(raw);
+   |             ^^^
+   |
+24 |     n as int = match r {
+   |                      - `r` is still used here
+   |
+   = note: a reference lives until its last use
+   = note: for more information, try `fortis --explain E5020`
+error: could not compile `probes/fault_refs/03_source_consumed_fail.ft` due to 1 previous error
+выход: 1
+=== run probes/fault_refs/03_source_consumed_fail.ft
+вывод:
+сообщения:
+error[E5020]: `raw` is lent to `r` for reading: it does not change while `r` lives
+  --> probes/fault_refs/03_source_consumed_fail.ft:23:13
+   |
+22 |     r as int ~ Syntax = port(line);
+   |                         ---------- lent here
+   |
+23 |     consume(raw);
+   |             ^^^
+   |
+24 |     n as int = match r {
+   |                      - `r` is still used here
+   |
+   = note: a reference lives until its last use
+   = note: for more information, try `fortis --explain E5020`
+error: could not compile `probes/fault_refs/03_source_consumed_fail.ft` due to 1 previous error
+выход: 1
+=== check probes/fault_refs/04_list_mutref_call_fail.ft
+вывод:
+сообщения:
+error[E5020]: `xs[0]` is lent to `r` for reading: it does not change while `r` lives
+  --> probes/fault_refs/04_list_mutref_call_fail.ft:23:34
+   |
+22 |     r as int ~ Syntax = port(line);
+   |                         ---------- lent here
+   |
+23 |     mv as MutRef<List<string>> = xs.mut_ref();
+   |                                  ^^
+   |
+25 |     n as int = match r {
+   |                      - `r` is still used here
+   |
+   = note: a reference lives until its last use
+   = note: for more information, try `fortis --explain E5020`
+error: could not compile `probes/fault_refs/04_list_mutref_call_fail.ft` due to 1 previous error
+выход: 1
+=== run probes/fault_refs/04_list_mutref_call_fail.ft
+вывод:
+сообщения:
+error[E5020]: `xs[0]` is lent to `r` for reading: it does not change while `r` lives
+  --> probes/fault_refs/04_list_mutref_call_fail.ft:23:34
+   |
+22 |     r as int ~ Syntax = port(line);
+   |                         ---------- lent here
+   |
+23 |     mv as MutRef<List<string>> = xs.mut_ref();
+   |                                  ^^
+   |
+25 |     n as int = match r {
+   |                      - `r` is still used here
+   |
+   = note: a reference lives until its last use
+   = note: for more information, try `fortis --explain E5020`
+error: could not compile `probes/fault_refs/04_list_mutref_call_fail.ft` due to 1 previous error
+выход: 1
+=== check probes/fault_refs/04_list_pop_fail.ft
+вывод:
+сообщения:
+error[E5020]: `xs[0]` is lent to `r` for reading: it does not change while `r` lives
+  --> probes/fault_refs/04_list_pop_fail.ft:19:24
+   |
+18 |     r as int ~ Syntax = port(line);
+   |                         ---------- lent here
+   |
+19 |     _gone as ~string = xs.pop();
+   |                        ^^
+   |
+20 |     n as int = match r {
+   |                      - `r` is still used here
+   |
+   = note: a reference lives until its last use
+   = note: for more information, try `fortis --explain E5020`
+error: could not compile `probes/fault_refs/04_list_pop_fail.ft` due to 1 previous error
+выход: 1
+=== run probes/fault_refs/04_list_pop_fail.ft
+вывод:
+сообщения:
+error[E5020]: `xs[0]` is lent to `r` for reading: it does not change while `r` lives
+  --> probes/fault_refs/04_list_pop_fail.ft:19:24
+   |
+18 |     r as int ~ Syntax = port(line);
+   |                         ---------- lent here
+   |
+19 |     _gone as ~string = xs.pop();
+   |                        ^^
+   |
+20 |     n as int = match r {
+   |                      - `r` is still used here
+   |
+   = note: a reference lives until its last use
+   = note: for more information, try `fortis --explain E5020`
+error: could not compile `probes/fault_refs/04_list_pop_fail.ft` due to 1 previous error
+выход: 1
+=== check probes/fault_refs/04_list_push_fail.ft
+вывод:
+сообщения:
+error[E5020]: `xs[0]` is lent to `r` for reading: it does not change while `r` lives
+  --> probes/fault_refs/04_list_push_fail.ft:19:5
+   |
+18 |     r as int ~ Syntax = port(line);
+   |                         ---------- lent here
+   |
+19 |     xs.push("b");
+   |     ^^
+   |
+20 |     n as int = match r {
+   |                      - `r` is still used here
+   |
+   = note: a reference lives until its last use
+   = note: for more information, try `fortis --explain E5020`
+error: could not compile `probes/fault_refs/04_list_push_fail.ft` due to 1 previous error
+выход: 1
+=== run probes/fault_refs/04_list_push_fail.ft
+вывод:
+сообщения:
+error[E5020]: `xs[0]` is lent to `r` for reading: it does not change while `r` lives
+  --> probes/fault_refs/04_list_push_fail.ft:19:5
+   |
+18 |     r as int ~ Syntax = port(line);
+   |                         ---------- lent here
+   |
+19 |     xs.push("b");
+   |     ^^
+   |
+20 |     n as int = match r {
+   |                      - `r` is still used here
+   |
+   = note: a reference lives until its last use
+   = note: for more information, try `fortis --explain E5020`
+error: could not compile `probes/fault_refs/04_list_push_fail.ft` due to 1 previous error
+выход: 1
+=== check probes/fault_refs/05_map_insert_fail.ft
+вывод:
+сообщения:
+error[E5020]: `m` is lent to `r` for reading: it does not change while `r` lives
+  --> probes/fault_refs/05_map_insert_fail.ft:22:5
+   |
+21 |     r as int ~ Syntax = port(line);
+   |                         ---------- lent here
+   |
+22 |     m.put("new", "x");
+   |     ^
+   |
+23 |     n as int = match r {
+   |                      - `r` is still used here
+   |
+   = note: a reference lives until its last use
+   = note: for more information, try `fortis --explain E5020`
+error: could not compile `probes/fault_refs/05_map_insert_fail.ft` due to 1 previous error
+выход: 1
+=== run probes/fault_refs/05_map_insert_fail.ft
+вывод:
+сообщения:
+error[E5020]: `m` is lent to `r` for reading: it does not change while `r` lives
+  --> probes/fault_refs/05_map_insert_fail.ft:22:5
+   |
+21 |     r as int ~ Syntax = port(line);
+   |                         ---------- lent here
+   |
+22 |     m.put("new", "x");
+   |     ^
+   |
+23 |     n as int = match r {
+   |                      - `r` is still used here
+   |
+   = note: a reference lives until its last use
+   = note: for more information, try `fortis --explain E5020`
+error: could not compile `probes/fault_refs/05_map_insert_fail.ft` due to 1 previous error
+выход: 1
+=== check probes/fault_refs/05_map_remove_fail.ft
+вывод:
+сообщения:
+error[E5020]: `m` is lent to `r` for reading: it does not change while `r` lives
+  --> probes/fault_refs/05_map_remove_fail.ft:22:24
+   |
+21 |     r as int ~ Syntax = port(line);
+   |                         ---------- lent here
+   |
+22 |     _gone as ~string = m.remove("k");
+   |                        ^
+   |
+23 |     n as int = match r {
+   |                      - `r` is still used here
+   |
+   = note: a reference lives until its last use
+   = note: for more information, try `fortis --explain E5020`
+error: could not compile `probes/fault_refs/05_map_remove_fail.ft` due to 1 previous error
+выход: 1
+=== run probes/fault_refs/05_map_remove_fail.ft
+вывод:
+сообщения:
+error[E5020]: `m` is lent to `r` for reading: it does not change while `r` lives
+  --> probes/fault_refs/05_map_remove_fail.ft:22:24
+   |
+21 |     r as int ~ Syntax = port(line);
+   |                         ---------- lent here
+   |
+22 |     _gone as ~string = m.remove("k");
+   |                        ^
+   |
+23 |     n as int = match r {
+   |                      - `r` is still used here
+   |
+   = note: a reference lives until its last use
+   = note: for more information, try `fortis --explain E5020`
+error: could not compile `probes/fault_refs/05_map_remove_fail.ft` due to 1 previous error
+выход: 1
+=== check probes/fault_refs/05_map_source_fail.ft
+вывод:
+сообщения:
+error[E5020]: `m` is lent to `r` for reading: it does not change while `r` lives
+  --> probes/fault_refs/05_map_source_fail.ft:22:5
+   |
+21 |     r as int ~ Syntax = port(line);
+   |                         ---------- lent here
+   |
+22 |     m.put("k", "beta");
+   |     ^
+   |
+23 |     n as int = match r {
+   |                      - `r` is still used here
+   |
+   = note: a reference lives until its last use
+   = note: for more information, try `fortis --explain E5020`
+error: could not compile `probes/fault_refs/05_map_source_fail.ft` due to 1 previous error
+выход: 1
+=== run probes/fault_refs/05_map_source_fail.ft
+вывод:
+сообщения:
+error[E5020]: `m` is lent to `r` for reading: it does not change while `r` lives
+  --> probes/fault_refs/05_map_source_fail.ft:22:5
+   |
+21 |     r as int ~ Syntax = port(line);
+   |                         ---------- lent here
+   |
+22 |     m.put("k", "beta");
+   |     ^
+   |
+23 |     n as int = match r {
+   |                      - `r` is still used here
+   |
+   = note: a reference lives until its last use
+   = note: for more information, try `fortis --explain E5020`
+error: could not compile `probes/fault_refs/05_map_source_fail.ft` due to 1 previous error
+выход: 1
+=== check probes/fault_refs/05_tree_map_insert_fail.ft
+вывод:
+сообщения:
+error[E5020]: `m` is lent to `r` for reading: it does not change while `r` lives
+  --> probes/fault_refs/05_tree_map_insert_fail.ft:22:5
+   |
+21 |     r as int ~ Syntax = port(line);
+   |                         ---------- lent here
+   |
+22 |     m.put("new", "x");
+   |     ^
+   |
+23 |     n as int = match r {
+   |                      - `r` is still used here
+   |
+   = note: a reference lives until its last use
+   = note: for more information, try `fortis --explain E5020`
+error: could not compile `probes/fault_refs/05_tree_map_insert_fail.ft` due to 1 previous error
+выход: 1
+=== run probes/fault_refs/05_tree_map_insert_fail.ft
+вывод:
+сообщения:
+error[E5020]: `m` is lent to `r` for reading: it does not change while `r` lives
+  --> probes/fault_refs/05_tree_map_insert_fail.ft:22:5
+   |
+21 |     r as int ~ Syntax = port(line);
+   |                         ---------- lent here
+   |
+22 |     m.put("new", "x");
+   |     ^
+   |
+23 |     n as int = match r {
+   |                      - `r` is still used here
+   |
+   = note: a reference lives until its last use
+   = note: for more information, try `fortis --explain E5020`
+error: could not compile `probes/fault_refs/05_tree_map_insert_fail.ft` due to 1 previous error
+выход: 1
+=== check probes/fault_refs/05_tree_map_remove_fail.ft
+вывод:
+сообщения:
+error[E5020]: `m` is lent to `r` for reading: it does not change while `r` lives
+  --> probes/fault_refs/05_tree_map_remove_fail.ft:22:24
+   |
+21 |     r as int ~ Syntax = port(line);
+   |                         ---------- lent here
+   |
+22 |     _gone as ~string = m.remove("k");
+   |                        ^
+   |
+23 |     n as int = match r {
+   |                      - `r` is still used here
+   |
+   = note: a reference lives until its last use
+   = note: for more information, try `fortis --explain E5020`
+error: could not compile `probes/fault_refs/05_tree_map_remove_fail.ft` due to 1 previous error
+выход: 1
+=== run probes/fault_refs/05_tree_map_remove_fail.ft
+вывод:
+сообщения:
+error[E5020]: `m` is lent to `r` for reading: it does not change while `r` lives
+  --> probes/fault_refs/05_tree_map_remove_fail.ft:22:24
+   |
+21 |     r as int ~ Syntax = port(line);
+   |                         ---------- lent here
+   |
+22 |     _gone as ~string = m.remove("k");
+   |                        ^
+   |
+23 |     n as int = match r {
+   |                      - `r` is still used here
+   |
+   = note: a reference lives until its last use
+   = note: for more information, try `fortis --explain E5020`
+error: could not compile `probes/fault_refs/05_tree_map_remove_fail.ft` due to 1 previous error
+выход: 1
+=== check probes/fault_refs/05_tree_map_source_fail.ft
+вывод:
+сообщения:
+error[E5020]: `m` is lent to `r` for reading: it does not change while `r` lives
+  --> probes/fault_refs/05_tree_map_source_fail.ft:22:5
+   |
+21 |     r as int ~ Syntax = port(line);
+   |                         ---------- lent here
+   |
+22 |     m.put("k", "beta");
+   |     ^
+   |
+23 |     n as int = match r {
+   |                      - `r` is still used here
+   |
+   = note: a reference lives until its last use
+   = note: for more information, try `fortis --explain E5020`
+error: could not compile `probes/fault_refs/05_tree_map_source_fail.ft` due to 1 previous error
+выход: 1
+=== run probes/fault_refs/05_tree_map_source_fail.ft
+вывод:
+сообщения:
+error[E5020]: `m` is lent to `r` for reading: it does not change while `r` lives
+  --> probes/fault_refs/05_tree_map_source_fail.ft:22:5
+   |
+21 |     r as int ~ Syntax = port(line);
+   |                         ---------- lent here
+   |
+22 |     m.put("k", "beta");
+   |     ^
+   |
+23 |     n as int = match r {
+   |                      - `r` is still used here
+   |
+   = note: a reference lives until its last use
+   = note: for more information, try `fortis --explain E5020`
+error: could not compile `probes/fault_refs/05_tree_map_source_fail.ft` due to 1 previous error
+выход: 1
+=== check probes/fault_refs/06_sibling_field.ft
+вывод:
+ok
+сообщения:
+выход: 0
+=== run probes/fault_refs/06_sibling_field.ft
+вывод:
+5 changed
+сообщения:
+выход: 0
+=== check probes/fault_refs/06_whole_owner_fail.ft
+вывод:
+сообщения:
+error[E5020]: `p.a` is lent to `r` for reading: it does not change while `r` lives
+  --> probes/fault_refs/06_whole_owner_fail.ft:24:5
+   |
+23 |     r as int ~ Syntax = port(line);
+   |                         ---------- lent here
+   |
+24 |     p = Pair { a = "new", b = "new" };
+   |     ^
+   |
+25 |     n as int = match r {
+   |                      - `r` is still used here
+   |
+   = note: a reference lives until its last use
+   = note: for more information, try `fortis --explain E5020`
+error: could not compile `probes/fault_refs/06_whole_owner_fail.ft` due to 1 previous error
+выход: 1
+=== run probes/fault_refs/06_whole_owner_fail.ft
+вывод:
+сообщения:
+error[E5020]: `p.a` is lent to `r` for reading: it does not change while `r` lives
+  --> probes/fault_refs/06_whole_owner_fail.ft:24:5
+   |
+23 |     r as int ~ Syntax = port(line);
+   |                         ---------- lent here
+   |
+24 |     p = Pair { a = "new", b = "new" };
+   |     ^
+   |
+25 |     n as int = match r {
+   |                      - `r` is still used here
+   |
+   = note: a reference lives until its last use
+   = note: for more information, try `fortis --explain E5020`
+error: could not compile `probes/fault_refs/06_whole_owner_fail.ft` due to 1 previous error
+выход: 1
+=== check probes/fault_refs/07_carrier_reassigned.ft
+вывод:
+ok
+сообщения:
+warning[W1004]: `new` is declared `mut` but never written
+  --> probes/fault_refs/07_carrier_reassigned.ft:17:5
+   |
+17 |     new as mut string = "new";
+   |     ^^^
+   |
+   = help: remove `mut`
+warning: `probes/fault_refs/07_carrier_reassigned.ft` compiled with 1 warning
+выход: 0
+=== run probes/fault_refs/07_carrier_reassigned.ft
+вывод:
+3 changed
+сообщения:
+warning[W1004]: `new` is declared `mut` but never written
+  --> probes/fault_refs/07_carrier_reassigned.ft:17:5
+   |
+17 |     new as mut string = "new";
+   |     ^^^
+   |
+   = help: remove `mut`
+warning: `probes/fault_refs/07_carrier_reassigned.ft` compiled with 1 warning
+выход: 0
+=== check probes/fault_refs/07_new_source_fail.ft
+вывод:
+сообщения:
+error[E5020]: `new` is lent to `r` for reading: it does not change while `r` lives
+  --> probes/fault_refs/07_new_source_fail.ft:24:5
+   |
+21 |     other as int ~ Syntax = port(new_line);
+   |                             -------------- lent here
+   |
+24 |     new = "changed";
+   |     ^^^
+   |
+25 |     n as int = match r {
+   |                      - `r` is still used here
+   |
+   = note: a reference lives until its last use
+   = note: for more information, try `fortis --explain E5020`
+error: could not compile `probes/fault_refs/07_new_source_fail.ft` due to 1 previous error
+выход: 1
+=== run probes/fault_refs/07_new_source_fail.ft
+вывод:
+сообщения:
+error[E5020]: `new` is lent to `r` for reading: it does not change while `r` lives
+  --> probes/fault_refs/07_new_source_fail.ft:24:5
+   |
+21 |     other as int ~ Syntax = port(new_line);
+   |                             -------------- lent here
+   |
+24 |     new = "changed";
+   |     ^^^
+   |
+25 |     n as int = match r {
+   |                      - `r` is still used here
+   |
+   = note: a reference lives until its last use
+   = note: for more information, try `fortis --explain E5020`
+error: could not compile `probes/fault_refs/07_new_source_fail.ft` due to 1 previous error
+выход: 1
+=== check probes/fault_refs/08_derived_kept_fail.ft
+вывод:
+сообщения:
+error[E5020]: `left` is lent to `s` for reading: it does not change while `s` lives
+  --> probes/fault_refs/08_derived_kept_fail.ft:23:13
+   |
+21 |             s as Ref<string> = e.text;
+   |                                ------ lent here
+   |
+23 |             left = "changed";
+   |             ^^^^
+   |
+24 |             s.len()
+   |             - `s` is still used here
+   |
+   = note: a reference lives until its last use
+   = note: for more information, try `fortis --explain E5020`
+error: could not compile `probes/fault_refs/08_derived_kept_fail.ft` due to 1 previous error
+выход: 1
+=== run probes/fault_refs/08_derived_kept_fail.ft
+вывод:
+сообщения:
+error[E5020]: `left` is lent to `s` for reading: it does not change while `s` lives
+  --> probes/fault_refs/08_derived_kept_fail.ft:23:13
+   |
+21 |             s as Ref<string> = e.text;
+   |                                ------ lent here
+   |
+23 |             left = "changed";
+   |             ^^^^
+   |
+24 |             s.len()
+   |             - `s` is still used here
+   |
+   = note: a reference lives until its last use
+   = note: for more information, try `fortis --explain E5020`
+error: could not compile `probes/fault_refs/08_derived_kept_fail.ft` due to 1 previous error
+выход: 1
+=== check probes/fault_refs/08_rhs_changes_source_fail.ft
+вывод:
+сообщения:
+error[E5020]: `left` is lent to `lline` for reading: it does not change while `lline` lives
+  --> probes/fault_refs/08_rhs_changes_source_fail.ft:25:36
+   |
+19 |     lline as Ref<string> = left.ref();
+   |                            ---------- lent here
+   |
+25 |             lv as MutRef<string> = left.mut_ref();
+   |                                    ^^^^
+   |
+26 |             r = change(lv, lline);
+   |                            ----- `lline` is still used here
+   |
+   = note: a reference lives until its last use
+   = note: for more information, try `fortis --explain E5020`
+
+error[E5030]: the fault in `r` looks into `lv`, which ends with its block
+  --> probes/fault_refs/08_rhs_changes_source_fail.ft:26:13
+   |
+26 |             r = change(lv, lline);
+   |             ^          -- the view starts here
+   |
+   = help: declare `lv` next to `r`, or keep a copy in the fault
+   = note: for more information, try `fortis --explain E5030`
+error: could not compile `probes/fault_refs/08_rhs_changes_source_fail.ft` due to 2 previous errors
+выход: 1
+=== run probes/fault_refs/08_rhs_changes_source_fail.ft
+вывод:
+сообщения:
+error[E5020]: `left` is lent to `lline` for reading: it does not change while `lline` lives
+  --> probes/fault_refs/08_rhs_changes_source_fail.ft:25:36
+   |
+19 |     lline as Ref<string> = left.ref();
+   |                            ---------- lent here
+   |
+25 |             lv as MutRef<string> = left.mut_ref();
+   |                                    ^^^^
+   |
+26 |             r = change(lv, lline);
+   |                            ----- `lline` is still used here
+   |
+   = note: a reference lives until its last use
+   = note: for more information, try `fortis --explain E5020`
+
+error[E5030]: the fault in `r` looks into `lv`, which ends with its block
+  --> probes/fault_refs/08_rhs_changes_source_fail.ft:26:13
+   |
+26 |             r = change(lv, lline);
+   |             ^          -- the view starts here
+   |
+   = help: declare `lv` next to `r`, or keep a copy in the fault
+   = note: for more information, try `fortis --explain E5030`
+error: could not compile `probes/fault_refs/08_rhs_changes_source_fail.ft` due to 2 previous errors
+выход: 1
+=== check probes/fault_refs/09_inner_scope_fail.ft
+вывод:
+сообщения:
+error[E5030]: the fault in `r` looks into `k`, which ends with its block
+  --> probes/fault_refs/09_inner_scope_fail.ft:20:9
+   |
+19 |         line as Ref<string> = k.ref();
+   |                               ------- the view starts here
+   |
+20 |         r = port(line);
+   |         ^
+   |
+   = help: declare `k` next to `r`, or keep a copy in the fault
+   = note: for more information, try `fortis --explain E5030`
+error: could not compile `probes/fault_refs/09_inner_scope_fail.ft` due to 1 previous error
+выход: 1
+=== run probes/fault_refs/09_inner_scope_fail.ft
+вывод:
+сообщения:
+error[E5030]: the fault in `r` looks into `k`, which ends with its block
+  --> probes/fault_refs/09_inner_scope_fail.ft:20:9
+   |
+19 |         line as Ref<string> = k.ref();
+   |                               ------- the view starts here
+   |
+20 |         r = port(line);
+   |         ^
+   |
+   = help: declare `k` next to `r`, or keep a copy in the fault
+   = note: for more information, try `fortis --explain E5030`
+error: could not compile `probes/fault_refs/09_inner_scope_fail.ft` due to 1 previous error
+выход: 1
+=== check probes/fault_refs/09_loop_continue_fail.ft
+вывод:
+сообщения:
+error[E5030]: the fault in `r` looks into `k`, which ends with its block
+  --> probes/fault_refs/09_loop_continue_fail.ft:22:13
+   |
+21 |             line as Ref<string> = k.ref();
+   |                                   ------- the view starts here
+   |
+22 |             r = port(line);
+   |             ^
+   |
+   = help: declare `k` next to `r`, or keep a copy in the fault
+   = note: for more information, try `fortis --explain E5030`
+
+error[E5001]: value was moved; name still needed
+  --> probes/fault_refs/09_loop_continue_fail.ft:26:26
+   |
+26 |         n as int = match r {
+   |                          ^ and it is still needed here
+   |
+   = note: one word does not copy `i64 ~ Syntax`: look at it through a reference, `view as Ref<i64 ~ Syntax> = r.ref();`
+   = note: for more information, try `fortis --explain E5001`
+error: could not compile `probes/fault_refs/09_loop_continue_fail.ft` due to 2 previous errors
+выход: 1
+=== run probes/fault_refs/09_loop_continue_fail.ft
+вывод:
+сообщения:
+error[E5030]: the fault in `r` looks into `k`, which ends with its block
+  --> probes/fault_refs/09_loop_continue_fail.ft:22:13
+   |
+21 |             line as Ref<string> = k.ref();
+   |                                   ------- the view starts here
+   |
+22 |             r = port(line);
+   |             ^
+   |
+   = help: declare `k` next to `r`, or keep a copy in the fault
+   = note: for more information, try `fortis --explain E5030`
+
+error[E5001]: value was moved; name still needed
+  --> probes/fault_refs/09_loop_continue_fail.ft:26:26
+   |
+26 |         n as int = match r {
+   |                          ^ and it is still needed here
+   |
+   = note: one word does not copy `i64 ~ Syntax`: look at it through a reference, `view as Ref<i64 ~ Syntax> = r.ref();`
+   = note: for more information, try `fortis --explain E5001`
+error: could not compile `probes/fault_refs/09_loop_continue_fail.ft` due to 2 previous errors
+выход: 1
+=== check probes/fault_refs/10_before_merge.ft
+вывод:
+ok
+сообщения:
+warning[W1004]: `b` is declared `mut` but never written
+  --> probes/fault_refs/10_before_merge.ft:16:5
+   |
+16 |     b as mut string = "beta";
+   |     ^
+   |
+   = help: remove `mut`
+warning: `probes/fault_refs/10_before_merge.ft` compiled with 1 warning
+выход: 0
+=== run probes/fault_refs/10_before_merge.ft
+вывод:
+4
+changed
+сообщения:
+warning[W1004]: `b` is declared `mut` but never written
+  --> probes/fault_refs/10_before_merge.ft:16:5
+   |
+16 |     b as mut string = "beta";
+   |     ^
+   |
+   = help: remove `mut`
+warning: `probes/fault_refs/10_before_merge.ft` compiled with 1 warning
+выход: 0
+=== check probes/fault_refs/10_merge_fail.ft
+вывод:
+сообщения:
+error[E5020]: `a` is lent to `r` for reading: it does not change while `r` lives
+  --> probes/fault_refs/10_merge_fail.ft:27:5
+   |
+18 |     la as Ref<string> = a.ref();
+   |                         ------- lent here
+   |
+27 |     a = "changed";
+   |     ^
+   |
+28 |     n as int = match r {
+   |                      - `r` is still used here
+   |
+   = note: a reference lives until its last use
+   = note: for more information, try `fortis --explain E5020`
+error: could not compile `probes/fault_refs/10_merge_fail.ft` due to 1 previous error
+выход: 1
+=== run probes/fault_refs/10_merge_fail.ft
+вывод:
+сообщения:
+error[E5020]: `a` is lent to `r` for reading: it does not change while `r` lives
+  --> probes/fault_refs/10_merge_fail.ft:27:5
+   |
+18 |     la as Ref<string> = a.ref();
+   |                         ------- lent here
+   |
+27 |     a = "changed";
+   |     ^
+   |
+28 |     n as int = match r {
+   |                      - `r` is still used here
+   |
+   = note: a reference lives until its last use
+   = note: for more information, try `fortis --explain E5020`
+error: could not compile `probes/fault_refs/10_merge_fail.ft` due to 1 previous error
+выход: 1
+=== check probes/fault_refs/11_temporary_ref_fail.ft
+вывод:
+сообщения:
+error[E5017]: a reference is made only in a declaration
+  --> probes/fault_refs/11_temporary_ref_fail.ft:21:32
+   |
+21 |     a as int ~ Syntax = port(k.ref());
+   |                                ^^^
+   |
+   = help: name it first: `view as Ref<T> = place.ref();`
+   = note: for more information, try `fortis --explain E5017`
+
+error[E5017]: a reference is made only in a declaration
+  --> probes/fault_refs/11_temporary_ref_fail.ft:22:44
+   |
+22 |     b as int ~ Syntax = port(make_string().ref());
+   |                                            ^^^
+   |
+   = help: name it first: `view as Ref<T> = place.ref();`
+   = note: for more information, try `fortis --explain E5017`
+error: could not compile `probes/fault_refs/11_temporary_ref_fail.ft` due to 2 previous errors
+выход: 1
+=== run probes/fault_refs/11_temporary_ref_fail.ft
+вывод:
+сообщения:
+error[E5017]: a reference is made only in a declaration
+  --> probes/fault_refs/11_temporary_ref_fail.ft:21:32
+   |
+21 |     a as int ~ Syntax = port(k.ref());
+   |                                ^^^
+   |
+   = help: name it first: `view as Ref<T> = place.ref();`
+   = note: for more information, try `fortis --explain E5017`
+
+error[E5017]: a reference is made only in a declaration
+  --> probes/fault_refs/11_temporary_ref_fail.ft:22:44
+   |
+22 |     b as int ~ Syntax = port(make_string().ref());
+   |                                            ^^^
+   |
+   = help: name it first: `view as Ref<T> = place.ref();`
+   = note: for more information, try `fortis --explain E5017`
+error: could not compile `probes/fault_refs/11_temporary_ref_fail.ft` due to 2 previous errors
+выход: 1
+=== check probes/fault_refs/12_by_value_owner_fail.ft
+вывод:
+сообщения:
+error[E5030]: the fault carries a view of `owner`, which ends with this function
+  --> probes/fault_refs/12_by_value_owner_fail.ft:14:5
+   |
+13 |     line as Ref<string> = owner.name.ref();
+   |                           ---------------- the view starts here
+   |
+14 |     return ~ViewErr { text = line };
+   |     ^^^^^^ `i64 ~ ViewErr` carries it out
+   |
+   = help: declare the field as an owned type and pass a copy
+   = note: for more information, try `fortis --explain E5030`
+error: could not compile `probes/fault_refs/12_by_value_owner_fail.ft` due to 1 previous error
+выход: 1
+=== run probes/fault_refs/12_by_value_owner_fail.ft
+вывод:
+сообщения:
+error[E5030]: the fault carries a view of `owner`, which ends with this function
+  --> probes/fault_refs/12_by_value_owner_fail.ft:14:5
+   |
+13 |     line as Ref<string> = owner.name.ref();
+   |                           ---------------- the view starts here
+   |
+14 |     return ~ViewErr { text = line };
+   |     ^^^^^^ `i64 ~ ViewErr` carries it out
+   |
+   = help: declare the field as an owned type and pass a copy
+   = note: for more information, try `fortis --explain E5030`
+error: could not compile `probes/fault_refs/12_by_value_owner_fail.ft` due to 1 previous error
+выход: 1
+=== check probes/fault_refs/12_ref_owner_field.ft
+вывод:
+ok
+сообщения:
+выход: 0
+=== run probes/fault_refs/12_ref_owner_field.ft
+вывод:
+5
+сообщения:
+выход: 0
+=== check probes/fault_refs/13_push_undo_return_fail.ft
+вывод:
+сообщения:
+error[E5030]: the fault carries a view of a value that rollback destroys
+  --> probes/fault_refs/13_push_undo_return_fail.ft:18:12
+   |
+16 |     book.push~("x");
+   |     --------------- undone when the function leaves with a fault
+   |
+17 |     line as Ref<string> = book[book.len() - 1].ref();
+   |                           -------------------------- the view starts here
+   |
+18 |     return port(line)?;
+   |            ^^^^^^^^^^ `i64 ~ Syntax` carries it out
+   |
+   = help: declare the field as an owned type and pass a copy
+   = note: for more information, try `fortis --explain E5030`
+error: could not compile `probes/fault_refs/13_push_undo_return_fail.ft` due to 1 previous error
+выход: 1
+=== run probes/fault_refs/13_push_undo_return_fail.ft
+вывод:
+сообщения:
+error[E5030]: the fault carries a view of a value that rollback destroys
+  --> probes/fault_refs/13_push_undo_return_fail.ft:18:12
+   |
+16 |     book.push~("x");
+   |     --------------- undone when the function leaves with a fault
+   |
+17 |     line as Ref<string> = book[book.len() - 1].ref();
+   |                           -------------------------- the view starts here
+   |
+18 |     return port(line)?;
+   |            ^^^^^^^^^^ `i64 ~ Syntax` carries it out
+   |
+   = help: declare the field as an owned type and pass a copy
+   = note: for more information, try `fortis --explain E5030`
+error: could not compile `probes/fault_refs/13_push_undo_return_fail.ft` due to 1 previous error
+выход: 1
+=== check probes/fault_refs/13_push_undo_tail_fail.ft
+вывод:
+сообщения:
+error[E5030]: the fault carries a view of a value that rollback destroys
+  --> probes/fault_refs/13_push_undo_tail_fail.ft:18:20
+   |
+16 |         v.push~("x");
+   |         ------------ undone when the block leaves with a fault
+   |
+17 |         line as Ref<string> = v[v.len() - 1].ref();
+   |                               -------------------- the view starts here
+   |
+18 |         n as int = fail_with(line)?;
+   |                    ^^^^^^^^^^^^^^^ `i64 ~ Bad` carries it out
+   |
+   = help: declare the field as an owned type and pass a copy
+   = note: for more information, try `fortis --explain E5030`
+error: could not compile `probes/fault_refs/13_push_undo_tail_fail.ft` due to 1 previous error
+выход: 1
+=== run probes/fault_refs/13_push_undo_tail_fail.ft
+вывод:
+сообщения:
+error[E5030]: the fault carries a view of a value that rollback destroys
+  --> probes/fault_refs/13_push_undo_tail_fail.ft:18:20
+   |
+16 |         v.push~("x");
+   |         ------------ undone when the block leaves with a fault
+   |
+17 |         line as Ref<string> = v[v.len() - 1].ref();
+   |                               -------------------- the view starts here
+   |
+18 |         n as int = fail_with(line)?;
+   |                    ^^^^^^^^^^^^^^^ `i64 ~ Bad` carries it out
+   |
+   = help: declare the field as an owned type and pass a copy
+   = note: for more information, try `fortis --explain E5030`
+error: could not compile `probes/fault_refs/13_push_undo_tail_fail.ft` due to 1 previous error
+выход: 1
+=== check probes/fault_refs/13_push_undo_try_fail.ft
+вывод:
+сообщения:
+error[E5030]: the fault carries a view of a value that rollback destroys
+  --> probes/fault_refs/13_push_undo_try_fail.ft:18:16
+   |
+16 |     book.push~("x");
+   |     --------------- undone when the function leaves with a fault
+   |
+17 |     line as Ref<string> = book[book.len() - 1].ref();
+   |                           -------------------------- the view starts here
+   |
+18 |     n as int = port(line)?;
+   |                ^^^^^^^^^^ `i64 ~ Syntax` carries it out
+   |
+   = help: declare the field as an owned type and pass a copy
+   = note: for more information, try `fortis --explain E5030`
+error: could not compile `probes/fault_refs/13_push_undo_try_fail.ft` due to 1 previous error
+выход: 1
+=== run probes/fault_refs/13_push_undo_try_fail.ft
+вывод:
+сообщения:
+error[E5030]: the fault carries a view of a value that rollback destroys
+  --> probes/fault_refs/13_push_undo_try_fail.ft:18:16
+   |
+16 |     book.push~("x");
+   |     --------------- undone when the function leaves with a fault
+   |
+17 |     line as Ref<string> = book[book.len() - 1].ref();
+   |                           -------------------------- the view starts here
+   |
+18 |     n as int = port(line)?;
+   |                ^^^^^^^^^^ `i64 ~ Syntax` carries it out
+   |
+   = help: declare the field as an owned type and pass a copy
+   = note: for more information, try `fortis --explain E5030`
+error: could not compile `probes/fault_refs/13_push_undo_try_fail.ft` due to 1 previous error
+выход: 1
+=== check probes/fault_refs/14_one_path_fail.ft
+вывод:
+сообщения:
+error[E5030]: the fault carries a view of a value that rollback destroys
+  --> probes/fault_refs/14_one_path_fail.ft:24:24
+   |
+16 |     book.push~("x");
+   |     --------------- undone when the function leaves with a fault
+   |
+18 |     r as int ~ Syntax = port(line);
+   |                         ---------- the view starts here
+   |
+24 |                 return ~Syntax::NotNumber { text = text };
+   |                        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ `i64 ~ Syntax` carries it out
+   |
+   = help: declare the field as an owned type and pass a copy
+   = note: for more information, try `fortis --explain E5030`
+error: could not compile `probes/fault_refs/14_one_path_fail.ft` due to 1 previous error
+выход: 1
+=== run probes/fault_refs/14_one_path_fail.ft
+вывод:
+сообщения:
+error[E5030]: the fault carries a view of a value that rollback destroys
+  --> probes/fault_refs/14_one_path_fail.ft:24:24
+   |
+16 |     book.push~("x");
+   |     --------------- undone when the function leaves with a fault
+   |
+18 |     r as int ~ Syntax = port(line);
+   |                         ---------- the view starts here
+   |
+24 |                 return ~Syntax::NotNumber { text = text };
+   |                        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ `i64 ~ Syntax` carries it out
+   |
+   = help: declare the field as an owned type and pass a copy
+   = note: for more information, try `fortis --explain E5030`
+error: could not compile `probes/fault_refs/14_one_path_fail.ft` due to 1 previous error
+выход: 1
+=== check probes/fault_refs/14_outer_undo_fail.ft
+вывод:
+сообщения:
+error[E5030]: the fault carries a view of a value that rollback destroys
+  --> probes/fault_refs/14_outer_undo_fail.ft:23:20
+   |
+16 |     book.push~("x");
+   |     --------------- undone when the function leaves with a fault
+   |
+18 |     r as int ~ Syntax = port(line);
+   |                         ---------- the view starts here
+   |
+23 |             return ~Syntax::NotNumber { text = text };
+   |                    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ `i64 ~ Syntax` carries it out
+   |
+   = help: declare the field as an owned type and pass a copy
+   = note: for more information, try `fortis --explain E5030`
+error: could not compile `probes/fault_refs/14_outer_undo_fail.ft` due to 1 previous error
+выход: 1
+=== run probes/fault_refs/14_outer_undo_fail.ft
+вывод:
+сообщения:
+error[E5030]: the fault carries a view of a value that rollback destroys
+  --> probes/fault_refs/14_outer_undo_fail.ft:23:20
+   |
+16 |     book.push~("x");
+   |     --------------- undone when the function leaves with a fault
+   |
+18 |     r as int ~ Syntax = port(line);
+   |                         ---------- the view starts here
+   |
+23 |             return ~Syntax::NotNumber { text = text };
+   |                    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ `i64 ~ Syntax` carries it out
+   |
+   = help: declare the field as an owned type and pass a copy
+   = note: for more information, try `fortis --explain E5030`
+error: could not compile `probes/fault_refs/14_outer_undo_fail.ft` due to 1 previous error
+выход: 1
+=== check probes/fault_refs/14_three_frames_fail.ft
+вывод:
+сообщения:
+error[E5030]: the fault carries a view of a value that rollback destroys
+  --> probes/fault_refs/14_three_frames_fail.ft:32:17
+   |
+27 |                 book.push~("inner");
+   |                 ------------------- undone when the block leaves with a fault
+   |
+31 |                 line as Ref<string> = book[book.len() - 1].ref();
+   |                                       -------------------------- the view starts here
+   |
+32 |                 port(line)?
+   |                 ^^^^^^^^^^ `i64 ~ Syntax` carries it out
+   |
+   = help: declare the field as an owned type and pass a copy
+   = note: for more information, try `fortis --explain E5030`
+
+error[E5030]: the source of this view is not known, and a fault may carry it out
+  --> probes/fault_refs/14_three_frames_fail.ft:45:25
+   |
+45 |                 return ~Syntax::NotNumber { text = text };
+   |                         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   |
+   = help: take the value as a `Ref` parameter, or pass a copy
+   = note: for more information, try `fortis --explain E5030`
+
+error[E5030]: the source of this view is not known, and a fault may carry it out
+  --> probes/fault_refs/14_three_frames_fail.ft:53:21
+   |
+53 |             return ~Syntax::NotNumber { text = text };
+   |                     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   |
+   = help: take the value as a `Ref` parameter, or pass a copy
+   = note: for more information, try `fortis --explain E5030`
+error: could not compile `probes/fault_refs/14_three_frames_fail.ft` due to 3 previous errors
+выход: 1
+=== run probes/fault_refs/14_three_frames_fail.ft
+вывод:
+сообщения:
+error[E5030]: the fault carries a view of a value that rollback destroys
+  --> probes/fault_refs/14_three_frames_fail.ft:32:17
+   |
+27 |                 book.push~("inner");
+   |                 ------------------- undone when the block leaves with a fault
+   |
+31 |                 line as Ref<string> = book[book.len() - 1].ref();
+   |                                       -------------------------- the view starts here
+   |
+32 |                 port(line)?
+   |                 ^^^^^^^^^^ `i64 ~ Syntax` carries it out
+   |
+   = help: declare the field as an owned type and pass a copy
+   = note: for more information, try `fortis --explain E5030`
+
+error[E5030]: the source of this view is not known, and a fault may carry it out
+  --> probes/fault_refs/14_three_frames_fail.ft:45:25
+   |
+45 |                 return ~Syntax::NotNumber { text = text };
+   |                         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   |
+   = help: take the value as a `Ref` parameter, or pass a copy
+   = note: for more information, try `fortis --explain E5030`
+
+error[E5030]: the source of this view is not known, and a fault may carry it out
+  --> probes/fault_refs/14_three_frames_fail.ft:53:21
+   |
+53 |             return ~Syntax::NotNumber { text = text };
+   |                     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   |
+   = help: take the value as a `Ref` parameter, or pass a copy
+   = note: for more information, try `fortis --explain E5030`
+error: could not compile `probes/fault_refs/14_three_frames_fail.ft` due to 3 previous errors
+выход: 1
+=== check probes/fault_refs/15_undo_block_fail.ft
+вывод:
+сообщения:
+error[E5030]: the fault carries a view of a value that rollback destroys
+  --> probes/fault_refs/15_undo_block_fail.ft:15:8
+   |
+14 |     line as Ref<string> = holder.a.ref();
+   |                           -------------- the view starts here
+   |
+15 |     ~{ holder.a = "cleared"; }
+   |        ^^^^^^
+   |
+   = help: declare the field as an owned type and pass a copy
+   = note: for more information, try `fortis --explain E5030`
+error: could not compile `probes/fault_refs/15_undo_block_fail.ft` due to 1 previous error
+выход: 1
+=== run probes/fault_refs/15_undo_block_fail.ft
+вывод:
+сообщения:
+error[E5030]: the fault carries a view of a value that rollback destroys
+  --> probes/fault_refs/15_undo_block_fail.ft:15:8
+   |
+14 |     line as Ref<string> = holder.a.ref();
+   |                           -------------- the view starts here
+   |
+15 |     ~{ holder.a = "cleared"; }
+   |        ^^^^^^
+   |
+   = help: declare the field as an owned type and pass a copy
+   = note: for more information, try `fortis --explain E5030`
+error: could not compile `probes/fault_refs/15_undo_block_fail.ft` due to 1 previous error
+выход: 1
+=== check probes/fault_refs/15_undo_block_sibling.ft
+вывод:
+ok
+сообщения:
+выход: 0
+=== run probes/fault_refs/15_undo_block_sibling.ft
+вывод:
+alpha changed
+сообщения:
+выход: 0
+=== check probes/fault_refs/16_put_undo_fail.ft
+вывод:
+сообщения:
+error[E5030]: the fault carries a view of a value that rollback destroys
+  --> probes/fault_refs/16_put_undo_fail.ft:17:20
+   |
+15 |         m.put~("k", "new");
+   |         ------------------ undone when the block leaves with a fault
+   |
+16 |         line as Ref<string> = m.get("k").or("-");
+   |                               ------------------ the view starts here
+   |
+17 |         n as int = fail_with(line)?;
+   |                    ^^^^^^^^^^^^^^^ `i64 ~ Bad` carries it out
+   |
+   = help: declare the field as an owned type and pass a copy
+   = note: for more information, try `fortis --explain E5030`
+error: could not compile `probes/fault_refs/16_put_undo_fail.ft` due to 1 previous error
+выход: 1
+=== run probes/fault_refs/16_put_undo_fail.ft
+вывод:
+сообщения:
+error[E5030]: the fault carries a view of a value that rollback destroys
+  --> probes/fault_refs/16_put_undo_fail.ft:17:20
+   |
+15 |         m.put~("k", "new");
+   |         ------------------ undone when the block leaves with a fault
+   |
+16 |         line as Ref<string> = m.get("k").or("-");
+   |                               ------------------ the view starts here
+   |
+17 |         n as int = fail_with(line)?;
+   |                    ^^^^^^^^^^^^^^^ `i64 ~ Bad` carries it out
+   |
+   = help: declare the field as an owned type and pass a copy
+   = note: for more information, try `fortis --explain E5030`
+error: could not compile `probes/fault_refs/16_put_undo_fail.ft` due to 1 previous error
+выход: 1
+=== check probes/fault_refs/16_put_undo_insert_fail.ft
+вывод:
+сообщения:
+error[E5030]: the fault carries a view of a value that rollback destroys
+  --> probes/fault_refs/16_put_undo_insert_fail.ft:16:20
+   |
+14 |         m.put~("k", "new");
+   |         ------------------ undone when the block leaves with a fault
+   |
+15 |         line as Ref<string> = m.get("k").or("-");
+   |                               ------------------ the view starts here
+   |
+16 |         n as int = fail_with(line)?;
+   |                    ^^^^^^^^^^^^^^^ `i64 ~ Bad` carries it out
+   |
+   = help: declare the field as an owned type and pass a copy
+   = note: for more information, try `fortis --explain E5030`
+error: could not compile `probes/fault_refs/16_put_undo_insert_fail.ft` due to 1 previous error
+выход: 1
+=== run probes/fault_refs/16_put_undo_insert_fail.ft
+вывод:
+сообщения:
+error[E5030]: the fault carries a view of a value that rollback destroys
+  --> probes/fault_refs/16_put_undo_insert_fail.ft:16:20
+   |
+14 |         m.put~("k", "new");
+   |         ------------------ undone when the block leaves with a fault
+   |
+15 |         line as Ref<string> = m.get("k").or("-");
+   |                               ------------------ the view starts here
+   |
+16 |         n as int = fail_with(line)?;
+   |                    ^^^^^^^^^^^^^^^ `i64 ~ Bad` carries it out
+   |
+   = help: declare the field as an owned type and pass a copy
+   = note: for more information, try `fortis --explain E5030`
+error: could not compile `probes/fault_refs/16_put_undo_insert_fail.ft` due to 1 previous error
+выход: 1
+=== check probes/fault_refs/16_put_undo_tree_fail.ft
+вывод:
+сообщения:
+error[E5030]: the fault carries a view of a value that rollback destroys
+  --> probes/fault_refs/16_put_undo_tree_fail.ft:17:20
+   |
+15 |         m.put~("k", "new");
+   |         ------------------ undone when the block leaves with a fault
+   |
+16 |         line as Ref<string> = m.get("k").or("-");
+   |                               ------------------ the view starts here
+   |
+17 |         n as int = fail_with(line)?;
+   |                    ^^^^^^^^^^^^^^^ `i64 ~ Bad` carries it out
+   |
+   = help: declare the field as an owned type and pass a copy
+   = note: for more information, try `fortis --explain E5030`
+error: could not compile `probes/fault_refs/16_put_undo_tree_fail.ft` due to 1 previous error
+выход: 1
+=== run probes/fault_refs/16_put_undo_tree_fail.ft
+вывод:
+сообщения:
+error[E5030]: the fault carries a view of a value that rollback destroys
+  --> probes/fault_refs/16_put_undo_tree_fail.ft:17:20
+   |
+15 |         m.put~("k", "new");
+   |         ------------------ undone when the block leaves with a fault
+   |
+16 |         line as Ref<string> = m.get("k").or("-");
+   |                               ------------------ the view starts here
+   |
+17 |         n as int = fail_with(line)?;
+   |                    ^^^^^^^^^^^^^^^ `i64 ~ Bad` carries it out
+   |
+   = help: declare the field as an owned type and pass a copy
+   = note: for more information, try `fortis --explain E5030`
+error: could not compile `probes/fault_refs/16_put_undo_tree_fail.ft` due to 1 previous error
+выход: 1
+=== check probes/fault_refs/16_put_undo_tree_insert_fail.ft
+вывод:
+сообщения:
+error[E5030]: the fault carries a view of a value that rollback destroys
+  --> probes/fault_refs/16_put_undo_tree_insert_fail.ft:16:20
+   |
+14 |         m.put~("k", "new");
+   |         ------------------ undone when the block leaves with a fault
+   |
+15 |         line as Ref<string> = m.get("k").or("-");
+   |                               ------------------ the view starts here
+   |
+16 |         n as int = fail_with(line)?;
+   |                    ^^^^^^^^^^^^^^^ `i64 ~ Bad` carries it out
+   |
+   = help: declare the field as an owned type and pass a copy
+   = note: for more information, try `fortis --explain E5030`
+error: could not compile `probes/fault_refs/16_put_undo_tree_insert_fail.ft` due to 1 previous error
+выход: 1
+=== run probes/fault_refs/16_put_undo_tree_insert_fail.ft
+вывод:
+сообщения:
+error[E5030]: the fault carries a view of a value that rollback destroys
+  --> probes/fault_refs/16_put_undo_tree_insert_fail.ft:16:20
+   |
+14 |         m.put~("k", "new");
+   |         ------------------ undone when the block leaves with a fault
+   |
+15 |         line as Ref<string> = m.get("k").or("-");
+   |                               ------------------ the view starts here
+   |
+16 |         n as int = fail_with(line)?;
+   |                    ^^^^^^^^^^^^^^^ `i64 ~ Bad` carries it out
+   |
+   = help: declare the field as an owned type and pass a copy
+   = note: for more information, try `fortis --explain E5030`
+error: could not compile `probes/fault_refs/16_put_undo_tree_insert_fail.ft` due to 1 previous error
+выход: 1
+=== check probes/fault_refs/17_rethrow.ft
+вывод:
+ok
+сообщения:
+выход: 0
+=== run probes/fault_refs/17_rethrow.ft
+вывод:
+ViewErr — probes/fault_refs/17_rethrow.ft:9; received: probes/fault_refs/17_rethrow.ft:13 kept
+сообщения:
+выход: 0
+=== check probes/fault_refs/17_rethrow_local_fail.ft
+вывод:
+сообщения:
+error[E5030]: the fault carries a view of `k`, which ends with this function
+  --> probes/fault_refs/17_rethrow_local_fail.ft:19:13
+   |
+15 |     r as int ~ ViewErr = fail(line);
+   |                          ---------- the view starts here
+   |
+19 |             return ~c;
+   |             ^^^^^^ `i64 ~ ViewErr` carries it out
+   |
+   = help: declare the field as an owned type and pass a copy
+   = note: for more information, try `fortis --explain E5030`
+error: could not compile `probes/fault_refs/17_rethrow_local_fail.ft` due to 1 previous error
+выход: 1
+=== run probes/fault_refs/17_rethrow_local_fail.ft
+вывод:
+сообщения:
+error[E5030]: the fault carries a view of `k`, which ends with this function
+  --> probes/fault_refs/17_rethrow_local_fail.ft:19:13
+   |
+15 |     r as int ~ ViewErr = fail(line);
+   |                          ---------- the view starts here
+   |
+19 |             return ~c;
+   |             ^^^^^^ `i64 ~ ViewErr` carries it out
+   |
+   = help: declare the field as an owned type and pass a copy
+   = note: for more information, try `fortis --explain E5030`
+error: could not compile `probes/fault_refs/17_rethrow_local_fail.ft` due to 1 previous error
+выход: 1
+=== check probes/fault_refs/18_payload_ref_escapes_fail.ft
+вывод:
+сообщения:
+error[E5030]: the fault carries a view of `c`, which ends with this function
+  --> probes/fault_refs/18_payload_ref_escapes_fail.ft:22:13
+   |
+21 |             line as Ref<string> = c.s.ref();
+   |                                   --------- the view starts here
+   |
+22 |             return ~ViewErr { text = line };
+   |             ^^^^^^ `i64 ~ ViewErr` carries it out
+   |
+   = help: declare the field as an owned type and pass a copy
+   = note: for more information, try `fortis --explain E5030`
+error: could not compile `probes/fault_refs/18_payload_ref_escapes_fail.ft` due to 1 previous error
+выход: 1
+=== run probes/fault_refs/18_payload_ref_escapes_fail.ft
+вывод:
+сообщения:
+error[E5030]: the fault carries a view of `c`, which ends with this function
+  --> probes/fault_refs/18_payload_ref_escapes_fail.ft:22:13
+   |
+21 |             line as Ref<string> = c.s.ref();
+   |                                   --------- the view starts here
+   |
+22 |             return ~ViewErr { text = line };
+   |             ^^^^^^ `i64 ~ ViewErr` carries it out
+   |
+   = help: declare the field as an owned type and pass a copy
+   = note: for more information, try `fortis --explain E5030`
+error: could not compile `probes/fault_refs/18_payload_ref_escapes_fail.ft` due to 1 previous error
+выход: 1
+=== check probes/fault_refs/18_payload_ref_fail.ft
+вывод:
+сообщения:
+error[E5020]: `c.s` is lent to `line` for reading: it does not change while `line` lives
+  --> probes/fault_refs/18_payload_ref_fail.ft:22:21
+   |
+21 |             line as Ref<string> = c.s.ref();
+   |                                   --------- lent here
+   |
+22 |             consume(c);
+   |                     ^
+   |
+23 |             line.len()
+   |             ---- `line` is still used here
+   |
+   = note: a reference lives until its last use
+   = note: for more information, try `fortis --explain E5020`
+error: could not compile `probes/fault_refs/18_payload_ref_fail.ft` due to 1 previous error
+выход: 1
+=== run probes/fault_refs/18_payload_ref_fail.ft
+вывод:
+сообщения:
+error[E5020]: `c.s` is lent to `line` for reading: it does not change while `line` lives
+  --> probes/fault_refs/18_payload_ref_fail.ft:22:21
+   |
+21 |             line as Ref<string> = c.s.ref();
+   |                                   --------- lent here
+   |
+22 |             consume(c);
+   |                     ^
+   |
+23 |             line.len()
+   |             ---- `line` is still used here
+   |
+   = note: a reference lives until its last use
+   = note: for more information, try `fortis --explain E5020`
+error: could not compile `probes/fault_refs/18_payload_ref_fail.ft` due to 1 previous error
+выход: 1
+=== check probes/fault_refs/19_widen_fail.ft
+вывод:
+сообщения:
+error[E5020]: `k` is lent to `w` for reading: it does not change while `w` lives
+  --> probes/fault_refs/19_widen_fail.ft:21:5
+   |
+20 |     w as int ~ ViewErr | Other = r;
+   |                                  - lent here
+   |
+21 |     k = "changed";
+   |     ^
+   |
+22 |     n as int = match w {
+   |                      - `w` is still used here
+   |
+   = note: a reference lives until its last use
+   = note: for more information, try `fortis --explain E5020`
+error: could not compile `probes/fault_refs/19_widen_fail.ft` due to 1 previous error
+выход: 1
+=== run probes/fault_refs/19_widen_fail.ft
+вывод:
+сообщения:
+error[E5020]: `k` is lent to `w` for reading: it does not change while `w` lives
+  --> probes/fault_refs/19_widen_fail.ft:21:5
+   |
+20 |     w as int ~ ViewErr | Other = r;
+   |                                  - lent here
+   |
+21 |     k = "changed";
+   |     ^
+   |
+22 |     n as int = match w {
+   |                      - `w` is still used here
+   |
+   = note: a reference lives until its last use
+   = note: for more information, try `fortis --explain E5020`
+error: could not compile `probes/fault_refs/19_widen_fail.ft` due to 1 previous error
+выход: 1
+=== check probes/fault_refs/19_widen_other_arm.ft
+вывод:
+ok
+сообщения:
+выход: 0
+=== run probes/fault_refs/19_widen_other_arm.ft
+вывод:
+5 changed
+сообщения:
+выход: 0
+=== check probes/fault_refs/20_replace_local_fail.ft
+вывод:
+сообщения:
+error[E5030]: the fault carries a view of `k`, which ends with this function
+  --> probes/fault_refs/20_replace_local_fail.ft:17:5
+   |
+16 |     old as int ~ ViewErr = fail_with(line);
+   |                            --------------- the view starts here
+   |
+17 |     return old? ~ViewErr { text = line, note = "new" };
+   |     ^^^^^^ `i64 ~ ViewErr` carries it out
+   |
+   = help: declare the field as an owned type and pass a copy
+   = note: for more information, try `fortis --explain E5030`
+
+error[E5030]: the fault carries a view of `k`, which ends with this function
+  --> probes/fault_refs/20_replace_local_fail.ft:17:12
+   |
+15 |     line as Ref<string> = k.ref();
+   |                           ------- the view starts here
+   |
+17 |     return old? ~ViewErr { text = line, note = "new" };
+   |            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ `i64 ~ ViewErr` carries it out
+   |
+   = help: declare the field as an owned type and pass a copy
+   = note: for more information, try `fortis --explain E5030`
+error: could not compile `probes/fault_refs/20_replace_local_fail.ft` due to 2 previous errors
+выход: 1
+=== run probes/fault_refs/20_replace_local_fail.ft
+вывод:
+сообщения:
+error[E5030]: the fault carries a view of `k`, which ends with this function
+  --> probes/fault_refs/20_replace_local_fail.ft:17:5
+   |
+16 |     old as int ~ ViewErr = fail_with(line);
+   |                            --------------- the view starts here
+   |
+17 |     return old? ~ViewErr { text = line, note = "new" };
+   |     ^^^^^^ `i64 ~ ViewErr` carries it out
+   |
+   = help: declare the field as an owned type and pass a copy
+   = note: for more information, try `fortis --explain E5030`
+
+error[E5030]: the fault carries a view of `k`, which ends with this function
+  --> probes/fault_refs/20_replace_local_fail.ft:17:12
+   |
+15 |     line as Ref<string> = k.ref();
+   |                           ------- the view starts here
+   |
+17 |     return old? ~ViewErr { text = line, note = "new" };
+   |            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ `i64 ~ ViewErr` carries it out
+   |
+   = help: declare the field as an owned type and pass a copy
+   = note: for more information, try `fortis --explain E5030`
+error: could not compile `probes/fault_refs/20_replace_local_fail.ft` due to 2 previous errors
+выход: 1
+=== check probes/fault_refs/20_replace_outer.ft
+вывод:
+ok
+сообщения:
+выход: 0
+=== run probes/fault_refs/20_replace_outer.ft
+вывод:
+outer new
+сообщения:
+выход: 0
+=== check probes/fault_refs/20_replace_second_field_try.ft
+вывод:
+ok
+сообщения:
+выход: 0
+=== run probes/fault_refs/20_replace_second_field_try.ft
+вывод:
+other 9 / outer ok
+сообщения:
+выход: 0
+=== check probes/fault_refs/21_or.ft
+вывод:
+ok
+сообщения:
+warning[W1003]: field `text` of `ViewErr` is never read
+ --> probes/fault_refs/21_or.ft:4:5
+  |
+4 |     text as Ref<string>;
+  |     ^^^^
+  |
+  = note: it is written but never read, shown or compared
+warning: `probes/fault_refs/21_or.ft` compiled with 1 warning
+выход: 0
+=== run probes/fault_refs/21_or.ft
+вывод:
+ok spare changed a changed b
+сообщения:
+warning[W1003]: field `text` of `ViewErr` is never read
+ --> probes/fault_refs/21_or.ft:4:5
+  |
+4 |     text as Ref<string>;
+  |     ^^^^
+  |
+  = note: it is written but never read, shown or compared
+warning: `probes/fault_refs/21_or.ft` compiled with 1 warning
+выход: 0
+=== check probes/fault_refs/21_or_argument_fail.ft
+вывод:
+сообщения:
+error[E5020]: `k` is lent to `r` for reading: it does not change while `r` lives
+  --> probes/fault_refs/21_or_argument_fail.ft:24:28
+   |
+23 |     r as string ~ ViewErr = maybe(line, true);
+   |                             ----------------- lent here
+   |
+24 |     mv as MutRef<string> = k.mut_ref();
+   |                            ^
+   |
+25 |     s as string = r.or(edit(mv));
+   |                   - `r` is still used here
+   |
+   = note: a reference lives until its last use
+   = note: for more information, try `fortis --explain E5020`
+error: could not compile `probes/fault_refs/21_or_argument_fail.ft` due to 1 previous error
+выход: 1
+=== run probes/fault_refs/21_or_argument_fail.ft
+вывод:
+сообщения:
+error[E5020]: `k` is lent to `r` for reading: it does not change while `r` lives
+  --> probes/fault_refs/21_or_argument_fail.ft:24:28
+   |
+23 |     r as string ~ ViewErr = maybe(line, true);
+   |                             ----------------- lent here
+   |
+24 |     mv as MutRef<string> = k.mut_ref();
+   |                            ^
+   |
+25 |     s as string = r.or(edit(mv));
+   |                   - `r` is still used here
+   |
+   = note: a reference lives until its last use
+   = note: for more information, try `fortis --explain E5020`
+error: could not compile `probes/fault_refs/21_or_argument_fail.ft` due to 1 previous error
+выход: 1
+=== check probes/fault_refs/22_or_else.ft
+вывод:
+ok
+сообщения:
+warning[W1003]: field `text` of `ViewErr` is never read
+ --> probes/fault_refs/22_or_else.ft:4:5
+  |
+4 |     text as Ref<string>;
+  |     ^^^^
+  |
+  = note: it is written but never read, shown or compared
+warning: `probes/fault_refs/22_or_else.ft` compiled with 1 warning
+выход: 0
+=== run probes/fault_refs/22_or_else.ft
+вывод:
+fallback changed
+сообщения:
+warning[W1003]: field `text` of `ViewErr` is never read
+ --> probes/fault_refs/22_or_else.ft:4:5
+  |
+4 |     text as Ref<string>;
+  |     ^^^^
+  |
+  = note: it is written but never read, shown or compared
+warning: `probes/fault_refs/22_or_else.ft` compiled with 1 warning
+выход: 0
+=== check probes/fault_refs/22_or_else_early_exit.ft
+вывод:
+ok
+сообщения:
+warning[W1003]: field `text` of `ViewErr` is never read
+ --> probes/fault_refs/22_or_else_early_exit.ft:4:5
+  |
+4 |     text as Ref<string>;
+  |     ^^^^
+  |
+  = note: it is written but never read, shown or compared
+
+warning[W1003]: field `note` of `ViewErr` is never read
+ --> probes/fault_refs/22_or_else_early_exit.ft:5:5
+  |
+5 |     note as string;
+  |     ^^^^
+  |
+  = note: it is written but never read, shown or compared
+warning: `probes/fault_refs/22_or_else_early_exit.ft` compiled with 2 warnings
+выход: 0
+=== run probes/fault_refs/22_or_else_early_exit.ft
+вывод:
+fallback other 7
+сообщения:
+warning[W1003]: field `text` of `ViewErr` is never read
+ --> probes/fault_refs/22_or_else_early_exit.ft:4:5
+  |
+4 |     text as Ref<string>;
+  |     ^^^^
+  |
+  = note: it is written but never read, shown or compared
+
+warning[W1003]: field `note` of `ViewErr` is never read
+ --> probes/fault_refs/22_or_else_early_exit.ft:5:5
+  |
+5 |     note as string;
+  |     ^^^^
+  |
+  = note: it is written but never read, shown or compared
+warning: `probes/fault_refs/22_or_else_early_exit.ft` compiled with 2 warnings
+выход: 0
+=== check probes/fault_refs/22_or_else_inside.ft
+вывод:
+ok
+сообщения:
+warning[W1003]: field `text` of `ViewErr` is never read
+ --> probes/fault_refs/22_or_else_inside.ft:4:5
+  |
+4 |     text as Ref<string>;
+  |     ^^^^
+  |
+  = note: it is written but never read, shown or compared
+warning: `probes/fault_refs/22_or_else_inside.ft` compiled with 1 warning
+выход: 0
+=== run probes/fault_refs/22_or_else_inside.ft
+вывод:
+fallback changed
+сообщения:
+warning[W1003]: field `text` of `ViewErr` is never read
+ --> probes/fault_refs/22_or_else_inside.ft:4:5
+  |
+4 |     text as Ref<string>;
+  |     ^^^^
+  |
+  = note: it is written but never read, shown or compared
+warning: `probes/fault_refs/22_or_else_inside.ft` compiled with 1 warning
+выход: 0
+=== check probes/fault_refs/23_cleared_carrier.ft
+вывод:
+ok
+сообщения:
+warning[W1003]: field `text` of `ViewErr` is never read
+ --> probes/fault_refs/23_cleared_carrier.ft:4:5
+  |
+4 |     text as Ref<string>;
+  |     ^^^^
+  |
+  = note: it is written but never read, shown or compared
+warning: `probes/fault_refs/23_cleared_carrier.ft` compiled with 1 warning
+выход: 0
+=== run probes/fault_refs/23_cleared_carrier.ft
+вывод:
+changed
+сообщения:
+warning[W1003]: field `text` of `ViewErr` is never read
+ --> probes/fault_refs/23_cleared_carrier.ft:4:5
+  |
+4 |     text as Ref<string>;
+  |     ^^^^
+  |
+  = note: it is written but never read, shown or compared
+warning: `probes/fault_refs/23_cleared_carrier.ft` compiled with 1 warning
+выход: 0
+=== check probes/fault_refs/23_second_carrier_fail.ft
+вывод:
+сообщения:
+error[E5020]: `k` is lent to `r2` for reading: it does not change while `r2` lives
+  --> probes/fault_refs/23_second_carrier_fail.ft:18:5
+   |
+16 |     r2 as int ~ ViewErr = maybe(line);
+   |                           ----------- lent here
+   |
+18 |     k = "changed";
+   |     ^
+   |
+19 |     n as int = match r2 {
+   |                      -- `r2` is still used here
+   |
+   = note: a reference lives until its last use
+   = note: for more information, try `fortis --explain E5020`
+error: could not compile `probes/fault_refs/23_second_carrier_fail.ft` due to 1 previous error
+выход: 1
+=== run probes/fault_refs/23_second_carrier_fail.ft
+вывод:
+сообщения:
+error[E5020]: `k` is lent to `r2` for reading: it does not change while `r2` lives
+  --> probes/fault_refs/23_second_carrier_fail.ft:18:5
+   |
+16 |     r2 as int ~ ViewErr = maybe(line);
+   |                           ----------- lent here
+   |
+18 |     k = "changed";
+   |     ^
+   |
+19 |     n as int = match r2 {
+   |                      -- `r2` is still used here
+   |
+   = note: a reference lives until its last use
+   = note: for more information, try `fortis --explain E5020`
+error: could not compile `probes/fault_refs/23_second_carrier_fail.ft` due to 1 previous error
+выход: 1
+=== check probes/fault_refs/24_arena_local_fail.ft
+вывод:
+сообщения:
+error[E5030]: the fault carries a view of `k`, which ends with this function
+  --> probes/fault_refs/24_arena_local_fail.ft:16:9
+   |
+15 |         line as Ref<string> = k.ref();
+   |                               ------- the view starts here
+   |
+16 |         return fail_with(line);
+   |         ^^^^^^ `i64 ~ ViewErr` carries it out
+   |
+   = help: declare the field as an owned type and pass a copy
+   = note: for more information, try `fortis --explain E5030`
+error: could not compile `probes/fault_refs/24_arena_local_fail.ft` due to 1 previous error
+выход: 1
+=== run probes/fault_refs/24_arena_local_fail.ft
+вывод:
+сообщения:
+error[E5030]: the fault carries a view of `k`, which ends with this function
+  --> probes/fault_refs/24_arena_local_fail.ft:16:9
+   |
+15 |         line as Ref<string> = k.ref();
+   |                               ------- the view starts here
+   |
+16 |         return fail_with(line);
+   |         ^^^^^^ `i64 ~ ViewErr` carries it out
+   |
+   = help: declare the field as an owned type and pass a copy
+   = note: for more information, try `fortis --explain E5030`
+error: could not compile `probes/fault_refs/24_arena_local_fail.ft` due to 1 previous error
+выход: 1
+=== check probes/fault_refs/24_arena_outer_source.ft
+вывод:
+ok
+сообщения:
+выход: 0
+=== run probes/fault_refs/24_arena_outer_source.ft
+вывод:
+4
+сообщения:
+выход: 0
+=== check probes/fault_refs/24_arena_span_fail.ft
+вывод:
+сообщения:
+error[E5003]: `i64 ~ SpanErr` does not outlive the arena: `return` takes it outside
+  --> probes/fault_refs/24_arena_span_fail.ft:11:16
+   |
+11 |         return ~SpanErr { view = s };
+   |                ^^^^^^^^^^^^^^^^^^^^^
+   |
+   = note: a copy can be taken out: `a.copy_out(s)`
+   = note: for more information, try `fortis --explain E5003`
+error: could not compile `probes/fault_refs/24_arena_span_fail.ft` due to 1 previous error
+выход: 1
+=== run probes/fault_refs/24_arena_span_fail.ft
+вывод:
+сообщения:
+error[E5003]: `i64 ~ SpanErr` does not outlive the arena: `return` takes it outside
+  --> probes/fault_refs/24_arena_span_fail.ft:11:16
+   |
+11 |         return ~SpanErr { view = s };
+   |                ^^^^^^^^^^^^^^^^^^^^^
+   |
+   = note: a copy can be taken out: `a.copy_out(s)`
+   = note: for more information, try `fortis --explain E5003`
+error: could not compile `probes/fault_refs/24_arena_span_fail.ft` due to 1 previous error
+выход: 1
+=== check probes/fault_refs/25_related_mutref_fail/lib.ft
+вывод:
+сообщения:
+error[E3007]: the program has no `main` function
+  = note: for more information, try `fortis --explain E3007`
+error: could not compile `probes/fault_refs/25_related_mutref_fail/lib.ft` due to 1 previous error
+выход: 1
+=== run probes/fault_refs/25_related_mutref_fail/lib.ft
+вывод:
+сообщения:
+error[E3007]: the program has no `main` function
+  = note: for more information, try `fortis --explain E3007`
+error: could not compile `probes/fault_refs/25_related_mutref_fail/lib.ft` due to 1 previous error
+выход: 1
+=== check probes/fault_refs/25_related_mutref_fail/main.ft
+вывод:
+сообщения:
+error[E5020]: `journal` is lent to `r` for reading: it does not change while `r` lives
+  --> probes/fault_refs/25_related_mutref_fail/main.ft:12:5
+   |
+11 |     r as int ~ lib::Syntax = lib::fail(line, log_view);
+   |                              ------------------------- lent here
+   |
+12 |     journal.push("b");
+   |     ^^^^^^^
+   |
+13 |     n as int = match r {
+   |                      - `r` is still used here
+   |
+   = note: a reference lives until its last use
+   = note: for more information, try `fortis --explain E5020`
+error: could not compile `probes/fault_refs/25_related_mutref_fail/main.ft` due to 1 previous error
+выход: 1
+=== run probes/fault_refs/25_related_mutref_fail/main.ft
+вывод:
+сообщения:
+error[E5020]: `journal` is lent to `r` for reading: it does not change while `r` lives
+  --> probes/fault_refs/25_related_mutref_fail/main.ft:12:5
+   |
+11 |     r as int ~ lib::Syntax = lib::fail(line, log_view);
+   |                              ------------------------- lent here
+   |
+12 |     journal.push("b");
+   |     ^^^^^^^
+   |
+13 |     n as int = match r {
+   |                      - `r` is still used here
+   |
+   = note: a reference lives until its last use
+   = note: for more information, try `fortis --explain E5020`
+error: could not compile `probes/fault_refs/25_related_mutref_fail/main.ft` due to 1 previous error
+выход: 1
+=== check probes/fault_refs/25_unrelated_mutref/lib.ft
+вывод:
+сообщения:
+error[E3007]: the program has no `main` function
+  = note: for more information, try `fortis --explain E3007`
+error: could not compile `probes/fault_refs/25_unrelated_mutref/lib.ft` due to 1 previous error
+выход: 1
+=== run probes/fault_refs/25_unrelated_mutref/lib.ft
+вывод:
+сообщения:
+error[E3007]: the program has no `main` function
+  = note: for more information, try `fortis --explain E3007`
+error: could not compile `probes/fault_refs/25_unrelated_mutref/lib.ft` due to 1 previous error
+выход: 1
+=== check probes/fault_refs/25_unrelated_mutref/main.ft
+вывод:
+ok
+сообщения:
+выход: 0
+=== run probes/fault_refs/25_unrelated_mutref/main.ft
+вывод:
+2 3
+сообщения:
+выход: 0
+=== check probes/fault_refs/26_private_field_fail/lib.ft
+вывод:
+сообщения:
+error[E3007]: the program has no `main` function
+  = note: for more information, try `fortis --explain E3007`
+error: could not compile `probes/fault_refs/26_private_field_fail/lib.ft` due to 1 previous error
+выход: 1
+=== run probes/fault_refs/26_private_field_fail/lib.ft
+вывод:
+сообщения:
+error[E3007]: the program has no `main` function
+  = note: for more information, try `fortis --explain E3007`
+error: could not compile `probes/fault_refs/26_private_field_fail/lib.ft` due to 1 previous error
+выход: 1
+=== check probes/fault_refs/26_private_field_fail/main.ft
+вывод:
+сообщения:
+error[E5020]: `o` is lent to `r` for reading: it does not change while `r` lives
+  --> probes/fault_refs/26_private_field_fail/main.ft:11:5
+   |
+10 |     r as int ~ lib::Syntax = lib::fail(view);
+   |                              --------------- lent here
+   |
+11 |     o = lib::Owner { tag = 2 };
+   |     ^
+   |
+12 |     n as int = match r {
+   |                      - `r` is still used here
+   |
+   = note: a reference lives until its last use
+   = note: for more information, try `fortis --explain E5020`
+error: could not compile `probes/fault_refs/26_private_field_fail/main.ft` due to 1 previous error
+выход: 1
+=== run probes/fault_refs/26_private_field_fail/main.ft
+вывод:
+сообщения:
+error[E5020]: `o` is lent to `r` for reading: it does not change while `r` lives
+  --> probes/fault_refs/26_private_field_fail/main.ft:11:5
+   |
+10 |     r as int ~ lib::Syntax = lib::fail(view);
+   |                              --------------- lent here
+   |
+11 |     o = lib::Owner { tag = 2 };
+   |     ^
+   |
+12 |     n as int = match r {
+   |                      - `r` is still used here
+   |
+   = note: a reference lives until its last use
+   = note: for more information, try `fortis --explain E5020`
+error: could not compile `probes/fault_refs/26_private_field_fail/main.ft` due to 1 previous error
+выход: 1
+=== check probes/fault_refs/26_private_other_owner/lib.ft
+вывод:
+сообщения:
+error[E3007]: the program has no `main` function
+  = note: for more information, try `fortis --explain E3007`
+error: could not compile `probes/fault_refs/26_private_other_owner/lib.ft` due to 1 previous error
+выход: 1
+=== run probes/fault_refs/26_private_other_owner/lib.ft
+вывод:
+сообщения:
+error[E3007]: the program has no `main` function
+  = note: for more information, try `fortis --explain E3007`
+error: could not compile `probes/fault_refs/26_private_other_owner/lib.ft` due to 1 previous error
+выход: 1
+=== check probes/fault_refs/26_private_other_owner/main.ft
+вывод:
+ok
+сообщения:
+warning[W1004]: `a` is declared `mut` but never written
+  --> probes/fault_refs/26_private_other_owner/main.ft:6:5
+   |
+ 6 |     a as mut lib::Owner = lib::Owner { tag = 1 };
+   |     ^
+   |
+   = help: remove `mut`
+
+warning[W1001]: variable `b` is never used
+  --> probes/fault_refs/26_private_other_owner/lib.ft:15:30
+   |
+15 | public fail(a as Ref<Owner>, b as Ref<Other>) as int ~ Syntax {
+   |                              ^
+   |
+   = help: prefix the name with `_` if the binding is deliberate
+warning: `probes/fault_refs/26_private_other_owner/main.ft` compiled with 2 warnings
+выход: 0
+=== run probes/fault_refs/26_private_other_owner/main.ft
+вывод:
+6 2
+сообщения:
+warning[W1004]: `a` is declared `mut` but never written
+  --> probes/fault_refs/26_private_other_owner/main.ft:6:5
+   |
+ 6 |     a as mut lib::Owner = lib::Owner { tag = 1 };
+   |     ^
+   |
+   = help: remove `mut`
+
+warning[W1001]: variable `b` is never used
+  --> probes/fault_refs/26_private_other_owner/lib.ft:15:30
+   |
+15 | public fail(a as Ref<Owner>, b as Ref<Other>) as int ~ Syntax {
+   |                              ^
+   |
+   = help: prefix the name with `_` if the binding is deliberate
+warning: `probes/fault_refs/26_private_other_owner/main.ft` compiled with 2 warnings
+выход: 0
+=== check probes/fault_refs/27_pick_a_fail/lib.ft
+вывод:
+сообщения:
+error[E3007]: the program has no `main` function
+  = note: for more information, try `fortis --explain E3007`
+error: could not compile `probes/fault_refs/27_pick_a_fail/lib.ft` due to 1 previous error
+выход: 1
+=== run probes/fault_refs/27_pick_a_fail/lib.ft
+вывод:
+сообщения:
+error[E3007]: the program has no `main` function
+  = note: for more information, try `fortis --explain E3007`
+error: could not compile `probes/fault_refs/27_pick_a_fail/lib.ft` due to 1 previous error
+выход: 1
+=== check probes/fault_refs/27_pick_a_fail/main.ft
+вывод:
+сообщения:
+error[E5020]: `left` is lent to `r` for reading: it does not change while `r` lives
+  --> probes/fault_refs/27_pick_a_fail/main.ft:12:5
+   |
+11 |     r as int ~ lib::Syntax = lib::pick(la, lb);
+   |                              ----------------- lent here
+   |
+12 |     left = "changed";
+   |     ^^^^
+   |
+13 |     n as int = match r {
+   |                      - `r` is still used here
+   |
+   = note: a reference lives until its last use
+   = note: for more information, try `fortis --explain E5020`
+error: could not compile `probes/fault_refs/27_pick_a_fail/main.ft` due to 1 previous error
+выход: 1
+=== run probes/fault_refs/27_pick_a_fail/main.ft
+вывод:
+сообщения:
+error[E5020]: `left` is lent to `r` for reading: it does not change while `r` lives
+  --> probes/fault_refs/27_pick_a_fail/main.ft:12:5
+   |
+11 |     r as int ~ lib::Syntax = lib::pick(la, lb);
+   |                              ----------------- lent here
+   |
+12 |     left = "changed";
+   |     ^^^^
+   |
+13 |     n as int = match r {
+   |                      - `r` is still used here
+   |
+   = note: a reference lives until its last use
+   = note: for more information, try `fortis --explain E5020`
+error: could not compile `probes/fault_refs/27_pick_a_fail/main.ft` due to 1 previous error
+выход: 1
+=== check probes/fault_refs/27_pick_b_fail/lib.ft
+вывод:
+сообщения:
+error[E3007]: the program has no `main` function
+  = note: for more information, try `fortis --explain E3007`
+error: could not compile `probes/fault_refs/27_pick_b_fail/lib.ft` due to 1 previous error
+выход: 1
+=== run probes/fault_refs/27_pick_b_fail/lib.ft
+вывод:
+сообщения:
+error[E3007]: the program has no `main` function
+  = note: for more information, try `fortis --explain E3007`
+error: could not compile `probes/fault_refs/27_pick_b_fail/lib.ft` due to 1 previous error
+выход: 1
+=== check probes/fault_refs/27_pick_b_fail/main.ft
+вывод:
+сообщения:
+error[E5020]: `left` is lent to `r` for reading: it does not change while `r` lives
+  --> probes/fault_refs/27_pick_b_fail/main.ft:12:5
+   |
+11 |     r as int ~ lib::Syntax = lib::pick(la, lb);
+   |                              ----------------- lent here
+   |
+12 |     left = "changed";
+   |     ^^^^
+   |
+13 |     n as int = match r {
+   |                      - `r` is still used here
+   |
+   = note: a reference lives until its last use
+   = note: for more information, try `fortis --explain E5020`
+error: could not compile `probes/fault_refs/27_pick_b_fail/main.ft` due to 1 previous error
+выход: 1
+=== run probes/fault_refs/27_pick_b_fail/main.ft
+вывод:
+сообщения:
+error[E5020]: `left` is lent to `r` for reading: it does not change while `r` lives
+  --> probes/fault_refs/27_pick_b_fail/main.ft:12:5
+   |
+11 |     r as int ~ lib::Syntax = lib::pick(la, lb);
+   |                              ----------------- lent here
+   |
+12 |     left = "changed";
+   |     ^^^^
+   |
+13 |     n as int = match r {
+   |                      - `r` is still used here
+   |
+   = note: a reference lives until its last use
+   = note: for more information, try `fortis --explain E5020`
+error: could not compile `probes/fault_refs/27_pick_b_fail/main.ft` due to 1 previous error
+выход: 1
+=== check probes/fault_refs/28_generic_source_fail.ft
+вывод:
+сообщения:
+error[E5020]: `raw` is lent to `r` for reading: it does not change while `r` lives
+  --> probes/fault_refs/28_generic_source_fail.ft:16:5
+   |
+15 |     r as int ~ Bad<string> = fail(line);
+   |                              ---------- lent here
+   |
+16 |     raw = "changed";
+   |     ^^^
+   |
+17 |     n as int = match r {
+   |                      - `r` is still used here
+   |
+   = note: a reference lives until its last use
+   = note: for more information, try `fortis --explain E5020`
+error: could not compile `probes/fault_refs/28_generic_source_fail.ft` due to 1 previous error
+выход: 1
+=== run probes/fault_refs/28_generic_source_fail.ft
+вывод:
+сообщения:
+error[E5020]: `raw` is lent to `r` for reading: it does not change while `r` lives
+  --> probes/fault_refs/28_generic_source_fail.ft:16:5
+   |
+15 |     r as int ~ Bad<string> = fail(line);
+   |                              ---------- lent here
+   |
+16 |     raw = "changed";
+   |     ^^^
+   |
+17 |     n as int = match r {
+   |                      - `r` is still used here
+   |
+   = note: a reference lives until its last use
+   = note: for more information, try `fortis --explain E5020`
+error: could not compile `probes/fault_refs/28_generic_source_fail.ft` due to 1 previous error
+выход: 1
+=== check probes/fault_refs/28_generic_view.ft
+вывод:
+ok
+сообщения:
+выход: 0
+=== run probes/fault_refs/28_generic_view.ft
+вывод:
+5
+сообщения:
+выход: 0
+=== check probes/fault_refs/28_merged_atoms.ft
+вывод:
+ok
+сообщения:
+warning[W1001]: variable `b` is never used
+ --> probes/fault_refs/28_merged_atoms.ft:7:25
+  |
+7 | make<T, U>(a as Ref<T>, b as Ref<U>) as int ~ Bad<T> | Bad<U> {
+  |                         ^
+  |
+  = help: prefix the name with `_` if the binding is deliberate
+warning: `probes/fault_refs/28_merged_atoms.ft` compiled with 1 warning
+выход: 0
+=== run probes/fault_refs/28_merged_atoms.ft
+вывод:
+5
+сообщения:
+warning[W1001]: variable `b` is never used
+ --> probes/fault_refs/28_merged_atoms.ft:7:25
+  |
+7 | make<T, U>(a as Ref<T>, b as Ref<U>) as int ~ Bad<T> | Bad<U> {
+  |                         ^
+  |
+  = help: prefix the name with `_` if the binding is deliberate
+warning: `probes/fault_refs/28_merged_atoms.ft` compiled with 1 warning
+выход: 0
+=== check probes/fault_refs/29_import_cycle_fail/a.ft
+вывод:
+сообщения:
+error[E8016]: module cycle: `probes/fault_refs/29_import_cycle_fail/a.ft -> b -> probes/fault_refs/29_import_cycle_fail/a.ft`
+ --> probes/fault_refs/29_import_cycle_fail/b.ft:1:1
+  |
+1 | use a;
+  | ^^^^^^
+  |
+  = note: the `use` graph must be acyclic: a module is computed after the modules it uses
+  = note: for more information, try `fortis --explain E8016`
+error: could not compile `probes/fault_refs/29_import_cycle_fail/a.ft` due to 1 previous error
+выход: 1
+=== run probes/fault_refs/29_import_cycle_fail/a.ft
+вывод:
+сообщения:
+error[E8016]: module cycle: `probes/fault_refs/29_import_cycle_fail/a.ft -> b -> probes/fault_refs/29_import_cycle_fail/a.ft`
+ --> probes/fault_refs/29_import_cycle_fail/b.ft:1:1
+  |
+1 | use a;
+  | ^^^^^^
+  |
+  = note: the `use` graph must be acyclic: a module is computed after the modules it uses
+  = note: for more information, try `fortis --explain E8016`
+error: could not compile `probes/fault_refs/29_import_cycle_fail/a.ft` due to 1 previous error
+выход: 1
+=== check probes/fault_refs/29_import_cycle_fail/b.ft
+вывод:
+сообщения:
+error[E8016]: module cycle: `probes/fault_refs/29_import_cycle_fail/b.ft -> a -> probes/fault_refs/29_import_cycle_fail/b.ft`
+ --> probes/fault_refs/29_import_cycle_fail/a.ft:1:1
+  |
+1 | use b;
+  | ^^^^^^
+  |
+  = note: the `use` graph must be acyclic: a module is computed after the modules it uses
+  = note: for more information, try `fortis --explain E8016`
+error: could not compile `probes/fault_refs/29_import_cycle_fail/b.ft` due to 1 previous error
+выход: 1
+=== run probes/fault_refs/29_import_cycle_fail/b.ft
+вывод:
+сообщения:
+error[E8016]: module cycle: `probes/fault_refs/29_import_cycle_fail/b.ft -> a -> probes/fault_refs/29_import_cycle_fail/b.ft`
+ --> probes/fault_refs/29_import_cycle_fail/a.ft:1:1
+  |
+1 | use b;
+  | ^^^^^^
+  |
+  = note: the `use` graph must be acyclic: a module is computed after the modules it uses
+  = note: for more information, try `fortis --explain E8016`
+error: could not compile `probes/fault_refs/29_import_cycle_fail/b.ft` due to 1 previous error
+выход: 1
+=== check probes/fault_refs/29_import_cycle_fail/main.ft
+вывод:
+сообщения:
+error[E8016]: module cycle: `a -> b -> a`
+ --> probes/fault_refs/29_import_cycle_fail/b.ft:1:1
+  |
+1 | use a;
+  | ^^^^^^
+  |
+  = note: the `use` graph must be acyclic: a module is computed after the modules it uses
+  = note: for more information, try `fortis --explain E8016`
+error: could not compile `probes/fault_refs/29_import_cycle_fail/main.ft` due to 1 previous error
+выход: 1
+=== run probes/fault_refs/29_import_cycle_fail/main.ft
+вывод:
+сообщения:
+error[E8016]: module cycle: `a -> b -> a`
+ --> probes/fault_refs/29_import_cycle_fail/b.ft:1:1
+  |
+1 | use a;
+  | ^^^^^^
+  |
+  = note: the `use` graph must be acyclic: a module is computed after the modules it uses
+  = note: for more information, try `fortis --explain E8016`
+error: could not compile `probes/fault_refs/29_import_cycle_fail/main.ft` due to 1 previous error
+выход: 1
+=== check probes/fault_refs/30_in_capture_fail.ft
+вывод:
+сообщения:
+error[E5018]: `i64 ~ ViewErr` is a view: a closure captures values, not places
+  --> probes/fault_refs/30_in_capture_fail.ft:10:30
+   |
+10 |     f as () as int = capture(r) () as int { return 1; };
+   |                              ^
+   |
+   = note: a view does not outlive the place it looks at; capture the value itself
+   = note: for more information, try `fortis --explain E5018`
+error: could not compile `probes/fault_refs/30_in_capture_fail.ft` due to 1 previous error
+выход: 1
+=== run probes/fault_refs/30_in_capture_fail.ft
+вывод:
+сообщения:
+error[E5018]: `i64 ~ ViewErr` is a view: a closure captures values, not places
+  --> probes/fault_refs/30_in_capture_fail.ft:10:30
+   |
+10 |     f as () as int = capture(r) () as int { return 1; };
+   |                              ^
+   |
+   = note: a view does not outlive the place it looks at; capture the value itself
+   = note: for more information, try `fortis --explain E5018`
+error: could not compile `probes/fault_refs/30_in_capture_fail.ft` due to 1 previous error
+выход: 1
+=== check probes/fault_refs/30_in_field_fail.ft
+вывод:
+сообщения:
+error[E5018]: a reference does not leave its block: `ViewErr` would keep it
+ --> probes/fault_refs/30_in_field_fail.ft:9:14
+  |
+9 |     inner as ViewErr;
+  |              ^^^^^^^
+  |
+  = note: a reference is written in a declaration or a parameter, and nowhere else
+  = note: for more information, try `fortis --explain E5018`
+error: could not compile `probes/fault_refs/30_in_field_fail.ft` due to 1 previous error
+выход: 1
+=== run probes/fault_refs/30_in_field_fail.ft
+вывод:
+сообщения:
+error[E5018]: a reference does not leave its block: `ViewErr` would keep it
+ --> probes/fault_refs/30_in_field_fail.ft:9:14
+  |
+9 |     inner as ViewErr;
+  |              ^^^^^^^
+  |
+  = note: a reference is written in a declaration or a parameter, and nowhere else
+  = note: for more information, try `fortis --explain E5018`
+error: could not compile `probes/fault_refs/30_in_field_fail.ft` due to 1 previous error
+выход: 1
+=== check probes/fault_refs/30_in_inferred_arg_fail.ft
+вывод:
+сообщения:
+error[E5018]: a reference does not go into `T`: through it the reference could leave
+  --> probes/fault_refs/30_in_inferred_arg_fail.ft:14:14
+   |
+14 |     identity(r)~;
+   |              ^
+   |
+   = note: for more information, try `fortis --explain E5018`
+error: could not compile `probes/fault_refs/30_in_inferred_arg_fail.ft` due to 1 previous error
+выход: 1
+=== run probes/fault_refs/30_in_inferred_arg_fail.ft
+вывод:
+сообщения:
+error[E5018]: a reference does not go into `T`: through it the reference could leave
+  --> probes/fault_refs/30_in_inferred_arg_fail.ft:14:14
+   |
+14 |     identity(r)~;
+   |              ^
+   |
+   = note: for more information, try `fortis --explain E5018`
+error: could not compile `probes/fault_refs/30_in_inferred_arg_fail.ft` due to 1 previous error
+выход: 1
+=== check probes/fault_refs/30_in_list_fail.ft
+вывод:
+сообщения:
+error[E5018]: a reference does not leave its block: `List<ViewErr>` would keep it
+ --> probes/fault_refs/30_in_list_fail.ft:9:11
+  |
+9 |     xs as List<ViewErr> = [];
+  |           ^^^^^^^^^^^^^
+  |
+  = note: a reference is written in a declaration or a parameter, and nowhere else
+  = note: for more information, try `fortis --explain E5018`
+error: could not compile `probes/fault_refs/30_in_list_fail.ft` due to 1 previous error
+выход: 1
+=== run probes/fault_refs/30_in_list_fail.ft
+вывод:
+сообщения:
+error[E5018]: a reference does not leave its block: `List<ViewErr>` would keep it
+ --> probes/fault_refs/30_in_list_fail.ft:9:11
+  |
+9 |     xs as List<ViewErr> = [];
+  |           ^^^^^^^^^^^^^
+  |
+  = note: a reference is written in a declaration or a parameter, and nowhere else
+  = note: for more information, try `fortis --explain E5018`
+error: could not compile `probes/fault_refs/30_in_list_fail.ft` due to 1 previous error
+выход: 1
+=== check probes/fault_refs/30_in_list_literal_fail.ft
+вывод:
+сообщения:
+error[E5018]: a reference does not leave its block: `i64 ~ ViewErr` would keep it
+  --> probes/fault_refs/30_in_list_literal_fail.ft:10:6
+   |
+10 |     [r]~;
+   |      ^
+   |
+   = note: a list holds values, not views
+   = note: for more information, try `fortis --explain E5018`
+error: could not compile `probes/fault_refs/30_in_list_literal_fail.ft` due to 1 previous error
+выход: 1
+=== run probes/fault_refs/30_in_list_literal_fail.ft
+вывод:
+сообщения:
+error[E5018]: a reference does not leave its block: `i64 ~ ViewErr` would keep it
+  --> probes/fault_refs/30_in_list_literal_fail.ft:10:6
+   |
+10 |     [r]~;
+   |      ^
+   |
+   = note: a list holds values, not views
+   = note: for more information, try `fortis --explain E5018`
+error: could not compile `probes/fault_refs/30_in_list_literal_fail.ft` due to 1 previous error
+выход: 1
+=== check probes/fault_refs/30_in_map_fail.ft
+вывод:
+сообщения:
+error[E5018]: a reference does not leave its block: `Map<string, ViewErr>` would keep it
+ --> probes/fault_refs/30_in_map_fail.ft:9:10
+  |
+9 |     m as Map<string, ViewErr> = Map();
+  |          ^^^^^^^^^^^^^^^^^^^^
+  |
+  = note: a reference is written in a declaration or a parameter, and nowhere else
+  = note: for more information, try `fortis --explain E5018`
+error: could not compile `probes/fault_refs/30_in_map_fail.ft` due to 1 previous error
+выход: 1
+=== run probes/fault_refs/30_in_map_fail.ft
+вывод:
+сообщения:
+error[E5018]: a reference does not leave its block: `Map<string, ViewErr>` would keep it
+ --> probes/fault_refs/30_in_map_fail.ft:9:10
+  |
+9 |     m as Map<string, ViewErr> = Map();
+  |          ^^^^^^^^^^^^^^^^^^^^
+  |
+  = note: a reference is written in a declaration or a parameter, and nowhere else
+  = note: for more information, try `fortis --explain E5018`
+error: could not compile `probes/fault_refs/30_in_map_fail.ft` due to 1 previous error
+выход: 1
+=== check probes/fault_refs/30_in_param_fail.ft
+вывод:
+сообщения:
+error[E5018]: a reference does not leave its block: `ViewErr` would keep it
+  --> probes/fault_refs/30_in_param_fail.ft:8:12
+   |
+ 8 | first(x as ViewErr) {}
+   |            ^^^^^^^
+   |
+   = note: a reference is written in a declaration or a parameter, and nowhere else
+   = note: for more information, try `fortis --explain E5018`
+
+error[E5018]: a reference does not leave its block: `i64 ~ ViewErr` would keep it
+  --> probes/fault_refs/30_in_param_fail.ft:10:13
+   |
+10 | second(x as int ~ ViewErr) {}
+   |             ^^^^^^^^^^^^^
+   |
+   = note: a reference is written in a declaration or a parameter, and nowhere else
+   = note: for more information, try `fortis --explain E5018`
+error: could not compile `probes/fault_refs/30_in_param_fail.ft` due to 2 previous errors
+выход: 1
+=== run probes/fault_refs/30_in_param_fail.ft
+вывод:
+сообщения:
+error[E5018]: a reference does not leave its block: `ViewErr` would keep it
+  --> probes/fault_refs/30_in_param_fail.ft:8:12
+   |
+ 8 | first(x as ViewErr) {}
+   |            ^^^^^^^
+   |
+   = note: a reference is written in a declaration or a parameter, and nowhere else
+   = note: for more information, try `fortis --explain E5018`
+
+error[E5018]: a reference does not leave its block: `i64 ~ ViewErr` would keep it
+  --> probes/fault_refs/30_in_param_fail.ft:10:13
+   |
+10 | second(x as int ~ ViewErr) {}
+   |             ^^^^^^^^^^^^^
+   |
+   = note: a reference is written in a declaration or a parameter, and nowhere else
+   = note: for more information, try `fortis --explain E5018`
+error: could not compile `probes/fault_refs/30_in_param_fail.ft` due to 2 previous errors
+выход: 1
+=== check probes/fault_refs/30_in_private_field_fail/lib.ft
+вывод:
+сообщения:
+error[E5018]: a reference does not leave its block: `Owner` would keep it
+ --> probes/fault_refs/30_in_private_field_fail/lib.ft:5:37
+  |
+5 | public make(line as Ref<string>) as Owner {
+  |                                     ^^^^^
+  |
+  = note: a reference is written in a declaration or a parameter, and nowhere else
+  = note: for more information, try `fortis --explain E5018`
+
+error[E3007]: the program has no `main` function
+  = note: for more information, try `fortis --explain E3007`
+error: could not compile `probes/fault_refs/30_in_private_field_fail/lib.ft` due to 2 previous errors
+выход: 1
+=== run probes/fault_refs/30_in_private_field_fail/lib.ft
+вывод:
+сообщения:
+error[E5018]: a reference does not leave its block: `Owner` would keep it
+ --> probes/fault_refs/30_in_private_field_fail/lib.ft:5:37
+  |
+5 | public make(line as Ref<string>) as Owner {
+  |                                     ^^^^^
+  |
+  = note: a reference is written in a declaration or a parameter, and nowhere else
+  = note: for more information, try `fortis --explain E5018`
+
+error[E3007]: the program has no `main` function
+  = note: for more information, try `fortis --explain E3007`
+error: could not compile `probes/fault_refs/30_in_private_field_fail/lib.ft` due to 2 previous errors
+выход: 1
+=== check probes/fault_refs/30_in_private_field_fail/main.ft
+вывод:
+сообщения:
+error[E5018]: a reference does not leave its block: `lib::Owner` would keep it
+ --> probes/fault_refs/30_in_private_field_fail/lib.ft:5:37
+  |
+5 | public make(line as Ref<string>) as Owner {
+  |                                     ^^^^^
+  |
+  = note: a reference is written in a declaration or a parameter, and nowhere else
+  = note: for more information, try `fortis --explain E5018`
+
+error[E5018]: a reference does not leave its block: `List<lib::Owner>` would keep it
+ --> probes/fault_refs/30_in_private_field_fail/main.ft:7:11
+  |
+7 |     xs as List<lib::Owner> = [];
+  |           ^^^^^^^^^^^^^^^^
+  |
+  = note: a reference is written in a declaration or a parameter, and nowhere else
+  = note: for more information, try `fortis --explain E5018`
+error: could not compile `probes/fault_refs/30_in_private_field_fail/main.ft` due to 2 previous errors
+выход: 1
+=== run probes/fault_refs/30_in_private_field_fail/main.ft
+вывод:
+сообщения:
+error[E5018]: a reference does not leave its block: `lib::Owner` would keep it
+ --> probes/fault_refs/30_in_private_field_fail/lib.ft:5:37
+  |
+5 | public make(line as Ref<string>) as Owner {
+  |                                     ^^^^^
+  |
+  = note: a reference is written in a declaration or a parameter, and nowhere else
+  = note: for more information, try `fortis --explain E5018`
+
+error[E5018]: a reference does not leave its block: `List<lib::Owner>` would keep it
+ --> probes/fault_refs/30_in_private_field_fail/main.ft:7:11
+  |
+7 |     xs as List<lib::Owner> = [];
+  |           ^^^^^^^^^^^^^^^^
+  |
+  = note: a reference is written in a declaration or a parameter, and nowhere else
+  = note: for more information, try `fortis --explain E5018`
+error: could not compile `probes/fault_refs/30_in_private_field_fail/main.ft` due to 2 previous errors
+выход: 1
+=== check probes/fault_refs/30_in_success_fail.ft
+вывод:
+сообщения:
+error[E5018]: a reference does not leave its block: `ViewErr` would keep it
+ --> probes/fault_refs/30_in_success_fail.ft:8:11
+  |
+8 | make() as ViewErr {
+  |           ^^^^^^^
+  |
+  = note: a reference is written in a declaration or a parameter, and nowhere else
+  = note: for more information, try `fortis --explain E5018`
+
+error[E4001]: field `text` of type `Ref<string>` is assigned `string`
+ --> probes/fault_refs/30_in_success_fail.ft:9:29
+  |
+9 |     return ViewErr { text = "x" };
+  |                             ^^^
+  |
+  = note: the language has no implicit conversions
+  = note: for more information, try `fortis --explain E4001`
+error: could not compile `probes/fault_refs/30_in_success_fail.ft` due to 2 previous errors
+выход: 1
+=== run probes/fault_refs/30_in_success_fail.ft
+вывод:
+сообщения:
+error[E5018]: a reference does not leave its block: `ViewErr` would keep it
+ --> probes/fault_refs/30_in_success_fail.ft:8:11
+  |
+8 | make() as ViewErr {
+  |           ^^^^^^^
+  |
+  = note: a reference is written in a declaration or a parameter, and nowhere else
+  = note: for more information, try `fortis --explain E5018`
+
+error[E4001]: field `text` of type `Ref<string>` is assigned `string`
+ --> probes/fault_refs/30_in_success_fail.ft:9:29
+  |
+9 |     return ViewErr { text = "x" };
+  |                             ^^^
+  |
+  = note: the language has no implicit conversions
+  = note: for more information, try `fortis --explain E4001`
+error: could not compile `probes/fault_refs/30_in_success_fail.ft` due to 2 previous errors
+выход: 1
+=== check probes/fault_refs/30_in_tree_map_fail.ft
+вывод:
+сообщения:
+error[E5018]: a reference does not leave its block: `TreeMap<string, ViewErr>` would keep it
+ --> probes/fault_refs/30_in_tree_map_fail.ft:9:10
+  |
+9 |     m as TreeMap<string, ViewErr> = TreeMap();
+  |          ^^^^^^^^^^^^^^^^^^^^^^^^
+  |
+  = note: a reference is written in a declaration or a parameter, and nowhere else
+  = note: for more information, try `fortis --explain E5018`
+error: could not compile `probes/fault_refs/30_in_tree_map_fail.ft` due to 1 previous error
+выход: 1
+=== run probes/fault_refs/30_in_tree_map_fail.ft
+вывод:
+сообщения:
+error[E5018]: a reference does not leave its block: `TreeMap<string, ViewErr>` would keep it
+ --> probes/fault_refs/30_in_tree_map_fail.ft:9:10
+  |
+9 |     m as TreeMap<string, ViewErr> = TreeMap();
+  |          ^^^^^^^^^^^^^^^^^^^^^^^^
+  |
+  = note: a reference is written in a declaration or a parameter, and nowhere else
+  = note: for more information, try `fortis --explain E5018`
+error: could not compile `probes/fault_refs/30_in_tree_map_fail.ft` due to 1 previous error
+выход: 1
+=== check probes/fault_refs/30_in_type_arg_fail.ft
+вывод:
+сообщения:
+error[E5018]: a reference does not leave its block: `Box<ViewErr>` would keep it
+  --> probes/fault_refs/30_in_type_arg_fail.ft:12:11
+   |
+12 | take(b as Box<ViewErr>) {}
+   |           ^^^^^^^^^^^^
+   |
+   = note: a reference is written in a declaration or a parameter, and nowhere else
+   = note: for more information, try `fortis --explain E5018`
+error: could not compile `probes/fault_refs/30_in_type_arg_fail.ft` due to 1 previous error
+выход: 1
+=== run probes/fault_refs/30_in_type_arg_fail.ft
+вывод:
+сообщения:
+error[E5018]: a reference does not leave its block: `Box<ViewErr>` would keep it
+  --> probes/fault_refs/30_in_type_arg_fail.ft:12:11
+   |
+12 | take(b as Box<ViewErr>) {}
+   |           ^^^^^^^^^^^^
+   |
+   = note: a reference is written in a declaration or a parameter, and nowhere else
+   = note: for more information, try `fortis --explain E5018`
+error: could not compile `probes/fault_refs/30_in_type_arg_fail.ft` due to 1 previous error
+выход: 1
+=== check probes/fault_refs/31_direct_call.ft
+вывод:
+ok
+сообщения:
+выход: 0
+=== run probes/fault_refs/31_direct_call.ft
+вывод:
+42
+сообщения:
+выход: 0
+=== check probes/fault_refs/31_fn_value_fail.ft
+вывод:
+сообщения:
+error[E5018]: a reference does not leave its block: `(Ref<string>) as i64 ~ Syntax` would keep it
+  --> probes/fault_refs/31_fn_value_fail.ft:16:11
+   |
+16 |     _f as (Ref<string>) as int ~ Syntax = port;
+   |           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   |
+   = note: a reference is written in a declaration or a parameter, and nowhere else
+   = note: for more information, try `fortis --explain E5018`
+
+error[E5018]: a function whose fault carries a view is called directly
+  --> probes/fault_refs/31_fn_value_fail.ft:16:43
+   |
+16 |     _f as (Ref<string>) as int ~ Syntax = port;
+   |                                           ^^^^
+   |
+   = note: for more information, try `fortis --explain E5018`
+error: could not compile `probes/fault_refs/31_fn_value_fail.ft` due to 2 previous errors
+выход: 1
+=== run probes/fault_refs/31_fn_value_fail.ft
+вывод:
+сообщения:
+error[E5018]: a reference does not leave its block: `(Ref<string>) as i64 ~ Syntax` would keep it
+  --> probes/fault_refs/31_fn_value_fail.ft:16:11
+   |
+16 |     _f as (Ref<string>) as int ~ Syntax = port;
+   |           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   |
+   = note: a reference is written in a declaration or a parameter, and nowhere else
+   = note: for more information, try `fortis --explain E5018`
+
+error[E5018]: a function whose fault carries a view is called directly
+  --> probes/fault_refs/31_fn_value_fail.ft:16:43
+   |
+16 |     _f as (Ref<string>) as int ~ Syntax = port;
+   |                                           ^^^^
+   |
+   = note: for more information, try `fortis --explain E5018`
+error: could not compile `probes/fault_refs/31_fn_value_fail.ft` due to 2 previous errors
+выход: 1
+=== check probes/fault_refs/31_handler_fail.ft
+вывод:
+сообщения:
+error[E5018]: a reference does not leave its block: `i64 ~ ViewErr` would keep it
+  --> probes/fault_refs/31_handler_fail.ft:15:16
+   |
+15 |     value() as int ~ ViewErr {
+   |                ^^^^^^^^^^^^^
+   |
+   = note: a reference is written in a declaration or a parameter, and nowhere else
+   = note: for more information, try `fortis --explain E5018`
+error: could not compile `probes/fault_refs/31_handler_fail.ft` due to 1 previous error
+выход: 1
+=== run probes/fault_refs/31_handler_fail.ft
+вывод:
+сообщения:
+error[E5018]: a reference does not leave its block: `i64 ~ ViewErr` would keep it
+  --> probes/fault_refs/31_handler_fail.ft:15:16
+   |
+15 |     value() as int ~ ViewErr {
+   |                ^^^^^^^^^^^^^
+   |
+   = note: a reference is written in a declaration or a parameter, and nowhere else
+   = note: for more information, try `fortis --explain E5018`
+error: could not compile `probes/fault_refs/31_handler_fail.ft` due to 1 previous error
+выход: 1
+=== check probes/fault_refs/31_mutref_field_fail.ft
+вывод:
+сообщения:
+error[E5018]: a reference does not leave its block: `MutRef<Point>` would keep it
+ --> probes/fault_refs/31_mutref_field_fail.ft:9:13
+  |
+9 |     view as MutRef<Point>;
+  |             ^^^^^^^^^^^^^
+  |
+  = note: only `Ref` is allowed in a field; `MutRef` is written in a declaration or a parameter
+  = note: for more information, try `fortis --explain E5018`
+error: could not compile `probes/fault_refs/31_mutref_field_fail.ft` due to 1 previous error
+выход: 1
+=== run probes/fault_refs/31_mutref_field_fail.ft
+вывод:
+сообщения:
+error[E5018]: a reference does not leave its block: `MutRef<Point>` would keep it
+ --> probes/fault_refs/31_mutref_field_fail.ft:9:13
+  |
+9 |     view as MutRef<Point>;
+  |             ^^^^^^^^^^^^^
+  |
+  = note: only `Ref` is allowed in a field; `MutRef` is written in a declaration or a parameter
+  = note: for more information, try `fortis --explain E5018`
+error: could not compile `probes/fault_refs/31_mutref_field_fail.ft` due to 1 previous error
+выход: 1
+=== check probes/fault_refs/32_mixed_payload.ft
+вывод:
+ok
+сообщения:
+выход: 0
+=== run probes/fault_refs/32_mixed_payload.ft
+вывод:
+source owned value
+source owned value
+source new
+dropped
+0
+сообщения:
+выход: 0
+=== check probes/fault_refs/x01_list_push_alive_fail.ft
+вывод:
+сообщения:
+error[E5020]: `xs[0]` is lent to `r` for reading: it does not change while `r` lives
+  --> probes/fault_refs/x01_list_push_alive_fail.ft:19:5
+   |
+18 |     r as int ~ Syntax = port(line);
+   |                         ---------- lent here
+   |
+19 |     xs.push("b");
+   |     ^^
+   |
+20 |     n as int = match r {
+   |                      - `r` is still used here
+   |
+   = note: a reference lives until its last use
+   = note: for more information, try `fortis --explain E5020`
+error: could not compile `probes/fault_refs/x01_list_push_alive_fail.ft` due to 1 previous error
+выход: 1
+=== run probes/fault_refs/x01_list_push_alive_fail.ft
+вывод:
+сообщения:
+error[E5020]: `xs[0]` is lent to `r` for reading: it does not change while `r` lives
+  --> probes/fault_refs/x01_list_push_alive_fail.ft:19:5
+   |
+18 |     r as int ~ Syntax = port(line);
+   |                         ---------- lent here
+   |
+19 |     xs.push("b");
+   |     ^^
+   |
+20 |     n as int = match r {
+   |                      - `r` is still used here
+   |
+   = note: a reference lives until its last use
+   = note: for more information, try `fortis --explain E5020`
+error: could not compile `probes/fault_refs/x01_list_push_alive_fail.ft` due to 1 previous error
+выход: 1
+=== check probes/fault_refs/x01_list_push_undo_fail.ft
+вывод:
+сообщения:
+error[E5030]: the fault carries a view of a value that rollback destroys
+  --> probes/fault_refs/x01_list_push_undo_fail.ft:11:12
+   |
+ 9 |     book.push~("x");
+   |     --------------- undone when the function leaves with a fault
+   |
+10 |     line as Ref<string> = book[0].ref();
+   |                           ------------- the view starts here
+   |
+11 |     return ~ViewErr { text = line };
+   |            ^^^^^^^^^^^^^^^^^^^^^^^^ `i64 ~ ViewErr` carries it out
+   |
+   = help: declare the field as an owned type and pass a copy
+   = note: for more information, try `fortis --explain E5030`
+error: could not compile `probes/fault_refs/x01_list_push_undo_fail.ft` due to 1 previous error
+выход: 1
+=== run probes/fault_refs/x01_list_push_undo_fail.ft
+вывод:
+сообщения:
+error[E5030]: the fault carries a view of a value that rollback destroys
+  --> probes/fault_refs/x01_list_push_undo_fail.ft:11:12
+   |
+ 9 |     book.push~("x");
+   |     --------------- undone when the function leaves with a fault
+   |
+10 |     line as Ref<string> = book[0].ref();
+   |                           ------------- the view starts here
+   |
+11 |     return ~ViewErr { text = line };
+   |            ^^^^^^^^^^^^^^^^^^^^^^^^ `i64 ~ ViewErr` carries it out
+   |
+   = help: declare the field as an owned type and pass a copy
+   = note: for more information, try `fortis --explain E5030`
+error: could not compile `probes/fault_refs/x01_list_push_undo_fail.ft` due to 1 previous error
+выход: 1
+=== check probes/fault_refs/x02_map_put_alive_fail.ft
+вывод:
+сообщения:
+error[E5020]: `m[?][?]` is lent to `r` for reading: it does not change while `r` lives
+  --> probes/fault_refs/x02_map_put_alive_fail.ft:17:5
+   |
+16 |     r as int ~ Bad = fail_with(line);
+   |                      --------------- lent here
+   |
+17 |     m.put~("k", "beta");
+   |     ^
+   |
+18 |     return match r {
+   |                  - `r` is still used here
+   |
+   = note: a reference lives until its last use
+   = note: for more information, try `fortis --explain E5020`
+error: could not compile `probes/fault_refs/x02_map_put_alive_fail.ft` due to 1 previous error
+выход: 1
+=== run probes/fault_refs/x02_map_put_alive_fail.ft
+вывод:
+сообщения:
+error[E5020]: `m[?][?]` is lent to `r` for reading: it does not change while `r` lives
+  --> probes/fault_refs/x02_map_put_alive_fail.ft:17:5
+   |
+16 |     r as int ~ Bad = fail_with(line);
+   |                      --------------- lent here
+   |
+17 |     m.put~("k", "beta");
+   |     ^
+   |
+18 |     return match r {
+   |                  - `r` is still used here
+   |
+   = note: a reference lives until its last use
+   = note: for more information, try `fortis --explain E5020`
+error: could not compile `probes/fault_refs/x02_map_put_alive_fail.ft` due to 1 previous error
+выход: 1
+=== check probes/fault_refs/x02_map_put_undo_fail.ft
+вывод:
+сообщения:
+error[E5030]: the fault carries a view of a value that rollback destroys
+  --> probes/fault_refs/x02_map_put_undo_fail.ft:12:12
+   |
+10 |     m.put~("n", "new");
+   |     ------------------ undone when the function leaves with a fault
+   |
+11 |     line as Ref<string> = m.get("k").or("-");
+   |                           ------------------ the view starts here
+   |
+12 |     return ~ViewErr { text = line };
+   |            ^^^^^^^^^^^^^^^^^^^^^^^^ `i64 ~ ViewErr` carries it out
+   |
+   = help: declare the field as an owned type and pass a copy
+   = note: for more information, try `fortis --explain E5030`
+error: could not compile `probes/fault_refs/x02_map_put_undo_fail.ft` due to 1 previous error
+выход: 1
+=== run probes/fault_refs/x02_map_put_undo_fail.ft
+вывод:
+сообщения:
+error[E5030]: the fault carries a view of a value that rollback destroys
+  --> probes/fault_refs/x02_map_put_undo_fail.ft:12:12
+   |
+10 |     m.put~("n", "new");
+   |     ------------------ undone when the function leaves with a fault
+   |
+11 |     line as Ref<string> = m.get("k").or("-");
+   |                           ------------------ the view starts here
+   |
+12 |     return ~ViewErr { text = line };
+   |            ^^^^^^^^^^^^^^^^^^^^^^^^ `i64 ~ ViewErr` carries it out
+   |
+   = help: declare the field as an owned type and pass a copy
+   = note: for more information, try `fortis --explain E5030`
+error: could not compile `probes/fault_refs/x02_map_put_undo_fail.ft` due to 1 previous error
+выход: 1
+=== check probes/fault_refs/x02_tree_map_put_alive_fail.ft
+вывод:
+сообщения:
+error[E5020]: `m[?][?]` is lent to `r` for reading: it does not change while `r` lives
+  --> probes/fault_refs/x02_tree_map_put_alive_fail.ft:17:5
+   |
+16 |     r as int ~ Bad = fail_with(line);
+   |                      --------------- lent here
+   |
+17 |     m.put~("k", "beta");
+   |     ^
+   |
+18 |     return match r {
+   |                  - `r` is still used here
+   |
+   = note: a reference lives until its last use
+   = note: for more information, try `fortis --explain E5020`
+error: could not compile `probes/fault_refs/x02_tree_map_put_alive_fail.ft` due to 1 previous error
+выход: 1
+=== run probes/fault_refs/x02_tree_map_put_alive_fail.ft
+вывод:
+сообщения:
+error[E5020]: `m[?][?]` is lent to `r` for reading: it does not change while `r` lives
+  --> probes/fault_refs/x02_tree_map_put_alive_fail.ft:17:5
+   |
+16 |     r as int ~ Bad = fail_with(line);
+   |                      --------------- lent here
+   |
+17 |     m.put~("k", "beta");
+   |     ^
+   |
+18 |     return match r {
+   |                  - `r` is still used here
+   |
+   = note: a reference lives until its last use
+   = note: for more information, try `fortis --explain E5020`
+error: could not compile `probes/fault_refs/x02_tree_map_put_alive_fail.ft` due to 1 previous error
+выход: 1
+=== check probes/fault_refs/x02_tree_map_put_undo_fail.ft
+вывод:
+сообщения:
+error[E5030]: the fault carries a view of a value that rollback destroys
+  --> probes/fault_refs/x02_tree_map_put_undo_fail.ft:12:12
+   |
+10 |     m.put~("n", "new");
+   |     ------------------ undone when the function leaves with a fault
+   |
+11 |     line as Ref<string> = m.get("k").or("-");
+   |                           ------------------ the view starts here
+   |
+12 |     return ~ViewErr { text = line };
+   |            ^^^^^^^^^^^^^^^^^^^^^^^^ `i64 ~ ViewErr` carries it out
+   |
+   = help: declare the field as an owned type and pass a copy
+   = note: for more information, try `fortis --explain E5030`
+error: could not compile `probes/fault_refs/x02_tree_map_put_undo_fail.ft` due to 1 previous error
+выход: 1
+=== run probes/fault_refs/x02_tree_map_put_undo_fail.ft
+вывод:
+сообщения:
+error[E5030]: the fault carries a view of a value that rollback destroys
+  --> probes/fault_refs/x02_tree_map_put_undo_fail.ft:12:12
+   |
+10 |     m.put~("n", "new");
+   |     ------------------ undone when the function leaves with a fault
+   |
+11 |     line as Ref<string> = m.get("k").or("-");
+   |                           ------------------ the view starts here
+   |
+12 |     return ~ViewErr { text = line };
+   |            ^^^^^^^^^^^^^^^^^^^^^^^^ `i64 ~ ViewErr` carries it out
+   |
+   = help: declare the field as an owned type and pass a copy
+   = note: for more information, try `fortis --explain E5030`
+error: could not compile `probes/fault_refs/x02_tree_map_put_undo_fail.ft` due to 1 previous error
+выход: 1
+=== check probes/fault_refs/x03_match_local_scope_fail.ft
+вывод:
+сообщения:
+error[E5030]: the fault in `text` looks into `k`, which ends with its block
+  --> probes/fault_refs/x03_match_local_scope_fail.ft:20:16
+   |
+15 |         line as Ref<string> = k.ref();
+   |                               ------- the view starts here
+   |
+20 |         ~Bad { text } => {
+   |                ^^^^
+   |
+   = help: declare `k` next to `text`, or keep a copy in the fault
+   = note: for more information, try `fortis --explain E5030`
+error: could not compile `probes/fault_refs/x03_match_local_scope_fail.ft` due to 1 previous error
+выход: 1
+=== run probes/fault_refs/x03_match_local_scope_fail.ft
+вывод:
+сообщения:
+error[E5030]: the fault in `text` looks into `k`, which ends with its block
+  --> probes/fault_refs/x03_match_local_scope_fail.ft:20:16
+   |
+15 |         line as Ref<string> = k.ref();
+   |                               ------- the view starts here
+   |
+20 |         ~Bad { text } => {
+   |                ^^^^
+   |
+   = help: declare `k` next to `text`, or keep a copy in the fault
+   = note: for more information, try `fortis --explain E5030`
+error: could not compile `probes/fault_refs/x03_match_local_scope_fail.ft` due to 1 previous error
+выход: 1
+=== check probes/fault_refs/x04_outer_enum_field_fail.ft
+вывод:
+сообщения:
+error[E5018]: a reference does not leave its block: `ViewErr` would keep it
+ --> probes/fault_refs/x04_outer_enum_field_fail.ft:9:16
+  |
+9 |     A(inner as ViewErr),
+  |                ^^^^^^^
+  |
+  = note: a reference is written in a declaration or a parameter, and nowhere else
+  = note: for more information, try `fortis --explain E5018`
+error: could not compile `probes/fault_refs/x04_outer_enum_field_fail.ft` due to 1 previous error
+выход: 1
+=== run probes/fault_refs/x04_outer_enum_field_fail.ft
+вывод:
+сообщения:
+error[E5018]: a reference does not leave its block: `ViewErr` would keep it
+ --> probes/fault_refs/x04_outer_enum_field_fail.ft:9:16
+  |
+9 |     A(inner as ViewErr),
+  |                ^^^^^^^
+  |
+  = note: a reference is written in a declaration or a parameter, and nowhere else
+  = note: for more information, try `fortis --explain E5018`
+error: could not compile `probes/fault_refs/x04_outer_enum_field_fail.ft` due to 1 previous error
+выход: 1
+=== check probes/fault_refs/x04_outer_struct_field_fail.ft
+вывод:
+сообщения:
+error[E5018]: a reference does not leave its block: `ViewErr` would keep it
+ --> probes/fault_refs/x04_outer_struct_field_fail.ft:9:14
+  |
+9 |     inner as ViewErr;
+  |              ^^^^^^^
+  |
+  = note: a reference is written in a declaration or a parameter, and nowhere else
+  = note: for more information, try `fortis --explain E5018`
+error: could not compile `probes/fault_refs/x04_outer_struct_field_fail.ft` due to 1 previous error
+выход: 1
+=== run probes/fault_refs/x04_outer_struct_field_fail.ft
+вывод:
+сообщения:
+error[E5018]: a reference does not leave its block: `ViewErr` would keep it
+ --> probes/fault_refs/x04_outer_struct_field_fail.ft:9:14
+  |
+9 |     inner as ViewErr;
+  |              ^^^^^^^
+  |
+  = note: a reference is written in a declaration or a parameter, and nowhere else
+  = note: for more information, try `fortis --explain E5018`
+error: could not compile `probes/fault_refs/x04_outer_struct_field_fail.ft` due to 1 previous error
+выход: 1
+=== check probes/fault_refs/x04_ref_field_fail.ft
+вывод:
+сообщения:
+error[E5018]: a reference does not leave its block: `~Ref<string>` would keep it
+ --> probes/fault_refs/x04_ref_field_fail.ft:5:13
+  |
+5 |     view as ~Ref<string>;
+  |             ^^^^^^^^^^^^
+  |
+  = note: a reference is written in a declaration or a parameter, and nowhere else
+  = note: for more information, try `fortis --explain E5018`
+error: could not compile `probes/fault_refs/x04_ref_field_fail.ft` due to 1 previous error
+выход: 1
+=== run probes/fault_refs/x04_ref_field_fail.ft
+вывод:
+сообщения:
+error[E5018]: a reference does not leave its block: `~Ref<string>` would keep it
+ --> probes/fault_refs/x04_ref_field_fail.ft:5:13
+  |
+5 |     view as ~Ref<string>;
+  |             ^^^^^^^^^^^^
+  |
+  = note: a reference is written in a declaration or a parameter, and nowhere else
+  = note: for more information, try `fortis --explain E5018`
+error: could not compile `probes/fault_refs/x04_ref_field_fail.ft` due to 1 previous error
+выход: 1
+=== check probes/fault_refs/x05_chain_pass.ft
+вывод:
+ok
+сообщения:
+выход: 0
+=== run probes/fault_refs/x05_chain_pass.ft
+вывод:
+5
+сообщения:
+выход: 0
+=== check probes/fault_refs/x05_chain_source_fail.ft
+вывод:
+сообщения:
+error[E5020]: `raw` is lent to `r` for reading: it does not change while `r` lives
+  --> probes/fault_refs/x05_chain_source_fail.ft:28:5
+   |
+27 |     r as int ~ ViewErr = a(line);
+   |                          ------- lent here
+   |
+28 |     raw = "changed";
+   |     ^^^
+   |
+29 |     n as int = match r {
+   |                      - `r` is still used here
+   |
+   = note: a reference lives until its last use
+   = note: for more information, try `fortis --explain E5020`
+error: could not compile `probes/fault_refs/x05_chain_source_fail.ft` due to 1 previous error
+выход: 1
+=== run probes/fault_refs/x05_chain_source_fail.ft
+вывод:
+сообщения:
+error[E5020]: `raw` is lent to `r` for reading: it does not change while `r` lives
+  --> probes/fault_refs/x05_chain_source_fail.ft:28:5
+   |
+27 |     r as int ~ ViewErr = a(line);
+   |                          ------- lent here
+   |
+28 |     raw = "changed";
+   |     ^^^
+   |
+29 |     n as int = match r {
+   |                      - `r` is still used here
+   |
+   = note: a reference lives until its last use
+   = note: for more information, try `fortis --explain E5020`
+error: could not compile `probes/fault_refs/x05_chain_source_fail.ft` due to 1 previous error
+выход: 1
+=== check probes/fault_refs/x06_chain_local_fail.ft
+вывод:
+сообщения:
+error[E5030]: the fault carries a view of `k`, which ends with this function
+  --> probes/fault_refs/x06_chain_local_fail.ft:19:5
+   |
+18 |     mid as Ref<string> = k.ref();
+   |                          ------- the view starts here
+   |
+19 |     return c(mid)?;
+   |     ^^^^^^ `i64 ~ ViewErr` carries it out
+   |
+   = help: declare the field as an owned type and pass a copy
+   = note: for more information, try `fortis --explain E5030`
+error: could not compile `probes/fault_refs/x06_chain_local_fail.ft` due to 1 previous error
+выход: 1
+=== run probes/fault_refs/x06_chain_local_fail.ft
+вывод:
+сообщения:
+error[E5030]: the fault carries a view of `k`, which ends with this function
+  --> probes/fault_refs/x06_chain_local_fail.ft:19:5
+   |
+18 |     mid as Ref<string> = k.ref();
+   |                          ------- the view starts here
+   |
+19 |     return c(mid)?;
+   |     ^^^^^^ `i64 ~ ViewErr` carries it out
+   |
+   = help: declare the field as an owned type and pass a copy
+   = note: for more information, try `fortis --explain E5030`
+error: could not compile `probes/fault_refs/x06_chain_local_fail.ft` due to 1 previous error
+выход: 1
+=== check probes/fault_refs/x07_two_atoms_overreject.ft
+вывод:
+сообщения:
+error[E5020]: `p2` is lent to `text` for reading: it does not change while `text` lives
+  --> probes/fault_refs/x07_two_atoms_overreject.ft:25:13
+   |
+21 |     r as int ~ A | B = pick(l1, l2);
+   |                        ------------ lent here
+   |
+25 |             p2 = "changed";
+   |             ^^
+   |
+26 |             text.len()
+   |             ---- `text` is still used here
+   |
+   = note: a reference lives until its last use
+   = note: for more information, try `fortis --explain E5020`
+error: could not compile `probes/fault_refs/x07_two_atoms_overreject.ft` due to 1 previous error
+выход: 1
+=== run probes/fault_refs/x07_two_atoms_overreject.ft
+вывод:
+сообщения:
+error[E5020]: `p2` is lent to `text` for reading: it does not change while `text` lives
+  --> probes/fault_refs/x07_two_atoms_overreject.ft:25:13
+   |
+21 |     r as int ~ A | B = pick(l1, l2);
+   |                        ------------ lent here
+   |
+25 |             p2 = "changed";
+   |             ^^
+   |
+26 |             text.len()
+   |             ---- `text` is still used here
+   |
+   = note: a reference lives until its last use
+   = note: for more information, try `fortis --explain E5020`
+error: could not compile `probes/fault_refs/x07_two_atoms_overreject.ft` due to 1 previous error
+выход: 1
+=== check probes/fault_refs/x08_generic_list_fail.ft
+вывод:
+сообщения:
+error[E5020]: `xs` is lent to `r` for reading: it does not change while `r` lives
+  --> probes/fault_refs/x08_generic_list_fail.ft:16:5
+   |
+15 |     r as int ~ Bad<List<string>> = f(vx);
+   |                                    ----- lent here
+   |
+16 |     xs.push("b");
+   |     ^^
+   |
+17 |     n as int = match r {
+   |                      - `r` is still used here
+   |
+   = note: a reference lives until its last use
+   = note: for more information, try `fortis --explain E5020`
+error: could not compile `probes/fault_refs/x08_generic_list_fail.ft` due to 1 previous error
+выход: 1
+=== run probes/fault_refs/x08_generic_list_fail.ft
+вывод:
+сообщения:
+error[E5020]: `xs` is lent to `r` for reading: it does not change while `r` lives
+  --> probes/fault_refs/x08_generic_list_fail.ft:16:5
+   |
+15 |     r as int ~ Bad<List<string>> = f(vx);
+   |                                    ----- lent here
+   |
+16 |     xs.push("b");
+   |     ^^
+   |
+17 |     n as int = match r {
+   |                      - `r` is still used here
+   |
+   = note: a reference lives until its last use
+   = note: for more information, try `fortis --explain E5020`
+error: could not compile `probes/fault_refs/x08_generic_list_fail.ft` due to 1 previous error
+выход: 1
+=== check probes/fault_refs/x08_generic_string_pass.ft
+вывод:
+ok
+сообщения:
+выход: 0
+=== run probes/fault_refs/x08_generic_string_pass.ft
+вывод:
+5
+сообщения:
+выход: 0
+=== check probes/fault_refs/x09_private_field_a/lib.ft
+вывод:
+сообщения:
+error[E3007]: the program has no `main` function
+  = note: for more information, try `fortis --explain E3007`
+error: could not compile `probes/fault_refs/x09_private_field_a/lib.ft` due to 1 previous error
+выход: 1
+=== run probes/fault_refs/x09_private_field_a/lib.ft
+вывод:
+сообщения:
+error[E3007]: the program has no `main` function
+  = note: for more information, try `fortis --explain E3007`
+error: could not compile `probes/fault_refs/x09_private_field_a/lib.ft` due to 1 previous error
+выход: 1
+=== check probes/fault_refs/x09_private_field_a/main.ft
+вывод:
+сообщения:
+error[E5020]: `o` is lent to `r` for reading: it does not change while `r` lives
+  --> probes/fault_refs/x09_private_field_a/main.ft:10:5
+   |
+ 9 |     r as int ~ lib::Syntax = lib::fail(view);
+   |                              --------------- lent here
+   |
+10 |     o = lib::Owner { tag = 2 };
+   |     ^
+   |
+11 |     n as int = match r {
+   |                      - `r` is still used here
+   |
+   = note: a reference lives until its last use
+   = note: for more information, try `fortis --explain E5020`
+error: could not compile `probes/fault_refs/x09_private_field_a/main.ft` due to 1 previous error
+выход: 1
+=== run probes/fault_refs/x09_private_field_a/main.ft
+вывод:
+сообщения:
+error[E5020]: `o` is lent to `r` for reading: it does not change while `r` lives
+  --> probes/fault_refs/x09_private_field_a/main.ft:10:5
+   |
+ 9 |     r as int ~ lib::Syntax = lib::fail(view);
+   |                              --------------- lent here
+   |
+10 |     o = lib::Owner { tag = 2 };
+   |     ^
+   |
+11 |     n as int = match r {
+   |                      - `r` is still used here
+   |
+   = note: a reference lives until its last use
+   = note: for more information, try `fortis --explain E5020`
+error: could not compile `probes/fault_refs/x09_private_field_a/main.ft` due to 1 previous error
+выход: 1
+=== check probes/fault_refs/x09_private_field_b/lib.ft
+вывод:
+сообщения:
+error[E3007]: the program has no `main` function
+  = note: for more information, try `fortis --explain E3007`
+error: could not compile `probes/fault_refs/x09_private_field_b/lib.ft` due to 1 previous error
+выход: 1
+=== run probes/fault_refs/x09_private_field_b/lib.ft
+вывод:
+сообщения:
+error[E3007]: the program has no `main` function
+  = note: for more information, try `fortis --explain E3007`
+error: could not compile `probes/fault_refs/x09_private_field_b/lib.ft` due to 1 previous error
+выход: 1
+=== check probes/fault_refs/x09_private_field_b/main.ft
+вывод:
+сообщения:
+error[E5020]: `o` is lent to `r` for reading: it does not change while `r` lives
+  --> probes/fault_refs/x09_private_field_b/main.ft:10:5
+   |
+ 9 |     r as int ~ lib::Syntax = lib::fail(view);
+   |                              --------------- lent here
+   |
+10 |     o = lib::Owner { tag = 2 };
+   |     ^
+   |
+11 |     n as int = match r {
+   |                      - `r` is still used here
+   |
+   = note: a reference lives until its last use
+   = note: for more information, try `fortis --explain E5020`
+error: could not compile `probes/fault_refs/x09_private_field_b/main.ft` due to 1 previous error
+выход: 1
+=== run probes/fault_refs/x09_private_field_b/main.ft
+вывод:
+сообщения:
+error[E5020]: `o` is lent to `r` for reading: it does not change while `r` lives
+  --> probes/fault_refs/x09_private_field_b/main.ft:10:5
+   |
+ 9 |     r as int ~ lib::Syntax = lib::fail(view);
+   |                              --------------- lent here
+   |
+10 |     o = lib::Owner { tag = 2 };
+   |     ^
+   |
+11 |     n as int = match r {
+   |                      - `r` is still used here
+   |
+   = note: a reference lives until its last use
+   = note: for more information, try `fortis --explain E5020`
+error: could not compile `probes/fault_refs/x09_private_field_b/main.ft` due to 1 previous error
+выход: 1
+=== check probes/fault_refs/x10_private_ref_in_list_fail/lib.ft
+вывод:
+сообщения:
+error[E5018]: a reference does not leave its block: `Owner` would keep it
+ --> probes/fault_refs/x10_private_ref_in_list_fail/lib.ft:5:37
+  |
+5 | public make(line as Ref<string>) as Owner {
+  |                                     ^^^^^
+  |
+  = note: a reference is written in a declaration or a parameter, and nowhere else
+  = note: for more information, try `fortis --explain E5018`
+
+error[E3007]: the program has no `main` function
+  = note: for more information, try `fortis --explain E3007`
+error: could not compile `probes/fault_refs/x10_private_ref_in_list_fail/lib.ft` due to 2 previous errors
+выход: 1
+=== run probes/fault_refs/x10_private_ref_in_list_fail/lib.ft
+вывод:
+сообщения:
+error[E5018]: a reference does not leave its block: `Owner` would keep it
+ --> probes/fault_refs/x10_private_ref_in_list_fail/lib.ft:5:37
+  |
+5 | public make(line as Ref<string>) as Owner {
+  |                                     ^^^^^
+  |
+  = note: a reference is written in a declaration or a parameter, and nowhere else
+  = note: for more information, try `fortis --explain E5018`
+
+error[E3007]: the program has no `main` function
+  = note: for more information, try `fortis --explain E3007`
+error: could not compile `probes/fault_refs/x10_private_ref_in_list_fail/lib.ft` due to 2 previous errors
+выход: 1
+=== check probes/fault_refs/x10_private_ref_in_list_fail/main.ft
+вывод:
+сообщения:
+error[E5018]: a reference does not leave its block: `lib::Owner` would keep it
+ --> probes/fault_refs/x10_private_ref_in_list_fail/lib.ft:5:37
+  |
+5 | public make(line as Ref<string>) as Owner {
+  |                                     ^^^^^
+  |
+  = note: a reference is written in a declaration or a parameter, and nowhere else
+  = note: for more information, try `fortis --explain E5018`
+
+error[E5018]: a reference does not leave its block: `List<lib::Owner>` would keep it
+ --> probes/fault_refs/x10_private_ref_in_list_fail/main.ft:7:11
+  |
+7 |     xs as List<lib::Owner> = [];
+  |           ^^^^^^^^^^^^^^^^
+  |
+  = note: a reference is written in a declaration or a parameter, and nowhere else
+  = note: for more information, try `fortis --explain E5018`
+error: could not compile `probes/fault_refs/x10_private_ref_in_list_fail/main.ft` due to 2 previous errors
+выход: 1
+=== run probes/fault_refs/x10_private_ref_in_list_fail/main.ft
+вывод:
+сообщения:
+error[E5018]: a reference does not leave its block: `lib::Owner` would keep it
+ --> probes/fault_refs/x10_private_ref_in_list_fail/lib.ft:5:37
+  |
+5 | public make(line as Ref<string>) as Owner {
+  |                                     ^^^^^
+  |
+  = note: a reference is written in a declaration or a parameter, and nowhere else
+  = note: for more information, try `fortis --explain E5018`
+
+error[E5018]: a reference does not leave its block: `List<lib::Owner>` would keep it
+ --> probes/fault_refs/x10_private_ref_in_list_fail/main.ft:7:11
+  |
+7 |     xs as List<lib::Owner> = [];
+  |           ^^^^^^^^^^^^^^^^
+  |
+  = note: a reference is written in a declaration or a parameter, and nowhere else
+  = note: for more information, try `fortis --explain E5018`
+error: could not compile `probes/fault_refs/x10_private_ref_in_list_fail/main.ft` due to 2 previous errors
+выход: 1
+=== check probes/fault_refs/x11_static_literal_after_calls.ft
+вывод:
+ok
+сообщения:
+выход: 0
+=== run probes/fault_refs/x11_static_literal_after_calls.ft
+вывод:
+not abc
+done
+сообщения:
+выход: 0
+=== check probes/fault_refs/x12_user_at_fail.ft
+вывод:
+сообщения:
+error[E5020]: `raw` is lent to `r` for reading: it does not change while `r` lives
+  --> probes/fault_refs/x12_user_at_fail.ft:21:5
+   |
+20 |     r as int ~ ViewErr = h.at(line);
+   |                          ---------- lent here
+   |
+21 |     raw = "changed";
+   |     ^^^
+   |
+22 |     n as int = match r {
+   |                      - `r` is still used here
+   |
+   = note: a reference lives until its last use
+   = note: for more information, try `fortis --explain E5020`
+error: could not compile `probes/fault_refs/x12_user_at_fail.ft` due to 1 previous error
+выход: 1
+=== run probes/fault_refs/x12_user_at_fail.ft
+вывод:
+сообщения:
+error[E5020]: `raw` is lent to `r` for reading: it does not change while `r` lives
+  --> probes/fault_refs/x12_user_at_fail.ft:21:5
+   |
+20 |     r as int ~ ViewErr = h.at(line);
+   |                          ---------- lent here
+   |
+21 |     raw = "changed";
+   |     ^^^
+   |
+22 |     n as int = match r {
+   |                      - `r` is still used here
+   |
+   = note: a reference lives until its last use
+   = note: for more information, try `fortis --explain E5020`
+error: could not compile `probes/fault_refs/x12_user_at_fail.ft` due to 1 previous error
+выход: 1
+=== check probes/fault_refs/x12_user_get_fail.ft
+вывод:
+сообщения:
+error[E5020]: `raw` is lent to `r` for reading: it does not change while `r` lives
+  --> probes/fault_refs/x12_user_get_fail.ft:21:5
+   |
+20 |     r as int ~ ViewErr = h.get(line);
+   |                          ----------- lent here
+   |
+21 |     raw = "changed";
+   |     ^^^
+   |
+22 |     n as int = match r {
+   |                      - `r` is still used here
+   |
+   = note: a reference lives until its last use
+   = note: for more information, try `fortis --explain E5020`
+error: could not compile `probes/fault_refs/x12_user_get_fail.ft` due to 1 previous error
+выход: 1
+=== run probes/fault_refs/x12_user_get_fail.ft
+вывод:
+сообщения:
+error[E5020]: `raw` is lent to `r` for reading: it does not change while `r` lives
+  --> probes/fault_refs/x12_user_get_fail.ft:21:5
+   |
+20 |     r as int ~ ViewErr = h.get(line);
+   |                          ----------- lent here
+   |
+21 |     raw = "changed";
+   |     ^^^
+   |
+22 |     n as int = match r {
+   |                      - `r` is still used here
+   |
+   = note: a reference lives until its last use
+   = note: for more information, try `fortis --explain E5020`
+error: could not compile `probes/fault_refs/x12_user_get_fail.ft` due to 1 previous error
+выход: 1
+=== check probes/fault_refs/x12_user_or_fail.ft
+вывод:
+сообщения:
+error[E5020]: `raw` is lent to `r` for reading: it does not change while `r` lives
+  --> probes/fault_refs/x12_user_or_fail.ft:21:5
+   |
+20 |     r as int ~ ViewErr = h.or(line);
+   |                          ---------- lent here
+   |
+21 |     raw = "changed";
+   |     ^^^
+   |
+22 |     n as int = match r {
+   |                      - `r` is still used here
+   |
+   = note: a reference lives until its last use
+   = note: for more information, try `fortis --explain E5020`
+error: could not compile `probes/fault_refs/x12_user_or_fail.ft` due to 1 previous error
+выход: 1
+=== run probes/fault_refs/x12_user_or_fail.ft
+вывод:
+сообщения:
+error[E5020]: `raw` is lent to `r` for reading: it does not change while `r` lives
+  --> probes/fault_refs/x12_user_or_fail.ft:21:5
+   |
+20 |     r as int ~ ViewErr = h.or(line);
+   |                          ---------- lent here
+   |
+21 |     raw = "changed";
+   |     ^^^
+   |
+22 |     n as int = match r {
+   |                      - `r` is still used here
+   |
+   = note: a reference lives until its last use
+   = note: for more information, try `fortis --explain E5020`
+error: could not compile `probes/fault_refs/x12_user_or_fail.ft` due to 1 previous error
+выход: 1
+=== check probes/fault_refs/x13_copy_local_fail.ft
+вывод:
+сообщения:
+error[E5030]: the fault carries a view of `p`, which ends with this function
+  --> probes/fault_refs/x13_copy_local_fail.ft:23:13
+   |
+19 |     r as int ~ ViewErr = fail(line);
+   |                          ---------- the view starts here
+   |
+23 |             return ~(c.copy());
+   |             ^^^^^^ `i64 ~ ViewErr` carries it out
+   |
+   = help: declare the field as an owned type and pass a copy
+   = note: for more information, try `fortis --explain E5030`
+error: could not compile `probes/fault_refs/x13_copy_local_fail.ft` due to 1 previous error
+выход: 1
+=== run probes/fault_refs/x13_copy_local_fail.ft
+вывод:
+сообщения:
+error[E5030]: the fault carries a view of `p`, which ends with this function
+  --> probes/fault_refs/x13_copy_local_fail.ft:23:13
+   |
+19 |     r as int ~ ViewErr = fail(line);
+   |                          ---------- the view starts here
+   |
+23 |             return ~(c.copy());
+   |             ^^^^^^ `i64 ~ ViewErr` carries it out
+   |
+   = help: declare the field as an owned type and pass a copy
+   = note: for more information, try `fortis --explain E5030`
+error: could not compile `probes/fault_refs/x13_copy_local_fail.ft` due to 1 previous error
+выход: 1
+=== check probes/fault_refs/x13_copy_pass.ft
+вывод:
+ok
+сообщения:
+выход: 0
+=== run probes/fault_refs/x13_copy_pass.ft
+вывод:
+7
+сообщения:
+выход: 0
+=== check probes/fault_refs/x14_for_local_list_fail.ft
+вывод:
+сообщения:
+error[E5030]: the fault carries a view of `y`, which ends with this function
+  --> probes/fault_refs/x14_for_local_list_fail.ft:19:9
+   |
+18 |         line as Ref<string> = y.ref();
+   |                               ------- the view starts here
+   |
+19 |         return port(line)?;
+   |         ^^^^^^ `i64 ~ Syntax` carries it out
+   |
+   = help: declare the field as an owned type and pass a copy
+   = note: for more information, try `fortis --explain E5030`
+error: could not compile `probes/fault_refs/x14_for_local_list_fail.ft` due to 1 previous error
+выход: 1
+=== run probes/fault_refs/x14_for_local_list_fail.ft
+вывод:
+сообщения:
+error[E5030]: the fault carries a view of `y`, which ends with this function
+  --> probes/fault_refs/x14_for_local_list_fail.ft:19:9
+   |
+18 |         line as Ref<string> = y.ref();
+   |                               ------- the view starts here
+   |
+19 |         return port(line)?;
+   |         ^^^^^^ `i64 ~ Syntax` carries it out
+   |
+   = help: declare the field as an owned type and pass a copy
+   = note: for more information, try `fortis --explain E5030`
+error: could not compile `probes/fault_refs/x14_for_local_list_fail.ft` due to 1 previous error
+выход: 1
+=== check probes/fault_refs/x14_for_ref_list_pass.ft
+вывод:
+ok
+сообщения:
+выход: 0
+=== run probes/fault_refs/x14_for_ref_list_pass.ft
+вывод:
+2
+сообщения:
+выход: 0
+=== check probes/fault_refs/x15_method_ref_pass.ft
+вывод:
+ok
+сообщения:
+выход: 0
+=== run probes/fault_refs/x15_method_ref_pass.ft
+вывод:
+5
+сообщения:
+выход: 0
+=== check probes/fault_refs/x15_method_state_fail.ft
+вывод:
+сообщения:
+error[E5030]: the fault carries a view of `state`, which ends with this function
+  --> probes/fault_refs/x15_method_state_fail.ft:13:9
+   |
+12 |         line as Ref<string> = state.name.ref();
+   |                               ---------------- the view starts here
+   |
+13 |         return ~ViewErr { text = line };
+   |         ^^^^^^ `i64 ~ ViewErr` carries it out
+   |
+   = help: declare the field as an owned type and pass a copy
+   = note: for more information, try `fortis --explain E5030`
+error: could not compile `probes/fault_refs/x15_method_state_fail.ft` due to 1 previous error
+выход: 1
+=== run probes/fault_refs/x15_method_state_fail.ft
+вывод:
+сообщения:
+error[E5030]: the fault carries a view of `state`, which ends with this function
+  --> probes/fault_refs/x15_method_state_fail.ft:13:9
+   |
+12 |         line as Ref<string> = state.name.ref();
+   |                               ---------------- the view starts here
+   |
+13 |         return ~ViewErr { text = line };
+   |         ^^^^^^ `i64 ~ ViewErr` carries it out
+   |
+   = help: declare the field as an owned type and pass a copy
+   = note: for more information, try `fortis --explain E5030`
+error: could not compile `probes/fault_refs/x15_method_state_fail.ft` due to 1 previous error
+выход: 1
+=== check probes/fault_refs/x16_mutref_write_fail.ft
+вывод:
+сообщения:
+error[E5020]: `mr[0]` is lent to `r` for reading: it does not change while `r` lives
+  --> probes/fault_refs/x16_mutref_write_fail.ft:20:5
+   |
+19 |     r as int ~ Syntax = port(line);
+   |                         ---------- lent here
+   |
+20 |     mr.push("b");
+   |     ^^
+   |
+21 |     n as int = match r {
+   |                      - `r` is still used here
+   |
+   = note: a reference lives until its last use
+   = note: for more information, try `fortis --explain E5020`
+error: could not compile `probes/fault_refs/x16_mutref_write_fail.ft` due to 1 previous error
+выход: 1
+=== run probes/fault_refs/x16_mutref_write_fail.ft
+вывод:
+сообщения:
+error[E5020]: `mr[0]` is lent to `r` for reading: it does not change while `r` lives
+  --> probes/fault_refs/x16_mutref_write_fail.ft:20:5
+   |
+19 |     r as int ~ Syntax = port(line);
+   |                         ---------- lent here
+   |
+20 |     mr.push("b");
+   |     ^^
+   |
+21 |     n as int = match r {
+   |                      - `r` is still used here
+   |
+   = note: a reference lives until its last use
+   = note: for more information, try `fortis --explain E5020`
+error: could not compile `probes/fault_refs/x16_mutref_write_fail.ft` due to 1 previous error
+выход: 1
+=== check probes/fault_refs/x17_undo_helper_fail.ft
+вывод:
+сообщения:
+error[E5030]: the fault carries a view of a value that rollback destroys
+  --> probes/fault_refs/x17_undo_helper_fail.ft:19:14
+   |
+18 |     line as Ref<string> = holder.a.ref();
+   |                           -------------- the view starts here
+   |
+19 |     ~{ clear(holder); }
+   |              ^^^^^^
+   |
+   = help: declare the field as an owned type and pass a copy
+   = note: for more information, try `fortis --explain E5030`
+error: could not compile `probes/fault_refs/x17_undo_helper_fail.ft` due to 1 previous error
+выход: 1
+=== run probes/fault_refs/x17_undo_helper_fail.ft
+вывод:
+сообщения:
+error[E5030]: the fault carries a view of a value that rollback destroys
+  --> probes/fault_refs/x17_undo_helper_fail.ft:19:14
+   |
+18 |     line as Ref<string> = holder.a.ref();
+   |                           -------------- the view starts here
+   |
+19 |     ~{ clear(holder); }
+   |              ^^^^^^
+   |
+   = help: declare the field as an owned type and pass a copy
+   = note: for more information, try `fortis --explain E5030`
+error: could not compile `probes/fault_refs/x17_undo_helper_fail.ft` due to 1 previous error
+выход: 1
+=== check probes/fault_refs/x18_recursive_view.ft
+вывод:
+ok
+сообщения:
+выход: 0
+=== run probes/fault_refs/x18_recursive_view.ft
+вывод:
+4
+сообщения:
+выход: 0
+=== check probes/fault_refs/x19_field_ref_outlives_carrier.ft
+вывод:
+ok
+сообщения:
+выход: 0
+=== run probes/fault_refs/x19_field_ref_outlives_carrier.ft
+вывод:
+5
+сообщения:
+выход: 0
+=== check probes/fault_refs/x20_ptr_deref_fail.ft
+вывод:
+сообщения:
+error[E5030]: the fault carries a view of `p`, which ends with this function
+  --> probes/fault_refs/x20_ptr_deref_fail.ft:10:5
+   |
+ 9 |     line as Ref<string> = (*p).get(key).or("-");
+   |                           --------------------- the view starts here
+   |
+10 |     return ~ViewErr { text = line };
+   |     ^^^^^^ `i64 ~ ViewErr` carries it out
+   |
+   = help: declare the field as an owned type and pass a copy
+   = note: for more information, try `fortis --explain E5030`
+error: could not compile `probes/fault_refs/x20_ptr_deref_fail.ft` due to 1 previous error
+выход: 1
+=== run probes/fault_refs/x20_ptr_deref_fail.ft
+вывод:
+сообщения:
+error[E5030]: the fault carries a view of `p`, which ends with this function
+  --> probes/fault_refs/x20_ptr_deref_fail.ft:10:5
+   |
+ 9 |     line as Ref<string> = (*p).get(key).or("-");
+   |                           --------------------- the view starts here
+   |
+10 |     return ~ViewErr { text = line };
+   |     ^^^^^^ `i64 ~ ViewErr` carries it out
+   |
+   = help: declare the field as an owned type and pass a copy
+   = note: for more information, try `fortis --explain E5030`
+error: could not compile `probes/fault_refs/x20_ptr_deref_fail.ft` due to 1 previous error
+выход: 1
+=== check probes/fault_refs/x21_undo_and_local_one_error.ft
+вывод:
+сообщения:
+error[E5030]: the fault carries a view of a value that rollback destroys
+  --> probes/fault_refs/x21_undo_and_local_one_error.ft:20:12
+   |
+18 |     xs.push~("b");
+   |     ------------- undone when the function leaves with a fault
+   |
+19 |     line as Ref<string> = xs[xs.len() - 1].ref();
+   |                           ---------------------- the view starts here
+   |
+20 |     return port(line)?;
+   |            ^^^^^^^^^^ `i64 ~ Syntax` carries it out
+   |
+   = help: declare the field as an owned type and pass a copy
+   = note: for more information, try `fortis --explain E5030`
+error: could not compile `probes/fault_refs/x21_undo_and_local_one_error.ft` due to 1 previous error
+выход: 1
+=== run probes/fault_refs/x21_undo_and_local_one_error.ft
+вывод:
+сообщения:
+error[E5030]: the fault carries a view of a value that rollback destroys
+  --> probes/fault_refs/x21_undo_and_local_one_error.ft:20:12
+   |
+18 |     xs.push~("b");
+   |     ------------- undone when the function leaves with a fault
+   |
+19 |     line as Ref<string> = xs[xs.len() - 1].ref();
+   |                           ---------------------- the view starts here
+   |
+20 |     return port(line)?;
+   |            ^^^^^^^^^^ `i64 ~ Syntax` carries it out
+   |
+   = help: declare the field as an owned type and pass a copy
+   = note: for more information, try `fortis --explain E5030`
+error: could not compile `probes/fault_refs/x21_undo_and_local_one_error.ft` due to 1 previous error
+выход: 1
+=== check probes/fault_refs/x22_empty_no_view.ft
+вывод:
+ok
+сообщения:
+warning[W1003]: function `port` is never used
+  --> probes/fault_refs/x22_empty_no_view.ft:10:1
+   |
+10 | port(line as Ref<string>) as int ~ Syntax {
+   | ^^^^
+   |
+   = note: it is not reachable from `main`, a test, a method or a `public` function
+warning: `probes/fault_refs/x22_empty_no_view.ft` compiled with 1 warning
+выход: 0
+=== run probes/fault_refs/x22_empty_no_view.ft
+вывод:
+empty
+сообщения:
+warning[W1003]: function `port` is never used
+  --> probes/fault_refs/x22_empty_no_view.ft:10:1
+   |
+10 | port(line as Ref<string>) as int ~ Syntax {
+   | ^^^^
+   |
+   = note: it is not reachable from `main`, a test, a method or a `public` function
+warning: `probes/fault_refs/x22_empty_no_view.ft` compiled with 1 warning
+выход: 0
+=== check probes/fault_refs/x24_push_after_use_pass.ft
+вывод:
+ok
+сообщения:
+выход: 0
+=== run probes/fault_refs/x24_push_after_use_pass.ft
+вывод:
+12 2
+empty 1
+сообщения:
+выход: 0
+=== check probes/fault_refs/x25_one_push_two_undo.ft
+вывод:
+сообщения:
+error[E5030]: the fault carries a view of a value that rollback destroys
+  --> probes/fault_refs/x25_one_push_two_undo.ft:28:24
+   |
+17 |         book.push~("x");
+   |         --------------- undone when the block leaves with a fault
+   |
+21 |         line as Ref<string> = book[book.len() - 1].ref();
+   |                               -------------------------- the view starts here
+   |
+28 |                 return ~Syntax::NotNumber { text = text };
+   |                        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ `i64 ~ Syntax` carries it out
+   |
+   = help: declare the field as an owned type and pass a copy
+   = note: for more information, try `fortis --explain E5030`
+
+error[E5030]: the source of this view is not known, and a fault may carry it out
+  --> probes/fault_refs/x25_one_push_two_undo.ft:36:21
+   |
+36 |             return ~Syntax::NotNumber { text = text };
+   |                     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   |
+   = help: take the value as a `Ref` parameter, or pass a copy
+   = note: for more information, try `fortis --explain E5030`
+error: could not compile `probes/fault_refs/x25_one_push_two_undo.ft` due to 2 previous errors
+выход: 1
+=== run probes/fault_refs/x25_one_push_two_undo.ft
+вывод:
+сообщения:
+error[E5030]: the fault carries a view of a value that rollback destroys
+  --> probes/fault_refs/x25_one_push_two_undo.ft:28:24
+   |
+17 |         book.push~("x");
+   |         --------------- undone when the block leaves with a fault
+   |
+21 |         line as Ref<string> = book[book.len() - 1].ref();
+   |                               -------------------------- the view starts here
+   |
+28 |                 return ~Syntax::NotNumber { text = text };
+   |                        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ `i64 ~ Syntax` carries it out
+   |
+   = help: declare the field as an owned type and pass a copy
+   = note: for more information, try `fortis --explain E5030`
+
+error[E5030]: the source of this view is not known, and a fault may carry it out
+  --> probes/fault_refs/x25_one_push_two_undo.ft:36:21
+   |
+36 |             return ~Syntax::NotNumber { text = text };
+   |                     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   |
+   = help: take the value as a `Ref` parameter, or pass a copy
+   = note: for more information, try `fortis --explain E5030`
+error: could not compile `probes/fault_refs/x25_one_push_two_undo.ft` due to 2 previous errors
 выход: 1
 === check probes/faults/01_named_result.ft
 вывод:

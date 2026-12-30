@@ -1,0 +1,25 @@
+//@ expect: check-fail
+//@ stderr: contains "error[E5017]"
+//@ stderr: contains "a reference is made"
+use std::parse;
+
+enum Syntax {
+    Empty,
+    NotNumber(text as Ref<string>),
+}
+
+port(line as Ref<string>) as int ~ Syntax {
+    return parse::int(line, 10)? ~Syntax::NotNumber { text = line };
+}
+
+make_string() as string {
+    return "x";
+}
+
+main() {
+    k as string = "k";
+    a as int ~ Syntax = port(k.ref());
+    b as int ~ Syntax = port(make_string().ref());
+    a~;
+    b~;
+}

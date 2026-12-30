@@ -1,0 +1,37 @@
+//@ expect: run-pass
+//@ stdout: contains "not abc\ndone\n"
+use std::parse;
+
+enum Syntax {
+    Empty,
+    NotNumber(text as Ref<string>),
+}
+
+port(line as Ref<string>) as int ~ Syntax {
+    return parse::int(line, 10)? ~Syntax::NotNumber { text = line };
+}
+
+load() as int ~ Syntax {
+    return port("abc")?;
+}
+
+bump(n as int) as int {
+    return n + 1;
+}
+
+main() {
+    r as int ~ Syntax = load();
+    i as mut int = 0;
+    while i < 100 {
+        i = bump(i);
+    }
+    s as string = match r {
+        v as int => "value {v}",
+        ~Syntax::Empty => "empty",
+        ~Syntax::NotNumber(text) => {
+            print("not {text}");
+            "done"
+        },
+    };
+    print(s);
+}

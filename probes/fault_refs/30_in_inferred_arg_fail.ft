@@ -1,0 +1,15 @@
+//@ expect: check-fail
+//@ stderr: contains "error[E5018]"
+//@ stderr: contains "does not go into"
+struct ViewErr {
+    text as Ref<string>;
+}
+
+identity<T>(x as T) as T {
+    return x;
+}
+
+main() {
+    r as int ~ ViewErr = 0;
+    identity(r)~;
+}

@@ -1,0 +1,8 @@
+public enum Syntax {
+    Empty,
+    NotNumber(text as Ref<string>),
+}
+
+public pick(a as Ref<string>, b as Ref<string>) as int ~ Syntax {
+    return ~Syntax::NotNumber { text = a };
+}

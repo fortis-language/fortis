@@ -1,0 +1,48 @@
+//@ expect: run-pass
+//@ stdout: contains "other 9 / outer ok\n"
+struct ViewErr {
+    text as Ref<string>;
+    note as string;
+}
+
+struct Other {
+    n as int;
+}
+
+fail_with(line as Ref<string>) as int ~ ViewErr {
+    return ~ViewErr { text = line, note = "old" };
+}
+
+note_fail(fail as bool) as string ~ Other {
+    if fail {
+        return ~Other { n = 9 };
+    }
+    return "ok";
+}
+
+replace(line as Ref<string>, fail as bool) as int ~ ViewErr | Other {
+    old as int ~ ViewErr = fail_with(line);
+    v as int = old? ~ViewErr {
+        text = line,
+        note = note_fail(fail)?,
+    };
+    return v;
+}
+
+main() {
+    raw as string = "outer";
+    line as Ref<string> = raw.ref();
+    a as int ~ ViewErr | Other = replace(line, true);
+    b as int ~ ViewErr | Other = replace(line, false);
+    sa as string = match a {
+        v as int => "value {v}",
+        ~ViewErr { text, note } => "{text} {note}",
+        ~Other { n } => "other {n}",
+    };
+    sb as string = match b {
+        v as int => "value {v}",
+        ~ViewErr { text, note } => "{text} {note}",
+        ~Other { n } => "other {n}",
+    };
+    print("{sa} / {sb}");
+}

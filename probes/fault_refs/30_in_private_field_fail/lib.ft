@@ -1,0 +1,7 @@
+public struct Owner {
+    private text as Ref<string>;
+}
+
+public make(line as Ref<string>) as Owner {
+    return Owner { text = line };
+}

@@ -1,0 +1,33 @@
+//@ expect: run-pass
+//@ stdout: contains "fail not 42x\nok 42\n"
+use std::parse;
+
+enum Syntax {
+    Empty,
+    NotNumber(text as Ref<string>),
+}
+
+port(line as Ref<string>) as int ~ Syntax {
+    return parse::int(line, 10)? ~Syntax::NotNumber { text = line };
+}
+
+main() {
+    raw as string = "42x";
+    line as Ref<string> = raw.ref();
+    a as int ~ Syntax = port(line);
+    sa as string = match a {
+        v as int => "{v}",
+        ~Syntax::Empty => "empty",
+        ~Syntax::NotNumber(text) => "not {text}",
+    };
+    print("fail {sa}");
+    good as string = "42";
+    okline as Ref<string> = good.ref();
+    b as int ~ Syntax = port(okline);
+    sb as string = match b {
+        v as int => "{v}",
+        ~Syntax::Empty => "empty",
+        ~Syntax::NotNumber(text) => "not {text}",
+    };
+    print("ok {sb}");
+}

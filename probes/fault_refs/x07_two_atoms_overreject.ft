@@ -1,0 +1,31 @@
+//@ expect: check-fail
+//@ stderr: contains "error[E5020]"
+//@ stderr: contains "is lent to"
+struct A {
+    text as Ref<string>;
+}
+
+struct B {
+    text as Ref<string>;
+}
+
+pick(one as Ref<string>, two as Ref<string>) as int ~ A | B {
+    return ~A { text = one };
+}
+
+main() {
+    p1 as mut string = "one";
+    p2 as mut string = "two";
+    l1 as Ref<string> = p1.ref();
+    l2 as Ref<string> = p2.ref();
+    r as int ~ A | B = pick(l1, l2);
+    n as int = match r {
+        v as int => v,
+        ~A { text } => {
+            p2 = "changed";
+            text.len()
+        },
+        ~B { text } => text.len(),
+    };
+    print("{n}");
+}

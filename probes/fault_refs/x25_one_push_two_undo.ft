@@ -1,0 +1,42 @@
+//@ expect: check-fail
+//@ stderr: contains "error[E5030]"
+//@ stderr: contains "rollback destroys"
+use std::parse;
+
+enum Syntax {
+    Empty,
+    NotNumber(text as Ref<string>),
+}
+
+port(line as Ref<string>) as int ~ Syntax {
+    return parse::int(line, 10)? ~Syntax::NotNumber { text = line };
+}
+
+f(book as MutRef<List<string>>, fail as bool) as int ~ Syntax {
+    r as int = match {
+        book.push~("x");
+        if fail {
+            n as int = port("x")?;
+        }
+        line as Ref<string> = book[book.len() - 1].ref();
+        inner as int = match {
+            port(line)?
+        } {
+            v as int => v,
+            ~Syntax::Empty => 0,
+            ~Syntax::NotNumber(text) => {
+                return ~Syntax::NotNumber { text = text };
+            },
+        };
+        inner
+    } {
+        v as int => v,
+        ~Syntax::Empty => 0,
+        ~Syntax::NotNumber(text) => {
+            return ~Syntax::NotNumber { text = text };
+        },
+    };
+    return r;
+}
+
+main() {}

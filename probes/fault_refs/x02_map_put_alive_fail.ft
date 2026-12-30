@@ -1,0 +1,24 @@
+//@ expect: check-fail
+//@ stderr: contains "error[E5020]"
+//@ stderr: contains "is lent to"
+struct Bad {
+    text as Ref<string>;
+}
+
+fail_with(line as Ref<string>) as int ~ Bad {
+    return ~Bad { text = line };
+}
+
+probe(m as MutRef<Map<string, string>>) as int ~ Bad {
+    m.put("k", "alpha");
+    key as string = "k";
+    line as Ref<string> = m.get(key).or("-");
+    r as int ~ Bad = fail_with(line);
+    m.put~("k", "beta");
+    return match r {
+        v as int => v,
+        ~Bad { text } => text.len(),
+    };
+}
+
+main() {}

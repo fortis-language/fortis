@@ -5,7 +5,7 @@ use std::collections::{BTreeMap, BTreeSet, HashSet};
 use fortis_graph::{BlockId, End, Graph, Instr, Op, Part, Piece, Reg, Ty};
 use fortis_tree::{BindingId, UnOp};
 
-use super::types::plain;
+use super::types::{Types, plain};
 use super::{Cx, Routine};
 use crate::Error;
 
@@ -228,28 +228,90 @@ pub(super) fn is_fresh(graph: &Graph, op: &Op) -> bool {
     }
 }
 
-fn points(ty: &Ty) -> bool {
+fn points(ty: &Ty, types: &mut Types<'_>) -> Result<bool, Error> {
+    let mut seen = Vec::new();
+    points_in(ty, types, &mut seen)
+}
+
+fn points_in(ty: &Ty, types: &mut Types<'_>, seen: &mut Vec<String>) -> Result<bool, Error> {
     match ty {
-        Ty::Ref(_) | Ty::MutRef(_) | Ty::Ptr(_) | Ty::MutPtr(_) | Ty::Span(_) | Ty::MutSpan(_) | Ty::Fn(_) => true,
-        Ty::Optional(inner, faults) => points(inner) || faults.types().any(points),
-        Ty::List(inner) => points(inner),
-        _ => false,
+        Ty::Ref(_) | Ty::MutRef(_) | Ty::Ptr(_) | Ty::MutPtr(_)
+        | Ty::Span(_) | Ty::MutSpan(_) | Ty::Fn(_) => Ok(true),
+        Ty::Optional(inner, faults) => {
+            if points_in(inner, types, seen)? {
+                return Ok(true);
+            }
+            for atom in faults.types() {
+                if points_in(atom, types, seen)? {
+                    return Ok(true);
+                }
+            }
+            Ok(false)
+        }
+        Ty::List(inner) => points_in(inner, types, seen),
+        Ty::Data(name, _) => {
+            if seen.contains(name) {
+                return Ok(false);
+            }
+            seen.push(name.clone());
+            let fields: Vec<Ty> = types.fields(ty)?.into_iter().map(|f| f.ty).collect();
+            let mut found = false;
+            for field in fields {
+                if points_in(&field, types, seen)? {
+                    found = true;
+                    break;
+                }
+            }
+            seen.pop();
+            Ok(found)
+        }
+        Ty::Enum(name) => {
+            if seen.contains(name) {
+                return Ok(false);
+            }
+            seen.push(name.clone());
+            let fields: Vec<Ty> = types.cases(ty)?.into_iter()
+                .flat_map(|case| case.fields.into_iter().map(|f| f.ty))
+                .collect();
+            let mut found = false;
+            for field in fields {
+                if points_in(&field, types, seen)? {
+                    found = true;
+                    break;
+                }
+            }
+            seen.pop();
+            Ok(found)
+        }
+        _ => Ok(false),
     }
 }
 
 /// Whether the result may look into memory owned by an operand.
-fn derives(graph: &Graph, op: &Op, ty: Option<&Ty>) -> bool {
+fn derives(graph: &Graph, op: &Op, ty: Option<&Ty>, types: &mut Types<'_>) -> Result<bool, Error> {
     let flat = ty.is_some_and(|t| matches!(plain(t), Ty::Bool | Ty::Int(_) | Ty::Float(_) | Ty::Decimal | Ty::Char
         | Ty::Resource | Ty::Unit | Ty::Cause) && !matches!(t, Ty::Ref(_) | Ty::MutRef(_)));
     if flat {
-        return false;
+        return Ok(false);
     }
-    !is_fresh(graph, op) || matches!(op, Op::Join(_)) || ty.is_some_and(points)
+    if !is_fresh(graph, op) || matches!(op, Op::Join(_))
         || matches!(op, Op::Unary { op: UnOp::Addr | UnOp::AddrMut | UnOp::Deref, .. })
+    {
+        return Ok(true);
+    }
+    match ty {
+        Some(t) => points(t, types),
+        None => Ok(false),
+    }
 }
 
 /// Finds the last instruction that can read each temporary in `temps`.
-pub(super) fn last_uses(graph: &Graph, owned: &BTreeSet<BindingId>, temps: &BTreeSet<Reg>) -> LastUse {
+pub(super) fn last_uses(
+    graph: &Graph,
+    owned: &BTreeSet<BindingId>,
+    temps: &BTreeSet<Reg>,
+    types: &mut Types<'_>,
+) -> Result<LastUse, Error> {
     let ty = |r: Reg| graph.reg_types.get(r.0 as usize).and_then(Option::as_ref);
     let mut out = LastUse::new();
     for (b, block) in graph.blocks.iter().enumerate() {
@@ -265,13 +327,16 @@ pub(super) fn last_uses(graph: &Graph, owned: &BTreeSet<BindingId>, temps: &BTre
                 match next {
                     Instr::Set { dest, op, .. } if op.operands().iter().any(|r| seen.contains(r)) => {
                         last = j;
-                        if derives(graph, op, ty(*dest)) {
+                        if derives(graph, op, ty(*dest).cloned().as_ref(), types)? {
                             seen.insert(*dest);
                         }
                     }
                     Instr::Store { binding, value, .. } if seen.contains(value) => {
                         last = j;
-                        let flat = graph.binding_types.get(binding).is_some_and(|t| !derives(graph, &Op::Inside(*value), Some(t)));
+                        let flat = match graph.binding_types.get(binding) {
+                            Some(t) => !derives(graph, &Op::Inside(*value), Some(t), types)?,
+                            None => false,
+                        };
                         leaves |= !owned.contains(binding) && !flat;
                     }
                     _ => {}
@@ -289,5 +354,5 @@ pub(super) fn last_uses(graph: &Graph, owned: &BTreeSet<BindingId>, temps: &BTre
             out.insert(*dest, (!leaves).then_some(last));
         }
     }
-    out
+    Ok(out)
 }

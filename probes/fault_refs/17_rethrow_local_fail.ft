@@ -1,0 +1,24 @@
+//@ expect: check-fail
+//@ stderr: contains "error[E5030]"
+//@ stderr: contains "ends with this function"
+struct ViewErr {
+    text as Ref<string>;
+}
+
+fail(line as Ref<string>) as int ~ ViewErr {
+    return ~ViewErr { text = line };
+}
+
+relay() as int ~ ViewErr {
+    k as string = "local";
+    line as Ref<string> = k.ref();
+    r as int ~ ViewErr = fail(line);
+    return match r {
+        v as int => v,
+        ~c as ViewErr => {
+            return ~c;
+        },
+    };
+}
+
+main() {}

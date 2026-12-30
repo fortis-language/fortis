@@ -2268,7 +2268,7 @@ impl<'a> Checker<'a> {
                 ) else {
                     continue;
                 };
-                if holds_ref(&ty) {
+                if holds_ref(&ty, &self.tables()) {
                     continue;
                 }
                 if !self.cell_callback_type(&ty, span) {

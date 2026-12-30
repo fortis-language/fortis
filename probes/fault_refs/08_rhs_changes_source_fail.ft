@@ -1,0 +1,30 @@
+//@ expect: check-fail
+//@ stderr: contains "error[E5020]"
+//@ stderr: contains "is lent to"
+struct Bad {
+    text as Ref<string>;
+}
+
+make(line as Ref<string>) as int ~ Bad {
+    return ~Bad { text = line };
+}
+
+change(v as MutRef<string>, other as Ref<string>) as int ~ Bad {
+    v = "changed";
+    return ~Bad { text = other };
+}
+
+main() {
+    left as mut string = "alpha";
+    lline as Ref<string> = left.ref();
+    r as mut int ~ Bad = make(lline);
+    n as int = match r {
+        v as int => v,
+        ~e as Bad => {
+            s as Ref<string> = e.text;
+            lv as MutRef<string> = left.mut_ref();
+            r = change(lv, lline);
+            s.len()
+        },
+    };
+}

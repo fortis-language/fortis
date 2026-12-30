@@ -1,0 +1,18 @@
+//@ expect: run-pass
+//@ stdout: contains "6 2\n"
+use lib;
+
+main() {
+    a as mut lib::Owner = lib::Owner { tag = 1 };
+    b as mut lib::Other = lib::Other { n = 1 };
+    av as Ref<lib::Owner> = a.ref();
+    bv as Ref<lib::Other> = b.ref();
+    r as int ~ lib::Syntax = lib::fail(av, bv);
+    b = lib::Other { n = 2 };
+    n as int = match r {
+        v as int => v,
+        ~lib::Syntax::Empty => 0,
+        ~lib::Syntax::NotNumber(text) => text.len(),
+    };
+    print("{n} {b.n}");
+}

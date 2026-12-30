@@ -155,6 +155,9 @@ impl<'a> Cx<'a> {
 }
 
 impl<'a> Body<'a, '_> {
+    /// Parameters carry no LLVM pointer attributes. A fault view may keep a
+    /// pointer argument alive past the return through `%out`; never add
+    /// `captures(none)`, `noalias`, `readonly` or `dereferenceable` here.
     fn head(&mut self, name: &str) -> Result<String, Error> {
         let (result, params) = self.cx.signature(name)?;
         let list = params.iter().map(|(n, t)| format!("{t} {n}")).collect::<Vec<_>>().join(", ");
@@ -291,7 +294,13 @@ impl<'a> Body<'a, '_> {
                 }
             }
         }
-        self.last = last_uses(self.graph, &self.owned.bindings, &found);
+        let last = last_uses(
+            self.graph,
+            &self.owned.bindings,
+            &found,
+            &mut self.cx.types,
+        )?;
+        self.last = last;
         for reg in found {
             if self.last[&reg].is_none() {
                 let live = self.f.flag();
@@ -436,6 +445,13 @@ impl<'a> Body<'a, '_> {
             let (ty, val) = self.raw(reg)?;
             if matches!(ty, Ty::Ref(_) | Ty::MutRef(_)) {
                 return Ok(val);
+            }
+            if let Some(Op::Const(text)) = self.op_of(reg)
+                && text.len() >= 2
+                && text.starts_with('"')
+                && text.ends_with('"')
+            {
+                return Ok(Val::One(self.cx.text_at(&text[1..text.len() - 1])));
             }
             if plain(want) == &ty && let Some(place) = self.place(reg)? {
                 return Ok(Val::One(place.at));

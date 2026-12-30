@@ -487,6 +487,8 @@ fn copyable(
         | Ty::Char
         | Ty::Range(_)
         | Ty::Addr(_)
+        | Ty::Ref(_)
+        | Ty::MutRef(_)
         | Ty::Resource => true,
         Ty::Var(name) => env(name).has(Capability::Copyable),
         Ty::Fn(sig) => sig.has("no_capture"),
@@ -908,7 +910,7 @@ pub(crate) fn ref_issue(ty: &Ty, tables: &Tables) -> Option<RefIssue> {
     if matches!(unwrap_optional(inner), Ty::Fn(_)) {
         return Some(RefIssue::Function);
     }
-    if holds_ref(inner) {
+    if holds_ref(inner, tables) {
         return Some(RefIssue::Kept);
     }
     if holds_ptr(inner) {
@@ -924,7 +926,7 @@ pub(crate) fn ref_issue(ty: &Ty, tables: &Tables) -> Option<RefIssue> {
 }
 
 /// Reports whether `*T` or `*mut T` rejects its target type.
-pub(crate) fn ptr_issue(ty: &Ty) -> Option<PtrIssue> {
+pub(crate) fn ptr_issue(ty: &Ty, tables: &Tables) -> Option<PtrIssue> {
     let inner = match ty {
         Ty::Ptr(inner) | Ty::MutPtr(inner) => inner.as_ref(),
         _ => return None,
@@ -932,7 +934,7 @@ pub(crate) fn ptr_issue(ty: &Ty) -> Option<PtrIssue> {
     if matches!(unwrap_optional(inner), Ty::Fn(_)) {
         return Some(PtrIssue::Function);
     }
-    if holds_ref(inner) {
+    if holds_ref(inner, tables) {
         return Some(PtrIssue::Reference);
     }
     if holds_ptr(inner) {
@@ -1259,7 +1261,7 @@ fn check_ty_refs(
         sink.push(issue.diagnostic(ty, span));
         return;
     }
-    if let Some(issue) = ptr_issue(ty) {
+    if let Some(issue) = ptr_issue(ty, tables) {
         sink.push(issue.diagnostic(ty, span));
         return;
     }

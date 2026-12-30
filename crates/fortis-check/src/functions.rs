@@ -1003,7 +1003,7 @@ impl<'a> Checker<'a> {
                     if !self.takes_declared(
                         &actual, &want, v.id, v.span, declared,
                     ) {
-                        if holds_ref(&actual) {
+                        if holds_ref(&actual, &self.tables()) {
                             self.ref_left(&actual, v.span);
                         } else {
                             self.sink.push(
@@ -1048,6 +1048,14 @@ impl<'a> Checker<'a> {
         };
         if let Some(why) = why {
             self.sink.error(codes::E4001, why, at);
+            return None;
+        }
+        if sig.result.as_ref().is_some_and(|r| holds_ref(r, &self.tables())) {
+            self.sink.error(
+                codes::E5018,
+                "a function whose fault carries a view is called directly",
+                at,
+            );
             return None;
         }
         let mut spec = sig.spec.clone();

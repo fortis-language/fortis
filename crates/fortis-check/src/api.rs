@@ -114,7 +114,7 @@ pub(crate) fn check_typed(
     refuse_default_rings(program, sink);
     check_ref_types(program, &enums, &types, &payloads, sink);
     check_cell_types(program, &enums, &types, sink);
-    check_ptr_types(program, &enums, &types, sink);
+    check_ptr_types(program, &enums, &types, &payloads, sink);
     let consts = const_rules::check_consts(
         program, &resolution, &enums, &types, &payloads, sink,
     );

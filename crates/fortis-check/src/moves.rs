@@ -10,7 +10,7 @@ use fortis_diagnostics::{Diagnostic, Sink, Span, codes};
 use fortis_graph::{ARMED, Access, BlockId, Graph, Instr, Op, Part, PlaceUse, Reg, StoreRole};
 use fortis_tree::{BinOp, BindingId, BindingKind, Resolution, TypeKind, UnOp};
 
-use crate::{Checker, Tables, Ty, TypeInfo, carries_owned, mir::{MirBody, ProgramMir}, moves_whole, reaches};
+use crate::{Checker, Tables, Ty, TypeInfo, carries_owned, is_fallible_view, is_view, mir::{MirBody, ProgramMir}, moves_whole, reaches};
 
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
 enum Step {
@@ -143,15 +143,17 @@ impl Value {
         }
     }
 
-    fn project(mut self, path: &[Step], limit: usize) -> Self {
+    fn project(mut self, path: &[Step], limit: usize, through: bool) -> Self {
         self.place = self.place.map(|p| p.projected(path, limit));
-        self.loans = self.loans.into_iter().map(|mut loan| {
-            loan.place = loan.place.projected(path, limit);
-            loan
-        }).collect();
-        self.origins = self.origins.into_iter()
-            .map(|place| place.projected(path, limit))
-            .collect();
+        if !through {
+            self.loans = self.loans.into_iter().map(|mut loan| {
+                loan.place = loan.place.projected(path, limit);
+                loan
+            }).collect();
+            self.origins = self.origins.into_iter()
+                .map(|place| place.projected(path, limit))
+                .collect();
+        }
         self.held.clear();
         self
     }
@@ -238,6 +240,7 @@ struct GiveCheck<'a> {
     span_typed: HashMap<(u32, u32, u32), Ty>,
     said: HashSet<(u32, u32, u32)>,
     lent_said: HashSet<Span>,
+    view_said: HashSet<Span>,
 }
 
 struct Body<'a> {
@@ -295,6 +298,7 @@ pub(crate) fn check_given(
         span_typed: HashMap::new(),
         said: HashSet::new(),
         lent_said: HashSet::new(),
+        view_said: HashSet::new(),
     };
     let mut bodies: Vec<_> = program.bodies.values()
         .chain(program.defaults.values().map(|(_, body)| body))
@@ -676,6 +680,143 @@ impl GiveCheck<'_> {
         })
     }
 
+    fn tables(&self) -> Tables<'_> {
+        Tables { enums: self.enums, types: self.types, payloads: self.payloads }
+    }
+
+    /// A value that holds views inside a named fault.
+    fn carrier(&self, ty: &Ty) -> bool {
+        is_view(ty, &self.tables()) || is_fallible_view(ty, &self.tables())
+    }
+
+    /// A value whose loans outlive the instruction that made it.
+    fn lends(&self, ty: &Ty) -> bool {
+        carries_loan(ty) || self.carrier(ty)
+    }
+
+    /// Type of a place's root binding, or of the load that defines it.
+    fn root_ty(&self, body: &Body<'_>, root: BindingId) -> Option<Ty> {
+        let graph = body.graph();
+        graph.binding_types.get(&root).cloned().or_else(|| {
+            graph.blocks.iter().flat_map(|b| &b.instrs).find_map(|i| match i {
+                Instr::Set { dest, op: Op::Load { binding, .. }, .. } if *binding == root => {
+                    body.ty(*dest).cloned()
+                }
+                _ => None,
+            })
+        })
+    }
+
+    /// Places the views in `value` may look into. Empty means unknown for a bare reference.
+    fn sources(&self, body: &Body<'_>, value: &Value) -> BTreeSet<Loan> {
+        let Some(made) = value.span else { return BTreeSet::new() };
+        let mut out: BTreeSet<_> = value.loans.iter().cloned()
+            .map(|l| Loan { change: false, ..l })
+            .chain(value.origins.iter().cloned().map(|place| Loan { place, change: false, made }))
+            .collect();
+        if let Some(place) = &value.place {
+            let ty = self.root_ty(body, place.root);
+            let carrier = ty.as_ref().is_some_and(|t| self.carrier(t.behind()));
+            let handle = ty.as_ref().is_some_and(|t| matches!(t, Ty::Ref(_) | Ty::MutRef(_)));
+            let param = body.graph().params.iter().any(|(id, _, _)| *id == place.root);
+            // A local `Ref` adds nothing to its own sources. A local `MutRef` is kept:
+            // a write through it must still meet this loan.
+            let shared = ty.as_ref().is_some_and(|t| matches!(t, Ty::Ref(_)));
+            let keep = !carrier && (!handle || param || !shared && !out.is_empty());
+            if keep {
+                out.insert(Loan { place: place.clone(), change: false, made });
+            }
+        }
+        out
+    }
+
+    fn targets_of(&self, ty: &Ty, out: &mut Vec<Ty>) {
+        match ty {
+            Ty::Data(name, args) => {
+                let Some(info) = self.types.get(name) else { return };
+                let bound = crate::bind_of(&info.generics, args);
+                for (_, field, _) in &info.fields {
+                    if let Ty::Ref(v) = Checker::substitute(field, &bound) {
+                        out.push(*v);
+                    }
+                }
+            }
+            Ty::Enum(name) => {
+                let head = format!("{name}.");
+                for (case, fields) in self.payloads {
+                    if case.starts_with(&head) {
+                        for (_, field) in fields {
+                            if let Ty::Ref(v) = field {
+                                out.push((**v).clone());
+                            }
+                        }
+                    }
+                }
+            }
+            _ => {}
+        }
+    }
+
+    fn targets(&self, ty: &Ty) -> Vec<Ty> {
+        let mut out = Vec::new();
+        match ty.behind() {
+            Ty::Optional(_, faults) => {
+                for atom in faults.types() {
+                    self.targets_of(atom, &mut out);
+                }
+            }
+            other => self.targets_of(other, &mut out),
+        }
+        out
+    }
+
+    fn may_view(&self, from: &Ty, result: &Ty) -> bool {
+        self.targets(result).iter().any(|v| {
+            Checker::holds_var(v)
+                || reaches(from, self.types, self.payloads, &|t| t == v || matches!(t, Ty::Var(_)))
+        })
+    }
+
+    fn declared_method(&self, body: &Body<'_>, base: Reg, name: &str) -> bool {
+        match body.ty(base).map(Ty::behind) {
+            Some(Ty::Data(owner, _)) => self.types.get(owner).is_some_and(|t| {
+                t.methods.contains_key(name.trim_end_matches('~'))
+            }),
+            _ => false,
+        }
+    }
+
+    fn inputs(&self, body: &Body<'_>, op: &Op, dest: Reg) -> Vec<Reg> {
+        let result = body.ty(dest);
+        match op {
+            Op::Call { args, .. } => {
+                let Some(result) = result else { return Vec::new() };
+                args.iter().copied().filter(|r| {
+                    let Some(ty) = body.ty(*r) else { return false };
+                    if !matches!(ty, Ty::Ref(_) | Ty::MutRef(_)) {
+                        return false;
+                    }
+                    self.may_view(ty.behind(), result)
+                }).collect()
+            }
+            Op::MethodCall { base, name, args } if self.declared_method(body, *base, name) => {
+                let Some(result) = result else { return Vec::new() };
+                args.iter().copied().filter(|r| {
+                    let Some(ty) = body.ty(*r) else { return false };
+                    if !matches!(ty, Ty::Ref(_) | Ty::MutRef(_)) {
+                        return false;
+                    }
+                    self.may_view(ty.behind(), result)
+                }).collect()
+            }
+            _ => op.operands().into_iter().filter(|r| {
+                body.ty(*r).is_some_and(|t| {
+                    matches!(t, Ty::Ref(_) | Ty::MutRef(_)) || self.carrier(t)
+                })
+            }).collect(),
+        }
+    }
+
     fn check_body(&mut self, body: &Body<'_>, sink: &mut Sink) {
         let graph = body.graph();
         let mut incoming = vec![None; graph.blocks.len()];
@@ -827,6 +968,8 @@ impl GiveCheck<'_> {
                             // the places the older reference borrowed.
                             if let Some(ty @ (Ty::Ref(_) | Ty::MutRef(_) | Ty::Ptr(_) | Ty::MutPtr(_))) = ty
                                 && let Some(place) = saved.place.as_ref().filter(|p| p.root != *binding)
+                                && !self.root_ty(body, place.root)
+                                    .is_some_and(|t| self.carrier(t.behind()))
                             {
                                 let change = matches!(ty, Ty::MutRef(_) | Ty::MutPtr(_));
                                 saved.loans.insert(Loan { place: place.clone(), change, made });
@@ -840,10 +983,13 @@ impl GiveCheck<'_> {
                                     BindingKind::BlockParam | BindingKind::PatternBinding
                                 ));
                             let keep = ty.is_some_and(|t| {
-                                carries_loan(t) || param && self.owns(t)
+                                self.lends(t) || param && self.owns(t)
                             });
                             if !keep {
                                 saved.loans.clear();
+                            }
+                            if let Some(sink) = sink.as_deref_mut() {
+                                self.check_scope_outlives(*binding, *span, ty, &saved, sink);
                             }
                             saved.place = None;
                             saved.held.clear();
@@ -867,6 +1013,13 @@ impl GiveCheck<'_> {
                         state.moved.retain(|m| !target.replaces(&m.place));
                     }
                 }
+            }
+        }
+        if let Some(sink) = sink.as_deref_mut() {
+            if let fortis_graph::End::Return(Some(reg)) =
+                body.graph().blocks[block.0 as usize].end
+            {
+                self.check_return_view(body, block, reg, &regs, sink);
             }
         }
         regs
@@ -898,8 +1051,12 @@ impl GiveCheck<'_> {
                 Value { viewed: true, ..Value::default() }
             }
             Op::BeforeRun { .. } => Value { viewed: true, ..Value::default() },
-            Op::Field { base, name } => reg(base).project(&[Step::Field(name.clone())], body.projection_limit),
-            Op::Index { base, at } => reg(base).project(&[body.index(*at)], body.projection_limit),
+            Op::Field { base, name } => {
+                let through = body.ty(*base)
+                    .is_some_and(|t| self.carrier(t.behind()));
+                reg(base).project(&[Step::Field(name.clone())], body.projection_limit, through)
+            }
+            Op::Index { base, at } => reg(base).project(&[body.index(*at)], body.projection_limit, false),
             Op::Inside(base)
             | Op::FaultPart { value: base, .. }
             | Op::Widen { value: base }
@@ -933,6 +1090,18 @@ impl GiveCheck<'_> {
             }
             Op::MethodCall { base, name, args } if args.is_empty() && matches!(name.as_str(), "ref" | "mut_ref") => {
                 self.borrow(reg(base), name == "mut_ref", span)
+            }
+            Op::MethodCall { base, name, .. } if name == "leave~" => {
+                let mut v = reg(base);
+                v.place = None;
+                v
+            }
+            _ if body.ty(dest).is_some_and(|t| self.carrier(t)) && !passes_through(op) => {
+                let loans = self.inputs(body, op, dest).into_iter()
+                    .filter_map(|r| regs.get(&r))
+                    .flat_map(|v| self.sources(body, v))
+                    .collect();
+                Value { loans, ..Value::default() }
             }
             Op::MethodCall { base, name, args }
                 if matches!(name.as_str(), "get" | "first" | "last" | "at" | "or" | "or_stop") =>
@@ -1014,6 +1183,17 @@ impl GiveCheck<'_> {
             _ => return,
         };
         let operands = op.operands();
+        if let Op::Replace { base: target, value: new_value, .. } = op
+            && let Some(root_place) = regs.get(target).and_then(|v| v.place.as_ref())
+            && self.root_ty(body, root_place.root)
+                .is_some_and(|t| self.carrier(t.behind()))
+            && let Some(newv) = regs.get(new_value)
+        {
+            let sources = self.sources(body, newv);
+            if !sources.is_empty() {
+                state.bindings.entry(root_place.root).or_default().loans.extend(sources);
+            }
+        }
         let spans: BTreeSet<_> = operands.iter().filter_map(|r| regs.get(r))
             .flat_map(|v| &v.spans).copied().collect();
         if spans.is_empty() {
@@ -1165,7 +1345,7 @@ impl GiveCheck<'_> {
             }
         }
         if gives && refusal.is_none() && !capture {
-            if !ty.is_some_and(carries_loan) {
+            if !ty.is_some_and(|t| self.lends(t)) {
                 for loan in &value.loans {
                     state.moved.insert(Moved {
                         span: *span,
@@ -1244,6 +1424,21 @@ fn carries_loan(ty: &Ty) -> bool {
     }
 }
 
+fn passes_through(op: &Op) -> bool {
+    matches!(
+        op,
+        Op::Load { .. }
+            | Op::Field { .. }
+            | Op::Index { .. }
+            | Op::Inside(_)
+            | Op::FaultPart { .. }
+            | Op::Widen { .. }
+            | Op::Fault { .. }
+            | Op::WrapMaybe { .. }
+            | Op::Next { .. }
+    )
+}
+
 /// Types whose value can change a place it names when handed to another body.
 fn mutable_handle(ty: Option<&Ty>) -> bool {
     matches!(ty, Some(Ty::MutRef(_) | Ty::MutPtr(_) | Ty::MutSpan(_)))
@@ -1263,6 +1458,34 @@ impl GiveCheck<'_> {
         span: Span,
         sink: &mut Sink,
     ) {
+        if point.body.ty(dest).is_some_and(|t| self.carrier(t))
+            && !passes_through(op)
+        {
+            for input in self.inputs(point.body, op, dest) {
+                let Some(ty) = point.body.ty(input) else { continue };
+                if !matches!(ty, Ty::Ref(_) | Ty::MutRef(_)) {
+                    continue;
+                }
+                if matches!(point.body.defs.get(&input), Some((Op::Const(_), _))) {
+                    continue;
+                }
+                let empty = regs.get(&input)
+                    .is_none_or(|v| self.sources(point.body, v).is_empty());
+                if empty {
+                    sink.push(
+                        Diagnostic::error(
+                            codes::E5030,
+                            "the source of this view is not known, and a fault may carry it out",
+                            span,
+                        )
+                        .with_help(
+                            "take the value as a `Ref` parameter, or pass a copy",
+                        ),
+                    );
+                    break;
+                }
+            }
+        }
         match op {
             Op::Replace { base, path, .. } | Op::WriteThrough { ptr: base, path, .. } => {
                 let Some(v) = regs.get(base) else { return };
@@ -1281,6 +1504,17 @@ impl GiveCheck<'_> {
                 }
             }
             Op::MethodCall { base, name, args } => {
+                if matches!(name.as_str(), "cut~" | "back~")
+                    && let Some(receiver) = regs.get(base)
+                {
+                    if let Some(place) = receiver.place.as_ref() {
+                        self.undone(point, state, regs, place, span, sink);
+                    } else {
+                        for loan in &receiver.loans {
+                            self.undone(point, state, regs, &loan.place, span, sink);
+                        }
+                    }
+                }
                 let own = match point.body.ty(*base).map(Ty::behind) {
                     Some(Ty::Data(owner, _)) => self.types.get(owner)
                         .is_some_and(|t| t.methods.contains_key(name.trim_end_matches('~'))),
@@ -1411,23 +1645,207 @@ impl GiveCheck<'_> {
         // An assignment can evaluate its pointer before evaluating the
         // value to store. The pointer's origin stays live until the store,
         // even if its named binding has already had its last load.
-        let live_values = live.regs.iter()
-            .filter(|reg| Some(**reg) != own && point.body.ty(**reg).is_some_and(carries_loan))
-            .filter_map(|reg| regs.get(reg))
-            .chain(live.bindings.iter().filter(|id| {
-                point.body.graph().is_minted(**id)
-                    && point.body.graph().binding_types.get(id).is_some_and(carries_loan)
-            }).filter_map(|id| state.bindings.get(id)));
-        for value in live_values {
-            if let (Some(by), Some(last)) = (value.via, value.root_span)
-                && let Some(loan) = value.loans.iter().find(|l| {
-                    l.place.loan_conflicts(place) && (l.change || touch != Touch::Read)
-                })
-            {
+        for reg in &live.regs {
+            if Some(*reg) == own {
+                continue;
+            }
+            let Some(ty) = point.body.ty(*reg) else { continue };
+            if !self.lends(ty) {
+                continue;
+            }
+            let Some(value) = regs.get(reg) else { continue };
+            let Some(loan) = value.loans.iter().find(|l| {
+                l.place.loan_conflicts(place) && (l.change || touch != Touch::Read)
+            }) else { continue };
+            if self.carrier(ty.behind()) {
+                self.rollback_view(loan, at, sink);
+                return;
+            }
+            if let (Some(by), Some(last)) = (value.via, value.root_span) {
                 self.report_loan(loan, by, at, last, sink);
                 return;
             }
         }
+        for id in &live.bindings {
+            if !point.body.graph().is_minted(*id) {
+                continue;
+            }
+            let Some(ty) = point.body.graph().binding_types.get(id) else { continue };
+            if !self.lends(ty) {
+                continue;
+            }
+            let Some(value) = state.bindings.get(id) else { continue };
+            let Some(loan) = value.loans.iter().find(|l| {
+                l.place.loan_conflicts(place) && (l.change || touch != Touch::Read)
+            }) else { continue };
+            if self.carrier(ty.behind()) {
+                self.rollback_view(loan, at, sink);
+                return;
+            }
+            if let (Some(by), Some(last)) = (value.via, value.root_span) {
+                self.report_loan(loan, by, at, last, sink);
+                return;
+            }
+        }
+    }
+
+    fn rollback_view(&mut self, loan: &Loan, primary: Span, sink: &mut Sink) {
+        if !self.view_said.insert(loan.made) {
+            return;
+        }
+        sink.push(
+            Diagnostic::error(
+                codes::E5030,
+                "the fault carries a view of a value that rollback destroys",
+                primary,
+            )
+            .with_place(loan.made, "the view starts here")
+            .with_help("declare the field as an owned type and pass a copy"),
+        );
+    }
+
+    fn undone(
+        &mut self,
+        point: &Point<'_>,
+        state: &State,
+        regs: &BTreeMap<Reg, Value>,
+        place: &Place,
+        span: Span,
+        sink: &mut Sink,
+    ) {
+        let live = point.live();
+        let mut found: Option<(Loan, Ty, Span)> = None;
+        for id in &live.bindings {
+            let Some(ty) = point.body.graph().binding_types.get(id) else { continue };
+            if !self.lends(ty) {
+                continue;
+            }
+            let Some(value) = state.bindings.get(id) else { continue };
+            if let Some(loan) = value.loans.iter().find(|l| l.place.loan_conflicts(place)) {
+                found = Some((loan.clone(), ty.clone(), value.span.unwrap_or(span)));
+                break;
+            }
+        }
+        if found.is_none() {
+            for reg in &live.regs {
+                let Some(ty) = point.body.ty(*reg) else { continue };
+                if !self.lends(ty) {
+                    continue;
+                }
+                let Some(value) = regs.get(reg) else { continue };
+                if let Some(loan) = value.loans.iter().find(|l| l.place.loan_conflicts(place)) {
+                    found = Some((loan.clone(), ty.clone(), value.span.unwrap_or(span)));
+                    break;
+                }
+            }
+        }
+        let Some((loan, ty, primary)) = found else { return };
+        if !self.view_said.insert(loan.made) {
+            return;
+        }
+        let local = point.body.mir.meta.arming.iter().any(|arm| arm.span == span);
+        let label = if local {
+            "undone when the block leaves with a fault"
+        } else {
+            "undone when the function leaves with a fault"
+        };
+        sink.push(
+            Diagnostic::error(
+                codes::E5030,
+                "the fault carries a view of a value that rollback destroys",
+                primary,
+            )
+            .with_label(format!("`{}` carries it out", ty.name()))
+            .with_place(span, label)
+            .with_place(loan.made, "the view starts here")
+            .with_help("declare the field as an owned type and pass a copy"),
+        );
+    }
+
+    fn check_scope_outlives(
+        &mut self,
+        binding: BindingId,
+        span: Span,
+        ty: Option<&Ty>,
+        saved: &Value,
+        sink: &mut Sink,
+    ) {
+        let carrier = ty.is_some_and(|t| self.carrier(t.behind()));
+        let ref_pattern = ty.is_some_and(|t| matches!(t, Ty::Ref(_) | Ty::MutRef(_)))
+            && self.resolution.binding(binding).is_some_and(|b| {
+                b.kind == BindingKind::PatternBinding
+            });
+        if !carrier && !ref_pattern {
+            return;
+        }
+        let outlives = |root: BindingId| match (
+            self.resolution.binding(root),
+            self.resolution.binding(binding),
+        ) {
+            (Some(from), Some(to)) => self.resolution.scope_contains(from.scope, to.scope),
+            _ => true,
+        };
+        let Some(loan) = saved.loans.iter().find(|l| !outlives(l.place.root)) else {
+            return;
+        };
+        if !self.view_said.insert(loan.made) {
+            return;
+        }
+        let to = self.name_of(binding);
+        let root = self.name_of(loan.place.root);
+        sink.push(
+            Diagnostic::error(
+                codes::E5030,
+                format!(
+                    "the fault in `{to}` looks into `{root}`, which ends with its block"
+                ),
+                span,
+            )
+            .with_place(loan.made, "the view starts here")
+            .with_help(format!(
+                "declare `{root}` next to `{to}`, or keep a copy in the fault"
+            )),
+        );
+    }
+
+    fn check_return_view(
+        &mut self,
+        body: &Body<'_>,
+        block: BlockId,
+        reg: Reg,
+        regs: &BTreeMap<Reg, Value>,
+        sink: &mut Sink,
+    ) {
+        let Some(ty) = body.ty(reg) else { return };
+        if !self.carrier(ty.behind()) {
+            return;
+        }
+        let Some(value) = regs.get(&reg) else { return };
+        let Some(loan) = value.loans.iter().find(|loan| {
+            !matches!(
+                self.root_ty(body, loan.place.root).as_ref(),
+                Some(Ty::Ref(_) | Ty::MutRef(_))
+            )
+        }) else {
+            return;
+        };
+        if !self.view_said.insert(loan.made) {
+            return;
+        }
+        let root = self.name_of(loan.place.root);
+        let at = body.mir.meta.exits.get(&block).copied().unwrap_or(loan.made);
+        sink.push(
+            Diagnostic::error(
+                codes::E5030,
+                format!(
+                    "the fault carries a view of `{root}`, which ends with this function"
+                ),
+                at,
+            )
+            .with_label(format!("`{}` carries it out", ty.name()))
+            .with_place(loan.made, "the view starts here")
+            .with_help("declare the field as an owned type and pass a copy"),
+        );
     }
 
     fn temporary_conflict(
@@ -1506,15 +1924,7 @@ impl GiveCheck<'_> {
 
     /// Type of a place, stepping from its root binding along its path.
     fn place_ty(&self, body: &Body<'_>, place: &Place) -> Option<Ty> {
-        let graph = body.graph();
-        let mut ty = graph.binding_types.get(&place.root).cloned().or_else(|| {
-            graph.blocks.iter().flat_map(|b| &b.instrs).find_map(|i| match i {
-                Instr::Set { dest, op: Op::Load { binding, .. }, .. } if *binding == place.root => {
-                    body.ty(*dest).cloned()
-                }
-                _ => None,
-            })
-        })?;
+        let mut ty = self.root_ty(body, place.root)?;
         for step in &place.path {
             while let Ty::Ref(inner) | Ty::MutRef(inner) | Ty::Ptr(inner) | Ty::MutPtr(inner) = ty {
                 ty = *inner;
@@ -1546,8 +1956,14 @@ impl GiveCheck<'_> {
             return;
         }
         let Some(walks) = point.body.mir.meta.scopes.get(&(point.block.0, point.at)) else { return };
-        for walk in walks.iter().rev().filter_map(|reg| state.scopes.get(reg)) {
+        for reg in walks.iter().rev() {
+            let Some(walk) = state.scopes.get(reg) else { continue };
             if walk.step {
+                // A fault's last read ends its loans; only its drop remains, and
+                // dropping a payload never reads through a `Ref`.
+                if point.body.ty(*reg).is_some_and(|t| self.carrier(t.behind())) {
+                    continue;
+                }
                 if let (Some(by), Some(source)) = (walk.value.via, walk.value.root_span)
                     && let Some(loan) = walk.value.loans.iter().find(|l| l.place.loan_conflicts(place) && (l.change || touch != Touch::Read))
                 {
@@ -1958,6 +2374,188 @@ mod tests {
             .iter()
             .map(|d| d.code)
             .collect()
+    }
+
+    #[test]
+    fn may_view_follows_reachable_types_only() {
+        use super::GiveCheck;
+        use crate::*;
+        use fortis_diagnostics::{Sink, SourceFile};
+        use fortis_lexer::Lexer;
+        use std::collections::{HashMap, HashSet};
+
+        let src = "struct Bad<T> { text as Ref<T>; }
+                   struct Phantom<T> { tag as int; }
+                   struct Box<T> { value as T; }
+                   struct Grow<T> { next as ~Grow<List<T>>; }";
+        let file = SourceFile::new(0, "probe", src);
+        let mut sink = Sink::new();
+        let tokens = Lexer::new(&file, &mut sink).tokenize();
+        let program = fortis_parser::parse(tokens, &mut sink);
+        let enums = collect_enums(&program, &mut sink);
+        let types = collect_types(&program, &enums, &mut sink);
+        let payloads = collect_payloads(&program, &enums, &types, &mut sink);
+        assert!(sink.diagnostics().is_empty());
+        let resolution = fortis_tree::Resolution::default();
+        let check = GiveCheck {
+            resolution: &resolution,
+            enums: &enums,
+            types: &types,
+            payloads: &payloads,
+            span_typed: HashMap::new(),
+            said: HashSet::new(),
+            lent_said: HashSet::new(),
+            view_said: HashSet::new(),
+        };
+        let generics = ["T".to_string()];
+        let ty = |text: &str| {
+            let written = fortis_tree::parse_canonical(text).unwrap();
+            resolve_in(&written, &enums, &types, &generics, &[]).expect(text)
+        };
+        let result = ty("int ~ Bad<string>");
+        assert!(!check.may_view(&ty("Phantom<string>"), &result));
+        assert!(check.may_view(&ty("Box<T>"), &result));
+        assert!(check.may_view(&ty("Box<string>"), &result));
+        assert!(!check.may_view(&ty("Box<int>"), &result));
+        assert!(check.may_view(&ty("Grow<int>"), &result));
+    }
+
+    #[test]
+    fn a_fault_view_of_an_old_fault_owning_field_does_not_leave() {
+        use super::check_given;
+        use crate::mir::{MirBody, ProgramMir};
+        use crate::*;
+        use fortis_diagnostics::{Sink, SourceFile};
+        use fortis_graph::{Block as MirBlock, End, Graph, Instr, MirMeta, Op, Reg, RegionId};
+        use fortis_lexer::Lexer;
+        use fortis_tree::{BindingId, NodeTable};
+        use std::collections::{BTreeMap, HashMap};
+
+        let src = "struct Old { note as string; }
+                   struct ViewErr { text as Ref<string>; note as string; }";
+        let file = SourceFile::new(0, "probe", src);
+        let mut sink = Sink::new();
+        let tokens = Lexer::new(&file, &mut sink).tokenize();
+        let program = fortis_parser::parse(tokens, &mut sink);
+        let enums = collect_enums(&program, &mut sink);
+        let types = collect_types(&program, &enums, &mut sink);
+        let payloads = collect_payloads(&program, &enums, &types, &mut sink);
+        assert!(sink.diagnostics().is_empty());
+        let resolution = fortis_tree::Resolution::default();
+        let generics: [String; 0] = [];
+        let ty = |text: &str| {
+            let written = fortis_tree::parse_canonical(text).unwrap();
+            resolve_in(&written, &enums, &types, &generics, &[]).expect(text)
+        };
+        let old_ty = ty("int ~ Old");
+        let view_ty = ty("ViewErr");
+        let fault_ty = ty("int ~ ViewErr");
+        let string_ty = ty("string");
+        let ref_string_ty = ty("Ref<string>");
+        let owner = BindingId(1);
+        let sp = || fortis_diagnostics::Span::new(0, 0, 0);
+        let graph = Graph {
+            kind: "function",
+            name: "old_fault".into(),
+            blocks: vec![MirBlock {
+                instrs: vec![
+                    Instr::Set {
+                        dest: Reg(0),
+                        op: Op::Load { binding: owner, name: "old".into() },
+                        span: sp(),
+                    },
+                    Instr::Set {
+                        dest: Reg(1),
+                        op: Op::FaultPart {
+                            value: Reg(0),
+                            fault: "Old".into(),
+                        },
+                        span: sp(),
+                    },
+                    Instr::Set {
+                        dest: Reg(2),
+                        op: Op::Field { base: Reg(1), name: "note".into() },
+                        span: sp(),
+                    },
+                    Instr::Set {
+                        dest: Reg(3),
+                        op: Op::MethodCall {
+                            base: Reg(2),
+                            name: "ref".into(),
+                            args: Vec::new(),
+                        },
+                        span: sp(),
+                    },
+                    Instr::Set {
+                        dest: Reg(4),
+                        op: Op::Const("\"new\"".into()),
+                        span: sp(),
+                    },
+                    Instr::Set {
+                        dest: Reg(5),
+                        op: Op::Record {
+                            name: "ViewErr".into(),
+                            fields: vec![
+                                ("text".into(), Reg(3)),
+                                ("note".into(), Reg(4)),
+                            ],
+                        },
+                        span: sp(),
+                    },
+                    Instr::Set {
+                        dest: Reg(6),
+                        op: Op::Fault { value: Reg(5), cause: None, site: 0 },
+                        span: sp(),
+                    },
+                    Instr::Drop { binding: owner, span: sp() },
+                ],
+                end: End::Return(Some(Reg(6))),
+                region: RegionId(0),
+            }],
+            regions: vec![None],
+            stepped: Vec::new(),
+            minted_from: 100,
+            condition_calls: HashMap::new(),
+            params: Vec::new(),
+            result: Some(fault_ty),
+            reg_types: vec![
+                Some(old_ty),
+                Some(ty("Old")),
+                Some(string_ty),
+                Some(ref_string_ty),
+                Some(ty("string")),
+                Some(view_ty),
+                Some(ty("int ~ ViewErr")),
+            ],
+            binding_types: BTreeMap::from([(owner, ty("int ~ Old"))]),
+            site_ids: BTreeMap::new(),
+        };
+        let mut meta = MirMeta::default();
+        meta.exits.insert(fortis_graph::BlockId(0), sp());
+        let mir = ProgramMir {
+            bodies: BTreeMap::from([(
+                "old_fault".to_string(),
+                MirBody { graph, meta },
+            )]),
+            lifted_keys: HashMap::new(),
+            defaults: HashMap::new(),
+            requires: NodeTable::new(),
+            whens: NodeTable::new(),
+        };
+        let mut sink = Sink::new();
+        check_given(
+            &mir,
+            &resolution,
+            &enums,
+            &types,
+            &payloads,
+            &mut sink,
+        );
+        assert!(
+            sink.diagnostics().iter().any(|d| d.code == codes::E5030),
+            "{:?}",
+            sink.diagnostics()
+        );
     }
 
     fn fine(body: &str) {

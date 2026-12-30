@@ -1,0 +1,25 @@
+//@ expect: check-fail
+//@ stderr: contains "error[E5030]"
+//@ stderr: contains "rollback destroys"
+struct Bad {
+    text as Ref<string>;
+}
+
+fail_with(line as Ref<string>) as int ~ Bad {
+    return ~Bad { text = line };
+}
+
+main() {
+    book as mut List<string> = [];
+    v as MutRef<List<string>> = book.mut_ref();
+    r as int = match {
+        v.push~("x");
+        line as Ref<string> = v[v.len() - 1].ref();
+        n as int = fail_with(line)?;
+        n
+    } {
+        x as int => x,
+        ~Bad { text } => text.len(),
+    };
+    print("{r}");
+}

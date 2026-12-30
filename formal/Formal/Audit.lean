@@ -104,7 +104,9 @@ private def movesTheorems : List Name := [
   `assignField_whole_clears, `assignField_ancestor_moved_none,
   `assignField_restores_field, `pathsOverlap_refl, `pathsOverlap_symm,
   `pathsOverlap_distinct_fields_false, `sibling_field_not_blocked_witness,
-  `parent_absorbs_child_witness, `pathsOverlap_indices_conservative_witness
+  `parent_absorbs_child_witness, `pathsOverlap_indices_conservative_witness,
+  `undo_hits_every_element, `carrier_projection_keeps_conflict,
+  `mayLeave_append, `owner_never_leaves
 ]
 
 private def lostCostTheorems : List Name := [
@@ -400,7 +402,8 @@ private def freeingOperations : List Name := [
 
 private def movesOperations : List Name := [
   `isPrefix, `fieldPathsOverlap, `Antichain, `recordMoved, `recordWhole,
-  `mergeMoved, `isBlocked, `assignField, `pathsOverlap, `loanConflicts
+  `mergeMoved, `isBlocked, `assignField, `pathsOverlap, `loanConflicts,
+  `projectLoan, `Root, `mayLeave
 ]
 
 private def lostCostOperations : List Name := [

@@ -119,7 +119,7 @@ impl<'a> Checker<'a> {
             Some(name) => format!("`{name}`"),
             None => "a type argument".to_string(),
         };
-        let said = if matches!(actual, Ty::Ref(_) | Ty::MutRef(_)) {
+        let said = if holds_ref(actual, &self.tables()) {
             Some(format!(
                 "a reference does not go into {into}: through it \
                  the reference could leave"

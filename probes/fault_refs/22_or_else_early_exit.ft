@@ -1,0 +1,42 @@
+//@ expect: run-pass
+//@ stdout: contains "fallback other 7\n"
+struct ViewErr {
+    text as Ref<string>;
+    note as string;
+}
+
+struct Other {
+    n as int;
+}
+
+maybe(line as Ref<string>) as string ~ ViewErr {
+    return ~ViewErr { text = line, note = "payload" };
+}
+
+fallback(fail as bool) as string ~ Other {
+    if fail {
+        return ~Other { n = 7 };
+    }
+    return "fallback";
+}
+
+early(line as Ref<string>, fail as bool) as string ~ Other {
+    r as string ~ ViewErr = maybe(line);
+    s as string = r.or_else {
+        fallback(fail)?
+    };
+    return s;
+}
+
+main() {
+    raw as string = "outer";
+    line as Ref<string> = raw.ref();
+    a as string ~ Other = early(line, false);
+    b as string ~ Other = early(line, true);
+    sa as string = a.or_else { "none" };
+    sb as string = match b {
+        s as string => s,
+        ~Other { n } => "other {n}",
+    };
+    print("{sa} {sb}");
+}

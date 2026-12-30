@@ -1,0 +1,28 @@
+//@ expect: check-fail
+//@ stderr: contains "error[E5030]"
+//@ stderr: contains "ends with this function"
+struct Point {
+    x as int;
+}
+
+struct ViewErr {
+    text as Ref<Point>;
+}
+
+fail(line as Ref<Point>) as int ~ ViewErr {
+    return ~ViewErr { text = line };
+}
+
+relay() as int ~ ViewErr {
+    p as Point = Point { x = 1 };
+    line as Ref<Point> = p.ref();
+    r as int ~ ViewErr = fail(line);
+    return match r {
+        v as int => v,
+        ~c as ViewErr => {
+            return ~(c.copy());
+        },
+    };
+}
+
+main() {}

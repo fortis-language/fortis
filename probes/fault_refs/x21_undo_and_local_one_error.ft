@@ -1,0 +1,23 @@
+//@ expect: check-fail
+//@ stderr: contains "error[E5030]"
+//@ stderr: contains "rollback destroys"
+//@ stderr: not-contains "ends with this function"
+use std::parse;
+
+enum Syntax {
+    Empty,
+    NotNumber(text as Ref<string>),
+}
+
+port(line as Ref<string>) as int ~ Syntax {
+    return parse::int(line, 10)? ~Syntax::NotNumber { text = line };
+}
+
+f() as int ~ Syntax {
+    xs as mut List<string> = ["a"];
+    xs.push~("b");
+    line as Ref<string> = xs[xs.len() - 1].ref();
+    return port(line)?;
+}
+
+main() {}

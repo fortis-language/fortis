@@ -3626,12 +3626,9 @@ mod ref_tests {
 
     #[test]
     fn a_reference_is_not_kept() {
-        fails_with(
-            &rect_program(
-                "struct Holder { view as Ref<Rect>; } main() {}",
-            ),
-            "a reference does not leave its block",
-        );
+        ok(&rect_program(
+            "struct Holder { view as Ref<Rect>; } main() {}",
+        ));
         fails_with(
             &rect_program(
                 "first(v as Ref<Rect>) as Ref<Rect> { return v; }
@@ -3658,6 +3655,22 @@ mod ref_tests {
                  }",
             ),
             "a reference does not go into `T`",
+        );
+    }
+
+    #[test]
+    fn a_reference_field_is_not_written() {
+        fails_with(
+            "struct ViewErr { text as mut Ref<string>; }
+             f(line as Ref<string>) as int ~ ViewErr {
+                 r as int ~ ViewErr = ~ViewErr { text = line };
+                 return match r {
+                     v as int => v,
+                     ~e as ViewErr => { e.text = line; 0 },
+                 };
+             }
+             main() {}",
+            "cannot be written",
         );
     }
 
@@ -7958,6 +7971,89 @@ mod capability_tests {
 
 /// Every question about a whole value must look into its named faults too.
 #[test]
+fn view_type_predicates_follow_the_allowed_positions() {
+    use crate::*;
+
+    let src = "struct ViewErr { text as Ref<string>; }
+               struct Plain { n as int; }
+               struct Box<T> { value as T; }
+               struct Phantom<T> { tag as int; }
+               struct MutView { view as MutRef<string>; }
+               enum Syntax { Empty, NotNumber(text as Ref<string>) }
+               enum PlainEnum { A, B }";
+    let file = SourceFile::new(0, "view", src);
+    let mut sink = Sink::new();
+    let tokens = Lexer::new(&file, &mut sink).tokenize();
+    let program = fortis_parser::parse(tokens, &mut sink);
+    let enums = collect_enums(&program, &mut sink);
+    let types = collect_types(&program, &enums, &mut sink);
+    let payloads = collect_payloads(&program, &enums, &types, &mut sink);
+    assert!(sink.diagnostics().is_empty());
+    let tables = Tables { enums: &enums, types: &types, payloads: &payloads };
+    let generics = ["T".to_string()];
+    let ty = |text: &str| {
+        let written = fortis_tree::parse_canonical(text).unwrap();
+        resolve_in(&written, &enums, &types, &generics, &[]).expect(text)
+    };
+
+    for (text, expected) in [
+        ("Ref<string>", true),
+        ("MutRef<string>", true),
+        ("string", false),
+        ("ViewErr", true),
+        ("Syntax", true),
+        ("MutView", true),
+        ("Plain", false),
+        ("PlainEnum", false),
+        ("Box<ViewErr>", true),
+        ("Box<string>", false),
+        ("Phantom<ViewErr>", true),
+        ("Phantom<string>", false),
+        ("List<ViewErr>", true),
+        ("Map<string, ViewErr>", true),
+        ("TreeMap<string, ViewErr>", true),
+        ("Ref<ViewErr>", true),
+        ("int ~ ViewErr", true),
+        ("int ~ Plain", false),
+        ("string ~ Syntax | Plain", true),
+        ("ViewErr ~ Plain", true),
+    ] {
+        assert_eq!(holds_ref(&ty(text), &tables), expected, "holds_ref({text})");
+    }
+
+    for (text, expected) in [
+        ("ViewErr", true),
+        ("Syntax", true),
+        ("Plain", false),
+        ("PlainEnum", false),
+        ("Box<string>", false),
+        ("Box<ViewErr>", false),
+        ("List<ViewErr>", false),
+        ("Ref<ViewErr>", false),
+        ("int ~ ViewErr", false),
+        ("ViewErr ~ Plain", false),
+    ] {
+        assert_eq!(is_view(&ty(text), &tables), expected, "is_view({text})");
+    }
+
+    for (text, expected) in [
+        ("int ~ ViewErr", true),
+        ("int ~ ViewErr | Plain", true),
+        ("string ~ Syntax | Plain", true),
+        ("int ~ Plain", false),
+        ("ViewErr ~ Plain", false),
+        ("int ~ Box<ViewErr>", false),
+        ("int", false),
+    ] {
+        assert_eq!(
+            is_fallible_view(&ty(text), &tables),
+            expected,
+            "is_fallible_view({text})",
+        );
+    }
+}
+
+#[test]
 fn type_walks_enter_named_faults() {
     use crate::*;
 
@@ -7997,8 +8093,8 @@ fn type_walks_enter_named_faults() {
 
     assert!(!Checker::holds_var(&ty("int ~ Bad<int>")));
     assert!(Checker::holds_var(&ty("int ~ Bad<T>")));
-    assert!(!holds_ref(&ty("int ~ Bad<int>")));
-    assert!(holds_ref(&ty("int ~ Bad<Ref<string>>")));
+    assert!(!holds_ref(&ty("int ~ Bad<int>"), &tables));
+    assert!(holds_ref(&ty("int ~ Bad<Ref<string>>"), &tables));
     assert!(holds_ptr(&ty("int ~ Bad<*int>")));
     assert!(capabilities::holds_fn(&ty("int ~ Bad<(int) as int>"), &tables));
     assert!(!capabilities::holds_fn(&ty("int ~ Bad<int>"), &tables));

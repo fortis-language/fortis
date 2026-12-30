@@ -54,6 +54,20 @@ impl<'a> Checker<'a> {
             return Some(Ty::List(Box::new(want)));
         }
         let item = self.expr(first, None)?;
+        if holds_ref(&item, &self.tables()) {
+            self.sink.push(
+                Diagnostic::error(
+                    codes::E5018,
+                    format!(
+                        "a reference does not leave its block: `{}` \
+                         would keep it",
+                        item.name()
+                    ),
+                    first.span,
+                )
+                .with_note("a list holds values, not views"),
+            );
+        }
         if holds_cell(&item) {
             self.sink.push(
                 Diagnostic::error(

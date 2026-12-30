@@ -1,0 +1,34 @@
+//@ expect: check-fail
+//@ stderr: contains "error[E5030]"
+//@ stderr: contains "ends with its block"
+use std::parse;
+
+enum Syntax {
+    Empty,
+    NotNumber(text as Ref<string>),
+}
+
+port(line as Ref<string>) as int ~ Syntax {
+    return parse::int(line, 10)? ~Syntax::NotNumber { text = line };
+}
+
+main() {
+    r as mut int ~ Syntax = 7;
+    i as mut int = 0;
+    while i < 2 {
+        if i == 0 {
+            k as string = "inner";
+            line as Ref<string> = k.ref();
+            r = port(line);
+            i = i + 1;
+            continue;
+        }
+        n as int = match r {
+            v as int => v,
+            ~Syntax::Empty => 0,
+            ~Syntax::NotNumber(text) => text.len(),
+        };
+        print("{n}");
+        i = i + 1;
+    }
+}

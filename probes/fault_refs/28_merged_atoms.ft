@@ -1,0 +1,22 @@
+//@ expect: run-pass
+//@ stdout: contains "5\n"
+struct Bad<T> {
+    text as Ref<T>;
+}
+
+make<T, U>(a as Ref<T>, b as Ref<U>) as int ~ Bad<T> | Bad<U> {
+    return ~Bad { text = a };
+}
+
+main() {
+    left as string = "alpha";
+    right as string = "beta";
+    la as Ref<string> = left.ref();
+    lb as Ref<string> = right.ref();
+    r as int ~ Bad<string> = make::<string, string>(la, lb);
+    n as int = match r {
+        v as int => v,
+        ~Bad { text } => text.len(),
+    };
+    print("{n}");
+}

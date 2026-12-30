@@ -685,6 +685,7 @@ impl<'a> Vm<'a> {
                 let owner = behind_with_cells(&raw, Some(&self.cells))?;
                 Ok(field_of_with_cells(&owner, name, Some(&self.cells)))
             }
+            // A view field is stored by value here; keep the Ref if a payload copy shows up in profiles.
             Op::Record { name, fields } => {
                 let decl = self
                     .program

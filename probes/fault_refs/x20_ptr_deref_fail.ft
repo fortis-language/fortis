@@ -1,0 +1,22 @@
+//@ expect: check-fail
+//@ stderr: contains "error[E5030]"
+//@ stderr: contains "ends with this function"
+struct ViewErr {
+    text as Ref<string>;
+}
+
+peek(p as *Map<string, string>, key as string) as int ~ ViewErr {
+    line as Ref<string> = (*p).get(key).or("-");
+    return ~ViewErr { text = line };
+}
+
+main() {
+    m as mut Map<string, string> = Map();
+    m.put("k", "alpha");
+    r as int ~ ViewErr = peek(&m, "k");
+    n as int = match r {
+        v as int => v,
+        ~ViewErr { text } => text.len(),
+    };
+    print("{n}");
+}

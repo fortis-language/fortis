@@ -1,0 +1,26 @@
+//@ expect: run-pass
+//@ stdout: contains "empty\n"
+use std::parse;
+
+enum Syntax {
+    Empty,
+    NotNumber(text as Ref<string>),
+}
+
+port(line as Ref<string>) as int ~ Syntax {
+    return parse::int(line, 10)? ~Syntax::NotNumber { text = line };
+}
+
+empty() as int ~ Syntax {
+    return ~Syntax::Empty;
+}
+
+main() {
+    r as int ~ Syntax = empty();
+    s as string = match r {
+        v as int => "ok",
+        ~Syntax::Empty => "empty",
+        ~Syntax::NotNumber(text) => "not {text}",
+    };
+    print(s);
+}

@@ -1,0 +1,31 @@
+//@ expect: run-pass
+//@ stdout: contains "kept"
+//@ stdout: contains "17_rethrow.ft:9"
+struct ViewErr {
+    text as Ref<string>;
+}
+
+fail(line as Ref<string>) as int ~ ViewErr {
+    return ~ViewErr { text = line };
+}
+
+relay(line as Ref<string>) as int ~ ViewErr {
+    r as int ~ ViewErr = fail(line);
+    return match r {
+        v as int => v,
+        ~c as ViewErr => {
+            return ~c;
+        },
+    };
+}
+
+main() {
+    k as string = "kept";
+    line as Ref<string> = k.ref();
+    r as int ~ ViewErr = relay(line);
+    s as string = match r {
+        v as int => "value {v}",
+        ~c as ViewErr => "{~} {c.text}",
+    };
+    print("{s}");
+}

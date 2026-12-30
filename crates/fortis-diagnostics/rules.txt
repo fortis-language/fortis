@@ -1041,7 +1041,7 @@ related: E5018 E5020
 
 E5018 ref_kept
 title: a reference, pointer or cell owner does not leave its block
-example: struct Holder { view as Ref<Point>; }
+example: struct Holder { view as MutRef<Point>; }
 example: first(view as Ref<Point>) as Ref<Point> { return view; }
 example: f(r as int ~ Ref<Point>) { }
 related: E5017 E5020
@@ -1049,10 +1049,11 @@ related: E5017 E5020
     `*mut T`) is written only as the type of a declaration or of a
     parameter. Nested pointers and references to pointers are also
     forbidden. A cell owner `Cell<C>` can move within its block.
-    Fields, list and map elements, function results, cell messages,
-    type arguments and named faults cannot hold these types: a fault
-    is carried outward in the result. Pass the copyable cell address
-    `Addr<C>` (`&c`) outside the block.
+    A `struct` or an `enum` may have a field of type `Ref<T>`; such a
+    type is used only as a named fault of a function or method result,
+    of a local declaration, or in a fault arm. `MutRef<T>` is not
+    written in a field. Pass the copyable cell address `Addr<C>`
+    (`&c`) outside the block.
 
 E5019 ref_to_copied
 title: this value cannot be used through a reference or pointer
@@ -1092,7 +1093,9 @@ related: E5001 E5017
     collection against overlapping changes during the walk. Writes
     through element references can still change the element in place.
     In `match` through `Ref` or `MutRef`, borrowed pattern bindings
-    also hold their places for the lifetime of the binding.
+    also hold their places for the lifetime of the binding. A fault
+    with a `Ref<T>` field holds the places its views look into in the
+    same way.
 
 E5021 unproven_lifetime
 title: the body has no graph, and its lifetimes are not proven
@@ -1203,6 +1206,22 @@ related: E5015 E5019 E5020
     the owner instead (`head.mut_ref()`) and write `r.next = ...`.
     Writing the field directly is allowed, and so is `entity` or a
     `std::pool` handle, which break the recursion.
+
+E5030 fault_view_escape
+title: a fault carries a view of a value that ends first
+example: book.push~(raw); line as Ref<string> = book[book.len() - 1].ref(); return port(line)?;
+example: k as string = "x{n}"; line as Ref<string> = k.ref(); return port(line)?;
+related: E5003 E5017 E5018 E5020
+    A fault may carry `Ref<T>` in a field of its own type. The view is
+    not a copy: the value it looks into must stay in place for as long
+    as the fault is needed. When a fault leaves a function, every view
+    in it must come from a `Ref` or `MutRef` parameter. A local
+    value, a parameter taken by value and a field of `state` end
+    with the call. Undoing `push~` or `put~`, or a write in a
+    `~{ ... }` block, ends a view into the place it changes; for a
+    list or a map this is the whole collection. A fault is also not
+    kept in a name declared outside the block of the value it looks
+    into. Declare the field as an owned type and pass a copy.
 
 E6001 effect_not_declared
 title: the effect is not declared

@@ -1,0 +1,12 @@
+//@ expect: check-fail
+//@ stderr: contains "error[E5018]"
+//@ stderr: contains "only `Ref` is allowed"
+struct Point {
+    x as int;
+}
+
+struct Holder {
+    view as MutRef<Point>;
+}
+
+main() {}

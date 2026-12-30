@@ -1,0 +1,19 @@
+//@ expect: check-fail
+//@ stderr: contains "error[E5020]"
+//@ stderr: contains "is lent to"
+use lib;
+
+main() {
+    raw as string = "ab";
+    line as Ref<string> = raw.ref();
+    journal as mut List<string> = ["a"];
+    log_view as MutRef<List<string>> = journal.mut_ref();
+    r as int ~ lib::Syntax = lib::fail(line, log_view);
+    journal.push("b");
+    n as int = match r {
+        v as int => v,
+        ~lib::Syntax::Empty => 0,
+        ~lib::Syntax::NotNumber(text) => text.len(),
+    };
+    print("{n}");
+}

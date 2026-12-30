@@ -1,5 +1,5 @@
-native: 671
-programs: 671
+native: 704
+programs: 704
 faults: 59
 trapped: 59
 examples/aliases.ft
@@ -442,6 +442,39 @@ probes/control_flow_short_circuit_when_needed.ft
 probes/errors/06_or_default.ft
 probes/explicit_cost_concept/09_effect_io_allows_print.ft
 probes/explicit_cost_concept/11_arena_returns_tail_value.ft
+probes/fault_refs/01_view_fault_matched.ft
+probes/fault_refs/01_view_fault_module/main.ft
+probes/fault_refs/06_sibling_field.ft
+probes/fault_refs/07_carrier_reassigned.ft
+probes/fault_refs/10_before_merge.ft
+probes/fault_refs/12_ref_owner_field.ft
+probes/fault_refs/15_undo_block_sibling.ft
+probes/fault_refs/17_rethrow.ft
+probes/fault_refs/19_widen_other_arm.ft
+probes/fault_refs/20_replace_outer.ft
+probes/fault_refs/20_replace_second_field_try.ft
+probes/fault_refs/21_or.ft
+probes/fault_refs/22_or_else.ft
+probes/fault_refs/22_or_else_early_exit.ft
+probes/fault_refs/22_or_else_inside.ft
+probes/fault_refs/23_cleared_carrier.ft
+probes/fault_refs/24_arena_outer_source.ft
+probes/fault_refs/25_unrelated_mutref/main.ft
+probes/fault_refs/26_private_other_owner/main.ft
+probes/fault_refs/28_generic_view.ft
+probes/fault_refs/28_merged_atoms.ft
+probes/fault_refs/31_direct_call.ft
+probes/fault_refs/32_mixed_payload.ft
+probes/fault_refs/x05_chain_pass.ft
+probes/fault_refs/x08_generic_string_pass.ft
+probes/fault_refs/x11_static_literal_after_calls.ft
+probes/fault_refs/x13_copy_pass.ft
+probes/fault_refs/x14_for_ref_list_pass.ft
+probes/fault_refs/x15_method_ref_pass.ft
+probes/fault_refs/x18_recursive_view.ft
+probes/fault_refs/x19_field_ref_outlives_carrier.ft
+probes/fault_refs/x22_empty_no_view.ft
+probes/fault_refs/x24_push_after_use_pass.ft
 probes/faults/01_named_result.ft
 probes/faults/02_same_type_channels.ft
 probes/faults/03_unit_result.ft

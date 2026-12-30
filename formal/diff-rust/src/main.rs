@@ -1161,7 +1161,50 @@ fn moves_cases(cases: &mut FrontEndCases) -> Result<(), Failure> {
         }
     }
     cases.acceptance("M LOAN 1 - f:0 read".into(),
-        include_str!("../../../examples/ref_lent.ft"), &[codes::E5020])
+        include_str!("../../../examples/ref_lent.ft"), &[codes::E5020])?;
+    let fault_loan = "
+struct Box { n as mut int; }
+struct View { at as Ref<Box>; }
+hold(v as Ref<Box>) as int ~ View { return ~View { at = v }; }
+main() {
+    owner as mut Box = Box { n = 1 };
+    v as Ref<Box> = owner.ref();
+    f as int ~ View = hold(v);
+    owner.n = 5;
+    n as int = match f { x as int => x, ~View { at } => at.n };
+    print(\"{n}\");
+}
+";
+    cases.acceptance("M LOAN 0 - f:0 write".into(), fault_loan, &[codes::E5020])?;
+    let leave_r = "
+struct ViewErr { text as Ref<string>; }
+fail(line as Ref<string>) as int ~ ViewErr {
+    return ~ViewErr { text = line };
+}
+main() { }
+";
+    let leave_o = "
+struct ViewErr { text as Ref<string>; }
+fail() as int ~ ViewErr {
+    k as string = \"local\";
+    line as Ref<string> = k.ref();
+    return ~ViewErr { text = line };
+}
+main() { }
+";
+    let leave_ro = "
+struct ViewErr { first as Ref<string>; second as Ref<string>; }
+fail(line as Ref<string>) as int ~ ViewErr {
+    k as string = \"local\";
+    view as Ref<string> = k.ref();
+    return ~ViewErr { first = line, second = view };
+}
+main() { }
+";
+    for (roots, src) in [("r", leave_r), ("o", leave_o), ("r,o", leave_ro)] {
+        cases.acceptance(format!("M LEAVE {roots}"), src, &[codes::E5030])?;
+    }
+    Ok(())
 }
 
 fn lost_cost_cases(cases: &mut FrontEndCases) -> Result<(), Failure> {
@@ -3729,16 +3772,36 @@ fn binding_touch(instr: &Instr) -> Option<(char, BindingId)> {
     }
 }
 
-fn freeing_registers(instr: &Instr) -> (Option<Reg>, Vec<Reg>, Vec<Reg>) {
+fn freeing_registers(graph: &Graph, instr: &Instr) -> (Option<Reg>, Vec<Reg>, Vec<Reg>) {
     use fortis_tree::UnOp::{Addr, AddrMut, Deref};
+    let is_ref = |r: &Reg| {
+        graph
+            .reg_types
+            .get(r.0 as usize)
+            .and_then(Option::as_ref)
+            .is_some_and(|t| matches!(t, fortis_graph::Ty::Ref(_) | fortis_graph::Ty::MutRef(_)))
+    };
     match instr {
         Instr::Set { dest, op, .. } => {
+            let carrier = graph
+                .reg_types
+                .get(dest.0 as usize)
+                .and_then(Option::as_ref)
+                .is_some_and(|t| {
+                    matches!(
+                        t,
+                        fortis_graph::Ty::Optional(..)
+                            | fortis_graph::Ty::Data(..)
+                            | fortis_graph::Ty::Enum(_)
+                    )
+                });
             let views = match op {
                 Op::Field { base, .. }
                 | Op::Index { base, .. }
                 | Op::Inside(base)
                 | Op::FaultPart { value: base, .. }
-                | Op::Widen { value: base } => vec![*base],
+                | Op::Widen { value: base }
+                | Op::Fault { value: base, .. } => vec![*base],
                 Op::Unary { op: Addr | AddrMut | Deref, value } => vec![*value],
                 Op::MethodCall { base, name, args }
                     if matches!(name.as_str(), "or" | "or_stop" | "when" | "get" | "first" | "last" | "at") =>
@@ -3748,6 +3811,12 @@ fn freeing_registers(instr: &Instr) -> (Option<Reg>, Vec<Reg>, Vec<Reg>) {
                         views.extend(args);
                     }
                     views
+                }
+                Op::Record { fields, .. } | Op::Variant { fields, .. } if carrier => {
+                    fields.iter().map(|(_, r)| *r).filter(is_ref).collect()
+                }
+                Op::Call { args, .. } if carrier => {
+                    args.iter().copied().filter(is_ref).collect()
                 }
                 _ => Vec::new(),
             };
@@ -3774,7 +3843,7 @@ fn reg_graph_wire(graph: &Graph, successors: &[Vec<BlockId>]) -> String {
         let instrs = csv(block.instrs.iter().map(|instr| {
             let simple = binding_touch(instr)
                 .map_or_else(|| "O".into(), |(kind, id)| format!("{kind}{}", id.0));
-            let (dest, operands, views) = freeing_registers(instr);
+            let (dest, operands, views) = freeing_registers(graph, instr);
             let dest = dest.map_or_else(|| "-".into(), |r| r.0.to_string());
             format!("{simple}~{dest}~{}~{}", registers(operands), registers(views))
         }));
@@ -4400,7 +4469,7 @@ fn write_certificate_reg_graph(
                 Some(('S', id)) => format!(".store {}", id.0),
                 _ => ".other".into(),
             };
-            let (dest, operands, views) = freeing_registers(instr);
+            let (dest, operands, views) = freeing_registers(graph, instr);
             let dest = dest.map_or_else(|| "none".into(), |r| format!("some {}", r.0));
             let operands = lean_list(operands.iter().map(|r| r.0));
             let views = lean_list(views.iter().map(|r| r.0));

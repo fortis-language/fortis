@@ -1044,6 +1044,78 @@ fn ownership_flow_rejects_conflict_load_store_uninit_drop_and_stale_return() {
 }
 
 #[test]
+fn owner_dropped_before_fault_view_is_refused() {
+    let owner = BindingId(1);
+    let owning = BTreeSet::from([owner]);
+    let view = Ty::Data("ViewErr".into(), Vec::new());
+    let result = Ty::Optional(
+        Box::new(int_ty()),
+        fortis_graph::Faults::from_atoms([
+            fortis_graph::FaultAtom::Type(view.clone()),
+        ]),
+    );
+    let mut g = base_graph(vec![Block {
+        instrs: vec![
+            Instr::Set {
+                dest: Reg(0),
+                op: Op::Const("\"alpha\"".into()),
+                span: sp(),
+            },
+            Instr::Store {
+                binding: owner,
+                name: "owner".into(),
+                value: Reg(0),
+                span: sp(),
+            },
+            Instr::Set {
+                dest: Reg(1),
+                op: Op::Load { binding: owner, name: "owner".into() },
+                span: sp(),
+            },
+            Instr::Set {
+                dest: Reg(2),
+                op: Op::MethodCall {
+                    base: Reg(1),
+                    name: "ref".into(),
+                    args: Vec::new(),
+                },
+                span: sp(),
+            },
+            Instr::Set {
+                dest: Reg(3),
+                op: Op::Record {
+                    name: "ViewErr".into(),
+                    fields: vec![("text".into(), Reg(2))],
+                },
+                span: sp(),
+            },
+            Instr::Set {
+                dest: Reg(4),
+                op: Op::Fault { value: Reg(3), cause: None, site: 0 },
+                span: sp(),
+            },
+            Instr::Drop { binding: owner, span: sp() },
+        ],
+        end: End::Return(Some(Reg(4))),
+        region: RegionId(0),
+    }]);
+    g.reg_types = vec![
+        Some(Ty::Str),
+        Some(Ty::Str),
+        Some(Ty::Ref(Box::new(Ty::Str))),
+        Some(view),
+        Some(result),
+    ];
+    let err = verify_graph(&g, Some(&owning), None, true)
+        .expect_err("early drop before fault view must be refused");
+    assert!(
+        err.message.contains("after drop"),
+        "unexpected error: {}",
+        err.message
+    );
+}
+
+#[test]
 fn erasure_checked_on_params_and_result_even_without_body_types() {
     let mut bad_param = base_graph(vec![Block {
         instrs: Vec::new(),

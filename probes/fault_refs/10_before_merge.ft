@@ -1,0 +1,34 @@
+//@ expect: run-pass
+//@ stdout: contains "4\nchanged\n"
+use std::parse;
+
+enum Syntax {
+    Empty,
+    NotNumber(text as Ref<string>),
+}
+
+port(line as Ref<string>) as int ~ Syntax {
+    return parse::int(line, 10)? ~Syntax::NotNumber { text = line };
+}
+
+main() {
+    a as mut string = "alpha";
+    b as mut string = "beta";
+    la as Ref<string> = a.ref();
+    lb as Ref<string> = b.ref();
+    r as mut int ~ Syntax = 7;
+    flag as bool = a.len() > 30;
+    if flag {
+        r = port(la);
+    } else {
+        r = port(lb);
+        n as int = match r {
+            v as int => v,
+            ~Syntax::Empty => 0,
+            ~Syntax::NotNumber(text) => text.len(),
+        };
+        print("{n}");
+    }
+    a = "changed";
+    print("{a}");
+}

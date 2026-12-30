@@ -1,6 +1,22 @@
 use super::*;
 
 impl<'a> Checker<'a> {
+    /// Views that die with the arena. A fault's `Ref` is followed to its owner instead.
+    fn arena_bound(&self, ty: &Ty) -> bool {
+        carried(ty, &self.tables()) == Carries::View
+            && !(is_fallible_view(ty, &self.tables())
+                && !reaches(ty, self.types, self.payloads, &|t| {
+                    matches!(
+                        t,
+                        Ty::Span(_)
+                            | Ty::MutSpan(_)
+                            | Ty::Arena
+                            | Ty::Ptr(_)
+                            | Ty::MutPtr(_)
+                    )
+                }))
+    }
+
     /// Checks arena expressions, their bindings, and body scope rules.
 
     /// Extracts the root binding name of a place expression (for example, `s` in `s.inner.v`).
@@ -33,7 +49,7 @@ impl<'a> Checker<'a> {
         if self.in_arena == 0 {
             return false;
         }
-        if carried(value, &self.tables()) != Carries::View {
+        if !self.arena_bound(value) {
             return false;
         }
         let inside = self
@@ -66,7 +82,7 @@ impl<'a> Checker<'a> {
         if self.in_arena == 0 {
             return;
         }
-        if carried(value, &self.tables()) != Carries::View {
+        if !self.arena_bound(value) {
             return;
         }
         self.sink.push(
@@ -190,7 +206,7 @@ impl<'a> Checker<'a> {
         self.in_arena -= 1;
         self.arena_level = kept_level;
         self.scopes.pop();
-        if carried(&value, &self.tables()) == Carries::View {
+        if self.arena_bound(&value) {
             let span = tail.map(|e| e.span).unwrap_or(a.binding_span);
             self.sink.push(
                 Diagnostic::error(

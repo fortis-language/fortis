@@ -197,6 +197,39 @@ fn passing_on_a_caught_named_fault_needs_no_allocation() {
 }
 
 #[test]
+fn literal_view_uses_a_static_cell() {
+    let ll = llvm_ir(r#"
+        enum Syntax {
+            Empty,
+            NotNumber(text as Ref<string>),
+        }
+        port(line as Ref<string>) as int ~ Syntax {
+            return ~Syntax::NotNumber { text = line };
+        }
+        load() as int ~ Syntax {
+            return port("abc")?;
+        }
+        main() {
+            r as int ~ Syntax = load();
+            n as int = match r {
+                v as int => v,
+                ~Syntax::Empty => 0,
+                ~Syntax::NotNumber(text) => text.len(),
+            };
+        }
+    "#);
+    assert!(ll.contains("@str0.at"), "{ll}");
+    assert!(
+        ll.lines().any(|line| line.contains("call") && line.contains("@str0.at")),
+        "the literal address must be passed directly: {ll}"
+    );
+    assert!(
+        !ll.lines().any(|line| line.contains("store ptr getelementptr (i8, ptr @str0, i64 1)")),
+        "the literal must not be spilled to a stack slot: {ll}"
+    );
+}
+
+#[test]
 fn scalar_program_runs_through_the_native_toolchain() {
     differential(r#"
 const START as int = 2;

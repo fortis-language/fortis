@@ -1,0 +1,26 @@
+//@ expect: run-pass
+//@ stdout: contains "ok spare changed a changed b\n"
+struct ViewErr {
+    text as Ref<string>;
+}
+
+maybe(line as Ref<string>, fail as bool) as string ~ ViewErr {
+    if fail {
+        return ~ViewErr { text = line };
+    }
+    return "ok";
+}
+
+main() {
+    a as mut string = "alpha";
+    la as Ref<string> = a.ref();
+    r1 as string ~ ViewErr = maybe(la, false);
+    s1 as string = r1.or("spare");
+    a = "changed a";
+    b as mut string = "beta";
+    lb as Ref<string> = b.ref();
+    r2 as string ~ ViewErr = maybe(lb, true);
+    s2 as string = r2.or("spare");
+    b = "changed b";
+    print("{s1} {s2} {a} {b}");
+}

@@ -1,0 +1,27 @@
+//@ expect: run-pass
+//@ stdout: contains "alpha changed\n"
+struct ViewErr {
+    text as Ref<string>;
+}
+
+struct Holder {
+    a as mut string;
+    b as mut string;
+}
+
+f(holder as MutRef<Holder>) as int ~ ViewErr {
+    line as Ref<string> = holder.a.ref();
+    ~{ holder.b = "changed"; }
+    return ~ViewErr { text = line };
+}
+
+main() {
+    h as mut Holder = Holder { a = "alpha", b = "beta" };
+    holder_view as MutRef<Holder> = h.mut_ref();
+    r as int ~ ViewErr = f(holder_view);
+    s as string = match r {
+        v as int => "value {v}",
+        ~ViewErr { text } => text.copy(),
+    };
+    print("{s} {h.b}");
+}
