@@ -6,6 +6,21 @@
   </picture>
 </p>
 
+<p align="center">
+  <a href="https://discord.gg/gCNUeMjNHj">
+    <img alt="Join Fortis on Discord" src="https://img.shields.io/badge/Discord-Join%20Community-5865F2?style=for-the-badge&amp;logo=discord&amp;logoColor=white">
+  </a>
+  <a href="https://www.reddit.com/r/fortis_language/">
+    <img alt="Join r/fortis_language on Reddit" src="https://img.shields.io/badge/Reddit-r%2Ffortis__language-FF4500?style=for-the-badge&amp;logo=reddit&amp;logoColor=white">
+  </a>
+  <a href="CONTRIBUTING.md">
+    <img alt="Contributing Guide and CLA" src="https://img.shields.io/badge/Contributing-Guide%20%26%20CLA-941242?style=for-the-badge">
+  </a>
+  <a href="COPYRIGHT">
+    <img alt="License: MIT or Apache-2.0" src="https://img.shields.io/badge/License-MIT%20%2F%20Apache--2.0-241820?style=for-the-badge">
+  </a>
+</p>
+
 # Fortis Programming Language (`0.1.28`)
 
 Fortis is a statically typed, compiled programming language built around three core guarantees:
