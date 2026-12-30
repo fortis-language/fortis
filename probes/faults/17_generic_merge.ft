@@ -1,0 +1,21 @@
+//@ expect: run-pass
+//@ stdout: "bad 5\n"
+struct Bad<T> {
+    value as T;
+}
+
+make<T, U>(x as T) as T ~ Bad<T> | Bad<U> {
+    return ~Bad { value = x };
+}
+
+show(r as int ~ Bad<int>) as string {
+    return match r {
+        v as int => "value {v}",
+        ~Bad { value } => "bad {value}",
+    };
+}
+
+main() {
+    r as int ~ Bad<int> = make::<int, int>(5);
+    print(show(r));
+}

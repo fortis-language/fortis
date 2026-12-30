@@ -1,0 +1,9 @@
+//@ expect: check-fail
+//@ stderr: contains "error[E4006]"
+//@ stderr: contains "carries named faults, and `when` keeps only an unnamed one"
+struct Short { missing as int; }
+f() as int ~ Short { return ~Short { missing = 1 }; }
+main() {
+    r as ~int = f().when { |v| v > 0 };
+    print("{r.or(0)}");
+}

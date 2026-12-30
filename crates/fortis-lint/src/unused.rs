@@ -435,8 +435,7 @@ pub fn types(ctx: &LintContext<'_>, writer: &mut LintWriter<'_>) {
                     used_types.insert(bare.to_string());
                 }
             }
-            ExprKind::Member { base, name, .. }
-            | ExprKind::Maybe { base, name, .. } => {
+            ExprKind::Member { base, name, .. } => {
                 let base_name = note_type_base(
                     base,
                     ctx,
@@ -618,7 +617,7 @@ pub fn types(ctx: &LintContext<'_>, writer: &mut LintWriter<'_>) {
 }
 
 fn unwrap_ty(mut ty: &Ty) -> &Ty {
-    while let Ty::Optional(inner)
+    while let Ty::Optional(inner, _)
     | Ty::Ref(inner)
     | Ty::MutRef(inner) = ty
     {
@@ -705,8 +704,13 @@ fn mark_ty_fields<'a>(
                 visited,
             );
         }
+        Ty::Optional(elem, faults) => {
+            mark_ty_fields(elem, program, read_fields, visited);
+            for ty in faults.types() {
+                mark_ty_fields(ty, program, read_fields, visited);
+            }
+        }
         Ty::List(elem)
-        | Ty::Optional(elem)
         | Ty::Span(elem)
         | Ty::MutSpan(elem)
         | Ty::Ref(elem)
@@ -879,9 +883,17 @@ fn mark_pattern_uses<'a>(
                 used_types.insert(w.to_string());
             });
         }
+        Pattern::Fault { inner, .. } => mark_pattern_uses(
+            inner,
+            ctx,
+            program,
+            used_types,
+            read_fields,
+        ),
         Pattern::Range { .. }
         | Pattern::Bind { .. }
         | Pattern::Wildcard
+        | Pattern::Unit(_)
         | Pattern::Absent(_) => {}
     }
 }

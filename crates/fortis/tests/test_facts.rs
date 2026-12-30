@@ -543,7 +543,7 @@ main() { n as int = 3; print("{half(n)}"); }
 }
 
 #[test]
-fn requires_entry_facts_guard_the_body_but_not_the_caller() {
+fn requires_facts_reach_the_caller_unless_the_call_mutates() {
     let source = r#"
 at_pos(xs as Ref<List<int>>, i as int) as int requires i within xs {
     return xs[i];
@@ -578,7 +578,32 @@ main() {
     let (stdout, _) = every_backend(source, 0);
     assert_eq!(stdout, b"7 5\n");
 
-    let negative = r#"
+    let after_call = r#"
+g(k as int) as int requires k > 0 {
+    return k;
+}
+f(k as int) as int {
+    n as int = g(k);
+    return 10 / k + n;
+}
+main() {
+    print("{f(2)}");
+}
+"#;
+    let dump = graph(after_call);
+    let f = dump
+        .split_once("function f\n")
+        .unwrap()
+        .1
+        .split("\nfunction ")
+        .next()
+        .unwrap();
+    checked(f, "require", "[checked: runtime R1020]");
+    checked(f, " / ", "[checked: static]");
+    let (stdout, _) = every_backend(after_call, 0);
+    assert_eq!(stdout, b"7\n");
+
+    let mutating = r#"
 pop1(xs as MutRef<List<int>>) requires xs.len() > 0 {
     xs.pop()~;
 }
@@ -594,7 +619,7 @@ main() {
     print("{take(view)}");
 }
 "#;
-    let dump = graph(negative);
+    let dump = graph(mutating);
     let take = dump
         .split_once("function take\n")
         .unwrap()
@@ -608,7 +633,7 @@ main() {
     assert!(take
         .lines()
         .any(|l| l.contains("[r") && l.contains("[checked: runtime R1004]")), "{take}");
-    let (_, stderr) = every_backend(negative, 101);
+    let (_, stderr) = every_backend(mutating, 101);
     assert!(String::from_utf8_lossy(&stderr).contains("R1004"));
 }
 

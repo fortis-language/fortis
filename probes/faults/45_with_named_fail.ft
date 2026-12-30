@@ -1,0 +1,9 @@
+//@ expect: check-fail
+//@ stderr: contains "error[E4006]"
+//@ stderr: contains "carries named faults, and `with` keeps only an unnamed one"
+struct Short { missing as int; }
+f() as int ~ Short { return ~Short { missing = 1 }; }
+g() as int ~ Short { return ~Short { missing = 2 }; }
+main() {
+    f().with(g()).then { |a, b| a + b };
+}

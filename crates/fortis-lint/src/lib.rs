@@ -139,7 +139,7 @@ impl LintWriter<'_> {
     pub fn emit(&mut self, mut said: Diagnostic) {
         assert_eq!(
             said.code, self.code,
-            "правило {} выдало диагностику {}",
+            "rule {} emitted diagnostic {}",
             self.code, said.code
         );
         match self.level {

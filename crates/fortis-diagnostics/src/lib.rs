@@ -123,7 +123,7 @@ impl Diagnostic {
     ) -> Diagnostic {
         assert!(
             code.is_error(),
-            "код {code} не является ошибкой: его место в warning"
+            "code {code} is not an error: it belongs in a warning"
         );
         Diagnostic {
             code,
@@ -143,7 +143,7 @@ impl Diagnostic {
     ) -> Diagnostic {
         assert!(
             code.is_warning(),
-            "код {code} не является предупреждением"
+            "code {code} is not a warning"
         );
         Diagnostic {
             code,
@@ -167,7 +167,7 @@ impl Diagnostic {
     ) -> Diagnostic {
         assert!(
             code.is_warning(),
-            "код {code} не является предупреждением"
+            "code {code} is not a warning"
         );
         Diagnostic {
             code,
@@ -201,7 +201,7 @@ impl Diagnostic {
         let said = said.into();
         assert!(
             !said.trim().is_empty(),
-            "вторая метка без подписи: {span:?}"
+            "secondary label without text: {span:?}"
         );
         self.secondary.push(Label { span, text: said });
         self
@@ -428,19 +428,19 @@ mod tests {
     }
 
     #[test]
-    #[should_panic(expected = "не является ошибкой")]
+    #[should_panic(expected = "is not an error")]
     fn error_constructor_rejects_a_warning_code() {
         Diagnostic::error(codes::W1001, "не то", None);
     }
 
     #[test]
-    #[should_panic(expected = "не является предупреждением")]
+    #[should_panic(expected = "is not a warning")]
     fn warning_constructor_rejects_an_error_code() {
         Diagnostic::warning(codes::E4001, "не то", None);
     }
 
     #[test]
-    #[should_panic(expected = "вторая метка без подписи")]
+    #[should_panic(expected = "secondary label without text")]
     fn a_second_place_needs_a_label() {
         let span = Span::new(0, 0, 1);
         Diagnostic::error(codes::E4001, "ошибка", span)

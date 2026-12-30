@@ -1,5 +1,5 @@
-//@ печатает: почему: R1012 Rejected: не прошло: v > 10 — examples/cause.ft:13
-//@ печатает: почему: R1012 Rejected: return ~ — examples/cause.ft:6; получено: examples/cause.ft:20
+//@ печатает: почему: R1012 Rejected: failed: v > 10 — examples/cause.ft:13
+//@ печатает: почему: R1012 Rejected: return ~ — examples/cause.ft:6; received: examples/cause.ft:20
 //@ печатает: 0 0
 half(n as int) as ~int {
     if n % 2 != 0 {

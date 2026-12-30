@@ -100,7 +100,13 @@ fn outside(e: &Expr, top: bool) -> Option<Diagnostic> {
         ExprKind::CallValue { .. } => impure("calling a function value"),
         ExprKind::Create { .. } => impure("creating a cell"),
         ExprKind::Ask(_) => impure("a message to a cell"),
-        ExprKind::OrReturn { .. } => impure("`.or_return()`"),
+        ExprKind::Try { question, .. } => impure(
+            if question.is_some() {
+                "`?`"
+            } else {
+                "`.or_return()`"
+            },
+        ),
         ExprKind::Block(_)
         | ExprKind::Arena(_)
         | ExprKind::ChainCall { .. }
@@ -546,6 +552,232 @@ impl<'a> Checker<'a> {
                 Pattern::Absent(_) => {
                     let present = Formula::Present(subject.clone());
                     asked.push(Formula::Not(Box::new(present)));
+                    if matches!(
+                        &ty,
+                        Ty::Optional(_, faults)
+                            if faults.has_named()
+                    ) {
+                        asked.push(Formula::Is(
+                            subject.clone(),
+                            "~".to_string(),
+                        ));
+                    }
+                }
+                Pattern::Unit(_) => {
+                    asked.push(Formula::Present(subject.clone()));
+                }
+                Pattern::Fault { inner: fault, .. }
+                    if matches!(&**fault, Pattern::Wildcard) =>
+                {
+                    asked.push(Formula::Not(Box::new(
+                        Formula::Present(subject.clone()),
+                    )));
+                }
+                Pattern::Fault {
+                    id,
+                    inner: fault,
+                    ..
+                } => {
+                    let Some(atom) =
+                        self.notes.fault_atoms.get(*id).cloned()
+                    else {
+                        return Err(pattern_refused(arm.span));
+                    };
+                    let key = format!("~{}", atom.key());
+                    let is_key = if atom.mentions_var(None) {
+                        format!("?{key}")
+                    } else {
+                        key.clone()
+                    };
+                    match &**fault {
+                        Pattern::Wildcard => {
+                            asked.push(Formula::Not(Box::new(
+                                Formula::Present(subject.clone()),
+                            )));
+                        }
+                        Pattern::Typed { name, .. } => {
+                            asked.push(Formula::Is(
+                                subject.clone(),
+                                is_key.clone(),
+                            ));
+                            let path = step(
+                                &subject,
+                                Step::Field(key),
+                                &atom,
+                            );
+                            inner.push((
+                                name.clone(),
+                                Ok((path, atom)),
+                            ));
+                        }
+                        Pattern::Record {
+                            fields, ..
+                        } => {
+                            asked.push(Formula::Is(
+                                subject.clone(),
+                                is_key.clone(),
+                            ));
+                            let path = step(
+                                &subject,
+                                Step::Field(key),
+                                &atom,
+                            );
+                            let Ty::Data(owner, args) =
+                                &atom
+                            else {
+                                return Err(pattern_refused(
+                                    arm.span,
+                                ));
+                            };
+                            let Some(info) =
+                                self.types.get(owner)
+                            else {
+                                return Err(pattern_refused(
+                                    arm.span,
+                                ));
+                            };
+                            let bound = bind_of(
+                                &info.generics,
+                                args,
+                            );
+                            for field in fields {
+                                let Some((_, fty, _)) = info
+                                    .fields
+                                    .iter()
+                                    .find(|(n, _, _)| {
+                                        *n == field.name
+                                    })
+                                else {
+                                    return Err(
+                                        pattern_refused(
+                                            arm.span,
+                                        ),
+                                    );
+                                };
+                                let fty = Self::substitute(
+                                    fty, &bound,
+                                );
+                                match &field.pattern {
+                                    Pattern::Wildcard => {}
+                                    Pattern::Bind {
+                                        name, ..
+                                    } => {
+                                        let at = step(
+                                            &path,
+                                            Step::Field(
+                                                field
+                                                    .name
+                                                    .clone(),
+                                            ),
+                                            &fty,
+                                        );
+                                        inner.push((
+                                            name.clone(),
+                                            Ok((at, fty)),
+                                        ));
+                                    }
+                                    _ => {
+                                        return Err(
+                                            pattern_refused(
+                                                arm.span,
+                                            ),
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                        Pattern::VariantWith {
+                            base,
+                            variant,
+                            args,
+                            ..
+                        } => {
+                            let ExprKind::Name(owner) =
+                                &base.kind
+                            else {
+                                return Err(pattern_refused(
+                                    arm.span,
+                                ));
+                            };
+                            asked.push(Formula::Is(
+                                subject.clone(),
+                                is_key.clone(),
+                            ));
+                            let path = step(
+                                &subject,
+                                Step::Field(key),
+                                &atom,
+                            );
+                            asked.push(Formula::Is(
+                                path.clone(),
+                                format!("{owner}::{variant}"),
+                            ));
+                            let fields = self
+                                .payload(owner, variant);
+                            for (arg, (field, fty)) in args
+                                .iter()
+                                .zip(
+                                    fields.into_iter().flatten(),
+                                )
+                            {
+                                match arg {
+                                    Pattern::Wildcard => {}
+                                    Pattern::Bind {
+                                        name, ..
+                                    } => {
+                                        let at = step(
+                                            &path,
+                                            Step::Field(
+                                                format!(
+                                                    "{variant}.{field}"
+                                                ),
+                                            ),
+                                            fty,
+                                        );
+                                        inner.push((
+                                            name.clone(),
+                                            Ok((
+                                                at,
+                                                fty.clone(),
+                                            )),
+                                        ));
+                                    }
+                                    _ => {
+                                        return Err(
+                                            pattern_refused(
+                                                arm.span,
+                                            ),
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                        Pattern::Literal(v) => {
+                            let Some((owner, variant)) =
+                                patterns::member_variant(v)
+                            else {
+                                return Err(pattern_refused(
+                                    arm.span,
+                                ));
+                            };
+                            asked.push(Formula::Is(
+                                subject.clone(),
+                                is_key.clone(),
+                            ));
+                            let path = step(
+                                &subject,
+                                Step::Field(key),
+                                &atom,
+                            );
+                            asked.push(Formula::Is(
+                                path,
+                                format!("{owner}::{variant}"),
+                            ));
+                        }
+                        _ => {
+                            return Err(pattern_refused(arm.span))
+                        }
+                    }
                 }
                 Pattern::Typed { id, name, .. } => {
                     let peeled =
@@ -554,7 +786,7 @@ impl<'a> Checker<'a> {
                     let mut here = &ty;
                     for _ in 0..peeled {
                         asked.push(Formula::Present(path.clone()));
-                        if let Ty::Optional(next) = here {
+                        if let Ty::Optional(next, _) = here {
                             here = next;
                         }
                         path = step(&path, Step::Payload, here);

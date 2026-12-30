@@ -64,6 +64,8 @@ pub fn views_of(
                                 && carrying.insert(*dest)
                         }
                         Op::Inside(base)
+                        | Op::FaultPart { value: base, .. }
+                        | Op::Widen { value: base }
                         | Op::Field { base, .. }
                         | Op::Index { base, .. }
                         | Op::Next { source: base, .. } => {
@@ -135,7 +137,7 @@ pub fn views_of(
                     && carrying.contains(value)
                     && matches!(
                         defining_op(graph, *value),
-                        Some(Op::Inside(src))
+                        Some(Op::Inside(src) | Op::FaultPart { value: src, .. })
                             if matches!(
                                 defining_op(graph, *src),
                                 Some(Op::Load { binding, .. })
@@ -146,7 +148,8 @@ pub fn views_of(
                     && carrying.contains(value)
                     && matches!(
                         defining_op(graph, *value),
-                        Some(Op::Inside(src)) if carrying.contains(src)
+                        Some(Op::Inside(src) | Op::FaultPart { value: src, .. })
+                            if carrying.contains(src)
                     )
                     && written_once(graph, *target);
                 let reffed = reffed || inside_ref || unpacked;
@@ -466,7 +469,9 @@ fn used_until(block: &Block, at: usize, end: usize) -> usize {
                 Op::Field { base, .. } | Op::Index { base, .. } => {
                     seen.contains(base)
                 }
-                Op::Inside(base) => seen.contains(base),
+                Op::Inside(base)
+                | Op::FaultPart { value: base, .. }
+                | Op::Widen { value: base } => seen.contains(base),
                 Op::Unary {
                     op: fortis_tree::UnOp::Addr
                         | fortis_tree::UnOp::AddrMut
@@ -530,9 +535,9 @@ pub fn returned_reads(graph: &Graph) -> BTreeSet<(BlockId, usize)> {
 /// A step writes the receiver into its result binding before testing presence so
 /// the empty path carries the receiver's emptiness and reason across blocks. On
 /// the present path, the binding is overwritten before being read (`.then` writes
-/// its block result, `?.` writes the field), so the earlier value belongs to the
-/// step parameter or receiver owner and must not be freed there. `.when` is
-/// excluded because its true path keeps the value in place.
+/// its block result), so the earlier value belongs to the step parameter or
+/// receiver owner and must not be freed there. `.when` is excluded because its
+/// true path keeps the value in place.
 pub fn placeholders(graph: &Graph) -> BTreeSet<(BlockId, usize)> {
     let mut out = BTreeSet::new();
     for (no, block) in graph.blocks.iter().enumerate() {

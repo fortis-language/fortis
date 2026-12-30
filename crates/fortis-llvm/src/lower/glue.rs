@@ -1,6 +1,7 @@
 //! Per-type helpers: release, deep copy, equality, and printing.
 
 use fortis_graph::{MapKind, Ty};
+use fortis_trap::NAMED_FAULT;
 
 use super::Cx;
 use super::fun::{Fun, I1, I64, i64v, no, null, yes};
@@ -36,6 +37,13 @@ pub(super) fn item(f: &mut Fun, items: &Value, i: &Value, stride: u32) -> Value 
     f.idx(items, &by)
 }
 
+/// Named-fault code carried in a cause at offset 1 of an optional slot.
+pub(super) fn cause_code(f: &mut Fun, slot: &Value) -> Value {
+    let at = f.at(slot, 1);
+    let cause = f.load(I64, &at);
+    f.bin(Binary::Lshr, &cause, &i64v(48))
+}
+
 /// Whether a boxed `~T` field points at a block. Absence is `cause << 1 | 1`.
 fn boxed_live(f: &mut Fun, held: &Value) -> Value {
     let bits = f.cast(Cast::Ptrtoint, held, I64);
@@ -46,6 +54,19 @@ fn boxed_live(f: &mut Fun, held: &Value) -> Value {
 }
 
 impl Cx<'_> {
+    /// Codes and types of the named faults of an optional type.
+    pub(super) fn named_codes(&mut self, ty: &Ty) -> Result<Vec<(u16, Ty)>, Error> {
+        let Ty::Optional(_, faults) = ty else {
+            return Ok(Vec::new());
+        };
+        let mut out = Vec::new();
+        for atom in faults.types() {
+            let code = self.fault_code(atom)?;
+            out.push((code, atom.clone()));
+        }
+        Ok(out)
+    }
+
     pub fn glue(&mut self, which: Glue, ty: &Ty) -> String {
         let id = self.known.iter().position(|k| k == ty).unwrap_or_else(|| {
             self.known.push(ty.clone());
@@ -490,12 +511,38 @@ impl Cx<'_> {
                     f.call(LlvmTy::Void, "@fortis_free", &[env]);
                 });
             }
-            Ty::Optional(inner) => {
+            Ty::Optional(inner, faults) => {
                 let present = f.load(I1, &p);
+                let absent = f.not(&present);
                 f.when(&present, |f| {
                     let at = f.at(&p, 1);
                     self.drop_at(f, inner, &at)
                 })?;
+                if !faults.is_unnamed_only() {
+                    let arms = self.named_codes(ty)?;
+                    f.when(&absent, |f| {
+                        if arms.is_empty() {
+                            return Ok(());
+                        }
+                        let code = cause_code(f, &p);
+                        let after = f.w.fresh_label();
+                        let prepared: Vec<_> = arms.iter().map(|(code, atom)| {
+                            (*code, f.w.fresh_label(), atom.clone())
+                        }).collect();
+                        let table = prepared.iter().map(|(code, label, _)| {
+                            (Value::int(64, i64::from(*code)), *label)
+                        }).collect::<Vec<_>>();
+                        f.w.switch(&code, after, &table);
+                        for (_, label, atom) in prepared {
+                            f.w.block(label);
+                            let at = f.at(&p, 9);
+                            self.drop_at(f, &atom, &at)?;
+                            f.w.br(after);
+                        }
+                        f.w.block(after);
+                        Ok(())
+                    })?;
+                }
             }
             Ty::Data(..) => {
                 let handle = self.types.handle(ty);
@@ -612,14 +659,40 @@ impl Cx<'_> {
                     f.store(&new, &at);
                 });
             }
-            Ty::Optional(inner) => {
+            Ty::Optional(inner, faults) => {
                 let size = self.types.size(ty)?;
                 f.copy(&to, &p, size);
                 let present = f.load(I1, &p);
+                let absent = f.not(&present);
                 f.when(&present, |f| {
                     let (a, b) = (f.at(&to, 1), f.at(&p, 1));
                     self.copy_at(f, inner, &a, &b)
                 })?;
+                if !faults.is_unnamed_only() {
+                    let arms = self.named_codes(ty)?;
+                    f.when(&absent, |f| {
+                        if arms.is_empty() {
+                            return Ok(());
+                        }
+                        let code = cause_code(f, &p);
+                        let after = f.w.fresh_label();
+                        let prepared: Vec<_> = arms.iter().map(|(code, atom)| {
+                            (*code, f.w.fresh_label(), atom.clone())
+                        }).collect();
+                        let table = prepared.iter().map(|(code, label, _)| {
+                            (Value::int(64, i64::from(*code)), *label)
+                        }).collect::<Vec<_>>();
+                        f.w.switch(&code, after, &table);
+                        for (_, label, atom) in prepared {
+                            f.w.block(label);
+                            let (a, b) = (f.at(&to, 9), f.at(&p, 9));
+                            self.copy_at(f, &atom, &a, &b)?;
+                            f.w.br(after);
+                        }
+                        f.w.block(after);
+                        Ok(())
+                    })?;
+                }
             }
             Ty::Data(..) => {
                 let (mut into, mut from) = (to.clone(), p);
@@ -717,7 +790,7 @@ impl Cx<'_> {
                     self.differ(f, &same);
                 }
             }
-            Ty::Optional(inner) => {
+            Ty::Optional(inner, faults) if faults.is_unnamed_only() => {
                 let (x, y) = (f.load(I1, &p), f.load(I1, &q));
                 let same = f.icmp(IntPred::Eq, &x, &y);
                 self.differ(f, &same);
@@ -726,6 +799,53 @@ impl Cx<'_> {
                     let same = self.eq_at_with(f, inner, &a, &b, &site, total)?;
                     self.differ(f, &same);
                     Ok::<_, Error>(())
+                })?;
+            }
+            Ty::Optional(inner, faults) => {
+                let (x, y) = (f.load(I1, &p), f.load(I1, &q));
+                let same = f.icmp(IntPred::Eq, &x, &y);
+                self.differ(f, &same);
+                let absent = f.not(&x);
+                f.when(&x, |f| {
+                    let (a, b) = (f.at(&p, 1), f.at(&q, 1));
+                    let same = self.eq_at_with(f, inner, &a, &b, &site, total)?;
+                    self.differ(f, &same);
+                    Ok::<_, Error>(())
+                })?;
+                let arms = self.named_codes(ty)?;
+                let unnamed = faults.has_unnamed();
+                f.when(&absent, |f| {
+                    let cx = cause_code(f, &p);
+                    let cy = cause_code(f, &q);
+                    let codes = f.icmp(IntPred::Eq, &cx, &cy);
+                    let same_absent = if unnamed {
+                        let ux = f.icmp(IntPred::Ult, &cx, &i64v(i64::from(NAMED_FAULT)));
+                        let uy = f.icmp(IntPred::Ult, &cy, &i64v(i64::from(NAMED_FAULT)));
+                        let both = f.bin(Binary::And, &ux, &uy);
+                        f.bin(Binary::Or, &codes, &both)
+                    } else {
+                        codes
+                    };
+                    self.differ(f, &same_absent);
+                    if !arms.is_empty() {
+                        let after = f.w.fresh_label();
+                        let prepared: Vec<_> = arms.iter().map(|(code, atom)| {
+                            (*code, f.w.fresh_label(), atom.clone())
+                        }).collect();
+                        let table = prepared.iter().map(|(code, label, _)| {
+                            (Value::int(64, i64::from(*code)), *label)
+                        }).collect::<Vec<_>>();
+                        f.w.switch(&cx, after, &table);
+                        for (_, label, atom) in prepared {
+                            f.w.block(label);
+                            let (a, b) = (f.at(&p, 9), f.at(&q, 9));
+                            let same = self.eq_at_with(f, &atom, &a, &b, &site, total)?;
+                            self.differ(f, &same);
+                            f.w.br(after);
+                        }
+                        f.w.block(after);
+                    }
+                    Ok(())
                 })?;
             }
             Ty::Data(..) => {
@@ -927,8 +1047,9 @@ impl Cx<'_> {
                 f.call(LlvmTy::Void, "@ft.dec_canon", &[slot.clone(), at.clone()]);
                 Ok(f.call(I64, "@fortis_hash", &[state.clone(), slot, i64v(24)]))
             }
-            Ty::Optional(inner) => {
+            Ty::Optional(inner, faults) => {
                 let present = f.load(I1, at);
+                let absent = f.not(&present);
                 let flag = f.slot(1);
                 f.store(&present, &flag);
                 let slot = f.slot(8);
@@ -941,6 +1062,36 @@ impl Cx<'_> {
                     f.store(&next, &slot);
                     Ok(())
                 })?;
+                if !faults.is_unnamed_only() {
+                    let arms = self.named_codes(ty)?;
+                    f.when(&absent, |f| -> Result<(), Error> {
+                        if arms.is_empty() {
+                            return Ok(());
+                        }
+                        let code = cause_code(f, at);
+                        let after = f.w.fresh_label();
+                        let prepared: Vec<_> = arms.iter().map(|(code, atom)| {
+                            (*code, f.w.fresh_label(), atom.clone())
+                        }).collect();
+                        let table = prepared.iter().map(|(code, label, _)| {
+                            (Value::int(64, i64::from(*code)), *label)
+                        }).collect::<Vec<_>>();
+                        f.w.switch(&code, after, &table);
+                        for (code, label, atom) in prepared {
+                            f.w.block(label);
+                            let now = f.load(I64, &slot);
+                            let bits = f.slot(8);
+                            f.store(&Value::int(64, i64::from(code)), &bits);
+                            let mixed = f.call(I64, "@fortis_hash", &[now, bits, i64v(8)]);
+                            let payload = f.at(at, 9);
+                            let next = self.hash_at(f, &atom, &payload, &mixed)?;
+                            f.store(&next, &slot);
+                            f.w.br(after);
+                        }
+                        f.w.block(after);
+                        Ok(())
+                    })?;
+                }
                 Ok(f.load(I64, &slot))
             }
             Ty::List(inner) => {
@@ -1085,7 +1236,7 @@ impl Cx<'_> {
             }
             Ty::Span(_) | Ty::MutSpan(_) => self.put(f, &sink, "view"),
             Ty::Fn(_) => self.put(f, &sink, "<function>"),
-            Ty::Optional(inner) => {
+            Ty::Optional(inner, _) => {
                 let present = f.load(I1, &p);
                 f.when(&present, |f| {
                     let at = f.at(&p, 1);

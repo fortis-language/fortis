@@ -68,9 +68,9 @@ fn expression(e: &Expr, id: BindingId, r: &Resolution) -> bool {
                 .is_some_and(|(_, at, _)| r.use_at(at) == Some(id))
                 || expression(value, id, r)
         }
-        ExprKind::Unary { value, .. } | ExprKind::Ask(value) => {
-            expression(value, id, r)
-        }
+        ExprKind::Unary { value, .. }
+        | ExprKind::Ask(value)
+        | ExprKind::Fault(value) => expression(value, id, r),
         ExprKind::Member { base, .. } => expression(base, id, r),
         ExprKind::Binary { left, right, .. } => {
             expression(left, id, r) || expression(right, id, r)
@@ -100,8 +100,11 @@ fn expression(e: &Expr, id: BindingId, r: &Resolution) -> bool {
                 || args.iter().any(|e| expression(e, id, r))
         }
         ExprKind::Fn(_) => false,
-        ExprKind::Maybe { base, .. } | ExprKind::OrReturn { base } => {
+        ExprKind::Try { base, fault, .. } => {
             expression(base, id, r)
+                || fault
+                    .as_ref()
+                    .is_some_and(|fault| expression(fault, id, r))
         }
         ExprKind::VariantLit { base, fields, .. } => {
             expression(base, id, r)

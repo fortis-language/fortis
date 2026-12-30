@@ -1,0 +1,142 @@
+//@ expect: run-pass
+//@ stdout: contains "value 7"
+//@ stdout: contains "made b 3"
+//@ stdout: contains "made c 20"
+//@ stdout: contains "ensures rollback"
+//@ stdout: contains "plain c 10"
+//@ stdout: contains "old continues"
+//@ stdout: contains "early continues"
+//@ stdout: contains "absent"
+//@ stdout: contains "atomic failure atomic 1"
+//@ stdout: contains "atomic state 3"
+//@ stdout: contains "atomic value 7"
+//@ stdout: contains "atomic state 50"
+struct B {
+    b as int;
+}
+struct C {
+    c as int;
+}
+struct Fail {
+    s as string;
+}
+
+base(kind as int) as int ~ C {
+    if kind != 0 {
+        return ~C { c = 10 };
+    }
+    return 7;
+}
+
+f(kind as int) out as int ~ B | C
+    ensures match out {
+        v as int => true,
+        ~B { b } => b == 3,
+        ~C { c } => c == 20,
+    }
+{
+    bad as int ~ C = ~C { c = 20 };
+    ~{ print("ensures rollback {~}"); }
+    x as int = base(kind)? ~B {
+        b = match kind {
+            2 => bad?,
+            _ => 3,
+        },
+    };
+    return x;
+}
+
+plain(kind as int) out as int ~ C
+    ensures match out {
+        v as int => true,
+        ~C { c } => true,
+    }
+{
+    return base(kind)?;
+}
+
+describe(r as int ~ B | C) as string {
+    return match r {
+        v as int => "value {v}",
+        ~b as B => "made b {b.b}",
+        ~c as C => "made c {c.c}",
+    };
+}
+
+describe_c(r as int ~ C) as string {
+    return match r {
+        v as int => "value {v}",
+        ~c as C => "plain c {c.c}",
+    };
+}
+
+empty_int() as ~int {
+    return ~;
+}
+
+old_local(src as ~int) as ~int {
+    held as ~int = src;
+    print("old continues");
+    return held;
+}
+
+early(src as ~int) as ~int {
+    x as int = src?;
+    print("early continues");
+    return x;
+}
+
+describe_opt(r as ~int) as string {
+    return match r {
+        v as int => "present {v}",
+        ~ => "absent {~}",
+    };
+}
+
+fetch(kind as int) as int ~ Fail {
+    if kind == 1 {
+        return ~Fail { s = "atomic {kind}" };
+    }
+    return 7;
+}
+
+cell Counter {
+    n as mut int = 0;
+    make(start as int) as State {
+        State { n = start }
+    }
+    atomic put(kind as int) as int ~ Fail mut {
+        state.n = 50;
+        v as int = fetch(kind)?;
+        return v;
+    }
+    get() as int {
+        return state.n;
+    }
+}
+
+describe_atomic(r as int ~ Fail) as string {
+    return match r {
+        v as int => "atomic value {v}",
+        ~f as Fail => "atomic failure {f.s}",
+    };
+}
+
+main() {
+    print(describe(f(0)));
+    print(describe(f(1)));
+    print(describe(f(2)));
+    print(describe_c(plain(0)));
+    print(describe_c(plain(1)));
+    print(describe_opt(old_local(empty_int())));
+    print(describe_opt(early(empty_int())));
+    print(describe_opt(old_local(4)));
+    print(describe_opt(early(4)));
+    d as Cell<Counter> = create Counter(3);
+    r as int ~ Fail = d.ask().put(1);
+    print(describe_atomic(r));
+    print("atomic state {d.ask().get()}");
+    s as int ~ Fail = d.ask().put(0);
+    print(describe_atomic(s));
+    print("atomic state {d.ask().get()}");
+}

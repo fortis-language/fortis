@@ -1,0 +1,7 @@
+//@ expect: run-pass
+//@ stdout: "done 1\nafter\n"
+main() {
+    x as ~int = 1;
+    x.then { |v| print("done {v}"); }~;
+    print("after");
+}

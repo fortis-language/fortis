@@ -30,5 +30,5 @@ main() {
     fifth as ~int = store.ask().stored(5);
     fifth.then { |v|
         print("fib(5) = {v}");
-    };
+    }~;
 }

@@ -1,0 +1,14 @@
+//@ expect: check-fail
+//@ stderr: contains "error[E2001]: a cell takes no type parameters"
+cell Box<T> {
+    n as mut int = 0;
+
+    get() as int {
+        return state.n;
+    }
+}
+
+main() {
+    b as Cell<Box> = create Box();
+    print(b.ask().get());
+}

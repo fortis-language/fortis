@@ -111,7 +111,7 @@ fn differential(source: &str, reason: Option<Reason>) {
             vm.stderr.push_str(&fortis_trap::trap_line(reason, &operation, &file.name, file.line_col(span.start).0));
             vm.stderr.push('\n');
             if let Some(cause) = fault.because_said() {
-                vm.stderr.push_str(&format!("  пусто из-за: {cause}\n"));
+                vm.stderr.push_str(&format!("  absent because: {cause}\n"));
             }
             101
         }
@@ -139,6 +139,61 @@ fn differential(source: &str, reason: Option<Reason>) {
         assert_eq!(String::from_utf8(out.stdout).unwrap().replace("\r\n", "\n"), vm.stdout, "{source} {level:?}");
         assert_eq!(String::from_utf8(out.stderr).unwrap().replace("\r\n", "\n"), vm.stderr, "{source} {level:?}");
     }
+}
+
+fn llvm_ir(source: &str) -> String {
+    let files = [SourceFile::new(0, "native.ft", source)];
+    let mut sink = Sink::new();
+    let tokens = Lexer::new(&files[0], &mut sink).tokenize();
+    let program = fortis_parser::parse(tokens, &mut sink);
+    let mut checked = fortis_check::check_artifact(&program, &mut sink);
+    assert!(!sink.has_errors(), "{source}\n{:?}", sink.diagnostics());
+    checked.sites.locate(&files);
+    let prepared = prepare_consts(&program, &checked, CONST_BUDGET).expect("prepare constants");
+    let constants = prepared.entries().iter().map(|(name, value, _)| {
+        let literal = match value {
+            Frozen::Int(n, _) => ConstLit::Int(*n),
+            Frozen::Bool(b) => ConstLit::Bool(*b),
+            Frozen::Float(n, _) => ConstLit::Float(*n),
+            Frozen::Char(c) => ConstLit::Char(*c),
+            Frozen::Str(s) => ConstLit::Text(s.clone()),
+            _ => panic!("unexpected constant {value:?}"),
+        };
+        (name.clone(), literal)
+    }).collect::<BTreeMap<_, _>>();
+    let unit = lowered(&program, &checked, &prepared).unwrap();
+    let routines = unit.by_name.iter().map(|(name, &id)| {
+        let body = &unit.bodies[id];
+        (name.clone(), Routine {
+            graph: &body.graph, facts: &body.facts, captures: &body.captures,
+            targets: &body.method_targets,
+        })
+    }).collect();
+    let ll = lower(&Unit {
+        program: &program, sites: &checked.sites, resolution: &checked.resolution,
+        files: &files, constants: &constants, why_spans: &unit.why_spans,
+        routines, defaults: Default::default(),
+    }, Target::host().unwrap())
+        .unwrap_or_else(|e| panic!("{source}\n{e}"));
+    verify_ir(&ll).unwrap_or_else(|e| panic!("{e}\n{ll}"));
+    ll
+}
+
+#[test]
+fn passing_on_a_caught_named_fault_needs_no_allocation() {
+    let ll = llvm_ir(r#"
+        enum Card { Expired, Declined }
+        relay(r as int ~ Card) as int ~ Card {
+            return match r {
+                v as int => v,
+                ~c as Card => { return ~c; },
+            };
+        }
+        main() {
+            r as int ~ Card = relay(~Card::Expired);
+        }
+    "#);
+    assert!(!ll.contains("call ptr @fortis_alloc("), "{ll}");
 }
 
 #[test]

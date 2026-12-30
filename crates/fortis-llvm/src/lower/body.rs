@@ -8,6 +8,7 @@ use fortis_trap::Reason;
 use fortis_tree::{BindingId, UnOp};
 
 use super::fun::{Fun, I1, I64, i64v, no, null, unit, yes};
+use super::glue::cause_code;
 use super::owned::{LastUse, Owned, is_fresh, last_uses};
 use super::types::{Field, Val, plain};
 use super::{Cx, Routine};
@@ -176,7 +177,7 @@ impl<'a> Body<'a, '_> {
             let size = self.cx.types.size(&ty)?;
             let at = self.f.slot(size);
             // A scope closes its cells even on a path that created none.
-            let cell = matches!(&ty, Ty::Cell(_)) || matches!(&ty, Ty::Optional(t) if matches!(**t, Ty::Cell(_)));
+            let cell = matches!(&ty, Ty::Cell(_)) || matches!(&ty, Ty::Optional(t, _) if matches!(**t, Ty::Cell(_)));
             if cell || self.owned.bindings.contains(&binding) {
                 self.f.zero(&at, size);
             }
@@ -372,6 +373,9 @@ impl<'a> Body<'a, '_> {
         let owned = self.owned.bindings.contains(&binding);
         let val = if owned && self.owned.absences.contains(&self.here) {
             let (from, val) = self.plain(value)?;
+            if absence_rejects_named(&from, &ty) {
+                return Err(Error::new("named faults do not carry through absence"));
+            }
             let empty = self.absence(&from, &val, &ty)?;
             Val::Mem(empty)
         } else if owned {
@@ -578,6 +582,11 @@ impl<'a> Body<'a, '_> {
                 let at = self.f.at(&from.at, 1);
                 Some(Place { at, root: from.root })
             }
+            Op::FaultPart { value: base, .. } => {
+                let Some(from) = self.owner_place(*base)? else { return Ok(None) };
+                let at = self.f.at(&from.at, 9);
+                Some(Place { at, root: from.root })
+            }
             Op::Unary { op: UnOp::Deref, value } => {
                 let (_, val) = self.plain(*value)?;
                 match val {
@@ -693,11 +702,55 @@ impl<'a> Body<'a, '_> {
         }
         match self.op_of(reg) {
             Some(Op::WrapMaybe { value }) => {
-                let Ty::Optional(inner) = &ty else {
+                let Ty::Optional(inner, _) = &ty else {
                     return Err(Error::new(format!("{} is not optional", ty.name())));
                 };
                 let held = self.consume(*value, inner)?;
                 return self.wrap(&held, &ty, inner);
+            }
+            Some(Op::Widen { value }) => {
+                let (from_ty, _) = self.raw(*value)?;
+                let moved = self.consume(*value, &from_ty)?;
+                return self.widen(&from_ty, &moved, &ty);
+            }
+            Some(Op::Fault { value, cause, site }) => {
+                let (atom_ty, _) = self.plain(*value)?;
+                let payload = self.consume(*value, &atom_ty)?;
+                let cause = match cause {
+                    Some(reg) => self.scalar(*reg, &Ty::Cause)?,
+                    None => {
+                        let code = self.cx.fault_code(&atom_ty)?;
+                        Value::int(64, fortis_trap::packed_cause(code, *site, 0) as i64)
+                    }
+                };
+                return self.make_fault(&ty, &payload, &atom_ty, &cause);
+            }
+            Some(Op::FaultPart { value: base, fault }) => {
+                let (base_ty, base_val) = self.plain(*base)?;
+                let Ty::Optional(_, faults) = &base_ty else {
+                    return Err(Error::new(format!("{} is not optional", base_ty.name())));
+                };
+                let atom = faults.types().find(|t| t.key() == *fault)
+                    .cloned()
+                    .ok_or_else(|| Error::new(format!("no fault {fault} in {}", base_ty.name())))?;
+                let code = self.cx.fault_code(&atom)?;
+                let at = self.mem(&base_val, &base_ty)?;
+                let present = self.f.load(I1, &at);
+                let got = cause_code(&mut self.f, &at);
+                let matches = self.f.icmp(IntPred::Eq, &got, &i64v(i64::from(code)));
+                let absent = self.f.not(&present);
+                let under = self.f.bin(Binary::And, &absent, &matches);
+                let size = self.cx.types.size(&ty)?;
+                let out = self.f.slot(size);
+                self.f.zero(&out, size);
+                let (some, done) = (self.f.w.fresh_label(), self.f.w.fresh_label());
+                self.f.w.branch(&under, some, done);
+                self.f.w.block(some);
+                let moved = self.take_part(reg, &ty, &val)?;
+                self.write(&moved, &ty, &out)?;
+                self.f.w.br(done);
+                self.f.w.block(done);
+                return self.read(&ty, &out);
             }
             Some(Op::EmptyMaybe { .. } | Op::Const(_)) => return Ok(val),
             Some(Op::MethodCall { name, .. }) if name == "leave~" => return Ok(val),
@@ -718,6 +771,9 @@ impl<'a> Body<'a, '_> {
                 self.f.w.br(done);
                 self.f.w.block(not);
                 if name == "or" {
+                    let left = self.consume(*base, &whole)?;
+                    let left = self.mem(&left, &whole)?;
+                    self.cx.drop_at(&mut self.f, &whole, &left)?;
                     let spare = self.consume(args[0], &ty)?;
                     self.write(&spare, &ty, &out)?;
                 }
@@ -766,6 +822,29 @@ impl<'a> Body<'a, '_> {
         self.duplicate(ty, val)
     }
 
+    /// A widened optional occupying room for `want`, copied from `val`.
+    pub fn widen(&mut self, from: &Ty, val: &Val, want: &Ty) -> Result<Val, Error> {
+        let from_size = self.cx.types.size(from)?;
+        let want_size = self.cx.types.size(want)?;
+        let out = self.f.slot(want_size);
+        self.f.zero(&out, want_size);
+        let at = self.mem(val, from)?;
+        self.f.copy(&out, &at, from_size);
+        Ok(Val::Mem(out))
+    }
+
+    /// A named fault of an optional occupying room for `ty`.
+    pub fn make_fault(&mut self, ty: &Ty, payload: &Val, atom: &Ty, cause: &Value) -> Result<Val, Error> {
+        let size = self.cx.types.size(ty)?;
+        let out = self.f.slot(size);
+        self.f.zero(&out, size);
+        let cause_at = self.f.at(&out, 1);
+        self.f.store(cause, &cause_at);
+        let payload_at = self.f.at(&out, 9);
+        self.write(payload, atom, &payload_at)?;
+        Ok(Val::Mem(out))
+    }
+
     /// Only the emptiness of `val`, typed as `want`; a present value reads as
     /// nothing because the step overwrites it first.
     pub fn absence(&mut self, from: &Ty, val: &Val, want: &Ty) -> Result<Value, Error> {
@@ -776,22 +855,40 @@ impl<'a> Body<'a, '_> {
         let mut at = out.clone();
         let (mut a, mut b) = (from, want);
         let done = self.f.w.fresh_label();
-        while let (Ty::Optional(x), Ty::Optional(y)) = (a, b) {
+        // A present outer layer leaves the source live, so only its own absence moves out.
+        let mut outer = true;
+        while let (Ty::Optional(x, fx), Ty::Optional(y, fy)) = (a, b) {
             let present = self.f.load(I1, &held);
             let (more, stop) = (self.f.w.fresh_label(), self.f.w.fresh_label());
             self.f.w.branch(&present, more, stop);
             self.f.w.block(stop);
-            let (cause_at, to) = (self.f.at(&held, 1), self.f.at(&at, 1));
-            let cause = self.f.load(I64, &cause_at);
-            self.f.store(&cause, &to);
+            if outer {
+                if !fx.is_unnamed_only() || !fy.is_unnamed_only() {
+                    let from_size = self.cx.types.size(a)?;
+                    let want_size = self.cx.types.size(b)?;
+                    let bytes = from_size.min(want_size).saturating_sub(1);
+                    if bytes > 0 {
+                        let src = self.f.at(&held, 1);
+                        let dst = self.f.at(&at, 1);
+                        self.f.copy(&dst, &src, bytes);
+                    }
+                    let zero = self.cx.types.size(a)?;
+                    self.f.zero(&held, zero);
+                } else {
+                    let (cause_at, to) = (self.f.at(&held, 1), self.f.at(&at, 1));
+                    let cause = self.f.load(I64, &cause_at);
+                    self.f.store(&cause, &to);
+                }
+            }
             self.f.w.br(done);
             self.f.w.block(more);
-            if matches!((&**x, &**y), (Ty::Optional(_), Ty::Optional(_))) {
+            if matches!((&**x, &**y), (Ty::Optional(..), Ty::Optional(..))) {
                 self.f.store(&yes(), &at);
             }
             held = cause_at_of(&mut self.f, &held);
             at = cause_at_of(&mut self.f, &at);
             (a, b) = (x, y);
+            outer = false;
         }
         self.f.w.br(done);
         self.f.w.block(done);
@@ -861,7 +958,7 @@ impl<'a> Body<'a, '_> {
         let mut at = at.clone();
         let mut ty = ty;
         let done = self.f.w.fresh_label();
-        while let Ty::Optional(inner) = ty {
+        while let Ty::Optional(inner, _) = ty {
             let present = self.f.load(I1, &at);
             let payload = self.f.at(&at, 1);
             let (absent, next) = (self.f.w.fresh_label(), self.f.w.fresh_label());
@@ -943,6 +1040,11 @@ fn cause_at_of(f: &mut Fun, at: &Value) -> Value {
     f.at(at, 1)
 }
 
+fn absence_rejects_named(from: &Ty, to: &Ty) -> bool {
+    let named = |t: &Ty| matches!(t, Ty::Optional(_, f) if !f.is_unnamed_only());
+    from != to && (named(from) || named(to))
+}
+
 pub(super) fn packed(reason: Reason, site: u32) -> Value {
     Value::int(64, fortis_trap::packed_cause(reason.code(), site, 0) as i64)
 }
@@ -950,5 +1052,28 @@ pub(super) fn packed(reason: Reason, site: u32) -> Value {
 impl Root {
     pub fn behind(self) -> Self {
         if matches!(self, Root::Look(_)) { Root::Look(true) } else { self }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use fortis_graph::{FaultAtom, Faults, IntWidth};
+
+    #[test]
+    fn absence_rejects_named_fault_sets() {
+        let int = Ty::Int(IntWidth::signed(64));
+        let named = Ty::Optional(
+            Box::new(int.clone()),
+            Faults::from_atoms([FaultAtom::Type(Ty::Data(
+                "Short".into(),
+                Vec::new(),
+            ))]),
+        );
+        let unnamed = Ty::optional(int);
+        assert!(absence_rejects_named(&named, &unnamed));
+        assert!(absence_rejects_named(&unnamed, &named));
+        assert!(!absence_rejects_named(&named, &named));
+        assert!(!absence_rejects_named(&unnamed, &unnamed));
     }
 }

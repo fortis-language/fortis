@@ -1,0 +1,33 @@
+//@ expect: check-fail
+//@ stderr: contains "error[E6021]"
+struct B {
+    b as int;
+    second as int;
+}
+struct C {
+    c as int;
+}
+
+base(fail as bool) as int ~ C {
+    if fail {
+        return ~C { c = 10 };
+    }
+    return 7;
+}
+
+f(fail as bool) out as int ~ B | C
+    ensures match out {
+        v as int => true,
+        ~B { b, .. } => b == 3,
+        ~C { .. } => false,
+    }
+{
+    bad as int ~ C = ~C { c = 20 };
+    x as int = base(fail)? ~B {
+        b = 3,
+        second = bad?,
+    };
+    return x;
+}
+
+main() { }

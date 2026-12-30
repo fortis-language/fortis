@@ -1,7 +1,7 @@
-native: 561
-programs: 561
-faults: 53
-trapped: 53
+native: 612
+programs: 612
+faults: 59
+trapped: 59
 examples/aliases.ft
 examples/all_one.ft
 examples/answer_variants.ft
@@ -89,6 +89,7 @@ examples/narrowing_binding.ft
 examples/native_answer.ft
 examples/nested_comment.ft
 examples/nested_functions.ft
+examples/no_question_mark.ft
 examples/optional.ft
 examples/optional_nested.ft
 examples/or_eager.ft
@@ -380,6 +381,7 @@ probes/56_const_module_order_ok/main.ft
 probes/61_ref_step_borrow_chain_ok.ft
 probes/62_clauses_syntax.ft
 probes/62_ensures_or.ft
+probes/62_enum_name_shadowed_by_local.ft
 probes/62_return_tilde.ft
 probes/67_boxed_field_entity_ok.ft
 probes/67_boxed_field_nested_read_ok.ft
@@ -397,6 +399,7 @@ probes/absence/14_map_get.ft
 probes/absence/16_entity_handle.ft
 probes/absence/18_static_spare.ft
 probes/absence/19_static_spare_nested.ft
+probes/absence/22_cause_words.ft
 probes/absence/22_float_question.ft
 probes/absence/23_decimal_question.ft
 probes/absence/24_float32_question.ft
@@ -438,6 +441,44 @@ probes/control_flow_short_circuit_when_needed.ft
 probes/errors/06_or_default.ft
 probes/explicit_cost_concept/09_effect_io_allows_print.ft
 probes/explicit_cost_concept/11_arena_returns_tail_value.ft
+probes/faults/01_named_result.ft
+probes/faults/02_same_type_channels.ft
+probes/faults/03_unit_result.ft
+probes/faults/04_unnamed_and_named.ft
+probes/faults/05_struct_fault_patterns.ft
+probes/faults/06_widening.ft
+probes/faults/07_pass_on_keeps_origin.ft
+probes/faults/08_new_fault_new_origin.ft
+probes/faults/09_owned_payload_or.ft
+probes/faults/10_owned_payload_or_else.ft
+probes/faults/11_owned_payload_discard.ft
+probes/faults/12_owned_payload_wildcard.ft
+probes/faults/13_owned_payload_moved_out.ft
+probes/faults/14_owned_payload_or_return.ft
+probes/faults/15_or_stop_named.ft
+probes/faults/16_layers.ft
+probes/faults/17_generic_merge.ft
+probes/faults/18_atomic_restores_state.ft
+probes/faults/19_ask_named.ft
+probes/faults/20_ensures_faults.ft
+probes/faults/21_rollback_named.ft
+probes/faults/22_fault_in_list_and_field.ft
+probes/faults/23_module_faults/main.ft
+probes/faults/24_no_alloc.ft
+probes/faults/41_unit_discard_ok.ft
+probes/faults/42_struct_match_complete.ft
+probes/faults/57_fallible_layout_names.ft
+probes/faults/58_named_match_through_ref.ft
+probes/faults/59_named_match_ref_no_alloc.ft
+probes/faults/62_or_stop_named_message.ft
+probes/faults/65_ensures_merged_generic_ok.ft
+probes/faults/66_recursive_generic_type.ft
+probes/faults/68_atomic_restores_state_loop.ft
+probes/faults/70_nested_named_absence_or_stop.ft
+probes/faults/71_or_stop_inner_named_fault.ft
+probes/faults/72_ref_unnamed_arm_first.ft
+probes/faults/73_or_stop_why_named.ft
+probes/faults/74_or_stop_why_mixed_unnamed.ft
 probes/for_pair.ft
 probes/for_pair_owned.ft
 probes/for_pair_wildcard.ft
@@ -603,6 +644,22 @@ probes/treemap_put_undo_many.ft
 probes/treemap_put_undo_nested.ft
 probes/treemap_put_undo_replace.ft
 probes/treemap_remove.ft
+probes/try/01_postfix.ft
+probes/try/02_pass_payload.ft
+probes/try/03_replace_payload.ft
+probes/try/04_field_exits.ft
+probes/try/05_unit_and_discard.ft
+probes/try/06_unnamed_exit.ft
+probes/try/07_or_stop_trap.ft
+probes/try/07_recovery_drop.ft
+probes/try/08_contract_and_migration.ft
+probes/try/09_pass_forms.ft
+probes/try/10_field_fault_channel.ft
+probes/try/11_total_rollback.ft
+probes/try/12_replace_outcomes.ft
+probes/try/13_nested_recovery.ft
+probes/try/33_rollback_after_try_places.ft
+probes/try/34_rollback_after_try_state.ft
 probes/types_decimal_division.ft
 probes/types_decimal_exact.ft
 probes/types_decimal_overflow.ft

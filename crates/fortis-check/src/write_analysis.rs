@@ -811,7 +811,15 @@ impl<'a> MirWalker<'a> {
                             | Op::Index { base, .. }
                             | Op::Unary { op: UnOp::Deref, value: base } => part(base),
                             Op::Unary { op: UnOp::AddrMut, value } => reach(value),
-                            Op::Inside(value) | Op::WrapMaybe { value } if is_view => reach(value),
+                            Op::Inside(value)
+                            | Op::FaultPart { value, .. }
+                            | Op::Widen { value }
+                            | Op::Fault { value, .. }
+                            | Op::WrapMaybe { value }
+                                if is_view =>
+                            {
+                                reach(value)
+                            }
                             Op::Replace { base, path, value } => {
                                 let target = reach(base);
                                 let stored = carried(&[*value]);
@@ -878,7 +886,7 @@ impl<'a> MirWalker<'a> {
                                             .then(|| format!("{data}.{name}"))
                                     };
                                     let callee = match kind {
-                                        Some(Ty::Optional(inner)) if plain == "copy" => {
+                                        Some(Ty::Optional(inner, _)) if plain == "copy" => {
                                             match inner.as_ref() {
                                                 Ty::Data(data, _) => method(data, "copy"),
                                                 _ => None,

@@ -1,0 +1,18 @@
+//@ expect: run-fail
+//@ stderr: contains "R1015"
+//@ stderr: contains "Short"
+struct Short {
+    missing as int;
+}
+
+make(fail as bool) as int ~ Short {
+    if fail {
+        return ~Short { missing = 1 };
+    }
+    return 2;
+}
+
+main() {
+    print(make(false).or_stop("expected"));
+    print(make(true).or_stop("expected"));
+}

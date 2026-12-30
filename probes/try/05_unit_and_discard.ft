@@ -1,0 +1,65 @@
+//@ expect: run-pass
+//@ stdout: contains "unit before"
+//@ stdout: contains "unit after"
+//@ stdout: contains "value 1"
+//@ stdout: contains "unit rollback"
+//@ stdout: contains "unit fault"
+//@ stdout: contains "discard before"
+//@ stdout: contains "discard after"
+//@ stdout: contains "value 2"
+//@ stdout: contains "discard rollback"
+//@ stdout: contains "discard fault"
+struct E {
+    s as string;
+}
+
+unit_step(fail as bool) as () ~ E {
+    if fail {
+        return ~E { s = "unit {fail}" };
+    }
+    return;
+}
+
+owned_step(fail as bool) as string ~ E {
+    if fail {
+        return ~E { s = "discard {fail}" };
+    }
+    return "made {fail}";
+}
+
+use_unit(fail as bool) as int ~ E {
+    ~{ print("unit rollback {~}"); }
+    print("unit before");
+    unit_step(fail)?;
+    print("unit after");
+    return 1;
+}
+
+use_discard(fail as bool) as int ~ E {
+    ~{ print("discard rollback {~}"); }
+    print("discard before");
+    owned_step(fail)?~;
+    print("discard after");
+    return 2;
+}
+
+describe_unit(r as int ~ E) as string {
+    return match r {
+        v as int => "value {v}",
+        ~e as E => "unit fault {e.s}",
+    };
+}
+
+describe_discard(r as int ~ E) as string {
+    return match r {
+        v as int => "value {v}",
+        ~e as E => "discard fault {e.s}",
+    };
+}
+
+main() {
+    print(describe_unit(use_unit(false)));
+    print(describe_unit(use_unit(true)));
+    print(describe_discard(use_discard(false)));
+    print(describe_discard(use_discard(true)));
+}

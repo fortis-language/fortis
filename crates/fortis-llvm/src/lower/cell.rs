@@ -122,7 +122,7 @@ impl<'a> Cx<'a> {
         f.store(&outer, &turn);
         f.store(&turn, &global("deal"));
 
-        let may_fail = matches!(answer, Ty::Optional(_));
+        let may_fail = matches!(answer, Ty::Optional(..));
         let saved = if may_fail && writes {
             let (place, saved) = (f.slot(8), f.slot(8));
             f.store(&state, &place);
@@ -171,11 +171,11 @@ impl Body<'_, '_> {
         let cell = Ty::Cell(name.to_string());
         let open = |body: &mut Self, state: Value| body.f.call(I64, "@ft.cell_open", &[state]);
         match (&made, state) {
-            (Ty::Optional(_), Val::Mem(at)) => {
+            (Ty::Optional(..), Val::Mem(at)) => {
                 let present = self.f.load(I1, &at);
                 let payload = self.f.at(&at, 1);
                 let cause = self.f.load(I64, &payload);
-                let ty = Ty::Optional(Box::new(cell));
+                let ty = Ty::optional(cell);
                 let val = self.maybe(&ty, &present, &cause, |body, out| {
                     let state = body.f.load(LlvmTy::Ptr, &payload);
                     let addr = open(body, state);
@@ -235,7 +235,7 @@ impl Body<'_, '_> {
     pub fn drain(&mut self, cell: Reg, explicit: bool, span: Span) -> Result<(Ty, Val), Error> {
         let (ty, val) = self.plain(cell)?;
         let (inner, addr) = match (&ty, val) {
-            (Ty::Optional(inner), Val::Mem(at)) => {
+            (Ty::Optional(inner, _), Val::Mem(at)) => {
                 let present = self.f.load(I1, &at);
                 let at = self.f.at(&at, 1);
                 let addr = self.f.load(I64, &at);

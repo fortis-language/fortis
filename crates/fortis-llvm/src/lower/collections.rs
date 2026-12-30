@@ -185,7 +185,7 @@ impl Body<'_, '_> {
 
     /// `~T` over bytes of a part that stays with its owner.
     pub fn view(&mut self, whole: &Ty, item: &Ty, present: &Value, at: &Value, cause: &Value) -> Result<Val, Error> {
-        let Ty::Optional(want) = whole else {
+        let Ty::Optional(want, _) = whole else {
             return Err(Error::new(format!("{} is not optional", whole.name())));
         };
         self.maybe(whole, present, cause, |body, out| {
@@ -203,7 +203,7 @@ impl Body<'_, '_> {
         let Ty::List(inner) = ty else { return Err(Error::new(format!("{} is not a list", ty.name()))) };
         let stride = self.cx.item_stride(ty)?;
         let step = i64v(i64::from(stride));
-        let maybe = want.cloned().unwrap_or_else(|| Ty::Optional(inner.clone()));
+        let maybe = want.cloned().unwrap_or_else(|| Ty::optional(inner.clone()));
         Ok(match name {
             "len" => (int(), Val::One(self.f.load(I64, head))),
             "is_empty" => {
@@ -224,7 +224,7 @@ impl Body<'_, '_> {
                 self.f.store(&left, head);
                 let at = item(&mut self.f, &items, &last, stride);
                 let cause = self.cause(span, Reason::IndexOutOfBounds);
-                let whole = Ty::Optional(inner.clone());
+                let whole = Ty::optional(inner.clone());
                 let val = self.view(&whole, inner, &some, &at, &cause)?;
                 (whole, val)
             }
@@ -265,7 +265,7 @@ impl Body<'_, '_> {
     /// `.all()` keeps every value or answers with the first absence; `.found()`
     /// keeps the values that are present.
     fn present_items(&mut self, ty: &Ty, inner: &Ty, head: &Value, all: bool) -> Result<(Ty, Val), Error> {
-        let Ty::Optional(part) = plain(inner) else {
+        let Ty::Optional(part, _) = plain(inner) else {
             return Err(Error::new(format!("{} is not optional", inner.name())));
         };
         let result = Ty::List(part.clone());
@@ -291,7 +291,7 @@ impl Body<'_, '_> {
         }
         let complete = self.f.load(I1, &complete);
         let cause = self.f.load(I64, &cause);
-        let whole = if all { Ty::Optional(Box::new(result.clone())) } else { result.clone() };
+        let whole = if all { Ty::optional(result.clone()) } else { result.clone() };
         let gather = |body: &mut Self| -> Result<Value, Error> {
             let new = body.new_list(&result, &i64v(0))?;
             body.f.each(&len, |f, i| {
@@ -322,7 +322,7 @@ impl Body<'_, '_> {
         let kind = *kind;
         let stride = self.cx.item_stride(ty)?;
         let off = u64::from(self.cx.types.size(key)?);
-        let maybe = Ty::Optional(value.clone());
+        let maybe = Ty::optional(value.clone());
         Ok(match name {
             "len" => (int(), Val::One(self.f.load(I64, head))),
             "is_empty" => {

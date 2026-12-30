@@ -35,6 +35,7 @@ crates/fortis-graph/src/contracts.rs
 crates/fortis-graph/src/decimal.rs
 crates/fortis-graph/src/ensures.rs
 crates/fortis-graph/src/facts.rs
+crates/fortis-graph/src/faults.rs
 crates/fortis-graph/src/freeing.rs
 crates/fortis-graph/src/ir.rs
 crates/fortis-graph/src/liveness.rs

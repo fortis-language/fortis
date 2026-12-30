@@ -4,5 +4,5 @@ main() {
     box.then { |value|
         box~;
         print("значение {value}, а контейнер теперь {box.or(-1)}");
-    };
+    }~;
 }

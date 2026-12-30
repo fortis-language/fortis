@@ -462,7 +462,7 @@ impl<'a> Body<'a> {
                 Some(Fact::Present) => Some(Fact::Bool(true)),
                 Some(Fact::Empty) => Some(Fact::Bool(false)),
                 _ => self.ty(*reg)
-                    .filter(|ty| !matches!(ty.behind(), Ty::Optional(_) | Ty::Var(_)))
+                    .filter(|ty| !matches!(ty.behind(), Ty::Optional(..) | Ty::Var(_)))
                     .map(|_| Fact::Bool(true)),
             },
             Op::MethodCall { base, name, .. }
@@ -772,7 +772,10 @@ impl GiveCheck<'_> {
             Op::BeforeRun { .. } => Value { viewed: true, ..Value::default() },
             Op::Field { base, name } => reg(base).project(&[Step::Field(name.clone())], body.projection_limit),
             Op::Index { base, at } => reg(base).project(&[body.index(*at)], body.projection_limit),
-            Op::Inside(base) => reg(base),
+            Op::Inside(base)
+            | Op::FaultPart { value: base, .. }
+            | Op::Widen { value: base }
+            | Op::Fault { value: base, .. } => reg(base),
             Op::WrapMaybe { value: base } => {
                 let mut v = reg(base);
                 for place in std::mem::take(&mut v.origins) {
@@ -840,6 +843,7 @@ impl GiveCheck<'_> {
         };
         if body.mir.meta.owned_answers.contains(&dest) {
             value.viewed = false;
+            value.place = None;
         }
         value.spans = match op {
             _ if !body.ty(dest).is_some_and(|ty| self.holds_span(ty)) => BTreeSet::new(),
@@ -950,7 +954,7 @@ impl GiveCheck<'_> {
             Access::Walk => matches!(ty, Some(Ty::List(item)) if self.whole(item)),
             Access::Search => test.as_ref().is_some_and(|ty| self.whole(ty)),
             Access::Chain | Access::When => match ty {
-                Some(Ty::Optional(t)) => self.whole(t),
+                Some(Ty::Optional(t, _)) => self.whole(t),
                 Some(Ty::Ref(_) | Ty::MutRef(_)) => test.as_ref().is_some_and(|t| self.whole(t)),
                 _ => *access == Access::When && whole,
             },
@@ -1103,7 +1107,7 @@ impl Point<'_> {
 
 fn carries_loan(ty: &Ty) -> bool {
     match ty {
-        Ty::Optional(inner) => carries_loan(inner),
+        Ty::Optional(inner, _) => carries_loan(inner),
         Ty::Ref(_) | Ty::MutRef(_) | Ty::Ptr(_) | Ty::MutPtr(_) => true,
         _ => false,
     }
@@ -1158,7 +1162,7 @@ impl GiveCheck<'_> {
                 let Some(receiver) = regs.get(base) else { return };
                 if name == "or"
                     && receiver.viewed && !receiver.taken
-                    && matches!(point.body.ty(*base).map(Ty::behind), Some(Ty::Optional(_)))
+                    && matches!(point.body.ty(*base).map(Ty::behind), Some(Ty::Optional(..)))
                     && args.iter().any(|a| regs.get(a).is_some_and(|v| !v.viewed)
                         && !matches!(point.body.defs.get(a), Some((Op::EmptyMaybe { .. }, _))))
                 {
@@ -1535,7 +1539,7 @@ impl GiveCheck<'_> {
                         Ty::Cell(cell) => {
                             return Some((cell.clone(), optional));
                         }
-                        Ty::Optional(inner) => {
+                        Ty::Optional(inner, _) => {
                             optional = true;
                             t = inner;
                         }
@@ -1728,7 +1732,11 @@ impl GiveCheck<'_> {
             return false;
         };
         let t = match t.behind() {
-            Ty::Optional(inner) if **inner == Ty::Str => &Ty::Str,
+            Ty::Optional(inner, faults)
+                if faults.is_unnamed_only() && **inner == Ty::Str =>
+            {
+                &Ty::Str
+            }
             t => t,
         };
         let inside: Vec<&Ty> = match t {
@@ -2372,7 +2380,7 @@ mod tests {
                  w.then { |b|
                      bump(b);
                      print(\"{f.or(z).n}\");
-                 };"
+                 }~;"
             ),
             vec![codes::E5020]
         );
@@ -2630,11 +2638,11 @@ mod tests {
                 Wrap::Full(bag) => { r = Wrap::Empty; print(bag.ys.len()); }, _ => {}, };"),
             ("r as MutRef<~Bag>", "match r {
                 bag as Bag => { r = none(); print(bag.ys.len()); }, ~ => {}, };"),
-            ("r as MutRef<~Bag>", "r.then { |bag| r = none(); print(bag.ys.len()); };"),
+            ("r as MutRef<~Bag>", "r.then { |bag| r = none(); print(bag.ys.len()); }~;"),
             ("r as MutRef<List<string>>",
-                r#"r.first().then { |s| r.push("z"); print(s); };"#),
+                r#"r.first().then { |s| r.push("z"); print(s); }~;"#),
             ("r as MutRef<Map<string, string>>",
-                r#"r.get("a").then { |s| r.put("a", "z"); print(s); };"#),
+                r#"r.get("a").then { |s| r.put("a", "z"); print(s); }~;"#),
             ("r as MutRef<Bag>", r#"v as MutRef<Bag> = r; w as MutRef<Bag> = v;
                 s as Ref<string> = w.ys[0].ref(); r.ys.push("z"); print(s);"#),
             ("", r#"b as mut Bag = Bag { ys = ["a"], zs = [] };
@@ -2644,11 +2652,11 @@ mod tests {
             assert_eq!(bag(params, body), vec![codes::E5020], "{body}");
         }
         for (params, body) in [
-            ("r as MutRef<~Bag>", "r.then { |bag| print(bag.ys.len()); r = none(); };"),
+            ("r as MutRef<~Bag>", "r.then { |bag| print(bag.ys.len()); r = none(); }~;"),
             ("r as MutRef<List<string>>",
-                r#"r.first().then { |s| print(s); r.push("z"); };"#),
+                r#"r.first().then { |s| print(s); r.push("z"); }~;"#),
             ("r as MutRef<List<int>>",
-                "r.first().then { |n| r.push(n + 1); print(n); };"),
+                "r.first().then { |n| r.push(n + 1); print(n); }~;"),
             ("r as MutRef<Bag>", r#"v as MutRef<Bag> = r; v.ys.push("a");
                 r.ys.push("z");"#),
         ] {
@@ -3164,6 +3172,26 @@ mod tests {
                 }} main() {{}}"
             )).iter().map(|d| d.code).collect::<Vec<_>>(),
             vec![codes::E5022]
+        );
+    }
+
+    #[test]
+    fn a_rollback_cannot_read_a_string_taken_by_or() {
+        let said = diagnostics(
+            r#"f(s as ~string) as ~string {
+                   ~{ print("u {s.or("z")}"); }
+                   a as string = s.or("q");
+                   print("{a}");
+                   return ~;
+               }
+               main() { }"#,
+        );
+        let found: Vec<Code> = said.iter().map(|d| d.code).collect();
+        assert_eq!(found, vec![codes::E5022]);
+        assert!(
+            said[0].help.iter().any(|h| h.contains("read a copy")),
+            "{:?}",
+            said[0].help
         );
     }
 

@@ -125,13 +125,13 @@ impl<'a> Checker<'a> {
         })
     }
 
-    /// Rejects `?.` and `.or_return()` directly through a reference because they
+    /// Rejects `?` and `.or_return()` directly through a reference because they
     /// would extract and strand the inner value. Suggests `.copy()` or `.then`.
     pub(crate) fn taken_behind(&mut self, owner: &Ty, base: &Expr) -> bool {
         let (Ty::Ref(inner) | Ty::MutRef(inner)) = owner else {
             return false;
         };
-        let Ty::Optional(value) = inner.as_ref() else {
+        let Ty::Optional(value, _) = inner.as_ref() else {
             return false;
         };
         let name = match &base.kind {
@@ -246,14 +246,18 @@ impl<'a> Checker<'a> {
         at: Span,
         block: &InlineBlock,
     ) -> Option<Ty> {
-        let Ty::Optional(inner) = source.behind().clone() else {
+        let Ty::Optional(inner, faults) = source.behind().clone() else {
             return self.then_step(source.behind(), at, block);
         };
+        if faults.has_named() {
+            self.refuse_named_channel(source.behind(), "then", at);
+            return None;
+        }
         let param = self.through(source, *inner);
         if let Some(&pid) = block.param_ids.first() {
             self.name_ref(&param, pid);
         }
-        let wrapped = Ty::Optional(Box::new(param));
+        let wrapped = Ty::optional(param);
         let answer = self.then_step(&wrapped, at, block)?;
         self.ref_left(&answer, at);
         Some(answer)
@@ -352,7 +356,10 @@ pub(crate) fn moves_whole(
                 .iter()
                 .any(|(k, v)| k.starts_with(&head) && !v.is_empty())
         }
-        Ty::Optional(inner) => moves_whole(inner, types, payloads),
+        Ty::Optional(inner, faults) => {
+            moves_whole(inner, types, payloads)
+                || faults.types().any(|t| moves_whole(t, types, payloads))
+        }
         Ty::Fn(sig) => !sig.has("no_capture"),
         Ty::Str | Ty::List(_) | Ty::Map(_, _, _) | Ty::Var(_)
         | Ty::Cell(_)
@@ -367,7 +374,10 @@ pub(crate) fn moves_whole(
 pub(crate) fn holds_ref(ty: &Ty) -> bool {
     match ty {
         Ty::Ref(_) | Ty::MutRef(_) => true,
-        Ty::Optional(t) | Ty::List(t) | Ty::Span(t) | Ty::MutSpan(t)
+        Ty::Optional(t, faults) => {
+            holds_ref(t) || faults.types().any(holds_ref)
+        }
+        Ty::List(t) | Ty::Span(t) | Ty::MutSpan(t)
         | Ty::Ptr(t)
         | Ty::MutPtr(t)
         => holds_ref(t),
@@ -392,8 +402,10 @@ pub(crate) fn fn_answer(sig: &FnType, what: fn(&Ty) -> bool) -> bool {
 pub(crate) fn holds_ptr(ty: &Ty) -> bool {
     match ty {
         Ty::Ptr(_) | Ty::MutPtr(_) => true,
-        Ty::Optional(t)
-        | Ty::List(t)
+        Ty::Optional(t, faults) => {
+            holds_ptr(t) || faults.types().any(holds_ptr)
+        }
+        Ty::List(t)
         | Ty::Span(t)
         | Ty::MutSpan(t)
         | Ty::Ref(t)
@@ -409,8 +421,10 @@ pub(crate) fn holds_ptr(ty: &Ty) -> bool {
 pub(crate) fn holds_cell(ty: &Ty) -> bool {
     match ty {
         Ty::Cell(_) => true,
-        Ty::Optional(t)
-        | Ty::List(t)
+        Ty::Optional(t, faults) => {
+            holds_cell(t) || faults.types().any(holds_cell)
+        }
+        Ty::List(t)
         | Ty::Span(t)
         | Ty::MutSpan(t)
         | Ty::Ref(t)
@@ -505,6 +519,7 @@ pub(crate) fn check_ref_types(
         }
     }
     for (text, span, top, g) in written {
+        check_fault_atoms(text, enums, types, &g, sink);
         let Some(ty) = resolve_in(text, enums, types, &g, &[]) else {
             continue;
         };
@@ -555,6 +570,117 @@ pub(crate) fn check_ref_types(
         let tables = Tables { enums, types, payloads };
         if let Some(issue) = capabilities::ref_issue(&ty, &tables) {
             sink.push(issue.diagnostic(&ty, span));
+        }
+    }
+}
+
+/// Checks written fault sets for repeated atoms and invalid atom types.
+fn check_fault_atoms(
+    text: &TypeExpr,
+    enums: &HashMap<String, Vec<String>>,
+    types: &HashMap<String, TypeInfo>,
+    generics: &[String],
+    sink: &mut Sink,
+) {
+    match &text.kind {
+        TypeExprKind::Optional(inner, faults) => {
+            check_fault_atoms(inner, enums, types, generics, sink);
+            let mut seen: Vec<Ty> = Vec::new();
+            let mut unnamed = false;
+            for fault in faults {
+                let (atom_ty, span) = match fault {
+                    FaultExpr::Unnamed => {
+                        if unnamed {
+                            sink.push(Diagnostic::error(
+                                codes::E3003,
+                                "fault `~` is repeated in the fault set",
+                                text.span,
+                            ));
+                        }
+                        unnamed = true;
+                        continue;
+                    }
+                    FaultExpr::Type(ty) => {
+                        check_fault_atoms(ty, enums, types, generics, sink);
+                        let Some(resolved) =
+                            resolve_in(ty, enums, types, generics, &[])
+                        else {
+                            continue;
+                        };
+                        let valid = match &resolved {
+                            Ty::Enum(_) => true,
+                            Ty::Data(name, _) => types
+                                .get(name)
+                                .is_some_and(|info| {
+                                    info.kind == TypeKind::Struct
+                                }),
+                            _ => false,
+                        };
+                        if holds_ref(&resolved) {
+                            sink.push(
+                                Diagnostic::error(
+                                    codes::E5018,
+                                    format!(
+                                        "a reference does not leave \
+                                         its block: `{}` would keep it",
+                                        resolved.name()
+                                    ),
+                                    ty.span,
+                                )
+                                .with_note(
+                                    "a fault is a value carried in \
+                                     the result, not a view",
+                                ),
+                            );
+                            continue;
+                        }
+                        if !valid {
+                            sink.push(
+                                Diagnostic::error(
+                                    codes::E4001,
+                                    format!(
+                                        "a fault is a `struct` or an \
+                                         `enum`, this is `{}`",
+                                        resolved.name()
+                                    ),
+                                    ty.span,
+                                )
+                                .with_label("this is not a fault type"),
+                            );
+                            continue;
+                        }
+                        (resolved, ty.span)
+                    }
+                };
+                if seen.iter().any(|known| known == &atom_ty) {
+                    sink.push(Diagnostic::error(
+                        codes::E3003,
+                        format!(
+                            "fault `{}` is repeated in the fault set",
+                            atom_ty.name()
+                        ),
+                        span,
+                    ));
+                } else {
+                    seen.push(atom_ty);
+                }
+            }
+        }
+        TypeExprKind::Named { args, .. } => {
+            for arg in args {
+                check_fault_atoms(arg, enums, types, generics, sink);
+            }
+        }
+        TypeExprKind::Ptr { inner, .. } | TypeExprKind::Group(inner) => {
+            check_fault_atoms(inner, enums, types, generics, sink);
+        }
+        TypeExprKind::Fn { params, result, .. } => {
+            for param in params {
+                check_fault_atoms(param, enums, types, generics, sink);
+            }
+            if let Some(result) = result {
+                check_fault_atoms(result, enums, types, generics, sink);
+            }
         }
     }
 }
@@ -646,7 +772,7 @@ pub(crate) fn check_cell_types(
         if local {
             let ok = match &ty {
                 Ty::Cell(_) => true,
-                Ty::Optional(inner) => matches!(**inner, Ty::Cell(_)),
+                Ty::Optional(inner, _) => matches!(**inner, Ty::Cell(_)),
                 _ => false,
             };
             if ok {
@@ -1399,6 +1525,12 @@ impl<'a> Checker<'a> {
     /// Checks an `emit` message send inside an `atomic` block. Like `post`, the
     /// handler must have no return type; unlike `post`, delivery waits until commit.
     pub(crate) fn emit(&mut self, e: &Expr) {
+        let (message, question) = match &e.kind {
+            ExprKind::Try {
+                base, question, ..
+            } => (base.as_ref(), Some(question.unwrap_or(e.span))),
+            _ => (e, None),
+        };
         if !self.in_atomic {
             self.sink.push(
                 Diagnostic::error(
@@ -1411,29 +1543,40 @@ impl<'a> Checker<'a> {
                      write `post`",
                 ),
             );
-            return;
+        } else if let Some((cell, handler)) = self.message(message, "emit") {
+            self.notes.sites.note(e.span, Reason::CellStopped);
+            if handler.result.is_some() {
+                let name = match &message.kind {
+                    ExprKind::MethodCall { name, .. } => name.as_str(),
+                    _ => "",
+                };
+                self.sink.push(
+                    Diagnostic::error(
+                        codes::E6010,
+                        format!(
+                            "`emit` takes no answer, but handler \
+                             `{cell}.{name}` gives one"
+                        ),
+                        e.span,
+                    )
+                    .with_note(
+                        "no one can wait for an answer: the deal \
+                        is still running",
+                    ),
+                );
+            }
         }
-        let Some((cell, handler)) = self.message(e, "emit") else {
-            return;
-        };
-        self.notes.sites.note(e.span, Reason::CellStopped);
-        if handler.result.is_some() {
-            let name = match &e.kind {
-                ExprKind::MethodCall { name, .. } => name.as_str(),
-                _ => "",
-            };
+        if let Some(at) = question {
             self.sink.push(
                 Diagnostic::error(
-                    codes::E6010,
-                    format!(
-                        "`emit` takes no answer, but handler \
-                         `{cell}.{name}` gives one"
-                    ),
-                    e.span,
+                    codes::E4007,
+                    "`?` handles a value that may be absent, but \
+                     `emit` gives no value",
+                    at,
                 )
                 .with_note(
-                    "no one can wait for an answer: the deal \
-                    is still running",
+                    "there is nothing to handle: the message has \
+                     no answer",
                 ),
             );
         }

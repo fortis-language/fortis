@@ -1,0 +1,29 @@
+//@ expect: check-fail
+//@ stderr: contains "error[E5001]"
+struct P {
+    s as string;
+}
+struct Node {
+    value as int;
+    next as ~Node;
+}
+
+twice(x as ~P) as ~int {
+    a as int = x?.s.len();
+    b as int = x?.s.len();
+    return a + b;
+}
+
+ret(x as ~P) as ~int {
+    a as int = x.or_return().s.len();
+    b as int = x.or_return().s.len();
+    return a + b;
+}
+
+next_twice(h as Node) as ~int {
+    a as int = h.next?.value;
+    b as int = h.next?.value;
+    return a + b;
+}
+
+main() { }

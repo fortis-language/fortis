@@ -16,7 +16,8 @@ use crate::writer::{Binary, Cast, FloatPred, IntPred, LlvmTy, Value};
 pub(super) fn alike(a: &Ty, b: &Ty) -> bool {
     match (a, b) {
         (Ty::Fn(_), Ty::Fn(_)) => true,
-        (Ty::List(x), Ty::List(y)) | (Ty::Optional(x), Ty::Optional(y)) => alike(x, y),
+        (Ty::List(x), Ty::List(y)) => alike(x, y),
+        (Ty::Optional(x, from), Ty::Optional(y, to)) => from == to && alike(x, y),
         (Ty::Span(x) | Ty::MutSpan(x), Ty::Span(y) | Ty::MutSpan(y)) => alike(x, y),
         (Ty::Ptr(x) | Ty::MutPtr(x), Ty::Ptr(y) | Ty::MutPtr(y)) => alike(x, y),
         (Ty::Ref(x) | Ty::MutRef(x), Ty::Ref(y) | Ty::MutRef(y)) => alike(x, y),
@@ -55,12 +56,21 @@ impl Body<'_, '_> {
                 Val::One(self.mem(&held, inner)?)
             }
             (_, Ty::Unit) => Val::none(),
-            (Ty::Optional(_), Ty::Cause) => {
+            (Ty::Optional(..), Ty::Cause) => {
                 let at = self.mem(&val, from)?;
                 let at = self.f.at(&at, 1);
                 Val::One(self.f.load(I64, &at))
             }
-            (Ty::Optional(inner), Ty::Optional(to)) => {
+            (Ty::Optional(x, held), Ty::Optional(y, kept))
+                if !(held.is_unnamed_only() && kept.is_unnamed_only())
+                    && held.is_subset_of(kept)
+                    && alike(x, y) =>
+            {
+                self.widen(from, &val, want)?
+            }
+            (Ty::Optional(_, held), Ty::Optional(_, kept))
+                if !(held.is_unnamed_only() && kept.is_unnamed_only()) => return Err(refused()),
+            (Ty::Optional(inner, _), Ty::Optional(to, _)) => {
                 let at = self.mem(&val, from)?;
                 let present = self.f.load(I1, &at);
                 let payload = self.f.at(&at, 1);
@@ -71,7 +81,7 @@ impl Body<'_, '_> {
                     body.write(&inside, to, out)
                 })?
             }
-            (_, Ty::Optional(to)) => {
+            (_, Ty::Optional(to, _)) => {
                 let inside = self.coerce(from, val, to)?;
                 let size = self.cx.types.size(want)?;
                 let out = self.f.slot(size);
@@ -131,7 +141,7 @@ impl Body<'_, '_> {
             let val = self.converted(from, val, &target, &Failure::Trap(span), true)?;
             return Ok((target, val));
         }
-        let whole = Ty::Optional(Box::new(target.clone()));
+        let whole = Ty::optional(target.clone());
         let size = self.cx.types.size(&whole)?;
         let out = self.f.slot(size);
         self.f.zero(&out, size);

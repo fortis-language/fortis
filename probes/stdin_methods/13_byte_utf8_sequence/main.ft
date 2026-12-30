@@ -7,6 +7,6 @@ main() {
     r1.then { |a|
         r2.then { |b|
             print("bytes: {a} {b}");
-        };
-    };
+        }~;
+    }~;
 }

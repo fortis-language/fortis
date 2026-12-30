@@ -52,7 +52,7 @@
             ("main() { print(\"{}\"); }", codes::E2011),
             ("main() { print(\"{a b}\"); }", codes::E2012),
             (deep.as_str(), codes::E2013),
-            ("main() { n as int = f()?; }", codes::E2014),
+            ("main() { n as int = f()? ~{ }; }", codes::E2001),
             ("main() { x as int = try f(); }", codes::E2015),
             (
                 "const double(n as int) as int (pure) { return n * \
@@ -76,31 +76,53 @@
     }
 
     #[test]
-    fn a_method_through_the_question_dot_is_named_once() {
+    fn question_builds_try_and_keeps_postfixes() {
         let (program, errors) =
             build("main() { x as int = p?.field; }");
         assert_eq!(errors, 0);
         let Stmt::Let(l) = &program.functions[0].body.statements[0]
         else {
-            panic!("ожидалось объявление")
+            panic!("expected a declaration")
         };
-        assert!(matches!(l.value.kind, ExprKind::Maybe { .. }));
+        let ExprKind::Member { base, name, .. } = &l.value.kind else {
+            panic!("expected a member access: {:?}", l.value);
+        };
+        assert_eq!(name, "field");
+        assert!(matches!(base.kind, ExprKind::Try { .. }));
 
-        let file =
-            SourceFile::new(0, "проба", "main() { p?.m(1); }");
+        let (program, errors) =
+            build("main() { p?.m(1); f()? ~err; }");
+        assert_eq!(errors, 0);
+        assert!(matches!(
+            program.functions[0].body.statements[0],
+            Stmt::Expr(Expr { kind: ExprKind::MethodCall { .. }, .. })
+        ));
+        assert!(matches!(
+            program.functions[0].body.statements[1],
+            Stmt::Expr(Expr {
+                kind: ExprKind::Try { fault: Some(_), .. },
+                ..
+            })
+        ));
+    }
+
+    #[test]
+    fn a_qualified_fault_call_points_at_the_open_paren() {
+        let src = "main() { x as int = f()? ~E::No(; }";
+        let file = SourceFile::new(0, "проба", src);
         let mut sink = Sink::new();
         let tokens = Lexer::new(&file, &mut sink).tokenize();
         parse(tokens, &mut sink);
-        let found: Vec<_> = sink
+        let said = sink
             .diagnostics()
             .iter()
-            .filter(|d| d.code == codes::E2007)
-            .collect();
-        assert_eq!(found.len(), 1, "{:?}", sink.diagnostics());
-        assert!(
-            found[0].notes.iter().any(|n| n.contains(".then")),
-            "{:?}",
-            found[0]
+            .find(|d| d.code == codes::E2001)
+            .expect("E2001 reported");
+        let span = said.primary.as_ref().expect("primary span").span;
+        let open = src.find("No(").expect("call syntax") + 2;
+        assert_eq!(
+            (span.start as usize, span.end as usize),
+            (open, open + 1)
         );
     }
 
@@ -1237,5 +1259,349 @@ mod ensures {
         ] {
             assert_eq!(found_codes(src), [codes::E3008], "{src}");
         }
+    }
+
+    #[test]
+    fn generic_cell_recovery_respects_declaration_boundaries() {
+        for src in [
+            "cell Box<T> { n as mut int = 0; }\nmain() { }",
+            "cell Box<T: ordered> { n as mut int = 0; }\nmain() { }",
+            "cell Box<> { n as mut int = 0; }\nmain() { }",
+            "cell Box<T, List<int>> { n as mut int = 0; }\nmain() { }",
+            "cell Box<struct> { n as mut int = 0; }\nmain() { }",
+            "cell Box<T { n as mut int = 0; }\nmain() { }",
+            "cell Box<T>\nmain() { print(\"ok\"); }",
+            "cell Box<T\nmain() { print(\"ok\"); }",
+            "cell Box<T> main() { print(\"ok\"); }",
+            "cell Box<T",
+            "public {\n    cell Box<T>\n}\nmain() { print(\"ok\"); }",
+            "public {\n    cell Box<T\n}\nmain() { print(\"ok\"); }",
+            "cell Box<T>\nstruct S { x as int; }\nmain() { }",
+            "cell Box<T\nstruct S { x as int; }\nmain() { }",
+        ] {
+            assert_eq!(found_codes(src), [codes::E2001], "{src}");
+        }
+        for src in [
+            "cell Box<T>\nmain() { print(,); }",
+            "cell Box<T>\nhelper<U>() { print(,); }",
+            "cell Box<T\nhelper<U>() { print(,); }",
+            "cell Box<T>;\nhelper<U>() { print(,); }",
+            "cell Box<T;\nhelper<U>() { print(,); }",
+        ] {
+            assert_eq!(found_codes(src), [codes::E2001, codes::E2001], "{src}");
+        }
+        for src in [
+            "cell Box<T\npublic test t { assert true; }",
+            "cell Box<T\npublic scenario s { assert true; }",
+        ] {
+            assert_eq!(found_codes(src), [codes::E2001, codes::E8015], "{src}");
+        }
+        let deep_unclosed =
+            format!("cell Box<{}", "A<".repeat(4000));
+        assert_eq!(found_codes(&deep_unclosed), [codes::E2001]);
+        let (prog, errors) = build("struct S { x method() {} }\nmain() { }");
+        assert_eq!(errors, 1);
+        assert_eq!(prog.functions.len(), 1);
+        assert_eq!(prog.functions[0].name, "main");
+        let (prog, errors) =
+            build("public { struct S { x } item() {} }\nmain() { }");
+        assert_eq!(errors, 1);
+        let names: Vec<&str> =
+            prog.functions.iter().map(|f| f.name.as_str()).collect();
+        assert_eq!(names, ["item", "main"]);
+        for src in [
+            "cell Box<T>\nmain() { print(\"ok\"); }",
+            "cell Box<T\nmain() { print(\"ok\"); }",
+            "public {\n    cell Box<T>\n}\nmain() { print(\"ok\"); }",
+            "public {\n    cell Box<T\n}\nmain() { print(\"ok\"); }",
+        ] {
+            let (prog, errors) = build(src);
+            assert_eq!(errors, 1, "{src}");
+            assert_eq!(prog.functions.len(), 1, "{src}");
+            assert_eq!(prog.functions[0].name, "main", "{src}");
+        }
+        for src in [
+            "cell Box<T>\nstruct S { x as int; }\nmain() { }",
+            "cell Box<T\nstruct S { x as int; }\nmain() { }",
+        ] {
+            let (prog, errors) = build(src);
+            assert_eq!(errors, 1, "{src}");
+            assert_eq!(prog.types.len(), 1, "{src}");
+            assert_eq!(prog.types[0].name, "S", "{src}");
+            assert_eq!(prog.functions.len(), 1, "{src}");
+            assert_eq!(prog.functions[0].name, "main", "{src}");
+        }
+    }
+
+    #[test]
+    fn named_fault_types_print_canonically() {
+        for (src, shown) in [
+            ("int ~ Short", "int ~ Short"),
+            ("int ~ A | B", "int ~ A | B"),
+            ("int ~ A | ~", "int ~ A | ~"),
+            ("() ~ Short", "() ~ Short"),
+            ("~()", "~()"),
+            ("T ~ ~", "~T"),
+            ("(int ~ E) ~ E2", "(int ~ E) ~ E2"),
+            ("*(int ~ E)", "*(int ~ E)"),
+            ("*T ~ E", "*(T ~ E)"),
+            ("((int) as int) ~ E", "((int) as int) ~ E"),
+            ("(int) as () ~ Short", "(int) as () ~ Short"),
+        ] {
+            let ty = parse_type(src).unwrap_or_else(|| panic!("{src}"));
+            assert_eq!(ty.to_string(), shown, "{src}");
+        }
+        let ty = parse_type("(int) as () ~ Short").unwrap();
+        let TypeExprKind::Fn {
+            result: Some(result),
+            ..
+        } = ty.kind
+        else {
+            panic!("expected a function type: {ty}");
+        };
+        assert!(matches!(
+            result.kind,
+            TypeExprKind::Optional(_, ref faults)
+                if matches!(
+                    faults.as_slice(),
+                    [FaultExpr::Type(f)] if f.to_string() == "Short"
+                )
+        ));
+    }
+
+    #[test]
+    fn malformed_named_fault_syntax_is_refused() {
+        for (src, code) in [
+            ("f(x as ~int ~ Card) { }", codes::E2006),
+            ("f() as () { }", codes::E2001),
+            ("f(x as ~ | A) { }", codes::E2001),
+            ("main() { x as int = ~ | A; }", codes::E2001),
+            ("main() { x as int = ~f(); }", codes::E2001),
+            ("main() { x as int = ~c.field; }", codes::E2001),
+        ] {
+            let found = found_codes(src);
+            assert!(found.contains(&code), "{src}: {found:?}");
+        }
+    }
+
+    #[test]
+    fn fault_expressions_keep_values_names_and_parentheses_apart() {
+        let (program, errors) = build(
+            "struct Short { missing as int; }
+             enum Card { Expired }
+             main() {
+                 a as ~Short = ~Short { missing = 1 };
+                 b as ~Card = ~Card::Expired;
+                 c as ~int = ~x;
+                 d as ~int = ~(x);
+             }",
+        );
+        assert_eq!(errors, 0);
+        let let_expr = |index: usize| {
+            let Stmt::Let(l) = &program.functions[0].body.statements[index]
+            else {
+                panic!("expected a declaration");
+            };
+            let ExprKind::Fault(inner) = &l.value.kind else {
+                panic!("expected a fault expression: {:?}", l.value);
+            };
+            inner.as_ref()
+        };
+        assert!(matches!(let_expr(0).kind, ExprKind::StructLit { .. }));
+        assert!(matches!(
+            &let_expr(1).kind,
+            ExprKind::Member { name, path: true, .. } if name == "Expired"
+        ));
+        assert!(matches!(&let_expr(2).kind, ExprKind::Name(n) if n == "x"));
+        assert_eq!(let_expr(2).span.end - let_expr(2).span.start, 1);
+        assert!(matches!(&let_expr(3).kind, ExprKind::Name(n) if n == "x"));
+        assert_eq!(let_expr(3).span.end - let_expr(3).span.start, 3);
+    }
+
+    #[test]
+    fn fault_returns_and_fault_patterns_parse() {
+        let (program, errors) = build(
+            "struct Short { missing as int; }
+             enum Card { Expired, Declined(code as int) }
+             struct Limit { sku as int; }
+             empty() as ~int { return ~; }
+             one() as int ~ Short { return ~Short { missing = 1 }; }
+             pick(r as int ~ Limit | Card | ~) as string {
+                 return match r {
+                     v as int => \"value\",
+                     () => \"unit\",
+                     ~ => \"unnamed\",
+                     ~_ => \"any\",
+                     ~c as Card => \"card\",
+                     ~Limit { sku, .. } => \"limit\",
+                     ~Card::Declined(code) => \"declined\",
+                     ~Card::Expired => \"expired\",
+                 };
+             }",
+        );
+        assert_eq!(errors, 0);
+        let Stmt::Return(empty) = &program.functions[0].body.statements[0]
+        else {
+            panic!("expected a return");
+        };
+        assert!(matches!(
+            empty.value,
+            Some(Expr { kind: ExprKind::Empty, .. })
+        ));
+        let Stmt::Return(one) = &program.functions[1].body.statements[0]
+        else {
+            panic!("expected a return");
+        };
+        assert!(matches!(
+            one.value,
+            Some(Expr { kind: ExprKind::Fault(_), .. })
+        ));
+        let Stmt::Return(result) = &program.functions[2].body.statements[0]
+        else {
+            panic!("expected a return");
+        };
+        let Some(value) = &result.value else {
+            panic!("expected a value");
+        };
+        let ExprKind::Match(m) = &value.kind else {
+            panic!("expected a match");
+        };
+        assert!(matches!(m.arms[0].pattern, Pattern::Typed { .. }));
+        assert!(matches!(m.arms[1].pattern, Pattern::Unit(_)));
+        assert!(matches!(m.arms[2].pattern, Pattern::Absent(_)));
+        let inner = |index: usize| match &m.arms[index].pattern {
+            Pattern::Fault { inner, .. } => inner.as_ref(),
+            other => panic!("expected a fault pattern: {other:?}"),
+        };
+        assert!(matches!(inner(3), Pattern::Wildcard));
+        assert!(matches!(inner(4), Pattern::Typed { .. }));
+        assert!(matches!(inner(5), Pattern::Record { .. }));
+        assert!(matches!(inner(6), Pattern::VariantWith { .. }));
+        assert!(matches!(
+            inner(7),
+            Pattern::Literal(Expr {
+                kind: ExprKind::Member { path: true, name, .. },
+                ..
+            }) if name == "Expired"
+        ));
+    }
+
+    #[test]
+    fn nested_fault_result_and_existing_tilde_forms_parse() {
+        let (program, errors) = build(
+            "struct A { n as int; }
+             struct B { n as int; }
+             enum E { A }
+             outer() as int {
+                 inner() as int ~ A | B {
+                     return ~A { n = 1 };
+                 }
+                 return 1;
+             }
+             main() {
+                 n as Node = Node { next~ };
+                 x as mut ~int = 1;
+                 x~;
+                 if f() == ~E::A { print(\"hit\"); }
+             }",
+        );
+        assert_eq!(errors, 0);
+        let Stmt::Fn(inner) = &program.functions[0].body.statements[0]
+        else {
+            panic!("expected a nested function");
+        };
+        assert_eq!(inner.name, "inner");
+        let Some(result) = &inner.result else {
+            panic!("expected a result type");
+        };
+        assert_eq!(result.to_string(), "int ~ A | B");
+
+        let statements = &program.functions[1].body.statements;
+        let Stmt::Let(n) = &statements[0] else {
+            panic!("expected a declaration");
+        };
+        let ExprKind::StructLit { fields, .. } = &n.value.kind else {
+            panic!("expected a literal");
+        };
+        assert!(matches!(fields[0].2.kind, ExprKind::Empty));
+        let Stmt::Discard(value) = &statements[2] else {
+            panic!("expected a discard");
+        };
+        assert!(matches!(&value.kind, ExprKind::Name(name) if name == "x"));
+        let Stmt::If(branch) = &statements[3] else {
+            panic!("expected a branch");
+        };
+        let ExprKind::Binary { op, right, .. } = &branch.cond.kind
+        else {
+            panic!("expected a comparison");
+        };
+        assert_eq!(op, &fortis_tree::BinOp::Eq);
+        assert!(matches!(right.kind, ExprKind::Fault(_)));
+    }
+
+    #[test]
+    fn recovery_after_a_bad_const_type_parses_the_next_declaration() {
+        let src = "struct A { }
+                   const bad as ~int ~ A = 1;
+                   next() { x as ; }
+                   main() { }";
+        let codes = found_codes(src);
+        assert!(codes.contains(&codes::E2006), "{codes:?}");
+        assert!(codes.contains(&codes::E2001), "{codes:?}");
+    }
+
+    #[test]
+    fn stray_closing_brace_does_not_break_a_public_section() {
+        let src = "}\npublic {\n    bad(x as int ~ A |) { }\n}\nmain() { }\n";
+        let (program, errors) = build(src);
+        assert_eq!(errors, 2, "{src}");
+        let names: Vec<&str> =
+            program.functions.iter().map(|f| f.name.as_str()).collect();
+        assert_eq!(names, ["main"], "{src}");
+    }
+
+    #[test]
+    fn an_unclosed_failed_declaration_reports_the_missing_brace() {
+        let src = "struct A { }\nf(x as int ~ A |) {\nmain() { print(\"hi\"); }\n";
+        let (_, errors) = build(src);
+        assert_eq!(errors, 2, "{src}");
+        let file = SourceFile::new(0, "проба", src);
+        let mut sink = Sink::new();
+        let tokens = Lexer::new(&file, &mut sink).tokenize();
+        parse(tokens, &mut sink);
+        assert!(
+            sink.diagnostics()
+                .iter()
+                .any(|d| d.code == codes::E2001 && d.message.contains("`}`")),
+            "{:?}",
+            sink.diagnostics()
+        );
+        let (_, errors) = build("main() { print(\"hi\");\n");
+        assert_eq!(errors, 1);
+    }
+
+    #[test]
+    fn a_fault_binding_takes_only_a_type_path() {
+        let (_, errors) = build(
+            "struct A { }
+             enum E { C }
+             main() { x as int ~ E = ~E::C; }
+             f(r as int ~ E) as int {
+                 return match r {
+                     v as int => v,
+                     ~a as int ~ E => 0,
+                 };
+             }",
+        );
+        assert!(errors > 0);
+        let good = "enum E { C }
+            f(r as int ~ E) as int {
+                return match r {
+                    v as int => v,
+                    ~a as E => 0,
+                };
+            }";
+        let (_, errors) = build(good);
+        assert_eq!(errors, 0);
     }
 }

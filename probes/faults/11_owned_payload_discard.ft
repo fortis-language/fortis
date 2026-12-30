@@ -1,0 +1,18 @@
+//@ expect: run-pass
+//@ stdout: "done\n"
+struct Box {
+    s as string;
+}
+
+make(fail as bool, n as int) as string ~ Box {
+    if fail {
+        return ~Box { s = "owned {n}" };
+    }
+    return "ok {n}";
+}
+
+main() {
+    make(false, 1)~;
+    make(true, 2)~;
+    print("done");
+}

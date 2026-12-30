@@ -22,6 +22,11 @@ pub(super) fn complete(mut text: String) -> String {
             text.push_str(&format!("@ft.{name} = internal global {start}, align 8\n"));
         }
     }
+    if text.contains("@ft.put_cause(") {
+        text.push_str(
+            "@ft.unknown_fault = private unnamed_addr constant [27 x i8] c\"a fault at an unknown place\", align 1\n",
+        );
+    }
     let mut names = std::collections::BTreeSet::new();
     for (at, _) in text.match_indices("@llvm.").chain(text.match_indices("@memcmp(")) {
         let rest = &text[at..];
@@ -1547,9 +1552,15 @@ placed:
   call void @ft.put(ptr %sink, ptr %line)
   br label %ask
 unplaced:
+  %named = icmp uge i64 %code, 32768
+  br i1 %named, label %unknown, label %reason
+reason:
   %q = getelementptr ptr, ptr @ft.cause_names, i64 %code
   %name = load ptr, ptr %q, align 8
   call void @ft.put(ptr %sink, ptr %name)
+  br label %ask
+unknown:
+  call void @ft.put_bytes(ptr %sink, ptr @ft.unknown_fault, i64 27)
   br label %ask
 ask:
   %received = icmp ne i64 %from, 0

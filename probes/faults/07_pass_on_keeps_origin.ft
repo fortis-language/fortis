@@ -1,0 +1,26 @@
+//@ expect: run-pass
+//@ stdout: contains "Short"
+//@ stdout: contains "received:"
+struct Short {
+    missing as int;
+}
+
+origin() as int ~ Short {
+    return ~Short { missing = 1 };
+}
+
+pass(r as int ~ Short) as int ~ Short {
+    return match r {
+        v as int => v,
+        ~c as Short => { return ~c; },
+    };
+}
+
+main() {
+    r as int ~ Short = pass(origin());
+    line as string = match r {
+        v as int => "value {v}",
+        ~s as Short => "{~} {s.missing}",
+    };
+    print(line);
+}

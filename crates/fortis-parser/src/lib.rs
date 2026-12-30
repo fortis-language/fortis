@@ -13,8 +13,9 @@
 //! use_decl         = "use" ident { "::" ident } ";"
 //! const_decl       = "const" ident "as" type "=" expr ";"
 //!
-//! type_decl        = ( "struct" | "entity" | "cell" ) ident
-//!                    [ "<" ident { "," ident } ">" ] "{" { [ visibility ] member
+//! type_decl        = ( ( "struct" | "entity" ) ident
+//!                    [ "<" ident { "," ident } ">" ] | "cell" ident )
+//!                    "{" { [ visibility ] member
 //!                    | visibility "{" { member } "}" } "}"
 //! member           = field | constructor | method
 //! field            = ident "as" [ "mut" ] type [ "=" expr ] ";"
@@ -45,12 +46,14 @@
 //!                    [ "mut" ] type } [ "," ] ]
 //! contract         = [ "(" contract_item { "," contract_item } ")" ]
 //! contract_item    = ident
-//! type             = "~" ( "(" type ")" | type_path )
-//!                    | "*" [ "mut" ] type
+//! type             = "~" ( "(" type ")" | "()" | type_path )
+//!                    | core [ "~" fault_set ]
+//! core             = "()" | "*" [ "mut" ] type
 //!                    | "(" [ type { "," type } ] ")"
 //!                      [ "as" ( type | "()" ) ]
 //!                      [ "(" ident { "," ident } ")" ]
 //!                    | type_path
+//! fault_set        = "~" | type_path { "|" type_path } [ "|" "~" ]
 //! type_path        = ident { "::" ident } [ "<" type { "," type } ">" ]
 //!
 //! block            = "{" { stmt } "}"
@@ -95,7 +98,7 @@
 //!                    | name_path ) postfix
 //!
 //! match_expr       = "match" expr "{" [ arm { "," arm } [ "," ] ] "}"
-//! arm              = pattern "=>" expr
+//! arm              = pattern "=>" ( fn_body | expr )
 //! pattern          = "_" | "~" | ident "as" type
 //!                    | record_pattern | variant_pattern | expr
 //! record_pattern   = name_path "{"
@@ -104,7 +107,7 @@
 //!                    [ pattern { "," pattern } [ "," ] ] ")"
 //! field_pattern    = ".." | ident [ "=" pattern ]
 //!
-//! postfix          = { index | "?." ident | step | search
+//! postfix          = { index | "?" [ "~" fault ] | step | search
 //!                    | "." "or_return" "(" ")" | method_call | "." ident }
 //! index            = "[" expr "]"
 //! step             = "." ( "then" | "when" | "or_else" ) step_block
@@ -112,7 +115,7 @@
 //! search           = "." ( "find" | "any" | "count" )
 //!                    ( "(" search_rule ")" | "[" pattern "]" "(" expr ")" )
 //! search_rule      = expr | pattern
-//! method_call      = "." ident "(" [ args ] ")"
+//! method_call      = "." ident [ "~" ] "(" [ args ] ")"
 //!
 //! list             = "[" [ expr { "," expr } [ "," ] ] "]"
 //! arena            = "arena" "(" expr "," expr ")" "{"
@@ -126,7 +129,8 @@
 //! struct_lit       = name_path "{" fields "}"
 //! name_path        = ident { "::" ident }
 //! call             = ident "(" [ args ] ")"
-//! fields           = [ ident "=" expr { "," ident "=" expr } [ "," ] ]
+//! fields           = [ field_value { "," field_value } [ "," ] ]
+//! field_value      = ident ( "=" expr | "~" )
 //! args             = [ expr { "," expr } [ "," ] ]
 //! ```
 //!
@@ -139,7 +143,7 @@ use fortis_tree::{
     Anonymous, ArenaExpr, Arm, AssignStmt, BinOp, Block, Bound, Capture,
     Capability, ChainOp,
     ConstDecl,
-    EnsureClause, EnumDecl, Expr, ExprKind, Field, FieldPattern, ForStmt, ForValue, Function,
+    EnsureClause, EnumDecl, Expr, ExprKind, FaultExpr, Field, FieldPattern, ForStmt, ForValue, Function,
     GenericParam, GenericParamKind,
     IfStmt, InlineBlock, LetStmt, Make, MatchExpr, Method, NodeId, Param,
     Pattern, Program, ReturnStmt, SearchHead, SearchOp, Step, Stmt,
@@ -151,9 +155,26 @@ pub fn parse(tokens: Vec<Token>, sink: &mut Sink) -> Program {
     parser(tokens, sink).program()
 }
 
+fn brace_prefix(tokens: &[Token]) -> Vec<i64> {
+    let mut out = Vec::with_capacity(tokens.len() + 1);
+    let mut open = 0i64;
+    out.push(0);
+    for token in tokens {
+        match token.kind {
+            TokenKind::LBrace => open += 1,
+            TokenKind::RBrace => open -= 1,
+            _ => {}
+        }
+        out.push(open);
+    }
+    out
+}
+
 fn parser(tokens: Vec<Token>, sink: &mut Sink) -> Parser<'_> {
+    let braces = brace_prefix(&tokens);
     Parser {
         tokens,
+        braces,
         pos: 0,
         sink,
         depth: 0,
@@ -181,6 +202,7 @@ pub fn parse_type(source: &str) -> Option<TypeExpr> {
 
 struct Parser<'a> {
     tokens: Vec<Token>,
+    braces: Vec<i64>,
     pos: usize,
     sink: &'a mut Sink,
     /// Current recursive nesting depth of the parser.
@@ -241,14 +263,16 @@ impl<'a> Parser<'a> {
                 section = None;
                 continue;
             }
+            let before = self.pos;
             let Some(vis) = self.visibility(&mut section, false)
             else {
                 continue;
             };
             if !self.top_declaration(&mut program, vis) {
-                self.recover_to_declaration(i64::from(
-                    section.is_some(),
-                ));
+                self.recover_to_declaration(
+                    i64::from(section.is_some()),
+                    before,
+                );
             }
         }
         if section.is_some() {
@@ -316,9 +340,10 @@ impl<'a> Parser<'a> {
             || self.at_word("entity")
             || self.at_word("cell")
         {
-            let made = self.type_decl(vis);
+            let mut recovered = false;
+            let made = self.type_decl(vis, &mut recovered);
             self.enclosing = None;
-            return made.map(|t| p.types.push(t)).is_some();
+            return made.map(|t| p.types.push(t)).is_some() || recovered;
         }
         if self.at(&TokenKind::Keyword(Keyword::Enum)) {
             return self
@@ -1156,6 +1181,7 @@ impl<'a> Parser<'a> {
                 | TokenKind::Tilde
                 | TokenKind::Star
                 | TokenKind::Comma
+                | TokenKind::Pipe
                 | TokenKind::Keyword(Keyword::Mut)
                 | TokenKind::Keyword(Keyword::As) => {}
                 _ => return false,
@@ -1280,16 +1306,24 @@ impl<'a> Parser<'a> {
             return None;
         }
         if self.at(&TokenKind::Keyword(Keyword::If)) {
-            return self.if_stmt();
+            let stmt = self.if_stmt();
+            self.tail_statement = false;
+            return stmt;
         }
         if self.at(&TokenKind::Keyword(Keyword::While)) {
-            return self.while_stmt();
+            let stmt = self.while_stmt();
+            self.tail_statement = false;
+            return stmt;
         }
         if self.at(&TokenKind::Keyword(Keyword::For)) {
-            return self.for_stmt();
+            let stmt = self.for_stmt();
+            self.tail_statement = false;
+            return stmt;
         }
         if self.at(&TokenKind::Keyword(Keyword::Return)) {
-            return self.return_stmt();
+            let stmt = self.return_stmt();
+            self.tail_statement = false;
+            return stmt;
         }
         if self.at_removed("fail") {
             return self.fail_stmt();
@@ -1298,6 +1332,42 @@ impl<'a> Parser<'a> {
             self.bump();
             let body = self.block()?;
             return Some(Stmt::Undo(body));
+        }
+        if self.at(&TokenKind::Tilde) && self.next_is(&TokenKind::Question) {
+            let tilde = self.bump().span;
+            let question = self.bump().span;
+            let span = tilde.to(question);
+            self.end_statement();
+            self.tail_statement = false;
+            return Some(Stmt::Return(ReturnStmt {
+                value: Some(Expr {
+                    id: self.next_id(),
+                    kind: ExprKind::Empty,
+                    span,
+                }),
+                span,
+            }));
+        }
+        if self.at(&TokenKind::Tilde) && self.starts_fault() {
+            let value = self.fault_expr()?;
+            if self.at(&TokenKind::Question) {
+                let question = self.bump().span;
+                let span = value.span.to(question);
+                self.end_statement();
+                self.tail_statement = false;
+                return Some(Stmt::Return(ReturnStmt {
+                    value: Some(value),
+                    span,
+                }));
+            }
+            let stmt = Self::message(value);
+            self.tail_statement = self.tail_ok
+                && matches!(stmt, Stmt::Expr(_))
+                && self.at(&TokenKind::RBrace);
+            if !self.tail_statement {
+                self.end_statement();
+            }
+            return Some(stmt);
         }
         if self.at_removed("post") || self.at_removed("drain") {
             return self.removed_message();
@@ -1574,9 +1644,48 @@ impl<'a> Parser<'a> {
     }
 
     /// ```text
-    /// unary = ( "-" | "!" | "&" [ "mut" ] | "*" ) unary | primary
+    /// unary = ( "-" | "!" | "&" [ "mut" ] | "*" ) unary
+    ///       | "~" fault_expr [ "?" ] | primary
+    /// fault_expr = "(" expr ")" | struct_lit | variant_lit | name_path
     /// ```
+    ///
+    /// A fault expression starts with `~` in operand position and is a closed
+    /// operand: no postfix follows it. A `?` directly after it would be a
+    /// statement exit, which belongs at the start of a statement.
     fn unary(&mut self) -> Option<Expr> {
+        if self.at(&TokenKind::Tilde) && self.next_is(&TokenKind::Question) {
+            let start = self.bump().span;
+            let end = self.bump().span;
+            self.sink.push(
+                Diagnostic::error(
+                    codes::E2001,
+                    "`~?` leaves the function and is a statement",
+                    start.to(end),
+                )
+                .with_label("an exit is not a value")
+                .with_help("write `~?;` as a statement, or `return ~;`"),
+            );
+            return None;
+        }
+        if self.at(&TokenKind::Tilde) && self.starts_fault() {
+            let fault = self.fault_expr()?;
+            if self.at(&TokenKind::Question) {
+                let question = self.bump().span;
+                self.sink.push(
+                    Diagnostic::error(
+                        codes::E2001,
+                        "a fault exit is a statement, not a value",
+                        question,
+                    )
+                    .with_label("this `?` stands in an expression")
+                    .with_help(
+                        "write `return ~E { ... };` or put it in a \
+                         block: `{ return ~E { ... }; }`",
+                    ),
+                );
+            }
+            return Some(fault);
+        }
         let start = self.peek().span;
         let op = if self.eat(&TokenKind::Minus) {
             UnOp::Neg
@@ -1606,6 +1715,148 @@ impl<'a> Parser<'a> {
             },
             span,
         })
+    }
+
+    /// Reports whether the token after the current `~` starts a fault
+    /// expression (`~(expr)` or a path/literal).
+    fn starts_fault(&self) -> bool {
+        matches!(
+            self.tokens.get(self.pos + 1).map(|t| &t.kind),
+            Some(TokenKind::Ident(_) | TokenKind::LParen)
+        )
+    }
+
+    /// Parses `~E`, `~c`, `~(expr)`, `~E { ... }`, `~E::V`, `~E::V { ... }`.
+    ///
+    /// A field access or a call after `~name` is refused: only a value or a
+    /// name is a fault; write `~(expr)` for anything else.
+    fn fault_expr(&mut self) -> Option<Expr> {
+        let start = self.bump().span;
+        if self.at(&TokenKind::LParen) {
+            let open = self.bump().span;
+            self.deeper()?;
+            let outer = self.lift();
+            let inner = self.expression();
+            self.restore(outer);
+            self.depth -= 1;
+            let mut inner = inner?;
+            let close = self.expect(&TokenKind::RParen, "`)`")?;
+            inner.span = open.to(close);
+            return Some(Expr {
+                id: self.next_id(),
+                span: start.to(close),
+                kind: ExprKind::Fault(Box::new(inner)),
+            });
+        }
+        if !matches!(self.peek().kind, TokenKind::Ident(_)) {
+            self.unexpected("a fault name or `(`");
+            return None;
+        }
+        let expr = self.raw_name_or_lit()?;
+        let allowed = matches!(
+            &expr.kind,
+            ExprKind::Name(_)
+                | ExprKind::StructLit { .. }
+                | ExprKind::VariantLit { .. }
+                | ExprKind::Member { path: true, .. }
+        );
+        let postfix = self.at(&TokenKind::LParen)
+            || self.at(&TokenKind::Dot)
+            || self.at(&TokenKind::LBracket);
+        if !allowed || postfix {
+            let end = if postfix { self.peek().span } else { expr.span };
+            self.sink.push(
+                Diagnostic::error(
+                    codes::E2001,
+                    "a fault is written as a value or a name",
+                    start.to(end),
+                )
+                .with_label("this is not a fault value")
+                .with_help(
+                    "bind the value first or write `~(expr)`",
+                ),
+            );
+            return None;
+        }
+        Some(Expr {
+            id: self.next_id(),
+            span: start.to(expr.span),
+            kind: ExprKind::Fault(Box::new(expr)),
+        })
+    }
+
+    /// Parses a name, `::` path, or fresh literal without any postfix links.
+    ///
+    /// Used by fault replacement expressions, where a following `?`, `.`, `(`,
+    /// or `[` belongs outside the fault operand.
+    fn raw_name_or_lit(&mut self) -> Option<Expr> {
+        let (mut name, name_span) = self.ident("name")?;
+        if name == "State" {
+            if self.type_args_ahead() {
+                if self.enclosing.is_some() {
+                    self.no_type_args(name_span);
+                }
+                self.type_args()?;
+            }
+            name = self.own_name(name_span);
+        }
+        if self.at(&TokenKind::ColonColon) {
+            return self.qualified_with(name, name_span, true);
+        }
+        if self.at(&TokenKind::LBrace) && !self.no_struct_lit {
+            return self.struct_lit(name, name_span, Vec::new());
+        }
+        if self.at(&TokenKind::LBrace)
+            && self.no_struct_lit
+            && self.double_braced_here()
+        {
+            let open = self.peek().span;
+            self.header_literal_error(open);
+            return self.struct_lit(name, name_span, Vec::new());
+        }
+        Some(Expr {
+            id: self.next_id(),
+            kind: ExprKind::Name(name),
+            span: name_span,
+        })
+    }
+
+    /// Reports whether the brace at the current position closes before another
+    /// brace starts: `E { ... } { ... }` in a header.
+    fn double_braced_here(&self) -> bool {
+        let mut depth = 0i32;
+        let mut at = self.pos;
+        while let Some(token) = self.tokens.get(at) {
+            match token.kind {
+                TokenKind::LBrace => depth += 1,
+                TokenKind::RBrace => {
+                    depth -= 1;
+                    if depth == 0 {
+                        return matches!(
+                            self.tokens.get(at + 1).map(|t| &t.kind),
+                            Some(TokenKind::LBrace)
+                        );
+                    }
+                }
+                TokenKind::Eof => return false,
+                _ => {}
+            }
+            at += 1;
+        }
+        false
+    }
+
+    /// Diagnoses a literal written directly as a header fault replacement.
+    fn header_literal_error(&mut self, at: Span) {
+        self.sink.push(
+            Diagnostic::error(
+                codes::E2001,
+                "a literal is not allowed in a header",
+                at,
+            )
+            .with_label("this brace starts a literal")
+            .with_help("write `? ~(E { ... })` in a header"),
+        );
     }
 
     /// ```text
@@ -1705,7 +1956,8 @@ impl<'a> Parser<'a> {
 
     /// ```text
     /// struct_lit = name_path [ expr_type_args ] "{" fields "}"
-    /// fields     = [ ident "=" expr { "," ident "=" expr } [ "," ] ]
+    /// fields     = [ field_value { "," field_value } [ "," ] ]
+    /// field_value = ident ( "=" expr | "~" )
     /// ```
     ///
     /// Fields are named; source order does not matter because layout follows the
@@ -2139,30 +2391,63 @@ impl<'a> Parser<'a> {
 
     /// Advances past the end of the current top-level declaration by balancing brace
     /// nesting from file scope (`level`).
-    fn recover_to_declaration(&mut self, level: i64) {
-        let mut open: i64 = self.tokens[..self.pos]
-            .iter()
-            .map(|t| match t.kind {
-                TokenKind::LBrace => 1,
-                TokenKind::RBrace => -1,
-                _ => 0,
-            })
-            .sum();
+    fn recover_to_declaration(&mut self, level: i64, from: usize) {
+        let base = self.braces.get(from).copied().unwrap_or_default();
+        let mut open = self
+            .braces
+            .get(self.pos)
+            .copied()
+            .unwrap_or_default()
+            - base;
+        let boundary = self.pos > from
+            && open == 0
+            && self.after_declaration()
+            && self.starts_top_declaration();
+        let mut opened = false;
         while !self.at(&TokenKind::Eof) {
+            if boundary {
+                return;
+            }
             if self.at(&TokenKind::LBrace) {
                 open += 1;
+                opened = true;
             }
             if self.at(&TokenKind::RBrace) {
-                if level != 0 && open == level {
+                if level != 0 && open <= 0 {
                     return;
                 }
                 open -= 1;
-                if open <= level {
+                if open <= 0 {
                     self.bump();
                     return;
                 }
             }
+            if self.at(&TokenKind::Semi) && open <= 0 {
+                self.bump();
+                return;
+            }
             self.bump();
+        }
+        if open > 0 && opened {
+            self.unexpected("`}`");
+        }
+    }
+
+    fn after_declaration(&self) -> bool {
+        self.pos > 0
+            && matches!(
+                self.tokens.get(self.pos - 1).map(|t| &t.kind),
+                Some(TokenKind::Semi | TokenKind::RBrace)
+            )
+    }
+
+    fn starts_top_declaration(&self) -> bool {
+        match &self.peek().kind {
+            TokenKind::Ident(_) | TokenKind::Keyword(Keyword::Use)
+            | TokenKind::Keyword(Keyword::Enum)
+            | TokenKind::Keyword(Keyword::Test)
+            | TokenKind::Keyword(Keyword::Scenario) => true,
+            _ => false,
         }
     }
 }
@@ -2484,8 +2769,10 @@ fn parse_fragment(
         sink.push(d);
     }
     sink.absorb_hidden(&inner);
+    let braces = brace_prefix(&tokens);
     let mut inner = Parser {
         tokens,
+        braces,
         pos: 0,
         sink,
         depth,
@@ -2926,7 +3213,9 @@ impl<'a> Parser<'a> {
         self.expect(&TokenKind::Keyword(Keyword::Return), "`return`")?;
         let value = if self.at(&TokenKind::Semi) {
             None
-        } else if self.at(&TokenKind::Tilde) {
+        } else if self.at(&TokenKind::Tilde)
+            && self.next_is(&TokenKind::Semi)
+        {
             let tilde = self.bump().span;
             Some(Expr {
                 id: self.next_id(),
@@ -2956,7 +3245,7 @@ impl<'a> Parser<'a> {
         }
         body.tail = false;
         let Some(Stmt::Expr(value)) = body.statements.pop() else {
-            unreachable!("хвост — всегда выражение");
+            unreachable!("a tail is always an expression");
         };
         if answers {
             let span = value.span;
@@ -3021,9 +3310,11 @@ impl<'a> Parser<'a> {
     }
 
     /// ```text
-    /// arm     = pattern "=>" expr
-    /// pattern = "_" | "~" | ident "as" type | record_pattern
-    ///         | variant_pattern | expr
+    /// arm     = pattern "=>" ( fn_body | expr )
+    /// pattern = "_" | "()" | "~" | "~_" | "~" ident "as" type
+    ///         | "~" record_pattern | "~" variant_pattern
+    ///         | "~" name_path "::" ident | ident "as" type
+    ///         | record_pattern | variant_pattern | expr
     /// ```
     ///
     /// `_` is recognized contextually as a single-underscore identifier rather than a
@@ -3036,10 +3327,16 @@ impl<'a> Parser<'a> {
         let pattern = if self.at_wildcard() {
             self.pos += 1;
             Pattern::Wildcard
-        } else if self.at(&TokenKind::Tilde)
-            && self.next_is(&TokenKind::FatArrow)
+        } else if self.at(&TokenKind::LParen)
+            && self.next_is(&TokenKind::RParen)
+            && self.tokens.get(self.pos + 2).map(|t| &t.kind)
+                == Some(&TokenKind::FatArrow)
         {
-            Pattern::Absent(self.bump().span)
+            let open = self.bump().span;
+            let close = self.bump().span;
+            Pattern::Unit(open.to(close))
+        } else if self.at(&TokenKind::Tilde) {
+            self.fault_pattern()?
         } else if matches!(self.peek().kind, TokenKind::Ident(_))
             && self.next_is(&TokenKind::Keyword(Keyword::As))
         {
@@ -3104,6 +3401,86 @@ impl<'a> Parser<'a> {
         self.at_word("_")
     }
 
+    /// Parses a fault pattern starting at `~`.
+    ///
+    /// `~` alone matches the unnamed fault; `~_` matches any fault;
+    /// `~c as A` binds the payload of `A`; `~A { .. }`,
+    /// `~A::V(..)` and `~E::V` match the payload itself.
+    fn fault_pattern(&mut self) -> Option<Pattern> {
+        let open = self.bump().span;
+        if self.at(&TokenKind::FatArrow) {
+            return Some(Pattern::Absent(open));
+        }
+        let inner = if self.at_wildcard() {
+            self.pos += 1;
+            Pattern::Wildcard
+        } else if matches!(self.peek().kind, TokenKind::Ident(_))
+            && self.next_is(&TokenKind::Keyword(Keyword::As))
+        {
+            let (name, name_span) = self.ident("name")?;
+            self.bump();
+            let ty = self.type_path("type of the fault")?;
+            Pattern::Typed {
+                id: self.next_id(),
+                name,
+                name_span,
+                ty,
+            }
+        } else if self.record_follows() {
+            self.record_pattern(true)?
+        } else if let Some(variant) = self.variant_pattern() {
+            variant
+        } else if matches!(self.peek().kind, TokenKind::Ident(_))
+            && self.next_is(&TokenKind::ColonColon)
+        {
+            let literal = self.parse_pattern(true, false, false)?;
+            if !matches!(
+                &literal,
+                Pattern::Literal(Expr {
+                    kind: ExprKind::Member { path: true, .. },
+                    ..
+                })
+            ) {
+                let at = self.peek().span;
+                self.sink.push(
+                    Diagnostic::error(
+                        codes::E2001,
+                        "expected a fault pattern",
+                        at,
+                    )
+                    .with_label("this is not a fault pattern")
+                    .with_help(
+                        "write `~c as Card`, `~Card::Expired`, \
+                         `~_` or `~`",
+                    ),
+                );
+                return None;
+            }
+            literal
+        } else {
+            let at = self.peek().span;
+            self.sink.push(
+                Diagnostic::error(
+                    codes::E2001,
+                    "expected a fault pattern",
+                    at,
+                )
+                .with_label("this is not a fault pattern")
+                .with_help(
+                    "write `~c as Card`, `~Card::Expired`, `~_` or \
+                     `~`",
+                ),
+            );
+            return None;
+        };
+        let span = open.to(pattern_span(&inner, open));
+        Some(Pattern::Fault {
+            id: self.next_id(),
+            inner: Box::new(inner),
+            span,
+        })
+    }
+
     /// Reports whether the current token is an identifier matching `word` (used for
     /// contextual words such as `_` and `within`).
     fn at_word(&self, word: &str) -> bool {
@@ -3130,10 +3507,13 @@ const MAX_NESTING: u32 = 256;
 
 impl<'a> Parser<'a> {
     /// ```text
-    /// type = "~" ( "(" type ")" | type_path ) | "*" [ "mut" ] type
+    /// type = "~" ( "(" type ")" | "()" | type_path )
+    ///      | core [ "~" fault_set ]
+    /// core = "()" | "*" [ "mut" ] type
     ///      | "(" [ type { "," type } ] ")" [ "as" ( type | "()" ) ]
     ///        [ "(" [ ident { "," ident } ] ")" ]
     ///      | type_path
+    /// fault_set = "~" | type_path { "|" type_path } [ "|" "~" ]
     /// ```
     fn type_name(&mut self, what: &str) -> Option<TypeExpr> {
         let entry = self.depth;
@@ -3151,13 +3531,28 @@ impl<'a> Parser<'a> {
                 return None;
             }
             let inner = if self.at(&TokenKind::LParen) {
-                self.paren_type(what)?
+                if self.next_is(&TokenKind::RParen) {
+                    let open = self.bump().span;
+                    let close = self.bump().span;
+                    TypeExpr::named("()", open.to(close))
+                } else {
+                    self.paren_type(what)?
+                }
             } else {
                 self.type_path(what)?
             };
+            if self.at(&TokenKind::Tilde) {
+                self.double_optional_fault();
+                self.bump();
+                let _ = self.fault_set_after_tilde(what);
+                return None;
+            }
             return Some(TypeExpr {
                 span: start.to(inner.span),
-                kind: TypeExprKind::Optional(Box::new(inner)),
+                kind: TypeExprKind::Optional(
+                    Box::new(inner),
+                    vec![FaultExpr::Unnamed],
+                ),
             });
         }
         if self.eat(&TokenKind::Star) {
@@ -3171,10 +3566,59 @@ impl<'a> Parser<'a> {
                 },
             });
         }
-        if self.at(&TokenKind::LParen) {
-            return self.paren_type(what);
+        let core = if self.at(&TokenKind::LParen) {
+            self.paren_type(what)?
+        } else {
+            self.type_path(what)?
+        };
+        if !self.eat(&TokenKind::Tilde) {
+            return Some(core);
         }
-        self.type_path(what)
+        let faults = self.fault_set_after_tilde(what)?;
+        let last = self.tokens[self.pos - 1].span;
+        Some(TypeExpr {
+            span: core.span.to(last),
+            kind: TypeExprKind::Optional(Box::new(core), faults),
+        })
+    }
+
+    /// Parses a fault set after `T ~` has consumed its leading `~`.
+    ///
+    /// ```text
+    /// fault_set = "~" | type_path { "|" type_path } [ "|" "~" ]
+    /// ```
+    ///
+    /// `~` closes the set: `|` cannot follow it.
+    fn fault_set_after_tilde(
+        &mut self,
+        what: &str,
+    ) -> Option<Vec<FaultExpr>> {
+        if self.eat(&TokenKind::Tilde) {
+            return Some(vec![FaultExpr::Unnamed]);
+        }
+        let mut faults =
+            vec![FaultExpr::Type(self.type_path(what)?)];
+        while self.eat(&TokenKind::Pipe) {
+            if self.eat(&TokenKind::Tilde) {
+                faults.push(FaultExpr::Unnamed);
+                break;
+            }
+            faults.push(FaultExpr::Type(self.type_path(what)?));
+        }
+        Some(faults)
+    }
+
+    /// Diagnoses a fault set written right after a `~`-prefixed type.
+    fn double_optional_fault(&mut self) {
+        self.sink.push(
+            Diagnostic::error(
+                codes::E2006,
+                "a fault set after `~` needs brackets",
+                self.peek().span,
+            )
+            .with_label("this `~` follows another `~`")
+            .with_help("write `T ~ E | ~` or `~(T ~ E)`"),
+        );
     }
 
     /// ```text
@@ -3203,7 +3647,10 @@ impl<'a> Parser<'a> {
             );
             return Some(TypeExpr {
                 span: at,
-                kind: TypeExprKind::Optional(Box::new(inner)),
+                kind: TypeExprKind::Optional(
+                    Box::new(inner),
+                    vec![FaultExpr::Unnamed],
+                ),
             });
         }
         let name_span = start.to(span);
@@ -3315,6 +3762,9 @@ impl<'a> Parser<'a> {
             return None;
         }
         if !self.eat(&TokenKind::Keyword(Keyword::As)) {
+            if params.is_empty() && self.at(&TokenKind::Tilde) {
+                return Some(TypeExpr::named("()", open.to(close)));
+            }
             if params.len() != 1 {
                 self.expect(&TokenKind::Keyword(Keyword::As), "`as`")?;
                 return None;
@@ -3324,7 +3774,11 @@ impl<'a> Parser<'a> {
                 span: open.to(close),
             });
         }
-        let result = if self.at(&TokenKind::LParen) && self.next_is(&TokenKind::RParen) {
+        let bare_result = self.at(&TokenKind::LParen)
+            && self.next_is(&TokenKind::RParen)
+            && self.tokens.get(self.pos + 2).map(|t| &t.kind)
+                != Some(&TokenKind::Tilde);
+        let result = if bare_result {
             self.bump();
             self.bump();
             None
@@ -3729,8 +4183,10 @@ impl<'a> Parser<'a> {
         match (name, value) {
             ("or_return", None) => Some(Expr {
                 id: self.next_id(),
-                kind: ExprKind::OrReturn {
+                kind: ExprKind::Try {
                     base: Box::new(base),
+                    fault: None,
+                    question: None,
                 },
                 span,
             }),
@@ -3793,9 +4249,91 @@ impl<'a> Parser<'a> {
 
 
 impl<'a> Parser<'a> {
+    /// Reports whether the token at `self.pos` starts a function header (`name(`
+    /// or `name<...>(`, without consuming input). Function type parameter lists
+    /// never nest `<`, and `no_gt_before` caches any span known to contain no
+    /// `>` so recovery stays linear even on unclosed inputs.
+    fn looks_like_fn_header(&self, no_gt_before: &mut usize) -> bool {
+        if !matches!(self.peek().kind, TokenKind::Ident(_)) {
+            return false;
+        }
+        let mut i = self.pos + 1;
+        let Some(tok) = self.tokens.get(i) else {
+            return false;
+        };
+        if tok.kind == TokenKind::LParen {
+            return true;
+        }
+        if tok.kind != TokenKind::Lt || self.pos < *no_gt_before {
+            return false;
+        }
+        i += 1;
+        while let Some(t) = self.tokens.get(i) {
+            match t.kind {
+                TokenKind::Gt => {
+                    return self
+                        .tokens
+                        .get(i + 1)
+                        .is_some_and(|n| n.kind == TokenKind::LParen);
+                }
+                TokenKind::Lt => return false,
+                TokenKind::LBrace
+                | TokenKind::RBrace
+                | TokenKind::Semi
+                | TokenKind::Eof => {
+                    *no_gt_before = i;
+                    return false;
+                }
+                _ => {}
+            }
+            i += 1;
+        }
+        *no_gt_before = i;
+        false
+    }
+
+    /// Reports whether the current token begins a new top-level declaration
+    /// outside an unclosed `cell <...>` parameter list.
+    fn at_top_declaration_start(&self, no_gt_before: &mut usize) -> bool {
+        let next_ident = matches!(
+            self.tokens.get(self.pos + 1).map(|t| &t.kind),
+            Some(TokenKind::Ident(_))
+        );
+        let next_vis_target = matches!(
+            self.tokens.get(self.pos + 1).map(|t| &t.kind),
+            Some(
+                TokenKind::LBrace
+                    | TokenKind::Ident(_)
+                    | TokenKind::Keyword(
+                        Keyword::Enum
+                            | Keyword::Use
+                            | Keyword::Test
+                            | Keyword::Scenario
+                    )
+            )
+        );
+        ((self.at_word("struct")
+            || self.at_word("entity")
+            || self.at_word("cell")
+            || self.at_word("const"))
+            && next_ident)
+            || ((self.at_word("public") || self.at_word("private"))
+                && next_vis_target)
+            || matches!(
+                self.peek().kind,
+                TokenKind::Keyword(
+                    Keyword::Enum
+                        | Keyword::Use
+                        | Keyword::Test
+                        | Keyword::Scenario
+                )
+            )
+            || self.looks_like_fn_header(no_gt_before)
+    }
+
     /// ```text
-    /// type_decl = ( "struct" | "entity" | "cell" ) ident
-    ///             [ "<" ident { "," ident } ">" ]
+    /// type_decl = ( ( "struct" | "entity" ) ident
+    ///             [ "<" ident { "," ident } ">" ] | "cell" ident )
     ///             "{" { [ visibility ] member
     ///             | visibility "{" { member } "}" } "}"
     /// member    = field | constructor | method
@@ -3803,7 +4341,11 @@ impl<'a> Parser<'a> {
     ///
     /// `struct`, `entity`, and `cell` are contextual keywords recognized only at the
     /// start of a type declaration.
-    fn type_decl(&mut self, vis: Vis) -> Option<TypeDecl> {
+    fn type_decl(
+        &mut self,
+        vis: Vis,
+        recovered: &mut bool,
+    ) -> Option<TypeDecl> {
         let kind = if self.at_word("struct") {
             TypeKind::Struct
         } else if self.at_word("cell") {
@@ -3814,7 +4356,55 @@ impl<'a> Parser<'a> {
         self.pos += 1;
         let (name, name_span) = self.ident("type name")?;
         let mut generics = Vec::new();
-        if self.eat(&TokenKind::Lt) {
+        if kind == TypeKind::Cell && self.at(&TokenKind::Lt) {
+            self.sink.push(
+                Diagnostic::error(
+                    codes::E2001,
+                    "a cell takes no type parameters",
+                    self.peek().span,
+                )
+                .with_note(
+                    "write the concrete types in the fields and handlers",
+                ),
+            );
+            let mut depth = 0usize;
+            let mut no_gt_before = 0usize;
+            while !self.at(&TokenKind::LBrace)
+                && !self.at(&TokenKind::RBrace)
+                && !self.at(&TokenKind::Semi)
+                && !self.at(&TokenKind::Eof)
+                && !self.at_top_declaration_start(&mut no_gt_before)
+            {
+                match self.peek().kind {
+                    TokenKind::Lt => {
+                        depth += 1;
+                        self.bump();
+                    }
+                    TokenKind::Gt => {
+                        self.bump();
+                        depth = depth.saturating_sub(1);
+                        if depth == 0 {
+                            break;
+                        }
+                    }
+                    TokenKind::Shr => {
+                        self.bump();
+                        depth = depth.saturating_sub(2);
+                        if depth == 0 {
+                            break;
+                        }
+                    }
+                    _ => {
+                        self.bump();
+                    }
+                }
+            }
+            if !self.at(&TokenKind::LBrace) {
+                self.eat(&TokenKind::Semi);
+                *recovered = true;
+                return None;
+            }
+        } else if self.eat(&TokenKind::Lt) {
             loop {
                 let (param, param_span) =
                     self.ident("type parameter name")?;
@@ -4000,7 +4590,7 @@ impl<'a> Parser<'a> {
 
 impl<'a> Parser<'a> {
     /// ```text
-    /// method_call = "." ident "(" [ args ] ")"
+    /// method_call = "." ident [ "~" ] "(" [ args ] ")"
     /// ```
     ///
     /// Arguments are positional, matching free function calls.
@@ -4039,7 +4629,7 @@ impl<'a> Parser<'a> {
 }
 impl<'a> Parser<'a> {
     /// ```text
-    /// postfix = { index | "?." ident | step | search
+    /// postfix = { index | "?" [ fault_expr ] | step | search
     ///           | "." "or_return" "(" ")" | method_call
     ///           | "(" [ args ] ")" | "." ident }
     /// ```
@@ -4047,21 +4637,6 @@ impl<'a> Parser<'a> {
     /// Parses chained postfix operations, which bind tighter than all binary
     /// operators (so `DbError::Timeout + 1` groups the variant first).
     fn members(&mut self, mut base: Expr) -> Option<Expr> {
-        if self.at(&TokenKind::Question) && !self.dot_follows() {
-            self.sink.push(
-                Diagnostic::error(
-                    codes::E2014,
-                    "the language has no postfix `?`",
-                    self.peek().span,
-                )
-                .with_label("this operator does not exist")
-                .with_note(
-                    "handle the absence with `.or(...)`, \
-                     `.or_return()` or `.then { |v| ... }`",
-                ),
-            );
-            self.bump();
-        }
         let mut bottom = self.peak.max(self.depth);
         loop {
             bottom = bottom.max(self.peak);
@@ -4069,8 +4644,7 @@ impl<'a> Parser<'a> {
             let link = self.at(&TokenKind::LBracket)
                 || self.at(&TokenKind::LParen)
                 || self.at(&TokenKind::Dot)
-                || (self.at(&TokenKind::Question)
-                    && self.dot_follows());
+                || self.at(&TokenKind::Question);
             if !link {
                 break;
             }
@@ -4095,9 +4669,52 @@ impl<'a> Parser<'a> {
                 base = self.index_at(base)?;
                 continue;
             }
-            if self.eat(&TokenKind::Question) {
-                self.bump();
-                base = self.maybe_link(base)?;
+            if self.at(&TokenKind::Question) {
+                let question = self.bump().span;
+                let fault = if self.at(&TokenKind::Tilde)
+                    && !self.next_is(&TokenKind::Semi)
+                {
+                    let replacement = self.fault_expr()?;
+                    Some(Box::new(replacement))
+                } else {
+                    None
+                };
+                let replaced = fault.is_some();
+                let end = fault
+                    .as_ref()
+                    .map_or(question, |fault| fault.span);
+                base = Expr {
+                    id: self.next_id(),
+                    span: base.span.to(end),
+                    kind: ExprKind::Try {
+                        base: Box::new(base),
+                        fault,
+                        question: Some(question),
+                    },
+                };
+                if replaced {
+                    if self.at(&TokenKind::LBracket)
+                        || self.at(&TokenKind::LParen)
+                        || self.at(&TokenKind::Dot)
+                        || self.at(&TokenKind::Question)
+                    {
+                        let at = self.peek().span;
+                        self.sink.push(
+                            Diagnostic::error(
+                                codes::E2001,
+                                "a link after a fault replacement needs brackets",
+                                at,
+                            )
+                            .with_label("this link comes after `? ~...`")
+                            .with_help(
+                                "write brackets around the whole question: \
+                                 `(e? ~E).m()`",
+                            ),
+                        );
+                        return None;
+                    }
+                    break;
+                }
                 continue;
             }
             let dot = self.peek().span;
@@ -4216,50 +4833,6 @@ impl<'a> Parser<'a> {
             };
         }
         Some(base)
-    }
-
-    /// Reports whether a `.` immediately follows the current `?`, forming `?.`
-    /// optional field access.
-    fn dot_follows(&self) -> bool {
-        self.tokens.get(self.pos + 1).map(|t| &t.kind)
-            == Some(&TokenKind::Dot)
-    }
-
-    /// Parses `?.field` after `?.` has been consumed. Method calls after `?.` emit
-    /// `E2007` and must be written with `.then`.
-    fn maybe_link(&mut self, base: Expr) -> Option<Expr> {
-        let (name, name_span) = self.ident("name after `?.`")?;
-        if self.at(&TokenKind::LParen) {
-            let receiver = base.clone();
-            let call =
-                self.method_call(base, name.clone(), name_span)?;
-            self.sink.push(
-                Diagnostic::error(
-                    codes::E2007,
-                    format!(
-                        "`?.{name}(...)` calls a method through \
-                         `?.`"
-                    ),
-                    call.span,
-                )
-                .with_label("only a field is read through `?.`")
-                .with_note(format!(
-                    "call it in a step: \
-                     `.then {{ |q| q.{name}(...) }}`"
-                )),
-            );
-            return Some(receiver);
-        }
-        let span = base.span.to(name_span);
-        Some(Expr {
-            id: self.next_id(),
-            kind: ExprKind::Maybe {
-                base: Box::new(base),
-                name,
-                name_span,
-            },
-            span,
-        })
     }
 
 }
@@ -4568,7 +5141,9 @@ fn pattern_span(pattern: &Pattern, fallback: Span) -> Span {
         Pattern::Range { span, .. }
         | Pattern::Bind { span, .. }
         | Pattern::Record { span, .. }
-        | Pattern::Absent(span) => *span,
+        | Pattern::Absent(span)
+        | Pattern::Unit(span)
+        | Pattern::Fault { span, .. } => *span,
         Pattern::VariantWith {
             base, variant_span, ..
         } => base.span.to(*variant_span),
@@ -4705,6 +5280,7 @@ impl<'a> Parser<'a> {
         head_span: Span,
         name_span: Span,
         generic_args: Vec<TypeExpr>,
+        raw: bool,
     ) -> Option<Expr> {
         let name = path.pop().unwrap();
         let base = Expr {
@@ -4715,7 +5291,17 @@ impl<'a> Parser<'a> {
         if self.at(&TokenKind::LBrace) && !self.no_struct_lit {
             let lit =
                 self.variant_lit(base, name, name_span, generic_args)?;
-            return self.members(lit);
+            return if raw { Some(lit) } else { self.members(lit) };
+        }
+        if self.at(&TokenKind::LBrace)
+            && self.no_struct_lit
+            && self.double_braced_here()
+        {
+            let open = self.peek().span;
+            self.header_literal_error(open);
+            let lit =
+                self.variant_lit(base, name, name_span, generic_args)?;
+            return Some(lit);
         }
         let member = Expr {
             id: self.next_id(),
@@ -4727,7 +5313,11 @@ impl<'a> Parser<'a> {
             },
             span: head_span.to(name_span),
         };
-        self.members(member)
+        if raw {
+            Some(member)
+        } else {
+            self.members(member)
+        }
     }
 }
 impl<'a> Parser<'a> {
@@ -5302,6 +5892,15 @@ impl<'a> Parser<'a> {
         module: String,
         module_span: Span,
     ) -> Option<Expr> {
+        self.qualified_with(module, module_span, false)
+    }
+
+    fn qualified_with(
+        &mut self,
+        module: String,
+        module_span: Span,
+        raw: bool,
+    ) -> Option<Expr> {
         let mut path = vec![module];
         let mut last = module_span;
         while self.at(&TokenKind::ColonColon) && !self.type_args_ahead()
@@ -5323,7 +5922,7 @@ impl<'a> Parser<'a> {
             last = at;
             path.push(name);
         }
-        self.qualified_tail(path, module_span, last, args)
+        self.qualified_tail(path, module_span, last, args, raw)
     }
 
     /// Parses a call or struct literal after a qualified path with `::<...>` type
@@ -5334,8 +5933,24 @@ impl<'a> Parser<'a> {
         head_span: Span,
         last: Span,
         generic_args: Vec<TypeExpr>,
+        raw: bool,
     ) -> Option<Expr> {
         if self.at(&TokenKind::LParen) {
+            if raw {
+                let open = self.peek().span;
+                self.sink.push(
+                    Diagnostic::error(
+                        codes::E2001,
+                        "a fault is written as a value or a name",
+                        open,
+                    )
+                    .with_label("this is not a fault value")
+                    .with_help(
+                        "bind the value first or write `~(expr)`",
+                    ),
+                );
+                return None;
+            }
             let (args, close) = self.call_args()?;
             let call = Expr {
                 id: self.next_id(),
@@ -5350,13 +5965,35 @@ impl<'a> Parser<'a> {
         }
         if !generic_args.is_empty() {
             if self.at(&TokenKind::LBrace) && self.no_struct_lit {
+                let open = self.peek().span;
+                if self.double_braced_here() {
+                    self.header_literal_error(open);
+                    if path.len() == 1 {
+                        let name = path.into_iter().next().unwrap();
+                        let lit = self.struct_lit(
+                            name,
+                            head_span,
+                            generic_args,
+                        )?;
+                        return Some(lit);
+                    }
+                    return self.variant_path(
+                        path,
+                        head_span,
+                        last,
+                        generic_args,
+                        true,
+                    );
+                }
                 self.sink.push(
                     Diagnostic::error(
                         codes::E2001,
                         "a literal is not allowed in a header",
-                        self.peek().span,
+                        open,
                     )
-                    .with_help("wrap the literal in parentheses"),
+                    .with_help(
+                        "write `? ~(E { ... })` in a header",
+                    ),
                 );
                 let base = Expr {
                     id: self.next_id(),
@@ -5368,7 +6005,7 @@ impl<'a> Parser<'a> {
             if self.at(&TokenKind::LBrace) && path.len() == 1 {
                 let name = path.into_iter().next().unwrap();
                 let lit = self.struct_lit(name, head_span, generic_args)?;
-                return self.members(lit);
+                return if raw { Some(lit) } else { self.members(lit) };
             }
             if self.at(&TokenKind::LBrace) {
                 return self.variant_path(
@@ -5376,6 +6013,7 @@ impl<'a> Parser<'a> {
                     head_span,
                     last,
                     generic_args,
+                    raw,
                 );
             }
             self.sink.push(
@@ -5390,7 +6028,7 @@ impl<'a> Parser<'a> {
             );
             return None;
         }
-        self.variant_path(path, head_span, last, Vec::new())
+        self.variant_path(path, head_span, last, Vec::new(), raw)
     }
 
     fn name_path(&mut self, what: &str) -> Option<(String, Span)> {

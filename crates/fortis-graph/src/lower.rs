@@ -186,6 +186,8 @@ struct Lower<'a> {
     store_target: Option<(BindingId, StoreRole)>,
     /// Pending metadata for the next emitted `Op::CallValue`.
     pending_call_value: Option<CallValueMeta>,
+    /// Reason binding opened for each shown match arm, keyed by arm id.
+    arm_reasons: HashMap<fortis_tree::NodeId, BindingId>,
 }
 
 
@@ -199,6 +201,8 @@ fn deep_irrefutable(pattern: &Pattern) -> bool {
         | Pattern::Literal(_)
         | Pattern::Range { .. }
         | Pattern::Absent(_)
+        | Pattern::Unit(_)
+        | Pattern::Fault { .. }
         | Pattern::Typed { .. } => false,
     }
 }
@@ -223,10 +227,9 @@ fn is_fork(e: &Expr, checked: &LowerMeta<'_>) -> bool {
         ExprKind::Match(_)
             | ExprKind::Arena(_)
             | ExprKind::Block(_)
-            | ExprKind::Maybe { .. }
+            | ExprKind::Try { .. }
             | ExprKind::ChainCall { .. }
             | ExprKind::SearchCall { .. }
-            | ExprKind::OrReturn { .. }
             | ExprKind::Chain { .. }
             | ExprKind::Binary {
                 op: BinOp::And | BinOp::Or,
@@ -276,7 +279,9 @@ enum Armed {
 /// is decided by the checker after lowering.
 pub(crate) fn can_move(ty: &Ty) -> bool {
     match ty {
-        Ty::Optional(inner) => can_move(inner),
+        Ty::Optional(inner, faults) => {
+            can_move(inner) || faults.types().any(can_move)
+        }
         Ty::Data(..) | Ty::Enum(_) | Ty::Fn(_) | Ty::Var(_) | Ty::Str | Ty::List(_)
         | Ty::Map(..) | Ty::Cell(_) | Ty::Ptr(_) | Ty::MutPtr(_) => true,
         _ => false,
@@ -368,6 +373,7 @@ fn forks(e: &Expr, checked: &LowerMeta<'_>) -> bool {
             StrPart::Expr(x) => forks(x, checked),
             StrPart::Text(_) | StrPart::Why(_) => false,
         }),
+        ExprKind::Fault(inner) => forks(inner, checked),
         ExprKind::StructLit { fields, .. }
         | ExprKind::VariantLit { fields, .. } => {
             fields.iter().any(|f| forks(&f.2, checked))
@@ -407,6 +413,7 @@ pub fn lower_body_with_refs(
 ) -> Result<Graph, Untranslated> {
     let mut low = Lower::new(meta, mut_ref, name, None);
     low.lower_block(body)?;
+    low.finish_body(body.span);
     Ok(low.into_graph(kind, name.to_string()))
 }
 
@@ -424,6 +431,7 @@ pub fn lower_body_lifted(
 ) -> Result<(Graph, Vec<Lifted>), Untranslated> {
     let mut low = Lower::new(meta, mut_ref, name, binding);
     low.lower_block(body)?;
+    low.finish_body(body.span);
     let decls = std::mem::take(&mut low.decls);
     Ok((low.into_graph(kind, name.to_string()), decls))
 }
@@ -440,6 +448,7 @@ pub fn lower_body_typed<'a>(
     let mut low = Lower::new(typed.meta, &|_| false, name, binding);
     low.attach_typed(typed);
     low.lower_block(body)?;
+    low.finish_body(body.span);
     let decls = std::mem::take(&mut low.decls);
     Ok((low.into_graph(kind, name.to_string()), decls))
 }
@@ -458,6 +467,7 @@ pub fn lower_body_for_analysis<'a>(
     low.requires = Some(Vec::new());
     low.cell_return = kind == "cell handler";
     low.lower_block(body)?;
+    low.finish_body(body.span);
     Ok(low.into_analysis(kind, name))
 }
 

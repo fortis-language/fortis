@@ -1,0 +1,21 @@
+//@ expect: run-fail
+//@ exit-code: 101
+//@ stdout: contains "before"
+//@ stdout: not-contains "after"
+//@ stderr: contains "R1015"
+struct Box {
+    _s as string;
+}
+
+make(fail as bool) as string ~ Box {
+    if fail {
+        return ~Box { _s = "owned" };
+    }
+    return "ok";
+}
+
+main() {
+    print("before");
+    value as string = make(true).or_stop("stop {1}");
+    print("after {value}");
+}

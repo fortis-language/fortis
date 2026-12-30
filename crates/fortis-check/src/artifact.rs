@@ -41,6 +41,11 @@ pub struct CheckArtifact {
     pub predicates: NodeTable<bool>,
     /// Field names bound by `Pattern::VariantWith`, keyed by `Pattern::VariantWith.id`.
     pub variant_fields: NodeTable<Vec<String>>,
+    /// Fault atom type of each `Pattern::Fault`, keyed by its pattern id.
+    pub fault_atoms: NodeTable<Ty>,
+    /// `ExprKind::Fault` nodes that pass on a caught fault, mapped to the
+    /// arm where it was caught.
+    pub passed_faults: NodeTable<NodeId>,
     /// Postconditions written in the program, by function name.
     pub ensures: Contracts,
     /// Postconditions proved on every exit. Only these inform a caller.
@@ -66,6 +71,8 @@ impl CheckArtifact {
             lazy_stops: &self.lazy_stops,
             predicates: &self.predicates,
             variant_fields: &self.variant_fields,
+            fault_atoms: &self.fault_atoms,
+            passed_faults: &self.passed_faults,
         }
     }
 
@@ -143,10 +150,17 @@ pub struct Notes {
     pub predicates: NodeTable<bool>,
     /// Field names bound by `Pattern::VariantWith`, keyed by `Pattern::VariantWith.id`.
     pub variant_fields: NodeTable<Vec<String>>,
+    /// Fault atom type matched by each `Pattern::Fault`, by pattern id.
+    pub fault_atoms: NodeTable<Ty>,
+    /// `ExprKind::Fault` nodes that pass on a caught fault, mapped to the arm
+    /// where it was caught.
+    pub passed_faults: NodeTable<NodeId>,
     /// Signatures of nested functions keyed by `Function.id`.
     pub nested: NodeTable<(Vec<Ty>, Option<Ty>)>,
     /// Previous optional value types (`~V`) for reversible `put~` calls, keyed by call `NodeId`.
     pub undo_old: NodeTable<Ty>,
     /// Normalized postconditions by function name.
     pub ensures: Contracts,
+    /// Test hook lowering the named fault type limit of `E9014`.
+    pub fault_limit: Option<usize>,
 }

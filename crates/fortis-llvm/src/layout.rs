@@ -21,6 +21,7 @@ pub enum Held {
     Maybe(Box<Held>),
     Again(u32),
     Boxed(u32),
+    Fallible(u32),
 }
 
 /// Scalar at the bottom of zero or more optional layers.
@@ -37,6 +38,7 @@ pub enum Leaf {
     View,
     Record(u32),
     Variant(u32),
+    Fallible(u32),
     Unit,
 }
 
@@ -60,6 +62,7 @@ pub enum Kind {
     View,
     Record(u32),
     Variant(u32),
+    Fallible(u32),
     Maybe(Inner),
     Unit,
     Other,
@@ -95,7 +98,7 @@ macro_rules! leaf_kinds {
         }
     };
 }
-leaf_kinds!(Decimal, Bool, Handle, Text, Closure, Range, View, Unit; Record, Variant);
+leaf_kinds!(Decimal, Bool, Handle, Text, Closure, Range, View, Unit; Record, Variant, Fallible);
 
 #[derive(Debug, Clone, PartialEq)]
 pub enum ConstLit {
@@ -194,6 +197,10 @@ impl<'a> Sizes<'a> {
                 let shape = self.named(id)?;
                 plus(tag_bytes(shape), shape.payload_bytes)?
             }
+            Kind::Fallible(id) => {
+                let shape = self.named(id)?;
+                plus(1, shape.payload_bytes)?
+            }
             _ => return Err(Error::new(format!("unsupported packed slot {kind:?}"))),
         })
     }
@@ -240,6 +247,7 @@ fn shape_type(kind: Kind, sizes: &mut Sizes<'_>) -> Result<LlvmTy, Error> {
         Kind::Range => Packed(vec![Int(64), Int(64), Int(1)]),
         Kind::View => Packed(vec![Ptr, Int(64), Int(64)]),
         Kind::Maybe(_) => Packed(vec![Int(1), LlvmTy::bytes(sizes.get(kind)? - 1)]),
+        Kind::Fallible(_) => Packed(vec![Int(1), LlvmTy::bytes(sizes.get(kind)? - 1)]),
         Kind::Record(id) => {
             let shape = sizes.named(id)?;
             Packed(shape.fields.iter().map(|&k| shape_type(k, sizes)).collect::<Result<_, _>>()?)
@@ -276,11 +284,45 @@ pub(crate) struct Builder<'a> {
     ids: Vec<Ty>,
     pub(crate) shapes: Vec<Shape>,
     active: Vec<u32>,
+    fallible_shapes: BTreeMap<String, u32>,
 }
 
 impl<'a> Builder<'a> {
     pub(crate) fn new(program: &'a Program) -> Self {
-        Self { program, layout: Layout::new(program), ids: Vec::new(), shapes: Vec::new(), active: Vec::new() }
+        Self {
+            program,
+            layout: Layout::new(program),
+            ids: Vec::new(),
+            shapes: Vec::new(),
+            active: Vec::new(),
+            fallible_shapes: BTreeMap::new(),
+        }
+    }
+
+    fn fallible(&mut self, ty: &Ty, inside: &Ty, faults: &fortis_graph::Faults) -> Result<Kind, Error> {
+        let key = ty.key();
+        if let Some(&id) = self.fallible_shapes.get(&key) {
+            return Ok(Kind::Fallible(id));
+        }
+        let inside_kind = self.kind(inside)?;
+        let mut slot = kind_size(inside_kind, &self.shapes)?.max(8);
+        for atom in faults.types() {
+            let atom_kind = self.kind(atom)?;
+            let cost = plus(8, kind_size(atom_kind, &self.shapes)?)?;
+            slot = slot.max(cost);
+        }
+        let id = u32::try_from(self.shapes.len()).map_err(|_| too_large())?;
+        self.ids.push(ty.clone());
+        self.shapes.push(Shape {
+            name: ty.name(),
+            fields: Vec::new(),
+            field_names: Vec::new(),
+            variants: Vec::new(),
+            payload_bytes: slot,
+            boxed: Vec::new(),
+        });
+        self.fallible_shapes.insert(key, id);
+        Ok(Kind::Fallible(id))
     }
 
     pub(crate) fn kind(&mut self, ty: &Ty) -> Result<Kind, Error> {
@@ -297,7 +339,8 @@ impl<'a> Builder<'a> {
             Ty::Span(_) | Ty::MutSpan(_) => Kind::View,
             Ty::Fn(_) => Kind::Closure,
             Ty::Unit => Kind::Unit,
-            Ty::Optional(inside) => Kind::Maybe(Inner::from_kind(self.kind(inside)?).ok_or_else(unsupported)?),
+            Ty::Optional(inside, faults) if faults.is_unnamed_only() => Kind::Maybe(Inner::from_kind(self.kind(inside)?).ok_or_else(unsupported)?),
+            Ty::Optional(inside, faults) => self.fallible(ty, inside, faults)?,
             Ty::Ref(_) | Ty::MutRef(_) | Ty::Ptr(_) | Ty::MutPtr(_) => Kind::Handle,
             Ty::Arena => Kind::Handle,
             _ if self.layout.handle(ty) => Kind::Handle,
@@ -319,8 +362,8 @@ impl<'a> Builder<'a> {
         }
         if self.active.iter().any(|i| matches!(
             (&self.ids[*i as usize], ty),
-            (Ty::Data(owner, earlier), Ty::Data(current, args)) if owner == current
-                && format!("{args:?}").len() >= format!("{earlier:?}").len()
+            (earlier @ Ty::Data(owner, _), Ty::Data(current, _)) if owner == current
+                && ty.layout_key().len() >= earlier.layout_key().len()
         )) {
             return Err(Error::new(format!("non-finite packed layout for {name}")));
         }
@@ -365,5 +408,105 @@ impl<'a> Builder<'a> {
         }
         case.payload_size = Sizes::new(&self.shapes).sum(&case.fields)?;
         Ok(case)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use fortis_diagnostics::{Sink, SourceFile};
+    use fortis_lexer::Lexer;
+
+    fn parsed(src: &str) -> fortis_tree::Program {
+        let file = SourceFile::new(0, "layout.ft", src);
+        let mut sink = Sink::new();
+        let tokens = Lexer::new(&file, &mut sink).tokenize();
+        let program = fortis_parser::parse(tokens, &mut sink);
+        assert!(!sink.has_errors(), "{:?}", sink.diagnostics());
+        fortis_check::check(&program, &mut sink);
+        assert!(!sink.has_errors(), "{:?}", sink.diagnostics());
+        program
+    }
+
+    fn probe_types(program: &fortis_tree::Program) -> Vec<Ty> {
+        fortis_check::signatures(program)
+            .into_iter()
+            .find(|(name, _, _)| name == "probe")
+            .expect("probe signature")
+            .1
+    }
+
+    #[test]
+    fn fallible_shapes_keep_ids_aligned_for_later_records() {
+        let src = "struct Bag { n as int; }
+            struct Has { r as int ~ Bag; }
+            struct Pt { x as int; y as int; z as int; }
+            probe(a as int ~ Bag, p as Pt, q as Pt) as int { return 0; }
+            main() { }";
+        let program = parsed(src);
+        let params = probe_types(&program);
+        let (kinds, shapes) = layouts(&program, &params).unwrap();
+        let pt = kinds[1];
+        assert!(matches!(pt, Kind::Record(_)));
+        assert_eq!(kinds[2], pt);
+        assert_eq!(kind_size(kinds[2], &shapes).unwrap(), 24);
+    }
+
+    #[test]
+    fn fallible_shapes_follow_the_slot_formula_at_each_boundary() {
+        let src = "struct Empty {}
+            struct One { flag as bool; }
+            struct Eight { n as int; }
+            struct Nine { flag as bool; n as int; }
+            struct Sixteen { a as int; b as int; }
+            struct Seventeen { flag as bool; a as int; b as int; }
+            enum Card { Expired, Declined(code as int) }
+            struct Limit { a as int; b as int; }
+            enum Stock { NoItem(code as int, note as int), Empty }
+            probe(a as int ~ Empty, b as int ~ One,
+                  c as int ~ Eight, d as int ~ Nine,
+                  e as int ~ Sixteen, f as int ~ Seventeen,
+                  g as () ~ Empty, h as ~int, i as i128 ~ Empty,
+                  j as int ~ Card, k as int ~ Limit,
+                  l as int ~ Stock) as int { return 0; }
+            main() { }";
+        let program = parsed(src);
+        let params = probe_types(&program);
+        let (kinds, shapes) = layouts(&program, &params).unwrap();
+        assert!(kinds[..7].iter().all(|k| matches!(k, Kind::Fallible(_))));
+        assert!(matches!(kinds[7], Kind::Maybe(_)));
+        assert!(kinds[8..].iter().all(|k| matches!(k, Kind::Fallible(_))));
+        let sizes: Vec<u32> = kinds
+            .iter()
+            .map(|&kind| kind_size(kind, &shapes).unwrap())
+            .collect();
+        assert_eq!(sizes, vec![9, 10, 17, 18, 25, 26, 9, 9, 17, 18, 25, 26]);
+        let slots: Vec<u32> = kinds
+            .iter()
+            .filter_map(|kind| match *kind {
+                Kind::Fallible(id) => Some(shapes[id as usize].payload_bytes),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(slots, vec![8, 9, 16, 17, 24, 25, 8, 16, 17, 24, 25]);
+    }
+
+    #[test]
+    fn a_named_optional_sits_inside_maybe_and_record_shapes() {
+        let src = "struct Short { missing as int; }
+            struct Pair { x as int ~ Short; y as int; }
+            probe(a as ~(int ~ Short), b as Pair) as int { return 0; }
+            main() { }";
+        let program = parsed(src);
+        let params = probe_types(&program);
+        let (kinds, shapes) = layouts(&program, &params).unwrap();
+        assert!(matches!(
+            kinds[0],
+            Kind::Maybe(inner) if matches!(inner.leaf, Leaf::Fallible(_))
+        ));
+        assert_eq!(kind_size(kinds[0], &shapes).unwrap(), 18);
+        let pair = shapes.iter().find(|s| s.name == "Pair").expect("Pair shape");
+        assert!(matches!(pair.fields[0], Kind::Fallible(_)));
+        assert_eq!(kind_size(kinds[1], &shapes).unwrap(), 25);
     }
 }

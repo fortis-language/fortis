@@ -143,10 +143,14 @@ fn record_pattern_spans(p: &Pattern, out: &mut NodeTable<Span>) {
         Pattern::Typed { id, name_span, .. } => {
             out.insert(*id, *name_span);
         }
+        Pattern::Fault { id, inner, span } => {
+            out.insert(*id, *span);
+            record_pattern_spans(inner, out);
+        }
         Pattern::Bind { id, span, .. } => {
             out.insert(*id, *span);
         }
-        Pattern::Wildcard | Pattern::Absent(_) => {}
+        Pattern::Wildcard | Pattern::Absent(_) | Pattern::Unit(_) => {}
     }
 }
 
@@ -160,12 +164,18 @@ fn record_expr_spans(e: &Expr, out: &mut NodeTable<Span>) {
                 }
             }
         }
-        ExprKind::Unary { value, .. } | ExprKind::Ask(value) => {
+        ExprKind::Unary { value, .. }
+        | ExprKind::Ask(value)
+        | ExprKind::Fault(value) => {
             record_expr_spans(value, out);
         }
-        ExprKind::Member { base, .. }
-        | ExprKind::Maybe { base, .. }
-        | ExprKind::OrReturn { base } => record_expr_spans(base, out),
+        ExprKind::Member { base, .. } => record_expr_spans(base, out),
+        ExprKind::Try { base, fault, .. } => {
+            record_expr_spans(base, out);
+            if let Some(fault) = fault {
+                record_expr_spans(fault, out);
+            }
+        }
         ExprKind::Binary { left, right, .. } => {
             record_expr_spans(left, out);
             record_expr_spans(right, out);

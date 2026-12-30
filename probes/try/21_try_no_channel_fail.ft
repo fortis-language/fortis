@@ -1,0 +1,14 @@
+//@ expect: check-fail
+//@ stderr: contains "error[E4006]"
+struct Box {
+    _s as string;
+}
+
+make() as int ~ Box {
+    return ~Box { _s = "bad" };
+}
+
+main() {
+    x as int = make()?;
+    print("{x}");
+}

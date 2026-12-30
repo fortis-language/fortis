@@ -9,8 +9,8 @@ main() {
             r2.then { |value|
                 value.then { |character|
                     print("line then char: {line} {character}");
-                };
-            };
-        };
-    };
+                }~;
+            }~;
+        }~;
+    }~;
 }

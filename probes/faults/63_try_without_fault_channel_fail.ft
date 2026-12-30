@@ -1,0 +1,16 @@
+//@ expect: check-fail
+//@ stderr: contains "error[E4006]"
+//@ stderr: contains "`?` leaves with a fault, but the function returns nothing"
+struct A {
+    n as int;
+}
+
+struct P {
+    v as int ~ A;
+}
+
+main() {
+    xs as List<P> = [];
+    p as ~P = xs.at(0);
+    print(match p?.v { v as int => v, ~a as A => a.n });
+}

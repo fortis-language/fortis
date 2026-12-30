@@ -178,11 +178,15 @@ fn missing_in(
         Ty::Var(name) => {
             (!env(name).has(capability)).then(|| name.clone())
         }
-        Ty::Optional(inner) => {
+        Ty::Optional(inner, faults) => {
             if matches!(capability, Capability::Printable) {
                 return None;
             }
-            missing_in(inner, capability, env, tables, seen)
+            missing_in(inner, capability, env, tables, seen).or_else(|| {
+                faults
+                    .types()
+                    .find_map(|t| missing_in(t, capability, env, tables, seen))
+            })
         }
         Ty::List(inner) => match capability {
             Capability::Equatable | Capability::Printable => {
@@ -247,9 +251,12 @@ fn equatable(
         | Ty::Addr(_)
         | Ty::Resource => true,
         Ty::Var(name) => env(name).has(Capability::Equatable),
-        Ty::Optional(inner) | Ty::List(inner) => {
-            equatable(inner, env, tables, seen)
+        Ty::Optional(inner, faults) => {
+            !faults.has_var()
+                && equatable(inner, env, tables, seen)
+                && faults.types().all(|t| equatable(t, env, tables, seen))
         }
+        Ty::List(inner) => equatable(inner, env, tables, seen),
         Ty::Map(key, value, _) => {
             equatable(key, env, tables, seen)
                 && equatable(value, env, tables, seen)
@@ -292,9 +299,11 @@ pub(crate) fn grows_in(ty: &Ty, tables: &Tables) -> bool {
 
 fn grows_walk(ty: &Ty, tables: &Tables, seen: &mut Vec<Ty>) -> bool {
     match ty {
-        Ty::Optional(inner) | Ty::List(inner) => {
+        Ty::Optional(inner, faults) => {
             grows_walk(inner, tables, seen)
+                || faults.types().any(|t| grows_walk(t, tables, seen))
         }
+        Ty::List(inner) => grows_walk(inner, tables, seen),
         Ty::Map(k, v, _) => {
             grows_walk(k, tables, seen) || grows_walk(v, tables, seen)
         }
@@ -380,7 +389,19 @@ fn collect_data_names<'a>(
                 )
             })
         }
-        Ty::Optional(t) | Ty::List(t) => collect_data_names(
+        Ty::Optional(t, faults) => {
+            std::iter::once(&**t).chain(faults.types()).any(|t| {
+                collect_data_names(
+                    t,
+                    target,
+                    tables,
+                    visited,
+                    visited_enums,
+                    todo,
+                )
+            })
+        }
+        Ty::List(t) => collect_data_names(
             t,
             target,
             tables,
@@ -469,7 +490,11 @@ fn copyable(
         | Ty::Resource => true,
         Ty::Var(name) => env(name).has(Capability::Copyable),
         Ty::Fn(sig) => sig.has("no_capture"),
-        Ty::Optional(inner) => copyable(inner, env, tables, seen),
+        Ty::Optional(inner, faults) => {
+            !faults.has_var()
+                && copyable(inner, env, tables, seen)
+                && faults.types().all(|t| copyable(t, env, tables, seen))
+        }
         Ty::Enum(name) => enum_parts(
             name,
             tables,
@@ -624,8 +649,11 @@ pub(crate) fn holds_fn(ty: &Ty, tables: &Tables) -> bool {
         match ty {
             Ty::Fn(_) => true,
             Ty::Span(_) | Ty::MutSpan(_) => false,
-            Ty::Optional(t)
-            | Ty::List(t)
+            Ty::Optional(t, faults) => {
+                visit(t, tables, seen)
+                    || faults.types().any(|t| visit(t, tables, seen))
+            }
+            Ty::List(t)
             | Ty::Ref(t)
             | Ty::MutRef(t)
             | Ty::Ptr(t)
@@ -862,7 +890,7 @@ impl ArenaIssue {
 }
 
 fn unwrap_optional(mut ty: &Ty) -> &Ty {
-    while let Ty::Optional(inner) = ty {
+    while let Ty::Optional(inner, _) = ty {
         ty = inner.as_ref();
     }
     ty
@@ -942,7 +970,8 @@ pub(crate) fn arena_issue(
     if matches!(ty, Ty::Str) {
         return None;
     }
-    if let Ty::Optional(inner) = ty
+    if let Ty::Optional(inner, faults) = ty
+        && faults.is_unnamed_only()
         && **inner == Ty::Str
     {
         return None;
@@ -1069,9 +1098,14 @@ pub(crate) fn written_expr<'a>(
         }
         ExprKind::Unary { value, .. }
         | ExprKind::Ask(value)
-        | ExprKind::OrReturn { base: value } => written_expr(value, out),
-        ExprKind::Member { base, .. }
-        | ExprKind::Maybe { base, .. } => written_expr(base, out),
+        | ExprKind::Fault(value) => written_expr(value, out),
+        ExprKind::Member { base, .. } => written_expr(base, out),
+        ExprKind::Try { base, fault, .. } => {
+            written_expr(base, out);
+            if let Some(fault) = fault {
+                written_expr(fault, out);
+            }
+        }
         ExprKind::Binary { left, right, .. } => {
             written_expr(left, out);
             written_expr(right, out);
@@ -1205,7 +1239,11 @@ fn pattern_<'a>(p: &'a Pattern, out: &mut Vec<(&'a TypeExpr, Span)>) {
                 pattern_(arg, out);
             }
         }
-        Pattern::Wildcard | Pattern::Bind { .. } | Pattern::Absent(_) => {}
+        Pattern::Fault { inner, .. } => pattern_(inner, out),
+        Pattern::Wildcard
+        | Pattern::Bind { .. }
+        | Pattern::Absent(_)
+        | Pattern::Unit(_) => {}
     }
 }
 
@@ -1226,8 +1264,13 @@ fn check_ty_refs(
         return;
     }
     match ty {
-        Ty::Optional(inner)
-        | Ty::List(inner)
+        Ty::Optional(inner, faults) => {
+            check_ty_refs(inner, span, tables, sink);
+            for ty in faults.types() {
+                check_ty_refs(ty, span, tables, sink);
+            }
+        }
+        Ty::List(inner)
         | Ty::Span(inner)
         | Ty::MutSpan(inner)
         | Ty::Ref(inner)

@@ -1,0 +1,76 @@
+//@ expect: run-pass
+//@ stdout: contains "push_ok value 4"
+//@ stdout: contains "push_fail empty"
+//@ stdout: contains "push_ok_ret value 6"
+//@ stdout: contains "push rollback"
+//@ stdout: contains "push_fail_ret empty"
+//@ stdout: contains "map_missing empty"
+//@ stdout: contains "put missing rollback"
+//@ stdout: contains "map_missing_ret empty"
+//@ stdout: contains "put rollback"
+//@ stdout: contains "map_existing empty"
+//@ stdout: contains "put ret rollback"
+//@ stdout: contains "map_existing_ret empty"
+empty_int() as ~int {
+    return ~;
+}
+
+describe_plain(r as ~int) as string {
+    return match r {
+        v as int => "value {v}",
+        ~ => "empty",
+    };
+}
+
+push_after(x0 as ~int) as ~int {
+    xs as mut List<~int> = [];
+    xs.push~(x0);
+    return xs[0]?;
+}
+
+push_after_ret(x0 as ~int) as ~int {
+    xs as mut List<~int> = [];
+    ~{ print("push rollback {~}"); }
+    xs.push~(x0);
+    return xs[0].or_return();
+}
+
+map_missing() as ~int {
+    m as mut Map<string, ~int> = Map();
+    ~{ print("put missing rollback {~}"); }
+    m.put~("k1", empty_int());
+    return m["k1"]?;
+}
+
+map_missing_ret() as ~int {
+    m as mut Map<string, ~int> = Map();
+    m.put~("k1", empty_int());
+    return m["k1"].or_return();
+}
+
+map_existing() as ~int {
+    m as mut Map<string, ~int> = Map();
+    m.put("k1", 42);
+    ~{ print("put rollback {~}"); }
+    m.put~("k1", empty_int());
+    return m["k1"]?;
+}
+
+map_existing_ret() as ~int {
+    m as mut Map<string, ~int> = Map();
+    m.put("k1", 42);
+    ~{ print("put ret rollback {~}"); }
+    m.put~("k1", empty_int());
+    return m["k1"].or_return();
+}
+
+main() {
+    print("push_ok {describe_plain(push_after(4))}");
+    print("push_fail {describe_plain(push_after(empty_int()))}");
+    print("push_ok_ret {describe_plain(push_after_ret(6))}");
+    print("push_fail_ret {describe_plain(push_after_ret(empty_int()))}");
+    print("map_missing {describe_plain(map_missing())}");
+    print("map_missing_ret {describe_plain(map_missing_ret())}");
+    print("map_existing {describe_plain(map_existing())}");
+    print("map_existing_ret {describe_plain(map_existing_ret())}");
+}

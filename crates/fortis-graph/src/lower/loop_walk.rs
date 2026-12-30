@@ -71,7 +71,8 @@ pub(super) fn expression(
             }
         }
         ExprKind::Unary { value, .. }
-        | ExprKind::Ask(value) => expression(value, visit),
+        | ExprKind::Ask(value)
+        | ExprKind::Fault(value) => expression(value, visit),
         ExprKind::Member { base, .. } => expression(base, visit),
         ExprKind::Binary { left, right, .. } => {
             expression(left, visit);
@@ -111,7 +112,12 @@ pub(super) fn expression(
                 expression(e, visit);
             }
         }
-        ExprKind::Maybe { base, .. } => expression(base, visit),
+        ExprKind::Try { base, fault, .. } => {
+            expression(base, visit);
+            if let Some(fault) = fault {
+                expression(fault, visit);
+            }
+        }
         ExprKind::VariantLit { base, fields, .. } => {
             expression(base, visit);
             for (_, _, e) in fields {
@@ -123,7 +129,6 @@ pub(super) fn expression(
                 expression(e, visit);
             }
         }
-        ExprKind::OrReturn { base } => expression(base, visit),
         ExprKind::Arena(a) => {
             expression(&a.cap, visit);
             expression(&a.site, visit);

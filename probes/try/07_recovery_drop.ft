@@ -1,0 +1,52 @@
+//@ expect: run-pass
+//@ stdout: contains "discard done"
+//@ stdout: contains "ok 3 spare4"
+//@ stdout: contains "fallback"
+//@ stdout: contains "ok 5 lazy6"
+//@ stdout: contains "ok 7"
+//@ stdout: contains "fallen"
+//@ stdout: contains "ok 9"
+//@ stdout: contains "wild fallen"
+struct Box {
+    _s as string;
+}
+
+make(fail as bool, n as int) as string ~ Box {
+    if fail {
+        return ~Box { _s = "owned {n}" };
+    }
+    return "ok {n}";
+}
+
+show_ignore(r as string ~ Box) as string {
+    return match r {
+        v as string => v,
+        ~_ => "fallen",
+    };
+}
+
+show_wild(r as string ~ Box) as string {
+    return match r {
+        v as string => v,
+        _ => "wild fallen",
+    };
+}
+
+main() {
+    make(false, 1)~;
+    make(true, 2)~;
+    print("discard done");
+    a as string = make(false, 3).or("spare3");
+    b as string = make(true, 4).or("spare4");
+    print("{a} {b}");
+    c as string = make(false, 5).or_else { "lazy5" };
+    d as string = make(true, 6).or_else {
+        print("fallback");
+        "lazy6"
+    };
+    print("{c} {d}");
+    print(show_ignore(make(false, 7)));
+    print(show_ignore(make(true, 8)));
+    print(show_wild(make(false, 9)));
+    print(show_wild(make(true, 10)));
+}

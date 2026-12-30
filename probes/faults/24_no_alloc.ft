@@ -1,0 +1,39 @@
+//@ expect: run-pass
+//@ stdout: "3\n1\n1\n"
+struct Short {
+    missing as int;
+}
+
+take(n as int) as int ~ Short (no_alloc) {
+    if n < 0 {
+        return ~Short { missing = -n };
+    }
+    return n;
+}
+
+widen(r as int ~ Short) as int ~ Short | ~ (no_alloc) {
+    return r;
+}
+
+relay(r as int ~ Short) as int ~ Short (no_alloc) {
+    return match r {
+        v as int => v,
+        ~c as Short => { return ~c; },
+    };
+}
+
+use_it(n as int) as int (no_alloc) {
+    r as int ~ Short = take(n);
+    w as int ~ Short | ~ = widen(r);
+    return match w {
+        v as int => v + 1,
+        ~Short { missing, .. } => missing - 4,
+        ~ => -1,
+    };
+}
+
+main() {
+    print("{use_it(2)}");
+    print("{use_it(-5)}");
+    print("{relay(take(1)).or(-9)}");
+}

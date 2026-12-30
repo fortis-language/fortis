@@ -137,12 +137,12 @@ fn const_infinities_agree_three_ways() {
 const POP: &str = r#"main() {
     xs as mut List<string> = ["one", "two", "three"];
     a as ~string = xs.pop();
-    a.then { |v| print("a={v}"); };
+    a.then { |v| print("a={v}"); }~;
     print("len={xs.len()}");
     b as ~string = xs.pop();
-    b.then { |v| print("b={v}"); };
+    b.then { |v| print("b={v}"); }~;
     c as ~string = xs.pop();
-    c.then { |v| print("c={v}"); };
+    c.then { |v| print("c={v}"); }~;
     empty as ~string = xs.pop();
     empty.then { |v|
         print("e={v}");
@@ -175,9 +175,9 @@ fn list_pop_leaves_no_blocks() {
         "main() {
             xs as mut List<string> = [\"alpha\", \"beta\"];
             a as ~string = xs.pop();
-            a.then { |v| print(v); };
+            a.then { |v| print(v); }~;
             b as ~string = xs.pop();
-            b.then { |v| print(v); };
+            b.then { |v| print(v); }~;
             empty as ~string = xs.pop();
             empty.then { |v| print(v); }.or_else {
                 print(\"empty\");

@@ -1,5 +1,5 @@
-//@ печатает: R1017 EndOfInput: read_line(limit) — std/io.ft:2; получено: examples/line_limit.ft:6
-//@ печатает: R1017 EndOfInput: read_line(limit) — std/io.ft:2; получено: examples/line_limit.ft:11
+//@ печатает: R1017 EndOfInput: read_line(limit) — std/io.ft:2; received: examples/line_limit.ft:6
+//@ печатает: R1017 EndOfInput: read_line(limit) — std/io.ft:2; received: examples/line_limit.ft:11
 use std::io;
 
 main() {

@@ -147,7 +147,13 @@ impl<'a> Types<'a> {
     pub fn owns(&mut self, ty: &Ty) -> Result<bool, Error> {
         Ok(match ty {
             Ty::Str | Ty::List(_) | Ty::Map(..) | Ty::Fn(_) => true,
-            Ty::Optional(inner) => self.owns(inner)?,
+            Ty::Optional(inner, faults) => {
+                let mut found = self.owns(inner)?;
+                for ty in faults.types() {
+                    found |= self.owns(ty)?;
+                }
+                found
+            }
             Ty::Data(..) | Ty::Enum(_) => {
                 if self.handle(ty) {
                     return Ok(true);
@@ -179,4 +185,12 @@ pub(super) fn plain(ty: &Ty) -> &Ty {
         Ty::Ref(inner) | Ty::MutRef(inner) => plain(inner),
         _ => ty,
     }
+}
+
+/// Named fault atom of `ty` whose specialization key is `key`.
+pub(super) fn fault_atom(ty: &Ty, key: &str) -> Option<Ty> {
+    let Ty::Optional(_, faults) = plain(ty) else {
+        return None;
+    };
+    faults.types().find(|atom| atom.key() == key).cloned()
 }

@@ -498,6 +498,13 @@ mod lost_tests {
 
     #[test]
     fn an_answer_a_handling_and_an_end_are_not_lost() {
+        fails_with(
+            &format!(
+                "{HALF} main() {{ a as ~int = 8;
+                     a.then {{ |v| print(\"{{v}}\") }}; }}"
+            ),
+            "the absence is thrown away",
+        );
         ok(&format!(
             "{HALF} deep() as ~(~int) {{ xs as List<int> = [];
                  return xs.first(); }}
@@ -512,7 +519,7 @@ mod lost_tests {
                  a as ~int = 8;
                  b as ~int = a.then {{ |v| half(v) }};
                  print(\"{{b.or(0)}}\");
-                 a.then {{ |v| print(\"{{v}}\") }};
+                 a.then {{ |v| print(\"{{v}}\") }}~;
              }}"
         ));
     }
@@ -2048,7 +2055,7 @@ mod match_tests {
             .entries()
             .iter()
             .find(|s| {
-                s.reason == fortis_trap::Reason::ArithmeticOverflow
+                s.reason == Some(fortis_trap::Reason::ArithmeticOverflow)
             })
             .expect("место переполнения границы диапазона");
         assert_eq!(site.at, (0, start, end));
@@ -2390,6 +2397,75 @@ mod handling_tests {
         fails_with(
             "main() { a as ~string = \"x\"; n as int = a.len(); }",
             "`~string` may be absent: `len` belongs to its value",
+        );
+    }
+}
+
+mod step_hint_tests {
+    use super::diagnostics;
+    use fortis_diagnostics::codes;
+
+    fn help(src: &str) -> Vec<String> {
+        diagnostics(src)
+            .into_iter()
+            .find(|d| d.code == codes::E4006)
+            .expect("E4006 reported")
+            .help
+    }
+
+    #[test]
+    fn a_step_on_a_named_fault_suggests_only_a_usable_way_out() {
+        let channel = help(
+            "struct Short { missing as int; }
+             take() as Short ~ Short { return ~Short { missing = 1 }; }
+             outer() as int ~ Short {
+                 x as Short ~ Short = take();
+                 return x.missing;
+             }
+             main() { }",
+        );
+        assert!(
+            channel.iter().any(|h| h.contains("x?.missing")),
+            "{channel:?}"
+        );
+
+        let local = help(
+            "struct Short { missing as int; }
+             take() as Short ~ Short { return ~Short { missing = 1 }; }
+             main() {
+                 x as Short ~ Short = take();
+                 y as int = x.missing;
+                 print(\"{y}\");
+             }",
+        );
+        assert!(
+            local.iter().any(|h| h.contains("match")
+                && h.contains(".or(...)")
+                && h.contains(".or_else")),
+            "{local:?}"
+        );
+        assert!(
+            !local.iter().any(|h| h.contains("x?.missing")),
+            "{local:?}"
+        );
+
+        let incompatible = help(
+            "struct Short { missing as int; }
+             struct Other { n as int; }
+             take() as Short ~ Short { return ~Short { missing = 1 }; }
+             outer() as int ~ Other {
+                 x as Short ~ Short = take();
+                 return x.missing;
+             }
+             main() { }",
+        );
+        assert!(
+            incompatible.iter().any(|h| h.contains("match")),
+            "{incompatible:?}"
+        );
+        assert!(
+            !incompatible.iter().any(|h| h.contains("x?.missing")),
+            "{incompatible:?}"
         );
     }
 }
@@ -3193,45 +3269,44 @@ mod method_tests {
         const NODE: &str = "entity N {
                                 v as int;
                                 next as mut ~N;
-                                touch() mut { }
+                                ping() as int { return 1; }
                             }";
         ok(&format!(
-            "none() as ~N {{ return ~; }}
-             {NODE} main() {{
-                 p as ~N = none();
-                 a as ~int = p?.v;
-                 c as ~int = p?.next?.v;
-                 d as int = a.or(0);
-                 e as int = c.or(0);
-                 b as ~N = p?.next;
-             }}"
+            "{NODE}
+             none() as ~N {{ return ~; }}
+             read(p as ~N) as ~int {{ return p?.v; }}
+             read_next(p as ~N) as ~int {{
+                 return p?.next?.v;
+             }}
+             ping(p as ~N) as ~int {{ return p?.ping(); }}
+             main() {{ }}"
         ));
         fails_with(
             &format!(
                 "{NODE} main() {{ p as N = N {{ v = 1, next~ }};
                          print(\"{{p?.v}}\"); }}"
             ),
-            "`?.` asks a `~T`, but this is `N`",
+            "`?` handles a value that may be absent, but `N` is \
+             always there",
         );
         fails_with(
             &format!(
                 "none() as ~N {{ return ~; }}
                  {NODE} main() {{ p as ~N = none();
-                         p?.touch(); }}"
+                         p?.ping(); }}"
             ),
-            "`?.touch(...)` calls a method through `?.`",
+            "`?` leaves with a fault, but the function returns nothing",
         );
     }
 
     #[test]
-    fn a_method_through_the_question_dot_is_one_error() {
+    fn a_method_through_a_question_mark_takes_the_result() {
         let e = errors(
-            "entity N { v as int; touch() mut { } }
-             main() { p_from as List<N> = []; p as ~N =
-             p_from.first(); p?.touch(); }",
+            "entity N { v as int; touch() as int { return 1; } }
+             read(p as ~N) as ~int { return p?.touch(); }
+             main() { }",
         );
-        assert_eq!(e.len(), 1, "{e:?}");
-        assert!(e[0].contains("calls a method through `?.`"), "{e:?}");
+        assert!(e.is_empty(), "{e:?}");
     }
 
     #[test]
@@ -3642,7 +3717,7 @@ mod ref_tests {
                  edit as MutRef<~Rect> = found.mut_ref();
                  edit.then { |r|
                      grow(r);
-                 };
+                 }~;
                  s as Shape = Shape::Dot;
                  look as Ref<Shape> = s.ref();
                  w as int = match look {
@@ -3722,6 +3797,19 @@ mod ref_tests {
             assert!(
                 help.iter().any(|h| h.contains("`view.copy()`")),
                 "{help:?}"
+            );
+        }
+        for step in ["view?.width", "view.or_return().width"] {
+            let src = format!(
+                "{RECT} pick(f as mut ~Rect) as ~int {{
+                     view as MutRef<~Rect> = f.mut_ref();
+                     return {step};
+                 }}
+                 main() {{ }}"
+            );
+            fails_with(
+                &src,
+                "what is behind `view` stays with its owner",
             );
         }
         let src = "struct Bag { items as List<int>; }
@@ -4939,9 +5027,9 @@ mod requires_argument_tests {
     #[test]
     fn an_optional_field_is_taken_through_a_fallback() {
         for expr in [
-            r#"o?.s.or("")"#,
-            r#"o?.s.or_else { "" }"#,
-            r#"o?.s.or_stop("s")"#,
+            r#"o.then { |record| record.s }.or("")"#,
+            r#"o.then { |record| record.s }.or_else { "" }"#,
+            r#"o.then { |record| record.s }.or_stop("s")"#,
         ] {
             let src = format!(
                 "struct Box {{ s as string; }}
@@ -5735,7 +5823,7 @@ mod write_analysis_tests {
         ok("fill_local() as int (alloc, panic, idempotent) {
                 arena(bytes(64), \"s\") { |a|
                     w as MutSpan<int> = a.alloc_zeroed(4);
-                    w.set(0, 42);
+                    w.set(0, 42)~;
                 };
                 return 1;
             }
@@ -5744,7 +5832,7 @@ mod write_analysis_tests {
             errors(
                 "fill_ext(w as MutSpan<int>) (idempotent) {
                      v as MutSpan<int> = w;
-                     v.set(0, 7);
+                     v.set(0, 7)~;
                  }
                  main() {}"
             ),
@@ -6379,7 +6467,7 @@ mod arena_tests {
                 arena(bytes(64), \"т\") { |a|
                     s as Span<int> = a.alloc(1);
                     v as ~int = s.get(0);
-                    v.then { |x| print(\"{x}\"); };
+                    v.then { |x| print(\"{x}\"); }~;
                 };
             }");
     }
@@ -6557,9 +6645,9 @@ mod escape_tests {
         };
         let view = |t: &Ty| carries_view(t, &tables);
         assert!(view(&Ty::Span(Box::new(Ty::Bool))));
-        assert!(view(&Ty::Optional(Box::new(Ty::MutSpan(Box::new(
+        assert!(view(&Ty::optional(Ty::MutSpan(Box::new(
             Ty::Int(IntWidth::signed(64))
-        ))))));
+        )))));
         assert!(view(&Ty::List(Box::new(Ty::Span(Box::new(
             Ty::Bool
         ))))));
@@ -7049,7 +7137,7 @@ mod atomic_tests {
             statement.to_string(),
             in_match(statement),
             format!("arena(bytes(8), \"s\") {{ |_a| {statement} }};"),
-            format!("x as ~int = 1; x.then {{ |_v| {statement} }};"),
+            format!("x as ~int = 1; x.then {{ |_v| {statement} }}~;"),
             format!("if true {{ {statement} }}"),
             format!("while false {{ {statement} }}"),
             format!("for _i in 0..1 {{ {statement} }}"),
@@ -7865,5 +7953,583 @@ mod capability_tests {
             ),
             Size::Unknown
         );
+    }
+}
+
+/// Every question about a whole value must look into its named faults too.
+#[test]
+fn type_walks_enter_named_faults() {
+    use crate::*;
+
+    let src = "struct Flat { n as int; }
+               struct Text { s as string; }
+               struct Bad<T> { value as T; }
+               enum Card { Declined(why as string), Expired }
+               enum Plain { A, B }";
+    let file = SourceFile::new(0, "проба", src);
+    let mut sink = Sink::new();
+    let tokens = Lexer::new(&file, &mut sink).tokenize();
+    let program = fortis_parser::parse(tokens, &mut sink);
+    let enums = collect_enums(&program, &mut sink);
+    let types = collect_types(&program, &enums, &mut sink);
+    let payloads = collect_payloads(&program, &enums, &types, &mut sink);
+    assert!(sink.diagnostics().is_empty());
+    let tables = Tables { enums: &enums, types: &types, payloads: &payloads };
+    let generics = ["T".to_string()];
+    let ty = |text: &str| {
+        let written = fortis_tree::parse_canonical(text).unwrap();
+        resolve_in(&written, &enums, &types, &generics, &[]).expect(text)
+    };
+    let bare = |_: &str| Caps::default();
+    let has = |text, cap| capabilities::missing(&ty(text), cap, &bare, &tables).is_none();
+
+    for (plain, heavy) in [
+        ("int ~ Plain", "int ~ Card"),
+        ("int ~ Plain | ~", "int ~ Text | ~"),
+        ("~int", "int ~ Bad<string>"),
+    ] {
+        assert!(!carries_owned(&ty(plain), &tables), "{plain}");
+        assert!(carries_owned(&ty(heavy), &tables), "{heavy}");
+    }
+    assert!(!moves_whole(&ty("int ~ Plain"), &types, &payloads));
+    assert!(moves_whole(&ty("int ~ Card"), &types, &payloads));
+    assert!(moves_whole(&ty("int ~ Flat"), &types, &payloads));
+
+    assert!(!Checker::holds_var(&ty("int ~ Bad<int>")));
+    assert!(Checker::holds_var(&ty("int ~ Bad<T>")));
+    assert!(!holds_ref(&ty("int ~ Bad<int>")));
+    assert!(holds_ref(&ty("int ~ Bad<Ref<string>>")));
+    assert!(holds_ptr(&ty("int ~ Bad<*int>")));
+    assert!(capabilities::holds_fn(&ty("int ~ Bad<(int) as int>"), &tables));
+    assert!(!capabilities::holds_fn(&ty("int ~ Bad<int>"), &tables));
+
+    assert!(has("int ~ Bad<int>", Capability::Equatable));
+    assert!(!has("int ~ Bad<T>", Capability::Equatable));
+    assert!(!has("int ~ Bad<T>", Capability::Copyable));
+
+    assert_eq!(type_complexity(&ty("~int")), 2);
+    assert_eq!(type_complexity(&ty("int ~ Bad<int> | ~")), 4);
+}
+
+/// Inference pairs a generic fault with the only actual fault of its name.
+#[test]
+fn generic_faults_pair_by_name() {
+    use crate::*;
+
+    let int = Ty::from_name("int").unwrap();
+    let bad = |arg: &Ty| FaultAtom::Type(Ty::Data("Bad".into(), vec![arg.clone()]));
+    let var = Ty::Var("T".into());
+    let want = Faults::from_atoms([bad(&var), FaultAtom::Unnamed]);
+    let pairs = |got: &Faults| {
+        fault_pairs(&want, got)
+            .map(|(a, b)| (a.name(), b.name()))
+            .collect::<Vec<_>>()
+    };
+    let one = Faults::from_atoms([FaultAtom::Unnamed, bad(&int)]);
+    assert_eq!(pairs(&one), [("Bad<T>".to_string(), "Bad<i64>".to_string())]);
+    assert!(pairs(&Faults::from_atoms([bad(&int), bad(&Ty::Str)])).is_empty());
+    assert!(pairs(&Faults::unnamed()).is_empty());
+}
+
+#[test]
+fn generic_fault_pairs_cover_the_table() {
+    use crate::*;
+
+    let int = Ty::from_name("int").unwrap();
+    let string = Ty::from_name("string").unwrap();
+    let bad = |arg: &Ty| FaultAtom::Type(Ty::Data("Bad".into(), vec![arg.clone()]));
+    let t = Ty::Var("T".into());
+    let u = Ty::Var("U".into());
+    let names = |want: &Faults, got: &Faults| {
+        fault_pairs(want, got)
+            .map(|(a, b)| (a.name(), b.name()))
+            .collect::<Vec<_>>()
+    };
+
+    let both = Faults::from_atoms([bad(&t), bad(&int)]);
+    let actual = Faults::from_atoms([bad(&string), bad(&int)]);
+    assert_eq!(
+        names(&both, &actual),
+        [("Bad<T>".to_string(), "Bad<string>".to_string())]
+    );
+
+    let with_unnamed = Faults::from_atoms([bad(&t), FaultAtom::Unnamed]);
+    let actual_unnamed = Faults::from_atoms([bad(&int), FaultAtom::Unnamed]);
+    assert_eq!(
+        names(&with_unnamed, &actual_unnamed),
+        [("Bad<T>".to_string(), "Bad<i64>".to_string())]
+    );
+
+    let only_int = Faults::from_atoms([bad(&int)]);
+    assert!(names(&both, &only_int).is_empty());
+
+    let two_open = Faults::from_atoms([bad(&t), bad(&u)]);
+    assert!(names(&two_open, &actual).is_empty());
+}
+
+mod named_fault_rules {
+    use super::{diagnostics, fails_with, ok};
+    use fortis_diagnostics::codes;
+
+    fn has_code(src: &str, code: fortis_diagnostics::Code) -> bool {
+        diagnostics(src).iter().any(|d| d.code == code)
+    }
+
+    #[test]
+    fn valid_named_fault_programs_check() {
+        for src in [
+            r#"struct Short { missing as int; }
+               take(have as int, need as int) as Short ~ Short {
+                   if have < need {
+                       return ~Short { missing = need - have };
+                   }
+                   return Short { missing = 0 };
+               }
+               show(r as Short ~ Short) as int {
+                   return match r {
+                       s as Short => s.missing,
+                       ~s as Short => s.missing,
+                   };
+               }
+               main() {
+                   print("{show(take(5, 2))} {show(take(1, 4))}");
+               }"#,
+            r#"struct E1 { a as int; }
+               struct E2 { b as int; }
+               lift<T>(v as T) as T ~ E1 { return v; }
+               outer(n as int) as (int ~ E2) ~ E1 {
+                   inner as int ~ E2 = n;
+                   return lift(inner);
+               }
+               main() { }"#,
+            r#"struct Bad<T> { value as T; }
+               make<T, U>(x as T) as T ~ Bad<T> | Bad<U> {
+                   return ~Bad { value = x };
+               }
+               main() {
+                   r as int ~ Bad<int> = make::<int, int>(5);
+                   v as int = match r {
+                       n as int => n,
+                       ~Bad { value } => value,
+                   };
+                   print("{v}");
+               }"#,
+        ] {
+            ok(src);
+        }
+    }
+
+    #[test]
+    fn each_named_fault_rule_reports_its_code() {
+        let cases: &[(&str, fortis_diagnostics::Code)] = &[
+            (r#"f(x as ~int ~ Card) { }"#, codes::E2006),
+            (
+                r#"struct Short { missing as int; }
+                   f(x as int ~ Short | Short) { }
+                   main() { }"#,
+                codes::E3003,
+            ),
+            (
+                r#"enum Card { Expired }
+                   struct Short { missing as int; }
+                   f() as int ~ Short { return ~Card::Expired; }
+                   main() { }"#,
+                codes::E4001,
+            ),
+            (
+                r#"struct Short { missing as int; }
+                   main() { ~Short { missing = 1 }; }"#,
+                codes::E4001,
+            ),
+            (
+                r#"struct Short { missing as int; }
+                   f() as int ~ Short { return ~; }
+                   main() { }"#,
+                codes::E4001,
+            ),
+            (
+                r#"struct Short { missing as int; }
+                   take() as Short ~ Short { return ~Short { missing = 1 }; }
+                   main() {
+                       x as Short ~ Short = take();
+                       y as int = x.missing;
+                       print("{y}");
+                   }"#,
+                codes::E4006,
+            ),
+            (
+                r#"struct Short { missing as int; }
+                   f() as int ~ Short { return ~Short { missing = 1 }; }
+                   main() {
+                       r as ~bool = f().then { |v| v > 0 };
+                       print("{r.or(false)}");
+                   }"#,
+                codes::E4006,
+            ),
+            (
+                r#"struct Short { missing as int; }
+                   f() as int ~ Short { return ~Short { missing = 1 }; }
+                   main() {
+                       r as ~int = f().when { |v| v > 0 };
+                       print("{r.or(0)}");
+                   }"#,
+                codes::E4006,
+            ),
+            (
+                r#"struct Short { missing as int; }
+                   f() as int ~ Short { return ~Short { missing = 1 }; }
+                   g() as int ~ Short { return ~Short { missing = 2 }; }
+                   main() { f().with(g()).then { |a, b| a + b }; }"#,
+                codes::E4006,
+            ),
+            (
+                r#"struct Short { missing as int; }
+                   f() as int ~ Short { return ~Short { missing = 1 }; }
+                   main() {
+                       x as int ~ Short = f();
+                       y as ~int = x?.missing;
+                       print("{y.or(0)}");
+                   }"#,
+                codes::E4006,
+            ),
+            (
+                r#"struct Short { missing as int; }
+                   inner() as int ~ Short { return ~Short { missing = 1 }; }
+                   outer() as int ~ ~ { return inner().or_return(); }
+                   main() { print("{outer().or(-1)}"); }"#,
+                codes::E4006,
+            ),
+            (
+                r#"struct Short { missing as int; }
+                   go() as () ~ Short { return ~Short { missing = 1 }; }
+                   main() { go().or(0); }"#,
+                codes::E4007,
+            ),
+            (
+                r#"enum Card { Expired }
+                   main() {
+                       xs as List<int ~ Card> = [~Card::Expired];
+                       ys as List<int> = xs.found();
+                       zs as ~List<int> = xs.all();
+                       print("{ys.len()} {zs.len()}");
+                   }"#,
+                codes::E4006,
+            ),
+            (
+                r#"struct Short { missing as int; }
+                   pick(r as int ~ Short) as int {
+                       return match r {
+                           v as int => v,
+                           ~Short { missing, .. } => missing,
+                           ~ => 0,
+                       };
+                   }
+                   main() { }"#,
+                codes::E4035,
+            ),
+            (
+                r#"struct Short { missing as int; }
+                   pick(r as int ~ Short) as int {
+                       return match r {
+                           0 => 1,
+                           v as int => v,
+                           ~Short { missing, .. } => missing,
+                       };
+                   }
+                   main() { }"#,
+                codes::E4035,
+            ),
+            (
+                r#"struct Short { missing as int; }
+                   pick(r as Short ~ Short) as int {
+                       return match r {
+                           Short { missing, .. } => missing,
+                           ~Short { missing, .. } => missing,
+                           _ => 0,
+                       };
+                   }
+                   main() { }"#,
+                codes::E4035,
+            ),
+            (
+                r#"struct Node { next as Node ~ Node; }
+                   main() { }"#,
+                codes::E4036,
+            ),
+            (
+                r#"struct S { x as int ~ Card; }
+                   enum Card { Expired }
+                   main() { s as S = S { x~ }; }"#,
+                codes::E4039,
+            ),
+            (
+                r#"struct Short { missing as int; }
+                   struct S { x as int ~ Short; }
+                   main() {
+                       s as mut S = S { x = 1 };
+                       s.x~;
+                   }"#,
+                codes::E4039,
+            ),
+            (
+                r#"struct Point { x as int; }
+                   f(r as int ~ Ref<Point>) { }
+                   main() { }"#,
+                codes::E5018,
+            ),
+            (
+                r#"struct Short { missing as int; }
+                   cell C {
+                       make() as State { State {} }
+                       value() as int ~ Short { return ~Short { missing = 1 }; }
+                   }
+                   main() {
+                       c as Cell<C> = create C();
+                       c.post().value();
+                   }"#,
+                codes::E6010,
+            ),
+            (
+                r#"struct Short { missing as int; }
+                   cell Worker {
+                       make() as State { State {} }
+                       value() as int ~ Short { return ~Short { missing = 1 }; }
+                   }
+                   cell Manager {
+                       worker as Addr<Worker>;
+                       make(w as Addr<Worker>) as State { State { worker = w } }
+                       atomic run() mut { emit state.worker.value(); }
+                   }
+                   main() {
+                       w as Cell<Worker> = create Worker();
+                       m as Cell<Manager> = create Manager(&w);
+                   }"#,
+                codes::E6010,
+            ),
+            (
+                r#"struct Short { missing as int; }
+                   pick(r as int ~ Short | ~) as int {
+                       return match r {
+                           v as int => v,
+                           ~Short { missing, .. } => missing,
+                       };
+                   }
+                   main() { }"#,
+                codes::E7001,
+            ),
+            (
+                r#"struct Short { missing as int; }
+                   pick(r as int ~ Short | ~) as int {
+                       return match r {
+                           v as int => v,
+                           ~_ => 1,
+                           ~ => 0,
+                       };
+                   }
+                   main() { }"#,
+                codes::E7002,
+            ),
+            (
+                r#"struct Short { missing as int; }
+                   make() as int ~ Short { return ~Short { missing = 1 }; }
+                   main() { make(); }"#,
+                codes::E7010,
+            ),
+            (
+                r#"struct Short { missing as int; }
+                   go() as () ~ Short { return ~Short { missing = 1 }; }
+                   main() { go(); }"#,
+                codes::E7010,
+            ),
+        ];
+        for &(src, code) in cases {
+            assert!(has_code(src, code), "{code} not found for:\n{src}\n{:?}", diagnostics(src));
+        }
+        ok(r#"struct Node { next as ~Node; } main() { }"#);
+        ok(r#"struct Short { missing as int; }
+              main() { x as mut int ~ Short = 1; x~; }"#);
+    }
+
+    #[test]
+    fn a_try_exit_reads_a_field_under_a_declared_fault() {
+        ok(r#"struct Short { missing as int; }
+              make() as Short ~ Short {
+                  return ~Short { missing = 1 };
+              }
+              pick() as int ~ Short {
+                  x as Short ~ Short = make();
+                  y as int = x?.missing;
+                  return y;
+              }
+              main() { }"#);
+    }
+
+    #[test]
+    fn named_fault_type_limit_counts_fields_and_specializations() {
+        use crate::{NodeTable, Notes, check_typed};
+        use fortis_diagnostics::{Sink, SourceFile};
+        use fortis_lexer::Lexer;
+
+        let src = r#"struct A { n as int; }
+                       struct B { n as int; }
+                       struct Holder { keep as int ~ A; }
+                       struct Boxed<T> { value as T; }
+                       wrap<T>(v as T) as T ~ Boxed<T> {
+                           return ~Boxed { value = v };
+                       }
+                       main() {
+                           h as Holder = Holder { keep = 1 };
+                           x as int ~ Boxed<int> = wrap(1);
+                           y as string ~ Boxed<string> = wrap("s");
+                           z as string = y.or("z");
+                           print("{h.keep.or(0)} {x.or(0)} {z}");
+                       }"#;
+        let check = |limit: usize| {
+            let file = SourceFile::new(0, "faults", src);
+            let mut sink = Sink::new();
+            let tokens = Lexer::new(&file, &mut sink).tokenize();
+            let program = fortis_parser::parse(tokens, &mut sink);
+            let mut typed = NodeTable::new();
+            let mut notes = Notes::default();
+            notes.fault_limit = Some(limit);
+            check_typed(&program, &mut sink, &mut typed, &mut notes, true, false);
+            sink.diagnostics()
+                .iter()
+                .filter(|d| d.code == codes::E9014)
+                .count()
+        };
+        assert_eq!(check(2), 1);
+        assert_eq!(check(3), 0);
+        fails_with(
+            "struct Node { next as Node ~ Node; } main() { }",
+            "lies in itself by value",
+        );
+    }
+
+    #[test]
+    fn named_fault_type_limit_counts_nested_function_signatures() {
+        use crate::{NodeTable, Notes, check_typed};
+        use fortis_diagnostics::{Sink, SourceFile};
+        use fortis_lexer::Lexer;
+
+        let src = r#"struct A0 { n as int; }
+                       struct A1 { n as int; }
+                       main() {
+                           f0(_x as int ~ A0) {}
+                           g as (int ~ A1) as int =
+                               (x as int ~ A1) as int { return x.or(0); };
+                       }"#;
+        let check = |limit: usize| {
+            let file = SourceFile::new(0, "faults", src);
+            let mut sink = Sink::new();
+            let tokens = Lexer::new(&file, &mut sink).tokenize();
+            let program = fortis_parser::parse(tokens, &mut sink);
+            let mut typed = NodeTable::new();
+            let mut notes = Notes::default();
+            notes.fault_limit = Some(limit);
+            check_typed(&program, &mut sink, &mut typed, &mut notes, true, false);
+            sink.diagnostics()
+                .iter()
+                .filter(|d| d.code == codes::E9014)
+                .count()
+        };
+        assert_eq!(check(1), 1);
+        assert_eq!(check(2), 0);
+    }
+
+    #[test]
+    fn named_fault_type_limit_counts_uninstantiated_generic_signatures() {
+        use crate::{NodeTable, Notes, check_typed};
+        use fortis_diagnostics::{Sink, SourceFile};
+        use fortis_lexer::Lexer;
+
+        let src = r#"struct A0 { n as int; }
+                       struct A1 { n as int; }
+                       f0<T>(_x as int ~ A0, _y as T) { }
+                       f1<T>(_x as int ~ A1, _y as T) { }
+                       main() { }"#;
+        let check = |limit: usize| {
+            let file = SourceFile::new(0, "faults", src);
+            let mut sink = Sink::new();
+            let tokens = Lexer::new(&file, &mut sink).tokenize();
+            let program = fortis_parser::parse(tokens, &mut sink);
+            let mut typed = NodeTable::new();
+            let mut notes = Notes::default();
+            notes.fault_limit = Some(limit);
+            check_typed(&program, &mut sink, &mut typed, &mut notes, true, false);
+            sink.diagnostics()
+                .iter()
+                .filter(|d| d.code == codes::E9014)
+                .count()
+        };
+        assert_eq!(check(1), 1);
+        assert_eq!(check(2), 0);
+    }
+
+    #[test]
+    fn recursive_generic_types_do_not_unfold_forever() {
+        ok("struct N<T> { next as ~N<List<T>>; }
+            f(x as N<int>) { }
+            main() { }");
+        ok("struct N<T> { next as List<N<List<T>>>; }
+            f(x as N<int>) { }
+            main() { }");
+    }
+
+    #[test]
+    fn ensures_match_handles_named_faults() {
+        let complete = r#"struct Short { missing as int; }
+            check(n as int) out as () ~ Short | ~
+                ensures match out {
+                    () => true,
+                    ~Short { missing, .. } => missing > 0,
+                    ~_ => true,
+                }
+            {
+                if n == 0 { return; }
+                if n == 1 { return ~; }
+                return ~Short { missing = 2 };
+            }
+            main() { }"#;
+        ok(complete);
+
+        let missing_unnamed = r#"struct Short { missing as int; }
+            check(n as int) out as () ~ Short | ~
+                ensures match out {
+                    () => true,
+                    ~Short { missing, .. } => missing > 0,
+                }
+            {
+                if n == 0 { return; }
+                if n == 1 { return ~; }
+                return ~Short { missing = 2 };
+            }
+            main() { }"#;
+        assert!(has_code(missing_unnamed, codes::E7001));
+        let missing_unit = r#"struct Short { missing as int; }
+            check(n as int) out as () ~ Short
+                ensures match out {
+                    ~Short { missing, .. } => missing > 0,
+                }
+            {
+                return ~Short { missing = 2 };
+            }
+            main() { }"#;
+        assert!(has_code(missing_unit, codes::E7001));
+        let dead_arm = r#"struct Short { missing as int; }
+            check(n as int) out as () ~ Short | ~
+                ensures match out {
+                    () => true,
+                    ~_ => true,
+                    ~Short { missing, .. } => missing > 0,
+                }
+            {
+                if n == 0 { return; }
+                if n == 1 { return ~; }
+                return ~Short { missing = 2 };
+            }
+            main() { }"#;
+        assert!(has_code(dead_arm, codes::E7002));
+
     }
 }

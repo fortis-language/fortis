@@ -14,9 +14,9 @@ fn ty_at<'a>(typed: &'a Types, e: &Expr) -> Option<&'a Ty> {
     typed.get(e.id)
 }
 
-/// Reports whether `ty` is `~T` with non-unit `T` (`~()` carries no value to lose).
+/// Reports whether `ty` has a fault channel, including `~()`: its cause can be lost.
 fn carries(ty: &Ty) -> bool {
-    matches!(ty, Ty::Optional(inner) if **inner != Ty::Unit)
+    matches!(ty, Ty::Optional(..))
 }
 
 pub(crate) fn check(
@@ -79,11 +79,11 @@ pub(crate) fn check(
 /// value is not considered lost.
 fn leaves(e: &Expr, typed: &Types) -> bool {
     match &e.kind {
-        ExprKind::OrReturn { .. } => true,
+        ExprKind::Try { .. } => true,
         ExprKind::MethodCall { base, name, .. } => {
             name == "or_stop"
                 && ty_at(typed, base).is_some_and(|t| {
-                    matches!(t, Ty::Optional(_))
+                    matches!(t, Ty::Optional(..))
                 })
         }
         _ => false,

@@ -38,12 +38,13 @@ impl<'a> Checker<'a> {
         &mut self,
         m: &MatchExpr,
         subject: Ty,
+        through: Option<&Ty>,
         span: Span,
         expected: Option<&Ty>,
     ) -> Option<Ty> {
         let mut layers = 0usize;
         let mut core = &subject;
-        while let Ty::Optional(inner) = core {
+        while let Ty::Optional(inner, _) = core {
             layers += 1;
             core = inner;
         }
@@ -79,7 +80,7 @@ impl<'a> Checker<'a> {
                         let mut here = &subject;
                         while *here != want {
                             match here {
-                                Ty::Optional(inner) => {
+                                Ty::Optional(inner, _) => {
                                     peel += 1;
                                     here = inner;
                                 }
@@ -106,14 +107,20 @@ impl<'a> Checker<'a> {
                             continue;
                         }
                         self.notes.peels.insert(*id, peel);
-                        self.typed.insert(*id, want.clone());
-                        ((peel..=layers).collect(), Some((name.clone(), want)))
+                        let bound = match through {
+                            Some(src) => self.through(src, want.clone()),
+                            None => want.clone(),
+                        };
+                        self.typed.insert(*id, bound.clone());
+                        ((peel..=layers).collect(), Some((name.clone(), bound)))
                     }
                     Pattern::Literal(_)
                     | Pattern::Range { .. }
                     | Pattern::Bind { .. }
                     | Pattern::Record { .. }
-                    | Pattern::VariantWith { .. } => {
+                    | Pattern::VariantWith { .. }
+                    | Pattern::Unit(_)
+                    | Pattern::Fault { .. } => {
                         self.sink.push(
                             Diagnostic::error(
                                 codes::E4035,
@@ -200,6 +207,583 @@ impl<'a> Checker<'a> {
         result
     }
 
+    /// Returns whether `samples` cover every value of the fault `atom`.
+    fn fault_atom_covered(
+        &self,
+        atom: &FaultAtom,
+        samples: &[&Pattern],
+    ) -> bool {
+        match atom {
+            FaultAtom::Type(ty) => {
+                !self.pattern_useful(
+                    ty,
+                    &Pattern::Wildcard,
+                    samples,
+                )
+            }
+            FaultAtom::Unnamed | FaultAtom::Var(_) => samples
+                .iter()
+                .any(|p| matches!(p, Pattern::Wildcard)),
+        }
+    }
+
+    /// Checks a match whose subject carries named faults.
+    ///
+    /// The success layers keep the `covered` array of `optional_match`; faults
+    /// of the outer layer are checked per atom with the coverage matrix.
+    pub(crate) fn named_optional_match(
+        &mut self,
+        m: &MatchExpr,
+        subject: Ty,
+        through: Option<&Ty>,
+        span: Span,
+        expected: Option<&Ty>,
+    ) -> Option<Ty> {
+        let Ty::Optional(success, outer_faults) = &subject else {
+            unreachable!("named_optional_match needs an optional")
+        };
+        let success = (**success).clone();
+        let atoms: Vec<FaultAtom> =
+            outer_faults.iter().cloned().collect();
+        let mut layers = 0usize;
+        let mut core = &subject;
+        while let Ty::Optional(inner, _) = core {
+            layers += 1;
+            core = inner;
+        }
+        let mut covered = vec![false; layers + 1];
+        let mut samples: Vec<Vec<&Pattern>> =
+            vec![Vec::new(); atoms.len()];
+        let wild = Pattern::Wildcard;
+        let mut result: Option<Ty> = None;
+        for arm in &m.arms {
+            let mut arm_scope: Option<Vec<(String, Ty, Span)>> = None;
+            let mut caught: Option<(String, Span, Ty)> = None;
+            let mut frame_ok = false;
+            let mut dead = false;
+            let mut checked = true;
+            match &arm.pattern {
+                Pattern::Wildcard => {
+                    let all_closed = (0..atoms.len()).all(|i| {
+                        self.fault_atom_covered(
+                            &atoms[i],
+                            &samples[i],
+                        )
+                    });
+                    let success_closed =
+                        covered[1..=layers].iter().all(|c| *c);
+                    dead = all_closed && success_closed;
+                    for list in &mut samples {
+                        list.push(&wild);
+                    }
+                    for c in 1..=layers {
+                        covered[c] = true;
+                    }
+                    frame_ok = success_closed;
+                }
+                Pattern::Unit(_) => {
+                    if success != Ty::Unit {
+                        self.sink.push(
+                            Diagnostic::error(
+                                codes::E4035,
+                                format!(
+                                    "`()` is the success of \
+                                     `() ~ Δ`, but `{}` yields \
+                                     `{}`",
+                                    subject.name(),
+                                    success.name()
+                                ),
+                                arm.span,
+                            )
+                            .with_note(
+                                "write `v as T` for the success \
+                                 value, or `~` for a fault",
+                            ),
+                        );
+                        checked = false;
+                    } else {
+                        if covered[1..=layers]
+                            .iter()
+                            .all(|c| *c)
+                        {
+                            dead = true;
+                        }
+                        for c in 1..=layers {
+                            covered[c] = true;
+                        }
+                        frame_ok = false;
+                    }
+                }
+                Pattern::Absent(at) => {
+                    if let Some(idx) = atoms.iter().position(|a| {
+                        matches!(a, FaultAtom::Unnamed)
+                    }) {
+                        if self.fault_atom_covered(
+                            &atoms[idx],
+                            &samples[idx],
+                        ) {
+                            dead = true;
+                        }
+                        samples[idx].push(&wild);
+                        frame_ok = true;
+                    } else {
+                        self.sink.push(
+                            Diagnostic::error(
+                                codes::E4035,
+                                format!(
+                                    "`{}` has no unnamed fault \
+                                     to match with `~`",
+                                    subject.name()
+                                ),
+                                *at,
+                            )
+                            .with_note(
+                                "name a fault: `~Card { ... }`, \
+                                 `~c as Card` or `~_`",
+                            ),
+                        );
+                        checked = false;
+                    }
+                }
+                Pattern::Fault { id, inner, .. } => {
+                    match &**inner {
+                        Pattern::Wildcard => {
+                            let all_closed = (0..atoms.len())
+                                .all(|i| {
+                                    self.fault_atom_covered(
+                                        &atoms[i],
+                                        &samples[i],
+                                    )
+                                });
+                            dead = all_closed;
+                            for list in &mut samples {
+                                list.push(&wild);
+                            }
+                            frame_ok = true;
+                        }
+                        Pattern::Typed {
+                            id: typed_id,
+                            name,
+                            name_span,
+                            ty,
+                        } => {
+                            let ty_span = ty.span;
+                            let Some(want) = resolve_in(
+                                ty,
+                                self.enums,
+                                self.types,
+                                &self.generics,
+                                &self.effect_scope,
+                            ) else {
+                                self.sink.error(
+                                    codes::E4002,
+                                    format!("unknown type `{ty}`"),
+                                    ty_span,
+                                );
+                                let _ = (
+                                    id,
+                                    typed_id,
+                                    name,
+                                    name_span,
+                                );
+                                if let Some(t) = result.clone()
+                                {
+                                    let _ = t;
+                                }
+                                continue;
+                            };
+                            let Some(idx) = atoms.iter().position(
+                                |a| {
+                                    matches!(a, FaultAtom::Type(t)
+                                        if *t == want)
+                                },
+                            ) else {
+                                self.sink.push(
+                                    Diagnostic::error(
+                                        codes::E4035,
+                                        format!(
+                                            "`{}` has no fault \
+                                             `{}`",
+                                            subject.name(),
+                                            want.name()
+                                        ),
+                                        ty_span,
+                                    )
+                                    .with_note(
+                                        "`~c as A` handles the \
+                                         fault `A`",
+                                    ),
+                                );
+                                let _ = (
+                                    id,
+                                    typed_id,
+                                    name,
+                                    name_span,
+                                );
+                                continue;
+                            };
+                            if self.fault_atom_covered(
+                                &atoms[idx],
+                                &samples[idx],
+                            ) {
+                                dead = true;
+                            }
+                            samples[idx].push(&wild);
+                            self.notes
+                                .fault_atoms
+                                .insert(*id, want.clone());
+                            self.typed.insert(*id, want.clone());
+                            let bound = match through {
+                                Some(src) => {
+                                    self.through(src, want.clone())
+                                }
+                                None => want,
+                            };
+                            self.typed.insert(*typed_id, bound.clone());
+                            caught = Some((
+                                name.clone(),
+                                *name_span,
+                                bound,
+                            ));
+                            frame_ok = true;
+                        }
+                        Pattern::Record { .. }
+                        | Pattern::VariantWith { .. }
+                        | Pattern::Literal(_) => {
+                            let Some(wanted) =
+                                fault_pattern_nominal(inner)
+                            else {
+                                self.sink.push(
+                                    Diagnostic::error(
+                                        codes::E4035,
+                                        format!(
+                                            "this fault pattern \
+                                             does not name a fault \
+                                             of `{}`",
+                                            subject.name()
+                                        ),
+                                        arm.span,
+                                    ),
+                                );
+                                continue;
+                            };
+                            let candidates: Vec<usize> =
+                                atoms
+                                    .iter()
+                                    .enumerate()
+                                    .filter_map(|(i, a)| {
+                                        match a {
+                                            FaultAtom::Type(
+                                                Ty::Data(n, _)
+                                                | Ty::Enum(n),
+                                            ) if n == wanted => {
+                                                Some(i)
+                                            }
+                                            _ => None,
+                                        }
+                                    })
+                                    .collect();
+                            if candidates.is_empty() {
+                                self.sink.push(
+                                    Diagnostic::error(
+                                        codes::E4035,
+                                        format!(
+                                            "`{}` has no fault \
+                                             `{wanted}`",
+                                            subject.name()
+                                        ),
+                                        arm.span,
+                                    )
+                                    .with_note(
+                                        "the pattern names a \
+                                         fault type this value \
+                                         cannot carry",
+                                    ),
+                                );
+                                continue;
+                            }
+                            let chosen = candidates
+                                .iter()
+                                .copied()
+                                .find(|&i| {
+                                    let Some(t) =
+                                        atom_type(&atoms[i])
+                                    else {
+                                        return false;
+                                    };
+                                    self.pattern_useful(
+                                        &t,
+                                        inner,
+                                        &samples[i],
+                                    )
+                                })
+                                .unwrap_or(candidates[0]);
+                            let Some(atom_ty) =
+                                atom_type(&atoms[chosen])
+                            else {
+                                continue;
+                            };
+                            let useful = self.pattern_useful(
+                                &atom_ty,
+                                inner,
+                                &samples[chosen],
+                            );
+                            if !useful {
+                                dead = true;
+                            }
+                            self.notes
+                                .fault_atoms
+                                .insert(*id, atom_ty.clone());
+                            let bound = self.check_pattern(
+                                inner,
+                                Some(&atom_ty),
+                                through,
+                                true,
+                            );
+                            self.note_pattern_sites(
+                                inner,
+                                arm.span,
+                                span,
+                            );
+                            samples[chosen].push(inner);
+                            arm_scope = Some(bound);
+                            frame_ok = true;
+                        }
+                        _ => {
+                            self.sink.push(
+                                Diagnostic::error(
+                                    codes::
+                                    E4035,
+                                    format!(
+                                        "this pattern cannot \
+                                         match a fault of `{}`",
+                                        subject.name()
+                                    ),
+                                    arm.span,
+                                ),
+                            );
+                            checked = false;
+                        }
+                    }
+                }
+                Pattern::Typed {
+                    id,
+                    name,
+                    ty,
+                    ..
+                } => {
+                    let ty_span = ty.span;
+                    let Some(want) = resolve_in(
+                        ty,
+                        self.enums,
+                        self.types,
+                        &self.generics,
+                        &self.effect_scope,
+                    ) else {
+                        self.sink.error(
+                            codes::E4002,
+                            format!("unknown type `{ty}`"),
+                            ty_span,
+                        );
+                        continue;
+                    };
+                    let mut peel = 0usize;
+                    let mut here = &subject;
+                    while *here != want {
+                        match here {
+                            Ty::Optional(inner, _) => {
+                                peel += 1;
+                                here = inner;
+                            }
+                            _ => break,
+                        }
+                    }
+                    if *here != want {
+                        self.sink.push(
+                            Diagnostic::error(
+                                codes::E4035,
+                                format!(
+                                    "pattern of type `{}`, but the \
+                                     subject is `{}`",
+                                    want.name(),
+                                    subject.name()
+                                ),
+                                ty_span,
+                            )
+                            .with_note(
+                                "a pattern names the subject or \
+                                 what lies under its outer `~` \
+                                 layers",
+                            ),
+                        );
+                        continue;
+                    }
+                    self.notes.peels.insert(*id, peel);
+                    let bound = match through {
+                        Some(src) => self.through(src, want.clone()),
+                        None => want.clone(),
+                    };
+                    self.typed.insert(*id, bound.clone());
+                    let cases: Vec<usize> =
+                        (peel..=layers).collect();
+                    if cases.iter().all(|c| covered[*c]) {
+                        dead = true;
+                    }
+                    let first =
+                        cases.first().copied().unwrap_or(layers);
+                    let empty_here = first < layers
+                        && covered[first + 1..].iter().all(|c| *c);
+                    for c in cases {
+                        covered[c] = true;
+                    }
+                    arm_scope =
+                        Some(vec![(name.clone(), bound, arm.span)]);
+                    frame_ok = empty_here;
+                }
+                Pattern::Literal(_)
+                | Pattern::Range { .. }
+                | Pattern::Bind { .. }
+                | Pattern::Record { .. }
+                | Pattern::VariantWith { .. } => {
+                    self.sink.push(
+                        Diagnostic::error(
+                            codes::E4035,
+                            format!(
+                                "`{}` is matched by layers",
+                                subject.name()
+                            ),
+                            arm.span,
+                        )
+                        .with_note(
+                            "write `v as T` for a value, `~` for \
+                             a fault, `~_` for any fault, or `_`",
+                        ),
+                    );
+                    continue;
+                }
+            }
+            if !checked {
+                continue;
+            }
+            if dead {
+                self.sink.push(
+                    Diagnostic::error(
+                        codes::E7002,
+                        "this arm never runs",
+                        arm.span,
+                    )
+                    .with_note("the arms above take every such case"),
+                );
+            }
+            let want =
+                result.clone().or_else(|| expected.cloned());
+            self.scopes.push(HashMap::new());
+            if let Some((name, at, ty)) = caught {
+                self.takes_return_name(&name, at);
+                self.scopes
+                    .last_mut()
+                    .expect("scope exists")
+                    .insert(
+                        name,
+                        Binding {
+                            ty,
+                            is_mut: false,
+                            kind: BindKind::Other,
+                            fault_arm: Some(arm.id),
+                        },
+                    );
+            } else if let Some(bound) = arm_scope.take() {
+                self.bind_pattern_scope(bound, BindKind::Other);
+            }
+            self.frames.push(if frame_ok {
+                Ok((arm.id, arm.span))
+            } else {
+                Err("here the value may be present")
+            });
+            let arm_ty = self.expr(&arm.value, want.as_ref());
+            self.frames.pop();
+            self.scopes.pop();
+            if let Some(t) = arm_ty {
+                self.ref_left(&t, arm.value.span);
+                self.match_arm_type(
+                    &mut result,
+                    t,
+                    arm.value.span,
+                );
+            }
+        }
+        let mut missing: Vec<String> = Vec::new();
+        for (i, atom) in atoms.iter().enumerate() {
+            if self
+                .fault_atom_covered(atom, &samples[i])
+            {
+                continue;
+            }
+            let detailed = match atom {
+                FaultAtom::Type(Ty::Enum(en)) => {
+                    let uncovered: Vec<String> = self
+                        .enums
+                        .get(en)
+                        .map(|vs| {
+                            vs.iter()
+                                .filter(|v| {
+                                    !self.variant_covered(
+                                        en,
+                                        v,
+                                        &samples[i],
+                                    )
+                                })
+                                .map(|v| {
+                                    format!("{en}::{v}")
+                                })
+                                .collect()
+                        })
+                        .unwrap_or_default();
+                    if uncovered.is_empty() {
+                        vec![en.clone()]
+                    } else {
+                        uncovered
+                    }
+                }
+                other => vec![fault_atom_label(other)],
+            };
+            missing.extend(detailed);
+        }
+        for (idx, covered_here) in
+            covered.iter().enumerate().skip(1)
+        {
+            if !*covered_here {
+                if idx == layers {
+                    missing.push(success.name());
+                } else {
+                    missing.push("an inner value".to_string());
+                }
+            }
+        }
+        if !missing.is_empty() {
+            let list: Vec<String> = missing
+                .iter()
+                .map(|m| format!("`{m}`"))
+                .collect();
+            self.sink.push(
+                Diagnostic::error(
+                    codes::E7001,
+                    format!(
+                        "the match is incomplete: {} are not \
+                         covered",
+                        list.join(", ")
+                    ),
+                    span,
+                )
+                .with_note(
+                    "add the missing arm, or cover the rest \
+                     with `_ => ...`",
+                ),
+            );
+        }
+        result
+    }
+
     pub(crate) fn match_expr(
         &mut self,
         m: &MatchExpr,
@@ -215,8 +799,29 @@ impl<'a> Checker<'a> {
             self.sink.error(codes::E7006, "match has no arms", span);
             return None;
         }
-        if let Some(t @ Ty::Optional(_)) = &subject {
-            return self.optional_match(m, t.clone(), span, expected);
+        if let Some(t @ Ty::Optional(_, faults)) = &subject {
+            let fresh = m.arms.iter().any(|a| {
+                matches!(
+                    a.pattern,
+                    Pattern::Fault { .. } | Pattern::Unit(_)
+                )
+            });
+            if faults.has_named() || fresh {
+                return self.named_optional_match(
+                    m,
+                    t.clone(),
+                    through.as_ref(),
+                    span,
+                    expected,
+                );
+            }
+            return self.optional_match(
+                m,
+                t.clone(),
+                through.as_ref(),
+                span,
+                expected,
+            );
         }
 
         let mut result: Option<Ty> = None;
@@ -277,10 +882,14 @@ impl<'a> Checker<'a> {
             let dead = dead || every;
             match &arm.pattern {
                 Pattern::Wildcard => wildcard_at = Some(i),
-                Pattern::Absent(_) | Pattern::Typed { .. } => {
+                Pattern::Absent(_)
+                | Pattern::Typed { .. }
+                | Pattern::Unit(_)
+                | Pattern::Fault { .. } => {
                     let at = match &arm.pattern {
-                        Pattern::Absent(at) => *at,
+                        Pattern::Absent(at) | Pattern::Unit(at) => *at,
                         Pattern::Typed { ty, .. } => ty.span,
+                        Pattern::Fault { span, .. } => *span,
                         _ => unreachable!(),
                     };
                     self.sink.push(
@@ -486,7 +1095,12 @@ impl<'a> Checker<'a> {
                         )),
                 );
             }
-        } else if wildcard_at.is_none() {
+        } else if wildcard_at.is_none()
+            && !subject.as_ref().is_some_and(|ty| {
+                matches!(ty, Ty::Data(..))
+                    && !self.pattern_useful(ty, &Pattern::Wildcard, &arms_so_far)
+            })
+        {
             self.sink.push(
                 Diagnostic::error(
                     codes::E7001,
@@ -498,6 +1112,50 @@ impl<'a> Checker<'a> {
             );
         }
         result
+    }
+}
+
+/// Returns the type of a named fault atom.
+fn atom_type(atom: &FaultAtom) -> Option<Ty> {
+    match atom {
+        FaultAtom::Type(ty) => Some(ty.clone()),
+        _ => None,
+    }
+}
+
+/// Prints a fault atom for an incompleteness diagnostic.
+fn fault_atom_label(atom: &FaultAtom) -> String {
+    match atom {
+        FaultAtom::Type(ty) => ty.name(),
+        FaultAtom::Var(name) => name.clone(),
+        FaultAtom::Unnamed => "~".to_string(),
+    }
+}
+
+/// Returns the nominal type named by the inner pattern of a fault pattern.
+fn fault_pattern_nominal(pattern: &Pattern) -> Option<&str> {
+    match pattern {
+        Pattern::Record { name, .. } => Some(name.as_str()),
+        Pattern::VariantWith { base, .. } => match &base.kind {
+            ExprKind::Name(name) => Some(name.as_str()),
+            _ => None,
+        },
+        Pattern::Literal(e) => match &e.kind {
+            ExprKind::Member {
+                base,
+                path: true,
+                ..
+            } => match &base.kind {
+                ExprKind::Name(name) => Some(name.as_str()),
+                _ => None,
+            },
+            ExprKind::VariantLit { base, .. } => match &base.kind {
+                ExprKind::Name(name) => Some(name.as_str()),
+                _ => None,
+            },
+            _ => None,
+        },
+        _ => None,
     }
 }
 
@@ -1015,7 +1673,7 @@ pub(crate) fn absent_help(declared: &[(String, Ty)], missing: &[&str]) -> Option
         .filter(|m| {
             declared
                 .iter()
-                .any(|(n, t)| n == *m && matches!(t, Ty::Optional(_)))
+                .any(|(n, t)| n == *m && matches!(t, Ty::Optional(..)))
         })
         .map(|m| format!("`{m}~`"))
         .collect();
@@ -1222,9 +1880,11 @@ impl<'a> Checker<'a> {
         bind_allowed: bool,
     ) -> Vec<(String, Ty, Span)> {
         match pattern {
-            Pattern::Wildcard | Pattern::Absent(_) | Pattern::Typed { .. } => {
-                Vec::new()
-            }
+            Pattern::Wildcard
+            | Pattern::Absent(_)
+            | Pattern::Typed { .. }
+            | Pattern::Unit(_)
+            | Pattern::Fault { .. } => Vec::new(),
             Pattern::Bind { id, name, span } => {
                 if !bind_allowed {
                     return Vec::new();
@@ -1683,11 +2343,12 @@ pub(crate) fn arg_node_id(pattern: &Pattern) -> Option<NodeId> {
     match pattern {
         Pattern::Literal(e) => Some(e.id),
         Pattern::Range { id, .. }
+        | Pattern::Fault { id, .. }
         | Pattern::Bind { id, .. }
         | Pattern::VariantWith { id, .. }
         | Pattern::Record { id, .. }
         | Pattern::Typed { id, .. } => Some(*id),
-        Pattern::Absent(_) | Pattern::Wildcard => None,
+        Pattern::Absent(_) | Pattern::Unit(_) | Pattern::Wildcard => None,
     }
 }
 

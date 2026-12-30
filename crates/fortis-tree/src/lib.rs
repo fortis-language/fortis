@@ -16,7 +16,7 @@ pub use resolution::{
 };
 
 mod type_expr;
-pub use type_expr::{TypeExpr, TypeExprKind, parse_canonical};
+pub use type_expr::{FaultExpr, TypeExpr, TypeExprKind, parse_canonical};
 
 /// Stable dense identifier for an AST node within a [`Program`].
 ///
@@ -802,6 +802,8 @@ pub enum ExprKind {
     /// `empty`: absence of a value. Has no inherent type; its concrete
     /// `~T` is determined by context.
     Empty,
+    /// A fault written in place: `~Short { missing = 1 }`, `~c`.
+    Fault(Box<Expr>),
     /// Field access (`p.x`) or enum variant path (`Color::Red`, with
     /// `path == true`).
     Member {
@@ -812,20 +814,16 @@ pub enum ExprKind {
         /// to variants is deprecated syntax rejected by checking.
         path: bool,
     },
-    /// Optional field access (`x?.f`) on `~T`.
+    /// Fault exit: `e?`, `e? ~E`, or `.or_return()`.
     ///
-    /// Propagates empty without reading the field; otherwise reads the
-    /// field and wraps the result as optional. Methods are not called
-    /// through `?.` (use `.then` instead).
-    Maybe {
+    /// Propagates a fault out of the enclosing function, or continues
+    /// with the success value. `fault` replaces the fault on the exit
+    /// edge; `question` is the span of `?` (`None` for `.or_return()`).
+    Try {
         base: Box<Expr>,
-        name: String,
-        name_span: Span,
+        fault: Option<Box<Expr>>,
+        question: Option<Span>,
     },
-    /// Early return on empty (`x.or_return()`): returns the same empty
-    /// cause from the enclosing function if absent, or unwraps the
-    /// value if present.
-    OrReturn { base: Box<Expr> },
     /// Request-response cell message (`ask`).
     Ask(Box<Expr>),
 }
@@ -1223,14 +1221,20 @@ fn print_expr(e: &Expr, depth: usize, out: &mut String) {
         ExprKind::Empty => {
             out.push_str(&format!("{pad}{}\n", "empty"))
         }
+        ExprKind::Fault(inner) => {
+            out.push_str(&format!("{pad}{}\n", "fault"));
+            print_expr(inner, depth + 1, out);
+        }
         ExprKind::Member { base, name, .. } => {
             out.push_str(&format!("{pad}{} {name}\n", "member"));
             print_expr(base, depth + 1, out);
         }
-        ExprKind::Maybe { base, name, .. } => {
-            let said = "through empty";
-            out.push_str(&format!("{pad}{said} {name}\n"));
+        ExprKind::Try { base, fault, .. } => {
+            out.push_str(&format!("{pad}{}\n", "try"));
             print_expr(base, depth + 1, out);
+            if let Some(fault) = fault {
+                print_expr(fault, depth + 1, out);
+            }
         }
         ExprKind::MethodCall {
             base, name, args, ..
@@ -1349,10 +1353,6 @@ fn print_expr(e: &Expr, depth: usize, out: &mut String) {
             out.push_str(&format!("{pad}{}\n", "ask"));
             print_expr(inner, depth + 1, out);
         }
-        ExprKind::OrReturn { base } => {
-            out.push_str(&format!("{pad}{}\n", "or return"));
-            print_expr(base, depth + 1, out);
-        }
         ExprKind::Str(parts) => {
             out.push_str(&format!("{pad}{}\n", "string"));
             for p in parts {
@@ -1465,6 +1465,13 @@ fn print_pattern(pattern: &Pattern, depth: usize, out: &mut String) {
         Pattern::Wildcard => out.push_str(&format!("{pad}{}\n", "else")),
         Pattern::Absent(_) => {
             out.push_str(&format!("{pad}{}\n", "absent"))
+        }
+        Pattern::Unit(_) => {
+            out.push_str(&format!("{pad}{}\n", "unit"))
+        }
+        Pattern::Fault { inner, .. } => {
+            out.push_str(&format!("{pad}{}\n", "fault"));
+            print_pattern(inner, depth + 1, out);
         }
         Pattern::Typed { name, ty, .. } => {
             out.push_str(&format!("{pad}{} {name} as {ty}\n", "typed"))
@@ -1850,6 +1857,16 @@ pub enum Pattern {
     },
     /// Empty pattern matching the absent outer layer of `~T`.
     Absent(Span),
+    /// Success of `() ~ E`: `()`.
+    Unit(Span),
+    /// A fault: `~_`, `~c as Card`, `~Card::Declined(code)`,
+    /// `~Limit { sku, .. }`. `inner` matches the payload; `Wildcard`
+    /// takes any fault.
+    Fault {
+        id: NodeId,
+        inner: Box<Pattern>,
+        span: Span,
+    },
     /// Typed value pattern, e.g. `v as int`.
     Typed {
         id: NodeId,
@@ -1927,6 +1944,19 @@ impl PartialEq for Pattern {
                 },
             ) => b1 == b2 && v1 == v2 && vs1 == vs2 && a1 == a2,
             (Pattern::Absent(a), Pattern::Absent(b)) => a == b,
+            (Pattern::Unit(a), Pattern::Unit(b)) => a == b,
+            (
+                Pattern::Fault {
+                    inner: a,
+                    span: sa,
+                    ..
+                },
+                Pattern::Fault {
+                    inner: b,
+                    span: sb,
+                    ..
+                },
+            ) => a == b && sa == sb,
             (
                 Pattern::Typed {
                     name: n1,
@@ -1975,7 +2005,9 @@ pub fn pattern_span(pattern: &Pattern) -> Option<Span> {
         Pattern::Range { span, .. }
         | Pattern::Bind { span, .. }
         | Pattern::Record { span, .. }
-        | Pattern::Absent(span) => Some(*span),
+        | Pattern::Absent(span)
+        | Pattern::Unit(span)
+        | Pattern::Fault { span, .. } => Some(*span),
         Pattern::VariantWith { variant_span, .. } => {
             Some(*variant_span)
         }
@@ -2010,10 +2042,12 @@ impl Pattern {
             Pattern::Typed {
                 name, name_span, ..
             } => out.push((name.clone(), *name_span)),
+            Pattern::Fault { inner, .. } => inner.collect_bindings(out),
             Pattern::Literal(_)
             | Pattern::Range { .. }
             | Pattern::Wildcard
-            | Pattern::Absent(_) => {}
+            | Pattern::Absent(_)
+            | Pattern::Unit(_) => {}
         }
     }
 
@@ -2027,6 +2061,8 @@ impl Pattern {
             | Pattern::Literal(_)
             | Pattern::Range { .. }
             | Pattern::Absent(_)
+            | Pattern::Unit(_)
+            | Pattern::Fault { .. }
             | Pattern::Typed { .. } => false,
         }
     }
@@ -2051,9 +2087,11 @@ impl Pattern {
                     arg.visit_exprs(f);
                 }
             }
+            Pattern::Fault { inner, .. } => inner.visit_exprs(f),
             Pattern::Wildcard
             | Pattern::Bind { .. }
             | Pattern::Absent(_)
+            | Pattern::Unit(_)
             | Pattern::Typed { .. } => {}
         }
     }
@@ -2078,9 +2116,11 @@ impl Pattern {
                     arg.pattern_visit_mut(f);
                 }
             }
+            Pattern::Fault { inner, .. } => inner.visit_exprs_mut(f),
             Pattern::Wildcard
             | Pattern::Bind { .. }
             | Pattern::Absent(_)
+            | Pattern::Unit(_)
             | Pattern::Typed { .. } => {}
         }
     }
@@ -2246,10 +2286,14 @@ fn assign_pattern(p: &mut Pattern, bump: &mut impl FnMut() -> NodeId) {
                 assign_pattern(arg, bump);
             }
         }
+        Pattern::Fault { id, inner, .. } => {
+            *id = bump();
+            assign_pattern(inner, bump);
+        }
         Pattern::Typed { id, .. } | Pattern::Bind { id, .. } => {
             *id = bump();
         }
-        Pattern::Wildcard | Pattern::Absent(_) => {}
+        Pattern::Wildcard | Pattern::Absent(_) | Pattern::Unit(_) => {}
     }
 }
 
@@ -2263,12 +2307,18 @@ fn assign_expr(e: &mut Expr, bump: &mut impl FnMut() -> NodeId) {
                 }
             }
         }
-        ExprKind::Unary { value, .. } | ExprKind::Ask(value) => {
+        ExprKind::Unary { value, .. }
+        | ExprKind::Ask(value)
+        | ExprKind::Fault(value) => {
             assign_expr(value, bump);
         }
-        ExprKind::Member { base, .. }
-        | ExprKind::Maybe { base, .. }
-        | ExprKind::OrReturn { base } => assign_expr(base, bump),
+        ExprKind::Member { base, .. } => assign_expr(base, bump),
+        ExprKind::Try { base, fault, .. } => {
+            assign_expr(base, bump);
+            if let Some(fault) = fault {
+                assign_expr(fault, bump);
+            }
+        }
         ExprKind::Binary { left, right, .. } => {
             assign_expr(left, bump);
             assign_expr(right, bump);

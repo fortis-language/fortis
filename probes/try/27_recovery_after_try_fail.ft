@@ -1,0 +1,14 @@
+//@ expect: check-fail
+//@ stderr: contains "error[E4007]"
+struct P {
+    x as int;
+}
+
+f(p as ~P) as ~int {
+    a as int = p?.x.or(0);
+    b as int = p?.x.or_else { 0 };
+    c as int = p?.x.or_stop("x");
+    return a + b + c;
+}
+
+main() { }

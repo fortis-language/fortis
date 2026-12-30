@@ -13,6 +13,6 @@ main() {
     first.then { |a|
         last.then { |b|
             print("concat: {left.len()} {a} {b} {right.len()} {joined.len()}");
-        };
-    };
+        }~;
+    }~;
 }

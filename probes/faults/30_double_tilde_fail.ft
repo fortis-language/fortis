@@ -1,0 +1,6 @@
+//@ expect: check-fail
+//@ stderr: contains "error[E2006]"
+//@ stderr: contains "a fault set after `~` needs brackets"
+struct Short { missing as int; }
+takes(x as ~int ~ Short) { }
+main() { }

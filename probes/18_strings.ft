@@ -25,7 +25,7 @@ main() {
     stripped as ~string = text::strip_prefix(v, "Hello, ");
     stripped.then { |rest|
         print("rest = {rest}");
-    };
+    }~;
 
     a as int = 6;
     print("a * 7 = {a * 7}");
@@ -35,5 +35,5 @@ main() {
     sub as ~string = text::slice(chars, 1, 4);
     sub.then { |s|
         print("slice = {s}");
-    };
+    }~;
 }

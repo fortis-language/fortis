@@ -40,6 +40,30 @@ impl<'a> Lower<'a> {
         self.lower_cond(right, then, other)
     }
 
+    /// Finishes a body whose result is `() ~ Δ`: falling off the end
+    /// returns the unit success wrapped into the declared result type.
+    pub(super) fn finish_body(&mut self, span: Span) {
+        if self.is_closed() {
+            return;
+        }
+        let Some(res) = self.result.clone() else {
+            return;
+        };
+        if let Ty::Optional(inner, _) = &res
+            && **inner == Ty::Unit
+        {
+            let unit = self.fresh();
+            self.lay(Instr::Set {
+                dest: unit,
+                op: Op::Const("unit".to_string()),
+                span,
+            });
+            self.set_reg_ty(unit, Ty::Unit);
+            let wrapped = self.wrap_n(unit, 1, span, &res);
+            self.return_with(Some(wrapped), span);
+        }
+    }
+
     pub(super) fn lower_block(
         &mut self,
         block: &TreeBlock,
@@ -194,17 +218,6 @@ impl<'a> Lower<'a> {
                     self.arena_into(None, a)?;
                 } else if let ExprKind::Block(b) = &e.kind {
                     self.block_into(None, b)?;
-                } else if let ExprKind::OrReturn { base } = &e.kind {
-                    let held = self.lowered(base)?;
-                    let kept = self.minted();
-                    self.lay(Instr::Store {
-                        binding: kept,
-                        name: "held".to_string(),
-                        value: held,
-                        span: base.span,
-                    });
-                    let has = self.has_value(held, base.span);
-                    self.left_unless(has, Some((kept, base.span)), e.span, None)?;
                 } else {
                     let use_as = if matches!(s, Stmt::Discard(e) if matches!(e.kind, ExprKind::Name(_))) {
                         Access::Give
@@ -244,38 +257,71 @@ impl<'a> Lower<'a> {
                                     })
                                 });
                             if let Some(cur_ty) = cur {
-                                let res_behind = res_ty.behind();
-                                let cur_behind = cur_ty.behind();
-                                let mut need = None;
-                                if let Ty::Optional(inner) = res_behind {
-                                    let mut depth = 0usize;
-                                    let mut opt: &Ty = inner.as_ref();
-                                    loop {
-                                        if fits_shape(cur_behind, opt) {
-                                            need = Some(depth + 1);
-                                            break;
-                                        }
-                                        if let Ty::Optional(next) = opt {
-                                            depth += 1;
-                                            opt = next;
-                                        } else {
-                                            break;
+                                if let Some(fitted) = self.fit(
+                                    reg,
+                                    &res_ty,
+                                    e.span,
+                                ) {
+                                    reg = fitted;
+                                } else {
+                                    let res_behind = res_ty.behind();
+                                    let cur_behind = cur_ty.behind();
+                                    let mut need = None;
+                                    if let Ty::Optional(inner, _) = res_behind {
+                                        let mut depth = 0usize;
+                                        let mut opt: &Ty = inner.as_ref();
+                                        loop {
+                                            if fits_shape(cur_behind, opt) {
+                                                need = Some(depth + 1);
+                                                break;
+                                            }
+                                            if let Ty::Optional(next, _) = opt {
+                                                depth += 1;
+                                                opt = next;
+                                            } else {
+                                                break;
+                                            }
                                         }
                                     }
-                                }
-                                let wraps = need.unwrap_or_else(|| {
-                                    opt_depth(res_behind).saturating_sub(opt_depth(cur_behind))
-                                });
-                                if wraps > 0
-                                    && !matches!(e.kind, ExprKind::Empty)
-                                {
-                                    reg = self.wrap_n(reg, wraps, e.span);
+                                    let wraps = need.unwrap_or_else(|| {
+                                        opt_depth(res_behind).saturating_sub(opt_depth(cur_behind))
+                                    });
+                                    if wraps > 0
+                                        && !matches!(e.kind, ExprKind::Empty)
+                                    {
+                                        reg = self.wrap_n(reg, wraps, e.span, &res_ty);
+                                    }
                                 }
                             }
                         }
                         Some(reg)
                     }
-                    None => None,
+                    None => {
+                        if let Some(res_ty) = self.result.clone()
+                            && let Ty::Optional(inner, _) =
+                                &res_ty
+                            && **inner == Ty::Unit
+                        {
+                            let unit = self.fresh();
+                            self.lay(Instr::Set {
+                                dest: unit,
+                                op: Op::Const(
+                                    "unit".to_string(),
+                                ),
+                                span: r.span,
+                            });
+                            self.set_reg_ty(unit, Ty::Unit);
+                            let wrapped = self.wrap_n(
+                                unit,
+                                1,
+                                r.span,
+                                &res_ty,
+                            );
+                            Some(wrapped)
+                        } else {
+                            None
+                        }
+                    }
                 };
                 self.leave_walks(0)?;
                 if let (Some(value), false) = (place,

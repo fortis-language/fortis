@@ -397,8 +397,10 @@ fn has_trace_vars(ty: &Ty) -> bool {
                 || sig.params.iter().any(has_trace_vars)
                 || sig.result.as_deref().is_some_and(has_trace_vars)
         }
-        Ty::Optional(t)
-        | Ty::List(t)
+        Ty::Optional(t, faults) => {
+            has_trace_vars(t) || faults.types().any(has_trace_vars)
+        }
+        Ty::List(t)
         | Ty::Span(t)
         | Ty::MutSpan(t)
         | Ty::Ref(t)
@@ -493,11 +495,11 @@ fn check_types_and_erasure(graph: &Graph, reachable: &[bool]) -> Result<(), Veri
                         Op::Present(v) => {
                             let is_opt = matches!(
                                 reg_ty(*v),
-                                Some(Ty::Optional(_))
+                                Some(Ty::Optional(..))
                             ) || matches!(
                                 reg_ty(*v),
                                 Some(Ty::Ref(inner) | Ty::MutRef(inner))
-                                    if matches!(inner.as_ref(), Ty::Optional(_))
+                                    if matches!(inner.as_ref(), Ty::Optional(..))
                             );
                             if !is_opt {
                                 return Err(VerifyError::at(
@@ -515,10 +517,13 @@ fn check_types_and_erasure(graph: &Graph, reachable: &[bool]) -> Result<(), Veri
                             }
                         }
                         Op::Inside(v) => {
-                            let expected = match reg_ty(*v) {
-                                Some(Ty::Optional(inner)) => inner.as_ref().clone(),
+                            let (expected, copy) = match reg_ty(*v) {
+                                Some(Ty::Optional(inner, _)) => (inner.as_ref().clone(), None),
                                 Some(Ty::Ref(r)) => match r.as_ref() {
-                                    Ty::Optional(inner) => Ty::Ref(inner.clone()),
+                                    Ty::Optional(inner, _) => (
+                                        Ty::Ref(inner.clone()),
+                                        Some(inner.as_ref().clone()),
+                                    ),
                                     _ => {
                                         return Err(VerifyError::at(
                                             bid,
@@ -528,7 +533,10 @@ fn check_types_and_erasure(graph: &Graph, reachable: &[bool]) -> Result<(), Veri
                                     }
                                 },
                                 Some(Ty::MutRef(r)) => match r.as_ref() {
-                                    Ty::Optional(inner) => Ty::MutRef(inner.clone()),
+                                    Ty::Optional(inner, _) => (
+                                        Ty::MutRef(inner.clone()),
+                                        Some(inner.as_ref().clone()),
+                                    ),
                                     _ => {
                                         return Err(VerifyError::at(
                                             bid,
@@ -545,7 +553,7 @@ fn check_types_and_erasure(graph: &Graph, reachable: &[bool]) -> Result<(), Veri
                                     ));
                                 }
                             };
-                            if dt != &expected {
+                            if dt != &expected && copy.as_ref() != Some(dt) {
                                 return Err(VerifyError::at(
                                     bid,
                                     Some(i_idx),
@@ -567,7 +575,7 @@ fn check_types_and_erasure(graph: &Graph, reachable: &[bool]) -> Result<(), Veri
                                 ));
                             };
                             match dt {
-                                Ty::Optional(inner) if inner.as_ref() == vt => {}
+                                Ty::Optional(inner, _) if inner.as_ref() == vt => {}
                                 _ => {
                                     return Err(VerifyError::at(
                                         bid,
@@ -583,14 +591,212 @@ fn check_types_and_erasure(graph: &Graph, reachable: &[bool]) -> Result<(), Veri
                             }
                         }
                         Op::EmptyMaybe { .. } => {
-                            if !matches!(dt, Ty::Optional(_)) {
+                            if !matches!(
+                                dt,
+                                Ty::Optional(_, faults) if faults.has_unnamed()
+                            ) {
                                 return Err(VerifyError::at(
                                     bid,
                                     Some(i_idx),
                                     format!(
-                                        "empty result r{} has type {}, expected optional",
+                                        "empty result r{} has type {}, expected optional with `~`",
                                         dest.0,
                                         dt.name()
+                                    ),
+                                ));
+                            }
+                        }
+                        Op::Fault { value, cause, site } => {
+                            let Some(vt) = reg_ty(*value) else {
+                                return Err(VerifyError::at(
+                                    bid,
+                                    Some(i_idx),
+                                    format!("fault value r{} has no type", value.0),
+                                ));
+                            };
+                            let Ty::Optional(_, faults) = dt else {
+                                return Err(VerifyError::at(
+                                    bid,
+                                    Some(i_idx),
+                                    format!(
+                                        "fault result r{} has type {}, expected optional",
+                                        dest.0,
+                                        dt.name()
+                                    ),
+                                ));
+                            };
+                            if !faults.types().any(|atom| atom == vt) {
+                                return Err(VerifyError::at(
+                                    bid,
+                                    Some(i_idx),
+                                    format!(
+                                        "fault result r{} ({}) has no fault {}",
+                                        dest.0,
+                                        dt.name(),
+                                        vt.name()
+                                    ),
+                                ));
+                            }
+                            if let Some(cause) = cause {
+                                if reg_ty(*cause) != Some(&Ty::Cause) {
+                                    return Err(VerifyError::at(
+                                        bid,
+                                        Some(i_idx),
+                                        format!("fault cause r{} must be Cause", cause.0),
+                                    ));
+                                }
+                            } else if *site == UNPLACED {
+                                return Err(VerifyError::at(
+                                    bid,
+                                    Some(i_idx),
+                                    format!("fault r{} has no site", dest.0),
+                                ));
+                            }
+                        }
+                        Op::IsFault { value, fault } => {
+                            let inner = match reg_ty(*value) {
+                                Some(Ty::Optional(_, faults)) => faults,
+                                Some(Ty::Ref(r) | Ty::MutRef(r)) => match r.as_ref() {
+                                    Ty::Optional(_, faults) => faults,
+                                    _ => {
+                                        return Err(VerifyError::at(
+                                            bid,
+                                            Some(i_idx),
+                                            format!("isfault operand r{} must be optional", value.0),
+                                        ));
+                                    }
+                                },
+                                _ => {
+                                    return Err(VerifyError::at(
+                                        bid,
+                                        Some(i_idx),
+                                        format!("isfault operand r{} must be optional", value.0),
+                                    ));
+                                }
+                            };
+                            match fault {
+                                Some(key) if !inner.types().any(|atom| atom.key() == *key) => {
+                                    return Err(VerifyError::at(
+                                        bid,
+                                        Some(i_idx),
+                                        format!("isfault asks for absent fault `{key}`"),
+                                    ));
+                                }
+                                None if !inner.has_unnamed() => {
+                                    return Err(VerifyError::at(
+                                        bid,
+                                        Some(i_idx),
+                                        "isfault asks for unnamed absence in a named-only set",
+                                    ));
+                                }
+                                _ => {}
+                            }
+                            if dt != &Ty::Bool {
+                                return Err(VerifyError::at(
+                                    bid,
+                                    Some(i_idx),
+                                    format!("isfault result r{} must be bool", dest.0),
+                                ));
+                            }
+                        }
+                        Op::FaultPart { value, fault } => {
+                            let (inner, wrapped) = match reg_ty(*value) {
+                                Some(Ty::Optional(inner, faults)) => {
+                                    (inner, (faults, None))
+                                }
+                                Some(Ty::Ref(r)) => match r.as_ref() {
+                                    Ty::Optional(inner, faults) => {
+                                        (inner, (faults, Some(Ty::Ref(Box::new(Ty::Unit)))))
+                                    }
+                                    _ => {
+                                        return Err(VerifyError::at(
+                                            bid,
+                                            Some(i_idx),
+                                            format!("fault part operand r{} must be optional", value.0),
+                                        ));
+                                    }
+                                },
+                                Some(Ty::MutRef(r)) => match r.as_ref() {
+                                    Ty::Optional(inner, faults) => {
+                                        (inner, (faults, Some(Ty::MutRef(Box::new(Ty::Unit)))))
+                                    }
+                                    _ => {
+                                        return Err(VerifyError::at(
+                                            bid,
+                                            Some(i_idx),
+                                            format!("fault part operand r{} must be optional", value.0),
+                                        ));
+                                    }
+                                },
+                                _ => {
+                                    return Err(VerifyError::at(
+                                        bid,
+                                        Some(i_idx),
+                                        format!("fault part operand r{} must be optional", value.0),
+                                    ));
+                                }
+                            };
+                            let _ = inner;
+                            let (faults, wrapper) = wrapped;
+                            let Some(atom) = faults.types().find(|atom| atom.key() == *fault) else {
+                                return Err(VerifyError::at(
+                                    bid,
+                                    Some(i_idx),
+                                    format!("fault part asks for absent fault `{fault}`"),
+                                ));
+                            };
+                            let (expected, copy) = match wrapper {
+                                None => (atom.clone(), None),
+                                Some(Ty::Ref(_)) => (
+                                    Ty::Ref(Box::new(atom.clone())),
+                                    Some(atom.clone()),
+                                ),
+                                Some(_) => (
+                                    Ty::MutRef(Box::new(atom.clone())),
+                                    Some(atom.clone()),
+                                ),
+                            };
+                            if dt != &expected && copy.as_ref() != Some(dt) {
+                                return Err(VerifyError::at(
+                                    bid,
+                                    Some(i_idx),
+                                    format!(
+                                        "fault part result r{} has type {}, expected {}",
+                                        dest.0,
+                                        dt.name(),
+                                        expected.name()
+                                    ),
+                                ));
+                            }
+                        }
+                        Op::Widen { value } => {
+                            let Some(Ty::Optional(vinner, from)) = reg_ty(*value) else {
+                                return Err(VerifyError::at(
+                                    bid,
+                                    Some(i_idx),
+                                    format!("widen operand r{} must be optional", value.0),
+                                ));
+                            };
+                            let Ty::Optional(dinner, to) = dt else {
+                                return Err(VerifyError::at(
+                                    bid,
+                                    Some(i_idx),
+                                    format!(
+                                        "widen result r{} has type {}, expected optional",
+                                        dest.0,
+                                        dt.name()
+                                    ),
+                                ));
+                            };
+                            if vinner != dinner || !from.is_subset_of(to) || from == to {
+                                return Err(VerifyError::at(
+                                    bid,
+                                    Some(i_idx),
+                                    format!(
+                                        "widen result r{} ({}) is not a strict subset step of {}",
+                                        dest.0,
+                                        dt.name(),
+                                        reg_ty(*value).map(Ty::name).unwrap_or_default()
                                     ),
                                 ));
                             }
@@ -685,7 +891,7 @@ fn check_sites(graph: &Graph, table: &SiteTable) -> Result<(), VerifyError> {
     for (b_idx, block) in graph.blocks.iter().enumerate() {
         for (i_idx, instr) in block.instrs.iter().enumerate() {
             if let Instr::Set {
-                op: Op::EmptyMaybe { site },
+                op: Op::EmptyMaybe { site } | Op::Fault { site, .. },
                 ..
             } = instr
             {
@@ -693,7 +899,7 @@ fn check_sites(graph: &Graph, table: &SiteTable) -> Result<(), VerifyError> {
                     return Err(VerifyError::at(
                         BlockId(b_idx as u32),
                         Some(i_idx),
-                        format!("EmptyMaybe site index {site} out of bounds (len {len})"),
+                        format!("site index {site} out of bounds (len {len})"),
                     ));
                 }
             }
@@ -1072,4 +1278,617 @@ pub fn bodiless_from<'a>(
         }
     }
     None
+}
+
+#[cfg(test)]
+mod empty_maybe_tests {
+    use super::*;
+    use crate::ir::{Block, End, RegionId};
+    use crate::{FaultAtom, Faults, IntWidth};
+    use fortis_diagnostics::Span;
+
+    fn graph_with_empty(ty: Ty) -> Graph {
+        Graph {
+            kind: "function",
+            name: "test".into(),
+            blocks: vec![Block {
+                instrs: vec![Instr::Set {
+                    dest: Reg(0),
+                    op: Op::EmptyMaybe { site: UNPLACED },
+                    span: Span::new(0, 0, 0),
+                }],
+                end: End::Return(None),
+                region: RegionId(0),
+            }],
+            regions: vec![None],
+            stepped: vec![],
+            minted_from: 0,
+            condition_calls: Default::default(),
+            params: vec![],
+            result: None,
+            reg_types: vec![Some(ty)],
+            binding_types: BTreeMap::new(),
+            site_ids: BTreeMap::new(),
+        }
+    }
+
+    #[test]
+    fn empty_maybe_requires_unnamed_fault_in_result_type() {
+        let int = Ty::Int(IntWidth { bits: 64, signed: true });
+        let card = FaultAtom::Type(Ty::Enum("Card".into()));
+        let check = |ty| verify_graph(&graph_with_empty(ty), None, None, false);
+        assert!(check(Ty::optional(int.clone())).is_ok());
+        assert!(check(Ty::Optional(
+            Box::new(int.clone()),
+            Faults::from_atoms([card.clone(), FaultAtom::Unnamed]),
+        ))
+        .is_ok());
+        assert!(check(Ty::Optional(
+            Box::new(int.clone()),
+            Faults::from_atoms([card]),
+        ))
+        .is_err());
+        assert!(check(Ty::Optional(Box::new(int), Faults::empty())).is_err());
+    }
+}
+
+#[cfg(test)]
+mod named_fault_verify_tests {
+    use super::*;
+    use crate::ir::{Block, End, RegionId};
+    use crate::{FaultAtom, Faults, IntWidth};
+    use fortis_diagnostics::Span;
+    use fortis_trap::Reason;
+
+    fn int() -> Ty {
+        Ty::Int(IntWidth { bits: 64, signed: true })
+    }
+
+    fn fault_ty(name: &str) -> Ty {
+        Ty::Data(name.to_string(), Vec::new())
+    }
+
+    fn atom(name: &str) -> FaultAtom {
+        FaultAtom::Type(fault_ty(name))
+    }
+
+    fn opt(inner: Ty, atoms: impl IntoIterator<Item = FaultAtom>) -> Ty {
+        Ty::Optional(Box::new(inner), Faults::from_atoms(atoms))
+    }
+
+    fn set(dest: u32, op: Op) -> Instr {
+        Instr::Set {
+            dest: Reg(dest),
+            op,
+            span: Span::new(0, 0, 0),
+        }
+    }
+
+    fn graph(instrs: Vec<Instr>, types: Vec<Option<Ty>>) -> Graph {
+        Graph {
+            kind: "function",
+            name: "test".into(),
+            blocks: vec![Block {
+                instrs,
+                end: End::Stop,
+                region: RegionId(0),
+            }],
+            regions: vec![None],
+            stepped: vec![],
+            minted_from: 0,
+            condition_calls: Default::default(),
+            params: vec![],
+            result: None,
+            reg_types: types,
+            binding_types: BTreeMap::new(),
+            site_ids: BTreeMap::new(),
+        }
+    }
+
+    fn check(g: &Graph) -> Result<(), VerifyError> {
+        verify_graph(g, None, None, false)
+    }
+
+    #[test]
+    fn fault_operator_checks_result_value_cause_and_site() {
+        let t = opt(int(), [atom("A")]);
+        let valid = graph(
+            vec![
+                set(0, Op::Const("1".into())),
+                set(
+                    1,
+                    Op::Fault {
+                        value: Reg(0),
+                        cause: None,
+                        site: 0,
+                    },
+                ),
+            ],
+            vec![Some(fault_ty("A")), Some(t.clone())],
+        );
+        assert!(check(&valid).is_ok());
+
+        let wrong_result = graph(
+            vec![
+                set(0, Op::Const("1".into())),
+                set(
+                    1,
+                    Op::Fault {
+                        value: Reg(0),
+                        cause: None,
+                        site: 0,
+                    },
+                ),
+            ],
+            vec![Some(fault_ty("A")), Some(int())],
+        );
+        assert!(check(&wrong_result).is_err());
+
+        let missing_atom = graph(
+            vec![
+                set(0, Op::Const("1".into())),
+                set(
+                    1,
+                    Op::Fault {
+                        value: Reg(0),
+                        cause: None,
+                        site: 0,
+                    },
+                ),
+            ],
+            vec![Some(fault_ty("A")), Some(opt(int(), [atom("B")]))],
+        );
+        assert!(check(&missing_atom).is_err());
+
+        let bad_cause = graph(
+            vec![
+                set(0, Op::Const("1".into())),
+                set(1, Op::Const("0".into())),
+                set(
+                    2,
+                    Op::Fault {
+                        value: Reg(0),
+                        cause: Some(Reg(1)),
+                        site: UNPLACED,
+                    },
+                ),
+            ],
+            vec![Some(fault_ty("A")), Some(int()), Some(t.clone())],
+        );
+        assert!(check(&bad_cause).is_err());
+
+        let good_cause = graph(
+            vec![
+                set(0, Op::Const("1".into())),
+                set(1, Op::Const("0".into())),
+                set(
+                    2,
+                    Op::Fault {
+                        value: Reg(0),
+                        cause: Some(Reg(1)),
+                        site: UNPLACED,
+                    },
+                ),
+            ],
+            vec![Some(fault_ty("A")), Some(Ty::Cause), Some(t.clone())],
+        );
+        assert!(check(&good_cause).is_ok());
+
+        let unplaced = graph(
+            vec![
+                set(0, Op::Const("1".into())),
+                set(
+                    1,
+                    Op::Fault {
+                        value: Reg(0),
+                        cause: None,
+                        site: UNPLACED,
+                    },
+                ),
+            ],
+            vec![Some(fault_ty("A")), Some(t.clone())],
+        );
+        assert!(check(&unplaced).is_err());
+
+        let mut table = SiteTable::default();
+        table.note(Span::new(0, 0, 0), Reason::Rejected);
+        let in_bounds = graph(
+            vec![
+                set(0, Op::Const("1".into())),
+                set(
+                    1,
+                    Op::Fault {
+                        value: Reg(0),
+                        cause: None,
+                        site: 0,
+                    },
+                ),
+            ],
+            vec![Some(fault_ty("A")), Some(t.clone())],
+        );
+        assert!(verify_graph(&in_bounds, None, Some(&table), false).is_ok());
+        let out_of_bounds = graph(
+            vec![
+                set(0, Op::Const("1".into())),
+                set(
+                    1,
+                    Op::Fault {
+                        value: Reg(0),
+                        cause: None,
+                        site: 1,
+                    },
+                ),
+            ],
+            vec![Some(fault_ty("A")), Some(t)],
+        );
+        assert!(verify_graph(&out_of_bounds, None, Some(&table), false).is_err());
+    }
+
+    #[test]
+    fn is_fault_checks_operand_atom_unnamed_and_result() {
+        let named = opt(int(), [atom("A")]);
+        let mixed = opt(int(), [atom("A"), FaultAtom::Unnamed]);
+        let valid = graph(
+            vec![
+                set(0, Op::Const("1".into())),
+                set(
+                    1,
+                    Op::Fault {
+                        value: Reg(0),
+                        cause: None,
+                        site: 0,
+                    },
+                ),
+                set(
+                    2,
+                    Op::IsFault {
+                        value: Reg(1),
+                        fault: Some("A".into()),
+                    },
+                ),
+            ],
+            vec![Some(fault_ty("A")), Some(named.clone()), Some(Ty::Bool)],
+        );
+        assert!(check(&valid).is_ok());
+
+        let via_ref = graph(
+            vec![
+                set(0, Op::Const("1".into())),
+                set(
+                    1,
+                    Op::Fault {
+                        value: Reg(0),
+                        cause: None,
+                        site: 0,
+                    },
+                ),
+                set(
+                    2,
+                    Op::Unary {
+                        op: fortis_tree::UnOp::Addr,
+                        value: Reg(1),
+                    },
+                ),
+                set(
+                    3,
+                    Op::IsFault {
+                        value: Reg(2),
+                        fault: Some("A".into()),
+                    },
+                ),
+            ],
+            vec![
+                Some(fault_ty("A")),
+                Some(named.clone()),
+                Some(Ty::Ref(Box::new(named.clone()))),
+                Some(Ty::Bool),
+            ],
+        );
+        assert!(check(&via_ref).is_ok());
+
+        let missing_atom = graph(
+            vec![
+                set(0, Op::Const("1".into())),
+                set(
+                    1,
+                    Op::Fault {
+                        value: Reg(0),
+                        cause: None,
+                        site: 0,
+                    },
+                ),
+                set(
+                    2,
+                    Op::IsFault {
+                        value: Reg(1),
+                        fault: Some("B".into()),
+                    },
+                ),
+            ],
+            vec![Some(fault_ty("A")), Some(named.clone()), Some(Ty::Bool)],
+        );
+        assert!(check(&missing_atom).is_err());
+
+        let no_unnamed = graph(
+            vec![
+                set(0, Op::Const("1".into())),
+                set(
+                    1,
+                    Op::Fault {
+                        value: Reg(0),
+                        cause: None,
+                        site: 0,
+                    },
+                ),
+                set(
+                    2,
+                    Op::IsFault {
+                        value: Reg(1),
+                        fault: None,
+                    },
+                ),
+            ],
+            vec![Some(fault_ty("A")), Some(named), Some(Ty::Bool)],
+        );
+        assert!(check(&no_unnamed).is_err());
+
+        let with_unnamed = graph(
+            vec![
+                set(0, Op::Const("1".into())),
+                set(
+                    1,
+                    Op::Fault {
+                        value: Reg(0),
+                        cause: None,
+                        site: 0,
+                    },
+                ),
+                set(
+                    2,
+                    Op::IsFault {
+                        value: Reg(1),
+                        fault: None,
+                    },
+                ),
+            ],
+            vec![Some(fault_ty("A")), Some(mixed), Some(Ty::Bool)],
+        );
+        assert!(check(&with_unnamed).is_ok());
+
+        let non_optional = graph(
+            vec![
+                set(0, Op::Const("1".into())),
+                set(
+                    1,
+                    Op::IsFault {
+                        value: Reg(0),
+                        fault: Some("A".into()),
+                    },
+                ),
+            ],
+            vec![Some(fault_ty("A")), Some(Ty::Bool)],
+        );
+        assert!(check(&non_optional).is_err());
+
+        let wrong_result = graph(
+            vec![
+                set(0, Op::Const("1".into())),
+                set(
+                    1,
+                    Op::Fault {
+                        value: Reg(0),
+                        cause: None,
+                        site: 0,
+                    },
+                ),
+                set(
+                    2,
+                    Op::IsFault {
+                        value: Reg(1),
+                        fault: Some("A".into()),
+                    },
+                ),
+            ],
+            vec![Some(fault_ty("A")), Some(opt(int(), [atom("A")])), Some(int())],
+        );
+        assert!(check(&wrong_result).is_err());
+    }
+
+    #[test]
+    fn fault_part_checks_operand_atom_and_result_type() {
+        let named = opt(int(), [atom("A")]);
+        let valid = graph(
+            vec![
+                set(0, Op::Const("1".into())),
+                set(
+                    1,
+                    Op::Fault {
+                        value: Reg(0),
+                        cause: None,
+                        site: 0,
+                    },
+                ),
+                set(
+                    2,
+                    Op::FaultPart {
+                        value: Reg(1),
+                        fault: "A".into(),
+                    },
+                ),
+            ],
+            vec![Some(fault_ty("A")), Some(named.clone()), Some(fault_ty("A"))],
+        );
+        assert!(check(&valid).is_ok());
+
+        let absent = graph(
+            vec![
+                set(0, Op::Const("1".into())),
+                set(
+                    1,
+                    Op::Fault {
+                        value: Reg(0),
+                        cause: None,
+                        site: 0,
+                    },
+                ),
+                set(
+                    2,
+                    Op::FaultPart {
+                        value: Reg(1),
+                        fault: "B".into(),
+                    },
+                ),
+            ],
+            vec![Some(fault_ty("A")), Some(named.clone()), Some(fault_ty("B"))],
+        );
+        assert!(check(&absent).is_err());
+
+        let wrong_type = graph(
+            vec![
+                set(0, Op::Const("1".into())),
+                set(
+                    1,
+                    Op::Fault {
+                        value: Reg(0),
+                        cause: None,
+                        site: 0,
+                    },
+                ),
+                set(
+                    2,
+                    Op::FaultPart {
+                        value: Reg(1),
+                        fault: "A".into(),
+                    },
+                ),
+            ],
+            vec![Some(fault_ty("A")), Some(named.clone()), Some(int())],
+        );
+        assert!(check(&wrong_type).is_err());
+
+        let via_ref = graph(
+            vec![
+                set(0, Op::Const("1".into())),
+                set(
+                    1,
+                    Op::Fault {
+                        value: Reg(0),
+                        cause: None,
+                        site: 0,
+                    },
+                ),
+                set(
+                    2,
+                    Op::Unary {
+                        op: fortis_tree::UnOp::Addr,
+                        value: Reg(1),
+                    },
+                ),
+                set(
+                    3,
+                    Op::FaultPart {
+                        value: Reg(2),
+                        fault: "A".into(),
+                    },
+                ),
+            ],
+            vec![
+                Some(fault_ty("A")),
+                Some(named.clone()),
+                Some(Ty::Ref(Box::new(named))),
+                Some(Ty::Ref(Box::new(fault_ty("A")))),
+            ],
+        );
+        assert!(check(&via_ref).is_ok());
+    }
+
+    #[test]
+    fn widen_requires_the_same_value_and_a_strict_subset_of_faults() {
+        let from = opt(int(), [atom("A")]);
+        let to = opt(int(), [atom("A"), atom("B")]);
+        let valid = graph(
+            vec![
+                set(0, Op::Const("1".into())),
+                set(
+                    1,
+                    Op::Fault {
+                        value: Reg(0),
+                        cause: None,
+                        site: 0,
+                    },
+                ),
+                set(2, Op::Widen { value: Reg(1) }),
+            ],
+            vec![Some(fault_ty("A")), Some(from.clone()), Some(to.clone())],
+        );
+        assert!(check(&valid).is_ok());
+
+        let equal = graph(
+            vec![
+                set(0, Op::Const("1".into())),
+                set(
+                    1,
+                    Op::Fault {
+                        value: Reg(0),
+                        cause: None,
+                        site: 0,
+                    },
+                ),
+                set(2, Op::Widen { value: Reg(1) }),
+            ],
+            vec![Some(fault_ty("A")), Some(from.clone()), Some(from.clone())],
+        );
+        assert!(check(&equal).is_err());
+
+        let shrinking = graph(
+            vec![
+                set(0, Op::Const("1".into())),
+                set(
+                    1,
+                    Op::Fault {
+                        value: Reg(0),
+                        cause: None,
+                        site: 0,
+                    },
+                ),
+                set(2, Op::Widen { value: Reg(1) }),
+            ],
+            vec![
+                Some(fault_ty("A")),
+                Some(opt(int(), [atom("A"), atom("B")])),
+                Some(from.clone()),
+            ],
+        );
+        assert!(check(&shrinking).is_err());
+
+        let other_inner = graph(
+            vec![
+                set(0, Op::Const("1".into())),
+                set(
+                    1,
+                    Op::Fault {
+                        value: Reg(0),
+                        cause: None,
+                        site: 0,
+                    },
+                ),
+                set(2, Op::Widen { value: Reg(1) }),
+            ],
+            vec![
+                Some(fault_ty("A")),
+                Some(opt(int(), [atom("A")])),
+                Some(opt(Ty::Bool, [atom("A"), atom("B")])),
+            ],
+        );
+        assert!(check(&other_inner).is_err());
+
+        let non_optional = graph(
+            vec![
+                set(0, Op::Const("1".into())),
+                set(1, Op::Widen { value: Reg(0) }),
+            ],
+            vec![Some(fault_ty("A")), Some(to)],
+        );
+        assert!(check(&non_optional).is_err());
+    }
 }

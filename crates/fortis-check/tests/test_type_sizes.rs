@@ -184,3 +184,68 @@ fn the_tag_grows_with_the_number_of_variants() {
     assert_eq!(size(&layout, "E256"), Size::Fixed(9));
     assert_eq!(size(&layout, "E257"), Size::Fixed(10));
 }
+
+#[test]
+fn a_fault_set_does_not_move_the_growth_threshold() {
+    // Growth compares the text of two instances of `P`: the shortest name that
+    // still leaves `P<~int>` smaller than `P<Name>` must keep working.
+    let name = "N".repeat(39);
+    let layout = layout(&format!(
+        "struct P<T> {{ a as T; }} struct {name} {{ p as P<~int>; }}"
+    ));
+    assert_eq!(size(&layout, &format!("P<{name}>")), Size::Fixed(9));
+}
+
+#[test]
+fn type_names_with_fault_sets_resolve_back() {
+    let layout = layout(
+        "struct Short { missing as int; }
+         struct Bad<T> { value as T; }
+         enum Card { Declined(code as int), Expired }",
+    );
+    for (written, shown) in [
+        ("~int", "~i64"),
+        ("int ~ ~", "~i64"),
+        ("int ~ Short | Card | Short | ~", "i64 ~ Card | Short | ~"),
+        ("Short ~ Short", "Short ~ Short"),
+        ("int ~ Bad<string> | Bad<int>", "i64 ~ Bad<i64> | Bad<string>"),
+        ("(int ~ Short) ~ Card", "(i64 ~ Short) ~ Card"),
+        ("~(int ~ Short)", "~(i64 ~ Short)"),
+        ("*(int ~ Short)", "*(i64 ~ Short)"),
+        ("(*int) ~ Short", "(*i64) ~ Short"),
+        ("List<int ~ Card>", "List<i64 ~ Card>"),
+    ] {
+        let ty = layout.resolve(written).expect(written);
+        assert_eq!(ty.name(), shown);
+        assert_eq!(layout.resolve(shown), Some(ty));
+    }
+    for written in ["int ~ string", "int ~ List<Short>", "int ~ Missing"] {
+        assert_eq!(layout.resolve(written), None, "{written}");
+    }
+    let empty_expr = fortis_tree::TypeExpr {
+        kind: fortis_tree::TypeExprKind::Optional(
+            Box::new(fortis_tree::TypeExpr::named(
+                "int",
+                fortis_diagnostics::Span::new(0, 0, 0),
+            )),
+            Vec::new(),
+        ),
+        span: fortis_diagnostics::Span::new(0, 0, 0),
+    };
+    assert_eq!(layout.resolve_expr(&empty_expr), None);
+}
+
+#[test]
+fn a_named_fault_has_a_fixed_size_and_is_not_boxed() {
+    let layout = layout(
+        "struct Node { back as ~Node; }
+         enum Card { Expired }",
+    );
+    assert_eq!(size(&layout, "int ~ Card"), Size::Fixed(9));
+    assert_eq!(size(&layout, "~(int ~ Card)"), Size::Fixed(10));
+    let owner = layout.resolve("Node").unwrap();
+    let boxed = |ty| layout.is_boxed_field(&owner, &layout.resolve(ty).unwrap());
+    assert!(boxed("~Node"));
+    assert!(!boxed("Node ~ Card"));
+    assert!(!boxed("Node ~ Card | ~"));
+}

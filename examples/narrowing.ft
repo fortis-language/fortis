@@ -13,11 +13,11 @@ main() {
     found.then { |v|
         print("нашли {v}");
         print("увеличили: {v + 1}");
-    };
+    }~;
 
     odd as int = 7;
     none as ~int = half(odd);
-    none.then { |v| print("этого не будет"); };
+    none.then { |v| print("этого не будет"); }~;
     none.or_else {
         print("ничего не нашли");
         0

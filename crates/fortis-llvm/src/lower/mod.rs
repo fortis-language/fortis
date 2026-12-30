@@ -68,6 +68,7 @@ pub fn lower(unit: &Unit<'_>, target: Target) -> Result<String, Error> {
         unit, types: Types::new(unit.program), target, texts: BTreeMap::new(),
         known: Vec::new(), requested: BTreeSet::new(), pending: Vec::new(), out: String::new(),
         queue: vec![(Part::Body, "main".into())], causes: false,
+        faults: BTreeMap::new(),
         captured_as: captured_types(unit),
         numbers: unit.routines.keys().enumerate().map(|(i, name)| (name.as_str(), i)).collect(),
         debug: debug::DebugInfo::new(unit, unit.program, target),
@@ -131,10 +132,26 @@ struct Cx<'a> {
     /// Types of captured values by closure, taken where the closure is created.
     captured_as: BTreeMap<&'a str, Vec<Ty>>,
     causes: bool,
+    /// Cause codes of named fault types, starting at `NAMED_FAULT`.
+    faults: BTreeMap<String, u16>,
     debug: debug::DebugInfo,
 }
 
 impl<'a> Cx<'a> {
+    /// Code carried by a named fault of type `ty`; assigned once per type.
+    pub(super) fn fault_code(&mut self, ty: &Ty) -> Result<u16, Error> {
+        let key = ty.key();
+        if let Some(&code) = self.faults.get(&key) {
+            return Ok(code);
+        }
+        let next = u32::try_from(self.faults.len()).ok()
+            .and_then(|i| u32::from(fortis_trap::NAMED_FAULT).checked_add(i))
+            .and_then(|code| u16::try_from(code).ok())
+            .ok_or_else(|| Error::new("the program has too many fault types"))?;
+        self.faults.insert(key, next);
+        Ok(next)
+    }
+
     /// Handle of a string literal. The set tag bit tells `fortis_free` to skip it.
     fn text(&mut self, text: &str) -> Value {
         let next = self.texts.len();
@@ -200,10 +217,17 @@ impl<'a> Cx<'a> {
             let name = file.map_or("", |f| f.name.as_str());
             let line = file.map_or(0, |f| f.line_col(start).0);
             let subject = sites::operation(site, self.unit.files);
-            let shown = if name.is_empty() {
-                format!("{} at an unknown place", site.reason.label())
-            } else {
-                fortis_trap::cause_line(site.reason, &subject, name, line)
+            let shown = match site.reason {
+                Some(reason) if name.is_empty() => {
+                    format!("{} at an unknown place", reason.label())
+                }
+                Some(reason) => {
+                    fortis_trap::cause_line(reason, &subject, name, line)
+                }
+                None if name.is_empty() => {
+                    "a fault at an unknown place".to_string()
+                }
+                None => fortis_trap::fault_line(&subject, name, line),
             };
             lines.push(self.text(&shown));
             received.push(self.text(&fortis_trap::received_line(name, line)));

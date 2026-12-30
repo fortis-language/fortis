@@ -1,0 +1,15 @@
+//@ expect: check-pass
+struct Bad<T> {
+}
+
+f<T, U>() out as () ~ Bad<T> | Bad<U>
+    ensures match out {
+        () => true,
+        ~a as Bad<T> => true,
+        ~b as Bad<U> => true,
+    }
+{
+    return ~Bad::<U> {};
+}
+
+main() { f::<int, int>()~; }

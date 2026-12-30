@@ -65,6 +65,8 @@ fn artifact(program: &Program, sink: &mut Sink, arena: bool) -> CheckArtifact {
         lazy_stops: notes.lazy_stops,
         predicates: notes.predicates,
         variant_fields: notes.variant_fields,
+        fault_atoms: notes.fault_atoms,
+        passed_faults: notes.passed_faults,
         ensures: notes.ensures,
         contracts: Default::default(),
         unproved_entries: Vec::new(),
@@ -227,6 +229,8 @@ printing by these names",
                 caps: HashMap::new(),
                 effect_scope: Vec::new(),
                 in_check: false,
+                fault_statement: false,
+                fresh_fault: false,
                 frames: Vec::new(),
                 top_undos: BTreeSet::new(),
                 undoable: Vec::new(),
@@ -295,6 +299,8 @@ printing by these names",
             caps: HashMap::new(),
             effect_scope: Vec::new(),
             in_check: false,
+            fault_statement: false,
+            fresh_fault: false,
             frames: Vec::new(),
             top_undos: BTreeSet::new(),
             undoable: Vec::new(),
@@ -337,6 +343,8 @@ printing by these names",
             caps: HashMap::new(),
             effect_scope: Vec::new(),
             in_check: false,
+            fault_statement: false,
+            fresh_fault: false,
             frames: Vec::new(),
             top_undos: BTreeSet::new(),
             undoable: Vec::new(),
@@ -474,11 +482,16 @@ printing by these names",
         let tables = Tables { enums: &enums, types: &types, payloads: &payloads };
         capabilities::check_all_bodies(program, typed, &tables, sink);
         if !sink.has_errors() {
+            let fault_limit = notes
+                .fault_limit
+                .unwrap_or(specializations::MAX_FAULT_TYPES);
             specializations::check(
                 program,
                 &notes.instances,
                 typed,
+                &notes.injections,
                 &tables,
+                fault_limit,
                 sink,
             );
         }

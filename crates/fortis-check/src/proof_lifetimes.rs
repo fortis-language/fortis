@@ -302,11 +302,15 @@ fn expression(e: &Expr, visit: &mut dyn FnMut(&Stmt)) {
                 expression(arg, visit);
             }
         }
-        ExprKind::Maybe { base, .. } => {
+        ExprKind::Try { base, fault, .. } => {
             expression(base, visit);
+            if let Some(fault) = fault {
+                expression(fault, visit);
+            }
         }
         ExprKind::Unary { value, .. }
         | ExprKind::Ask(value)
+        | ExprKind::Fault(value)
         | ExprKind::Member { base: value, .. } => {
             expression(value, visit)
         }
@@ -328,9 +332,7 @@ fn expression(e: &Expr, visit: &mut dyn FnMut(&Stmt)) {
             expression(at, visit);
             expression(list, visit);
         }
-        ExprKind::OrReturn { base } => {
-            expression(base, visit);
-        }
+
         ExprKind::VariantLit { base, fields, .. } => {
             expression(base, visit);
             for (_, _, e) in fields {

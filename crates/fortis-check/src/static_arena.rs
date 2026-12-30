@@ -262,7 +262,8 @@ impl Capacity<'_> {
                     lhs + self.expr(right, arena)
                 }
             }
-            ExprKind::Unary { value, .. } => self.expr(value, arena),
+            ExprKind::Unary { value, .. }
+            | ExprKind::Fault(value) => self.expr(value, arena),
             ExprKind::Index { base, at } => {
                 self.expr(base, arena) + self.expr(at, arena)
             }
@@ -270,7 +271,12 @@ impl Capacity<'_> {
                 self.expr(at, arena) + self.expr(list, arena)
             }
             ExprKind::Member { base, .. } => self.expr(base, arena),
-            ExprKind::Maybe { base, .. } => self.expr(base, arena),
+            ExprKind::Try { base, fault, .. } => {
+                self.expr(base, arena)
+                    + fault
+                        .as_ref()
+                        .map_or(0, |fault| self.expr(fault, arena))
+            }
             ExprKind::StructLit { fields, .. }
             | ExprKind::VariantLit { fields, .. } => fields
                 .iter()
@@ -293,7 +299,6 @@ impl Capacity<'_> {
                         .unwrap_or(0)
             }
             ExprKind::Ask(x) => self.expr(x, arena),
-            ExprKind::OrReturn { base } => self.expr(base, arena),
             ExprKind::Arena(a) => {
                 self.expr(&a.cap, arena)
                     + self.expr(&a.site, arena)
@@ -415,7 +420,7 @@ fn expression_exit_in(e: &Expr, in_loop: bool) -> bool {
     let mut found = false;
     crate::expr_where(e, &mut |e| {
         match &e.kind {
-            ExprKind::OrReturn { .. } => found = true,
+            ExprKind::Try { .. } => found = true,
             ExprKind::Block(b) => {
                 found |= b
                     .statements

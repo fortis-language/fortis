@@ -202,7 +202,7 @@ impl Frozen {
             Self::Opt { payload, cause } => Value::Opt(match payload {
                 Some(v) => crate::Opt::Some(Box::new(v.thaw())),
                 None => crate::Opt::Empty(
-                    cause.expect("у пустой константы есть причина"),
+                    cause.expect("an absent constant carries its cause"),
                 ),
             }),
             Self::Struct {
@@ -264,7 +264,7 @@ impl Frozen {
             }
             Self::Opt { cause, .. } => {
                 let cause =
-                    cause.expect("у пустой константы есть причина");
+                    cause.expect("an absent constant carries its cause");
                 let why = why(cause);
                 match ty {
                     Some(ty) if !whole => format!("empty as {ty} \

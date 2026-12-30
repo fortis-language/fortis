@@ -5,15 +5,20 @@ struct Node {
     value as int;
     next as mut ~Node;
 }
-
+after(n as Ref<Node>) as int {
+    step as Ref<~Node> = n.next.ref();
+    return step.then { |x| x.value }.or(0);
+}
 show_mut(r as MutRef<Node>) {
-    print("{r.next?.next?.value.or(0)}");
+    step as Ref<~Node> = r.next.ref();
+    v as int = step.then { |n| after(n) }.or(0);
+    print("{v}");
 }
-
 show_ref(r as Ref<Node>) {
-    print("{r.next?.next?.value.or(0)}");
+    step as Ref<~Node> = r.next.ref();
+    v as int = step.then { |n| after(n) }.or(0);
+    print("{v}");
 }
-
 main() {
     a as mut Node = Node { value = 1, next~ };
     am as MutRef<Node> = a.mut_ref();

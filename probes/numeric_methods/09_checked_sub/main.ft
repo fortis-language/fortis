@@ -6,7 +6,7 @@ main() {
     present_diff as ~i8 = value.sub(8);
     present_diff.then { |diff|
         print("checked_sub present: {diff}");
-    };
+    }~;
 
     overflow as ~i8 = value.sub(9);
     overflow.then { |diff|

@@ -206,7 +206,7 @@ pub(crate) fn collect_types(
                 .make
                 .as_ref()
                 .and_then(|m| m.result.as_ref())
-                .is_some_and(|r| matches!(r.kind, TypeExprKind::Optional(_)));
+                .is_some_and(|r| matches!(r.kind, TypeExprKind::Optional(..)));
             info.methods = methods;
             info.defaults = d
                 .fields
@@ -382,6 +382,15 @@ pub(crate) fn leads_back(
     payloads: &HashMap<String, Vec<(String, Ty)>>,
     walk: &mut RingWalk,
 ) -> bool {
+    if let Ty::Optional(inner, faults) = ty {
+        if faults.is_unnamed_only() {
+            return false;
+        }
+        return leads_back(inner, name, types, payloads, walk)
+            || faults
+                .types()
+                .any(|t| leads_back(t, name, types, payloads, walk));
+    }
     let (now, inner): (&String, Vec<Ty>) = match ty {
         Ty::Data(n, args) => {
             let Some(t) = types.get(n) else {

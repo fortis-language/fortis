@@ -1,0 +1,69 @@
+//@ expect: run-pass
+//@ stdout: contains "value 3"
+//@ stdout: contains "missing -1"
+//@ stdout: contains "add 5"
+//@ stdout: contains "noarg -1"
+//@ stdout: contains "item 5"
+//@ stdout: contains "noindex -1"
+//@ stdout: contains "twice 3"
+//@ stdout: contains "paren 3"
+//@ stdout: not-contains "arg 99"
+//@ stdout: not-contains "idx 9"
+struct Box {
+    value as int;
+    values as List<int>;
+    add(n as int) as int { return state.value + n; }
+}
+struct Outer {
+    inner as ~Box;
+}
+present() as ~Box {
+    print("source present");
+    return Box { value = 3, values = [4, 5] };
+}
+absent() as ~Box {
+    print("source absent");
+    return ~;
+}
+give(v as int) as int {
+    print("arg {v}");
+    return v;
+}
+idx(i as int) as int {
+    print("idx {i}");
+    return i;
+}
+wrap(b as ~Box) as ~Outer {
+    return Outer { inner = b };
+}
+read_field(b as ~Box) as ~int {
+    return b?.value;
+}
+read_field_paren(b as ~Box) as ~int {
+    return (b?).value;
+}
+read_add(b as ~Box) as ~int {
+    return b?.add(give(2));
+}
+read_add_missing(b as ~Box) as ~int {
+    return b?.add(give(99));
+}
+read_item(b as ~Box) as ~int {
+    return b?.values[idx(1)];
+}
+read_item_missing(b as ~Box) as ~int {
+    return b?.values[idx(9)];
+}
+read_two(o as ~Outer) as ~int {
+    return o?.inner?.value;
+}
+main() {
+    print("value {read_field(present()).or(-1)}");
+    print("missing {read_field(absent()).or(-1)}");
+    print("add {read_add(present()).or(-1)}");
+    print("noarg {read_add_missing(absent()).or(-1)}");
+    print("item {read_item(present()).or(-1)}");
+    print("noindex {read_item_missing(absent()).or(-1)}");
+    print("twice {read_two(wrap(present())).or(-1)}");
+    print("paren {read_field_paren(present()).or(-1)}");
+}

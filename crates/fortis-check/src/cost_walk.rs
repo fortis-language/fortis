@@ -200,7 +200,7 @@ pub(super) fn spend_expr(e: &Expr, ctx: &Cost, out: &mut Vec<Spend>) {
                 }
                 (Ty::List(_), "copy" | "all" | "found")
                 | (Ty::Str | Ty::Data(_, _), "copy")
-                | (Ty::Enum(_) | Ty::Optional(_), "copy")
+                | (Ty::Enum(_) | Ty::Optional(..), "copy")
                 | (Ty::Map(_, _, _), "keys" | "copy")
                 | (Ty::Arena, "copy_out") => {
                     ctx.add(
@@ -331,6 +331,7 @@ pub(super) fn spend_expr(e: &Expr, ctx: &Cost, out: &mut Vec<Spend>) {
                 spend_expr(end, ctx, out);
             }
         }
+        ExprKind::Fault(inner) => spend_expr(inner, ctx, out),
         ExprKind::Unary { op, value } => {
             if matches!(
                 op,
@@ -363,9 +364,11 @@ pub(super) fn spend_expr(e: &Expr, ctx: &Cost, out: &mut Vec<Spend>) {
             spend_expr(base, ctx, out);
             ctx.place_read(e, out);
         }
-        ExprKind::Maybe { base, .. } => {
+        ExprKind::Try { base, fault, .. } => {
             spend_expr(base, ctx, out);
-            ctx.place_read(e, out);
+            if let Some(fault) = fault {
+                spend_expr(fault, ctx, out);
+            }
         }
         ExprKind::VariantLit { variant, fields, .. } => {
             let owner = ctx.ty(e);
@@ -397,9 +400,7 @@ pub(super) fn spend_expr(e: &Expr, ctx: &Cost, out: &mut Vec<Spend>) {
             }
             spend_expr(x, ctx, out);
         }
-        ExprKind::OrReturn { base } => {
-            spend_expr(base, ctx, out);
-        }
+
         ExprKind::Arena(a) => {
             let size = ctx
                 .resource(&a.cap)

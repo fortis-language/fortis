@@ -34,7 +34,7 @@ impl<'a> Facts<'a> {
 
     /// Returns whether the expression has an optional (`~T`) type.
     pub fn is_absence(&self, span: Span) -> bool {
-        matches!(self.ty(span), Some(Ty::Optional(_)))
+        matches!(self.ty(span), Some(Ty::Optional(..)))
     }
 
     /// Returns whether the end statement with expression `id` resets a place to empty.

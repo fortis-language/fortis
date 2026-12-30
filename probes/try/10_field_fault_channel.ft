@@ -1,0 +1,32 @@
+//@ expect: run-pass
+//@ stdout: contains "value 5"
+//@ stdout: contains "fault 7"
+//@ stdout: contains "absent"
+struct A {
+    n as int;
+}
+struct P {
+    v as int ~ A;
+}
+
+none() as ~P {
+    return ~;
+}
+
+project(p as ~P) as int ~ A | ~ {
+    return p?.v;
+}
+
+describe(r as int ~ A | ~) as string {
+    return match r {
+        value as int => "value {value}",
+        ~a as A => "fault {a.n}",
+        ~ => "absent {~}",
+    };
+}
+
+main() {
+    print(describe(project(P { v = 5 })));
+    print(describe(project(P { v = ~A { n = 7 } })));
+    print(describe(project(none())));
+}

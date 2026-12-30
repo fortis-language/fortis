@@ -361,10 +361,11 @@ main() {
 
     d as mut Deep = Deep {
         opt = Inner { s = "deep" }, other = "o" };
-    c as ~string = d.opt?.s;
+    c as ~string = d.opt.then { |inner| inner.s };
     print("{c.or("no")} {d.other}");
     d.opt = Inner { s = "again" };
-    print("{d.opt?.s.or("no")} {d.other}");
+    e as ~string = d.opt.then { |inner| inner.s };
+    print("{e.or("no")} {d.other}");
 }"#;
     assert_eq!(shown(text), "x! y\nz y\ndeep o\nagain o\n");
     native_is_clean(text);

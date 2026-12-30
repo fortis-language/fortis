@@ -11,7 +11,7 @@ use fortis_trap::Reason;
 
 use super::body::Body;
 use super::fun::{Fun, I64, i64v};
-use super::glue::{Glue, item};
+use super::glue::{Glue, cause_code, item};
 use super::types::Val;
 use super::Cx;
 use crate::writer::{Binary, Cast, IntPred, LlvmTy, Value};
@@ -161,7 +161,7 @@ impl Body<'_, '_> {
                 let now = self.f.bin(Binary::Sub, &left, &cost);
                 self.f.store(&now, &left_at);
                 let text = |t: &Ty| matches!(t, Ty::Str);
-                let slots = !(text(inner) || matches!(&**inner, Ty::Optional(t) if text(t)));
+                let slots = !(text(inner) || matches!(&**inner, Ty::Optional(t, faults) if faults.is_unnamed_only() && text(t)));
                 self.advance(&record, &i64v(i64::from(slots)));
                 let release = if self.cx.types.owns(inner)? {
                     Value::new(LlvmTy::Ptr, self.cx.glue(Glue::Drop, inner))
@@ -224,14 +224,14 @@ impl Body<'_, '_> {
         let cause = self.cause(span, Reason::IndexOutOfBounds);
         match name {
             "get" => {
-                let whole = Ty::Optional(inner.clone());
+                let whole = Ty::optional(inner.clone());
                 let val = self.view(&whole, inner, &some, &at, &cause)?;
                 Ok((whole, val))
             }
             "set" => {
                 // Writable views hold only numbers, whose cost never changes.
                 let new = self.consume(args[1], inner)?;
-                let whole = Ty::Optional(Box::new(Ty::Unit));
+                let whole = Ty::optional(Ty::Unit);
                 let val = self.maybe(&whole, &some, &cause, |body, _| body.write(&new, inner, &at))?;
                 Ok((whole, val))
             }
@@ -262,13 +262,50 @@ impl Cx<'_> {
                 let len = f.call(I64, "@ft.text_len", &[text]);
                 more(f, &len);
             }
-            Ty::Optional(inner) => {
+            Ty::Optional(inner, faults) if faults.is_unnamed_only() => {
                 more(f, &i64v(1));
                 let present = f.load(LlvmTy::Int(1), at);
                 f.when(&present, |f| {
                     let at = f.at(at, 1);
                     self.measure(f, layout, inner, &at, sum)
                 })?;
+            }
+            Ty::Optional(inner, _) => {
+                more(f, &i64v(9));
+                let present = f.load(LlvmTy::Int(1), at);
+                f.when(&present, |f| {
+                    let at = f.at(at, 1);
+                    self.measure(f, layout, inner, &at, sum)
+                })?;
+                let arms = self.named_codes(ty)?;
+                if !arms.is_empty() {
+                    let absent = f.not(&present);
+                    f.when(&absent, |f| {
+                        let code = cause_code(f, at);
+                        let after = f.w.fresh_label();
+                        let prepared: Vec<_> = arms
+                            .iter()
+                            .map(|(code, atom)| {
+                                (*code, f.w.fresh_label(), atom.clone())
+                            })
+                            .collect();
+                        let table = prepared
+                            .iter()
+                            .map(|(code, label, _)| {
+                                (Value::int(64, i64::from(*code)), *label)
+                            })
+                            .collect::<Vec<_>>();
+                        f.w.switch(&code, after, &table);
+                        for (_, label, atom) in prepared {
+                            f.w.block(label);
+                            let at = f.at(at, 9);
+                            self.measure(f, layout, &atom, &at, sum)?;
+                            f.w.br(after);
+                        }
+                        f.w.block(after);
+                        Ok(())
+                    })?;
+                }
             }
             Ty::Data(..) => for field in self.types.fields(ty)? {
                 let at = f.at(at, field.offset);

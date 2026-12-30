@@ -507,7 +507,7 @@ pub extern "C" fn fortis_trap_because(
 ) -> ! {
     eprintln!("{}", trap_message(site, table, detail0, detail1));
     if let Some(said) = cause_text(table, cause) {
-        eprintln!("  пусто из-за: {said}");
+        eprintln!("  absent because: {said}");
     }
     let place = trap_place(site, table);
     print_call_trace(place.as_ref().map(|(file, line)| (file.as_str(), *line)));
@@ -522,10 +522,13 @@ fn cause_text(table: *const FortisSiteTable, cause: u64) -> Option<String> {
     }
     let table = unsafe { &*table };
     let cause = fortis_trap::Cause::unpack(cause);
-    let reason = cause.reason()?;
     let origin = unsafe { table.site(cause.site()) }?;
-    let mut said =
-        fortis_trap::cause_line(reason, origin.operation, origin.file, origin.line);
+    let mut said = if cause.is_named() {
+        fortis_trap::fault_line(origin.operation, origin.file, origin.line)
+    } else {
+        let reason = cause.reason()?;
+        fortis_trap::cause_line(reason, origin.operation, origin.file, origin.line)
+    };
     if let Some(received) = cause.received() {
         if let Some(at) = unsafe { table.site(received) } {
             said.push_str(&fortis_trap::received_line(at.file, at.line));
@@ -711,6 +714,44 @@ mod tests {
 
     /// Packed table text: file name, operation, and static detail.
     const TEXT: &[u8] = b"shop.ftxs.at(i)capacity must be positive";
+
+    #[test]
+    fn a_named_cause_prints_its_name_and_received_site() {
+        let text: &[u8] = b"shop.ftShort";
+        let entry = |line: u32| FortisSiteEntry {
+            code: 0,
+            detail_kind: detail::NONE,
+            flags: 0,
+            file_off: 0,
+            file_len: 7,
+            line,
+            column: 3,
+            op_off: 7,
+            op_len: 5,
+            detail_off: 0,
+            detail_len: 0,
+        };
+        let entries = [entry(7), entry(12)];
+        let table = FortisSiteTable {
+            magic: fortis_trap::MAGIC,
+            version: fortis_trap::VERSION,
+            entry_size: std::mem::size_of::<FortisSiteEntry>() as u16,
+            count: entries.len() as u32,
+            text_len: text.len() as u32,
+            entries: entries.as_ptr(),
+            text: text.as_ptr(),
+        };
+        let cause = fortis_trap::Cause::named(0);
+        assert_eq!(
+            cause_text(&table, cause.pack()).as_deref(),
+            Some("Short — shop.ft:7")
+        );
+        let marked = cause.received_at(1);
+        assert_eq!(
+            cause_text(&table, marked.pack()).as_deref(),
+            Some("Short — shop.ft:7; received: shop.ft:12")
+        );
+    }
 
     fn an_entry(code: u16) -> FortisSiteEntry {
         FortisSiteEntry {

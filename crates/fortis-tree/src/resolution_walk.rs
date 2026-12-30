@@ -100,7 +100,7 @@ impl Resolver {
     fn mark_cell_type(&mut self, id: BindingId, ty: &TypeExpr) {
         if self.is_cell_type(ty) {
             self.table.cell_owners.insert(id);
-        } else if let TypeExprKind::Optional(inner) = &ty.kind
+        } else if let TypeExprKind::Optional(inner, _) = &ty.kind
             && self.is_cell_type(inner)
         {
             self.table.optional_cell_owners.insert(id);
@@ -163,6 +163,17 @@ impl Resolver {
             self.table.uses.insert(site(span), id);
         } else if self.symbols.contains(name) {
             self.table.symbols.insert(site(span));
+        }
+    }
+
+    /// Records the enum named left of `::`. A local with the same name does
+    /// not shadow it: `::` selects a declaration, never a value.
+    fn enum_head(&mut self, base: &Expr) {
+        match &base.kind {
+            ExprKind::Name(name) if self.symbols.contains(name) => {
+                self.table.symbols.insert(site(base.span));
+            }
+            _ => self.expr(base),
         }
     }
 
@@ -355,7 +366,7 @@ impl Resolver {
                 }
             }
             Pattern::VariantWith { base, args, .. } => {
-                self.expr(base);
+                self.enum_head(base);
                 for a in args {
                     self.pattern(a, kind);
                 }
@@ -369,7 +380,8 @@ impl Resolver {
                 let id = self.declare(name, *name_span, kind);
                 self.mark_cell_type(id, ty);
             }
-            Pattern::Wildcard | Pattern::Absent(_) => {}
+            Pattern::Fault { inner, .. } => self.pattern(inner, kind),
+            Pattern::Wildcard | Pattern::Absent(_) | Pattern::Unit(_) => {}
         }
     }
     fn expr(&mut self, e: &Expr) {
@@ -382,9 +394,10 @@ impl Resolver {
                     }
                 }
             }
-            ExprKind::Unary { value, .. } | ExprKind::Ask(value) => {
-                self.expr(value)
-            }
+            ExprKind::Unary { value, .. }
+            | ExprKind::Ask(value)
+            | ExprKind::Fault(value) => self.expr(value),
+            ExprKind::Member { base, path: true, .. } => self.enum_head(base),
             ExprKind::Member { base, .. } => self.expr(base),
             ExprKind::Binary { left, right, .. } => {
                 self.expr(left);
@@ -430,10 +443,14 @@ impl Resolver {
                 }
             }
             ExprKind::Fn(f) => self.anonymous_function(f),
-            ExprKind::Maybe { base, .. }
-            | ExprKind::OrReturn { base } => self.expr(base),
-            ExprKind::VariantLit { base, fields, .. } => {
+            ExprKind::Try { base, fault, .. } => {
                 self.expr(base);
+                if let Some(fault) = fault {
+                    self.expr(fault);
+                }
+            }
+            ExprKind::VariantLit { base, fields, .. } => {
+                self.enum_head(base);
                 for (_, _, e) in fields {
                     self.expr(e);
                 }

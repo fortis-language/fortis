@@ -127,6 +127,12 @@ example: main() { return 1 }
     parser found another. The message names both. Look at the
     construct just before this place: an unfinished expression or a
     missing punctuation mark usually explains it.
+    A replacement after `? ~` is a name, path, literal or a
+    parenthesized expression: `e? ~E { ... }` or `e? ~(expr)`. In an
+    `if`, `while` or `match` header a literal replacement is written
+    `? ~(E { ... })`, and a link after a replacement needs brackets:
+    `(e? ~E).m()`. A fault exit is a statement: `~?;` or
+    `return ~E { ... };`.
 
 E2004 reserved_word
 title: a language word cannot be a name
@@ -160,22 +166,16 @@ related: E2001
 E2006 double_optional
 title: two optional layers need brackets
 example: a as ~int = 1; x as ~~int = a;
-example: a as ~int = 1; x as ~(~int) = a;
+example: f(x as ~int ~ Card) { }
+example: a as ~int = 1; x as ~(~int) = a;   // valid nested form
 related: E4006
-    Two `~` in a row are not a type. A value that may be absent inside
-    a value that may be absent has two layers, and the outer layer is
-    written with brackets: `~(~int)`. The bracket shows where the
-    outer layer ends; one `~` adds exactly one layer.
-
-E2007 maybe_method_call
-title: a method is not called through `?.`
-example: n as ~int = user?.count();
-example: n as ~int = user.then { |u| u.count() };
-related: E2005 E4006
-    Through `?.` only a field is read. A method call would hide its
-    arguments and its action behind the sign, and it is written as a
-    step instead: `user.then { |u| u.count() }`. The step skips the
-    call when the value is absent and gives one `~` layer.
+    A second `~` right after `~` is not a type. The bracketed form
+    `~(~int)` is correct: the bracket shows where the outer layer
+    ends, and one `~` adds exactly one layer. By contrast, `~~int`
+    and the mixed form `~T ~ Card` are refused: `~T` has no place
+    for a named fault set. A plain value carries named faults after
+    it as `T ~ Card` or `T ~ Card | ~`; an unnamed optional nested
+    inside one takes brackets: `(~T) ~ Card`.
 
 E2008 named_call_argument
 title: call arguments have no names
@@ -228,21 +228,12 @@ example: split the nested expression or block into parts
     walks the tree; it is not a language feature. Split the nested
     part into named functions or intermediate values.
 
-E2014 postfix_question
-title: the language has no postfix `?`
-example: n as int = read(1)?;
-related: E2015 E4006
-    A `?` after an expression is not an operator in this language. An
-    absence is handled explicitly, so the reader can see where it
-    goes: `.or(default)`, `.or_return()`, `.or_stop("reason")`, or a
-    step such as `.then { |v| ... }`.
-
 E2015 removed_syntax
 title: this form was removed from the language
 example: match x { ok(v) => v, fail => 0 }
 example: n as int = try { f() }.or_value(0);
 example: c as Color = Color.Red;
-related: E2014 E4006
+related: E4006
     The language has one way to say that a value may be missing: the
     type `~T`. The old model's forms that the parser catches with this
     code are `Outcome`, `fail`, `try`, `.or_fail()`, `.or_value(...)`,
@@ -329,10 +320,13 @@ related: E3003
 E3003 duplicate_member
 title: the member is declared twice
 example: helper(a as int, a as int) { } main() { }
+example: f(x as int ~ Short | Short) { }
 related: E3002
     Within one declaration a field, method, variant, payload field, or
     parameter may appear once. Two members with the same name would
-    make every use ambiguous.
+    make every use ambiguous. A fault set names each fault once:
+    `Short | Short` is refused, while `Bad<T> | Bad<U>` is not a
+    repeat because the types differ.
 
 E3004 shadow_required
 title: a name is reused without `shadow`
@@ -401,11 +395,15 @@ related: E3006
 E4001 mismatched_types
 title: mismatched types
 example: number as int = "hello";
+example: f() as int ~ Stock { return ~Card::Expired; }
 related: E4006
     A value of one type is used where another type is expected. The
     expected type comes from the declaration, parameter, field, return
     type, or the surrounding expression. The two labels name the place
-    that requires the type and the value that does not have it.
+    that requires the type and the value that does not have it. A
+    fault of a struct or enum is allowed only in a place of type
+    `T ~ E` that names it; it needs a fault type, a place, and a
+    matching fault in the set.
 
 E4002 unknown_type
 title: unknown type
@@ -459,32 +457,44 @@ title: absence where a value is required
 example: n as int = prices.get(name);   // error[E4006]
 example: print("{prices.get(name)}");   // error[E4006]
 example: n as int = prices.get(name).or(0);
+example: price as int ~ Stock = stock.price;
 related: E4001
-    A `~T` can be empty. Handle that case before using it where a
-    `T` is required.
+    A `~T` or `T ~ A | B` can be empty or carry a named fault.
+    Handle that case before using it where a `T` is required.
 
     A string substitution and `print` show a value, so they do not
     take an absence either. The same refusal reaches a struct, a
     list, a dictionary or a type parameter where `~T` may be hidden:
     a type parameter may stand for `~T` at the call site. Handle the
-    optional before showing the value. In the empty arm of `match`,
-    `{~}` shows the reason for the absence.
+    optional before showing the value. In an arm of `match`, `{~}`
+    shows the reason or named fault for the absence.
 
-    Handle the absence with `.or(default)`, `.then { |v| ... }`,
-    `.or_else { ... }` or `.or_return()`. A `~(~T)` value has two
-    layers and must be handled layer by layer.
+    A step `.then`, `.when`, `.with` or a plain field access on an
+    optional value keeps only its own result, so it cannot handle a
+    named fault. Pass the fault on with `?` before the dot:
+    `price(shop, sku)?.mul(count)`. Handle it with `match`,
+    `.or(default)`, `.or_else { ... }`, `.or_stop` or `~E { ... }`,
+    and declare the fault in the result of the function. `?` leaves
+    with the original fault and needs the result to declare every
+    fault it can return. A `~(~T)` value has two layers and must be
+    handled layer by layer.
 
 E4007 not_optional
 title: this is not an optional
 example: name as string = "ada";
 example: n as int = name.len().or(0);
+example: go() as () ~ Short { return; }
+example: main() { go().or(0); }
 related: E4006
-    `?.`, the steps `.then`, `.when`, `.or_else` and the methods
-    `.or`, `.with`, `.or_stop` handle a value of type `~T` that may be
-    absent. An ordinary `T` always holds a value, so there is nothing
-    to handle. Use the value directly. `.all()` and `.found()` collect
-    a list of optionals; a list of ordinary values has nothing to
-    collect.
+    `?`, `~?;`, the steps `.then`, `.when`, `.or_else` and the
+    methods `.or`, `.with`, `.or_stop` handle a value of type `~T`
+    (or `T ~ A | B`) that may be absent. An ordinary `T` always holds
+    a value, so there is nothing to handle and there is no fault to
+    pass on. Use the value directly. `.or(d)` is not used on
+    `() ~ A`: a successful `()` has no value to offer; use
+    `.or_else { ... }` or end the result with `~;`. `.all()` and
+    `.found()` collect a list of optionals; a list of ordinary values
+    has nothing to collect.
 
 E4008 chain_block_arity
 title: the step has the wrong form
@@ -602,7 +612,7 @@ related: E4017
 
 E4020 condition_not_bool
 title: the condition is not `bool`
-example: if count { print("есть"); }
+example: if count { print("some"); }
 related: E4001 E4006
     A condition must be a `bool`. The language has no truthiness: a
     number, a string or an optional is not true or false by itself.
@@ -666,7 +676,7 @@ related: E4026 E4021
 E4026 index_type
 title: the place or key has a different type
 example: xs as List<int> = [1];
-example: x as int = xs["ноль"];
+example: x as int = xs["zero"];
 related: E4025 E4023
     A list place is an integer, and a map key has the type the map
     declares. The language does not convert the written value to that
@@ -692,6 +702,8 @@ related: E4029 E4001
     even when its condition is always true. End the body with the
     value, without `;`, or return in every branch. A body that ends in
     `a + b;` gives no result: the `;` makes the value a statement.
+    The result `() ~ A` needs no explicit return: the end of the body
+    returns the unit value, and `return;` also does.
 
 E4029 unexpected_return
 title: the function declares no result
@@ -703,7 +715,7 @@ related: E4028
 
 E4032 inference_conflict
 title: the type parameter is already bound
-example: pair(1, "два");
+example: pair(1, "two");
 related: E4004
     A type parameter is inferred from the arguments of one call, and
     the first binding wins. A later argument that binds the same
@@ -713,12 +725,13 @@ related: E4004
 
 E4033 type_not_value
 title: this is a type, not a value
-example: x as Point = Point;
+example: struct Point { x as int; }
+example: main() { print(Point.x); }
 related: E4034
-    A type name stands where a value is needed. Declarations do not
-    produce values: build one with a literal `Name { ... }` or with
-    the constructor call, and use the type name only after `as`,
-    `new`-like forms or `create`.
+    A type name stands left of a dot, where a value is needed. A field
+    belongs to a value, not to its type: build a value with a literal
+    `Name { ... }` or with the constructor call, and read the field
+    from it.
 
 E4034 struct_with_constructor
 title: the type is built by its constructor
@@ -734,21 +747,26 @@ related: E4033 E4011
 E4035 pattern_mismatch
 title: the pattern is about another type
 example: match 1 { Answer::Yes => ... }
+example: match r { ~Card::Expired => ... }  // r is int ~ Stock
 related: E4001 E7002
     A pattern compares the subject with values of another type, such
     as an enum variant pattern over an integer. The comparison cannot
     succeed, and the arm would never run. Match the subject's own
-    type.
+    type. In a match over `T ~ A | B`, an arm `~X` or `0 =>` names a
+    channel the type does not have; take success with `v as T` or `()`
+    and name only faults present in the set.
 
 E4036 type_holds_itself
 title: the type lies in itself by value
 example: struct Node { next as Node; }
+example: struct Node { next as Node ~ Missing; }
 related: E4002 E5016
     A record keeps its fields and a variant keeps its data inside the
     value. A field of the type's own type, directly or through other
     records and variants, puts a whole value inside a value without
     end, and such a value has no size. Keep the inner one apart from
-    the value: `next as ~Node` or a list of nodes.
+    the value: `next as ~Node` or a list of nodes. A named fault set
+    is stored by value too; only `~T` can be boxed through recursion.
 
 E4037 constructor_result
 title: the constructor gives its own type
@@ -762,24 +780,31 @@ related: E4034 E4028
 
 E4038 reason_outside_handling
 title: `{~}` is written where no absence is handled
-example: s as string = 7.to_string().then { |t| "готово: {~}" }.or("нет");
+example: main() { x as ~int = 1; x.then { |t| "done: {~}" }; }
 related: E4006
-    `{~}` writes into a string why a value is absent. That is known only
-    where the absence is handled: the block of `.or_else { ... }`, the
-    arm `~ => ...` of a match, the arm `b as ~T => ...` below an arm that
-    took the value. Inside `.then` there is a value, and in a condition
-    of `.when` or `requires` the check has not decided yet. The reason
-    has no name and is not a value: it is shown where it is known.
+    `{~}` writes into a string why a value is absent or which named
+    fault it carries. That is known only where the fault is handled:
+    the block of `.or_else { ... }`, the arm `~ => ...`, `~Card { .. }`
+    or `~c as Card => ...` of a match, the absence arm of `() ~ A`
+    below the `()` arm, or the `.or_stop("...{~}")` message of a
+    failing call. Inside `.then` there is a value, in the success arm
+    of a match there is no absence, and in a condition of `.when` or
+    `requires` the check has not decided yet. The reason has no name
+    and is not a value: it is shown where it is known.
 
 E4039 field_cannot_be_absent
 title: this part has no absence and cannot be ended
 example: order.id~;
+example: struct S { x as int ~ Card; }
 related: E2018
-    `place~;` ends a value. A `~T` place stays and becomes empty; a
-    name is let go together with its value. A field or an element whose
-    type has no absence cannot become empty, and it cannot be let go
-    alone either: the value it belongs to would be left with a hole. End
-    the whole value by its name, or give the part a `~` type.
+    `place~;` ends a value. A `~T` or `T ~ A | B` place stays and
+    becomes empty or carries a named fault; a name is let go together
+    with its value. A field or an element whose type has no absence
+    cannot become empty, and it cannot be let go alone either: the
+    value it belongs to would be left with a hole. End the whole value
+    by its name, or give the part a `~` type. The literal `field~`
+    starts an empty field only when `~` is in the fault set; for a
+    named-only set it needs a fault value.
 
 E4040 default_builds_itself
 title: a field default builds its own value again
@@ -845,7 +870,7 @@ related: E5003 E5015 E5016
 
 E5003 escaped_arena
 title: the value does not outlive the arena
-example: view as Span<int> = arena a { ... };
+example: main() { arena(bytes(64), "rows") { |a| a.alloc(1) }; }
 related: E5014 E5012
     A view points into an arena's memory. Once the arena ends, the
     memory is gone, and a view outside could reach it. A view may stay
@@ -854,8 +879,7 @@ related: E5014 E5012
 
 E5004 region_outlives
 title: the check outlives the name it asks about
-example: scenario { if yes { x as int = 1; }
-example: invariant x > 0; }
+example: scenario stock { if true { x as int = 1; invariant x > 0; } }
 related: E5011
     An `invariant` in a scenario holds until the end of the scenario.
     Every name its condition mentions must still exist there. A name
@@ -889,21 +913,22 @@ related: E6013 E5013 E5005
 
 E5008 arena_size_unproven
 title: the size of the placement is not proven
-example: arena a { s = a.alloc(row); }
+example: put<T>(x as T) { arena(bytes(64), "rows") { |a| a.alloc(x); }; }
+example: main() { put(1); }
 related: E5009
-    The static arena needs the size of every placement before the run.
-    A type whose layout the checker cannot compute (for example one
-    carrying a reference or an unknown field) cannot be placed. Use a
-    fixed-size value, or keep the value outside the arena.
+    An arena needs to know the size of every placement. Inside a
+    generic function the size of a type parameter `T` is not known, so
+    a value of type `T` cannot be placed. Place a value of a concrete
+    type, or keep the value outside the arena.
 
 E5009 arena_capacity
 title: the arena is too small for its placements
-example: arena a { a.alloc(1); }   // bytes(1)
+example: main() { arena(bytes(1), "rows") { |a| a.alloc(1); }; }
 related: E5008
-    The capacity written for an arena is smaller than the sum of the
-    placements the body makes. The check is static, so the body cannot
-    depend on runtime values. Raise the capacity or place fewer
-    values.
+    The constant capacity written for an arena is smaller than the
+    least number of bytes its body places. Raise the capacity or place
+    fewer values. A capacity known only at run time is not checked
+    here: a placement that does not fit stops the program with R1006.
 
 E5010 cell_move_only
 title: a view does not cross a cell boundary
@@ -923,7 +948,7 @@ related: E5003 E5013
 
 E5011 invariant_outside_scenario
 title: `invariant` belongs to a scenario
-example: test { invariant 1 > 0; }
+example: test sums { invariant 1 > 0; }
 related: E5004
     An `invariant` is held until the end of a scenario, where later
     steps can rely on it. A `test` and an ordinary function have no
@@ -1014,14 +1039,16 @@ E5018 ref_kept
 title: a reference, pointer or cell owner does not leave its block
 example: struct Holder { view as Ref<Point>; }
 example: first(view as Ref<Point>) as Ref<Point> { return view; }
+example: f(r as int ~ Ref<Point>) { }
 related: E5017 E5020
     A reference (`Ref<T>` or `MutRef<T>`) or a pointer (`*T` or
     `*mut T`) is written only as the type of a declaration or of a
     parameter. Nested pointers and references to pointers are also
     forbidden. A cell owner `Cell<C>` can move within its block.
-    Fields, list and map elements, function results, cell messages
-    and type arguments cannot hold these types. Pass the copyable
-    cell address `Addr<C>` (`&c`) outside the block.
+    Fields, list and map elements, function results, cell messages,
+    type arguments and named faults cannot hold these types: a fault
+    is carried outward in the result. Pass the copyable cell address
+    `Addr<C>` (`&c`) outside the block.
 
 E5019 ref_to_copied
 title: this value cannot be used through a reference or pointer
@@ -1094,9 +1121,9 @@ related: E5022 E5026
     an absence below, newest first. Inside a branch or a loop it would
     be armed on some paths only, and the ladder of rollbacks would not
     be one. The rollback itself does not leave the function or jump
-    to an enclosing loop: `return` and `.or_return()` are forbidden
-    at any depth inside `~{ … }`, and `break` or `continue` cannot
-    target an outer loop.
+    to an enclosing loop: `return`, `?`, `~?;`, `~E { ... }?;` and
+    `.or_return()` are forbidden at any depth inside `~{ … }`, and
+    `break` or `continue` cannot target an outer loop.
 
 E5024 undo_discipline
 title: the place changes without `~` after an undoable change
@@ -1124,9 +1151,9 @@ title: nothing is undone without an absence
 example: f(n as int) as int { ~{ print("x"); } return n; }
 related: E5023
     A rollback and a reversible change are undone when the function
-    leaves with an absence. A function whose answer is not `~T` never
-    does, and nothing would ever be undone. Give the function a `~T`
-    answer.
+    leaves with a fault. A function whose answer is not `T ~ Δ`
+    (including `~T` and `() ~ Δ`) never does, and nothing would ever
+    be undone. Give the function an answer with a fault channel.
 
 E5027 undo_unknown
 title: the compiler cannot undo this change
@@ -1185,7 +1212,13 @@ related: E6001
 
 E6003 ask_in_deal
 title: `ask` inside a deal
-example: atomic bump() as ~int mut { return state.c.ask().value(); }
+example: cell Counter { value() as int { return 1; } }
+example: cell Shop {
+example:     atomic take(c as Addr<Counter>) as int {
+example:         return c.ask().value();
+example:     }
+example: }
+example: main() { }
 related: E6007 E6009
     A deal rolls its state back if it fails. An answer received with
     `ask` comes from another cell that has already acted, and that
@@ -1205,6 +1238,7 @@ related: E6002
 E6006 deal_requires_cell
 title: a deal belongs to a cell
 example: struct S { n as int; atomic bump() as int { return 1; } }
+example: main() { }
 related: E6003
     Only cell handlers can run as an `atomic` deal. The deal stages
     changes to the cell state and commits them on success. Use a
@@ -1213,7 +1247,8 @@ related: E6003
 
 E6007 deal_forbidden_call
 title: the call leaves a trace
-example: atomic bump() mut { print("a"); }
+example: cell C { atomic bump() { print("a"); } }
+example: main() { }
 related: E6003 E6009
     A deal may change only what can be rolled back. Printing, posting,
     stopping a cell and any call that reaches such an effect leave a
@@ -1234,7 +1269,9 @@ example: c.post(value());   // handler returns int
     `post` and `emit` take no answer, so their handler must declare no
     result; `ask` expects an answer, so its handler must declare one.
     The message and the handler have to agree on whether an answer
-    exists. Choose the word that matches the handler.
+    exists. Any optional answer, `~T` or `T ~ A | B`, counts as an
+    answer for `ask`; `post` and `emit` accept only a handler with no
+    result. Choose the word that matches the handler.
 
 E6012 unknown_handler
 title: the cell has no such handler
@@ -1346,21 +1383,25 @@ related: E6021 E6023
 E7001 match_incomplete
 title: the match is incomplete
 example: match flag { true => a }
+example: match r { v as int => 1, ~Card::Expired => 2 }
 related: E7006 E7008
     Every value of the subject must be covered by an arm, or a
     wildcard `_` must accept the rest. An enum needs every variant,
-    `bool` needs `true` and `false`, and a `~T` needs a value arm
-    (`n as T`) and an empty arm (`~`). In a nested optional, cover
-    each empty layer. Use `_` to cover any remaining cases.
+    `bool` needs `true` and `false`, and `~T` needs a value arm
+    (`n as T`) and an empty arm (`~`). For `T ~ A | B` the match needs
+    the value arm (`v as T` or `()` for `() ~ A`) and an arm for every
+    named fault and for `~` when it is in the set. In a nested
+    optional, cover each layer. Use `_` to cover any remaining cases.
 
 E7002 match_dead_arm
 title: the arm never runs
 example: match n { _ => 1, 1 => 2 }
 related: E7001
     An earlier arm already accepts every value this arm could accept:
-    a wildcard above, both `bool` values, or a repeated literal. The
-    dead arm is almost always a misunderstanding, so it is reported
-    rather than skipped.
+    a wildcard above, both `bool` values, a repeated literal, or a
+    named fault already handled by `~_`, `~c as A` or a complete
+    pattern for `A`. The dead arm is almost always a misunderstanding,
+    so it is reported rather than skipped.
 
 E7005 break_outside_loop
 title: `break` and `continue` need a loop
@@ -1381,7 +1422,7 @@ related: E7001
 
 E7008 match_arm_types
 title: the arms give different types
-example: x as int = match n { 0 => 1, _ => "много" };
+example: x as int = match n { 0 => 1, _ => "many" };
 related: E4001 E7001
     A `match` is one expression, so all its arms must give one type.
     The first arm fixes the expectation for the rest, and a later arm
@@ -1396,19 +1437,26 @@ related: E3001
     method call, a message, an arena, or a return of absence. A bare
     literal, name or arithmetic result is computed and thrown away.
     Write `expression~;` when throwing the value away is intended.
+    `e?~;` throws away nothing when the success type is already `()`;
+    remove the trailing `~` and write `e?;`.
 
 E7010 lost_absence
 title: the absence is thrown away
 example: half(n as int) as ~int { return n / 2; }
 example: main() { half(4); }
+example: main() { xs as ~List<int> = []; xs.then { |v| print("{v}"); }; }
 related: E7009 E4039
-    An expression of type `~T` stands as a statement, and its result
-    goes nowhere: both the value and the reason why there is none are
-    lost. Store the result, handle the absence with `.then`, `.or` or
-    `.or_else`, leave with `.or_return()`, or end it on purpose with
-    `expression~;`. The second form: an absence is stored into a name
-    and overwritten unread in the same block. Read the earlier value,
-    or end it with `name~;` before writing.
+    An expression of type `T ~ Δ` (including `~T` and `~()`) stands as
+    a statement, and its result goes nowhere: both the value and the
+    reason or named fault are lost. Store the result, handle the fault
+    with `match`, `.then`, `.or` or `.or_else`, leave with `?`,
+    `~E { ... }?;`, `~?;` or `.or_return()`, or end it on purpose with
+    `expression~;` (for `~()` that is `}~;` after the block or
+    `.set(...)~;` after a call). `e?;` also requires the success type
+    to be `()`; when the success value has a type, discard it with
+    `e?~;`. The second form: an absence is stored into a name and
+    overwritten unread in the same block. Read the earlier value, or
+    end it with `name~;` before writing.
 
 E7011 pattern_operator
 title: operators are not allowed in a pattern
@@ -1613,15 +1661,21 @@ related: E9005
     reason. Check the directory, the permissions, and the free space.
 
 E9014 cause_table_overflow
-title: the cause table overflows its 24-bit site field
+title: the cause table overflows its site or fault type field
 example: fortis check shop.ft
 related: E9010
     A cause stores a site index in 24 bits, so a program may name at
     most 16 777 215 sites (2^24 - 1), with 0xFFFFFF reserved as the
-    unplaced sentinel. More than 32 768 distinct user failure atoms
-    would overflow the 16-bit code field in the same way. The compiler
-    never truncates these tables silently: split the program or remove
-    operations.
+    unplaced sentinel. Named fault codes occupy `0x8000..0xFFFF`: the
+    top bit marks a named fault and the 15 lower bits give 32 768
+    distinct codes, so a program may contain at most 32 768 distinct
+    named fault types, counting concrete fault types in declarations,
+    signatures (including uninstantiated generic functions and
+    methods), fields, non-generic bodies and instantiated generic
+    bodies; a fault type still mentioning an open type parameter counts
+    separately in each specialization that resolves it. The compiler
+    never truncates a table silently: split the program or remove
+    operations and fault types.
 
 I1001 unresolved_binding
 title: internal compiler error: unresolved binding
@@ -1641,12 +1695,15 @@ related: I1001 I1004
     disagree about the table, which is a compiler defect.
 
 I1003 halt_without_reason
-title: internal error: the runtime stopped without a reason
-example: fortis run shop.ft
+title: internal error: the runtime stopped without an `R` reason
+example: fortis build shop.ft
 related: I1002
-    The runtime reached a halt with no named reason. Every halt
-    carries a reason from the shared table; a missing one means the
-    runtime broke its own contract.
+    A compiled program stopped for a cause that has no `R` code. The
+    message names it: `out of memory` when the system gives no memory,
+    `print failed` when standard output or standard error cannot be
+    written, `freed twice or never allocated` when a block is released
+    wrongly. The first two come from the environment; the last one is
+    a compiler defect, so report the program that triggered it.
 
 I1004 internal_invariant
 title: internal compiler error: broken invariant
@@ -1750,17 +1807,19 @@ related: W3001
     of `false && ...` and `true || ...`.
 
 W3005 unproved_requires_in_atomic
-title: a `requires` check in a deal is not proved
+title: a `requires` check in a transaction is not proved
 example: half(n as int) as int requires n > 0 { return n; }
 example: cell C { atomic go(x as int) { half(x); } }
+example: main() { }
 related: E6018
     A direct call inside an `atomic` body has a `requires` condition
-    that the analyzer did not prove. A deal cannot roll back a trap, so
-    an unmet condition would stop the program with R1020 in the middle
-    of it. Prove the condition before the call, check it inside the
-    body, or move the call out of the deal. Only direct calls in the
-    `atomic` body are considered: calls inside helpers and nested or
-    anonymous functions are not reported, keeping the module boundary.
+    that the analyzer did not prove. A transaction cannot roll back a
+    trap, so an unmet condition would stop the program with R1020 in
+    the middle of it. Prove the condition before the call, check it
+    inside the body, or move the call out of the transaction. Only
+    direct calls in the `atomic` body are considered: calls inside
+    helpers and nested or anonymous functions are not reported,
+    keeping the module boundary.
 
 retired E7003 unhandled_failure
 replaced-by: E4006
@@ -1831,3 +1890,14 @@ replaced-by: E6018
     a false `requires` no longer returns an absence: it stops the
     program with the trap R1020, so the result type does not need an
     answer that may be absent
+
+retired E2007 maybe_method_call
+    the old `?.` operator was removed; a method follows a successful
+    `?` as in `value?.method()`, and recovery stays explicit with
+    `match`, `.or(...)` or `.or_else { ... }`
+
+retired E2014 postfix_question
+    postfix `?` is now the fault exit operator: `e?` continues with
+    the success value or leaves the enclosing function with the same
+    fault, `e? ~E { ... }` replaces it, and recovery stays explicit
+    with `.or(...)` and `.or_else { ... }`

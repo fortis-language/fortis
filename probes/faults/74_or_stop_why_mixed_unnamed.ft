@@ -1,0 +1,22 @@
+//@ expect: run-fail
+//@ stderr: contains "m 1 R1012"
+//@ stderr: contains "absent because: R1012"
+struct A {
+    s as string;
+}
+
+f(k as int) as string ~ A | ~ {
+    if k == 0 {
+        return ~A { s = "a" };
+    }
+    if k == 1 {
+        return ~;
+    }
+    return "v";
+}
+
+main() {
+    k as int = 1;
+    x as string = f(k).or_stop("m {k} {~}");
+    print(x);
+}

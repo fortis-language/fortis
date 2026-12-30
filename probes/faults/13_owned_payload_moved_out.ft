@@ -1,0 +1,24 @@
+//@ expect: run-pass
+//@ stdout: "ok 1\nowned 2\n"
+struct Box {
+    s as string;
+}
+
+make(fail as bool, n as int) as string ~ Box {
+    if fail {
+        return ~Box { s = "owned {n}" };
+    }
+    return "ok {n}";
+}
+
+take_out(r as string ~ Box) as string {
+    return match r {
+        v as string => v,
+        ~b as Box => b.s,
+    };
+}
+
+main() {
+    print(take_out(make(false, 1)));
+    print(take_out(make(true, 2)));
+}

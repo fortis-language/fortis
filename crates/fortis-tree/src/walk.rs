@@ -155,7 +155,8 @@ fn expression<'a>(e: &'a Expr, visit: &mut impl FnMut(&'a Block)) {
             }
         }
         ExprKind::Unary { value, .. }
-        | ExprKind::Ask(value) => expression(value, visit),
+        | ExprKind::Ask(value)
+        | ExprKind::Fault(value) => expression(value, visit),
         ExprKind::Member { base, .. } => expression(base, visit),
         ExprKind::Binary { left, right, .. } => {
             expression(left, visit);
@@ -195,7 +196,12 @@ fn expression<'a>(e: &'a Expr, visit: &mut impl FnMut(&'a Block)) {
                 expression(e, visit);
             }
         }
-        ExprKind::Maybe { base, .. } => expression(base, visit),
+        ExprKind::Try { base, fault, .. } => {
+            expression(base, visit);
+            if let Some(fault) = fault {
+                expression(fault, visit);
+            }
+        }
         ExprKind::VariantLit { base, fields, .. } => {
             expression(base, visit);
             for (_, _, e) in fields {
@@ -207,7 +213,6 @@ fn expression<'a>(e: &'a Expr, visit: &mut impl FnMut(&'a Block)) {
                 expression(e, visit);
             }
         }
-        ExprKind::OrReturn { base } => expression(base, visit),
         ExprKind::Arena(a) => {
             expression(&a.cap, visit);
             expression(&a.site, visit);
@@ -320,7 +325,8 @@ pub fn expression_with<'a>(
             }
         }
         ExprKind::Unary { value, .. }
-        | ExprKind::Ask(value) => expression_with(value, visit),
+        | ExprKind::Ask(value)
+        | ExprKind::Fault(value) => expression_with(value, visit),
         ExprKind::Member { base, .. } => expression_with(base, visit),
         ExprKind::Binary { left, right, .. } => {
             expression_with(left, visit);
@@ -360,7 +366,12 @@ pub fn expression_with<'a>(
                 expression_with(e, visit);
             }
         }
-        ExprKind::Maybe { base, .. } => expression_with(base, visit),
+        ExprKind::Try { base, fault, .. } => {
+            expression_with(base, visit);
+            if let Some(fault) = fault {
+                expression_with(fault, visit);
+            }
+        }
         ExprKind::VariantLit { base, fields, .. } => {
             expression_with(base, visit);
             for (_, _, e) in fields {
@@ -372,7 +383,6 @@ pub fn expression_with<'a>(
                 expression_with(e, visit);
             }
         }
-        ExprKind::OrReturn { base } => expression_with(base, visit),
         ExprKind::Arena(a) => {
             expression_with(&a.cap, visit);
             expression_with(&a.site, visit);

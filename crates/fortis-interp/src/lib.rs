@@ -40,6 +40,12 @@ pub use fortis_check::Decimal;
 pub enum Opt {
     Some(Box<Value>),
     Empty(Cause),
+    /// A named fault: which one, its payload and cause.
+    Fault {
+        fault: Rc<str>,
+        value: Box<Value>,
+        cause: Cause,
+    },
 }
 
 impl Value {
@@ -52,7 +58,7 @@ impl Value {
             return None;
         };
         let stand_in = Cause::new(Reason::LetGo, UNPLACED)
-            .expect("причина пустоты ходит значением");
+            .expect("an absence reason can be a value");
         Some(std::mem::replace(inside, Opt::Empty(stand_in)))
     }
 }
@@ -62,6 +68,18 @@ impl PartialEq for Opt {
         match (self, other) {
             (Opt::Some(a), Opt::Some(b)) => a == b,
             (Opt::Empty(_), Opt::Empty(_)) => true,
+            (
+                Opt::Fault {
+                    fault: af,
+                    value: av,
+                    ..
+                },
+                Opt::Fault {
+                    fault: bf,
+                    value: bv,
+                    ..
+                },
+            ) => af == bf && av == bv,
             _ => false,
         }
     }
@@ -367,7 +385,7 @@ pub(crate) const UNPLACED: u32 = fortis_trap::UNPLACED;
 /// Determines the cause of non-operational emptiness: place reset
 pub(crate) fn absent(reason: Reason) -> Value {
     let cause = Cause::new(reason, UNPLACED)
-        .expect("причина пустоты ходит значением");
+        .expect("an absence reason can be a value");
     Value::Opt(Opt::Empty(cause))
 }
 
@@ -732,7 +750,9 @@ fn show_one(
             todo.push(Shown::Text(" }".to_string()));
             show_fields(fields, todo);
         }
-        Value::Opt(Opt::Empty(_)) => out.push_str("empty"),
+        Value::Opt(Opt::Empty(_) | Opt::Fault { .. }) => {
+            out.push_str("empty")
+        }
         Value::Cause(cause) => match sites {
             Some(table) => out.push_str(&table.show(*cause)),
             None => out.push_str(&fortis_check::SiteTable::default().show(*cause)),
@@ -846,6 +866,20 @@ mod tests {
             vec!["раз", "два"]
         );
     }
+
+    #[test]
+    fn fault_equality_ignores_the_cause() {
+        let fault = |name: &str, n, site| {
+            Value::Opt(Opt::Fault {
+                fault: std::rc::Rc::from(name),
+                value: Box::new(Value::Int(n, IntWidth::signed(64))),
+                cause: fortis_trap::Cause::named(site),
+            })
+        };
+        assert_eq!(fault("A", 7, 1), fault("A", 7, 2));
+        assert_ne!(fault("A", 7, 1), fault("B", 7, 1));
+        assert_ne!(fault("A", 7, 1), fault("A", 8, 1));
+    }
 }
 
 /// Rounds a floating-point result down to its declared bit width.
@@ -890,12 +924,42 @@ fn decimal_to_f64(units: i128, scale: u32, bits: u32) -> f64 {
 /// declared width to each element slot.
 pub(crate) fn retag(value: Value, ty: &TypeExpr, program: &Program) -> Value {
     let mut value = value;
-    if let Some(inner) = ty.optional_inner() {
+    if let TypeExprKind::Optional(inner, faults) =
+        &ty.ungrouped().kind
+    {
         return match value.take_opt() {
             Some(Opt::Some(held)) => Value::Opt(Opt::Some(Box::new(
                 retag(*held, inner, program),
             ))),
-            Some(empty) => Value::Opt(empty),
+            Some(Opt::Fault {
+                fault,
+                value: held,
+                cause,
+            }) => {
+                let layout = fortis_check::Layout::new(program);
+                let atom = faults
+                    .iter()
+                    .filter_map(fortis_tree::FaultExpr::ty)
+                    .find(|t| {
+                        layout
+                            .resolve_expr(t)
+                            .is_some_and(|ty| {
+                                ty.key() == fault.as_ref()
+                            })
+                    });
+                let payload = match atom {
+                    Some(t) => retag(*held, t, program),
+                    None => *held,
+                };
+                Value::Opt(Opt::Fault {
+                    fault,
+                    value: Box::new(payload),
+                    cause,
+                })
+            }
+            Some(Opt::Empty(cause)) => {
+                Value::Opt(Opt::Empty(cause))
+            }
             None => value,
         };
     }
@@ -1801,6 +1865,25 @@ fn same_one(
             true
         }
         (Value::Opt(Opt::Empty(_)), Value::Opt(Opt::Empty(_))) => true,
+        (
+            Value::Opt(Opt::Fault {
+                fault: af,
+                value: av,
+                ..
+            }),
+            Value::Opt(Opt::Fault {
+                fault: bf,
+                value: bv,
+                ..
+            }),
+        ) => {
+            if af != bf {
+                return Ok(false);
+            }
+            todo.push(((**av).clone(), (**bv).clone(), keys));
+            true
+        }
+        (Value::Opt(_), Value::Opt(_)) => false,
         (Value::Bool(a), Value::Bool(b)) => a == b,
         (Value::Char(a), Value::Char(b)) => a == b,
         (Value::Str(a), Value::Str(b)) => a == b,
@@ -1861,7 +1944,8 @@ fn same_one(
                     matches!(ty, Ty::Str)
                         || matches!(
                             ty,
-                            Ty::Optional(inner) if matches!(**inner, Ty::Str)
+                            Ty::Optional(inner, faults)
+                                if faults.is_unnamed_only() && matches!(**inner, Ty::Str)
                         )
                 })
             }
@@ -2951,7 +3035,7 @@ pub(crate) fn absent_at_sites(
 ) -> Value {
     let site = sites.index_of(at, reason).unwrap_or(UNPLACED);
     let cause = Cause::new(reason, site)
-        .expect("причина пустоты ходит значением");
+        .expect("an absence reason can be a value");
     Value::Opt(Opt::Empty(cause))
 }
 pub(crate) fn field_of_with_cells(
@@ -2997,6 +3081,8 @@ pub enum Place {
     Index(Value),
     /// Steps inside a present `~T` optional value.
     Inside,
+    /// Steps into the payload of a named fault.
+    Fault,
     /// Steps into a named field of an enum variant payload.
     Payload(String),
 }
@@ -3149,6 +3235,16 @@ pub(crate) fn descend_with_cells(
             }
         }
         (Value::Opt(Opt::Some(inner)), Place::Inside) => {
+            if rest.is_empty() {
+                **inner = value;
+            } else {
+                descend_with_cells(program, inner, rest, value, cells)?;
+            }
+        }
+        (
+            Value::Opt(Opt::Fault { value: inner, .. }),
+            Place::Fault,
+        ) => {
             if rest.is_empty() {
                 **inner = value;
             } else {
@@ -3351,6 +3447,11 @@ impl Value {
                     std::mem::replace(&mut **inner, Value::Unit);
                 rest.push(taken);
             }
+            Value::Opt(Opt::Fault { value: inner, .. }) => {
+                let taken =
+                    std::mem::replace(&mut **inner, Value::Unit);
+                rest.push(taken);
+            }
             Value::Struct { fields, .. }
             | Value::Variant { fields, .. } => {
                 let taken = std::mem::take(fields);
@@ -3389,6 +3490,20 @@ impl Value {
 #[cfg(test)]
 mod deep_tests {
     use super::tests::output;
+    use super::*;
+
+    #[test]
+    fn a_deep_fault_payload_is_dropped_iteratively() {
+        let mut value = Value::Unit;
+        for _ in 0..100_000 {
+            value = Value::Opt(Opt::Fault {
+                fault: std::rc::Rc::from("Deep"),
+                value: Box::new(value),
+                cause: fortis_trap::Cause::named(0),
+            });
+        }
+        drop(value);
+    }
 
     /// Generates a linked-entity chain of length `n` to exercise iterative
     /// traversal under the default test-thread stack.
@@ -3487,6 +3602,15 @@ pub(crate) fn copy_whole(value: &Value) -> Value {
         Value::Opt(Opt::Some(inner)) => {
             Value::Opt(Opt::Some(Box::new(copy_whole(inner))))
         }
+        Value::Opt(Opt::Fault {
+            fault,
+            value: inner,
+            cause,
+        }) => Value::Opt(Opt::Fault {
+            fault: Rc::clone(fault),
+            value: Box::new(copy_whole(inner)),
+            cause: *cause,
+        }),
         Value::List(items, item_type) => Value::List(
             Rc::new(RefCell::new(items.borrow().clone())),
             item_type.clone(),
@@ -3649,10 +3773,12 @@ mod method_tests {
                  main() {
                      p_from as List<P> = []; p as ~P = p_from.first();
                      q as ~P = P { x = 4 };
-                     px as int = p?.x.or(0);
-                     pc as int = p.then { |v| v.add(loud()) }.or(0);
-                     qx as int = q?.x.or(0);
-                     qc as int = q.then { |v| v.add(loud()) }.or(0);
+                     rp as Ref<~P> = p.ref();
+                     rq as Ref<~P> = q.ref();
+                     px as int = rp.then { |v| v.x }.or(0);
+                     pc as int = rp.then { |v| v.add(loud()) }.or(0);
+                     qx as int = rq.then { |v| v.x }.or(0);
+                     qc as int = rq.then { |v| v.add(loud()) }.or(0);
                      print(\"{px} {pc} {qx} {qc}\");
                  }"
             ),
@@ -3980,6 +4106,12 @@ pub(crate) fn read_at_with_cells(
                 at_list(xs, *i)?
             }
             (Place::Inside, Value::Opt(Opt::Some(v))) => (**v).clone(),
+            (
+                Place::Fault,
+                Value::Opt(Opt::Fault {
+                    value: v, ..
+                }),
+            ) => (**v).clone(),
             (Place::Payload(name), Value::Variant { fields, .. }) => {
                 fields
                     .iter()
@@ -4142,7 +4274,7 @@ mod ref_tests {
                      edit as MutRef<~P> = found.mut_ref();
                      edit.then { |p|
                          bump(p);
-                     };
+                     }~;
                      z as P = P { x = 0 };
                      print(\"{found.or(z).x}\");
                  }"),
@@ -4715,7 +4847,7 @@ mod arena_tests {
                         arena(bytes(64), \"т\") { |a|
                             s as Span<int> = a.alloc(42);
                             v as ~int = s.get(0);
-                            v.then { |x| print(\"{x}\"); };
+                            v.then { |x| print(\"{x}\"); }~;
                         };
                     }"
             ),
@@ -4736,8 +4868,8 @@ mod arena_tests {
                             v0.then { |x|
                                 v1.then { |y|
                                     print(\"{x} {y} {b.len}\");
-                                };
-                            };
+                                }~;
+                            }~;
                         };
                     }"
             ),
@@ -4753,7 +4885,7 @@ mod arena_tests {
                         arena(bytes(64), \"т\") { |a|
                             b as MutSpan<int> = a.alloc_zeroed(2);
                             far as ~int = b.get(9);
-                            far.then { |x| print(\"{x}\"); };
+                            far.then { |x| print(\"{x}\"); }~;
                             print(\"дальше\");
                         };
                     }"
@@ -5097,6 +5229,9 @@ pub(crate) fn snapshot(value: &Value, linked: &mut Linked) -> Value {
                 todo.extend(fields.iter().map(|(_, v)| v.clone()));
             }
             Value::Opt(Opt::Some(inner)) => {
+                todo.push((**inner).clone())
+            }
+            Value::Opt(Opt::Fault { value: inner, .. }) => {
                 todo.push((**inner).clone())
             }
             _ => {}

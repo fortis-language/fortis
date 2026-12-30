@@ -1,0 +1,8 @@
+//@ expect: check-fail
+//@ stderr: contains "error[E4007]"
+//@ stderr: contains "has no value to offer"
+struct Short { missing as int; }
+go() as () ~ Short { return ~Short { missing = 1 }; }
+main() {
+    go().or(0);
+}

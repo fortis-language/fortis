@@ -12,7 +12,7 @@ main() {
         first.then { |a|
             last.then { |b|
                 print("slice: {bytes.len()} {a} {b}");
-            };
-        };
-    };
+            }~;
+        }~;
+    }~;
 }

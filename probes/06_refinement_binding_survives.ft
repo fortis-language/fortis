@@ -23,7 +23,7 @@ main() {
     user.then { |found|
         user~;
         print("имя: {found.name}");
-    };
+    }~;
 
     if !has(user) {
         print("контейнер пуст");

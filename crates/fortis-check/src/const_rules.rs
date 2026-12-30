@@ -51,6 +51,7 @@ pub(super) fn check_consts(
                     ty: Ty::Unit,
                     is_mut: false,
                     kind: BindKind::Refused,
+                    fault_arm: None,
                 },
             );
             continue;
@@ -83,6 +84,7 @@ pub(super) fn check_consts(
                 ty,
                 is_mut: false,
                 kind: BindKind::Const,
+                fault_arm: None,
             },
         );
     }
@@ -103,7 +105,8 @@ fn constant_type(
         | Ty::Char
         | Ty::Str
         | Ty::Resource => true,
-        Ty::Optional(inner) => {
+        // A constant keeps only the cause of an absence, not a named fault.
+        Ty::Optional(inner, faults) if faults.is_unnamed_only() => {
             constant_type(inner, types, payloads, seen)
         }
         Ty::Data(name, args) => {
@@ -337,8 +340,13 @@ fn before_run(
         ExprKind::MethodCall { name, .. } => {
             later(&format!("`.{name}(...)`"), e.span, sink)
         }
-        ExprKind::Maybe { name, .. } => {
-            later(&format!("`?.{name}`"), e.span, sink)
+        ExprKind::Try { question, .. } => {
+            let said = if question.is_some() {
+                "`?`"
+            } else {
+                "`.or_return()`"
+            };
+            later(said, e.span, sink)
         }
         ExprKind::Arena(_) => later("`arena`", e.span, sink),
         _ => sink.push(
@@ -569,7 +577,7 @@ impl<'a> ConstScan<'a> {
     fn method_owner(&self, base: &Expr) -> Option<&'a TypeDecl> {
         let typed = self.typed?;
         let mut ty = typed.get(base.id)?;
-        while let Ty::Optional(inner)
+        while let Ty::Optional(inner, _)
         | Ty::Ptr(inner)
         | Ty::MutPtr(inner) = ty
         {

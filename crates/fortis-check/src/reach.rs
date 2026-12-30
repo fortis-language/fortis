@@ -1294,7 +1294,10 @@ pub(crate) fn took_argument(
 pub(crate) fn takes_type(program: &Program, ty: &Ty) -> bool {
     match ty {
         Ty::Str | Ty::List(_) | Ty::Map(..) | Ty::Cell(_) => true,
-        Ty::Optional(inner) => takes_type(program, inner),
+        Ty::Optional(inner, faults) => {
+            takes_type(program, inner)
+                || faults.types().any(|t| takes_type(program, t))
+        }
         Ty::Data(..) | Ty::Enum(_) => owns_memory(program, ty),
         _ => false,
     }
@@ -1309,13 +1312,11 @@ pub(crate) fn root_param<'a>(
     match &e.kind {
         ExprKind::Name(n) if params.contains(&n.as_str()) => Some(n),
         ExprKind::Member { base, .. }
-        | ExprKind::Index { base, .. }
-        | ExprKind::Maybe { base, .. } => {
-            root_param(base, params, cost)
-        }
+        | ExprKind::Index { base, .. } => root_param(base, params, cost),
+        ExprKind::Try { base, .. } => root_param(base, params, cost),
         ExprKind::MethodCall { base, name, .. }
             if matches!(name.as_str(), "or" | "or_stop")
-                && matches!(cost.ty(base).behind(), Ty::Optional(_)) =>
+                && matches!(cost.ty(base).behind(), Ty::Optional(..)) =>
         {
             root_param(base, params, cost)
         }
@@ -1323,7 +1324,7 @@ pub(crate) fn root_param<'a>(
             base,
             op: ChainOp::OrElse,
             ..
-        } if matches!(cost.ty(base).behind(), Ty::Optional(_)) => {
+        } if matches!(cost.ty(base).behind(), Ty::Optional(..)) => {
             root_param(base, params, cost)
         }
         _ => None,

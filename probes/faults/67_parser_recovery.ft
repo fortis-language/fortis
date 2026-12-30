@@ -1,0 +1,7 @@
+//@ expect: check-fail
+//@ stderr: contains "error[E2006]"
+//@ stderr: contains "error[E2001]"
+struct A { }
+const bad as ~int ~ A = 1;
+next() { x as ; }
+main() {}

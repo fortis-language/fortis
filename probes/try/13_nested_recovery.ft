@@ -1,0 +1,39 @@
+//@ expect: run-pass
+//@ stdout: contains "value 7"
+//@ stdout: contains "value 9"
+//@ stdout: contains "outer"
+struct Short {
+    _s as string;
+}
+struct Outer {
+    b as int;
+}
+
+make(kind as int) as (int ~ Short) ~ Outer {
+    if kind == 1 {
+        return ~Outer { b = 1 };
+    }
+    inner as mut int ~ Short = 7;
+    if kind == 2 {
+        inner = ~Short { _s = "inner" };
+    }
+    return inner;
+}
+
+pick(kind as int) as int ~ Outer {
+    layered as (int ~ Short) ~ Outer = make(kind);
+    return layered?.or(9);
+}
+
+describe(r as int ~ Outer) as string {
+    return match r {
+        value as int => "value {value}",
+        ~outer as Outer => "outer {outer.b}",
+    };
+}
+
+main() {
+    print(describe(pick(0)));
+    print(describe(pick(2)));
+    print(describe(pick(1)));
+}

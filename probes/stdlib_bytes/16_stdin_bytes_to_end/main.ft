@@ -11,8 +11,8 @@ main() {
             second.then { |b|
                 third.then { |c|
                     print("to end: {data.len()} {a} {b} {c}");
-                };
-            };
-        };
-    };
+                }~;
+            }~;
+        }~;
+    }~;
 }

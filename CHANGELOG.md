@@ -1,5 +1,43 @@
 # Changelog
 
+## 2026/12/30 — 0.1.28
+
+### Added / Changed
+
+- feat(faults): declare named and unnamed faults in function results,
+  for example `int ~ Stock | Closed | ~`. A function can also succeed
+  without a value by returning `() ~ Stock`.
+- feat(try): use postfix `?` to continue with the success value or leave
+  with the original fault. Member access, method calls, and indexing can
+  follow it. Use `? ~E` to replace a fault, and interpolate `{~}` while
+  computing the replacement to read the original cause.
+- feat(try): use `e?;` for a fallible operation that succeeds with `()`,
+  `e?~;` to discard a success value, and `~?;` to leave with an unnamed
+  rejection. A fault exit runs the function's armed rollbacks.
+- feat(match): match successful unit values with `() =>` and handle named
+  or unnamed faults in fault arms.
+- fix(codegen): `?` and `.or_return()` now park the whole optional once,
+  extract the success payload into its own binding, and build the failure
+  value before the rollback ladder, carrying it through the ladder in its
+  own binding. This fixes wrong values and use-after-free or double-free
+  crashes in native code when an optional value was passed through `?` or
+  `.or_return()` and a rollback changed its base place.
+
+### Breaking changes
+
+1. `value?.field` now means `(value?).field`: an absent value can leave
+   the enclosing function. To keep recovery local, use `match` or an
+   appropriate recovery step. Check assignments that stored the lifted
+   result, since a fallible function can still compile after this change.
+2. Retired diagnostics E2007 and E2014. A method can follow a successful
+   `?` as in `value?.method()`.
+3. Using a value after `?` or `.or_return()` consumed its success payload
+   now reports `E5001`, including through a field or an index. Reading an
+   owning success or fault payload through `Ref` or `MutRef` with `?` or
+   `.or_return()` reports `E5015`. A rollback that reads a value already
+   gone before it reports `E5022`, including after `?`, `.or_return()`, or
+   `.or(...)`.
+
 ## 2026/12/29 — 0.1.27
 
 ### Added / Changed

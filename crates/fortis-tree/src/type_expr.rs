@@ -16,7 +16,10 @@ pub enum TypeExprKind {
         name_span: Span,
         args: Vec<TypeExpr>,
     },
-    Optional(Box<TypeExpr>),
+    /// A type that may hold a fault instead: `~T` lists exactly
+    /// [`FaultExpr::Unnamed`]. The list is never empty and keeps the written
+    /// order, including repeats.
+    Optional(Box<TypeExpr>, Vec<FaultExpr>),
     Ptr {
         mutable: bool,
         inner: Box<TypeExpr>,
@@ -29,6 +32,25 @@ pub enum TypeExprKind {
         /// `()`.
         contracts: Option<Vec<(String, Span)>>,
     },
+}
+
+/// One member of a written fault set.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum FaultExpr {
+    /// A named fault type.
+    Type(TypeExpr),
+    /// The unnamed fault `~`.
+    Unnamed,
+}
+
+impl FaultExpr {
+    /// Returns the written fault type, or `None` for `~`.
+    pub fn ty(&self) -> Option<&TypeExpr> {
+        match self {
+            FaultExpr::Type(ty) => Some(ty),
+            FaultExpr::Unnamed => None,
+        }
+    }
 }
 
 impl TypeExpr {
@@ -53,7 +75,7 @@ impl TypeExpr {
 
     pub fn optional_inner(&self) -> Option<&Self> {
         match &self.ungrouped().kind {
-            TypeExprKind::Optional(inner) => Some(inner.ungrouped()),
+            TypeExprKind::Optional(inner, _) => Some(inner.ungrouped()),
             _ => None,
         }
     }
@@ -76,8 +98,13 @@ impl TypeExpr {
                     arg.visit_names(visit);
                 }
             }
-            TypeExprKind::Optional(inner)
-            | TypeExprKind::Ptr { inner, .. }
+            TypeExprKind::Optional(inner, faults) => {
+                inner.visit_names(visit);
+                for ty in faults.iter().filter_map(FaultExpr::ty) {
+                    ty.visit_names(visit);
+                }
+            }
+            TypeExprKind::Ptr { inner, .. }
             | TypeExprKind::Group(inner) => inner.visit_names(visit),
             TypeExprKind::Fn { params, result, .. } => {
                 for ty in params.iter().chain(result.iter().map(Box::as_ref)) {
@@ -100,8 +127,15 @@ impl TypeExpr {
                     arg.map_names(rename);
                 }
             }
-            TypeExprKind::Optional(inner)
-            | TypeExprKind::Ptr { inner, .. }
+            TypeExprKind::Optional(inner, faults) => {
+                inner.map_names(rename);
+                for fault in faults {
+                    if let FaultExpr::Type(ty) = fault {
+                        ty.map_names(rename);
+                    }
+                }
+            }
+            TypeExprKind::Ptr { inner, .. }
             | TypeExprKind::Group(inner) => inner.map_names(rename),
             TypeExprKind::Fn { params, result, .. } => {
                 for ty in params.iter_mut().chain(result.iter_mut().map(Box::as_mut)) {
@@ -126,18 +160,38 @@ impl fmt::Display for TypeExpr {
                 }
                 Ok(())
             }
-            TypeExprKind::Optional(inner) => match &inner.ungrouped().kind {
-                TypeExprKind::Optional(_) | TypeExprKind::Ptr { .. }
-                | TypeExprKind::Fn { .. } => {
-                    write!(f, "~({inner})")
+            TypeExprKind::Optional(inner, faults) => {
+                let unnamed = matches!(faults[..], [FaultExpr::Unnamed]);
+                if unnamed {
+                    f.write_str("~")?;
                 }
-                _ => write!(f, "~{inner}"),
-            },
+                match &inner.ungrouped().kind {
+                    TypeExprKind::Optional(..) | TypeExprKind::Ptr { .. }
+                    | TypeExprKind::Fn { .. } => write!(f, "({inner})")?,
+                    _ => write!(f, "{inner}")?,
+                }
+                if unnamed {
+                    return Ok(());
+                }
+                for (index, fault) in faults.iter().enumerate() {
+                    f.write_str(if index == 0 { " ~ " } else { " | " })?;
+                    match fault {
+                        FaultExpr::Type(ty) => ty.fmt(f)?,
+                        FaultExpr::Unnamed => f.write_str("~")?,
+                    }
+                }
+                Ok(())
+            }
             TypeExprKind::Ptr { mutable, inner } => {
-                if *mutable {
-                    write!(f, "*mut {inner}")
-                } else {
-                    write!(f, "*{inner}")
+                f.write_str(if *mutable { "*mut " } else { "*" })?;
+                match &inner.ungrouped().kind {
+                    TypeExprKind::Fn { .. } => write!(f, "({inner})"),
+                    TypeExprKind::Optional(_, faults)
+                        if !matches!(faults[..], [FaultExpr::Unnamed]) =>
+                    {
+                        write!(f, "({inner})")
+                    }
+                    _ => write!(f, "{inner}"),
                 }
             }
             TypeExprKind::Group(inner) => inner.fmt(f),
@@ -208,21 +262,55 @@ fn read_ident<'a>(text: &mut &'a str) -> Option<&'a str> {
     Some(name)
 }
 
+/// Reads a type and the fault set written after it (`T ~ A | B | ~`).
 fn read_type(text: &mut &str, depth: u32) -> Option<TypeExpr> {
+    let ty = read_core(text, depth)?;
+    if !matches!(ty.kind, TypeExprKind::Named { .. } | TypeExprKind::Group(_))
+        || !take(text, "~")
+    {
+        return Some(ty);
+    }
+    let mut faults = Vec::new();
+    loop {
+        if take(text, "~") {
+            faults.push(FaultExpr::Unnamed);
+            break;
+        }
+        let fault = read_core(text, depth.checked_sub(1)?)?;
+        if !matches!(fault.kind, TypeExprKind::Named { .. }) {
+            return None;
+        }
+        faults.push(FaultExpr::Type(fault));
+        if !take(text, "|") {
+            break;
+        }
+    }
+    Some(TypeExpr {
+        span: ty.span,
+        kind: TypeExprKind::Optional(Box::new(ty), faults),
+    })
+}
+
+/// Reads a type without a trailing fault set: `~T ~ E` and `*T ~ E` need
+/// brackets.
+fn read_core(text: &mut &str, depth: u32) -> Option<TypeExpr> {
     let depth = depth.checked_sub(1)?;
     let span = Span::new(0, 0, 0);
     let kind = if take(text, "~") {
         if text.starts_with(['~', '*']) {
             return None;
         }
-        TypeExprKind::Optional(Box::new(read_type(text, depth)?))
+        TypeExprKind::Optional(
+            Box::new(read_core(text, depth)?),
+            vec![FaultExpr::Unnamed],
+        )
     } else if take(text, "*") {
         let mutable = text.strip_prefix("mut")
             .is_some_and(|rest| !rest.starts_with(ident_continue));
         if mutable {
             take(text, "mut");
         }
-        TypeExprKind::Ptr { mutable, inner: Box::new(read_type(text, depth)?) }
+        TypeExprKind::Ptr { mutable, inner: Box::new(read_core(text, depth)?) }
     } else if take(text, "(") {
         read_paren_type(text, depth, span)?
     } else {
@@ -262,10 +350,20 @@ fn read_paren_type(text: &mut &str, depth: u32, span: Span) -> Option<TypeExprKi
         }
     }
     if !text.strip_prefix("as").is_some_and(|s| !s.starts_with(ident_continue)) {
+        if params.is_empty() {
+            return Some(TypeExprKind::Named {
+                name: "()".to_string(),
+                name_span: span,
+                args: Vec::new(),
+            });
+        }
         return (params.len() == 1).then(|| TypeExprKind::Group(Box::new(params.remove(0))));
     }
     take(text, "as");
-    let result = if take(text, "()") {
+    let unit_faults = text
+        .strip_prefix("()")
+        .is_some_and(|rest| rest.trim_start().starts_with('~'));
+    let result = if !unit_faults && take(text, "()") {
         None
     } else {
         Some(Box::new(read_type(text, depth)?))
@@ -330,6 +428,49 @@ mod type_expr_tests {
     }
 
     #[test]
+    fn canonical_fault_sets_round_trip() {
+        for (text, shown) in [
+            ("T ~ ~", "~T"),
+            ("T ~ A | b::B<U> | ~", "T ~ A | b::B<U> | ~"),
+            ("~(T ~ A)", "~(T ~ A)"),
+            ("(~T) ~ A", "(~T) ~ A"),
+            ("(T ~ A) ~ B", "(T ~ A) ~ B"),
+            ("*(T ~ A)", "*(T ~ A)"),
+            ("*mut (T ~ A)", "*mut (T ~ A)"),
+            ("*~T", "*~T"),
+            ("(*T) ~ A", "(*T) ~ A"),
+            ("Map<K, V ~ A | B>", "Map<K, V ~ A | B>"),
+            ("() ~ Short", "() ~ Short"),
+            ("~()", "~()"),
+            ("*(int ~ E)", "*(int ~ E)"),
+            ("((int) as int) ~ E", "((int) as int) ~ E"),
+            ("(int) as () ~ Short", "(int) as () ~ Short"),
+            ("(T ~ A) as T ~ A | ~ (pure)", "(T ~ A) as T ~ A | ~ (pure)"),
+            ("((T) as T) ~ A", "((T) as T) ~ A"),
+        ] {
+            let ty = parse_canonical(text).unwrap_or_else(|| panic!("{text}"));
+            assert_eq!(ty.to_string(), shown);
+            assert_eq!(parse_canonical(shown).unwrap().to_string(), shown);
+        }
+        for text in ["T ~", "T ~ A |", "T ~ ~ | A", "T ~ A B", "~T ~ A",
+                     "*T ~ A", "T ~ (A)", "T ~ *A", "T ~ A ~ B"] {
+            assert!(parse_canonical(text).is_none(), "{text}");
+        }
+        let mut ty = parse_canonical("T ~ A<X> | ~").unwrap();
+        ty.map_names(&mut |name, _| Some(format!("m::{name}")));
+        for src in [
+            "() as *(() as i64 ~ Card) (pure)",
+            "() as *(() as i64 ~ Card (pure))",
+        ] {
+            let parsed = parse_canonical(src).expect(src);
+            assert_eq!(parsed.to_string(), src);
+        }
+        let mut seen = Vec::new();
+        ty.visit_names(&mut |name, _| seen.push(name));
+        assert_eq!(seen, ["m::T", "m::A", "m::X"]);
+    }
+
+    #[test]
     fn visits_and_renames_nested_type_paths() {
         let at = |start, end| Span::new(1, start, end);
         let named = |name: &str, name_span, args, span| TypeExpr {
@@ -339,9 +480,10 @@ mod type_expr_tests {
         let mut map = named("Map", at(0, 3), vec![
             TypeExpr::named("string", at(4, 10)),
             TypeExpr {
-                kind: TypeExprKind::Optional(Box::new(
-                    TypeExpr::named("a::T", at(13, 17)),
-                )),
+                kind: TypeExprKind::Optional(
+                    Box::new(TypeExpr::named("a::T", at(13, 17))),
+                    vec![FaultExpr::Unnamed],
+                ),
                 span: at(12, 17),
             },
         ], at(0, 18));

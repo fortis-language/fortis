@@ -114,7 +114,7 @@ impl<S, M> CellTable<S, M> {
         if let Some(index) = self.free.pop() {
             let generation = match &self.slots[index as usize] {
                 Slot::Free { generation } => *generation,
-                _ => unreachable!("свободный слот не числится живым"),
+                _ => unreachable!("a slot in the free list is free"),
             };
             self.slots[index as usize] = Slot::Live {
                 generation,
@@ -125,7 +125,7 @@ impl<S, M> CellTable<S, M> {
             return CellAddr::pack(index, generation);
         }
         let index = u32::try_from(self.slots.len())
-            .expect("индекс слота помещается в 32 бита");
+            .expect("the slot index fits in 32 bits");
         self.slots.push(Slot::Live {
             generation: 1,
             state,
@@ -234,7 +234,7 @@ impl<S, M> CellTable<S, M> {
     ) -> Result<(), CellError> {
         let slot = self.slot_mut(addr)?;
         let Slot::Live { waiting, .. } = slot else {
-            unreachable!("живой слот — это `Live`");
+            unreachable!("a checked slot is `Live`");
         };
         waiting.push_back(message);
         Ok(())
@@ -247,7 +247,7 @@ impl<S, M> CellTable<S, M> {
     ) -> Result<Option<M>, CellError> {
         let slot = self.slot_mut(addr)?;
         let Slot::Live { waiting, .. } = slot else {
-            unreachable!("живой слот — это `Live`");
+            unreachable!("a checked slot is `Live`");
         };
         Ok(waiting.pop_front())
     }
@@ -259,7 +259,7 @@ impl<S, M> CellTable<S, M> {
     ) -> Result<(), CellError> {
         let slot = self.slot_mut(addr)?;
         let Slot::Live { closing, .. } = slot else {
-            unreachable!("живой слот — это `Live`");
+            unreachable!("a checked slot is `Live`");
         };
         *closing = true;
         Ok(())
@@ -281,7 +281,7 @@ impl<S, M> CellTable<S, M> {
             ..
         } = slot
         else {
-            unreachable!("живой слот — это `Live`");
+            unreachable!("a checked slot is `Live`");
         };
         if !waiting.is_empty() {
             return Err(CellError::Pending);
@@ -341,7 +341,7 @@ impl ScopeOwners {
             self.owners
                 .iter()
                 .any(|owner| owner.addr == addr && !owner.closed),
-            "перенос незарегистрированного владельца"
+            "moving an unregistered owner"
         );
         addr
     }
@@ -448,7 +448,7 @@ impl OwnerStack {
     }
 
     fn current(&mut self) -> &mut ScopeOwners {
-        self.scopes.last_mut().expect("владелец вне блока")
+        self.scopes.last_mut().expect("an owner exists only inside a block")
     }
 }
 

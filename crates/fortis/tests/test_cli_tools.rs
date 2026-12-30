@@ -691,7 +691,7 @@ main() {
     assert_eq!(lines[2], "вернули на полку 2", "{said}");
     assert!(lines[3].starts_with("не вышло: R1012 \
                                   Rejected"), "{said}");
-    assert!(lines[3].contains("; получено:"), "{said}");
+    assert!(lines[3].contains("; received:"), "{said}");
     assert_eq!(lines[4], "на полке 3, в кошельке 60", "{said}");
 }
 
@@ -701,11 +701,18 @@ fn a_step_through_a_recursive_field_leaves_it_to_its_owner() {
              v as int;
              next as ~Node;
          }
+         after(n as Ref<Node>) as int {
+             step as Ref<~Node> = n.next.ref();
+             return step.then { |x| x.v }.or(-1);
+         }
          main() {
              tail as Node = Node { v = 2, next~ };
              head as Node = Node { v = 1, next = tail };
-             print(\"{head.next?.v.or(0)}\");
-             print(\"{head.next?.next?.v.or(-1)}\");
+             first as Ref<~Node> = head.next.ref();
+             v1 as int = first.then { |n| n.v }.or(0);
+             print(\"{v1}\");
+             v2 as int = first.then { |n| after(n) }.or(-1);
+             print(\"{v2}\");
              shown as string = match head.next {
                  n as Node => \"{n.v}\",
                  ~ => \"нет\",
@@ -872,7 +879,7 @@ fn a_step_answer_gets_its_own_layer_in_machine_code() {
              o as ~(~int) = dd.or_else { b };
              h as ~(~int) = a.with(e).then { |x, y| b };
              k as ~Bag = Bag { note = b };
-             q as ~(~int) = k?.note;
+             q as ~(~int) = k.then { |x| x.note };
              print(\"{two(w)} {two(o)} {two(h)} {two(q)}\");
              one as ~string = \"{1}a\";
              none as ~string = empty_string();
@@ -901,6 +908,9 @@ fn a_step_that_only_looks_frees_nothing_twice() {
         struct Outer {
             inner as ~Bag;
         }
+        outer_tags(o as ~Outer) as ~List<int> {
+            return o?.inner?.tags;
+        }
         mid() as string {
             return \"{2}b\";
         }";
@@ -909,9 +919,13 @@ fn a_step_that_only_looks_frees_nothing_twice() {
          y as ~List<string> = x.when { |v| v.len() > 1 };
          print(\"{y.or_stop(\"none\").len()}\");",
         "b as ~Bag = Bag { tags = [1], name = \"{1}k\" };
-         print(\"{b?.tags.or_stop(\"x\").len()}\");
-         print(\"{b?.tags.or_stop(\"y\").len()}\");
-         print(\"{b?.name.or_stop(\"z\")}\");",
+         s as Ref<~Bag> = b.ref();
+         n1 as int = s.then { |bag| bag.tags.len() }.or_stop(\"x\");
+         print(\"{n1}\");
+         n2 as int = s.then { |bag| bag.tags.len() }.or_stop(\"y\");
+         print(\"{n2}\");
+         text as string = s.then { |bag| bag.name.copy() }.or_stop(\"z\");
+         print(\"{text}\");",
         "x as ~List<string> = [\"a\", \"b\"];
          y as ~List<string> = x.then { |v| v };
          z as ~List<string> = [\"c\"];
@@ -920,17 +934,22 @@ fn a_step_that_only_looks_frees_nothing_twice() {
         "b as ~Box = Box { tags = [1, 2] };
          i as mut int = 0;
          while i < 3 {
-             print(\"{b?.tags.or_stop(\"x\").len()}\");
+             s as Ref<~Box> = b.ref();
+             n as int = s.then { |bag| bag.tags.len() }.or_stop(\"x\");
+             print(\"{n}\");
              i = i + 1;
          }
-         t as ~List<int> = b?.tags;
+         t as ~List<int> = b.then { |x| x.tags };
          print(\"{t.or_stop(\"y\").len()}\");",
         "o as ~Outer = Outer {
              inner = Bag { tags = [1, 2], name = \"n\" }
          };
-         print(\"{o?.inner?.tags.or_stop(\"x\").len()}\");
-         t as ~List<int> = o?.inner?.tags;
-         print(\"{t.or_stop(\"y\").len()}\");",
+         t as ~List<int> = outer_tags(o);
+         r as Ref<~List<int>> = t.ref();
+         n1 as int = r.then { |xs| xs.len() }.or_stop(\"x\");
+         print(\"{n1}\");
+         n2 as int = r.then { |xs| xs.len() }.or_stop(\"y\");
+         print(\"{n2}\");",
         "xs as List<List<string>> = [[\"a\"], [\"b\", \"c\"]];
          view as Ref<List<List<string>>> = xs.ref();
          n as int = xs.find[v](v.len() > 1)
@@ -1126,8 +1145,8 @@ fn an_or_over_a_step_answer_matches_the_interpreter() {
         (
             "x as ~Box = Box { items = [1, 2] };
              y as ~Box = empty_box();
-             a as int = x?.items.or([3]).len();
-             b as int = y?.items.or([3]).len();
+             a as int = x.then { |box| box.items }.or([3]).len();
+             b as int = y.then { |box| box.items }.or([3]).len();
              print(\"{a} {b}\");",
             "2 1\n",
         ),

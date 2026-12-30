@@ -9,7 +9,7 @@ main() {
     last as ~int = numbers.pop();
     last.then { |v|
         print("popped = {v}");
-    };
+    }~;
 
     numbers[1] = 25;
     print("len after = {numbers.len()}");

@@ -1,0 +1,44 @@
+//@ expect: run-pass
+//@ stdout: "value 5\ne2 2\ne1 7\n"
+struct E1 {
+    a as int;
+}
+
+struct E2 {
+    b as int;
+}
+
+inner(n as int) as int ~ E2 {
+    if n == 0 {
+        return ~E2 { b = 2 };
+    }
+    return n;
+}
+
+lift<T>(v as T) as T ~ E1 {
+    return v;
+}
+
+outer(n as int) as (int ~ E2) ~ E1 {
+    return lift(inner(n));
+}
+
+outer_fail() as (int ~ E2) ~ E1 {
+    return ~E1 { a = 7 };
+}
+
+show(r as (int ~ E2) ~ E1) as string {
+    return match r {
+        v as (int ~ E2) => match v {
+            x as int => "value {x}",
+            ~e2 as E2 => "e2 {e2.b}",
+        },
+        ~e1 as E1 => "e1 {e1.a}",
+    };
+}
+
+main() {
+    print(show(outer(5)));
+    print(show(outer(0)));
+    print(show(outer_fail()));
+}

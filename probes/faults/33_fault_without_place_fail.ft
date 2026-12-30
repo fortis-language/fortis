@@ -1,0 +1,7 @@
+//@ expect: check-fail
+//@ stderr: contains "error[E4001]"
+//@ stderr: contains "a fault needs a place of type"
+struct Short { missing as int; }
+main() {
+    ~Short { missing = 1 };
+}

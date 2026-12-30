@@ -1,0 +1,40 @@
+//@ expect: run-pass
+//@ stdout: contains "Card::D { code = 7 } Card::Unit 1"
+//@ stdout: contains "d 7"
+//@ stdout: contains "true unit"
+//@ stdout: contains "d 5"
+//@ stdout: contains "field 4 Color::Red"
+enum Card { D(code as int), Unit }
+
+enum Color { Red, Green }
+
+struct Paint {
+    Red as int;
+}
+
+pack(Card as int) as Card {
+    return Card::D { code = Card };
+}
+
+say(c as Card) as string {
+    return match c {
+        Card::D(code) => "d {code}",
+        Card::Unit => "unit",
+    };
+}
+
+main() {
+    Card as int = 1;
+    full as Card = Card::D { code = 7 };
+    unit as Card = Card::Unit;
+    print("{full} {unit} {Card}");
+    print(match full {
+        Card::D(code) => "d {code}",
+        Card::Unit => "unit",
+    });
+    print("{unit == Card::Unit} {say(unit)}");
+    print(say(pack(5)));
+    Color as Paint = Paint { Red = 4 };
+    red as Color = Color::Red;
+    print("field {Color.Red} {red}");
+}

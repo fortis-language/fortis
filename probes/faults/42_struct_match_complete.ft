@@ -1,0 +1,12 @@
+//@ expect: run-pass
+//@ stdout: "5\n"
+struct Pair { a as int; b as int; }
+show(p as Pair) as int {
+    return match p {
+        Pair { a, b } => a + b,
+    };
+}
+main() {
+    n as int = show(Pair { a = 2, b = 3 });
+    print("{n}");
+}

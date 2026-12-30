@@ -24,8 +24,11 @@ pub(crate) fn type_complexity(ty: &Ty) -> usize {
         Ty::Data(_, args) => {
             1 + args.iter().map(type_complexity).sum::<usize>()
         }
-        Ty::Optional(t)
-        | Ty::List(t)
+        Ty::Optional(t, faults) => {
+            1 + type_complexity(t)
+                + faults.types().map(type_complexity).sum::<usize>()
+        }
+        Ty::List(t)
         | Ty::Span(t)
         | Ty::MutSpan(t) => 1 + type_complexity(t),
         Ty::Map(k, v, _) => 1 + type_complexity(k) + type_complexity(v),
@@ -59,7 +62,7 @@ pub(crate) fn holds_optional(
     types: &HashMap<String, TypeInfo>,
     payloads: &HashMap<String, Vec<(String, Ty)>>,
 ) -> bool {
-    reaches(ty, types, payloads, &|t| matches!(t, Ty::Optional(_)))
+    reaches(ty, types, payloads, &|t| matches!(t, Ty::Optional(..)))
 }
 
 /// Returns whether `leaf` matches any type reachable from `ty` through wrappers,
@@ -94,8 +97,10 @@ pub(crate) fn reaches_with_growth(
             return true;
         }
         match ty {
-            Ty::Optional(t)
-            | Ty::List(t)
+            Ty::Optional(t, faults) => std::iter::once(&**t)
+                .chain(faults.types())
+                .any(|t| visit(t, types, payloads, assume_match_on_growth, only_map_values, leaf, seen)),
+            Ty::List(t)
             | Ty::Span(t)
             | Ty::MutSpan(t)
             | Ty::Ref(t)
@@ -190,7 +195,7 @@ pub(crate) fn reaches_with_growth(
 pub(crate) fn layers_apart(actual: &Ty, expected: &Ty) -> usize {
     let mut place = expected;
     let mut layers = 0;
-    while let Ty::Optional(inner) = place {
+    while let Ty::Optional(inner, _) = place {
         layers += 1;
         if **inner == *actual {
             return layers;
@@ -226,7 +231,7 @@ pub(crate) fn arithmetic_reasons(op: BinOp, ty: Option<&Ty>) -> &'static [Reason
 /// to an integer literal wrapped into it.
 pub(crate) fn payload(expected: Option<&Ty>) -> Option<&Ty> {
     match expected {
-        Some(Ty::Optional(inner)) => Some(inner),
+        Some(Ty::Optional(inner, _)) => Some(inner),
         other => other,
     }
 }
@@ -496,8 +501,22 @@ pub(crate) fn resolve_in(
         TypeExprKind::Named { name, args, .. } => {
             (name.as_str(), args)
         }
-        TypeExprKind::Optional(inner) => {
-            return Some(Ty::Optional(Box::new(resolve(inner)?)));
+        TypeExprKind::Optional(inner, faults) => {
+            if faults.is_empty() {
+                return None;
+            }
+            let inner = Box::new(resolve(inner)?);
+            let mut atoms = Vec::with_capacity(faults.len());
+            for fault in faults {
+                atoms.push(match fault {
+                    FaultExpr::Unnamed => FaultAtom::Unnamed,
+                    FaultExpr::Type(ty) => match resolve(ty)? {
+                        ty @ (Ty::Data(..) | Ty::Enum(_)) => FaultAtom::Type(ty),
+                        _ => return None,
+                    },
+                });
+            }
+            return Some(Ty::Optional(inner, Faults::from_atoms(atoms)));
         }
         TypeExprKind::Ptr { mutable, inner } => {
             let inner = Box::new(resolve(inner)?);
@@ -655,7 +674,7 @@ pub(crate) fn carries_parts(ty: &Ty, tables: &Tables) -> (Carries, bool) {
         if ancestors.iter().any(|prev| prev == &cur) {
             let has_opt = ancestors
                 .iter()
-                .any(|a| matches!(a, Ty::Optional(_)));
+                .any(|a| matches!(a, Ty::Optional(..)));
             if has_opt {
                 answer = answer.max(Carries::Owned);
                 owned = true;
@@ -710,8 +729,11 @@ pub(crate) fn carries_parts(ty: &Ty, tables: &Tables) -> (Carries, bool) {
                 owned = true;
             }
             Ty::Addr(_) => {}
-            Ty::Optional(inner) => {
-                queue.push(((**inner).clone(), ancestors.clone()))
+            Ty::Optional(inner, faults) => {
+                queue.push(((**inner).clone(), ancestors.clone()));
+                for ty in faults.types() {
+                    queue.push((ty.clone(), ancestors.clone()));
+                }
             }
             Ty::Data(name, args) => {
                 let Some(info) = tables.types.get(name) else {
@@ -731,7 +753,7 @@ pub(crate) fn carries_parts(ty: &Ty, tables: &Tables) -> (Carries, bool) {
             }
             Ty::Enum(name) => {
                 let head = format!("{name}.");
-                let own = Ty::Optional(Box::new(cur.clone()));
+                let own = Ty::optional(cur.clone());
                 for (key, fields) in tables.payloads {
                     if key.starts_with(&head) {
                         for (_, field) in fields {

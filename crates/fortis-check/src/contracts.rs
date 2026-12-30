@@ -3,7 +3,7 @@
 use fortis_diagnostics::{codes, Diagnostic, Sink, Span};
 use fortis_tree::{
     Block, Expr, ExprKind, Function, Pattern, Program, Stmt,
-    StrPart, TypeExpr, TypeExprKind,
+    FaultExpr, StrPart, TypeExpr, TypeExprKind,
 };
 
 use fortis_graph::contracts::is_effect_word;
@@ -213,12 +213,15 @@ fn check_expr(e: &Expr, scope: &EffectScope, sink: &mut Sink) {
         }
         ExprKind::Unary { value, .. }
         | ExprKind::Ask(value)
-        | ExprKind::OrReturn { base: value } => {
+        | ExprKind::Fault(value) => {
             check_expr(value, scope, sink)
         }
-        ExprKind::Member { base, .. }
-        | ExprKind::Maybe { base, .. } => {
-            check_expr(base, scope, sink)
+        ExprKind::Member { base, .. } => check_expr(base, scope, sink),
+        ExprKind::Try { base, fault, .. } => {
+            check_expr(base, scope, sink);
+            if let Some(fault) = fault {
+                check_expr(fault, scope, sink);
+            }
         }
         ExprKind::Binary { left, right, .. } => {
             check_expr(left, scope, sink);
@@ -347,7 +350,13 @@ fn check_pattern(p: &Pattern, scope: &EffectScope, sink: &mut Sink) {
                 check_pattern(arg, scope, sink);
             }
         }
-        Pattern::Wildcard | Pattern::Bind { .. } | Pattern::Absent(_) => {}
+        Pattern::Fault { inner, .. } => {
+            check_pattern(inner, scope, sink)
+        }
+        Pattern::Wildcard
+        | Pattern::Bind { .. }
+        | Pattern::Absent(_)
+        | Pattern::Unit(_) => {}
     }
 }
 
@@ -358,9 +367,13 @@ fn check_type(ty: &TypeExpr, scope: &EffectScope, sink: &mut Sink) {
                 check_type(arg, scope, sink);
             }
         }
-        TypeExprKind::Optional(inner) | TypeExprKind::Group(inner) => {
-            check_type(inner, scope, sink)
+        TypeExprKind::Optional(inner, faults) => {
+            check_type(inner, scope, sink);
+            for ty in faults.iter().filter_map(FaultExpr::ty) {
+                check_type(ty, scope, sink);
+            }
         }
+        TypeExprKind::Group(inner) => check_type(inner, scope, sink),
         TypeExprKind::Ptr { inner, .. } => {
             check_type(inner, scope, sink)
         }

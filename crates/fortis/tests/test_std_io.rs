@@ -173,8 +173,8 @@ const TO_END_NESTED: &str = "main() {
         first as ~u8 = data.at(0);
         first.then { |a|
             print(\"to end: {data.len()} {a}\");
-        };
-    };
+        }~;
+    }~;
 }";
 
 /// A `.then` parameter discarded by a nested branch is freed.

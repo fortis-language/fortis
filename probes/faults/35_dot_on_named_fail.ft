@@ -1,0 +1,10 @@
+//@ expect: check-fail
+//@ stderr: contains "error[E4006]"
+//@ stderr: contains "may be a fault: `missing` belongs to its value"
+struct Short { missing as int; }
+take() as Short ~ Short { return ~Short { missing = 1 }; }
+main() {
+    x as Short ~ Short = take();
+    y as int = x.missing;
+    print("{y}");
+}

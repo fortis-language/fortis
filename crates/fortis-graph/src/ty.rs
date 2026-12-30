@@ -2,7 +2,9 @@
 
 use std::collections::HashMap;
 
-use fortis_tree::{TypeExpr, TypeExprKind};
+use fortis_tree::{FaultExpr, TypeExpr, TypeExprKind};
+
+use crate::{FaultAtom, Faults};
 
 /// Integer width: bit count and signedness.
 ///
@@ -91,9 +93,10 @@ pub enum Ty {
     Str,
     /// Integer range defined by two bounds.
     Range(IntWidth),
-    /// Value or absence. A distinct type rather than a flag: `~int` and `int`
-    /// are incompatible and cannot be used interchangeably.
-    Optional(Box<Ty>),
+    /// Value or one of the listed faults; `~T` carries [`Faults::unnamed`]. A
+    /// distinct type rather than a flag: `~int` and `int` are incompatible and
+    /// cannot be used interchangeably. Build `~T` with [`Ty::optional`].
+    Optional(Box<Ty>, Faults),
     /// Enum value; the type is the enum itself rather than the variant
     /// (`DbError::Timeout` and `DbError::Refused` share the same type).
     Enum(String),
@@ -286,14 +289,115 @@ impl FnType {
 }
 
 impl Ty {
+    /// Builds `~T`: a value or the unnamed fault.
+    pub fn optional(inner: impl Into<Box<Ty>>) -> Ty {
+        Ty::Optional(inner.into(), Faults::unnamed())
+    }
+
+    /// Debug text that serves as an identity and growth measure of layouts.
+    ///
+    /// Growth compares lengths, so a plain `~T` keeps the text it had before
+    /// fault sets: the extra field must not move the recursion threshold.
+    pub fn layout_key(&self) -> String {
+        format!("{self:?}").replace(", Faults([Unnamed])", "")
+    }
+
+    /// Total structural order matching [`PartialEq`] field for field, used as a
+    /// canonical tie-breaker in [`Faults`].
+    pub(crate) fn cmp_structural(&self, other: &Self) -> std::cmp::Ordering {
+        use std::cmp::Ordering;
+        fn tag(ty: &Ty) -> u8 {
+            match ty {
+                Ty::Bool => 0,
+                Ty::Int(_) => 1,
+                Ty::Float(_) => 2,
+                Ty::Decimal => 3,
+                Ty::Char => 4,
+                Ty::Str => 5,
+                Ty::Range(_) => 6,
+                Ty::Optional(..) => 7,
+                Ty::Enum(_) => 8,
+                Ty::Cause => 9,
+                Ty::List(_) => 10,
+                Ty::Var(_) => 11,
+                Ty::Map(..) => 12,
+                Ty::Resource => 13,
+                Ty::Arena => 14,
+                Ty::Cell(_) => 15,
+                Ty::Addr(_) => 16,
+                Ty::Span(_) => 17,
+                Ty::MutSpan(_) => 18,
+                Ty::Ref(_) => 19,
+                Ty::MutRef(_) => 20,
+                Ty::Ptr(_) => 21,
+                Ty::MutPtr(_) => 22,
+                Ty::Data(..) => 23,
+                Ty::Fn(_) => 24,
+                Ty::Unit => 25,
+            }
+        }
+        fn cmp_slice(a: &[Ty], b: &[Ty]) -> Ordering {
+            for (x, y) in a.iter().zip(b.iter()) {
+                let ord = x.cmp_structural(y);
+                if ord != Ordering::Equal {
+                    return ord;
+                }
+            }
+            a.len().cmp(&b.len())
+        }
+        let width_key = |w: IntWidth| (w.bits, w.signed);
+        let map_tag = |k: MapKind| match k {
+            MapKind::Hash => 0u8,
+            MapKind::Tree => 1u8,
+        };
+        tag(self).cmp(&tag(other)).then_with(|| match (self, other) {
+            (Ty::Int(a), Ty::Int(b)) | (Ty::Range(a), Ty::Range(b)) => {
+                width_key(*a).cmp(&width_key(*b))
+            }
+            (Ty::Float(a), Ty::Float(b)) => a.cmp(b),
+            (Ty::Optional(a, fa), Ty::Optional(b, fb)) => {
+                a.cmp_structural(b).then_with(|| fa.cmp_structural(fb))
+            }
+            (Ty::Enum(a), Ty::Enum(b))
+            | (Ty::Var(a), Ty::Var(b))
+            | (Ty::Cell(a), Ty::Cell(b))
+            | (Ty::Addr(a), Ty::Addr(b)) => a.cmp(b),
+            (Ty::List(a), Ty::List(b))
+            | (Ty::Span(a), Ty::Span(b))
+            | (Ty::MutSpan(a), Ty::MutSpan(b))
+            | (Ty::Ref(a), Ty::Ref(b))
+            | (Ty::MutRef(a), Ty::MutRef(b))
+            | (Ty::Ptr(a), Ty::Ptr(b))
+            | (Ty::MutPtr(a), Ty::MutPtr(b)) => a.cmp_structural(b),
+            (Ty::Map(ka, va, ma), Ty::Map(kb, vb, mb)) => ka
+                .cmp_structural(kb)
+                .then_with(|| va.cmp_structural(vb))
+                .then_with(|| map_tag(*ma).cmp(&map_tag(*mb))),
+            (Ty::Data(na, aa), Ty::Data(nb, ab)) => {
+                na.cmp(nb).then_with(|| cmp_slice(aa, ab))
+            }
+            (Ty::Fn(a), Ty::Fn(b)) => cmp_slice(&a.params, &b.params)
+                .then_with(|| match (&a.result, &b.result) {
+                    (None, None) => Ordering::Equal,
+                    (None, Some(_)) => Ordering::Less,
+                    (Some(_), None) => Ordering::Greater,
+                    (Some(ra), Some(rb)) => ra.cmp_structural(rb),
+                })
+                .then_with(|| a.spec.cmp_structural(&b.spec)),
+            _ => Ordering::Equal,
+        })
+    }
+
     /// Parses a built-in type that needs no program declarations.
     pub fn from_builtin(ty: &TypeExpr) -> Option<Ty> {
         match &ty.kind {
             TypeExprKind::Named { name, args, .. } if args.is_empty() => {
                 Self::from_name(name)
             }
-            TypeExprKind::Optional(inner) => {
-                Some(Self::Optional(Box::new(Self::from_builtin(inner)?)))
+            TypeExprKind::Optional(inner, faults)
+                if matches!(faults[..], [FaultExpr::Unnamed]) =>
+            {
+                Some(Self::optional(Self::from_builtin(inner)?))
             }
             TypeExprKind::Ptr { mutable, inner } => {
                 let inner = Box::new(Self::from_builtin(inner)?);
@@ -321,6 +425,7 @@ impl Ty {
             "int" => Ty::Int(IntWidth::signed(64)),
             "uint" => Ty::Int(IntWidth::unsigned(64)),
             "byte" => Ty::Int(IntWidth::unsigned(8)),
+            "()" => Ty::Unit,
             _ => {
                 let (signed, digits) = match name.strip_prefix('i') {
                     Some(rest) => (true, rest),
@@ -355,7 +460,7 @@ impl Ty {
     pub fn is_borrowed_mut_or_opt(&self) -> bool {
         match self {
             Ty::MutRef(_) | Ty::MutSpan(_) | Ty::MutPtr(_) => true,
-            Ty::Optional(inner) => inner.is_borrowed_mut_or_opt(),
+            Ty::Optional(inner, _) => inner.is_borrowed_mut_or_opt(),
             _ => false,
         }
     }
@@ -379,7 +484,9 @@ impl Ty {
                     crate::contracts::ContractSpec::from_words(words),
                 ))
             }
-            Ty::Optional(t) => Ty::Optional(Box::new(t.machine())),
+            Ty::Optional(t, faults) => {
+                Ty::Optional(Box::new(t.machine()), faults.map(Ty::machine))
+            }
             Ty::List(t) => Ty::List(Box::new(t.machine())),
             Ty::Span(t) => Ty::Span(Box::new(t.machine())),
             Ty::MutSpan(t) => Ty::MutSpan(Box::new(t.machine())),
@@ -402,8 +509,15 @@ impl Ty {
     pub fn mentions_var(&self, name: Option<&str>) -> bool {
         match self {
             Ty::Var(v) => name.is_none_or(|want| v == want),
-            Ty::Optional(t)
-            | Ty::List(t)
+            Ty::Optional(t, faults) => {
+                t.mentions_var(name)
+                    || faults.iter().any(|atom| match atom {
+                        FaultAtom::Type(ty) => ty.mentions_var(name),
+                        FaultAtom::Var(v) => name.is_none_or(|want| v == want),
+                        FaultAtom::Unnamed => false,
+                    })
+            }
+            Ty::List(t)
             | Ty::Span(t)
             | Ty::MutSpan(t)
             | Ty::Ref(t)
@@ -429,7 +543,10 @@ impl Ty {
     pub fn erased_effects(&self) -> Self {
         match self {
             Ty::Fn(sig) => Ty::Fn(sig.erased_effects()),
-            Ty::Optional(t) => Ty::Optional(Box::new(t.erased_effects())),
+            Ty::Optional(t, faults) => Ty::Optional(
+                Box::new(t.erased_effects()),
+                faults.map(Ty::erased_effects),
+            ),
             Ty::List(t) => Ty::List(Box::new(t.erased_effects())),
             Ty::Span(t) => Ty::Span(Box::new(t.erased_effects())),
             Ty::MutSpan(t) => Ty::MutSpan(Box::new(t.erased_effects())),
@@ -456,15 +573,19 @@ impl Ty {
             Ty::Char => "char".to_string(),
             Ty::Str => "string".to_string(),
             Ty::Range(w) => format!("Range<{}>", w.name()),
-            Ty::Optional(t)
-                if matches!(
-                    **t,
-                    Ty::Optional(_) | Ty::Ptr(_) | Ty::MutPtr(_) | Ty::Fn(_)
-                ) =>
-            {
-                format!("~({})", t.name())
+            Ty::Optional(t, faults) => {
+                let inner = match **t {
+                    Ty::Optional(..) | Ty::Ptr(_) | Ty::MutPtr(_) | Ty::Fn(_) => {
+                        format!("({})", t.name())
+                    }
+                    _ => t.name(),
+                };
+                if faults.is_unnamed_only() {
+                    format!("~{inner}")
+                } else {
+                    format!("{inner} ~ {faults}")
+                }
             }
-            Ty::Optional(t) => format!("~{}", t.name()),
             Ty::Enum(name) => name.clone(),
             Ty::Cause => "Cause".to_string(),
             Ty::Data(name, args) if args.is_empty() => name.clone(),
@@ -483,20 +604,37 @@ impl Ty {
             Ty::MutSpan(t) => format!("MutSpan<{}>", t.name()),
             Ty::Ref(t) => format!("Ref<{}>", t.name()),
             Ty::MutRef(t) => format!("MutRef<{}>", t.name()),
-            Ty::Ptr(t) => format!("*{}", t.name()),
-            Ty::MutPtr(t) => format!("*mut {}", t.name()),
+            Ty::Ptr(t) => format!("*{}", t.pointee_name()),
+            Ty::MutPtr(t) => format!("*mut {}", t.pointee_name()),
             Ty::Map(k, v, kind) => {
                 format!("{}<{}, {}>", kind.name(), k.name(), v.name())
             }
             Ty::Fn(signature) => signature.name(),
-            Ty::Unit => "unit".to_string(),
+            Ty::Unit => "()".to_string(),
+        }
+    }
+
+    /// `*(T ~ E)` and `*(() as T)` keep their brackets so neither `~ E` nor a
+    /// trailing contract reattaches to an enclosing type.
+    fn pointee_name(&self) -> String {
+        match self {
+            Ty::Fn(_) => format!("({})", self.name()),
+            Ty::Optional(_, faults) if !faults.is_unnamed_only() => {
+                format!("({})", self.name())
+            }
+            _ => self.name(),
         }
     }
 
     /// Full type key for specialization deduplication; nested function types retain trace bounds and `(E)` parameters.
     pub fn key(&self) -> String {
         match self {
-            Ty::Optional(t) => format!("~({})", t.key()),
+            Ty::Optional(t, faults) if faults.is_unnamed_only() => {
+                format!("~({})", t.key())
+            }
+            Ty::Optional(t, faults) => {
+                format!("({}) ~ {}", t.key(), faults.key())
+            }
             Ty::Data(name, args) if args.is_empty() => name.clone(),
             Ty::Data(name, args) => {
                 let shown: Vec<String> =
@@ -565,9 +703,10 @@ pub fn substituted_with_effects(
         Ty::List(t) => Ty::List(Box::new(substituted_with_effects(
             t, bound, effects,
         ))),
-        Ty::Optional(t) => Ty::Optional(Box::new(substituted_with_effects(
-            t, bound, effects,
-        ))),
+        Ty::Optional(t, faults) => Ty::Optional(
+            Box::new(substituted_with_effects(t, bound, effects)),
+            faults.map(|ty| substituted_with_effects(ty, bound, effects)),
+        ),
         Ty::Span(t) => Ty::Span(Box::new(substituted_with_effects(
             t, bound, effects,
         ))),

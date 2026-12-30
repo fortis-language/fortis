@@ -1,0 +1,27 @@
+//@ expect: run-pass
+//@ stdout: "ok\nshort 2\nok\n"
+struct Short {
+    missing as int;
+}
+
+check(n as int) as () ~ Short {
+    if n == 1 {
+        return;
+    }
+    if n == 2 {
+        return ~Short { missing = 2 };
+    }
+}
+
+describe(r as () ~ Short) as string {
+    return match r {
+        () => "ok",
+        ~s as Short => "short {s.missing}",
+    };
+}
+
+main() {
+    print(describe(check(1)));
+    print(describe(check(2)));
+    print(describe(check(3)));
+}

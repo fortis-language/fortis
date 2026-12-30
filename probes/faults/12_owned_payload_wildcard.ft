@@ -1,0 +1,24 @@
+//@ expect: run-pass
+//@ stdout: "ok 1\nfault\n"
+struct Box {
+    s as string;
+}
+
+make(fail as bool, n as int) as string ~ Box {
+    if fail {
+        return ~Box { s = "owned {n}" };
+    }
+    return "ok {n}";
+}
+
+show(r as string ~ Box) as string {
+    return match r {
+        v as string => v,
+        ~_ => "fault",
+    };
+}
+
+main() {
+    print(show(make(false, 1)));
+    print(show(make(true, 2)));
+}

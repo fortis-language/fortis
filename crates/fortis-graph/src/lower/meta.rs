@@ -121,6 +121,8 @@ pub struct LowerMeta<'a> {
     pub lazy_stops: &'a NodeTable<()>,
     pub predicates: &'a NodeTable<bool>,
     pub variant_fields: &'a NodeTable<Vec<String>>,
+    pub fault_atoms: &'a NodeTable<Ty>,
+    pub passed_faults: &'a NodeTable<NodeId>,
 }
 
 impl<'a> LowerMeta<'a> {
@@ -159,5 +161,16 @@ impl<'a> LowerMeta<'a> {
     /// Returns the field names bound by `Pattern::VariantWith` with `id`.
     pub fn variant_fields(&self, id: NodeId) -> Option<&'a [String]> {
         self.variant_fields.get(id).map(Vec::as_slice)
+    }
+
+    /// Returns the fault atom type matched by `Pattern::Fault` with `id`.
+    pub fn fault_atom(&self, id: NodeId) -> Option<&'a Ty> {
+        self.fault_atoms.get(id)
+    }
+
+    /// Returns the arm whose caught fault the `ExprKind::Fault` with `id`
+    /// passes on, if any.
+    pub fn passed_fault(&self, id: NodeId) -> Option<NodeId> {
+        self.passed_faults.get(id).copied()
     }
 }

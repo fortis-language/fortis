@@ -18,11 +18,11 @@ pub fn unproved_requires(
             .with_label("the condition is only checked at run time")
             .with_note(
                 "an unmet condition stops the program with R1020, \
-                 and a deal cannot roll it back",
+                 and a transaction cannot roll it back",
             )
             .with_help(
                 "prove the condition before the call, check it in \
-                 the body, or move the call out of the deal",
+                 the body, or move the call out of the transaction",
             ),
         );
     }

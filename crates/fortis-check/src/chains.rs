@@ -22,12 +22,16 @@ impl<'a> Checker<'a> {
             && name == "with"
         {
             let owner = self.expr(first, None)?;
-            let Ty::Optional(a) = &owner else {
+            let Ty::Optional(a, faults) = &owner else {
                 let t = self.method_on(
                     &owner, first, name, *name_span, args, None,
                 )?;
                 return self.then_step(&t, at, block);
             };
+            if faults.has_named() {
+                self.refuse_named_channel(&owner, "with", *name_span);
+                return None;
+            }
             let b = self.with_other(args, *name_span)?;
             if block.params.len() != 2 {
                 self.block_arity(
@@ -38,7 +42,7 @@ impl<'a> Checker<'a> {
                 return None;
             }
             let params = [(**a).clone(), b];
-            return self.then_result(block, &params);
+            return self.then_result(block, &params, at);
         }
         let owner = self.expr(base, None)?;
         if op == ChainOp::Then
@@ -51,9 +55,13 @@ impl<'a> Checker<'a> {
             ChainOp::Then => self.then_step(&owner, at, block),
             ChainOp::When => {
                 let owner = self.when_owner(owner, base);
-                let Ty::Optional(inner) = &owner else {
+                let Ty::Optional(inner, faults) = &owner else {
                     unreachable!("wrapped above");
                 };
+                if faults.has_named() {
+                    self.refuse_named_channel(&owner, "when", at);
+                    return None;
+                }
                 if block.params.len() != 1 {
                     self.block_arity(
                         at,
@@ -67,7 +75,7 @@ impl<'a> Checker<'a> {
                 Some(owner)
             }
             ChainOp::OrElse => {
-                let Ty::Optional(inner) = &owner else {
+                let Ty::Optional(inner, _) = &owner else {
                     return self.not_optional(&owner, "or_else", at);
                 };
                 if !block.params.is_empty() {
@@ -85,7 +93,7 @@ impl<'a> Checker<'a> {
                         )
                         .with_help(
                             "show the reason in a string: \
-                             `.or_else { \"нет: {~}\" }`",
+                             `.or_else { \"none: {~}\" }`",
                         ),
                     );
                     return None;
@@ -103,9 +111,13 @@ impl<'a> Checker<'a> {
         at: Span,
         block: &InlineBlock,
     ) -> Option<Ty> {
-        let Ty::Optional(inner) = owner else {
+        let Ty::Optional(inner, faults) = owner else {
             return self.not_optional(owner, "then", at);
         };
+        if faults.has_named() {
+            self.refuse_named_channel(owner, "then", at);
+            return None;
+        }
         if block.params.len() != 1 {
             self.block_arity(
                 at,
@@ -118,7 +130,7 @@ impl<'a> Checker<'a> {
             );
             return None;
         }
-        self.then_result(block, &[(**inner).clone()])
+        self.then_result(block, &[(**inner).clone()], at)
     }
 
     /// Computes the return type of `.then`: always exactly one `~` layer over `U`,
@@ -127,11 +139,33 @@ impl<'a> Checker<'a> {
         &mut self,
         block: &InlineBlock,
         params: &[Ty],
+        at: Span,
     ) -> Option<Ty> {
         let r = self.step_block(block, params, None)?;
+        if let Ty::Optional(_, faults) = &r
+            && faults.has_named()
+        {
+            self.sink.push(
+                Diagnostic::error(
+                    codes::E4006,
+                    format!(
+                        "the block of `.then` answers `{}`, and a \
+                         named fault cannot leave a step",
+                        r.name()
+                    ),
+                    at,
+                )
+                .with_label("this step keeps only an unnamed fault")
+                .with_help(
+                    "handle the block's fault inside the block, \
+                     or return a plain value",
+                ),
+            );
+            return None;
+        }
         Some(match r {
-            Ty::Optional(_) => r,
-            other => Ty::Optional(Box::new(other)),
+            Ty::Optional(..) => r,
+            other => Ty::optional(other),
         })
     }
 
@@ -146,7 +180,7 @@ impl<'a> Checker<'a> {
             return None;
         };
         let t = self.expr(other, None)?;
-        let Ty::Optional(b) = t else {
+        let Ty::Optional(b, faults) = &t else {
             self.sink.push(
                 Diagnostic::error(
                     codes::E4007,
@@ -164,7 +198,11 @@ impl<'a> Checker<'a> {
             );
             return None;
         };
-        Some(*b)
+        if faults.has_named() {
+            self.refuse_named_channel(&t, "with", other.span);
+            return None;
+        }
+        Some((**b).clone())
     }
 
     /// Checks the predicate block of `.when` or `.find`; its result must be `bool`.
@@ -453,7 +491,7 @@ impl<'a> Checker<'a> {
             }
         }
         let answer = match op {
-            SearchOp::Find => Ty::Optional(item.clone()),
+            SearchOp::Find => Ty::optional(item.clone()),
             SearchOp::Any => Ty::Bool,
             SearchOp::Count => Ty::Int(IntWidth::signed(64)),
         };
@@ -537,7 +575,7 @@ impl<'a> Checker<'a> {
                     .with_label(label)
                     .with_help(
                         "show the reason where the absence is handled: \
-                         `.or_else { \"нет: {~}\" }` or the arm `~ =>
+                         `.or_else { \"none: {~}\" }` or the arm `~ =>
                          ...`",
                     ),
                 );
@@ -617,9 +655,9 @@ impl<'a> Checker<'a> {
     /// `~T` receiver keeps its single layer.
     pub(crate) fn when_owner(&mut self, owner: Ty, base: &Expr) -> Ty {
         match owner {
-            Ty::Optional(_) => owner,
+            Ty::Optional(..) => owner,
             plain => {
-                let wrapped = Ty::Optional(Box::new(plain));
+                let wrapped = Ty::optional(plain);
                 self.notes.injections.insert(base.id, wrapped.clone());
                 wrapped
             }

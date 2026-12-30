@@ -1,0 +1,23 @@
+//@ expect: run-pass
+//@ stdout: "got ok 1\nnone\n"
+struct Box {
+    s as string;
+}
+
+make(fail as bool, n as int) as string ~ Box {
+    if fail {
+        return ~Box { s = "owned {n}" };
+    }
+    return "ok {n}";
+}
+
+through(fail as bool, n as int) as string ~ Box {
+    x as string ~ Box = make(fail, n);
+    res as string = x.or_return();
+    return "got {res}";
+}
+
+main() {
+    print(through(false, 1).or("none"));
+    print(through(true, 2).or("none"));
+}
