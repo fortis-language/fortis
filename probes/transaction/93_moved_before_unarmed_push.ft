@@ -1,0 +1,33 @@
+//@ expect: run-pass
+//@ stdout: contains "6\n0\n0\n"
+struct Bad {
+    code as int;
+}
+
+step(n as int) as int ~ Bad {
+    if n > 5 {
+        return ~Bad { code = n };
+    }
+    return n;
+}
+
+take(items as List<string>) as int {
+    return items.len();
+}
+
+// The exit of the first `step` stands before `push~`: nothing is armed there.
+work(n as int) as int ~ Bad {
+    book as mut List<string> = ["a{n}", "b"];
+    size as int = take(book);
+    a as int = step(n)?;
+    book = ["c{n}"];
+    book.push~("d{n}");
+    b as int = step(size + n)?;
+    return a + b + book.len();
+}
+
+main() {
+    print(work(1).or(0));
+    print(work(9).or(0));
+    print(work(4).or(0));
+}

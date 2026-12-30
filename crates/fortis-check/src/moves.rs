@@ -7,8 +7,8 @@
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet, VecDeque};
 
 use fortis_diagnostics::{Diagnostic, Sink, Span, codes};
-use fortis_graph::{Access, BlockId, Graph, Instr, Op, Part, PlaceUse, Reg, StoreRole};
-use fortis_tree::{BindingId, BindingKind, Resolution, TypeKind, UnOp};
+use fortis_graph::{ARMED, Access, BlockId, Graph, Instr, Op, Part, PlaceUse, Reg, StoreRole};
+use fortis_tree::{BinOp, BindingId, BindingKind, Resolution, TypeKind, UnOp};
 
 use crate::{Checker, Tables, Ty, TypeInfo, carries_owned, mir::{MirBody, ProgramMir}, moves_whole, reaches};
 
@@ -260,6 +260,8 @@ struct Live {
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Fact {
     Bool(bool),
+    /// Slot flag of a planned rollback (`lower/plan.rs`).
+    Int(i64),
     Present,
     Empty,
     EmptyList,
@@ -510,8 +512,11 @@ impl<'a> Body<'a> {
                             facts.registers.remove(dest);
                         }
                         // Aliases can change slots across an opaque operation.
+                        // Rollback flags are minted, and nothing takes their address.
                         if self.may_mutate(op) {
-                            facts.bindings.clear();
+                            facts.bindings.retain(|id, fact| {
+                                matches!(fact, Fact::Int(_)) && graph.is_minted(*id)
+                            });
                             facts.registers.retain(|_, v| *v != Fact::EmptyList);
                         }
                     }
@@ -556,6 +561,19 @@ impl<'a> Body<'a> {
         match op {
             Op::Const(text) if text == "true" => Some(Fact::Bool(true)),
             Op::Const(text) if text == "false" => Some(Fact::Bool(false)),
+            Op::Const(text) => text.parse().ok().map(Fact::Int),
+            // Every exit of a frame carries an undo for each slot of the frame. The
+            // slot flag tells the exits that precede the arming from the rest.
+            Op::Binary { op: op @ (BinOp::Eq | BinOp::Ne), left, right }
+                if self.is_rollback_flag(*left) =>
+            {
+                let (Some(Fact::Int(flag)), Some(Fact::Int(mark))) =
+                    (facts.registers.get(left), facts.registers.get(right))
+                else {
+                    return None;
+                };
+                Some(Fact::Bool((flag == mark) == (*op == BinOp::Eq)))
+            }
             Op::List(items) if items.is_empty() => Some(Fact::EmptyList),
             Op::Load { binding, .. } => facts.bindings.get(binding).copied(),
             Op::WrapMaybe { .. } => Some(Fact::Present),
@@ -575,6 +593,14 @@ impl<'a> Body<'a> {
             }
             _ => None,
         }
+    }
+
+    fn is_rollback_flag(&self, reg: Reg) -> bool {
+        matches!(
+            self.defs.get(&reg),
+            Some((Op::Load { binding, name }, _))
+                if name == ARMED && self.graph().is_minted(*binding)
+        )
     }
 
     fn is_list_query(&self, base: Reg, name: &str) -> bool {

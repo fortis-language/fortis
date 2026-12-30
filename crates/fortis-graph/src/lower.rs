@@ -40,7 +40,9 @@ pub const PARKED: &str = "parked";
 /// Synthetic binding tracking cell liveness (`1` alive, `0` closed) across
 /// branches where only some paths close the cell explicitly.
 const ALIVE: &str = "alive";
-const ARMED: &str = "armed";
+/// Synthetic binding holding the flag of a planned rollback slot: `0` until the
+/// slot is armed.
+pub const ARMED: &str = "armed";
 
 /// Span where lowering could not proceed.
 ///

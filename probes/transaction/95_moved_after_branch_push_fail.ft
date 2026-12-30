@@ -1,0 +1,30 @@
+//@ expect: check-fail
+//@ stderr: contains "error[E5001]"
+struct Bad {
+    code as int;
+}
+
+step(n as int) as int ~ Bad {
+    if n > 5 {
+        return ~Bad { code = n };
+    }
+    return n;
+}
+
+take(items as List<string>) as int {
+    return items.len();
+}
+
+// One path arms the rollback, so the exit of `step` may still need the list.
+work(n as int) as int ~ Bad {
+    book as mut List<string> = ["a"];
+    if n > 1 {
+        book.push~("b");
+    }
+    size as int = take(book);
+    return size + step(n)?;
+}
+
+main() {
+    print(work(1).or(0));
+}

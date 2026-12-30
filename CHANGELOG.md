@@ -1,5 +1,14 @@
 # Changelog
 
+## Unreleased
+
+### Fixed
+
+- fix(check): a list or map given away before a `?` exit and assigned
+  again before `push~`/`put~` is no longer rejected with `E5001`. The
+  exit precedes the rollback, so nothing on it needs the old value.
+  Regression in 0.1.29 (#40).
+
 ## 2026/12/30 — 0.1.29
 
 ### Added / Changed

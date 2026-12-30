@@ -26911,6 +26911,106 @@ end [[1, 5, 5], [1, 7], [1]]
 -1 [[1, 5, 5]]
 сообщения:
 выход: 0
+=== check probes/transaction/93_moved_before_unarmed_push.ft
+вывод:
+ok
+сообщения:
+warning[W1003]: field `code` of `Bad` is never read
+ --> probes/transaction/93_moved_before_unarmed_push.ft:4:5
+  |
+4 |     code as int;
+  |     ^^^^
+  |
+  = note: it is written but never read, shown or compared
+warning: `probes/transaction/93_moved_before_unarmed_push.ft` compiled with 1 warning
+выход: 0
+=== run probes/transaction/93_moved_before_unarmed_push.ft
+вывод:
+6
+0
+0
+сообщения:
+warning[W1003]: field `code` of `Bad` is never read
+ --> probes/transaction/93_moved_before_unarmed_push.ft:4:5
+  |
+4 |     code as int;
+  |     ^^^^
+  |
+  = note: it is written but never read, shown or compared
+warning: `probes/transaction/93_moved_before_unarmed_push.ft` compiled with 1 warning
+выход: 0
+=== check probes/transaction/94_moved_before_unarmed_put.ft
+вывод:
+ok
+сообщения:
+warning[W1003]: field `code` of `Bad` is never read
+ --> probes/transaction/94_moved_before_unarmed_put.ft:4:5
+  |
+4 |     code as int;
+  |     ^^^^
+  |
+  = note: it is written but never read, shown or compared
+warning: `probes/transaction/94_moved_before_unarmed_put.ft` compiled with 1 warning
+выход: 0
+=== run probes/transaction/94_moved_before_unarmed_put.ft
+вывод:
+4
+0
+0
+сообщения:
+warning[W1003]: field `code` of `Bad` is never read
+ --> probes/transaction/94_moved_before_unarmed_put.ft:4:5
+  |
+4 |     code as int;
+  |     ^^^^
+  |
+  = note: it is written but never read, shown or compared
+warning: `probes/transaction/94_moved_before_unarmed_put.ft` compiled with 1 warning
+выход: 0
+=== check probes/transaction/95_moved_after_branch_push_fail.ft
+вывод:
+сообщения:
+error[E5001]: value was moved; name still needed
+  --> probes/transaction/95_moved_after_branch_push_fail.ft:24:24
+   |
+22 |         book.push~("b");
+   |         ---- and it is still needed here
+   |
+24 |     size as int = take(book);
+   |                        ^^^^
+   |
+   = note: one word does not copy `List<string>`: look at it through a reference, `view as Ref<List<string>> = book.ref();`
+   = note: for more information, try `fortis --explain E5001`
+error: could not compile `probes/transaction/95_moved_after_branch_push_fail.ft` due to 1 previous error
+выход: 1
+=== run probes/transaction/95_moved_after_branch_push_fail.ft
+вывод:
+сообщения:
+error[E5001]: value was moved; name still needed
+  --> probes/transaction/95_moved_after_branch_push_fail.ft:24:24
+   |
+22 |         book.push~("b");
+   |         ---- and it is still needed here
+   |
+24 |     size as int = take(book);
+   |                        ^^^^
+   |
+   = note: one word does not copy `List<string>`: look at it through a reference, `view as Ref<List<string>> = book.ref();`
+   = note: for more information, try `fortis --explain E5001`
+error: could not compile `probes/transaction/95_moved_after_branch_push_fail.ft` due to 1 previous error
+выход: 1
+=== check probes/transaction/96_moved_in_match_frame.ft
+вывод:
+ok
+сообщения:
+выход: 0
+=== run probes/transaction/96_moved_in_match_frame.ft
+вывод:
+4 len 2
+-9 len 2
+-9 len 2
+сообщения:
+выход: 0
 === check probes/treemap_atomic.ft
 вывод:
 ok

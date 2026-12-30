@@ -1,5 +1,5 @@
-native: 668
-programs: 668
+native: 671
+programs: 671
 faults: 59
 trapped: 59
 examples/aliases.ft
@@ -682,6 +682,9 @@ probes/transaction/89_inner_rollback.ft
 probes/transaction/90_seen_observer.ft
 probes/transaction/91_list_of_lists_segment.ft
 probes/transaction/92_s1_loop_inner_match_ancestor_push.ft
+probes/transaction/93_moved_before_unarmed_push.ft
+probes/transaction/94_moved_before_unarmed_put.ft
+probes/transaction/96_moved_in_match_frame.ft
 probes/treemap_atomic.ft
 probes/treemap_basic.ft
 probes/treemap_decimal_extreme.ft

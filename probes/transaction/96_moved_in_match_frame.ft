@@ -1,0 +1,41 @@
+//@ expect: run-pass
+//@ stdout: contains "4 len 2\n-9 len 2\n-9 len 2\n"
+struct Bad {
+    code as int;
+}
+
+step(n as int) as int ~ Bad {
+    if n > 5 {
+        return ~Bad { code = n };
+    }
+    return n;
+}
+
+take(items as List<string>) as int {
+    return items.len();
+}
+
+// Both lists have a slot in the inner frame; its first exit arms neither.
+work(n as int, kept as MutRef<List<string>>) as int {
+    return match {
+        book as mut List<string> = ["a{n}"];
+        size as int = take(book);
+        a as int = step(n)?;
+        book = [];
+        book.push~("c{n}");
+        kept.push~("k{n}");
+        b as int = step(a + size + n)?;
+        b + book.len()
+    } {
+        v as int => v,
+        ~e as Bad => -e.code,
+    };
+}
+
+main() {
+    kept as mut List<string> = ["z"];
+    r as MutRef<List<string>> = kept.mut_ref();
+    print("{work(1, r)} len {r.len()}");
+    print("{work(9, r)} len {r.len()}");
+    print("{work(4, r)} len {r.len()}");
+}

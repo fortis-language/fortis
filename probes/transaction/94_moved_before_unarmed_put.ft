@@ -1,0 +1,33 @@
+//@ expect: run-pass
+//@ stdout: contains "4\n0\n0\n"
+struct Bad {
+    code as int;
+}
+
+step(n as int) as int ~ Bad {
+    if n > 5 {
+        return ~Bad { code = n };
+    }
+    return n;
+}
+
+take(items as Map<int, string>) as int {
+    return items.len();
+}
+
+work(n as int) as int ~ Bad {
+    book as mut Map<int, string> = Map();
+    book.put(7, "a{n}");
+    size as int = take(book);
+    a as int = step(n)?;
+    book = Map();
+    book.put~(1, "d{n}");
+    b as int = step(size + n)?;
+    return a + b + book.len();
+}
+
+main() {
+    print(work(1).or(0));
+    print(work(9).or(0));
+    print(work(5).or(0));
+}
