@@ -1,0 +1,16 @@
+//@ expect: check-fail
+//@ stderr: contains "error[E7009]"
+struct E {
+    s as string;
+}
+
+go() as () ~ E {
+    return ~E { s = "bad" };
+}
+
+f() as int ~ E {
+    go()?~;
+    return 0;
+}
+
+main() { }

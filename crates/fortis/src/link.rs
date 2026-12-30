@@ -768,8 +768,12 @@ impl Rewrite<'_, '_> {
                     self.expr(e);
                 }
             }
-            ExprKind::Maybe { base, .. }
-            | ExprKind::OrReturn { base } => self.expr(base),
+            ExprKind::Try { base, fault, .. } => {
+                self.expr(base);
+                if let Some(fault) = fault {
+                    self.expr(fault);
+                }
+            }
             ExprKind::Member {
                 base, name, path, ..
             } => {

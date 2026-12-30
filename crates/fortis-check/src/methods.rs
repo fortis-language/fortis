@@ -461,9 +461,7 @@ impl<'a> Checker<'a> {
             }
         }
         let t = self.expr(base, None)?;
-        if let Ty::Optional(_, faults) = t.behind()
-            && faults.has_named()
-        {
+        if let Ty::Optional(..) = t.behind() {
             let label = place_words(base);
             self.refuse_named_step(
                 t.behind(),
@@ -666,86 +664,6 @@ impl<'a> Checker<'a> {
             .collect();
         let built = Ty::Data(name.to_string(), args);
         Some(self.maybe_built(name, built))
-    }
-
-    /// Checks optional-chaining access (`x?.f` and `x?.m(...)`).
-    ///
-    /// Fields and methods are checked on the unwrapped value bound immutably (no
-    /// mutation through `?.`). Results are wrapped in `~`, without double-wrapping
-    /// fields that are already `~V` so `node?.next?.next` works naturally.
-    pub(crate) fn maybe(
-        &mut self,
-        base: &Expr,
-        name: &str,
-        name_span: Span,
-    ) -> Option<Ty> {
-        let owner = self.expr(base, None)?;
-        if self.taken_behind(&owner, base) {
-            return None;
-        }
-        let Ty::Optional(inner, faults) = &owner else {
-            self.sink.push(
-                Diagnostic::error(
-                    codes::E4007,
-                    format!(
-                        "`?.` asks a `~T`, but this is `{}`",
-                        owner.name()
-                    ),
-                    base.span,
-                )
-                .with_note("an ordinary value is read with `.`"),
-            );
-            return None;
-        };
-        if faults.has_named() {
-            self.refuse_named_channel(&owner, "?.", name_span);
-            return None;
-        }
-        const HIDDEN: &str = "?";
-        let receiver = Expr::new(
-            ExprKind::Name(HIDDEN.to_string()),
-            Span::new(
-                base.span.file,
-                base.span.end,
-                base.span.end,
-            ),
-        );
-        self.scopes.push(HashMap::from([(
-            HIDDEN.to_string(),
-            Binding {
-                ty: (**inner).clone(),
-                is_mut: false,
-                kind: BindKind::Other,
-                fault_arm: None,
-            },
-        )]));
-        let got = self.member(&receiver, name, name_span, false);
-        self.scopes.pop();
-        let got = got?;
-        if let Ty::Optional(_, faults) = &got
-            && faults.has_named()
-        {
-            self.sink.push(
-                Diagnostic::error(
-                    codes::E4006,
-                    format!(
-                        "`?.` reads `{}`, and a named fault cannot \
-                         leave a step",
-                        got.name()
-                    ),
-                    name_span,
-                )
-                .with_label("this step keeps only an unnamed absence")
-                .with_help(
-                    "handle the field's fault with `match` or \
-                     `.or(...)` first",
-                ),
-            );
-        }
-        Some(match got {
-            got @ (Ty::Optional(..) | Ty::Unit) => got,
-            other => Ty::optional(other),
-        })
     }
 
     /// Checks a method call such as `u.rename("alice")`.
@@ -1800,13 +1718,20 @@ impl<'a> Checker<'a> {
             ) else {
                 continue;
             };
-            let leaves = expr_where(default, &mut |e| {
-                matches!(e.kind, ExprKind::OrReturn { .. })
-                    .then_some(e.span)
+            let mut replaces = false;
+            let leaves = expr_where(default, &mut |e| match &e.kind {
+                ExprKind::Try { question, .. } => {
+                    replaces = question.is_some();
+                    Some(e.span)
+                }
+                _ => None,
             });
             if let Some(at) = leaves {
-                let says = "a field default cannot leave \
-                            with `.or_return()`";
+                let says = if replaces {
+                    "a field default cannot leave the function with `?`"
+                } else {
+                    "a field default cannot leave with `.or_return()`"
+                };
                 let said = Diagnostic::error(codes::E4006, says, at);
                 self.sink.push(said.with_note(
                     "replace the absence here: `.or(...)`",

@@ -1,0 +1,19 @@
+//@ expect: check-fail
+//@ stderr: contains "error[E5023]"
+struct E {
+    s as string;
+}
+
+source() as int ~ E {
+    return ~E { s = "bad" };
+}
+
+f() as int ~ E {
+    ~{
+        x as int = source()?;
+        print("{x}");
+    }
+    return 1;
+}
+
+main() { }

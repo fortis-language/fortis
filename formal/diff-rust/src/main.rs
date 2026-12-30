@@ -5046,10 +5046,14 @@ impl VcEmitter<'_> {
             }
             ExprKind::Ask(value)
             | ExprKind::Fault(value)
-            | ExprKind::Member { base: value, .. }
-            | ExprKind::Maybe { base: value, .. }
-            | ExprKind::OrReturn { base: value } => {
+            | ExprKind::Member { base: value, .. } => {
                 mutated |= self.walk_expr(value, vars, assumptions, has_alias)?;
+            }
+            ExprKind::Try { base, fault, .. } => {
+                mutated |= self.walk_expr(base, vars, assumptions, has_alias)?;
+                if let Some(fault) = fault {
+                    mutated |= self.walk_expr(fault, vars, assumptions, has_alias)?;
+                }
             }
             ExprKind::Binary { left, right, .. } => {
                 mutated |= self.walk_expr(left, vars, assumptions, has_alias)?;

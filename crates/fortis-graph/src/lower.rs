@@ -227,10 +227,9 @@ fn is_fork(e: &Expr, checked: &LowerMeta<'_>) -> bool {
         ExprKind::Match(_)
             | ExprKind::Arena(_)
             | ExprKind::Block(_)
-            | ExprKind::Maybe { .. }
+            | ExprKind::Try { .. }
             | ExprKind::ChainCall { .. }
             | ExprKind::SearchCall { .. }
-            | ExprKind::OrReturn { .. }
             | ExprKind::Chain { .. }
             | ExprKind::Binary {
                 op: BinOp::And | BinOp::Or,

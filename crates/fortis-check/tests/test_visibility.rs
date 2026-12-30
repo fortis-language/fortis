@@ -96,7 +96,7 @@ fn private_fields_and_methods_are_unavailable_in_another_file() {
                   public fresh() as S { return S {}; }";
     for entry in [
         "main() { s as S = fresh(); print(s.hidden); }",
-        "main() { s as ~S = fresh(); print(s?.hidden.or(0)); }",
+        "main() { s as ~S = fresh(); print(s.then { |item| item.hidden }.or(0)); }",
         "main() { s as mut S = fresh(); s.hidden = 3; }",
         "main() { s as S = S { hidden = 3 }; }",
         "main() { s as S = fresh(); print(s.value()); }",

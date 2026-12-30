@@ -814,20 +814,16 @@ pub enum ExprKind {
         /// to variants is deprecated syntax rejected by checking.
         path: bool,
     },
-    /// Optional field access (`x?.f`) on `~T`.
+    /// Fault exit: `e?`, `e? ~E`, or `.or_return()`.
     ///
-    /// Propagates empty without reading the field; otherwise reads the
-    /// field and wraps the result as optional. Methods are not called
-    /// through `?.` (use `.then` instead).
-    Maybe {
+    /// Propagates a fault out of the enclosing function, or continues
+    /// with the success value. `fault` replaces the fault on the exit
+    /// edge; `question` is the span of `?` (`None` for `.or_return()`).
+    Try {
         base: Box<Expr>,
-        name: String,
-        name_span: Span,
+        fault: Option<Box<Expr>>,
+        question: Option<Span>,
     },
-    /// Early return on empty (`x.or_return()`): returns the same empty
-    /// cause from the enclosing function if absent, or unwraps the
-    /// value if present.
-    OrReturn { base: Box<Expr> },
     /// Request-response cell message (`ask`).
     Ask(Box<Expr>),
 }
@@ -1233,10 +1229,12 @@ fn print_expr(e: &Expr, depth: usize, out: &mut String) {
             out.push_str(&format!("{pad}{} {name}\n", "member"));
             print_expr(base, depth + 1, out);
         }
-        ExprKind::Maybe { base, name, .. } => {
-            let said = "through empty";
-            out.push_str(&format!("{pad}{said} {name}\n"));
+        ExprKind::Try { base, fault, .. } => {
+            out.push_str(&format!("{pad}{}\n", "try"));
             print_expr(base, depth + 1, out);
+            if let Some(fault) = fault {
+                print_expr(fault, depth + 1, out);
+            }
         }
         ExprKind::MethodCall {
             base, name, args, ..
@@ -1354,10 +1352,6 @@ fn print_expr(e: &Expr, depth: usize, out: &mut String) {
         ExprKind::Ask(inner) => {
             out.push_str(&format!("{pad}{}\n", "ask"));
             print_expr(inner, depth + 1, out);
-        }
-        ExprKind::OrReturn { base } => {
-            out.push_str(&format!("{pad}{}\n", "or return"));
-            print_expr(base, depth + 1, out);
         }
         ExprKind::Str(parts) => {
             out.push_str(&format!("{pad}{}\n", "string"));
@@ -2318,9 +2312,13 @@ fn assign_expr(e: &mut Expr, bump: &mut impl FnMut() -> NodeId) {
         | ExprKind::Fault(value) => {
             assign_expr(value, bump);
         }
-        ExprKind::Member { base, .. }
-        | ExprKind::Maybe { base, .. }
-        | ExprKind::OrReturn { base } => assign_expr(base, bump),
+        ExprKind::Member { base, .. } => assign_expr(base, bump),
+        ExprKind::Try { base, fault, .. } => {
+            assign_expr(base, bump);
+            if let Some(fault) = fault {
+                assign_expr(fault, bump);
+            }
+        }
         ExprKind::Binary { left, right, .. } => {
             assign_expr(left, bump);
             assign_expr(right, bump);

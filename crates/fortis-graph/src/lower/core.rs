@@ -64,7 +64,7 @@ impl<'a> Lower<'a> {
             ExprKind::MethodCall { base, name, .. } if name == "or_stop" => {
                 Self::create_expr_span(base)
             }
-            ExprKind::OrReturn { base } => Self::create_expr_span(base),
+            ExprKind::Try { base, .. } => Self::create_expr_span(base),
             _ => None,
         }
     }
@@ -217,7 +217,7 @@ impl<'a> Lower<'a> {
     pub(super) fn moved_cell_source(&self, e: &Expr) -> Option<BindingId> {
         match &e.kind {
             ExprKind::Name(_) => self.resolution.use_at(e.span),
-            ExprKind::OrReturn { base } => self.moved_cell_source(base),
+            ExprKind::Try { base, .. } => self.moved_cell_source(base),
             ExprKind::MethodCall { base, name, .. }
                 if name == "or_stop" =>
             {
@@ -537,6 +537,15 @@ impl<'a> Lower<'a> {
 
     pub(super) fn ty_at(&self, span: Span) -> Option<Ty> {
         self.checked_ty(span, false)
+    }
+
+    pub(super) fn expr_type(&self, e: &Expr) -> Option<Ty> {
+        let typed = self.meta.types.get(e.id)?;
+        let ty = match self.active_bound() {
+            Some(bound) => substituted(typed, bound),
+            None => typed.clone(),
+        };
+        Some(ty.erased_effects())
     }
 
     pub(super) fn injected_at(&self, span: Span) -> Option<Ty> {

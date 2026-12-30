@@ -109,7 +109,10 @@ const GENERIC: &str = "struct Box<T> {
  }
  const ITEM as Box<int> = Box { value = 12 };
  const OPT as ~Box<int> = Box { value = 7 };
- main() { print(\"{ITEM.value} {OPT?.value.or(-1)}\"); }";
+ main() {
+     opt_value as int = OPT.then { |b| b.value }.or(-1);
+     print(\"{ITEM.value} {opt_value}\");
+ }";
 
 /// Pattern matching on `decimal`: equal scale, differing scale, and record
 /// patterns must match between interpreter and native code.

@@ -1,0 +1,128 @@
+//@ expect: run-pass
+//@ stdout: contains "ok 5"
+//@ stdout: contains "exited from second"
+//@ stdout: contains "rollback C"
+//@ stdout: contains "first made"
+//@ stdout: contains "unnamed rollback"
+//@ stdout: contains "nested nested C"
+//@ stdout: contains "nested rollback C"
+//@ stdout: contains "made 2 fine third ok"
+//@ stdout: not-contains "third ran"
+struct A {
+    _s as string;
+}
+struct B {
+    first as List<string>;
+    second as string;
+    third as string;
+}
+struct C {
+    t as string;
+}
+
+source(ok as bool) as int ~ A {
+    if ok {
+        return 5;
+    }
+    return ~A { _s = "old A" };
+}
+
+build_c(kind as int) as string ~ C {
+    if kind == 1 {
+        return ~C { t = "from second" };
+    }
+    return "fine";
+}
+
+absent_string() as ~string {
+    return ~;
+}
+
+side() as string {
+    print("third ran");
+    return "third";
+}
+
+side_ok() as string {
+    print("third ok");
+    return "third ok";
+}
+
+make_payload() as List<string> {
+    print("first made");
+    return ["x", "y"];
+}
+
+replace_ok(ok as bool) as int ~ B | C {
+    ~{ print("rollback {~}"); }
+    v as int = source(ok)? ~B {
+        first = make_payload(),
+        second = build_c(1)?,
+        third = side(),
+    };
+    return v;
+}
+
+replace_unnamed(ok as bool) as int ~ B | ~ {
+    ~{ print("unnamed rollback {~}"); }
+    v as int = source(ok)? ~B {
+        first = make_payload(),
+        second = absent_string()?,
+        third = side(),
+    };
+    return v;
+}
+
+replace_done(ok as bool) as int ~ B | C {
+    ~{ print("done rollback {~}"); }
+    v as int = source(ok)? ~B {
+        first = make_payload(),
+        second = build_c(0)?,
+        third = side_ok(),
+    };
+    return v;
+}
+
+replace_nested(ok as bool) as int ~ B | C {
+    ~{ print("nested rollback {~}"); }
+    v as int = source(ok)? ~B {
+        first = make_payload(),
+        second = build_c(1)? ~C {
+            t = "nested {~}",
+        },
+        third = side(),
+    };
+    return v;
+}
+
+describe(r as int ~ B | C) as string {
+    return match r {
+        v as int => "ok {v}",
+        ~b as B => "made {b.first.len()} {b.second} {b.third}",
+        ~c as C => "exited {c.t}",
+    };
+}
+
+describe_unnamed(r as int ~ B | ~) as string {
+    return match r {
+        v as int => "ok {v}",
+        ~b as B => "made {b.second}",
+        ~ => "unnamed {~}",
+    };
+}
+
+describe_nested(r as int ~ B | C) as string {
+    return match r {
+        v as int => "ok {v}",
+        ~b as B => "made {b.second}",
+        ~c as C => "nested {c.t}",
+    };
+}
+
+main() {
+    print(describe(replace_ok(true)));
+    print(describe(replace_ok(false)));
+    print(describe(replace_done(false)));
+    print(describe_unnamed(replace_unnamed(false)));
+    print(describe_nested(replace_nested(false)));
+}

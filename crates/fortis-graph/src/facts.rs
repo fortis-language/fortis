@@ -202,7 +202,7 @@ impl Paths {
     /// Payloads of an optional value belong to the value, not to memory.
     fn pure(&self, path: u32) -> bool {
         self.past(path, 0)
-            .is_some_and(|steps| steps.iter().all(|s| s == PAYLOAD))
+            .is_some_and(|steps| steps.first().is_some_and(|s| s.starts_with('~')))
     }
 }
 
@@ -1826,6 +1826,45 @@ impl<'a> Analysis<'a> {
             }
             "leave~" => {
                 s.known.record(Predicate::Present(result), false);
+                let Some(Ty::Optional(_, faults)) =
+                    self.ty(base)
+                else {
+                    return;
+                };
+                let base_place = s.place(base);
+                let result_place = Place::of(result);
+                let gone = s.known.proves(
+                    Predicate::Present(s.value(base)),
+                    false,
+                );
+                let named: Vec<_> = faults.types().collect();
+                let only_named = faults.iter().count() == named.len()
+                    && named.len() == 1;
+                for atom in named {
+                    let step = format!("~{}", atom.key());
+                    let open = atom.mentions_var(None);
+                    let variant =
+                        self.paths.open_variant(&step, open);
+                    let known = s.known.proves(
+                        Predicate::Is(base_place, variant),
+                        true,
+                    ) || gone && only_named;
+                    if !known {
+                        continue;
+                    }
+                    let dest_variant =
+                        self.paths.open_variant(&step, open);
+                    s.known.record(
+                        Predicate::Is(result_place, dest_variant),
+                        true,
+                    );
+                    let from = self.paths.step(base_place, &step);
+                    let to = self.paths.step(result_place, &step);
+                    if from != to {
+                        s.relocate(&self.paths, from, to);
+                    }
+
+                }
             }
             "or" if fixed(self.ty(base)) => {}
             _ => self.change(s, dest, base, name, args),

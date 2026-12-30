@@ -100,7 +100,13 @@ fn outside(e: &Expr, top: bool) -> Option<Diagnostic> {
         ExprKind::CallValue { .. } => impure("calling a function value"),
         ExprKind::Create { .. } => impure("creating a cell"),
         ExprKind::Ask(_) => impure("a message to a cell"),
-        ExprKind::OrReturn { .. } => impure("`.or_return()`"),
+        ExprKind::Try { question, .. } => impure(
+            if question.is_some() {
+                "`?`"
+            } else {
+                "`.or_return()`"
+            },
+        ),
         ExprKind::Block(_)
         | ExprKind::Arena(_)
         | ExprKind::ChainCall { .. }

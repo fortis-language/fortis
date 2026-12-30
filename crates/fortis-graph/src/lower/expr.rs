@@ -16,7 +16,7 @@ impl<'a> Lower<'a> {
             self.lower_into_as(id, name, e.span, e, access)?;
             let value = self.read_minted(id, name, e.span);
             let views_answer = match &e.kind {
-                ExprKind::Maybe { .. } | ExprKind::SearchCall { op: SearchOp::Find, .. } => true,
+                ExprKind::SearchCall { op: SearchOp::Find, .. } => true,
                 ExprKind::ChainCall { op: ChainOp::When, base, .. } => !source_place(base),
                 _ => false,
             };
@@ -400,6 +400,123 @@ impl<'a> Lower<'a> {
         Ok(dest)
     }
 
+    fn cache_place_part(
+        &mut self,
+        e: &Expr,
+        access: Access,
+        saved: &mut std::collections::HashMap<u32, BindingId>,
+        replay: bool,
+    ) -> Result<Reg, Untranslated> {
+        if replay {
+            let id = *saved
+                .get(&e.id.0)
+                .ok_or(Untranslated(e.span))?;
+            return Ok(self.read_minted(id, PARKED, e.span));
+        }
+        let value = self.lowered_as(e, access)?;
+        let id = self.minted();
+        self.lay(Instr::Store {
+            binding: id,
+            name: PARKED.to_string(),
+            value,
+            span: e.span,
+        });
+        saved.insert(e.id.0, id);
+        Ok(value)
+    }
+
+    /// Lowers a place base once or replays it in another block.
+    ///
+    /// Dynamic index and pointer operands are saved at their first
+    /// evaluation, so replaying the place never evaluates them twice.
+    pub(super) fn lower_place_cached(
+        &mut self,
+        e: &Expr,
+        saved: &mut std::collections::HashMap<u32, BindingId>,
+        replay: bool,
+    ) -> Result<Reg, Untranslated> {
+        match &e.kind {
+            ExprKind::Unary {
+                op: UnOp::Deref,
+                value,
+            } => {
+                let inner = if source_place(value) {
+                    self.lower_place_cached(value, saved, replay)?
+                } else {
+                    self.cache_place_part(
+                        value,
+                        Access::Project,
+                        saved,
+                        replay,
+                    )?
+                };
+                let dest = self.fresh();
+                self.lay(Instr::Set {
+                    dest,
+                    op: Op::Unary {
+                        op: UnOp::Deref,
+                        value: inner,
+                    },
+                    span: e.span,
+                });
+                self.cached_result_type(dest, e);
+                Ok(self.wrap_if_injected(dest, e.span))
+            }
+            ExprKind::Member { base, name, .. }
+                if !(matches!(base.kind, ExprKind::Name(_))
+                    && self.resolution.use_at(base.span).is_none()) =>
+            {
+                let inner =
+                    self.lower_place_cached(base, saved, replay)?;
+                let dest = self.fresh();
+                self.lay(Instr::Set {
+                    dest,
+                    op: Op::Field {
+                        base: inner,
+                        name: name.clone(),
+                    },
+                    span: e.span,
+                });
+                self.cached_result_type(dest, e);
+                Ok(self.wrap_if_injected(dest, e.span))
+            }
+            ExprKind::Index { base, at } => {
+                let inner =
+                    self.lower_place_cached(base, saved, replay)?;
+                let at_reg = self.cache_place_part(
+                    at,
+                    Access::Read,
+                    saved,
+                    replay,
+                )?;
+                if let Some(meta) = &mut self.mir_meta {
+                    meta.operands.insert(inner, Access::Project);
+                    meta.operands.insert(at_reg, Access::Read);
+                }
+                let dest = self.fresh();
+                self.lay(Instr::Set {
+                    dest,
+                    op: Op::Index {
+                        base: inner,
+                        at: at_reg,
+                    },
+                    span: e.span,
+                });
+                self.cached_result_type(dest, e);
+                Ok(self.wrap_if_injected(dest, e.span))
+            }
+            _ => self.lowered_as(e, Access::Project),
+        }
+    }
+
+    fn cached_result_type(&mut self, dest: Reg, e: &Expr) {
+        if let Some(meta) = &mut self.mir_meta
+            && let Some(ty) = self.meta.types.get(e.id)
+        {
+            meta.source_types.insert(dest, ty.clone());
+        }
+    }
+
     /// Lowers a sequence of expressions in order, each into a register.
     pub(super) fn each(
         &mut self,
@@ -611,62 +728,16 @@ impl<'a> Lower<'a> {
             ExprKind::Block(b) => {
                 self.block_into(Some((binding, name, span)), b)?
             }
-            ExprKind::Maybe {
-                base,
-                name: field,
-                ..
-            } => self.maybe_into(
+            ExprKind::Try { base, fault, .. } => self.try_into(
                 (binding, name, span),
                 e.span,
                 base,
-                field,
-                test,
+                fault.as_deref(),
             )?,
             ExprKind::Chain { first, rest } => {
                 self.comparisons_into(
                     binding, name, span, first, rest,
                 )?
-            }
-            ExprKind::OrReturn { base } => {
-                let held = if test.is_some() && source_place(base) {
-                    self.lowered(base)?
-                } else {
-                    self.lower_query_base(base, test.clone())?
-                };
-                let temp_id = self.minted();
-                self.lay(Instr::Store {
-                    binding: temp_id,
-                    name: "held".to_string(),
-                    value: held,
-                    span: base.span,
-                });
-                let has = self.has_value(held, base.span);
-                let move_on_success = test.filter(|_| source_place(base)).map(|ty| (held, base.span, ty));
-                self.left_unless(has, Some((temp_id, base.span)), e.span, move_on_success)?;
-                let held_in_cont = self.read_minted(
-                    temp_id,
-                    "held",
-                    base.span,
-                );
-                if !self.binding_types.contains_key(&binding)
-                    && let Some(ty) = self.effective_at(e.span)
-                {
-                    self.set_binding_ty(binding, ty);
-                }
-                let inside = self.fresh();
-                self.lay(Instr::Set {
-                    dest: inside,
-                    op: Op::Inside(held_in_cont),
-                    span,
-                });
-                let got = self.wrap_for_binding(inside, binding, span);
-                self.lay(Instr::Store {
-                    binding,
-                    name: name.to_string(),
-                    value: got,
-                    span,
-                });
-                self.stepped(binding, got, Layer::Produced, e.span);
             }
             ExprKind::ChainCall {
                 base,

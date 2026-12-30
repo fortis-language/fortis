@@ -2,7 +2,7 @@
 struct Box { v as int; }
 
 value_of(b as ~Box) as int {
-    return b?.v.or(0);
+    return b.then { |box| box.v }.or(0);
 }
 
 main() {

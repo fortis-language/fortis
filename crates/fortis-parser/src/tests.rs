@@ -52,7 +52,7 @@
             ("main() { print(\"{}\"); }", codes::E2011),
             ("main() { print(\"{a b}\"); }", codes::E2012),
             (deep.as_str(), codes::E2013),
-            ("main() { n as int = f()?; }", codes::E2014),
+            ("main() { n as int = f()? ~{ }; }", codes::E2001),
             ("main() { x as int = try f(); }", codes::E2015),
             (
                 "const double(n as int) as int (pure) { return n * \
@@ -76,31 +76,53 @@
     }
 
     #[test]
-    fn a_method_through_the_question_dot_is_named_once() {
+    fn question_builds_try_and_keeps_postfixes() {
         let (program, errors) =
             build("main() { x as int = p?.field; }");
         assert_eq!(errors, 0);
         let Stmt::Let(l) = &program.functions[0].body.statements[0]
         else {
-            panic!("ожидалось объявление")
+            panic!("expected a declaration")
         };
-        assert!(matches!(l.value.kind, ExprKind::Maybe { .. }));
+        let ExprKind::Member { base, name, .. } = &l.value.kind else {
+            panic!("expected a member access: {:?}", l.value);
+        };
+        assert_eq!(name, "field");
+        assert!(matches!(base.kind, ExprKind::Try { .. }));
 
-        let file =
-            SourceFile::new(0, "проба", "main() { p?.m(1); }");
+        let (program, errors) =
+            build("main() { p?.m(1); f()? ~err; }");
+        assert_eq!(errors, 0);
+        assert!(matches!(
+            program.functions[0].body.statements[0],
+            Stmt::Expr(Expr { kind: ExprKind::MethodCall { .. }, .. })
+        ));
+        assert!(matches!(
+            program.functions[0].body.statements[1],
+            Stmt::Expr(Expr {
+                kind: ExprKind::Try { fault: Some(_), .. },
+                ..
+            })
+        ));
+    }
+
+    #[test]
+    fn a_qualified_fault_call_points_at_the_open_paren() {
+        let src = "main() { x as int = f()? ~E::No(; }";
+        let file = SourceFile::new(0, "проба", src);
         let mut sink = Sink::new();
         let tokens = Lexer::new(&file, &mut sink).tokenize();
         parse(tokens, &mut sink);
-        let found: Vec<_> = sink
+        let said = sink
             .diagnostics()
             .iter()
-            .filter(|d| d.code == codes::E2007)
-            .collect();
-        assert_eq!(found.len(), 1, "{:?}", sink.diagnostics());
-        assert!(
-            found[0].notes.iter().any(|n| n.contains(".then")),
-            "{:?}",
-            found[0]
+            .find(|d| d.code == codes::E2001)
+            .expect("E2001 reported");
+        let span = said.primary.as_ref().expect("primary span").span;
+        let open = src.find("No(").expect("call syntax") + 2;
+        assert_eq!(
+            (span.start as usize, span.end as usize),
+            (open, open + 1)
         );
     }
 

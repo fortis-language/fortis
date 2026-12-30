@@ -434,9 +434,14 @@ fn find_then_params_expr(
             find_then_params_expr(left, resolution, out);
             find_then_params_expr(right, resolution, out);
         }
-        fortis_tree::ExprKind::Unary { value, .. }
-        | fortis_tree::ExprKind::OrReturn { base: value } => {
+        fortis_tree::ExprKind::Unary { value, .. } => {
             find_then_params_expr(value, resolution, out);
+        }
+        fortis_tree::ExprKind::Try { base, fault, .. } => {
+            find_then_params_expr(base, resolution, out);
+            if let Some(fault) = fault {
+                find_then_params_expr(fault, resolution, out);
+            }
         }
         fortis_tree::ExprKind::Call { args, .. } => {
             for a in args {

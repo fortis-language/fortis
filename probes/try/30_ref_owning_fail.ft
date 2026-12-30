@@ -1,0 +1,24 @@
+//@ expect: check-fail
+//@ stderr: contains "error[E5015]"
+struct Box {
+    s as string;
+}
+struct H {
+    x as int ~ Box;
+    k as int;
+}
+struct Node {
+    value as int;
+    next as mut ~Node;
+}
+
+f(h as Ref<H>) as int ~ Box {
+    a as int = h.x?;
+    return a + h.k;
+}
+
+val(r as Ref<Node>) as ~int {
+    return r.next?.value;
+}
+
+main() { }

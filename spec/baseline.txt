@@ -3248,30 +3248,15 @@ error: could not compile `examples/no_null.ft` due to 1 previous error
 выход: 1
 === check examples/no_question_mark.ft
 вывод:
+ok
 сообщения:
-error[E2014]: the language has no postfix `?`
- --> examples/no_question_mark.ft:7:23
-  |
-7 |     x as int = read(1)?;
-  |                       ^ this operator does not exist
-  |
-  = note: handle the absence with `.or(...)`, `.or_return()` or `.then { |v| ... }`
-  = note: for more information, try `fortis --explain E2014`
-error: could not compile `examples/no_question_mark.ft` due to 1 previous error
-выход: 1
+выход: 0
 === run examples/no_question_mark.ft
 вывод:
+2
+-1
 сообщения:
-error[E2014]: the language has no postfix `?`
- --> examples/no_question_mark.ft:7:23
-  |
-7 |     x as int = read(1)?;
-  |                       ^ this operator does not exist
-  |
-  = note: handle the absence with `.or(...)`, `.or_return()` or `.then { |v| ... }`
-  = note: for more information, try `fortis --explain E2014`
-error: could not compile `examples/no_question_mark.ft` due to 1 previous error
-выход: 1
+выход: 0
 === check examples/no_truthiness.ft
 вывод:
 сообщения:
@@ -5590,15 +5575,6 @@ error: could not compile `probes/02_no_increment.ft` due to 1 previous error
 === check probes/02_no_ternary.ft
 вывод:
 сообщения:
-error[E2014]: the language has no postfix `?`
- --> probes/02_no_ternary.ft:4:21
-  |
-4 |     x as int = cond ? 1 : 2;
-  |                     ^ this operator does not exist
-  |
-  = note: handle the absence with `.or(...)`, `.or_return()` or `.then { |v| ... }`
-  = note: for more information, try `fortis --explain E2014`
-
 error[E2001]: expected `;`, found integer
  --> probes/02_no_ternary.ft:4:23
   |
@@ -5606,20 +5582,11 @@ error[E2001]: expected `;`, found integer
   |                       ^
   |
   = note: for more information, try `fortis --explain E2001`
-error: could not compile `probes/02_no_ternary.ft` due to 2 previous errors
+error: could not compile `probes/02_no_ternary.ft` due to 1 previous error
 выход: 1
 === run probes/02_no_ternary.ft
 вывод:
 сообщения:
-error[E2014]: the language has no postfix `?`
- --> probes/02_no_ternary.ft:4:21
-  |
-4 |     x as int = cond ? 1 : 2;
-  |                     ^ this operator does not exist
-  |
-  = note: handle the absence with `.or(...)`, `.or_return()` or `.then { |v| ... }`
-  = note: for more information, try `fortis --explain E2014`
-
 error[E2001]: expected `;`, found integer
  --> probes/02_no_ternary.ft:4:23
   |
@@ -5627,7 +5594,7 @@ error[E2001]: expected `;`, found integer
   |                       ^
   |
   = note: for more information, try `fortis --explain E2001`
-error: could not compile `probes/02_no_ternary.ft` due to 2 previous errors
+error: could not compile `probes/02_no_ternary.ft` due to 1 previous error
 выход: 1
 === check probes/02_no_tilde_expr.ft
 вывод:
@@ -20643,50 +20610,72 @@ error: could not compile `probes/explicit_cost_concept/12_arena_binding_is_scope
 === check probes/explicit_cost_concept/16_question_mark_removed_from_post.ft
 вывод:
 сообщения:
-error[E2001]: expected `;`, found `?`
-  --> probes/explicit_cost_concept/16_question_mark_removed_from_post.ft:10:25
+error[E4007]: `?` handles a value that may be absent, but `()` is always there
+  --> probes/explicit_cost_concept/16_question_mark_removed_from_post.ft:10:5
    |
 10 |     worker.post().tick()?;
-   |                         ^
+   |     ^^^^^^^^^^^^^^^^^^^^^
    |
-   = note: for more information, try `fortis --explain E2001`
+   = note: there is nothing to handle: use the value
+   = note: for more information, try `fortis --explain E4007`
 error: could not compile `probes/explicit_cost_concept/16_question_mark_removed_from_post.ft` due to 1 previous error
 выход: 1
 === run probes/explicit_cost_concept/16_question_mark_removed_from_post.ft
 вывод:
 сообщения:
-error[E2001]: expected `;`, found `?`
-  --> probes/explicit_cost_concept/16_question_mark_removed_from_post.ft:10:25
+error[E4007]: `?` handles a value that may be absent, but `()` is always there
+  --> probes/explicit_cost_concept/16_question_mark_removed_from_post.ft:10:5
    |
 10 |     worker.post().tick()?;
-   |                         ^
+   |     ^^^^^^^^^^^^^^^^^^^^^
    |
-   = note: for more information, try `fortis --explain E2001`
+   = note: there is nothing to handle: use the value
+   = note: for more information, try `fortis --explain E4007`
 error: could not compile `probes/explicit_cost_concept/16_question_mark_removed_from_post.ft` due to 1 previous error
 выход: 1
 === check probes/explicit_cost_concept/17_question_mark_removed_from_emit.ft
 вывод:
 сообщения:
-error[E2001]: expected `;`, found `?`
- --> probes/explicit_cost_concept/17_question_mark_removed_from_emit.ft:5:24
+error[E6009]: `emit` exists only inside a deal
+ --> probes/explicit_cost_concept/17_question_mark_removed_from_emit.ft:6:10
   |
-5 |     emit audit.record()?;
+6 |     emit audit.record()?;
+  |          ^^^^^^^^^^^^^^^
+  |
+  = note: outside a deal there is nothing to defer to: write `post`
+  = note: for more information, try `fortis --explain E6009`
+
+error[E4007]: `?` handles a value that may be absent, but `emit` gives no value
+ --> probes/explicit_cost_concept/17_question_mark_removed_from_emit.ft:6:24
+  |
+6 |     emit audit.record()?;
   |                        ^
   |
-  = note: for more information, try `fortis --explain E2001`
-error: could not compile `probes/explicit_cost_concept/17_question_mark_removed_from_emit.ft` due to 1 previous error
+  = note: there is nothing to handle: the message has no answer
+  = note: for more information, try `fortis --explain E4007`
+error: could not compile `probes/explicit_cost_concept/17_question_mark_removed_from_emit.ft` due to 2 previous errors
 выход: 1
 === run probes/explicit_cost_concept/17_question_mark_removed_from_emit.ft
 вывод:
 сообщения:
-error[E2001]: expected `;`, found `?`
- --> probes/explicit_cost_concept/17_question_mark_removed_from_emit.ft:5:24
+error[E6009]: `emit` exists only inside a deal
+ --> probes/explicit_cost_concept/17_question_mark_removed_from_emit.ft:6:10
   |
-5 |     emit audit.record()?;
+6 |     emit audit.record()?;
+  |          ^^^^^^^^^^^^^^^
+  |
+  = note: outside a deal there is nothing to defer to: write `post`
+  = note: for more information, try `fortis --explain E6009`
+
+error[E4007]: `?` handles a value that may be absent, but `emit` gives no value
+ --> probes/explicit_cost_concept/17_question_mark_removed_from_emit.ft:6:24
+  |
+6 |     emit audit.record()?;
   |                        ^
   |
-  = note: for more information, try `fortis --explain E2001`
-error: could not compile `probes/explicit_cost_concept/17_question_mark_removed_from_emit.ft` due to 1 previous error
+  = note: there is nothing to handle: the message has no answer
+  = note: for more information, try `fortis --explain E4007`
+error: could not compile `probes/explicit_cost_concept/17_question_mark_removed_from_emit.ft` due to 2 previous errors
 выход: 1
 === check probes/faults/01_named_result.ft
 вывод:
@@ -21226,7 +21215,7 @@ error[E4006]: `Short ~ Short` may be a fault: `missing` belongs to its value
 8 |     y as int = x.missing;
   |                  ^^^^^^^ `missing` needs a plain value
   |
-  = help: handle the fault first: `match`, `.or(...)` or `.or_else { ... }`
+  = help: handle it here with `match`, `.or(...)` or `.or_else { ... }`
   = note: `x` may fail with Short
   = note: for more information, try `fortis --explain E4006`
 error: could not compile `probes/faults/35_dot_on_named_fail.ft` due to 1 previous error
@@ -21240,7 +21229,7 @@ error[E4006]: `Short ~ Short` may be a fault: `missing` belongs to its value
 8 |     y as int = x.missing;
   |                  ^^^^^^^ `missing` needs a plain value
   |
-  = help: handle the fault first: `match`, `.or(...)` or `.or_else { ... }`
+  = help: handle it here with `match`, `.or(...)` or `.or_else { ... }`
   = note: `x` may fail with Short
   = note: for more information, try `fortis --explain E4006`
 error: could not compile `probes/faults/35_dot_on_named_fail.ft` due to 1 previous error
@@ -21929,31 +21918,117 @@ warning: `probes/faults/62_or_stop_named_message.ft` compiled with 1 warning
 runtime trap[R1015]: ExpectationFailed: bad 1 — probes/faults/62_or_stop_named_message.ft:18
   absent because: Short — probes/faults/62_or_stop_named_message.ft:11; received: probes/faults/62_or_stop_named_message.ft:18
 выход: 101
-=== check probes/faults/63_maybe_named_field_fail.ft
+=== check probes/faults/63_try_without_fault_channel_fail.ft
 вывод:
 сообщения:
-error[E4006]: `?.` reads `i64 ~ A`, and a named fault cannot leave a step
-  --> probes/faults/63_maybe_named_field_fail.ft:14:20
+error[E4006]: `?` leaves with a fault, but the function returns nothing
+  --> probes/faults/63_try_without_fault_channel_fail.ft:15:17
    |
-14 |     print(match p?.v { v as int => v, ~a as A => a.n });
-   |                    ^ this step keeps only an unnamed absence
+15 |     print(match p?.v { v as int => v, ~a as A => a.n });
+   |                 ^^
    |
-   = help: handle the field's fault with `match` or `.or(...)` first
+   = note: a fault leaves a function that returns `T ~ E`; here handle it with `match`, `.or(...)` or `.or_else { ... }`
    = note: for more information, try `fortis --explain E4006`
-error: could not compile `probes/faults/63_maybe_named_field_fail.ft` due to 1 previous error
+
+error[E4035]: `` has no `~` layers to match
+  --> probes/faults/63_try_without_fault_channel_fail.ft:15:29
+   |
+15 |     print(match p?.v { v as int => v, ~a as A => a.n });
+   |                             ^^^
+   |
+   = note: `v as T` and `~` match a `~T` value
+   = note: for more information, try `fortis --explain E4035`
+
+error[E3001]: name `v` is not declared
+  --> probes/faults/63_try_without_fault_channel_fail.ft:15:36
+   |
+15 |     print(match p?.v { v as int => v, ~a as A => a.n });
+   |                                    ^
+   |
+   = note: for more information, try `fortis --explain E3001`
+
+error[E4035]: `` has no `~` layers to match
+  --> probes/faults/63_try_without_fault_channel_fail.ft:15:39
+   |
+15 |     print(match p?.v { v as int => v, ~a as A => a.n });
+   |                                       ^^^^^^^
+   |
+   = note: `v as T` and `~` match a `~T` value
+   = note: for more information, try `fortis --explain E4035`
+
+error[E3001]: name `a` is not declared
+  --> probes/faults/63_try_without_fault_channel_fail.ft:15:50
+   |
+15 |     print(match p?.v { v as int => v, ~a as A => a.n });
+   |                                                  ^
+   |
+   = note: for more information, try `fortis --explain E3001`
+
+error[E7001]: the match is incomplete: not every value is covered
+  --> probes/faults/63_try_without_fault_channel_fail.ft:15:11
+   |
+15 |     print(match p?.v { v as int => v, ~a as A => a.n });
+   |           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   |
+   = note: add the arm `_ => ...`
+   = note: for more information, try `fortis --explain E7001`
+error: could not compile `probes/faults/63_try_without_fault_channel_fail.ft` due to 6 previous errors
 выход: 1
-=== run probes/faults/63_maybe_named_field_fail.ft
+=== run probes/faults/63_try_without_fault_channel_fail.ft
 вывод:
 сообщения:
-error[E4006]: `?.` reads `i64 ~ A`, and a named fault cannot leave a step
-  --> probes/faults/63_maybe_named_field_fail.ft:14:20
+error[E4006]: `?` leaves with a fault, but the function returns nothing
+  --> probes/faults/63_try_without_fault_channel_fail.ft:15:17
    |
-14 |     print(match p?.v { v as int => v, ~a as A => a.n });
-   |                    ^ this step keeps only an unnamed absence
+15 |     print(match p?.v { v as int => v, ~a as A => a.n });
+   |                 ^^
    |
-   = help: handle the field's fault with `match` or `.or(...)` first
+   = note: a fault leaves a function that returns `T ~ E`; here handle it with `match`, `.or(...)` or `.or_else { ... }`
    = note: for more information, try `fortis --explain E4006`
-error: could not compile `probes/faults/63_maybe_named_field_fail.ft` due to 1 previous error
+
+error[E4035]: `` has no `~` layers to match
+  --> probes/faults/63_try_without_fault_channel_fail.ft:15:29
+   |
+15 |     print(match p?.v { v as int => v, ~a as A => a.n });
+   |                             ^^^
+   |
+   = note: `v as T` and `~` match a `~T` value
+   = note: for more information, try `fortis --explain E4035`
+
+error[E3001]: name `v` is not declared
+  --> probes/faults/63_try_without_fault_channel_fail.ft:15:36
+   |
+15 |     print(match p?.v { v as int => v, ~a as A => a.n });
+   |                                    ^
+   |
+   = note: for more information, try `fortis --explain E3001`
+
+error[E4035]: `` has no `~` layers to match
+  --> probes/faults/63_try_without_fault_channel_fail.ft:15:39
+   |
+15 |     print(match p?.v { v as int => v, ~a as A => a.n });
+   |                                       ^^^^^^^
+   |
+   = note: `v as T` and `~` match a `~T` value
+   = note: for more information, try `fortis --explain E4035`
+
+error[E3001]: name `a` is not declared
+  --> probes/faults/63_try_without_fault_channel_fail.ft:15:50
+   |
+15 |     print(match p?.v { v as int => v, ~a as A => a.n });
+   |                                                  ^
+   |
+   = note: for more information, try `fortis --explain E3001`
+
+error[E7001]: the match is incomplete: not every value is covered
+  --> probes/faults/63_try_without_fault_channel_fail.ft:15:11
+   |
+15 |     print(match p?.v { v as int => v, ~a as A => a.n });
+   |           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   |
+   = note: add the arm `_ => ...`
+   = note: for more information, try `fortis --explain E7001`
+error: could not compile `probes/faults/63_try_without_fault_channel_fail.ft` due to 6 previous errors
 выход: 1
 === check probes/faults/64_ensures_merged_generic_fail.ft
 вывод:
@@ -25515,6 +25590,830 @@ error[E5005]: `put` changes the map, but it is declared without `mut`
   = note: for more information, try `fortis --explain E5005`
 error: could not compile `probes/treemap_write_immutable_fail.ft` due to 1 previous error
 выход: 1
+=== check probes/try/01_postfix.ft
+вывод:
+ok
+сообщения:
+выход: 0
+=== run probes/try/01_postfix.ft
+вывод:
+source present
+value 3
+source absent
+missing -1
+source present
+arg 2
+add 5
+source absent
+noarg -1
+source present
+idx 1
+item 5
+source absent
+noindex -1
+source present
+twice 3
+source present
+paren 3
+сообщения:
+выход: 0
+=== check probes/try/02_pass_payload.ft
+вывод:
+ok
+сообщения:
+выход: 0
+=== run probes/try/02_pass_payload.ft
+вывод:
+big fault big 1 ["a", "b"]
+unnamed fault R1012 Rejected: return ~ — probes/try/02_pass_payload.ft:24; received: probes/try/02_pass_payload.ft:47
+small ok 2
+grown 7
+small ok 4
+big fault big 2 ["c"]
+unnamed fault R1012 Rejected: return ~ — probes/try/02_pass_payload.ft:41; received: probes/try/02_pass_payload.ft:62
+rollback Big — probes/try/02_pass_payload.ft:21; received: probes/try/02_pass_payload.ft:95
+big fault big 1 ["a", "b"]
+сообщения:
+выход: 0
+=== check probes/try/03_replace_payload.ft
+вывод:
+ok
+сообщения:
+выход: 0
+=== run probes/try/03_replace_payload.ft
+вывод:
+peek old
+value 5
+second A — probes/try/03_replace_payload.ft:25; received: probes/try/03_replace_payload.ft:37
+first A — probes/try/03_replace_payload.ft:25; received: probes/try/03_replace_payload.ft:37
+rollback B — probes/try/03_replace_payload.ft:37
+rev first/second
+value 5
+tag A — probes/try/03_replace_payload.ft:25; received: probes/try/03_replace_payload.ft:46
+enum rollback E::V — probes/try/03_replace_payload.ft:46
+tag tag
+value 5
+name rollback B — probes/try/03_replace_payload.ft:55
+rev first/second
+сообщения:
+выход: 0
+=== check probes/try/04_field_exits.ft
+вывод:
+ok
+сообщения:
+выход: 0
+=== run probes/try/04_field_exits.ft
+вывод:
+ok 5
+first made
+rollback C — probes/try/04_field_exits.ft:32; received: probes/try/04_field_exits.ft:60
+exited from second
+first made
+third ok
+done rollback B — probes/try/04_field_exits.ft:78
+made 2 fine third ok
+first made
+unnamed rollback R1012 Rejected: return ~ — probes/try/04_field_exits.ft:38; received: probes/try/04_field_exits.ft:70
+unnamed R1012 Rejected: return ~ — probes/try/04_field_exits.ft:38; received: probes/try/04_field_exits.ft:70
+first made
+nested rollback C — probes/try/04_field_exits.ft:90
+nested nested C — probes/try/04_field_exits.ft:32; received: probes/try/04_field_exits.ft:90
+сообщения:
+выход: 0
+=== check probes/try/05_unit_and_discard.ft
+вывод:
+ok
+сообщения:
+выход: 0
+=== run probes/try/05_unit_and_discard.ft
+вывод:
+unit before
+unit after
+value 1
+unit before
+unit rollback E — probes/try/05_unit_and_discard.ft:18; received: probes/try/05_unit_and_discard.ft:33
+unit fault unit true
+discard before
+discard after
+value 2
+discard before
+discard rollback E — probes/try/05_unit_and_discard.ft:25; received: probes/try/05_unit_and_discard.ft:41
+discard fault discard true
+сообщения:
+выход: 0
+=== check probes/try/06_unnamed_exit.ft
+вывод:
+ok
+сообщения:
+выход: 0
+=== run probes/try/06_unnamed_exit.ft
+вывод:
+plain rollback
+rejected R1012 Rejected: ~? — probes/try/06_unnamed_exit.ft:15; received: probes/try/06_unnamed_exit.ft:58
+mixed rollback
+rejected R1012 Rejected: ~? — probes/try/06_unnamed_exit.ft:20; received: probes/try/06_unnamed_exit.ft:59
+named rollback E — probes/try/06_unnamed_exit.ft:25
+named stopped E — probes/try/06_unnamed_exit.ft:25; received: probes/try/06_unnamed_exit.ft:60
+state rollback sees 1 one
+rejected R1012 Rejected: ~? — probes/try/06_unnamed_exit.ft:32; received: probes/try/06_unnamed_exit.ft:65
+state after 0 0
+сообщения:
+выход: 0
+=== check probes/try/07_or_stop_trap.ft
+вывод:
+ok
+сообщения:
+выход: 0
+=== run probes/try/07_or_stop_trap.ft
+вывод:
+before
+сообщения:
+runtime trap[R1015]: ExpectationFailed: stop 1 — probes/try/07_or_stop_trap.ft:19
+  absent because: Box — probes/try/07_or_stop_trap.ft:12; received: probes/try/07_or_stop_trap.ft:19
+выход: 101
+=== check probes/try/07_recovery_drop.ft
+вывод:
+ok
+сообщения:
+выход: 0
+=== run probes/try/07_recovery_drop.ft
+вывод:
+discard done
+ok 3 spare4
+fallback
+ok 5 lazy6
+ok 7
+fallen
+ok 9
+wild fallen
+сообщения:
+выход: 0
+=== check probes/try/08_contract_and_migration.ft
+вывод:
+ok
+сообщения:
+выход: 0
+=== run probes/try/08_contract_and_migration.ft
+вывод:
+value 7
+ensures rollback B — probes/try/08_contract_and_migration.ft:40
+made b 3
+ensures rollback C — probes/try/08_contract_and_migration.ft:38
+made c 20
+value 7
+plain c 10
+old continues
+absent R1012 Rejected: return ~ — probes/try/08_contract_and_migration.ft:74; received: probes/try/08_contract_and_migration.ft:131
+absent R1012 Rejected: return ~ — probes/try/08_contract_and_migration.ft:74; received: probes/try/08_contract_and_migration.ft:132
+old continues
+present 4
+early continues
+present 4
+atomic failure atomic 1
+atomic state 3
+atomic value 7
+atomic state 50
+сообщения:
+выход: 0
+=== check probes/try/08_ensures_false_fail.ft
+вывод:
+сообщения:
+error[E6021]: this postcondition of `f` is not proved
+  --> probes/try/08_ensures_false_fail.ft:19:5
+   |
+19 |     ensures match out {
+   |     ^^^^^^^^^^^^^^^^^^^
+   |
+28 |         second = bad?,
+   |                  ---- it may be false when the body ends here
+   |
+   = note: it is proved from the conditions on the way to the exit; nothing is checked at run time
+   = note: for more information, try `fortis --explain E6021`
+error: could not compile `probes/try/08_ensures_false_fail.ft` due to 1 previous error
+выход: 1
+=== run probes/try/08_ensures_false_fail.ft
+вывод:
+сообщения:
+error[E6021]: this postcondition of `f` is not proved
+  --> probes/try/08_ensures_false_fail.ft:19:5
+   |
+19 |     ensures match out {
+   |     ^^^^^^^^^^^^^^^^^^^
+   |
+28 |         second = bad?,
+   |                  ---- it may be false when the body ends here
+   |
+   = note: it is proved from the conditions on the way to the exit; nothing is checked at run time
+   = note: for more information, try `fortis --explain E6021`
+error: could not compile `probes/try/08_ensures_false_fail.ft` due to 1 previous error
+выход: 1
+=== check probes/try/09_pass_forms.ft
+вывод:
+ok
+сообщения:
+выход: 0
+=== run probes/try/09_pass_forms.ft
+вывод:
+r1 v 8 / Box — probes/try/09_pass_forms.ft:38; received: probes/try/09_pass_forms.ft:133 owned 4
+r1r v 8 / Box — probes/try/09_pass_forms.ft:38; received: probes/try/09_pass_forms.ft:134 owned 4
+r2 v 9 / Box — probes/try/09_pass_forms.ft:38; received: probes/try/09_pass_forms.ft:136 owned 5
+r2r v 9 / Box — probes/try/09_pass_forms.ft:38; received: probes/try/09_pass_forms.ft:139 owned 6
+loop v 9 / Box — probes/try/09_pass_forms.ft:38; received: probes/try/09_pass_forms.ft:141 owned 7
+loopr v 9 / Box — probes/try/09_pass_forms.ft:38; received: probes/try/09_pass_forms.ft:142 owned 8
+index v 8 / Box — probes/try/09_pass_forms.ft:38; received: probes/try/09_pass_forms.ft:144 owned 9
+indexr v 8 / Box — probes/try/09_pass_forms.ft:38; received: probes/try/09_pass_forms.ft:147 owned 10
+match v 8 / Box — probes/try/09_pass_forms.ft:38; received: probes/try/09_pass_forms.ft:149 owned 11
+matchr v 8 / Box — probes/try/09_pass_forms.ft:38; received: probes/try/09_pass_forms.ft:150 owned 12
+sum v 8 / Box — probes/try/09_pass_forms.ft:38; received: probes/try/09_pass_forms.ft:151 owned 13
+sumr v 8 / Box — probes/try/09_pass_forms.ft:38; received: probes/try/09_pass_forms.ft:152 owned 14
+сообщения:
+выход: 0
+=== check probes/try/10_field_fault_channel.ft
+вывод:
+ok
+сообщения:
+выход: 0
+=== run probes/try/10_field_fault_channel.ft
+вывод:
+value 5
+fault 7
+absent R1012 Rejected: return ~ — probes/try/10_field_fault_channel.ft:13; received: probes/try/10_field_fault_channel.ft:31
+сообщения:
+выход: 0
+=== check probes/try/11_total_rollback.ft
+вывод:
+ok
+сообщения:
+выход: 0
+=== run probes/try/11_total_rollback.ft
+вывод:
+value 4
+rollback sees 99
+fault old
+сообщения:
+выход: 0
+=== check probes/try/12_replace_outcomes.ft
+вывод:
+ok
+сообщения:
+выход: 0
+=== run probes/try/12_replace_outcomes.ft
+вывод:
+value 5
+rollback E — probes/try/12_replace_outcomes.ft:38
+replaced A — probes/try/12_replace_outcomes.ft:24; received: probes/try/12_replace_outcomes.ft:38 tag1 / tag2
+rollback C — probes/try/12_replace_outcomes.ft:31; received: probes/try/12_replace_outcomes.ft:39
+exited 1
+rollback C — probes/try/12_replace_outcomes.ft:31; received: probes/try/12_replace_outcomes.ft:40
+exited 2
+сообщения:
+выход: 0
+=== check probes/try/13_nested_recovery.ft
+вывод:
+ok
+сообщения:
+выход: 0
+=== run probes/try/13_nested_recovery.ft
+вывод:
+value 7
+value 9
+outer 1
+сообщения:
+выход: 0
+=== check probes/try/20_try_plain_fail.ft
+вывод:
+сообщения:
+error[E4007]: `?` handles a value that may be absent, but `i64` is always there
+ --> probes/try/20_try_plain_fail.ft:5:16
+  |
+5 |     y as int = x?;
+  |                ^^
+  |
+  = note: there is nothing to handle: use the value
+  = note: for more information, try `fortis --explain E4007`
+error: could not compile `probes/try/20_try_plain_fail.ft` due to 1 previous error
+выход: 1
+=== run probes/try/20_try_plain_fail.ft
+вывод:
+сообщения:
+error[E4007]: `?` handles a value that may be absent, but `i64` is always there
+ --> probes/try/20_try_plain_fail.ft:5:16
+  |
+5 |     y as int = x?;
+  |                ^^
+  |
+  = note: there is nothing to handle: use the value
+  = note: for more information, try `fortis --explain E4007`
+error: could not compile `probes/try/20_try_plain_fail.ft` due to 1 previous error
+выход: 1
+=== check probes/try/21_try_no_channel_fail.ft
+вывод:
+сообщения:
+error[E4006]: `?` leaves with a fault, but the function returns nothing
+  --> probes/try/21_try_no_channel_fail.ft:12:16
+   |
+12 |     x as int = make()?;
+   |                ^^^^^^^
+   |
+   = note: a fault leaves a function that returns `T ~ E`; here handle it with `match`, `.or(...)` or `.or_else { ... }`
+   = note: for more information, try `fortis --explain E4006`
+error: could not compile `probes/try/21_try_no_channel_fail.ft` due to 1 previous error
+выход: 1
+=== run probes/try/21_try_no_channel_fail.ft
+вывод:
+сообщения:
+error[E4006]: `?` leaves with a fault, but the function returns nothing
+  --> probes/try/21_try_no_channel_fail.ft:12:16
+   |
+12 |     x as int = make()?;
+   |                ^^^^^^^
+   |
+   = note: a fault leaves a function that returns `T ~ E`; here handle it with `match`, `.or(...)` or `.or_else { ... }`
+   = note: for more information, try `fortis --explain E4006`
+error: could not compile `probes/try/21_try_no_channel_fail.ft` due to 1 previous error
+выход: 1
+=== check probes/try/22_unnamed_exit_no_channel_fail.ft
+вывод:
+сообщения:
+error[E4001]: the function must return `i64`
+ --> probes/try/22_unnamed_exit_no_channel_fail.ft:5:5
+  |
+5 |     ~?;
+  |     ^^
+  |
+  = help: declare the result as `~T`
+  = note: for more information, try `fortis --explain E4001`
+error: could not compile `probes/try/22_unnamed_exit_no_channel_fail.ft` due to 1 previous error
+выход: 1
+=== run probes/try/22_unnamed_exit_no_channel_fail.ft
+вывод:
+сообщения:
+error[E4001]: the function must return `i64`
+ --> probes/try/22_unnamed_exit_no_channel_fail.ft:5:5
+  |
+5 |     ~?;
+  |     ^^
+  |
+  = help: declare the result as `~T`
+  = note: for more information, try `fortis --explain E4001`
+error: could not compile `probes/try/22_unnamed_exit_no_channel_fail.ft` due to 1 previous error
+выход: 1
+=== check probes/try/23_replace_missing_atom_fail.ft
+вывод:
+сообщения:
+error[E4001]: `i64 ~ B` has no fault `A`
+  --> probes/try/23_replace_missing_atom_fail.ft:16:22
+   |
+16 |     return source()? ~A { a = 2 };
+   |                      ^^^^^^^^^^^^ this fault is `A`
+   |
+   = help: add it: `i64 ~ A | B`
+   = note: for more information, try `fortis --explain E4001`
+error: could not compile `probes/try/23_replace_missing_atom_fail.ft` due to 1 previous error
+выход: 1
+=== run probes/try/23_replace_missing_atom_fail.ft
+вывод:
+сообщения:
+error[E4001]: `i64 ~ B` has no fault `A`
+  --> probes/try/23_replace_missing_atom_fail.ft:16:22
+   |
+16 |     return source()? ~A { a = 2 };
+   |                      ^^^^^^^^^^^^ this fault is `A`
+   |
+   = help: add it: `i64 ~ A | B`
+   = note: for more information, try `fortis --explain E4001`
+error: could not compile `probes/try/23_replace_missing_atom_fail.ft` due to 1 previous error
+выход: 1
+=== check probes/try/24_try_statement_non_unit_fail.ft
+вывод:
+сообщения:
+error[E7010]: the success value is thrown away
+  --> probes/try/24_try_statement_non_unit_fail.ft:12:9
+   |
+12 |     go()?;
+   |         ^ this success has type `i64`
+   |
+   = help: write `e?~;` to discard the success value
+   = note: for more information, try `fortis --explain E7010`
+error: could not compile `probes/try/24_try_statement_non_unit_fail.ft` due to 1 previous error
+выход: 1
+=== run probes/try/24_try_statement_non_unit_fail.ft
+вывод:
+сообщения:
+error[E7010]: the success value is thrown away
+  --> probes/try/24_try_statement_non_unit_fail.ft:12:9
+   |
+12 |     go()?;
+   |         ^ this success has type `i64`
+   |
+   = help: write `e?~;` to discard the success value
+   = note: for more information, try `fortis --explain E7010`
+error: could not compile `probes/try/24_try_statement_non_unit_fail.ft` due to 1 previous error
+выход: 1
+=== check probes/try/25_discard_unit_fail.ft
+вывод:
+сообщения:
+error[E7009]: `~` throws away nothing: the statement gives no answer
+  --> probes/try/25_discard_unit_fail.ft:12:5
+   |
+12 |     go()?~;
+   |     ^^^^^
+   |
+   = note: remove the `~`
+   = note: for more information, try `fortis --explain E7009`
+error: could not compile `probes/try/25_discard_unit_fail.ft` due to 1 previous error
+выход: 1
+=== run probes/try/25_discard_unit_fail.ft
+вывод:
+сообщения:
+error[E7009]: `~` throws away nothing: the statement gives no answer
+  --> probes/try/25_discard_unit_fail.ft:12:5
+   |
+12 |     go()?~;
+   |     ^^^^^
+   |
+   = note: remove the `~`
+   = note: for more information, try `fortis --explain E7009`
+error: could not compile `probes/try/25_discard_unit_fail.ft` due to 1 previous error
+выход: 1
+=== check probes/try/26_lost_unit_fail.ft
+вывод:
+сообщения:
+error[E7010]: the absence is thrown away
+  --> probes/try/26_lost_unit_fail.ft:12:5
+   |
+12 |     go();
+   |     ^^^^ this value is never used
+   |
+   = help: store the result, handle the absence, or end it on purpose: `expression~;`
+   = note: its type is `() ~ E`: the value or the reason why there is none is lost
+   = note: for more information, try `fortis --explain E7010`
+error: could not compile `probes/try/26_lost_unit_fail.ft` due to 1 previous error
+выход: 1
+=== run probes/try/26_lost_unit_fail.ft
+вывод:
+сообщения:
+error[E7010]: the absence is thrown away
+  --> probes/try/26_lost_unit_fail.ft:12:5
+   |
+12 |     go();
+   |     ^^^^ this value is never used
+   |
+   = help: store the result, handle the absence, or end it on purpose: `expression~;`
+   = note: its type is `() ~ E`: the value or the reason why there is none is lost
+   = note: for more information, try `fortis --explain E7010`
+error: could not compile `probes/try/26_lost_unit_fail.ft` due to 1 previous error
+выход: 1
+=== check probes/try/27_recovery_after_try_fail.ft
+вывод:
+сообщения:
+error[E4007]: `.or` handles a value that may be absent, but `i64` is always there
+  --> probes/try/27_recovery_after_try_fail.ft:8:21
+   |
+ 8 |     a as int = p?.x.or(0);
+   |                     ^^
+   |
+   = note: there is nothing to handle: use the value
+   = note: for more information, try `fortis --explain E4007`
+
+error[E4007]: `.or_else` handles a value that may be absent, but `i64` is always there
+  --> probes/try/27_recovery_after_try_fail.ft:9:20
+   |
+ 9 |     b as int = p?.x.or_else { 0 };
+   |                    ^^^^^^^^
+   |
+   = note: there is nothing to handle: use the value
+   = note: for more information, try `fortis --explain E4007`
+
+error[E4007]: `.or_stop` handles a value that may be absent, but `i64` is always there
+  --> probes/try/27_recovery_after_try_fail.ft:10:21
+   |
+10 |     c as int = p?.x.or_stop("x");
+   |                     ^^^^^^^
+   |
+   = note: there is nothing to handle: use the value
+   = note: for more information, try `fortis --explain E4007`
+error: could not compile `probes/try/27_recovery_after_try_fail.ft` due to 3 previous errors
+выход: 1
+=== run probes/try/27_recovery_after_try_fail.ft
+вывод:
+сообщения:
+error[E4007]: `.or` handles a value that may be absent, but `i64` is always there
+  --> probes/try/27_recovery_after_try_fail.ft:8:21
+   |
+ 8 |     a as int = p?.x.or(0);
+   |                     ^^
+   |
+   = note: there is nothing to handle: use the value
+   = note: for more information, try `fortis --explain E4007`
+
+error[E4007]: `.or_else` handles a value that may be absent, but `i64` is always there
+  --> probes/try/27_recovery_after_try_fail.ft:9:20
+   |
+ 9 |     b as int = p?.x.or_else { 0 };
+   |                    ^^^^^^^^
+   |
+   = note: there is nothing to handle: use the value
+   = note: for more information, try `fortis --explain E4007`
+
+error[E4007]: `.or_stop` handles a value that may be absent, but `i64` is always there
+  --> probes/try/27_recovery_after_try_fail.ft:10:21
+   |
+10 |     c as int = p?.x.or_stop("x");
+   |                     ^^^^^^^
+   |
+   = note: there is nothing to handle: use the value
+   = note: for more information, try `fortis --explain E4007`
+error: could not compile `probes/try/27_recovery_after_try_fail.ft` due to 3 previous errors
+выход: 1
+=== check probes/try/28_try_in_rollback_fail.ft
+вывод:
+сообщения:
+error[E5023]: a rollback does not leave the function
+  --> probes/try/28_try_in_rollback_fail.ft:13:20
+   |
+13 |         x as int = source()?;
+   |                    ^^^^^^^^^
+   |
+   = note: it runs while the function leaves with an absence already
+   = note: for more information, try `fortis --explain E5023`
+error: could not compile `probes/try/28_try_in_rollback_fail.ft` due to 1 previous error
+выход: 1
+=== run probes/try/28_try_in_rollback_fail.ft
+вывод:
+сообщения:
+error[E5023]: a rollback does not leave the function
+  --> probes/try/28_try_in_rollback_fail.ft:13:20
+   |
+13 |         x as int = source()?;
+   |                    ^^^^^^^^^
+   |
+   = note: it runs while the function leaves with an absence already
+   = note: for more information, try `fortis --explain E5023`
+error: could not compile `probes/try/28_try_in_rollback_fail.ft` due to 1 previous error
+выход: 1
+=== check probes/try/29_header_replace_brace_fail.ft
+вывод:
+сообщения:
+error[E2001]: expected a fault name or `(`, found `{`
+  --> probes/try/29_header_replace_brace_fail.ft:12:18
+   |
+12 |     if check()? ~{ } {
+   |                  ^
+   |
+   = note: for more information, try `fortis --explain E2001`
+error: could not compile `probes/try/29_header_replace_brace_fail.ft` due to 1 previous error
+выход: 1
+=== run probes/try/29_header_replace_brace_fail.ft
+вывод:
+сообщения:
+error[E2001]: expected a fault name or `(`, found `{`
+  --> probes/try/29_header_replace_brace_fail.ft:12:18
+   |
+12 |     if check()? ~{ } {
+   |                  ^
+   |
+   = note: for more information, try `fortis --explain E2001`
+error: could not compile `probes/try/29_header_replace_brace_fail.ft` due to 1 previous error
+выход: 1
+=== check probes/try/30_ref_owning_fail.ft
+вывод:
+сообщения:
+error[E5015]: what is behind `h` stays with its owner
+  --> probes/try/30_ref_owning_fail.ft:16:16
+   |
+16 |     a as int = h.x?;
+   |                ^^^
+   |
+   = help: one word does not copy `i64 ~ Box`: leave it there and look at it through a reference, `view as Ref<i64 ~ Box> = h.x.ref();`
+   = note: for more information, try `fortis --explain E5015`
+
+error[E5015]: what is behind `r` stays with its owner
+  --> probes/try/30_ref_owning_fail.ft:21:12
+   |
+21 |     return r.next?.value;
+   |            ^^^^^^
+   |
+   = help: one word does not copy `~Node`: leave it there and look at it through a reference, `view as Ref<~Node> = r.next.ref();`
+   = note: for more information, try `fortis --explain E5015`
+error: could not compile `probes/try/30_ref_owning_fail.ft` due to 2 previous errors
+выход: 1
+=== run probes/try/30_ref_owning_fail.ft
+вывод:
+сообщения:
+error[E5015]: what is behind `h` stays with its owner
+  --> probes/try/30_ref_owning_fail.ft:16:16
+   |
+16 |     a as int = h.x?;
+   |                ^^^
+   |
+   = help: one word does not copy `i64 ~ Box`: leave it there and look at it through a reference, `view as Ref<i64 ~ Box> = h.x.ref();`
+   = note: for more information, try `fortis --explain E5015`
+
+error[E5015]: what is behind `r` stays with its owner
+  --> probes/try/30_ref_owning_fail.ft:21:12
+   |
+21 |     return r.next?.value;
+   |            ^^^^^^
+   |
+   = help: one word does not copy `~Node`: leave it there and look at it through a reference, `view as Ref<~Node> = r.next.ref();`
+   = note: for more information, try `fortis --explain E5015`
+error: could not compile `probes/try/30_ref_owning_fail.ft` due to 2 previous errors
+выход: 1
+=== check probes/try/31_rollback_after_try_fail.ft
+вывод:
+сообщения:
+error[E5022]: `x` is gone before the rollback reads it
+  --> probes/try/31_rollback_after_try_fail.ft:19:16
+   |
+12 |     ~{
+   |      - this rollback reads it on an absence
+   |
+19 |     a as int = x?;
+   |                ^
+   |
+   = help: read a copy in the rollback, or arm it after the last change of the name
+   = note: for more information, try `fortis --explain E5022`
+
+error[E5022]: `x` is gone before the rollback reads it
+  --> probes/try/31_rollback_after_try_fail.ft:31:16
+   |
+24 |     ~{
+   |      - this rollback reads it on an absence
+   |
+31 |     a as int = x? ~Box { s = "new" };
+   |                ^
+   |
+   = help: read a copy in the rollback, or arm it after the last change of the name
+   = note: for more information, try `fortis --explain E5022`
+error: could not compile `probes/try/31_rollback_after_try_fail.ft` due to 2 previous errors
+выход: 1
+=== run probes/try/31_rollback_after_try_fail.ft
+вывод:
+сообщения:
+error[E5022]: `x` is gone before the rollback reads it
+  --> probes/try/31_rollback_after_try_fail.ft:19:16
+   |
+12 |     ~{
+   |      - this rollback reads it on an absence
+   |
+19 |     a as int = x?;
+   |                ^
+   |
+   = help: read a copy in the rollback, or arm it after the last change of the name
+   = note: for more information, try `fortis --explain E5022`
+
+error[E5022]: `x` is gone before the rollback reads it
+  --> probes/try/31_rollback_after_try_fail.ft:31:16
+   |
+24 |     ~{
+   |      - this rollback reads it on an absence
+   |
+31 |     a as int = x? ~Box { s = "new" };
+   |                ^
+   |
+   = help: read a copy in the rollback, or arm it after the last change of the name
+   = note: for more information, try `fortis --explain E5022`
+error: could not compile `probes/try/31_rollback_after_try_fail.ft` due to 2 previous errors
+выход: 1
+=== check probes/try/32_second_use_fail.ft
+вывод:
+сообщения:
+error[E5001]: value was moved; name still needed
+  --> probes/try/32_second_use_fail.ft:12:16
+   |
+12 |     a as int = x?.s.len();
+   |                ^
+   |
+13 |     b as int = x?.s.len();
+   |                - and it is still needed here
+   |
+   = note: one word does not copy `~P`: look at it through a reference, `view as Ref<~P> = x.ref();`
+   = note: for more information, try `fortis --explain E5001`
+
+error[E5001]: value was moved; name still needed
+  --> probes/try/32_second_use_fail.ft:18:16
+   |
+18 |     a as int = x.or_return().s.len();
+   |                ^
+   |
+19 |     b as int = x.or_return().s.len();
+   |                - and it is still needed here
+   |
+   = note: one word does not copy `~P`: look at it through a reference, `view as Ref<~P> = x.ref();`
+   = note: for more information, try `fortis --explain E5001`
+
+error[E5001]: value was moved; name still needed
+  --> probes/try/32_second_use_fail.ft:24:16
+   |
+24 |     a as int = h.next?.value;
+   |                ^^^^^^
+   |
+25 |     b as int = h.next?.value;
+   |                ------ and it is still needed here
+   |
+   = note: one word does not copy `~Node`: look at it through a reference, `view as Ref<~Node> = h.next.ref();`
+   = note: for more information, try `fortis --explain E5001`
+error: could not compile `probes/try/32_second_use_fail.ft` due to 3 previous errors
+выход: 1
+=== run probes/try/32_second_use_fail.ft
+вывод:
+сообщения:
+error[E5001]: value was moved; name still needed
+  --> probes/try/32_second_use_fail.ft:12:16
+   |
+12 |     a as int = x?.s.len();
+   |                ^
+   |
+13 |     b as int = x?.s.len();
+   |                - and it is still needed here
+   |
+   = note: one word does not copy `~P`: look at it through a reference, `view as Ref<~P> = x.ref();`
+   = note: for more information, try `fortis --explain E5001`
+
+error[E5001]: value was moved; name still needed
+  --> probes/try/32_second_use_fail.ft:18:16
+   |
+18 |     a as int = x.or_return().s.len();
+   |                ^
+   |
+19 |     b as int = x.or_return().s.len();
+   |                - and it is still needed here
+   |
+   = note: one word does not copy `~P`: look at it through a reference, `view as Ref<~P> = x.ref();`
+   = note: for more information, try `fortis --explain E5001`
+
+error[E5001]: value was moved; name still needed
+  --> probes/try/32_second_use_fail.ft:24:16
+   |
+24 |     a as int = h.next?.value;
+   |                ^^^^^^
+   |
+25 |     b as int = h.next?.value;
+   |                ------ and it is still needed here
+   |
+   = note: one word does not copy `~Node`: look at it through a reference, `view as Ref<~Node> = h.next.ref();`
+   = note: for more information, try `fortis --explain E5001`
+error: could not compile `probes/try/32_second_use_fail.ft` due to 3 previous errors
+выход: 1
+=== check probes/try/33_rollback_after_try_places.ft
+вывод:
+ok
+сообщения:
+выход: 0
+=== run probes/try/33_rollback_after_try_places.ft
+вывод:
+opt rollback R1012 Rejected: return ~ — probes/try/33_rollback_after_try_places.ft:50; received: probes/try/33_rollback_after_try_places.ft:93
+mut_opt empty
+mut_opt_ret empty
+mut_opt_ok value 5
+mut_list empty
+mut_list_ret empty
+field rollback Box — probes/try/33_rollback_after_try_places.ft:44; received: probes/try/33_rollback_after_try_places.ft:123
+mut_field box owned 11
+mut_field_ret box owned 12
+local_box_value box owned 21
+local_box_value_ret box owned 22
+local_box_fault box owned 23
+local_box_fault_ret box owned 24
+local_box_ok value 8
+owning rollback Box — probes/try/33_rollback_after_try_places.ft:165
+owning_box box old
+owning rollback ret Box — probes/try/33_rollback_after_try_places.ft:172
+owning_box_ret box old2
+unit rollback E — probes/try/33_rollback_after_try_places.ft:179
+unit_rollback unit e old
+unit_rollback_ret unit e old2
+unit_ok unit ok
+discard rollback E — probes/try/33_rollback_after_try_places.ft:200
+discard_rollback str e old
+discard_rollback_ret str e old2
+discard_ok str after
+ensured e kept
+ensured_ret e kept ret
+сообщения:
+выход: 0
+=== check probes/try/34_rollback_after_try_state.ft
+вывод:
+ok
+сообщения:
+выход: 0
+=== run probes/try/34_rollback_after_try_state.ft
+вывод:
+push_ok value 4
+push_fail empty
+push_ok_ret value 6
+push rollback R1012 Rejected: return ~ — probes/try/34_rollback_after_try_state.ft:15; received: probes/try/34_rollback_after_try_state.ft:71
+push_fail_ret empty
+put missing rollback R1012 Rejected: return ~ — probes/try/34_rollback_after_try_state.ft:15; received: probes/try/34_rollback_after_try_state.ft:41
+map_missing empty
+map_missing_ret empty
+put rollback R1012 Rejected: return ~ — probes/try/34_rollback_after_try_state.ft:15; received: probes/try/34_rollback_after_try_state.ft:55
+map_existing empty
+put ret rollback R1012 Rejected: return ~ — probes/try/34_rollback_after_try_state.ft:15; received: probes/try/34_rollback_after_try_state.ft:63
+map_existing_ret empty
+сообщения:
+выход: 0
 === check probes/types_decimal_division.ft
 вывод:
 ok

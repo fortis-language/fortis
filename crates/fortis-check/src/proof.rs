@@ -89,6 +89,7 @@ pub(crate) fn check_proofs(
             effect_scope: Vec::new(),
             in_check: true,
             fault_statement: false,
+            fresh_fault: false,
             frames: Vec::new(),
             top_undos: BTreeSet::new(),
             undoable: Vec::new(),

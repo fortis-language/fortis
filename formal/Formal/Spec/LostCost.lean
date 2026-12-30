@@ -25,7 +25,7 @@ def carries : LostTy → Bool
   | .optional _ => true
 
 /-- Statement projection relevant to `lost.rs`.
-    `isLeaving` models `leaves(e)` (`OrReturn` or `opt.or_stop()`).
+    `isLeaving` models `leaves(e)` (`Try` or `opt.or_stop()`).
     `reads` / `rhsReads` record variables read in each statement's expressions
     (mirroring `walk::statements_with` in `lost.rs:145-156`).
     `isSubplace` models `deref.is_some() || !path.is_empty()` (`lost.rs:119,134`).

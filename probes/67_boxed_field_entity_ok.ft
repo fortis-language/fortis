@@ -9,5 +9,7 @@ main() {
     head.next = Node { value = 2, next~ };
     r as MutRef<~Node> = head.next.mut_ref();
     r = Node { value = 3, next~ };
-    print("{head.next?.value.or(0)}");
+    seen as Ref<~Node> = head.next.ref();
+    v as int = seen.then { |n| n.value }.or(0);
+    print("{v}");
 }

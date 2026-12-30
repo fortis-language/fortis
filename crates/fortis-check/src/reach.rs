@@ -1312,10 +1312,8 @@ pub(crate) fn root_param<'a>(
     match &e.kind {
         ExprKind::Name(n) if params.contains(&n.as_str()) => Some(n),
         ExprKind::Member { base, .. }
-        | ExprKind::Index { base, .. }
-        | ExprKind::Maybe { base, .. } => {
-            root_param(base, params, cost)
-        }
+        | ExprKind::Index { base, .. } => root_param(base, params, cost),
+        ExprKind::Try { base, .. } => root_param(base, params, cost),
         ExprKind::MethodCall { base, name, .. }
             if matches!(name.as_str(), "or" | "or_stop")
                 && matches!(cost.ty(base).behind(), Ty::Optional(..)) =>

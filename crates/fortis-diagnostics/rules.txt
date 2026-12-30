@@ -127,6 +127,12 @@ example: main() { return 1 }
     parser found another. The message names both. Look at the
     construct just before this place: an unfinished expression or a
     missing punctuation mark usually explains it.
+    A replacement after `? ~` is a name, path, literal or a
+    parenthesized expression: `e? ~E { ... }` or `e? ~(expr)`. In an
+    `if`, `while` or `match` header a literal replacement is written
+    `? ~(E { ... })`, and a link after a replacement needs brackets:
+    `(e? ~E).m()`. A fault exit is a statement: `~?;` or
+    `return ~E { ... };`.
 
 E2004 reserved_word
 title: a language word cannot be a name
@@ -170,16 +176,6 @@ related: E4006
     for a named fault set. A plain value carries named faults after
     it as `T ~ Card` or `T ~ Card | ~`; an unnamed optional nested
     inside one takes brackets: `(~T) ~ Card`.
-
-E2007 maybe_method_call
-title: a method is not called through `?.`
-example: n as ~int = user?.count();
-example: n as ~int = user.then { |u| u.count() };
-related: E2005 E4006
-    Through `?.` only a field is read. A method call would hide its
-    arguments and its action behind the sign, and it is written as a
-    step instead: `user.then { |u| u.count() }`. The step skips the
-    call when the value is absent and gives one `~` layer.
 
 E2008 named_call_argument
 title: call arguments have no names
@@ -232,21 +228,12 @@ example: split the nested expression or block into parts
     walks the tree; it is not a language feature. Split the nested
     part into named functions or intermediate values.
 
-E2014 postfix_question
-title: the language has no postfix `?`
-example: n as int = read(1)?;
-related: E2015 E4006
-    A `?` after an expression is not an operator in this language. An
-    absence is handled explicitly, so the reader can see where it
-    goes: `.or(default)`, `.or_return()`, `.or_stop("reason")`, or a
-    step such as `.then { |v| ... }`.
-
 E2015 removed_syntax
 title: this form was removed from the language
 example: match x { ok(v) => v, fail => 0 }
 example: n as int = try { f() }.or_value(0);
 example: c as Color = Color.Red;
-related: E2014 E4006
+related: E4006
     The language has one way to say that a value may be missing: the
     type `~T`. The old model's forms that the parser catches with this
     code are `Outcome`, `fail`, `try`, `.or_fail()`, `.or_value(...)`,
@@ -482,12 +469,15 @@ related: E4001
     optional before showing the value. In an arm of `match`, `{~}`
     shows the reason or named fault for the absence.
 
-    A step `.then`, `.when`, `.with` or `?.` keeps only an unnamed
-    absence, so it cannot handle a named fault. Handle the absence or
-    named fault with `match`, `.or(default)`, `.or_else { ... }`,
-    `.or_stop` or `.or_return()`, which requires the function to
-    declare every fault it can return. A `~(~T)` value has two layers
-    and must be handled layer by layer.
+    A step `.then`, `.when`, `.with` or a plain field access on an
+    optional value keeps only its own result, so it cannot handle a
+    named fault. Pass the fault on with `?` before the dot:
+    `price(shop, sku)?.mul(count)`. Handle it with `match`,
+    `.or(default)`, `.or_else { ... }`, `.or_stop` or `~E { ... }`,
+    and declare the fault in the result of the function. `?` leaves
+    with the original fault and needs the result to declare every
+    fault it can return. A `~(~T)` value has two layers and must be
+    handled layer by layer.
 
 E4007 not_optional
 title: this is not an optional
@@ -496,14 +486,15 @@ example: n as int = name.len().or(0);
 example: go() as () ~ Short { return; }
 example: main() { go().or(0); }
 related: E4006
-    `?.`, the steps `.then`, `.when`, `.or_else` and the methods
-    `.or`, `.with`, `.or_stop` handle a value of type `~T` (or
-    `T ~ A | B`) that may be absent. An ordinary `T` always holds a
-    value, so there is nothing to handle. Use the value directly.
-    `.or(d)` is not used on `() ~ A`: a successful `()` has no value
-    to offer; use `.or_else { ... }` or end the result with `~;`.
-    `.all()` and `.found()` collect a list of optionals; a list of
-    ordinary values has nothing to collect.
+    `?`, `~?;`, the steps `.then`, `.when`, `.or_else` and the
+    methods `.or`, `.with`, `.or_stop` handle a value of type `~T`
+    (or `T ~ A | B`) that may be absent. An ordinary `T` always holds
+    a value, so there is nothing to handle and there is no fault to
+    pass on. Use the value directly. `.or(d)` is not used on
+    `() ~ A`: a successful `()` has no value to offer; use
+    `.or_else { ... }` or end the result with `~;`. `.all()` and
+    `.found()` collect a list of optionals; a list of ordinary values
+    has nothing to collect.
 
 E4008 chain_block_arity
 title: the step has the wrong form
@@ -1130,9 +1121,9 @@ related: E5022 E5026
     an absence below, newest first. Inside a branch or a loop it would
     be armed on some paths only, and the ladder of rollbacks would not
     be one. The rollback itself does not leave the function or jump
-    to an enclosing loop: `return` and `.or_return()` are forbidden
-    at any depth inside `~{ … }`, and `break` or `continue` cannot
-    target an outer loop.
+    to an enclosing loop: `return`, `?`, `~?;`, `~E { ... }?;` and
+    `.or_return()` are forbidden at any depth inside `~{ … }`, and
+    `break` or `continue` cannot target an outer loop.
 
 E5024 undo_discipline
 title: the place changes without `~` after an undoable change
@@ -1446,22 +1437,26 @@ related: E3001
     method call, a message, an arena, or a return of absence. A bare
     literal, name or arithmetic result is computed and thrown away.
     Write `expression~;` when throwing the value away is intended.
+    `e?~;` throws away nothing when the success type is already `()`;
+    remove the trailing `~` and write `e?;`.
 
 E7010 lost_absence
 title: the absence is thrown away
 example: half(n as int) as ~int { return n / 2; }
 example: main() { half(4); }
-example: main() { xs.then { print("done"); }; }
+example: main() { xs as ~List<int> = []; xs.then { |v| print("{v}"); }; }
 related: E7009 E4039
     An expression of type `T ~ Δ` (including `~T` and `~()`) stands as
     a statement, and its result goes nowhere: both the value and the
     reason or named fault are lost. Store the result, handle the fault
-    with `match`, `.then`, `.or` or `.or_else`, leave with
-    `.or_return()`, or end it on purpose with `expression~;` (for `~()`
-    that is `}~;` after the block or `.set(...)~;` after a call). The
-    second form: an absence is stored into a name and overwritten
-    unread in the same block. Read the earlier value, or end it with
-    `name~;` before writing.
+    with `match`, `.then`, `.or` or `.or_else`, leave with `?`,
+    `~E { ... }?;`, `~?;` or `.or_return()`, or end it on purpose with
+    `expression~;` (for `~()` that is `}~;` after the block or
+    `.set(...)~;` after a call). `e?;` also requires the success type
+    to be `()`; when the success value has a type, discard it with
+    `e?~;`. The second form: an absence is stored into a name and
+    overwritten unread in the same block. Read the earlier value, or
+    end it with `name~;` before writing.
 
 E7011 pattern_operator
 title: operators are not allowed in a pattern
@@ -1895,3 +1890,14 @@ replaced-by: E6018
     a false `requires` no longer returns an absence: it stops the
     program with the trap R1020, so the result type does not need an
     answer that may be absent
+
+retired E2007 maybe_method_call
+    the old `?.` operator was removed; a method follows a successful
+    `?` as in `value?.method()`, and recovery stays explicit with
+    `match`, `.or(...)` or `.or_else { ... }`
+
+retired E2014 postfix_question
+    postfix `?` is now the fault exit operator: `e?` continues with
+    the success value or leaves the enclosing function with the same
+    fault, `e? ~E { ... }` replaces it, and recovery stays explicit
+    with `.or(...)` and `.or_else { ... }`

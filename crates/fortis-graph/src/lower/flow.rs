@@ -332,70 +332,148 @@ impl<'a> Lower<'a> {
         Ok(())
     }
 
-    /// Lowers `x?.f`: field access propagating emptiness.
+    /// Lowers `base?` and `base? ~E`: continues with the success value or
+    /// leaves the function through the failure edge.
     ///
-    /// If empty, forwards the original emptiness and reason without reading the field.
-    /// If present, stores the field value. Places are re-read in the branch while
-    /// computed bases are parked.
-    pub(super) fn maybe_into(
+    /// The base is evaluated once. The full optional is parked in `held`
+    /// before branching; its success payload is extracted before the branch
+    /// into a separate temporary. The failure edge transfers the original
+    /// fault or builds and returns the replacement.
+    pub(super) fn try_into(
         &mut self,
         (binding, name, span): (BindingId, &str, Span),
         whole: Span,
         base: &Expr,
-        field: &str,
-        test: Option<Ty>,
+        fault: Option<&Expr>,
     ) -> Result<(), Untranslated> {
-        let held = self.lower_query_base(base, test)?;
-        let kept = if self.is_place(base) {
-            None
+        let base_ty = self.expr_type(base);
+        let (success_ty, fault_moves) = match &base_ty {
+            Some(Ty::Optional(inner, faults)) => {
+                ((**inner).clone(), faults.types().any(can_move))
+            }
+            _ => (Ty::Unit, false),
+        };
+        let success_moves = base_ty.is_some() && can_move(&success_ty);
+        let place_base = source_place(base);
+        let mut saved = HashMap::new();
+        let held = if place_base {
+            self.lower_place_cached(base, &mut saved, false)?
+        } else if success_moves || fault_moves {
+            self.lowered_as(base, Access::Give)?
         } else {
-            let id = self.minted();
+            self.lowered(base)?
+        };
+        let reason = if place_base {
+            let kept = self.minted();
             self.lay(Instr::Store {
-                binding: id,
+                binding: kept,
                 name: PARKED.to_string(),
                 value: held,
                 span: base.span,
             });
-            Some(id)
+            kept
+        } else {
+            let owner = self.minted();
+            self.lay(Instr::Store {
+                binding: owner,
+                name: "held".to_string(),
+                value: held,
+                span: base.span,
+            });
+            owner
         };
+        let base_value = if place_base {
+            held
+        } else {
+            self.read_minted(reason, "held", base.span)
+        };
+        let taken_reg = self.fresh();
+        self.lay(Instr::Set {
+            dest: taken_reg,
+            op: Op::Inside(base_value),
+            span: base.span,
+        });
+        let taken = self.minted();
+        self.lay(Instr::Store {
+            binding: taken,
+            name: "taken".to_string(),
+            value: taken_reg,
+            span: base.span,
+        });
+        let has = self.has_value(base_value, base.span);
+        let success = self.opened();
+        let failure = self.opened();
+        if success_moves {
+            self.edge_use(
+                success,
+                held,
+                Access::Take,
+                base.span,
+                Some(success_ty.clone()),
+            );
+        }
+        if fault_moves && let Some(ty) = base_ty.clone() {
+            self.edge_use(
+                failure,
+                held,
+                Access::Take,
+                base.span,
+                Some(ty),
+            );
+        }
+        self.seal_with(End::Branch {
+            cond: has,
+            then: success,
+            other: failure,
+        });
+        self.switch_to(failure);
+        if let Some(replacement) = fault {
+            let here = self.read_minted(
+                reason,
+                if place_base { PARKED } else { "held" },
+                base.span,
+            );
+            let frame = self.open_reason(
+                here,
+                replacement.id,
+                replacement.span,
+            );
+            let ret = Stmt::Return(fortis_tree::ReturnStmt {
+                value: Some(replacement.clone()),
+                span: whole,
+            });
+            self.lower_stmt(&ret)?;
+            if frame {
+                self.reasons.pop();
+            }
+        } else {
+            let here = if place_base {
+                self.lower_place_cached(base, &mut saved, true)?
+            } else {
+                self.read_minted(reason, "held", base.span)
+            };
+            let leaving =
+                self.method_op(here, "leave~", Vec::new(), base.span);
+            let fault = self.minted();
+            self.lay(Instr::Store {
+                binding: fault,
+                name: "fault".to_string(),
+                value: leaving,
+                span: base.span,
+            });
+            self.leave_walks(0)?;
+            self.run_armed(Some((fault, base.span)))?;
+            self.close_cells(0);
+            let gone = self.read_minted(fault, "fault", base.span);
+            self.return_with(Some(gone), whole);
+        }
+        self.switch_to(success);
         if !self.binding_types.contains_key(&binding)
             && let Some(ty) = self.effective_at(whole)
         {
             self.set_binding_ty(binding, ty);
         }
-        let carried = self.carry_empty_for_binding(held, binding, span, whole);
-        self.lay(Instr::Store {
-            binding,
-            name: name.to_string(),
-            value: carried,
-            span,
-        });
-        self.stepped(binding, carried, Layer::Carried, whole);
-        let has = self.has_value(held, base.span);
-        let run = self.opened();
-        let after = self.opened();
-        self.seal_with(End::Branch {
-            cond: has,
-            then: run,
-            other: after,
-        });
-        self.switch_to(run);
-        let here = self.again(base, kept, PARKED)?;
-        let inside = self.fresh();
-        self.lay(Instr::Set {
-            dest: inside,
-            op: Op::Inside(here),
-            span: base.span,
-        });
-        let got = self.fresh();
-        self.lay(Instr::Set {
-            dest: got,
-            op: Op::Field {
-                base: inside,
-                name: field.to_string(),
-            },
-            span,
-        });
+        let got = self.read_minted(taken, "taken", whole);
         let got = self.wrap_for_binding(got, binding, span);
         self.lay(Instr::Store {
             binding,
@@ -404,8 +482,6 @@ impl<'a> Lower<'a> {
             span,
         });
         self.stepped(binding, got, Layer::Produced, whole);
-        self.seal_with(End::Goto(after));
-        self.switch_to(after);
         Ok(())
     }
 
@@ -1013,38 +1089,4 @@ impl<'a> Lower<'a> {
         Ok(())
     }
 
-    /// Lowers `.or_return()`: returns the receiver's emptiness if absent, otherwise
-    /// continues.
-    ///
-    /// Runs armed rollbacks before returning and preserves the original reason and
-    /// origin site.
-    pub(super) fn left_unless(
-        &mut self,
-        has: Reg,
-        kept: Option<(BindingId, Span)>,
-        span: Span,
-        move_on_success: Option<(Reg, Span, Ty)>,
-    ) -> Result<(), Untranslated> {
-        let exit = self.opened();
-        let after = self.opened();
-        if let Some((value, span, ty)) = move_on_success {
-            self.edge_use(after, value, Access::Take, span, Some(ty));
-        }
-        self.seal_with(End::Branch {
-            cond: has,
-            then: after,
-            other: exit,
-        });
-        self.switch_to(exit);
-        self.leave_walks(0)?;
-        self.run_armed(kept)?;
-        self.close_cells(0);
-        let leaving = kept.map(|(id, at)| {
-            let held = self.read_minted(id, "held", at);
-            self.method_op(held, "leave~", vec![], at)
-        });
-        self.return_with(leaving, span);
-        self.switch_to(after);
-        Ok(())
-    }
 }

@@ -1,0 +1,7 @@
+//@ expect: check-fail
+//@ stderr: contains "error[E4007]"
+main() {
+    x as int = 5;
+    y as int = x?;
+    print("{y}");
+}

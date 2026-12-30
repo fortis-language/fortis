@@ -1,0 +1,13 @@
+//@ expect: check-fail
+//@ stderr: contains "error[E7010]"
+struct E {
+    s as string;
+}
+
+go() as () ~ E {
+    return ~E { s = "bad" };
+}
+
+main() {
+    go();
+}

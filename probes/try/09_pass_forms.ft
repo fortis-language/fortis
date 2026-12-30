@@ -1,0 +1,153 @@
+//@ expect: run-pass
+//@ stdout: contains "r1 v 8"
+//@ stdout: contains "r1r v 8"
+//@ stdout: contains "r2 v 9"
+//@ stdout: contains "r2r v 9"
+//@ stdout: contains "loop v 9"
+//@ stdout: contains "loopr v 9"
+//@ stdout: contains "index v 8"
+//@ stdout: contains "indexr v 8"
+//@ stdout: contains "match v 8"
+//@ stdout: contains "matchr v 8"
+//@ stdout: contains "sum v 8"
+//@ stdout: contains "sumr v 8"
+//@ stdout: contains "owned 4"
+//@ stdout: contains "owned 5"
+//@ stdout: contains "owned 6"
+//@ stdout: contains "owned 7"
+//@ stdout: contains "owned 8"
+//@ stdout: contains "owned 9"
+//@ stdout: contains "owned 10"
+//@ stdout: contains "owned 11"
+//@ stdout: contains "owned 12"
+//@ stdout: contains "owned 13"
+//@ stdout: contains "owned 14"
+struct Box {
+    s as string;
+}
+struct H {
+    x as int ~ Box;
+    k as int;
+}
+struct Holder {
+    xs as List<int ~ Box>;
+}
+
+make(fail as bool, n as int) as int ~ Box {
+    if fail {
+        return ~Box { s = "owned {n}" };
+    }
+    return n;
+}
+
+show(r as int ~ Box) as string {
+    return match r {
+        v as int => "v {v}",
+        ~b as Box => "{~} {b.s}",
+    };
+}
+
+twice(x as int ~ Box) as int ~ Box {
+    a as int = x?;
+    b as int = x?;
+    return a + b;
+}
+
+twice_ret(x as int ~ Box) as int ~ Box {
+    a as int = x.or_return();
+    b as int = x.or_return();
+    return a + b;
+}
+
+around(h as H) as int ~ Box {
+    a as int = h.x?;
+    b as int = h.x.or(77);
+    return a + b + h.k;
+}
+
+around_ret(h as H) as int ~ Box {
+    a as int = h.x.or_return();
+    b as int = h.x.or(77);
+    return a + b + h.k;
+}
+
+looped(x as int ~ Box, want as int) as int ~ Box {
+    total as mut int = 0;
+    i as mut int = 0;
+    while i < want {
+        total = total + x?;
+        i = i + 1;
+    }
+    return total;
+}
+
+looped_ret(x as int ~ Box, want as int) as int ~ Box {
+    total as mut int = 0;
+    i as mut int = 0;
+    while i < want {
+        total = total + x.or_return();
+        i = i + 1;
+    }
+    return total;
+}
+
+indexed(h as Holder) as int ~ Box {
+    a as int = h.xs[0]?;
+    b as int = h.xs[0].or(77);
+    return a + b;
+}
+
+indexed_ret(h as Holder) as int ~ Box {
+    a as int = h.xs[0].or_return();
+    b as int = h.xs[0].or(77);
+    return a + b;
+}
+
+matched(x as int ~ Box) as int ~ Box {
+    a as int = x?;
+    b as int = match x {
+        v as int => v,
+        ~b as Box => b.s.len(),
+    };
+    return a + b;
+}
+
+matched_ret(x as int ~ Box) as int ~ Box {
+    a as int = x.or_return();
+    b as int = match x {
+        v as int => v,
+        ~b as Box => b.s.len(),
+    };
+    return a + b;
+}
+
+summed(x as int ~ Box) as int ~ Box {
+    return x? + x?;
+}
+
+summed_ret(x as int ~ Box) as int ~ Box {
+    return x.or_return() + x.or_return();
+}
+
+main() {
+    print("r1 {show(twice(make(false, 4)))} / {show(twice(make(true, 4)))}");
+    print("r1r {show(twice_ret(make(false, 4)))} / {show(twice_ret(make(true, 4)))}");
+    h1 as H = H { x = make(false, 4), k = 1 };
+    h2 as H = H { x = make(true, 5), k = 1 };
+    print("r2 {show(around(h1))} / {show(around(h2))}");
+    h3 as H = H { x = make(false, 4), k = 1 };
+    h4 as H = H { x = make(true, 6), k = 1 };
+    print("r2r {show(around_ret(h3))} / {show(around_ret(h4))}");
+    print("loop {show(looped(make(false, 3), 3))} / {show(looped(make(true, 7), 2))}");
+    print("loopr {show(looped_ret(make(false, 3), 3))} / {show(looped_ret(make(true, 8), 2))}");
+    x1 as Holder = Holder { xs = [make(false, 4)] };
+    x2 as Holder = Holder { xs = [make(true, 9)] };
+    print("index {show(indexed(x1))} / {show(indexed(x2))}");
+    x3 as Holder = Holder { xs = [make(false, 4)] };
+    x4 as Holder = Holder { xs = [make(true, 10)] };
+    print("indexr {show(indexed_ret(x3))} / {show(indexed_ret(x4))}");
+    print("match {show(matched(make(false, 4)))} / {show(matched(make(true, 11)))}");
+    print("matchr {show(matched_ret(make(false, 4)))} / {show(matched_ret(make(true, 12)))}");
+    print("sum {show(summed(make(false, 4)))} / {show(summed(make(true, 13)))}");
+    print("sumr {show(summed_ret(make(false, 4)))} / {show(summed_ret(make(true, 14)))}");
+}
