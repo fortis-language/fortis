@@ -890,6 +890,10 @@ transaction/89_inner_rollback.ft
 transaction/90_seen_observer.ft
 transaction/91_list_of_lists_segment.ft
 transaction/92_s1_loop_inner_match_ancestor_push.ft
+transaction/93_moved_before_unarmed_push.ft
+transaction/94_moved_before_unarmed_put.ft
+transaction/95_moved_after_branch_push_fail.ft
+transaction/96_moved_in_match_frame.ft
 treemap_atomic.ft
 treemap_basic.ft
 treemap_decimal_extreme.ft
