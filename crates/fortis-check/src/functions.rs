@@ -615,7 +615,7 @@ impl<'a> Checker<'a> {
         }
         let leaves = walk_body(&b.statements, &mut |node| match node {
             BodyNode::Stmt(Stmt::Return(r)) => Some(r.span),
-            BodyNode::Expr(e) if matches!(e.kind, ExprKind::OrReturn { .. }) => {
+            BodyNode::Expr(e) if matches!(e.kind, ExprKind::Try { .. }) => {
                 Some(e.span)
             }
             _ => None,
@@ -732,12 +732,16 @@ impl<'a> Checker<'a> {
                     unreachable!("checked optional just above")
                 };
                 if !faults.has_unnamed() {
+                    let direct = r.span.file == v.span.file
+                        && r.span.start == v.span.start
+                        && r.span.end == v.span.end;
+                    let what = if direct { "`~?;`" } else { "`return ~;`" };
                     self.sink.push(
                         Diagnostic::error(
                             codes::E4001,
                             format!(
-                                "`return ~;` names the unnamed \
-                                 fault, but `{}` has none",
+                                "{what} names the unnamed fault, but \
+                                 `{}` has none",
                                 want.name()
                             ),
                             v.span,
@@ -755,7 +759,14 @@ impl<'a> Checker<'a> {
                 let want = want.clone();
                 self.answering = self.making.is_some()
                     && matches!(v.kind, ExprKind::StructLit { .. });
+                let direct = r.span.file == v.span.file
+                    && r.span.start == v.span.start;
+                let was_fresh = self.fresh_fault;
+                if direct {
+                    self.fresh_fault = true;
+                }
                 let got = self.expr(v, Some(&want));
+                self.fresh_fault = was_fresh;
                 self.answering = false;
                 if let Some(actual) = got {
                     self.return_from_arena(&actual, v.span);

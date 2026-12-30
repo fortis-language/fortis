@@ -95,6 +95,8 @@ pub(crate) struct Checker<'a> {
     pub(crate) in_check: bool,
     /// Whether the expression being checked stands as a statement by itself.
     pub(crate) fault_statement: bool,
+    /// Whether the next fault expression must create a fresh cause site.
+    pub(crate) fresh_fault: bool,
     /// Top-level undo blocks (`~{ ... }`) in the current function body.
     pub(crate) top_undos: BTreeSet<(u32, u32, u32)>,
     /// Places mutated reversibly (`push~`, `put~`) in the current function.
@@ -406,9 +408,38 @@ impl<'a> Checker<'a> {
                 name,
                 name_span,
                 args,
-            } => self.method_call(
-                e.id, base, name, *name_span, args, expected, e.span,
-            ),
+            } => {
+                let post_cell = match &base.kind {
+                    ExprKind::MethodCall {
+                        base: cell,
+                        name: method,
+                        args: none,
+                        ..
+                    } if method == "post" && none.is_empty() => {
+                        Some(cell.clone())
+                    }
+                    _ => None,
+                };
+                if let Some(cell) = post_cell {
+                    let message = Expr {
+                        id: e.id,
+                        span: e.span,
+                        kind: ExprKind::MethodCall {
+                            base: cell,
+                            name: name.clone(),
+                            name_span: *name_span,
+                            args: args.clone(),
+                        },
+                    };
+                    self.post(&message);
+                    Some(Ty::Unit)
+                } else {
+                    self.method_call(
+                        e.id, base, name, *name_span, args, expected,
+                        e.span,
+                    )
+                }
+            }
             ExprKind::VariantLit {
                 base,
                 variant,
@@ -447,15 +478,12 @@ impl<'a> Checker<'a> {
                 self.variant_path(base, name, e.span, *path)?;
                 self.member(base, name, *name_span, *path)
             }
-            ExprKind::Maybe {
-                base,
-                name,
-                name_span,
-            } => self.maybe(base, name, *name_span),
             ExprKind::Ask(inner) => self.ask(inner, e.span),
-            ExprKind::OrReturn { base } => {
-                self.or_return(base, e.span)
-            }
+            ExprKind::Try {
+                base,
+                fault,
+                question,
+            } => self.try_expr(e, base, fault.as_deref(), *question),
         };
         let numeric_fault =
             matches!(ty.as_ref(), Some(Ty::Int(_) | Ty::Decimal));
@@ -730,26 +758,7 @@ impl<'a> Checker<'a> {
                 None
             }
             _ => {
-                if matches!(owner, Ty::Optional(_, faults) if faults.has_named())
-                {
-                    self.refuse_named_step(owner, name, span, None);
-                    return None;
-                }
-                self.sink.push(
-                    Diagnostic::error(
-                        codes::E4006,
-                        format!(
-                            "`{}` may be absent: `{name}` belongs to \
-                             its value",
-                            owner.name()
-                        ),
-                        span,
-                    )
-                    .with_note(format!(
-                        "reach the value first: \
-                         `.then {{ |v| v.{name}(...) }}`"
-                    )),
-                );
+                self.refuse_named_step(owner, name, span, None);
                 None
             }
         }
@@ -1856,6 +1865,39 @@ impl<'a> Checker<'a> {
                         matches!(a.value.kind, ExprKind::Block(_))
                     })
                 );
+                if let ExprKind::Try {
+                    question: Some(question),
+                    fault,
+                    ..
+                } = &e.kind
+                {
+                    let was = self.fault_statement;
+                    self.fault_statement = false;
+                    let ty = self.expr(e, None);
+                    self.fault_statement = was;
+                    if let Some(t) = ty
+                        && t != Ty::Unit
+                    {
+                        let help = if fault.is_none() {
+                            "write `e?~;` to discard the success value"
+                        } else {
+                            "discard the success value with `~;`"
+                        };
+                        self.sink.push(
+                            Diagnostic::error(
+                                codes::E7010,
+                                "the success value is thrown away",
+                                *question,
+                            )
+                            .with_label(format!(
+                                "this success has type `{}`",
+                                t.name()
+                            ))
+                            .with_help(help),
+                        );
+                    }
+                    return;
+                }
                 if !acting_match
                     && !matches!(
                         e.kind,
@@ -1863,7 +1905,7 @@ impl<'a> Checker<'a> {
                             | ExprKind::CallValue { .. }
                             | ExprKind::MethodCall { .. }
                             | ExprKind::Arena(_)
-                            | ExprKind::OrReturn { .. }
+                            | ExprKind::Try { .. }
                             | ExprKind::ChainCall { .. }
                             | ExprKind::Fault(_)
                     )
@@ -3112,7 +3154,11 @@ impl<'a> Checker<'a> {
             );
             return None;
         }
-        let passed = self.passed_fault_arm(inner);
+        let passed = if self.fresh_fault {
+            None
+        } else {
+            self.passed_fault_arm(inner)
+        };
         let Some(want) = expected else {
             let mut said = Diagnostic::error(
                 codes::E4001,
@@ -3193,7 +3239,7 @@ impl<'a> Checker<'a> {
         Some(want.clone())
     }
 
-    /// Refuses a step or member that would keep only an unnamed reason.
+    /// Refuses a step or member on an optional value that needs its inner value.
     pub(crate) fn refuse_named_step(
         &mut self,
         owner: &Ty,
@@ -3206,26 +3252,48 @@ impl<'a> Checker<'a> {
         };
         let failed: Vec<String> =
             faults.types().map(Ty::name).collect();
+        let may = if failed.is_empty() {
+            "may be absent"
+        } else {
+            "may be a fault"
+        };
         let mut said = Diagnostic::error(
             codes::E4006,
             format!(
-                "`{}` may be a fault: `{step}` belongs to its value",
+                "`{}` {may}: `{step}` belongs to its value",
                 owner.name()
             ),
             span,
         )
         .with_label(format!("`{step}` needs a plain value"));
         if let Some(name) = value {
-            said = said.with_note(format!(
-                "`{name}` may fail with {}",
-                failed.join(", ")
-            ));
+            if failed.is_empty() {
+                said = said.with_note(format!(
+                    "`{name}` may be absent"
+                ));
+            } else {
+                said = said.with_note(format!(
+                    "`{name}` may fail with {}",
+                    failed.join(", ")
+                ));
+            }
         }
-        said = said.with_help(
-            "handle the fault first: `match`, `.or(...)` or \
-             `.or_else { ... }`",
+        let can_leave = matches!(
+            &self.result,
+            Some(Ty::Optional(_, to)) if faults.is_subset_of(to)
         );
-        self.sink.push(said);
+        let help = match (can_leave, value) {
+            (true, Some(name)) => format!(
+                "pass the fault on with `?` before the dot: \
+                 `{name}?.{step}`"
+            ),
+            (true, None) => "pass the fault on with `?` before the dot"
+                .to_string(),
+            (false, _) => "handle it here with `match`, `.or(...)` \
+                 or `.or_else { ... }`"
+                .to_string(),
+        };
+        self.sink.push(said.with_help(help));
     }
 
     /// Refuses a step that outputs an unnamed `~U` because its input carries
@@ -3255,64 +3323,134 @@ impl<'a> Checker<'a> {
 }
 
 impl<'a> Checker<'a> {
-    /// Checks `.or_return()`: propagates emptiness out of the enclosing function
-    /// or unwraps the present value. The payload types of the receiver and function
-    /// are independent, as only the reason propagates; the function must return `~V`.
-    pub(crate) fn or_return(&mut self, base: &Expr, span: Span) -> Option<Ty> {
+    /// Checks `e?`, `e? ~E`, and `.or_return()`.
+    ///
+    /// On success the expression gives the inner value of the receiver. On a
+    /// fault it leaves the enclosing function, passing the original fault or
+    /// computing the replacement first.
+    pub(crate) fn try_expr(
+        &mut self,
+        e: &Expr,
+        base: &Expr,
+        fault: Option<&Expr>,
+        question: Option<Span>,
+    ) -> Option<Ty> {
         let t = self.expr(base, None)?;
         if self.taken_behind(&t, base) {
             return None;
         }
+        let or_return = question.is_none();
+        let span = e.span;
         let Ty::Optional(inner, from) = &t else {
-            self.sink.push(
-                Diagnostic::error(
-                    codes::E4007,
-                    format!(
-                        "`.or_return()` handles a value that may be \
-                         absent, but `{}` is always there",
-                        t.name()
-                    ),
-                    span,
+            let said = if or_return {
+                format!(
+                    "`.or_return()` handles a value that may be \
+                     absent, but `{}` is always there",
+                    t.name()
                 )
-                .with_note(
-                    "there is nothing to handle: use the value",
-                ),
+            } else {
+                format!(
+                    "`?` handles a value that may be absent, but \
+                     `{}` is always there",
+                    t.name()
+                )
+            };
+            self.sink.push(
+                Diagnostic::error(codes::E4007, said, span)
+                    .with_note(
+                        "there is nothing to handle: use the value",
+                    ),
             );
             return None;
         };
+        let inner = (**inner).clone();
+        let from = from.clone();
+        if let Some(replacement) = fault {
+            let want = self.result.clone();
+            let Some(want @ Ty::Optional(..)) = want else {
+                let has = match &self.result {
+                    Some(t) => format!("returns `{}`", t.name()),
+                    None => "returns nothing".to_string(),
+                };
+                self.sink.push(
+                    Diagnostic::error(
+                        codes::E4006,
+                        format!(
+                            "`? ~...` leaves with a fault, but the \
+                             function {has}"
+                        ),
+                        span,
+                    )
+                    .with_note(
+                        "a fault leaves a function that returns \
+                         `T ~ E`; here handle it with `match`, \
+                         `.or(...)` or `.or_else { ... }`",
+                    ),
+                );
+                return None;
+            };
+            self.frames.push(Ok((replacement.id, replacement.span)));
+            let was_fresh = self.fresh_fault;
+            self.fresh_fault = true;
+            let got = self.expr(replacement, Some(&want));
+            self.fresh_fault = was_fresh;
+            self.frames.pop();
+            got?;
+            return Some(inner);
+        }
         let Some(Ty::Optional(_, to)) = &self.result else {
             let has = match &self.result {
                 Some(t) => format!("returns `{}`", t.name()),
                 None => "returns nothing".to_string(),
             };
-            self.sink.push(
-                Diagnostic::error(
-                    codes::E4006,
-                    format!(
-                        "`.or_return()` leaves with an empty value, \
-                         but the function {has}"
+            if or_return {
+                self.sink.push(
+                    Diagnostic::error(
+                        codes::E4006,
+                        format!(
+                            "`.or_return()` leaves with an empty \
+                             value, but the function {has}"
+                        ),
+                        span,
+                    )
+                    .with_note(
+                        "an empty value leaves a function that \
+                         returns `~T`; here handle it: `.or(...)`",
                     ),
-                    span,
-                )
-                .with_note(
-                    "an empty value leaves a function that returns \
-                     `~T`; here handle it: `.or(...)`",
-                ),
-            );
+                );
+            } else {
+                self.sink.push(
+                    Diagnostic::error(
+                        codes::E4006,
+                        format!(
+                            "`?` leaves with a fault, but the \
+                             function {has}"
+                        ),
+                        span,
+                    )
+                    .with_note(
+                        "a fault leaves a function that returns \
+                         `T ~ E`; here handle it with `match`, \
+                         `.or(...)` or `.or_else { ... }`",
+                    ),
+                );
+            }
             return None;
         };
-        if !from.is_subset_of(to) {
+        let to = to.clone();
+        if !from.is_subset_of(&to) {
             let missing: Vec<String> = from
                 .types()
                 .filter(|a| !to.types().any(|b| b == *a))
                 .map(Ty::name)
                 .collect();
             let want = &self.result;
+            let caller = if or_return { "`.or_return()`" } else { "`?`" };
             self.sink.push(
                 Diagnostic::error(
                     codes::E4006,
                     format!(
-                        "`.or_return()` may leave with `{}`, but the \
+                        "{caller} may leave with `{}`, but the \
                          function returns `{}`",
                         t.name(),
                         want.as_ref()
@@ -3333,6 +3471,6 @@ impl<'a> Checker<'a> {
             );
             return None;
         }
-        Some((**inner).clone())
+        Some(inner)
     }
 }

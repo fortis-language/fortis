@@ -457,20 +457,27 @@ fn a_boxed_field_is_read_and_written_through_references() {
             value as int;
             next as mut ~Node;
         }
+        value_of(n as Ref<~Node>) as int {
+            return n.then { |x| x.value }.or(0);
+        }
         show(r as MutRef<Node>) {
-            print("{r.next?.value.or(0)}");
+            first as Ref<~Node> = r.next.ref();
+            print("{value_of(first)}");
             r.next = Node { value = 5, next~ };
-            print("{r.next?.value.or(0)}");
+            second as Ref<~Node> = r.next.ref();
+            print("{value_of(second)}");
         }
         look(r as Ref<Node>) {
-            print("{r.next?.value.or(0)}");
+            third as Ref<~Node> = r.next.ref();
+            print("{value_of(third)}");
         }
         main() {
             tail as Node = Node { value = 2, next~ };
             head as mut Node = Node { value = 1, next = tail };
             hr as MutRef<Node> = head.mut_ref();
             show(hr);
-            print("{head.next?.value.or(0)}");
+            fourth as Ref<~Node> = head.next.ref();
+            print("{value_of(fourth)}");
             rr as Ref<Node> = head.ref();
             look(rr);
             print("{head.value}");
@@ -493,7 +500,9 @@ fn an_entity_field_is_not_heap_boxed() {
             head.next = Node { value = 2, next~ };
             r as MutRef<~Node> = head.next.mut_ref();
             r = Node { value = 3, next~ };
-            print("{head.next?.value.or(0)}");
+            seen as Ref<~Node> = head.next.ref();
+            v as int = seen.then { |n| n.value }.or(0);
+            print("{v}");
         }
         "#,
         "3\n",
@@ -532,7 +541,8 @@ fn a_mutable_reference_to_a_boxed_field_is_refused() {
             head as mut Node = Node { value = 1, next = tail };
             r as MutRef<~Node> = head.next.mut_ref();
             change(r);
-            print("{head.next?.value.or(0)}");
+            v as int = head.next.then { |n| n.value }.or(0);
+            print("{v}");
         }
     "#);
     for command in ["check", "run", "llvm", "native", "build"] {
@@ -557,11 +567,19 @@ fn nested_boxed_field_reads_through_references_agree_three_ways() {
             value as int;
             next as mut ~Node;
         }
+        after(n as Ref<Node>) as int {
+            step as Ref<~Node> = n.next.ref();
+            return step.then { |x| x.value }.or(0);
+        }
         show_mut(r as MutRef<Node>) {
-            print("{r.next?.next?.value.or(0)}");
+            step as Ref<~Node> = r.next.ref();
+            v as int = step.then { |n| after(n) }.or(0);
+            print("{v}");
         }
         show_ref(r as Ref<Node>) {
-            print("{r.next?.next?.value.or(0)}");
+            step as Ref<~Node> = r.next.ref();
+            v as int = step.then { |n| after(n) }.or(0);
+            print("{v}");
         }
         main() {
             a as mut Node = Node { value = 1, next~ };

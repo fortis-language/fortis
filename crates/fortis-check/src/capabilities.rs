@@ -1098,10 +1098,14 @@ pub(crate) fn written_expr<'a>(
         }
         ExprKind::Unary { value, .. }
         | ExprKind::Ask(value)
-        | ExprKind::Fault(value)
-        | ExprKind::OrReturn { base: value } => written_expr(value, out),
-        ExprKind::Member { base, .. }
-        | ExprKind::Maybe { base, .. } => written_expr(base, out),
+        | ExprKind::Fault(value) => written_expr(value, out),
+        ExprKind::Member { base, .. } => written_expr(base, out),
+        ExprKind::Try { base, fault, .. } => {
+            written_expr(base, out);
+            if let Some(fault) = fault {
+                written_expr(fault, out);
+            }
+        }
         ExprKind::Binary { left, right, .. } => {
             written_expr(left, out);
             written_expr(right, out);

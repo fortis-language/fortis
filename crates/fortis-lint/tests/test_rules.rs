@@ -695,8 +695,8 @@ fn field_read_through_optional_chain_is_not_named() {
         "struct P { x as int; y as int; }
          main() {
              p as ~P = P { x = 1, y = 2 };
-             print(p?.x.or(0));
-             print(p?.y.or(0));
+             print(p.then { |point| point.x }.or(0));
+             print(p.then { |point| point.y }.or(0));
          }",
     );
     let dead: Vec<_> = found(&sink)

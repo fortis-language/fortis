@@ -218,17 +218,6 @@ impl<'a> Lower<'a> {
                     self.arena_into(None, a)?;
                 } else if let ExprKind::Block(b) = &e.kind {
                     self.block_into(None, b)?;
-                } else if let ExprKind::OrReturn { base } = &e.kind {
-                    let held = self.lowered(base)?;
-                    let kept = self.minted();
-                    self.lay(Instr::Store {
-                        binding: kept,
-                        name: "held".to_string(),
-                        value: held,
-                        span: base.span,
-                    });
-                    let has = self.has_value(held, base.span);
-                    self.left_unless(has, Some((kept, base.span)), e.span, None)?;
                 } else {
                     let use_as = if matches!(s, Stmt::Discard(e) if matches!(e.kind, ExprKind::Name(_))) {
                         Access::Give

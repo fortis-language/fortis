@@ -1,0 +1,19 @@
+//@ expect: check-fail
+//@ stderr: contains "error[E4001]"
+//@ stderr: contains "has no fault `A`"
+struct A {
+    a as int;
+}
+struct B {
+    b as int;
+}
+
+source() as int ~ A {
+    return ~A { a = 1 };
+}
+
+f() as int ~ B {
+    return source()? ~A { a = 2 };
+}
+
+main() { }

@@ -11,7 +11,7 @@ body:
     attributes:
       label: Fortis version
       description: Output of `fortis --version` (or commit SHA)
-      placeholder: fortis 0.1.27
+      placeholder: fortis 0.1.28
     validations:
       required: true
   - type: textarea

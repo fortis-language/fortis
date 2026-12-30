@@ -213,13 +213,15 @@ fn check_expr(e: &Expr, scope: &EffectScope, sink: &mut Sink) {
         }
         ExprKind::Unary { value, .. }
         | ExprKind::Ask(value)
-        | ExprKind::Fault(value)
-        | ExprKind::OrReturn { base: value } => {
+        | ExprKind::Fault(value) => {
             check_expr(value, scope, sink)
         }
-        ExprKind::Member { base, .. }
-        | ExprKind::Maybe { base, .. } => {
-            check_expr(base, scope, sink)
+        ExprKind::Member { base, .. } => check_expr(base, scope, sink),
+        ExprKind::Try { base, fault, .. } => {
+            check_expr(base, scope, sink);
+            if let Some(fault) = fault {
+                check_expr(fault, scope, sink);
+            }
         }
         ExprKind::Binary { left, right, .. } => {
             check_expr(left, scope, sink);

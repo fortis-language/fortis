@@ -1,0 +1,35 @@
+//@ expect: check-fail
+//@ stderr: contains "error[E5022]"
+struct Box {
+    s as string;
+}
+
+make() as int ~ Box {
+    return ~Box { s = "old" };
+}
+
+plain(x as int ~ Box) as int ~ Box {
+    ~{
+        line as string = match x {
+            v as int => "undo {v}",
+            ~b as Box => "undo {b.s}",
+        };
+        print(line);
+    }
+    a as int = x?;
+    return a;
+}
+
+replace(x as int ~ Box) as int ~ Box {
+    ~{
+        line as string = match x {
+            v as int => "undo {v}",
+            ~b as Box => "undo {b.s}",
+        };
+        print(line);
+    }
+    a as int = x? ~Box { s = "new" };
+    return a;
+}
+
+main() { }

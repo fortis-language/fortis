@@ -1,0 +1,108 @@
+//@ expect: run-pass
+//@ stdout: contains "big fault"
+//@ stdout: contains "unnamed fault"
+//@ stdout: contains "small ok 2"
+//@ stdout: contains "grown 7"
+//@ stdout: contains "big 2"
+//@ stdout: contains "rollback"
+struct Big {
+    s as string;
+    items as List<string>;
+}
+struct Small {
+    n as int;
+}
+struct Other {
+    t as string;
+}
+
+origin(kind as int) as Big ~ Big | ~ {
+    if kind == 1 {
+        return ~Big { s = "big 1", items = ["a", "b"] };
+    }
+    if kind == 2 {
+        return ~;
+    }
+    return Big { s = "ok", items = [] };
+}
+
+source_small(kind as int) as Small ~ Big | ~ {
+    if kind == 1 {
+        return ~Big { s = "big 2", items = ["c"] };
+    }
+    if kind == 2 {
+        return ~;
+    }
+    return Small { n = 7 };
+}
+
+only_absent(fail as bool) as ~Small {
+    if fail {
+        return ~;
+    }
+    return Small { n = 4 };
+}
+
+to_unit(kind as int) as () ~ Big | Other | ~ {
+    _x as Big = origin(kind)?;
+    return;
+}
+
+to_small(kind as int) as Small ~ Big | Other | ~ {
+    x as Big = origin(kind)?;
+    return Small { n = x.s.len() };
+}
+
+to_big(kind as int) as Big ~ Big | Other | ~ {
+    x as Small = source_small(kind)?;
+    return Big { s = "grown {x.n}", items = ["z"] };
+}
+
+from_unnamed(fail as bool) as Small ~ Big | ~ {
+    s as Small = only_absent(fail)?;
+    return s;
+}
+
+describe_big(r as () ~ Big | Other | ~) as string {
+    return match r {
+        () => "unit ok",
+        ~b as Big => "big fault {b.s} {b.items}",
+        ~o as Other => "other fault {o.t}",
+        ~ => "unnamed fault {~}",
+    };
+}
+
+describe_small(r as Small ~ Big | Other | ~) as string {
+    return match r {
+        s as Small => "small ok {s.n}",
+        ~b as Big => "big fault {b.s} {b.items}",
+        ~o as Other => "other fault {o.t}",
+        ~ => "unnamed fault {~}",
+    };
+}
+
+describe_big_value(r as Big ~ Big | Other | ~) as string {
+    return match r {
+        b as Big => b.s.copy(),
+        ~x as Big => "big fault {x.s} {x.items}",
+        ~o as Other => "other fault {o.t}",
+        ~ => "unnamed fault {~}",
+    };
+}
+
+roll(kind as int) as () ~ Big | Other | ~ {
+    ~{ print("rollback {~}"); }
+    _x as Big = origin(kind)?;
+    return;
+}
+
+main() {
+    print(describe_big(to_unit(1)));
+    print(describe_big(to_unit(2)));
+    print(describe_small(to_small(0)));
+    print(describe_big_value(to_big(0)));
+    print(describe_small(from_unnamed(false)));
+    print(describe_big_value(to_big(1)));
+    print(describe_small(from_unnamed(true)));
+    print(describe_big(roll(1)));
+}

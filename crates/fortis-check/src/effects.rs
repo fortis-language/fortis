@@ -43,10 +43,14 @@ pub(crate) fn requires_control_flow(c: &Expr) -> Option<(&'static str, Span)> {
     let mut hit: Option<(&'static str, Span)> = None;
     expr_where(c, &mut |e| {
         hit = match &e.kind {
-            ExprKind::OrReturn { .. } => {
-                Some(("`.or_return()` is not allowed in \
-                       `requires`", e.span))
-            }
+            ExprKind::Try { question, .. } => Some((
+                if question.is_some() {
+                    "`?` is not allowed in `requires`"
+                } else {
+                    "`.or_return()` is not allowed in `requires`"
+                },
+                e.span,
+            )),
             ExprKind::MethodCall { name, .. } if name == "or_stop" => {
                 Some(("`.or_stop()` is not allowed in \
                        `requires`", e.span))
@@ -984,9 +988,12 @@ pub(crate) fn walk_expr<'a>(
             walk_expr(at, mark).or_else(|| walk_expr(list, mark))
         }
         ExprKind::Member { base, .. } => walk_expr(base, mark),
-        ExprKind::Maybe { base, .. } | ExprKind::OrReturn { base } => {
-            walk_expr(base, mark)
-        }
+        ExprKind::Try { base, fault, .. } => walk_expr(base, mark)
+            .or_else(|| {
+                fault
+                    .as_ref()
+                    .and_then(|fault| walk_expr(fault, mark))
+            }),
         ExprKind::VariantLit { base, fields, .. } => {
             walk_expr(base, mark).or_else(|| filled(fields, mark))
         }

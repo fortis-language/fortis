@@ -275,15 +275,6 @@ impl Visibility<'_> {
                     self.member(d, name, *name_span, false, sink);
                 }
             }
-            ExprKind::Maybe {
-                base,
-                name,
-                name_span,
-            } => {
-                if let Some(d) = self.owner(base.id) {
-                    self.member(d, name, *name_span, false, sink);
-                }
-            }
             ExprKind::MethodCall {
                 base,
                 name,

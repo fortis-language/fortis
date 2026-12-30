@@ -184,9 +184,14 @@ cell Box {
             Chain::Link(item, _) => item.name.len(),
             Chain::End => 0,
         };
+        after as Ref<~Node> = state.node.next.ref();
+        price as Ref<~Item> = state.info.ref();
+        after_value as int = after.then { |n| n.value }.or(0);
+        price_value as decimal =
+            price.then { |item| item.price }.or(0.00d);
         return "{name_len} {state.node.value} "#,
-            r#"{state.node.next?.value.or(0)} "#,
-            r#"{state.info?.price.or(0.00d)} {state.nums}";
+            r#"{after_value} "#,
+            r#"{price_value} {state.nums}";
     }
 }
 main() {

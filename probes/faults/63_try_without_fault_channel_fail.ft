@@ -1,5 +1,6 @@
 //@ expect: check-fail
 //@ stderr: contains "error[E4006]"
+//@ stderr: contains "`?` leaves with a fault, but the function returns nothing"
 struct A {
     n as int;
 }

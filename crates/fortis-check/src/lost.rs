@@ -79,7 +79,7 @@ pub(crate) fn check(
 /// value is not considered lost.
 fn leaves(e: &Expr, typed: &Types) -> bool {
     match &e.kind {
-        ExprKind::OrReturn { .. } => true,
+        ExprKind::Try { .. } => true,
         ExprKind::MethodCall { base, name, .. } => {
             name == "or_stop"
                 && ty_at(typed, base).is_some_and(|t| {

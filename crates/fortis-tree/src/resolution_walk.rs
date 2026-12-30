@@ -443,8 +443,12 @@ impl Resolver {
                 }
             }
             ExprKind::Fn(f) => self.anonymous_function(f),
-            ExprKind::Maybe { base, .. }
-            | ExprKind::OrReturn { base } => self.expr(base),
+            ExprKind::Try { base, fault, .. } => {
+                self.expr(base);
+                if let Some(fault) = fault {
+                    self.expr(fault);
+                }
+            }
             ExprKind::VariantLit { base, fields, .. } => {
                 self.enum_head(base);
                 for (_, _, e) in fields {

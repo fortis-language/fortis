@@ -1,5 +1,5 @@
 //@ expect: check-fail
-//@ stderr: contains "expected `;`, found `?`"
+//@ stderr: contains "error[E4007]"
 //@ stderr: contains "|"
 cell Worker {
     tick() {}

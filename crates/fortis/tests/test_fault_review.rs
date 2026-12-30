@@ -227,7 +227,7 @@ main() {
 }
 
 #[test]
-fn question_dot_rejects_a_field_with_named_faults() {
+fn try_without_a_fault_channel_rejects_a_field_with_named_faults() {
     let src = r#"
 struct A { n as int; }
 struct P { v as int ~ A; }
@@ -239,8 +239,40 @@ main() {
 "#;
     let out = check(src);
     assert!(!out.status.success());
-    assert!(text(&out).contains("error[E4006]"), "{:?}", text(&out));
-    assert_eq!(text(&out).matches("error[E").count(), 1, "{:?}", text(&out));
+    let said = text(&out);
+    assert!(said.contains("error[E4006]"), "{said}");
+    assert_eq!(said.matches("error[E4006]").count(), 1, "{said}");
+}
+
+#[test]
+fn try_exit_passes_named_and_unnamed_faults_from_a_field() {
+    let src = r#"
+struct A { n as int; }
+struct P { v as int ~ A; }
+none() as ~P { return ~; }
+project(p as ~P) as int ~ A | ~ { return p?.v; }
+describe(r as int ~ A | ~) as int {
+    return match r {
+        v as int => v,
+        ~a as A => a.n,
+        ~ => -1,
+    };
+}
+main() {
+    a as int ~ A | ~ = project(P { v = 5 });
+    b as int ~ A | ~ = project(P { v = ~A { n = 7 } });
+    c as int ~ A | ~ = project(none());
+    print("{describe(a)}");
+    print("{describe(b)}");
+    print("{describe(c)}");
+}
+"#;
+    let out = check(src);
+    assert!(out.status.success(), "{:?}", text(&out));
+    for ran in both_native(src) {
+        assert_eq!(ran.status.code(), Some(0), "{ran:?}");
+        assert_eq!(String::from_utf8_lossy(&ran.stdout), "5\n7\n-1\n");
+    }
 }
 
 #[test]

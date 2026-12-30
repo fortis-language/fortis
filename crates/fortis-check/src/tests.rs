@@ -2401,6 +2401,75 @@ mod handling_tests {
     }
 }
 
+mod step_hint_tests {
+    use super::diagnostics;
+    use fortis_diagnostics::codes;
+
+    fn help(src: &str) -> Vec<String> {
+        diagnostics(src)
+            .into_iter()
+            .find(|d| d.code == codes::E4006)
+            .expect("E4006 reported")
+            .help
+    }
+
+    #[test]
+    fn a_step_on_a_named_fault_suggests_only_a_usable_way_out() {
+        let channel = help(
+            "struct Short { missing as int; }
+             take() as Short ~ Short { return ~Short { missing = 1 }; }
+             outer() as int ~ Short {
+                 x as Short ~ Short = take();
+                 return x.missing;
+             }
+             main() { }",
+        );
+        assert!(
+            channel.iter().any(|h| h.contains("x?.missing")),
+            "{channel:?}"
+        );
+
+        let local = help(
+            "struct Short { missing as int; }
+             take() as Short ~ Short { return ~Short { missing = 1 }; }
+             main() {
+                 x as Short ~ Short = take();
+                 y as int = x.missing;
+                 print(\"{y}\");
+             }",
+        );
+        assert!(
+            local.iter().any(|h| h.contains("match")
+                && h.contains(".or(...)")
+                && h.contains(".or_else")),
+            "{local:?}"
+        );
+        assert!(
+            !local.iter().any(|h| h.contains("x?.missing")),
+            "{local:?}"
+        );
+
+        let incompatible = help(
+            "struct Short { missing as int; }
+             struct Other { n as int; }
+             take() as Short ~ Short { return ~Short { missing = 1 }; }
+             outer() as int ~ Other {
+                 x as Short ~ Short = take();
+                 return x.missing;
+             }
+             main() { }",
+        );
+        assert!(
+            incompatible.iter().any(|h| h.contains("match")),
+            "{incompatible:?}"
+        );
+        assert!(
+            !incompatible.iter().any(|h| h.contains("x?.missing")),
+            "{incompatible:?}"
+        );
+    }
+}
+
 mod data_tests {
     use super::{fails_with, ok};
 
@@ -3200,45 +3269,44 @@ mod method_tests {
         const NODE: &str = "entity N {
                                 v as int;
                                 next as mut ~N;
-                                touch() mut { }
+                                ping() as int { return 1; }
                             }";
         ok(&format!(
-            "none() as ~N {{ return ~; }}
-             {NODE} main() {{
-                 p as ~N = none();
-                 a as ~int = p?.v;
-                 c as ~int = p?.next?.v;
-                 d as int = a.or(0);
-                 e as int = c.or(0);
-                 b as ~N = p?.next;
-             }}"
+            "{NODE}
+             none() as ~N {{ return ~; }}
+             read(p as ~N) as ~int {{ return p?.v; }}
+             read_next(p as ~N) as ~int {{
+                 return p?.next?.v;
+             }}
+             ping(p as ~N) as ~int {{ return p?.ping(); }}
+             main() {{ }}"
         ));
         fails_with(
             &format!(
                 "{NODE} main() {{ p as N = N {{ v = 1, next~ }};
                          print(\"{{p?.v}}\"); }}"
             ),
-            "`?.` asks a `~T`, but this is `N`",
+            "`?` handles a value that may be absent, but `N` is \
+             always there",
         );
         fails_with(
             &format!(
                 "none() as ~N {{ return ~; }}
                  {NODE} main() {{ p as ~N = none();
-                         p?.touch(); }}"
+                         p?.ping(); }}"
             ),
-            "`?.touch(...)` calls a method through `?.`",
+            "`?` leaves with a fault, but the function returns nothing",
         );
     }
 
     #[test]
-    fn a_method_through_the_question_dot_is_one_error() {
+    fn a_method_through_a_question_mark_takes_the_result() {
         let e = errors(
-            "entity N { v as int; touch() mut { } }
-             main() { p_from as List<N> = []; p as ~N =
-             p_from.first(); p?.touch(); }",
+            "entity N { v as int; touch() as int { return 1; } }
+             read(p as ~N) as ~int { return p?.touch(); }
+             main() { }",
         );
-        assert_eq!(e.len(), 1, "{e:?}");
-        assert!(e[0].contains("calls a method through `?.`"), "{e:?}");
+        assert!(e.is_empty(), "{e:?}");
     }
 
     #[test]
@@ -3729,6 +3797,19 @@ mod ref_tests {
             assert!(
                 help.iter().any(|h| h.contains("`view.copy()`")),
                 "{help:?}"
+            );
+        }
+        for step in ["view?.width", "view.or_return().width"] {
+            let src = format!(
+                "{RECT} pick(f as mut ~Rect) as ~int {{
+                     view as MutRef<~Rect> = f.mut_ref();
+                     return {step};
+                 }}
+                 main() {{ }}"
+            );
+            fails_with(
+                &src,
+                "what is behind `view` stays with its owner",
             );
         }
         let src = "struct Bag { items as List<int>; }
@@ -4946,9 +5027,9 @@ mod requires_argument_tests {
     #[test]
     fn an_optional_field_is_taken_through_a_fallback() {
         for expr in [
-            r#"o?.s.or("")"#,
-            r#"o?.s.or_else { "" }"#,
-            r#"o?.s.or_stop("s")"#,
+            r#"o.then { |record| record.s }.or("")"#,
+            r#"o.then { |record| record.s }.or_else { "" }"#,
+            r#"o.then { |record| record.s }.or_stop("s")"#,
         ] {
             let src = format!(
                 "struct Box {{ s as string; }}
@@ -8267,6 +8348,20 @@ mod named_fault_rules {
         ok(r#"struct Node { next as ~Node; } main() { }"#);
         ok(r#"struct Short { missing as int; }
               main() { x as mut int ~ Short = 1; x~; }"#);
+    }
+
+    #[test]
+    fn a_try_exit_reads_a_field_under_a_declared_fault() {
+        ok(r#"struct Short { missing as int; }
+              make() as Short ~ Short {
+                  return ~Short { missing = 1 };
+              }
+              pick() as int ~ Short {
+                  x as Short ~ Short = make();
+                  y as int = x?.missing;
+                  return y;
+              }
+              main() { }"#);
     }
 
     #[test]

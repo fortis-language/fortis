@@ -169,9 +169,13 @@ fn record_expr_spans(e: &Expr, out: &mut NodeTable<Span>) {
         | ExprKind::Fault(value) => {
             record_expr_spans(value, out);
         }
-        ExprKind::Member { base, .. }
-        | ExprKind::Maybe { base, .. }
-        | ExprKind::OrReturn { base } => record_expr_spans(base, out),
+        ExprKind::Member { base, .. } => record_expr_spans(base, out),
+        ExprKind::Try { base, fault, .. } => {
+            record_expr_spans(base, out);
+            if let Some(fault) = fault {
+                record_expr_spans(fault, out);
+            }
+        }
         ExprKind::Binary { left, right, .. } => {
             record_expr_spans(left, out);
             record_expr_spans(right, out);

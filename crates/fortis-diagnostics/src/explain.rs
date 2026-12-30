@@ -125,4 +125,13 @@ mod tests {
         assert!(text.starts_with("E7003: retired"), "{text}");
         assert!(text.contains("Replaced by: E4006"), "{text}");
     }
+
+    #[test]
+    fn retired_question_codes_explain_themselves() {
+        for code in ["E2007", "E2014"] {
+            let text = explain_text(code).expect("retired code");
+            assert!(text.starts_with(&format!("{code}: retired")), "{text}");
+            assert!(text.contains("`?`"), "{text}");
+        }
+    }
 }

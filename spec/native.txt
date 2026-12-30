@@ -1,7 +1,7 @@
-native: 596
-programs: 596
-faults: 58
-trapped: 58
+native: 612
+programs: 612
+faults: 59
+trapped: 59
 examples/aliases.ft
 examples/all_one.ft
 examples/answer_variants.ft
@@ -89,6 +89,7 @@ examples/narrowing_binding.ft
 examples/native_answer.ft
 examples/nested_comment.ft
 examples/nested_functions.ft
+examples/no_question_mark.ft
 examples/optional.ft
 examples/optional_nested.ft
 examples/or_eager.ft
@@ -643,6 +644,22 @@ probes/treemap_put_undo_many.ft
 probes/treemap_put_undo_nested.ft
 probes/treemap_put_undo_replace.ft
 probes/treemap_remove.ft
+probes/try/01_postfix.ft
+probes/try/02_pass_payload.ft
+probes/try/03_replace_payload.ft
+probes/try/04_field_exits.ft
+probes/try/05_unit_and_discard.ft
+probes/try/06_unnamed_exit.ft
+probes/try/07_or_stop_trap.ft
+probes/try/07_recovery_drop.ft
+probes/try/08_contract_and_migration.ft
+probes/try/09_pass_forms.ft
+probes/try/10_field_fault_channel.ft
+probes/try/11_total_rollback.ft
+probes/try/12_replace_outcomes.ft
+probes/try/13_nested_recovery.ft
+probes/try/33_rollback_after_try_places.ft
+probes/try/34_rollback_after_try_state.ft
 probes/types_decimal_division.ft
 probes/types_decimal_exact.ft
 probes/types_decimal_overflow.ft

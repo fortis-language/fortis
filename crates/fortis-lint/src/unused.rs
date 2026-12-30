@@ -435,8 +435,7 @@ pub fn types(ctx: &LintContext<'_>, writer: &mut LintWriter<'_>) {
                     used_types.insert(bare.to_string());
                 }
             }
-            ExprKind::Member { base, name, .. }
-            | ExprKind::Maybe { base, name, .. } => {
+            ExprKind::Member { base, name, .. } => {
                 let base_name = note_type_base(
                     base,
                     ctx,

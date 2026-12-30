@@ -5,20 +5,27 @@ struct Node {
     value as int;
     next as mut ~Node;
 }
+value_of(n as Ref<~Node>) as int {
+    return n.then { |x| x.value }.or(0);
+}
 show(r as MutRef<Node>) {
-    print("{r.next?.value.or(0)}");
+    a as Ref<~Node> = r.next.ref();
+    print("{value_of(a)}");
     r.next = Node { value = 5, next~ };
-    print("{r.next?.value.or(0)}");
+    b as Ref<~Node> = r.next.ref();
+    print("{value_of(b)}");
 }
 look(r as Ref<Node>) {
-    print("{r.next?.value.or(0)}");
+    c as Ref<~Node> = r.next.ref();
+    print("{value_of(c)}");
 }
 main() {
     tail as Node = Node { value = 2, next~ };
     head as mut Node = Node { value = 1, next = tail };
     hr as MutRef<Node> = head.mut_ref();
     show(hr);
-    print("{head.next?.value.or(0)}");
+    d as Ref<~Node> = head.next.ref();
+    print("{value_of(d)}");
     rr as Ref<Node> = head.ref();
     look(rr);
 }

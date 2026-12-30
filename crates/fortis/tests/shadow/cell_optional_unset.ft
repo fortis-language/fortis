@@ -7,7 +7,8 @@ cell Box {
     node as ~Node;
 
     show() as int {
-        return state.node?.value.or_else {
+        node as Ref<~Node> = state.node.ref();
+        return node.then { |n| n.value }.or_else {
             print("{~}");
             41
         };

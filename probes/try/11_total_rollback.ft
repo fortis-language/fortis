@@ -1,0 +1,33 @@
+//@ expect: run-pass
+//@ stdout: contains "rollback sees 99"
+//@ stdout: contains "value 4"
+//@ stdout: contains "fault old"
+struct Box {
+    s as string;
+}
+
+make(fail as bool) as int ~ Box {
+    if fail {
+        return ~Box { s = "old" };
+    }
+    return 4;
+}
+
+assign(fail as bool) as int ~ Box {
+    total as mut int = 99;
+    ~{ print("rollback sees {total}"); }
+    total = make(fail)?;
+    return total;
+}
+
+describe(r as int ~ Box) as string {
+    return match r {
+        v as int => "value {v}",
+        ~b as Box => "fault {b.s}",
+    };
+}
+
+main() {
+    print(describe(assign(false)));
+    print(describe(assign(true)));
+}

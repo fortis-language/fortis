@@ -1,0 +1,67 @@
+//@ expect: run-pass
+//@ stdout: contains "plain rollback"
+//@ stdout: contains "Rejected: ~?"
+//@ stdout: contains "mixed rollback"
+//@ stdout: contains "named rollback E"
+//@ stdout: contains "stopped"
+//@ stdout: contains "state rollback sees 1 one"
+//@ stdout: contains "state after 0 0"
+struct E {
+    s as string;
+}
+
+reject_plain() as ~int {
+    ~{ print("plain rollback"); }
+    ~?;
+}
+
+reject_mixed() as int ~ E | ~ {
+    ~{ print("mixed rollback"); }
+    ~?;
+}
+
+stop_named() as int ~ E {
+    ~{ print("named rollback {~}"); }
+    ~E { s = "stopped" }?;
+}
+
+reject_state(xs as MutRef<List<int>>, m as MutRef<Map<int, string>>) as ~int {
+    xs.push~(11);
+    m.put~(1, "one");
+    ~{ print("state rollback sees {xs.len()} {m[1]}"); }
+    ~?;
+}
+
+describe_plain(r as ~int) as string {
+    return match r {
+        v as int => "value {v}",
+        ~ => "rejected {~}",
+    };
+}
+
+describe_mixed(r as int ~ E | ~) as string {
+    return match r {
+        v as int => "value {v}",
+        ~e as E => "fault {e.s}",
+        ~ => "rejected {~}",
+    };
+}
+
+describe_named(r as int ~ E) as string {
+    return match r {
+        v as int => "value {v}",
+        ~e as E => "named {e.s} {~}",
+    };
+}
+
+main() {
+    print(describe_plain(reject_plain()));
+    print(describe_mixed(reject_mixed()));
+    print(describe_named(stop_named()));
+    xs as mut List<int> = [];
+    m as mut Map<int, string> = Map();
+    xr as MutRef<List<int>> = xs.mut_ref();
+    mr as MutRef<Map<int, string>> = m.mut_ref();
+    print(describe_plain(reject_state(xr, mr)));
+    print("state after {xs.len()} {m.len()}");
+}

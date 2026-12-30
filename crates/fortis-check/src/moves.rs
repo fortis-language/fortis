@@ -843,6 +843,7 @@ impl GiveCheck<'_> {
         };
         if body.mir.meta.owned_answers.contains(&dest) {
             value.viewed = false;
+            value.place = None;
         }
         value.spans = match op {
             _ if !body.ty(dest).is_some_and(|ty| self.holds_span(ty)) => BTreeSet::new(),
@@ -3171,6 +3172,26 @@ mod tests {
                 }} main() {{}}"
             )).iter().map(|d| d.code).collect::<Vec<_>>(),
             vec![codes::E5022]
+        );
+    }
+
+    #[test]
+    fn a_rollback_cannot_read_a_string_taken_by_or() {
+        let said = diagnostics(
+            r#"f(s as ~string) as ~string {
+                   ~{ print("u {s.or("z")}"); }
+                   a as string = s.or("q");
+                   print("{a}");
+                   return ~;
+               }
+               main() { }"#,
+        );
+        let found: Vec<Code> = said.iter().map(|d| d.code).collect();
+        assert_eq!(found, vec![codes::E5022]);
+        assert!(
+            said[0].help.iter().any(|h| h.contains("read a copy")),
+            "{:?}",
+            said[0].help
         );
     }
 

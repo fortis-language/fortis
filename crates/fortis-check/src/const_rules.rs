@@ -340,8 +340,13 @@ fn before_run(
         ExprKind::MethodCall { name, .. } => {
             later(&format!("`.{name}(...)`"), e.span, sink)
         }
-        ExprKind::Maybe { name, .. } => {
-            later(&format!("`?.{name}`"), e.span, sink)
+        ExprKind::Try { question, .. } => {
+            let said = if question.is_some() {
+                "`?`"
+            } else {
+                "`.or_return()`"
+            };
+            later(said, e.span, sink)
         }
         ExprKind::Arena(_) => later("`arena`", e.span, sink),
         _ => sink.push(

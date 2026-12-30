@@ -279,8 +279,7 @@ fn leaves(e: &Expr) -> bool {
     walk::expression_with(e, &mut |part| {
         found |= matches!(
             part.kind,
-            ExprKind::OrReturn { .. }
-                | ExprKind::Arena(_)
+            ExprKind::Try { .. } | ExprKind::Arena(_)
         );
     });
     found

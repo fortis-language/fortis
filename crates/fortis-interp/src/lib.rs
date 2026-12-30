@@ -3773,10 +3773,12 @@ mod method_tests {
                  main() {
                      p_from as List<P> = []; p as ~P = p_from.first();
                      q as ~P = P { x = 4 };
-                     px as int = p?.x.or(0);
-                     pc as int = p.then { |v| v.add(loud()) }.or(0);
-                     qx as int = q?.x.or(0);
-                     qc as int = q.then { |v| v.add(loud()) }.or(0);
+                     rp as Ref<~P> = p.ref();
+                     rq as Ref<~P> = q.ref();
+                     px as int = rp.then { |v| v.x }.or(0);
+                     pc as int = rp.then { |v| v.add(loud()) }.or(0);
+                     qx as int = rq.then { |v| v.x }.or(0);
+                     qc as int = rq.then { |v| v.add(loud()) }.or(0);
                      print(\"{px} {pc} {qx} {qc}\");
                  }"
             ),

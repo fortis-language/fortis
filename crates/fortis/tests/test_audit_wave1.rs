@@ -604,10 +604,14 @@ fn boxed_field_writes_through_pointer_and_lists_are_clean() {
         (*p).next = Node { next~, adjacent = 1 };
         (*p).next = Node { next = Node { next~, adjacent = 2 },
         adjacent = 3 };
-        print("{h.next?.adjacent.or(0)} {h.adjacent}");
+        first as Ref<~Node> = h.next.ref();
+        v1 as int = first.then { |node| node.adjacent }.or(0);
+        print("{v1} {h.adjacent}");
         clear as *mut Node = &mut h;
         (*clear).next = empty_node();
-        print("{h.next?.adjacent.or(0)} {h.adjacent}");
+        second as Ref<~Node> = h.next.ref();
+        v2 as int = second.then { |node| node.adjacent }.or(0);
+        print("{v2} {h.adjacent}");
         r as mut Root = Root {
             branch = Branch { node = Node { next~, adjacent = 43 } },
             items = [[Node { next = Node { next~, adjacent = 4 },
@@ -616,10 +620,16 @@ fn boxed_field_writes_through_pointer_and_lists_are_clean() {
         q as *mut Root = &mut r;
         (*q).branch.node.next = Node { next~, adjacent = 5 };
         (*q).items[0][0].next = Node { next~, adjacent = 6 };
-        print("{r.branch.node.next?.adjacent.or(0)} {r.branch.node.adjacent}");
-        print("{r.items[0][0].next?.adjacent.or(0)} {r.items[0][0].adjacent}");
+        third as Ref<~Node> = r.branch.node.next.ref();
+        v3 as int = third.then { |node| node.adjacent }.or(0);
+        print("{v3} {r.branch.node.adjacent}");
+        fourth as Ref<~Node> = r.items[0][0].next.ref();
+        v4 as int = fourth.then { |node| node.adjacent }.or(0);
+        print("{v4} {r.items[0][0].adjacent}");
         r.items[0][0].next = Node { next~, adjacent = 7 };
-        print("{r.items[0][0].next?.adjacent.or(0)} {r.items[0][0].adjacent}");
+        fifth as Ref<~Node> = r.items[0][0].next.ref();
+        v5 as int = fifth.then { |node| node.adjacent }.or(0);
+        print("{v5} {r.items[0][0].adjacent}");
     }"#;
     assert_eq!(shown(text), "3 42\n0 42\n5 43\n6 44\n7 44\n");
     native_is_clean(text);

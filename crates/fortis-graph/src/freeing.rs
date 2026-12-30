@@ -535,9 +535,9 @@ pub fn returned_reads(graph: &Graph) -> BTreeSet<(BlockId, usize)> {
 /// A step writes the receiver into its result binding before testing presence so
 /// the empty path carries the receiver's emptiness and reason across blocks. On
 /// the present path, the binding is overwritten before being read (`.then` writes
-/// its block result, `?.` writes the field), so the earlier value belongs to the
-/// step parameter or receiver owner and must not be freed there. `.when` is
-/// excluded because its true path keeps the value in place.
+/// its block result), so the earlier value belongs to the step parameter or
+/// receiver owner and must not be freed there. `.when` is excluded because its
+/// true path keeps the value in place.
 pub fn placeholders(graph: &Graph) -> BTreeSet<(BlockId, usize)> {
     let mut out = BTreeSet::new();
     for (no, block) in graph.blocks.iter().enumerate() {

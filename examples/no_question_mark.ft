@@ -1,9 +1,18 @@
-//@ отвергается: the language has no postfix `?`
-read(n as int) as ~int requires n != 0 {
+//@ печатает: 2
+//@ печатает: -1
+read(n as int) as ~int {
+    if n == 0 {
+        return ~;
+    }
     return n;
 }
 
+twice(n as int) as ~int {
+    x as int = read(n)?;
+    return x + x;
+}
+
 main() {
-    x as int = read(1)?;
-    print("{x}");
+    print("{twice(1).or(0)}");
+    print("{twice(0).or(-1)}");
 }

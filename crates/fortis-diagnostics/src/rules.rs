@@ -296,5 +296,14 @@ mod tests {
             e7003.and_then(|g| g.replaced_by).map(Code::text),
             Some("E4006")
         );
+        for code in ["E2007", "E2014"] {
+            assert!(rules().iter().all(|r| r.code.text() != code));
+            let gone = old
+                .iter()
+                .find(|g| g.code.text() == code)
+                .unwrap_or_else(|| panic!("{code} is not retired"));
+            assert!(gone.replaced_by.is_none());
+            assert!(!gone.reason.is_empty());
+        }
     }
 }

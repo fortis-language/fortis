@@ -291,11 +291,10 @@ fn mandatory_rules_are_errors_and_cannot_be_allowed() {
     let rules: &[(&str, &str)] = &[
         ("E2006", "main() { x as ~~int = 1; }\n"),
         (
-            "E2007",
+            "E2001",
             concat!(
-                "entity P { n as int; go() as int { return 1; } }\n",
-                "main() { p_from as List<P> = []; p as ~P =
-                 p_from.first(); r as ~int = p?.go(); }\n",
+                "f() as ~int { return 1; }\n",
+                "main() { f()? ~{ } }\n",
             ),
         ),
         ("E4001", "main() { x as int = 1; y as string = x; }\n"),

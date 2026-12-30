@@ -1,0 +1,89 @@
+//@ expect: run-pass
+//@ stdout: contains "value 5"
+//@ stdout: contains "second A"
+//@ stdout: contains "first A"
+//@ stdout: contains "old"
+//@ stdout: contains "rollback B"
+//@ stdout: contains "rev first/second"
+//@ stdout: contains "tag A"
+//@ stdout: contains "enum rollback E"
+//@ stdout: contains "name rollback B"
+struct A {
+    s as string;
+}
+struct B {
+    first as string;
+    second as string;
+}
+enum E {
+    V(tag as string),
+    None,
+}
+
+source(kind as int) as int ~ A {
+    if kind == 1 {
+        return ~A { s = "old" };
+    }
+    return 5;
+}
+
+say(label as string, why as string) as string {
+    print("{label} {why}");
+    return label;
+}
+
+replace(kind as int) as int ~ B {
+    ~{ print("rollback {~}"); }
+    good as int = source(kind)? ~B {
+        second = say("second", "{~}"),
+        first = say("first", "{~}"),
+    };
+    return good;
+}
+
+replace_enum(kind as int) as int ~ E {
+    ~{ print("enum rollback {~}"); }
+    good as int = source(kind)? ~E::V {
+        tag = say("tag", "{~}"),
+    };
+    return good;
+}
+
+replace_name(kind as int) as int ~ B {
+    spare as B = B { first = "first", second = "second" };
+    ~{ print("name rollback {~}"); }
+    good as int = source(kind)? ~spare;
+    return good;
+}
+
+peek_a() as string {
+    return match source(1) {
+        v as int => "value {v}",
+        ~a as A => a.s.copy(),
+    };
+}
+
+describe(r as int ~ B) as string {
+    return match r {
+        v as int => "value {v}",
+        ~b as B => "rev {b.first}/{b.second}",
+    };
+}
+
+describe_e(r as int ~ E) as string {
+    return match r {
+        v as int => "value {v}",
+        ~E::V(tag) => "tag {tag}",
+        ~E::None => "none",
+    };
+}
+
+main() {
+    print("peek {peek_a()}");
+    print(describe(replace(0)));
+    print(describe(replace(1)));
+    print(describe_e(replace_enum(0)));
+    print(describe_e(replace_enum(1)));
+    print(describe(replace_name(0)));
+    print(describe(replace_name(1)));
+}

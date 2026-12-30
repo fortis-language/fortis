@@ -125,7 +125,7 @@ impl<'a> Checker<'a> {
         })
     }
 
-    /// Rejects `?.` and `.or_return()` directly through a reference because they
+    /// Rejects `?` and `.or_return()` directly through a reference because they
     /// would extract and strand the inner value. Suggests `.copy()` or `.then`.
     pub(crate) fn taken_behind(&mut self, owner: &Ty, base: &Expr) -> bool {
         let (Ty::Ref(inner) | Ty::MutRef(inner)) = owner else {
@@ -1525,6 +1525,12 @@ impl<'a> Checker<'a> {
     /// Checks an `emit` message send inside an `atomic` block. Like `post`, the
     /// handler must have no return type; unlike `post`, delivery waits until commit.
     pub(crate) fn emit(&mut self, e: &Expr) {
+        let (message, question) = match &e.kind {
+            ExprKind::Try {
+                base, question, ..
+            } => (base.as_ref(), Some(question.unwrap_or(e.span))),
+            _ => (e, None),
+        };
         if !self.in_atomic {
             self.sink.push(
                 Diagnostic::error(
@@ -1537,29 +1543,40 @@ impl<'a> Checker<'a> {
                      write `post`",
                 ),
             );
-            return;
+        } else if let Some((cell, handler)) = self.message(message, "emit") {
+            self.notes.sites.note(e.span, Reason::CellStopped);
+            if handler.result.is_some() {
+                let name = match &message.kind {
+                    ExprKind::MethodCall { name, .. } => name.as_str(),
+                    _ => "",
+                };
+                self.sink.push(
+                    Diagnostic::error(
+                        codes::E6010,
+                        format!(
+                            "`emit` takes no answer, but handler \
+                             `{cell}.{name}` gives one"
+                        ),
+                        e.span,
+                    )
+                    .with_note(
+                        "no one can wait for an answer: the deal \
+                        is still running",
+                    ),
+                );
+            }
         }
-        let Some((cell, handler)) = self.message(e, "emit") else {
-            return;
-        };
-        self.notes.sites.note(e.span, Reason::CellStopped);
-        if handler.result.is_some() {
-            let name = match &e.kind {
-                ExprKind::MethodCall { name, .. } => name.as_str(),
-                _ => "",
-            };
+        if let Some(at) = question {
             self.sink.push(
                 Diagnostic::error(
-                    codes::E6010,
-                    format!(
-                        "`emit` takes no answer, but handler \
-                         `{cell}.{name}` gives one"
-                    ),
-                    e.span,
+                    codes::E4007,
+                    "`?` handles a value that may be absent, but \
+                     `emit` gives no value",
+                    at,
                 )
                 .with_note(
-                    "no one can wait for an answer: the deal \
-                    is still running",
+                    "there is nothing to handle: the message has \
+                     no answer",
                 ),
             );
         }
