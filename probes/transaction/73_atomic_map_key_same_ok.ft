@@ -1,0 +1,64 @@
+//@ expect: run-pass
+//@ stdout: contains "ok"
+struct E {
+    n as int;
+}
+
+cell C {
+    m as mut Map<int, int> = Map();
+
+    make() as State {
+        State { m = Map() }
+    }
+
+    atomic same_const(fail as bool) as int ~ E mut {
+        v as int = match {
+            state.m.put(3, 4);
+            ~{
+                state.m.remove(3)~;
+            }
+            if fail {
+                ~E { n = 1 }?;
+            }
+            5
+        } {
+            v as int => v,
+            ~e as E => e.n,
+        };
+        return v;
+    }
+
+    atomic same_binding(k as int, fail as bool) as int ~ E mut {
+        kk as int = k;
+        v as int = match {
+            state.m.put(kk, 4);
+            ~{
+                state.m.remove(kk)~;
+            }
+            if fail {
+                ~E { n = 1 }?;
+            }
+            5
+        } {
+            v as int => v,
+            ~e as E => e.n,
+        };
+        return v;
+    }
+}
+
+main() {
+    c as Cell<C> = create C();
+    r1 as int ~ E = c.ask().same_const(false);
+    n1 as int = match r1 {
+        v as int => v,
+        ~e as E => e.n,
+    };
+    r2 as int ~ E = c.ask().same_binding(3, false);
+    n2 as int = match r2 {
+        v as int => v,
+        ~e as E => e.n,
+    };
+    print("{n1} {n2}");
+    print("ok");
+}

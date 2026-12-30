@@ -1,0 +1,114 @@
+//@ expect: check-fail
+//@ stderr: contains "error[E6007]"
+struct E {
+    n as int;
+}
+
+struct P {
+    a as mut int;
+}
+
+cell C {
+    xs as mut List<int> = [0, 0, 0];
+    rows as mut List<List<int>> = [[0], [0]];
+    ps as mut List<P> = [P { a = 0 }];
+
+    make() as State {
+        State {
+            xs = [0, 0, 0],
+            rows = [[0], [0]],
+            ps = [P { a = 0 }],
+        }
+    }
+
+    atomic bad_computed_list(i as int) as int ~ E mut {
+        j as mut int = i;
+        v as int = match {
+            state.xs[j + 1] = 50;
+            ~E { n = 1 }?;
+        } {
+            ~e as E => e.n,
+        };
+        return v;
+    }
+
+    atomic bad_computed_field(i as int) as int ~ E mut {
+        j as mut int = i;
+        v as int = match {
+            state.ps[j - 1].a = 50;
+            ~E { n = 1 }?;
+        } {
+            ~e as E => e.n,
+        };
+        return v;
+    }
+
+    atomic bad_computed_push(i as int) as int ~ E mut {
+        j as mut int = i;
+        v as int = match {
+            state.rows[j + 1].push(50);
+            ~E { n = 1 }?;
+        } {
+            ~e as E => e.n,
+        };
+        return v;
+    }
+
+    atomic bad_alias() as int ~ E mut {
+        v as int = match {
+            q as MutRef<P> = state.ps[0].mut_ref();
+            q.a = 50;
+            ~E { n = 1 }?;
+        } {
+            ~e as E => e.n,
+        };
+        return v;
+    }
+
+    atomic bad_alias_list() as int ~ E mut {
+        v as int = match {
+            q as MutRef<List<int>> = state.xs.mut_ref();
+            q.push(50);
+            ~E { n = 1 }?;
+        } {
+            ~e as E => e.n,
+        };
+        return v;
+    }
+
+    atomic bad_mutable_pair(i as int) as int ~ E mut {
+        j as mut int = i;
+        v as int = match {
+            state.xs[j] = 50;
+            ~{
+                state.xs[j] = 1;
+            }
+            ~E { n = 1 }?;
+        } {
+            ~e as E => e.n,
+        };
+        return v;
+    }
+
+    atomic good_pair(ok as bool) as int ~ E mut {
+        v as int = match {
+            state.xs[0] = 50;
+            ~{
+                state.xs[0] = 0;
+            }
+            if ok {
+                ~E { n = 1 }?;
+            }
+            5
+        } {
+            x as int => x,
+            ~e as E => e.n,
+        };
+        return v;
+    }
+}
+
+main() {
+    c as Cell<C> = create C();
+    _r as int ~ E = c.ask().bad_computed_list(1);
+}

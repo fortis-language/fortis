@@ -1152,6 +1152,25 @@ error[E8001]: module file examples/cycle/cycle/a.ft was not found
   = note: for more information, try `fortis --explain E8001`
 error: could not compile `examples/cycle/b.ft` due to 1 previous error
 выход: 1
+=== check examples/dag_schedule_profit.ft
+вывод:
+ok
+сообщения:
+выход: 0
+=== run examples/dag_schedule_profit.ft
+вывод:
+Empty plan: 0
+Single task: 9
+Independent tasks: 33
+Chain: 26
+Diamond: 52
+Competing branches: 48
+Negative weight: -1
+Cycle: dependency cycle
+Invalid edge: invalid task index
+Oversized plan: too many tasks
+сообщения:
+выход: 0
 === check examples/decimal_not_exact.ft
 вывод:
 сообщения:
@@ -8155,6 +8174,7 @@ error[E6010]: `post` takes no answer, but handler `Counter.current` gives one
   |     ^^^^^^^^^^^^^^^^^^
   |
   = note: ask for the answer: `c.ask().handler()`
+  = note: an asynchronous message cannot pass a fault back to a caller
   = note: for more information, try `fortis --explain E6010`
 error: could not compile `probes/08_11_post_ask_fn.ft` due to 1 previous error
 выход: 1
@@ -8168,6 +8188,7 @@ error[E6010]: `post` takes no answer, but handler `Counter.current` gives one
   |     ^^^^^^^^^^^^^^^^^^
   |
   = note: ask for the answer: `c.ask().handler()`
+  = note: an asynchronous message cannot pass a fault back to a caller
   = note: for more information, try `fortis --explain E6010`
 error: could not compile `probes/08_11_post_ask_fn.ft` due to 1 previous error
 выход: 1
@@ -8311,6 +8332,16 @@ ok
 hi 7 2 42
 сообщения:
 выход: 0
+=== check probes/08_ascii_ident_and_utf8_text.ft
+вывод:
+ok
+сообщения:
+выход: 0
+=== run probes/08_ascii_ident_and_utf8_text.ft
+вывод:
+много 3 4 5 λ
+сообщения:
+выход: 0
 === check probes/08_error_propagation.ft
 вывод:
 ok
@@ -8334,14 +8365,156 @@ ok
 выход: 0
 === check probes/08_unicode_type_name.ft
 вывод:
-ok
 сообщения:
-выход: 0
+error[E1004]: non-ASCII identifier `λ`
+  --> probes/08_unicode_type_name.ft:10:3
+   |
+10 | f(λ as int) as int {
+   |   ^ identifiers may use only ASCII letters, digits, and '_'
+   |
+   = help: rename it using ASCII letters A-Z, a-z, digits 0-9, and '_'
+   = note: for more information, try `fortis --explain E1004`
+
+error[E1004]: non-ASCII identifier `λ`
+  --> probes/08_unicode_type_name.ft:11:12
+   |
+11 |     return λ;
+   |            ^ identifiers may use only ASCII letters, digits, and '_'
+   |
+   = help: rename it using ASCII letters A-Z, a-z, digits 0-9, and '_'
+   = note: for more information, try `fortis --explain E1004`
+
+error[E1004]: non-ASCII identifier `счёт`
+  --> probes/08_unicode_type_name.ft:15:5
+   |
+15 |     счёт as int = 1;
+   |     ^^^^ identifiers may use only ASCII letters, digits, and '_'
+   |
+   = help: rename it using ASCII letters A-Z, a-z, digits 0-9, and '_'
+   = note: for more information, try `fortis --explain E1004`
+
+error[E1004]: non-ASCII identifier `नमस्ते`
+  --> probes/08_unicode_type_name.ft:16:5
+   |
+16 |     नमस्ते as int = 2;
+   |     ^^^^^^ identifiers may use only ASCII letters, digits, and '_'
+   |
+   = help: rename it using ASCII letters A-Z, a-z, digits 0-9, and '_'
+   = note: for more information, try `fortis --explain E1004`
+
+error[E1004]: non-ASCII identifier `x́`
+  --> probes/08_unicode_type_name.ft:17:5
+   |
+17 |     x́ as int = 3;
+   |     ^^ identifiers may use only ASCII letters, digits, and '_'
+   |
+   = help: rename it using ASCII letters A-Z, a-z, digits 0-9, and '_'
+   = note: for more information, try `fortis --explain E1004`
+
+error[E1004]: non-ASCII identifier `счёт`
+  --> probes/08_unicode_type_name.ft:18:13
+   |
+18 |     print("{счёт} {नमस्ते} {x́}");
+   |             ^^^^ identifiers may use only ASCII letters, digits, and '_'
+   |
+   = help: rename it using ASCII letters A-Z, a-z, digits 0-9, and '_'
+   = note: for more information, try `fortis --explain E1004`
+
+error[E1004]: non-ASCII identifier `नमस्ते`
+  --> probes/08_unicode_type_name.ft:18:20
+   |
+18 |     print("{счёт} {नमस्ते} {x́}");
+   |                    ^^^^^^ identifiers may use only ASCII letters, digits, and '_'
+   |
+   = help: rename it using ASCII letters A-Z, a-z, digits 0-9, and '_'
+   = note: for more information, try `fortis --explain E1004`
+
+error[E1004]: non-ASCII identifier `x́`
+  --> probes/08_unicode_type_name.ft:18:29
+   |
+18 |     print("{счёт} {नमस्ते} {x́}");
+   |                             ^^ identifiers may use only ASCII letters, digits, and '_'
+   |
+   = help: rename it using ASCII letters A-Z, a-z, digits 0-9, and '_'
+   = note: for more information, try `fortis --explain E1004`
+error: could not compile `probes/08_unicode_type_name.ft` due to 8 previous errors
+выход: 1
 === run probes/08_unicode_type_name.ft
 вывод:
-1 3
 сообщения:
-выход: 0
+error[E1004]: non-ASCII identifier `λ`
+  --> probes/08_unicode_type_name.ft:10:3
+   |
+10 | f(λ as int) as int {
+   |   ^ identifiers may use only ASCII letters, digits, and '_'
+   |
+   = help: rename it using ASCII letters A-Z, a-z, digits 0-9, and '_'
+   = note: for more information, try `fortis --explain E1004`
+
+error[E1004]: non-ASCII identifier `λ`
+  --> probes/08_unicode_type_name.ft:11:12
+   |
+11 |     return λ;
+   |            ^ identifiers may use only ASCII letters, digits, and '_'
+   |
+   = help: rename it using ASCII letters A-Z, a-z, digits 0-9, and '_'
+   = note: for more information, try `fortis --explain E1004`
+
+error[E1004]: non-ASCII identifier `счёт`
+  --> probes/08_unicode_type_name.ft:15:5
+   |
+15 |     счёт as int = 1;
+   |     ^^^^ identifiers may use only ASCII letters, digits, and '_'
+   |
+   = help: rename it using ASCII letters A-Z, a-z, digits 0-9, and '_'
+   = note: for more information, try `fortis --explain E1004`
+
+error[E1004]: non-ASCII identifier `नमस्ते`
+  --> probes/08_unicode_type_name.ft:16:5
+   |
+16 |     नमस्ते as int = 2;
+   |     ^^^^^^ identifiers may use only ASCII letters, digits, and '_'
+   |
+   = help: rename it using ASCII letters A-Z, a-z, digits 0-9, and '_'
+   = note: for more information, try `fortis --explain E1004`
+
+error[E1004]: non-ASCII identifier `x́`
+  --> probes/08_unicode_type_name.ft:17:5
+   |
+17 |     x́ as int = 3;
+   |     ^^ identifiers may use only ASCII letters, digits, and '_'
+   |
+   = help: rename it using ASCII letters A-Z, a-z, digits 0-9, and '_'
+   = note: for more information, try `fortis --explain E1004`
+
+error[E1004]: non-ASCII identifier `счёт`
+  --> probes/08_unicode_type_name.ft:18:13
+   |
+18 |     print("{счёт} {नमस्ते} {x́}");
+   |             ^^^^ identifiers may use only ASCII letters, digits, and '_'
+   |
+   = help: rename it using ASCII letters A-Z, a-z, digits 0-9, and '_'
+   = note: for more information, try `fortis --explain E1004`
+
+error[E1004]: non-ASCII identifier `नमस्ते`
+  --> probes/08_unicode_type_name.ft:18:20
+   |
+18 |     print("{счёт} {नमस्ते} {x́}");
+   |                    ^^^^^^ identifiers may use only ASCII letters, digits, and '_'
+   |
+   = help: rename it using ASCII letters A-Z, a-z, digits 0-9, and '_'
+   = note: for more information, try `fortis --explain E1004`
+
+error[E1004]: non-ASCII identifier `x́`
+  --> probes/08_unicode_type_name.ft:18:29
+   |
+18 |     print("{счёт} {नमस्ते} {x́}");
+   |                             ^^ identifiers may use only ASCII letters, digits, and '_'
+   |
+   = help: rename it using ASCII letters A-Z, a-z, digits 0-9, and '_'
+   = note: for more information, try `fortis --explain E1004`
+error: could not compile `probes/08_unicode_type_name.ft` due to 8 previous errors
+выход: 1
 === check probes/09_01_print_write_eprint.ft
 вывод:
 ok
@@ -9851,803 +10024,803 @@ small big Ann
 === check probes/27_messages_capped.ft
 вывод:
 сообщения:
-error[E3001]: name `нет0` is not declared
+error[E3001]: name `missing0` is not declared
    --> probes/27_messages_capped.ft:4:13
     |
-  4 |     print("{нет0}");
-    |             ^^^^
+  4 |     print("{missing0}");
+    |             ^^^^^^^^
     |
     = note: for more information, try `fortis --explain E3001`
 
-error[E3001]: name `нет1` is not declared
+error[E3001]: name `missing1` is not declared
    --> probes/27_messages_capped.ft:5:13
     |
-  5 |     print("{нет1}");
-    |             ^^^^
+  5 |     print("{missing1}");
+    |             ^^^^^^^^
     |
     = note: for more information, try `fortis --explain E3001`
 
-error[E3001]: name `нет2` is not declared
+error[E3001]: name `missing2` is not declared
    --> probes/27_messages_capped.ft:6:13
     |
-  6 |     print("{нет2}");
-    |             ^^^^
+  6 |     print("{missing2}");
+    |             ^^^^^^^^
     |
     = note: for more information, try `fortis --explain E3001`
 
-error[E3001]: name `нет3` is not declared
+error[E3001]: name `missing3` is not declared
    --> probes/27_messages_capped.ft:7:13
     |
-  7 |     print("{нет3}");
-    |             ^^^^
+  7 |     print("{missing3}");
+    |             ^^^^^^^^
     |
     = note: for more information, try `fortis --explain E3001`
 
-error[E3001]: name `нет4` is not declared
+error[E3001]: name `missing4` is not declared
    --> probes/27_messages_capped.ft:8:13
     |
-  8 |     print("{нет4}");
-    |             ^^^^
+  8 |     print("{missing4}");
+    |             ^^^^^^^^
     |
     = note: for more information, try `fortis --explain E3001`
 
-error[E3001]: name `нет5` is not declared
+error[E3001]: name `missing5` is not declared
    --> probes/27_messages_capped.ft:9:13
     |
-  9 |     print("{нет5}");
-    |             ^^^^
+  9 |     print("{missing5}");
+    |             ^^^^^^^^
     |
     = note: for more information, try `fortis --explain E3001`
 
-error[E3001]: name `нет6` is not declared
+error[E3001]: name `missing6` is not declared
    --> probes/27_messages_capped.ft:10:13
     |
- 10 |     print("{нет6}");
-    |             ^^^^
+ 10 |     print("{missing6}");
+    |             ^^^^^^^^
     |
     = note: for more information, try `fortis --explain E3001`
 
-error[E3001]: name `нет7` is not declared
+error[E3001]: name `missing7` is not declared
    --> probes/27_messages_capped.ft:11:13
     |
- 11 |     print("{нет7}");
-    |             ^^^^
+ 11 |     print("{missing7}");
+    |             ^^^^^^^^
     |
     = note: for more information, try `fortis --explain E3001`
 
-error[E3001]: name `нет8` is not declared
+error[E3001]: name `missing8` is not declared
    --> probes/27_messages_capped.ft:12:13
     |
- 12 |     print("{нет8}");
-    |             ^^^^
+ 12 |     print("{missing8}");
+    |             ^^^^^^^^
     |
     = note: for more information, try `fortis --explain E3001`
 
-error[E3001]: name `нет9` is not declared
+error[E3001]: name `missing9` is not declared
    --> probes/27_messages_capped.ft:13:13
     |
- 13 |     print("{нет9}");
-    |             ^^^^
+ 13 |     print("{missing9}");
+    |             ^^^^^^^^
     |
     = note: for more information, try `fortis --explain E3001`
 
-error[E3001]: name `нет10` is not declared
+error[E3001]: name `missing10` is not declared
    --> probes/27_messages_capped.ft:14:13
     |
- 14 |     print("{нет10}");
-    |             ^^^^^
+ 14 |     print("{missing10}");
+    |             ^^^^^^^^^
     |
     = note: for more information, try `fortis --explain E3001`
 
-error[E3001]: name `нет11` is not declared
+error[E3001]: name `missing11` is not declared
    --> probes/27_messages_capped.ft:15:13
     |
- 15 |     print("{нет11}");
-    |             ^^^^^
+ 15 |     print("{missing11}");
+    |             ^^^^^^^^^
     |
     = note: for more information, try `fortis --explain E3001`
 
-error[E3001]: name `нет12` is not declared
+error[E3001]: name `missing12` is not declared
    --> probes/27_messages_capped.ft:16:13
     |
- 16 |     print("{нет12}");
-    |             ^^^^^
+ 16 |     print("{missing12}");
+    |             ^^^^^^^^^
     |
     = note: for more information, try `fortis --explain E3001`
 
-error[E3001]: name `нет13` is not declared
+error[E3001]: name `missing13` is not declared
    --> probes/27_messages_capped.ft:17:13
     |
- 17 |     print("{нет13}");
-    |             ^^^^^
+ 17 |     print("{missing13}");
+    |             ^^^^^^^^^
     |
     = note: for more information, try `fortis --explain E3001`
 
-error[E3001]: name `нет14` is not declared
+error[E3001]: name `missing14` is not declared
    --> probes/27_messages_capped.ft:18:13
     |
- 18 |     print("{нет14}");
-    |             ^^^^^
+ 18 |     print("{missing14}");
+    |             ^^^^^^^^^
     |
     = note: for more information, try `fortis --explain E3001`
 
-error[E3001]: name `нет15` is not declared
+error[E3001]: name `missing15` is not declared
    --> probes/27_messages_capped.ft:19:13
     |
- 19 |     print("{нет15}");
-    |             ^^^^^
+ 19 |     print("{missing15}");
+    |             ^^^^^^^^^
     |
     = note: for more information, try `fortis --explain E3001`
 
-error[E3001]: name `нет16` is not declared
+error[E3001]: name `missing16` is not declared
    --> probes/27_messages_capped.ft:20:13
     |
- 20 |     print("{нет16}");
-    |             ^^^^^
+ 20 |     print("{missing16}");
+    |             ^^^^^^^^^
     |
     = note: for more information, try `fortis --explain E3001`
 
-error[E3001]: name `нет17` is not declared
+error[E3001]: name `missing17` is not declared
    --> probes/27_messages_capped.ft:21:13
     |
- 21 |     print("{нет17}");
-    |             ^^^^^
+ 21 |     print("{missing17}");
+    |             ^^^^^^^^^
     |
     = note: for more information, try `fortis --explain E3001`
 
-error[E3001]: name `нет18` is not declared
+error[E3001]: name `missing18` is not declared
    --> probes/27_messages_capped.ft:22:13
     |
- 22 |     print("{нет18}");
-    |             ^^^^^
+ 22 |     print("{missing18}");
+    |             ^^^^^^^^^
     |
     = note: for more information, try `fortis --explain E3001`
 
-error[E3001]: name `нет19` is not declared
+error[E3001]: name `missing19` is not declared
    --> probes/27_messages_capped.ft:23:13
     |
- 23 |     print("{нет19}");
-    |             ^^^^^
+ 23 |     print("{missing19}");
+    |             ^^^^^^^^^
     |
     = note: for more information, try `fortis --explain E3001`
 
-error[E3001]: name `нет20` is not declared
+error[E3001]: name `missing20` is not declared
    --> probes/27_messages_capped.ft:24:13
     |
- 24 |     print("{нет20}");
-    |             ^^^^^
+ 24 |     print("{missing20}");
+    |             ^^^^^^^^^
     |
     = note: for more information, try `fortis --explain E3001`
 
-error[E3001]: name `нет21` is not declared
+error[E3001]: name `missing21` is not declared
    --> probes/27_messages_capped.ft:25:13
     |
- 25 |     print("{нет21}");
-    |             ^^^^^
+ 25 |     print("{missing21}");
+    |             ^^^^^^^^^
     |
     = note: for more information, try `fortis --explain E3001`
 
-error[E3001]: name `нет22` is not declared
+error[E3001]: name `missing22` is not declared
    --> probes/27_messages_capped.ft:26:13
     |
- 26 |     print("{нет22}");
-    |             ^^^^^
+ 26 |     print("{missing22}");
+    |             ^^^^^^^^^
     |
     = note: for more information, try `fortis --explain E3001`
 
-error[E3001]: name `нет23` is not declared
+error[E3001]: name `missing23` is not declared
    --> probes/27_messages_capped.ft:27:13
     |
- 27 |     print("{нет23}");
-    |             ^^^^^
+ 27 |     print("{missing23}");
+    |             ^^^^^^^^^
     |
     = note: for more information, try `fortis --explain E3001`
 
-error[E3001]: name `нет24` is not declared
+error[E3001]: name `missing24` is not declared
    --> probes/27_messages_capped.ft:28:13
     |
- 28 |     print("{нет24}");
-    |             ^^^^^
+ 28 |     print("{missing24}");
+    |             ^^^^^^^^^
     |
     = note: for more information, try `fortis --explain E3001`
 
-error[E3001]: name `нет25` is not declared
+error[E3001]: name `missing25` is not declared
    --> probes/27_messages_capped.ft:29:13
     |
- 29 |     print("{нет25}");
-    |             ^^^^^
+ 29 |     print("{missing25}");
+    |             ^^^^^^^^^
     |
     = note: for more information, try `fortis --explain E3001`
 
-error[E3001]: name `нет26` is not declared
+error[E3001]: name `missing26` is not declared
    --> probes/27_messages_capped.ft:30:13
     |
- 30 |     print("{нет26}");
-    |             ^^^^^
+ 30 |     print("{missing26}");
+    |             ^^^^^^^^^
     |
     = note: for more information, try `fortis --explain E3001`
 
-error[E3001]: name `нет27` is not declared
+error[E3001]: name `missing27` is not declared
    --> probes/27_messages_capped.ft:31:13
     |
- 31 |     print("{нет27}");
-    |             ^^^^^
+ 31 |     print("{missing27}");
+    |             ^^^^^^^^^
     |
     = note: for more information, try `fortis --explain E3001`
 
-error[E3001]: name `нет28` is not declared
+error[E3001]: name `missing28` is not declared
    --> probes/27_messages_capped.ft:32:13
     |
- 32 |     print("{нет28}");
-    |             ^^^^^
+ 32 |     print("{missing28}");
+    |             ^^^^^^^^^
     |
     = note: for more information, try `fortis --explain E3001`
 
-error[E3001]: name `нет29` is not declared
+error[E3001]: name `missing29` is not declared
    --> probes/27_messages_capped.ft:33:13
     |
- 33 |     print("{нет29}");
-    |             ^^^^^
+ 33 |     print("{missing29}");
+    |             ^^^^^^^^^
     |
     = note: for more information, try `fortis --explain E3001`
 
-error[E3001]: name `нет30` is not declared
+error[E3001]: name `missing30` is not declared
    --> probes/27_messages_capped.ft:34:13
     |
- 34 |     print("{нет30}");
-    |             ^^^^^
+ 34 |     print("{missing30}");
+    |             ^^^^^^^^^
     |
     = note: for more information, try `fortis --explain E3001`
 
-error[E3001]: name `нет31` is not declared
+error[E3001]: name `missing31` is not declared
    --> probes/27_messages_capped.ft:35:13
     |
- 35 |     print("{нет31}");
-    |             ^^^^^
+ 35 |     print("{missing31}");
+    |             ^^^^^^^^^
     |
     = note: for more information, try `fortis --explain E3001`
 
-error[E3001]: name `нет32` is not declared
+error[E3001]: name `missing32` is not declared
    --> probes/27_messages_capped.ft:36:13
     |
- 36 |     print("{нет32}");
-    |             ^^^^^
+ 36 |     print("{missing32}");
+    |             ^^^^^^^^^
     |
     = note: for more information, try `fortis --explain E3001`
 
-error[E3001]: name `нет33` is not declared
+error[E3001]: name `missing33` is not declared
    --> probes/27_messages_capped.ft:37:13
     |
- 37 |     print("{нет33}");
-    |             ^^^^^
+ 37 |     print("{missing33}");
+    |             ^^^^^^^^^
     |
     = note: for more information, try `fortis --explain E3001`
 
-error[E3001]: name `нет34` is not declared
+error[E3001]: name `missing34` is not declared
    --> probes/27_messages_capped.ft:38:13
     |
- 38 |     print("{нет34}");
-    |             ^^^^^
+ 38 |     print("{missing34}");
+    |             ^^^^^^^^^
     |
     = note: for more information, try `fortis --explain E3001`
 
-error[E3001]: name `нет35` is not declared
+error[E3001]: name `missing35` is not declared
    --> probes/27_messages_capped.ft:39:13
     |
- 39 |     print("{нет35}");
-    |             ^^^^^
+ 39 |     print("{missing35}");
+    |             ^^^^^^^^^
     |
     = note: for more information, try `fortis --explain E3001`
 
-error[E3001]: name `нет36` is not declared
+error[E3001]: name `missing36` is not declared
    --> probes/27_messages_capped.ft:40:13
     |
- 40 |     print("{нет36}");
-    |             ^^^^^
+ 40 |     print("{missing36}");
+    |             ^^^^^^^^^
     |
     = note: for more information, try `fortis --explain E3001`
 
-error[E3001]: name `нет37` is not declared
+error[E3001]: name `missing37` is not declared
    --> probes/27_messages_capped.ft:41:13
     |
- 41 |     print("{нет37}");
-    |             ^^^^^
+ 41 |     print("{missing37}");
+    |             ^^^^^^^^^
     |
     = note: for more information, try `fortis --explain E3001`
 
-error[E3001]: name `нет38` is not declared
+error[E3001]: name `missing38` is not declared
    --> probes/27_messages_capped.ft:42:13
     |
- 42 |     print("{нет38}");
-    |             ^^^^^
+ 42 |     print("{missing38}");
+    |             ^^^^^^^^^
     |
     = note: for more information, try `fortis --explain E3001`
 
-error[E3001]: name `нет39` is not declared
+error[E3001]: name `missing39` is not declared
    --> probes/27_messages_capped.ft:43:13
     |
- 43 |     print("{нет39}");
-    |             ^^^^^
+ 43 |     print("{missing39}");
+    |             ^^^^^^^^^
     |
     = note: for more information, try `fortis --explain E3001`
 
-error[E3001]: name `нет40` is not declared
+error[E3001]: name `missing40` is not declared
    --> probes/27_messages_capped.ft:44:13
     |
- 44 |     print("{нет40}");
-    |             ^^^^^
+ 44 |     print("{missing40}");
+    |             ^^^^^^^^^
     |
     = note: for more information, try `fortis --explain E3001`
 
-error[E3001]: name `нет41` is not declared
+error[E3001]: name `missing41` is not declared
    --> probes/27_messages_capped.ft:45:13
     |
- 45 |     print("{нет41}");
-    |             ^^^^^
+ 45 |     print("{missing41}");
+    |             ^^^^^^^^^
     |
     = note: for more information, try `fortis --explain E3001`
 
-error[E3001]: name `нет42` is not declared
+error[E3001]: name `missing42` is not declared
    --> probes/27_messages_capped.ft:46:13
     |
- 46 |     print("{нет42}");
-    |             ^^^^^
+ 46 |     print("{missing42}");
+    |             ^^^^^^^^^
     |
     = note: for more information, try `fortis --explain E3001`
 
-error[E3001]: name `нет43` is not declared
+error[E3001]: name `missing43` is not declared
    --> probes/27_messages_capped.ft:47:13
     |
- 47 |     print("{нет43}");
-    |             ^^^^^
+ 47 |     print("{missing43}");
+    |             ^^^^^^^^^
     |
     = note: for more information, try `fortis --explain E3001`
 
-error[E3001]: name `нет44` is not declared
+error[E3001]: name `missing44` is not declared
    --> probes/27_messages_capped.ft:48:13
     |
- 48 |     print("{нет44}");
-    |             ^^^^^
+ 48 |     print("{missing44}");
+    |             ^^^^^^^^^
     |
     = note: for more information, try `fortis --explain E3001`
 
-error[E3001]: name `нет45` is not declared
+error[E3001]: name `missing45` is not declared
    --> probes/27_messages_capped.ft:49:13
     |
- 49 |     print("{нет45}");
-    |             ^^^^^
+ 49 |     print("{missing45}");
+    |             ^^^^^^^^^
     |
     = note: for more information, try `fortis --explain E3001`
 
-error[E3001]: name `нет46` is not declared
+error[E3001]: name `missing46` is not declared
    --> probes/27_messages_capped.ft:50:13
     |
- 50 |     print("{нет46}");
-    |             ^^^^^
+ 50 |     print("{missing46}");
+    |             ^^^^^^^^^
     |
     = note: for more information, try `fortis --explain E3001`
 
-error[E3001]: name `нет47` is not declared
+error[E3001]: name `missing47` is not declared
    --> probes/27_messages_capped.ft:51:13
     |
- 51 |     print("{нет47}");
-    |             ^^^^^
+ 51 |     print("{missing47}");
+    |             ^^^^^^^^^
     |
     = note: for more information, try `fortis --explain E3001`
 
-error[E3001]: name `нет48` is not declared
+error[E3001]: name `missing48` is not declared
    --> probes/27_messages_capped.ft:52:13
     |
- 52 |     print("{нет48}");
-    |             ^^^^^
+ 52 |     print("{missing48}");
+    |             ^^^^^^^^^
     |
     = note: for more information, try `fortis --explain E3001`
 
-error[E3001]: name `нет49` is not declared
+error[E3001]: name `missing49` is not declared
    --> probes/27_messages_capped.ft:53:13
     |
- 53 |     print("{нет49}");
-    |             ^^^^^
+ 53 |     print("{missing49}");
+    |             ^^^^^^^^^
     |
     = note: for more information, try `fortis --explain E3001`
 
-error[E3001]: name `нет50` is not declared
+error[E3001]: name `missing50` is not declared
    --> probes/27_messages_capped.ft:54:13
     |
- 54 |     print("{нет50}");
-    |             ^^^^^
+ 54 |     print("{missing50}");
+    |             ^^^^^^^^^
     |
     = note: for more information, try `fortis --explain E3001`
 
-error[E3001]: name `нет51` is not declared
+error[E3001]: name `missing51` is not declared
    --> probes/27_messages_capped.ft:55:13
     |
- 55 |     print("{нет51}");
-    |             ^^^^^
+ 55 |     print("{missing51}");
+    |             ^^^^^^^^^
     |
     = note: for more information, try `fortis --explain E3001`
 
-error[E3001]: name `нет52` is not declared
+error[E3001]: name `missing52` is not declared
    --> probes/27_messages_capped.ft:56:13
     |
- 56 |     print("{нет52}");
-    |             ^^^^^
+ 56 |     print("{missing52}");
+    |             ^^^^^^^^^
     |
     = note: for more information, try `fortis --explain E3001`
 
-error[E3001]: name `нет53` is not declared
+error[E3001]: name `missing53` is not declared
    --> probes/27_messages_capped.ft:57:13
     |
- 57 |     print("{нет53}");
-    |             ^^^^^
+ 57 |     print("{missing53}");
+    |             ^^^^^^^^^
     |
     = note: for more information, try `fortis --explain E3001`
 
-error[E3001]: name `нет54` is not declared
+error[E3001]: name `missing54` is not declared
    --> probes/27_messages_capped.ft:58:13
     |
- 58 |     print("{нет54}");
-    |             ^^^^^
+ 58 |     print("{missing54}");
+    |             ^^^^^^^^^
     |
     = note: for more information, try `fortis --explain E3001`
 
-error[E3001]: name `нет55` is not declared
+error[E3001]: name `missing55` is not declared
    --> probes/27_messages_capped.ft:59:13
     |
- 59 |     print("{нет55}");
-    |             ^^^^^
+ 59 |     print("{missing55}");
+    |             ^^^^^^^^^
     |
     = note: for more information, try `fortis --explain E3001`
 
-error[E3001]: name `нет56` is not declared
+error[E3001]: name `missing56` is not declared
    --> probes/27_messages_capped.ft:60:13
     |
- 60 |     print("{нет56}");
-    |             ^^^^^
+ 60 |     print("{missing56}");
+    |             ^^^^^^^^^
     |
     = note: for more information, try `fortis --explain E3001`
 
-error[E3001]: name `нет57` is not declared
+error[E3001]: name `missing57` is not declared
    --> probes/27_messages_capped.ft:61:13
     |
- 61 |     print("{нет57}");
-    |             ^^^^^
+ 61 |     print("{missing57}");
+    |             ^^^^^^^^^
     |
     = note: for more information, try `fortis --explain E3001`
 
-error[E3001]: name `нет58` is not declared
+error[E3001]: name `missing58` is not declared
    --> probes/27_messages_capped.ft:62:13
     |
- 62 |     print("{нет58}");
-    |             ^^^^^
+ 62 |     print("{missing58}");
+    |             ^^^^^^^^^
     |
     = note: for more information, try `fortis --explain E3001`
 
-error[E3001]: name `нет59` is not declared
+error[E3001]: name `missing59` is not declared
    --> probes/27_messages_capped.ft:63:13
     |
- 63 |     print("{нет59}");
-    |             ^^^^^
+ 63 |     print("{missing59}");
+    |             ^^^^^^^^^
     |
     = note: for more information, try `fortis --explain E3001`
 
-error[E3001]: name `нет60` is not declared
+error[E3001]: name `missing60` is not declared
    --> probes/27_messages_capped.ft:64:13
     |
- 64 |     print("{нет60}");
-    |             ^^^^^
+ 64 |     print("{missing60}");
+    |             ^^^^^^^^^
     |
     = note: for more information, try `fortis --explain E3001`
 
-error[E3001]: name `нет61` is not declared
+error[E3001]: name `missing61` is not declared
    --> probes/27_messages_capped.ft:65:13
     |
- 65 |     print("{нет61}");
-    |             ^^^^^
+ 65 |     print("{missing61}");
+    |             ^^^^^^^^^
     |
     = note: for more information, try `fortis --explain E3001`
 
-error[E3001]: name `нет62` is not declared
+error[E3001]: name `missing62` is not declared
    --> probes/27_messages_capped.ft:66:13
     |
- 66 |     print("{нет62}");
-    |             ^^^^^
+ 66 |     print("{missing62}");
+    |             ^^^^^^^^^
     |
     = note: for more information, try `fortis --explain E3001`
 
-error[E3001]: name `нет63` is not declared
+error[E3001]: name `missing63` is not declared
    --> probes/27_messages_capped.ft:67:13
     |
- 67 |     print("{нет63}");
-    |             ^^^^^
+ 67 |     print("{missing63}");
+    |             ^^^^^^^^^
     |
     = note: for more information, try `fortis --explain E3001`
 
-error[E3001]: name `нет64` is not declared
+error[E3001]: name `missing64` is not declared
    --> probes/27_messages_capped.ft:68:13
     |
- 68 |     print("{нет64}");
-    |             ^^^^^
+ 68 |     print("{missing64}");
+    |             ^^^^^^^^^
     |
     = note: for more information, try `fortis --explain E3001`
 
-error[E3001]: name `нет65` is not declared
+error[E3001]: name `missing65` is not declared
    --> probes/27_messages_capped.ft:69:13
     |
- 69 |     print("{нет65}");
-    |             ^^^^^
+ 69 |     print("{missing65}");
+    |             ^^^^^^^^^
     |
     = note: for more information, try `fortis --explain E3001`
 
-error[E3001]: name `нет66` is not declared
+error[E3001]: name `missing66` is not declared
    --> probes/27_messages_capped.ft:70:13
     |
- 70 |     print("{нет66}");
-    |             ^^^^^
+ 70 |     print("{missing66}");
+    |             ^^^^^^^^^
     |
     = note: for more information, try `fortis --explain E3001`
 
-error[E3001]: name `нет67` is not declared
+error[E3001]: name `missing67` is not declared
    --> probes/27_messages_capped.ft:71:13
     |
- 71 |     print("{нет67}");
-    |             ^^^^^
+ 71 |     print("{missing67}");
+    |             ^^^^^^^^^
     |
     = note: for more information, try `fortis --explain E3001`
 
-error[E3001]: name `нет68` is not declared
+error[E3001]: name `missing68` is not declared
    --> probes/27_messages_capped.ft:72:13
     |
- 72 |     print("{нет68}");
-    |             ^^^^^
+ 72 |     print("{missing68}");
+    |             ^^^^^^^^^
     |
     = note: for more information, try `fortis --explain E3001`
 
-error[E3001]: name `нет69` is not declared
+error[E3001]: name `missing69` is not declared
    --> probes/27_messages_capped.ft:73:13
     |
- 73 |     print("{нет69}");
-    |             ^^^^^
+ 73 |     print("{missing69}");
+    |             ^^^^^^^^^
     |
     = note: for more information, try `fortis --explain E3001`
 
-error[E3001]: name `нет70` is not declared
+error[E3001]: name `missing70` is not declared
    --> probes/27_messages_capped.ft:74:13
     |
- 74 |     print("{нет70}");
-    |             ^^^^^
+ 74 |     print("{missing70}");
+    |             ^^^^^^^^^
     |
     = note: for more information, try `fortis --explain E3001`
 
-error[E3001]: name `нет71` is not declared
+error[E3001]: name `missing71` is not declared
    --> probes/27_messages_capped.ft:75:13
     |
- 75 |     print("{нет71}");
-    |             ^^^^^
+ 75 |     print("{missing71}");
+    |             ^^^^^^^^^
     |
     = note: for more information, try `fortis --explain E3001`
 
-error[E3001]: name `нет72` is not declared
+error[E3001]: name `missing72` is not declared
    --> probes/27_messages_capped.ft:76:13
     |
- 76 |     print("{нет72}");
-    |             ^^^^^
+ 76 |     print("{missing72}");
+    |             ^^^^^^^^^
     |
     = note: for more information, try `fortis --explain E3001`
 
-error[E3001]: name `нет73` is not declared
+error[E3001]: name `missing73` is not declared
    --> probes/27_messages_capped.ft:77:13
     |
- 77 |     print("{нет73}");
-    |             ^^^^^
+ 77 |     print("{missing73}");
+    |             ^^^^^^^^^
     |
     = note: for more information, try `fortis --explain E3001`
 
-error[E3001]: name `нет74` is not declared
+error[E3001]: name `missing74` is not declared
    --> probes/27_messages_capped.ft:78:13
     |
- 78 |     print("{нет74}");
-    |             ^^^^^
+ 78 |     print("{missing74}");
+    |             ^^^^^^^^^
     |
     = note: for more information, try `fortis --explain E3001`
 
-error[E3001]: name `нет75` is not declared
+error[E3001]: name `missing75` is not declared
    --> probes/27_messages_capped.ft:79:13
     |
- 79 |     print("{нет75}");
-    |             ^^^^^
+ 79 |     print("{missing75}");
+    |             ^^^^^^^^^
     |
     = note: for more information, try `fortis --explain E3001`
 
-error[E3001]: name `нет76` is not declared
+error[E3001]: name `missing76` is not declared
    --> probes/27_messages_capped.ft:80:13
     |
- 80 |     print("{нет76}");
-    |             ^^^^^
+ 80 |     print("{missing76}");
+    |             ^^^^^^^^^
     |
     = note: for more information, try `fortis --explain E3001`
 
-error[E3001]: name `нет77` is not declared
+error[E3001]: name `missing77` is not declared
    --> probes/27_messages_capped.ft:81:13
     |
- 81 |     print("{нет77}");
-    |             ^^^^^
+ 81 |     print("{missing77}");
+    |             ^^^^^^^^^
     |
     = note: for more information, try `fortis --explain E3001`
 
-error[E3001]: name `нет78` is not declared
+error[E3001]: name `missing78` is not declared
    --> probes/27_messages_capped.ft:82:13
     |
- 82 |     print("{нет78}");
-    |             ^^^^^
+ 82 |     print("{missing78}");
+    |             ^^^^^^^^^
     |
     = note: for more information, try `fortis --explain E3001`
 
-error[E3001]: name `нет79` is not declared
+error[E3001]: name `missing79` is not declared
    --> probes/27_messages_capped.ft:83:13
     |
- 83 |     print("{нет79}");
-    |             ^^^^^
+ 83 |     print("{missing79}");
+    |             ^^^^^^^^^
     |
     = note: for more information, try `fortis --explain E3001`
 
-error[E3001]: name `нет80` is not declared
+error[E3001]: name `missing80` is not declared
    --> probes/27_messages_capped.ft:84:13
     |
- 84 |     print("{нет80}");
-    |             ^^^^^
+ 84 |     print("{missing80}");
+    |             ^^^^^^^^^
     |
     = note: for more information, try `fortis --explain E3001`
 
-error[E3001]: name `нет81` is not declared
+error[E3001]: name `missing81` is not declared
    --> probes/27_messages_capped.ft:85:13
     |
- 85 |     print("{нет81}");
-    |             ^^^^^
+ 85 |     print("{missing81}");
+    |             ^^^^^^^^^
     |
     = note: for more information, try `fortis --explain E3001`
 
-error[E3001]: name `нет82` is not declared
+error[E3001]: name `missing82` is not declared
    --> probes/27_messages_capped.ft:86:13
     |
- 86 |     print("{нет82}");
-    |             ^^^^^
+ 86 |     print("{missing82}");
+    |             ^^^^^^^^^
     |
     = note: for more information, try `fortis --explain E3001`
 
-error[E3001]: name `нет83` is not declared
+error[E3001]: name `missing83` is not declared
    --> probes/27_messages_capped.ft:87:13
     |
- 87 |     print("{нет83}");
-    |             ^^^^^
+ 87 |     print("{missing83}");
+    |             ^^^^^^^^^
     |
     = note: for more information, try `fortis --explain E3001`
 
-error[E3001]: name `нет84` is not declared
+error[E3001]: name `missing84` is not declared
    --> probes/27_messages_capped.ft:88:13
     |
- 88 |     print("{нет84}");
-    |             ^^^^^
+ 88 |     print("{missing84}");
+    |             ^^^^^^^^^
     |
     = note: for more information, try `fortis --explain E3001`
 
-error[E3001]: name `нет85` is not declared
+error[E3001]: name `missing85` is not declared
    --> probes/27_messages_capped.ft:89:13
     |
- 89 |     print("{нет85}");
-    |             ^^^^^
+ 89 |     print("{missing85}");
+    |             ^^^^^^^^^
     |
     = note: for more information, try `fortis --explain E3001`
 
-error[E3001]: name `нет86` is not declared
+error[E3001]: name `missing86` is not declared
    --> probes/27_messages_capped.ft:90:13
     |
- 90 |     print("{нет86}");
-    |             ^^^^^
+ 90 |     print("{missing86}");
+    |             ^^^^^^^^^
     |
     = note: for more information, try `fortis --explain E3001`
 
-error[E3001]: name `нет87` is not declared
+error[E3001]: name `missing87` is not declared
    --> probes/27_messages_capped.ft:91:13
     |
- 91 |     print("{нет87}");
-    |             ^^^^^
+ 91 |     print("{missing87}");
+    |             ^^^^^^^^^
     |
     = note: for more information, try `fortis --explain E3001`
 
-error[E3001]: name `нет88` is not declared
+error[E3001]: name `missing88` is not declared
    --> probes/27_messages_capped.ft:92:13
     |
- 92 |     print("{нет88}");
-    |             ^^^^^
+ 92 |     print("{missing88}");
+    |             ^^^^^^^^^
     |
     = note: for more information, try `fortis --explain E3001`
 
-error[E3001]: name `нет89` is not declared
+error[E3001]: name `missing89` is not declared
    --> probes/27_messages_capped.ft:93:13
     |
- 93 |     print("{нет89}");
-    |             ^^^^^
+ 93 |     print("{missing89}");
+    |             ^^^^^^^^^
     |
     = note: for more information, try `fortis --explain E3001`
 
-error[E3001]: name `нет90` is not declared
+error[E3001]: name `missing90` is not declared
    --> probes/27_messages_capped.ft:94:13
     |
- 94 |     print("{нет90}");
-    |             ^^^^^
+ 94 |     print("{missing90}");
+    |             ^^^^^^^^^
     |
     = note: for more information, try `fortis --explain E3001`
 
-error[E3001]: name `нет91` is not declared
+error[E3001]: name `missing91` is not declared
    --> probes/27_messages_capped.ft:95:13
     |
- 95 |     print("{нет91}");
-    |             ^^^^^
+ 95 |     print("{missing91}");
+    |             ^^^^^^^^^
     |
     = note: for more information, try `fortis --explain E3001`
 
-error[E3001]: name `нет92` is not declared
+error[E3001]: name `missing92` is not declared
    --> probes/27_messages_capped.ft:96:13
     |
- 96 |     print("{нет92}");
-    |             ^^^^^
+ 96 |     print("{missing92}");
+    |             ^^^^^^^^^
     |
     = note: for more information, try `fortis --explain E3001`
 
-error[E3001]: name `нет93` is not declared
+error[E3001]: name `missing93` is not declared
    --> probes/27_messages_capped.ft:97:13
     |
- 97 |     print("{нет93}");
-    |             ^^^^^
+ 97 |     print("{missing93}");
+    |             ^^^^^^^^^
     |
     = note: for more information, try `fortis --explain E3001`
 
-error[E3001]: name `нет94` is not declared
+error[E3001]: name `missing94` is not declared
    --> probes/27_messages_capped.ft:98:13
     |
- 98 |     print("{нет94}");
-    |             ^^^^^
+ 98 |     print("{missing94}");
+    |             ^^^^^^^^^
     |
     = note: for more information, try `fortis --explain E3001`
 
-error[E3001]: name `нет95` is not declared
+error[E3001]: name `missing95` is not declared
    --> probes/27_messages_capped.ft:99:13
     |
- 99 |     print("{нет95}");
-    |             ^^^^^
+ 99 |     print("{missing95}");
+    |             ^^^^^^^^^
     |
     = note: for more information, try `fortis --explain E3001`
 
-error[E3001]: name `нет96` is not declared
+error[E3001]: name `missing96` is not declared
    --> probes/27_messages_capped.ft:100:13
     |
-100 |     print("{нет96}");
-    |             ^^^^^
+100 |     print("{missing96}");
+    |             ^^^^^^^^^
     |
     = note: for more information, try `fortis --explain E3001`
 
-error[E3001]: name `нет97` is not declared
+error[E3001]: name `missing97` is not declared
    --> probes/27_messages_capped.ft:101:13
     |
-101 |     print("{нет97}");
-    |             ^^^^^
+101 |     print("{missing97}");
+    |             ^^^^^^^^^
     |
     = note: for more information, try `fortis --explain E3001`
 
-error[E3001]: name `нет98` is not declared
+error[E3001]: name `missing98` is not declared
    --> probes/27_messages_capped.ft:102:13
     |
-102 |     print("{нет98}");
-    |             ^^^^^
+102 |     print("{missing98}");
+    |             ^^^^^^^^^
     |
     = note: for more information, try `fortis --explain E3001`
 
-error[E3001]: name `нет99` is not declared
+error[E3001]: name `missing99` is not declared
    --> probes/27_messages_capped.ft:103:13
     |
-103 |     print("{нет99}");
-    |             ^^^^^
+103 |     print("{missing99}");
+    |             ^^^^^^^^^
     |
     = note: for more information, try `fortis --explain E3001`
 error: could not compile `probes/27_messages_capped.ft` due to 150 previous errors
@@ -10656,803 +10829,803 @@ note: other errors are not shown: there were at least 50
 === run probes/27_messages_capped.ft
 вывод:
 сообщения:
-error[E3001]: name `нет0` is not declared
+error[E3001]: name `missing0` is not declared
    --> probes/27_messages_capped.ft:4:13
     |
-  4 |     print("{нет0}");
-    |             ^^^^
+  4 |     print("{missing0}");
+    |             ^^^^^^^^
     |
     = note: for more information, try `fortis --explain E3001`
 
-error[E3001]: name `нет1` is not declared
+error[E3001]: name `missing1` is not declared
    --> probes/27_messages_capped.ft:5:13
     |
-  5 |     print("{нет1}");
-    |             ^^^^
+  5 |     print("{missing1}");
+    |             ^^^^^^^^
     |
     = note: for more information, try `fortis --explain E3001`
 
-error[E3001]: name `нет2` is not declared
+error[E3001]: name `missing2` is not declared
    --> probes/27_messages_capped.ft:6:13
     |
-  6 |     print("{нет2}");
-    |             ^^^^
+  6 |     print("{missing2}");
+    |             ^^^^^^^^
     |
     = note: for more information, try `fortis --explain E3001`
 
-error[E3001]: name `нет3` is not declared
+error[E3001]: name `missing3` is not declared
    --> probes/27_messages_capped.ft:7:13
     |
-  7 |     print("{нет3}");
-    |             ^^^^
+  7 |     print("{missing3}");
+    |             ^^^^^^^^
     |
     = note: for more information, try `fortis --explain E3001`
 
-error[E3001]: name `нет4` is not declared
+error[E3001]: name `missing4` is not declared
    --> probes/27_messages_capped.ft:8:13
     |
-  8 |     print("{нет4}");
-    |             ^^^^
+  8 |     print("{missing4}");
+    |             ^^^^^^^^
     |
     = note: for more information, try `fortis --explain E3001`
 
-error[E3001]: name `нет5` is not declared
+error[E3001]: name `missing5` is not declared
    --> probes/27_messages_capped.ft:9:13
     |
-  9 |     print("{нет5}");
-    |             ^^^^
+  9 |     print("{missing5}");
+    |             ^^^^^^^^
     |
     = note: for more information, try `fortis --explain E3001`
 
-error[E3001]: name `нет6` is not declared
+error[E3001]: name `missing6` is not declared
    --> probes/27_messages_capped.ft:10:13
     |
- 10 |     print("{нет6}");
-    |             ^^^^
+ 10 |     print("{missing6}");
+    |             ^^^^^^^^
     |
     = note: for more information, try `fortis --explain E3001`
 
-error[E3001]: name `нет7` is not declared
+error[E3001]: name `missing7` is not declared
    --> probes/27_messages_capped.ft:11:13
     |
- 11 |     print("{нет7}");
-    |             ^^^^
+ 11 |     print("{missing7}");
+    |             ^^^^^^^^
     |
     = note: for more information, try `fortis --explain E3001`
 
-error[E3001]: name `нет8` is not declared
+error[E3001]: name `missing8` is not declared
    --> probes/27_messages_capped.ft:12:13
     |
- 12 |     print("{нет8}");
-    |             ^^^^
+ 12 |     print("{missing8}");
+    |             ^^^^^^^^
     |
     = note: for more information, try `fortis --explain E3001`
 
-error[E3001]: name `нет9` is not declared
+error[E3001]: name `missing9` is not declared
    --> probes/27_messages_capped.ft:13:13
     |
- 13 |     print("{нет9}");
-    |             ^^^^
+ 13 |     print("{missing9}");
+    |             ^^^^^^^^
     |
     = note: for more information, try `fortis --explain E3001`
 
-error[E3001]: name `нет10` is not declared
+error[E3001]: name `missing10` is not declared
    --> probes/27_messages_capped.ft:14:13
     |
- 14 |     print("{нет10}");
-    |             ^^^^^
+ 14 |     print("{missing10}");
+    |             ^^^^^^^^^
     |
     = note: for more information, try `fortis --explain E3001`
 
-error[E3001]: name `нет11` is not declared
+error[E3001]: name `missing11` is not declared
    --> probes/27_messages_capped.ft:15:13
     |
- 15 |     print("{нет11}");
-    |             ^^^^^
+ 15 |     print("{missing11}");
+    |             ^^^^^^^^^
     |
     = note: for more information, try `fortis --explain E3001`
 
-error[E3001]: name `нет12` is not declared
+error[E3001]: name `missing12` is not declared
    --> probes/27_messages_capped.ft:16:13
     |
- 16 |     print("{нет12}");
-    |             ^^^^^
+ 16 |     print("{missing12}");
+    |             ^^^^^^^^^
     |
     = note: for more information, try `fortis --explain E3001`
 
-error[E3001]: name `нет13` is not declared
+error[E3001]: name `missing13` is not declared
    --> probes/27_messages_capped.ft:17:13
     |
- 17 |     print("{нет13}");
-    |             ^^^^^
+ 17 |     print("{missing13}");
+    |             ^^^^^^^^^
     |
     = note: for more information, try `fortis --explain E3001`
 
-error[E3001]: name `нет14` is not declared
+error[E3001]: name `missing14` is not declared
    --> probes/27_messages_capped.ft:18:13
     |
- 18 |     print("{нет14}");
-    |             ^^^^^
+ 18 |     print("{missing14}");
+    |             ^^^^^^^^^
     |
     = note: for more information, try `fortis --explain E3001`
 
-error[E3001]: name `нет15` is not declared
+error[E3001]: name `missing15` is not declared
    --> probes/27_messages_capped.ft:19:13
     |
- 19 |     print("{нет15}");
-    |             ^^^^^
+ 19 |     print("{missing15}");
+    |             ^^^^^^^^^
     |
     = note: for more information, try `fortis --explain E3001`
 
-error[E3001]: name `нет16` is not declared
+error[E3001]: name `missing16` is not declared
    --> probes/27_messages_capped.ft:20:13
     |
- 20 |     print("{нет16}");
-    |             ^^^^^
+ 20 |     print("{missing16}");
+    |             ^^^^^^^^^
     |
     = note: for more information, try `fortis --explain E3001`
 
-error[E3001]: name `нет17` is not declared
+error[E3001]: name `missing17` is not declared
    --> probes/27_messages_capped.ft:21:13
     |
- 21 |     print("{нет17}");
-    |             ^^^^^
+ 21 |     print("{missing17}");
+    |             ^^^^^^^^^
     |
     = note: for more information, try `fortis --explain E3001`
 
-error[E3001]: name `нет18` is not declared
+error[E3001]: name `missing18` is not declared
    --> probes/27_messages_capped.ft:22:13
     |
- 22 |     print("{нет18}");
-    |             ^^^^^
+ 22 |     print("{missing18}");
+    |             ^^^^^^^^^
     |
     = note: for more information, try `fortis --explain E3001`
 
-error[E3001]: name `нет19` is not declared
+error[E3001]: name `missing19` is not declared
    --> probes/27_messages_capped.ft:23:13
     |
- 23 |     print("{нет19}");
-    |             ^^^^^
+ 23 |     print("{missing19}");
+    |             ^^^^^^^^^
     |
     = note: for more information, try `fortis --explain E3001`
 
-error[E3001]: name `нет20` is not declared
+error[E3001]: name `missing20` is not declared
    --> probes/27_messages_capped.ft:24:13
     |
- 24 |     print("{нет20}");
-    |             ^^^^^
+ 24 |     print("{missing20}");
+    |             ^^^^^^^^^
     |
     = note: for more information, try `fortis --explain E3001`
 
-error[E3001]: name `нет21` is not declared
+error[E3001]: name `missing21` is not declared
    --> probes/27_messages_capped.ft:25:13
     |
- 25 |     print("{нет21}");
-    |             ^^^^^
+ 25 |     print("{missing21}");
+    |             ^^^^^^^^^
     |
     = note: for more information, try `fortis --explain E3001`
 
-error[E3001]: name `нет22` is not declared
+error[E3001]: name `missing22` is not declared
    --> probes/27_messages_capped.ft:26:13
     |
- 26 |     print("{нет22}");
-    |             ^^^^^
+ 26 |     print("{missing22}");
+    |             ^^^^^^^^^
     |
     = note: for more information, try `fortis --explain E3001`
 
-error[E3001]: name `нет23` is not declared
+error[E3001]: name `missing23` is not declared
    --> probes/27_messages_capped.ft:27:13
     |
- 27 |     print("{нет23}");
-    |             ^^^^^
+ 27 |     print("{missing23}");
+    |             ^^^^^^^^^
     |
     = note: for more information, try `fortis --explain E3001`
 
-error[E3001]: name `нет24` is not declared
+error[E3001]: name `missing24` is not declared
    --> probes/27_messages_capped.ft:28:13
     |
- 28 |     print("{нет24}");
-    |             ^^^^^
+ 28 |     print("{missing24}");
+    |             ^^^^^^^^^
     |
     = note: for more information, try `fortis --explain E3001`
 
-error[E3001]: name `нет25` is not declared
+error[E3001]: name `missing25` is not declared
    --> probes/27_messages_capped.ft:29:13
     |
- 29 |     print("{нет25}");
-    |             ^^^^^
+ 29 |     print("{missing25}");
+    |             ^^^^^^^^^
     |
     = note: for more information, try `fortis --explain E3001`
 
-error[E3001]: name `нет26` is not declared
+error[E3001]: name `missing26` is not declared
    --> probes/27_messages_capped.ft:30:13
     |
- 30 |     print("{нет26}");
-    |             ^^^^^
+ 30 |     print("{missing26}");
+    |             ^^^^^^^^^
     |
     = note: for more information, try `fortis --explain E3001`
 
-error[E3001]: name `нет27` is not declared
+error[E3001]: name `missing27` is not declared
    --> probes/27_messages_capped.ft:31:13
     |
- 31 |     print("{нет27}");
-    |             ^^^^^
+ 31 |     print("{missing27}");
+    |             ^^^^^^^^^
     |
     = note: for more information, try `fortis --explain E3001`
 
-error[E3001]: name `нет28` is not declared
+error[E3001]: name `missing28` is not declared
    --> probes/27_messages_capped.ft:32:13
     |
- 32 |     print("{нет28}");
-    |             ^^^^^
+ 32 |     print("{missing28}");
+    |             ^^^^^^^^^
     |
     = note: for more information, try `fortis --explain E3001`
 
-error[E3001]: name `нет29` is not declared
+error[E3001]: name `missing29` is not declared
    --> probes/27_messages_capped.ft:33:13
     |
- 33 |     print("{нет29}");
-    |             ^^^^^
+ 33 |     print("{missing29}");
+    |             ^^^^^^^^^
     |
     = note: for more information, try `fortis --explain E3001`
 
-error[E3001]: name `нет30` is not declared
+error[E3001]: name `missing30` is not declared
    --> probes/27_messages_capped.ft:34:13
     |
- 34 |     print("{нет30}");
-    |             ^^^^^
+ 34 |     print("{missing30}");
+    |             ^^^^^^^^^
     |
     = note: for more information, try `fortis --explain E3001`
 
-error[E3001]: name `нет31` is not declared
+error[E3001]: name `missing31` is not declared
    --> probes/27_messages_capped.ft:35:13
     |
- 35 |     print("{нет31}");
-    |             ^^^^^
+ 35 |     print("{missing31}");
+    |             ^^^^^^^^^
     |
     = note: for more information, try `fortis --explain E3001`
 
-error[E3001]: name `нет32` is not declared
+error[E3001]: name `missing32` is not declared
    --> probes/27_messages_capped.ft:36:13
     |
- 36 |     print("{нет32}");
-    |             ^^^^^
+ 36 |     print("{missing32}");
+    |             ^^^^^^^^^
     |
     = note: for more information, try `fortis --explain E3001`
 
-error[E3001]: name `нет33` is not declared
+error[E3001]: name `missing33` is not declared
    --> probes/27_messages_capped.ft:37:13
     |
- 37 |     print("{нет33}");
-    |             ^^^^^
+ 37 |     print("{missing33}");
+    |             ^^^^^^^^^
     |
     = note: for more information, try `fortis --explain E3001`
 
-error[E3001]: name `нет34` is not declared
+error[E3001]: name `missing34` is not declared
    --> probes/27_messages_capped.ft:38:13
     |
- 38 |     print("{нет34}");
-    |             ^^^^^
+ 38 |     print("{missing34}");
+    |             ^^^^^^^^^
     |
     = note: for more information, try `fortis --explain E3001`
 
-error[E3001]: name `нет35` is not declared
+error[E3001]: name `missing35` is not declared
    --> probes/27_messages_capped.ft:39:13
     |
- 39 |     print("{нет35}");
-    |             ^^^^^
+ 39 |     print("{missing35}");
+    |             ^^^^^^^^^
     |
     = note: for more information, try `fortis --explain E3001`
 
-error[E3001]: name `нет36` is not declared
+error[E3001]: name `missing36` is not declared
    --> probes/27_messages_capped.ft:40:13
     |
- 40 |     print("{нет36}");
-    |             ^^^^^
+ 40 |     print("{missing36}");
+    |             ^^^^^^^^^
     |
     = note: for more information, try `fortis --explain E3001`
 
-error[E3001]: name `нет37` is not declared
+error[E3001]: name `missing37` is not declared
    --> probes/27_messages_capped.ft:41:13
     |
- 41 |     print("{нет37}");
-    |             ^^^^^
+ 41 |     print("{missing37}");
+    |             ^^^^^^^^^
     |
     = note: for more information, try `fortis --explain E3001`
 
-error[E3001]: name `нет38` is not declared
+error[E3001]: name `missing38` is not declared
    --> probes/27_messages_capped.ft:42:13
     |
- 42 |     print("{нет38}");
-    |             ^^^^^
+ 42 |     print("{missing38}");
+    |             ^^^^^^^^^
     |
     = note: for more information, try `fortis --explain E3001`
 
-error[E3001]: name `нет39` is not declared
+error[E3001]: name `missing39` is not declared
    --> probes/27_messages_capped.ft:43:13
     |
- 43 |     print("{нет39}");
-    |             ^^^^^
+ 43 |     print("{missing39}");
+    |             ^^^^^^^^^
     |
     = note: for more information, try `fortis --explain E3001`
 
-error[E3001]: name `нет40` is not declared
+error[E3001]: name `missing40` is not declared
    --> probes/27_messages_capped.ft:44:13
     |
- 44 |     print("{нет40}");
-    |             ^^^^^
+ 44 |     print("{missing40}");
+    |             ^^^^^^^^^
     |
     = note: for more information, try `fortis --explain E3001`
 
-error[E3001]: name `нет41` is not declared
+error[E3001]: name `missing41` is not declared
    --> probes/27_messages_capped.ft:45:13
     |
- 45 |     print("{нет41}");
-    |             ^^^^^
+ 45 |     print("{missing41}");
+    |             ^^^^^^^^^
     |
     = note: for more information, try `fortis --explain E3001`
 
-error[E3001]: name `нет42` is not declared
+error[E3001]: name `missing42` is not declared
    --> probes/27_messages_capped.ft:46:13
     |
- 46 |     print("{нет42}");
-    |             ^^^^^
+ 46 |     print("{missing42}");
+    |             ^^^^^^^^^
     |
     = note: for more information, try `fortis --explain E3001`
 
-error[E3001]: name `нет43` is not declared
+error[E3001]: name `missing43` is not declared
    --> probes/27_messages_capped.ft:47:13
     |
- 47 |     print("{нет43}");
-    |             ^^^^^
+ 47 |     print("{missing43}");
+    |             ^^^^^^^^^
     |
     = note: for more information, try `fortis --explain E3001`
 
-error[E3001]: name `нет44` is not declared
+error[E3001]: name `missing44` is not declared
    --> probes/27_messages_capped.ft:48:13
     |
- 48 |     print("{нет44}");
-    |             ^^^^^
+ 48 |     print("{missing44}");
+    |             ^^^^^^^^^
     |
     = note: for more information, try `fortis --explain E3001`
 
-error[E3001]: name `нет45` is not declared
+error[E3001]: name `missing45` is not declared
    --> probes/27_messages_capped.ft:49:13
     |
- 49 |     print("{нет45}");
-    |             ^^^^^
+ 49 |     print("{missing45}");
+    |             ^^^^^^^^^
     |
     = note: for more information, try `fortis --explain E3001`
 
-error[E3001]: name `нет46` is not declared
+error[E3001]: name `missing46` is not declared
    --> probes/27_messages_capped.ft:50:13
     |
- 50 |     print("{нет46}");
-    |             ^^^^^
+ 50 |     print("{missing46}");
+    |             ^^^^^^^^^
     |
     = note: for more information, try `fortis --explain E3001`
 
-error[E3001]: name `нет47` is not declared
+error[E3001]: name `missing47` is not declared
    --> probes/27_messages_capped.ft:51:13
     |
- 51 |     print("{нет47}");
-    |             ^^^^^
+ 51 |     print("{missing47}");
+    |             ^^^^^^^^^
     |
     = note: for more information, try `fortis --explain E3001`
 
-error[E3001]: name `нет48` is not declared
+error[E3001]: name `missing48` is not declared
    --> probes/27_messages_capped.ft:52:13
     |
- 52 |     print("{нет48}");
-    |             ^^^^^
+ 52 |     print("{missing48}");
+    |             ^^^^^^^^^
     |
     = note: for more information, try `fortis --explain E3001`
 
-error[E3001]: name `нет49` is not declared
+error[E3001]: name `missing49` is not declared
    --> probes/27_messages_capped.ft:53:13
     |
- 53 |     print("{нет49}");
-    |             ^^^^^
+ 53 |     print("{missing49}");
+    |             ^^^^^^^^^
     |
     = note: for more information, try `fortis --explain E3001`
 
-error[E3001]: name `нет50` is not declared
+error[E3001]: name `missing50` is not declared
    --> probes/27_messages_capped.ft:54:13
     |
- 54 |     print("{нет50}");
-    |             ^^^^^
+ 54 |     print("{missing50}");
+    |             ^^^^^^^^^
     |
     = note: for more information, try `fortis --explain E3001`
 
-error[E3001]: name `нет51` is not declared
+error[E3001]: name `missing51` is not declared
    --> probes/27_messages_capped.ft:55:13
     |
- 55 |     print("{нет51}");
-    |             ^^^^^
+ 55 |     print("{missing51}");
+    |             ^^^^^^^^^
     |
     = note: for more information, try `fortis --explain E3001`
 
-error[E3001]: name `нет52` is not declared
+error[E3001]: name `missing52` is not declared
    --> probes/27_messages_capped.ft:56:13
     |
- 56 |     print("{нет52}");
-    |             ^^^^^
+ 56 |     print("{missing52}");
+    |             ^^^^^^^^^
     |
     = note: for more information, try `fortis --explain E3001`
 
-error[E3001]: name `нет53` is not declared
+error[E3001]: name `missing53` is not declared
    --> probes/27_messages_capped.ft:57:13
     |
- 57 |     print("{нет53}");
-    |             ^^^^^
+ 57 |     print("{missing53}");
+    |             ^^^^^^^^^
     |
     = note: for more information, try `fortis --explain E3001`
 
-error[E3001]: name `нет54` is not declared
+error[E3001]: name `missing54` is not declared
    --> probes/27_messages_capped.ft:58:13
     |
- 58 |     print("{нет54}");
-    |             ^^^^^
+ 58 |     print("{missing54}");
+    |             ^^^^^^^^^
     |
     = note: for more information, try `fortis --explain E3001`
 
-error[E3001]: name `нет55` is not declared
+error[E3001]: name `missing55` is not declared
    --> probes/27_messages_capped.ft:59:13
     |
- 59 |     print("{нет55}");
-    |             ^^^^^
+ 59 |     print("{missing55}");
+    |             ^^^^^^^^^
     |
     = note: for more information, try `fortis --explain E3001`
 
-error[E3001]: name `нет56` is not declared
+error[E3001]: name `missing56` is not declared
    --> probes/27_messages_capped.ft:60:13
     |
- 60 |     print("{нет56}");
-    |             ^^^^^
+ 60 |     print("{missing56}");
+    |             ^^^^^^^^^
     |
     = note: for more information, try `fortis --explain E3001`
 
-error[E3001]: name `нет57` is not declared
+error[E3001]: name `missing57` is not declared
    --> probes/27_messages_capped.ft:61:13
     |
- 61 |     print("{нет57}");
-    |             ^^^^^
+ 61 |     print("{missing57}");
+    |             ^^^^^^^^^
     |
     = note: for more information, try `fortis --explain E3001`
 
-error[E3001]: name `нет58` is not declared
+error[E3001]: name `missing58` is not declared
    --> probes/27_messages_capped.ft:62:13
     |
- 62 |     print("{нет58}");
-    |             ^^^^^
+ 62 |     print("{missing58}");
+    |             ^^^^^^^^^
     |
     = note: for more information, try `fortis --explain E3001`
 
-error[E3001]: name `нет59` is not declared
+error[E3001]: name `missing59` is not declared
    --> probes/27_messages_capped.ft:63:13
     |
- 63 |     print("{нет59}");
-    |             ^^^^^
+ 63 |     print("{missing59}");
+    |             ^^^^^^^^^
     |
     = note: for more information, try `fortis --explain E3001`
 
-error[E3001]: name `нет60` is not declared
+error[E3001]: name `missing60` is not declared
    --> probes/27_messages_capped.ft:64:13
     |
- 64 |     print("{нет60}");
-    |             ^^^^^
+ 64 |     print("{missing60}");
+    |             ^^^^^^^^^
     |
     = note: for more information, try `fortis --explain E3001`
 
-error[E3001]: name `нет61` is not declared
+error[E3001]: name `missing61` is not declared
    --> probes/27_messages_capped.ft:65:13
     |
- 65 |     print("{нет61}");
-    |             ^^^^^
+ 65 |     print("{missing61}");
+    |             ^^^^^^^^^
     |
     = note: for more information, try `fortis --explain E3001`
 
-error[E3001]: name `нет62` is not declared
+error[E3001]: name `missing62` is not declared
    --> probes/27_messages_capped.ft:66:13
     |
- 66 |     print("{нет62}");
-    |             ^^^^^
+ 66 |     print("{missing62}");
+    |             ^^^^^^^^^
     |
     = note: for more information, try `fortis --explain E3001`
 
-error[E3001]: name `нет63` is not declared
+error[E3001]: name `missing63` is not declared
    --> probes/27_messages_capped.ft:67:13
     |
- 67 |     print("{нет63}");
-    |             ^^^^^
+ 67 |     print("{missing63}");
+    |             ^^^^^^^^^
     |
     = note: for more information, try `fortis --explain E3001`
 
-error[E3001]: name `нет64` is not declared
+error[E3001]: name `missing64` is not declared
    --> probes/27_messages_capped.ft:68:13
     |
- 68 |     print("{нет64}");
-    |             ^^^^^
+ 68 |     print("{missing64}");
+    |             ^^^^^^^^^
     |
     = note: for more information, try `fortis --explain E3001`
 
-error[E3001]: name `нет65` is not declared
+error[E3001]: name `missing65` is not declared
    --> probes/27_messages_capped.ft:69:13
     |
- 69 |     print("{нет65}");
-    |             ^^^^^
+ 69 |     print("{missing65}");
+    |             ^^^^^^^^^
     |
     = note: for more information, try `fortis --explain E3001`
 
-error[E3001]: name `нет66` is not declared
+error[E3001]: name `missing66` is not declared
    --> probes/27_messages_capped.ft:70:13
     |
- 70 |     print("{нет66}");
-    |             ^^^^^
+ 70 |     print("{missing66}");
+    |             ^^^^^^^^^
     |
     = note: for more information, try `fortis --explain E3001`
 
-error[E3001]: name `нет67` is not declared
+error[E3001]: name `missing67` is not declared
    --> probes/27_messages_capped.ft:71:13
     |
- 71 |     print("{нет67}");
-    |             ^^^^^
+ 71 |     print("{missing67}");
+    |             ^^^^^^^^^
     |
     = note: for more information, try `fortis --explain E3001`
 
-error[E3001]: name `нет68` is not declared
+error[E3001]: name `missing68` is not declared
    --> probes/27_messages_capped.ft:72:13
     |
- 72 |     print("{нет68}");
-    |             ^^^^^
+ 72 |     print("{missing68}");
+    |             ^^^^^^^^^
     |
     = note: for more information, try `fortis --explain E3001`
 
-error[E3001]: name `нет69` is not declared
+error[E3001]: name `missing69` is not declared
    --> probes/27_messages_capped.ft:73:13
     |
- 73 |     print("{нет69}");
-    |             ^^^^^
+ 73 |     print("{missing69}");
+    |             ^^^^^^^^^
     |
     = note: for more information, try `fortis --explain E3001`
 
-error[E3001]: name `нет70` is not declared
+error[E3001]: name `missing70` is not declared
    --> probes/27_messages_capped.ft:74:13
     |
- 74 |     print("{нет70}");
-    |             ^^^^^
+ 74 |     print("{missing70}");
+    |             ^^^^^^^^^
     |
     = note: for more information, try `fortis --explain E3001`
 
-error[E3001]: name `нет71` is not declared
+error[E3001]: name `missing71` is not declared
    --> probes/27_messages_capped.ft:75:13
     |
- 75 |     print("{нет71}");
-    |             ^^^^^
+ 75 |     print("{missing71}");
+    |             ^^^^^^^^^
     |
     = note: for more information, try `fortis --explain E3001`
 
-error[E3001]: name `нет72` is not declared
+error[E3001]: name `missing72` is not declared
    --> probes/27_messages_capped.ft:76:13
     |
- 76 |     print("{нет72}");
-    |             ^^^^^
+ 76 |     print("{missing72}");
+    |             ^^^^^^^^^
     |
     = note: for more information, try `fortis --explain E3001`
 
-error[E3001]: name `нет73` is not declared
+error[E3001]: name `missing73` is not declared
    --> probes/27_messages_capped.ft:77:13
     |
- 77 |     print("{нет73}");
-    |             ^^^^^
+ 77 |     print("{missing73}");
+    |             ^^^^^^^^^
     |
     = note: for more information, try `fortis --explain E3001`
 
-error[E3001]: name `нет74` is not declared
+error[E3001]: name `missing74` is not declared
    --> probes/27_messages_capped.ft:78:13
     |
- 78 |     print("{нет74}");
-    |             ^^^^^
+ 78 |     print("{missing74}");
+    |             ^^^^^^^^^
     |
     = note: for more information, try `fortis --explain E3001`
 
-error[E3001]: name `нет75` is not declared
+error[E3001]: name `missing75` is not declared
    --> probes/27_messages_capped.ft:79:13
     |
- 79 |     print("{нет75}");
-    |             ^^^^^
+ 79 |     print("{missing75}");
+    |             ^^^^^^^^^
     |
     = note: for more information, try `fortis --explain E3001`
 
-error[E3001]: name `нет76` is not declared
+error[E3001]: name `missing76` is not declared
    --> probes/27_messages_capped.ft:80:13
     |
- 80 |     print("{нет76}");
-    |             ^^^^^
+ 80 |     print("{missing76}");
+    |             ^^^^^^^^^
     |
     = note: for more information, try `fortis --explain E3001`
 
-error[E3001]: name `нет77` is not declared
+error[E3001]: name `missing77` is not declared
    --> probes/27_messages_capped.ft:81:13
     |
- 81 |     print("{нет77}");
-    |             ^^^^^
+ 81 |     print("{missing77}");
+    |             ^^^^^^^^^
     |
     = note: for more information, try `fortis --explain E3001`
 
-error[E3001]: name `нет78` is not declared
+error[E3001]: name `missing78` is not declared
    --> probes/27_messages_capped.ft:82:13
     |
- 82 |     print("{нет78}");
-    |             ^^^^^
+ 82 |     print("{missing78}");
+    |             ^^^^^^^^^
     |
     = note: for more information, try `fortis --explain E3001`
 
-error[E3001]: name `нет79` is not declared
+error[E3001]: name `missing79` is not declared
    --> probes/27_messages_capped.ft:83:13
     |
- 83 |     print("{нет79}");
-    |             ^^^^^
+ 83 |     print("{missing79}");
+    |             ^^^^^^^^^
     |
     = note: for more information, try `fortis --explain E3001`
 
-error[E3001]: name `нет80` is not declared
+error[E3001]: name `missing80` is not declared
    --> probes/27_messages_capped.ft:84:13
     |
- 84 |     print("{нет80}");
-    |             ^^^^^
+ 84 |     print("{missing80}");
+    |             ^^^^^^^^^
     |
     = note: for more information, try `fortis --explain E3001`
 
-error[E3001]: name `нет81` is not declared
+error[E3001]: name `missing81` is not declared
    --> probes/27_messages_capped.ft:85:13
     |
- 85 |     print("{нет81}");
-    |             ^^^^^
+ 85 |     print("{missing81}");
+    |             ^^^^^^^^^
     |
     = note: for more information, try `fortis --explain E3001`
 
-error[E3001]: name `нет82` is not declared
+error[E3001]: name `missing82` is not declared
    --> probes/27_messages_capped.ft:86:13
     |
- 86 |     print("{нет82}");
-    |             ^^^^^
+ 86 |     print("{missing82}");
+    |             ^^^^^^^^^
     |
     = note: for more information, try `fortis --explain E3001`
 
-error[E3001]: name `нет83` is not declared
+error[E3001]: name `missing83` is not declared
    --> probes/27_messages_capped.ft:87:13
     |
- 87 |     print("{нет83}");
-    |             ^^^^^
+ 87 |     print("{missing83}");
+    |             ^^^^^^^^^
     |
     = note: for more information, try `fortis --explain E3001`
 
-error[E3001]: name `нет84` is not declared
+error[E3001]: name `missing84` is not declared
    --> probes/27_messages_capped.ft:88:13
     |
- 88 |     print("{нет84}");
-    |             ^^^^^
+ 88 |     print("{missing84}");
+    |             ^^^^^^^^^
     |
     = note: for more information, try `fortis --explain E3001`
 
-error[E3001]: name `нет85` is not declared
+error[E3001]: name `missing85` is not declared
    --> probes/27_messages_capped.ft:89:13
     |
- 89 |     print("{нет85}");
-    |             ^^^^^
+ 89 |     print("{missing85}");
+    |             ^^^^^^^^^
     |
     = note: for more information, try `fortis --explain E3001`
 
-error[E3001]: name `нет86` is not declared
+error[E3001]: name `missing86` is not declared
    --> probes/27_messages_capped.ft:90:13
     |
- 90 |     print("{нет86}");
-    |             ^^^^^
+ 90 |     print("{missing86}");
+    |             ^^^^^^^^^
     |
     = note: for more information, try `fortis --explain E3001`
 
-error[E3001]: name `нет87` is not declared
+error[E3001]: name `missing87` is not declared
    --> probes/27_messages_capped.ft:91:13
     |
- 91 |     print("{нет87}");
-    |             ^^^^^
+ 91 |     print("{missing87}");
+    |             ^^^^^^^^^
     |
     = note: for more information, try `fortis --explain E3001`
 
-error[E3001]: name `нет88` is not declared
+error[E3001]: name `missing88` is not declared
    --> probes/27_messages_capped.ft:92:13
     |
- 92 |     print("{нет88}");
-    |             ^^^^^
+ 92 |     print("{missing88}");
+    |             ^^^^^^^^^
     |
     = note: for more information, try `fortis --explain E3001`
 
-error[E3001]: name `нет89` is not declared
+error[E3001]: name `missing89` is not declared
    --> probes/27_messages_capped.ft:93:13
     |
- 93 |     print("{нет89}");
-    |             ^^^^^
+ 93 |     print("{missing89}");
+    |             ^^^^^^^^^
     |
     = note: for more information, try `fortis --explain E3001`
 
-error[E3001]: name `нет90` is not declared
+error[E3001]: name `missing90` is not declared
    --> probes/27_messages_capped.ft:94:13
     |
- 94 |     print("{нет90}");
-    |             ^^^^^
+ 94 |     print("{missing90}");
+    |             ^^^^^^^^^
     |
     = note: for more information, try `fortis --explain E3001`
 
-error[E3001]: name `нет91` is not declared
+error[E3001]: name `missing91` is not declared
    --> probes/27_messages_capped.ft:95:13
     |
- 95 |     print("{нет91}");
-    |             ^^^^^
+ 95 |     print("{missing91}");
+    |             ^^^^^^^^^
     |
     = note: for more information, try `fortis --explain E3001`
 
-error[E3001]: name `нет92` is not declared
+error[E3001]: name `missing92` is not declared
    --> probes/27_messages_capped.ft:96:13
     |
- 96 |     print("{нет92}");
-    |             ^^^^^
+ 96 |     print("{missing92}");
+    |             ^^^^^^^^^
     |
     = note: for more information, try `fortis --explain E3001`
 
-error[E3001]: name `нет93` is not declared
+error[E3001]: name `missing93` is not declared
    --> probes/27_messages_capped.ft:97:13
     |
- 97 |     print("{нет93}");
-    |             ^^^^^
+ 97 |     print("{missing93}");
+    |             ^^^^^^^^^
     |
     = note: for more information, try `fortis --explain E3001`
 
-error[E3001]: name `нет94` is not declared
+error[E3001]: name `missing94` is not declared
    --> probes/27_messages_capped.ft:98:13
     |
- 98 |     print("{нет94}");
-    |             ^^^^^
+ 98 |     print("{missing94}");
+    |             ^^^^^^^^^
     |
     = note: for more information, try `fortis --explain E3001`
 
-error[E3001]: name `нет95` is not declared
+error[E3001]: name `missing95` is not declared
    --> probes/27_messages_capped.ft:99:13
     |
- 99 |     print("{нет95}");
-    |             ^^^^^
+ 99 |     print("{missing95}");
+    |             ^^^^^^^^^
     |
     = note: for more information, try `fortis --explain E3001`
 
-error[E3001]: name `нет96` is not declared
+error[E3001]: name `missing96` is not declared
    --> probes/27_messages_capped.ft:100:13
     |
-100 |     print("{нет96}");
-    |             ^^^^^
+100 |     print("{missing96}");
+    |             ^^^^^^^^^
     |
     = note: for more information, try `fortis --explain E3001`
 
-error[E3001]: name `нет97` is not declared
+error[E3001]: name `missing97` is not declared
    --> probes/27_messages_capped.ft:101:13
     |
-101 |     print("{нет97}");
-    |             ^^^^^
+101 |     print("{missing97}");
+    |             ^^^^^^^^^
     |
     = note: for more information, try `fortis --explain E3001`
 
-error[E3001]: name `нет98` is not declared
+error[E3001]: name `missing98` is not declared
    --> probes/27_messages_capped.ft:102:13
     |
-102 |     print("{нет98}");
-    |             ^^^^^
+102 |     print("{missing98}");
+    |             ^^^^^^^^^
     |
     = note: for more information, try `fortis --explain E3001`
 
-error[E3001]: name `нет99` is not declared
+error[E3001]: name `missing99` is not declared
    --> probes/27_messages_capped.ft:103:13
     |
-103 |     print("{нет99}");
-    |             ^^^^^
+103 |     print("{missing99}");
+    |             ^^^^^^^^^
     |
     = note: for more information, try `fortis --explain E3001`
 error: could not compile `probes/27_messages_capped.ft` due to 150 previous errors
@@ -21649,6 +21822,7 @@ error[E6010]: `post` takes no answer, but handler `C.value` gives one
    |     ^^^^^^^^^^^^^^^^
    |
    = note: ask for the answer: `c.ask().handler()`
+   = note: an asynchronous message cannot pass a fault back to a caller
    = note: for more information, try `fortis --explain E6010`
 error: could not compile `probes/faults/52_post_named_fail.ft` due to 1 previous error
 выход: 1
@@ -21662,6 +21836,7 @@ error[E6010]: `post` takes no answer, but handler `C.value` gives one
    |     ^^^^^^^^^^^^^^^^
    |
    = note: ask for the answer: `c.ask().handler()`
+   = note: an asynchronous message cannot pass a fault back to a caller
    = note: for more information, try `fortis --explain E6010`
 error: could not compile `probes/faults/52_post_named_fail.ft` due to 1 previous error
 выход: 1
@@ -21675,6 +21850,7 @@ error[E6010]: `emit` takes no answer, but handler `Worker.value` gives one
    |              ^^^^^^^^^^^^^^^^^^^^
    |
    = note: no one can wait for an answer: the deal is still running
+   = note: an asynchronous message cannot pass a fault back to a caller
    = note: for more information, try `fortis --explain E6010`
 error: could not compile `probes/faults/53_emit_named_fail.ft` due to 1 previous error
 выход: 1
@@ -21688,6 +21864,7 @@ error[E6010]: `emit` takes no answer, but handler `Worker.value` gives one
    |              ^^^^^^^^^^^^^^^^^^^^
    |
    = note: no one can wait for an answer: the deal is still running
+   = note: an asynchronous message cannot pass a fault back to a caller
    = note: for more information, try `fortis --explain E6010`
 error: could not compile `probes/faults/53_emit_named_fail.ft` due to 1 previous error
 выход: 1
@@ -24691,6 +24868,2047 @@ ok
 === run probes/testing_not_run_in_production.ft
 вывод:
 продуктовый код
+сообщения:
+выход: 0
+=== check probes/transaction/01_rows.ft
+вывод:
+ok
+сообщения:
+выход: 0
+=== run probes/transaction/01_rows.ft
+вывод:
+ok 10 len 2
+tail 5 len 2
+local 7 len 2
+local2 77 len 2
+local3 0 len 2
+сообщения:
+выход: 0
+=== check probes/transaction/02_nested_lifo.ft
+вывод:
+ok
+сообщения:
+warning[W1001]: variable `b` is never used
+  --> probes/transaction/02_nested_lifo.ft:21:13
+   |
+21 |             b as int = match {
+   |             ^
+   |
+   = help: prefix the name with `_` if the binding is deliberate
+warning: `probes/transaction/02_nested_lifo.ft` compiled with 1 warning
+выход: 0
+=== run probes/transaction/02_nested_lifo.ft
+вывод:
+inner2 3
+inner 2
+outer 1
+err 99
+сообщения:
+warning[W1001]: variable `b` is never used
+  --> probes/transaction/02_nested_lifo.ft:21:13
+   |
+21 |             b as int = match {
+   |             ^
+   |
+   = help: prefix the name with `_` if the binding is deliberate
+warning: `probes/transaction/02_nested_lifo.ft` compiled with 1 warning
+выход: 0
+=== check probes/transaction/03_return_success.ft
+вывод:
+ok
+сообщения:
+выход: 0
+=== run probes/transaction/03_return_success.ft
+вывод:
+42 len 2
+сообщения:
+выход: 0
+=== check probes/transaction/04_loop_reset.ft
+вывод:
+ok
+сообщения:
+выход: 0
+=== run probes/transaction/04_loop_reset.ft
+вывод:
+done 1496 len 3
+err 1
+сообщения:
+выход: 0
+=== check probes/transaction/05_alias_outer.ft
+вывод:
+ok
+сообщения:
+выход: 0
+=== run probes/transaction/05_alias_outer.ft
+вывод:
+undo sees 2
+err 99
+сообщения:
+выход: 0
+=== check probes/transaction/06_return_cycle_fail.ft
+вывод:
+сообщения:
+error[E5023]: this exit can happen after the local rollback is armed
+  --> probes/transaction/06_return_cycle_fail.ft:14:21
+   |
+12 |                 xs.push~(i);
+   |                 ----------- a rollback is armed here on a path to this exit
+   |
+14 |                     return;
+   |                     ^^^^^^
+   |
+   = help: leave with a fault such as `~Skip {}?;` and return in its branch, or move the exit before the first rollback
+   = note: an armed local frame leaves only through its branches or on a fault
+   = note: for more information, try `fortis --explain E5023`
+error: could not compile `probes/transaction/06_return_cycle_fail.ft` due to 1 previous error
+выход: 1
+=== run probes/transaction/06_return_cycle_fail.ft
+вывод:
+сообщения:
+error[E5023]: this exit can happen after the local rollback is armed
+  --> probes/transaction/06_return_cycle_fail.ft:14:21
+   |
+12 |                 xs.push~(i);
+   |                 ----------- a rollback is armed here on a path to this exit
+   |
+14 |                     return;
+   |                     ^^^^^^
+   |
+   = help: leave with a fault such as `~Skip {}?;` and return in its branch, or move the exit before the first rollback
+   = note: an armed local frame leaves only through its branches or on a fault
+   = note: for more information, try `fortis --explain E5023`
+error: could not compile `probes/transaction/06_return_cycle_fail.ft` due to 1 previous error
+выход: 1
+=== check probes/transaction/07_loop_inside_b.ft
+вывод:
+ok
+сообщения:
+выход: 0
+=== run probes/transaction/07_loop_inside_b.ft
+вывод:
+1
+сообщения:
+выход: 0
+=== check probes/transaction/08_inner_return_fail.ft
+вывод:
+сообщения:
+error[E5023]: this exit can happen after the local rollback is armed
+  --> probes/transaction/08_inner_return_fail.ft:12:17
+   |
+ 6 |         xs.push~(1);
+   |         ----------- a rollback is armed here on a path to this exit
+   |
+12 |                 return 7;
+   |                 ^^^^^^
+   |
+   = help: leave with a fault such as `~Skip {}?;` and return in its branch, or move the exit before the first rollback
+   = note: an armed local frame leaves only through its branches or on a fault
+   = note: for more information, try `fortis --explain E5023`
+error: could not compile `probes/transaction/08_inner_return_fail.ft` due to 1 previous error
+выход: 1
+=== run probes/transaction/08_inner_return_fail.ft
+вывод:
+сообщения:
+error[E5023]: this exit can happen after the local rollback is armed
+  --> probes/transaction/08_inner_return_fail.ft:12:17
+   |
+ 6 |         xs.push~(1);
+   |         ----------- a rollback is armed here on a path to this exit
+   |
+12 |                 return 7;
+   |                 ^^^^^^
+   |
+   = help: leave with a fault such as `~Skip {}?;` and return in its branch, or move the exit before the first rollback
+   = note: an armed local frame leaves only through its branches or on a fault
+   = note: for more information, try `fortis --explain E5023`
+error: could not compile `probes/transaction/08_inner_return_fail.ft` due to 1 previous error
+выход: 1
+=== check probes/transaction/09_break_continue_ok.ft
+вывод:
+ok
+сообщения:
+выход: 0
+=== run probes/transaction/09_break_continue_ok.ft
+вывод:
+7 12 3
+сообщения:
+выход: 0
+=== check probes/transaction/10_break_armed_fail.ft
+вывод:
+сообщения:
+error[E5023]: this exit can happen after the local rollback is armed
+  --> probes/transaction/10_break_armed_fail.ft:12:17
+   |
+ 7 |             xs.push~(i);
+   |             ----------- a rollback is armed here on a path to this exit
+   |
+12 |                 break;
+   |                 ^^^^^
+   |
+   = help: leave with a fault such as `~Skip {}?;` and return in its branch, or move the exit before the first rollback
+   = note: an armed local frame leaves only through its branches or on a fault
+   = note: for more information, try `fortis --explain E5023`
+error: could not compile `probes/transaction/10_break_armed_fail.ft` due to 1 previous error
+выход: 1
+=== run probes/transaction/10_break_armed_fail.ft
+вывод:
+сообщения:
+error[E5023]: this exit can happen after the local rollback is armed
+  --> probes/transaction/10_break_armed_fail.ft:12:17
+   |
+ 7 |             xs.push~(i);
+   |             ----------- a rollback is armed here on a path to this exit
+   |
+12 |                 break;
+   |                 ^^^^^
+   |
+   = help: leave with a fault such as `~Skip {}?;` and return in its branch, or move the exit before the first rollback
+   = note: an armed local frame leaves only through its branches or on a fault
+   = note: for more information, try `fortis --explain E5023`
+error: could not compile `probes/transaction/10_break_armed_fail.ft` due to 1 previous error
+выход: 1
+=== check probes/transaction/11_continue_armed_fail.ft
+вывод:
+сообщения:
+error[E5023]: this exit can happen after the local rollback is armed
+  --> probes/transaction/11_continue_armed_fail.ft:12:17
+   |
+ 7 |             xs.push~(i);
+   |             ----------- a rollback is armed here on a path to this exit
+   |
+12 |                 continue;
+   |                 ^^^^^^^^
+   |
+   = help: leave with a fault such as `~Skip {}?;` and return in its branch, or move the exit before the first rollback
+   = note: an armed local frame leaves only through its branches or on a fault
+   = note: for more information, try `fortis --explain E5023`
+error: could not compile `probes/transaction/11_continue_armed_fail.ft` due to 1 previous error
+выход: 1
+=== run probes/transaction/11_continue_armed_fail.ft
+вывод:
+сообщения:
+error[E5023]: this exit can happen after the local rollback is armed
+  --> probes/transaction/11_continue_armed_fail.ft:12:17
+   |
+ 7 |             xs.push~(i);
+   |             ----------- a rollback is armed here on a path to this exit
+   |
+12 |                 continue;
+   |                 ^^^^^^^^
+   |
+   = help: leave with a fault such as `~Skip {}?;` and return in its branch, or move the exit before the first rollback
+   = note: an armed local frame leaves only through its branches or on a fault
+   = note: for more information, try `fortis --explain E5023`
+error: could not compile `probes/transaction/11_continue_armed_fail.ft` due to 1 previous error
+выход: 1
+=== check probes/transaction/12_never_success_ok.ft
+вывод:
+ok
+сообщения:
+выход: 0
+=== run probes/transaction/12_never_success_ok.ft
+вывод:
+no undo
+5
+0
+сообщения:
+выход: 0
+=== check probes/transaction/13_never_success_arm_fail.ft
+вывод:
+сообщения:
+error[E7002]: this arm never runs
+  --> probes/transaction/13_never_success_arm_fail.ft:11:9
+   |
+11 |         v as int => v,
+   |         ^^^^^^^^^^^^^
+   |
+   = note: the arms above take every such case
+   = note: for more information, try `fortis --explain E7002`
+error: could not compile `probes/transaction/13_never_success_arm_fail.ft` due to 1 previous error
+выход: 1
+=== run probes/transaction/13_never_success_arm_fail.ft
+вывод:
+сообщения:
+error[E7002]: this arm never runs
+  --> probes/transaction/13_never_success_arm_fail.ft:11:9
+   |
+11 |         v as int => v,
+   |         ^^^^^^^^^^^^^
+   |
+   = note: the arms above take every such case
+   = note: for more information, try `fortis --explain E7002`
+error: could not compile `probes/transaction/13_never_success_arm_fail.ft` due to 1 previous error
+выход: 1
+=== check probes/transaction/14_no_fault_fail.ft
+вывод:
+сообщения:
+error[E4007]: this `match { ... }` has no faults to handle
+ --> probes/transaction/14_no_fault_fail.ft:4:17
+  |
+4 |     _v as int = match {
+  |                 ^^^^^^^ the block cannot leave with a fault
+  |
+  = note: a transactional match needs a block that may fail
+  = note: for more information, try `fortis --explain E4007`
+error: could not compile `probes/transaction/14_no_fault_fail.ft` due to 1 previous error
+выход: 1
+=== run probes/transaction/14_no_fault_fail.ft
+вывод:
+сообщения:
+error[E4007]: this `match { ... }` has no faults to handle
+ --> probes/transaction/14_no_fault_fail.ft:4:17
+  |
+4 |     _v as int = match {
+  |                 ^^^^^^^ the block cannot leave with a fault
+  |
+  = note: a transactional match needs a block that may fail
+  = note: for more information, try `fortis --explain E4007`
+error: could not compile `probes/transaction/14_no_fault_fail.ft` due to 1 previous error
+выход: 1
+=== check probes/transaction/15_atomic_rules.ft
+вывод:
+ok
+сообщения:
+warning[W1003]: field `b` of `Pair` is never read
+ --> probes/transaction/15_atomic_rules.ft:9:5
+  |
+9 |     b as mut int;
+  |     ^
+  |
+  = note: it is written but never read, shown or compared
+warning: `probes/transaction/15_atomic_rules.ft` compiled with 1 warning
+выход: 0
+=== run probes/transaction/15_atomic_rules.ft
+вывод:
+4 0 0 0
+8 3 1 1
+сообщения:
+warning[W1003]: field `b` of `Pair` is never read
+ --> probes/transaction/15_atomic_rules.ft:9:5
+  |
+9 |     b as mut int;
+  |     ^
+  |
+  = note: it is written but never read, shown or compared
+warning: `probes/transaction/15_atomic_rules.ft` compiled with 1 warning
+выход: 0
+=== check probes/transaction/16_atomic_unpaired_fail.ft
+вывод:
+сообщения:
+error[E6007]: not allowed in a deal: unpaired write to `state.n` inside a matched block
+  --> probes/transaction/16_atomic_unpaired_fail.ft:16:13
+   |
+16 |             state.n = 1;
+   |             ^^^^^
+   |
+   = help: follow the write with a `~{ ... }` that restores the same place, or use `push~`/`put~`
+   = note: the atomic snapshot sees only the whole handler result, not a caught local rollback
+   = note: for more information, try `fortis --explain E6007`
+error: could not compile `probes/transaction/16_atomic_unpaired_fail.ft` due to 1 previous error
+выход: 1
+=== run probes/transaction/16_atomic_unpaired_fail.ft
+вывод:
+сообщения:
+error[E6007]: not allowed in a deal: unpaired write to `state.n` inside a matched block
+  --> probes/transaction/16_atomic_unpaired_fail.ft:16:13
+   |
+16 |             state.n = 1;
+   |             ^^^^^
+   |
+   = help: follow the write with a `~{ ... }` that restores the same place, or use `push~`/`put~`
+   = note: the atomic snapshot sees only the whole handler result, not a caught local rollback
+   = note: for more information, try `fortis --explain E6007`
+error: could not compile `probes/transaction/16_atomic_unpaired_fail.ft` due to 1 previous error
+выход: 1
+=== check probes/transaction/17_atomic_call_fail.ft
+вывод:
+сообщения:
+error[E6007]: not allowed in a deal: `bump` may change `state` inside a matched block
+  --> probes/transaction/17_atomic_call_fail.ft:21:13
+   |
+21 |             bump(view);
+   |             ^^^^^^^^^^
+   |
+   = help: use `push~`/`put~`, a paired write and `~{ ... }`, or call it after the `match`
+   = note: a local rollback inside the handler is invisible to the atomic snapshot
+   = note: for more information, try `fortis --explain E6007`
+error: could not compile `probes/transaction/17_atomic_call_fail.ft` due to 1 previous error
+выход: 1
+=== run probes/transaction/17_atomic_call_fail.ft
+вывод:
+сообщения:
+error[E6007]: not allowed in a deal: `bump` may change `state` inside a matched block
+  --> probes/transaction/17_atomic_call_fail.ft:21:13
+   |
+21 |             bump(view);
+   |             ^^^^^^^^^^
+   |
+   = help: use `push~`/`put~`, a paired write and `~{ ... }`, or call it after the `match`
+   = note: a local rollback inside the handler is invisible to the atomic snapshot
+   = note: for more information, try `fortis --explain E6007`
+error: could not compile `probes/transaction/17_atomic_call_fail.ft` due to 1 previous error
+выход: 1
+=== check probes/transaction/18_atomic_emit_fail.ft
+вывод:
+сообщения:
+error[E6007]: not allowed in a deal: `emit` inside a matched block
+  --> probes/transaction/18_atomic_emit_fail.ft:28:18
+   |
+28 |             emit state.log.mark();
+   |                  ^^^^^^^^^^^^^^^^
+   |
+   = help: send it after the `match`
+   = note: the message would survive a local rollback that the snapshot cannot see
+   = note: for more information, try `fortis --explain E6007`
+error: could not compile `probes/transaction/18_atomic_emit_fail.ft` due to 1 previous error
+выход: 1
+=== run probes/transaction/18_atomic_emit_fail.ft
+вывод:
+сообщения:
+error[E6007]: not allowed in a deal: `emit` inside a matched block
+  --> probes/transaction/18_atomic_emit_fail.ft:28:18
+   |
+28 |             emit state.log.mark();
+   |                  ^^^^^^^^^^^^^^^^
+   |
+   = help: send it after the `match`
+   = note: the message would survive a local rollback that the snapshot cannot see
+   = note: for more information, try `fortis --explain E6007`
+error: could not compile `probes/transaction/18_atomic_emit_fail.ft` due to 1 previous error
+выход: 1
+=== check probes/transaction/19_atomic_emit_comp_fail.ft
+вывод:
+сообщения:
+error[E6007]: not allowed in a deal: `emit` inside a matched block
+  --> probes/transaction/19_atomic_emit_comp_fail.ft:31:22
+   |
+31 |                 emit state.log.mark();
+   |                      ^^^^^^^^^^^^^^^^
+   |
+   = help: send it after the `match`
+   = note: the message would survive a local rollback that the snapshot cannot see
+   = note: for more information, try `fortis --explain E6007`
+error: could not compile `probes/transaction/19_atomic_emit_comp_fail.ft` due to 1 previous error
+выход: 1
+=== run probes/transaction/19_atomic_emit_comp_fail.ft
+вывод:
+сообщения:
+error[E6007]: not allowed in a deal: `emit` inside a matched block
+  --> probes/transaction/19_atomic_emit_comp_fail.ft:31:22
+   |
+31 |                 emit state.log.mark();
+   |                      ^^^^^^^^^^^^^^^^
+   |
+   = help: send it after the `match`
+   = note: the message would survive a local rollback that the snapshot cannot see
+   = note: for more information, try `fortis --explain E6007`
+error: could not compile `probes/transaction/19_atomic_emit_comp_fail.ft` due to 1 previous error
+выход: 1
+=== check probes/transaction/20_cell_handler_fix.ft
+вывод:
+ok
+сообщения:
+выход: 0
+=== run probes/transaction/20_cell_handler_fix.ft
+вывод:
+undo seen 1
+err 1
+two 1
+сообщения:
+выход: 0
+=== check probes/transaction/21_e5024_loop_fail.ft
+вывод:
+сообщения:
+error[E5024]: `xs` changes without `~` after an undoable change
+ --> probes/transaction/21_e5024_loop_fail.ft:6:12
+  |
+6 |         xs.push(100 + i);
+  |            ^^^^
+  |
+7 |         xs.push~(i);
+  |            ----- undone on an absence from here on
+  |
+  = help: make it undoable as well, or make it before the first undoable change
+  = note: on an absence this change would be undone too
+  = note: for more information, try `fortis --explain E5024`
+error: could not compile `probes/transaction/21_e5024_loop_fail.ft` due to 1 previous error
+выход: 1
+=== run probes/transaction/21_e5024_loop_fail.ft
+вывод:
+сообщения:
+error[E5024]: `xs` changes without `~` after an undoable change
+ --> probes/transaction/21_e5024_loop_fail.ft:6:12
+  |
+6 |         xs.push(100 + i);
+  |            ^^^^
+  |
+7 |         xs.push~(i);
+  |            ----- undone on an absence from here on
+  |
+  = help: make it undoable as well, or make it before the first undoable change
+  = note: on an absence this change would be undone too
+  = note: for more information, try `fortis --explain E5024`
+error: could not compile `probes/transaction/21_e5024_loop_fail.ft` due to 1 previous error
+выход: 1
+=== check probes/transaction/22_ask_fallible.ft
+вывод:
+ok
+сообщения:
+выход: 0
+=== run probes/transaction/22_ask_fallible.ft
+вывод:
+12
+3
+12
+err 4 7 2
+сообщения:
+выход: 0
+=== check probes/transaction/23_ask_post_fail.ft
+вывод:
+сообщения:
+error[E6010]: `post` takes no answer, but handler `Worker.value` gives one
+  --> probes/transaction/23_ask_post_fail.ft:19:5
+   |
+19 |     w.post().value();
+   |     ^^^^^^^^^^^^^^^^
+   |
+   = note: ask for the answer: `c.ask().handler()`
+   = note: an asynchronous message cannot pass a fault back to a caller
+   = note: for more information, try `fortis --explain E6010`
+error: could not compile `probes/transaction/23_ask_post_fail.ft` due to 1 previous error
+выход: 1
+=== run probes/transaction/23_ask_post_fail.ft
+вывод:
+сообщения:
+error[E6010]: `post` takes no answer, but handler `Worker.value` gives one
+  --> probes/transaction/23_ask_post_fail.ft:19:5
+   |
+19 |     w.post().value();
+   |     ^^^^^^^^^^^^^^^^
+   |
+   = note: ask for the answer: `c.ask().handler()`
+   = note: an asynchronous message cannot pass a fault back to a caller
+   = note: for more information, try `fortis --explain E6010`
+error: could not compile `probes/transaction/23_ask_post_fail.ft` due to 1 previous error
+выход: 1
+=== check probes/transaction/24_ask_emit_fail.ft
+вывод:
+сообщения:
+error[E6010]: `emit` takes no answer, but handler `Worker.value` gives one
+  --> probes/transaction/24_ask_emit_fail.ft:25:14
+   |
+25 |         emit state.worker.value();
+   |              ^^^^^^^^^^^^^^^^^^^^
+   |
+   = note: no one can wait for an answer: the deal is still running
+   = note: an asynchronous message cannot pass a fault back to a caller
+   = note: for more information, try `fortis --explain E6010`
+error: could not compile `probes/transaction/24_ask_emit_fail.ft` due to 1 previous error
+выход: 1
+=== run probes/transaction/24_ask_emit_fail.ft
+вывод:
+сообщения:
+error[E6010]: `emit` takes no answer, but handler `Worker.value` gives one
+  --> probes/transaction/24_ask_emit_fail.ft:25:14
+   |
+25 |         emit state.worker.value();
+   |              ^^^^^^^^^^^^^^^^^^^^
+   |
+   = note: no one can wait for an answer: the deal is still running
+   = note: an asynchronous message cannot pass a fault back to a caller
+   = note: for more information, try `fortis --explain E6010`
+error: could not compile `probes/transaction/24_ask_emit_fail.ft` due to 1 previous error
+выход: 1
+=== check probes/transaction/25_settle.ft
+вывод:
+ok
+сообщения:
+warning[W1003]: field `sku` of `Limit` is never read
+  --> probes/transaction/25_settle.ft:14:5
+   |
+14 |     sku as int;
+   |     ^^^
+   |
+   = note: it is written but never read, shown or compared
+
+warning[W1003]: field `count` of `Limit` is never read
+  --> probes/transaction/25_settle.ft:15:5
+   |
+15 |     count as int;
+   |     ^^^^^
+   |
+   = note: it is written but never read, shown or compared
+
+warning[W1001]: variable `shop` is never used
+  --> probes/transaction/25_settle.ft:55:7
+   |
+55 | price(shop as MutRef<Shop>, sku as int) as int ~ Stock {
+   |       ^^^^
+   |
+   = help: prefix the name with `_` if the binding is deliberate
+warning: `probes/transaction/25_settle.ft` compiled with 3 warnings
+выход: 0
+=== run probes/transaction/25_settle.ft
+вывод:
+ship 1
+release 2
+release 5
+release 4
+val 20
+val 0
+release 1
+card
+сообщения:
+warning[W1003]: field `sku` of `Limit` is never read
+  --> probes/transaction/25_settle.ft:14:5
+   |
+14 |     sku as int;
+   |     ^^^
+   |
+   = note: it is written but never read, shown or compared
+
+warning[W1003]: field `count` of `Limit` is never read
+  --> probes/transaction/25_settle.ft:15:5
+   |
+15 |     count as int;
+   |     ^^^^^
+   |
+   = note: it is written but never read, shown or compared
+
+warning[W1001]: variable `shop` is never used
+  --> probes/transaction/25_settle.ft:55:7
+   |
+55 | price(shop as MutRef<Shop>, sku as int) as int ~ Stock {
+   |       ^^^^
+   |
+   = help: prefix the name with `_` if the binding is deliberate
+warning: `probes/transaction/25_settle.ft` compiled with 3 warnings
+выход: 0
+=== check probes/transaction/26_cycle_inner_return_fail.ft
+вывод:
+сообщения:
+error[E5023]: this exit can happen after the local rollback is armed
+  --> probes/transaction/26_cycle_inner_return_fail.ft:8:17
+   |
+ 8 |                 return 7;
+   |                 ^^^^^^
+   |
+13 |             xs.push~(i);
+   |             ----------- a rollback is armed here on a path to this exit
+   |
+   = help: leave with a fault such as `~Skip {}?;` and return in its branch, or move the exit before the first rollback
+   = note: an armed local frame leaves only through its branches or on a fault
+   = note: for more information, try `fortis --explain E5023`
+error: could not compile `probes/transaction/26_cycle_inner_return_fail.ft` due to 1 previous error
+выход: 1
+=== run probes/transaction/26_cycle_inner_return_fail.ft
+вывод:
+сообщения:
+error[E5023]: this exit can happen after the local rollback is armed
+  --> probes/transaction/26_cycle_inner_return_fail.ft:8:17
+   |
+ 8 |                 return 7;
+   |                 ^^^^^^
+   |
+13 |             xs.push~(i);
+   |             ----------- a rollback is armed here on a path to this exit
+   |
+   = help: leave with a fault such as `~Skip {}?;` and return in its branch, or move the exit before the first rollback
+   = note: an armed local frame leaves only through its branches or on a fault
+   = note: for more information, try `fortis --explain E5023`
+error: could not compile `probes/transaction/26_cycle_inner_return_fail.ft` due to 1 previous error
+выход: 1
+=== check probes/transaction/27_replace_no_function_fault.ft
+вывод:
+ok
+сообщения:
+выход: 0
+=== run probes/transaction/27_replace_no_function_fault.ft
+вывод:
+replaced 77 len 1
+r 77
+r2 3
+сообщения:
+выход: 0
+=== check probes/transaction/28_distinct_types.ft
+вывод:
+ok
+сообщения:
+выход: 0
+=== run probes/transaction/28_distinct_types.ft
+вывод:
+val 7
+4 3
+сообщения:
+выход: 0
+=== check probes/transaction/29_move_dispatch.ft
+вывод:
+ok
+сообщения:
+выход: 0
+=== run probes/transaction/29_move_dispatch.ft
+вывод:
+6
+сообщения:
+выход: 0
+=== check probes/transaction/30_cell_dispatch.ft
+вывод:
+ok
+сообщения:
+выход: 0
+=== run probes/transaction/30_cell_dispatch.ft
+вывод:
+3 1 2
+сообщения:
+выход: 0
+=== check probes/transaction/31_loop_stale_old.ft
+вывод:
+ok
+сообщения:
+выход: 0
+=== run probes/transaction/31_loop_stale_old.ft
+вывод:
+i 0 r 5 len 1 v0 7
+i 1 r 7 len 1 v0 7
+7
+сообщения:
+выход: 0
+=== check probes/transaction/32_map_loop_old.ft
+вывод:
+ok
+сообщения:
+выход: 0
+=== run probes/transaction/32_map_loop_old.ft
+вывод:
+1003 4
+err 1
+сообщения:
+выход: 0
+=== check probes/transaction/33_outer_loop_return_ok.ft
+вывод:
+ok
+сообщения:
+выход: 0
+=== run probes/transaction/33_outer_loop_return_ok.ft
+вывод:
+7 2
+сообщения:
+выход: 0
+=== check probes/transaction/34_ensures_local.ft
+вывод:
+ok
+сообщения:
+выход: 0
+=== run probes/transaction/34_ensures_local.ft
+вывод:
+7 0
+сообщения:
+выход: 0
+=== check probes/transaction/35_arena_in_b.ft
+вывод:
+ok
+сообщения:
+выход: 0
+=== run probes/transaction/35_arena_in_b.ft
+вывод:
+9
+5
+сообщения:
+выход: 0
+=== check probes/transaction/36_after_ship_e5022_fail.ft
+вывод:
+сообщения:
+error[E5022]: `h` is gone before the rollback reads it
+  --> probes/transaction/36_after_ship_e5022_fail.ft:29:14
+   |
+26 |         ~{
+   |          - this rollback reads it on an absence
+   |
+29 |         ship(h);
+   |              ^
+   |
+   = help: read a copy in the rollback, or arm it after the last change of the name
+   = note: for more information, try `fortis --explain E5022`
+error: could not compile `probes/transaction/36_after_ship_e5022_fail.ft` due to 1 previous error
+выход: 1
+=== run probes/transaction/36_after_ship_e5022_fail.ft
+вывод:
+сообщения:
+error[E5022]: `h` is gone before the rollback reads it
+  --> probes/transaction/36_after_ship_e5022_fail.ft:29:14
+   |
+26 |         ~{
+   |          - this rollback reads it on an absence
+   |
+29 |         ship(h);
+   |              ^
+   |
+   = help: read a copy in the rollback, or arm it after the last change of the name
+   = note: for more information, try `fortis --explain E5022`
+error: could not compile `probes/transaction/36_after_ship_e5022_fail.ft` due to 1 previous error
+выход: 1
+=== check probes/transaction/37_cell_handlers.ft
+вывод:
+ok
+сообщения:
+выход: 0
+=== run probes/transaction/37_cell_handlers.ft
+вывод:
+undo 1
+err 1
+two 1
+three 2
+сообщения:
+выход: 0
+=== check probes/transaction/38_ensures_facts_fail.ft
+вывод:
+сообщения:
+error[E6021]: this postcondition of `probe` is not proved
+  --> probes/transaction/38_ensures_facts_fail.ft:17:5
+   |
+17 |     ensures match out {
+   |     ^^^^^^^^^^^^^^^^^^^
+   |
+32 |             return ~e;
+   |             ------ it may be false when the body ends here
+   |
+   = note: it is proved from the conditions on the way to the exit; nothing is checked at run time
+   = note: for more information, try `fortis --explain E6021`
+error: could not compile `probes/transaction/38_ensures_facts_fail.ft` due to 1 previous error
+выход: 1
+=== run probes/transaction/38_ensures_facts_fail.ft
+вывод:
+сообщения:
+error[E6021]: this postcondition of `probe` is not proved
+  --> probes/transaction/38_ensures_facts_fail.ft:17:5
+   |
+17 |     ensures match out {
+   |     ^^^^^^^^^^^^^^^^^^^
+   |
+32 |             return ~e;
+   |             ------ it may be false when the body ends here
+   |
+   = note: it is proved from the conditions on the way to the exit; nothing is checked at run time
+   = note: for more information, try `fortis --explain E6021`
+error: could not compile `probes/transaction/38_ensures_facts_fail.ft` due to 1 previous error
+выход: 1
+=== check probes/transaction/39_unit_row1.ft
+вывод:
+ok
+сообщения:
+выход: 0
+=== run probes/transaction/39_unit_row1.ft
+вывод:
+unit 2
+сообщения:
+выход: 0
+=== check probes/transaction/40_row2_owning.ft
+вывод:
+ok
+сообщения:
+выход: 0
+=== run probes/transaction/40_row2_owning.ft
+вывод:
+4 12 0
+сообщения:
+выход: 0
+=== check probes/transaction/41_unit_return_ok.ft
+вывод:
+ok
+сообщения:
+выход: 0
+=== run probes/transaction/41_unit_return_ok.ft
+вывод:
+unit
+сообщения:
+выход: 0
+=== check probes/transaction/42_return_after_undo_fail.ft
+вывод:
+сообщения:
+error[E5023]: this exit can happen after the local rollback is armed
+  --> probes/transaction/42_return_after_undo_fail.ft:18:13
+   |
+11 |         ~{
+   |          - a rollback is armed here on a path to this exit
+   |
+18 |             return 5;
+   |             ^^^^^^
+   |
+   = help: leave with a fault such as `~Skip {}?;` and return in its branch, or move the exit before the first rollback
+   = note: an armed local frame leaves only through its branches or on a fault
+   = note: for more information, try `fortis --explain E5023`
+error: could not compile `probes/transaction/42_return_after_undo_fail.ft` due to 1 previous error
+выход: 1
+=== run probes/transaction/42_return_after_undo_fail.ft
+вывод:
+сообщения:
+error[E5023]: this exit can happen after the local rollback is armed
+  --> probes/transaction/42_return_after_undo_fail.ft:18:13
+   |
+11 |         ~{
+   |          - a rollback is armed here on a path to this exit
+   |
+18 |             return 5;
+   |             ^^^^^^
+   |
+   = help: leave with a fault such as `~Skip {}?;` and return in its branch, or move the exit before the first rollback
+   = note: an armed local frame leaves only through its branches or on a fault
+   = note: for more information, try `fortis --explain E5023`
+error: could not compile `probes/transaction/42_return_after_undo_fail.ft` due to 1 previous error
+выход: 1
+=== check probes/transaction/43_break_continue_before_arm.ft
+вывод:
+ok
+сообщения:
+выход: 0
+=== run probes/transaction/43_break_continue_before_arm.ft
+вывод:
+1 2
+2 3
+сообщения:
+выход: 0
+=== check probes/transaction/44_return_after_put_fail.ft
+вывод:
+сообщения:
+error[E5023]: this exit can happen after the local rollback is armed
+  --> probes/transaction/44_return_after_put_fail.ft:11:13
+   |
+ 6 |         m.put~(1, 2);
+   |         ------------ a rollback is armed here on a path to this exit
+   |
+11 |             return 5;
+   |             ^^^^^^
+   |
+   = help: leave with a fault such as `~Skip {}?;` and return in its branch, or move the exit before the first rollback
+   = note: an armed local frame leaves only through its branches or on a fault
+   = note: for more information, try `fortis --explain E5023`
+error: could not compile `probes/transaction/44_return_after_put_fail.ft` due to 1 previous error
+выход: 1
+=== run probes/transaction/44_return_after_put_fail.ft
+вывод:
+сообщения:
+error[E5023]: this exit can happen after the local rollback is armed
+  --> probes/transaction/44_return_after_put_fail.ft:11:13
+   |
+ 6 |         m.put~(1, 2);
+   |         ------------ a rollback is armed here on a path to this exit
+   |
+11 |             return 5;
+   |             ^^^^^^
+   |
+   = help: leave with a fault such as `~Skip {}?;` and return in its branch, or move the exit before the first rollback
+   = note: an armed local frame leaves only through its branches or on a fault
+   = note: for more information, try `fortis --explain E5023`
+error: could not compile `probes/transaction/44_return_after_put_fail.ft` due to 1 previous error
+выход: 1
+=== check probes/transaction/45_unit_return_armed_fail.ft
+вывод:
+сообщения:
+error[E5023]: this exit can happen after the local rollback is armed
+  --> probes/transaction/45_unit_return_armed_fail.ft:18:13
+   |
+14 |         ~{
+   |          - a rollback is armed here on a path to this exit
+   |
+18 |             return;
+   |             ^^^^^^
+   |
+   = help: leave with a fault such as `~Skip {}?;` and return in its branch, or move the exit before the first rollback
+   = note: an armed local frame leaves only through its branches or on a fault
+   = note: for more information, try `fortis --explain E5023`
+error: could not compile `probes/transaction/45_unit_return_armed_fail.ft` due to 1 previous error
+выход: 1
+=== run probes/transaction/45_unit_return_armed_fail.ft
+вывод:
+сообщения:
+error[E5023]: this exit can happen after the local rollback is armed
+  --> probes/transaction/45_unit_return_armed_fail.ft:18:13
+   |
+14 |         ~{
+   |          - a rollback is armed here on a path to this exit
+   |
+18 |             return;
+   |             ^^^^^^
+   |
+   = help: leave with a fault such as `~Skip {}?;` and return in its branch, or move the exit before the first rollback
+   = note: an armed local frame leaves only through its branches or on a fault
+   = note: for more information, try `fortis --explain E5023`
+error: could not compile `probes/transaction/45_unit_return_armed_fail.ft` due to 1 previous error
+выход: 1
+=== check probes/transaction/46_nested_match_arm_q_fail.ft
+вывод:
+сообщения:
+error[E5023]: a rollback does not leave the function
+  --> probes/transaction/46_nested_match_arm_q_fail.ft:18:17
+   |
+18 |                 empty.first().or_return()
+   |                 ^^^^^^^^^^^^^^^^^^^^^^^^^
+   |
+   = note: it runs while the function leaves with an absence already
+   = note: for more information, try `fortis --explain E5023`
+error: could not compile `probes/transaction/46_nested_match_arm_q_fail.ft` due to 1 previous error
+выход: 1
+=== run probes/transaction/46_nested_match_arm_q_fail.ft
+вывод:
+сообщения:
+error[E5023]: a rollback does not leave the function
+  --> probes/transaction/46_nested_match_arm_q_fail.ft:18:17
+   |
+18 |                 empty.first().or_return()
+   |                 ^^^^^^^^^^^^^^^^^^^^^^^^^
+   |
+   = note: it runs while the function leaves with an absence already
+   = note: for more information, try `fortis --explain E5023`
+error: could not compile `probes/transaction/46_nested_match_arm_q_fail.ft` due to 1 previous error
+выход: 1
+=== check probes/transaction/47_expr_fault_q_fail.ft
+вывод:
+сообщения:
+error[E2001]: a fault exit is a statement, not a value
+ --> probes/transaction/47_expr_fault_q_fail.ft:8:28
+  |
+8 |     x as int = ~E { n = 1 }?;
+  |                            ^ this `?` stands in an expression
+  |
+  = help: write `return ~E { ... };` or put it in a block: `{ return ~E { ... }; }`
+  = note: for more information, try `fortis --explain E2001`
+error: could not compile `probes/transaction/47_expr_fault_q_fail.ft` due to 1 previous error
+выход: 1
+=== run probes/transaction/47_expr_fault_q_fail.ft
+вывод:
+сообщения:
+error[E2001]: a fault exit is a statement, not a value
+ --> probes/transaction/47_expr_fault_q_fail.ft:8:28
+  |
+8 |     x as int = ~E { n = 1 }?;
+  |                            ^ this `?` stands in an expression
+  |
+  = help: write `return ~E { ... };` or put it in a block: `{ return ~E { ... }; }`
+  = note: for more information, try `fortis --explain E2001`
+error: could not compile `probes/transaction/47_expr_fault_q_fail.ft` due to 1 previous error
+выход: 1
+=== check probes/transaction/48_push_arg_fail.ft
+вывод:
+ok
+сообщения:
+выход: 0
+=== run probes/transaction/48_push_arg_fail.ft
+вывод:
+2 1
+сообщения:
+выход: 0
+=== check probes/transaction/49_shadowed_list_name.ft
+вывод:
+ok
+сообщения:
+выход: 0
+=== run probes/transaction/49_shadowed_list_name.ft
+вывод:
+1 -4
+сообщения:
+выход: 0
+=== check probes/transaction/50_nested_match_in_compensation.ft
+вывод:
+ok
+сообщения:
+выход: 0
+=== run probes/transaction/50_nested_match_in_compensation.ft
+вывод:
+in 1
+q 3 0
+end 2 0
+сообщения:
+выход: 0
+=== check probes/transaction/51_nested_match_in_atomic_compensation.ft
+вывод:
+ok
+сообщения:
+выход: 0
+=== run probes/transaction/51_nested_match_in_atomic_compensation.ft
+вывод:
+1 0
+0
+сообщения:
+выход: 0
+=== check probes/transaction/52_indexed_push_rollback.ft
+вывод:
+ok
+сообщения:
+выход: 0
+=== run probes/transaction/52_indexed_push_rollback.ft
+вывод:
+1 [1] [2]
+1 [1] [2]
+1 [9]
+0 [0] [0, 2]
+сообщения:
+выход: 0
+=== check probes/transaction/53_indexed_put_rollback.ft
+вывод:
+ok
+сообщения:
+выход: 0
+=== run probes/transaction/53_indexed_put_rollback.ft
+вывод:
+1 0 0 -1 -1
+сообщения:
+выход: 0
+=== check probes/transaction/54_dynamic_index_loop_fail.ft
+вывод:
+сообщения:
+error[E5025]: `push~` on an indexed place inside a loop: each iteration could hit a different list
+ --> probes/transaction/54_dynamic_index_loop_fail.ft:9:15
+  |
+9 |         xs[i].push~(i);
+  |               ^^^^^
+  |
+  = help: use a constant index, move the loop into its own function with a `~` answer, or write the list after the loop
+  = note: for more information, try `fortis --explain E5025`
+error: could not compile `probes/transaction/54_dynamic_index_loop_fail.ft` due to 1 previous error
+выход: 1
+=== run probes/transaction/54_dynamic_index_loop_fail.ft
+вывод:
+сообщения:
+error[E5025]: `push~` on an indexed place inside a loop: each iteration could hit a different list
+ --> probes/transaction/54_dynamic_index_loop_fail.ft:9:15
+  |
+9 |         xs[i].push~(i);
+  |               ^^^^^
+  |
+  = help: use a constant index, move the loop into its own function with a `~` answer, or write the list after the loop
+  = note: for more information, try `fortis --explain E5025`
+error: could not compile `probes/transaction/54_dynamic_index_loop_fail.ft` due to 1 previous error
+выход: 1
+=== check probes/transaction/55_inner_push_unarmed_outer.ft
+вывод:
+ok
+сообщения:
+выход: 0
+=== run probes/transaction/55_inner_push_unarmed_outer.ft
+вывод:
+1 [1, 5]
+сообщения:
+выход: 0
+=== check probes/transaction/56_inner_push_conditional_outer.ft
+вывод:
+ok
+сообщения:
+выход: 0
+=== run probes/transaction/56_inner_push_conditional_outer.ft
+вывод:
+1 []
+1 [1]
+сообщения:
+выход: 0
+=== check probes/transaction/57_inner_push_loop_before_outer.ft
+вывод:
+ok
+сообщения:
+выход: 0
+=== run probes/transaction/57_inner_push_loop_before_outer.ft
+вывод:
+1 [100, 0, 101, 1, 102, 2]
+сообщения:
+выход: 0
+=== check probes/transaction/58_atomic_state_index_fail.ft
+вывод:
+сообщения:
+error[E6007]: not allowed in a deal: unpaired write to `state.xs[]` inside a matched block
+  --> probes/transaction/58_atomic_state_index_fail.ft:27:13
+   |
+27 |             state.xs[j + 1] = 50;
+   |             ^^^^^
+   |
+   = help: follow the write with a `~{ ... }` that restores the same place, or use `push~`/`put~`
+   = note: the atomic snapshot sees only the whole handler result, not a caught local rollback
+   = note: for more information, try `fortis --explain E6007`
+
+error[E6007]: not allowed in a deal: unpaired write to `state.ps[].a` inside a matched block
+  --> probes/transaction/58_atomic_state_index_fail.ft:38:13
+   |
+38 |             state.ps[j - 1].a = 50;
+   |             ^^^^^
+   |
+   = help: follow the write with a `~{ ... }` that restores the same place, or use `push~`/`put~`
+   = note: the atomic snapshot sees only the whole handler result, not a caught local rollback
+   = note: for more information, try `fortis --explain E6007`
+
+error[E6007]: not allowed in a deal: unpaired write to `state.rows[]` inside a matched block
+  --> probes/transaction/58_atomic_state_index_fail.ft:49:13
+   |
+49 |             state.rows[j + 1].push(50);
+   |             ^^^^^^^^^^^^^^^^^^^^^^^^^^
+   |
+   = help: follow the write with a `~{ ... }` that restores the same place, or use `push~`/`put~`
+   = note: the atomic snapshot sees only the whole handler result, not a caught local rollback
+   = note: for more information, try `fortis --explain E6007`
+
+error[E6007]: not allowed in a deal: unpaired write to `state.ps[0].a` inside a matched block
+  --> probes/transaction/58_atomic_state_index_fail.ft:60:13
+   |
+60 |             q.a = 50;
+   |             ^
+   |
+   = help: follow the write with a `~{ ... }` that restores the same place, or use `push~`/`put~`
+   = note: the atomic snapshot sees only the whole handler result, not a caught local rollback
+   = note: for more information, try `fortis --explain E6007`
+
+error[E6007]: not allowed in a deal: unpaired write to `state.xs` inside a matched block
+  --> probes/transaction/58_atomic_state_index_fail.ft:71:13
+   |
+71 |             q.push(50);
+   |             ^^^^^^^^^^
+   |
+   = help: follow the write with a `~{ ... }` that restores the same place, or use `push~`/`put~`
+   = note: the atomic snapshot sees only the whole handler result, not a caught local rollback
+   = note: for more information, try `fortis --explain E6007`
+
+error[E6007]: not allowed in a deal: unpaired write to `state.xs[]` inside a matched block
+  --> probes/transaction/58_atomic_state_index_fail.ft:82:13
+   |
+82 |             state.xs[j] = 50;
+   |             ^^^^^
+   |
+   = help: follow the write with a `~{ ... }` that restores the same place, or use `push~`/`put~`
+   = note: the atomic snapshot sees only the whole handler result, not a caught local rollback
+   = note: for more information, try `fortis --explain E6007`
+error: could not compile `probes/transaction/58_atomic_state_index_fail.ft` due to 6 previous errors
+выход: 1
+=== run probes/transaction/58_atomic_state_index_fail.ft
+вывод:
+сообщения:
+error[E6007]: not allowed in a deal: unpaired write to `state.xs[]` inside a matched block
+  --> probes/transaction/58_atomic_state_index_fail.ft:27:13
+   |
+27 |             state.xs[j + 1] = 50;
+   |             ^^^^^
+   |
+   = help: follow the write with a `~{ ... }` that restores the same place, or use `push~`/`put~`
+   = note: the atomic snapshot sees only the whole handler result, not a caught local rollback
+   = note: for more information, try `fortis --explain E6007`
+
+error[E6007]: not allowed in a deal: unpaired write to `state.ps[].a` inside a matched block
+  --> probes/transaction/58_atomic_state_index_fail.ft:38:13
+   |
+38 |             state.ps[j - 1].a = 50;
+   |             ^^^^^
+   |
+   = help: follow the write with a `~{ ... }` that restores the same place, or use `push~`/`put~`
+   = note: the atomic snapshot sees only the whole handler result, not a caught local rollback
+   = note: for more information, try `fortis --explain E6007`
+
+error[E6007]: not allowed in a deal: unpaired write to `state.rows[]` inside a matched block
+  --> probes/transaction/58_atomic_state_index_fail.ft:49:13
+   |
+49 |             state.rows[j + 1].push(50);
+   |             ^^^^^^^^^^^^^^^^^^^^^^^^^^
+   |
+   = help: follow the write with a `~{ ... }` that restores the same place, or use `push~`/`put~`
+   = note: the atomic snapshot sees only the whole handler result, not a caught local rollback
+   = note: for more information, try `fortis --explain E6007`
+
+error[E6007]: not allowed in a deal: unpaired write to `state.ps[0].a` inside a matched block
+  --> probes/transaction/58_atomic_state_index_fail.ft:60:13
+   |
+60 |             q.a = 50;
+   |             ^
+   |
+   = help: follow the write with a `~{ ... }` that restores the same place, or use `push~`/`put~`
+   = note: the atomic snapshot sees only the whole handler result, not a caught local rollback
+   = note: for more information, try `fortis --explain E6007`
+
+error[E6007]: not allowed in a deal: unpaired write to `state.xs` inside a matched block
+  --> probes/transaction/58_atomic_state_index_fail.ft:71:13
+   |
+71 |             q.push(50);
+   |             ^^^^^^^^^^
+   |
+   = help: follow the write with a `~{ ... }` that restores the same place, or use `push~`/`put~`
+   = note: the atomic snapshot sees only the whole handler result, not a caught local rollback
+   = note: for more information, try `fortis --explain E6007`
+
+error[E6007]: not allowed in a deal: unpaired write to `state.xs[]` inside a matched block
+  --> probes/transaction/58_atomic_state_index_fail.ft:82:13
+   |
+82 |             state.xs[j] = 50;
+   |             ^^^^^
+   |
+   = help: follow the write with a `~{ ... }` that restores the same place, or use `push~`/`put~`
+   = note: the atomic snapshot sees only the whole handler result, not a caught local rollback
+   = note: for more information, try `fortis --explain E6007`
+error: could not compile `probes/transaction/58_atomic_state_index_fail.ft` due to 6 previous errors
+выход: 1
+=== check probes/transaction/59_alias_loop_prearm_fail.ft
+вывод:
+сообщения:
+error[E5024]: `xs` changes without `~` after an undoable change
+  --> probes/transaction/59_alias_loop_prearm_fail.ft:9:12
+   |
+ 9 |         xs.push(100 + i);
+   |            ^^^^
+   |
+11 |         b.push~(i);
+   |           ----- undone on an absence from here on
+   |
+   = help: make it undoable as well, or make it before the first undoable change
+   = note: on an absence this change would be undone too
+   = note: for more information, try `fortis --explain E5024`
+
+error[E5025]: `push~` on an indexed place inside a loop: each iteration could hit a different list
+  --> probes/transaction/59_alias_loop_prearm_fail.ft:11:11
+   |
+11 |         b.push~(i);
+   |           ^^^^^
+   |
+   = help: use a constant index, move the loop into its own function with a `~` answer, or write the list after the loop
+   = note: for more information, try `fortis --explain E5025`
+error: could not compile `probes/transaction/59_alias_loop_prearm_fail.ft` due to 2 previous errors
+выход: 1
+=== run probes/transaction/59_alias_loop_prearm_fail.ft
+вывод:
+сообщения:
+error[E5024]: `xs` changes without `~` after an undoable change
+  --> probes/transaction/59_alias_loop_prearm_fail.ft:9:12
+   |
+ 9 |         xs.push(100 + i);
+   |            ^^^^
+   |
+11 |         b.push~(i);
+   |           ----- undone on an absence from here on
+   |
+   = help: make it undoable as well, or make it before the first undoable change
+   = note: on an absence this change would be undone too
+   = note: for more information, try `fortis --explain E5024`
+
+error[E5025]: `push~` on an indexed place inside a loop: each iteration could hit a different list
+  --> probes/transaction/59_alias_loop_prearm_fail.ft:11:11
+   |
+11 |         b.push~(i);
+   |           ^^^^^
+   |
+   = help: use a constant index, move the loop into its own function with a `~` answer, or write the list after the loop
+   = note: for more information, try `fortis --explain E5025`
+error: could not compile `probes/transaction/59_alias_loop_prearm_fail.ft` due to 2 previous errors
+выход: 1
+=== check probes/transaction/60_alias_compensation.ft
+вывод:
+ok
+сообщения:
+выход: 0
+=== run probes/transaction/60_alias_compensation.ft
+вывод:
+L 2
+L 2
+n 1 0
+сообщения:
+выход: 0
+=== check probes/transaction/61_loop_local_list_push.ft
+вывод:
+ok
+сообщения:
+выход: 0
+=== run probes/transaction/61_loop_local_list_push.ft
+вывод:
+1
+сообщения:
+выход: 0
+=== check probes/transaction/62_shadowed_binding_rollback.ft
+вывод:
+ok
+сообщения:
+выход: 0
+=== run probes/transaction/62_shadowed_binding_rollback.ft
+вывод:
+L 2
+0 1
+сообщения:
+выход: 0
+=== check probes/transaction/63_move_after_push_fail.ft
+вывод:
+сообщения:
+error[E5001]: value was moved; name still needed
+  --> probes/transaction/63_move_after_push_fail.ft:14:20
+   |
+13 |     xs.push~(2);
+   |     -- and it is still needed here
+   |
+14 |     n as int = eat(xs);
+   |                    ^^
+   |
+   = note: a copy must be asked for by name: `xs.copy()`
+   = note: for more information, try `fortis --explain E5001`
+error: could not compile `probes/transaction/63_move_after_push_fail.ft` due to 1 previous error
+выход: 1
+=== run probes/transaction/63_move_after_push_fail.ft
+вывод:
+сообщения:
+error[E5001]: value was moved; name still needed
+  --> probes/transaction/63_move_after_push_fail.ft:14:20
+   |
+13 |     xs.push~(2);
+   |     -- and it is still needed here
+   |
+14 |     n as int = eat(xs);
+   |                    ^^
+   |
+   = note: a copy must be asked for by name: `xs.copy()`
+   = note: for more information, try `fortis --explain E5001`
+error: could not compile `probes/transaction/63_move_after_push_fail.ft` due to 1 previous error
+выход: 1
+=== check probes/transaction/64_put_then_push_rollback.ft
+вывод:
+ok
+сообщения:
+выход: 0
+=== run probes/transaction/64_put_then_push_rollback.ft
+вывод:
+f 1 Map { 1 = ["a1", "b1"] }
+f 2 Map {}
+f 3 Map { 1 = ["n5"] }
+f 4 [Map { 3 = ["a", "b"] }]
+сообщения:
+выход: 0
+=== check probes/transaction/65_loop_local_index_fail.ft
+вывод:
+сообщения:
+error[E5025]: `push~` on an indexed place inside a loop: each iteration could hit a different list
+  --> probes/transaction/65_loop_local_index_fail.ft:10:15
+   |
+10 |         xs[k].push~(i);
+   |               ^^^^^
+   |
+   = help: use a constant index, move the loop into its own function with a `~` answer, or write the list after the loop
+   = note: for more information, try `fortis --explain E5025`
+error: could not compile `probes/transaction/65_loop_local_index_fail.ft` due to 1 previous error
+выход: 1
+=== run probes/transaction/65_loop_local_index_fail.ft
+вывод:
+сообщения:
+error[E5025]: `push~` on an indexed place inside a loop: each iteration could hit a different list
+  --> probes/transaction/65_loop_local_index_fail.ft:10:15
+   |
+10 |         xs[k].push~(i);
+   |               ^^^^^
+   |
+   = help: use a constant index, move the loop into its own function with a `~` answer, or write the list after the loop
+   = note: for more information, try `fortis --explain E5025`
+error: could not compile `probes/transaction/65_loop_local_index_fail.ft` due to 1 previous error
+выход: 1
+=== check probes/transaction/66_loop_element_push_fail.ft
+вывод:
+сообщения:
+error[E5025]: `push~` on an indexed place inside a loop: each iteration could hit a different list
+ --> probes/transaction/66_loop_element_push_fail.ft:9:11
+  |
+9 |         q.push~(9);
+  |           ^^^^^
+  |
+  = help: use a constant index, move the loop into its own function with a `~` answer, or write the list after the loop
+  = note: for more information, try `fortis --explain E5025`
+error: could not compile `probes/transaction/66_loop_element_push_fail.ft` due to 1 previous error
+выход: 1
+=== run probes/transaction/66_loop_element_push_fail.ft
+вывод:
+сообщения:
+error[E5025]: `push~` on an indexed place inside a loop: each iteration could hit a different list
+ --> probes/transaction/66_loop_element_push_fail.ft:9:11
+  |
+9 |         q.push~(9);
+  |           ^^^^^
+  |
+  = help: use a constant index, move the loop into its own function with a `~` answer, or write the list after the loop
+  = note: for more information, try `fortis --explain E5025`
+error: could not compile `probes/transaction/66_loop_element_push_fail.ft` due to 1 previous error
+выход: 1
+=== check probes/transaction/67_equal_index_overlap_fail.ft
+вывод:
+сообщения:
+error[E5024]: `ms[]` changes without `~` after an undoable change
+ --> probes/transaction/67_equal_index_overlap_fail.ft:9:11
+  |
+8 |     ms[i].put~(1, 10);
+  |           ---- undone on an absence from here on
+  |
+9 |     ms[j].put(3, 30);
+  |           ^^^
+  |
+  = help: make it undoable as well, or make it before the first undoable change
+  = note: on an absence this change would be undone too
+  = note: for more information, try `fortis --explain E5024`
+error: could not compile `probes/transaction/67_equal_index_overlap_fail.ft` due to 1 previous error
+выход: 1
+=== run probes/transaction/67_equal_index_overlap_fail.ft
+вывод:
+сообщения:
+error[E5024]: `ms[]` changes without `~` after an undoable change
+ --> probes/transaction/67_equal_index_overlap_fail.ft:9:11
+  |
+8 |     ms[i].put~(1, 10);
+  |           ---- undone on an absence from here on
+  |
+9 |     ms[j].put(3, 30);
+  |           ^^^
+  |
+  = help: make it undoable as well, or make it before the first undoable change
+  = note: on an absence this change would be undone too
+  = note: for more information, try `fortis --explain E5024`
+error: could not compile `probes/transaction/67_equal_index_overlap_fail.ft` due to 1 previous error
+выход: 1
+=== check probes/transaction/68_push_index_once.ft
+вывод:
+ok
+сообщения:
+выход: 0
+=== run probes/transaction/68_push_index_once.ft
+вывод:
+idx 0
+1 [[1], [2], [3]]
+2 [[1], [2], [3]] q [0, 1]
+сообщения:
+выход: 0
+=== check probes/transaction/69_inner_push_arms_outer_epoch.ft
+вывод:
+ok
+сообщения:
+warning[W1004]: `i` is declared `mut` but never written
+  --> probes/transaction/69_inner_push_arms_outer_epoch.ft:26:5
+   |
+26 |     i as mut int = 0;
+   |     ^
+   |
+   = help: remove `mut`
+warning: `probes/transaction/69_inner_push_arms_outer_epoch.ft` compiled with 1 warning
+выход: 0
+=== run probes/transaction/69_inner_push_arms_outer_epoch.ft
+вывод:
+undo 2
+1 [[7], [7]]
+undo 2
+1 [[7], [7, 2]]
+undo 2
+1 [[7], [7]]
+сообщения:
+warning[W1004]: `i` is declared `mut` but never written
+  --> probes/transaction/69_inner_push_arms_outer_epoch.ft:26:5
+   |
+26 |     i as mut int = 0;
+   |     ^
+   |
+   = help: remove `mut`
+warning: `probes/transaction/69_inner_push_arms_outer_epoch.ft` compiled with 1 warning
+выход: 0
+=== check probes/transaction/70_transaction_block_owned_value.ft
+вывод:
+ok
+сообщения:
+выход: 0
+=== run probes/transaction/70_transaction_block_owned_value.ft
+вывод:
+[1] [7]
+hi e 7
+сообщения:
+выход: 0
+=== check probes/transaction/71_atomic_immutable_key_ok.ft
+вывод:
+ok
+сообщения:
+выход: 0
+=== run probes/transaction/71_atomic_immutable_key_ok.ft
+вывод:
+5 5
+сообщения:
+выход: 0
+=== check probes/transaction/72_atomic_map_key_mismatch_fail.ft
+вывод:
+сообщения:
+error[E6007]: not allowed in a deal: unpaired write to `state.m` inside a matched block
+  --> probes/transaction/72_atomic_map_key_mismatch_fail.ft:16:13
+   |
+16 |             state.m.put(3, 4);
+   |             ^^^^^^^^^^^^^^^^^
+   |
+   = help: follow the write with a `~{ ... }` that restores the same place, or use `push~`/`put~`
+   = note: the atomic snapshot sees only the whole handler result, not a caught local rollback
+   = note: for more information, try `fortis --explain E6007`
+error: could not compile `probes/transaction/72_atomic_map_key_mismatch_fail.ft` due to 1 previous error
+выход: 1
+=== run probes/transaction/72_atomic_map_key_mismatch_fail.ft
+вывод:
+сообщения:
+error[E6007]: not allowed in a deal: unpaired write to `state.m` inside a matched block
+  --> probes/transaction/72_atomic_map_key_mismatch_fail.ft:16:13
+   |
+16 |             state.m.put(3, 4);
+   |             ^^^^^^^^^^^^^^^^^
+   |
+   = help: follow the write with a `~{ ... }` that restores the same place, or use `push~`/`put~`
+   = note: the atomic snapshot sees only the whole handler result, not a caught local rollback
+   = note: for more information, try `fortis --explain E6007`
+error: could not compile `probes/transaction/72_atomic_map_key_mismatch_fail.ft` due to 1 previous error
+выход: 1
+=== check probes/transaction/73_atomic_map_key_same_ok.ft
+вывод:
+ok
+сообщения:
+выход: 0
+=== run probes/transaction/73_atomic_map_key_same_ok.ft
+вывод:
+5 5
+ok
+сообщения:
+выход: 0
+=== check probes/transaction/74_non_ascii_ident_one_error_fail.ft
+вывод:
+сообщения:
+error[E1004]: non-ASCII identifier `∑`
+ --> probes/transaction/74_non_ascii_ident_one_error_fail.ft:5:5
+  |
+5 |     ∑ as int = 1;
+  |     ^ identifiers may use only ASCII letters, digits, and '_'
+  |
+  = help: rename it using ASCII letters A-Z, a-z, digits 0-9, and '_'
+  = note: for more information, try `fortis --explain E1004`
+
+error[E1004]: non-ASCII identifier `x‮y`
+ --> probes/transaction/74_non_ascii_ident_one_error_fail.ft:6:5
+  |
+6 |     x‮y as int = 2;
+  |     ^^^ identifiers may use only ASCII letters, digits, and '_'
+  |
+  = help: rename it using ASCII letters A-Z, a-z, digits 0-9, and '_'
+  = note: for more information, try `fortis --explain E1004`
+
+error[E1004]: non-ASCII identifier `😀`
+ --> probes/transaction/74_non_ascii_ident_one_error_fail.ft:7:5
+  |
+7 |     😀 as int = 3;
+  |     ^ identifiers may use only ASCII letters, digits, and '_'
+  |
+  = help: rename it using ASCII letters A-Z, a-z, digits 0-9, and '_'
+  = note: for more information, try `fortis --explain E1004`
+error: could not compile `probes/transaction/74_non_ascii_ident_one_error_fail.ft` due to 3 previous errors
+выход: 1
+=== run probes/transaction/74_non_ascii_ident_one_error_fail.ft
+вывод:
+сообщения:
+error[E1004]: non-ASCII identifier `∑`
+ --> probes/transaction/74_non_ascii_ident_one_error_fail.ft:5:5
+  |
+5 |     ∑ as int = 1;
+  |     ^ identifiers may use only ASCII letters, digits, and '_'
+  |
+  = help: rename it using ASCII letters A-Z, a-z, digits 0-9, and '_'
+  = note: for more information, try `fortis --explain E1004`
+
+error[E1004]: non-ASCII identifier `x‮y`
+ --> probes/transaction/74_non_ascii_ident_one_error_fail.ft:6:5
+  |
+6 |     x‮y as int = 2;
+  |     ^^^ identifiers may use only ASCII letters, digits, and '_'
+  |
+  = help: rename it using ASCII letters A-Z, a-z, digits 0-9, and '_'
+  = note: for more information, try `fortis --explain E1004`
+
+error[E1004]: non-ASCII identifier `😀`
+ --> probes/transaction/74_non_ascii_ident_one_error_fail.ft:7:5
+  |
+7 |     😀 as int = 3;
+  |     ^ identifiers may use only ASCII letters, digits, and '_'
+  |
+  = help: rename it using ASCII letters A-Z, a-z, digits 0-9, and '_'
+  = note: for more information, try `fortis --explain E1004`
+error: could not compile `probes/transaction/74_non_ascii_ident_one_error_fail.ft` due to 3 previous errors
+выход: 1
+=== check probes/transaction/75_alias_loop_e5024_fail.ft
+вывод:
+сообщения:
+error[E5024]: `xs[0]` changes without `~` after an undoable change
+  --> probes/transaction/75_alias_loop_e5024_fail.ft:10:11
+   |
+ 8 |     xs[0].push~(1);
+   |           ----- undone on an absence from here on
+   |
+10 |         q.push(5);
+   |           ^^^^
+   |
+   = help: make it undoable as well, or make it before the first undoable change
+   = note: on an absence this change would be undone too
+   = note: for more information, try `fortis --explain E5024`
+error: could not compile `probes/transaction/75_alias_loop_e5024_fail.ft` due to 1 previous error
+выход: 1
+=== run probes/transaction/75_alias_loop_e5024_fail.ft
+вывод:
+сообщения:
+error[E5024]: `xs[0]` changes without `~` after an undoable change
+  --> probes/transaction/75_alias_loop_e5024_fail.ft:10:11
+   |
+ 8 |     xs[0].push~(1);
+   |           ----- undone on an absence from here on
+   |
+10 |         q.push(5);
+   |           ^^^^
+   |
+   = help: make it undoable as well, or make it before the first undoable change
+   = note: on an absence this change would be undone too
+   = note: for more information, try `fortis --explain E5024`
+error: could not compile `probes/transaction/75_alias_loop_e5024_fail.ft` due to 1 previous error
+выход: 1
+=== check probes/transaction/76_atomic_alias_loop_fail.ft
+вывод:
+сообщения:
+error[E6007]: not allowed in a deal: unpaired write to `state.ps[].a` inside a matched block
+  --> probes/transaction/76_atomic_alias_loop_fail.ft:32:17
+   |
+32 |                 p.a = 50;
+   |                 ^
+   |
+   = help: follow the write with a `~{ ... }` that restores the same place, or use `push~`/`put~`
+   = note: the atomic snapshot sees only the whole handler result, not a caught local rollback
+   = note: for more information, try `fortis --explain E6007`
+
+error[E6007]: not allowed in a deal: unpaired write to `state.s2.ys` inside a matched block
+  --> probes/transaction/76_atomic_alias_loop_fail.ft:46:21
+   |
+46 |                     ys.push(50);
+   |                     ^^^^^^^^^^^
+   |
+   = help: follow the write with a `~{ ... }` that restores the same place, or use `push~`/`put~`
+   = note: the atomic snapshot sees only the whole handler result, not a caught local rollback
+   = note: for more information, try `fortis --explain E6007`
+error: could not compile `probes/transaction/76_atomic_alias_loop_fail.ft` due to 2 previous errors
+выход: 1
+=== run probes/transaction/76_atomic_alias_loop_fail.ft
+вывод:
+сообщения:
+error[E6007]: not allowed in a deal: unpaired write to `state.ps[].a` inside a matched block
+  --> probes/transaction/76_atomic_alias_loop_fail.ft:32:17
+   |
+32 |                 p.a = 50;
+   |                 ^
+   |
+   = help: follow the write with a `~{ ... }` that restores the same place, or use `push~`/`put~`
+   = note: the atomic snapshot sees only the whole handler result, not a caught local rollback
+   = note: for more information, try `fortis --explain E6007`
+
+error[E6007]: not allowed in a deal: unpaired write to `state.s2.ys` inside a matched block
+  --> probes/transaction/76_atomic_alias_loop_fail.ft:46:21
+   |
+46 |                     ys.push(50);
+   |                     ^^^^^^^^^^^
+   |
+   = help: follow the write with a `~{ ... }` that restores the same place, or use `push~`/`put~`
+   = note: the atomic snapshot sees only the whole handler result, not a caught local rollback
+   = note: for more information, try `fortis --explain E6007`
+error: could not compile `probes/transaction/76_atomic_alias_loop_fail.ft` due to 2 previous errors
+выход: 1
+=== check probes/transaction/77_n1_alias_branch_rollback.ft
+вывод:
+ok
+сообщения:
+выход: 0
+=== run probes/transaction/77_n1_alias_branch_rollback.ft
+вывод:
+f false 1 [1]
+f true 1 [1]
+g false 1 [1]
+g true 1 [1]
+h false 3 [1]
+h true 3 [2]
+d false 4 [3]
+d true 4 [4]
+k false 2 [1]
+k true 2 [1]
+сообщения:
+выход: 0
+=== check probes/transaction/78_n2_mutation_order_rollback.ft
+вывод:
+ok
+сообщения:
+выход: 0
+=== run probes/transaction/78_n2_mutation_order_rollback.ft
+вывод:
+map1 false 1 Map { 1 = ["a1", "b1"] }
+map1 true 1 Map { 1 = ["a1", "b1"] }
+map1 absent false 1 Map {}
+map2 1 Map { 1 = ["a1", "b1"], 2 = ["c2", "y"] }
+obs 1
+map3 false 0 Map { 1 = ["a1", "b1"] }
+obs 1
+map3 true 0 Map { 1 = ["a1", "b1"] }
+list1 false 1 [[1, 2]]
+list1 true 1 [[1, 2], [3]]
+UNARMED 0
+epochs false 2 []
+UNARMED 1
+epochs true 2 []
+сообщения:
+выход: 0
+=== check probes/transaction/79_n2_loop_local_rollback.ft
+вывод:
+ok
+сообщения:
+выход: 0
+=== run probes/transaction/79_n2_loop_local_rollback.ft
+вывод:
+loop1 1 [[1]]
+loop_local_list 1
+loop_local_map 1
+сообщения:
+выход: 0
+=== check probes/transaction/80_n3_nested_for_fail.ft
+вывод:
+сообщения:
+error[E5025]: `push~` on an indexed place inside a loop: each iteration could hit a different list
+  --> probes/transaction/80_n3_nested_for_fail.ft:11:19
+   |
+11 |             xs[k].push~(j);
+   |                   ^^^^^
+   |
+   = help: use a constant index, move the loop into its own function with a `~` answer, or write the list after the loop
+   = note: for more information, try `fortis --explain E5025`
+error: could not compile `probes/transaction/80_n3_nested_for_fail.ft` due to 1 previous error
+выход: 1
+=== run probes/transaction/80_n3_nested_for_fail.ft
+вывод:
+сообщения:
+error[E5025]: `push~` on an indexed place inside a loop: each iteration could hit a different list
+  --> probes/transaction/80_n3_nested_for_fail.ft:11:19
+   |
+11 |             xs[k].push~(j);
+   |                   ^^^^^
+   |
+   = help: use a constant index, move the loop into its own function with a `~` answer, or write the list after the loop
+   = note: for more information, try `fortis --explain E5025`
+error: could not compile `probes/transaction/80_n3_nested_for_fail.ft` due to 1 previous error
+выход: 1
+=== check probes/transaction/81_n3_nested_while_fail.ft
+вывод:
+сообщения:
+error[E5025]: `push~` on an indexed place inside a loop: each iteration could hit a different list
+  --> probes/transaction/81_n3_nested_while_fail.ft:13:19
+   |
+13 |             xs[k].push~(j);
+   |                   ^^^^^
+   |
+   = help: use a constant index, move the loop into its own function with a `~` answer, or write the list after the loop
+   = note: for more information, try `fortis --explain E5025`
+error: could not compile `probes/transaction/81_n3_nested_while_fail.ft` due to 1 previous error
+выход: 1
+=== run probes/transaction/81_n3_nested_while_fail.ft
+вывод:
+сообщения:
+error[E5025]: `push~` on an indexed place inside a loop: each iteration could hit a different list
+  --> probes/transaction/81_n3_nested_while_fail.ft:13:19
+   |
+13 |             xs[k].push~(j);
+   |                   ^^^^^
+   |
+   = help: use a constant index, move the loop into its own function with a `~` answer, or write the list after the loop
+   = note: for more information, try `fortis --explain E5025`
+error: could not compile `probes/transaction/81_n3_nested_while_fail.ft` due to 1 previous error
+выход: 1
+=== check probes/transaction/82_n3_alias_inner_loop_fail.ft
+вывод:
+сообщения:
+error[E5025]: `push~` on an indexed place inside a loop: each iteration could hit a different list
+  --> probes/transaction/82_n3_alias_inner_loop_fail.ft:12:15
+   |
+12 |             q.push~(j);
+   |               ^^^^^
+   |
+   = help: use a constant index, move the loop into its own function with a `~` answer, or write the list after the loop
+   = note: for more information, try `fortis --explain E5025`
+error: could not compile `probes/transaction/82_n3_alias_inner_loop_fail.ft` due to 1 previous error
+выход: 1
+=== run probes/transaction/82_n3_alias_inner_loop_fail.ft
+вывод:
+сообщения:
+error[E5025]: `push~` on an indexed place inside a loop: each iteration could hit a different list
+  --> probes/transaction/82_n3_alias_inner_loop_fail.ft:12:15
+   |
+12 |             q.push~(j);
+   |               ^^^^^
+   |
+   = help: use a constant index, move the loop into its own function with a `~` answer, or write the list after the loop
+   = note: for more information, try `fortis --explain E5025`
+error: could not compile `probes/transaction/82_n3_alias_inner_loop_fail.ft` due to 1 previous error
+выход: 1
+=== check probes/transaction/83_n3_atomic_nested_loop_fail.ft
+вывод:
+сообщения:
+error[E5025]: `push~` on an indexed place inside a loop: each iteration could hit a different list
+  --> probes/transaction/83_n3_atomic_nested_loop_fail.ft:19:35
+   |
+19 |                     state.rows[k].push~(j);
+   |                                   ^^^^^
+   |
+   = help: use a constant index, move the loop into its own function with a `~` answer, or write the list after the loop
+   = note: for more information, try `fortis --explain E5025`
+error: could not compile `probes/transaction/83_n3_atomic_nested_loop_fail.ft` due to 1 previous error
+выход: 1
+=== run probes/transaction/83_n3_atomic_nested_loop_fail.ft
+вывод:
+сообщения:
+error[E5025]: `push~` on an indexed place inside a loop: each iteration could hit a different list
+  --> probes/transaction/83_n3_atomic_nested_loop_fail.ft:19:35
+   |
+19 |                     state.rows[k].push~(j);
+   |                                   ^^^^^
+   |
+   = help: use a constant index, move the loop into its own function with a `~` answer, or write the list after the loop
+   = note: for more information, try `fortis --explain E5025`
+error: could not compile `probes/transaction/83_n3_atomic_nested_loop_fail.ft` due to 1 previous error
+выход: 1
+=== check probes/transaction/84_n3_match_block_in_loop_ok.ft
+вывод:
+ok
+сообщения:
+warning[W1003]: type `E` is never used
+ --> probes/transaction/84_n3_match_block_in_loop_ok.ft:3:8
+  |
+3 | struct E {
+  |        ^
+  |
+  = note: it is named nowhere outside its own declaration
+warning: `probes/transaction/84_n3_match_block_in_loop_ok.ft` compiled with 1 warning
+выход: 0
+=== run probes/transaction/84_n3_match_block_in_loop_ok.ft
+вывод:
+0 [[1], [2], [3]]
+сообщения:
+warning[W1003]: type `E` is never used
+ --> probes/transaction/84_n3_match_block_in_loop_ok.ft:3:8
+  |
+3 | struct E {
+  |        ^
+  |
+  = note: it is named nowhere outside its own declaration
+warning: `probes/transaction/84_n3_match_block_in_loop_ok.ft` compiled with 1 warning
+выход: 0
+=== check probes/transaction/85_n4_put_order_rollback.ft
+вывод:
+ok
+сообщения:
+выход: 0
+=== run probes/transaction/85_n4_put_order_rollback.ft
+вывод:
+idx 0
+idx 3
+idx 4
+order 1 [Map {}, Map {}]
+ok 7 p 1 [Map { 1 = 5 }, Map {}]
+fail 2 p 1 [Map {}, Map {}]
+сообщения:
+выход: 0
+=== check probes/transaction/86_atomic_conditional_restore_fail.ft
+вывод:
+сообщения:
+error[E6007]: not allowed in a deal: unpaired write to `state.xs[0]` inside a matched block
+  --> probes/transaction/86_atomic_conditional_restore_fail.ft:16:13
+   |
+16 |             state.xs[0] = 50;
+   |             ^^^^^
+   |
+   = help: follow the write with a `~{ ... }` that restores the same place, or use `push~`/`put~`
+   = note: the atomic snapshot sees only the whole handler result, not a caught local rollback
+   = note: for more information, try `fortis --explain E6007`
+error: could not compile `probes/transaction/86_atomic_conditional_restore_fail.ft` due to 1 previous error
+выход: 1
+=== run probes/transaction/86_atomic_conditional_restore_fail.ft
+вывод:
+сообщения:
+error[E6007]: not allowed in a deal: unpaired write to `state.xs[0]` inside a matched block
+  --> probes/transaction/86_atomic_conditional_restore_fail.ft:16:13
+   |
+16 |             state.xs[0] = 50;
+   |             ^^^^^
+   |
+   = help: follow the write with a `~{ ... }` that restores the same place, or use `push~`/`put~`
+   = note: the atomic snapshot sees only the whole handler result, not a caught local rollback
+   = note: for more information, try `fortis --explain E6007`
+error: could not compile `probes/transaction/86_atomic_conditional_restore_fail.ft` due to 1 previous error
+выход: 1
+=== check probes/transaction/87_loss_own_slot.ft
+вывод:
+ok
+сообщения:
+выход: 0
+=== run probes/transaction/87_loss_own_slot.ft
+вывод:
+obs Map { 1 = ["a1", "b1", "o"] }
+f false 1 Map { 1 = ["a1", "b1"] }
+obs Map { 1 = ["a1", "b1", "o"] }
+f true 1 Map { 1 = ["a1", "b1"] }
+obs Map { 1 = ["a1", "b1", "o"] }
+g false -1 Map { 1 = ["a1", "b1"] }
+obs Map { 1 = ["a1", "b1", "o"] }
+g true -1 Map { 1 = ["a1", "b1"] }
+сообщения:
+выход: 0
+=== check probes/transaction/88_nested_only.ft
+вывод:
+ok
+сообщения:
+выход: 0
+=== run probes/transaction/88_nested_only.ft
+вывод:
+obs Map { 1 = ["a1", "b1", "o"] }
+nested false 1 Map { 1 = ["a1", "b1"] }
+obs Map { 1 = ["a1", "b1", "o"] }
+nested true 1 Map { 1 = ["a1", "b1"] }
+сообщения:
+выход: 0
+=== check probes/transaction/89_inner_rollback.ft
+вывод:
+ok
+сообщения:
+выход: 0
+=== run probes/transaction/89_inner_rollback.ft
+вывод:
+obs Map { 1 = ["a1", "b1", "o"] }
+inner false 0 Map { 1 = ["a1", "b1"] }
+obs Map { 1 = ["a1", "b1", "o"] }
+inner true 0 Map { 1 = ["a1", "b1"] }
+сообщения:
+выход: 0
+=== check probes/transaction/90_seen_observer.ft
+вывод:
+ok
+сообщения:
+выход: 0
+=== run probes/transaction/90_seen_observer.ft
+вывод:
+seen false 1 Map { 1 = [1] } [2]
+seen true 1 Map { 1 = [1] } [2]
+сообщения:
+выход: 0
+=== check probes/transaction/91_list_of_lists_segment.ft
+вывод:
+ok
+сообщения:
+выход: 0
+=== run probes/transaction/91_list_of_lists_segment.ft
+вывод:
+obs [[7], [8, 1]]
+ll false 2 [[7], [8]]
+obs [[7], [8, 1]]
+ll true 2 [[7], [8]]
+сообщения:
+выход: 0
+=== check probes/transaction/92_s1_loop_inner_match_ancestor_push.ft
+вывод:
+ok
+сообщения:
+выход: 0
+=== run probes/transaction/92_s1_loop_inner_match_ancestor_push.ft
+вывод:
+end [[1, 5, 5], [1, 7], [1]]
+-1 [[1, 5, 5]]
+end [[1], [0, 7], [0]]
+-1 [[1]]
+end [[1, 5, 5], [1, 7], [1]]
+-1 [[1, 5, 5]]
+-1 [[1, 5, 5]]
 сообщения:
 выход: 0
 === check probes/treemap_atomic.ft

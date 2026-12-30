@@ -1,0 +1,26 @@
+//@ expect: check-fail
+//@ stderr: contains "error[E5023]"
+struct E {
+    n as int;
+}
+
+main() {
+    xs as mut List<int> = [];
+    for i in 0..3 {
+        if i == 1 {
+            v as int = match {
+                xs.push~(i);
+                if i == 2 {
+                    return;
+                }
+                if i == 9 {
+                    ~?;
+                }
+                i
+            } {
+                x as int => x,
+                ~ => 0,
+            };
+        }
+    }
+}

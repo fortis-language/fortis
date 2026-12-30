@@ -1,0 +1,34 @@
+//@ expect: run-pass
+//@ stdout: contains "replaced 77 len 1\nr 77\nr2 3\n"
+struct E {
+    n as int;
+}
+
+pick(fail as bool) as int ~ E {
+    if fail {
+        return ~E { n = -5 };
+    }
+    return 3;
+}
+
+main() {
+    xs as mut List<int> = [1];
+    r as int = match {
+        xs.push~(2);
+        pick(true)? ~E { n = 77 }
+    } {
+        v as int => v,
+        ~e as E => {
+            print("replaced {e.n} len {xs.len()}");
+            e.n
+        },
+    };
+    print("r {r}");
+    r2 as int = match {
+        pick(false)? ~E { n = 9 }
+    } {
+        v as int => v,
+        ~e as E => e.n,
+    };
+    print("r2 {r2}");
+}

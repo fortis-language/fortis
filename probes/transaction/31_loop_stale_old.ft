@@ -1,0 +1,27 @@
+//@ expect: run-pass
+//@ stdout: contains "i 0 r 5 len 1 v0 7\ni 1 r 7 len 1 v0 7\n7\n"
+struct E {
+    n as int;
+}
+
+probe() as int {
+    m as mut Map<int, int> = Map();
+    for i in 0..2 {
+        r as int = match {
+            if i == 1 {
+                ~E { n = 0 }?;
+            }
+            m.put~(i, 7 + i);
+            5
+        } {
+            v as int => v,
+            ~e as E => e.n + m.get(0).or(-1),
+        };
+        print("i {i} r {r} len {m.len()} v0 {m.get(0).or(-1)}");
+    }
+    return m.get(0).or(-1);
+}
+
+main() {
+    print(probe());
+}

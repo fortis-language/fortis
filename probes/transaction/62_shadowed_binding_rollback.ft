@@ -1,0 +1,31 @@
+//@ expect: run-pass
+//@ stdout: contains "L 2\n0 1\n"
+struct E {
+    n as int;
+}
+
+probe(ys as MutRef<List<int>>) as int ~ E {
+    r as int = match {
+        shadow ys as mut List<int> = [7];
+        ys.push~(1);
+        ~{
+            print("L {ys.len()}");
+        }
+        ~?;
+    } {
+        ~ => 0,
+    };
+    ys.push~(5);
+    return ~E { n = r };
+}
+
+main() {
+    ys as mut List<int> = [0];
+    v as MutRef<List<int>> = ys.mut_ref();
+    got as int ~ E = probe(v);
+    n as int = match got {
+        x as int => x,
+        ~e as E => e.n,
+    };
+    print("{n} {ys.len()}");
+}

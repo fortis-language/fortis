@@ -1,0 +1,48 @@
+//@ expect: run-pass
+//@ stdout: contains "1 0\n0\n"
+struct E {
+    n as int;
+}
+
+cell C {
+    xs as mut List<int> = [];
+
+    make() as State {
+        State { xs = [] }
+    }
+
+    atomic run() as int ~ E mut {
+        v as int = match {
+            ~{
+                q as int = match {
+                    state.xs.push~(1);
+                    ~E { n = 3 }?;
+                } {
+                    ~e as E => e.n,
+                };
+                if q != 3 {
+                    state.xs.push~(7);
+                }
+            }
+            ~E { n = 1 }?;
+        } {
+            ~e as E => e.n,
+        };
+        return v;
+    }
+
+    get() as int {
+        return state.xs.len();
+    }
+}
+
+main() {
+    c as Cell<C> = create C();
+    r as int ~ E = c.ask().run();
+    n as int = match r {
+        x as int => x,
+        ~e as E => e.n,
+    };
+    print("{n} {c.ask().get()}");
+    print("{c.ask().get()}");
+}

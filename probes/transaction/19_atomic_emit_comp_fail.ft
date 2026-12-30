@@ -1,0 +1,46 @@
+//@ expect: check-fail
+//@ stderr: contains "error[E6007]"
+struct E {
+    n as int;
+}
+
+cell Log {
+    seen as mut int = 0;
+
+    make() as State {
+        State { seen = 0 }
+    }
+
+    mark() mut {
+        state.seen += 1;
+    }
+}
+
+cell C {
+    log as Addr<Log>;
+    n as mut int = 0;
+
+    make(l as Addr<Log>) as State {
+        State { log = l, n = 0 }
+    }
+
+    atomic bad() as int ~ E mut {
+        v as int = match {
+            state.n = 1;
+            ~{
+                emit state.log.mark();
+                state.n = 0;
+            }
+            ~E { n = 1 }?;
+        } {
+            ~e as E => e.n,
+        };
+        return v;
+    }
+}
+
+main() {
+    l as Cell<Log> = create Log();
+    c as Cell<C> = create C(&l);
+    _r as int ~ E = c.ask().bad();
+}

@@ -1,0 +1,10 @@
+//@ expect: check-fail
+//@ stderr: contains "error[E2001]"
+struct E {
+    n as int;
+}
+
+main() {
+    x as int = ~E { n = 1 }?;
+    print("{x}");
+}

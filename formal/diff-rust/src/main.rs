@@ -2700,6 +2700,720 @@ fn const_spec_cases(cases: &mut FrontEndCases) -> Result<(), Failure> {
     Ok(())
 }
 
+fn rollback_lines(src: &str) -> Result<Vec<String>, Failure> {
+    let file = SourceFile::new(0, "<rollback-frames>", src);
+    let mut sink = Sink::new();
+    let program = fortis_parser::parse(
+        Lexer::new(&file, &mut sink).tokenize(),
+        &mut sink,
+    );
+    let checked = fortis_check::check_artifact(&program, &mut sink);
+    if sink.has_errors() {
+        return Err(
+            fortis_diagnostics::render_files(&[file], sink.diagnostics()).into(),
+        );
+    }
+    let consts = fortis_interp::prepare_consts(
+        &program,
+        &checked,
+        fortis_interp::CONST_BUDGET,
+    )
+    .map_err(|_| "cannot prepare rollback constants")?;
+    let mut lines = Vec::new();
+    let ended = fortis_interp::run_prepared(
+        &program,
+        &checked,
+        &consts,
+        &mut lines,
+    );
+    if !matches!(ended, Ok(_)) {
+        return Err(format!(
+            "rollback frame program did not finish normally: {ended:?}\n{src}"
+        )
+        .into());
+    }
+    Ok(lines)
+}
+
+fn rollback_frame_expected(
+    lines: &[String],
+    probe_lists: &str,
+    probe_maps: &str,
+) -> Result<String, Failure> {
+    let mut obs: Vec<String> = Vec::new();
+    let mut lens: BTreeMap<u32, String> = BTreeMap::new();
+    let mut values: BTreeMap<(u32, u32), String> = BTreeMap::new();
+    let mut mark = "-".to_string();
+    for line in lines {
+        let fields: Vec<_> = line.split_ascii_whitespace().collect();
+        match fields.as_slice() {
+            ["OBS", n] => obs.push((*n).to_string()),
+            ["LEN", id, n] => {
+                let id: u32 = id.parse().map_err(|_| "bad LEN id")?;
+                lens.insert(id, (*n).to_string());
+            }
+            ["MVAL", id, k, v] => {
+                let id: u32 = id.parse().map_err(|_| "bad MVAL id")?;
+                let k: u32 = k.parse().map_err(|_| "bad MVAL key")?;
+                values.insert((id, k), (*v).to_string());
+            }
+            ["MARK", word] => mark = (*word).to_string(),
+            _ => {
+                return Err(format!(
+                    "unexpected rollback frame output line: {line}"
+                )
+                .into());
+            }
+        }
+    }
+    let obs_out = if obs.is_empty() { "-".into() } else { obs.join(",") };
+    let lists_out = if probe_lists == "-" {
+        "-".into()
+    } else {
+        let mut out = Vec::new();
+        for tok in probe_lists.split(',') {
+            let id: u32 = tok.parse().map_err(|_| "bad probe list")?;
+            out.push(lens.get(&id).cloned().ok_or("missing LEN line")?);
+        }
+        out.join(",")
+    };
+    let maps_out = if probe_maps == "-" {
+        "-".into()
+    } else {
+        let mut out = Vec::new();
+        for tok in probe_maps.split(',') {
+            let (id, k) = tok.split_once(':').ok_or("bad probe map")?;
+            let id: u32 = id.parse().map_err(|_| "bad probe map id")?;
+            let k: u32 = k.parse().map_err(|_| "bad probe map key")?;
+            out.push(
+                values
+                    .get(&(id, k))
+                    .cloned()
+                    .ok_or("missing MVAL line")?,
+            );
+        }
+        out.join(",")
+    };
+    Ok(format!("{obs_out} | {lists_out} | {maps_out} | {mark}"))
+}
+
+#[allow(clippy::too_many_arguments)]
+fn rb_case(
+    cases: &mut FrontEndCases,
+    script: &str,
+    init: &str,
+    probe_lists: &str,
+    probe_maps: &str,
+    src: &str,
+) -> Result<(), Failure> {
+    let lines = rollback_lines(src)?;
+    let expected = rollback_frame_expected(&lines, probe_lists, probe_maps)?;
+    let query = format!(
+        "RB FRAMES {script} {init} {probe_lists} {probe_maps}"
+    );
+    cases.cases.push((query, expected, src.to_string()));
+    Ok(())
+}
+
+fn rollback_frames_cases(cases: &mut FrontEndCases) -> Result<usize, Failure> {
+    let before = cases.cases.len();
+    let root_list = "
+struct E { n as int; }
+probe(xs as MutRef<List<int>>) as int ~ E {
+    xs.push~(10);
+    ~{ print(\"OBS {xs.len()}\"); }
+    return ~E { n = 1 };
+}
+main() {
+    xs as mut List<int> = [0];
+    v as MutRef<List<int>> = xs.mut_ref();
+    _r as int ~ E = probe(v);
+    print(\"LEN 0 {xs.len()}\");
+    print(\"MARK fault\");
+}
+";
+    rb_case(
+        cases,
+        "E:0,P:0:10,O:0,T:fault,F",
+        "L:0=0",
+        "0",
+        "-",
+        root_list,
+    )?;
+    let local_abort = "
+struct E { n as int; }
+probe(xs as MutRef<List<int>>) as int {
+    r as int = match {
+        xs.push~(1);
+        ~{ print(\"OBS {xs.len()}\"); }
+        ~E { n = 2 }?;
+    } {
+        ~e as E => { print(\"MARK caught\"); 7 },
+    };
+    return r;
+}
+main() {
+    xs as mut List<int> = [0];
+    v as MutRef<List<int>> = xs.mut_ref();
+    _r as int = probe(v);
+    print(\"LEN 0 {xs.len()}\");
+}
+";
+    rb_case(
+        cases,
+        "E,E:0,P:0:1,O:0,X,T:caught",
+        "L:0=0",
+        "0",
+        "-",
+        local_abort,
+    )?;
+    let inner_commit_outer_abort = "
+struct E { n as int; }
+probe(xs as MutRef<List<int>>) as int ~ E {
+    xs.push~(1);
+    ~{ print(\"OBS {xs.len()}\"); }
+    r as int = match {
+        xs.push~(2);
+        if xs.len() == 999 {
+            ~E { n = 8 }?;
+        }
+        5
+    } {
+        v as int => v,
+        ~e as E => e.n,
+    };
+    return ~E { n = r };
+}
+main() {
+    xs as mut List<int> = [0];
+    v as MutRef<List<int>> = xs.mut_ref();
+    _r as int ~ E = probe(v);
+    print(\"LEN 0 {xs.len()}\");
+    print(\"MARK fault\");
+}
+";
+    rb_case(
+        cases,
+        "E:0,P:0:1,O:0,E,P:0:2,K,T:fault,F",
+        "L:0=0",
+        "0",
+        "-",
+        inner_commit_outer_abort,
+    )?;
+    let missed_arming = "
+struct E { n as int; }
+probe(xs as MutRef<List<int>>) as int ~ E {
+    r as int = match {
+        xs.push~(5);
+        if xs.len() == 999 {
+            ~E { n = 8 }?;
+        }
+        5
+    } {
+        v as int => v,
+        ~e as E => e.n,
+    };
+    return ~E { n = r };
+}
+main() {
+    xs as mut List<int> = [0];
+    v as MutRef<List<int>> = xs.mut_ref();
+    _r as int ~ E = probe(v);
+    print(\"LEN 0 {xs.len()}\");
+    print(\"MARK fault\");
+}
+";
+    rb_case(
+        cases,
+        "E,E:0,P:0:5,K,T:fault,F",
+        "L:0=0",
+        "0",
+        "-",
+        missed_arming,
+    )?;
+    let epochs_local = "
+struct E { n as int; }
+probe(xs as MutRef<List<int>>) as int {
+    r as int = match {
+        xs.push~(1);
+        ~{ print(\"OBS {xs.len()}\"); }
+        xs.push~(2);
+        ~{ print(\"OBS {xs.len()}\"); }
+        ~E { n = 0 }?;
+    } {
+        ~e as E => { print(\"MARK caught\"); 0 },
+    };
+    return r;
+}
+main() {
+    xs as mut List<int> = [0];
+    v as MutRef<List<int>> = xs.mut_ref();
+    _r as int = probe(v);
+    print(\"LEN 0 {xs.len()}\");
+}
+";
+    rb_case(
+        cases,
+        "E,E:0,P:0:1,O:0,P:0:2,O:0,X,T:caught",
+        "L:0=0",
+        "0",
+        "-",
+        epochs_local,
+    )?;
+    let repeated_push = "
+struct E { n as int; }
+probe(xs as MutRef<List<int>>) as int ~ E {
+    xs.push~(1);
+    xs.push~(2);
+    ~{ print(\"OBS {xs.len()}\"); }
+    return ~E { n = 1 };
+}
+main() {
+    xs as mut List<int> = [0];
+    v as MutRef<List<int>> = xs.mut_ref();
+    _r as int ~ E = probe(v);
+    print(\"LEN 0 {xs.len()}\");
+    print(\"MARK fault\");
+}
+";
+    rb_case(
+        cases,
+        "E:0,P:0:1,P:0:2,O:0,T:fault,F",
+        "L:0=0",
+        "0",
+        "-",
+        repeated_push,
+    )?;
+    let witness = "
+struct E { n as int; }
+probe(xs as MutRef<List<int>>) as int ~ E {
+    r as int = match {
+        xs.push~(10);
+        ~{ print(\"OBS {xs.len()}\"); }
+        if xs.len() == 999 {
+            ~E { n = 8 }?;
+        }
+        a as int = match {
+            xs.push~(20);
+            ~{ print(\"OBS {xs.len()}\"); }
+            if xs.len() == 999 {
+                ~E { n = 8 }?;
+            }
+            b as int = match {
+                xs.push~(30);
+                ~{ print(\"OBS {xs.len()}\"); }
+                if xs.len() == 999 {
+                    ~E { n = 8 }?;
+                }
+                return ~E { n = 77 };
+            } {
+                ~e as E => e.n,
+            };
+            b
+        } {
+            v as int => v,
+            ~e as E => e.n,
+        };
+        a
+    } {
+        v as int => v,
+        ~e as E => e.n,
+    };
+    return r;
+}
+main() {
+    xs as mut List<int> = [];
+    v as MutRef<List<int>> = xs.mut_ref();
+    _r as int ~ E = probe(v);
+    print(\"LEN 0 {xs.len()}\");
+    print(\"MARK fault\");
+}
+";
+    rb_case(
+        cases,
+        "E,E:0,P:0:10,O:0,E,P:0:20,O:0,E,P:0:30,O:0,T:fault,F",
+        "-",
+        "0",
+        "-",
+        witness,
+    )?;
+    let map_root = "
+struct E { n as int; }
+probe(m as MutRef<Map<int, int>>) as int ~ E {
+    m.put~(1, 10);
+    m.put~(2, 20);
+    return ~E { n = 1 };
+}
+main() {
+    m as mut Map<int, int> = Map();
+    m.put(1, 5);
+    v as MutRef<Map<int, int>> = m.mut_ref();
+    _r as int ~ E = probe(v);
+    g1 as int = m.get(1).or(-999);
+    if g1 == -999 {
+        print(\"MVAL 0 1 -\");
+    } else {
+        print(\"MVAL 0 1 {g1}\");
+    }
+    g2 as int = m.get(2).or(-999);
+    if g2 == -999 {
+        print(\"MVAL 0 2 -\");
+    } else {
+        print(\"MVAL 0 2 {g2}\");
+    }
+    print(\"MARK fault\");
+}
+";
+    rb_case(
+        cases,
+        "E,M:0:1:10,M:0:2:20,T:fault,F",
+        "M:0:1=5",
+        "-",
+        "0:1,0:2",
+        map_root,
+    )?;
+    let map_commit = "
+struct E { n as int; }
+probe(m as MutRef<Map<int, int>>) as int ~ E {
+    r as int = match {
+        m.put~(1, 10);
+        if m.len() == 999 {
+            ~E { n = 8 }?;
+        }
+        1
+    } {
+        v as int => v,
+        ~e as E => e.n,
+    };
+    return ~E { n = r };
+}
+main() {
+    m as mut Map<int, int> = Map();
+    m.put(1, 5);
+    v as MutRef<Map<int, int>> = m.mut_ref();
+    _r as int ~ E = probe(v);
+    g1 as int = m.get(1).or(-999);
+    if g1 == -999 {
+        print(\"MVAL 0 1 -\");
+    } else {
+        print(\"MVAL 0 1 {g1}\");
+    }
+    print(\"MARK fault\");
+}
+";
+    rb_case(
+        cases,
+        "E,E,M:0:1:10,K,T:fault,F",
+        "M:0:1=5",
+        "-",
+        "0:1",
+        map_commit,
+    )?;
+    let map_abort = "
+struct E { n as int; }
+probe(m as MutRef<Map<int, int>>) as int {
+    r as int = match {
+        m.put~(1, 10);
+        ~E { n = 1 }?;
+    } {
+        ~e as E => { print(\"MARK caught\"); 2 },
+    };
+    return r;
+}
+main() {
+    m as mut Map<int, int> = Map();
+    m.put(1, 5);
+    v as MutRef<Map<int, int>> = m.mut_ref();
+    _r as int = probe(v);
+    g1 as int = m.get(1).or(-999);
+    if g1 == -999 {
+        print(\"MVAL 0 1 -\");
+    } else {
+        print(\"MVAL 0 1 {g1}\");
+    }
+}
+";
+    rb_case(
+        cases,
+        "E,E,M:0:1:10,X,T:caught",
+        "M:0:1=5",
+        "-",
+        "0:1",
+        map_abort,
+    )?;
+    let unnamed = "
+probe(xs as MutRef<List<int>>) as ~int {
+    xs.push~(3);
+    ~{ print(\"OBS {xs.len()}\"); }
+    return ~;
+}
+main() {
+    xs as mut List<int> = [0];
+    v as MutRef<List<int>> = xs.mut_ref();
+    _r as ~int = probe(v);
+    print(\"LEN 0 {xs.len()}\");
+    print(\"MARK fault\");
+}
+";
+    rb_case(
+        cases,
+        "E:0,P:0:3,O:0,T:fault,F",
+        "L:0=0",
+        "0",
+        "-",
+        unnamed,
+    )?;
+    let reentry = "
+struct E { n as int; }
+probe(xs as MutRef<List<int>>, fail as bool) as int ~ E {
+    r as int = match {
+        xs.push~(1);
+        ~{ print(\"OBS {xs.len()}\"); }
+        if fail {
+            ~E { n = 2 }?;
+        }
+        5
+    } {
+        v as int => v,
+        ~e as E => e.n,
+    };
+    if fail {
+        return ~E { n = 1 };
+    }
+    return r;
+}
+main() {
+    xs as mut List<int> = [0];
+    v as MutRef<List<int>> = xs.mut_ref();
+    _r1 as int ~ E = probe(v, true);
+    print(\"MARK caught\");
+    _r2 as int ~ E = probe(v, false);
+    print(\"LEN 0 {xs.len()}\");
+    print(\"MARK reentry\");
+}
+";
+    rb_case(
+        cases,
+        "E,E:0,P:0:1,O:0,X,T:caught,E:0,P:0:1,K,T:reentry",
+        "L:0=0",
+        "0",
+        "-",
+        reentry,
+    )?;
+    let unarmed_outer = "
+struct E { n as int; }
+probe(xs as MutRef<List<int>>) as int ~ E {
+    r as int = match {
+        xs.push~(1);
+        if xs.len() == 99 { ~?; }
+        1
+    } {
+        x as int => x,
+        ~ => 0,
+    };
+    m as int = match {
+        xs.push~(5);
+        if xs.len() == 99 { ~?; }
+        1
+    } {
+        x as int => x,
+        ~ => 0,
+    };
+    xs.push~(6);
+    return ~E { n = r + m };
+}
+main() {
+    xs as mut List<int> = [];
+    v as MutRef<List<int>> = xs.mut_ref();
+    _r as int ~ E = probe(v);
+    print(\"LEN 0 {xs.len()}\");
+    print(\"MARK fault\");
+}
+";
+    rb_case(
+        cases,
+        "E:0,E,P:0:1,K,E,P:0:5,K,P:0:6,T:fault,F",
+        "-",
+        "0",
+        "-",
+        unarmed_outer,
+    )?;
+    let conditional_outer = "
+struct E { n as int; }
+probe(xs as MutRef<List<int>>, cond as bool) as int ~ E {
+    if cond {
+        xs.push~(0);
+    }
+    r as int = match {
+        xs.push~(1);
+        if xs.len() == 99 { ~?; }
+        1
+    } {
+        x as int => x,
+        ~ => 0,
+    };
+    return ~E { n = r };
+}
+main() {
+    xs as mut List<int> = [];
+    v as MutRef<List<int>> = xs.mut_ref();
+    _r as int ~ E = probe(v, COND);
+    print(\"LEN 0 {xs.len()}\");
+    print(\"MARK fault\");
+}
+";
+    rb_case(
+        cases,
+        "E:0,P:0:0,E,P:0:1,K,T:fault,F",
+        "-",
+        "0",
+        "-",
+        &conditional_outer.replace("COND", "true"),
+    )?;
+    rb_case(
+        cases,
+        "E:0,E,P:0:1,K,T:fault,F",
+        "-",
+        "0",
+        "-",
+        &conditional_outer.replace("COND", "false"),
+    )?;
+    let nested_in_compensation = "
+struct E { n as int; }
+probe(xs as MutRef<List<int>>) as int ~ E {
+    ~{
+        q as int = match {
+            xs.push~(1);
+            ~{ print(\"OBS {xs.len()}\"); }
+            xs.push~(2);
+            ~E { n = 3 }?;
+        } {
+            ~e as E => e.n,
+        };
+        if q != 3 { print(\"MARK bad\"); }
+    }
+    return ~E { n = 1 };
+}
+main() {
+    xs as mut List<int> = [0];
+    v as MutRef<List<int>> = xs.mut_ref();
+    _r as int ~ E = probe(v);
+    print(\"LEN 0 {xs.len()}\");
+    print(\"MARK fault\");
+}
+";
+    rb_case(
+        cases,
+        "E:0,P:0:1,O:0,P:0:2,X,T:fault,F",
+        "L:0=0",
+        "0",
+        "-",
+        nested_in_compensation,
+    )?;
+    let indexed_places = "
+struct E { n as int; }
+probe(xs as MutRef<List<List<int>>>) as int ~ E {
+    xs[0].push~(5);
+    xs[1].push~(6);
+    ~{ print(\"OBS {xs[0].len()}\"); }
+    return ~E { n = 1 };
+}
+main() {
+    xs as mut List<List<int>> = [[1], [2]];
+    v as MutRef<List<List<int>>> = xs.mut_ref();
+    _r as int ~ E = probe(v);
+    print(\"LEN 0 {xs[0].len()}\");
+    print(\"LEN 1 {xs[1].len()}\");
+    print(\"MARK fault\");
+}
+";
+    rb_case(
+        cases,
+        "E:0:1,P:0:5,P:1:6,O:0,T:fault,F",
+        "L:0=1;L:1=2",
+        "0,1",
+        "-",
+        indexed_places,
+    )?;
+    let shadowed_names = "
+struct E { n as int; }
+probe(ys as MutRef<List<int>>) as int ~ E {
+    r as int = match {
+        shadow ys as mut List<int> = [7];
+        ys.push~(1);
+        ~{ print(\"OBS {ys.len()}\"); }
+        ~?;
+    } {
+        ~ => 0,
+    };
+    ys.push~(5);
+    return ~E { n = r };
+}
+main() {
+    ys as mut List<int> = [0];
+    v as MutRef<List<int>> = ys.mut_ref();
+    _r as int ~ E = probe(v);
+    print(\"LEN 1 {ys.len()}\");
+    print(\"MARK fault\");
+}
+";
+    rb_case(
+        cases,
+        "E:1,E:0,P:0:1,O:0,X,P:1:5,T:fault,F",
+        "L:0=7;L:1=0",
+        "1",
+        "-",
+        shadowed_names,
+    )?;
+    let multi_epoch_depth = "
+struct E { n as int; }
+probe(xs as MutRef<List<int>>) as int ~ E {
+    xs.push~(1);
+    ~{ print(\"OBS {xs.len()}\"); }
+    xs.push~(2);
+    ~{ print(\"OBS {xs.len()}\"); }
+    a as int = match {
+        xs.push~(3);
+        ~{ print(\"OBS {xs.len()}\"); }
+        if xs.len() == 999 {
+            ~E { n = 0 }?;
+        }
+        b as int = match {
+            xs.push~(4);
+            ~{ print(\"OBS {xs.len()}\"); }
+            if xs.len() == 999 {
+                ~E { n = 0 }?;
+            }
+            return ~E { n = 0 };
+        } {
+            ~e as E => e.n,
+        };
+        b
+    } {
+        v as int => v,
+        ~e as E => e.n,
+    };
+    return ~E { n = a };
+}
+main() {
+    xs as mut List<int> = [0];
+    v as MutRef<List<int>> = xs.mut_ref();
+    _r as int ~ E = probe(v);
+    print(\"LEN 0 {xs.len()}\");
+    print(\"MARK fault\");
+}
+";
+    rb_case(
+        cases,
+        "E:0,P:0:1,O:0,P:0:2,O:0,E,P:0:3,O:0,E,P:0:4,O:0,T:fault,F",
+        "L:0=0",
+        "0",
+        "-",
+        multi_epoch_depth,
+    )?;
+    Ok(cases.cases.len() - before)
+}
+
 fn synthetic(lean: Option<LeanCommand<'_>>) -> Result<(), Failure> {
     let scope = [("E0".into(), param(0)), ("E1".into(), param(1))];
     let bits = mask_bits(&scope);
@@ -2792,6 +3506,7 @@ fn synthetic(lean: Option<LeanCommand<'_>>) -> Result<(), Failure> {
         generate(&mut front_end)?;
         *count = front_end.cases.len() - before;
     }
+    let rb_count = rollback_frames_cases(&mut front_end)?;
     if let Some(lean) = lean {
         with_lean(lean, |reply| {
             for (i, (query, expected)) in cases.iter().enumerate() {
@@ -2822,9 +3537,9 @@ fn synthetic(lean: Option<LeanCommand<'_>>) -> Result<(), Failure> {
          {layout_count} layout cases ({} total)",
         cases.len(),
     );
-    println!("CAP={} M={} LC={} A={} CS={} LR={} WP={} FV={} FR={} UC={} ML={} MC={} CELL={} ({} extended cases, {} total)",
+    println!("CAP={} M={} LC={} A={} CS={} LR={} WP={} FV={} FR={} UC={} ML={} MC={} CELL={} RB={} ({} extended cases, {} total)",
         counts[0], counts[1], counts[2], counts[3], counts[4], counts[5], counts[6], counts[7],
-        counts[8], counts[9], counts[10], counts[11], counts[12],
+        counts[8], counts[9], counts[10], counts[11], counts[12], rb_count,
         front_end.cases.len(), cases.len() + front_end.cases.len());
     Ok(())
 }

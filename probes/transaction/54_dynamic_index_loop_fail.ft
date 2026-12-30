@@ -1,0 +1,18 @@
+//@ expect: check-fail
+//@ stderr: contains "error[E5025]"
+struct E {
+    n as int;
+}
+
+f(xs as MutRef<List<List<int>>>) as int ~ E {
+    for i in 0..3 {
+        xs[i].push~(i);
+    }
+    return ~E { n = 1 };
+}
+
+main() {
+    xs as mut List<List<int>> = [[1], [2], [3]];
+    v as MutRef<List<List<int>>> = xs.mut_ref();
+    _r as int ~ E = f(v);
+}

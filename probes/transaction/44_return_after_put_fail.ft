@@ -1,0 +1,23 @@
+//@ expect: check-fail
+//@ stderr: contains "error[E5023]"
+f() as int {
+    m as mut Map<int, int> = Map();
+    r as int = match {
+        m.put~(1, 2);
+        if m.len() == 999 {
+            ~?;
+        }
+        if m.len() == 1 {
+            return 5;
+        }
+        1
+    } {
+        v as int => v,
+        ~ => 0,
+    };
+    return r;
+}
+
+main() {
+    print(f());
+}

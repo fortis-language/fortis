@@ -1,0 +1,23 @@
+//@ expect: run-pass
+//@ stdout: contains "1 0 0 -1 -1\n"
+struct E {
+    n as int;
+}
+
+f(ms as MutRef<List<Map<int, int>>>, i0 as int) as int ~ E {
+    i as mut int = i0;
+    ms[i].put~(1, 10);
+    i = 1;
+    return ~E { n = 1 };
+}
+
+main() {
+    ms as mut List<Map<int, int>> = [Map(), Map()];
+    v as MutRef<List<Map<int, int>>> = ms.mut_ref();
+    r as int ~ E = f(v, 0);
+    n as int = match r {
+        x as int => x,
+        ~e as E => e.n,
+    };
+    print("{n} {ms[0].len()} {ms[1].len()} {ms[0].get(1).or(-1)} {ms[1].get(1).or(-1)}");
+}

@@ -1,0 +1,154 @@
+//@ prints: Empty plan: 0
+//@ prints: Single task: 9
+//@ prints: Independent tasks: 33
+//@ prints: Chain: 26
+//@ prints: Diamond: 52
+//@ prints: Competing branches: 48
+//@ prints: Negative weight: -1
+//@ prints: Cycle: dependency cycle
+//@ prints: Invalid edge: invalid task index
+//@ prints: Oversized plan: too many tasks
+
+// Schedule dependent tasks to maximize the sum of each task weight
+// multiplied by its one-based position in a valid topological order.
+const MAX_TASKS as int = 20;
+
+// With up to 20 tasks and i32 weights, the total profit fits well inside +-2^39.
+const UNREACHABLE as int = -(1 << 39);
+
+struct Edge {
+    from as int;
+    to as int;
+}
+
+enum ScheduleError {
+    TooManyTasks,
+    InvalidEdge,
+    Cycle,
+}
+
+prerequisite_masks(
+    task_count as int,
+    edges as List<Edge>
+) as List<int> ~ ScheduleError {
+    masks as mut List<int> = [];
+    for _task in 0..task_count {
+        masks.push(0);
+    }
+
+    for edge in edges {
+        if !(edge.from within masks) || !(edge.to within masks) {
+            return ~ScheduleError::InvalidEdge;
+        }
+        masks[edge.to] = masks[edge.to] | (1 << edge.from);
+    }
+    return masks;
+}
+
+next_position(scheduled as int) as int (pure) {
+    bits as mut int = scheduled;
+    position as mut int = 1;
+    while bits != 0 {
+        bits = bits & (bits - 1);
+        position = position + 1;
+    }
+    return position;
+}
+
+max_profit(
+    edges as List<Edge>,
+    score as List<i32>
+) as int ~ ScheduleError {
+    task_count as int = score.len();
+    if task_count > MAX_TASKS {
+        return ~ScheduleError::TooManyTasks;
+    }
+    prerequisites as List<int> = prerequisite_masks(task_count, edges)?;
+
+    state_count as int = 1 << task_count;
+    full as int = state_count - 1;
+
+    // best[mask] holds the maximum profit for the scheduled subset `mask`.
+    best as mut List<int> = [0];
+    for _mask in 1..state_count {
+        best.push(UNREACHABLE);
+    }
+
+    for scheduled in 0..full {
+        current as int = best[scheduled];
+        if current == UNREACHABLE {
+            continue;
+        }
+
+        position as int = next_position(scheduled);
+        for task in 0..task_count {
+            bit as int = 1 << task;
+            required as int = prerequisites[task];
+            if (scheduled & bit) != 0 || (scheduled & required) != required {
+                continue;
+            }
+
+            next as int = scheduled | bit;
+            weight as int = score[task].to_i64();
+            candidate as int = current + weight * position;
+            if candidate > best[next] {
+                best[next] = candidate;
+            }
+        }
+    }
+
+    if best[full] == UNREACHABLE {
+        return ~ScheduleError::Cycle;
+    }
+    return best[full];
+}
+
+show_schedule(label as string, edges as List<Edge>, score as List<i32>) {
+    result as string = match max_profit(edges, score) {
+        profit as int => "{profit}",
+        ~ScheduleError::TooManyTasks => "too many tasks",
+        ~ScheduleError::InvalidEdge => "invalid task index",
+        ~ScheduleError::Cycle => "dependency cycle",
+    };
+    print("{label}: {result}");
+}
+
+main() {
+    show_schedule("Empty plan", [], []);
+    show_schedule("Single task", [], [9]);
+    show_schedule("Independent tasks", [], [7, 2, 5]);
+
+    chain as List<Edge> = [
+        Edge { from = 0, to = 1 },
+        Edge { from = 1, to = 2 },
+    ];
+    show_schedule("Chain", chain, [7, 2, 5]);
+
+    diamond as List<Edge> = [
+        Edge { from = 0, to = 1 },
+        Edge { from = 0, to = 2 },
+        Edge { from = 1, to = 3 },
+        Edge { from = 2, to = 3 },
+    ];
+    show_schedule("Diamond", diamond, [2, 8, 3, 5]);
+
+    branches as List<Edge> = [
+        Edge { from = 0, to = 3 },
+        Edge { from = 1, to = 2 },
+    ];
+    show_schedule("Competing branches", branches, [6, 8, 1, 5]);
+    show_schedule("Negative weight", [], [-1, 0]);
+
+    cycle as List<Edge> = [
+        Edge { from = 0, to = 1 },
+        Edge { from = 1, to = 0 },
+    ];
+    show_schedule("Cycle", cycle, [3, 4]);
+    show_schedule("Invalid edge", [Edge { from = 0, to = 1 }], [3]);
+
+    oversized as mut List<i32> = [];
+    for _task in 0..(MAX_TASKS + 1) {
+        oversized.push(1);
+    }
+    show_schedule("Oversized plan", [], oversized);
+}

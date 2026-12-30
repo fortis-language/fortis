@@ -26,14 +26,19 @@ fn expectation(src: &str) -> Expect {
     let mut prints = Vec::new();
     for line in src.lines() {
         let line = line.trim();
-        if let Some(rest) = line.strip_prefix("//@ печатает:")
+        if let Some(rest) = line
+            .strip_prefix("//@ печатает:")
+            .or_else(|| line.strip_prefix("//@ prints:"))
         {
             prints.push(rest.trim().to_string());
-        } else if let Some(rest) =
-            line.strip_prefix("//@ отвергается:")
+        } else if let Some(rest) = line
+            .strip_prefix("//@ отвергается:")
+            .or_else(|| line.strip_prefix("//@ rejects:"))
         {
             return Expect::Rejects(rest.trim().to_string());
-        } else if let Some(rest) = line.strip_prefix("//@ авария:")
+        } else if let Some(rest) = line
+            .strip_prefix("//@ авария:")
+            .or_else(|| line.strip_prefix("//@ trap:"))
         {
             return Expect::Faults(rest.trim().to_string());
         } else if line.starts_with("//@") {

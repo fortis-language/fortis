@@ -303,6 +303,38 @@ impl WriteAnalysis {
         self.own_writes.get(body_key).copied()
     }
 
+    /// Call sites that may write cell `state` through `WriteAnalysis`.
+    pub(crate) fn cell_state_call_writes(
+        &self,
+        body_key: &str,
+        candidates: &[Span],
+    ) -> Vec<(Span, String)> {
+        let mut out: Vec<(Span, String)> = Vec::new();
+        let Some(edges) = self.call_edges.get(body_key) else {
+            return out;
+        };
+        for edge in edges {
+            if !candidates.contains(&edge.at) {
+                continue;
+            }
+            let touches = edge.caller_origins.iter().any(|o| {
+                matches!(
+                    o,
+                    Origin::BorrowedReceiver(ReceiverKind::CellState)
+                        | Origin::UnknownExternal
+                )
+            });
+            if !touches {
+                continue;
+            }
+            if out.iter().any(|(at, _)| *at == edge.at) {
+                continue;
+            }
+            out.push((edge.at, edge.callee.clone()));
+        }
+        out
+    }
+
     /// Returns the shortest call path `[start, ..., writer]` to a body with its
     /// own write, breaking ties lexicographically for deterministic diagnostics.
     pub fn callee_write(&self, body_key: &str) -> Option<(Vec<String>, Span)> {

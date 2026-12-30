@@ -1,0 +1,39 @@
+//@ expect: run-pass
+//@ stdout: contains "1 -4\n"
+struct E {
+    n as int;
+}
+
+f(k as int) as int ~ E {
+    r as int = match {
+        ys as mut List<int> = [7];
+        ys.push~(1);
+        if k > 99 {
+            ~?;
+        }
+        2
+    } {
+        x as int => x,
+        ~ => 0,
+    };
+    ys as mut List<int> = [];
+    ys.push~(1);
+    if r == 2 && k == 1 {
+        return ~E { n = 4 };
+    }
+    return r + ys.len();
+}
+
+main() {
+    a as int ~ E = f(100);
+    b as int ~ E = f(1);
+    va as int = match a {
+        x as int => x,
+        ~e as E => -e.n,
+    };
+    vb as int = match b {
+        x as int => x,
+        ~e as E => -e.n,
+    };
+    print("{va} {vb}");
+}

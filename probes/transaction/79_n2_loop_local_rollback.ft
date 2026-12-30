@@ -1,0 +1,56 @@
+//@ expect: run-pass
+//@ stdout: contains "loop1 1 [[1]]"
+//@ stdout: contains "loop_local_list 1"
+//@ stdout: contains "loop_local_map 1"
+struct E {
+    n as int;
+}
+
+loop1(xs as MutRef<List<List<int>>>) as int ~ E {
+    for i in 0..2 {
+        if i == 1 {
+            xs[1].push~(5);
+        }
+        if i == 0 {
+            xs.push~([0]);
+        }
+    }
+    return ~E { n = 1 };
+}
+
+loop_local_list() as int ~ E {
+    for i in 0..2 {
+        xs as mut List<List<int>> = [];
+        xs.push([1]);
+        if i == 0 {
+            xs.push([2]);
+            xs[1].push~(5);
+        }
+    }
+    return ~E { n = 1 };
+}
+
+loop_local_map() as int ~ E {
+    for i in 0..2 {
+        m as mut Map<int, List<string>> = Map();
+        if i == 0 {
+            m.put(1, ["a"]);
+            m[1].push~("b");
+        }
+    }
+    return ~E { n = 1 };
+}
+
+main() {
+    xs0 as mut List<List<int>> = [[1]];
+    vx as MutRef<List<List<int>>> = xs0.mut_ref();
+    r1 as int ~ E = loop1(vx);
+    n1 as int = match r1 { y as int => y, ~e as E => e.n, };
+    print("loop1 {n1} {xs0}");
+    r2 as int ~ E = loop_local_list();
+    n2 as int = match r2 { y as int => y, ~e as E => e.n, };
+    print("loop_local_list {n2}");
+    r3 as int ~ E = loop_local_map();
+    n3 as int = match r3 { y as int => y, ~e as E => e.n, };
+    print("loop_local_map {n3}");
+}

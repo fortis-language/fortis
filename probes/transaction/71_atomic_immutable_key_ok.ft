@@ -1,0 +1,64 @@
+//@ expect: run-pass
+//@ stdout: contains "5 5"
+struct E {
+    n as int;
+}
+
+cell C {
+    xs as mut List<int> = [0, 0, 0];
+
+    make() as State {
+        State { xs = [0, 0, 0] }
+    }
+
+    atomic handler_key(i as int, fail as bool) as int ~ E mut {
+        k as int = i;
+        v as int = match {
+            state.xs[k] = 50;
+            ~{
+                state.xs[k] = 1;
+            }
+            if fail {
+                ~E { n = 1 }?;
+            }
+            5
+        } {
+            v as int => v,
+            ~e as E => e.n,
+        };
+        return v;
+    }
+
+    atomic block_key(i as int, fail as bool) as int ~ E mut {
+        v as int = match {
+            k as int = i;
+            state.xs[k] = 50;
+            ~{
+                state.xs[k] = 1;
+            }
+            if fail {
+                ~E { n = 1 }?;
+            }
+            5
+        } {
+            v as int => v,
+            ~e as E => e.n,
+        };
+        return v;
+    }
+}
+
+main() {
+    c as Cell<C> = create C();
+    r1 as int ~ E = c.ask().handler_key(0, false);
+    n1 as int = match r1 {
+        v as int => v,
+        ~e as E => e.n,
+    };
+    r2 as int ~ E = c.ask().block_key(0, false);
+    n2 as int = match r2 {
+        v as int => v,
+        ~e as E => e.n,
+    };
+    print("{n1} {n2}");
+}

@@ -1,0 +1,69 @@
+//@ expect: run-pass
+//@ stdout: contains "undo 2"
+struct E {
+    n as int;
+}
+
+f(xs as MutRef<List<List<int>>>, i0 as int) as int ~ E {
+    xs[0].push~(1);
+    ~{
+        print("undo {xs[0].len()}");
+    }
+    r as int = match {
+        xs[i0].push~(2);
+        if i0 == 9 {
+            ~?;
+        }
+        1
+    } {
+        v as int => v,
+        ~ => 0,
+    };
+    return ~E { n = r };
+}
+
+m(xs as MutRef<List<List<int>>>) as int ~ E {
+    i as mut int = 0;
+    xs[i].push~(1);
+    ~{
+        print("undo {xs[0].len()}");
+    }
+    r as int = match {
+        xs[i].push~(2);
+        if i == 9 {
+            ~?;
+        }
+        1
+    } {
+        v as int => v,
+        ~ => 0,
+    };
+    return ~E { n = r };
+}
+
+main() {
+    a as mut List<List<int>> = [[7], [7]];
+    va as MutRef<List<List<int>>> = a.mut_ref();
+    r1 as int ~ E = f(va, 0);
+    n1 as int = match r1 {
+        x as int => x,
+        ~e as E => e.n,
+    };
+    print("{n1} {a}");
+    b as mut List<List<int>> = [[7], [7]];
+    vb as MutRef<List<List<int>>> = b.mut_ref();
+    r2 as int ~ E = f(vb, 1);
+    n2 as int = match r2 {
+        x as int => x,
+        ~e as E => e.n,
+    };
+    print("{n2} {b}");
+    c as mut List<List<int>> = [[7], [7]];
+    vc as MutRef<List<List<int>>> = c.mut_ref();
+    r3 as int ~ E = m(vc);
+    n3 as int = match r3 {
+        x as int => x,
+        ~e as E => e.n,
+    };
+    print("{n3} {c}");
+}

@@ -1,0 +1,17 @@
+//@ expect: check-fail
+//@ stderr: contains "error[E5024]"
+struct E {
+    n as int;
+}
+
+f(ms as MutRef<List<Map<int, int>>>, i as int, j as int) as int ~ E {
+    ms[i].put~(1, 10);
+    ms[j].put(3, 30);
+    return ~E { n = 9 };
+}
+
+main() {
+    ms as mut List<Map<int, int>> = [Map(), Map()];
+    v as MutRef<List<Map<int, int>>> = ms.mut_ref();
+    _r as int ~ E = f(v, 0, 0);
+}

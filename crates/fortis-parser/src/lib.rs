@@ -97,7 +97,8 @@
 //!                    | variant_path | module_call | struct_lit | call
 //!                    | name_path ) postfix
 //!
-//! match_expr       = "match" expr "{" [ arm { "," arm } [ "," ] ] "}"
+//! match_expr       = "match" ( expr | block ) "{"
+//!                    [ arm { "," arm } [ "," ] ] "}"
 //! arm              = pattern "=>" ( fn_body | expr )
 //! pattern          = "_" | "~" | ident "as" type
 //!                    | record_pattern | variant_pattern | expr
@@ -1292,7 +1293,8 @@ impl<'a> Parser<'a> {
     /// ```text
     /// stmt = if_stmt | while_stmt | for_stmt | return_stmt | assign_stmt
     ///      | decl_stmt | nested_function | expr ";" | expr "~" ";"
-    ///      | "~" block | "break" ";" | "continue" ";"
+    ///      | "~" block | "~" "?" ";" | "~" fault_expr "?" ";"
+    ///      | "break" ";" | "continue" ";"
     ///      | "assert" expr ";" | "emit" expr ";" | "invariant" expr ";"
     /// ```
     ///
@@ -1346,6 +1348,7 @@ impl<'a> Parser<'a> {
                     span,
                 }),
                 span,
+                local: true,
             }));
         }
         if self.at(&TokenKind::Tilde) && self.starts_fault() {
@@ -1358,6 +1361,7 @@ impl<'a> Parser<'a> {
                 return Some(Stmt::Return(ReturnStmt {
                     value: Some(value),
                     span,
+                    local: true,
                 }));
             }
             let stmt = Self::message(value);
@@ -3226,7 +3230,7 @@ impl<'a> Parser<'a> {
             Some(self.expression()?)
         };
         self.end_statement();
-        Some(Stmt::Return(ReturnStmt { value, span }))
+        Some(Stmt::Return(ReturnStmt { value, span, local: false }))
     }
 }
 
@@ -3252,6 +3256,7 @@ impl<'a> Parser<'a> {
             body.statements.push(Stmt::Return(ReturnStmt {
                 value: Some(value),
                 span,
+                local: false,
             }));
             return Some(body);
         }
@@ -3272,11 +3277,12 @@ impl<'a> Parser<'a> {
 
 impl<'a> Parser<'a> {
     /// ```text
-    /// match_expr = "match" expr "{" [ arm { "," arm } [ "," ] ] "}"
+    /// match_expr = "match" ( expr | block ) "{"
+    ///              [ arm { "," arm } [ "," ] ] "}"
     /// ```
     ///
     /// Parsed as a primary expression so `match x { ... } + 1` binds tighter than
-    /// addition.
+    /// addition. A braced first block is the transactional form.
     fn match_expr(&mut self) -> Option<Expr> {
         self.match_with(false)
     }
@@ -3285,7 +3291,17 @@ impl<'a> Parser<'a> {
     fn match_with(&mut self, conditions: bool) -> Option<Expr> {
         let start = self.peek().span;
         self.expect(&TokenKind::Keyword(Keyword::Match), "`match`")?;
-        let scrutinee = self.header_expr(false)?;
+        let scrutinee = if !conditions && self.at(&TokenKind::LBrace) {
+            let block = self.braced(true)?;
+            let span = block.span;
+            Expr {
+                id: self.next_id(),
+                kind: ExprKind::Block(Box::new(block)),
+                span,
+            }
+        } else {
+            self.header_expr(false)?
+        };
         self.expect(&TokenKind::LBrace, "`{`")?;
         let mut arms = Vec::new();
         while !self.at(&TokenKind::RBrace) && !self.at(&TokenKind::Eof)

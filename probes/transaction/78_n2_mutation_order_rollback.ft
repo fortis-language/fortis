@@ -1,0 +1,144 @@
+//@ expect: run-pass
+//@ stdout: contains "map1 false 1 Map { 1 = [\"a1\", \"b1\"] }"
+//@ stdout: contains "map1 true 1 Map { 1 = [\"a1\", \"b1\"] }"
+//@ stdout: contains "map1 absent false 1 Map {}"
+//@ stdout: contains "map2 1 Map { 1 = [\"a1\", \"b1\"], 2 = [\"c2\", \"y\"] }"
+//@ stdout: contains "obs 1\nmap3 false 0 Map { 1 = [\"a1\", \"b1\"] }"
+//@ stdout: contains "obs 1\nmap3 true 0 Map { 1 = [\"a1\", \"b1\"] }"
+//@ stdout: contains "list1 false 1 [[1, 2]]"
+//@ stdout: contains "list1 true 1 [[1, 2], [3]]"
+//@ stdout: contains "UNARMED 0\nepochs false 2 []"
+//@ stdout: contains "UNARMED 1\nepochs true 2 []"
+struct E {
+    n as int;
+}
+
+map1(m as MutRef<Map<int, List<string>>>, c as bool) as int ~ E {
+    if c {
+        m[1].push~("n5");
+    }
+    m.put~(1, []);
+    m[1].push~("n6");
+    return ~E { n = 1 };
+}
+
+map2(m as MutRef<Map<int, List<string>>>, j as int) as int ~ E {
+    r as int = match {
+        m[j].push~("y");
+        if m.len() == 999 {
+            ~?;
+        }
+        1
+    } {
+        v as int => v,
+        ~ => 0,
+    };
+    m.put~(1, []);
+    m[1].push~("z");
+    return ~E { n = r };
+}
+
+map3(m as MutRef<Map<int, List<string>>>, c as bool) as int ~ E {
+    r as int = match {
+        if c {
+            m[1].push~("early");
+        }
+        ~{ print("obs {m.len()}"); }
+        m.put~(1, []);
+        m[1].push~("late");
+        if m.len() == 1 {
+            ~?;
+        }
+        1
+    } {
+        v as int => v,
+        ~ => 0,
+    };
+    return ~E { n = r };
+}
+
+list1(xs as MutRef<List<List<int>>>, c as bool) as int ~ E {
+    if c {
+        xs[1].push~(5);
+    }
+    xs.push~([]);
+    xs[1].push~(6);
+    return ~E { n = 1 };
+}
+
+epochs(xs as MutRef<List<int>>, c as bool) as int ~ E {
+    if c {
+        xs.push~(1);
+    }
+    ~{ print("UNARMED {xs.len()}"); }
+    xs.push~(2);
+    return ~E { n = 2 };
+}
+
+main() {
+    m1 as mut Map<int, List<string>> = Map();
+    m1.put(1, ["a1", "b1"]);
+    v1 as MutRef<Map<int, List<string>>> = m1.mut_ref();
+    r1 as int ~ E = map1(v1, false);
+    n1 as int = match r1 { x as int => x, ~e as E => e.n, };
+    print("map1 false {n1} {m1}");
+
+    m2 as mut Map<int, List<string>> = Map();
+    m2.put(1, ["a1", "b1"]);
+    v2 as MutRef<Map<int, List<string>>> = m2.mut_ref();
+    r2 as int ~ E = map1(v2, true);
+    n2 as int = match r2 { x as int => x, ~e as E => e.n, };
+    print("map1 true {n2} {m2}");
+
+    m3 as mut Map<int, List<string>> = Map();
+    v3 as MutRef<Map<int, List<string>>> = m3.mut_ref();
+    r3 as int ~ E = map1(v3, false);
+    n3 as int = match r3 { x as int => x, ~e as E => e.n, };
+    print("map1 absent false {n3} {m3}");
+
+    m4 as mut Map<int, List<string>> = Map();
+    m4.put(1, ["a1", "b1"]);
+    m4.put(2, ["c2"]);
+    v4 as MutRef<Map<int, List<string>>> = m4.mut_ref();
+    r4 as int ~ E = map2(v4, 2);
+    n4 as int = match r4 { x as int => x, ~e as E => e.n, };
+    print("map2 {n4} {m4}");
+
+    m5 as mut Map<int, List<string>> = Map();
+    m5.put(1, ["a1", "b1"]);
+    v5 as MutRef<Map<int, List<string>>> = m5.mut_ref();
+    r5 as int ~ E = map3(v5, false);
+    n5 as int = match r5 { x as int => x, ~e as E => e.n, };
+    print("map3 false {n5} {m5}");
+
+    m6 as mut Map<int, List<string>> = Map();
+    m6.put(1, ["a1", "b1"]);
+    v6 as MutRef<Map<int, List<string>>> = m6.mut_ref();
+    r6 as int ~ E = map3(v6, true);
+    n6 as int = match r6 { x as int => x, ~e as E => e.n, };
+    print("map3 true {n6} {m6}");
+
+    x1 as mut List<List<int>> = [[1, 2]];
+    vx1 as MutRef<List<List<int>>> = x1.mut_ref();
+    r7 as int ~ E = list1(vx1, false);
+    n7 as int = match r7 { x as int => x, ~e as E => e.n, };
+    print("list1 false {n7} {x1}");
+
+    x2 as mut List<List<int>> = [[1, 2], [3]];
+    vx2 as MutRef<List<List<int>>> = x2.mut_ref();
+    r8 as int ~ E = list1(vx2, true);
+    n8 as int = match r8 { x as int => x, ~e as E => e.n, };
+    print("list1 true {n8} {x2}");
+
+    u1 as mut List<int> = [];
+    vu1 as MutRef<List<int>> = u1.mut_ref();
+    r9 as int ~ E = epochs(vu1, false);
+    n9 as int = match r9 { x as int => x, ~e as E => e.n, };
+    print("epochs false {n9} {u1}");
+
+    u2 as mut List<int> = [];
+    vu2 as MutRef<List<int>> = u2.mut_ref();
+    r10 as int ~ E = epochs(vu2, true);
+    n10 as int = match r10 { x as int => x, ~e as E => e.n, };
+    print("epochs true {n10} {u2}");
+}

@@ -1,0 +1,33 @@
+//@ expect: check-fail
+//@ stderr: contains "error[E6007]"
+struct E {
+    n as int;
+}
+
+cell C {
+    xs as mut List<int> = [0, 0, 0];
+
+    make() as State {
+        State { xs = [0, 0, 0] }
+    }
+
+    atomic bad() as int ~ E mut {
+        v as int = match {
+            state.xs[0] = 50;
+            ~{
+                if state.xs.len() == 99 {
+                    state.xs[0] = 7;
+                }
+            }
+            ~E { n = 1 }?;
+        } {
+            ~e as E => e.n,
+        };
+        return v;
+    }
+}
+
+main() {
+    c as Cell<C> = create C();
+    _r as int ~ E = c.ask().bad();
+}

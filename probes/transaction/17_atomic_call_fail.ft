@@ -1,0 +1,37 @@
+//@ expect: check-fail
+//@ stderr: contains "error[E6007]"
+struct E {
+    n as int;
+}
+
+bump(xs as MutRef<List<int>>) {
+    xs.push(1);
+}
+
+cell C {
+    xs as mut List<int> = [];
+
+    make() as State {
+        State { xs = [] }
+    }
+
+    atomic bad() as int ~ E mut {
+        view as MutRef<List<int>> = state.xs.mut_ref();
+        v as int = match {
+            bump(view);
+            if state.xs.len() == 999 {
+                ~E { n = 1 }?;
+            }
+            5
+        } {
+            v as int => v,
+            ~e as E => e.n,
+        };
+        return v;
+    }
+}
+
+main() {
+    c as Cell<C> = create C();
+    _r as int ~ E = c.ask().bad();
+}

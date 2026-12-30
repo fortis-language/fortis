@@ -288,7 +288,26 @@ private def rollbackTheorems : List Name := [
   `witness_push_put_abort, `witness_push_put_commit,
   `witness_nested_abort_preserves_outer, `witness_nested_commit_outer_abort,
   `rollbackEpochs_restores, `rollbackEpochs_observes, `rollbackEpochs_pair,
-  `epoch_lifo_witness, `epoch_put_lifo_witness
+  `epoch_lifo_witness, `epoch_put_lifo_witness,
+  `take_take_min, `take_length_self, `peer_beq_self,
+  `append_take_length, `take_append_of_length, `newFrame_empty,
+  `abort_keeps_outer_frames,
+  `armSlot_unarmed, `rollbackFrame_newFrame, `unwindFrames_newFrames,
+  `unwindFrames_tracked, `map_armSlot_of_unarmed,
+  `pushArmed_tail_unarmed, `nested_commit_unarmed_outer_final,
+  `rollbackFrame_eq_fold, `rollbackFrame_epoch_succ,
+  `sameEpochFrame_epoch, `sameEpochFrame_observers,
+  `sameEpochFrame_backs, `sameEpochFrame_slots_le,
+  `sameEpochFrame_no_higher, `rollbackStep_sameEpoch_eq,
+  `foldl_rollbackStep_same, `sameEpochFrame_rollback,
+  `armSlot_of_current_armed, `nestedPushStore_eq,
+  `foldl_pushList_listGet, `simple_armed_abort,
+  `nested_commits_armed_outer_restores, `unwindFrames_append,
+  `witness_three_frames_observes,
+  `armCurrent_armed, `armSlot_armed, `armCurrent_slot_armed, `map_armSlot_armed,
+  `armAllFrames_armed, `fold_push_contains, `frameEnter_head_contains,
+  `nestedDepthRun_frames, `nestedDepthRun_store,
+  `nested_depth_restores, `multiEpoch_distinct_observers
 ]
 
 private def cellsTheorems : List Name := [
@@ -471,7 +490,15 @@ private def rollbackOperations : List Name := [
   `emptyStore, `listGet, `listSet, `mapLookup, `mapGet, `mapSet, `mapRemove,
   `pushList, `dropLast, `popList, `putMap, `applyUndoEntry, `applyUndoLog,
   `recordEntry, `execOp, `execOps, `localStep, `execLocal, `direct,
-  `runRollback, `Epochs, `epochStates, `rollbackEpochs
+  `runRollback, `Epochs, `epochStates, `rollbackEpochs,
+  `Slot, `emptySlot, `Frame, `newFrame, `frameSlot, `setFrameSlot,
+  `frameObserver, `hasArmedSlot, `armCurrent, `armSlot, `armAllFrames,
+  `applyCut, `pushArmed,
+  `restoreBack, `applyBacksEpoch, `applyCutEntry, `applyCutsEpoch,
+  `RollbackAction, `applyRollbackAction, `applyActionsEpoch, `rollbackStep,
+  `rollbackFrame, `unwindFrames, `addObserver, `frameEnter, `frameCommit,
+  `logCut, `armAllFramesLog, `pushArmedLog, `frameAbort, `RbCmd, `RbState,
+  `rbStep, `runRbCmds
 ]
 
 private def cellsOperations : List Name := [

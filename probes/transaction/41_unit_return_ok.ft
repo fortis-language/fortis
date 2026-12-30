@@ -1,0 +1,31 @@
+//@ expect: run-pass
+//@ stdout: contains "unit\n"
+struct E {
+    n as int;
+}
+
+probe(c as bool, fail as bool) as () ~ E {
+    line as string = match {
+        if c {
+            return;
+        }
+        if fail {
+            ~?;
+        }
+        "ok"
+    } {
+        v as string => v,
+        ~ => "fault",
+    };
+    print(line);
+    return ~E { n = 1 };
+}
+
+main() {
+    got as () ~ E = probe(true, false);
+    line as string = match got {
+        () => "unit",
+        ~e as E => "{e.n}",
+    };
+    print(line);
+}

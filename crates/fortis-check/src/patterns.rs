@@ -50,6 +50,7 @@ impl<'a> Checker<'a> {
         }
         let mut covered = vec![false; layers + 1];
         let mut result: Option<Ty> = None;
+        let subject_place = self.place_key_expr(&m.scrutinee);
         for arm in &m.arms {
             let (cases, bound): (Vec<usize>, Option<(String, Ty)>) =
                 match &arm.pattern {
@@ -172,6 +173,11 @@ impl<'a> Checker<'a> {
             } else {
                 Err("here the value may be present")
             });
+            self.register_pattern_aliases(
+                &arm.pattern,
+                &subject_place,
+                &m.scrutinee,
+            );
             let arm_ty = self.expr(&arm.value, want.as_ref());
             self.frames.pop();
             self.scopes.pop();
@@ -238,6 +244,7 @@ impl<'a> Checker<'a> {
         through: Option<&Ty>,
         span: Span,
         expected: Option<&Ty>,
+        never: bool,
     ) -> Option<Ty> {
         let Ty::Optional(success, outer_faults) = &subject else {
             unreachable!("named_optional_match needs an optional")
@@ -252,10 +259,16 @@ impl<'a> Checker<'a> {
             core = inner;
         }
         let mut covered = vec![false; layers + 1];
+        if never {
+            for c in covered.iter_mut().skip(1) {
+                *c = true;
+            }
+        }
         let mut samples: Vec<Vec<&Pattern>> =
             vec![Vec::new(); atoms.len()];
         let wild = Pattern::Wildcard;
         let mut result: Option<Ty> = None;
+        let subject_place = self.place_key_expr(&m.scrutinee);
         for arm in &m.arms {
             let mut arm_scope: Option<Vec<(String, Ty, Span)>> = None;
             let mut caught: Option<(String, Span, Ty)> = None;
@@ -282,7 +295,9 @@ impl<'a> Checker<'a> {
                     frame_ok = success_closed;
                 }
                 Pattern::Unit(_) => {
-                    if success != Ty::Unit {
+                    if never {
+                        dead = true;
+                    } else if success != Ty::Unit {
                         self.sink.push(
                             Diagnostic::error(
                                 codes::E4035,
@@ -598,7 +613,10 @@ impl<'a> Checker<'a> {
                             _ => break,
                         }
                     }
-                    if *here != want {
+                    if never {
+                        peel = 1;
+                        dead = true;
+                    } else if *here != want {
                         self.sink.push(
                             Diagnostic::error(
                                 codes::E4035,
@@ -625,7 +643,7 @@ impl<'a> Checker<'a> {
                     };
                     self.typed.insert(*id, bound.clone());
                     let cases: Vec<usize> =
-                        (peel..=layers).collect();
+                        if never { Vec::new() } else { (peel..=layers).collect() };
                     if cases.iter().all(|c| covered[*c]) {
                         dead = true;
                     }
@@ -700,6 +718,11 @@ impl<'a> Checker<'a> {
             } else {
                 Err("here the value may be present")
             });
+            self.register_pattern_aliases(
+                &arm.pattern,
+                &subject_place,
+                &m.scrutinee,
+            );
             let arm_ty = self.expr(&arm.value, want.as_ref());
             self.frames.pop();
             self.scopes.pop();
@@ -784,13 +807,123 @@ impl<'a> Checker<'a> {
         result
     }
 
+    /// Checks a transactional `match { b } { ... }`.
+    ///
+    /// The first block is typed in its own frame and its tail and `?` exits
+    /// form the subject `T ~ Δ'`. Arms are checked outside the frame, so any
+    /// exit in an arm targets the enclosing body.
+    pub(crate) fn match_block_expr(
+        &mut self,
+        m: &MatchExpr,
+        b: &Block,
+        span: Span,
+        expected: Option<&Ty>,
+    ) -> Option<Ty> {
+        let saved_undos = std::mem::replace(
+            &mut self.top_undos,
+            Self::top_level_undos(&b.statements),
+        );
+        let undoable_len = self.undoable.len();
+        let loops = self.loops;
+        self.undo_frames.push(UndoFrame {
+            faults: Faults::empty(),
+            saved_undos,
+            undoable_len,
+            loops,
+            loop_scopes_len: self.loop_scopes.len(),
+            fault_exprs: Vec::new(),
+        });
+        self.scopes.push(HashMap::new());
+        let (rest, tail) = match b.statements.split_last() {
+            Some((Stmt::Expr(e), rest)) if b.tail => {
+                (rest, Some(e))
+            }
+            _ => (&b.statements[..], None),
+        };
+        let leaves_before = always_leaves(rest);
+        for st in rest {
+            self.statement(st);
+        }
+        let mut success: Option<Ty> = None;
+        let mut tail_faults = Faults::empty();
+        let mut diverges = leaves_before;
+        if let Some(e) = tail {
+            let ty = self.expr(e, None);
+            if diverges || expr_always_leaves(e) {
+                diverges = true;
+            } else {
+                match ty {
+                    Some(Ty::Optional(inner, faults)) => {
+                        success = Some(*inner);
+                        tail_faults = faults;
+                    }
+                    Some(t) => success = Some(t),
+                    None => {
+                        self.scopes.pop();
+                        let frame = self.undo_frames.pop()
+                            .expect("frame exists");
+                        self.top_undos = frame.saved_undos;
+                        self.undoable.truncate(frame.undoable_len);
+                        return None;
+                    }
+                }
+            }
+        } else if always_leaves(&b.statements) {
+            diverges = true;
+        } else {
+            success = Some(Ty::Unit);
+        }
+        self.scopes.pop();
+        let frame = self.undo_frames.pop().expect("frame exists");
+        self.top_undos = frame.saved_undos;
+        self.undoable.truncate(frame.undoable_len);
+        let combined = frame.faults.union(&tail_faults);
+        if combined.is_empty() {
+            self.sink.push(
+                Diagnostic::error(
+                    codes::E4007,
+                    "this `match { ... }` has no faults to handle",
+                    span,
+                )
+                .with_label("the block cannot leave with a fault")
+                .with_note(
+                    "a transactional match needs a block that may fail",
+                ),
+            );
+            return None;
+        }
+        let never = diverges && success.is_none();
+        let success_ty = success.unwrap_or(Ty::Unit);
+        let subject_ty =
+            Ty::Optional(Box::new(success_ty), combined.clone());
+        for id in frame.fault_exprs {
+            self.typed.insert(id, subject_ty.clone());
+        }
+        self.typed.insert(m.scrutinee.id, subject_ty.clone());
+        if never {
+            self.notes.never_success.insert(b.id, ());
+        }
+        self.named_optional_match(
+            m,
+            subject_ty,
+            None,
+            span,
+            expected,
+            never,
+        )
+    }
+
     pub(crate) fn match_expr(
         &mut self,
         m: &MatchExpr,
         span: Span,
         expected: Option<&Ty>,
     ) -> Option<Ty> {
+        if let ExprKind::Block(b) = &m.scrutinee.kind {
+            return self.match_block_expr(m, b, span, expected);
+        }
         let subject = self.expr(&m.scrutinee, None);
+        let subject_place = self.place_key_expr(&m.scrutinee);
         let through = subject
             .clone()
             .filter(|t| matches!(t, Ty::Ref(_) | Ty::MutRef(_)));
@@ -813,6 +946,7 @@ impl<'a> Checker<'a> {
                     through.as_ref(),
                     span,
                     expected,
+                    false,
                 );
             }
             return self.optional_match(
@@ -1065,6 +1199,11 @@ impl<'a> Checker<'a> {
             if let Some(bound) = arm_scope.take() {
                 self.bind_pattern_scope(bound, BindKind::Other);
             }
+            self.register_pattern_aliases(
+                &arm.pattern,
+                &subject_place,
+                &m.scrutinee,
+            );
             let arm_ty = self.expr(&arm.value, want.as_ref());
             self.scopes.pop();
             if let Some(t) = arm_ty {

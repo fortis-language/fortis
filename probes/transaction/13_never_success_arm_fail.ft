@@ -1,0 +1,14 @@
+//@ expect: check-fail
+//@ stderr: contains "error[E7002]"
+struct E {
+    n as int;
+}
+
+main() {
+    _r as int = match {
+        ~E { n = 1 }?;
+    } {
+        v as int => v,
+        ~e as E => e.n,
+    };
+}

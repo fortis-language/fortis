@@ -1,0 +1,71 @@
+//@ expect: run-pass
+//@ stdout: contains "4 0 0 0\n8 3 1 1\n"
+struct E {
+    n as int;
+}
+
+struct Pair {
+    a as mut int;
+    b as mut int;
+}
+
+cell C {
+    pair as mut Pair;
+    xs as mut List<int> = [];
+    m as mut Map<int, int> = Map();
+
+    make() as State {
+        State { pair = Pair { a = 0, b = 0 }, xs = [], m = Map() }
+    }
+
+    atomic run(fail as bool) as int ~ E mut {
+        v as int = match {
+            state.pair.a = 5;
+            ~{ state.pair.a = 0; }
+            alias as MutRef<Pair> = state.pair.mut_ref();
+            alias.a = 3;
+            ~{ alias.a = 1; }
+            state.xs.push~(9);
+            state.m.put~(1, 2);
+            if fail {
+                ~E { n = 4 }?;
+            }
+            5
+        } {
+            v as int => v,
+            ~e as E => e.n,
+        };
+        if fail {
+            return v;
+        }
+        return v + state.pair.a;
+    }
+
+    get_a() as int {
+        return state.pair.a;
+    }
+
+    get_xs() as int {
+        return state.xs.len();
+    }
+
+    get_m() as int {
+        return state.m.len();
+    }
+}
+
+main() {
+    c as Cell<C> = create C();
+    r1 as int ~ E = c.ask().run(true);
+    n1 as int = match r1 {
+        v as int => v,
+        ~e as E => e.n,
+    };
+    print("{n1} {c.ask().get_a()} {c.ask().get_xs()} {c.ask().get_m()}");
+    r2 as int ~ E = c.ask().run(false);
+    n2 as int = match r2 {
+        v as int => v,
+        ~e as E => e.n,
+    };
+    print("{n2} {c.ask().get_a()} {c.ask().get_xs()} {c.ask().get_m()}");
+}

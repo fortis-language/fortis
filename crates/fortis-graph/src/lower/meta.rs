@@ -1,9 +1,25 @@
 use std::collections::{BTreeMap, HashMap};
 
 use fortis_diagnostics::Span;
-use fortis_tree::{BinOp, BindingId, NodeId, NodeTable, Resolution};
+use fortis_tree::{BinOp, BindingId, NodeId, NodeTable, PlaceKey, Resolution};
 
 use crate::{BlockId, FnType, Reg, SiteTable, Ty, substituted};
+
+/// Runtime point where a rollback frame may become armed.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ArmPoint {
+    pub block: BlockId,
+    pub frame: NodeId,
+    pub span: Span,
+}
+
+/// Successful exit (return, break, continue) crossing local rollback frames.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ExitPoint {
+    pub block: BlockId,
+    pub frames: Vec<NodeId>,
+    pub span: Span,
+}
 
 /// Semantic role of a non-synthetic `Instr::Store` in typed MIR.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -41,6 +57,9 @@ pub enum Access {
     EnterStep,
     Project,
     Replay,
+    /// Compiler-internal read of a rollback base: move analysis must see it,
+    /// but it does not borrow the place alongside live aliases.
+    Rollback,
     Borrow,
     MutBorrow,
     Update,
@@ -97,6 +116,12 @@ pub struct MirMeta {
     pub for_counters: std::collections::BTreeSet<BindingId>,
     /// Source of every block that returns from the body.
     pub exits: BTreeMap<BlockId, Span>,
+    /// Points where a transactional frame may become armed.
+    pub arming: Vec<ArmPoint>,
+    /// Success exits crossing transactional frames.
+    pub success_exits: Vec<ExitPoint>,
+    /// Dynamic entry block of each transactional match frame.
+    pub frame_entries: HashMap<NodeId, BlockId>,
 }
 
 /// Type-parameter bindings recorded at generic call sites.
@@ -123,6 +148,9 @@ pub struct LowerMeta<'a> {
     pub variant_fields: &'a NodeTable<Vec<String>>,
     pub fault_atoms: &'a NodeTable<Ty>,
     pub passed_faults: &'a NodeTable<NodeId>,
+    pub places: &'a NodeTable<PlaceKey>,
+    pub place_bases: &'a NodeTable<fortis_tree::Expr>,
+    pub never_success: &'a NodeTable<()>,
 }
 
 impl<'a> LowerMeta<'a> {
@@ -172,5 +200,23 @@ impl<'a> LowerMeta<'a> {
     /// passes on, if any.
     pub fn passed_fault(&self, id: NodeId) -> Option<NodeId> {
         self.passed_faults.get(id).copied()
+    }
+
+    /// Canonical place of a reversible mutation call.
+    pub fn place_at(&self, id: NodeId) -> Option<&'a PlaceKey> {
+        self.places.get(id)
+    }
+
+    /// Canonical receiver expression of a reversible mutation call.
+    pub fn place_base_at(
+        &self,
+        id: NodeId,
+    ) -> Option<&'a fortis_tree::Expr> {
+        self.place_bases.get(id)
+    }
+
+    /// Whether a transactional `match` block never completes successfully.
+    pub fn never_succeeds(&self, id: NodeId) -> bool {
+        self.never_success.contains(id)
     }
 }

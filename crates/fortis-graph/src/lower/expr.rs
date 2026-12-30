@@ -164,6 +164,27 @@ impl<'a> Lower<'a> {
                 name,
                 name_span,
                 args,
+            } if (name == "push~" || name == "put~")
+                && self.in_compensation > 0 =>
+            {
+                let plain = name.trim_end_matches('~');
+                let expr = Expr::with_id(
+                    e.id,
+                    ExprKind::MethodCall {
+                        base: base.clone(),
+                        name: plain.to_string(),
+                        name_span: *name_span,
+                        args: args.clone(),
+                    },
+                    e.span,
+                );
+                return self.lowered_as(&expr, access);
+            }
+            ExprKind::MethodCall {
+                base,
+                name,
+                name_span,
+                args,
             } if name == "push~" || name == "put~" => {
                 return self.undoable_change(e, *name_span, base, name, args);
             }
@@ -229,6 +250,16 @@ impl<'a> Lower<'a> {
                 let got = self.operands_as(
                     &[base, at], |i| if i == 0 { Access::Project } else { Access::Read }, true,
                 )?;
+                if let Some(&binding) =
+                    self.index_values.get(&at.id.0)
+                {
+                    self.lay(Instr::Store {
+                        binding,
+                        name: "index".to_string(),
+                        value: got[1],
+                        span: at.span,
+                    });
+                }
                 Op::Index {
                     base: got[0],
                     at: got[1],
@@ -517,6 +548,194 @@ impl<'a> Lower<'a> {
         }
     }
 
+    /// Lowers a place through prepared evaluation-cache bindings.
+    ///
+    /// On the first pass (`replay = false`) index and pointer operands are
+    /// evaluated and stored into the bindings preallocated for this rollback
+    /// action. On replay those stored values are read instead, so a mutated
+    /// index variable cannot retarget the rollback.
+    pub(super) fn lower_place_prepared(
+        &mut self,
+        e: &Expr,
+        saved: &mut HashMap<u32, BindingId>,
+        replay: bool,
+        access: Access,
+    ) -> Result<Reg, Untranslated> {
+        match &e.kind {
+            ExprKind::Unary {
+                op: UnOp::Deref,
+                value,
+            } => {
+                let inner = if source_place(value) {
+                    self.lower_place_prepared(
+                        value,
+                        saved,
+                        replay,
+                        Access::Project,
+                    )?
+                } else {
+                    self.cached_prepared_part(
+                        value,
+                        Access::Project,
+                        saved,
+                        replay,
+                    )?
+                };
+                let dest = self.fresh();
+                self.lay(Instr::Set {
+                    dest,
+                    op: Op::Unary {
+                        op: UnOp::Deref,
+                        value: inner,
+                    },
+                    span: e.span,
+                });
+                self.cached_result_type(dest, e);
+                let dest = self.wrap_if_injected(dest, e.span);
+                if !matches!(access, Access::Project | Access::Replay) {
+                    self.place_use(dest, access, e.span);
+                }
+                Ok(dest)
+            }
+            ExprKind::Member { base, name, .. }
+                if !(matches!(base.kind, ExprKind::Name(_))
+                    && self.resolution.use_at(base.span).is_none()) =>
+            {
+                let inner = self.lower_place_prepared(
+                    base,
+                    saved,
+                    replay,
+                    Access::Project,
+                )?;
+                let dest = self.fresh();
+                self.lay(Instr::Set {
+                    dest,
+                    op: Op::Field {
+                        base: inner,
+                        name: name.clone(),
+                    },
+                    span: e.span,
+                });
+                self.cached_result_type(dest, e);
+                let dest = self.wrap_if_injected(dest, e.span);
+                if !matches!(access, Access::Project | Access::Replay) {
+                    self.place_use(dest, access, e.span);
+                }
+                Ok(dest)
+            }
+            ExprKind::Index { base, at } => {
+                let inner = self.lower_place_prepared(
+                    base,
+                    saved,
+                    replay,
+                    Access::Project,
+                )?;
+                let at_reg = self.cached_prepared_part(
+                    at,
+                    Access::Read,
+                    saved,
+                    replay,
+                )?;
+                if let Some(meta) = &mut self.mir_meta {
+                    meta.operands.insert(inner, Access::Project);
+                    meta.operands.insert(at_reg, Access::Read);
+                }
+                let dest = self.fresh();
+                self.lay(Instr::Set {
+                    dest,
+                    op: Op::Index {
+                        base: inner,
+                        at: at_reg,
+                    },
+                    span: e.span,
+                });
+                self.cached_result_type(dest, e);
+                let dest = self.wrap_if_injected(dest, e.span);
+                if !matches!(access, Access::Project | Access::Replay) {
+                    self.place_use(dest, access, e.span);
+                }
+                Ok(dest)
+            }
+            _ => self.lowered_as(e, access),
+        }
+    }
+
+    fn cached_prepared_part(
+        &mut self,
+        e: &Expr,
+        access: Access,
+        saved: &mut HashMap<u32, BindingId>,
+        replay: bool,
+    ) -> Result<Reg, Untranslated> {
+        let Some(&id) = saved.get(&e.id.0) else {
+            return self.lowered_as(e, access);
+        };
+        if replay {
+            return Ok(self.read_minted(id, "index", e.span));
+        }
+        let value = self.lowered_as(e, access)?;
+        self.lay(Instr::Store {
+            binding: id,
+            name: "index".to_string(),
+            value,
+            span: e.span,
+        });
+        Ok(value)
+    }
+
+    /// Lowers `list.push(args...)` on a receiver already evaluated through a
+    /// prepared place, keeping the operand metadata of a plain method call.
+    pub(super) fn push_prepared(
+        &mut self,
+        base: &Expr,
+        list: Reg,
+        args: &[Expr],
+        at: Span,
+    ) -> Result<Reg, Untranslated> {
+        self.use_with_type(list, Access::Update, base.span, None);
+        if let Some(meta) = &mut self.mir_meta {
+            meta.operands.insert(list, Access::Project);
+        }
+        let forks_after = args.iter().any(|a| forks(a, &self.meta));
+        let parked = if forks_after {
+            let id = self.minted();
+            self.lay(Instr::Store {
+                binding: id,
+                name: PARKED.to_string(),
+                value: list,
+                span: base.span,
+            });
+            Some(id)
+        } else {
+            None
+        };
+        let exprs: Vec<&Expr> = args.iter().collect();
+        let arg_regs = self.operands_with_receiver(
+            &exprs,
+            |_| Access::Give,
+            true,
+            None,
+        )?;
+        let list = match parked {
+            Some(id) => self.read_minted(id, PARKED, base.span),
+            None => list,
+        };
+        if !args.is_empty() {
+            self.place_use(list, Access::FinishWrite, base.span);
+        }
+        let dest = self.fresh();
+        self.lay(Instr::Set {
+            dest,
+            op: Op::MethodCall {
+                base: list,
+                name: "push".to_string(),
+                args: arg_regs,
+            },
+            span: at,
+        });
+        Ok(self.wrap_if_injected(dest, at))
+    }
+
     /// Lowers a sequence of expressions in order, each into a register.
     pub(super) fn each(
         &mut self,
@@ -720,7 +939,16 @@ impl<'a> Lower<'a> {
                 callee, args)?
             }
             ExprKind::Match(m) => {
-                self.match_into(Some((binding, name, span)), m)?
+                if let ExprKind::Block(b) = &m.scrutinee.kind {
+                    self.match_block_into(
+                        Some((binding, name, span)),
+                        e,
+                        m,
+                        b,
+                    )?
+                } else {
+                    self.match_into(Some((binding, name, span)), m)?
+                }
             }
             ExprKind::Arena(a) => {
                 self.arena_into(Some((binding, name, span)), a)?

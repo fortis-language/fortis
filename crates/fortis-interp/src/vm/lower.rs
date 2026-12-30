@@ -156,6 +156,7 @@ fn return_expr_block(expr: &Expr) -> TreeBlock {
         statements: vec![Stmt::Return(ReturnStmt {
             value: Some(expr.clone()),
             span: expr.span,
+            local: false,
         })],
         tail: false,
         span: expr.span,

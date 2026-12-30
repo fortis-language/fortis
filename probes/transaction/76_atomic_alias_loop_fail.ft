@@ -1,0 +1,64 @@
+//@ expect: check-fail
+//@ stderr: contains "error[E6007]"
+struct E {
+    n as int;
+}
+
+struct P {
+    a as mut int;
+}
+
+struct S2 {
+    ys as mut List<int>;
+}
+
+cell C {
+    ps as mut List<P> = [P { a = 0 }];
+    rows as mut List<List<int>> = [[0], [0]];
+    s2 as mut S2 = S2 { ys = [0] };
+
+    make() as State {
+        State {
+            ps = [P { a = 0 }],
+            rows = [[0], [0]],
+            s2 = S2 { ys = [0] },
+        }
+    }
+
+    atomic loop_alias() as int ~ E mut {
+        q as MutRef<List<P>> = state.ps.mut_ref();
+        v as int = match {
+            for p in q {
+                p.a = 50;
+            }
+            ~E { n = 1 }?;
+        } {
+            ~e as E => e.n,
+        };
+        return v;
+    }
+
+    atomic match_alias() as int ~ E mut {
+        q as MutRef<S2> = state.s2.mut_ref();
+        v as int = match {
+            out as int = match q {
+                S2 { ys } => {
+                    ys.push(50);
+                    1
+                },
+            };
+            if out == 9 {
+                ~E { n = 0 }?;
+            }
+            ~E { n = 1 }?;
+        } {
+            ~e as E => e.n,
+        };
+        return v;
+    }
+}
+
+main() {
+    c as Cell<C> = create C();
+    _r as int ~ E = c.ask().loop_alias();
+}

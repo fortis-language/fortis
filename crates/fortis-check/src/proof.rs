@@ -69,6 +69,7 @@ pub(crate) fn check_proofs(
 
         let mut c = Checker {
             typed,
+            resolution,
             notes,
             sink,
             consts: &consts,
@@ -84,6 +85,7 @@ pub(crate) fn check_proofs(
             result_place: None,
             scopes: Vec::new(),
             loops: 0,
+            loop_scopes: Vec::new(),
             generics: Vec::new(),
             caps: HashMap::new(),
             effect_scope: Vec::new(),
@@ -94,6 +96,7 @@ pub(crate) fn check_proofs(
             top_undos: BTreeSet::new(),
             undoable: Vec::new(),
             mut_aliases: HashMap::new(),
+            mut_alias_bases: HashMap::new(),
             next_frame: None,
             making: None,
             answering: false,
@@ -101,6 +104,7 @@ pub(crate) fn check_proofs(
             in_arena: 0,
             arena_level: 0,
                 floors: Vec::new(),
+                undo_frames: Vec::new(),
         };
         c.scopes.push(HashMap::new());
         c.block(&d.body.statements);

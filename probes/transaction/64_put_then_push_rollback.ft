@@ -1,0 +1,81 @@
+//@ expect: run-pass
+//@ stdout: contains "[\"a1\", \"b1\"]"
+//@ stdout: contains "f 2 Map {}"
+//@ stdout: contains "f 4 [Map { 3 = [\"a\", \"b\"] }]"
+struct E {
+    n as int;
+}
+
+existing(m as MutRef<Map<int, List<string>>>) as int ~ E {
+    m.put~(1, []);
+    m[1].push~("n5");
+    return ~E { n = 1 };
+}
+
+absent(m as MutRef<Map<int, List<int>>>) as int ~ E {
+    m.put~(1, [1, 2, 3, 4]);
+    m[1].push~(5);
+    return ~E { n = 2 };
+}
+
+inside(m as MutRef<Map<int, List<string>>>) as int ~ E {
+    r as int = match {
+        m.put~(1, []);
+        m[1].push~("n5");
+        if m.len() == 99 {
+            ~E { n = 0 }?;
+        }
+        3
+    } {
+        v as int => v,
+        ~e as E => e.n,
+    };
+    return ~E { n = r };
+}
+
+nested(ms as MutRef<List<Map<int, List<string>>>>) as int ~ E {
+    ms[0].put~(3, []);
+    ms[0][3].push~("c");
+    return ~E { n = 4 };
+}
+
+main() {
+    m as mut Map<int, List<string>> = Map();
+    m.put(1, ["a1", "b1"]);
+    v as MutRef<Map<int, List<string>>> = m.mut_ref();
+    r1 as int ~ E = existing(v);
+    line1 as string = match r1 {
+        x as int => "e {x}",
+        ~e as E => "f {e.n}",
+    };
+    print("{line1} {m}");
+
+    n as mut Map<int, List<int>> = Map();
+    w as MutRef<Map<int, List<int>>> = n.mut_ref();
+    r2 as int ~ E = absent(w);
+    line2 as string = match r2 {
+        x as int => "e {x}",
+        ~e as E => "f {e.n}",
+    };
+    print("{line2} {n}");
+
+    p as mut Map<int, List<string>> = Map();
+    p.put(1, ["a1", "b1"]);
+    u as MutRef<Map<int, List<string>>> = p.mut_ref();
+    r3 as int ~ E = inside(u);
+    line3 as string = match r3 {
+        x as int => "e {x}",
+        ~e as E => "f {e.n}",
+    };
+    print("{line3} {p}");
+
+    n2 as mut List<Map<int, List<string>>> = [Map()];
+    n2[0].put(3, ["a", "b"]);
+    w2 as MutRef<List<Map<int, List<string>>>> = n2.mut_ref();
+    r4 as int ~ E = nested(w2);
+    line4 as string = match r4 {
+        x as int => "e {x}",
+        ~e as E => "f {e.n}",
+    };
+    print("{line4} {n2}");
+}

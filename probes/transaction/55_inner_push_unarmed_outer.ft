@@ -1,0 +1,32 @@
+//@ expect: run-pass
+//@ stdout: contains "1 [1, 5]\n"
+struct E {
+    n as int;
+}
+
+f(xs as MutRef<List<int>>) as int ~ E {
+    r as int = match {
+        xs.push~(1);
+        if xs.len() == 99 {
+            ~?;
+        }
+        1
+    } {
+        x as int => x,
+        ~ => 0,
+    };
+    xs.push(5);
+    xs.push~(6);
+    return ~E { n = r };
+}
+
+main() {
+    xs as mut List<int> = [];
+    v as MutRef<List<int>> = xs.mut_ref();
+    got as int ~ E = f(v);
+    n as int = match got {
+        x as int => x,
+        ~e as E => e.n,
+    };
+    print("{n} {xs}");
+}

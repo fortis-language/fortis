@@ -55,6 +55,7 @@ pub(crate) struct Binding {
 
 pub(crate) struct Checker<'a> {
     pub(crate) typed: &'a mut Types,
+    pub(crate) resolution: &'a Resolution,
     /// Checker notes passed to later stages: single-layer `~` injections and
     /// sites where emptiness or traps can occur.
     pub(crate) notes: &'a mut Notes,
@@ -83,6 +84,8 @@ pub(crate) struct Checker<'a> {
     pub(crate) result_place: Option<TypeExpr>,
     /// Nesting depth of enclosing loops. Zero means `break` and `continue` are invalid.
     pub(crate) loops: u32,
+    /// Lexical scopes of enclosing loop bodies, outermost to innermost.
+    pub(crate) loop_scopes: Vec<ScopeId>,
     /// Names of type parameters on the function currently being checked.
     pub(crate) generics: Vec<String>,
     /// Capability bounds declared on those type parameters (such as `<T: ordered>`).
@@ -101,10 +104,13 @@ pub(crate) struct Checker<'a> {
     pub(crate) top_undos: BTreeSet<(u32, u32, u32)>,
     /// Places mutated reversibly (`push~`, `put~`) in the current function.
     /// Subsequent mutations to these places in the same function must also be reversible.
-    pub(crate) undoable: Vec<(String, Span)>,
+    pub(crate) undoable: Vec<(PlaceKey, Span)>,
     /// Local place aliases (such as `view = log.mut_ref()`, `p = &mut log`, `v2 = view`).
     /// `E5024` tracks the canonical place rather than the alias spelling.
-    pub(crate) mut_aliases: HashMap<String, String>,
+    pub(crate) mut_aliases: HashMap<BindingId, PlaceKey>,
+    /// Canonical receiver expression for each alias binding, used to build
+    /// rollback bases from the root place rather than a branch-local alias.
+    pub(crate) mut_alias_bases: HashMap<BindingId, Expr>,
     /// Active reason frames from outermost to innermost: `Ok((id, span))` for an emptiness
     /// handler (`.or_else`, `~` arm, `.or_stop`, `~{ ... }`) and `Err(label)` where a value
     /// is present or pure. `{~}` reads the innermost frame.
@@ -132,6 +138,25 @@ pub(crate) struct Checker<'a> {
     /// Base scope index for the current function body so outer local bindings
     /// are hidden. The flag records whether the body is an anonymous function.
     pub(crate) floors: Vec<(usize, bool)>,
+    /// Active transactional `match { ... }` frames from outermost to innermost.
+    pub(crate) undo_frames: Vec<UndoFrame>,
+}
+
+/// Type-checking state of one transactional `match { ... }` frame.
+pub(crate) struct UndoFrame {
+    /// Fault atoms accumulated from local exits and tail faults of the block.
+    pub(crate) faults: Faults,
+    /// Top-level undo block spans of the enclosing body, restored on exit.
+    pub(crate) saved_undos: BTreeSet<(u32, u32, u32)>,
+    /// Length of `undoable` before entering the block.
+    pub(crate) undoable_len: usize,
+    /// Loop nesting depth at block entry, for `E5025`.
+    pub(crate) loops: u32,
+    /// Length of the enclosing loop-scope stack at block entry, so loop-local
+    /// bindings from outside this frame are not mistaken for this frame's.
+    pub(crate) loop_scopes_len: usize,
+    /// Fault expressions whose types become the subject type after the block.
+    pub(crate) fault_exprs: Vec<NodeId>,
 }
 
 impl<'a> Checker<'a> {
@@ -1969,13 +1994,26 @@ impl<'a> Checker<'a> {
             &self.effect_scope,
         );
         let alias =
-            declared.and_then(|t| self.mut_alias(&l.value, &t));
-        match alias {
-            Some(place) => {
-                self.mut_aliases.insert(l.name.clone(), place);
-            }
-            None => {
-                self.mut_aliases.remove(&l.name);
+            declared.as_ref().and_then(|t| self.mut_alias(&l.value, t));
+        let base = declared.as_ref().and_then(|t| {
+            self.alias_base_expr(&l.value, t)
+        });
+        if let Some(id) =
+            self.resolution.declared_at(l.name_span, &l.name)
+        {
+            match alias {
+                Some(place) => {
+                    self.mut_aliases.insert(id, place);
+                    if let Some(base) = base {
+                        self.mut_alias_bases.insert(id, base);
+                    } else {
+                        self.mut_alias_bases.remove(&id);
+                    }
+                }
+                None => {
+                    self.mut_aliases.remove(&id);
+                    self.mut_alias_bases.remove(&id);
+                }
             }
         }
     }
@@ -2436,17 +2474,9 @@ impl<'a> Checker<'a> {
             self.deref_assignment(a, ptr);
             return;
         }
-        if !self.undoable.is_empty() {
-            let mut place = a.name.clone();
-            for step in &a.path {
-                match step {
-                    Step::Field(f, _) => {
-                        place.push('.');
-                        place.push_str(f);
-                    }
-                    Step::Index(_) => break,
-                }
-            }
+        if !self.undoable.is_empty()
+            && let Some(place) = self.place_key_assign(a)
+        {
             self.changed_after_undoable(&place, a.name_span);
         }
         if a.name == "state" && a.path.is_empty() {
@@ -2666,9 +2696,17 @@ impl<'a> Checker<'a> {
 
     /// Checks a `while` loop. Its condition must be `bool`, like an `if` statement.
     pub(crate) fn while_stmt(&mut self, w: &WhileStmt) {
+        self.prearm_loop_places(Some(&w.cond), &w.body);
         self.condition(&w.cond);
         self.loops += 1;
+        let scope = self.resolution.scope_at(w.body.span);
+        if let Some(id) = scope {
+            self.loop_scopes.push(id);
+        }
         self.branch(&w.body.statements);
+        if scope.is_some() {
+            self.loop_scopes.pop();
+        }
         self.loops -= 1;
     }
 
@@ -2705,6 +2743,29 @@ impl<'a> Checker<'a> {
     /// The loop variable takes the exact element or bound type (not `int` by default).
     pub(crate) fn for_stmt(&mut self, f: &ForStmt) {
         let source = self.expr(&f.source, None);
+        let element_place = self.place_key_expr(&f.source).map(|mut p| {
+            p.steps.push(PlaceStep::DynIndex(f.id.0));
+            p
+        });
+        if let Some(place) = &element_place {
+            for (name, span) in std::iter::once((
+                &f.name,
+                f.name_span,
+            ))
+            .chain(
+                f.value
+                    .as_ref()
+                    .map(|v| (&v.name, v.span)),
+            ) {
+                if name != "_"
+                    && let Some(id) =
+                        self.resolution.declared_at(span, name)
+                {
+                    self.mut_aliases.insert(id, place.clone());
+                }
+            }
+        }
+        self.prearm_loop_places(None, &f.body);
         if !matches!(source, Some(Ty::Range(_)) | None) {
             self.notes.sites.note(
                 f.name_span.to(f.source.span),
@@ -2828,7 +2889,14 @@ impl<'a> Checker<'a> {
                 );
         }
         self.loops += 1;
+        let scope = self.resolution.scope_at(f.body.span);
+        if let Some(id) = scope {
+            self.loop_scopes.push(id);
+        }
         self.block(&f.body.statements);
+        if scope.is_some() {
+            self.loop_scopes.pop();
+        }
         self.loops -= 1;
         self.scopes.pop();
     }
@@ -2967,6 +3035,18 @@ pub(crate) fn always_returns(statements: &[Stmt]) -> bool {
         },
         _ => false,
     })
+}
+
+/// Returns whether an expression definitely exits on every path.
+pub(crate) fn expr_always_leaves(e: &Expr) -> bool {
+    match &e.kind {
+        ExprKind::Block(b) => always_leaves(&b.statements),
+        ExprKind::Arena(a) => always_leaves(&a.body.statements),
+        ExprKind::Match(m) => {
+            m.arms.iter().all(|a| expr_always_leaves(&a.value))
+        }
+        _ => false,
+    }
 }
 
 /// Returns whether a block definitely exits on every path (`return`, `break`,
@@ -3239,6 +3319,70 @@ impl<'a> Checker<'a> {
         Some(want.clone())
     }
 
+    /// Checks a fault value inside a transactional `match` frame.
+    ///
+    /// Unlike `fault_expr` it does not require an expected optional type: the
+    /// atom is added to the frame's fault set and the expression type is
+    /// filled in with the final subject type when the block closes.
+    pub(crate) fn local_fault_value(
+        &mut self,
+        e: &Expr,
+        inner: &Expr,
+        frame_idx: usize,
+    ) -> Option<Ty> {
+        let hint = match self.undo_frames.get(frame_idx) {
+            Some(frame) => self.fault_literal_atom(inner, &frame.faults),
+            None => None,
+        };
+        let actual = self.expr(inner, hint.as_ref())?;
+        let atom_ok = match &actual {
+            Ty::Enum(_) => true,
+            Ty::Data(name, _) => self.types.get(name).is_some_and(
+                |info| info.kind == TypeKind::Struct,
+            ),
+            _ => false,
+        };
+        if !atom_ok {
+            self.sink.push(
+                Diagnostic::error(
+                    codes::E4001,
+                    format!(
+                        "a fault is a `struct` or an `enum`, this is \
+                         `{}`",
+                        actual.name()
+                    ),
+                    inner.span,
+                )
+                .with_label("this is not a fault type"),
+            );
+            return None;
+        }
+        let passed = if self.fresh_fault {
+            None
+        } else {
+            self.passed_fault_arm(inner)
+        };
+        if let Some(arm) = passed {
+            self.notes.passed_faults.insert(e.id, arm);
+            self.notes.shown.insert(arm, ());
+        } else {
+            let name = self.fault_show_name(inner, &actual);
+            self.notes.sites.note_fault(e.span, name);
+        }
+        let added = Faults::from_atoms([
+            FaultAtom::Type(actual.clone()),
+        ]);
+        if let Some(frame) = self.undo_frames.get_mut(frame_idx) {
+            frame.faults = frame.faults.union(&added);
+            frame.fault_exprs.push(e.id);
+        }
+        self.typed.insert(
+            e.id,
+            Ty::Optional(Box::new(Ty::Unit), added),
+        );
+        Some(actual)
+    }
+
     /// Refuses a step or member on an optional value that needs its inner value.
     pub(crate) fn refuse_named_step(
         &mut self,
@@ -3365,7 +3509,31 @@ impl<'a> Checker<'a> {
         };
         let inner = (**inner).clone();
         let from = from.clone();
+        let local = !self.undo_frames.is_empty();
         if let Some(replacement) = fault {
+            if local {
+                self.frames
+                    .push(Ok((replacement.id, replacement.span)));
+                let was_fresh = self.fresh_fault;
+                self.fresh_fault = true;
+                let frame_idx = self.undo_frames.len() - 1;
+                let got = match &replacement.kind {
+                    ExprKind::Fault(inner) => self
+                        .local_fault_value(
+                            replacement,
+                            inner,
+                            frame_idx,
+                        )
+                        .is_some(),
+                    _ => false,
+                };
+                self.fresh_fault = was_fresh;
+                self.frames.pop();
+                if !got {
+                    return None;
+                }
+                return Some(inner);
+            }
             let want = self.result.clone();
             let Some(want @ Ty::Optional(..)) = want else {
                 let has = match &self.result {
@@ -3396,6 +3564,15 @@ impl<'a> Checker<'a> {
             self.fresh_fault = was_fresh;
             self.frames.pop();
             got?;
+            return Some(inner);
+        }
+        if local {
+            let _ = or_return;
+            let frame = self
+                .undo_frames
+                .last_mut()
+                .expect("frame exists");
+            frame.faults = frame.faults.union(&from);
             return Some(inner);
         }
         let Some(Ty::Optional(_, to)) = &self.result else {

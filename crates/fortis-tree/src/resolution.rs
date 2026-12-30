@@ -5,6 +5,114 @@ use std::collections::{BTreeMap, BTreeSet};
 use crate::*;
 use fortis_diagnostics::Span;
 
+/// One step of a place path, keyed by binding identity rather than raw names.
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub enum PlaceStep {
+    Field(String),
+    /// Compile-time index constant, such as `0` or `"key"`.
+    ConstIndex(String),
+    /// Index by a non-mut binding whose value cannot change.
+    ImmutableIndex(BindingId),
+    /// Dynamic index expression keyed by its AST node id.
+    DynIndex(u32),
+}
+
+/// A place addressed by its root binding and path steps.
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct PlaceKey {
+    pub root: BindingId,
+    pub steps: Vec<PlaceStep>,
+}
+
+impl PlaceKey {
+    pub fn root(root: BindingId) -> Self {
+        PlaceKey { root, steps: Vec::new() }
+    }
+
+    pub fn with_step(mut self, step: PlaceStep) -> Self {
+        self.steps.push(step);
+        self
+    }
+
+    /// Whether two places may share storage or its elements.
+    ///
+    /// One path being a prefix of the other counts, distinct fields and
+    /// distinct literal indices are disjoint, and any other index step at the
+    /// same position overlaps conservatively.
+    pub fn overlaps(&self, other: &Self) -> bool {
+        if self.root != other.root {
+            return false;
+        }
+        let n = self.steps.len().min(other.steps.len());
+        for i in 0..n {
+            match (&self.steps[i], &other.steps[i]) {
+                (
+                    PlaceStep::Field(a),
+                    PlaceStep::Field(b),
+                ) if a != b => return false,
+                (
+                    PlaceStep::ConstIndex(a),
+                    PlaceStep::ConstIndex(b),
+                ) if a != b => return false,
+                _ => {}
+            }
+        }
+        true
+    }
+}
+
+/// Returns the canonical text of an integer literal by numeric value.
+fn normalize_int_text(text: &str) -> String {
+    let (neg, body) = match text.strip_prefix('-') {
+        Some(rest) => (true, rest),
+        None => (false, text),
+    };
+    let digits: String = body.chars().filter(|c| *c != '_').collect();
+    let trimmed = digits.trim_start_matches('0');
+    let norm = if trimmed.is_empty() { "0" } else { trimmed };
+    if norm == "0" {
+        "0".to_string()
+    } else if neg {
+        format!("-{norm}")
+    } else {
+        norm.to_string()
+    }
+}
+
+/// Returns the canonical text of a compile-time constant index expression.
+pub fn const_index_text(e: &Expr) -> Option<String> {
+    match &e.kind {
+        ExprKind::Int(t) => Some(normalize_int_text(t)),
+        ExprKind::Dec(t) | ExprKind::Float(t) => Some(t.clone()),
+        ExprKind::Char(c) => Some(c.to_string()),
+        ExprKind::Bool(b) => Some(b.to_string()),
+        ExprKind::Str(parts)
+            if parts
+                .iter()
+                .all(|p| matches!(p, StrPart::Text(_))) =>
+        {
+            let mut out = String::from("\"");
+            for p in parts {
+                if let StrPart::Text(t) = p {
+                    out.push_str(t);
+                }
+            }
+            out.push('"');
+            Some(out)
+        }
+        ExprKind::Unary {
+            op: UnOp::Neg,
+            value,
+        } if matches!(value.kind, ExprKind::Int(_)) => {
+            let ExprKind::Int(t) = &value.kind else {
+                return None;
+            };
+            Some(normalize_int_text(&format!("-{t}")))
+        }
+        _ => None,
+    }
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct BindingId(pub u32);
 
@@ -46,6 +154,7 @@ pub struct BindingInfo {
     pub span: Span,
     pub scope: ScopeId,
     pub kind: BindingKind,
+    pub is_mut: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]

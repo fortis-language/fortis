@@ -55,6 +55,15 @@ impl<'a> Lower<'a> {
             store_target: None,
             pending_call_value: None,
             arm_reasons: HashMap::new(),
+            frames: Vec::new(),
+            push_plan: HashMap::new(),
+            put_plan: HashMap::new(),
+            undo_plan: HashMap::new(),
+            in_compensation: 0,
+            executing: Vec::new(),
+            active_undo: std::collections::BTreeSet::new(),
+            index_values: HashMap::new(),
+            index_ready: false,
         }
     }
 

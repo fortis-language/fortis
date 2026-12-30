@@ -1,0 +1,109 @@
+//@ expect: run-pass
+//@ stdout: end [[1, 5, 5], [1, 7], [1]]
+//@ stdout: -1 [[1, 5, 5]]
+//@ stdout: end [[1], [0, 7], [0]]
+//@ stdout: -1 [[1]]
+//@ stdout: end [[1, 5, 5], [1, 7], [1]]
+//@ stdout: -1 [[1, 5, 5]]
+//@ stdout: -1 [[1, 5, 5]]
+
+struct E {
+    n as int;
+}
+
+sh(r as int ~ E) as int {
+    return match r {
+        x as int => x,
+        ~e as E => 0 - e.n,
+    };
+}
+
+run_for(xs as MutRef<List<List<int>>>, c as bool) as int ~ E {
+    for i in 0..2 {
+        if i == 1 {
+            xs[1].push~(7);
+        }
+        r as int = match {
+            xs[0].push~(5);
+            if c {
+                ~?;
+            }
+            1
+        } {
+            v as int => v,
+            ~ => 0,
+        };
+        xs.push~([r]);
+    }
+    print("end {xs}");
+    return ~E { n = 1 };
+}
+
+run_while(xs as MutRef<List<List<int>>>, c as bool) as int ~ E {
+    i as mut int = 0;
+    while i < 2 {
+        if i == 1 {
+            xs[1].push~(7);
+        }
+        r as int = match {
+            xs[0].push~(5);
+            if c {
+                ~?;
+            }
+            1
+        } {
+            v as int => v,
+            ~ => 0,
+        };
+        xs.push~([r]);
+        i = i + 1;
+    }
+    print("end {xs}");
+    return ~E { n = 1 };
+}
+
+run_in_match(xs as MutRef<List<List<int>>>, c as bool) as int {
+    return match {
+        for i in 0..2 {
+            if i == 1 {
+                xs[1].push~(7);
+            }
+            r as int = match {
+                xs[0].push~(5);
+                if c {
+                    ~?;
+                }
+                1
+            } {
+                v as int => v,
+                ~ => 0,
+            };
+            xs.push~([r]);
+        }
+        ~E { n = 1 }?;
+    } {
+        ~e as E => 0 - e.n,
+    };
+}
+
+main() {
+    a as mut List<List<int>> = [[1]];
+    v1 as MutRef<List<List<int>>> = a.mut_ref();
+    n1 as int = sh(run_for(v1, false));
+    print("{n1} {a}");
+
+    b as mut List<List<int>> = [[1]];
+    v2 as MutRef<List<List<int>>> = b.mut_ref();
+    n2 as int = sh(run_for(v2, true));
+    print("{n2} {b}");
+
+    w as mut List<List<int>> = [[1]];
+    v3 as MutRef<List<List<int>>> = w.mut_ref();
+    n3 as int = sh(run_while(v3, false));
+    print("{n3} {w}");
+
+    m as mut List<List<int>> = [[1]];
+    v4 as MutRef<List<List<int>>> = m.mut_ref();
+    n4 as int = run_in_match(v4, false);
+    print("{n4} {m}");
+}

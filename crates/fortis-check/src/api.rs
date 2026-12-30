@@ -67,6 +67,9 @@ fn artifact(program: &Program, sink: &mut Sink, arena: bool) -> CheckArtifact {
         variant_fields: notes.variant_fields,
         fault_atoms: notes.fault_atoms,
         passed_faults: notes.passed_faults,
+        places: notes.places,
+        place_bases: notes.place_bases,
+        never_success: notes.never_success,
         ensures: notes.ensures,
         contracts: Default::default(),
         unproved_entries: Vec::new(),
@@ -210,6 +213,7 @@ printing by these names",
         let got = {
             let mut k = Checker {
                 typed,
+                resolution: &resolution,
                 notes,
                 sink,
                 consts: &consts,
@@ -225,6 +229,7 @@ printing by these names",
                 result_place: None,
                 scopes: Vec::new(),
                 loops: 0,
+                loop_scopes: Vec::new(),
                 generics: Vec::new(),
                 caps: HashMap::new(),
                 effect_scope: Vec::new(),
@@ -235,6 +240,7 @@ printing by these names",
                 top_undos: BTreeSet::new(),
                 undoable: Vec::new(),
                 mut_aliases: HashMap::new(),
+                mut_alias_bases: HashMap::new(),
                 next_frame: None,
                 making: None,
                 answering: false,
@@ -242,6 +248,7 @@ printing by these names",
                 in_arena: 0,
                 arena_level: 0,
                 floors: Vec::new(),
+                undo_frames: Vec::new(),
                 };
             let got = k.expr(&c.value, Some(&want));
             got.filter(|got| {
@@ -280,6 +287,7 @@ printing by these names",
     for d in &program.types {
         let mut c = Checker {
             typed,
+            resolution: &resolution,
             notes,
             sink,
             consts: &consts,
@@ -295,6 +303,7 @@ printing by these names",
             result_place: None,
             scopes: Vec::new(),
             loops: 0,
+            loop_scopes: Vec::new(),
             generics: Vec::new(),
             caps: HashMap::new(),
             effect_scope: Vec::new(),
@@ -305,6 +314,7 @@ printing by these names",
             top_undos: BTreeSet::new(),
             undoable: Vec::new(),
             mut_aliases: HashMap::new(),
+            mut_alias_bases: HashMap::new(),
             next_frame: None,
             making: None,
             answering: false,
@@ -312,6 +322,7 @@ printing by these names",
             in_arena: 0,
             arena_level: 0,
             floors: Vec::new(),
+            undo_frames: Vec::new(),
         };
         c.type_body(d);
     }
@@ -324,6 +335,7 @@ printing by these names",
         };
         let mut c = Checker {
             typed,
+            resolution: &resolution,
             notes,
             sink,
             consts: &consts,
@@ -339,6 +351,7 @@ printing by these names",
             result_place: f.result.clone(),
             scopes: Vec::new(),
             loops: 0,
+            loop_scopes: Vec::new(),
             generics: Vec::new(),
             caps: HashMap::new(),
             effect_scope: Vec::new(),
@@ -349,6 +362,7 @@ printing by these names",
             top_undos: BTreeSet::new(),
             undoable: Vec::new(),
             mut_aliases: HashMap::new(),
+            mut_alias_bases: HashMap::new(),
             next_frame: None,
             making: None,
             answering: false,
@@ -356,6 +370,7 @@ printing by these names",
             in_arena: 0,
             arena_level: 0,
             floors: Vec::new(),
+            undo_frames: Vec::new(),
         };
         c.function(f);
     }
@@ -405,6 +420,7 @@ printing by these names",
         sink.has_errors(),
     );
     if !sink.has_errors() {
+        moves::check_armed_exits(&mir, sink);
         moves::check_given(
             &mir,
             &resolution,
@@ -425,6 +441,30 @@ printing by these names",
         &payloads,
         &notes.subst,
     );
+    for (key, spans) in &notes.atomic_calls {
+        for (at, callee) in
+            writes.cell_state_call_writes(key, spans)
+        {
+            sink.push(
+                Diagnostic::error(
+                    codes::E6007,
+                    format!(
+                        "not allowed in a deal: `{callee}` may \
+                         change `state` inside a matched block"
+                    ),
+                    at,
+                )
+                .with_note(
+                    "a local rollback inside the handler is invisible \
+                     to the atomic snapshot",
+                )
+                .with_help(
+                    "use `push~`/`put~`, a paired write and \
+                     `~{ ... }`, or call it after the `match`",
+                ),
+            );
+        }
+    }
     let reach = graph(program, &panics, &cost, &notes.subst);
     for f in &program.functions {
         check_effects(

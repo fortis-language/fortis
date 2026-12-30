@@ -1,0 +1,37 @@
+//@ expect: run-pass
+//@ stdout: contains "no undo\n5\n0\n"
+struct E {
+    n as int;
+}
+
+a() as int ~ E {
+    xs as mut List<int> = [0];
+    r as int = match {
+        xs.push~(1);
+        ~{ print("no undo"); }
+        ~E { n = 5 }?;
+    } {
+        ~e as E => e.n,
+    };
+    return r;
+}
+
+b() as int ~ E {
+    r as int = match {
+        ~?;
+    } {
+        ~ => 0,
+    };
+    return r;
+}
+
+main() {
+    print(match a() {
+        v as int => v,
+        ~e as E => e.n,
+    });
+    print(match b() {
+        v as int => v,
+        ~e as E => e.n,
+    });
+}

@@ -69,6 +69,9 @@ impl ProgramMir {
             variant_fields: &notes.variant_fields,
             fault_atoms: &notes.fault_atoms,
             passed_faults: &notes.passed_faults,
+            places: &notes.places,
+            place_bases: &notes.place_bases,
+            never_success: &notes.never_success,
         };
         let empty_bound = HashMap::new();
         let mut out = Self {

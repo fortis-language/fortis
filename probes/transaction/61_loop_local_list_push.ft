@@ -1,0 +1,23 @@
+//@ expect: run-pass
+//@ stdout: contains "1\n"
+struct E {
+    n as int;
+}
+
+f() as int ~ E {
+    for i in 0..3 {
+        xs as mut List<int> = [];
+        xs.push(100 + i);
+        xs.push~(i);
+    }
+    return ~E { n = 1 };
+}
+
+main() {
+    r as int ~ E = f();
+    n as int = match r {
+        x as int => x,
+        ~e as E => e.n,
+    };
+    print("{n}");
+}

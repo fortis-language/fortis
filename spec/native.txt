@@ -1,5 +1,5 @@
-native: 612
-programs: 612
+native: 668
+programs: 668
 faults: 59
 trapped: 59
 examples/aliases.ft
@@ -33,6 +33,7 @@ examples/cost_modules.ft
 examples/count_up.ft
 examples/countdown.ft
 examples/crlf.ft
+examples/dag_schedule_profit.ft
 examples/discard_is_loud.ft
 examples/div_zero.ft
 examples/effects_declared.ft
@@ -220,9 +221,9 @@ probes/08_11_capture_by_value_check.ft
 probes/08_11_cell_external_field_readback.ft
 probes/08_11_struct_copy_literal_10_3.ft
 probes/08_arg_type_ok.ft
+probes/08_ascii_ident_and_utf8_text.ft
 probes/08_error_propagation.ft
 probes/08_type_name_starts_with_i.ft
-probes/08_unicode_type_name.ft
 probes/09_01_print_write_eprint.ft
 probes/09_03_assert_call.ft
 probes/09_04_parse_int.ft
@@ -626,6 +627,61 @@ probes/stdlib_bytes/17_stdin_to_end_limit/main.ft
 probes/stdlib_bytes/18_shared_cursor/main.ft
 probes/stdlib_bytes/19_chunk_large_bound/main.ft
 probes/testing_not_run_in_production.ft
+probes/transaction/01_rows.ft
+probes/transaction/02_nested_lifo.ft
+probes/transaction/03_return_success.ft
+probes/transaction/04_loop_reset.ft
+probes/transaction/05_alias_outer.ft
+probes/transaction/07_loop_inside_b.ft
+probes/transaction/09_break_continue_ok.ft
+probes/transaction/12_never_success_ok.ft
+probes/transaction/15_atomic_rules.ft
+probes/transaction/20_cell_handler_fix.ft
+probes/transaction/22_ask_fallible.ft
+probes/transaction/25_settle.ft
+probes/transaction/27_replace_no_function_fault.ft
+probes/transaction/28_distinct_types.ft
+probes/transaction/29_move_dispatch.ft
+probes/transaction/30_cell_dispatch.ft
+probes/transaction/31_loop_stale_old.ft
+probes/transaction/32_map_loop_old.ft
+probes/transaction/33_outer_loop_return_ok.ft
+probes/transaction/34_ensures_local.ft
+probes/transaction/35_arena_in_b.ft
+probes/transaction/37_cell_handlers.ft
+probes/transaction/39_unit_row1.ft
+probes/transaction/40_row2_owning.ft
+probes/transaction/41_unit_return_ok.ft
+probes/transaction/43_break_continue_before_arm.ft
+probes/transaction/48_push_arg_fail.ft
+probes/transaction/49_shadowed_list_name.ft
+probes/transaction/50_nested_match_in_compensation.ft
+probes/transaction/51_nested_match_in_atomic_compensation.ft
+probes/transaction/52_indexed_push_rollback.ft
+probes/transaction/53_indexed_put_rollback.ft
+probes/transaction/55_inner_push_unarmed_outer.ft
+probes/transaction/56_inner_push_conditional_outer.ft
+probes/transaction/57_inner_push_loop_before_outer.ft
+probes/transaction/60_alias_compensation.ft
+probes/transaction/61_loop_local_list_push.ft
+probes/transaction/62_shadowed_binding_rollback.ft
+probes/transaction/64_put_then_push_rollback.ft
+probes/transaction/68_push_index_once.ft
+probes/transaction/69_inner_push_arms_outer_epoch.ft
+probes/transaction/70_transaction_block_owned_value.ft
+probes/transaction/71_atomic_immutable_key_ok.ft
+probes/transaction/73_atomic_map_key_same_ok.ft
+probes/transaction/77_n1_alias_branch_rollback.ft
+probes/transaction/78_n2_mutation_order_rollback.ft
+probes/transaction/79_n2_loop_local_rollback.ft
+probes/transaction/84_n3_match_block_in_loop_ok.ft
+probes/transaction/85_n4_put_order_rollback.ft
+probes/transaction/87_loss_own_slot.ft
+probes/transaction/88_nested_only.ft
+probes/transaction/89_inner_rollback.ft
+probes/transaction/90_seen_observer.ft
+probes/transaction/91_list_of_lists_segment.ft
+probes/transaction/92_s1_loop_inner_match_ancestor_push.ft
 probes/treemap_atomic.ft
 probes/treemap_basic.ft
 probes/treemap_decimal_extreme.ft

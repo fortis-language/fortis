@@ -255,7 +255,14 @@ impl<'a> Lexer<'a> {
             b'\'' => self.char_lit(),
             _ if b.is_ascii_digit() => self.number(),
             _ if self.peek_char().is_some_and(is_ident_start) => {
-                self.ident()
+                self.ident()?
+            }
+            _ if self.peek_char().is_some_and(is_non_ascii_ident_char) => {
+                let start = self.pos;
+                self.consume_ident_tail();
+                self.report_non_ascii_ident(start);
+                let word = self.file.src[start..self.pos].to_string();
+                return Some(TokenKind::Ident(word));
             }
             _ => {
                 let start = self.pos;
@@ -285,14 +292,14 @@ impl<'a> Lexer<'a> {
         })
     }
 
-    /// Scans an identifier: a Unicode letter or underscore followed by
-    /// letters, digits, or underscores (non-ASCII letters are allowed
-    /// without quoting; whitespace, invisibles, and control characters
-    /// are excluded).
+    /// Scans an ASCII identifier: an ASCII letter or underscore followed by
+    /// ASCII letters, digits, or underscores.
     ///
     /// Follows maximal munch, so `print2` is one identifier rather
-    /// than an identifier followed by a number.
-    fn ident(&mut self) -> TokenKind {
+    /// than an identifier followed by a number. A trailing non-ASCII
+    /// character is consumed into the same span and reported as a single
+    /// `E1004` error rather than splitting the word.
+    fn ident(&mut self) -> Option<TokenKind> {
         let start = self.pos;
         while let Some(c) = self.peek_char() {
             if is_ident_continue(c) {
@@ -301,11 +308,45 @@ impl<'a> Lexer<'a> {
                 break;
             }
         }
+        if self.peek_char().is_some_and(is_non_ascii_ident_char) {
+            self.consume_ident_tail();
+            self.report_non_ascii_ident(start);
+            let word = self.file.src[start..self.pos].to_string();
+            return Some(TokenKind::Ident(word));
+        }
         let word = &self.file.src[start..self.pos];
-        match Keyword::from(word) {
+        Some(match Keyword::from(word) {
             Some(kw) => TokenKind::Keyword(kw),
             None => TokenKind::Ident(word.to_string()),
+        })
+    }
+
+    fn consume_ident_tail(&mut self) {
+        while let Some(c) = self.peek_char() {
+            if is_ident_continue(c) || is_non_ascii_ident_char(c) {
+                self.bump_char();
+            } else {
+                break;
+            }
         }
+    }
+
+    fn report_non_ascii_ident(&mut self, start: usize) {
+        let span = Span::new(self.file.id, start as u32, self.pos as u32);
+        let word = &self.file.src[start..self.pos];
+        self.sink.push(
+            Diagnostic::error(
+                codes::E1004,
+                format!("non-ASCII identifier `{word}`"),
+                span,
+            )
+            .with_label(
+                "identifiers may use only ASCII letters, digits, and '_'",
+            )
+            .with_help(
+                "rename it using ASCII letters A-Z, a-z, digits 0-9, and '_'",
+            ),
+        );
     }
 
     /// Scans a string literal with optional `{...}` substitutions.
@@ -448,18 +489,21 @@ impl<'a> Lexer<'a> {
     }
 }
 
-/// Returns whether `c` may start an identifier (a Unicode letter or
+/// Returns whether `c` may start an identifier (an ASCII letter or
 /// underscore).
-///
-/// Restricts non-ASCII characters to alphabetic scalars so
-/// non-breaking spaces, line separators, zero-width characters, and
-/// bidi controls cannot enter identifiers.
 fn is_ident_start(c: char) -> bool {
-    c == '_' || c.is_alphabetic()
+    c == '_' || c.is_ascii_alphabetic()
 }
 
 fn is_ident_continue(c: char) -> bool {
-    is_ident_start(c) || c.is_numeric()
+    is_ident_start(c) || c.is_ascii_digit()
+}
+
+
+/// Returns whether `c` is a non-ASCII character consumed into a rejected
+/// identifier word so a bad symbol never splits into a second token.
+fn is_non_ascii_ident_char(c: char) -> bool {
+    !c.is_ascii()
 }
 
 #[cfg(test)]
@@ -516,15 +560,59 @@ mod tests {
     }
 
     #[test]
-    fn a_name_is_made_of_letters_not_of_any_bytes() {
+    fn identifiers_are_ascii_only_and_reject_non_ascii_words() {
         assert_eq!(
-            kinds("счёт_2"),
-            vec![TokenKind::Ident("счёт_2".into()), TokenKind::Eof]
+            kinds("_ _x print2 if_count"),
+            vec![
+                TokenKind::Ident("_".into()),
+                TokenKind::Ident("_x".into()),
+                TokenKind::Ident("print2".into()),
+                TokenKind::Ident("if_count".into()),
+                TokenKind::Eof,
+            ]
         );
+        for bad in ["счёт_2", "λ", "Точка", "foo_счёт", "iТочка", "x₂", "Ω"] {
+            assert_eq!(errors(bad), 1, "{bad}");
+        }
+        assert_eq!(errors("// русский комментарий\nmain() { print(\"один\"); }"), 0);
+        assert_eq!(errors("c as char = 'λ';"), 0);
         for odd in ['\u{200B}', '\u{00A0}', '\u{202E}', '\u{2028}'] {
             assert_eq!(errors(&format!("a{odd}b")), 1, "{odd:?}");
         }
         assert_eq!(errors("\u{0301}x"), 1);
+    }
+
+    #[test]
+    fn combining_marks_stay_inside_one_rejected_word() {
+        assert_eq!(errors("नमस्ते"), 1);
+        assert_eq!(
+            kinds("नमस्ते"),
+            vec![TokenKind::Ident("नमस्ते".into()), TokenKind::Eof]
+        );
+        assert_eq!(errors("x\u{0301}"), 1);
+        assert_eq!(
+            kinds("x\u{0301}"),
+            vec![TokenKind::Ident("x\u{0301}".into()), TokenKind::Eof]
+        );
+    }
+
+    #[test]
+    fn non_ascii_symbols_and_bidi_are_one_rejected_word() {
+        assert_eq!(errors("∑ as int = 1;"), 1);
+        assert_eq!(
+            kinds("∑ as int = 1;")[0],
+            TokenKind::Ident("∑".into())
+        );
+        assert_eq!(errors("😀 as int = 1;"), 1);
+        assert_eq!(
+            kinds("😀 as int = 1;")[0],
+            TokenKind::Ident("😀".into())
+        );
+        assert_eq!(errors("x\u{202E}y as int = 1;"), 1);
+        assert_eq!(
+            kinds("x\u{202E}y as int = 1;")[0],
+            TokenKind::Ident("x\u{202E}y".into())
+        );
     }
 
     #[test]
@@ -1090,7 +1178,7 @@ mod literal_tests {
 
     #[test]
     fn a_substitution_does_not_make_a_string_multiline() {
-        assert_eq!(errors("\"{1 /* тут\nперенос */ + 2}\""), 3);
+        assert_eq!(errors("\"{1 /* here\nnext_line */ + 2}\""), 3);
     }
 
     #[test]
