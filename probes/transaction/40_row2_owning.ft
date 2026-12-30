@@ -1,0 +1,40 @@
+//@ expect: run-pass
+//@ stdout: contains "4 12 0\n"
+struct Big {
+    s as string;
+    xs as List<int>;
+    n as int;
+}
+
+struct P {
+    n as mut int;
+}
+
+get(v as int) as Big ~ Big {
+    if v == 1 {
+        return ~Big { s = "err", xs = [9, 8], n = 7 };
+    }
+    return Big { s = "ok", xs = [1], n = 3 };
+}
+
+probe(p as MutRef<P>, v as int) as int {
+    r as int = match {
+        p.n = 1;
+        ~{
+            p.n = 0;
+        }
+        get(v)
+    } {
+        b as Big => b.n + p.n,
+        ~b as Big => b.n + p.n + b.s.len() + b.xs.len(),
+    };
+    return r;
+}
+
+main() {
+    p as mut P = P { n = 0 };
+    v as MutRef<P> = p.mut_ref();
+    a as int = probe(v, 0);
+    b as int = probe(v, 1);
+    print("{a} {b} {p.n}");
+}

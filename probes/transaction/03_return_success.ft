@@ -1,0 +1,34 @@
+//@ expect: run-pass
+//@ stdout: contains "42 len 2\n"
+struct E {
+    n as int;
+}
+
+f(xs as MutRef<List<int>>, c as bool) as int ~ E {
+    xs.push~(1);
+    ~{ print("undo kept"); }
+    r as int = match {
+        if c {
+            return 42;
+        }
+        if c {
+            ~E { n = 1 }?;
+        }
+        7
+    } {
+        v as int => v,
+        ~e as E => e.n,
+    };
+    return r;
+}
+
+main() {
+    xs as mut List<int> = [0];
+    v as MutRef<List<int>> = xs.mut_ref();
+    got as int ~ E = f(v, true);
+    line as string = match got {
+        n as int => "{n} len {xs.len()}",
+        ~e as E => "err {e.n}",
+    };
+    print(line);
+}

@@ -1,10 +1,20 @@
-//@ stdout: contains "1 3"
-struct Точка { x as int; }
+//@ expect: check-fail
+//@ stderr: contains "error[E1004]: non-ASCII identifier `счёт`"
+//@ stderr: contains "error[E1004]: non-ASCII identifier `λ`"
+//@ stderr: contains "error[E1004]: non-ASCII identifier `नमस्ते`"
+//@ stderr: contains "error[E1004]: non-ASCII identifier `x́`"
+//@ stderr: not-contains "E2001"
+//@ stderr: not-contains "E2004"
+//@ stderr: not-contains "E2011"
 
-struct Ёлка { высота as int; }
+f(λ as int) as int {
+    return λ;
+}
 
 main() {
-    p as Точка = Точка { x = 1 };
-    e as Ёлка = Ёлка { высота = 3 };
-    print("{p.x} {e.высота}");
+    счёт as int = 1;
+    नमस्ते as int = 2;
+    x́ as int = 3;
+    print("{счёт} {नमस्ते} {x́}");
+    print(f(1));
 }

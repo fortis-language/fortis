@@ -1,0 +1,67 @@
+//@ expect: run-pass
+//@ stdout: contains "ok 10 len 2\ntail 5 len 2\nlocal 7 len 2\nlocal2 77 len 2\nlocal3 0 len 2\n"
+struct E {
+    n as int;
+}
+
+struct F {
+    m as int;
+}
+
+pick(fail as bool) as int ~ E {
+    if fail {
+        return ~E { n = 5 };
+    }
+    return 3;
+}
+
+main() {
+    xs as mut List<int> = [0];
+
+    r1 as int = match {
+        xs.push~(1);
+        if xs.len() == 999 {
+            ~?;
+        }
+        10
+    } {
+        v as int => v,
+        ~ => -1,
+    };
+    print("ok {r1} len {xs.len()}");
+
+    r2 as int = match {
+        xs.push~(2);
+        pick(true)
+    } {
+        v as int => v,
+        ~e as E => e.n,
+    };
+    print("tail {r2} len {xs.len()}");
+
+    r3 as int = match {
+        xs.push~(3);
+        v as int = pick(true)?;
+        v
+    } {
+        v as int => v,
+        ~e as E => e.n + 2,
+    };
+    print("local {r3} len {xs.len()}");
+
+    r4 as int = match {
+        xs.push~(4);
+        ~E { n = 77 }?;
+    } {
+        ~e as E => e.n,
+    };
+    print("local2 {r4} len {xs.len()}");
+
+    r5 as int = match {
+        xs.push~(5);
+        ~F { m = 9 }?;
+    } {
+        ~f as F => f.m - 9,
+    };
+    print("local3 {r5} len {xs.len()}");
+}

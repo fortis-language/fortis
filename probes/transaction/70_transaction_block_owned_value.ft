@@ -1,0 +1,39 @@
+//@ expect: run-pass
+//@ stdout: contains "[1] [7]"
+//@ stdout: contains "hi e 7"
+struct E {
+    n as int;
+}
+
+probe(fail as bool) as List<int> {
+    r as List<int> = match {
+        x as List<int> = [1];
+        if fail {
+            ~E { n = 7 }?;
+        }
+        x
+    } {
+        v as List<int> => v,
+        ~e as E => [e.n],
+    };
+    return r;
+}
+
+word(fail as bool) as string {
+    r as string = match {
+        x as string = "hi";
+        if fail {
+            ~E { n = 7 }?;
+        }
+        x
+    } {
+        v as string => v,
+        ~e as E => "e {e.n}",
+    };
+    return r;
+}
+
+main() {
+    print("{probe(false)} {probe(true)}");
+    print("{word(false)} {word(true)}");
+}

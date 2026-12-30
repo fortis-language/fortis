@@ -1,0 +1,60 @@
+//@ expect: run-pass
+//@ stdout: contains "7 12 3\n"
+probe() as int {
+    xs as mut List<int> = [0];
+    total as mut int = 0;
+    iterations as mut int = 0;
+    r as int = match {
+        xs.push~(1);
+        if xs.len() == 999 {
+            ~?;
+        }
+        for i in 0..3 {
+            iterations += 1;
+            v as int = match {
+                if i == 9 {
+                    ~?;
+                }
+                w as int = match {
+                    if i == 9 {
+                        ~?;
+                    }
+                    z as int = match {
+                        if i == 9 {
+                            ~?;
+                        }
+                        if i == 0 {
+                            continue;
+                        }
+                        if i == 2 {
+                            break;
+                        }
+                        i + 10
+                    } {
+                        q as int => q,
+                        ~ => 0,
+                    };
+                    z + 1
+                } {
+                    q as int => q,
+                    ~ => 0,
+                };
+                w
+            } {
+                q as int => q,
+                ~ => 0,
+            };
+            total += v;
+        }
+        7
+    } {
+        v as int => v,
+        ~ => 0,
+    };
+    print("{r} {total} {iterations}");
+    return r;
+}
+
+main() {
+    probe();
+}

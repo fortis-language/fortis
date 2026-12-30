@@ -1,0 +1,50 @@
+//@ expect: run-pass
+//@ stdout: contains "L 2\nL 2\nn 1 0\n"
+struct E {
+    n as int;
+}
+
+top() as int ~ E {
+    a as mut List<int> = [];
+    a.push~(1);
+    b as MutRef<List<int>> = a.mut_ref();
+    b.push~(2);
+    ~{
+        print("L {b.len()}");
+    }
+    return ~E { n = 1 };
+}
+
+nested(fail as bool) as int ~ E {
+    r as int = match {
+        a as mut List<int> = [];
+        a.push~(1);
+        b as MutRef<List<int>> = a.mut_ref();
+        b.push~(2);
+        ~{
+            print("L {b.len()}");
+        }
+        if fail {
+            ~?;
+        }
+        5
+    } {
+        x as int => x,
+        ~ => 0,
+    };
+    return ~E { n = r };
+}
+
+main() {
+    r1 as int ~ E = top();
+    n1 as int = match r1 {
+        x as int => x,
+        ~e as E => e.n,
+    };
+    r2 as int ~ E = nested(true);
+    n2 as int = match r2 {
+        x as int => x,
+        ~e as E => e.n,
+    };
+    print("n {n1} {n2}");
+}

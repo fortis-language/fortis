@@ -1,5 +1,58 @@
 # Changelog
 
+## 2026/12/30 — 0.1.29
+
+### Added / Changed
+
+- feat(match): add transactional `match { ... } { ... }`. The first block
+  has its own rollback frame, its tail and `?` exits form the subject
+  `T ~ Δ`, and its arms receive the shared fault channel. Local exits
+  `~?;` and `~E { ... }?;` target the nearest body. A block that never
+  succeeds needs no success arm, and one with no faults reports `E4007`.
+- feat(rollback): support nested rollback frames with per-frame slots
+  initialized on entry to each block. `push~` arms a shared saved length
+  once for every enclosing tracking frame, `~{ ... }` runs in strict LIFO
+  order, and a function fault unwinds every active frame. Successful
+  `return`, `break`, and `continue` that cross a possibly armed local
+  frame report `E5023`; checks inside `~{ ... }` follow the nearest body.
+- feat(atomic): in an `atomic` handler, the first block of a local
+  `match` may change `state` through `push~/put~` or through a direct
+  write immediately followed by a `~{ ... }` restoring the same place.
+  Other writes, calls that may write `state`, and `emit` inside that
+  block report `E6007`; writes and `emit` in its branches and writes in
+  its compensation remain allowed.
+- feat(cells): `ask()` carries the handler's full `T ~ Δ` answer; `post`
+  and `emit` reject fallible handlers with `E6010` because an
+  asynchronous message cannot return a fault to its caller.
+- fix(cells): `~{ ... }` at the top level of a cell handler is accepted,
+  and a reversible change in one handler no longer leaks into the next
+  handler's `E5024` checks.
+- fix(undo): a normal write before `push~`/`put~` in the same loop body
+  is now rejected with `E5024` on every iteration, not only after the
+  textual reversible change.
+- fix(lexer): restrict identifiers to ASCII `[A-Za-z_][A-Za-z0-9_]*` and
+  reject non-ASCII letters and symbols in identifier names with `E1004`.
+  UTF-8 remains supported in comments, string literals, and character
+  literals, and `_` wildcards remain unchanged.
+- fix(mir): `leave~` uses the local frame's subject type, and cell
+  ownership is merged across both local dispatch paths.
+- feat(formal): extend `Rollback.lean` with local frames, shared cut
+  slots, epoch rollback, and whole-stack unwinding, and add an `RB FRAMES`
+  differential scenario set that executes generated Fortis programs.
+
+### Breaking changes
+
+1. `E5024` now rejects a non-reversible write inside a loop whose body
+   also contains `push~`/`put~` later in the same loop, because a later
+   iteration can reach the write after an earlier iteration armed the
+   rollback. Make the write undoable as well, or move it before the first
+   undoable change or outside the loop.
+2. Identifiers are now restricted to ASCII `[A-Za-z_][A-Za-z0-9_]*`.
+   Non-ASCII Unicode letters and mathematical or scientific symbols in
+   variable, function, type, field, or module names now fail at lexing
+   with `E1004`. Rename non-ASCII identifiers to ASCII; comments, string
+   literals, character literals, and `_` patterns are unaffected.
+
 ## 2026/12/30 — 0.1.28
 
 ### Added / Changed

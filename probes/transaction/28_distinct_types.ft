@@ -1,0 +1,44 @@
+//@ expect: run-pass
+//@ stdout: contains "val 7\n4 3\n"
+struct E {
+    n as int;
+}
+
+boolprobe(fail as bool) as bool ~ E {
+    if fail {
+        return ~E { n = 7 };
+    }
+    return true;
+}
+
+probe(xs as MutRef<List<int>>, fail as bool) as int ~ E {
+    xs.push~(1);
+    r as int = match {
+        b as bool = boolprobe(fail)?;
+        if xs.len() == 999 {
+            ~E { n = 9 }?;
+        }
+        "{b}"
+    } {
+        v as string => v.len(),
+        ~e as E => e.n,
+    };
+    return r;
+}
+
+main() {
+    xs as mut List<int> = [0];
+    v as MutRef<List<int>> = xs.mut_ref();
+    a as int ~ E = probe(v, true);
+    b as int ~ E = probe(v, false);
+    la as string = match a {
+        x as int => "val {x}",
+        ~e as E => "{e.n} {xs.len()}",
+    };
+    lb as string = match b {
+        x as int => "{x} {xs.len()}",
+        ~e as E => "err {e.n}",
+    };
+    print(la);
+    print(lb);
+}

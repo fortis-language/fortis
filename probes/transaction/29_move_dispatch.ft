@@ -1,0 +1,28 @@
+//@ expect: run-pass
+//@ stdout: contains "6\n"
+struct Bad {
+    n as int;
+}
+
+check(x as int) as int ~ Bad {
+    if x < 0 {
+        return ~Bad { n = -x };
+    }
+    return x;
+}
+
+eat(s as string) {
+    print("ate {s}");
+}
+
+main() {
+    x as string = "hello";
+    n as int = match {
+        check(-1)?~;
+        eat(x)
+    } {
+        () => 0,
+        ~b as Bad => x.len() + b.n,
+    };
+    print(n);
+}

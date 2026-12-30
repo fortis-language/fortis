@@ -1,6 +1,20 @@
 use super::*;
 
 impl<'a> Checker<'a> {
+    /// Collects spans of top-level rollback blocks in a body.
+    pub(crate) fn top_level_undos(statements: &[Stmt]) -> BTreeSet<(u32, u32, u32)> {
+        statements
+            .iter()
+            .filter_map(|s| match s {
+                Stmt::Undo(b) => {
+                    let at = b.span;
+                    Some((at.file, at.start, at.end))
+                }
+                _ => None,
+            })
+            .collect()
+    }
+
     /// Checks parameter names, types, and mutability, binding them into the current scope.
     /// Shared by functions, constructors, and methods.
     pub(crate) fn bind_params(&mut self, params: &[Param]) {
@@ -85,18 +99,8 @@ impl<'a> Checker<'a> {
             self.entry_condition(c);
         }
         self.postconditions(f);
-        self.top_undos = f
-            .body
-            .statements
-            .iter()
-            .filter_map(|s| match s {
-                Stmt::Undo(b) => {
-                    let at = b.span;
-                    Some((at.file, at.start, at.end))
-                }
-                _ => None,
-            })
-            .collect();
+        self.top_undos = Self::top_level_undos(&f.body.statements);
+        self.undoable.clear();
         self.block(&f.body.statements);
         self.top_undos.clear();
         self.undoable.clear();
@@ -487,15 +491,19 @@ impl<'a> Checker<'a> {
         let saved_result = self.result.clone();
         let saved_place = self.result_place.clone();
         let saved_loops = std::mem::replace(&mut self.loops, 0);
+        let saved_loop_scopes = std::mem::take(&mut self.loop_scopes);
         let saved_frames = std::mem::take(&mut self.frames);
         let saved_undoable = std::mem::take(&mut self.undoable);
         let saved_aliases = std::mem::take(&mut self.mut_aliases);
+        let saved_alias_bases =
+            std::mem::take(&mut self.mut_alias_bases);
         let saved_making = self.making.take();
         let saved_answering =
             std::mem::replace(&mut self.answering, false);
         let saved_arena = std::mem::replace(&mut self.in_arena, 0);
         let saved_level = std::mem::replace(&mut self.arena_level, 0);
         let saved_atomic = std::mem::replace(&mut self.in_atomic, false);
+        let saved_frames_local = std::mem::take(&mut self.undo_frames);
         let saved_undos = std::mem::replace(
             &mut self.top_undos,
             f.body
@@ -559,15 +567,18 @@ impl<'a> Checker<'a> {
         self.result = saved_result;
         self.result_place = saved_place;
         self.loops = saved_loops;
+        self.loop_scopes = saved_loop_scopes;
         self.frames = saved_frames;
         self.undoable = saved_undoable;
         self.mut_aliases = saved_aliases;
+        self.mut_alias_bases = saved_alias_bases;
         self.making = saved_making;
         self.answering = saved_answering;
         self.in_arena = saved_arena;
         self.arena_level = saved_level;
         self.in_atomic = saved_atomic;
         self.top_undos = saved_undos;
+        self.undo_frames = saved_frames_local;
     }
 
     /// Checks an undo block (`~{ ... }`).
@@ -595,7 +606,9 @@ impl<'a> Checker<'a> {
                 ),
             );
         }
-        if !matches!(self.result, Some(Ty::Optional(..))) {
+        if self.undo_frames.is_empty()
+            && !matches!(self.result, Some(Ty::Optional(..)))
+        {
             let shown = self
                 .result
                 .as_ref()
@@ -613,26 +626,7 @@ impl<'a> Checker<'a> {
                 .with_help("the answer of the function is `~T`"),
             );
         }
-        let leaves = walk_body(&b.statements, &mut |node| match node {
-            BodyNode::Stmt(Stmt::Return(r)) => Some(r.span),
-            BodyNode::Expr(e) if matches!(e.kind, ExprKind::Try { .. }) => {
-                Some(e.span)
-            }
-            _ => None,
-        });
-        if let Some(span) = leaves {
-            self.sink.push(
-                Diagnostic::error(
-                    codes::E5023,
-                    "a rollback does not leave the function",
-                    span,
-                )
-                .with_note(
-                    "it runs while the function leaves with an absence \
-                     already",
-                ),
-            );
-        }
+        self.undo_scan_stmts(&b.statements, 0);
         let mut loops: Vec<Span> = Vec::new();
         let mut jumps: Vec<Span> = Vec::new();
         walk_body(&b.statements, &mut |node| {
@@ -672,12 +666,246 @@ impl<'a> Checker<'a> {
         self.frames.pop();
     }
 
+    /// Scans a rollback body for exits that leave the rollback or its frame.
+    ///
+    /// `bodies` counts enclosing transactional `match` first blocks lexically
+    /// inside the rollback body: `?` and local fault exits may target those,
+    /// while `return` always leaves the function.
+    fn undo_scan_stmts(&mut self, statements: &[Stmt], bodies: usize) {
+        for s in statements {
+            match s {
+                Stmt::Let(l) => self.undo_scan_expr(&l.value, bodies),
+                Stmt::Expr(e)
+                | Stmt::Discard(e)
+                | Stmt::Drain(e)
+                | Stmt::Emit(e)
+                | Stmt::Post(e)
+                | Stmt::Assert(e)
+                | Stmt::Invariant(e) => self.undo_scan_expr(e, bodies),
+                Stmt::If(i) => {
+                    self.undo_scan_expr(&i.cond, bodies);
+                    self.undo_scan_stmts(&i.then_block.statements, bodies);
+                    if let Some(b) = &i.else_block {
+                        self.undo_scan_stmts(&b.statements, bodies);
+                    }
+                }
+                Stmt::While(w) => {
+                    self.undo_scan_expr(&w.cond, bodies);
+                    self.undo_scan_stmts(&w.body.statements, bodies);
+                }
+                Stmt::For(f) => {
+                    self.undo_scan_expr(&f.source, bodies);
+                    self.undo_scan_stmts(&f.body.statements, bodies);
+                }
+                Stmt::Assign(a) => {
+                    if let Some(ptr) = &a.deref {
+                        self.undo_scan_expr(ptr, bodies);
+                    }
+                    for step in &a.path {
+                        if let Step::Index(e) = step {
+                            self.undo_scan_expr(e, bodies);
+                        }
+                    }
+                    self.undo_scan_expr(&a.value, bodies);
+                }
+                Stmt::Return(r) => {
+                    if !r.local || bodies == 0 {
+                        self.sink.push(
+                            Diagnostic::error(
+                                codes::E5023,
+                                "a rollback does not leave the function",
+                                r.span,
+                            )
+                            .with_note(
+                                "it runs while the function leaves with \
+                                 an absence already",
+                            ),
+                        );
+                    }
+                    if let Some(e) = &r.value {
+                        self.undo_scan_expr(e, bodies);
+                    }
+                }
+                Stmt::Undo(b) => self.undo_scan_stmts(&b.statements, bodies),
+                Stmt::Fn(_) | Stmt::Break(_) | Stmt::Continue(_) => {}
+            }
+        }
+    }
+
+    fn undo_scan_expr(&mut self, e: &Expr, bodies: usize) {
+        match &e.kind {
+            ExprKind::Try { base, fault, .. } => {
+                if bodies == 0 {
+                    self.sink.push(
+                        Diagnostic::error(
+                            codes::E5023,
+                            "a rollback does not leave the function",
+                            e.span,
+                        )
+                        .with_note(
+                            "it runs while the function leaves with an \
+                             absence already",
+                        ),
+                    );
+                }
+                self.undo_scan_expr(base, bodies);
+                if let Some(fault) = fault {
+                    self.undo_scan_expr(fault, bodies);
+                }
+                return;
+            }
+            ExprKind::Match(m) => {
+                if let ExprKind::Block(b) = &m.scrutinee.kind {
+                    self.undo_scan_stmts(&b.statements, bodies + 1);
+                } else {
+                    self.undo_scan_expr(&m.scrutinee, bodies);
+                }
+                for arm in &m.arms {
+                    arm.pattern.visit_exprs(&mut |x| {
+                        self.undo_scan_expr(x, bodies)
+                    });
+                    self.undo_scan_expr(&arm.value, bodies);
+                }
+                return;
+            }
+            ExprKind::Block(b) => {
+                self.undo_scan_stmts(&b.statements, bodies);
+                return;
+            }
+            ExprKind::Fn(_) => return,
+            _ => {}
+        }
+        match &e.kind {
+            ExprKind::Str(parts) => {
+                for part in parts {
+                    if let StrPart::Expr(x) = part {
+                        self.undo_scan_expr(x, bodies);
+                    }
+                }
+            }
+            ExprKind::Unary { value, .. }
+            | ExprKind::Ask(value)
+            | ExprKind::Fault(value) => self.undo_scan_expr(value, bodies),
+            ExprKind::Member { base, .. } => {
+                self.undo_scan_expr(base, bodies)
+            }
+            ExprKind::Binary { left, right, .. } => {
+                self.undo_scan_expr(left, bodies);
+                self.undo_scan_expr(right, bodies);
+            }
+            ExprKind::Within { at, list } => {
+                self.undo_scan_expr(at, bodies);
+                self.undo_scan_expr(list, bodies);
+            }
+            ExprKind::Index { base, at } => {
+                self.undo_scan_expr(base, bodies);
+                self.undo_scan_expr(at, bodies);
+            }
+            ExprKind::Chain { first, rest } => {
+                self.undo_scan_expr(first, bodies);
+                for (_, x) in rest {
+                    self.undo_scan_expr(x, bodies);
+                }
+            }
+            ExprKind::Call { args, .. }
+            | ExprKind::Create { args, .. }
+            | ExprKind::ListLit(args) => {
+                for x in args {
+                    self.undo_scan_expr(x, bodies);
+                }
+            }
+            ExprKind::Range { start, end } => {
+                self.undo_scan_expr(start, bodies);
+                if let Some(end) = end {
+                    self.undo_scan_expr(end, bodies);
+                }
+            }
+            ExprKind::CallValue { callee, args }
+            | ExprKind::MethodCall {
+                base: callee,
+                args,
+                ..
+            } => {
+                self.undo_scan_expr(callee, bodies);
+                for x in args {
+                    self.undo_scan_expr(x, bodies);
+                }
+            }
+            ExprKind::VariantLit { base, fields, .. } => {
+                self.undo_scan_expr(base, bodies);
+                for (_, _, x) in fields {
+                    self.undo_scan_expr(x, bodies);
+                }
+            }
+            ExprKind::StructLit { fields, .. } => {
+                for (_, _, x) in fields {
+                    self.undo_scan_expr(x, bodies);
+                }
+            }
+            ExprKind::Arena(a) => {
+                self.undo_scan_expr(&a.cap, bodies);
+                self.undo_scan_expr(&a.site, bodies);
+                self.undo_scan_stmts(&a.body.statements, bodies);
+            }
+            ExprKind::ChainCall { base, block, .. } => {
+                self.undo_scan_expr(base, bodies);
+                self.undo_scan_stmts(&block.body.statements, bodies);
+            }
+            ExprKind::SearchCall { base, head, .. } => {
+                self.undo_scan_expr(base, bodies);
+                match &**head {
+                    SearchHead::Arg(x) => {
+                        self.undo_scan_expr(x, bodies)
+                    }
+                    SearchHead::Pattern { .. } => {}
+                    SearchHead::Bind { cond, .. } => {
+                        self.undo_scan_expr(cond, bodies)
+                    }
+                }
+            }
+            _ => {}
+        }
+    }
+
     /// Checks a `return` statement against the enclosing function's declared return type.
     ///
     /// `return;` is the success of `() ~ Δ`: the unit value fills the layer.
     pub(crate) fn return_stmt(&mut self, r: &ReturnStmt) {
         let empty = r.value.as_ref()
             .is_some_and(|v| matches!(v.kind, ExprKind::Empty));
+        if r.local && !self.undo_frames.is_empty() {
+            if let Some(v) = &r.value {
+                if empty {
+                    self.note_sites(v);
+                    let frame_idx = self.undo_frames.len() - 1;
+                    let added = Faults::unnamed();
+                    let frame =
+                        &mut self.undo_frames[frame_idx];
+                    frame.faults = frame.faults.union(&added);
+                    frame.fault_exprs.push(v.id);
+                    self.typed.insert(
+                        v.id,
+                        Ty::Optional(Box::new(Ty::Unit), added),
+                    );
+                } else if let ExprKind::Fault(inner) = &v.kind {
+                    let direct = r.span.file == v.span.file
+                        && r.span.start == v.span.start;
+                    let was_fresh = self.fresh_fault;
+                    if direct {
+                        self.fresh_fault = true;
+                    }
+                    let frame_idx = self.undo_frames.len() - 1;
+                    let got = self.local_fault_value(
+                        v, inner, frame_idx,
+                    );
+                    self.fresh_fault = was_fresh;
+                    if got.is_none() {
+                        return;
+                    }
+                }
+            }
+            return;
+        }
         let result = self.result.clone();
         match (result.as_ref(), &r.value) {
             (None, None) => {}
@@ -859,7 +1087,7 @@ impl<'a> Checker<'a> {
             let want = sig.params.get(i);
             if sig.permits(WRITE)
                 && matches!(want, Some(Ty::MutRef(_) | Ty::MutPtr(_)))
-                && let Some(place) = place_words(arg)
+                && let Some(place) = self.place_key_expr(arg)
             {
                 self.changed_after_undoable(&place, arg.span);
             }

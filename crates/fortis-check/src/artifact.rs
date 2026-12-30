@@ -46,6 +46,14 @@ pub struct CheckArtifact {
     /// `ExprKind::Fault` nodes that pass on a caught fault, mapped to the
     /// arm where it was caught.
     pub passed_faults: NodeTable<NodeId>,
+    /// Canonical places of reversible mutations, keyed by call `NodeId`.
+    pub places: NodeTable<PlaceKey>,
+    /// Canonical receiver expressions of reversible mutations, keyed by call
+    /// `NodeId`, resolved through `MutRef` aliases and pattern bindings.
+    pub place_bases: NodeTable<Expr>,
+    /// Transactional `match` blocks that never complete successfully, keyed by
+    /// the first block's `NodeId`.
+    pub never_success: NodeTable<()>,
     /// Postconditions written in the program, by function name.
     pub ensures: Contracts,
     /// Postconditions proved on every exit. Only these inform a caller.
@@ -73,6 +81,9 @@ impl CheckArtifact {
             variant_fields: &self.variant_fields,
             fault_atoms: &self.fault_atoms,
             passed_faults: &self.passed_faults,
+            places: &self.places,
+            place_bases: &self.place_bases,
+            never_success: &self.never_success,
         }
     }
 
@@ -155,6 +166,14 @@ pub struct Notes {
     /// `ExprKind::Fault` nodes that pass on a caught fault, mapped to the arm
     /// where it was caught.
     pub passed_faults: NodeTable<NodeId>,
+    /// Canonical places of reversible mutations, keyed by call `NodeId`.
+    pub places: NodeTable<PlaceKey>,
+    /// Canonical receiver expressions of reversible mutations, keyed by the
+    /// call `NodeId`, resolved through aliases and pattern bindings.
+    pub place_bases: NodeTable<Expr>,
+    /// Transactional `match` blocks that never complete successfully, keyed by
+    /// the first block's `NodeId`.
+    pub never_success: NodeTable<()>,
     /// Signatures of nested functions keyed by `Function.id`.
     pub nested: NodeTable<(Vec<Ty>, Option<Ty>)>,
     /// Previous optional value types (`~V`) for reversible `put~` calls, keyed by call `NodeId`.
@@ -163,4 +182,6 @@ pub struct Notes {
     pub ensures: Contracts,
     /// Test hook lowering the named fault type limit of `E9014`.
     pub fault_limit: Option<usize>,
+    /// Call sites inside protected `atomic` match blocks, keyed by handler key.
+    pub atomic_calls: HashMap<String, Vec<Span>>,
 }

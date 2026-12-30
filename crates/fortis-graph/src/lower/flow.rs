@@ -441,6 +441,7 @@ impl<'a> Lower<'a> {
             let ret = Stmt::Return(fortis_tree::ReturnStmt {
                 value: Some(replacement.clone()),
                 span: whole,
+                local: true,
             });
             self.lower_stmt(&ret)?;
             if frame {
@@ -454,18 +455,28 @@ impl<'a> Lower<'a> {
             };
             let leaving =
                 self.method_op(here, "leave~", Vec::new(), base.span);
-            let fault = self.minted();
-            self.lay(Instr::Store {
-                binding: fault,
-                name: "fault".to_string(),
-                value: leaving,
-                span: base.span,
-            });
-            self.leave_walks(0)?;
-            self.run_armed(Some((fault, base.span)))?;
-            self.close_cells(0);
-            let gone = self.read_minted(fault, "fault", base.span);
-            self.return_with(Some(gone), whole);
+            if let Some(frame) = self.local_frame() {
+                let ty = frame
+                    .subject_ty
+                    .clone()
+                    .ok_or(Untranslated(base.span))?;
+                self.set_reg_ty(leaving, ty);
+                self.local_fail_edge(Some(leaving), base.span)?;
+            } else {
+                let fault = self.minted();
+                self.lay(Instr::Store {
+                    binding: fault,
+                    name: "fault".to_string(),
+                    value: leaving,
+                    span: base.span,
+                });
+                self.leave_walks(0)?;
+                self.run_armed_range(0, Some((fault, base.span)))?;
+                self.close_cells(0);
+                let gone =
+                    self.read_minted(fault, "fault", base.span);
+                self.return_with(Some(gone), whole);
+            }
         }
         self.switch_to(success);
         if !self.binding_types.contains_key(&binding)

@@ -1,0 +1,41 @@
+//@ expect: check-fail
+//@ stderr: contains "error[E5022]"
+struct E {
+    n as int;
+}
+
+struct Ticket {
+    id as int;
+}
+
+release(h as Ticket) {
+    print("release {h.id}");
+}
+
+ship(h as Ticket) {
+    print("ship {h.id}");
+}
+
+fail() as int ~ E {
+    return ~E { n = 1 };
+}
+
+probe() as int ~ E {
+    r as int = match {
+        h as Ticket = Ticket { id = 1 };
+        ~{
+            release(h);
+        }
+        ship(h);
+        v as int = fail()?;
+        v
+    } {
+        x as int => x,
+        ~e as E => e.n,
+    };
+    return r;
+}
+
+main() {
+    _got as int ~ E = probe();
+}

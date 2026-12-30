@@ -1,0 +1,42 @@
+//@ expect: check-fail
+//@ stderr: contains "error[E6021]"
+struct E {
+    n as int;
+}
+
+struct P {
+    n as mut int;
+}
+
+fail() as int ~ E {
+    return ~E { n = 1 };
+}
+
+probe(p as MutRef<P>) out as int ~ E
+    requires p.n == 0
+    ensures match out {
+        v as int => true,
+        ~e as E => p.n == 5,
+    }
+{
+    r as int = match {
+        p.n = 5;
+        ~{
+            p.n = 0;
+        }
+        v as int = fail()?;
+        3
+    } {
+        x as int => x,
+        ~e as E => {
+            return ~e;
+        },
+    };
+    return r;
+}
+
+main() {
+    p as mut P = P { n = 0 };
+    v as MutRef<P> = p.mut_ref();
+    _got as int ~ E = probe(v);
+}

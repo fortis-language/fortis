@@ -1,0 +1,33 @@
+//@ expect: check-fail
+//@ stderr: contains "error[E6010]"
+struct E {
+    n as int;
+}
+
+cell Worker {
+    make() as State {
+        State {}
+    }
+
+    value() as int ~ E {
+        return ~E { n = 1 };
+    }
+}
+
+cell Manager {
+    worker as Addr<Worker>;
+
+    make(w as Addr<Worker>) as State {
+        State { worker = w }
+    }
+
+    atomic run() mut {
+        emit state.worker.value();
+    }
+}
+
+main() {
+    w as Cell<Worker> = create Worker();
+    m as Cell<Manager> = create Manager(&w);
+    m.post().run();
+}

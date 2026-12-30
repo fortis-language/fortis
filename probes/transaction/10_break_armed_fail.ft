@@ -1,0 +1,25 @@
+//@ expect: check-fail
+//@ stderr: contains "error[E5023]"
+f() as int {
+    xs as mut List<int> = [];
+    for i in 0..2 {
+        r as int = match {
+            xs.push~(i);
+            if i == 9 {
+                ~?;
+            }
+            if i == 0 {
+                break;
+            }
+            i
+        } {
+            v as int => v,
+            ~ => 0,
+        };
+    }
+    return 0;
+}
+
+main() {
+    print(f());
+}

@@ -1,0 +1,67 @@
+//@ expect: run-pass
+//@ stdout: contains "3 1 2\n"
+struct E {
+    n as int;
+}
+
+cell C {
+    n as mut int = 0;
+
+    make() as State {
+        State { n = 0 }
+    }
+
+    bump() as int mut {
+        state.n += 1;
+        return state.n;
+    }
+}
+
+maybe(fail as bool, code as int) as int ~ E {
+    if fail {
+        return ~E { n = code };
+    }
+    return 1;
+}
+
+probe(which as int) as int ~ E {
+    c as Cell<C> = create C();
+    r as int = match {
+        if which == 1 {
+            c.drain();
+            v as int = maybe(true, 1)?;
+            return v;
+        }
+        if which == 2 {
+            d as Cell<C> = create C();
+            w as int = d.ask().bump();
+            x as int = maybe(true, 2)?;
+            return w + x;
+        }
+        y as int = maybe(true, 3)?;
+        y
+    } {
+        v as int => v,
+        ~e as E => e.n,
+    };
+    return ~E { n = r };
+}
+
+main() {
+    a as int ~ E = probe(0);
+    b as int ~ E = probe(1);
+    d as int ~ E = probe(2);
+    n1 as int = match a {
+        v as int => v,
+        ~e as E => e.n,
+    };
+    n2 as int = match b {
+        v as int => v,
+        ~e as E => e.n,
+    };
+    n3 as int = match d {
+        v as int => v,
+        ~e as E => e.n,
+    };
+    print("{n1} {n2} {n3}");
+}

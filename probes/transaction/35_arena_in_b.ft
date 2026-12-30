@@ -1,0 +1,42 @@
+//@ expect: run-pass
+//@ stdout: contains "9\n5\n"
+struct E {
+    n as int;
+}
+
+maybe(fail as bool) as int ~ E {
+    if fail {
+        return ~E { n = 5 };
+    }
+    return 2;
+}
+
+probe(fail as bool) as int ~ E {
+    r as int = match {
+        v as int = arena(bytes(64), "a") { |a|
+            item as Span<int> = a.alloc(7);
+            w as int = maybe(fail)?;
+            w + item.get(0).or(0)
+        };
+        v
+    } {
+        x as int => x,
+        ~e as E => e.n,
+    };
+    return r;
+}
+
+main() {
+    a as int ~ E = probe(false);
+    b as int ~ E = probe(true);
+    la as string = match a {
+        x as int => "{x}",
+        ~e as E => "err {e.n}",
+    };
+    lb as string = match b {
+        x as int => "{x}",
+        ~e as E => "{e.n}",
+    };
+    print(la);
+    print(lb);
+}

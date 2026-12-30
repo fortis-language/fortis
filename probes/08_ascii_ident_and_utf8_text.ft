@@ -1,0 +1,17 @@
+//@ expect: run-pass
+//@ stdout: "много 3 4 5 λ\n"
+// Комментарий на русском языке и символ λ допустимы.
+main() {
+    n as int = 9;
+    _x as int = 3;
+    print2 as int = 4;
+    if_count as int = 5;
+    ch as char = 'λ';
+    name as string = match n {
+        1 => "один",
+        2 => "два",
+        3 => "три",
+        _ => "много",
+    };
+    print("{name} {_x} {print2} {if_count} {ch}");
+}

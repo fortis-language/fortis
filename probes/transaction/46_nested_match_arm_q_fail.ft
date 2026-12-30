@@ -1,0 +1,29 @@
+//@ expect: check-fail
+//@ stderr: contains "error[E5023]"
+struct E {
+    n as int;
+}
+
+f(k as int) as ~int {
+    ~{
+        v as int = match {
+            if k == 9 {
+                ~E { n = 1 }?;
+            }
+            1
+        } {
+            a as int => a,
+            ~e as E => {
+                empty as List<int> = [];
+                empty.first().or_return()
+            },
+        };
+        print("{v}");
+    }
+    none as List<int> = [];
+    return none.first();
+}
+
+main() {
+    f(1);
+}

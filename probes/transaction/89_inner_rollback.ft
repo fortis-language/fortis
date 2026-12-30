@@ -1,0 +1,43 @@
+//@ expect: run-pass
+//@ stdout: contains "obs Map { 1 = [\"a1\", \"b1\", \"o\"] }\ninner false 0 Map { 1 = [\"a1\", \"b1\"] }\nobs Map { 1 = [\"a1\", \"b1\", \"o\"] }\ninner true 0 Map { 1 = [\"a1\", \"b1\"] }\n"
+struct E {
+    n as int;
+}
+
+f(m as MutRef<Map<int, List<string>>>, c as bool) as int ~ E {
+    m[1].push~("o");
+    ~{
+        print("obs {m}");
+    }
+    if c {
+        m[1].push~("p");
+    }
+    m.put~(1, []);
+    r as int = match {
+        m[1].push~("x");
+        if m.len() == 1 {
+            ~?;
+        }
+        1
+    } {
+        v as int => v,
+        ~ => 0,
+    };
+    return ~E { n = r };
+}
+
+main() {
+    a as mut Map<int, List<string>> = Map();
+    a.put(1, ["a1", "b1"]);
+    va as MutRef<Map<int, List<string>>> = a.mut_ref();
+    ra as int ~ E = f(va, false);
+    na as int = match ra { x as int => x, ~e as E => e.n, };
+    print("inner false {na} {a}");
+
+    b as mut Map<int, List<string>> = Map();
+    b.put(1, ["a1", "b1"]);
+    vb as MutRef<Map<int, List<string>>> = b.mut_ref();
+    rb as int ~ E = f(vb, true);
+    nb as int = match rb { x as int => x, ~e as E => e.n, };
+    print("inner true {nb} {b}");
+}

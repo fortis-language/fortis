@@ -1,0 +1,15 @@
+//@ expect: run-pass
+//@ stdout: contains "unit 2\n"
+main() {
+    xs as mut List<int> = [0];
+    line as string = match {
+        xs.push~(1);
+        if xs.len() == 999 {
+            ~?;
+        }
+    } {
+        () => "unit {xs.len()}",
+        ~ => "fault",
+    };
+    print(line);
+}

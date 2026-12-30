@@ -1,0 +1,9 @@
+//@ expect: check-fail
+//@ stderr: contains "error[E4007]"
+main() {
+    _v as int = match {
+        1
+    } {
+        x as int => x,
+    };
+}

@@ -79,10 +79,12 @@ E1004 invalid_symbol
 title: unexpected symbol
 example: a as int = 1 @ 2;
 related: E1001
-    The lexer found a character that starts no token. The message
-    shows the character and, for an invisible one, its Unicode number.
-    Remove it, or replace it with an operator or punctuation mark the
-    language has.
+    The lexer found a character that starts no token, or a non-ASCII
+    character inside an identifier. Identifiers may use only ASCII
+    letters A-Z, a-z, digits 0-9, and `_`; UTF-8 text is allowed in
+    comments, string literals, and character literals. Remove the
+    character, rename the identifier in ASCII, or replace it with an
+    operator or punctuation mark the language has.
 
 E1005 long_char
 title: more than one character in a character literal
@@ -494,7 +496,9 @@ related: E4006
     `() ~ A`: a successful `()` has no value to offer; use
     `.or_else { ... }` or end the result with `~;`. `.all()` and
     `.found()` collect a list of optionals; a list of ordinary values
-    has nothing to collect.
+    has nothing to collect. A transactional `match { ... } { ... }`
+    needs at least one fault in its first block; a block that only
+    succeeds or leaves the function has no fault arms to handle.
 
 E4008 chain_block_arity
 title: the step has the wrong form
@@ -1118,12 +1122,18 @@ title: the rollback is armed only at the top of the body
 example: if n > 0 { ~{ print("x"); } }
 related: E5022 E5026
     `~{ ... }` is armed where it is written and runs on every exit with
-    an absence below, newest first. Inside a branch or a loop it would
-    be armed on some paths only, and the ladder of rollbacks would not
-    be one. The rollback itself does not leave the function or jump
-    to an enclosing loop: `return`, `?`, `~?;`, `~E { ... }?;` and
-    `.or_return()` are forbidden at any depth inside `~{ … }`, and
-    `break` or `continue` cannot target an outer loop.
+    an absence below, newest first. It is allowed only at the top level
+    of the function or of the first block of a transactional `match`.
+    Inside a branch or a loop it would be armed on some paths only, and
+    the ladder of rollbacks would not be one. The rollback itself cannot
+    leave its frame: `return`, `break` and `continue` to an enclosing
+    loop are refused at any depth inside `~{ ... }`; `?`, `~?;`,
+    `~E { ... }?;` and `.or_return()` are refused unless they target the
+    first block of a `match { ... }` nested inside the rollback (not its
+    arms, which target the enclosing body). Inside a local `match { ... }`
+    block, a successful `return`, `break` or `continue` that crosses an
+    armed frame also reports E5023; leave through a fault such as
+    `~Skip {}?;` and return in its branch.
 
 E5024 undo_discipline
 title: the place changes without `~` after an undoable change
@@ -1133,27 +1143,35 @@ related: E5025 E5026
     the place on an absence: a list is cut back to its old length, a key
     gets its old value back. A later change of the same place without
     `~`, such as `remove`, would be undone too, or would break the
-    undo. Make it undoable as well, or make it before the first
+    undo. The same rule applies to a write in a loop that runs before
+    `push~` or `put~` on a later iteration, and to a write or `put~` in
+    a nested `match` frame on a place tracked by an outer frame. A
+    `push~` on such a shared list is allowed: it arms the outer frame.
+    Make the change undoable as well, or make it before the first
     undoable change.
 
 E5025 undo_put_in_loop
 title: `put~` inside a loop
 example: while i < n { m.put~(i, i); i = i + 1; }
 related: E5024
-    Each `put~` keeps the old value of its key until the answer. In a
-    loop the number of such values is known only at run time. Put the
-    loop into its own function with a `~` answer and undo there, or write
-    the map after the last step that may be absent. `push~` is allowed in
-    a loop: the list is cut back once.
+    Each `put~` keeps the old value of its key until the answer. A loop
+    inside the same frame would need one old value per iteration, and
+    that number is known only at run time. Give each iteration its own
+    transactional `match { ... }` frame with `put~` in its first block,
+    or write the map after the last step that may be absent. `push~`
+    is allowed in a loop: the list is cut back once.
 
 E5026 undo_without_absence
 title: nothing is undone without an absence
 example: f(n as int) as int { ~{ print("x"); } return n; }
 related: E5023
-    A rollback and a reversible change are undone when the function
-    leaves with a fault. A function whose answer is not `T ~ Δ`
-    (including `~T` and `() ~ Δ`) never does, and nothing would ever
-    be undone. Give the function an answer with a fault channel.
+    A rollback and a reversible change are undone when a frame leaves
+    with a fault. Outside a transactional `match { ... }` the frame is
+    the function, so a function whose answer is not `T ~ Δ` (including
+    `~T` and `() ~ Δ`) never does, and nothing would ever be undone.
+    Give the function an answer with a fault channel, or put the change
+    and its rollback in the first block of a `match { ... }`, which has
+    its own frame even when the function has no fault channel.
 
 E5027 undo_unknown
 title: the compiler cannot undo this change
@@ -1255,6 +1273,17 @@ related: E6003 E6009
     trace outside the state, and a rollback cannot undo them. Defer a
     message with `emit`, or move the action out of the deal.
 
+    Inside the first block of a transactional `match { ... }` in an
+    `atomic` handler, the snapshot sees only the final handler result,
+    so a caught local rollback is invisible to it. Changing `state`
+    through `push~` or `put~` is allowed. A direct write to `state` is
+    allowed only when the next statement is `~{ ... }` with a write to
+    the same place; any other write to `state`, or any call that may
+    write it, reports E6007. `emit` inside that first block or its
+    compensation block also reports E6007. Writes and `emit` in the
+    branches of the `match` and writes inside `~{ ... }` (without
+    `emit`) are allowed.
+
 E6009 emit_outside_deal
 title: `emit` exists only inside a deal
 example: main() { emit c.ping(); }
@@ -1271,7 +1300,8 @@ example: c.post(value());   // handler returns int
     The message and the handler have to agree on whether an answer
     exists. Any optional answer, `~T` or `T ~ A | B`, counts as an
     answer for `ask`; `post` and `emit` accept only a handler with no
-    result. Choose the word that matches the handler.
+    result, because an asynchronous message has no caller to receive a
+    fault. Choose the word that matches the handler.
 
 E6012 unknown_handler
 title: the cell has no such handler

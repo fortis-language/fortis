@@ -305,6 +305,108 @@ pub(crate) fn check_given(
     }
 }
 
+/// Reports successful exits that can be reached inside an armed local frame
+/// without re-entering the frame through its dynamic entry block.
+pub(crate) fn check_armed_exits(program: &ProgramMir, sink: &mut Sink) {
+    fn reaches(
+        graph: &Graph,
+        from: BlockId,
+        to: BlockId,
+        banned: BlockId,
+    ) -> bool {
+        if from == to {
+            return true;
+        }
+        let mut seen = vec![false; graph.blocks.len()];
+        let mut queue = VecDeque::from([from]);
+        seen[from.0 as usize] = true;
+        while let Some(at) = queue.pop_front() {
+            for next in graph.after(at) {
+                if next == banned
+                    || seen[next.0 as usize]
+                {
+                    continue;
+                }
+                if next == to {
+                    return true;
+                }
+                seen[next.0 as usize] = true;
+                queue.push_back(next);
+            }
+        }
+        false
+    }
+    let bodies = program
+        .bodies
+        .values()
+        .chain(program.defaults.values().map(|(_, b)| b))
+        .chain(program.requires.iter().map(|(_, b)| b));
+    for mir in bodies {
+        let graph = &mir.graph;
+        let meta = &mir.meta;
+        if meta.success_exits.is_empty() {
+            continue;
+        }
+        let reachable = fortis_graph::reachable_blocks(graph);
+        for exit in &meta.success_exits {
+            if !reachable[exit.block.0 as usize] {
+                continue;
+            }
+            for &frame in &exit.frames {
+                let Some(&entry) =
+                    meta.frame_entries.get(&frame)
+                else {
+                    continue;
+                };
+                let mut fired = None;
+                for arm in &meta.arming {
+                    if arm.frame != frame
+                        || !reachable[arm.block.0 as usize]
+                    {
+                        continue;
+                    }
+                    if !reaches(graph, entry, arm.block, entry) {
+                        continue;
+                    }
+                    if reaches(
+                        graph,
+                        arm.block,
+                        exit.block,
+                        entry,
+                    ) {
+                        fired = Some(arm.span);
+                        break;
+                    }
+                }
+                if let Some(span) = fired {
+                    sink.push(
+                        Diagnostic::error(
+                            codes::E5023,
+                            "this exit can happen after the local \
+                             rollback is armed",
+                            exit.span,
+                        )
+                        .with_place(
+                            span,
+                            "a rollback is armed here on a path to \
+                             this exit",
+                        )
+                        .with_note(
+                            "an armed local frame leaves only through \
+                             its branches or on a fault",
+                        )
+                        .with_help(
+                            "leave with a fault such as `~Skip {}?;` \
+                             and return in its branch, or move the \
+                             exit before the first rollback",
+                        ),
+                    );
+                }
+            }
+        }
+    }
+}
+
 impl<'a> Body<'a> {
     fn new(mir: &'a MirBody) -> Self {
         let graph = &mir.graph;
@@ -1010,7 +1112,10 @@ impl GiveCheck<'_> {
                 _ => *span,
             };
             let finishing = matches!(access, Access::FinishRead | Access::FinishWrite);
-            if finishing {
+            if *access == Access::Rollback {
+                // Compiler rollback reads still check moved places below,
+                // but do not conflict with live source-level loans.
+            } else if finishing {
                 self.temporary_conflict(point, state, regs, place, at, touch, Some(*reg), true, sink);
             } else if gives || *access != Access::Chain || point.edge.is_none() {
                 self.conflicts(point, state, regs, place, at, touch, Some(*reg), sink);

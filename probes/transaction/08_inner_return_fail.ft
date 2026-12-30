@@ -1,0 +1,32 @@
+//@ expect: check-fail
+//@ stderr: contains "error[E5023]"
+f(c as bool) as int {
+    xs as mut List<int> = [];
+    r as int = match {
+        xs.push~(1);
+        if c {
+            ~?;
+        }
+        a as int = match {
+            if c {
+                return 7;
+            }
+            if c {
+                ~?;
+            }
+            5
+        } {
+            v as int => v,
+            ~ => 0,
+        };
+        a
+    } {
+        v as int => v,
+        ~ => 0,
+    };
+    return r;
+}
+
+main() {
+    print(f(false));
+}

@@ -2,71 +2,106 @@ use super::*;
 
 impl<'a> Lower<'a> {
     /// Emits armed rollbacks in reverse registration order inside a reason frame so
-    /// `{~}` sees the emptiness being returned.
-    pub(super) fn run_armed(
+    /// `{~}` sees the emptiness being returned. Only actions from `from` onward
+    /// belong to the frames being left.
+    pub(super) fn run_armed_range(
         &mut self,
+        from: usize,
         leaving: Option<(BindingId, Span)>,
     ) -> Result<(), Untranslated> {
-        let armed = std::mem::take(&mut self.armed);
-        let res = (|| {
-            for undo in armed.iter().rev() {
-                match undo {
-                    Armed::Undo(b) => {
-                        let opened = match leaving {
-                            Some((id, at)) => {
-                                let held = self.read_minted(id,
-                                "held", at);
-                                self.open_reason(held, b.id, b.span)
-                            }
-                            None => false,
-                        };
-                        let outer = self.rollback.replace(b.span);
-                        let lowered = self.lower_block(b);
-                        self.rollback = outer;
-                        lowered?;
-                        if opened {
-                            self.reasons.pop();
+        let actions: Vec<Armed> =
+            self.armed[from..self.armed.len()].to_vec();
+        for (offset, undo) in actions.iter().enumerate().rev() {
+            let index = from + offset;
+            if self.executing.contains(&index) {
+                continue;
+            }
+            match undo {
+                Armed::Undo { block, span } => {
+                    if !self.active_undo.contains(&index) {
+                        continue;
+                    }
+                    let _ = span;
+                    let opened = match leaving {
+                        Some((id, at)) => {
+                            let held = self.read_minted(id, "held", at);
+                            self.open_reason(held, block.id, block.span)
                         }
-                    }
-                    Armed::Cut { base, flag, len, mark, at, whole } => {
-                        let (run, after) = self.undo_branches(
-                            *flag, Some(*mark), *at,
-                        );
-                        self.switch_to(run);
-                        let list = self.lowered(base)?;
-                        let n = self.read_minted(*len, "len", *at);
-                        self.method_op(list, "cut~", vec![n], *whole);
-                        self.seal_with(End::Goto(after));
-                        self.switch_to(after);
-                    }
-                    Armed::Back {
-                        base,
-                        flag,
-                        index,
-                        old,
-                        at,
-                        whole,
-                    } => {
-                        let (run, after) =
-                            self.undo_branches(*flag, None, *at);
-                        self.switch_to(run);
-                        let map = self.lowered(base)?;
-                        let i = self.read_minted(*index, "index", *at);
-                        let o = self.read_minted(*old, "old", *at);
-                        self.method_op(map, "back~", vec![i, o], *whole);
-                        self.seal_with(End::Goto(after));
-                        self.switch_to(after);
+                        None => false,
+                    };
+                    let outer = self.rollback.replace(block.span);
+                    self.in_compensation += 1;
+                    self.executing.push(index);
+                    let lowered = self.lower_block(block);
+                    self.executing.pop();
+                    self.in_compensation -= 1;
+                    self.rollback = outer;
+                    lowered?;
+                    if opened {
+                        self.reasons.pop();
                     }
                 }
+                Armed::Cut {
+                    base,
+                    saved,
+                    flag,
+                    len,
+                    mark,
+                    at,
+                    whole,
+                } => {
+                    let (run, after) = self.undo_branches(
+                        *flag,
+                        Some(*mark),
+                        *at,
+                    );
+                    self.switch_to(run);
+                    let mut saved = saved.clone();
+                    let list = self.lower_place_prepared(
+                        base,
+                        &mut saved,
+                        true,
+                        Access::Rollback,
+                    )?;
+                    let n = self.read_minted(*len, "len", *at);
+                    self.method_op(list, "cut~", vec![n], *whole);
+                    self.seal_with(End::Goto(after));
+                    self.switch_to(after);
+                }
+                Armed::Back {
+                    base,
+                    saved,
+                    flag,
+                    index,
+                    old,
+                    at,
+                    whole,
+                    ..
+                } => {
+                    let (run, after) =
+                        self.undo_branches(*flag, None, *at);
+                    self.switch_to(run);
+                    let mut saved = saved.clone();
+                    let map = self.lower_place_prepared(
+                        base,
+                        &mut saved,
+                        true,
+                        Access::Rollback,
+                    )?;
+                    let i = self.read_minted(*index, "index", *at);
+                    let o = self.read_minted(*old, "old", *at);
+                    self.method_op(map, "back~", vec![i, o], *whole);
+                    self.seal_with(End::Goto(after));
+                    self.switch_to(after);
+                }
             }
-            Ok(())
-        })();
-        self.armed = armed;
-        res
+        }
+        Ok(())
     }
 
     /// Emits rollback branches; without an index checks registration, with one checks
-    /// its slot.
+    /// its slot. Returns `(taken, other)` where `taken` is selected when the
+    /// action is active.
     pub(super) fn undo_branches(
         &mut self,
         flag: BindingId,
@@ -94,13 +129,6 @@ impl<'a> Lower<'a> {
         let other = self.opened();
         self.seal_with(End::Branch { cond, then, other });
         (then, other)
-    }
-
-    pub(super) fn undo_slot(&mut self, name: &str, text: &str, at: Span) ->
-    BindingId {
-        let id = self.minted();
-        self.write_constant(BlockId(0), id, name, text, at);
-        id
     }
 
     pub(super) fn write_constant(
@@ -151,62 +179,13 @@ impl<'a> Lower<'a> {
         );
     }
 
-    pub(super) fn cut_slots(
+    pub(super) fn method_op(
         &mut self,
-        base: &Expr,
+        base: Reg,
+        name: &str,
+        args: Vec<Reg>,
         at: Span,
-        whole: Span,
-    ) -> (BindingId, BindingId, usize) {
-        for undo in self.armed.iter().rev() {
-            match undo {
-                // A rollback block ends the epoch: pushes after it must
-                // not share slots with pushes before it, or its cut would
-                // trip over a later epoch in strict LIFO order.
-                Armed::Undo(_) => break,
-                Armed::Cut { base: other, flag, len, mark, whole:
-                site, .. }
-                    if *site == whole
-                        || same_place(self.resolution, other, base) =>
-                {
-                    return (*flag, *len, *mark);
-                }
-                _ => {}
-            }
-        }
-        let flag = self.undo_slot(ARMED, "0", at);
-        let len = self.undo_slot("len", "0", at);
-        let mark = self.armed.len() + 1;
-        self.armed.push(Armed::Cut {
-            base: base.clone(),
-            flag,
-            len,
-            mark,
-            at,
-            whole,
-        });
-        (flag, len, mark)
-    }
-
-    /// Prepares loop rollbacks for exits that precede an undoable mutation in text
-    /// order but may execute after it on a subsequent iteration.
-    pub(super) fn prepare_loop_cuts(&mut self, cond: Option<&Expr>, body:
-    &TreeBlock) {
-        let mut prepare = |e: &Expr| {
-            if let ExprKind::MethodCall { base, name, name_span, .. }
-            = &e.kind
-                && name == "push~"
-            {
-                self.cut_slots(base, *name_span, e.span);
-            }
-        };
-        if let Some(cond) = cond {
-            loop_walk::expression(cond, &mut prepare);
-        }
-        loop_walk::statements(&body.statements, &mut prepare);
-    }
-
-    pub(super) fn method_op(&mut self, base: Reg, name: &str, args: Vec<Reg>, at:
-    Span) -> Reg {
+    ) -> Reg {
         let dest = self.fresh();
         self.lay(Instr::Set {
             dest,
@@ -218,6 +197,77 @@ impl<'a> Lower<'a> {
             span: at,
         });
         dest
+    }
+
+    pub(super) fn record_arming(
+        &mut self,
+        block: BlockId,
+        frame: NodeId,
+        span: Span,
+    ) {
+        if let Some(meta) = &mut self.mir_meta {
+            meta.arming.push(crate::lower::meta::ArmPoint {
+                block,
+                frame,
+                span,
+            });
+        }
+    }
+
+    fn cut_base(
+        &self,
+        index: usize,
+        at: Span,
+    ) -> Result<(Expr, HashMap<u32, BindingId>), Untranslated> {
+        match self.armed.get(index) {
+            Some(Armed::Cut { base, saved, .. }) => {
+                Ok((base.clone(), saved.clone()))
+            }
+            _ => Err(Untranslated(at)),
+        }
+    }
+
+    fn back_base(
+        &self,
+        index: usize,
+        at: Span,
+    ) -> Result<(Expr, HashMap<u32, BindingId>), Untranslated> {
+        match self.armed.get(index) {
+            Some(Armed::Back { base, saved, .. }) => {
+                Ok((base.clone(), saved.clone()))
+            }
+            _ => Err(Untranslated(at)),
+        }
+    }
+
+    fn store_action_saved(
+        &mut self,
+        index: usize,
+        saved: HashMap<u32, BindingId>,
+    ) {
+        match self.armed.get_mut(index) {
+            Some(Armed::Cut { saved: slot, .. })
+            | Some(Armed::Back { saved: slot, .. }) => {
+                *slot = saved;
+            }
+            _ => {}
+        }
+    }
+
+    fn slot_armed_flag(&mut self, slot: &CutSlot, at: Span) -> Reg {
+        let loaded = self.read_minted(slot.flag, ARMED, at);
+        let expected = self.lay_i64(&slot.mark.to_string(), at);
+        let cond = self.fresh();
+        self.lay(Instr::Set {
+            dest: cond,
+            op: Op::Binary {
+                op: BinOp::Eq,
+                left: loaded,
+                right: expected,
+            },
+            span: at,
+        });
+        cond
     }
 
     /// Lowers undoable mutations: `xs.push~(a)` and `m.put~(k, v)`.
@@ -234,86 +284,254 @@ impl<'a> Lower<'a> {
         args: &[Expr],
     ) -> Result<Reg, Untranslated> {
         if name == "push~" {
-            let (flag, len, mark) = self.cut_slots(base, at, e.span);
-            let (push, save) = self.undo_branches(flag, None, at);
+            let slot = self
+                .push_plan
+                .get(&e.id)
+                .cloned()
+                .ok_or(Untranslated(at))?;
+            if let Some(frame) = self.frames.last_mut() {
+                frame.segment = slot.segment;
+            }
+            let (_, mut saved) =
+                self.cut_base(slot.action_index, at)?;
+            let (already, save) = self.undo_branches(
+                slot.flag,
+                Some(slot.mark),
+                at,
+            );
             self.switch_to(save);
-            let list = self.lowered(base)?;
+            let list = self.lower_place_prepared(
+                base,
+                &mut saved,
+                false,
+                Access::Read,
+            )?;
+            self.store_action_saved(slot.action_index, saved);
             let n = self.method_op(list, "len", vec![], at);
             self.lay(Instr::Store {
-                binding: len,
+                binding: slot.len,
                 name: "len".to_string(),
                 value: n,
                 span: at,
             });
-            self.write_constant(
-                self.here(), flag, ARMED, &mark.to_string(), at,
-            );
-            self.seal_with(End::Goto(push));
-            self.switch_to(push);
-            let plain = Expr::new(
-                ExprKind::MethodCall {
-                    base: Box::new(base.clone()),
-                    name: "push".to_string(),
-                    name_span: at,
-                    args: args.to_vec(),
-                },
-                e.span,
-            );
-            return self.lowered(&plain);
+            let mark = self.lay_i64(&slot.mark.to_string(), at);
+            self.lay(Instr::Store {
+                binding: slot.flag,
+                name: ARMED.to_string(),
+                value: mark,
+                span: at,
+            });
+            if let Some(frame) = self.frames.last()
+                && frame.local
+                && let Some(key) = frame.key
+            {
+                let here = self.here();
+                self.record_arming(here, key, e.span);
+            }
+            let place = self.meta.place_at(e.id).cloned();
+            let mut outer = Vec::new();
+            if let Some(place) = place {
+                let current = self.frames.len().saturating_sub(1);
+                for frame in self.frames.iter().take(current) {
+                    for (ep, seg, tracked, slot) in &frame.slots {
+                        if *ep != frame.epoch
+                            || *seg != frame.segment
+                            || !tracked.overlaps(&place)
+                        {
+                            continue;
+                        }
+                        let mut earlier: Vec<(usize, usize, CutSlot)> =
+                            frame
+                                .slots
+                                .iter()
+                                .filter(|(other_ep, _, p, _)| {
+                                    *p == *tracked
+                                        && *other_ep < frame.epoch
+                                })
+                                .map(
+                                    |(other_ep, other_seg, _, s)| {
+                                        (
+                                            *other_ep,
+                                            *other_seg,
+                                            s.clone(),
+                                        )
+                                    },
+                                )
+                                .collect();
+                        earlier.sort_by_key(|(ep, seg, _)| (*ep, *seg));
+                        let earlier: Vec<CutSlot> = earlier
+                            .into_iter()
+                            .map(|(_, _, s)| s)
+                            .collect();
+                        outer.push((
+                            frame.key,
+                            frame.local,
+                            slot.clone(),
+                            earlier,
+                        ));
+                    }
+                }
+            }
+            for (key, local, slot, earlier) in outer {
+                if earlier.is_empty() {
+                    continue;
+                }
+                let current_armed = self.slot_armed_flag(&slot, at);
+                let skip = self.opened();
+                let first_check = self.opened();
+                self.seal_with(End::Branch {
+                    cond: current_armed,
+                    then: skip,
+                    other: first_check,
+                });
+                self.switch_to(first_check);
+                for prev in earlier.iter().rev() {
+                    let arm = self.opened();
+                    let next = self.opened();
+                    let cond = self.slot_armed_flag(prev, at);
+                    self.seal_with(End::Branch {
+                        cond,
+                        then: arm,
+                        other: next,
+                    });
+                    self.switch_to(arm);
+                    let (base_outer, saved_prev) =
+                        self.cut_base(prev.action_index, at)?;
+                    let (_, mut cur_saved) =
+                        self.cut_base(slot.action_index, at)?;
+                    for (node, cur_binding) in &cur_saved {
+                        if let Some(prev_binding) =
+                            saved_prev.get(node)
+                        {
+                            let v = self.read_minted(
+                                *prev_binding,
+                                "index",
+                                at,
+                            );
+                            self.lay(Instr::Store {
+                                binding: *cur_binding,
+                                name: "index".to_string(),
+                                value: v,
+                                span: at,
+                            });
+                        }
+                    }
+                    let list_outer = self.lower_place_prepared(
+                        &base_outer,
+                        &mut cur_saved,
+                        true,
+                        Access::Rollback,
+                    )?;
+                    let outer_len = self.method_op(
+                        list_outer,
+                        "len",
+                        Vec::new(),
+                        at,
+                    );
+                    self.lay(Instr::Store {
+                        binding: slot.len,
+                        name: "len".to_string(),
+                        value: outer_len,
+                        span: at,
+                    });
+                    let mark = self
+                        .lay_i64(&slot.mark.to_string(), at);
+                    self.lay(Instr::Store {
+                        binding: slot.flag,
+                        name: ARMED.to_string(),
+                        value: mark,
+                        span: at,
+                    });
+                    if local && let Some(key) = key {
+                        let here = self.here();
+                        self.record_arming(here, key, e.span);
+                    }
+                    self.seal_with(End::Goto(skip));
+                    self.switch_to(next);
+                }
+                self.seal_with(End::Goto(skip));
+                self.switch_to(skip);
+            }
+            self.seal_with(End::Goto(already));
+            self.switch_to(already);
+            let (_, mut replay_saved) =
+                self.cut_base(slot.action_index, at)?;
+            let list = self.lower_place_prepared(
+                base,
+                &mut replay_saved,
+                true,
+                Access::Project,
+            )?;
+            return self.push_prepared(base, list, args, e.span);
         }
+        let slot = self
+            .put_plan
+            .get(&e.id)
+            .cloned()
+            .ok_or(Untranslated(at))?;
         let [key, value] = args else {
             return Err(Untranslated(at));
         };
-        let old_ty = self.typed.and_then(|tc| {
-            tc.meta
-                .undo_old
-                .get(e.id)
-                .map(|t| substituted(t, self.active_bound().unwrap_or(tc.bound)).erased_effects())
-        });
-        let flag = self.undo_slot(ARMED, "0", at);
-        let index = self.undo_slot("index", "0", at);
-        let old = self.minted();
-        if let Some(ty) = old_ty.clone() {
-            self.set_binding_ty(old, ty);
-        }
-        self.write_constant_typed(
-            BlockId(0),
-            old,
-            "old",
-            "empty",
-            at,
-            old_ty.as_ref(),
-        );
+        let (_, mut saved) =
+            self.back_base(slot.action_index, at)?;
+        let old_ty = slot.old_ty.clone();
+        // Capture receiver index values before evaluating key and value,
+        // matching `put` and Law 1 left-to-right evaluation.
+        self.lower_place_prepared(
+            base,
+            &mut saved,
+            false,
+            Access::Project,
+        )?;
         let k = self.lowered_as(key, Access::Give)?;
         let v = self.lowered_as(value, Access::Give)?;
-        let map = self.lowered(base)?;
+        let map = self.lower_place_prepared(
+            base,
+            &mut saved,
+            true,
+            Access::Read,
+        )?;
         let i = self.method_op(map, "find~", vec![k], at);
         self.lay(Instr::Store {
-            binding: index,
+            binding: slot.index,
             name: "index".to_string(),
             value: i,
             span: at,
         });
-        let map = self.lowered_as(base, Access::Update)?;
+        let map = self.lower_place_prepared(
+            base,
+            &mut saved,
+            true,
+            Access::Update,
+        )?;
         let o = self.method_op(map, "swap~", vec![k, v], at);
         if let Some(ty) = old_ty {
             self.set_reg_ty(o, ty);
         }
         self.lay(Instr::Store {
-            binding: old,
+            binding: slot.old,
             name: "old".to_string(),
             value: o,
             span: at,
         });
-        self.write_constant(self.here(), flag, ARMED, "1", at);
-        self.armed.push(Armed::Back {
-            base: base.clone(),
-            flag,
-            index,
-            old,
-            at,
-            whole: e.span,
+        let one = self.lay_i64("1", at);
+        self.lay(Instr::Store {
+            binding: slot.flag,
+            name: ARMED.to_string(),
+            value: one,
+            span: at,
         });
+        if let Some(frame) = self.frames.last()
+            && frame.local
+            && let Some(key) = frame.key
+        {
+            let here = self.here();
+            self.record_arming(here, key, e.span);
+        }
+        if let Some(frame) = self.frames.last_mut() {
+            frame.segment = slot.segment + 1;
+        }
+        self.store_action_saved(slot.action_index, saved);
         Ok(i)
     }
 }

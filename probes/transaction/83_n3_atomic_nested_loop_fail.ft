@@ -1,0 +1,33 @@
+//@ expect: check-fail
+//@ stderr: contains "error[E5025]"
+struct E {
+    n as int;
+}
+
+cell C {
+    rows as mut List<List<int>> = [[1], [2]];
+
+    make() as State {
+        State { rows = [[1], [2]] }
+    }
+
+    atomic bad() as int ~ E mut {
+        v as int = match {
+            for i in 0..2 {
+                k as int = i;
+                for j in 0..2 {
+                    state.rows[k].push~(j);
+                }
+            }
+            ~E { n = 1 }?;
+        } {
+            ~e as E => e.n,
+        };
+        return v;
+    }
+}
+
+main() {
+    c as Cell<C> = create C();
+    _r as int ~ E = c.ask().bad();
+}

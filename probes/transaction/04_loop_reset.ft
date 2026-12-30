@@ -1,0 +1,34 @@
+//@ expect: run-pass
+//@ stdout: contains "done 1496 len 3\nerr 1\n"
+struct E {
+    n as int;
+}
+
+probe(fail_at as int) as int ~ E {
+    m as mut Map<int, int> = Map();
+    sum as mut int = 0;
+    for i in 0..1000 {
+        r as int = match {
+            m.put~(i % 3, i);
+            if i == fail_at {
+                ~E { n = 0 }?;
+            }
+            1
+        } {
+            v as int => v,
+            ~e as E => m.get(2).or(-1),
+        };
+        sum += r;
+    }
+    print("done {sum} len {m.len()}");
+    return ~E { n = 1 };
+}
+
+main() {
+    got as int ~ E = probe(500);
+    line as string = match got {
+        v as int => "val {v}",
+        ~e as E => "err {e.n}",
+    };
+    print(line);
+}

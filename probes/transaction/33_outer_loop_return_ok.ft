@@ -1,0 +1,30 @@
+//@ expect: run-pass
+//@ stdout: contains "7 2\n"
+probe(xs as MutRef<List<int>>) as int {
+    for i in 0..3 {
+        r as int = match {
+            if i == 1 {
+                return 7;
+            }
+            if i == 9 {
+                ~?;
+            }
+            xs.push~(i);
+            i
+        } {
+            v as int => v,
+            ~ => 0,
+        };
+        if r == 99 {
+            return 0;
+        }
+    }
+    return 0;
+}
+
+main() {
+    xs as mut List<int> = [0];
+    v as MutRef<List<int>> = xs.mut_ref();
+    n as int = probe(v);
+    print("{n} {xs.len()}");
+}

@@ -1,7 +1,10 @@
 use std::collections::HashMap;
 
 use fortis_diagnostics::Span;
-use fortis_tree::{BinOp, BindingId, BindingKind, Program, Resolution, UnOp};
+use fortis_tree::{
+    const_index_text, BinOp, BindingId, BindingKind, NodeId, PlaceKey,
+    PlaceStep, Program, Resolution, UnOp,
+};
 
 use crate::{IntWidth, Ty, substituted};
 use crate::ir::{
@@ -19,10 +22,10 @@ use fortis_tree::{
 mod core;
 mod expr;
 mod flow;
-mod loop_walk;
 mod meta;
 mod nodes;
 mod patterns;
+mod plan;
 mod stmt;
 mod undo;
 
@@ -68,6 +71,56 @@ struct Loop {
     /// Number of cell-owner frames active before this loop; `break` and `continue`
     /// close only cells opened inside it.
     cell_depth: usize,
+    /// Number of active rollback frames at loop entry; transitions crossing
+    /// inner transactional frames leave them first.
+    frame_depth: usize,
+}
+
+/// Planned cut slot of one list place in one frame epoch segment.
+#[derive(Clone)]
+struct CutSlot {
+    flag: BindingId,
+    len: BindingId,
+    mark: usize,
+    action_index: usize,
+    segment: usize,
+}
+
+/// Planned rollback slot of one `put~` site.
+#[derive(Clone)]
+struct PutSlot {
+    flag: BindingId,
+    index: BindingId,
+    old: BindingId,
+    old_ty: Option<Ty>,
+    action_index: usize,
+    segment: usize,
+}
+
+/// Planned rollback slot of one `~{ ... }` statement.
+#[derive(Clone)]
+struct UndoSlot {
+    action_index: usize,
+}
+
+/// One open rollback frame during lowering.
+#[derive(Clone)]
+struct Frame {
+    key: Option<NodeId>,
+    local: bool,
+    armed_from: usize,
+    armed_end: usize,
+    subject: Option<BindingId>,
+    subject_ty: Option<Ty>,
+    walks: usize,
+    cells: usize,
+    epoch: usize,
+    segment: usize,
+    slots: Vec<(usize, usize, PlaceKey, CutSlot)>,
+    bases: HashMap<PlaceKey, Expr>,
+    live: Vec<(BlockId, Vec<Vec<CellOwner>>)>,
+    ok: Option<BlockId>,
+    fail: Option<BlockId>,
 }
 
 /// Live cell owner opened in the current block; closed in LIFO order on block exit.
@@ -188,6 +241,25 @@ struct Lower<'a> {
     pending_call_value: Option<CallValueMeta>,
     /// Reason binding opened for each shown match arm, keyed by arm id.
     arm_reasons: HashMap<fortis_tree::NodeId, BindingId>,
+    /// Open rollback frames from the root function frame to inner match blocks.
+    frames: Vec<Frame>,
+    /// Planned rollback slots keyed by reversible mutation call node.
+    push_plan: HashMap<NodeId, CutSlot>,
+    put_plan: HashMap<NodeId, PutSlot>,
+    /// Planned undo slots keyed by block id.
+    undo_plan: HashMap<NodeId, UndoSlot>,
+    /// Nonzero while lowering a compensation body, where reversible mutations
+    /// run once and register no rollback.
+    in_compensation: u32,
+    /// Indices of rollback actions whose compensation is being lowered.
+    executing: Vec<usize>,
+    /// Undo actions already reached in textual order in the current activation.
+    active_undo: std::collections::BTreeSet<usize>,
+    /// Shared bindings caching evaluated index values for rollback bases,
+    /// keyed by index expression node id.
+    index_values: HashMap<u32, BindingId>,
+    /// Whether rollback index cache bindings were prepared for this body.
+    index_ready: bool,
 }
 
 
@@ -254,10 +326,14 @@ fn with_call(e: &Expr) -> Option<(&Expr, &Expr)> {
 #[derive(Clone)]
 enum Armed {
     /// Explicit rollback block `~{ ... }`.
-    Undo(TreeBlock),
+    Undo {
+        block: TreeBlock,
+        span: Span,
+    },
     /// `push~`: truncate the list back to its saved length.
     Cut {
         base: Expr,
+        saved: HashMap<u32, BindingId>,
         flag: BindingId,
         len: BindingId,
         mark: usize,
@@ -267,9 +343,11 @@ enum Armed {
     /// `put~`: restore the previous entry at the saved slot or remove it.
     Back {
         base: Expr,
+        saved: HashMap<u32, BindingId>,
         flag: BindingId,
         index: BindingId,
         old: BindingId,
+        old_ty: Option<Ty>,
         at: Span,
         whole: Span,
     },
@@ -293,22 +371,6 @@ fn source_place(e: &Expr) -> bool {
     match &e.kind {
         ExprKind::Name(_) | ExprKind::Unary { op: UnOp::Deref, .. } => true,
         ExprKind::Member { base, .. } | ExprKind::Index { base, .. } => source_place(base),
-        _ => false,
-    }
-}
-
-/// Reports whether two expressions refer to the same binding and field path.
-fn same_place(resolution: &Resolution, a: &Expr, b: &Expr) -> bool {
-    match (fortis_tree::as_place(a), fortis_tree::as_place(b)) {
-        (Some((_, x, xs)), Some((_, y, ys))) => {
-            resolution.use_at(x).is_some_and(|id| resolution.use_at(y)
-            == Some(id))
-                && xs.len() == ys.len()
-                && xs.iter().zip(&ys).all(|(p, q)| match (p, q) {
-                    (Step::Field(f, _), Step::Field(g, _)) => f == g,
-                    _ => false,
-                })
-        }
         _ => false,
     }
 }
@@ -412,6 +474,7 @@ pub fn lower_body_with_refs(
     mut_ref: &dyn Fn(Span) -> bool,
 ) -> Result<Graph, Untranslated> {
     let mut low = Lower::new(meta, mut_ref, name, None);
+    low.start_body(body);
     low.lower_block(body)?;
     low.finish_body(body.span);
     Ok(low.into_graph(kind, name.to_string()))
@@ -430,6 +493,7 @@ pub fn lower_body_lifted(
     binding: Option<BindingId>,
 ) -> Result<(Graph, Vec<Lifted>), Untranslated> {
     let mut low = Lower::new(meta, mut_ref, name, binding);
+    low.start_body(body);
     low.lower_block(body)?;
     low.finish_body(body.span);
     let decls = std::mem::take(&mut low.decls);
@@ -447,6 +511,7 @@ pub fn lower_body_typed<'a>(
 ) -> Result<(Graph, Vec<Lifted>), Untranslated> {
     let mut low = Lower::new(typed.meta, &|_| false, name, binding);
     low.attach_typed(typed);
+    low.start_body(body);
     low.lower_block(body)?;
     low.finish_body(body.span);
     let decls = std::mem::take(&mut low.decls);
@@ -466,6 +531,7 @@ pub fn lower_body_for_analysis<'a>(
     low.mir_meta = Some(MirMeta::default());
     low.requires = Some(Vec::new());
     low.cell_return = kind == "cell handler";
+    low.start_body(body);
     low.lower_block(body)?;
     low.finish_body(body.span);
     Ok(low.into_analysis(kind, name))
@@ -482,6 +548,7 @@ pub fn lower_stmt_typed<'a>(
 ) -> Result<(Graph, Vec<Lifted>), Untranslated> {
     let mut low = Lower::new(typed.meta, &|_| false, name, None);
     low.attach_typed(typed);
+    low.start_statements(std::slice::from_ref(stmt));
     low.lower_stmt(stmt)?;
     let decls = std::mem::take(&mut low.decls);
     Ok((low.into_graph(kind, name.to_string()), decls))
@@ -498,6 +565,7 @@ pub fn lower_stmt_for_analysis<'a>(
     low.attach_typed(typed);
     low.mir_meta = Some(MirMeta::default());
     low.requires = Some(Vec::new());
+    low.start_statements(std::slice::from_ref(stmt));
     low.lower_stmt(stmt)?;
     Ok(low.into_analysis(kind, name))
 }

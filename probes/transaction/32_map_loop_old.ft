@@ -1,0 +1,34 @@
+//@ expect: run-pass
+//@ stdout: contains "1003 4\nerr 1\n"
+struct E {
+    n as int;
+}
+
+probe() as int ~ E {
+    m as mut Map<int, List<string>> = Map();
+    sum as mut int = 0;
+    for i in 0..1000 {
+        r as int = match {
+            m.put~(i % 4, ["a{i}", "b{i}"]);
+            if i == 500 {
+                ~E { n = 0 }?;
+            }
+            1
+        } {
+            v as int => v,
+            ~e as E => m.len(),
+        };
+        sum += r;
+    }
+    print("{sum} {m.len()}");
+    return ~E { n = 1 };
+}
+
+main() {
+    got as int ~ E = probe();
+    line as string = match got {
+        v as int => "val {v}",
+        ~e as E => "err {e.n}",
+    };
+    print(line);
+}

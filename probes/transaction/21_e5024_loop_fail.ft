@@ -1,0 +1,14 @@
+//@ expect: check-fail
+//@ stderr: contains "error[E5024]"
+f() as ~int {
+    xs as mut List<int> = [];
+    for i in 0..3 {
+        xs.push(100 + i);
+        xs.push~(i);
+    }
+    return ~;
+}
+
+main() {
+    f();
+}

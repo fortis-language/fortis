@@ -1,0 +1,87 @@
+//@ expect: run-pass
+//@ stdout: contains "1 [1] [2]\n1 [1] [2]\n1 [9]\n0 [0] [0, 2]\n"
+struct E {
+    n as int;
+}
+
+f(xs as MutRef<List<List<int>>>) as int ~ E {
+    xs[0].push~(5);
+    xs[1].push~(6);
+    return ~E { n = 1 };
+}
+
+g(xs as MutRef<List<List<int>>>, i0 as int) as int ~ E {
+    i as mut int = i0;
+    xs[i].push~(5);
+    i = 1;
+    return ~E { n = 1 };
+}
+
+h(xs as MutRef<List<List<int>>>) as int ~ E {
+    for k in 0..3 {
+        xs[0].push~(k);
+    }
+    return ~E { n = 1 };
+}
+
+nested(xs as MutRef<List<List<int>>>) as int ~ E {
+    r as int = match {
+        xs[0].push~(1);
+        a as int = match {
+            xs[1].push~(2);
+            if xs[1].len() == 99 {
+                ~?;
+            }
+            3
+        } {
+            x as int => x,
+            ~ => 0,
+        };
+        if a == 3 {
+            ~?;
+        }
+        5
+    } {
+        x as int => x,
+        ~ => 0,
+    };
+    return r;
+}
+
+main() {
+    a as mut List<List<int>> = [[1], [2]];
+    va as MutRef<List<List<int>>> = a.mut_ref();
+    r as int ~ E = f(va);
+    n as int = match r {
+        x as int => x,
+        ~e as E => e.n,
+    };
+    print("{n} {a[0]} {a[1]}");
+
+    b as mut List<List<int>> = [[1], [2]];
+    vb as MutRef<List<List<int>>> = b.mut_ref();
+    r2 as int ~ E = g(vb, 0);
+    n2 as int = match r2 {
+        x as int => x,
+        ~e as E => e.n,
+    };
+    print("{n2} {b[0]} {b[1]}");
+
+    c as mut List<List<int>> = [[9]];
+    vc as MutRef<List<List<int>>> = c.mut_ref();
+    r3 as int ~ E = h(vc);
+    n3 as int = match r3 {
+        x as int => x,
+        ~e as E => e.n,
+    };
+    print("{n3} {c[0]}");
+
+    d as mut List<List<int>> = [[0], [0]];
+    vd as MutRef<List<List<int>>> = d.mut_ref();
+    r4 as int ~ E = nested(vd);
+    n4 as int = match r4 {
+        x as int => x,
+        ~e as E => e.n,
+    };
+    print("{n4} {d[0]} {d[1]}");
+}

@@ -1,0 +1,175 @@
+//@ expect: run-pass
+//@ stdout: contains "ship 1\nrelease 2\nrelease 5\nrelease 4\nval 20\nval 0\nrelease 1\ncard\n"
+enum Stock {
+    NoItem(sku as int),
+    Short(have as int, need as int),
+}
+
+enum Card {
+    Declined(code as int),
+    Expired,
+}
+
+struct Limit {
+    sku as int;
+    count as int;
+}
+
+struct Ticket {
+    sku as int;
+}
+
+struct Job {
+    sku as int;
+    budget as int;
+    stop_all as bool;
+}
+
+struct Shop {
+    stock as mut int;
+    released as mut int;
+    shipped as mut int;
+}
+
+struct Wallet {
+    spent as mut int;
+}
+
+hold(shop as MutRef<Shop>, sku as int, count as int) as Ticket ~ Stock {
+    if shop.stock < count {
+        return ~Stock::Short { have = shop.stock, need = count };
+    }
+    return Ticket { sku = sku };
+}
+
+release(shop as MutRef<Shop>, h as Ticket) {
+    print("release {h.sku}");
+    shop.released += 1;
+}
+
+ship(shop as MutRef<Shop>, h as Ticket) {
+    print("ship {h.sku}");
+    shop.shipped += 1;
+}
+
+price(shop as MutRef<Shop>, sku as int) as int ~ Stock {
+    if sku == 2 {
+        return ~Stock::NoItem { sku = sku };
+    }
+    if sku == 4 {
+        return ~Stock::Short { have = 0, need = 1 };
+    }
+    return 10;
+}
+
+quote(sku as int, unit as int) as int ~ Limit {
+    if sku == 5 {
+        return ~Limit { sku = sku, count = 1 };
+    }
+    return unit * 2;
+}
+
+pay(wallet as MutRef<Wallet>, sum as int) as int ~ Card {
+    if sum > 100 {
+        return ~Card::Declined { code = 51 };
+    }
+    wallet.spent += sum;
+    return sum;
+}
+
+settle(
+    shop as MutRef<Shop>,
+    wallet as MutRef<Wallet>,
+    jobs as Ref<List<Job>>,
+) as int ~ Card {
+    done as mut int = 0;
+    for job in jobs {
+        paid as int = match {
+            if job.stop_all {
+                return done;
+            }
+            h as Ticket = hold(shop, job.sku, 1)?;
+            ~{
+                release(shop, h);
+            }
+            if job.budget == 0 {
+                return ~Card::Declined { code = 0 };
+            }
+            cost as int = quote(job.sku, price(shop, job.sku)?)?;
+            if cost > job.budget {
+                ~Limit { sku = job.sku, count = 1 }?;
+            }
+            taken as int = pay(wallet, cost)?;
+            ship(shop, h);
+            taken
+        } {
+            p as int => p,
+            ~Limit { .. } => {
+                continue;
+            },
+            ~Stock::NoItem(_) => {
+                continue;
+            },
+            ~Stock::Short(_, _) => {
+                break;
+            },
+            ~c as Card => {
+                return ~c;
+            },
+        };
+        done += paid;
+    }
+    return done;
+}
+
+main() {
+    shop as mut Shop = Shop { stock = 10, released = 0, shipped = 0 };
+    wallet as mut Wallet = Wallet { spent = 0 };
+    jobs as List<Job> = [
+        Job { sku = 1, budget = 100, stop_all = false },
+        Job { sku = 2, budget = 100, stop_all = false },
+        Job { sku = 5, budget = 100, stop_all = false },
+        Job { sku = 4, budget = 100, stop_all = false },
+        Job { sku = 7, budget = 100, stop_all = false },
+    ];
+    sr as MutRef<Shop> = shop.mut_ref();
+    wr as MutRef<Wallet> = wallet.mut_ref();
+    jr as Ref<List<Job>> = jobs.ref();
+    got as int ~ Card = settle(sr, wr, jr);
+    line as string = match got {
+        v as int => "val {v}",
+        ~c as Card => "card",
+    };
+    print(line);
+    _unused as int = shop.released;
+
+    shop2 as mut Shop = Shop { stock = 10, released = 0, shipped = 0 };
+    wallet2 as mut Wallet = Wallet { spent = 0 };
+    jobs2 as List<Job> = [
+        Job { sku = 1, budget = 100, stop_all = true },
+    ];
+    sr2 as MutRef<Shop> = shop2.mut_ref();
+    wr2 as MutRef<Wallet> = wallet2.mut_ref();
+    jr2 as Ref<List<Job>> = jobs2.ref();
+    got2 as int ~ Card = settle(sr2, wr2, jr2);
+    line2 as string = match got2 {
+        v as int => "val {v}",
+        ~c as Card => "card",
+    };
+    print(line2);
+
+    shop3 as mut Shop = Shop { stock = 10, released = 0, shipped = 0 };
+    wallet3 as mut Wallet = Wallet { spent = 0 };
+    jobs3 as List<Job> = [
+        Job { sku = 1, budget = 0, stop_all = false },
+    ];
+    sr3 as MutRef<Shop> = shop3.mut_ref();
+    wr3 as MutRef<Wallet> = wallet3.mut_ref();
+    jr3 as Ref<List<Job>> = jobs3.ref();
+    got3 as int ~ Card = settle(sr3, wr3, jr3);
+    line3 as string = match got3 {
+        v as int => "val {v}",
+        ~c as Card => "card",
+    };
+    print(line3);
+}

@@ -1,0 +1,35 @@
+//@ expect: run-pass
+//@ stdout: contains "undo sees 2\nerr 99\n"
+struct E {
+    n as int;
+}
+
+probe() as int ~ E {
+    a as mut List<int> = [0];
+    a.push~(1);
+    ~{ print("undo sees {a.len()}"); }
+    r as int = match {
+        b as MutRef<List<int>> = a.mut_ref();
+        b.push~(2);
+        if a.len() == 999 {
+            ~E { n = 0 }?;
+        }
+        0
+    } {
+        v as int => v,
+        ~e as E => e.n,
+    };
+    if r == 999 {
+        return r;
+    }
+    return ~E { n = 99 };
+}
+
+main() {
+    got as int ~ E = probe();
+    line as string = match got {
+        v as int => "val {v}",
+        ~e as E => "err {e.n}",
+    };
+    print(line);
+}

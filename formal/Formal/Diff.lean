@@ -1176,6 +1176,66 @@ private def rollbackReply (query : String) : Except String String := do
 end
 
 section
+open Formal.Rollback
+
+private partial def parseRbCmd (tok : String) : Except String RbCmd := do
+  if tok == "E" then return .enter []
+  if tok.startsWith "E:" then
+    let rest := (tok.drop 2).toString
+    let own ←
+      if rest.isEmpty then pure []
+      else (rest.splitOn ":").mapM number
+    return .enter own
+  if tok.startsWith "P:" then
+    match (tok.drop 2).toString.splitOn ":" with
+    | [idStr, vStr] =>
+      return .push (← number idStr) (← parseSignedInt vStr)
+    | _ => throw s!"invalid rb push command: {tok}"
+  if tok.startsWith "M:" then
+    match (tok.drop 2).toString.splitOn ":" with
+    | [idStr, kStr, vStr] =>
+      return .put (← number idStr) (← number kStr) (← parseSignedInt vStr)
+    | _ => throw s!"invalid rb put command: {tok}"
+  if tok.startsWith "O:" then
+    return .observe (← number (tok.drop 2).toString)
+  if tok == "K" then return .commit
+  if tok == "X" then return .abort
+  if tok == "F" then return .fail
+  if tok.startsWith "T:" then
+    return .mark (tok.drop 2).toString
+  throw s!"invalid rb frame command: {tok}"
+
+private def framesReply (query : String) : Except String String := do
+  match fields query with
+  | ["RB", "FRAMES", script, initStr, probeLists, probeMaps] =>
+    let cmds :=
+      if script == "-" then []
+      else (script.splitOn ",").map fun tok => tok
+    let parsed ← cmds.mapM parseRbCmd
+    let initStore ← parseRbInit initStr
+    let st := runRbCmds
+      { store := initStore, frames := [], seen := [], mark := none }
+      parsed
+    let obsOut :=
+      if st.seen.isEmpty then "-"
+      else String.intercalate "," (st.seen.map toString)
+    let listOut ← if probeLists == "-" then pure "-" else do
+      let ids ← (probeLists.splitOn ",").mapM number
+      pure (String.intercalate "," (ids.map fun id =>
+        toString (listGet st.store id).length))
+    let mapOut ← if probeMaps == "-" then pure "-" else do
+      let pairs ← (probeMaps.splitOn ",").mapM fun tok => do
+        match tok.splitOn ":" with
+        | [idStr, kStr] => pure (← number idStr, ← number kStr)
+        | _ => throw s!"invalid rb probe map: {tok}"
+      pure (String.intercalate "," (pairs.map fun (id, k) => showRbOpt (mapLookup st.store id k)))
+    let mark := st.mark.getD "-"
+    return s!"{obsOut} | {listOut} | {mapOut} | {mark}"
+  | _ => throw s!"invalid frames query: {query}"
+
+end
+
+section
 open Formal.Cells
 
 private def showCellError : CellError → String
@@ -1301,7 +1361,10 @@ def run : IO Unit := do
       | some "CS" => constSpecReply query
       | some "ML" => machineLayoutReply query
       | some "MC" => matchReply query
-      | some "RB" => rollbackReply query
+      | some "RB" =>
+        match fields query with
+        | ["RB", "FRAMES", _, _, _, _] => framesReply query
+        | _ => rollbackReply query
       | some "CELL" => cellsReply query
       | _ => contractReply query
     match result with

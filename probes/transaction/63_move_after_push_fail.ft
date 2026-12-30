@@ -1,0 +1,20 @@
+//@ expect: check-fail
+//@ stderr: contains "error[E5001]"
+struct E {
+    n as int;
+}
+
+eat(xs as List<int>) as int {
+    return xs.len();
+}
+
+f() as int ~ E {
+    xs as mut List<int> = [1];
+    xs.push~(2);
+    n as int = eat(xs);
+    return ~E { n = n };
+}
+
+main() {
+    _r as int ~ E = f();
+}

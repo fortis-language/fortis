@@ -710,6 +710,249 @@ impl<'a> Checker<'a> {
         got
     }
 
+    /// Pre-registers reversible mutation places of a loop so writes that run
+    /// before them on later iterations still see them.
+    pub(crate) fn prearm_loop_places(
+        &mut self,
+        cond: Option<&Expr>,
+        body: &Block,
+    ) {
+        let saved = self.mut_aliases.clone();
+        let saved_bases = self.mut_alias_bases.clone();
+        let loop_span = body.span;
+        if let Some(cond) = cond {
+            self.scan_undo_places_expr(cond, loop_span);
+        }
+        self.scan_undo_places_stmts(&body.statements, loop_span);
+        self.mut_aliases = saved;
+        self.mut_alias_bases = saved_bases;
+    }
+
+    fn note_undo_place(
+        &mut self,
+        base: &Expr,
+        span: Span,
+        loop_span: Span,
+    ) {
+        let Some(place) = self.method_place(base) else {
+            return;
+        };
+        if let Some(b) = self.resolution.binding(place.root)
+            && b.span.file == loop_span.file
+            && b.span.start >= loop_span.start
+            && b.span.end <= loop_span.end
+        {
+            return;
+        }
+        if !self.undoable.iter().any(|(p, _)| *p == place) {
+            self.undoable.push((place, span));
+        }
+    }
+
+    fn scan_undo_places_stmts(
+        &mut self,
+        statements: &[Stmt],
+        loop_span: Span,
+    ) {
+        for s in statements {
+            match s {
+                Stmt::Let(l) => {
+                    self.scan_undo_places_expr(&l.value, loop_span);
+                    self.note_alias(l);
+                }
+                Stmt::Expr(e)
+                | Stmt::Discard(e)
+                | Stmt::Drain(e)
+                | Stmt::Emit(e)
+                | Stmt::Post(e)
+                | Stmt::Assert(e)
+                | Stmt::Invariant(e) => {
+                    self.scan_undo_places_expr(e, loop_span)
+                }
+                Stmt::If(i) => {
+                    self.scan_undo_places_expr(&i.cond, loop_span);
+                    self.scan_undo_places_stmts(
+                        &i.then_block.statements,
+                        loop_span,
+                    );
+                    if let Some(b) = &i.else_block {
+                        self.scan_undo_places_stmts(
+                            &b.statements,
+                            loop_span,
+                        );
+                    }
+                }
+                Stmt::While(w) => {
+                    self.scan_undo_places_expr(&w.cond, loop_span);
+                    self.scan_undo_places_stmts(
+                        &w.body.statements,
+                        loop_span,
+                    );
+                }
+                Stmt::For(f) => {
+                    self.scan_undo_places_expr(&f.source, loop_span);
+                    self.scan_undo_places_stmts(
+                        &f.body.statements,
+                        loop_span,
+                    );
+                }
+                Stmt::Assign(a) => {
+                    if let Some(ptr) = &a.deref {
+                        self.scan_undo_places_expr(ptr, loop_span);
+                    }
+                    for step in &a.path {
+                        if let Step::Index(e) = step {
+                            self.scan_undo_places_expr(e, loop_span);
+                        }
+                    }
+                    self.scan_undo_places_expr(&a.value, loop_span);
+                }
+                Stmt::Return(r) => {
+                    if let Some(e) = &r.value {
+                        self.scan_undo_places_expr(e, loop_span);
+                    }
+                }
+                Stmt::Undo(_) | Stmt::Fn(_) | Stmt::Break(_) | Stmt::Continue(_) => {}
+            }
+        }
+    }
+
+    fn scan_undo_places_expr(&mut self, e: &Expr, loop_span: Span) {
+        if let ExprKind::MethodCall {
+            base,
+            name,
+            name_span,
+            args,
+        } = &e.kind
+            && matches!(name.as_str(), "push~" | "put~")
+        {
+            self.note_undo_place(base, *name_span, loop_span);
+            let _ = args;
+        }
+        match &e.kind {
+            ExprKind::Str(parts) => {
+                for part in parts {
+                    if let StrPart::Expr(x) = part {
+                        self.scan_undo_places_expr(x, loop_span);
+                    }
+                }
+            }
+            ExprKind::Unary { value, .. }
+            | ExprKind::Ask(value)
+            | ExprKind::Fault(value) => {
+                self.scan_undo_places_expr(value, loop_span)
+            }
+            ExprKind::Member { base, .. } => {
+                self.scan_undo_places_expr(base, loop_span)
+            }
+            ExprKind::Binary { left, right, .. } => {
+                self.scan_undo_places_expr(left, loop_span);
+                self.scan_undo_places_expr(right, loop_span);
+            }
+            ExprKind::Within { at, list } => {
+                self.scan_undo_places_expr(at, loop_span);
+                self.scan_undo_places_expr(list, loop_span);
+            }
+            ExprKind::Index { base, at } => {
+                self.scan_undo_places_expr(base, loop_span);
+                self.scan_undo_places_expr(at, loop_span);
+            }
+            ExprKind::Chain { first, rest } => {
+                self.scan_undo_places_expr(first, loop_span);
+                for (_, x) in rest {
+                    self.scan_undo_places_expr(x, loop_span);
+                }
+            }
+            ExprKind::Call { args, .. }
+            | ExprKind::Create { args, .. }
+            | ExprKind::ListLit(args) => {
+                for x in args {
+                    self.scan_undo_places_expr(x, loop_span);
+                }
+            }
+            ExprKind::Range { start, end } => {
+                self.scan_undo_places_expr(start, loop_span);
+                if let Some(end) = end {
+                    self.scan_undo_places_expr(end, loop_span);
+                }
+            }
+            ExprKind::CallValue { callee, args }
+            | ExprKind::MethodCall {
+                base: callee,
+                args,
+                ..
+            } => {
+                self.scan_undo_places_expr(callee, loop_span);
+                for x in args {
+                    self.scan_undo_places_expr(x, loop_span);
+                }
+            }
+            ExprKind::Try { base, fault, .. } => {
+                self.scan_undo_places_expr(base, loop_span);
+                if let Some(fault) = fault {
+                    self.scan_undo_places_expr(fault, loop_span);
+                }
+            }
+            ExprKind::VariantLit { base, fields, .. } => {
+                self.scan_undo_places_expr(base, loop_span);
+                for (_, _, x) in fields {
+                    self.scan_undo_places_expr(x, loop_span);
+                }
+            }
+            ExprKind::StructLit { fields, .. } => {
+                for (_, _, x) in fields {
+                    self.scan_undo_places_expr(x, loop_span);
+                }
+            }
+            ExprKind::Arena(a) => {
+                self.scan_undo_places_expr(&a.cap, loop_span);
+                self.scan_undo_places_expr(&a.site, loop_span);
+                self.scan_undo_places_stmts(
+                    &a.body.statements,
+                    loop_span,
+                );
+            }
+            ExprKind::Block(b) => {
+                self.scan_undo_places_stmts(&b.statements, loop_span)
+            }
+            ExprKind::ChainCall { base, block, .. } => {
+                self.scan_undo_places_expr(base, loop_span);
+                self.scan_undo_places_stmts(
+                    &block.body.statements,
+                    loop_span,
+                );
+            }
+            ExprKind::SearchCall { base, head, .. } => {
+                self.scan_undo_places_expr(base, loop_span);
+                match &**head {
+                    SearchHead::Arg(x) => {
+                        self.scan_undo_places_expr(x, loop_span)
+                    }
+                    SearchHead::Pattern { .. } => {}
+                    SearchHead::Bind { cond, .. } => {
+                        self.scan_undo_places_expr(cond, loop_span)
+                    }
+                }
+            }
+            ExprKind::Match(m) => {
+                if !matches!(m.scrutinee.kind, ExprKind::Block(_)) {
+                    self.scan_undo_places_expr(&m.scrutinee, loop_span);
+                }
+                for arm in &m.arms {
+                    self.scan_undo_places_expr(&arm.value, loop_span);
+                }
+            }
+            ExprKind::Fn(_)
+            | ExprKind::Int(_)
+            | ExprKind::Dec(_)
+            | ExprKind::Float(_)
+            | ExprKind::Bool(_)
+            | ExprKind::Char(_)
+            | ExprKind::Name(_)
+            | ExprKind::Empty => {}
+        }
+    }
+
     /// Checks reversible collection mutations (`xs.push~(a)`, `m.put~(k, v)`).
     ///
     /// The compiler can roll back `push~` (truncating the list) and `put~` (restoring
@@ -741,7 +984,9 @@ impl<'a> Checker<'a> {
             );
             return;
         }
-        if !matches!(self.result, Some(Ty::Optional(..))) {
+        if self.undo_frames.is_empty()
+            && !matches!(self.result, Some(Ty::Optional(..)))
+        {
             self.sink.push(
                 Diagnostic::error(
                     codes::E5026,
@@ -757,7 +1002,9 @@ impl<'a> Checker<'a> {
                 )),
             );
         }
-        if plain == "put" && self.loops > 0 {
+        let loop_base = self.undo_frames.last().map_or(0, |f| f.loops);
+        let in_loop = self.loops > loop_base;
+        if plain == "put" && in_loop {
             self.sink.push(
                 Diagnostic::error(
                     codes::E5025,
@@ -772,8 +1019,64 @@ impl<'a> Checker<'a> {
                 ),
             );
         }
+        self.notes
+            .place_bases
+            .insert(expr_id, self.canonical_base_expr(base));
         if let Some(place) = self.method_place(base) {
-            let place = self.canonical_place(&place);
+            let dynamic_step = place.steps.iter().any(|s| {
+                matches!(s, PlaceStep::DynIndex(_))
+            });
+            let loop_local_index = place.steps.iter().any(|s| match s {
+                PlaceStep::ImmutableIndex(id) => {
+                    self.binding_in_current_loop(*id)
+                }
+                _ => false,
+            });
+            let loop_local_root =
+                self.place_root_binding(base).is_some_and(|id| {
+                    self.binding_in_current_loop(id)
+                        && (self.mut_aliases.contains_key(&id)
+                            || self
+                                .resolution
+                                .binding(id)
+                                .is_some_and(|b| {
+                                    matches!(
+                                        b.kind,
+                                        BindingKind::Iteration
+                                            | BindingKind::PatternBinding
+                                    )
+                                }))
+                });
+            if plain == "push"
+                && in_loop
+                && (dynamic_step
+                    || loop_local_index
+                    || loop_local_root)
+            {
+                self.sink.push(
+                    Diagnostic::error(
+                        codes::E5025,
+                        "`push~` on an indexed place inside a loop: each \
+                         iteration could hit a different list",
+                        span,
+                    )
+                    .with_help(
+                        "use a constant index, move the loop into its \
+                         own function with a `~` answer, or write the list \
+                         after the loop",
+                    ),
+                );
+            }
+            self.notes.places.insert(expr_id, place.clone());
+            if plain == "put"
+                && let Some(frame) = self.undo_frames.last()
+            {
+                self.changed_in_undoable(
+                    &place,
+                    span,
+                    frame.undoable_len,
+                );
+            }
             if !self.undoable.iter().any(|(p, _)| *p == place) {
                 self.undoable.push((place, span));
             }
@@ -835,85 +1138,378 @@ impl<'a> Checker<'a> {
             if !matches!(p, Ty::MutRef(_) | Ty::MutPtr(_)) {
                 continue;
             }
-            if let Some(place) = place_words(a) {
+            if let Some(place) = self.place_key_expr(a) {
                 self.changed_after_undoable(&place, a.span);
             }
         }
     }
 
-    /// Returns the canonical place string for a method receiver (`(*p)` resolves to
-    /// the same place as `p`); other expressions use `place_words`.
-    pub(crate) fn method_place(&self, e: &Expr) -> Option<String> {
+    /// Canonicalizes a root binding and path through recorded `MutRef` aliases.
+    pub(crate) fn canonical_place_key(
+        &self,
+        root: BindingId,
+        steps: Vec<PlaceStep>,
+    ) -> PlaceKey {
+        match self.mut_aliases.get(&root) {
+            Some(target) => {
+                let mut out = target.clone();
+                out.steps.extend(steps);
+                out
+            }
+            None => PlaceKey { root, steps },
+        }
+    }
+
+    /// Rewrites a receiver expression to its canonical root place,
+    /// resolving local `MutRef` aliases and pattern-destructured bindings.
+    pub(crate) fn canonical_base_expr(&self, e: &Expr) -> Expr {
         match &e.kind {
+            ExprKind::Name(_) => {
+                if let Some(id) = self.resolution.use_at(e.span)
+                    && let Some(base) =
+                        self.mut_alias_bases.get(&id)
+                {
+                    return base.clone();
+                }
+                e.clone()
+            }
+            ExprKind::Member {
+                base,
+                name,
+                name_span,
+                path,
+            } => {
+                let base = self.canonical_base_expr(base);
+                Expr::with_id(
+                    e.id,
+                    ExprKind::Member {
+                        base: Box::new(base),
+                        name: name.clone(),
+                        name_span: *name_span,
+                        path: *path,
+                    },
+                    e.span,
+                )
+            }
+            ExprKind::Index { base, at } => {
+                let base = self.canonical_base_expr(base);
+                Expr::with_id(
+                    e.id,
+                    ExprKind::Index {
+                        base: Box::new(base),
+                        at: at.clone(),
+                    },
+                    e.span,
+                )
+            }
             ExprKind::Unary {
                 op: UnOp::Deref,
                 value,
-            } => self.method_place(value),
-            _ => place_words(e),
-        }
-    }
-
-    /// Resolves a place through `mut_aliases`, repeatedly replacing its root segment
-    /// up to a fixed step limit to guard against alias cycles.
-    pub(crate) fn canonical_place(&self, place: &str) -> String {
-        let mut cur = place.to_string();
-        for _ in 0..16 {
-            let head = cur.split('.').next().unwrap_or("").to_string();
-            let Some(next) = self.mut_aliases.get(&head) else {
-                break;
-            };
-            let next = format!("{next}{}", &cur[head.len()..]);
-            if next == cur {
-                break;
+            } => {
+                let value = self.canonical_base_expr(value);
+                Expr::with_id(
+                    e.id,
+                    ExprKind::Unary {
+                        op: UnOp::Deref,
+                        value: Box::new(value),
+                    },
+                    e.span,
+                )
             }
-            cur = next;
+            _ => e.clone(),
         }
-        cur
     }
 
-    /// Extracts the aliased place from an initializer (`log.mut_ref()`, `&mut log`,
-    /// `view`). Returns `None` for other expressions.
-    pub(crate) fn mut_alias(&self, value: &Expr, declared: &Ty) -> Option<String> {
+    /// Canonical receiver expression introduced by a `let` alias
+    /// initializer, mirroring [`Self::mut_alias`].
+    pub(crate) fn alias_base_expr(
+        &self,
+        value: &Expr,
+        declared: &Ty,
+    ) -> Option<Expr> {
         match &value.kind {
             ExprKind::MethodCall {
                 base, name, args, ..
             } if args.is_empty() && name == "mut_ref" => {
-                let place = self.method_place(base)?;
-                Some(self.canonical_place(&place))
+                Some(self.canonical_base_expr(base))
             }
             ExprKind::Unary {
                 op: UnOp::AddrMut,
                 value,
-            } => {
-                let place = self.method_place(value)?;
-                Some(self.canonical_place(&place))
-            }
+            } => Some(self.canonical_base_expr(value)),
             ExprKind::Name(_)
             | ExprKind::Unary {
                 op: UnOp::Deref, ..
             } if matches!(declared, Ty::MutRef(_) | Ty::MutPtr(_)) => {
-                let place = self.method_place(value)?;
-                Some(self.canonical_place(&place))
+                Some(self.canonical_base_expr(value))
             }
             _ => None,
         }
     }
 
-    pub(crate) fn changed_after_undoable(&mut self, place: &str, span: Span) {
-        let place = &self.canonical_place(place);
-        let hit = self.undoable.iter().find(|(p, _)| {
-            p == place
-                || place.starts_with(&format!("{p}."))
-                || p.starts_with(&format!("{place}."))
-        });
+    /// Classifies one index expression for place keying.
+    pub(crate) fn place_step_index(&self, at: &Expr) -> PlaceStep {
+        if let Some(text) = const_index_text(at) {
+            return PlaceStep::ConstIndex(text);
+        }
+        if let ExprKind::Name(_) = &at.kind
+            && let Some(id) = self.resolution.use_at(at.span)
+            && let Some(b) = self.resolution.binding(id)
+            && !b.is_mut
+            && b.kind != BindingKind::Iteration
+        {
+            return PlaceStep::ImmutableIndex(id);
+        }
+        PlaceStep::DynIndex(at.id.0)
+    }
+
+    /// Whether `id` is declared inside a loop body of the current
+    /// transactional frame (every loop opened since that frame's entry).
+    pub(crate) fn binding_in_current_loop(&self, id: BindingId) -> bool {
+        let base = self
+            .undo_frames
+            .last()
+            .map_or(0, |frame| frame.loop_scopes_len);
+        let Some(binding) = self.resolution.binding(id) else {
+            return false;
+        };
+        self.loop_scopes[base.min(self.loop_scopes.len())..]
+            .iter()
+            .any(|&loop_scope| {
+                self.resolution.scope_contains(loop_scope, binding.scope)
+            })
+    }
+
+    /// Root binding of a place expression, before alias canonicalization.
+    fn place_root_binding(&self, e: &Expr) -> Option<BindingId> {
+        match &e.kind {
+            ExprKind::Unary {
+                op: UnOp::Deref,
+                value,
+            } => self.place_root_binding(value),
+            ExprKind::Name(_) => self.resolution.use_at(e.span),
+            ExprKind::Member { base, .. } => {
+                self.place_root_binding(base)
+            }
+            ExprKind::Index { base, .. } => {
+                self.place_root_binding(base)
+            }
+            _ => None,
+        }
+    }
+
+    /// Records aliases for bindings introduced by a pattern over a place.
+    pub(crate) fn register_pattern_aliases(
+        &mut self,
+        pattern: &Pattern,
+        subject: &Option<PlaceKey>,
+        subject_expr: &Expr,
+    ) {
+        if let Some(place) = subject {
+            let base = self.canonical_base_expr(subject_expr);
+            self.register_pattern_alias_walk(pattern, place, &base);
+        }
+    }
+
+    fn register_pattern_alias_walk(
+        &mut self,
+        pattern: &Pattern,
+        subject: &PlaceKey,
+        base: &Expr,
+    ) {
+        match pattern {
+            Pattern::Typed {
+                name, name_span, ..
+            }
+            | Pattern::Bind {
+                name, span: name_span, ..
+            } => {
+                if let Some(id) =
+                    self.resolution.declared_at(*name_span, name)
+                {
+                    self.mut_aliases.insert(id, subject.clone());
+                    self.mut_alias_bases.insert(id, base.clone());
+                }
+            }
+            Pattern::Record { fields, .. } => {
+                for f in fields {
+                    let mut place = subject.clone();
+                    place.steps.push(PlaceStep::Field(f.name.clone()));
+                    let field_expr = Expr::with_id(
+                        NodeId::DUMMY,
+                        ExprKind::Member {
+                            base: Box::new(base.clone()),
+                            name: f.name.clone(),
+                            name_span: f.name_span,
+                            path: false,
+                        },
+                        f.name_span,
+                    );
+                    self.register_pattern_alias_walk(
+                        &f.pattern,
+                        &place,
+                        &field_expr,
+                    );
+                }
+            }
+            Pattern::VariantWith { args, .. } => {
+                for a in args {
+                    self.register_pattern_alias_walk(a, subject, base);
+                }
+            }
+            Pattern::Fault { inner, .. } => {
+                self.register_pattern_alias_walk(inner, subject, base);
+            }
+            Pattern::Wildcard
+            | Pattern::Literal(_)
+            | Pattern::Range { .. }
+            | Pattern::Absent(_)
+            | Pattern::Unit(_) => {}
+        }
+    }
+
+    /// Computes the binding-keyed place of a place expression (`xs[i].f`, `(*p)`).
+    pub(crate) fn place_key_expr(&self, e: &Expr) -> Option<PlaceKey> {
+        match &e.kind {
+            ExprKind::Unary {
+                op: UnOp::Deref,
+                value,
+            } => self.place_key_expr(value),
+            ExprKind::Name(_) => {
+                let id = self.resolution.use_at(e.span)?;
+                Some(self.canonical_place_key(id, Vec::new()))
+            }
+            ExprKind::Member { base, name, .. } => {
+                let mut key = self.place_key_expr(base)?;
+                key.steps.push(PlaceStep::Field(name.clone()));
+                Some(key)
+            }
+            ExprKind::Index { base, at } => {
+                let mut key = self.place_key_expr(base)?;
+                key.steps.push(self.place_step_index(at));
+                Some(key)
+            }
+            _ => None,
+        }
+    }
+
+    /// Computes the binding-keyed place of an assignment target.
+    pub(crate) fn place_key_assign(&self, a: &AssignStmt) -> Option<PlaceKey> {
+        if let Some(ptr) = &a.deref {
+            let mut key = self.place_key_expr(ptr)?;
+            for step in &a.path {
+                match step {
+                    Step::Field(f, _) => {
+                        key.steps.push(PlaceStep::Field(f.clone()))
+                    }
+                    Step::Index(at) => {
+                        key.steps.push(self.place_step_index(at))
+                    }
+                }
+            }
+            return Some(key);
+        }
+        let root = self.resolution.use_at(a.name_span)?;
+        let mut steps = Vec::new();
+        for step in &a.path {
+            match step {
+                Step::Field(f, _) => steps.push(PlaceStep::Field(f.clone())),
+                Step::Index(at) => steps.push(self.place_step_index(at)),
+            }
+        }
+        Some(self.canonical_place_key(root, steps))
+    }
+
+    /// Returns the canonical place for a method receiver (`(*p)` resolves to
+    /// the same place as `p`).
+    pub(crate) fn method_place(&self, e: &Expr) -> Option<PlaceKey> {
+        self.place_key_expr(e)
+    }
+
+    /// Formats a place for diagnostics using its root binding name.
+    pub(crate) fn place_label(&self, key: &PlaceKey) -> String {
+        let mut out = self
+            .resolution
+            .binding(key.root)
+            .map(|b| b.name.clone())
+            .unwrap_or_else(|| "?".to_string());
+        for step in &key.steps {
+            match step {
+                PlaceStep::Field(name) => {
+                    out.push('.');
+                    out.push_str(name);
+                }
+                PlaceStep::ConstIndex(text) => {
+                    out.push('[');
+                    out.push_str(text);
+                    out.push(']');
+                }
+                PlaceStep::ImmutableIndex(_) => out.push_str("[]"),
+                PlaceStep::DynIndex(_) => out.push_str("[]"),
+            }
+        }
+        out
+    }
+
+    /// Whether a place's root binding is the cell handler's `state` receiver.
+    pub(crate) fn is_state_key(&self, key: &PlaceKey) -> bool {
+        self.resolution.binding(key.root).is_some_and(|b| {
+            b.kind == BindingKind::Receiver && b.name == "state"
+        })
+    }
+
+    /// Extracts the aliased place from an initializer (`log.mut_ref()`, `&mut log`,
+    /// `view`). Returns `None` for other expressions.
+    pub(crate) fn mut_alias(
+        &self,
+        value: &Expr,
+        declared: &Ty,
+    ) -> Option<PlaceKey> {
+        match &value.kind {
+            ExprKind::MethodCall {
+                base, name, args, ..
+            } if args.is_empty() && name == "mut_ref" => {
+                self.method_place(base)
+            }
+            ExprKind::Unary {
+                op: UnOp::AddrMut,
+                value,
+            } => self.method_place(value),
+            ExprKind::Name(_)
+            | ExprKind::Unary {
+                op: UnOp::Deref, ..
+            } if matches!(declared, Ty::MutRef(_) | Ty::MutPtr(_)) => {
+                self.method_place(value)
+            }
+            _ => None,
+        }
+    }
+
+    pub(crate) fn changed_after_undoable(&mut self, place: &PlaceKey, span: Span) {
+        let limit = self.undoable.len();
+        self.changed_in_undoable(place, span, limit);
+    }
+
+    /// Reports a non-reversible change to a place tracked by an enclosing
+    /// frame (only the first `limit` undoable places are considered).
+    pub(crate) fn changed_in_undoable(
+        &mut self,
+        place: &PlaceKey,
+        span: Span,
+        limit: usize,
+    ) {
+        let hit = self.undoable[..limit.min(self.undoable.len())]
+            .iter()
+            .find(|(p, _)| p.overlaps(place));
         let Some((undone, at)) = hit.cloned() else {
             return;
         };
+        let name = self.place_label(&undone);
         self.sink.push(
             Diagnostic::error(
                 codes::E5024,
                 format!(
-                    "`{undone}` changes without `~` after an undoable \
+                    "`{name}` changes without `~` after an undoable \
                      change"
                 ),
                 span,
@@ -1762,6 +2358,7 @@ impl<'a> Checker<'a> {
         self.scopes.pop();
 
         self.mut_aliases.clear();
+        self.mut_alias_bases.clear();
         if let Some(m) = &d.make {
             self.make_decl(d, m, &owner);
         }
@@ -1799,12 +2396,15 @@ impl<'a> Checker<'a> {
                 self.no_trace(&m.body.statements);
             }
             self.in_atomic = m.atomic;
+            let atomic_key = (m.atomic && d.kind == TypeKind::Cell)
+                .then(|| format!("{}.{}", d.name, m.name));
             self.with_receiver(
                 owner.clone(),
                 m.writes,
                 &m.params,
                 result,
                 &m.body.statements,
+                atomic_key.as_deref(),
             );
             self.in_atomic = false;
             if declared && !always_returns(&m.body.statements) {
@@ -1927,9 +2527,17 @@ impl<'a> Checker<'a> {
         params: &[Param],
         result: Option<Ty>,
         body: &[Stmt],
+        atomic_key: Option<&str>,
     ) {
         let saved = std::mem::replace(&mut self.result, result);
+        let saved_undos = std::mem::replace(
+            &mut self.top_undos,
+            Self::top_level_undos(body),
+        );
+        let saved_undoable = std::mem::take(&mut self.undoable);
+        let saved_frames_local = std::mem::take(&mut self.undo_frames);
         self.mut_aliases.clear();
+        self.mut_alias_bases.clear();
         self.scopes.push(HashMap::new());
         self.bind_here("state", owner, BindKind::Receiver);
         if let Some(b) =
@@ -1939,7 +2547,13 @@ impl<'a> Checker<'a> {
         }
         self.bind_params(params);
         self.block(body);
+        if let Some(key) = atomic_key {
+            self.check_atomic_protected(key, body);
+        }
         self.scopes.pop();
         self.result = saved;
+        self.top_undos = saved_undos;
+        self.undoable = saved_undoable;
+        self.undo_frames = saved_frames_local;
     }
 }

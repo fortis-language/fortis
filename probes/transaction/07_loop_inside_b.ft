@@ -1,0 +1,27 @@
+//@ expect: run-pass
+//@ stdout: contains "1\n"
+f(limit as int) as int {
+    xs as mut List<int> = [0];
+    done as mut int = 0;
+    for i in 0..limit {
+        r as int = match {
+            if i == 2 {
+                return done;
+            }
+            xs.push~(i);
+            if i == 99 {
+                ~?;
+            }
+            i
+        } {
+            v as int => v,
+            ~ => 0,
+        };
+        done += r;
+    }
+    return done;
+}
+
+main() {
+    print(f(5));
+}

@@ -85,7 +85,29 @@ impl<'a> Lower<'a> {
 
     pub(super) fn lower_stmt(&mut self, s: &Stmt) -> Result<(), Untranslated> {
         match s {
-            Stmt::Undo(b) => self.armed.push(Armed::Undo(b.clone())),
+            Stmt::Undo(b) => {
+                if self.in_compensation > 0 {
+                    return Ok(());
+                }
+                let slot = self
+                    .undo_plan
+                    .get(&b.id)
+                    .cloned()
+                    .ok_or(Untranslated(b.span))?;
+                self.active_undo.insert(slot.action_index);
+                if let Some(frame) = self.frames.last() {
+                    if frame.local
+                        && let Some(key) = frame.key
+                    {
+                        let here = self.here();
+                        self.record_arming(here, key, b.span);
+                    }
+                }
+                if let Some(frame) = self.frames.last_mut() {
+                    frame.epoch += 1;
+                    frame.segment = 0;
+                }
+            }
             Stmt::Fn(f) => {
                 let name = self.lift(f, Vec::new());
                 if let Some(id) = self
@@ -182,6 +204,17 @@ impl<'a> Lower<'a> {
                 self.chain_stmt(e)?
             }
             Stmt::Expr(e)
+                if matches!(e.kind, ExprKind::Match(_)) =>
+            {
+                if let ExprKind::Match(m) = &e.kind
+                    && let ExprKind::Block(b) = &m.scrutinee.kind
+                {
+                    self.match_block_into(None, e, m, b)?;
+                } else if let ExprKind::Match(m) = &e.kind {
+                    self.match_into(None, m)?;
+                }
+            }
+            Stmt::Expr(e)
                 if matches!(e.kind, ExprKind::SearchCall { .. }) =>
             {
                 let ExprKind::SearchCall {
@@ -213,7 +246,11 @@ impl<'a> Lower<'a> {
             }
             Stmt::Expr(e) | Stmt::Discard(e) => {
                 if let ExprKind::Match(m) = &e.kind {
-                    self.match_into(None, m)?;
+                    if let ExprKind::Block(b) = &m.scrutinee.kind {
+                        self.match_block_into(None, e, m, b)?;
+                    } else {
+                        self.match_into(None, m)?;
+                    }
                 } else if let ExprKind::Arena(a) = &e.kind {
                     self.arena_into(None, a)?;
                 } else if let ExprKind::Block(b) = &e.kind {
@@ -226,6 +263,39 @@ impl<'a> Lower<'a> {
                 }
             }
             Stmt::Return(r) => {
+                if r.local && self.local_frame().is_some() {
+                    let frame = self
+                        .local_frame()
+                        .expect("checked just above");
+                    let subject_ty = frame
+                        .subject_ty
+                        .clone()
+                        .ok_or(Untranslated(r.span))?;
+                    let value = match &r.value {
+                        Some(e)
+                            if matches!(e.kind, ExprKind::Empty) =>
+                        {
+                            let reg = self.fresh();
+                            let op = self.empty_op(e.span);
+                            self.lay(Instr::Set {
+                                dest: reg,
+                                op,
+                                span: e.span,
+                            });
+                            self.set_reg_ty(reg, subject_ty);
+                            Some(reg)
+                        }
+                        Some(e) => {
+                            let reg =
+                                self.lowered_as(e, Access::Give)?;
+                            self.set_reg_ty(reg, subject_ty);
+                            Some(reg)
+                        }
+                        None => None,
+                    };
+                    self.local_fail_edge(value, r.span)?;
+                    return Ok(());
+                }
                 let place = match &r.value {
                     Some(e) => {
                         let access = if self.cell_return {
@@ -324,8 +394,18 @@ impl<'a> Lower<'a> {
                     }
                 };
                 self.leave_walks(0)?;
-                if let (Some(value), false) = (place,
-                self.armed.is_empty()) {
+                let fault_only = match &r.value {
+                    Some(v) => matches!(
+                        v.kind,
+                        ExprKind::Empty | ExprKind::Fault(_)
+                    ),
+                    None => false,
+                };
+                if (self.typed.is_none()
+                    || matches!(self.result, Some(Ty::Optional(..))))
+                    && let (Some(value), false) =
+                        (place, self.armed.is_empty())
+                {
                     let at = Span::new(r.span.file, r.span.start,
                     r.span.start);
                     let kept = self.minted();
@@ -344,12 +424,15 @@ impl<'a> Lower<'a> {
                         other: empty,
                     });
                     self.switch_to(empty);
-                    self.run_armed(Some((kept, at)))?;
+                    self.run_armed_range(0, Some((kept, at)))?;
                     self.close_cells(0);
                     let gone = self.read_minted(kept, "held", at);
                     self.return_with(Some(gone), r.span);
                     self.switch_to(full);
                     self.close_cells(0);
+                    if !fault_only {
+                        self.record_success_exit(r.span);
+                    }
                     let kept_value = self.read_minted(kept,
                     "held", at);
                     self.return_with(Some(kept_value), r.span);
@@ -371,12 +454,18 @@ impl<'a> Lower<'a> {
                         span: at,
                     });
                     self.close_cells(0);
+                    if !fault_only {
+                        self.record_success_exit(r.span);
+                    }
                     let kept_value = self.read_minted(kept,
                     "held", at);
                     self.return_with(Some(kept_value), r.span);
                     return Ok(());
                 }
                 self.close_cells(0);
+                if !fault_only {
+                    self.record_success_exit(r.span);
+                }
                 self.return_with(place, r.span);
             }
             Stmt::Post(e) | Stmt::Emit(e) => {
@@ -426,8 +515,25 @@ impl<'a> Lower<'a> {
                 Some(l) => {
                     let after = l.after;
                     let cell_depth = l.cell_depth;
-                    self.leave_walks(l.depth)?;
+                    let word = l.depth;
+                    let frame_depth = l.frame_depth;
+                    let crossed: Vec<Frame> = self
+                        .frames
+                        .get(frame_depth..)
+                        .map(|f| f.to_vec())
+                        .unwrap_or_default();
+                    let keys: Vec<NodeId> = crossed
+                        .iter()
+                        .filter(|f| f.local)
+                        .filter_map(|f| f.key)
+                        .collect();
+                    let from = crossed.first().map(|f| f.armed_from);
+                    self.leave_walks(word)?;
+                    if let Some(from) = from {
+                        self.run_armed_range(from, None)?;
+                    }
                     self.close_cells(cell_depth);
+                    self.record_exit_frames(keys, *span);
                     self.seal_with(End::Goto(after));
                 }
                 None => return Err(Untranslated(*span)),
@@ -437,8 +543,25 @@ impl<'a> Lower<'a> {
                     let again = l.again;
                     let cell_depth = l.cell_depth;
                     let own = usize::from(l.walk.is_some());
-                    self.leave_walks(l.depth + own)?;
+                    let word = l.depth + own;
+                    let frame_depth = l.frame_depth;
+                    let crossed: Vec<Frame> = self
+                        .frames
+                        .get(frame_depth..)
+                        .map(|f| f.to_vec())
+                        .unwrap_or_default();
+                    let keys: Vec<NodeId> = crossed
+                        .iter()
+                        .filter(|f| f.local)
+                        .filter_map(|f| f.key)
+                        .collect();
+                    let from = crossed.first().map(|f| f.armed_from);
+                    self.leave_walks(word)?;
+                    if let Some(from) = from {
+                        self.run_armed_range(from, None)?;
+                    }
                     self.close_cells(cell_depth);
+                    self.record_exit_frames(keys, *span);
                     self.seal_with(End::Goto(again));
                 }
                 None => return Err(Untranslated(*span)),
@@ -802,7 +925,6 @@ impl<'a> Lower<'a> {
         &mut self,
         s: &WhileStmt,
     ) -> Result<(), Untranslated> {
-        self.prepare_loop_cuts(Some(&s.cond), &s.body);
         let again = self.opened();
         let body = self.opened();
         let after = self.opened();
@@ -817,8 +939,10 @@ impl<'a> Lower<'a> {
             walk: None,
             depth: self.walks.len(),
             cell_depth: self.cell_frames.len(),
+            frame_depth: self.frames.len(),
         });
         self.switch_to(body);
+        self.reset_loop_slots(s.body.span);
         self.lower_block(&s.body)?;
         self.seal_with(End::Goto(again));
         self.loops.pop();
@@ -872,7 +996,6 @@ impl<'a> Lower<'a> {
             });
             Some(id)
         };
-        self.prepare_loop_cuts(None, &f.body);
         let pos_id = self.minted();
         let zero = self.lay_i64("0", f.source.span);
         self.lay(Instr::Store {
@@ -906,9 +1029,11 @@ impl<'a> Lower<'a> {
             walk: Some(walk.clone()),
             depth: self.walks.len(),
             cell_depth: self.cell_frames.len(),
+            frame_depth: self.frames.len(),
         });
         self.walks.push(walk);
         self.switch_to(body);
+        self.reset_loop_slots(f.name_span.to(f.body.span));
         let source = self.again(&f.source, held, "walk")?;
         let at_reg = self.read_minted(pos_id, "place", f.name_span);
         let inherits = self.mir_meta.is_some()

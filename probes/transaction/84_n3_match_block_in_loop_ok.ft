@@ -1,0 +1,32 @@
+//@ expect: run-pass
+//@ stdout: contains "0 [[1], [2], [3]]"
+struct E {
+    n as int;
+}
+
+f(xs as MutRef<List<List<int>>>) as int {
+    for i in 0..3 {
+        k as int = i;
+        r as int = match {
+            xs[k].push~(i);
+            if k >= 0 {
+                ~?;
+            }
+            1
+        } {
+            v as int => v,
+            ~ => 0,
+        };
+        if r == 9 {
+            return r;
+        }
+    }
+    return 0;
+}
+
+main() {
+    xs as mut List<List<int>> = [[1], [2], [3]];
+    v as MutRef<List<List<int>>> = xs.mut_ref();
+    n as int = f(v);
+    print("{n} {xs}");
+}

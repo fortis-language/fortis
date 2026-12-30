@@ -1,0 +1,32 @@
+//@ expect: run-pass
+//@ stdout: contains "7 0\n"
+struct E {
+    n as int;
+}
+
+struct P {
+    n as mut int;
+}
+
+probe(p as MutRef<P>) out as int
+    requires p.n == 0
+    ensures out == 7 && p.n == 0
+{
+    r as int = match {
+        p.n = 1;
+        ~{
+            p.n = 0;
+        }
+        ~E { n = 7 }?;
+    } {
+        ~e as E => e.n,
+    };
+    return r;
+}
+
+main() {
+    p as mut P = P { n = 0 };
+    v as MutRef<P> = p.mut_ref();
+    x as int = probe(v);
+    print("{x} {p.n}");
+}

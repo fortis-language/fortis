@@ -1,0 +1,51 @@
+//@ expect: run-pass
+//@ stdout: contains "obs [[7], [8, 1]]\nll false 2 [[7], [8]]\nobs [[7], [8, 1]]\nll true 2 [[7], [8]]\n"
+struct E {
+    n as int;
+}
+
+f(xs as MutRef<List<List<int>>>, c as bool) as int ~ E {
+    xs[1].push~(1);
+    ~{
+        print("obs {xs}");
+    }
+    if c {
+        xs[1].push~(2);
+    }
+    r as int = match {
+        xs[1].push~(3);
+        if xs.len() == 9 {
+            ~?;
+        }
+        1
+    } {
+        v as int => v,
+        ~ => 0,
+    };
+    xs.push~([]);
+    s as int = match {
+        xs[1].push~(4);
+        if xs.len() == 9 {
+            ~?;
+        }
+        1
+    } {
+        v as int => v,
+        ~ => 0,
+    };
+    return ~E { n = r + s };
+}
+
+main() {
+    a as mut List<List<int>> = [[7], [8]];
+    va as MutRef<List<List<int>>> = a.mut_ref();
+    ra as int ~ E = f(va, false);
+    na as int = match ra { x as int => x, ~e as E => e.n, };
+    print("ll false {na} {a}");
+
+    b as mut List<List<int>> = [[7], [8]];
+    vb as MutRef<List<List<int>>> = b.mut_ref();
+    rb as int ~ E = f(vb, true);
+    nb as int = match rb { x as int => x, ~e as E => e.n, };
+    print("ll true {nb} {b}");
+}

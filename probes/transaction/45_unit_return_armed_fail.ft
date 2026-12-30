@@ -1,0 +1,36 @@
+//@ expect: check-fail
+//@ stderr: contains "error[E5023]"
+struct E {
+    n as int;
+}
+
+struct P {
+    n as mut int;
+}
+
+probe(p as MutRef<P>, c as bool) as () ~ E {
+    line as string = match {
+        p.n = 1;
+        ~{
+            p.n = 0;
+        }
+        if c {
+            return;
+        }
+        if p.n == 999 {
+            ~?;
+        }
+        "ok"
+    } {
+        v as string => v,
+        ~ => "fault",
+    };
+    print(line);
+    return ~E { n = 1 };
+}
+
+main() {
+    p as mut P = P { n = 0 };
+    v as MutRef<P> = p.mut_ref();
+    _got as () ~ E = probe(v, true);
+}

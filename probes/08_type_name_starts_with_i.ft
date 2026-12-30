@@ -1,7 +1,9 @@
 //@ stdout: contains "1"
-struct iТочка { x as int; }
+struct iPoint {
+    x as int;
+}
 
 main() {
-    p as iТочка = iТочка { x = 1 };
+    p as iPoint = iPoint { x = 1 };
     print("{p.x}");
 }

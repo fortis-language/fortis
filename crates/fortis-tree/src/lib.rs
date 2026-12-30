@@ -10,9 +10,9 @@ mod resolution;
 pub mod text_show;
 pub mod walk;
 pub use resolution::{
-    writes_binding, BindingId,
+    const_index_text, writes_binding, BindingId,
     BindingInfo,
-    BindingKind, Resolution, ScopeId, ScopeInfo,
+    BindingKind, PlaceKey, PlaceStep, Resolution, ScopeId, ScopeInfo,
 };
 
 mod type_expr;
@@ -1789,10 +1789,15 @@ impl Eq for ForStmt {}
 /// `return` statement. The value is optional for functions with no
 /// return type; `return ~;` holds an `Empty` expression spanning `return ~`;
 /// the span is stored explicitly for bare `return;`.
+///
+/// `local` marks fault exits written as statements (`~?;`, `~E { ... }?;`)
+/// whose target is the nearest body: a `match { ... }` block when inside
+/// one, otherwise the function.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ReturnStmt {
     pub value: Option<Expr>,
     pub span: Span,
+    pub local: bool,
 }
 
 /// `match` expression. The scrutinee is stored once so it is

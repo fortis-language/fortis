@@ -1,0 +1,33 @@
+//@ expect: run-pass
+//@ stdout: contains "in 1\nq 3 0\nend 2 0\n"
+struct E {
+    n as int;
+}
+
+f(xs as MutRef<List<int>>) as int ~ E {
+    ~{
+        q as int = match {
+            xs.push~(1);
+            ~{
+                print("in {xs.len()}");
+            }
+            xs.push~(2);
+            ~E { n = 3 }?;
+        } {
+            ~e as E => e.n,
+        };
+        print("q {q} {xs.len()}");
+    }
+    return ~E { n = 2 };
+}
+
+main() {
+    xs as mut List<int> = [];
+    v as MutRef<List<int>> = xs.mut_ref();
+    got as int ~ E = f(v);
+    endn as int = match got {
+        x as int => x,
+        ~e as E => e.n,
+    };
+    print("end {endn} {xs.len()}");
+}

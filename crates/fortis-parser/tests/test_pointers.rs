@@ -47,23 +47,23 @@ fn s1_pointer_types_in_params_and_locals() {
 
 #[test]
 fn nested_type_spans_include_only_their_own_delimiters() {
-    let source = "Map<string, ~((List<List<имя::T>>))>";
+    let source = "Map<string, ~((List<List<mod_a::T>>))>";
     let fragment = |at: Span| &source[at.start as usize..at.end as usize];
     let ty = parse_type(source).unwrap();
-    assert_eq!(ty.to_string(), "Map<string, ~List<List<имя::T>>>");
+    assert_eq!(ty.to_string(), "Map<string, ~List<List<mod_a::T>>>");
     assert_eq!(fragment(ty.span), source);
 
     let TypeExprKind::Named { args, .. } = &ty.kind else {
-        panic!("ожидался Map");
+        panic!("expected Map");
     };
     let TypeExprKind::Optional(group, _) = &args[1].kind else {
-        panic!("ожидался необязательный тип");
+        panic!("expected optional type");
     };
-    assert_eq!(fragment(group.span), "((List<List<имя::T>>))");
+    assert_eq!(fragment(group.span), "((List<List<mod_a::T>>))");
     let TypeExprKind::Named { args, .. } = &group.ungrouped().kind else {
-        panic!("ожидался List");
+        panic!("expected List");
     };
-    assert_eq!(fragment(args[0].span), "List<имя::T>");
+    assert_eq!(fragment(args[0].span), "List<mod_a::T>");
     args[0].visit_names(&mut |name, at| assert_eq!(fragment(at), name));
 }
 

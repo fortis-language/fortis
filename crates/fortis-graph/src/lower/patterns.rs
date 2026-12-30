@@ -360,6 +360,472 @@ impl<'a> Lower<'a> {
         Ok(())
     }
 
+    /// Lowers a transactional `match { b } { ... }`.
+    ///
+    /// The first block runs in its own rollback frame with a dynamic entry
+    /// block; success and failure enter arm dispatch through separate blocks.
+    pub(super) fn match_block_into(
+        &mut self,
+        target: Option<(BindingId, &str, Span)>,
+        whole: &Expr,
+        m: &MatchExpr,
+        b: &TreeBlock,
+    ) -> Result<(), Untranslated> {
+        let subject_expr = &m.scrutinee;
+        let subject_ty = self
+            .expr_type(subject_expr)
+            .ok_or(Untranslated(whole.span))?;
+        let never = self.meta.never_succeeds(b.id);
+        let ok_entry = if never { None } else { Some(self.opened()) };
+        let fail_entry = self.opened();
+        let entry = self.opened();
+        let body_entry = self.opened();
+        self.seal_with(End::Goto(entry));
+        self.switch_to(entry);
+        self.seal_with(End::Goto(body_entry));
+        self.switch_to(body_entry);
+        let armed_from = self.armed.len();
+        let parent_bases = self
+            .frames
+            .last()
+            .map(|f| f.bases.clone())
+            .unwrap_or_default();
+        let plan = self.plan_frame(
+            &b.statements,
+            &parent_bases,
+            Some(b.span),
+        );
+        let armed_end = self.armed.len();
+        let subject = self.minted();
+        self.set_binding_ty(subject, subject_ty.clone());
+        let saved_cells = self.cell_frames.clone();
+        let walks = self.walks.len();
+        let cells = self.cell_frames.len();
+        self.frames.push(Frame {
+            key: Some(b.id),
+            local: true,
+            armed_from,
+            armed_end,
+            subject: Some(subject),
+            subject_ty: Some(subject_ty.clone()),
+            walks,
+            cells,
+            epoch: 0,
+            segment: 0,
+            slots: plan.slots,
+            bases: plan.bases,
+            live: Vec::new(),
+            ok: ok_entry,
+            fail: Some(fail_entry),
+        });
+        if let Some(meta) = &mut self.mir_meta {
+            meta.frame_entries.insert(b.id, entry);
+        }
+        self.cell_frames.push(Vec::new());
+        let saved_compensation = self.in_compensation;
+        self.in_compensation = 0;
+        let res = (|| -> Result<(), Untranslated> {
+            let (rest, tail) = match b.statements.split_last() {
+                Some((Stmt::Expr(e), rest)) if b.tail => {
+                    (rest, Some(e))
+                }
+                _ => (&b.statements[..], None),
+            };
+            for st in rest {
+                self.lower_stmt(st)?;
+            }
+            if let Some(tail) = tail {
+                let tail_ty = self.expr_type(tail);
+                if let Some(Ty::Optional(inner, _)) = tail_ty {
+                    let temp = self.minted();
+                    self.set_binding_ty(temp, (*inner).clone());
+                    self.try_into(
+                        (temp, "value", tail.span),
+                        tail.span,
+                        tail,
+                        None,
+                    )?;
+                    let got =
+                        self.read_minted(temp, "value", tail.span);
+                    self.local_success_edge(got, tail.span)?;
+                } else if !self.is_closed() {
+                    let value =
+                        self.lowered_as(tail, Access::Give)?;
+                    self.local_success_edge(value, tail.span)?;
+                }
+            } else if !self.is_closed() && !never {
+                let unit = self.fresh();
+                self.lay(Instr::Set {
+                    dest: unit,
+                    op: Op::Const("unit".to_string()),
+                    span: b.span,
+                });
+                self.set_reg_ty(unit, Ty::Unit);
+                self.local_success_edge(unit, b.span)?;
+            }
+            Ok(())
+        })();
+        self.in_compensation = saved_compensation;
+        self.emit_frame_init(entry, armed_from, armed_end);
+        self.cell_frames.pop();
+        let frame = self
+            .frames
+            .pop()
+            .expect("frame pushed above");
+        self.armed.truncate(armed_from);
+        self.active_undo.retain(|i| *i < armed_from);
+        self.cell_frames = self.merge_cell_frames(
+            &frame.live,
+            &saved_cells,
+        );
+        res?;
+        self.match_block_arms(
+            target,
+            m,
+            subject_expr,
+            Some(subject),
+            ok_entry,
+            Some(fail_entry),
+        )
+    }
+
+    /// Tests and lowers the arms of a transactional match from separate
+    /// success and failure entry blocks.
+    fn match_block_arms(
+        &mut self,
+        target: Option<(BindingId, &str, Span)>,
+        m: &MatchExpr,
+        subject: &Expr,
+        held: Option<BindingId>,
+        start_ok: Option<BlockId>,
+        start_fail: Option<BlockId>,
+    ) -> Result<(), Untranslated> {
+        let saved = self.cell_frames.clone();
+        let mut live = Vec::new();
+        let after = self.opened();
+        let subject_named = self.subject_has_named_faults(subject);
+        let mut cur_ok = start_ok;
+        let mut cur_fail = start_fail;
+        for (i, arm) in m.arms.iter().enumerate() {
+            let run = self.opened();
+            let last = i + 1 == m.arms.len();
+            let mut next_ok = cur_ok;
+            let mut next_fail = cur_fail;
+            if let Some(block) = cur_ok {
+                self.switch_to(block);
+                match &arm.pattern {
+                    Pattern::Wildcard | Pattern::Bind { .. } => {
+                        self.seal_with(End::Goto(run));
+                        next_ok = None;
+                    }
+                    Pattern::Typed { .. } => {
+                        let peel =
+                            self.layer_test(&arm.pattern).unwrap_or(1);
+                        if last || peel <= 1 {
+                            self.seal_with(End::Goto(run));
+                            next_ok = None;
+                        } else {
+                            let next = self.opened();
+                            for layer in 1..peel {
+                                let here = self.again(
+                                    subject,
+                                    held,
+                                    "match",
+                                )?;
+                                let deep = self.inside_n(
+                                    here,
+                                    layer,
+                                    arm.span,
+                                );
+                                let has =
+                                    self.has_value(deep, arm.span);
+                                let then = if layer + 1 == peel {
+                                    run
+                                } else {
+                                    self.opened()
+                                };
+                                self.seal_with(End::Branch {
+                                    cond: has,
+                                    then,
+                                    other: next,
+                                });
+                                if layer + 1 < peel {
+                                    self.switch_to(then);
+                                }
+                            }
+                            next_ok = Some(next);
+                        }
+                    }
+                    Pattern::Unit(_) => {
+                        self.seal_with(End::Goto(run));
+                        next_ok = None;
+                    }
+                    Pattern::Absent(_) | Pattern::Fault { .. } => {}
+                    _ => {}
+                }
+            }
+            if let Some(block) = cur_fail {
+                self.switch_to(block);
+                match &arm.pattern {
+                    Pattern::Wildcard | Pattern::Bind { .. } => {
+                        self.seal_with(End::Goto(run));
+                        next_fail = None;
+                    }
+                    Pattern::Typed { .. } | Pattern::Unit(_) => {}
+                    Pattern::Absent(_) => {
+                        if last || !subject_named {
+                            self.seal_with(End::Goto(run));
+                            next_fail = None;
+                        } else {
+                            let next = self.opened();
+                            let here =
+                                self.again(subject, held, "match")?;
+                            let found = self.fresh();
+                            self.lay(Instr::Set {
+                                dest: found,
+                                op: Op::IsFault {
+                                    value: here,
+                                    fault: None,
+                                },
+                                span: arm.span,
+                            });
+                            self.seal_with(End::Branch {
+                                cond: found,
+                                then: run,
+                                other: next,
+                            });
+                            next_fail = Some(next);
+                        }
+                    }
+                    Pattern::Fault { id, inner, .. } => {
+                        if last
+                            || matches!(**inner, Pattern::Wildcard)
+                        {
+                            self.seal_with(End::Goto(run));
+                            next_fail = None;
+                        } else {
+                            let key = self
+                                .fault_key(*id)
+                                .ok_or(Untranslated(arm.span))?;
+                            let next = self.opened();
+                            let here =
+                                self.again(subject, held, "match")?;
+                            let found = self.fresh();
+                            self.lay(Instr::Set {
+                                dest: found,
+                                op: Op::IsFault {
+                                    value: here,
+                                    fault: Some(key.clone()),
+                                },
+                                span: arm.span,
+                            });
+                            if matches!(
+                                **inner,
+                                Pattern::Typed { .. }
+                            ) {
+                                self.seal_with(End::Branch {
+                                    cond: found,
+                                    then: run,
+                                    other: next,
+                                });
+                            } else {
+                                let payload = self.opened();
+                                self.seal_with(End::Branch {
+                                    cond: found,
+                                    then: payload,
+                                    other: next,
+                                });
+                                self.switch_to(payload);
+                                let here = self.again(
+                                    subject,
+                                    held,
+                                    "match",
+                                )?;
+                                let part = self.fresh();
+                                self.lay(Instr::Set {
+                                    dest: part,
+                                    op: Op::FaultPart {
+                                        value: here,
+                                        fault: key,
+                                    },
+                                    span: arm.span,
+                                });
+                                self.test_pattern(
+                                    part,
+                                    inner,
+                                    run,
+                                    next,
+                                    arm.span,
+                                )?;
+                            }
+                            next_fail = Some(next);
+                        }
+                    }
+                    _ => {}
+                }
+            }
+            cur_ok = next_ok;
+            cur_fail = next_fail;
+            self.switch_to(run);
+            // The transactional block already gave or took its tail
+            // value when producing the subject; giving it again would
+            // move the source place twice.
+            self.cell_frames = saved.clone();
+            self.cell_frames.push(Vec::new());
+            let shown = self.meta.shows_reason(arm.id);
+            if shown {
+                let here = self.again(subject, held, "match")?;
+                let peel = match &arm.pattern {
+                    Pattern::Typed { .. } => {
+                        self.layer_test(&arm.pattern).unwrap_or(0)
+                    }
+                    _ => 0,
+                };
+                let deep = self.inside_n(here, peel, subject.span);
+                if self.open_reason(deep, arm.id, arm.span)
+                    && let Some(&id) = self.reasons.last()
+                {
+                    self.arm_reasons.insert(arm.id, id);
+                }
+            }
+            let scrut_borrowed = self.mir_meta.is_some()
+                && self.is_expr_borrowed_mut(subject);
+            if let Pattern::Typed {
+                name, name_span, ..
+            } = &arm.pattern
+            {
+                let id = self
+                    .resolution
+                    .declared_at(*name_span, name)
+                    .ok_or(Untranslated(*name_span))?;
+                let peel = self.layer_test(&arm.pattern).unwrap_or(0);
+                let here = self.again(subject, held, "match")?;
+                let deep = self.inside_n(here, peel, *name_span);
+                self.lay_store_as(
+                    StoreRole::Bind { inherits: scrut_borrowed },
+                    Instr::Store {
+                        binding: id,
+                        name: name.clone(),
+                        value: deep,
+                        span: *name_span,
+                    },
+                );
+                self.register_cell(id, name, *name_span, None);
+            }
+            if let Pattern::Fault { id: pid, inner, .. } =
+                &arm.pattern
+            {
+                match &**inner {
+                    Pattern::Typed {
+                        name, name_span, ..
+                    } => {
+                        let key = self
+                            .fault_key(*pid)
+                            .ok_or(Untranslated(arm.span))?;
+                        let here = self.again(
+                            subject,
+                            held,
+                            "match",
+                        )?;
+                        let part = self.fresh();
+                        self.lay(Instr::Set {
+                            dest: part,
+                            op: Op::FaultPart {
+                                value: here,
+                                fault: key,
+                            },
+                            span: *name_span,
+                        });
+                        let id = self
+                            .resolution
+                            .declared_at(*name_span, name)
+                            .ok_or(Untranslated(*name_span))?;
+                        self.lay_store_as(
+                            StoreRole::Bind {
+                                inherits: scrut_borrowed,
+                            },
+                            Instr::Store {
+                                binding: id,
+                                name: name.clone(),
+                                value: part,
+                                span: *name_span,
+                            },
+                        );
+                        self.register_cell(
+                            id,
+                            name,
+                            *name_span,
+                            None,
+                        );
+                    }
+                    Pattern::Wildcard => {}
+                    _ => {
+                        let key = self
+                            .fault_key(*pid)
+                            .ok_or(Untranslated(arm.span))?;
+                        let here = self.again(
+                            subject,
+                            held,
+                            "match",
+                        )?;
+                        let part = self.fresh();
+                        self.lay(Instr::Set {
+                            dest: part,
+                            op: Op::FaultPart {
+                                value: here,
+                                fault: key,
+                            },
+                            span: arm.span,
+                        });
+                        if !inner.bindings().is_empty() {
+                            self.bind_pattern_with(
+                                part,
+                                inner,
+                                scrut_borrowed,
+                            )?;
+                        }
+                    }
+                }
+            }
+            if !matches!(
+                arm.pattern,
+                Pattern::Typed { .. } | Pattern::Fault { .. }
+            ) && !arm.pattern.bindings().is_empty()
+            {
+                let here = self.again(subject, held, "match")?;
+                self.bind_pattern_with(here, &arm.pattern, scrut_borrowed)?;
+            }
+            match (target, &arm.value.kind) {
+                (Some((id, name, span)), _) => {
+                    self.lower_into(id, name, span, &arm.value)?
+                }
+                (None, ExprKind::Block(b)) => self.block_into(None, b)?,
+                (None, _) => {
+                    self.lowered_as(&arm.value, Access::Give)?;
+                }
+            }
+            if !self.is_closed() {
+                let depth = self.cell_frames.len() - 1;
+                self.close_cells(depth);
+            }
+            self.cell_frames.pop();
+            if !self.is_closed() {
+                live.push((self.here(), self.cell_frames.clone()));
+            }
+            if shown {
+                self.reasons.pop();
+            }
+            self.seal_with(End::Goto(after));
+        }
+        for leftover in [cur_ok, cur_fail].into_iter().flatten() {
+            self.switch_to(leftover);
+            self.seal_with(End::Goto(after));
+        }
+        self.cell_frames = self.merge_cell_frames(&live, &saved);
+        self.switch_to(after);
+        Ok(())
+    }
+
     /// Opens a reason frame when `frame` references `{~}`, parking the empty value in
     /// a non-owning synthetic binding whose span encodes the reason type. Returns
     /// whether a frame was opened.

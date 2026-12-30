@@ -1324,7 +1324,11 @@ impl<'a> Checker<'a> {
                     ),
                     e.span,
                 )
-                .with_note("ask for the answer: `c.ask().handler()`"),
+                .with_note("ask for the answer: `c.ask().handler()`")
+                .with_note(
+                    "an asynchronous message cannot pass a fault \
+                     back to a caller",
+                ),
             );
         }
     }
@@ -1562,6 +1566,10 @@ impl<'a> Checker<'a> {
                     .with_note(
                         "no one can wait for an answer: the deal \
                         is still running",
+                    )
+                    .with_note(
+                        "an asynchronous message cannot pass a fault \
+                         back to a caller",
                     ),
                 );
             }

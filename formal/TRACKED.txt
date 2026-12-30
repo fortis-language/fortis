@@ -2,6 +2,7 @@
 crates/fortis-check/src/api.rs
 crates/fortis-check/src/arena.rs
 crates/fortis-check/src/artifact.rs
+crates/fortis-check/src/atomic_check.rs
 crates/fortis-check/src/capabilities.rs
 crates/fortis-check/src/cells.rs
 crates/fortis-check/src/chains.rs
@@ -47,6 +48,7 @@ crates/fortis-graph/src/lower/flow.rs
 crates/fortis-graph/src/lower/meta.rs
 crates/fortis-graph/src/lower/nodes.rs
 crates/fortis-graph/src/lower/patterns.rs
+crates/fortis-graph/src/lower/plan.rs
 crates/fortis-graph/src/lower/stmt.rs
 crates/fortis-graph/src/lower/undo.rs
 crates/fortis-graph/src/owning.rs

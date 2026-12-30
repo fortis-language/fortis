@@ -7,11 +7,11 @@
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use fortis_diagnostics::{codes, Diagnostic, Sink, Span};
 use fortis_tree::{
-    pattern_span, Anonymous, ArenaExpr, AssignStmt, BinOp, Block,
-    ChainOp, EnsureClause, Expr, ExprKind, FieldPattern, ForStmt, Function,
+    const_index_text, pattern_span, Anonymous, ArenaExpr, AssignStmt, BinOp, BindingId, BindingKind,
+    Block, ChainOp, EnsureClause, Expr, ExprKind, FieldPattern, ForStmt, Function,
     GenericParam, GenericParamKind, IfStmt, InlineBlock, LetStmt,
-    Make, MatchExpr, NodeId, NodeTable, Numeric, Param, Pattern, Program, Resolution,
-    ReturnStmt, SearchHead, SearchOp, Step, Stmt, StrPart, TestKind,
+    Make, MatchExpr, NodeId, NodeTable, Numeric, Param, Pattern, PlaceKey, PlaceStep, Program,
+    Resolution, ReturnStmt, ScopeId, SearchHead, SearchOp, Step, Stmt, StrPart, TestKind,
     TypeDecl, TypeKind, UnOp, Vis, WhileStmt,
 };
 use fortis_tree::{Capability, Caps, FaultExpr, TypeExpr, TypeExprKind};
@@ -34,6 +34,7 @@ mod cost;
 mod api;
 mod arena;
 mod artifact;
+mod atomic_check;
 mod cells;
 mod chains;
 mod collections;

@@ -1,0 +1,51 @@
+//@ expect: run-pass
+//@ stdout: contains "inner2 3\ninner 2\nouter 1\nerr 99\n"
+struct E {
+    n as int;
+}
+
+deep(mode as int) as int ~ E {
+    xs as mut List<int> = [];
+    r as int = match {
+        xs.push~(1);
+        ~{ print("outer {xs.len()}"); }
+        if mode == 9 {
+            ~E { n = 0 }?;
+        }
+        a as int = match {
+            xs.push~(2);
+            ~{ print("inner {xs.len()}"); }
+            if mode == 8 {
+                ~E { n = 0 }?;
+            }
+            b as int = match {
+                xs.push~(3);
+                ~{ print("inner2 {xs.len()}"); }
+                if mode == 7 {
+                    ~E { n = 0 }?;
+                }
+                return ~E { n = 99 };
+            } {
+                ~e as E => e.n,
+            };
+            5
+        } {
+            v as int => v,
+            ~e as E => e.n,
+        };
+        a
+    } {
+        v as int => v,
+        ~e as E => e.n,
+    };
+    return r;
+}
+
+main() {
+    got as int ~ E = deep(0);
+    line as string = match got {
+        v as int => "val {v}",
+        ~e as E => "err {e.n}",
+    };
+    print(line);
+}

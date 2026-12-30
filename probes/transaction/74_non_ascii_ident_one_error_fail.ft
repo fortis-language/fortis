@@ -1,0 +1,8 @@
+//@ expect: check-fail
+//@ stderr: contains "error[E1004]"
+//@ stderr: not-contains "error[E2001]"
+main() {
+    ∑ as int = 1;
+    x‮y as int = 2;
+    😀 as int = 3;
+}

@@ -1,0 +1,30 @@
+//@ expect: check-fail
+//@ stderr: contains "error[E5023]"
+struct P {
+    n as mut int;
+}
+
+f() as int {
+    p as mut P = P { n = 0 };
+    r as int = match {
+        p.n = 1;
+        ~{
+            p.n = 0;
+        }
+        if p.n == 999 {
+            ~?;
+        }
+        if p.n == 1 {
+            return 5;
+        }
+        1
+    } {
+        v as int => v,
+        ~ => 0,
+    };
+    return r;
+}
+
+main() {
+    print(f());
+}

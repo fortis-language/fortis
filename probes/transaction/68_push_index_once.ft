@@ -1,0 +1,43 @@
+//@ expect: run-pass
+//@ stdout: contains "idx 0\n1 [[1], [2], [3]]"
+//@ stdout: contains "q [0, 1]"
+struct E {
+    n as int;
+}
+
+idx(k as int) as int {
+    print("idx {k}");
+    return k;
+}
+
+f(xs as MutRef<List<List<int>>>) as int ~ E {
+    xs[idx(0)].push~(5);
+    return ~E { n = 1 };
+}
+
+g(xs as MutRef<List<List<int>>>, q as MutRef<List<int>>) as int ~ E {
+    xs[q.pop().or(0)].push~(5);
+    return ~E { n = 2 };
+}
+
+main() {
+    xs as mut List<List<int>> = [[1], [2], [3]];
+    vx as MutRef<List<List<int>>> = xs.mut_ref();
+    r1 as int ~ E = f(vx);
+    n1 as int = match r1 {
+        x as int => x,
+        ~e as E => e.n,
+    };
+    print("{n1} {xs}");
+
+    ys as mut List<List<int>> = [[1], [2], [3]];
+    q as mut List<int> = [0, 1, 2];
+    vy as MutRef<List<List<int>>> = ys.mut_ref();
+    vq as MutRef<List<int>> = q.mut_ref();
+    r2 as int ~ E = g(vy, vq);
+    n2 as int = match r2 {
+        x as int => x,
+        ~e as E => e.n,
+    };
+    print("{n2} {ys} q {q}");
+}

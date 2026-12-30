@@ -25,7 +25,7 @@ pub(super) fn resolve(program: &Program) -> Resolution {
         .extend(program.enums.iter().map(|e| e.name.clone()));
     r.symbols.extend(["Thread", "Scope"].map(str::to_owned));
     for c in &program.consts {
-        r.declare(&c.name, c.name_span, BindingKind::Constant);
+        r.declare(&c.name, c.name_span, BindingKind::Constant, false);
     }
     for c in &program.consts {
         r.expr(&c.value);
@@ -121,6 +121,7 @@ impl Resolver {
         name: &str,
         span: Span,
         kind: BindingKind,
+        is_mut: bool,
     ) -> BindingId {
         let list = if self.proving {
             &mut self.table.proof_bindings
@@ -139,6 +140,7 @@ impl Resolver {
             span,
             scope: frame.0,
             kind,
+            is_mut,
         });
         self.table
             .declarations
@@ -191,10 +193,20 @@ impl Resolver {
             .expect("resolver always has a root scope");
         self.open(f.body.span);
         self.floors.push(self.frames.len() - 1);
-        let id = self.declare(&f.name, f.name_span, BindingKind::Function);
+        let id = self.declare(
+            &f.name,
+            f.name_span,
+            BindingKind::Function,
+            false,
+        );
         self.frames[outer].1.insert(f.name.clone(), id);
         for p in &f.params {
-            self.declare(&p.name, p.name_span, BindingKind::Parameter);
+            self.declare(
+                &p.name,
+                p.name_span,
+                BindingKind::Parameter,
+                p.is_mut,
+            );
         }
         self.statements(&f.body.statements);
         self.floors.pop();
@@ -213,10 +225,20 @@ impl Resolver {
         self.open(f.function.body.span);
         self.floors.push(self.frames.len() - 1);
         for c in &f.captures {
-            self.declare(&c.name, c.name_span, BindingKind::Capture);
+            self.declare(
+                &c.name,
+                c.name_span,
+                BindingKind::Capture,
+                false,
+            );
         }
         for p in &f.function.params {
-            self.declare(&p.name, p.name_span, BindingKind::Parameter);
+            self.declare(
+                &p.name,
+                p.name_span,
+                BindingKind::Parameter,
+                p.is_mut,
+            );
         }
         self.statements(&f.function.body.statements);
         self.floors.pop();
@@ -231,10 +253,15 @@ impl Resolver {
     ) {
         self.open(body.span);
         if let Some(span) = receiver {
-            self.declare("state", span, BindingKind::Receiver);
+            self.declare("state", span, BindingKind::Receiver, false);
         }
         for p in params {
-            self.declare(&p.name, p.name_span, BindingKind::Parameter);
+            self.declare(
+                &p.name,
+                p.name_span,
+                BindingKind::Parameter,
+                p.is_mut,
+            );
         }
         if let Some(f) = contract {
             for c in &f.requires {
@@ -254,7 +281,7 @@ impl Resolver {
         self.open(first.span);
         self.proving = true;
         if let Some((name, span)) = &f.result_name {
-            self.declare(name, *span, BindingKind::Local);
+            self.declare(name, *span, BindingKind::Local, false);
         }
         for clause in &f.ensures {
             self.expr(&clause.condition);
@@ -281,6 +308,7 @@ impl Resolver {
                         &l.name,
                         l.name_span,
                         BindingKind::Local,
+                        l.is_mut,
                     );
                     self.mark_cell_type(id, &l.ty);
                 }
@@ -325,6 +353,7 @@ impl Resolver {
                             &f.name,
                             f.name_span,
                             BindingKind::Iteration,
+                            false,
                         );
                     }
                     if let Some(v) = &f.value
@@ -334,6 +363,7 @@ impl Resolver {
                             &v.name,
                             v.span,
                             BindingKind::Iteration,
+                            false,
                         );
                     }
                     self.statements(&f.body.statements);
@@ -358,7 +388,7 @@ impl Resolver {
                 }
             }
             Pattern::Bind { name, span, .. } => {
-                self.declare(name, *span, kind);
+                self.declare(name, *span, kind, false);
             }
             Pattern::Record { fields, .. } => {
                 for f in fields {
@@ -377,7 +407,7 @@ impl Resolver {
                 ty,
                 ..
             } => {
-                let id = self.declare(name, *name_span, kind);
+                let id = self.declare(name, *name_span, kind, false);
                 self.mark_cell_type(id, ty);
             }
             Pattern::Fault { inner, .. } => self.pattern(inner, kind),
@@ -468,6 +498,7 @@ impl Resolver {
                     &a.binding,
                     a.binding_span,
                     BindingKind::Arena,
+                    false,
                 );
                 self.statements(&a.body.statements);
                 self.close();
@@ -494,8 +525,12 @@ impl Resolver {
                     };
                 self.open(block.body.span);
                 for (i, (name, at)) in block.params.iter().enumerate() {
-                    let id =
-                        self.declare(name, *at, BindingKind::BlockParam);
+                    let id = self.declare(
+                        name,
+                        *at,
+                        BindingKind::BlockParam,
+                        false,
+                    );
                     if i == 0 && yields_cell {
                         self.table.cell_owners.insert(id);
                     }
