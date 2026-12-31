@@ -1,0 +1,10 @@
+//@ expect: check-fail
+//@ stderr: contains "E2001"
+//@ stderr: contains "mut atomic state.go()"
+//@ stderr: contains "atomic public state.other()"
+cell C {
+    n as mut int = 0;
+    mut atomic state.go() { state::n = 1; }
+    atomic public state.other() as int { return state::n; }
+}
+main() {}

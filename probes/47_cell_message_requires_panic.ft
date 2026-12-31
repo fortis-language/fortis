@@ -1,7 +1,7 @@
 //@ expect: check-fail
 //@ stderr: contains "E6001"
 cell Counter {
-    val() as int {
+    state.val() as int {
         return 1;
     }
 }

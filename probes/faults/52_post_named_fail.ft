@@ -4,7 +4,7 @@
 struct Short { missing as int; }
 cell C {
     make() as State { State {} }
-    value() as int ~ Short { return ~Short { missing = 1 }; }
+    state.value() as int ~ Short { return ~Short { missing = 1 }; }
 }
 main() {
     c as Cell<C> = create C();

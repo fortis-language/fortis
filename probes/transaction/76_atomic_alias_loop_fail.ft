@@ -25,21 +25,21 @@ cell C {
         }
     }
 
-    atomic loop_alias() as int ~ E mut {
-        q as MutRef<List<P>> = state.ps.mut_ref();
+    atomic mut state.loop_alias() as int ~ E {
+        q as MutRef<List<P>> = state::ps.mut_ref();
         v as int = match {
             for p in q {
-                p.a = 50;
+                p::a = 50;
             }
             ~E { n = 1 }?;
         } {
-            ~e as E => e.n,
+            ~e as E => e::n,
         };
         return v;
     }
 
-    atomic match_alias() as int ~ E mut {
-        q as MutRef<S2> = state.s2.mut_ref();
+    atomic mut state.match_alias() as int ~ E {
+        q as MutRef<S2> = state::s2.mut_ref();
         v as int = match {
             out as int = match q {
                 S2 { ys } => {
@@ -52,7 +52,7 @@ cell C {
             }
             ~E { n = 1 }?;
         } {
-            ~e as E => e.n,
+            ~e as E => e::n,
         };
         return v;
     }

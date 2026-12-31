@@ -64,8 +64,8 @@ fn b6a_default_box_and_b6b_emit_fail_no_alloc() {
             "emit_alloc.ft",
             "cell Log {
                  n as mut int = 0;
-                 hit() mut { state.n = state.n + 1; }
-                 atomic send(a as Addr<Log>) (no_alloc) {
+                 mut state.hit() { state::n = state::n + 1; }
+                 atomic state.send(a as Addr<Log>) (no_alloc) {
                      emit a.hit();
                  }
              }
@@ -97,7 +97,7 @@ walk(p as *mut List<int>) as int {
 }
 
 field(p as *mut Box) as int {
-    return (*p).xs.at(0).or(0);
+    return (*p)::xs.at(0).or(0);
 }
 
 anyq(p as *mut List<int>) as bool {
@@ -126,14 +126,14 @@ walk_map(p as *mut Map<int, List<int>>) as int {
 
 walk_field(p as *mut List<Box>) as int {
     n as mut int = 0;
-    for x in (*p)[0].xs {
+    for x in (*p)[0]::xs {
         n = n + x;
     }
     return n;
 }
 
 field_index(p as *mut TBox) as int {
-    return (*p).xs[0].len();
+    return (*p)::xs[0].len();
 }
 
 any_text(p as *mut List<string>) as bool {
@@ -145,7 +145,7 @@ find_text(p as *mut List<string>) as int {
 }
 
 find_box(p as *mut List<Box>) as int {
-    return (*p).find[x](x.xs.len() > 1).then { |s| s.xs.len() }.or(0);
+    return (*p).find[x](x::xs.len() > 1).then { |s| s::xs.len() }.or(0);
 }
 
 find_nested(p as *mut List<List<int>>) as int {
@@ -231,10 +231,10 @@ fn audit_n2_find_no_copy_and_pointer_escape_rejected() {
         return xs.find[x](x.len() > 1).then { |s| eat(s) };
     }
     find_bag(xs as List<Bag>) as ~Bag (no_alloc) {
-        return xs.find[x](x.text.len() > 1).then { |s| s };
+        return xs.find[x](x::text.len() > 1).then { |s| s };
     }
     find_field(h as Holder) as ~string (no_alloc) {
-        return h.xs.find[x](x.len() > 1).then { |v| v };
+        return h::xs.find[x](x.len() > 1).then { |v| v };
     }
     main() {
         k as string = find_text(["1", "2{2}"]).or("no");
@@ -243,7 +243,7 @@ fn audit_n2_find_no_copy_and_pointer_escape_rejected() {
         print("{e}");
         b as Bag = find_bag([Bag { text = "a" },
             Bag { text = "bb" }]).or(Bag { text = "no" });
-        print("{b.text}");
+        print("{b::text}");
         h as Holder = Holder { xs = ["1", "2{2}"] };
         v as string = find_field(h).or("no");
         print("{v}");
@@ -311,13 +311,13 @@ fn b6d_empty_next_does_not_allocate_and_does_not_leak() {
 }
 
 get(n as N) as ~N {
-    return n.next;
+    return n::next;
 }
 
 main() {
     n as N = N { v = 1, next~ };
     m as ~N = get(n);
-    v as int = m.then { |x| x.v }.or(-1);
+    v as int = m.then { |x| x::v }.or(-1);
     print("{v}");
 }"#;
     let (ir, dir) = module(src);
@@ -354,22 +354,22 @@ eat(s as string) as ~string (no_alloc) {
     return s;
 }
 g(xs as List<S>) as ~string (no_alloc) {
-    return xs.find[x](x.k > 1).then { |s| s.n };
+    return xs.find[x](x::k > 1).then { |s| s::n };
 }
 gxs(xs as List<S>) as ~List<string> (no_alloc) {
-    return xs.find[x](x.k > 1).then { |s| s.xs };
+    return xs.find[x](x::k > 1).then { |s| s::xs };
 }
 gin(hs as List<H>) as ~string (no_alloc) {
-    return hs.find[x](x.i.n.len() > 0).then { |s| s.i.n };
+    return hs.find[x](x::i::n.len() > 0).then { |s| s::i::n };
 }
 geat(xs as List<S>) as ~string (no_alloc) {
-    return xs.find[x](x.k > 1).then { |s| eat(s.n) };
+    return xs.find[x](x::k > 1).then { |s| eat(s::n) };
 }
 gwhen(a as ~S) as ~string (no_alloc) {
-    return a.when { |s| s.k > 1 }.then { |s| s.n };
+    return a.when { |s| s::k > 1 }.then { |s| s::n };
 }
 gwhenfind(xs as List<S>) as ~string (no_alloc) {
-    return xs.find[x](x.k > 1).when { |s| s.k > 1 }.then { |s| s.n };
+    return xs.find[x](x::k > 1).when { |s| s::k > 1 }.then { |s| s::n };
 }
 main() {
     j as string = g([S { n = "a{1}", k = 2, xs = ["x"] }]).or("no");
@@ -414,8 +414,8 @@ fn find_match_on_state_and_pointer_rejected_with_e5015() {
             r#"entity Holder {
     xs as mut List<string>;
     make() as Holder { Holder { xs = ["a", "bb"] } }
-    escape() as string (no_alloc) {
-        return match state.xs.find[x](x.len() > 1) {
+    state.escape() as string (no_alloc) {
+        return match state::xs.find[x](x.len() > 1) {
             v as string => v,
             ~ => "no",
         };
@@ -459,8 +459,8 @@ fn audit_state_find_escape_rejected() {
             r#"entity Holder {
     xs as mut List<string>;
     make() as Holder { Holder { xs = ["a", "bb"] } }
-    direct() as ~string (no_alloc) {
-        return state.xs.find[x](x.len() > 1);
+    state.direct() as ~string (no_alloc) {
+        return state::xs.find[x](x.len() > 1);
     }
 }
 main() {
@@ -474,8 +474,8 @@ main() {
             r#"entity Holder {
     xs as mut List<string>;
     make() as Holder { Holder { xs = ["a", "bb"] } }
-    escape() as ~string (no_alloc) {
-        return state.xs.find[x](x.len() > 1).then { |v| v };
+    state.escape() as ~string (no_alloc) {
+        return state::xs.find[x](x.len() > 1).then { |v| v };
     }
 }
 main() {
@@ -489,8 +489,8 @@ main() {
             r#"entity Holder {
     xs as mut List<string>;
     make() as Holder { Holder { xs = ["a", "bb"] } }
-    escape() as string (no_alloc) {
-        return match state.xs.find[x](x.len() > 1) {
+    state.escape() as string (no_alloc) {
+        return match state::xs.find[x](x.len() > 1) {
             v as string => v,
             ~ => "no",
         };

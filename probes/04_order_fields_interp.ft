@@ -16,5 +16,5 @@ entity Pair {
 
 main() {
     p as Pair = Pair { a = mk_a(), b = mk_b() };
-    print("a={p.a} b={p.b}");
+    print("a={p::a} b={p::b}");
 }

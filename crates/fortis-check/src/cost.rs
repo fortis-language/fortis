@@ -150,6 +150,13 @@ pub(super) fn spending_in_with(
     out
 }
 
+/// Reports whether evaluating `e` requests memory according to the cost walk.
+pub(crate) fn expr_requests_memory(e: &Expr, ctx: &Cost) -> bool {
+    let mut out = Vec::new();
+    spend_expr(e, ctx, &mut out);
+    out.iter().any(|spend| spend.kind.requests_memory())
+}
+
 pub(super) struct Cost<'a> {
     program: &'a Program,
     types: HashMap<&'a str, &'a TypeDecl>,
@@ -444,6 +451,27 @@ impl<'a> Cost<'a> {
                 out,
             );
         }
+    }
+
+    /// Whether filling a field with this default takes a heap block: a
+    /// recursive `~T` field keeps its value apart from the record.
+    pub(crate) fn default_is_boxed(
+        &self,
+        owner: &Ty,
+        field: &str,
+        default: &Expr,
+    ) -> bool {
+        let mut out = Vec::new();
+        let declared = self.layout.field_types(owner);
+        self.boxed(
+            owner,
+            declared.as_ref(),
+            field,
+            default.span,
+            default,
+            &mut out,
+        );
+        !out.is_empty()
     }
 
     fn add_at(

@@ -1,0 +1,24 @@
+//@ expect: run-pass
+//@ stdout: contains "5\n"
+struct ViewErr {
+    text as Ref<string>;
+}
+
+fail(line as Ref<string>) as int ~ ViewErr {
+    return ~ViewErr { text = line };
+}
+
+main() {
+    k as string = "alpha";
+    line as Ref<string> = k.ref();
+    r as int ~ ViewErr = fail(line);
+    n as int = match r {
+        v as int => v,
+        ~e as ViewErr => {
+            s as Ref<string> = e::text;
+            e~;
+            s.len()
+        },
+    };
+    print("{n}");
+}

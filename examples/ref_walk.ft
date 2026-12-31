@@ -7,7 +7,7 @@ struct Rect {
 }
 
 stretch(rect as MutRef<Rect>, by as int) {
-    rect.width = rect.width + by;
+    rect::width = rect::width + by;
 }
 
 main() {
@@ -22,7 +22,7 @@ main() {
 
     view as Ref<List<Rect>> = frames.ref();
     for frame in view {
-        print("{frame.width} x {frame.height}");
+        print("{frame::width} x {frame::height}");
     }
     print("всего {frames.len()}");
 }

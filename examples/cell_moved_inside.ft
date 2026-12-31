@@ -10,12 +10,12 @@ cell Worker {
         State { seen = 0 }
     }
 
-    take(s as Shared) mut {
-        state.seen = s.n;
+    mut state.take(s as Shared) {
+        state::seen = s::n;
     }
 
-    seen_count() as int {
-        return state.seen;
+    state.seen_count() as int {
+        return state::seen;
     }
 }
 

@@ -151,7 +151,7 @@ fn a_multimodule_trace_names_the_module_function() {
     let case = Case::new();
     case.write(
         "depot/stock.ft",
-        "public go(x as int) as int {\n    return deep(x);\n}\nprivate deep(x as int) as int {\n    return 10 / x;\n}\n",
+        "public go(x as int) as int (panic) {\n    return deep(x);\n}\nprivate deep(x as int) as int {\n    return 10 / x;\n}\n",
     );
     let source = case.write(
         "main.ft",
@@ -165,7 +165,7 @@ fn an_ask_trace_matches_the_vm_at_both_levels() {
     let case = Case::new();
     let source = case.write(
         "main.ft",
-        "cell Counter {\n    current(x as int) as int {\n        return 10 / x;\n    }\n}\nmain() {\n    c as Cell<Counter> = create Counter();\n    result as ~int = c.ask().current(0);\n    print(\"{result.or(0)}\");\n}\n",
+        "cell Counter {\n    state.current(x as int) as int {\n        return 10 / x;\n    }\n}\nmain() {\n    c as Cell<Counter> = create Counter();\n    result as ~int = c.ask().current(0);\n    print(\"{result.or(0)}\");\n}\n",
     );
     check(&source, &["main"], "R1002");
 }
@@ -175,7 +175,7 @@ fn an_atomic_ask_trace_matches_the_vm_at_both_levels() {
     let case = Case::new();
     let source = case.write(
         "main.ft",
-        "cell Counter {\n    atomic current(x as int) as int {\n        return 10 / x;\n    }\n}\nmain() {\n    c as Cell<Counter> = create Counter();\n    result as ~int = c.ask().current(0);\n    print(\"{result.or(0)}\");\n}\n",
+        "cell Counter {\n    atomic state.current(x as int) as int {\n        return 10 / x;\n    }\n}\nmain() {\n    c as Cell<Counter> = create Counter();\n    result as ~int = c.ask().current(0);\n    print(\"{result.or(0)}\");\n}\n",
     );
     check(&source, &["main"], "R1002");
 }
@@ -185,7 +185,7 @@ fn a_nested_ask_handler_trace_matches_the_vm_at_both_levels() {
     let case = Case::new();
     let source = case.write(
         "main.ft",
-        "boom(x as int) as int {\n    return 10 / x;\n}\ncell Counter {\n    current(x as int) as int {\n        return boom(x);\n    }\n}\nmain() {\n    c as Cell<Counter> = create Counter();\n    r as ~int = c.ask().current(0);\n    print(\"{r.or(0)}\");\n}\n",
+        "boom(x as int) as int {\n    return 10 / x;\n}\ncell Counter {\n    state.current(x as int) as int {\n        return boom(x);\n    }\n}\nmain() {\n    c as Cell<Counter> = create Counter();\n    r as ~int = c.ask().current(0);\n    print(\"{r.or(0)}\");\n}\n",
     );
     check(&source, &["Counter.current", "main"], "R1002");
 }
@@ -195,7 +195,7 @@ fn a_single_line_ask_trace_matches_the_vm_at_both_levels() {
     let case = Case::new();
     let source = case.write(
         "main.ft",
-        "cell C { f(x as int) as int { return 10 / x; } } main() { c as Cell<C> = create C(); r as ~int = c.ask().f(0); print(\"{r.or(0)}\"); }\n",
+        "cell C { state.f(x as int) as int { return 10 / x; } } main() { c as Cell<C> = create C(); r as ~int = c.ask().f(0); print(\"{r.or(0)}\"); }\n",
     );
     check(&source, &["main"], "R1002");
 }
@@ -205,7 +205,7 @@ fn a_single_line_atomic_ask_trace_matches_the_vm_at_both_levels() {
     let case = Case::new();
     let source = case.write(
         "main.ft",
-        "cell C { atomic f(x as int) as int { return 10 / x; } } main() { c as Cell<C> = create C(); r as ~int = c.ask().f(0); print(\"{r.or(0)}\"); }\n",
+        "cell C { atomic state.f(x as int) as int { return 10 / x; } } main() { c as Cell<C> = create C(); r as ~int = c.ask().f(0); print(\"{r.or(0)}\"); }\n",
     );
     check(&source, &["main"], "R1002");
 }
@@ -241,11 +241,19 @@ fn a_requires_trap_trace_matches_the_vm_at_both_levels() {
 }
 
 #[test]
-fn a_decimal_overflow_in_map_equality_trace_matches_the_vm_at_both_levels() {
+fn decimal_comparison_in_map_equality_answers_everywhere() {
     let case = Case::new();
     let source = case.write(
         "main.ft",
         "eq_map(a as TreeMap<int, decimal>, b as TreeMap<int, decimal>) as bool {\n    return a == b;\n}\nmid(a as TreeMap<int, decimal>, b as TreeMap<int, decimal>) as bool {\n    return eq_map(a, b);\n}\nmain() {\n    a as mut TreeMap<int, decimal> = TreeMap();\n    a.put(1, 170141183460469231731687303715884105727d);\n    a.put(2, 1d);\n    b as mut TreeMap<int, decimal> = TreeMap();\n    b.put(1, 1.5d);\n    b.put(3, 1d);\n    print(\"{mid(a, b)}\");\n}\n",
     );
-    check(&source, &["mid", "main"], "R1001");
+    let vm = run_vm(&source, false);
+    assert_eq!(vm.status.code(), Some(0), "{vm:?}");
+    assert_eq!(String::from_utf8_lossy(&vm.stdout), "false\n");
+    for level in ["0", "3"] {
+        let exe = build(&source, level);
+        let plain = run_exe(&exe, false);
+        assert_eq!(plain.status.code(), Some(0), "-O{level}: {plain:?}");
+        assert_eq!(plain.stdout, vm.stdout, "-O{level} stdout");
+    }
 }

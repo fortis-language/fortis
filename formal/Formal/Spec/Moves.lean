@@ -134,4 +134,21 @@ def loanConflicts (change : Bool) (loanPath touchPath : List PathStep)
       | .write => true
       | .replace => true)
 
+/-- Reading a field of a fault that carries views keeps the loan as it is
+(`moves.rs`, `Value::project`). -/
+def projectLoan (carrier : Bool) (loan : List PathStep) (step : PathStep) :
+    List PathStep :=
+  if carrier then loan else loan ++ [step]
+
+/-- What a loan is rooted at. -/
+inductive Root where
+  | reference | owner
+  deriving DecidableEq, Repr
+
+instance : BEq Root where
+  beq a b := decide (a = b)
+
+/-- A fault may leave when every root is a reference (`moves.rs`, return check). -/
+def mayLeave (roots : List Root) : Bool := roots.all (· == .reference)
+
 end Formal.Moves

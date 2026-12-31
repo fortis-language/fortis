@@ -1,8 +1,8 @@
 //@ expect: run-pass
 //@ stdout: "2\n1\n-1\ntrue\n-1\n"
 enum Card {
-    Expired,
-    Declined,
+    expired,
+    declined,
 }
 
 struct Holder {
@@ -10,28 +10,28 @@ struct Holder {
 }
 
 main() {
-    xs as List<int ~ Card> = [1, ~Card::Declined];
+    xs as List<int ~ Card> = [1, ~Card::declined];
     ys as List<int ~ Card> = xs.copy();
     print("{ys.len()}");
     first as int = match ys[0] {
         v as int => v,
-        ~Card::Expired => -1,
-        ~Card::Declined => -2,
+        ~Card::expired => -1,
+        ~Card::declined => -2,
     };
     second as int = match ys[1] {
         v as int => v,
-        ~Card::Expired => -1,
-        ~Card::Declined => -1,
+        ~Card::expired => -1,
+        ~Card::declined => -1,
     };
     print("{first}");
     print("{second}");
     print("{xs == ys}");
-    h as Holder = Holder { fee = ~Card::Expired };
+    h as Holder = Holder { fee = ~Card::expired };
     k as Holder = h.copy();
-    fee as int = match k.fee {
+    fee as int = match k::fee {
         v as int => v,
-        ~Card::Expired => -1,
-        ~Card::Declined => -2,
+        ~Card::expired => -1,
+        ~Card::declined => -2,
     };
     print("{fee}");
 }

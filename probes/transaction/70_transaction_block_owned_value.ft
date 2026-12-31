@@ -14,7 +14,7 @@ probe(fail as bool) as List<int> {
         x
     } {
         v as List<int> => v,
-        ~e as E => [e.n],
+        ~e as E => [e::n],
     };
     return r;
 }
@@ -28,7 +28,7 @@ word(fail as bool) as string {
         x
     } {
         v as string => v,
-        ~e as E => "e {e.n}",
+        ~e as E => "e {e::n}",
     };
     return r;
 }

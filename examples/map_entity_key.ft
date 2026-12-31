@@ -7,5 +7,5 @@ main() {
     key as mut Key = Key {};
     values as mut Map<Key, int> = Map();
     values[key] = 3;
-    key.value = 1;
+    key::value = 1;
 }

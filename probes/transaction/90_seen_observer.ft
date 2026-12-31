@@ -11,7 +11,7 @@ struct L {
 f(m as MutRef<Map<int, List<int>>>, again as bool, l as MutRef<L>) as int ~ E {
     m[1].push~(10);
     ~{
-        l.seen.push(m[1].len());
+        l::seen.push(m[1].len());
     }
     r as int = match {
         m[1].push~(20);
@@ -37,8 +37,8 @@ main() {
     la as mut L = L { seen = [] };
     vla as MutRef<L> = la.mut_ref();
     ra as int ~ E = f(va, false, vla);
-    na as int = match ra { x as int => x, ~e as E => e.n, };
-    print("seen false {na} {a} {la.seen}");
+    na as int = match ra { x as int => x, ~e as E => e::n, };
+    print("seen false {na} {a} {la::seen}");
 
     b as mut Map<int, List<int>> = Map();
     b.put(1, [1]);
@@ -46,6 +46,6 @@ main() {
     lb as mut L = L { seen = [] };
     vlb as MutRef<L> = lb.mut_ref();
     rb as int ~ E = f(vb, true, vlb);
-    nb as int = match rb { x as int => x, ~e as E => e.n, };
-    print("seen true {nb} {b} {lb.seen}");
+    nb as int = match rb { x as int => x, ~e as E => e::n, };
+    print("seen true {nb} {b} {lb::seen}");
 }

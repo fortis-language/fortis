@@ -131,10 +131,6 @@ fn collect_nested_pushes_expr(
             collect_nested_pushes_expr(meta, left, out);
             collect_nested_pushes_expr(meta, right, out);
         }
-        ExprKind::Within { at, list } => {
-            collect_nested_pushes_expr(meta, at, out);
-            collect_nested_pushes_expr(meta, list, out);
-        }
         ExprKind::Index { base, at } => {
             collect_nested_pushes_expr(meta, base, out);
             collect_nested_pushes_expr(meta, at, out);
@@ -347,10 +343,6 @@ fn scan_expr(meta: &LowerMeta<'_>, e: &Expr, out: &mut EpochEvents) {
         ExprKind::Binary { left, right, .. } => {
             scan_expr(meta, left, out);
             scan_expr(meta, right, out);
-        }
-        ExprKind::Within { at, list } => {
-            scan_expr(meta, at, out);
-            scan_expr(meta, list, out);
         }
         ExprKind::Index { base, at } => {
             scan_expr(meta, base, out);

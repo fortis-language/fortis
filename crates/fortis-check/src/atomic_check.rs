@@ -419,12 +419,6 @@ impl<'a> Checker<'a> {
                     right, stack, None, body_key,
                 );
             }
-            ExprKind::Within { at, list } => {
-                self.protected_expr(at, stack, None, body_key);
-                self.protected_expr(
-                    list, stack, None, body_key,
-                );
-            }
             ExprKind::Index { base, at } => {
                 self.protected_expr(
                     base, stack, None, body_key,
@@ -758,10 +752,6 @@ impl<'a> Checker<'a> {
                     expr(checker, left, place, key)
                         || expr(checker, right, place, key)
                 }
-                ExprKind::Within { at, list } => {
-                    expr(checker, at, place, key)
-                        || expr(checker, list, place, key)
-                }
                 ExprKind::Index { base, at } => {
                     expr(checker, base, place, key)
                         || expr(checker, at, place, key)
@@ -860,7 +850,7 @@ impl<'a> Checker<'a> {
             return false;
         };
         match ty.behind() {
-            Ty::List(_) => matches!(name, "push" | "pop"),
+            Ty::List(_) => matches!(name, "push" | "pop" | "sort" | "sort_descending"),
             Ty::Map(_, _, _) => matches!(name, "put" | "remove"),
             Ty::Span(_) | Ty::MutSpan(_) => name == "set",
             Ty::Data(n, _) => self

@@ -11,7 +11,7 @@ a() as int ~ E {
         ~{ print("no undo"); }
         ~E { n = 5 }?;
     } {
-        ~e as E => e.n,
+        ~e as E => e::n,
     };
     return r;
 }
@@ -28,10 +28,10 @@ b() as int ~ E {
 main() {
     print(match a() {
         v as int => v,
-        ~e as E => e.n,
+        ~e as E => e::n,
     });
     print(match b() {
         v as int => v,
-        ~e as E => e.n,
+        ~e as E => e::n,
     });
 }

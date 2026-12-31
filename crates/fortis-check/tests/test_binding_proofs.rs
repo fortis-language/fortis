@@ -52,18 +52,18 @@ fn later_root_declaration_does_not_extend_nested_binding_lifetime() {
 
 #[test]
 fn invariant_match_can_bind_a_temporary_for_its_own_evaluation() {
-    ok("public enum Box { Full(n as int) }
-        scenario s { box as Box = Box::Full { n = 7 };
+    ok("public enum Box { full(n as int) }
+        scenario s { box as Box = Box::full { n = 7 };
             invariant match box {
-                Box::Full(n) => n == 7
+                Box::full(n) => n == 7
             }; assert true;
         }");
 }
 
 #[test]
 fn nested_invariant_can_use_enum_symbols() {
-    ok("public enum E { X } scenario s { reason as E = E::X;
-            if true { invariant reason == E::X; }
+    ok("public enum E { x } scenario s { reason as E = E::x;
+            if true { invariant reason == E::x; }
         }");
 }
 
@@ -94,7 +94,7 @@ fn invariant_in_test_arena_is_rejected() {
 #[test]
 fn function_cannot_register_a_callee_local_invariant() {
     refused(
-        "public f() { n as int = 1; invariant n == 1; }
+        "public f() (pure) { n as int = 1; invariant n == 1; }
         scenario s { f(); assert true; }",
         "only appears in a scenario",
     );
@@ -103,7 +103,7 @@ fn function_cannot_register_a_callee_local_invariant() {
 #[test]
 fn invariant_in_function_arena_is_rejected() {
     refused(
-        "public f() as int {
+        "public f() as int (alloc) {
             return arena(bytes(16), \"test\") {
                 |a| invariant true; 1
             };
@@ -164,13 +164,13 @@ fn invariant_closure_capture_of_root_binding_is_allowed() {
 #[test]
 fn invariant_closure_capture_of_global_const_and_temp_is_allowed() {
     ok("public const BASE as int = 7;
-        public enum Box { Full(n as int) }
+        public enum Box { full(n as int) }
         scenario s {
-            box as Box = Box::Full { n = 3 };
+            box as Box = Box::full { n = 3 };
             if true {
                 invariant (capture(BASE) () as int { BASE })() == 7;
                 invariant match box {
-                    Box::Full(n) =>
+                    Box::full(n) =>
                         (capture(n) () as int { n })() == 3,
                 };
             }

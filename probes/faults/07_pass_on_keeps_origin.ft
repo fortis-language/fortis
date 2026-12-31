@@ -20,7 +20,7 @@ main() {
     r as int ~ Short = pass(origin());
     line as string = match r {
         v as int => "value {v}",
-        ~s as Short => "{~} {s.missing}",
+        ~s as Short => "{~} {s::missing}",
     };
     print(line);
 }

@@ -23,7 +23,7 @@ assign(fail as bool) as int ~ Box {
 describe(r as int ~ Box) as string {
     return match r {
         v as int => "value {v}",
-        ~b as Box => "fault {b.s}",
+        ~b as Box => "fault {b::s}",
     };
 }
 

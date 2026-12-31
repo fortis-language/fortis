@@ -3,6 +3,6 @@
 use math;
 
 main() {
-    p as float = math.pi;
+    p as float = math::pi;
     print("pi = {p}");
 }

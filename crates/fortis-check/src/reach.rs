@@ -25,6 +25,19 @@ pub(crate) struct Graph {
     pub(crate) substs: HashMap<(u32, u32, u32), EffectSubst>,
 }
 
+/// Effects of a body, computed by [`Graph::reached`].
+#[derive(Default)]
+pub(crate) struct Reached {
+    pub(crate) facts: BTreeSet<&'static str>,
+    /// Effect parameters `(E)` whose effects the body has.
+    pub(crate) params: BTreeSet<EffectParamId>,
+    /// First call that uses a function value without a contract. Its effects
+    /// are not in `facts`.
+    pub(crate) uncontracted: Option<Span>,
+    /// Callees from other files that need a list and have none.
+    pub(crate) crossed: BTreeSet<String>,
+}
+
 impl Graph {
     fn foreign(&self, file: u32, callee: &str) -> bool {
         self.where_is
@@ -125,6 +138,88 @@ impl Graph {
         out
     }
 
+    /// Returns whether the call at `at` in `vertex` may have every effect: it
+    /// reaches a function value whose type has no contract.
+    fn any_effect(&self, file: u32, vertex: &str, at: Span) -> bool {
+        self.calls.get(vertex).into_iter().flatten().any(
+            |(callee, site, subst)| {
+                let facts = || self.facts_of(file, callee, subst);
+                *site == at && every_effect(facts().into_iter())
+            },
+        )
+    }
+
+    /// Collects what the body of `start` may do, with every effect parameter
+    /// replaced by its value at the call. A callee from another file counts by
+    /// its list, or by its body when `unlisted` names it.
+    pub(crate) fn reached(&self, start: &str, unlisted: &[String]) -> Reached {
+        let whole = |set: &EffectSet| {
+            set.mask.contains(EffectMask::ALL_OBSERVABLE)
+        };
+        let mut out = Reached::default();
+        let mut seen = vec![(start.to_string(), EffectSubst::new(), false)];
+        let mut cursor = 0;
+        while let Some((vertex, subst, listed)) = seen.get(cursor).cloned() {
+            cursor += 1;
+            if listed {
+                out.facts
+                    .extend(self.declared.get(&vertex).into_iter().flatten());
+                if let Some(spec) = self.decl_spec.get(&vertex)
+                    && spec.trace.is_some()
+                {
+                    let bound = spec.substituted(&subst).boundary();
+                    if !whole(&bound) {
+                        out.facts.extend(bound.facts());
+                    }
+                    out.params.extend(bound.vars);
+                }
+                continue;
+            }
+            let own = self.own.get(&vertex).map_or(&[][..], |own| own);
+            for (fact, at, condition) in own {
+                match condition.map(|id| (id, subst.get(&id))) {
+                    None if any_effect_at(own, *at) => {
+                        out.uncontracted = out.uncontracted.or(Some(*at));
+                    }
+                    None => {
+                        out.facts.insert(*fact);
+                    }
+                    Some((id, None)) => {
+                        out.params.insert(id);
+                    }
+                    Some((_, Some(set))) => {
+                        if !whole(set) && set.facts().any(|f| f == *fact) {
+                            out.facts.insert(*fact);
+                        }
+                        out.params.extend(set.vars.iter().copied());
+                    }
+                }
+            }
+            let file = self.where_is.get(&vertex).map(|(file, _)| *file);
+            for (callee, at, edge) in
+                self.calls.get(&vertex).into_iter().flatten()
+            {
+                if edge.values().any(whole) {
+                    out.uncontracted = out.uncontracted.or(Some(*at));
+                }
+                let foreign = file.is_some_and(|f| self.foreign(f, callee));
+                let open = foreign && unlisted.contains(callee);
+                if open {
+                    out.crossed.insert(callee.clone());
+                }
+                let next = (
+                    callee.clone(),
+                    compose_for(&subst, callee, edge),
+                    foreign && !open,
+                );
+                if !seen.contains(&next) {
+                    seen.push(next);
+                }
+            }
+        }
+        out
+    }
+
     fn effects_from(
         &self,
         file: u32,
@@ -173,6 +268,40 @@ impl Graph {
         out
     }
 }
+
+fn every_effect(facts: impl Iterator<Item = &'static str>) -> bool {
+    let facts: BTreeSet<_> = facts.collect();
+    OBSERVABLE.iter().all(|word| facts.contains(word))
+}
+
+/// Returns whether the call at `at` in a body with direct effects `own` may
+/// have every effect: its function value has a type without a contract, or
+/// with an effect parameter.
+pub(crate) fn any_effect_at(
+    own: &[(&'static str, Span, Option<EffectParamId>)],
+    at: Span,
+) -> bool {
+    every_effect(
+        own.iter().filter(|(_, site, _)| *site == at).map(|(e, _, _)| *e),
+    )
+}
+
+pub(crate) const NO_CONTRACT: &str = "any effect is possible here: the type of \
+     the function value has no contract";
+
+/// Explains a call that may have any effect. Such a call is reported once
+/// instead of once for every effect.
+fn explained(said: Diagnostic, vertex: &str, g: &Graph) -> Diagnostic {
+    let said = match g.reached(vertex, &[]).uncontracted {
+        Some(at) => said.with_place(at, NO_CONTRACT),
+        None => said,
+    };
+    said.with_help(NAME_CONTRACT)
+}
+
+pub(crate) const NAME_CONTRACT: &str = "give the type of the function value a \
+     contract, such as `(pure)`, or pass its effects on with an effect \
+     parameter `(E)`";
 
 pub(crate) fn observable(effects: &[(String, Span)]) -> BTreeSet<&'static str> {
     OBSERVABLE
@@ -774,6 +903,8 @@ pub(crate) fn check_var_reach(f: &Function, g: &Graph, sink: &mut Sink) {
     let words = contract_words_of(f);
     let own = g.own.get(name);
     let trace = g.trace.get(name);
+    let file = f.name_span.file;
+    let mut whole: Vec<Span> = Vec::new();
     for fact in OBSERVABLE.iter().copied() {
         if own.is_some_and(|o| {
             o.iter().any(|(e, _, condition)| {
@@ -796,17 +927,20 @@ pub(crate) fn check_var_reach(f: &Function, g: &Graph, sink: &mut Sink) {
             ) else {
                 continue;
             };
-            let (shown, source) =
-                path_notes(g, f.name_span.file, fact, &path);
-            sink.push(
-                Diagnostic::error(
-                    codes::E6002,
-                    broken(contract_word),
-                    at,
-                )
-                .with_note(shown)
-                .with_note(source),
-            );
+            let any = g.any_effect(file, name, at);
+            if any && whole.contains(&at) {
+                continue;
+            }
+            let (shown, source) = path_notes(g, file, fact, &path);
+            let said =
+                Diagnostic::error(codes::E6002, broken(contract_word), at)
+                    .with_note(shown);
+            if any {
+                whole.push(at);
+                sink.push(explained(said, name, g));
+            } else {
+                sink.push(said.with_note(source));
+            }
             continue;
         }
         if spec.trace.is_none()
@@ -823,19 +957,32 @@ pub(crate) fn check_var_reach(f: &Function, g: &Graph, sink: &mut Sink) {
         ) else {
             continue;
         };
-        let (shown, _) = path_notes(g, f.name_span.file, fact, &path);
-        sink.push(
-            Diagnostic::error(
-                codes::E6001,
-                format!("effect `{fact}` is not declared"),
-                at,
-            )
+        let any = g.any_effect(file, name, at);
+        if any && whole.contains(&at) {
+            continue;
+        }
+        let (shown, _) = path_notes(g, file, fact, &path);
+        let title = undeclared(fact, any);
+        let said = Diagnostic::error(codes::E6001, title, at)
             .with_note(format!(
                 "declared: {}",
                 shown_declared(f, &declared)
             ))
-            .with_note(shown),
-        );
+            .with_note(shown);
+        if any {
+            whole.push(at);
+            sink.push(explained(said, name, g));
+        } else {
+            sink.push(said);
+        }
+    }
+}
+
+pub(crate) fn undeclared(fact: &str, any: bool) -> String {
+    if any {
+        "this call may have any effect".to_string()
+    } else {
+        format!("effect `{fact}` is not declared")
     }
 }
 
@@ -1051,6 +1198,8 @@ pub(crate) fn emits_in(statements: &[Stmt], out: &mut Vec<Span>) {
     });
 }
 
+const SORT_KEY: &str = "a sort key";
+
 /// Checks that `.when` predicate blocks are pure (no printing, writes, or allocation),
 /// including transitive effects of called functions, because rejected values are dropped.
 pub(crate) fn check_conditions(
@@ -1067,6 +1216,7 @@ pub(crate) fn check_conditions(
     enum ConditionKind<'a> {
         When(String, &'a InlineBlock),
         Requires(&'a Function, &'a Expr),
+        Sort(String, &'a Expr, Option<fortis_tree::BindingId>),
     }
 
     let mut conditions: Vec<(&str, Block, ConditionKind<'_>)> = Vec::new();
@@ -1082,6 +1232,29 @@ pub(crate) fn check_conditions(
                     "`.when`",
                     block.body.clone(),
                     ConditionKind::When(body_name.clone(), block),
+                ));
+            }
+            if let ExprKind::SearchCall {
+                op: SearchOp::Sort | SearchOp::SortDescending,
+                head,
+                ..
+            } = &e.kind
+                && let SearchHead::Bind {
+                    pattern: fortis_tree::Pattern::Bind { name, span, .. },
+                    cond,
+                    ..
+                } = &**head
+            {
+                let local = resolution.declared_at(*span, name);
+                conditions.push((
+                    SORT_KEY,
+                    Block {
+                        id: NodeId::DUMMY,
+                        span: cond.span,
+                        statements: vec![Stmt::Expr((**cond).clone())],
+                        tail: true,
+                    },
+                    ConditionKind::Sort(body_name.clone(), cond, local),
                 ));
             }
             None
@@ -1103,17 +1276,24 @@ pub(crate) fn check_conditions(
         }
     }
     let refuse = |sink: &mut Sink, word: &str, at: Span, why: String| {
+        let key = word == SORT_KEY;
         sink.push(
             Diagnostic::error(
                 codes::E6002,
-                format!("the condition of {word} must be pure"),
+                if key {
+                    format!("{word} must be pure and allocate nothing")
+                } else {
+                    format!("the condition of {word} must be pure")
+                },
                 at,
             )
             .with_note(why)
-            .with_note(
+            .with_note(if key {
+                "a sort key is computed again at every comparison"
+            } else {
                 "a condition only answers yes or no: act on the \
-                 value after the check",
-            ),
+                 value after the check"
+            }),
         );
     };
     for (word, body, kind) in &conditions {
@@ -1136,6 +1316,15 @@ pub(crate) fn check_conditions(
             ConditionKind::Requires(f, c) => writes.requires_write(
                 f,
                 c,
+                cost,
+                resolution,
+                functions,
+                types,
+            ),
+            ConditionKind::Sort(enclosing, key, local) => writes.key_write(
+                enclosing,
+                key,
+                *local,
                 cost,
                 resolution,
                 functions,
@@ -1247,9 +1436,23 @@ pub(crate) fn took_argument(
         let taken = match &e.kind {
             ExprKind::Call { args, .. }
             | ExprKind::CallValue { args, .. }
-            | ExprKind::Create { args, .. }
-            | ExprKind::MethodCall { args, .. } => {
+            | ExprKind::Create { args, .. } => {
                 args.iter().find(|a| takes(a))
+            }
+            ExprKind::MethodCall {
+                base,
+                name,
+                args,
+                ..
+            } => {
+                if name == "has"
+                    && args.len() == 1
+                    && matches!(cost.ty(base).behind(), Ty::Map(..))
+                {
+                    None
+                } else {
+                    args.iter().find(|a| takes(a))
+                }
             }
             ExprKind::ListLit(items) => {
                 items.iter().find(|a| takes(a))
@@ -1349,6 +1552,8 @@ pub(crate) fn check_reach(f: &Function, g: &Graph, sink: &mut Sink) {
         .collect();
 
     let contracts = contract_words_of(f);
+    let file = f.name_span.file;
+    let mut whole: Vec<Span> = Vec::new();
     for fact in &borrowed {
         let Some(contract_word) = blamed(&contracts, fact) else {
             continue;
@@ -1356,13 +1561,20 @@ pub(crate) fn check_reach(f: &Function, g: &Graph, sink: &mut Sink) {
         let Some((path, at)) = path_to(name, fact, g) else {
             continue;
         };
-        let (shown, source) =
-            path_notes(g, f.name_span.file, fact, &path);
-        sink.push(
+        let any = g.any_effect(file, name, at);
+        if any && whole.contains(&at) {
+            continue;
+        }
+        let (shown, source) = path_notes(g, file, fact, &path);
+        let said =
             Diagnostic::error(codes::E6002, broken(contract_word), at)
-                .with_note(shown)
-                .with_note(source),
-        );
+                .with_note(shown);
+        if any {
+            whole.push(at);
+            sink.push(explained(said, name, g));
+        } else {
+            sink.push(said.with_note(source));
+        }
     }
 
     let declared: Vec<&str> = declared_effects(f)
@@ -1381,18 +1593,24 @@ pub(crate) fn check_reach(f: &Function, g: &Graph, sink: &mut Sink) {
         let Some((path, at)) = path_to(name, fact, g) else {
             continue;
         };
-        let (shown, _) = path_notes(g, f.name_span.file, fact, &path);
-        let said = Diagnostic::error(
-            codes::E6001,
-            format!("effect `{fact}` is not declared"),
-            at,
-        )
-        .with_note(format!(
-            "declared: {}",
-            shown_declared(f, &declared)
-        ))
-        .with_note(shown);
-        sink.push(said);
+        let any = g.any_effect(file, name, at);
+        if any && whole.contains(&at) {
+            continue;
+        }
+        let (shown, _) = path_notes(g, file, fact, &path);
+        let title = undeclared(fact, any);
+        let said = Diagnostic::error(codes::E6001, title, at)
+            .with_note(format!(
+                "declared: {}",
+                shown_declared(f, &declared)
+            ))
+            .with_note(shown);
+        if any {
+            whole.push(at);
+            sink.push(explained(said, name, g));
+        } else {
+            sink.push(said);
+        }
     }
 
     for contract_word in &contracts {

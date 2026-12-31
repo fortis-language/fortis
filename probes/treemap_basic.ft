@@ -14,7 +14,7 @@ main() {
     m.put(3, 30);
     print("len {m.len()} empty {m.is_empty()}");
     print("{m}");
-    if 2 within m {
+    if m.has(2) {
         print("within true");
     }
     m[2] = 25;

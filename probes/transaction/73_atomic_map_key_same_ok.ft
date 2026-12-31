@@ -11,11 +11,11 @@ cell C {
         State { m = Map() }
     }
 
-    atomic same_const(fail as bool) as int ~ E mut {
+    atomic mut state.same_const(fail as bool) as int ~ E {
         v as int = match {
-            state.m.put(3, 4);
+            state::m.put(3, 4);
             ~{
-                state.m.remove(3)~;
+                state::m.remove(3)~;
             }
             if fail {
                 ~E { n = 1 }?;
@@ -23,17 +23,17 @@ cell C {
             5
         } {
             v as int => v,
-            ~e as E => e.n,
+            ~e as E => e::n,
         };
         return v;
     }
 
-    atomic same_binding(k as int, fail as bool) as int ~ E mut {
+    atomic mut state.same_binding(k as int, fail as bool) as int ~ E {
         kk as int = k;
         v as int = match {
-            state.m.put(kk, 4);
+            state::m.put(kk, 4);
             ~{
-                state.m.remove(kk)~;
+                state::m.remove(kk)~;
             }
             if fail {
                 ~E { n = 1 }?;
@@ -41,7 +41,7 @@ cell C {
             5
         } {
             v as int => v,
-            ~e as E => e.n,
+            ~e as E => e::n,
         };
         return v;
     }
@@ -52,12 +52,12 @@ main() {
     r1 as int ~ E = c.ask().same_const(false);
     n1 as int = match r1 {
         v as int => v,
-        ~e as E => e.n,
+        ~e as E => e::n,
     };
     r2 as int ~ E = c.ask().same_binding(3, false);
     n2 as int = match r2 {
         v as int => v,
-        ~e as E => e.n,
+        ~e as E => e::n,
     };
     print("{n1} {n2}");
     print("ok");

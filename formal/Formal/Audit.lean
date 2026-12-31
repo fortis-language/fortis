@@ -37,7 +37,7 @@ private def graphTheorems : List Name := [
 private def decimalTheorems : List Name := [
   `pow10_inI128, `add_valid, `sub_valid, `mul_valid, `rem_valid, `div_valid,
   `add_exact, `sub_exact, `mul_exact, `div_no_min_div_neg_one, `div_bump_no_overflow,
-  `checkedEq_refl, `keyEq_iff_canon_eq, `keyCmp_exact, `keyCmp_swap, `keyCmp_trans,
+  `keyEq_refl, `keyEq_iff_canon_eq, `keyCmp_exact, `keyCmp_swap, `keyCmp_trans,
   `keyCmp_eq_iff_keyEq, `div_by_zero_none, `rem_by_zero_none, `mul_scale_overflow_none,
   `div_min_divisor_none, `add_tenth_fifth_exact, `div_half_away_from_zero_witness,
   `sticky_round_correct
@@ -104,7 +104,9 @@ private def movesTheorems : List Name := [
   `assignField_whole_clears, `assignField_ancestor_moved_none,
   `assignField_restores_field, `pathsOverlap_refl, `pathsOverlap_symm,
   `pathsOverlap_distinct_fields_false, `sibling_field_not_blocked_witness,
-  `parent_absorbs_child_witness, `pathsOverlap_indices_conservative_witness
+  `parent_absorbs_child_witness, `pathsOverlap_indices_conservative_witness,
+  `undo_hits_every_element, `carrier_projection_keeps_conflict,
+  `mayLeave_append, `owner_never_leaves
 ]
 
 private def lostCostTheorems : List Name := [
@@ -326,6 +328,18 @@ private def cellsTheorems : List Name := [
   `message_effect_decision_witness, `atomic_deferred_emit_decision_witness
 ]
 
+private def sortTheorems : List Name := [
+  `machine_sorts, `sort_perm, `sort_sorted, `sort_stable,
+  `ascending_strict, `descending_strict, `merge_perm, `merge_good,
+  `run_good, `question_in_range, `swap_in_range, `pending_fits
+]
+
+private def actionsTheorems : List Name := [
+  `drive_eq, `run_eq, `loop_append, `find_result, `any_result, `count_result,
+  `keep_result, `map_result, `sum_result, `run_of_stages, `run_of_staged,
+  `staged_of_run
+]
+
 private def metaPropertiesTheorems : List Name := [
   `viewsClosure_empty, `viewsClosureStep_contains_direct,
   `viewsClosure_contains_direct, `viewsClosure_step_closed_of_fixpoint,
@@ -353,7 +367,7 @@ private def graphOperations : List Name := [
 ]
 
 private def decimalOperations : List Name := [
-  `fromInt, `rescale, `align, `add, `sub, `mul, `rem, `div, `checkedEq, `checkedCmp,
+  `fromInt, `rescale, `align, `add, `sub, `mul, `rem, `div,
   `canonAux, `canon, `keyEq, `exactCmp, `keyCmp, `Valid, `toF64Bits, `toF32Bits
 ]
 
@@ -400,7 +414,8 @@ private def freeingOperations : List Name := [
 
 private def movesOperations : List Name := [
   `isPrefix, `fieldPathsOverlap, `Antichain, `recordMoved, `recordWhole,
-  `mergeMoved, `isBlocked, `assignField, `pathsOverlap, `loanConflicts
+  `mergeMoved, `isBlocked, `assignField, `pathsOverlap, `loanConflicts,
+  `projectLoan, `Root, `mayLeave
 ]
 
 private def lostCostOperations : List Name := [
@@ -508,6 +523,18 @@ private def cellsOperations : List Name := [
   `resolveAtomicTurn
 ]
 
+private def sortOperations : List Name := [
+  `middle, `ask, `popLive, `nextPair, `proceed, `start, `split, `settle,
+  `rotate, `item, `asks, `answer, `turn, `tick, `search, `merge, `mergePass,
+  `mergeFrom, `sort, `ascending, `descending
+]
+
+private def actionsOperations : List Name := [
+  `Stages, `Final, `Next, `Next.result, `Stages.item, `Final.first,
+  `Final.step, `body, `drive, `run, `keepAll, `mapAll, `Stages.all, `staged,
+  `Final.whole
+]
+
 private def qualified (ns : Name) (names : List Name) : List Name :=
   names.map (ns ++ ·)
 
@@ -534,7 +561,9 @@ private def specTargets : List Name :=
     qualified `Formal.MachineLayout machineLayoutOperations ++
     qualified `Formal.Match matchOperations ++
     qualified `Formal.Rollback rollbackOperations ++
-    qualified `Formal.Cells cellsOperations
+    qualified `Formal.Cells cellsOperations ++
+    qualified `Formal.Sort sortOperations ++
+    qualified `Formal.Actions actionsOperations
 
 private def trapTargets : List (Name × Bool × Bool) := [
   (`Formal.AuditTrap.trap_sorry, true, true),
@@ -672,6 +701,10 @@ def run (args : List String) : IO UInt32 := do
         (qualified `Formal.Proofs.Rollback rollbackTheorems).map (·, true, false)
       let cellsThms :=
         (qualified `Formal.Proofs.Cells cellsTheorems).map (·, true, false)
+      let sortThms :=
+        (qualified `Formal.Proofs.Sort sortTheorems).map (·, true, false)
+      let actionsThms :=
+        (qualified `Formal.Proofs.Actions actionsTheorems).map (·, true, false)
       let metaPropsThms :=
         (qualified `Formal.Proofs.MetaProperties metaPropertiesTheorems).map (·, true, false)
       let specs := specTargets.map (·, false, false)
@@ -681,7 +714,8 @@ def run (args : List String) : IO UInt32 := do
           movesThms ++ lostCostThms ++ constSpecThms ++
           writeProofThms ++ layoutRecThms ++ freeingViewsThms ++
           freeingRegThms ++ userContractsThms ++ machineLayoutThms ++
-          matchThms ++ rollbackThms ++ cellsThms ++ metaPropsThms ++ specs,
+          matchThms ++ rollbackThms ++ cellsThms ++ sortThms ++
+          actionsThms ++ metaPropsThms ++ specs,
         true)
     | ["--trap"] => pure (`Formal.AuditTrap, trapTargets, false)
     | _ => throw (IO.userError "usage: formal-audit [--trap]")

@@ -8,13 +8,13 @@ cell Audit {
         State { lines = 0 }
     }
 
-    record(n as int) mut {
-        state.lines = state.lines + 1;
+    mut state.record(n as int) {
+        state::lines = state::lines + 1;
         print("записано {n}");
     }
 
-    count() as int {
-        return state.lines;
+    state.count() as int {
+        return state::lines;
     }
 }
 
@@ -27,16 +27,16 @@ cell Account {
         State { money = start, log = [], book = a }
     }
 
-    atomic take(n as int) as ~int mut {
-        state.log.push(n);
-        emit state.book.record(n);
-        state.money.when { |m| m >= n }.or_return()~;
-        state.money = state.money - n;
-        return state.money;
+    atomic mut state.take(n as int) as ~int {
+        state::log.push(n);
+        emit state::book.record(n);
+        state::money.when { |m| m >= n }.or_return()~;
+        state::money = state::money - n;
+        return state::money;
     }
 
-    money_left() as int {
-        return state.money;
+    state.money_left() as int {
+        return state::money;
     }
 }
 

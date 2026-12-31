@@ -35,7 +35,7 @@ main() {
         pick(true)
     } {
         v as int => v,
-        ~e as E => e.n,
+        ~e as E => e::n,
     };
     print("tail {r2} len {xs.len()}");
 
@@ -45,7 +45,7 @@ main() {
         v
     } {
         v as int => v,
-        ~e as E => e.n + 2,
+        ~e as E => e::n + 2,
     };
     print("local {r3} len {xs.len()}");
 
@@ -53,7 +53,7 @@ main() {
         xs.push~(4);
         ~E { n = 77 }?;
     } {
-        ~e as E => e.n,
+        ~e as E => e::n,
     };
     print("local2 {r4} len {xs.len()}");
 
@@ -61,7 +61,7 @@ main() {
         xs.push~(5);
         ~F { m = 9 }?;
     } {
-        ~f as F => f.m - 9,
+        ~f as F => f::m - 9,
     };
     print("local3 {r5} len {xs.len()}");
 }

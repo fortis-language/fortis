@@ -2,7 +2,7 @@
 //@ stderr: contains "error[E4039]"
 //@ stderr: contains "has no unnamed absence: this field cannot start empty"
 struct S { x as int ~ Card; }
-enum Card { Expired }
+enum Card { expired }
 main() {
     s as S = S { x~ };
 }

@@ -159,6 +159,13 @@ impl<'a> Cx<'a> {
         Value::new(LlvmTy::Ptr, format!("getelementptr (i8, ptr @str{id}, i64 1)"))
     }
 
+    /// Address of a static cell holding the literal's handle, for a view of the literal.
+    fn text_at(&mut self, text: &str) -> Value {
+        self.text(text);
+        let id = self.texts[text];
+        Value::new(LlvmTy::Ptr, format!("@str{id}.at"))
+    }
+
     fn routine(&self, name: &str) -> Result<&'a Routine<'a>, Error> {
         self.unit.routines.get(name).ok_or_else(|| Error::new(format!("no MIR body for {name}")))
     }
@@ -182,6 +189,9 @@ impl<'a> Cx<'a> {
             writer.line(format_args!(
                 "@str{i} = private unnamed_addr constant <{{ i64, [{n} x i8] }}> <{{ i64 {n}, [{n} x i8] {} }}>, align 8",
                 byte_literal(text.as_bytes())
+            ));
+            writer.line(format_args!(
+                "@str{i}.at = private unnamed_addr constant ptr getelementptr (i8, ptr @str{i}, i64 1), align 8"
             ));
         }
         writer.line(format_args!("{causes}\n{}", self.out));

@@ -1,7 +1,7 @@
-public parse(_text as string) as int {
+public parse(_text as string) as int (pure) {
     return 1;
 }
 
-public first() as int {
+public first() as int (pure) {
     return parse("z");
 }

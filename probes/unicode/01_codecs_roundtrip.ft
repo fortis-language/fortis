@@ -14,11 +14,11 @@ roundtrip(input as Ref<string>, encoding as text::Encoding) as int {
 main() {
     input as string = "AЖ💡";
     v as Ref<string> = input.ref();
-    u8_len as int = roundtrip(v, text::Encoding::Utf8);
-    le16 as int = roundtrip(v, text::Encoding::Utf16Le);
-    be16 as int = roundtrip(v, text::Encoding::Utf16Be);
-    le32 as int = roundtrip(v, text::Encoding::Utf32Le);
-    be32 as int = roundtrip(v, text::Encoding::Utf32Be);
+    u8_len as int = roundtrip(v, text::Encoding::utf8);
+    le16 as int = roundtrip(v, text::Encoding::utf16_le);
+    be16 as int = roundtrip(v, text::Encoding::utf16_be);
+    le32 as int = roundtrip(v, text::Encoding::utf32_le);
+    be32 as int = roundtrip(v, text::Encoding::utf32_be);
     print("utf8={u8_len} utf16le={le16} utf16be={be16} \
         utf32le={le32} utf32be={be32}");
     print("roundtrip=ok");

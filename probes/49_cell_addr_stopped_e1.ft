@@ -7,8 +7,8 @@ cell Counter {
         State { n = 0 }
     }
 
-    get() as int {
-        return state.n;
+    state.get() as int {
+        return state::n;
     }
 }
 

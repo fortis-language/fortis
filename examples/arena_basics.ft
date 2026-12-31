@@ -12,7 +12,7 @@ main() {
 
         buf as MutSpan<int> = a.alloc_zeroed(4);
         buf.set(1, 7)~;
-        print("слотов {buf.len}");
+        print("слотов {buf::len}");
         b1 as ~int = buf.get(1);
         b1.then { |x|
             print("на месте 1: {x}");

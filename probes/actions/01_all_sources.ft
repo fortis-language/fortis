@@ -1,0 +1,43 @@
+//@ expect: run-pass
+//@ stdout: contains "int keep [3, 4] map [2, 4, 6, 8] sum 10"
+//@ stdout: contains "int find 3 any true count 3"
+//@ stdout: contains "str keep [\"bb\", \"ccc\"]"
+//@ stdout: contains "str map [1, 2, 3] sum 6"
+//@ stdout: contains "str find bb any true count 2"
+//@ stdout: contains "ref map [1, 2, 3] sum 6 ref bb any true count 2"
+//@ stdout: contains "mut keep [3, 4] map [2, 3, 4, 5] sum 10 find 3 any false count 2"
+//@ stdout: contains "range keep [1, 3] map [2, 3, 4, 5] sum 10 find 3 any false count 2"
+
+main() {
+    ints as List<int> = [1, 2, 3, 4];
+    ik as List<int> = ints.keep[x](x > 2);
+    im as List<int> = ints.map[x](x * 2);
+    print("int keep {ik} map {im} sum {ints.sum[x](x)}");
+    print("int find {ints.find[x](x > 2).or(-1)} any {ints.any[x](x == 4)} count {ints.count[x](x > 1)}");
+
+    keep_words as List<string> = ["a", "bb", "ccc"];
+    wk as List<string> = keep_words.keep[s](s.len() > 1);
+    print("str keep {wk}");
+    words as List<string> = ["a", "bb", "ccc"];
+    wv as Ref<List<string>> = words.ref();
+    wmap as List<int> = wv.map[s](s.len());
+    print("str map {wmap} sum {wv.sum[s](s.len())}");
+    found as string = match wv.find[s](s.len() == 2) {
+        r as Ref<string> => "{r}",
+        ~ => "none",
+    };
+    print("str find {found} any {wv.any[s](s.len() == 3)} count {wv.count[s](s.len() > 1)}");
+    rfound as string = match wv.find[s](s.len() == 2) {
+        r as Ref<string> => "{r}",
+        ~ => "none",
+    };
+    print("ref map {wmap} sum {wv.sum[s](s.len())} ref {rfound} any {wv.any[s](s.len() == 3)} count {wv.count[s](s.len() > 1)}");
+
+    mi as mut List<int> = [1, 2, 3, 4];
+    mv as MutRef<List<int>> = mi.mut_ref();
+    print("mut keep {mv.keep[x](x > 2)} map {mv.map[x](x + 1)} sum {mv.sum[x](x)} find {mv.find[x](x > 2).or(-1)} any {mv.any[x](x > 4)} count {mv.count[x](x > 2)}");
+
+    r as ~int = (1..5).find[x](x > 2);
+    print("range keep {(1..5).keep[x](x % 2 == 1)} map {(1..5).map[x](x + 1)} sum {(1..5).sum[x](x)} find {r.or(-1)} any {(1..5).any[x](x > 4)} count {(1..5).count[x](x > 2)}");
+
+}

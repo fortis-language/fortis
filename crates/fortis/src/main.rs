@@ -754,7 +754,14 @@ fn show_cost(
                 SearchOp::Find | SearchOp::Any => {
                     "up to first match (0..n)"
                 }
-                SearchOp::Count => "all elements (n)",
+                SearchOp::Count
+                | SearchOp::Keep
+                | SearchOp::Map
+                | SearchOp::Sum => "all elements (n)",
+                SearchOp::Sort | SearchOp::SortDescending => {
+                    "key computed again at comparisons (O(n log n)); \
+                     elements move O(n log\u{00b2} n)"
+                }
             };
             println!(
                 "{}:{line}:{col}  search {}; walk: {form}",

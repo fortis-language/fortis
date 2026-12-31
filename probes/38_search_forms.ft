@@ -1,6 +1,6 @@
 //@ expect: run-pass
 //@ stdout: contains "1 true 30"
-//@ stdout: contains "Shape::Circle { r = 14 } 4 true"
+//@ stdout: contains "Shape::circle { r = 14 } 4 true"
 struct Person {
     name as string;
     age as int;
@@ -8,8 +8,8 @@ struct Person {
 }
 
 enum Shape {
-    Dot,
-    Circle(r as int),
+    dot,
+    circle(r as int),
 }
 
 is_even(n as int) as bool {
@@ -35,14 +35,14 @@ main() {
     );
     fallback as Person = Person { name = "", age = 0, active = false };
     shapes as List<Shape> = [
-        Shape::Dot,
-        Shape::Circle { r = 14 },
+        Shape::dot,
+        Shape::circle { r = 14 },
     ];
-    wide as ~Shape = shapes.find[Shape::Circle(r)](r > 10);
+    wide as ~Shape = shapes.find[Shape::circle(r)](r > 10);
     nums as List<int> = [1, 4, 9];
     rows as List<List<int>> = [[1, 2], [3, 12]];
     ev as int = nums.find(is_even).or(-1);
     hb as bool = rows.any(has_big);
-    print("{adults} {has_boris} {found.or(fallback).age}");
-    print("{wide.or(Shape::Dot)} {ev} {hb}");
+    print("{adults} {has_boris} {found.or(fallback)::age}");
+    print("{wide.or(Shape::dot)} {ev} {hb}");
 }

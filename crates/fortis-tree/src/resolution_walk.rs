@@ -433,10 +433,6 @@ impl Resolver {
                 self.expr(left);
                 self.expr(right);
             }
-            ExprKind::Within { at, list } => {
-                self.expr(at);
-                self.expr(list);
-            }
             ExprKind::Index { base, at } => {
                 self.expr(base);
                 self.expr(at);
@@ -545,9 +541,24 @@ impl Resolver {
                     SearchHead::Pattern { pattern, .. } => {
                         self.pattern(pattern, BindingKind::BlockParam);
                     }
-                    SearchHead::Bind { pattern, cond, .. } => {
+                    SearchHead::Bind {
+                        pattern,
+                        value,
+                        cond,
+                        ..
+                    } => {
                         self.open(cond.span);
                         self.pattern(pattern, BindingKind::BlockParam);
+                        if let Some(v) = value
+                            && v.name != "_"
+                        {
+                            self.declare(
+                                &v.name,
+                                v.span,
+                                BindingKind::BlockParam,
+                                false,
+                            );
+                        }
                         self.expr(cond);
                         self.close();
                     }

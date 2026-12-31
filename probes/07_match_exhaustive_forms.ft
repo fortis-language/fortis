@@ -1,16 +1,16 @@
 //@ expect: run-pass
 //@ stdout: contains "blue any some none caught"
-enum Color { Red, Green, Blue }
+enum Color { red, green, blue }
 
 main() {
-    c as Color = Color::Blue;
+    c as Color = Color::blue;
     full as string = match c {
-        Color::Red => "red",
-        Color::Green => "green",
-        Color::Blue => "blue",
+        Color::red => "red",
+        Color::green => "green",
+        Color::blue => "blue",
     };
     wild as string = match c {
-        Color::Red => "red",
+        Color::red => "red",
         _ => "any",
     };
     some as ~int = 1;

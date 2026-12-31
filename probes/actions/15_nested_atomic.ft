@@ -1,0 +1,34 @@
+//@ expect: run-pass
+//@ stdout: contains "bad -1 ok 2"
+//@ stdout: contains "inner [1, 2, 3] 6"
+
+enum E { bad }
+
+cell C {
+    xs as mut List<int> = [1, 2, 3, 4];
+
+    atomic mut state.fail() as int ~ E {
+        n as int = state::xs.keep[x](x > 1).sum[y](y);
+        if n == 9 {
+            return ~E::bad;
+        }
+        return n;
+    }
+
+    atomic mut state.ok() as int ~ E {
+        return state::xs.count[x](x > 2);
+    }
+}
+
+main() {
+    c as Cell<C> = create C();
+    bad as int ~ E = c.ask().fail();
+    ok as int ~ E = c.ask().ok();
+    print("bad {bad.or(-1)} ok {ok.or(-1)}");
+
+    xs as List<int> = [1, 2, 3, 4];
+    v as Ref<List<int>> = xs.ref();
+    inner as List<int> = v.keep[x](v.count[y](y > x) > 0);
+    nested as int = v.sum[x](v.count[y](y > x));
+    print("inner {inner} {nested}");
+}

@@ -1,0 +1,27 @@
+//@ expect: check-fail
+//@ stderr: contains "error[E5020]"
+//@ stderr: contains "is lent to"
+struct ViewErr {
+    text as Ref<string>;
+}
+
+maybe(line as Ref<string>, fail as bool) as string ~ ViewErr {
+    if fail {
+        return ~ViewErr { text = line };
+    }
+    return "ok";
+}
+
+edit(v as MutRef<string>) as string {
+    v = "changed";
+    return "spare";
+}
+
+main() {
+    k as mut string = "alpha";
+    line as Ref<string> = k.ref();
+    r as string ~ ViewErr = maybe(line, true);
+    mv as MutRef<string> = k.mut_ref();
+    s as string = r.or(edit(mv));
+    print("{s}");
+}

@@ -1,0 +1,67 @@
+//@ expect: run-pass
+//@ stdout: contains "source owned value"
+//@ stdout: contains "source new"
+//@ stdout: contains "dropped"
+//@ stdout: contains "0"
+struct Payload {
+    text as Ref<string>;
+    owned as string;
+}
+
+struct Other {
+    n as int;
+}
+
+make(line as Ref<string>) as int ~ Payload {
+    return ~Payload { text = line, owned = "owned value" };
+}
+
+relay(line as Ref<string>) as int ~ Payload {
+    r as int ~ Payload = make(line);
+    return match r {
+        v as int => v,
+        ~c as Payload => {
+            return ~c;
+        },
+    };
+}
+
+widen(line as Ref<string>) as int ~ Payload | Other {
+    return make(line);
+}
+
+replace(line as Ref<string>) as int ~ Payload {
+    old as int ~ Payload = make(line);
+    return old? ~Payload { text = line, owned = "new" };
+}
+
+main() {
+    raw as string = "source";
+    line as Ref<string> = raw.ref();
+    r as int ~ Payload = relay(line);
+    a as string = match r {
+        v as int => "value {v}",
+        ~c as Payload => "{c::text} {c::owned}",
+    };
+    print(a);
+    w as int ~ Payload | Other = widen(line);
+    b as string = match w {
+        v as int => "value {v}",
+        ~Payload { text, owned } => "{text} {owned}",
+        ~Other { n } => "other {n}",
+    };
+    print(b);
+    r2 as int ~ Payload = replace(line);
+    c as string = match r2 {
+        v as int => "value {v}",
+        ~Payload { text, owned } => "{text} {owned}",
+    };
+    print(c);
+    d as string = match make(line) {
+        v as int => "value {v}",
+        ~_ => "dropped",
+    };
+    print(d);
+    e as int = make(line).or(0);
+    print("{e}");
+}

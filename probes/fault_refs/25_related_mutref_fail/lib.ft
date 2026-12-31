@@ -1,0 +1,8 @@
+public enum Syntax {
+    empty,
+    not_number(text as Ref<string>),
+}
+
+public fail(line as Ref<string>, log as MutRef<List<string>>) as int ~ Syntax (pure) {
+    return ~Syntax::not_number { text = line };
+}

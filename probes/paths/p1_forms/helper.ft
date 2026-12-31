@@ -1,0 +1,3 @@
+public twice(n as int) as int (pure) {
+    return n * 2;
+}

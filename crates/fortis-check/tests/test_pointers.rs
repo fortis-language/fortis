@@ -180,14 +180,14 @@ fn l2_mut_on_a_pointer_binding_is_refused() {
 #[test]
 fn a8_no_auto_deref() {
     ok("struct Point { x as mut int; }
-        bump(p as *mut Point) { (*p).x += 1; }
+        bump(p as *mut Point) { (*p)::x += 1; }
         main() {
             pt as mut Point = Point { x = 1 };
             bump(&mut pt);
-            print(pt.x);
+            print(pt::x);
         }");
     let src = "struct Point { x as mut int; }
-         bump(p as *mut Point) { *p.x += 1; }
+         bump(p as *mut Point) { *p::x += 1; }
          main() { }";
     fails_code(src, codes::E4010, "has no fields");
     let (_, diags) = run(src);
@@ -195,7 +195,7 @@ fn a8_no_auto_deref() {
     assert_eq!(said, 1, "{diags:#?}");
     fails_code(
         "struct Point { x as int; }
-         read(p as *Point) as int { return p.x; }
+         read(p as *Point) as int { return p::x; }
          main() { }",
         codes::E4010,
         "has no fields",
@@ -294,7 +294,7 @@ fn r1_to_r6_coexistence_with_ref_and_mut_ref() {
          main() {
              a as mut Pair = Pair { x = 1 };
              r as Ref<Pair> = a.ref();
-             (&r.x)~;
+             (&r::x)~;
          }",
         codes::E4017,
         "cannot take a pointer through",
@@ -377,8 +377,8 @@ fn l1_to_l12_loans_mutability_control_flow_and_pure() {
         }
         main() {
             s as mut Pair = Pair { a = 1, b = 2 };
-            swap(&mut s.a, &mut s.b);
-            print(s.a);
+            swap(&mut s::a, &mut s::b);
+            print(s::a);
         }");
 
     fails_code(

@@ -162,10 +162,6 @@ fn expression<'a>(e: &'a Expr, visit: &mut impl FnMut(&'a Block)) {
             expression(left, visit);
             expression(right, visit);
         }
-        ExprKind::Within { at, list } => {
-            expression(at, visit);
-            expression(list, visit);
-        }
         ExprKind::Index { base, at } => {
             expression(base, visit);
             expression(at, visit);
@@ -331,10 +327,6 @@ pub fn expression_with<'a>(
         ExprKind::Binary { left, right, .. } => {
             expression_with(left, visit);
             expression_with(right, visit);
-        }
-        ExprKind::Within { at, list } => {
-            expression_with(at, visit);
-            expression_with(list, visit);
         }
         ExprKind::Index { base, at } => {
             expression_with(base, visit);

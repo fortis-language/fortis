@@ -1,6 +1,7 @@
 //@ expect: check-fail
-//@ stderr: contains "name `math` is not declared"
+//@ stderr: contains "E8010"
+//@ stderr: contains "`math` is not a module this file uses"
 main() {
-    p as float = math.pi;
+    p as float = math::pi;
     print("pi = {p}");
 }

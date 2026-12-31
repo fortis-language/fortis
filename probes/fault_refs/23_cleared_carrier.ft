@@ -1,0 +1,18 @@
+//@ expect: run-pass
+//@ stdout: contains "changed\n"
+struct ViewErr {
+    text as Ref<string>;
+}
+
+maybe(line as Ref<string>) as int ~ ViewErr {
+    return ~ViewErr { text = line };
+}
+
+main() {
+    k as mut string = "alpha";
+    line as Ref<string> = k.ref();
+    r as int ~ ViewErr = maybe(line);
+    r~;
+    k = "changed";
+    print("{k}");
+}

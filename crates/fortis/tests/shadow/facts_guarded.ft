@@ -22,7 +22,7 @@ main() {
     m as mut Map<int, int> = Map();
     m.put(5, 9);
     k as int = unproved(10, TWO);
-    if k within m { print(m[k]); }
+    if m.has(k) { print(m[k]); }
     print(divide(12, TWO));
     print(call(TWO));
     print(12 / TWO);

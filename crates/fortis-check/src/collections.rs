@@ -54,6 +54,20 @@ impl<'a> Checker<'a> {
             return Some(Ty::List(Box::new(want)));
         }
         let item = self.expr(first, None)?;
+        if holds_ref(&item, &self.tables()) {
+            self.sink.push(
+                Diagnostic::error(
+                    codes::E5018,
+                    format!(
+                        "a reference does not leave its block: `{}` \
+                         would keep it",
+                        item.name()
+                    ),
+                    first.span,
+                )
+                .with_note("a list holds values, not views"),
+            );
+        }
         if holds_cell(&item) {
             self.sink.push(
                 Diagnostic::error(
@@ -191,6 +205,13 @@ impl<'a> Checker<'a> {
                 );
                 self.sink.push(if other == "get_or" {
                     said.with_note("ask and replace: `xs.at(i).or(d)`")
+                } else if matches!(
+                    other,
+                    "map" | "sum" | "sort" | "sort_descending"
+                ) {
+                    said.with_help(format!(
+                        "`{other}` names the element first: `.{other}[x](...)`"
+                    ))
                 } else {
                     said.with_note(
                         "there are: len, is_empty, push, pop, copy, \
@@ -674,65 +695,6 @@ string is not a number"
 }
 
 impl<'a> Checker<'a> {
-    /// Checks `i within items`: integer on the left, list on the right, `bool` result.
-    /// Avoids manual off-by-one and wrong-list bounds bugs.
-    pub(crate) fn within(
-        &mut self,
-        at: &Expr,
-        list: &Expr,
-    ) -> Option<Ty> {
-        let right = self.expr(list, None).map(|t| t.behind().clone());
-        if let Some(Ty::Map(key, _, _)) = right {
-            let key = *key;
-            if let Some(t) = self.expr(at, Some(&key)) {
-                if *t.behind() != key {
-                    self.sink.error(
-                        codes::E4026,
-                        format!(
-                            "the key here is `{}`, but this is `{}`",
-                            key.name(),
-                            t.name()
-                        ),
-                        at.span,
-                    );
-                }
-            }
-            return Some(Ty::Bool);
-        }
-        let want = Ty::Int(IntWidth::signed(64));
-        if let Some(t) = self.expr(at, Some(&want)) {
-            if !matches!(t, Ty::Int(_)) {
-                self.sink.error(
-                    codes::E4026,
-                    format!(
-                        "left of `within`: a place, but this is `{}`",
-                        t.name()
-                    ),
-                    at.span,
-                );
-            }
-        }
-        if let Some(t) = right {
-            if !matches!(t, Ty::List(_)) {
-                self.sink.push(
-                    Diagnostic::error(
-                        codes::E4025,
-                        format!(
-                            "right of `within` is a list or a map, \
-but this is `{}`",
-                            t.name()
-                        ),
-                        list.span,
-                    )
-                    .with_note("lists and maps have bounds"),
-                );
-            }
-        }
-        Some(Ty::Bool)
-    }
-}
-
-impl<'a> Checker<'a> {
     /// Checks built-in methods on maps.
     pub(crate) fn map_method(
         &mut self,
@@ -756,6 +718,7 @@ impl<'a> Checker<'a> {
                 Ty::optional(value.clone()),
                 false,
             ),
+            "has" => (vec![key.clone()], Ty::Bool, false),
             "remove" => (
                 vec![key.clone()],
                 Ty::optional(value.clone()),
@@ -822,12 +785,12 @@ impl<'a> Checker<'a> {
                     said.with_note("ask and replace: `m.get(k).or(d)`")
                 } else if matches!(kind, MapKind::Tree) {
                     said.with_note(
-                        "there are: len, is_empty, put, get, remove, \
+                        "there are: len, is_empty, put, get, has, remove, \
                          copy",
                     )
                 } else {
                     said.with_note(
-                        "there are: len, is_empty, put, get, remove, \
+                        "there are: len, is_empty, put, get, has, remove, \
                          keys, copy",
                     )
                 });
@@ -859,7 +822,7 @@ impl<'a> Checker<'a> {
                 span,
             );
         }
-        if matches!(name, "get" | "remove") {
+        if matches!(name, "get" | "remove" | "has") {
             self.read_arguments(args, &params);
         } else {
             self.arguments(args, &params);

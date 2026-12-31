@@ -28,7 +28,7 @@ work(n as int, kept as MutRef<List<string>>) as int {
         b + book.len()
     } {
         v as int => v,
-        ~e as Bad => -e.code,
+        ~e as Bad => -e::code,
     };
 }
 

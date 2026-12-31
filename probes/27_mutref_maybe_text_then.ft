@@ -18,8 +18,8 @@ f_ref(r as MutRef<~string>) as int {
 }
 
 enum E {
-    None,
-    Text(value as ~string),
+    none,
+    text(value as ~string),
 }
 
 struct Hold {
@@ -35,11 +35,11 @@ main() {
     r as MutRef<~string> = x.mut_ref();
     first as int = f(r);
     via_ref as int = f_ref(r);
-    e as mut E = E::Text { value = "{2}bcd" };
+    e as mut E = E::text { value = "{2}bcd" };
     q as MutRef<E> = e.mut_ref();
     n as int = match q {
-        E::Text(value) => value.then { |s| s.len() }.or(0),
-        E::None => 0,
+        E::text(value) => value.then { |s| s.len() }.or(0),
+        E::none => 0,
     };
     h as mut Hold = Hold { v = "{1}bc" };
     hr as MutRef<Hold> = h.mut_ref();

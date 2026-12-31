@@ -1,0 +1,14 @@
+//@ expect: run-fail
+//@ stderr: contains "R1010"
+
+grow(xs as MutRef<List<int>>) as bool {
+    xs.push(9);
+    return true;
+}
+
+main() {
+    xs as mut List<int> = [1, 2, 3];
+    v as MutRef<List<int>> = xs.mut_ref();
+    n as int = v.count[x](grow(v) && x > 0);
+    print("{n}");
+}

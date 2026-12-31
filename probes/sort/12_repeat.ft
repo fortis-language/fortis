@@ -1,0 +1,18 @@
+//@ expect: run-pass
+//@ stdout: contains "[P { a = 2, b = 1 }, P { a = 1, b = 2 }, P { a = 1, b = 3 }, P { a = 2, b = 3 }]"
+//@ stdout: contains "[0, 1, 2, 3, 0]"
+
+struct P { a as int; b as int; }
+
+main() {
+    xs as mut List<P> = [P { a = 2, b = 3 }, P { a = 1, b = 3 }, P { a = 2, b = 1 }, P { a = 1, b = 2 }];
+    xs.sort[p](p::a);
+    xs.sort[p](p::b);
+    print("{xs}");
+    loop_i as mut List<int> = [3, 1, 2];
+    for _ in 0..2 {
+        loop_i.sort[x](x);
+        loop_i.push(0);
+    }
+    print("{loop_i}");
+}

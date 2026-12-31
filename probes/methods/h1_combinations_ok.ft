@@ -1,0 +1,14 @@
+//@ expect: check-pass
+cell C {
+    n as mut int = 0;
+    private state.hidden() as int (pure) { return state::n; }
+    state.plain() as int { return state::n; }
+    public state.pub() as int (pure) { return state::n; }
+    atomic state.atom() as int { return state::n; }
+    mut state.wmut() { state::n = state::n + 1; }
+    public atomic state.pub_atom() as int (pure) { return state::n; }
+    public mut state.pub_mut() (panic) { state::n = state::n + 1; }
+    atomic mut state.atom_mut() { state::n = state::n + 1; }
+    public atomic mut state.pub_atom_mut() (panic) { state::n = state::n + 1; }
+}
+main() {}

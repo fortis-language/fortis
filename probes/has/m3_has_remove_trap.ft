@@ -1,0 +1,10 @@
+//@ expect: run-fail
+//@ stderr: contains "R1005"
+main() {
+    m as mut Map<int, int> = Map();
+    m.put(1, 5);
+    if m.has(1) {
+        m.remove(1)~;
+        print("{m[1]}");
+    }
+}

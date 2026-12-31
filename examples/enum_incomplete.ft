@@ -1,13 +1,13 @@
-//@ отвергается: the match is incomplete: not covered No
-enum Answer { Yes, No, Later(days as int) }
+//@ отвергается: the match is incomplete: not covered no
+enum Answer { yes, no, later(days as int) }
 
 describe(a as Answer) as string {
     return match a {
-        Answer::Yes => "да",
-        Answer::Later(days) => "через {days}",
+        Answer::yes => "да",
+        Answer::later(days) => "через {days}",
     };
 }
 
 main() {
-    print(describe(Answer::Yes));
+    print(describe(Answer::yes));
 }

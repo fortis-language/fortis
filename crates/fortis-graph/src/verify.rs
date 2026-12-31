@@ -962,6 +962,39 @@ fn join_origin(a: LoadOrigin, b: LoadOrigin) -> LoadOrigin {
     }
 }
 
+fn carries_view(
+    graph: &Graph,
+    op: &Op,
+    dest: Reg,
+    has_origin: impl Fn(Reg) -> bool,
+) -> bool {
+    let result = graph
+        .reg_types
+        .get(dest.0 as usize)
+        .and_then(Option::as_ref)
+        .is_some_and(|t| {
+            matches!(t, Ty::Optional(..) | Ty::Data(..) | Ty::Enum(_))
+        });
+    if !result {
+        return false;
+    }
+    let reference = |r: &Reg| {
+        has_origin(*r)
+            && graph
+                .reg_types
+                .get(r.0 as usize)
+                .and_then(Option::as_ref)
+                .is_some_and(|t| matches!(t, Ty::Ref(_) | Ty::MutRef(_)))
+    };
+    match op {
+        Op::Record { fields, .. } | Op::Variant { fields, .. } => {
+            fields.iter().any(|(_, r)| reference(r))
+        }
+        Op::Call { args, .. } => args.iter().any(reference),
+        _ => false,
+    }
+}
+
 fn check_ownership(
     graph: &Graph,
     reachable: &[bool],
@@ -1093,7 +1126,41 @@ fn check_ownership(
                         }
                     }
                 }
-                Instr::Set { .. } => {}
+                Instr::Set { dest, op, .. } => {
+                    let operands = op.operands();
+                    let origins_of: Vec<LoadOrigin> = operands
+                        .iter()
+                        .filter_map(|r| origins.get(r).copied())
+                        .collect();
+                    let propagates = match op {
+                        Op::Inside(_)
+                        | Op::FaultPart { .. }
+                        | Op::Widen { .. }
+                        | Op::Fault { .. }
+                        | Op::Field { .. }
+                        | Op::Index { .. }
+                        | Op::Next { .. }
+                        | Op::Unary { op: fortis_tree::UnOp::Deref, .. } => true,
+                        Op::MethodCall { name, .. }
+                            if matches!(name.as_str(), "ref" | "mut_ref") =>
+                        {
+                            true
+                        }
+                        Op::Record { .. } | Op::Variant { .. } | Op::Call { .. } => {
+                            carries_view(graph, op, *dest, |r| origins.contains_key(&r))
+                        }
+                        _ => false,
+                    };
+                    if propagates
+                        && let Some((first, rest)) = origins_of.split_first()
+                    {
+                        let mut combined = *first;
+                        for other in rest {
+                            combined = join_origin(combined, *other);
+                        }
+                        origins.insert(*dest, combined);
+                    }
+                }
             }
         }
         match &block.end {

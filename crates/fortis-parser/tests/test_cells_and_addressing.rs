@@ -17,8 +17,8 @@ fn b1_and_s6_qualified_addr_types_parse() {
         "cell Counter {
              n as mut int = 0;
              make() as State { State { n = 0 } }
-             bump() mut { state.n += 1; }
-             get() as int { return state.n; }
+             mut state.bump() { state::n += 1; }
+             state.get() as int { return state::n; }
          }
          read(a as Addr<Counter>) as int {
              return a.ask().get();
@@ -57,8 +57,8 @@ fn b2_peer_ring_with_optional_addr_parses() {
         "cell Peer {
              other as mut ~Addr<Peer>;
              make() as State { State { other~ } }
-             meet(p as Addr<Peer>) mut { state.other = p; }
-             ping() as int { return 1; }
+             mut state.meet(p as Addr<Peer>) { state::other = p; }
+             state.ping() as int { return 1; }
          }
          main() {
              a as Cell<Peer> = create Peer();
@@ -90,8 +90,8 @@ fn s7_qualified_ref_and_mut_ref_types_parse() {
 fn unary_addr_precedence_keeps_bitwise_and_logical_intact() {
     let (prog, errors) = build(
         "main() {
-             a as int = &x.y;
-             b as int = &mut x.y;
+             a as int = &x::y;
+             b as int = &mut x::y;
              c as int = x & y;
              d as bool = p && q;
              e as mut int = 1;

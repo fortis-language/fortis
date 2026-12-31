@@ -5,7 +5,7 @@ struct Box {
 
 main() {
     b as mut Box = Box { n = 1 };
-    was as int = b.n;
-    b.n = 9;
-    print("было {was}, стало {b.n}");
+    was as int = b::n;
+    b::n = 9;
+    print("было {was}, стало {b::n}");
 }

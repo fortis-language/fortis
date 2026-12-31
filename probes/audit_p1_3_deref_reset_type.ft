@@ -7,5 +7,5 @@ struct Boxed {
 main() {
     box as mut Boxed = Boxed { b = 5 };
     q as *mut Boxed = &mut box;
-    (*q).b~;
+    (*q)::b~;
 }

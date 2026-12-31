@@ -17,5 +17,5 @@ main() {
     p as Point = Point { x = 1 };
     b as Box = Box { value = 2 };
 
-    print("сумма {sum(nums)}, точка {p.x}, коробка {b.value}");
+    print("сумма {sum(nums)}, точка {p::x}, коробка {b::value}");
 }

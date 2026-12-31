@@ -14,7 +14,7 @@ probe(xs as MutRef<List<int>>) as int ~ E {
         5
     } {
         v as int => v,
-        ~e as E => e.n + xs.len(),
+        ~e as E => e::n + xs.len(),
     };
     return ~E { n = r };
 }
@@ -25,7 +25,7 @@ main() {
     got as int ~ E = probe(xr);
     n as int = match got {
         v as int => v,
-        ~e as E => e.n,
+        ~e as E => e::n,
     };
     print("{n} {xs.len()}");
 }

@@ -131,7 +131,7 @@ def Decimal.canonAux : Nat → Decimal → Decimal
 def Decimal.canon (d : Decimal) : Decimal :=
   Decimal.canonAux d.scale d
 
-/-- Map-key equality: alignment overflow means "not equal". -/
+/-- Total equality: alignment overflow means "not equal". -/
 def Decimal.keyEq (a b : Decimal) : Bool :=
   match a.align b with
   | none => false
@@ -142,23 +142,13 @@ def Decimal.exactCmp (a b : Decimal) : Ordering :=
   compare (a.units * ((10 ^ b.scale : Nat) : Int))
     (b.units * ((10 ^ a.scale : Nat) : Int))
 
-/-- Total map-key order: alignment overflow compares by the overflowing side's sign. -/
+/-- Total order: alignment overflow compares by the overflowing side's sign. -/
 def Decimal.keyCmp (a b : Decimal) : Ordering :=
   match a.align b with
   | some (au, bu, _) => compare au bu
   | none =>
     if a.scale < b.scale then compare a.units 0
     else compare 0 b.units
-
-def Decimal.checkedEq (a b : Decimal) : Option Bool :=
-  match a.align b with
-  | none => none
-  | some (au, bu, _) => some (decide (au = bu))
-
-def Decimal.checkedCmp (a b : Decimal) : Option Ordering :=
-  match a.align b with
-  | none => none
-  | some (au, bu, _) => some (compare au bu)
 
 /-- Bit length: how many bits a natural number needs, zero for zero. -/
 def bitLen (n : Nat) : Nat :=

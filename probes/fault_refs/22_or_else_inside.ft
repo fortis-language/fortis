@@ -1,0 +1,20 @@
+//@ expect: run-pass
+//@ stdout: contains "fallback changed\n"
+struct ViewErr {
+    text as Ref<string>;
+}
+
+maybe(line as Ref<string>) as string ~ ViewErr {
+    return ~ViewErr { text = line };
+}
+
+main() {
+    k as mut string = "alpha";
+    line as Ref<string> = k.ref();
+    r as string ~ ViewErr = maybe(line);
+    s as string = r.or_else {
+        k = "changed";
+        "fallback"
+    };
+    print("{s} {k}");
+}

@@ -30,14 +30,14 @@ gu(k as int) as ~(int ~ S) {
 show_s(v as int ~ S) as string {
     return match v {
         x as int => "value {x}",
-        ~b as S => b.t,
+        ~b as S => b::t,
     };
 }
 
 show_b(v as int ~ B) as string {
     return match v {
         x as int => "value {x}",
-        ~b as B => "b {b.n}",
+        ~b as B => "b {b::n}",
     };
 }
 

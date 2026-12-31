@@ -313,7 +313,7 @@ pub(crate) fn refuse_default_rings(program: &Program, sink: &mut Sink) {
         .collect();
     let mut state = vec![0u8; nodes.len()];
     let mut path: Vec<usize> = Vec::new();
-    let name = |i: usize| format!("`{}.{}`", nodes[i].0, nodes[i].1);
+    let name = |i: usize| format!("`{}::{}`", nodes[i].0, nodes[i].1);
     let mut refuse = |ring: &[usize]| {
         let (ty, field, def) = nodes[ring[0]];
         let chain: Vec<String> =
@@ -322,15 +322,15 @@ pub(crate) fn refuse_default_rings(program: &Program, sink: &mut Sink) {
             Diagnostic::error(
                 codes::E4040,
                 format!(
-                    "the default of `{ty}.{field}` builds itself \
+                    "the default of `{ty}::{field}` builds itself \
                      again: the value never ends"
                 ),
                 def.span,
             )
             .with_note(format!("defaults: {}", chain.join(" → ")))
             .with_help(
-                "write the field in the inner literal, and its \
-                 default is not taken",
+                "remove the default and write the field where the \
+                 value is built",
             ),
         );
     };

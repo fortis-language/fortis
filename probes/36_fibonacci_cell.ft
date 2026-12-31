@@ -3,12 +3,12 @@
 cell FibonacciStore {
     results as mut Map<int, int> = Map();
 
-    store(n as int, value as int) mut {
-        state.results.put(n, value);
+    mut state.store(n as int, value as int) {
+        state::results.put(n, value);
     }
 
-    stored(n as int) as ~int {
-        return state.results.get(n);
+    state.stored(n as int) as ~int {
+        return state::results.get(n);
     }
 }
 

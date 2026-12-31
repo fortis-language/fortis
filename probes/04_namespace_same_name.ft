@@ -4,9 +4,9 @@ entity Money {
 }
 
 main() {
-    Money as int = 5;
-    print("Money value = {Money}");
+    money as int = 5;
+    print("Money value = {money}");
 
     m as Money = Money { amount = 10 };
-    print("entity amount = {m.amount}");
+    print("entity amount = {m::amount}");
 }

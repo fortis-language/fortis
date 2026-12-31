@@ -7,7 +7,7 @@ use fortis_graph::{
     lower_body_for_analysis, verify_graph_analysis,
 };
 use fortis_tree::{
-    BindingId, Block, ChainOp, ExprKind, NodeId, NodeTable, Program, Resolution, Stmt,
+    BindingId, Block, ChainOp, ExprKind, NodeId, NodeTable, Program, Resolution, SearchHead, SearchOp, Stmt,
 };
 
 use crate::{
@@ -135,7 +135,7 @@ impl ProgramMir {
                 record_lifted(&mut out.lifted_keys, &mut queue, lifted);
             }
             for cond in &f.requires {
-                if requires_control_flow(cond).is_some() || cond.id.is_dummy() {
+                if requires_control_flow(cond, "`requires`").is_some() || cond.id.is_dummy() {
                     continue;
                 }
                 let block = Block {
@@ -217,6 +217,29 @@ impl ProgramMir {
                     lower_one("when", &key, &key, &block.body, None, &[], None)
                 {
                     out.whens.insert(block.body.id, mir);
+                    record_lifted(&mut out.lifted_keys, &mut queue, lifted);
+                }
+            }
+            if let ExprKind::SearchCall {
+                op: SearchOp::Sort | SearchOp::SortDescending,
+                head,
+                ..
+            } = &e.kind
+                && let SearchHead::Bind { cond, .. } = &**head
+                && !cond.id.is_dummy()
+                && !out.whens.contains(cond.id)
+            {
+                let block = Block {
+                    id: NodeId::DUMMY,
+                    span: cond.span,
+                    statements: vec![Stmt::Expr((**cond).clone())],
+                    tail: true,
+                };
+                let key = format!("#sort@{}:{}", e.span.file, e.span.start);
+                if let Some((mir, lifted)) =
+                    lower_one("sort key", &key, &key, &block, None, &[], None)
+                {
+                    out.whens.insert(cond.id, mir);
                     record_lifted(&mut out.lifted_keys, &mut queue, lifted);
                 }
             }

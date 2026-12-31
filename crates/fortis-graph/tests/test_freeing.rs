@@ -453,7 +453,7 @@ fn a_field_ref_keeps_its_owner_alive_through_the_call() {
         let source = format!(
             "main(s as S) {{
                  {setup}
-                 ra as MutRef<List<int>> = {base}.a.mut_ref();
+                 ra as MutRef<List<int>> = {base}::a.mut_ref();
                  use_ref(ra);
              }}"
         );

@@ -73,13 +73,13 @@ main() { arena(CAP, "s") { |a|
 }
 
 #[test]
-fn a_local_shadow_is_not_replaced_by_the_global_constant() {
+fn a_local_is_not_replaced_by_the_global_constant() {
     let out = command(
         r#"const N as int = 2;
 main() {
-    shadow N as int = 1;
+    n as int = 1;
     arena(bytes(8), "s") { |a|
-        x as MutSpan<int> = a.alloc_zeroed(N);
+        x as MutSpan<int> = a.alloc_zeroed(n);
         print(x.get(0).or(-1)); 0
     }~;
 }"#,

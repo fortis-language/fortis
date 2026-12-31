@@ -58,15 +58,15 @@ plain(kind as int) out as int ~ C
 describe(r as int ~ B | C) as string {
     return match r {
         v as int => "value {v}",
-        ~b as B => "made b {b.b}",
-        ~c as C => "made c {c.c}",
+        ~b as B => "made b {b::b}",
+        ~c as C => "made c {c::c}",
     };
 }
 
 describe_c(r as int ~ C) as string {
     return match r {
         v as int => "value {v}",
-        ~c as C => "plain c {c.c}",
+        ~c as C => "plain c {c::c}",
     };
 }
 
@@ -105,20 +105,20 @@ cell Counter {
     make(start as int) as State {
         State { n = start }
     }
-    atomic put(kind as int) as int ~ Fail mut {
-        state.n = 50;
+    atomic mut state.put(kind as int) as int ~ Fail {
+        state::n = 50;
         v as int = fetch(kind)?;
         return v;
     }
-    get() as int {
-        return state.n;
+    state.get() as int {
+        return state::n;
     }
 }
 
 describe_atomic(r as int ~ Fail) as string {
     return match r {
         v as int => "atomic value {v}",
-        ~f as Fail => "atomic failure {f.s}",
+        ~f as Fail => "atomic failure {f::s}",
     };
 }
 

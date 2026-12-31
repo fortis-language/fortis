@@ -1,0 +1,16 @@
+//@ expect: run-fail
+//@ stderr: contains "R1005"
+//@ stdout: contains "5"
+take(k as int) as ~int {
+    m as mut Map<int, int> = Map();
+    e as List<int> = [];
+    absent as ~int = e.first();
+    ~{ print(m[k]); }
+    m.put~(k, 5);
+    if m.has(k) {
+        print(m[k]);
+        return absent;
+    }
+    return 2;
+}
+main() { print(take(1).or(0)); }

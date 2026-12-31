@@ -1,0 +1,11 @@
+//@ expect: check-fail
+//@ stderr: contains "E6002"
+
+edit(v as MutRef<string>) as int { v = "changed"; return 1; }
+
+main() {
+    xs as mut List<int> = [2, 1];
+    k as mut string = "a";
+    mv as MutRef<string> = k.mut_ref();
+    xs.sort[x](x + edit(mv));
+}

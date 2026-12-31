@@ -11,12 +11,12 @@ cell C {
         State { xs = [0, 0, 0] }
     }
 
-    atomic handler_key(i as int, fail as bool) as int ~ E mut {
+    atomic mut state.handler_key(i as int, fail as bool) as int ~ E {
         k as int = i;
         v as int = match {
-            state.xs[k] = 50;
+            state::xs[k] = 50;
             ~{
-                state.xs[k] = 1;
+                state::xs[k] = 1;
             }
             if fail {
                 ~E { n = 1 }?;
@@ -24,17 +24,17 @@ cell C {
             5
         } {
             v as int => v,
-            ~e as E => e.n,
+            ~e as E => e::n,
         };
         return v;
     }
 
-    atomic block_key(i as int, fail as bool) as int ~ E mut {
+    atomic mut state.block_key(i as int, fail as bool) as int ~ E {
         v as int = match {
             k as int = i;
-            state.xs[k] = 50;
+            state::xs[k] = 50;
             ~{
-                state.xs[k] = 1;
+                state::xs[k] = 1;
             }
             if fail {
                 ~E { n = 1 }?;
@@ -42,7 +42,7 @@ cell C {
             5
         } {
             v as int => v,
-            ~e as E => e.n,
+            ~e as E => e::n,
         };
         return v;
     }
@@ -53,12 +53,12 @@ main() {
     r1 as int ~ E = c.ask().handler_key(0, false);
     n1 as int = match r1 {
         v as int => v,
-        ~e as E => e.n,
+        ~e as E => e::n,
     };
     r2 as int ~ E = c.ask().block_key(0, false);
     n2 as int = match r2 {
         v as int => v,
-        ~e as E => e.n,
+        ~e as E => e::n,
     };
     print("{n1} {n2}");
 }

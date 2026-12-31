@@ -31,13 +31,13 @@ main() {
     a.put(1, ["a1", "b1"]);
     va as MutRef<Map<int, List<string>>> = a.mut_ref();
     ra as int ~ E = f(va, false);
-    na as int = match ra { x as int => x, ~e as E => e.n, };
+    na as int = match ra { x as int => x, ~e as E => e::n, };
     print("inner false {na} {a}");
 
     b as mut Map<int, List<string>> = Map();
     b.put(1, ["a1", "b1"]);
     vb as MutRef<Map<int, List<string>>> = b.mut_ref();
     rb as int ~ E = f(vb, true);
-    nb as int = match rb { x as int => x, ~e as E => e.n, };
+    nb as int = match rb { x as int => x, ~e as E => e::n, };
     print("inner true {nb} {b}");
 }

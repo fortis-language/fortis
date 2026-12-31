@@ -12,7 +12,7 @@ pub(crate) fn boxed_field_diagnostic(
     .with_label(format!("`{field}` is kept in a heap block"))
     .with_note(
         "take `MutRef` to the owner (`head.mut_ref()`) and write \
-         `r.next = ...`, write the field directly, or break the \
+         `r::next = ...`, write the field directly, or break the \
          recursion with an `entity` or `std::pool` handle",
     )
 }
@@ -273,7 +273,10 @@ impl<'a> Checker<'a> {
 
     /// Rejects returning a reference or `Cell<C>` owner from a block, step, or branch.
     pub(crate) fn ref_left(&mut self, answer: &Ty, at: Span) {
-        if holds_ref(answer) {
+        if is_fallible_view(answer, &self.tables()) {
+            return;
+        }
+        if holds_ref(answer, &self.tables()) {
             self.sink.push(
                 Diagnostic::error(
                     codes::E5018,
@@ -371,30 +374,60 @@ pub(crate) fn moves_whole(
 }
 
 /// Returns whether `ty` is or contains a reference (`Ref<T>` or `MutRef<T>`).
-pub(crate) fn holds_ref(ty: &Ty) -> bool {
+pub(crate) fn holds_ref(ty: &Ty, tables: &Tables) -> bool {
     match ty {
         Ty::Ref(_) | Ty::MutRef(_) => true,
         Ty::Optional(t, faults) => {
-            holds_ref(t) || faults.types().any(holds_ref)
+            holds_ref(t, tables) || faults.types().any(|t| holds_ref(t, tables))
         }
         Ty::List(t) | Ty::Span(t) | Ty::MutSpan(t)
         | Ty::Ptr(t)
         | Ty::MutPtr(t)
-        => holds_ref(t),
-        Ty::Map(k, v, _) => holds_ref(k) || holds_ref(v),
-        Ty::Data(_, args) => args.iter().any(holds_ref),
-        Ty::Fn(sig) => fn_answer(sig, holds_ref),
+        => holds_ref(t, tables),
+        Ty::Map(k, v, _) => holds_ref(k, tables) || holds_ref(v, tables),
+        Ty::Data(name, args) => {
+            args.iter().any(|a| holds_ref(a, tables))
+                || tables.types.get(name).is_some_and(|d| {
+                    let bound = bind_of(&d.generics, args);
+                    d.fields.iter().any(|(_, t, _)| {
+                        matches!(Checker::substitute(t, &bound), Ty::Ref(_) | Ty::MutRef(_))
+                    })
+                })
+        }
+        Ty::Enum(name) => tables.payloads.iter().any(|(case, fields)| {
+            case.strip_prefix(name.as_str()).is_some_and(|rest| rest.starts_with('.'))
+                && fields.iter().any(|(_, t)| matches!(t, Ty::Ref(_) | Ty::MutRef(_)))
+        }),
+        Ty::Fn(sig) => fn_answer(sig, &|t| holds_ref(t, tables)),
         _ => false,
     }
 }
 
+/// A nominal type with a `Ref` field and no view in its type arguments.
+pub(crate) fn is_view(ty: &Ty, tables: &Tables) -> bool {
+    let clean = match ty {
+        Ty::Data(_, args) => !args.iter().any(|a| holds_ref(a, tables)),
+        Ty::Enum(_) => true,
+        _ => false,
+    };
+    clean && holds_ref(ty, tables)
+}
+
+/// `T ~ Δ` whose only views are the fields of its fault atoms.
+pub(crate) fn is_fallible_view(ty: &Ty, tables: &Tables) -> bool {
+    let Ty::Optional(inner, faults) = ty else { return false };
+    !holds_ref(inner, tables)
+        && faults.types().any(|t| is_view(t, tables))
+        && faults.types().all(|t| is_view(t, tables) || !holds_ref(t, tables))
+}
+
 /// Returns whether `what` matches any parameter or return type of a function type.
-pub(crate) fn fn_holds(sig: &FnType, what: fn(&Ty) -> bool) -> bool {
+pub(crate) fn fn_holds(sig: &FnType, what: &dyn Fn(&Ty) -> bool) -> bool {
     sig.params.iter().any(what) || sig.result.as_deref().is_some_and(what)
 }
 
 /// Returns whether `what` matches the return type of a function type.
-pub(crate) fn fn_answer(sig: &FnType, what: fn(&Ty) -> bool) -> bool {
+pub(crate) fn fn_answer(sig: &FnType, what: &dyn Fn(&Ty) -> bool) -> bool {
     sig.result.as_deref().is_some_and(what)
 }
 
@@ -412,7 +445,7 @@ pub(crate) fn holds_ptr(ty: &Ty) -> bool {
         | Ty::MutRef(t) => holds_ptr(t),
         Ty::Map(k, v, _) => holds_ptr(k) || holds_ptr(v),
         Ty::Data(_, args) => args.iter().any(holds_ptr),
-        Ty::Fn(sig) => fn_answer(sig, holds_ptr),
+        Ty::Fn(sig) => fn_answer(sig, &holds_ptr),
         _ => false,
     }
 }
@@ -433,9 +466,18 @@ pub(crate) fn holds_cell(ty: &Ty) -> bool {
         | Ty::MutPtr(t) => holds_cell(t),
         Ty::Map(k, v, _) => holds_cell(k) || holds_cell(v),
         Ty::Data(_, args) => args.iter().any(holds_cell),
-        Ty::Fn(sig) => fn_holds(sig, holds_cell),
+        Ty::Fn(sig) => fn_holds(sig, &holds_cell),
         _ => false,
     }
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum RefPosition {
+    Name,
+    Local,
+    Field,
+    Result,
+    Closed,
 }
 
 /// Restricts where references may be written: local declarations and parameters only.
@@ -448,7 +490,7 @@ pub(crate) fn check_ref_types(
     payloads: &HashMap<String, Vec<(String, Ty)>>,
     sink: &mut Sink,
 ) {
-    let mut written: Vec<(&TypeExpr, Span, bool, Vec<String>)> = Vec::new();
+    let mut written: Vec<(&TypeExpr, Span, RefPosition, Vec<String>)> = Vec::new();
     let names = |g: &[(String, Span)]| -> Vec<String> {
         g.iter().map(|(n, _)| n.clone()).collect()
     };
@@ -457,19 +499,19 @@ pub(crate) fn check_ref_types(
     for f in &program.functions {
         let g = crate::type_names(&f.generics);
         for p in &f.params {
-            written.push((&p.ty, p.ty.span, true, g.clone()));
+            written.push((&p.ty, p.ty.span, RefPosition::Name, g.clone()));
         }
         if let Some(r) = &f.result {
-            written.push((r, r.span, false, g.clone()));
+            written.push((r, r.span, RefPosition::Result, g.clone()));
         }
         bodies.push((&f.body, g));
     }
     for (f, g) in nested_with_generics(program) {
         for p in &f.params {
-            written.push((&p.ty, p.ty.span, true, g.clone()));
+            written.push((&p.ty, p.ty.span, RefPosition::Name, g.clone()));
         }
         if let Some(r) = &f.result {
-            written.push((r, r.span, false, g.clone()));
+            written.push((r, r.span, RefPosition::Closed, g.clone()));
         }
         bodies.push((&f.body, g));
     }
@@ -477,11 +519,17 @@ pub(crate) fn check_ref_types(
         let g = names(&d.generics);
         let open = d.kind != TypeKind::Cell;
         for fl in &d.fields {
-            written.push((&fl.ty, fl.ty.span, false, g.clone()));
+            let pos = if d.kind == TypeKind::Struct {
+                RefPosition::Field
+            } else {
+                RefPosition::Closed
+            };
+            written.push((&fl.ty, fl.ty.span, pos, g.clone()));
         }
         if let Some(m) = &d.make {
+            let pos = if open { RefPosition::Name } else { RefPosition::Closed };
             for p in &m.params {
-                written.push((&p.ty, p.ty.span, open, g.clone()));
+                written.push((&p.ty, p.ty.span, pos, g.clone()));
                 if !open {
                     letters.push(p.ty.span);
                 }
@@ -489,14 +537,16 @@ pub(crate) fn check_ref_types(
             bodies.push((&m.body, g.clone()));
         }
         for m in &d.methods {
+            let pos = if open { RefPosition::Name } else { RefPosition::Closed };
             for p in &m.params {
-                written.push((&p.ty, p.ty.span, open, g.clone()));
+                written.push((&p.ty, p.ty.span, pos, g.clone()));
                 if !open {
                     letters.push(p.ty.span);
                 }
             }
             if let Some(r) = &m.result {
-                written.push((r, r.span, false, g.clone()));
+                let pos = if open { RefPosition::Result } else { RefPosition::Closed };
+                written.push((r, r.span, pos, g.clone()));
             }
             bodies.push((&m.body, g.clone()));
         }
@@ -504,7 +554,7 @@ pub(crate) fn check_ref_types(
     for e in &program.enums {
         for v in &e.variants {
             for fl in &v.fields {
-                written.push((&fl.ty, fl.ty.span, false, Vec::new()));
+                written.push((&fl.ty, fl.ty.span, RefPosition::Field, Vec::new()));
             }
         }
     }
@@ -515,18 +565,32 @@ pub(crate) fn check_ref_types(
         let mut lets = Vec::new();
         lets_in(&body.statements, &mut lets);
         for (ty, span) in lets {
-            written.push((ty, span, true, g.clone()));
+            written.push((ty, span, RefPosition::Local, g.clone()));
         }
     }
-    for (text, span, top, g) in written {
-        check_fault_atoms(text, enums, types, &g, sink);
+    let tables = Tables { enums, types, payloads };
+    for (text, span, position, g) in written {
+        check_fault_atoms(text, enums, types, payloads, &g, sink);
         let Some(ty) = resolve_in(text, enums, types, &g, &[]) else {
             continue;
         };
-        match &ty {
-            Ty::Ref(_) | Ty::MutRef(_) if top => {}
-            Ty::Ref(inner) | Ty::MutRef(inner)
-                if letters.contains(&span) =>
+        let accepted = if !holds_ref(&ty, &tables) {
+            true
+        } else {
+            match (&ty, position) {
+                (Ty::Ref(_) | Ty::MutRef(_), RefPosition::Name | RefPosition::Local) => true,
+                (Ty::Ref(_), RefPosition::Field) => true,
+                (_, RefPosition::Local | RefPosition::Result)
+                    if is_fallible_view(&ty, &tables) =>
+                {
+                    true
+                }
+                _ => false,
+            }
+        };
+        if !accepted {
+            if let Ty::Ref(inner) | Ty::MutRef(inner) = &ty
+                && letters.contains(&span)
             {
                 sink.push(
                     Diagnostic::error(
@@ -546,28 +610,29 @@ pub(crate) fn check_ref_types(
                 );
                 continue;
             }
-            _ => {
-                if holds_ref(&ty) {
-                    sink.push(
-                        Diagnostic::error(
-                            codes::E5018,
-                            format!(
-                                "a reference does not leave its \
-                                 block: `{}` would keep it",
-                                ty.name()
-                            ),
-                            span,
-                        )
-                        .with_note(
-                            "a reference is written in a declaration \
-                             or a parameter, and nowhere else",
-                        ),
-                    );
-                }
-                continue;
+            let mut said = Diagnostic::error(
+                codes::E5018,
+                format!(
+                    "a reference does not leave its block: `{}` \
+                     would keep it",
+                    ty.name()
+                ),
+                span,
+            );
+            if position == RefPosition::Field && matches!(ty, Ty::MutRef(_)) {
+                said = said.with_note(
+                    "only `Ref` is allowed in a field; `MutRef` is \
+                     written in a declaration or a parameter",
+                );
+            } else {
+                said = said.with_note(
+                    "a reference is written in a declaration or a \
+                     parameter, and nowhere else",
+                );
             }
-        };
-        let tables = Tables { enums, types, payloads };
+            sink.push(said);
+            continue;
+        }
         if let Some(issue) = capabilities::ref_issue(&ty, &tables) {
             sink.push(issue.diagnostic(&ty, span));
         }
@@ -579,12 +644,13 @@ fn check_fault_atoms(
     text: &TypeExpr,
     enums: &HashMap<String, Vec<String>>,
     types: &HashMap<String, TypeInfo>,
+    payloads: &HashMap<String, Vec<(String, Ty)>>,
     generics: &[String],
     sink: &mut Sink,
 ) {
     match &text.kind {
         TypeExprKind::Optional(inner, faults) => {
-            check_fault_atoms(inner, enums, types, generics, sink);
+            check_fault_atoms(inner, enums, types, payloads, generics, sink);
             let mut seen: Vec<Ty> = Vec::new();
             let mut unnamed = false;
             for fault in faults {
@@ -601,7 +667,7 @@ fn check_fault_atoms(
                         continue;
                     }
                     FaultExpr::Type(ty) => {
-                        check_fault_atoms(ty, enums, types, generics, sink);
+                        check_fault_atoms(ty, enums, types, payloads, generics, sink);
                         let Some(resolved) =
                             resolve_in(ty, enums, types, generics, &[])
                         else {
@@ -616,7 +682,10 @@ fn check_fault_atoms(
                                 }),
                             _ => false,
                         };
-                        if holds_ref(&resolved) {
+                        let tables = Tables { enums, types, payloads };
+                        if holds_ref(&resolved, &tables)
+                            && !is_view(&resolved, &tables)
+                        {
                             sink.push(
                                 Diagnostic::error(
                                     codes::E5018,
@@ -668,18 +737,18 @@ fn check_fault_atoms(
         }
         TypeExprKind::Named { args, .. } => {
             for arg in args {
-                check_fault_atoms(arg, enums, types, generics, sink);
+                check_fault_atoms(arg, enums, types, payloads, generics, sink);
             }
         }
         TypeExprKind::Ptr { inner, .. } | TypeExprKind::Group(inner) => {
-            check_fault_atoms(inner, enums, types, generics, sink);
+            check_fault_atoms(inner, enums, types, payloads, generics, sink);
         }
         TypeExprKind::Fn { params, result, .. } => {
             for param in params {
-                check_fault_atoms(param, enums, types, generics, sink);
+                check_fault_atoms(param, enums, types, payloads, generics, sink);
             }
             if let Some(result) = result {
-                check_fault_atoms(result, enums, types, generics, sink);
+                check_fault_atoms(result, enums, types, payloads, generics, sink);
             }
         }
     }
@@ -803,8 +872,10 @@ pub(crate) fn check_ptr_types(
     program: &Program,
     enums: &HashMap<String, Vec<String>>,
     types: &HashMap<String, TypeInfo>,
+    payloads: &HashMap<String, Vec<(String, Ty)>>,
     sink: &mut Sink,
 ) {
+    let tables = Tables { enums, types, payloads };
     let mut written: Vec<(&TypeExpr, Span, bool, Vec<String>)> = Vec::new();
     let names = |g: &[(String, Span)]| -> Vec<String> {
         g.iter().map(|(n, _)| n.clone()).collect()
@@ -935,7 +1006,7 @@ pub(crate) fn check_ptr_types(
                                       is not allowed", span);
             continue;
         }
-        if holds_ref(inner) {
+        if holds_ref(inner, &tables) {
             continue;
         }
         if holds_ptr(inner) {
@@ -1190,7 +1261,7 @@ impl<'a> Checker<'a> {
             ));
             return None;
         }
-        if holds_ref(&t)
+        if holds_ref(&t, &self.tables())
             || holds_cell(&t)
             || matches!(
                 t,

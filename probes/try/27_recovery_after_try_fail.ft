@@ -5,9 +5,9 @@ struct P {
 }
 
 f(p as ~P) as ~int {
-    a as int = p?.x.or(0);
-    b as int = p?.x.or_else { 0 };
-    c as int = p?.x.or_stop("x");
+    a as int = p?::x.or(0);
+    b as int = p?::x.or_else { 0 };
+    c as int = p?::x.or_stop("x");
     return a + b + c;
 }
 

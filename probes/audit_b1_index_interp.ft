@@ -15,7 +15,7 @@ zm(m as MutRef<Map<int, List<int>>>) as int {
 }
 
 zq(q as MutRef<Q>) as int {
-    q.xs = [];
+    q::xs = [];
     return 0;
 }
 
@@ -25,7 +25,7 @@ zstr(v as MutRef<List<string>>) as int {
 }
 
 ze(e as MutRef<E>) as int {
-    e.t = "";
+    e::t = "";
     return 0;
 }
 
@@ -43,7 +43,7 @@ bad_map(m as MutRef<Map<int, List<int>>>) as int {
 }
 
 bad_q(q as MutRef<Q>) as int {
-    return q.xs[zq(q)];
+    return q::xs[zq(q)];
 }
 
 bad_str(v as MutRef<List<string>>) as string {
@@ -51,7 +51,7 @@ bad_str(v as MutRef<List<string>>) as string {
 }
 
 bad_e(e as MutRef<E>) as string {
-    return "{e.t} {ze(e)}";
+    return "{e::t} {ze(e)}";
 }
 
 bad_c() as string {
@@ -61,12 +61,12 @@ bad_c() as string {
 
 cell C {
     xs as mut List<int> = [];
-    z() as int mut {
-        state.xs = [];
+    mut state.z() as int {
+        state::xs = [];
         return 0;
     }
-    bad() as int mut {
-        return state.xs[state.z()];
+    mut state.bad() as int {
+        return state::xs[state.z()];
     }
 }
 

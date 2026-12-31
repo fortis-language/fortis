@@ -44,7 +44,7 @@ bound() {
 
 field_value() {
     xs as List<S> = [S { v = "a" }];
-    b as ~string = xs.find[x](true).then { |n| n.v };
+    b as ~string = xs.find[x](true).then { |n| n::v };
     print("{xs} {b.or("c")}");
 }
 
@@ -71,8 +71,8 @@ looped() {
 
 field_owner() {
     s as Holder = Holder { xs = ["a"] };
-    n as ~string = s.xs.find[x](true).then { |v| v };
-    print("{s.xs} {n.or("b")}");
+    n as ~string = s::xs.find[x](true).then { |v| v };
+    print("{s::xs} {n.or("b")}");
 }
 
 matched() {

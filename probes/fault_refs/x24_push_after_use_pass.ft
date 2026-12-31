@@ -1,0 +1,43 @@
+//@ expect: run-pass
+//@ stdout: contains "12 2\nempty 1\n"
+use std::parse;
+
+enum Syntax {
+    empty,
+    not_number(text as Ref<string>),
+}
+
+port(line as Ref<string>) as int ~ Syntax {
+    return parse::int(line, 10)? ~Syntax::not_number { text = line };
+}
+
+f(book as MutRef<List<string>>, fail2 as bool) as int ~ Syntax {
+    line as Ref<string> = book[0].ref();
+    n as int = port(line)?;
+    book.push~("x");
+    if fail2 {
+        return ~Syntax::empty;
+    }
+    return n;
+}
+
+main() {
+    xs as mut List<string> = ["12"];
+    mv as MutRef<List<string>> = xs.mut_ref();
+    r as int ~ Syntax = f(mv, false);
+    n as int = match r {
+        v as int => v,
+        ~Syntax::empty => 0,
+        ~Syntax::not_number(text) => text.len(),
+    };
+    print("{n} {xs.len()}");
+    ys as mut List<string> = ["7"];
+    mw as MutRef<List<string>> = ys.mut_ref();
+    r2 as int ~ Syntax = f(mw, true);
+    s as string = match r2 {
+        v as int => "value {v}",
+        ~Syntax::empty => "empty",
+        ~Syntax::not_number(text) => "not {text}",
+    };
+    print("{s} {ys.len()}");
+}

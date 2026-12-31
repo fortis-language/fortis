@@ -1,0 +1,31 @@
+//@ expect: run-pass
+//@ stdout: contains "4\n"
+use std::parse;
+
+enum Syntax {
+    empty,
+    not_number(text as Ref<string>),
+}
+
+port(line as Ref<string>) as int ~ Syntax {
+    return parse::int(line, 10)? ~Syntax::not_number { text = line };
+}
+
+peek(line as Ref<string>) as int ~ Syntax {
+    arena(bytes(64), "a") { |_a|
+        return port(line)?;
+    };
+    return 0;
+}
+
+main() {
+    raw as string = "oops";
+    line as Ref<string> = raw.ref();
+    r as int ~ Syntax = peek(line);
+    n as int = match r {
+        v as int => v,
+        ~Syntax::empty => 0,
+        ~Syntax::not_number(text) => text.len(),
+    };
+    print("{n}");
+}

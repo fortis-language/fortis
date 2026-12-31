@@ -1,0 +1,14 @@
+//@ expect: check-fail
+//@ stderr: contains "error[E5030]"
+//@ stderr: contains "rollback destroys"
+struct ViewErr {
+    text as Ref<string>;
+}
+
+f(book as MutRef<List<string>>) as int ~ ViewErr {
+    book.push~("x");
+    line as Ref<string> = book[0].ref();
+    return ~ViewErr { text = line };
+}
+
+main() {}

@@ -87,12 +87,12 @@ fn our_model_and_llvm_agree_on_every_declared_type() {
 /// Enum and decimal inside a record: decimal carries padding bytes and enums
 /// carry a tag byte only when they have more than one variant.
 const MIXED: &str = "enum Choice {
-    Nothing,
-    Some(n as int)
+    nothing,
+    some(n as int)
 }
 
 enum Only {
-    One(n as int, d as decimal)
+    one(n as int, d as decimal)
 }
 
 struct Price { amount as decimal; flag as bool; }
@@ -127,7 +127,7 @@ fn an_enum_of_257_variants_inside_a_record_agrees_too() {
     let names: Vec<String> =
         (0..256).map(|n| format!("V{n}")).collect();
     let source = format!(
-        "enum Big {{ {}, Last(n as int) }}
+        "enum Big {{ {}, last(n as int) }}
 struct Holder {{ big as Big; tail as bool; }}
 main() {{
 }}

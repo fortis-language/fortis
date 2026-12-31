@@ -1,0 +1,26 @@
+//@ expect: run-pass
+//@ stdout: contains "5 changed\n"
+struct ViewErr {
+    text as Ref<string>;
+}
+
+struct Other {
+    n as int;
+}
+
+other() as int ~ Other {
+    return ~Other { n = 5 };
+}
+
+main() {
+    k as mut string = "alpha";
+    r as int ~ Other = other();
+    w as int ~ ViewErr | Other = r;
+    k = "changed";
+    n as int = match w {
+        v as int => v,
+        ~ViewErr { text } => text.len(),
+        ~Other { n } => n,
+    };
+    print("{n} {k}");
+}

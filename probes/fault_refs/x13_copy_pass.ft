@@ -1,0 +1,34 @@
+//@ expect: run-pass
+//@ stdout: contains "7\n"
+struct Point {
+    x as int;
+}
+
+struct ViewErr {
+    text as Ref<Point>;
+}
+
+fail(line as Ref<Point>) as int ~ ViewErr {
+    return ~ViewErr { text = line };
+}
+
+relay(line as Ref<Point>) as int ~ ViewErr {
+    r as int ~ ViewErr = fail(line);
+    return match r {
+        v as int => v,
+        ~c as ViewErr => {
+            return ~(c.copy());
+        },
+    };
+}
+
+main() {
+    p as Point = Point { x = 7 };
+    line as Ref<Point> = p.ref();
+    r as int ~ ViewErr = relay(line);
+    n as int = match r {
+        v as int => v,
+        ~c as ViewErr => c::text::x,
+    };
+    print("{n}");
+}

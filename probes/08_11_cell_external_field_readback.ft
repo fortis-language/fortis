@@ -3,12 +3,12 @@
 cell Counter {
     count as mut int = 0;
 
-    set(n as int) as int mut {
-        state.count = n;
+    mut state.set(n as int) as int {
+        state::count = n;
         return n;
     }
 
-    current() as int { return state.count; }
+    state.current() as int { return state::count; }
 }
 main() {
     c as Cell<Counter> = create Counter();

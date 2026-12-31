@@ -1,0 +1,21 @@
+//@ expect: check-fail
+//@ stderr: contains "error[E5020]"
+//@ stderr: contains "is lent to"
+struct Bad<T> {
+    text as Ref<T>;
+}
+
+f<T>(x as Ref<T>) as int ~ Bad<T> {
+    return ~Bad { text = x };
+}
+
+main() {
+    xs as mut List<string> = ["a"];
+    vx as Ref<List<string>> = xs.ref();
+    r as int ~ Bad<List<string>> = f(vx);
+    xs.push("b");
+    n as int = match r {
+        v as int => v,
+        ~Bad { text } => text.len(),
+    };
+}

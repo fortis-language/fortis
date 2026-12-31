@@ -7,14 +7,14 @@ struct P {
 f() as int {
     p as mut P = P { n = 0 };
     r as int = match {
-        p.n = 1;
+        p::n = 1;
         ~{
-            p.n = 0;
+            p::n = 0;
         }
-        if p.n == 999 {
+        if p::n == 999 {
             ~?;
         }
-        if p.n == 1 {
+        if p::n == 1 {
             return 5;
         }
         1

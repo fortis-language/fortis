@@ -501,4 +501,55 @@ theorem pathsOverlap_indices_conservative_witness :
     pathsOverlap [.number 0] [.number 1] = true := by
   rfl
 
+/-! ### Required theorems: fault views -/
+
+private theorem pathsOverlap_append_left (p q : List PathStep) :
+    pathsOverlap (p ++ q) p = true := by
+  induction p with
+  | nil =>
+    cases q <;> rfl
+  | cons x xs ih =>
+    cases x with
+    | field f => simp [pathsOverlap, ih]
+    | number n => simp [pathsOverlap]
+    | computed => simp [pathsOverlap]
+
+theorem undo_hits_every_element (p q : List PathStep) :
+    loanConflicts false (p ++ q) p .write = true := by
+  simp [loanConflicts, pathsOverlap_append_left]
+
+theorem carrier_projection_keeps_conflict (l : List PathStep) (s : PathStep) :
+    projectLoan true l s = l := by
+  rfl
+
+private theorem mayLeave_cons (r : Root) (rs : List Root) :
+    mayLeave (r :: rs) = ((r == .reference) && mayLeave rs) := by
+  rfl
+
+theorem mayLeave_append (a b : List Root) :
+    mayLeave (a ++ b) = (mayLeave a && mayLeave b) := by
+  induction a with
+  | nil => simp [mayLeave]
+  | cons x xs ih =>
+    simp only [List.cons_append, mayLeave_cons, ih, Bool.and_assoc]
+
+theorem owner_never_leaves (rs : List Root) (h : Root.owner ∈ rs) :
+    mayLeave rs = false := by
+  induction rs with
+  | nil => cases h
+  | cons r rest ih =>
+    cases h with
+    | head =>
+      rw [mayLeave_cons]
+      rfl
+    | tail _ hrest =>
+      have hr : mayLeave rest = false := ih hrest
+      cases r with
+      | reference =>
+        rw [mayLeave_cons, hr]
+        rfl
+      | owner =>
+        rw [mayLeave_cons]
+        rfl
+
 end Formal.Proofs.Moves

@@ -5,7 +5,7 @@ use lib::hidden;
 
 check(x as int) as int {
     return match hidden::pick(x) {
-        hidden::Secret::X(n) => n,
+        hidden::Secret::x(n) => n,
     };
 }
 

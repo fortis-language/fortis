@@ -1,0 +1,14 @@
+public struct Owner {
+    public tag as int;
+    private name as string = "hidden";
+}
+
+public enum Syntax {
+    empty,
+    not_number(text as Ref<string>),
+}
+
+public fail(o as Ref<Owner>) as int ~ Syntax (pure) {
+    line as Ref<string> = o::name.ref();
+    return ~Syntax::not_number { text = line };
+}

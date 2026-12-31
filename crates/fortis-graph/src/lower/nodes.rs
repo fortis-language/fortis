@@ -180,10 +180,6 @@ fn record_expr_spans(e: &Expr, out: &mut NodeTable<Span>) {
             record_expr_spans(left, out);
             record_expr_spans(right, out);
         }
-        ExprKind::Within { at, list } => {
-            record_expr_spans(at, out);
-            record_expr_spans(list, out);
-        }
         ExprKind::Index { base, at } => {
             record_expr_spans(base, out);
             record_expr_spans(at, out);

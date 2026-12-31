@@ -204,16 +204,16 @@ main() {
     assert text::trim_end("  a  ") == "  a";
     print("trim=ok");
 
-    assert roundtrip("AЖ💡", text::Encoding::Utf8) == 7;
-    assert roundtrip("AЖ💡", text::Encoding::Utf16Le) == 8;
-    assert roundtrip("AЖ💡", text::Encoding::Utf16Be) == 8;
-    assert roundtrip("AЖ💡", text::Encoding::Utf32Le) == 12;
-    assert roundtrip("AЖ💡", text::Encoding::Utf32Be) == 12;
+    assert roundtrip("AЖ💡", text::Encoding::utf8) == 7;
+    assert roundtrip("AЖ💡", text::Encoding::utf16_le) == 8;
+    assert roundtrip("AЖ💡", text::Encoding::utf16_be) == 8;
+    assert roundtrip("AЖ💡", text::Encoding::utf32_le) == 12;
+    assert roundtrip("AЖ💡", text::Encoding::utf32_be) == 12;
     print("codecs=ok");
 
     strict_a as List<u8> = [0, 216, 65, 0];
     strict as ~string = text::decode(
-        strict_a, text::Encoding::Utf16Le,
+        strict_a, text::Encoding::utf16_le,
     );
     strict.then { |value|
         print("strict=ok:{value}");
@@ -222,37 +222,37 @@ main() {
     };
     lossy_a as List<u8> = [0, 216, 65, 0];
     repaired as string = text::decode_lossy(
-        lossy_a, text::Encoding::Utf16Le,
+        lossy_a, text::Encoding::utf16_le,
     );
     assert repaired == "\u{FFFD}A";
     lossy_b as List<u8> = [225, 128, 65];
-    assert text::decode_lossy(lossy_b, text::Encoding::Utf8)
+    assert text::decode_lossy(lossy_b, text::Encoding::utf8)
         == "\u{FFFD}A";
     lossy_c as List<u8> = [237, 160, 128];
-    assert text::decode_lossy(lossy_c, text::Encoding::Utf8)
+    assert text::decode_lossy(lossy_c, text::Encoding::utf8)
         == "\u{FFFD}\u{FFFD}\u{FFFD}";
     lossy_d as List<u8> = [65, 0, 0, 0, 255, 255, 255];
-    assert text::decode_lossy(lossy_d, text::Encoding::Utf32Le)
+    assert text::decode_lossy(lossy_d, text::Encoding::utf32_le)
         == "A\u{FFFD}";
     lossy_e as List<u8> = [216, 0, 0, 65];
-    assert text::decode_lossy(lossy_e, text::Encoding::Utf16Be)
+    assert text::decode_lossy(lossy_e, text::Encoding::utf16_be)
         == "\u{FFFD}A";
     lossy_f as List<u8> = [0, 0, 216, 0];
-    assert text::decode_lossy(lossy_f, text::Encoding::Utf32Be)
+    assert text::decode_lossy(lossy_f, text::Encoding::utf32_be)
         == "\u{FFFD}";
-    valid_8 as List<u8> = text::encode("AЖ", text::Encoding::Utf8);
-    assert text::decode_lossy(valid_8, text::Encoding::Utf8) == "AЖ";
-    valid_le as List<u8> = text::encode("AЖ", text::Encoding::Utf16Le);
-    assert text::decode_lossy(valid_le, text::Encoding::Utf16Le)
+    valid_8 as List<u8> = text::encode("AЖ", text::Encoding::utf8);
+    assert text::decode_lossy(valid_8, text::Encoding::utf8) == "AЖ";
+    valid_le as List<u8> = text::encode("AЖ", text::Encoding::utf16_le);
+    assert text::decode_lossy(valid_le, text::Encoding::utf16_le)
         == "AЖ";
-    valid_a as List<u8> = text::encode("AЖ", text::Encoding::Utf16Be);
-    assert text::decode_lossy(valid_a, text::Encoding::Utf16Be)
+    valid_a as List<u8> = text::encode("AЖ", text::Encoding::utf16_be);
+    assert text::decode_lossy(valid_a, text::Encoding::utf16_be)
         == "AЖ";
-    valid_32 as List<u8> = text::encode("AЖ", text::Encoding::Utf32Le);
-    assert text::decode_lossy(valid_32, text::Encoding::Utf32Le)
+    valid_32 as List<u8> = text::encode("AЖ", text::Encoding::utf32_le);
+    assert text::decode_lossy(valid_32, text::Encoding::utf32_le)
         == "AЖ";
-    valid_b as List<u8> = text::encode("AЖ", text::Encoding::Utf32Be);
-    assert text::decode_lossy(valid_b, text::Encoding::Utf32Be)
+    valid_b as List<u8> = text::encode("AЖ", text::Encoding::utf32_be);
+    assert text::decode_lossy(valid_b, text::Encoding::utf32_be)
         == "AЖ";
     print("lossy=ok");
 
@@ -401,12 +401,12 @@ entity Box<T> {
         State { filled = false }
     }
 
-    fill(_v as T) mut {
-        state.filled = true;
+    mut state.fill(_v as T) {
+        state::filled = true;
     }
 
-    ready() as bool {
-        return state.filled;
+    state.ready() as bool {
+        return state::filled;
     }
 }
 
@@ -417,12 +417,12 @@ make_box() as Box<Node> {
 main() {
     p as mut Box<Node> = Box();
     n as Node = Node { value = 7 };
-    print(n.value);
+    print(n::value);
     p.fill(n);
     print(p.ready());
     q as mut Box<Node> = make_box();
     m as Node = Node { value = 9 };
-    print(m.value);
+    print(m::value);
     q.fill(m);
     print(q.ready());
 }";
@@ -451,19 +451,19 @@ entity Pool<T> {
         State { slots = [] }
     }
 
-    put(v as T) mut {
-        state.slots.push(Slot { value = v });
+    mut state.put(v as T) {
+        state::slots.push(Slot { value = v });
     }
 
-    edit(at as int, change as (MutRef<T>) as ()) as ~bool mut {
-        place as MutRef<~T> = state.slots[at].value.mut_ref();
+    mut state.edit(at as int, change as (MutRef<T>) as ()) as ~bool {
+        place as MutRef<~T> = state::slots[at]::value.mut_ref();
         return place.then { |node| change(node); true };
     }
 }
 
 bump(node as MutRef<Node>) {
-    node.value = node.value + 1;
-    print(\"bumped {node.value}\");
+    node::value = node::value + 1;
+    print(\"bumped {node::value}\");
 }
 
 main() {
@@ -509,19 +509,19 @@ entity Pool<T> {
         State { slots = [] }
     }
 
-    edit(at as int, change as (MutRef<T>) as ()) as ~bool mut {
-        place as MutRef<~T> = state.slots[at].value.mut_ref();
+    mut state.edit(at as int, change as (MutRef<T>) as ()) as ~bool {
+        place as MutRef<~T> = state::slots[at]::value.mut_ref();
         return place.then { |node| change(node); true };
     }
 }
 
 bump(node as MutRef<Node>) {
-    node.value = node.value + 1;
+    node::value = node::value + 1;
 }
 
 main() {
     p as mut Pool<Node> = Pool();
-    p.slots.push(Slot { value~ });
+    p::slots.push(Slot { value~ });
     ok as ~bool = p.edit(0, bump);
     ok.then { |done| print(\"edited {done}\"); }.or_else {
         print(\"empty {~}\");
@@ -599,10 +599,10 @@ const STEP_THROUGH_LOCAL: &str = "entity Node {
 main() {
     v as mut ~Node = Node { value = 7 };
     edit as MutRef<~Node> = v.mut_ref();
-    a as ~int = edit.then { |n| n.value };
+    a as ~int = edit.then { |n| n::value };
     print(a.or(0));
     view as Ref<~Node> = v.ref();
-    b as ~int = view.then { |n| n.value };
+    b as ~int = view.then { |n| n::value };
     print(b.or(0));
 }";
 
@@ -626,11 +626,11 @@ struct Slot<T> {
 main() {
     xs as mut List<Slot<Node>> = [];
     xs.push(Slot { value = Node { value = 5 } });
-    edit as MutRef<~Node> = xs[0].value.mut_ref();
-    a as ~int = edit.then { |n| n.value };
+    edit as MutRef<~Node> = xs[0]::value.mut_ref();
+    a as ~int = edit.then { |n| n::value };
     print(a.or(0));
-    view as Ref<~Node> = xs[0].value.ref();
-    b as ~int = view.then { |n| n.value };
+    view as Ref<~Node> = xs[0]::value.ref();
+    b as ~int = view.then { |n| n::value };
     print(b.or(0));
 }";
 

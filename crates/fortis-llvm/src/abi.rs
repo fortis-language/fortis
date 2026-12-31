@@ -29,6 +29,7 @@ declare ptr @fortis_tree_at(ptr, i64, i64)
 declare ptr @fortis_tree_insert(ptr, i64, i64)
 declare void @fortis_tree_remove(ptr, i64, i64)
 declare void @fortis_tree_free(ptr)
+declare i64 @fortis_sort_next(ptr, ptr, i64, i64, i64, i1)
 declare void @fortis_finish()
 
 @fortis_depth = internal global i32 0, align 4";

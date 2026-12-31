@@ -15,6 +15,6 @@ entity Pair {
 main() {
     p as Pair = Pair(true);
     q as Pair = Pair(false);
-    print("{p.first} {p.second}");
-    print("{q.first} {q.second}");
+    print("{p::first} {p::second}");
+    print("{q::first} {q::second}");
 }

@@ -1,7 +1,7 @@
 //@ expect: run-pass
 //@ stdout: contains "после отказа: 2 [2]"
 enum Bad {
-    No,
+    no,
 }
 
 check(v as int) as ~int {
@@ -16,14 +16,14 @@ cell Box {
         State { tally = 0, items = [] }
     }
 
-    atomic bump(v as int) as ~int mut {
-        state.items.push(v);
-        state.tally = state.tally + check(v).or_return();
-        return state.tally;
+    atomic mut state.bump(v as int) as ~int {
+        state::items.push(v);
+        state::tally = state::tally + check(v).or_return();
+        return state::tally;
     }
 
-    current() as string {
-        return "{state.tally} {state.items}";
+    state.current() as string {
+        return "{state::tally} {state::items}";
     }
 }
 

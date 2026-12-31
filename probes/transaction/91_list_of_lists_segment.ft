@@ -40,12 +40,12 @@ main() {
     a as mut List<List<int>> = [[7], [8]];
     va as MutRef<List<List<int>>> = a.mut_ref();
     ra as int ~ E = f(va, false);
-    na as int = match ra { x as int => x, ~e as E => e.n, };
+    na as int = match ra { x as int => x, ~e as E => e::n, };
     print("ll false {na} {a}");
 
     b as mut List<List<int>> = [[7], [8]];
     vb as MutRef<List<List<int>>> = b.mut_ref();
     rb as int ~ E = f(vb, true);
-    nb as int = match rb { x as int => x, ~e as E => e.n, };
+    nb as int = match rb { x as int => x, ~e as E => e::n, };
     print("ll true {nb} {b}");
 }

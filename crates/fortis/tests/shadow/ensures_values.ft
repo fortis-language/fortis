@@ -4,13 +4,13 @@ struct P {
     xs as mut List<int>;
 }
 enum C {
-    Red,
-    Later(days as int),
+    red,
+    later(days as int),
 }
 
 nonempty(xs as Ref<List<int>>) out as List<int>
     ensures out.len() > 0
-    ensures 0 within out {
+    ensures 0 < out.len() {
     r as mut List<int> = xs.copy();
     if r.len() == 0 {
         r.push(1);
@@ -28,10 +28,10 @@ divisor(d as int) out as int (pure)
 }
 clamp_index(xs as Ref<List<int>>, i as int) out as ~int
     ensures match out {
-        k as int => k within xs,
+        k as int => 0 <= k < xs.len(),
         ~ => xs.len() == 0,
     } {
-    if i within xs {
+    if 0 <= i < xs.len() {
         return i;
     }
     zero as int = 0;
@@ -39,17 +39,17 @@ clamp_index(xs as Ref<List<int>>, i as int) out as ~int
 }
 pick(k as int) out as C
     ensures match out {
-        C::Red => k <= 0,
-        C::Later(days) => days == k && days > 0,
+        C::red => k <= 0,
+        C::later(days) => days == k && days > 0,
     } {
     if k <= 0 {
-        return C::Red;
+        return C::red;
     }
-    return C::Later { days = k };
+    return C::later { days = k };
 }
 build(k as int) out as P
-    ensures out.n == k
-    ensures out.xs.len() == 1 {
+    ensures out::n == k
+    ensures out::xs.len() == 1 {
     return P { n = k, xs = [k] };
 }
 flag(k as int) out as bool ensures out {
@@ -68,31 +68,31 @@ main() {
         ~ => { print("empty"); },
     };
     p as P = build(3);
-    print(p.xs[0]);
-    print(6 / divisor(p.n));
+    print(p::xs[0]);
+    print(6 / divisor(p::n));
     if flag(1) { print("flag"); }
 }
 later(k as int) as int {
     return match pick(k) {
-        C::Later(days) => 12 / days,
-        C::Red => 0,
+        C::later(days) => 12 / days,
+        C::red => 0,
     };
 }
 test uses { assert later(4) == 3; }
 
 undo(p as MutRef<P>, k as ~int) out as ~int
     ensures match out {
-        _v as int => p.n == 7,
-        ~ => p.n == 1,
+        _v as int => p::n == 7,
+        ~ => p::n == 1,
     } {
-    ~{ p.n = 1; }
-    p.n = 7;
+    ~{ p::n = 1; }
+    p::n = 7;
     v as int = k.or_return();
     v
 }
 reserve(xs as MutRef<List<int>>, k as ~int) out as ~int
     ensures match out {
-        _v as int => 0 within xs,
+        _v as int => 0 < xs.len(),
         ~ => true,
     } {
     xs.push~(5);
@@ -101,7 +101,7 @@ reserve(xs as MutRef<List<int>>, k as ~int) out as ~int
 }
 slot(m as MutRef<Map<int, int>>, at as int, k as ~int) out as ~int
     ensures match out {
-        _v as int => at within m,
+        _v as int => m.has(at),
         ~ => true,
     } {
     m.put~(at, 5);

@@ -745,21 +745,6 @@ define internal { i128, i128, i32, i1 } @ft.dec_align(ptr %a, ptr %b) {
   ret { i128, i128, i32, i1 } %r3
 }
 
-define internal { i32, i1 } @ft.dec_cmp(ptr %a, ptr %b) {
-  %all = call { i128, i128, i32, i1 } @ft.dec_align(ptr %a, ptr %b)
-  %x = extractvalue { i128, i128, i32, i1 } %all, 0
-  %y = extractvalue { i128, i128, i32, i1 } %all, 1
-  %bad = extractvalue { i128, i128, i32, i1 } %all, 3
-  %gt = icmp sgt i128 %x, %y
-  %lt = icmp slt i128 %x, %y
-  %up = zext i1 %gt to i32
-  %down = sext i1 %lt to i32
-  %sign = or i32 %up, %down
-  %r0 = insertvalue { i32, i1 } poison, i32 %sign, 0
-  %r1 = insertvalue { i32, i1 } %r0, i1 %bad, 1
-  ret { i32, i1 } %r1
-}
-
 define internal void @ft.dec_canon(ptr %out, ptr %d) {
 entry:
   %u0 = load i128, ptr %d, align 1

@@ -8,7 +8,7 @@ apply_pure(f as (int) as int (pure), x as int) as int { return f(x); }
 
 struct Box {
     text as string;
-    at(i as uint) as bool { return state.text.len() > 0 && i == 0; }
+    state.at(i as uint) as bool { return state::text.len() > 0 && i == 0; }
 }
 
 main() {

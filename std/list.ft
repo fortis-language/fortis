@@ -35,16 +35,6 @@ public reverse_u8(
     return out;
 }
 
-public map<T, U, (E)>(
-    source as List<T>, f as (T) as U (E),
-) as List<U> (alloc, E) {
-    out as mut List<U> = [];
-    for item in source {
-        out.push(f(item));
-    }
-    return out;
-}
-
 public fold<T, R, (E)>(
     source as List<T>, init as R, step as (R, T) as R (E),
 ) as R (E) {
@@ -69,12 +59,6 @@ public filter_map<T, U, (E)>(
         };
     }
     return out;
-}
-
-public filter<T, (E)>(
-    source as List<T>, keep as (T) as ~T (E),
-) as List<T> (alloc, E) {
-    return filter_map(source, keep);
 }
 
 public compare_u8(

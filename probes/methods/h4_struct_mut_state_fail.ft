@@ -1,0 +1,7 @@
+//@ expect: check-fail
+//@ stderr: contains "E5005"
+struct S {
+    n as int;
+    mut state.x() { }
+}
+main() {}

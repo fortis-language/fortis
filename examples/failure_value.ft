@@ -1,6 +1,6 @@
 //@ печатает: начали
 //@ печатает: -1
-enum StartError { NoConfig }
+enum StartError { no_config }
 
 start(n as int) as ~int {
     print("начали");

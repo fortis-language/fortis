@@ -18,6 +18,8 @@ import Formal.Spec.MachineLayout
 import Formal.Spec.Match
 import Formal.Spec.Rollback
 import Formal.Spec.Cells
+import Formal.Spec.Sort
+import Formal.Spec.Actions
 
 namespace Formal.Diff
 
@@ -193,17 +195,14 @@ private def decimalReply (query : String) : Except String String := do
   | ["D", "EQ", u1, s1, u2, s2] =>
     let a ← parseDecimal u1 s1
     let b ← parseDecimal u2 s2
-    match a.checkedEq b with
-    | none => return "NONE"
-    | some eq => return digit eq
+    return digit (a.keyEq b)
   | ["D", "CMP", u1, s1, u2, s2] =>
     let a ← parseDecimal u1 s1
     let b ← parseDecimal u2 s2
-    match a.checkedCmp b with
-    | none => return "NONE"
-    | some .lt => return "LT"
-    | some .eq => return "EQ"
-    | some .gt => return "GT"
+    match a.keyCmp b with
+    | .lt => return "LT"
+    | .eq => return "EQ"
+    | .gt => return "GT"
   | ["D", "KEYEQ", u1, s1, u2, s2] =>
     let a ← parseDecimal u1 s1
     let b ← parseDecimal u2 s2
@@ -823,6 +822,13 @@ private def movesReply (query : String) : Except String String := do
       | "replace" => pure .replace
       | _ => throw s!"invalid loan touch: {action}"
     return digit (!(loanConflicts (← flag change) (← loanPath path) (← loanPath usePath) touch))
+  | ["M", "LEAVE", roots] =>
+    let rs ← (items roots ",").mapM fun root => do
+      match root with
+      | "r" => return Root.reference
+      | "o" => return Root.owner
+      | _ => throw s!"invalid move root: {root}"
+    return digit (mayLeave rs)
   | _ => throw s!"invalid moves query: {query}"
 end
 
@@ -1334,6 +1340,141 @@ private def cellsReply (query : String) : Except String String := do
   | _ => throw s!"invalid cells query: {query}"
 end
 
+section
+open Formal.Sort
+
+private def showPart (p : Part) : String := s!"{p.a}/{p.m}/{p.b}"
+
+/-- Runs the machine to the end and lists its questions and swaps. The answer
+comes from `next`, which sees the question and the list. -/
+private partial def sortEvents {σ α : Type}
+    (next : σ → Nat × Nat → List α → Bool × σ) (s : σ)
+    (c : Config α) (seen : Array String) : Array String × List α :=
+  match ask c.1.2 with
+  | none => (seen, c.2)
+  | some (x, y) =>
+    let (before, s) := next s (x, y) c.2
+    let r := settle c.1.1 c.1.2 before
+    let seen := seen.push s!"{x}?{y}"
+    let seen := match r.1 with
+      | some p => seen.push (showPart p)
+      | none => seen
+    sortEvents next s (turn r c.2) seen
+
+private def showEvents (events : Array String) : String :=
+  if events.isEmpty then "-" else String.intercalate ";" events.toList
+
+private def sortOrder : String → Except String (Int → Int → Bool)
+  | "asc" => pure (ascending id)
+  | "desc" => pure (descending id)
+  | tok => throw s!"invalid sort order: {tok}"
+
+/-- Items with their first places, so that equal keys can be told apart. -/
+private def placed (keys : List Int) : List (Int × Nat) :=
+  keys.zip (List.range keys.length)
+
+private def sortReply (query : String) : Except String String := do
+  match fields query with
+  | ["SO", "KEYS", order, keys] =>
+    let before ← sortOrder order
+    let keys ← (items keys ",").mapM parseSignedInt
+    let by_key := fun (x y : Int × Nat) => before x.1 y.1
+    let (events, sorted) := sortEvents
+      (fun (_ : Unit) (x, y) xs => (asks by_key (item xs x) (item xs y), ()))
+      () (start keys.length, placed keys) #[]
+    unless sorted = sort by_key (placed keys) do
+      throw "the machine and the function disagree"
+    return s!"{showEvents events} {csv (sorted.map (·.2))}"
+  | ["SO", "ANSWERS", len, bits] =>
+    let len ← number len
+    let bits := (if bits == "-" then "" else bits).toList.map (· == '1')
+    let (events, sorted) := sortEvents
+      (fun (left : List Bool) _ _ => (left.headD false, left.tail))
+      bits (start len, List.range len) #[]
+    return s!"{showEvents events} {csv sorted}"
+  | ["SO", "PROGRAM", order, keys] =>
+    let before ← sortOrder order
+    let xs ← (items keys ",").mapM parseSignedInt
+    return csv (sort (fun x y => before (x.tmod 4) (y.tmod 4)) xs)
+  | _ => throw s!"invalid sort query: {query}"
+end
+
+section
+open Formal.Actions
+
+/-- A condition may write a line or stop the program with a code. -/
+private abbrev Act := ExceptT Nat (StateM (Array String))
+
+private def note (name : Char) (x : Int) : Act Unit :=
+  modify (·.push s!"{name}{x}")
+
+private def over (x y : Int) : Act Int :=
+  if y = 0 then throw 1002 else pure (x.tdiv y)
+
+private def checkedAdd (x y : Int) : Act Int :=
+  let s := x + y
+  if -(2 ^ 63) ≤ s ∧ s < 2 ^ 63 then pure s else throw 1001
+
+private def condition (name : Char) (x : Int) : Act Bool := do
+  note name x
+  if name == 'a' then return x.tmod 2 == 1
+  return (← over 12 (x - 3)) < 5
+
+private def change (name : Char) (x : Int) : Act Int := do
+  note name x
+  if name == 'c' then return x * 3 - 4
+  if name == 'd' then return ← over 60 (x - 1)
+  return x.tmod 2 * 2 ^ 62
+
+private def isCondition (name : Char) : Bool := name == 'a' || name == 'b'
+
+private def isChange (name : Char) : Bool :=
+  name == 'c' || name == 'd' || name == 'e'
+
+private def stagesOf : List Char → Stages Act Int Int
+  | [] => .done
+  | name :: rest =>
+    if isCondition name then .keep (condition name) (stagesOf rest)
+    else .map (change name) (stagesOf rest)
+
+private def showRun {ρ : Type} (show_ : ρ → String) (act : Act ρ) : String :=
+  let (result, seen) := act.run.run #[]
+  let result := match result with
+    | .ok r => show_ r
+    | .error code => s!"stop{code}"
+  s!"{csv seen.toList} {result}"
+
+private def actionsReply (query : String) : Except String String := do
+  match fields query with
+  | ["AC", stages, last, how, xs] =>
+    let names := if stages == "-" then [] else stages.toList
+    unless names.all fun name => isCondition name || isChange name do
+      throw s!"invalid stages: {stages}"
+    let xs ← (items xs ",").mapM parseSignedInt
+    let [how] := how.toList | throw s!"invalid action: {how}"
+    let looks := last == "find" || last == "any" || last == "count" ||
+      last == "keep"
+    unless (if looks then isCondition how else isChange how) do
+      throw s!"invalid action: {last} {how}"
+    let stages := stagesOf names
+    let ints := fun (r : List Int) => csv r
+    match last with
+    | "find" =>
+      return showRun (fun | some x => toString x | none => "none")
+        (run stages (.find (condition how)) xs)
+    | "any" =>
+      return showRun toString (run stages (.any (condition how)) xs)
+    | "count" =>
+      return showRun toString (run stages (.count (condition how)) xs)
+    | "keep" => return showRun ints (run stages (.keep (condition how)) xs)
+    | "map" => return showRun ints (run stages (.map (change how)) xs)
+    | "sum" =>
+      return showRun toString
+        (run stages (.sum checkedAdd (change how)) xs)
+    | _ => throw s!"invalid action: {last}"
+  | _ => throw s!"invalid actions query: {query}"
+end
+
 def run : IO Unit := do
   let stdin ← IO.getStdin
   let stdout ← IO.getStdout
@@ -1366,6 +1507,8 @@ def run : IO Unit := do
         | ["RB", "FRAMES", _, _, _, _] => framesReply query
         | _ => rollbackReply query
       | some "CELL" => cellsReply query
+      | some "SO" => sortReply query
+      | some "AC" => actionsReply query
       | _ => contractReply query
     match result with
     | .error message => throw (IO.userError message)

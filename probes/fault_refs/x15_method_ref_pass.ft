@@ -1,0 +1,24 @@
+//@ expect: run-pass
+//@ stdout: contains "5\n"
+struct ViewErr {
+    text as Ref<string>;
+}
+
+struct Holder {
+    name as string;
+
+    state.peek(v as Ref<string>) as int ~ ViewErr {
+        return ~ViewErr { text = v };
+    }
+}
+
+main() {
+    h as Holder = Holder { name = "alice" };
+    line as Ref<string> = h::name.ref();
+    r as int ~ ViewErr = h.peek(line);
+    n as int = match r {
+        v as int => v,
+        ~ViewErr { text } => text.len(),
+    };
+    print("{n}");
+}

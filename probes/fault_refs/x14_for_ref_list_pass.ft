@@ -1,0 +1,31 @@
+//@ expect: run-pass
+//@ stdout: contains "2\n"
+use std::parse;
+
+enum Syntax {
+    empty,
+    not_number(text as Ref<string>),
+}
+
+port(line as Ref<string>) as int ~ Syntax {
+    return parse::int(line, 10)? ~Syntax::not_number { text = line };
+}
+
+scan(xs as Ref<List<string>>) as int ~ Syntax {
+    for x in xs {
+        return port(x)?;
+    }
+    return 0;
+}
+
+main() {
+    xs as List<string> = ["ab"];
+    list_view as Ref<List<string>> = xs.ref();
+    r as int ~ Syntax = scan(list_view);
+    n as int = match r {
+        v as int => v,
+        ~Syntax::empty => 0,
+        ~Syntax::not_number(text) => text.len(),
+    };
+    print("{n}");
+}

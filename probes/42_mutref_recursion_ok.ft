@@ -6,7 +6,7 @@ struct Box {
 
 swap_ok(a as MutRef<Box>, b as MutRef<Box>, flag as bool) {
     if flag {
-        a.n = 9;
+        a::n = 9;
     } else {
         swap_ok(b, a, true);
     }
@@ -14,7 +14,7 @@ swap_ok(a as MutRef<Box>, b as MutRef<Box>, flag as bool) {
 
 even(a as MutRef<Box>, depth as int) {
     if depth <= 0 {
-        a.n = 9;
+        a::n = 9;
     } else {
         odd(a, depth - 1);
     }
@@ -31,7 +31,7 @@ main_ok() as int (pure) {
     qv as MutRef<Box> = q.mut_ref();
     swap_ok(pv, qv, false);
     even(pv, 4);
-    return p.n + q.n;
+    return p::n + q::n;
 }
 
 main() {

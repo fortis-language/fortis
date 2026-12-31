@@ -1,0 +1,7 @@
+//@ expect: check-fail
+//@ stderr: contains "E5005"
+
+main() {
+    xs as List<int> = [2, 1];
+    xs.sort[x](x);
+}

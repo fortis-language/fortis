@@ -8,6 +8,6 @@ struct Box {
 main() {
     b as mut Box = Box { m = Map(), xs = [1] };
     s as mut Ref<Box> = b.ref();
-    gone as ~int = s.m.remove(1);
-    s.xs.pop();
+    gone as ~int = s::m.remove(1);
+    s::xs.pop();
 }

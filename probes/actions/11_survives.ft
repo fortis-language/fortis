@@ -1,0 +1,10 @@
+//@ expect: run-pass
+//@ stdout: contains "true 2 6 [1, 2, 3]"
+
+main() {
+    xs as List<int> = [1, 2, 3];
+    a as bool = xs.any[x](x > 1);
+    b as int = xs.count[x](x > 1);
+    c as int = xs.sum[x](x);
+    print("{a} {b} {c} {xs}");
+}

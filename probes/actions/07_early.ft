@@ -1,0 +1,43 @@
+//@ expect: run-pass
+//@ stdout: contains "map []"
+//@ stdout: contains "keep []"
+//@ stdout: contains "sum -1"
+//@ stdout: contains "[1, 2]"
+//@ stdout: contains "outer []"
+
+use std::parse;
+
+map_all(xs as Ref<List<string>>) as ~List<int> {
+    return xs.map[s](parse::int(s, 10)?);
+}
+
+keep_all(xs as Ref<List<string>>) as ~List<string> {
+    return xs.keep[s](parse::int(s, 10)? > 0).map[t](t.copy());
+}
+
+sum_all(xs as Ref<List<string>>) as ~int {
+    return xs.sum[s](parse::int(s, 10)?);
+}
+
+outer(rows as List<List<string>>) as ~List<int> {
+    for row in rows {
+        v as Ref<List<string>> = row.ref();
+        got as List<int> = v.map[s](parse::int(s, 10)?);
+        print(got);
+    }
+    return [9];
+}
+
+main() {
+    bad as List<string> = ["1", "2", "x", "3"];
+    bv as Ref<List<string>> = bad.ref();
+    print("map {map_all(bv).or([])}");
+    k as List<string> = ["4", "q", "6"];
+    kv as Ref<List<string>> = k.ref();
+    print("keep {keep_all(kv).or([])}");
+    rows as List<List<string>> = [["1", "2"], ["3", "y"]];
+    print("outer {outer(rows).or([])}");
+    y as List<string> = ["5", "z", "6"];
+    yv as Ref<List<string>> = y.ref();
+    print("sum {sum_all(yv).or(-1)}");
+}

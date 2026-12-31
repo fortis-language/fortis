@@ -1,0 +1,10 @@
+//@ expect: check-fail
+//@ stderr: contains "a sort key is an integer, `decimal`, `char` or `string`"
+//@ stderr: contains "E4012"
+
+struct P { x as int; }
+
+main() {
+    xs as mut List<P> = [P { x = 2 }, P { x = 1 }];
+    xs.sort[x](x);
+}

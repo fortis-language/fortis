@@ -6,6 +6,6 @@ struct Point {
 
 main() {
     p as mut Point = Point { x = 1, y = 2 };
-    p.y = 9;
+    p::y = 9;
     print("{p}");
 }

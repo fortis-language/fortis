@@ -1,4 +1,4 @@
-public secret() as int {
+public secret() as int (panic) {
     return helper() * 6;
 }
 

@@ -17,7 +17,7 @@ main() {
     r as int ~ E = f(v, 0);
     n as int = match r {
         x as int => x,
-        ~e as E => e.n,
+        ~e as E => e::n,
     };
     print("{n} {ms[0].len()} {ms[1].len()} {ms[0].get(1).or(-1)} {ms[1].get(1).or(-1)}");
 }

@@ -1,0 +1,5 @@
+//@ expect: check-fail
+//@ stderr: contains "E6030"
+//@ stderr: contains "write (io)"
+use a;
+main() { a::outer(); }

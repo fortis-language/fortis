@@ -114,9 +114,9 @@ fn writes_inside_arena_and_match_use_binding_identity() {
 #[test]
 fn scenario_lifetimes_and_symbol_names_are_distinct() {
     let p = program(
-        "const TOP as int = 7; enum E { X }
+        "const TOP as int = 7; enum E { x }
          scenario s { n as int = TOP;
-             if true { local as int = n; E::X~; } }",
+             if true { local as int = n; E::x~; } }",
     );
     let r = Resolution::resolve(&p);
     let root = r.scope_at(p.tests[0].body.span).unwrap();
@@ -145,7 +145,7 @@ fn make_has_no_receiver_and_a_method_has_its_own() {
     let p = program(
         "struct Box { n as int;
              make(n as int) as State { State { n = n } }
-             get(n as int) as int { return state.n + n; } }
+             state.get(n as int) as int { return state::n + n; } }
          main() {}",
     );
     let r = Resolution::resolve(&p);
@@ -179,10 +179,10 @@ fn make_has_no_receiver_and_a_method_has_its_own() {
 #[test]
 fn variant_fields_sharing_a_span_keep_separate_bindings() {
     let mut p = program(
-        "enum E { V(left as int, right as int) }
+        "enum E { v(left as int, right as int) }
          main() { left as int = 99;
-             match (E::V { left = 1, right = 2 }) {
-                 E::V(left, right) => left + right }~;
+             match (E::v { left = 1, right = 2 }) {
+                 E::v(left, right) => left + right }~;
              print(left); }",
     );
     let Stmt::Discard(e) = &mut p.functions[0].body.statements[1]
@@ -244,9 +244,9 @@ fn variant_fields_sharing_a_span_keep_separate_bindings() {
 #[test]
 fn every_match_binding_stays_within_its_arm() {
     let p = program(
-        "enum E { V(n as int), W }
-         main() { n as int = 9; match E::V(n) {
-             E::V(m) => m, E::W => n }~; print(n); }",
+        "enum E { v(n as int), w }
+         main() { n as int = 9; match E::v(n) {
+             E::v(m) => m, E::w => n }~; print(n); }",
     );
     let r = Resolution::resolve(&p);
     let outer = r.bindings[0].id;

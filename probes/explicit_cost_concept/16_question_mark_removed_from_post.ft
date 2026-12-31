@@ -2,7 +2,7 @@
 //@ stderr: contains "error[E4007]"
 //@ stderr: contains "|"
 cell Worker {
-    tick() {}
+    state.tick() {}
 }
 
 main() {

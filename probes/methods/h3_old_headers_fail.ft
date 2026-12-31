@@ -1,0 +1,17 @@
+//@ expect: check-fail
+//@ stderr: contains "E2015"
+//@ stderr: contains "state.total() as int"
+//@ stderr: contains "mut state.add(x as int) as int"
+cell C {
+    n as mut int = 0;
+
+    total() as int {
+        return state::n;
+    }
+
+    add(x as int) as int mut {
+        state::n = state::n + x;
+        return state::n;
+    }
+}
+main() {}

@@ -2,8 +2,8 @@
 struct Point {
     x as int;
 
-    x() as int {
-        return state.x * 2;
+    state.x() as int {
+        return state::x * 2;
     }
 }
 

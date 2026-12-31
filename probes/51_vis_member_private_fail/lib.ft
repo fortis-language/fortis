@@ -3,6 +3,6 @@ public struct Entry {
     private hidden as int = 7;
 }
 
-public make_entry() as Entry {
+public make_entry() as Entry (pure) {
     return Entry { n = 1 };
 }

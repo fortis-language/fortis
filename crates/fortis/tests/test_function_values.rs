@@ -77,7 +77,7 @@ greet(x as string) as string { return "{x}!"; }
 keep(xs as List<string>) as List<string> { xs }
 set_first(r as MutRef<List<string>>, value as string) { r[0] = value; }
 struct Box { cb as mut (int) as int; }
-enum Choice { Callback(cb as (int) as int), Missing, }
+enum Choice { callback(cb as (int) as int), missing, }
 
 main() {
     f as (int) as int (no_capture) = inc;
@@ -87,14 +87,14 @@ main() {
     print("{f(1)} {g(2)} {answer}");
     p as mut Box = Box { cb = inc };
     xs as mut List<(int) as int> = [inc, twice];
-    print("{(p.cb)(4)} {xs[1](5)}");
-    p.cb = twice;
+    print("{(p::cb)(4)} {xs[1](5)}");
+    p::cb = twice;
     xs[0] = twice;
-    print("{(p.cb)(4)} {xs[0](5)}");
-    chosen as Choice = Choice::Callback { cb = inc };
+    print("{(p::cb)(4)} {xs[0](5)}");
+    chosen as Choice = Choice::callback { cb = inc };
     n as int = match chosen {
-        Choice::Callback(cb) => cb(11),
-        Choice::Missing => 0,
+        Choice::callback(cb) => cb(11),
+        Choice::missing => 0,
     };
     m as mut Map<string, (int) as int> = Map();
     m.put("f", inc);
@@ -192,7 +192,7 @@ main() {
     b as Box = Box { cb = callbacks::inc };
     xs as List<(int) as int (no_capture)> = [callbacks::inc];
     ys as List<(int) as int (no_capture)> = xs.copy();
-    print("{f(1)} {(b.cb)(2)} {xs[0](3)} {ys[0](4)} {apply(callbacks::inc, 5)}");
+    print("{f(1)} {(b::cb)(2)} {xs[0](3)} {ys[0](4)} {apply(callbacks::inc, 5)}");
 }
 "#,
     );
@@ -291,7 +291,7 @@ inc(x as int) as int (pure) { x + 1 }
 cell Worker {
     f as (int) as int (no_capture);
     make(cb as (int) as int (no_capture)) as State { State { f = cb } }
-    apply(n as int) as int { (state.f)(n) }
+    state.apply(n as int) as int { (state::f)(n) }
 }
 main() {
     worker as Cell<Worker> = create Worker(inc);
@@ -379,8 +379,8 @@ fn unsupported_forms_are_rejected_by_the_compiler() {
         ),
         (
             "struct Box<T> { item as T; }
-             enum Frame { Callback(boxed as Box<(int) as int>), None }
-             cell Worker { put(items as List<Frame>) {} } main() {}",
+             enum Frame { callback(boxed as Box<(int) as int>), none }
+             cell Worker { state.put(items as List<Frame>) {} } main() {}",
             "holds a function that may capture",
         ),
     ];

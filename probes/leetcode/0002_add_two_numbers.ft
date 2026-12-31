@@ -13,7 +13,7 @@ build(values as List<int>) as ~ListNode {
     i as mut int = values.len() - 2;
     while i >= 0 {
         node as mut ListNode = ListNode { val = values[i], next~ };
-        node.next = head;
+        node::next = head;
         head = node;
         i = i - 1;
     }
@@ -27,8 +27,8 @@ values_of(head as ~ListNode) as List<int> {
     while going {
         going = false;
         at.then { |node|
-            out.push(node.val);
-            at = node.next;
+            out.push(node::val);
+            at = node::next;
             going = true;
         }~;
     }
@@ -45,13 +45,13 @@ add(one as ~ListNode, two as ~ListNode) as ~ListNode {
         s as mut int = carry;
         going = false;
         a.then { |n|
-            s = s + n.val;
-            a = n.next;
+            s = s + n::val;
+            a = n::next;
             going = true;
         }~;
         b.then { |n|
-            s = s + n.val;
-            b = n.next;
+            s = s + n::val;
+            b = n::next;
             going = true;
         }~;
         if going || s > 0 {

@@ -1,0 +1,20 @@
+//@ expect: check-fail
+//@ stderr: contains "E2015"
+//@ stderr: contains "atomic mut state.take(x as int) as ~int"
+//@ stderr: contains "public state.pay(x as int) as int ~ Bad (alloc)"
+cell C {
+    n as mut int = 0;
+
+    atomic take(x as int) as ~int mut {
+        state::n = x;
+        return ~;
+    }
+
+    public pay(x as int) as int ~ Bad (alloc) {
+        if x > 0 {
+            return ~Bad { code = x };
+        }
+        return x;
+    }
+}
+main() {}

@@ -1,0 +1,16 @@
+//@ expect: check-fail
+//@ stderr: contains "error[E5003]"
+//@ stderr: contains "does not outlive the arena"
+struct SpanErr {
+    view as Span<int>;
+}
+
+peek() as int ~ SpanErr {
+    arena(bytes(64), "a") { |a|
+        s as Span<int> = a.alloc(7);
+        return ~SpanErr { view = s };
+    };
+    return 0;
+}
+
+main() {}

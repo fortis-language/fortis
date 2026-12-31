@@ -42,7 +42,7 @@ describe_plain(r as ~int) as string {
 describe_mixed(r as int ~ E | ~) as string {
     return match r {
         v as int => "value {v}",
-        ~e as E => "fault {e.s}",
+        ~e as E => "fault {e::s}",
         ~ => "rejected {~}",
     };
 }
@@ -50,7 +50,7 @@ describe_mixed(r as int ~ E | ~) as string {
 describe_named(r as int ~ E) as string {
     return match r {
         v as int => "value {v}",
-        ~e as E => "named {e.s} {~}",
+        ~e as E => "named {e::s} {~}",
     };
 }
 

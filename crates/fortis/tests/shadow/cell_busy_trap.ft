@@ -1,9 +1,9 @@
 cell C {
-    ping() as int {
+    state.ping() as int {
         return 1;
     }
 
-    loop(me as Addr<C>) as int {
+    state.loop(me as Addr<C>) as int {
         return me.ask().ping();
     }
 }

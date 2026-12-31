@@ -2,7 +2,7 @@ public struct Short {
     public missing as int;
 }
 
-public take(have as int, need as int) as int ~ Short {
+public take(have as int, need as int) as int ~ Short (panic) {
     if need > have {
         return ~Short { missing = need - have };
     }

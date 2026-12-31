@@ -16,5 +16,5 @@ entity Counter {
 }
 
 main() {
-    print("{Counter(7).n} {Counter(8).s} {Counter(9).inner.n} {Counter(1).inner.t}");
+    print("{Counter(7)::n} {Counter(8)::s} {Counter(9)::inner::n} {Counter(1)::inner::t}");
 }

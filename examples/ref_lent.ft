@@ -5,12 +5,12 @@ struct Rect {
 }
 
 stretch(rect as MutRef<Rect>, by as int) {
-    rect.width = rect.width + by;
+    rect::width = rect::width + by;
 }
 
 main() {
     frame as mut Rect = Rect { width = 4, height = 3 };
     edit as MutRef<Rect> = frame.mut_ref();
-    print("{frame.width}");
+    print("{frame::width}");
     stretch(edit, 2);
 }

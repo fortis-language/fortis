@@ -1,5 +1,5 @@
 use shop::cart;
 
-public from_shop() as int {
+public from_shop() as int (pure) {
     return cart::total();
 }

@@ -1,5 +1,5 @@
 use cycle::a;
 
-public pong() as int {
+public pong() as int (pure) {
     return a::ping();
 }

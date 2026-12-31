@@ -84,7 +84,7 @@ pub enum Op {
     },
     /// List literal built from evaluated registers.
     List(Vec<Reg>),
-    /// Field read: `p.x`.
+    /// Field read: `p::x`.
     Field {
         base: Reg,
         name: String,
@@ -137,7 +137,7 @@ pub enum Op {
         cell: Reg,
         explicit: bool,
     },
-    /// Membership check: `i within xs` or `k within m`.
+    /// Key presence check for `m.has(k)`.
     Within {
         at: Reg,
         list: Reg,
@@ -159,7 +159,15 @@ pub enum Op {
         /// Take the map value part instead of the key.
         value: bool,
     },
-    /// Copy-with-updated-part used to lower path assignments like `p.x = 9`.
+    /// Asks a sort for the next key index, or `-1` when sorted. `at` is the
+    /// minted place value (`-1` starts fresh) and `before` answers the previous
+    /// comparison. The state lives in a side table keyed by the place binding.
+    SortNext {
+        list: Reg,
+        at: Reg,
+        before: Reg,
+    },
+    /// Copy-with-updated-part used to lower path assignments like `p::x = 9`.
     ///
     /// There is no separate field-store instruction: bindings are always written as a
     /// whole so liveness and overwrite freeing treat field updates uniformly.
@@ -290,6 +298,7 @@ impl Op {
             Op::More { source, at } | Op::Next { source, at, .. } => {
                 vec![*source, *at]
             }
+            Op::SortNext { list, at, before } => vec![*list, *at, *before],
             Op::Record { fields, .. } | Op::Variant { fields, .. } => {
                 fields.iter().map(|(_, r)| *r).collect()
             }

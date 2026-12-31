@@ -1,6 +1,6 @@
 //@ stdout: contains "0"
 entity Box {
-    get() as ~int {
+    state.get() as ~int {
         zero as int = 0;
         return zero.when { |v| v > 0 };
     }

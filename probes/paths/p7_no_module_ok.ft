@@ -1,0 +1,11 @@
+//@ expect: run-pass
+//@ stdout: contains "3 4"
+
+take(text as int) as int {
+    return text;
+}
+
+main() {
+    text as int = 3;
+    print("{take(text)} 4");
+}

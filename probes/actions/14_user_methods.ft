@@ -1,0 +1,18 @@
+//@ expect: run-pass
+//@ stdout: contains "12 7 20 6"
+//@ stdout: contains "[2] [2, 3, 4] 6 [2, 3]"
+
+struct Box {
+    n as int;
+    state.map(k as int) as int { return state::n + k; }
+    state.sum(k as int) as int { return state::n - k; }
+    state.sort(k as int) as int { return k + 1; }
+    state.keep() as int { return state::n * 2; }
+}
+
+main() {
+    b as Box = Box { n = 10 };
+    print("{b.map(2)} {b.sum(3)} {b.keep()} {b.sort(5)}");
+    xs as List<int> = [1, 2, 3];
+    print("{xs.keep(2)} {xs.map[x](x + 1)} {xs.sum[x](x)} {xs.keep[x](x > 1)}");
+}

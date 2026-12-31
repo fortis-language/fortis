@@ -17,23 +17,23 @@ cell Ring {
         State { node = N() }
     }
 
-    close() mut {
-        state.node.next = state.node;
+    mut state.close() {
+        state::node::next = state::node;
     }
 
-    atomic bump() as ~int mut {
-        state.node.n = 9;
+    atomic mut state.bump() as ~int {
+        state::node::n = 9;
         found as List<int> = [];
         return found.first();
     }
 
-    count() as int {
-        return state.node.n;
+    state.count() as int {
+        return state::node::n;
     }
 
-    whole() as bool {
-        here as ~N = state.node;
-        return state.node.next == here;
+    state.whole() as bool {
+        here as ~N = state::node;
+        return state::node::next == here;
     }
 }
 

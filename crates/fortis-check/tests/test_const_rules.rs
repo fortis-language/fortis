@@ -55,19 +55,19 @@ fn resource_and_optional_values_are_allowed_directly() {
 
 #[test]
 fn immutable_structs_variants_and_fields_are_allowed() {
-    ok("struct Point { x as int; } enum Choice { No, Yes(value as
+    ok("struct Point { x as int; } enum Choice { no, yes(value as
         Point) }
-        const P as Point = Point { x = 3 }; const X as int = P.x;
-        const C as Choice = Choice::Yes { value = P }; const NO as \
-        Choice = Choice::No; main() {}");
+        const P as Point = Point { x = 3 }; const X as int = P::x;
+        const C as Choice = Choice::yes { value = P }; const NO as \
+        Choice = Choice::no; main() {}");
 }
 
 #[test]
 fn match_patterns_bind_values_in_their_own_arms() {
-    ok("enum Choice { No, Yes(value as int) }
-        const C as Choice = Choice::Yes { value = 3 };
-        const N as int = match C { Choice::Yes(value) => value,
-        Choice::No => 0, };
+    ok("enum Choice { no, yes(value as int) }
+        const C as Choice = Choice::yes { value = 3 };
+        const N as int = match C { Choice::yes(value) => value,
+        Choice::no => 0, };
         main() {}");
 }
 
@@ -103,8 +103,8 @@ fn final_structs_cannot_have_mutable_or_runtime_fields() {
         "constant type",
     );
     fails(
-        "enum Choice { No, Yes(values as List<int>) } const C as
-         Choice = Choice::No; main() {}",
+        "enum Choice { no, yes(values as List<int>) } const C as
+         Choice = Choice::no; main() {}",
         "constant type",
     );
     fails(
@@ -125,9 +125,9 @@ fn unsupported_integer_types_and_forward_references_stay_rejected() {
 #[test]
 fn arm_bindings_do_not_escape_to_neighboring_arms() {
     fails(
-        "enum Choice { No, Yes(value as int) }
-         const P as Choice = Choice::No; const N as int = match P {
-         Choice::Yes(value) => value, Choice::No => value, }; main()
+        "enum Choice { no, yes(value as int) }
+         const P as Choice = Choice::no; const N as int = match P {
+         Choice::yes(value) => value, Choice::no => value, }; main()
          {}",
         "declared above",
     );
@@ -156,9 +156,9 @@ fn nested_generic_values_are_checked_recursively() {
 
 #[test]
 fn matching_handled_failure_payloads_binds_only_the_arm() {
-    ok("enum E { Bad(code as int) } read() as E (pure) {
-        return E::Bad { code = 3 }; }
-        const N as int = match read() { E::Bad(code) => code, };
+    ok("enum E { bad(code as int) } read() as E (pure) {
+        return E::bad { code = 3 }; }
+        const N as int = match read() { E::bad(code) => code, };
         main() {}");
 }
 
@@ -266,7 +266,7 @@ fn a_constant_declared_above_the_call_is_known() {
 #[test]
 fn a_local_name_does_not_shadow_the_check() {
     ok("const A as int = 1; const B as int = f(2);
-        f(A as int) as int (pure) { return A; } main() {}");
+        f(a as int) as int (pure) { return a; } main() {}");
 }
 
 #[test]
@@ -311,7 +311,7 @@ fn indirect_const_with_later_branch_local_shadow_is_e9007() {
 
 #[test]
 fn indirect_const_through_struct_default_in_pure_fn_is_e9007() {
-    let source = "const A as int = f().x; const B as int = 3;
+    let source = "const A as int = f()::x; const B as int = 3;
         struct S { x as int = B; }
         f() as S (pure) { return S {}; } main() {}";
     assert_eq!(codes(source), ["E9007"], "{:?}", errors(source));
@@ -321,7 +321,7 @@ fn indirect_const_through_struct_default_in_pure_fn_is_e9007() {
 fn indirect_const_through_pure_method_is_e9007() {
     let source = "struct Box {
             v as int;
-            get() as int (pure) {
+            state.get() as int (pure) {
                 if false {
                     return LATE;
                 }
@@ -352,11 +352,11 @@ fn indirect_const_through_pure_requires_is_e9007() {
 fn indirect_const_unrelated_same_name_method_is_allowed() {
     let source = "struct Clean {
             v as int;
-            get() as int (pure) { return state.v; }
+            state.get() as int (pure) { return state::v; }
         }
         struct Other {
             v as int;
-            get() as int (pure) { return LATE; }
+            state.get() as int (pure) { return LATE; }
         }
         call_get(b as Clean) as int (pure) { return b.get(); }
         const A as int = call_get(Clean { v = 1 });
@@ -369,7 +369,7 @@ fn indirect_const_unrelated_same_name_method_is_allowed() {
 fn indirect_const_through_recursive_and_generic_method_is_single_e9007() {
     let source = "struct Box<T> {
             v as T;
-            ping(n as int) as int (pure) {
+            state.ping(n as int) as int (pure) {
                 if n > 0 { return state.ping(n - 1); }
                 if false { return LATE; }
                 return 0;

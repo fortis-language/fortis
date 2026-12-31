@@ -9,5 +9,5 @@ struct B {
 main() {
     b as B = B { a~ };
     a as A = A { b = b };
-    r as MutRef<~B> = a.b.mut_ref();
+    r as MutRef<~B> = a::b.mut_ref();
 }

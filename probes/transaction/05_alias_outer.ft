@@ -17,7 +17,7 @@ probe() as int ~ E {
         0
     } {
         v as int => v,
-        ~e as E => e.n,
+        ~e as E => e::n,
     };
     if r == 999 {
         return r;
@@ -29,7 +29,7 @@ main() {
     got as int ~ E = probe();
     line as string = match got {
         v as int => "val {v}",
-        ~e as E => "err {e.n}",
+        ~e as E => "err {e::n}",
     };
     print(line);
 }

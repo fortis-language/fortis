@@ -182,7 +182,7 @@ fn llvm_ir(source: &str) -> String {
 #[test]
 fn passing_on_a_caught_named_fault_needs_no_allocation() {
     let ll = llvm_ir(r#"
-        enum Card { Expired, Declined }
+        enum Card { expired, declined }
         relay(r as int ~ Card) as int ~ Card {
             return match r {
                 v as int => v,
@@ -190,10 +190,43 @@ fn passing_on_a_caught_named_fault_needs_no_allocation() {
             };
         }
         main() {
-            r as int ~ Card = relay(~Card::Expired);
+            r as int ~ Card = relay(~Card::expired);
         }
     "#);
     assert!(!ll.contains("call ptr @fortis_alloc("), "{ll}");
+}
+
+#[test]
+fn literal_view_uses_a_static_cell() {
+    let ll = llvm_ir(r#"
+        enum Syntax {
+            empty,
+            not_number(text as Ref<string>),
+        }
+        port(line as Ref<string>) as int ~ Syntax {
+            return ~Syntax::not_number { text = line };
+        }
+        load() as int ~ Syntax {
+            return port("abc")?;
+        }
+        main() {
+            r as int ~ Syntax = load();
+            n as int = match r {
+                v as int => v,
+                ~Syntax::empty => 0,
+                ~Syntax::not_number(text) => text.len(),
+            };
+        }
+    "#);
+    assert!(ll.contains("@str0.at"), "{ll}");
+    assert!(
+        ll.lines().any(|line| line.contains("call") && line.contains("@str0.at")),
+        "the literal address must be passed directly: {ll}"
+    );
+    assert!(
+        !ll.lines().any(|line| line.contains("store ptr getelementptr (i8, ptr @str0, i64 1)")),
+        "the literal must not be spilled to a stack slot: {ll}"
+    );
 }
 
 #[test]

@@ -7,7 +7,7 @@ two_sum(nums as List<int>, target as int) as List<int> {
     for i in 0..nums.len() {
         x as int = nums[i];
         y as int = target - x;
-        if y within seen {
+        if seen.has(y) {
             return [seen[y], i];
         }
         seen[x] = i;

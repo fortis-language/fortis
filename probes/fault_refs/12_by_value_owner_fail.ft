@@ -1,0 +1,17 @@
+//@ expect: check-fail
+//@ stderr: contains "error[E5030]"
+//@ stderr: contains "ends with this function"
+struct ViewErr {
+    text as Ref<string>;
+}
+
+struct Owner {
+    name as string;
+}
+
+peek(owner as Owner) as int ~ ViewErr {
+    line as Ref<string> = owner::name.ref();
+    return ~ViewErr { text = line };
+}
+
+main() {}

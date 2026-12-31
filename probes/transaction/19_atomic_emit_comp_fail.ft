@@ -11,8 +11,8 @@ cell Log {
         State { seen = 0 }
     }
 
-    mark() mut {
-        state.seen += 1;
+    mut state.mark() {
+        state::seen += 1;
     }
 }
 
@@ -24,16 +24,16 @@ cell C {
         State { log = l, n = 0 }
     }
 
-    atomic bad() as int ~ E mut {
+    atomic mut state.bad() as int ~ E {
         v as int = match {
-            state.n = 1;
+            state::n = 1;
             ~{
-                emit state.log.mark();
-                state.n = 0;
+                emit state::log.mark();
+                state::n = 0;
             }
             ~E { n = 1 }?;
         } {
-            ~e as E => e.n,
+            ~e as E => e::n,
         };
         return v;
     }

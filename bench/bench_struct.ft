@@ -7,9 +7,9 @@ main() {
     base as Pair = Pair { left = 1, right = 2 };
     total as mut int = 0;
     for i in 1..700000 {
-        step as Pair = Pair { left = base.left + i,
-                              right = base.right + i };
-        total = total + step.left - step.right;
+        step as Pair = Pair { left = base::left + i,
+                              right = base::right + i };
+        total = total + step::left - step::right;
     }
     print("{total}");
 }

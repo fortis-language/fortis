@@ -14,7 +14,7 @@ take(have as int, need as int) as int ~ Short {
 show(r as int ~ Short) as string {
     return match r {
         v as int => "left {v}",
-        ~s as Short => "short {s.missing}",
+        ~s as Short => "short {s::missing}",
     };
 }
 

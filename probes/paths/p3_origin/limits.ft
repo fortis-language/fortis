@@ -1,0 +1,6 @@
+public struct Point {
+    public x as int;
+    public y as int;
+}
+
+public const ORIGIN as Point = Point { x = 0, y = 0 };

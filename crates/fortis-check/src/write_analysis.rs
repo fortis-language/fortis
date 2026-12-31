@@ -383,7 +383,7 @@ impl WriteAnalysis {
         functions: &HashMap<&str, Signature>,
         types: &HashMap<String, TypeInfo>,
     ) -> Option<(Span, Option<String>)> {
-        if requires_control_flow(cond).is_some() {
+        if requires_control_flow(cond, "`requires`").is_some() {
             return None;
         }
         let mir = self.mir.requires.get(cond.id)?;
@@ -467,6 +467,56 @@ impl WriteAnalysis {
                         ..Default::default()
                     });
             }
+        }
+        walker.run_mir_fixpoint(mir, None, spec.file);
+        walker.first_external_effect()
+    }
+
+    /// Searches for an external write inside a sort key expression.
+    pub fn key_write(
+        &self,
+        enclosing_key: &str,
+        key: &Expr,
+        local: Option<BindingId>,
+        cost: &cost::Cost,
+        resolution: &Resolution,
+        functions: &HashMap<&str, Signature>,
+        types: &HashMap<String, TypeInfo>,
+    ) -> Option<(Span, Option<String>)> {
+        let mir = self.mir.whens.get(key.id)?;
+        let initial = self
+            .body_bindings
+            .get(enclosing_key)
+            .cloned()
+            .unwrap_or_default();
+        let ctx = Context {
+            mir: &self.mir,
+            cost,
+            resolution,
+            functions,
+            types,
+            payloads: &self.payloads,
+            interfaces: &self.interfaces,
+            substs: &self.substs,
+        };
+        let unlisted = BodySpec { file: key.span.file, ..Default::default() };
+        let spec = self.specs.get(enclosing_key).unwrap_or(&unlisted);
+        let mut local_ids = BTreeSet::new();
+        if let Some(id) = local {
+            local_ids.insert(id);
+        }
+        let mut walker = MirWalker::new(
+            &ctx,
+            &self.summaries,
+            initial,
+            Some(local_ids),
+            spec,
+        );
+        if let Some(id) = local {
+            walker.bindings.entry(id).or_insert_with(|| Reach {
+                at: BTreeSet::from([Origin::Owned(id)]),
+                ..Default::default()
+            });
         }
         walker.run_mir_fixpoint(mir, None, spec.file);
         walker.first_external_effect()
@@ -874,6 +924,15 @@ impl<'a> MirWalker<'a> {
                                 self.absorb(&target, &stored);
                                 Reach::default()
                             }
+                            Op::SortNext { list, .. } => {
+                                let target = reach(list);
+                                self.record_place_write(
+                                    &target.at,
+                                    reg_ty(*list),
+                                    call_at,
+                                );
+                                target
+                            }
                             Op::Next { source, .. } => {
                                 let aliases = reg_ty(*source).is_some_and(|ty| {
                                     matches!(ty, Ty::Ref(_) | Ty::MutRef(_))
@@ -903,7 +962,7 @@ impl<'a> MirWalker<'a> {
                                     found.extend(&stored);
                                     let writes = matches!(
                                         (kind, plain),
-                                        (Some(Ty::List(_)), "push" | "pop" | "cut")
+                                        (Some(Ty::List(_)), "push" | "pop" | "cut" | "sort" | "sort_descending")
                                             | (Some(Ty::Map(_, _, _)), "put" | "swap" | "back" | "take")
                                             | (Some(Ty::MutSpan(_)), "set")
                                     );

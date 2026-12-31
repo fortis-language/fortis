@@ -5,7 +5,7 @@ take(i as int) as ~int {
     ~{ print(xs[i]); }
     xs.push~(1);
     print(xs[0]);
-    if i within xs {
+    if 0 <= i < xs.len() {
         print(xs[i]);
         return absent;
     }

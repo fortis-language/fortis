@@ -8,8 +8,8 @@ entity N {
         State { n = n, next~ }
     }
 
-    close() mut {
-        state.next = state;
+    mut state.close() {
+        state::next = state;
     }
 }
 

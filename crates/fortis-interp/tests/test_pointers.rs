@@ -134,13 +134,13 @@ fn a8_field_and_element_writes_reach_the_place() {
     assert_eq!(
         output(
             "struct Point { x as mut int; y as mut int; }
-             bump(p as *mut Point) { (*p).x += 1; }
+             bump(p as *mut Point) { (*p)::x += 1; }
              bump_field(q as *mut int) { *q += 1; }
              main() {
                  pt as mut Point = Point { x = 1, y = 2 };
                  bump(&mut pt);
-                 bump_field(&mut pt.y);
-                 print(pt.x + pt.y);
+                 bump_field(&mut pt::y);
+                 print(pt::x + pt::y);
              }"
         ),
         ["5"]
@@ -162,9 +162,9 @@ fn a8_field_and_element_writes_reach_the_place() {
              struct Outer { inner as mut Inner; }
              main() {
                  o as mut Outer = Outer { inner = Inner { v = 1 } };
-                 p as *mut int = &mut o.inner.v;
+                 p as *mut int = &mut o::inner::v;
                  *p += 1;
-                 print(o.inner.v);
+                 print(o::inner::v);
              }"
         ),
         ["2"]
@@ -193,8 +193,8 @@ fn a8_field_and_element_writes_reach_the_place() {
                  pt as mut Point = Point { x = 1, y = 2 };
                  p as *mut Point = &mut pt;
                  *p = Point { x = 5, y = 6 };
-                 print((*p).y);
-                 print(pt.x);
+                 print((*p)::y);
+                 print(pt::x);
              }"
         ),
         ["6", "5"]
@@ -236,15 +236,15 @@ fn r5_mutating_methods_reach_the_place() {
         output(
             "entity Box {
                  value as mut int;
-                 set(v as int) mut { state.value = v; }
-                 get() as int { return state.value; }
+                 mut state.set(v as int) { state::value = v; }
+                 state.get() as int { return state::value; }
              }
              main() {
                  b as mut Box = Box { value = 1 };
                  p as *mut Box = &mut b;
                  (*p).set(7);
                  print((*p).get());
-                 print(b.value);
+                 print(b::value);
              }"
         ),
         ["7", "7"]
@@ -452,8 +452,8 @@ fn cell_owner_and_pointer_live_in_one_program() {
             "cell Counter {
                  n as mut int = 0;
                  make() as State { State { n = 0 } }
-                 bump() mut { state.n += 1; }
-                 get() as int { return state.n; }
+                 mut state.bump() { state::n += 1; }
+                 state.get() as int { return state::n; }
              }
              main() {
                  owner as Cell<Counter> = create Counter();

@@ -107,7 +107,7 @@ fn values_cross_every_position_of_an_expression() {
     let source = Source::new(
         r#"
 struct Box { cb as mut (int) as int; }
-enum Choice { Callback(cb as (int) as int), Missing, }
+enum Choice { callback(cb as (int) as int), missing, }
 apply<T>(f as (T) as T, x as T) as T { f(x) }
 give() as ((int) as int) { (x as int) as int { x * 2 } }
 
@@ -119,7 +119,7 @@ main() {
     print("{doubled}");
     print("{give()(5)}");
     boxed as Box = Box { cb = (x as int) as int { x + 1 } };
-    print("{(boxed.cb)(7)}");
+    print("{(boxed::cb)(7)}");
     xs as List<(int) as int> =
         [(x as int) as int { x + 1 }, (x as int) as int { x * 10 }];
     print("{xs[1](4)}");
@@ -131,10 +131,10 @@ main() {
     zero as (int) as int = (_x as int) as int { 0 };
     print("{opt.or(zero)(11)}");
     chosen as Choice =
-        Choice::Callback { cb = (x as int) as int { x - 1 } };
+        Choice::callback { cb = (x as int) as int { x - 1 } };
     n as int = match chosen {
-        Choice::Callback(cb) => cb(11),
-        Choice::Missing => 0,
+        Choice::callback(cb) => cb(11),
+        Choice::missing => 0,
     };
     print("{n}");
     mixed as (int) as int = match 0 {
@@ -253,7 +253,7 @@ cell Box {
     make() as State {
         State { cb = (x as int) as int { x } }
     }
-    call(x as int) { print("{(state.cb)(x)}"); }
+    state.call(x as int) { print("{(state::cb)(x)}"); }
 }
 main() {
     b as Cell<Box> = create Box();
@@ -296,8 +296,8 @@ fn a_body_belongs_to_its_anonymous_function_alone() {
         r#"cell C {
                n as mut int = 0;
                make() as State { State { } }
-               show() as int {
-                   f as () as int = () as int { return state.n; };
+               state.show() as int {
+                   f as () as int = () as int { return state::n; };
                    return f();
                }
            }
@@ -399,7 +399,7 @@ fn a_deal_does_not_call_a_value_without_pure() {
         r#"
 cell Box {
     make() as State { State { } }
-    atomic tick() as int {
+    atomic state.tick() as int {
         f as (int) as int = (x as int) as int {
             print(x);
             return x;
@@ -433,7 +433,7 @@ fn a_private_type_inside_an_anonymous_signature_is_refused() {
     std::fs::write(
         source.0.with_file_name("m.ft"),
         "private struct Hidden { x as int; }\n\
-         public ok() as int { return 1; }\n",
+         public ok() as int (pure) { return 1; }\n",
     )
     .unwrap();
     std::fs::write(
@@ -462,7 +462,7 @@ main() {
     b as int = 2;
     print("{(a + b)}");
     s as Holder = Holder { cb = maker() };
-    print("{(s.cb)(5)}");
+    print("{(s::cb)(5)}");
     print("{(maker())(5)}");
 }"#,
     );

@@ -1,0 +1,23 @@
+//@ expect: check-fail
+//@ stderr: contains "error[E5030]"
+//@ stderr: contains "rollback destroys"
+struct ViewErr {
+    text as Ref<string>;
+}
+
+struct Holder {
+    a as mut string;
+    b as mut string;
+}
+
+clear(h as MutRef<Holder>) {
+    h::a = "cleared";
+}
+
+f(holder as MutRef<Holder>) as int ~ ViewErr {
+    line as Ref<string> = holder::a.ref();
+    ~{ clear(holder); }
+    return ~ViewErr { text = line };
+}
+
+main() {}

@@ -3,8 +3,8 @@
 cell Box<T> {
     n as mut int = 0;
 
-    get() as int {
-        return state.n;
+    state.get() as int {
+        return state::n;
     }
 }
 

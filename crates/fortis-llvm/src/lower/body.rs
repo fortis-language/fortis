@@ -58,6 +58,7 @@ pub(super) struct Body<'a, 'm> {
     pub defs: BTreeMap<Reg, (&'a Op, Span)>,
     /// Collection length seen by the first step of a walk, per position binding.
     pub walks: BTreeMap<BindingId, Value>,
+    pub sorts: BTreeMap<BindingId, Value>,
     pub arenas: Vec<super::arena::Region>,
     pub here: (BlockId, usize),
 }
@@ -91,7 +92,7 @@ pub(super) fn emit(cx: &mut Cx<'_>, name: &str) -> Result<(), Error> {
     let mut body = Body {
         f: Fun::new(graph.blocks.len() as u32), name: name.to_string(), graph, routine, owned,
         slots: BTreeMap::new(), regs: BTreeMap::new(), temps: BTreeMap::new(),
-        last: LastUse::new(), defs, walks: BTreeMap::new(), arenas: Vec::new(),
+        last: LastUse::new(), defs, walks: BTreeMap::new(), sorts: BTreeMap::new(), arenas: Vec::new(),
         here: (BlockId(0), 0), cx,
     };
     let head = body.head(name)?;
@@ -155,6 +156,9 @@ impl<'a> Cx<'a> {
 }
 
 impl<'a> Body<'a, '_> {
+    /// Parameters carry no LLVM pointer attributes. A fault view may keep a
+    /// pointer argument alive past the return through `%out`; never add
+    /// `captures(none)`, `noalias`, `readonly` or `dereferenceable` here.
     fn head(&mut self, name: &str) -> Result<String, Error> {
         let (result, params) = self.cx.signature(name)?;
         let list = params.iter().map(|(n, t)| format!("{t} {n}")).collect::<Vec<_>>().join(", ");
@@ -209,6 +213,7 @@ impl<'a> Body<'a, '_> {
         }
         self.find_temps(&order)?;
         self.open_walks(&order);
+        self.open_sorts(&order);
         self.open_arenas(&order)?;
 
         let result = self.graph.result.clone().unwrap_or(Ty::Unit);
@@ -291,7 +296,13 @@ impl<'a> Body<'a, '_> {
                 }
             }
         }
-        self.last = last_uses(self.graph, &self.owned.bindings, &found);
+        let last = last_uses(
+            self.graph,
+            &self.owned.bindings,
+            &found,
+            &mut self.cx.types,
+        )?;
+        self.last = last;
         for reg in found {
             if self.last[&reg].is_none() {
                 let live = self.f.flag();
@@ -436,6 +447,13 @@ impl<'a> Body<'a, '_> {
             let (ty, val) = self.raw(reg)?;
             if matches!(ty, Ty::Ref(_) | Ty::MutRef(_)) {
                 return Ok(val);
+            }
+            if let Some(Op::Const(text)) = self.op_of(reg)
+                && text.len() >= 2
+                && text.starts_with('"')
+                && text.ends_with('"')
+            {
+                return Ok(Val::One(self.cx.text_at(&text[1..text.len() - 1])));
             }
             if plain(want) == &ty && let Some(place) = self.place(reg)? {
                 return Ok(Val::One(place.at));

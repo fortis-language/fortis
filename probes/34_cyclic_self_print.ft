@@ -8,8 +8,8 @@ entity Listish {
         State { items = items, back~ }
     }
 
-    close() mut {
-        state.back = state;
+    mut state.close() {
+        state::back = state;
     }
 }
 

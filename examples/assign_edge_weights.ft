@@ -1,7 +1,7 @@
 //@ отвергается: expected `;`, found `{`
 
 enum InputError {
-    InvalidEdge,
+    invalid_edge,
     NotTree,
     InvalidQuery
 }

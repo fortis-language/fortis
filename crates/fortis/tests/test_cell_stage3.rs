@@ -8,17 +8,17 @@ use std::path::Path;
 
 #[test]
 fn unused_deal_needs_no_trap_table() {
-    let out = three_ways("cell C { atomic go() {} } main() {}", 0);
+    let out = three_ways("cell C { atomic state.go() {} } main() {}", 0);
     assert!(out.stdout.is_empty());
 }
 
 const DEAL_WITH_CALL_VALUE: &str = r#"cell C {
     n as mut int = 0;
     make() as State { State { } }
-    bump(v as int) mut { state.n = state.n + v; }
-    atomic go(me as Addr<C>, cb as (int) as int (no_capture)) mut {
+    mut state.bump(v as int) { state::n = state::n + v; }
+    atomic mut state.go(me as Addr<C>, cb as (int) as int (no_capture)) {
         emit me.bump(cb(1));
-        state.n = cb(2);
+        state::n = cb(2);
     }
 }
 
@@ -83,39 +83,39 @@ fn rollback_restores_owned_state_and_discards_owned_letters() {
             r#"entity Item {
     name as mut string;
     n as mut int;
-    rename() mut {
-        state.name = "changed";
-        state.n += 5;
+    mut state.rename() {
+        state::name = "changed";
+        state::n += 5;
     }
 }
 cell Log {
     seen as mut int = 0;
-    see(s as string, values as List<int>, item as Item, note as "#,
-            r#"~string) mut {
-        state.seen += 1;
-        print("{s} {values} {item.name} {note.or("none")}");
+    mut state.see(s as string, values as List<int>, item as Item, note as "#,
+            r#"~string) {
+        state::seen += 1;
+        print("{s} {values} {item::name} {note.or("none")}");
     }
-    count() as int { return state.seen; }
+    state.count() as int { return state::seen; }
 }
 cell Catalog {
     items as mut Map<int, Item> = Map();
     names as mut List<string> = [];
-    start() mut {
-        state.items.put(1, Item { name = "original", n = 7 });
-        state.names.push("first");
+    mut state.start() {
+        state::items.put(1, Item { name = "original", n = 7 });
+        state::names.push("first");
     }
-    atomic change(log as Addr<Log>, keep as bool) as ~int mut {
-        state.items[1].rename();
-        state.items.put(2, Item { name = "added", n = 20 });
-        state.names.push("second");
+    atomic mut state.change(log as Addr<Log>, keep as bool) as ~int {
+        state::items[1].rename();
+        state::items.put(2, Item { name = "added", n = 20 });
+        state::names.push("second");
         emit "#,
             r#"log.see("letter {keep}", [1, 2], Item { name = "letter", n = 1 }, "note");
         result as int = 1;
         return result.when { |x| keep };
     }
-    show() as string {
-        return "{state.items[1].name} {state.items[1].n} "#,
-            r#"{state.items.len()} {state.names}";
+    state.show() as string {
+        return "{state::items[1]::name} {state::items[1]::n} "#,
+            r#"{state::items.len()} {state::names}";
     }
 }
 main() {
@@ -151,8 +151,8 @@ struct Item {
     price as decimal;
 }
 enum Chain {
-    Link(item as Item, next as ~Chain),
-    End
+    link(item as Item, next as ~Chain),
+    end
 }
 cell Box {
     node as mut Node;
@@ -164,34 +164,34 @@ cell Box {
         item as Item = Item { name = "first", price = 1.25d };
         State {
             node = Node { value = 1, next = tail },
-            chain = Chain::Link {
+            chain = Chain::link {
                 item = Item { name = "link", price = 2.50d },
-                next = Chain::End
+                next = Chain::end
             },
             info = item,
             nums = [3.75d]
         }
     }
-    atomic change(keep as bool) as ~int mut {
-        state.node = Node { value = 9, next~ };
-        state.chain = Chain::End;
-        state.info = Item { name = "last", price = 4.00d };
-        return state.node.value.when { |x| keep };
+    atomic mut state.change(keep as bool) as ~int {
+        state::node = Node { value = 9, next~ };
+        state::chain = Chain::end;
+        state::info = Item { name = "last", price = 4.00d };
+        return state::node::value.when { |x| keep };
     }
-    show() as string {
-        link as Ref<Chain> = state.chain.ref();
+    state.show() as string {
+        link as Ref<Chain> = state::chain.ref();
         name_len as int = match link {
-            Chain::Link(item, _) => item.name.len(),
-            Chain::End => 0,
+            Chain::link(item, _) => item::name.len(),
+            Chain::end => 0,
         };
-        after as Ref<~Node> = state.node.next.ref();
-        price as Ref<~Item> = state.info.ref();
-        after_value as int = after.then { |n| n.value }.or(0);
+        after as Ref<~Node> = state::node::next.ref();
+        price as Ref<~Item> = state::info.ref();
+        after_value as int = after.then { |n| n::value }.or(0);
         price_value as decimal =
-            price.then { |item| item.price }.or(0.00d);
-        return "{name_len} {state.node.value} "#,
+            price.then { |item| item::price }.or(0.00d);
+        return "{name_len} {state::node::value} "#,
             r#"{after_value} "#,
-            r#"{price_value} {state.nums}";
+            r#"{price_value} {state::nums}";
     }
 }
 main() {
@@ -212,20 +212,20 @@ fn self_letters_wait_in_fifo_and_direct_calls_have_separate_turns() {
     let out = three_ways(
         r#"cell Counter {
     n as mut int = 0;
-    mark(digit as int) mut { state.n = state.n * 10 + digit; }
-    atomic inner(keep as bool) as ~int mut {
-        state.n = 5;
-        return state.n.when { |x| keep };
+    mut state.mark(digit as int) { state::n = state::n * 10 + digit; }
+    atomic mut state.inner(keep as bool) as ~int {
+        state::n = 5;
+        return state::n.when { |x| keep };
     }
-    atomic go(me as Addr<Counter>) as int mut {
+    atomic mut state.go(me as Addr<Counter>) as int {
         emit me.mark(2);
         state.inner(false).or(0)~;
         state.inner(true).or(0)~;
         emit me.mark(3);
-        return state.n;
+        return state::n;
     }
-    again(me as Addr<Counter>) as int mut { return state.go(me); }
-    count() as int { return state.n; }
+    mut state.again(me as Addr<Counter>) as int { return state.go(me); }
+    state.count() as int { return state::n; }
 }
 main() {
     c as Cell<Counter> = create Counter();
@@ -240,15 +240,15 @@ main() {
 #[test]
 fn stale_addresses_are_checked_only_on_commit() {
     let source = r#"cell Log {
-    mark() { print("delivered"); }
+    state.mark() { print("delivered"); }
 }
 cell Sender {
-    atomic send(log as Addr<Log>, keep as bool) as ~int {
+    atomic state.send(log as Addr<Log>, keep as bool) as ~int {
         emit log.mark();
         result as int = 1;
         return result.when { |x| keep };
     }
-    forward(log as Addr<Log>) as ~int {
+    state.forward(log as Addr<Log>) as ~int {
         return state.send(log, true);
     }
 }
@@ -274,9 +274,9 @@ fn rollback_preserves_the_absence_cause() {
     let out = three_ways(
         r#"cell Counter {
     n as mut int = 0;
-    atomic go() as ~int mut {
-        state.n = 5;
-        answer as ~int = state.n.div(0);
+    atomic mut state.go() as ~int {
+        state::n = 5;
+        answer as ~int = state::n.div(0);
         return answer;
     }
 }
@@ -294,18 +294,18 @@ main() {
 #[test]
 fn emit_in_nested_or_anonymous_function_is_rejected() {
     for source in [
-        r#"cell Log { mark() { print("m"); } }
+        r#"cell Log { state.mark() { print("m"); } }
 cell Sender {
-    atomic make() as ~((Addr<Log>) as int (no_capture)) mut {
+    atomic mut state.make() as ~((Addr<Log>) as int (no_capture)) {
         f as (Addr<Log>) as int (no_capture) =
             (l as Addr<Log>) as int { emit l.mark(); return 1; };
         return f.when { |g| true };
     }
 }
 main() {}"#,
-        r#"cell Log { mark() { print("m"); } }
+        r#"cell Log { state.mark() { print("m"); } }
 cell Sender {
-    atomic make() as ~((Addr<Log>) as int (no_capture)) mut {
+    atomic mut state.make() as ~((Addr<Log>) as int (no_capture)) {
         step(l as Addr<Log>) as int { emit l.mark(); return 1; }
         f as (Addr<Log>) as int (no_capture) = step;
         return f.when { |g| true };
@@ -324,14 +324,14 @@ main() {}"#,
 fn readonly_optional_deal_skips_state_clone() {
     let source = r#"cell Log {
     seen as mut int = 0;
-    mark() mut { state.seen += 1; }
-    count() as int { return state.seen; }
+    mut state.mark() { state::seen += 1; }
+    state.count() as int { return state::seen; }
 }
 cell Reader {
     names as mut List<string> = ["a", "b"];
-    atomic peek(log as Addr<Log>, keep as bool) as ~int {
+    atomic state.peek(log as Addr<Log>, keep as bool) as ~int {
         emit log.mark();
-        return state.names.len().when { |n| keep };
+        return state::names.len().when { |n| keep };
     }
 }
 main() {

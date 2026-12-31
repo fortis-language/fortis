@@ -1,0 +1,17 @@
+//@ expect: check-fail
+//@ stderr: contains "error[E5030]"
+//@ stderr: contains "ends with this function"
+struct ViewErr {
+    text as Ref<string>;
+}
+
+struct Holder {
+    name as string;
+
+    state.fail() as int ~ ViewErr {
+        line as Ref<string> = state::name.ref();
+        return ~ViewErr { text = line };
+    }
+}
+
+main() {}

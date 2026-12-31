@@ -1,4 +1,4 @@
-public seven() as int {
+public seven() as int (pure) {
     return 7;
 }
 

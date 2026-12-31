@@ -5,5 +5,5 @@ entity User {
 }
 main() {
     u as User = User();
-    print("{u.id}");
+    print("{u::id}");
 }

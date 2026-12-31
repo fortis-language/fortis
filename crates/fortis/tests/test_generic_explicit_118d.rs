@@ -169,10 +169,10 @@ main() {
     z as int = f(3);
     lvl as int = levels::<List<List<int>>>([]);
     fn as int = ignore::<(int) as int (no_capture)>(inc);
-    print("{n} {m.len()} {b.value} {p.len()} {xs.len()} {z}");
+    print("{n} {m.len()} {b::value} {p.len()} {xs.len()} {z}");
     print("{lvl} {fn}");
     p.with_mut(h.duplicate(), (node as MutRef<Node>) {
-        print("{node.value}");
+        print("{node::value}");
     }).or_stop("w");
 }"#;
 
@@ -196,7 +196,7 @@ public bump<T>(x as T) as T (pure) {
 main() {
     n as int = a::bump::<int>(1);
     b as a::Box<int> = a::Box::<int> { value = 2 };
-    print("{n} {b.value}");
+    print("{n} {b::value}");
 }"#;
     let out = module_agrees("module", &[("a.ft", a),
         ("main.ft", main)]);
@@ -292,7 +292,7 @@ struct Node {
 }
 
 edit<T>(link as MutRef<Link<T>>) {
-    _r as MutRef<~T> = link.next.mut_ref();
+    _r as MutRef<~T> = link::next.mut_ref();
 }
 
 main() {
@@ -300,7 +300,7 @@ main() {
         value = 1,
         link = Link { next~ },
     };
-    r as MutRef<Link<Node>> = n.link.mut_ref();
+    r as MutRef<Link<Node>> = n::link.mut_ref();
     edit::<Node>(r);
 }"#;
     fails("boxed", &[("main.ft", src)], "E5029");
@@ -313,7 +313,7 @@ fn an_explicit_argument_to_a_string_link_is_fine() {
 }
 
 edit<T>(link as MutRef<Link<T>>) {
-    _r as MutRef<~T> = link.next.mut_ref();
+    _r as MutRef<~T> = link::next.mut_ref();
 }
 
 main() {
@@ -389,7 +389,7 @@ private struct Hidden<T> {
 }
 
 public enum Color {
-    Red(value as int),
+    red(value as int),
 }"#;
 
 #[test]
@@ -596,7 +596,7 @@ fn state_and_cells_keep_their_own_forms() {
             "main.ft",
             r#"struct Node {
     make() as State (alloc) { State {} }
-    touch() {
+    state.touch() {
         n as Node = State::<int>();
     }
 }
@@ -648,7 +648,7 @@ fn a_qualified_constructor_checks_its_argument() {
 
 main() {
     e as a::Ent<int> = a::Ent::<int>("x");
-    print("{e.value}");
+    print("{e::value}");
 }"#;
     let a = r#"public struct Ent<T> {
     public value as T;
@@ -682,7 +682,7 @@ main() {
 
 main() {
     h as a::Hidden<int> = a::Hidden::<int> { value = 1 };
-    print("{h.value}");
+    print("{h::value}");
 }"#;
     fails(
         "hidden-lit",
@@ -696,7 +696,7 @@ fn a_variant_takes_no_type_arguments() {
     let main = r#"use a;
 
 main() {
-    c as a::Color = a::Color::Red::<int> { value = 1 };
+    c as a::Color = a::Color::red::<int> { value = 1 };
     print("{c}");
 }"#;
     fails(
@@ -711,7 +711,7 @@ fn postfix_after_unqualified_explicit_literal_works() {
     let main = r#"struct Box<T> { value as T; }
 
 main() {
-    print(Box::<int> { value = 1 }.value);
+    print(Box::<int> { value = 1 }::value);
 }"#;
     let out = module_agrees("lit-postfix", &[("main.ft", main)]);
     assert_eq!(out, "1\n");
@@ -726,7 +726,7 @@ main() { print(A); }"#;
 
     let in_default = r#"f<T>() as int (pure) { return 1; }
 struct Hold { n as int = f::<Map<f64, int>>(); }
-main() { h as Hold = Hold {}; print(h.n); }"#;
+main() { h as Hold = Hold {}; print(h::n); }"#;
     fails_one(
         "default-phantom-map",
         &[("main.ft", in_default)],

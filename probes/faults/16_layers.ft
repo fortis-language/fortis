@@ -31,9 +31,9 @@ show(r as (int ~ E2) ~ E1) as string {
     return match r {
         v as (int ~ E2) => match v {
             x as int => "value {x}",
-            ~e2 as E2 => "e2 {e2.b}",
+            ~e2 as E2 => "e2 {e2::b}",
         },
-        ~e1 as E1 => "e1 {e1.a}",
+        ~e1 as E1 => "e1 {e1::a}",
     };
 }
 

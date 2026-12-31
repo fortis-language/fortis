@@ -1,0 +1,15 @@
+//@ expect: check-fail
+//@ stderr: contains "error[E5030]"
+//@ stderr: contains "rollback destroys"
+struct ViewErr {
+    text as Ref<string>;
+}
+
+f(m as MutRef<TreeMap<string, string>>) as int ~ ViewErr {
+    m.put("k", "old");
+    m.put~("n", "new");
+    line as Ref<string> = m.get("k").or("-");
+    return ~ViewErr { text = line };
+}
+
+main() {}

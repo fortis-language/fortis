@@ -4,23 +4,23 @@ struct P {
     xs as mut List<int>;
 }
 enum C {
-    Red,
-    Later(days as int),
+    red,
+    later(days as int),
 }
 
 undo(p as MutRef<P>, k as ~int) out as ~int
     ensures match out {
-        _v as int => p.n == 7,
-        ~ => p.n == 1,
+        _v as int => p::n == 7,
+        ~ => p::n == 1,
     } {
-    ~{ p.n = 1; }
-    p.n = 7;
+    ~{ p::n = 1; }
+    p::n = 7;
     v as int = k.or_return();
     v
 }
 reserve(xs as MutRef<List<int>>, k as ~int) out as ~int
     ensures match out {
-        _v as int => 0 within xs,
+        _v as int => 0 < xs.len(),
         ~ => true,
     } {
     xs.push~(5);
@@ -29,7 +29,7 @@ reserve(xs as MutRef<List<int>>, k as ~int) out as ~int
 }
 slot(m as MutRef<Map<int, int>>, at as int, k as ~int) out as ~int
     ensures match out {
-        _v as int => at within m,
+        _v as int => m.has(at),
         ~ => true,
     } {
     m.put~(at, 5);
@@ -39,18 +39,18 @@ slot(m as MutRef<Map<int, int>>, at as int, k as ~int) out as ~int
 
 main() {
     p as mut P = P { n = 0, xs = [] };
-    no as ~int = p.xs.first();
+    no as ~int = p::xs.first();
     q as MutRef<P> = p.mut_ref();
     undone as ~int = undo(q, no);
     match undone {
         _v as int => { print("done"); },
-        ~ => { print(8 / p.n); },
+        ~ => { print(8 / p::n); },
     };
     some as ~int = 2;
     again as MutRef<P> = p.mut_ref();
     done as ~int = undo(again, some);
     match done {
-        _v as int => { print(14 / p.n); },
+        _v as int => { print(14 / p::n); },
         ~ => { print("undone"); },
     };
     xs as mut List<int> = [];

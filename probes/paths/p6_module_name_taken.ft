@@ -1,0 +1,19 @@
+//@ expect: check-fail
+//@ stderr: contains "E3013"
+use std::text;
+
+take(text as int) as int {
+    return text;
+}
+
+main() {
+    text as int = 1;
+    for text in 0..2 {
+        print("{text}");
+    }
+    match 1 {
+        text as int => print("{text}"),
+    };
+    xs as List<int> = [1, 2];
+    print("{xs.find[text](text > 0).or(0)}");
+}

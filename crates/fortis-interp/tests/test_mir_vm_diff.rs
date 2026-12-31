@@ -291,7 +291,7 @@ struct Box<T> {
     value as T;
 }
 read_box(b as Box<~int>) as ~int {
-    x as ~int = b.value;
+    x as ~int = b::value;
     return x;
 }
 main() {
@@ -300,15 +300,15 @@ main() {
     empty_box as Box<~int> = Box { value = none.first() };
     a as ~int = read_box(full.copy());
     b as ~int = read_box(empty_box.copy());
-    c as int = match full.value {
+    c as int = match full::value {
         v as int => v,
         ~ => -1,
     };
-    d as int = match empty_box.value {
+    d as int = match empty_box::value {
         v as int => v,
         ~ => -1,
     };
-    print("{a.or(-9)} {b.or(-9)} {c} {d} {full.value.or(-9)} {empty_box.value.or(-9)}");
+    print("{a.or(-9)} {b.or(-9)} {c} {d} {full::value.or(-9)} {empty_box::value.or(-9)}");
 }
 "#;
     let (res, out) = run_vm(src);
@@ -433,12 +433,12 @@ step(log as MutRef<List<string>>, fail as bool) as ~int {
         log.push("undo-2");
     }
     p as Pair = Pair { first = 7, second = [10, 20] };
-    moved as List<int> = p.second;
-    log.push("moved-{p.first}-{moved.len()}");
+    moved as List<int> = p::second;
+    log.push("moved-{p::first}-{moved.len()}");
     if fail {
         return fail_opt();
     }
-    return p.first + moved[1];
+    return p::first + moved[1];
 }
 main() {
     log as mut List<string> = [];
@@ -465,11 +465,11 @@ fn cell_implicit_close_propagates_queued_fault_and_drains_live_cells() {
     let post_src = r#"
 cell Worker {
     seen as mut int = 0;
-    bad(x as int) mut {
-        state.seen = 10 / x;
+    mut state.bad(x as int) {
+        state::seen = 10 / x;
     }
-    noop() as int {
-        return state.seen;
+    state.noop() as int {
+        return state::seen;
     }
 }
 main() {
@@ -488,8 +488,8 @@ main() {
     let emit_src = r#"
 cell Log {
     seen as mut int = 0;
-    boom(x as int) mut {
-        state.seen = 10 / x;
+    mut state.boom(x as int) {
+        state::seen = 10 / x;
     }
 }
 cell Sender {
@@ -497,8 +497,8 @@ cell Sender {
     make(l as Addr<Log>) as State {
         State { log = l }
     }
-    atomic send_bad() as int mut {
-        emit state.log.boom(0);
+    atomic mut state.send_bad() as int {
+        emit state::log.boom(0);
         return 1;
     }
 }

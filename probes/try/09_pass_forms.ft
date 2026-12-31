@@ -43,7 +43,7 @@ make(fail as bool, n as int) as int ~ Box {
 show(r as int ~ Box) as string {
     return match r {
         v as int => "v {v}",
-        ~b as Box => "{~} {b.s}",
+        ~b as Box => "{~} {b::s}",
     };
 }
 
@@ -60,15 +60,15 @@ twice_ret(x as int ~ Box) as int ~ Box {
 }
 
 around(h as H) as int ~ Box {
-    a as int = h.x?;
-    b as int = h.x.or(77);
-    return a + b + h.k;
+    a as int = h::x?;
+    b as int = h::x.or(77);
+    return a + b + h::k;
 }
 
 around_ret(h as H) as int ~ Box {
-    a as int = h.x.or_return();
-    b as int = h.x.or(77);
-    return a + b + h.k;
+    a as int = h::x.or_return();
+    b as int = h::x.or(77);
+    return a + b + h::k;
 }
 
 looped(x as int ~ Box, want as int) as int ~ Box {
@@ -92,14 +92,14 @@ looped_ret(x as int ~ Box, want as int) as int ~ Box {
 }
 
 indexed(h as Holder) as int ~ Box {
-    a as int = h.xs[0]?;
-    b as int = h.xs[0].or(77);
+    a as int = h::xs[0]?;
+    b as int = h::xs[0].or(77);
     return a + b;
 }
 
 indexed_ret(h as Holder) as int ~ Box {
-    a as int = h.xs[0].or_return();
-    b as int = h.xs[0].or(77);
+    a as int = h::xs[0].or_return();
+    b as int = h::xs[0].or(77);
     return a + b;
 }
 
@@ -107,7 +107,7 @@ matched(x as int ~ Box) as int ~ Box {
     a as int = x?;
     b as int = match x {
         v as int => v,
-        ~b as Box => b.s.len(),
+        ~b as Box => b::s.len(),
     };
     return a + b;
 }
@@ -116,7 +116,7 @@ matched_ret(x as int ~ Box) as int ~ Box {
     a as int = x.or_return();
     b as int = match x {
         v as int => v,
-        ~b as Box => b.s.len(),
+        ~b as Box => b::s.len(),
     };
     return a + b;
 }

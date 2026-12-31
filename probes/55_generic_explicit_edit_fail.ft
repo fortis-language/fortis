@@ -10,7 +10,7 @@ struct Node {
 }
 
 edit<T>(link as MutRef<Link<T>>) {
-    _r as MutRef<~T> = link.next.mut_ref();
+    _r as MutRef<~T> = link::next.mut_ref();
 }
 
 main() {
@@ -18,6 +18,6 @@ main() {
         value = 1,
         link = Link { next~ },
     };
-    r as MutRef<Link<Node>> = n.link.mut_ref();
+    r as MutRef<Link<Node>> = n::link.mut_ref();
     edit::<Node>(r);
 }

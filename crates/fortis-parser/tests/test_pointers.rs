@@ -72,13 +72,13 @@ fn s2_deref_reborrow_and_place_assignments() {
     let (prog, errors) = build(
         "f(p as *mut int, pt as *mut Point, xs as *mut List<int>) {
              a as int = *p;
-             b as int = (*pt).x;
+             b as int = (*pt)::x;
              c as *int = &*p;
              d as *mut int = &mut *p;
              *p = 1;
              *p += 2;
-             (*pt).x = 3;
-             (*pt).x += 4;
+             (*pt)::x = 3;
+             (*pt)::x += 4;
              (*xs)[0] = 5;
          }
          main() { }",
@@ -153,7 +153,7 @@ fn s5_precedence_and_lexer_tokens_stay_intact() {
     let (prog, errors) = build(
         "main() {
              a as int = x * *p;
-             b as int = *p.x;
+             b as int = *p::x;
              c as int = x & y;
              d as bool = u && v;
              m as mut int = 2;

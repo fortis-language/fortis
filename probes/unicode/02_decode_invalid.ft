@@ -6,7 +6,7 @@ use std::text;
 
 main() {
     broken as List<u8> = [0, 216, 65, 0];
-    result as ~string = text::decode(broken, text::Encoding::Utf16Le);
+    result as ~string = text::decode(broken, text::Encoding::utf16_le);
     result.then { |value|
         print("decoded={value}");
     }.or_else {
@@ -15,14 +15,14 @@ main() {
 
     input as List<u8> = [0, 216, 65, 0];
     repaired as string = text::decode_lossy(
-        input, text::Encoding::Utf16Le,
+        input, text::Encoding::utf16_le,
     );
     assert repaired == "\u{FFFD}A";
     v as Ref<string> = repaired.ref();
     print("lossy={text::char_len(v)}");
 
     surrogate as List<u8> = [237, 160, 128];
-    utf8 as ~string = text::decode(surrogate, text::Encoding::Utf8);
+    utf8 as ~string = text::decode(surrogate, text::Encoding::utf8);
     utf8.then { |value|
         print("utf8=ok: {value}");
     }.or_else {
@@ -30,15 +30,15 @@ main() {
     };
     truncated as List<u8> = [225, 128, 65];
     fixed as string = text::decode_lossy(
-        truncated, text::Encoding::Utf8,
+        truncated, text::Encoding::utf8,
     );
     assert fixed == "\u{FFFD}A";
     surrogate_again as List<u8> = [237, 160, 128];
     three as string = text::decode_lossy(
-        surrogate_again, text::Encoding::Utf8,
+        surrogate_again, text::Encoding::utf8,
     );
     assert three == "\u{FFFD}\u{FFFD}\u{FFFD}";
     tail as List<u8> = [65, 0, 0, 0, 255, 255, 255];
-    wide as string = text::decode_lossy(tail, text::Encoding::Utf32Le);
+    wide as string = text::decode_lossy(tail, text::Encoding::utf32_le);
     assert wide == "A\u{FFFD}";
 }

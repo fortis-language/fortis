@@ -4,13 +4,13 @@
 struct Short { missing as int; }
 cell Worker {
     make() as State { State {} }
-    value() as int ~ Short { return ~Short { missing = 1 }; }
+    state.value() as int ~ Short { return ~Short { missing = 1 }; }
 }
 cell Manager {
     worker as Addr<Worker>;
     make(w as Addr<Worker>) as State { State { worker = w } }
-    atomic run() mut {
-        emit state.worker.value();
+    atomic mut state.run() {
+        emit state::worker.value();
     }
 }
 main() {

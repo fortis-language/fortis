@@ -15,6 +15,10 @@ fn int() -> Ty {
     Ty::Int(IntWidth::signed(64))
 }
 
+/// Stack bytes of one sort state. The runtime asserts that its state fits, and
+/// writes the state on the first step.
+const SORT_RUN_BYTES: u32 = 1648;
+
 impl Body<'_, '_> {
     pub fn new_list(&mut self, ty: &Ty, count: &Value) -> Result<Value, Error> {
         let stride = self.cx.item_stride(ty)?;
@@ -82,6 +86,46 @@ impl Body<'_, '_> {
                 }
             }
         }
+    }
+
+    /// Reserves a sort state slot for every sort whose place is a binding.
+    pub fn open_sorts(&mut self, order: &[BlockId]) {
+        for id in order {
+            for instr in &self.graph.blocks[id.0 as usize].instrs {
+                if let Instr::Set { op: Op::SortNext { at, .. }, .. } = instr
+                    && let Some(Op::Load { binding, .. }) = self.op_of(*at)
+                    && !self.sorts.contains_key(binding)
+                {
+                    let slot = self.f.slot(SORT_RUN_BYTES);
+                    self.sorts.insert(*binding, slot);
+                }
+            }
+        }
+    }
+
+    pub fn sort_next(&mut self, list: Reg, at: Reg, before: Reg) -> Result<(Ty, Val), Error> {
+        let (ty, val) = self.plain(list)?;
+        let Ty::List(_) = &ty else {
+            return Err(Error::new(format!("{} is not a list", ty.name())));
+        };
+        let Val::One(head) = val else {
+            return Err(Error::new("sort target is not a list handle"));
+        };
+        let (len, items) = header(&mut self.f, &head);
+        let stride = self.cx.item_stride(&ty)?;
+        let place = self.scalar(at, &Ty::Int(IntWidth::signed(64)))?;
+        let answer = self.scalar(before, &Ty::Bool)?;
+        let Some(Op::Load { binding, .. }) = self.op_of(at) else {
+            return Err(Error::new("sort place is not a binding"));
+        };
+        let slot = self.sorts.get(binding).cloned()
+            .ok_or_else(|| Error::new("sort has no state slot"))?;
+        let idx = self.f.call(
+            LlvmTy::Int(64),
+            "@fortis_sort_next",
+            &[slot, items, len, i64v(i64::from(stride)), place, answer],
+        );
+        Ok((Ty::Int(IntWidth::signed(64)), Val::One(idx)))
     }
 
     pub fn more(&mut self, source: Reg, at: Reg, span: Span) -> Result<Value, Error> {

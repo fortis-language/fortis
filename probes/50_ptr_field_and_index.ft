@@ -8,7 +8,7 @@ struct Point {
 }
 
 bump(p as *mut Point) {
-    (*p).x += 1;
+    (*p)::x += 1;
 }
 
 bump_field(q as *mut int) {
@@ -30,8 +30,8 @@ add_at(p as *mut List<int>, i as int) {
 main() {
     pt as mut Point = Point { x = 1, y = 2 };
     bump(&mut pt);
-    bump_field(&mut pt.y);
-    print("sum {pt.x + pt.y}");
+    bump_field(&mut pt::y);
+    print("sum {pt::x + pt::y}");
     xs as mut List<int> = [1, 2, 3];
     bump_first(&mut xs[0]);
     print(xs);

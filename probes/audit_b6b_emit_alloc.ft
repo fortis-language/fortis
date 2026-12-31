@@ -3,8 +3,8 @@
 
 cell Log {
     n as mut int = 0;
-    hit() mut { state.n = state.n + 1; }
-    atomic send(a as Addr<Log>) (no_alloc) {
+    mut state.hit() { state::n = state::n + 1; }
+    atomic state.send(a as Addr<Log>) (no_alloc) {
         emit a.hit();
     }
 }

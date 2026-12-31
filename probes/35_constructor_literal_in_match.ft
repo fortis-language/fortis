@@ -13,5 +13,5 @@ entity Counter {
 
 main() {
     c as Counter = Counter(3);
-    print("{c.n}");
+    print("{c::n}");
 }

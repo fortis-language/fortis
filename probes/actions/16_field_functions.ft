@@ -1,0 +1,25 @@
+//@ expect: run-pass
+//@ stdout: contains "13"
+//@ stdout: contains "[true, false]"
+
+struct Holder {
+    rules as List<(int) as int>;
+}
+
+inc(n as int) as int { return n + 1; }
+plus2(n as int) as int { return n + 2; }
+
+calls(s as Holder, n as int) as int {
+    return s::rules[0](n) + s::rules[1](n);
+}
+
+acts(s as List<bool>, n as bool) as List<bool> {
+    return s.keep[i](n);
+}
+
+main() {
+    s as Holder = Holder { rules = [inc, plus2] };
+    print("{calls(s, 5)}");
+    bs as List<bool> = [true, false];
+    print("{acts(bs, true)}");
+}

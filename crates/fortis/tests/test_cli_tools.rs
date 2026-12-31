@@ -135,7 +135,7 @@ fn a_record_and_an_object_both_move() {
              q as P = p;
              a as E = E { v = 2 };
              b as E = a;
-             print(\"{q.x} {b.v}\");
+             print(\"{q::x} {b::v}\");
          }",
     )
     .run("check");
@@ -235,7 +235,7 @@ fn an_arena_runs_in_machine_code_like_the_interpreter() {
         "count(a as Arena) as int {
              s as MutSpan<int> = a.alloc_zeroed(2);
              s.set(1, 5)~;
-             return s.get(1).or(0) + s.len;
+             return s.get(1).or(0) + s::len;
          }
          main() {
              n as int = arena(bytes(64), \"т\") { |a|
@@ -263,7 +263,7 @@ fn an_arena_runs_in_machine_code_like_the_interpreter() {
              _t as Span<int> = a.alloc(2);
          }; }",
         "entity Box { view as mut Span<int>; }
-         keep(b as MutRef<Box>, s as Span<int>) { b.view = s; }
+         keep(b as MutRef<Box>, s as Span<int>) { b::view = s; }
          fill(b as MutRef<Box>) {
              arena(bytes(64), \"вн\") { |a| keep(b, a.alloc(7)); };
          }
@@ -271,7 +271,7 @@ fn an_arena_runs_in_machine_code_like_the_interpreter() {
              b as mut Box = Box { view = a.alloc(1) };
              edit as MutRef<Box> = b.mut_ref();
              fill(edit);
-             print(\"{b.view.get(0).or(0)}\");
+             print(\"{b::view.get(0).or(0)}\");
          }; }",
     ];
     for source in faults {
@@ -380,7 +380,7 @@ fn cost_uses_the_imported_sources_own_line_and_file() {
     fs::create_dir(case.0.join("depot")).unwrap();
     fs::write(
         case.0.join("depot/stock.ft"),
-        "public count() {\n    xs as List<int> = [1];\n}\n",
+        "public count() (alloc) {\n    xs as List<int> = [1];\n}\n",
     )
     .unwrap();
     let result = case.run("cost");
@@ -425,7 +425,7 @@ fn cost_separates_indirection_from_memory_requests() {
 fn layout_shows_every_field_and_every_enum() {
     let case = Case::new(
         "struct Named { name as string; n as int; }
-         enum Shape { Dot, Line(len as int) }
+         enum Shape { dot, line(len as int) }
          main() { }",
     );
     let result = case.run("layout");
@@ -439,35 +439,35 @@ fn layout_shows_every_field_and_every_enum() {
 #[test]
 fn an_enum_of_257_variants_runs_in_machine_code() {
     let names: Vec<String> =
-        (0..255).map(|n| format!("V{n},")).collect();
+        (0..255).map(|n| format!("v{n},")).collect();
     let case = Case::new(&format!(
         "enum Big {{
              {}
-             Named(text as string),
-             Last(n as int),
+             named(text as string),
+             last(n as int),
          }}
          struct Holder {{ big as Big; tail as int; }}
          describe(b as Big) as string {{
              return match b {{
-                 Big::V0 => \"первый\",
-                 Big::Named(text) => \"имя {{text}}\",
-                 Big::Last(n) => \"последний {{n}}\",
+                 Big::v0 => \"первый\",
+                 Big::named(text) => \"имя {{text}}\",
+                 Big::last(n) => \"последний {{n}}\",
                  _ => \"другой\",
              }};
          }}
          main() {{
-             print(describe(Big::V0));
-             print(describe(Big::Last {{ n = 7 }}));
-             print(describe(Big::V254));
+             print(describe(Big::v0));
+             print(describe(Big::last {{ n = 7 }}));
+             print(describe(Big::v254));
              word as string = \"w{{1}}\";
-             print(describe(Big::Named {{ text = word }}));
-             last as Big = Big::Last {{ n = 7 }};
-             print(\"{{last}} {{Big::V254}}\");
-             same as bool = last == Big::Last {{ n = 7 }};
-             print(\"{{same}} {{Big::V254 == Big::V0}}\");
+             print(describe(Big::named {{ text = word }}));
+             last as Big = Big::last {{ n = 7 }};
+             print(\"{{last}} {{Big::v254}}\");
+             same as bool = last == Big::last {{ n = 7 }};
+             print(\"{{same}} {{Big::v254 == Big::v0}}\");
              h as Holder =
-                 Holder {{ big = Big::Last {{ n = 9 }}, tail = 4 }};
-             print(\"{{h.tail}} {{h.big}}\");
+                 Holder {{ big = Big::last {{ n = 9 }}, tail = 4 }};
+             print(\"{{h::tail}} {{h::big}}\");
          }}",
         names.join(" ")
     ));
@@ -483,10 +483,10 @@ fn an_enum_of_257_variants_runs_in_machine_code() {
 другой
 имя w1
 ",
-        "Big::Last { n = 7 } Big::V254
+        "Big::last { n = 7 } Big::v254
 ",
         "true false
-4 Big::Last { n = 9 }
+4 Big::last { n = 9 }
 ",
     );
     assert_eq!(said, want);
@@ -509,8 +509,8 @@ fn a_computed_default_runs_at_every_build_in_machine_code() {
                  State { x = next() + add }
              }
 
-             shown() as int {
-                 return state.x;
+             state.shown() as int {
+                 return state::x;
              }
          }
          main() {
@@ -518,8 +518,8 @@ fn a_computed_default_runs_at_every_build_in_machine_code() {
              b as Point = Point {};
              c as ~Point = Point { x = 1 };
              d as Box = Box(1);
-             y as int = c.then { |p| p.y }.or(0);
-             print(\"{a.x} {a.y} {b.x} {b.y} {y} {d.shown()}\");
+             y as int = c.then { |p| p::y }.or(0);
+             print(\"{a::x} {a::y} {b::x} {b::y} {y} {d.shown()}\");
          }",
     );
     let interpreted = case.run("run");
@@ -541,7 +541,7 @@ fn a_computed_default_of_a_generic_type_runs_per_copy() {
          }
          struct Box<T> {
              n as int = next();
-             slots as List<List<T>> = [[], []];
+             slots as List<List<T>>;
              v as T;
          }
          entity Holder<T> {
@@ -552,24 +552,24 @@ fn a_computed_default_of_a_generic_type_runs_per_copy() {
                  State { v = x }
              }
 
-             shown() as int {
-                 return state.n;
+             state.shown() as int {
+                 return state::n;
              }
          }
          wrap<T>(x as T) as Box<T> {
-             return Box { v = x };
+             return Box { v = x, slots = [[], []] };
          }
          main() {
-             a as Box<int> = Box { v = 1 };
-             b as Box<int> = Box { v = 2, n = 3 };
-             c as Box<string> = Box { v = \"s\" };
-             d as Box<string> = Box { v = \"t\" };
-             e as ~Box<int> = Box { v = 5 };
+             a as Box<int> = Box { v = 1, slots = [[], []] };
+             b as Box<int> = Box { v = 2, n = 3, slots = [[], []] };
+             c as Box<string> = Box { v = \"s\", slots = [[], []] };
+             d as Box<string> = Box { v = \"t\", slots = [[], []] };
+             e as ~Box<int> = Box { v = 5, slots = [[], []] };
              f as Box<string> = wrap(\"w\");
              h as Holder<string> = Holder(\"x\");
-             k as int = e.then { |x| x.n }.or(0);
-             print(\"{a.n} {b.n} {c.n} {d.n} {k} {f.n} {h.shown()}\");
-             print(\"{a.slots.len()} {c.slots.len()} {c.v} {f.v}\");
+             k as int = e.then { |x| x::n }.or(0);
+             print(\"{a::n} {b::n} {c::n} {d::n} {k} {f::n} {h.shown()}\");
+             print(\"{a::slots.len()} {c::slots.len()} {c::v} {f::v}\");
          }",
     );
     let interpreted = case.run("run");
@@ -640,14 +640,14 @@ entity Wallet {
 }
 
 take(shelf as MutRef<Shelf>, want as int) as ~int {
-    have as int = shelf.count.when { |c| c >= want }.or_return();
-    shelf.count = have - want;
+    have as int = shelf::count.when { |c| c >= want }.or_return();
+    shelf::count = have - want;
     return want;
 }
 
 charge(wallet as MutRef<Wallet>, sum as int) as ~int {
-    money as int = wallet.money.when { |m| m >= sum }.or_return();
-    wallet.money = money - sum;
+    money as int = wallet::money.when { |m| m >= sum }.or_return();
+    wallet::money = money - sum;
     return sum;
 }
 
@@ -655,7 +655,7 @@ order_tea(shelf as MutRef<Shelf>, wallet as MutRef<Wallet>, want as
 int) as ~int {
     got as int = take(shelf, want).or_return();
     ~{
-        shelf.count = shelf.count + got;
+        shelf::count = shelf::count + got;
         print(\"вернули на полку {got}\");
     }
     paid as int = charge(wallet, got * 120).or_return();
@@ -673,7 +673,7 @@ main() {
             .then { |p| \"оплачено {p}\" }
             .or_else { \"не вышло: {~}\" };
         print(said);
-        print(\"на полке {store.count}, в кошельке {purse.money}\");
+        print(\"на полке {store::count}, в кошельке {purse::money}\");
         i = i + 1;
     }
 }
@@ -702,27 +702,27 @@ fn a_step_through_a_recursive_field_leaves_it_to_its_owner() {
              next as ~Node;
          }
          after(n as Ref<Node>) as int {
-             step as Ref<~Node> = n.next.ref();
-             return step.then { |x| x.v }.or(-1);
+             step as Ref<~Node> = n::next.ref();
+             return step.then { |x| x::v }.or(-1);
          }
          main() {
              tail as Node = Node { v = 2, next~ };
              head as Node = Node { v = 1, next = tail };
-             first as Ref<~Node> = head.next.ref();
-             v1 as int = first.then { |n| n.v }.or(0);
+             first as Ref<~Node> = head::next.ref();
+             v1 as int = first.then { |n| n::v }.or(0);
              print(\"{v1}\");
              v2 as int = first.then { |n| after(n) }.or(-1);
              print(\"{v2}\");
-             shown as string = match head.next {
-                 n as Node => \"{n.v}\",
+             shown as string = match head::next {
+                 n as Node => \"{n::v}\",
                  ~ => \"нет\",
              };
              print(shown);
              last as Node = Node { v = 3, next~ };
              same as Node = Node { v = 3, next~ };
              print(\"{last == same}\");
-             gone as string = match last.next {
-                 n as Node => \"{n.v}\",
+             gone as string = match last::next {
+                 n as Node => \"{n::v}\",
                  ~ => \"конец: {~}\",
              };
              print(gone);
@@ -747,12 +747,12 @@ fn a_record_ring_through_maybe_runs_in_machine_code() {
              next as mut ~Node;
          }
          total(n as Ref<Node>) as int {
-             rest as Ref<~Node> = n.next.ref();
+             rest as Ref<~Node> = n::next.ref();
              deeper as int = rest.then { |m|
                  view as Ref<Node> = m.ref();
                  total(view)
              }.or(0);
-             return n.v + deeper;
+             return n::v + deeper;
          }
          main() {
              c as Node = Node { v = 3, next~ };
@@ -760,14 +760,14 @@ fn a_record_ring_through_maybe_runs_in_machine_code() {
              a as mut Node = Node { v = 1, next = b };
              view as Ref<Node> = a.ref();
              print(\"{total(view)}\");
-             a.next = Node { v = 5, next~ };
+             a::next = Node { v = 5, next~ };
              whole as Ref<Node> = a.ref();
              print(\"{total(whole)}\");
              same as Node = Node { v = 1, next = Node { v = 5, next~ }
              };
              print(\"{a == same}\");
-             last as ~Node = a.next;
-             tail as int = last.then { |n| n.v }.or(0);
+             last as ~Node = a::next;
+             tail as int = last.then { |n| n::v }.or(0);
              print(\"{tail}\");
          }",
         "6\n6\ntrue\n5\n",
@@ -783,7 +783,7 @@ fn a_record_ring_through_maybe_runs_in_machine_code() {
          main() {
              x as A = A { n = 1, b~ };
              y as A = A { n = 2, b = B { a = x } };
-             print(\"{y.n}\");
+             print(\"{y::n}\");
          }",
         "2\n",
     );
@@ -879,7 +879,7 @@ fn a_step_answer_gets_its_own_layer_in_machine_code() {
              o as ~(~int) = dd.or_else { b };
              h as ~(~int) = a.with(e).then { |x, y| b };
              k as ~Bag = Bag { note = b };
-             q as ~(~int) = k.then { |x| x.note };
+             q as ~(~int) = k.then { |x| x::note };
              print(\"{two(w)} {two(o)} {two(h)} {two(q)}\");
              one as ~string = \"{1}a\";
              none as ~string = empty_string();
@@ -909,7 +909,7 @@ fn a_step_that_only_looks_frees_nothing_twice() {
             inner as ~Bag;
         }
         outer_tags(o as ~Outer) as ~List<int> {
-            return o?.inner?.tags;
+            return o?::inner?::tags;
         }
         mid() as string {
             return \"{2}b\";
@@ -920,11 +920,11 @@ fn a_step_that_only_looks_frees_nothing_twice() {
          print(\"{y.or_stop(\"none\").len()}\");",
         "b as ~Bag = Bag { tags = [1], name = \"{1}k\" };
          s as Ref<~Bag> = b.ref();
-         n1 as int = s.then { |bag| bag.tags.len() }.or_stop(\"x\");
+         n1 as int = s.then { |bag| bag::tags.len() }.or_stop(\"x\");
          print(\"{n1}\");
-         n2 as int = s.then { |bag| bag.tags.len() }.or_stop(\"y\");
+         n2 as int = s.then { |bag| bag::tags.len() }.or_stop(\"y\");
          print(\"{n2}\");
-         text as string = s.then { |bag| bag.name.copy() }.or_stop(\"z\");
+         text as string = s.then { |bag| bag::name.copy() }.or_stop(\"z\");
          print(\"{text}\");",
         "x as ~List<string> = [\"a\", \"b\"];
          y as ~List<string> = x.then { |v| v };
@@ -935,11 +935,11 @@ fn a_step_that_only_looks_frees_nothing_twice() {
          i as mut int = 0;
          while i < 3 {
              s as Ref<~Box> = b.ref();
-             n as int = s.then { |bag| bag.tags.len() }.or_stop(\"x\");
+             n as int = s.then { |bag| bag::tags.len() }.or_stop(\"x\");
              print(\"{n}\");
              i = i + 1;
          }
-         t as ~List<int> = b.then { |x| x.tags };
+         t as ~List<int> = b.then { |x| x::tags };
          print(\"{t.or_stop(\"y\").len()}\");",
         "o as ~Outer = Outer {
              inner = Bag { tags = [1, 2], name = \"n\" }
@@ -952,7 +952,7 @@ fn a_step_that_only_looks_frees_nothing_twice() {
          print(\"{n2}\");",
         "xs as List<List<string>> = [[\"a\"], [\"b\", \"c\"]];
          view as Ref<List<List<string>>> = xs.ref();
-         n as int = xs.find[v](v.len() > 1)
+         n as int = view.find[v](v.len() > 1)
              .or_stop(\"none\").len();
          print(\"{n} {view.at(1).or_stop(\"none\").len()}\");
          a as string = \"{1}a\";
@@ -989,21 +989,21 @@ fn a_field_write_through_a_mut_ref_frees_the_old_value() {
             "h as mut Holder = Holder { items = [1, 2] };
              r as MutRef<Holder> = h.mut_ref();
              set(r);
-             print(\"{h.items.len()}\");",
+             print(\"{h::items.len()}\");",
             "1\n",
         ),
         (
             "l as mut Label = Label { text = \"{1}a\" };
              r as MutRef<Label> = l.mut_ref();
              rename(r);
-             print(l.text);",
+             print(l::text);",
             "2b\n",
         ),
         (
             "n as mut Node = Node { point = Point { x = 1 } };
              r as MutRef<Node> = n.mut_ref();
              move_point(r);
-             print(\"{n.point.x}\");",
+             print(\"{n::point::x}\");",
             "9\n",
         ),
     ];
@@ -1011,13 +1011,13 @@ fn a_field_write_through_a_mut_ref_frees_the_old_value() {
         let case = Case::new(&format!(
             "{shapes}
              set(h as MutRef<Holder>) {{
-                 h.items = [3];
+                 h::items = [3];
              }}
              rename(l as MutRef<Label>) {{
-                 l.text = \"{{2}}b\";
+                 l::text = \"{{2}}b\";
              }}
              move_point(n as MutRef<Node>) {{
-                 n.point = Point {{ x = 9 }};
+                 n::point = Point {{ x = 9 }};
              }}
              main() {{ {body} }}"
         ));
@@ -1047,7 +1047,7 @@ fn a_refused_step_frees_its_source_when_the_answer_is_inline() {
             return \"x\";
         }
         sh(v as Box) as string {
-            return \"{v.n}\";
+            return \"{v::n}\";
         }";
     let bodies = [
         (
@@ -1145,8 +1145,8 @@ fn an_or_over_a_step_answer_matches_the_interpreter() {
         (
             "x as ~Box = Box { items = [1, 2] };
              y as ~Box = empty_box();
-             a as int = x.then { |box| box.items }.or([3]).len();
-             b as int = y.then { |box| box.items }.or([3]).len();
+             a as int = x.then { |box| box::items }.or([3]).len();
+             b as int = y.then { |box| box::items }.or([3]).len();
              print(\"{a} {b}\");",
             "2 1\n",
         ),
@@ -1161,10 +1161,10 @@ fn an_or_over_a_step_answer_matches_the_interpreter() {
         (
             "x as ~Bag = Bag { text = \"abc\" };
              y as ~Bag = empty_bag();
-             a as int = x.when { |v| v.text.len() > 0 }
-                 .or(Bag { text = \"b\" }).text.len();
-             b as int = y.when { |v| v.text.len() > 0 }
-                 .or(Bag { text = \"b\" }).text.len();
+             a as int = x.when { |v| v::text.len() > 0 }
+                 .or(Bag { text = \"b\" })::text.len();
+             b as int = y.when { |v| v::text.len() > 0 }
+                 .or(Bag { text = \"b\" })::text.len();
              print(\"{a} {b}\");",
             "3 1\n",
         ),
@@ -1282,7 +1282,7 @@ fn a_walk_over_any_list_ends_in_machine_code() {
              ps as List<~P> = [P { a = 1 }, no_ps.first(), P { a = 3
              }];
              for p in ps {
-                 n as int = p.then { |q| q.a }.or(-1);
+                 n as int = p.then { |q| q::a }.or(-1);
                  if n == 3 { break; }
                  print(\"{n}\");
              }
@@ -1370,14 +1370,14 @@ fn a_walk_over_any_list_ends_in_machine_code() {
 #[test]
 fn an_enum_of_65_537_variants_goes_through_in_linear_time() {
     let names: Vec<String> =
-        (0..65_537).map(|n| format!("V{n},")).collect();
+        (0..65_537).map(|n| format!("v{n},")).collect();
     let case = Case::new(&format!(
         "enum Big {{
              {}
          }}
          main() {{
-             last as Big = Big::V65536;
-             print(\"{{last}} {{last == Big::V0}}\");
+             last as Big = Big::v65536;
+             print(\"{{last}} {{last == Big::v0}}\");
          }}",
         names.join("\n")
     ));
@@ -1387,7 +1387,7 @@ fn an_enum_of_65_537_variants_goes_through_in_linear_time() {
         let spent = started.elapsed();
         assert_eq!(out.status.code(), Some(0), "{command}: {out:?}");
         let said = String::from_utf8(out.stdout).unwrap();
-        assert_eq!(said, "Big::V65536 false\n", "{command}");
+        assert_eq!(said, "Big::v65536 false\n", "{command}");
         let limit = std::time::Duration::from_secs(30);
         assert!(spent < limit, "{command}: {spent:?}");
     }
@@ -1399,8 +1399,8 @@ fn a_record_with_a_place_keeps_its_slot() {
         "struct P { x as mut int; }
          main() {
              p as mut P = P { x = 1 };
-             p.x = 2;
-             print(p.x);
+             p::x = 2;
+             print(p::x);
          }",
     );
     let interpreted = case.run("run");
@@ -1731,12 +1731,12 @@ fn quotes_follow_the_type_of_fields_and_map_entries() {
     both_answer(
         r#"struct S { s as string; n as int; c as char; }
            entity E { v as string; }
-           enum V { One(s as string), End }
+           enum V { one(s as string), end }
            main() {
                s as S = S { s = "1", n = 1, c = '1' };
                print(s);
                e as E = E { v = "x" }; print(e);
-               v as V = V::One { s = "x" }; print(v);
+               v as V = V::one { s = "x" }; print(v);
                m as mut Map<char, string> = Map();
                print(m); m.put('!', "x"); print(m);
                print(m['!']);
@@ -1744,7 +1744,7 @@ fn quotes_follow_the_type_of_fields_and_map_entries() {
                print(xs);
            }"#,
         "S { s = \"1\", n = 1, c = '1' }\nE { v = \"x\" }\n\
-         V::One { s = \"x\" }\nMap {}\nMap { '!' = \"x\" }\nx\n\
+         V::one { s = \"x\" }\nMap {}\nMap { '!' = \"x\" }\nx\n\
          [[\"a, b\"], [\"a\", \"b\"]]\n",
     );
 }
@@ -1757,7 +1757,7 @@ fn absent_fields_are_checked_before_display() {
         ("", "x as Map<string, ~string> = Map();"),
         ("struct S { p as ~string; }", "x as S = S { p = \"s\" };"),
         ("entity E { p as ~string; }", "x as E = E { p = \"s\" };"),
-        ("enum V { A, B(p as ~string) }", "x as V = V::A;"),
+        ("enum V { a, b(p as ~string) }", "x as V = V::a;"),
         ("struct S { p as ~(~string); }", "x as S = S { p~ };"),
         ("entity Node { next as ~Node; }",
          "x as Node = Node { next~ };"),
@@ -1825,9 +1825,9 @@ fn quoted_composites_respect_the_no_alloc_contract() {
     assert!(err.contains("error[E6002]"), "{err}");
 }
 
-const COPIED_ENUMS: &str = "enum I { X(v as int), Y }
-    enum O { P(i as I, w as bool), R }
-    enum Q { H(m as ~I), N }
+const COPIED_ENUMS: &str = "enum I { x(v as int), y }
+    enum O { p(i as I, w as bool), r }
+    enum Q { h(m as ~I), n }
     struct S { o as O; k as mut int; }
     ";
 
@@ -1837,19 +1837,19 @@ fn a_variant_copies_by_word_in_machine_code() {
         &format!(
             "{COPIED_ENUMS}
             main() {{
-                a as O = O::P {{ i = I::X {{ v = 7 }}, w = true }};
+                a as O = O::p {{ i = I::x {{ v = 7 }}, w = true }};
                 b as O = a.copy();
-                c as I = I::Y;
+                c as I = I::y;
                 d as I = c.copy();
                 print(\"{{b}} {{d}} {{a}}\");
                 e as mut O = a.copy();
-                e = O::R;
+                e = O::r;
                 print(\"{{e}} {{a}}\");
             }}"
         ),
-        "O::P { i = I::X { v = 7 }, w = true } I::Y \
-         O::P { i = I::X { v = 7 }, w = true }\n\
-         O::R O::P { i = I::X { v = 7 }, w = true }\n",
+        "O::p { i = I::x { v = 7 }, w = true } I::y \
+         O::p { i = I::x { v = 7 }, w = true }\n\
+         O::r O::p { i = I::x { v = 7 }, w = true }\n",
     );
 }
 
@@ -1859,20 +1859,20 @@ fn a_maybe_over_a_variant_copies_in_machine_code() {
         &format!(
             "{COPIED_ENUMS}
             main() {{
-                a as ~I = I::X {{ v = 1 }};
+                a as ~I = I::x {{ v = 1 }};
                 b as ~I = a.copy();
                 n_from as List<I> = []; n as ~I = n_from.first();
                 c as ~I = n.copy();
-                print(\"{{b.or(I::Y)}} {{c.or(I::Y)}}\");
-                q as Q = Q::H {{ m = I::X {{ v = 3 }} }};
+                print(\"{{b.or(I::y)}} {{c.or(I::y)}}\");
+                q as Q = Q::h {{ m = I::x {{ v = 3 }} }};
                 r as Q = q.copy();
                 print(match r {{
-                    Q::H(m) => m.or(I::Y) == I::X {{ v = 3 }},
-                    Q::N => false,
+                    Q::h(m) => m.or(I::y) == I::x {{ v = 3 }},
+                    Q::n => false,
                 }});
             }}"
         ),
-        "I::X { v = 1 } I::Y\ntrue\n",
+        "I::x { v = 1 } I::y\ntrue\n",
     );
 }
 
@@ -1882,23 +1882,23 @@ fn a_record_and_a_list_of_variants_copy_in_machine_code() {
         &format!(
             "{COPIED_ENUMS}
             main() {{
-                s as mut S = S {{ o = O::R, k = 1 }};
+                s as mut S = S {{ o = O::r, k = 1 }};
                 t as S = s.copy();
-                s.k = 2;
-                f as O = s.o.copy();
-                print(\"{{t}} {{f}} {{s.k}}\");
-                xs as List<I> = [I::X {{ v = 1 }}, I::Y];
+                s::k = 2;
+                f as O = s::o.copy();
+                print(\"{{t}} {{f}} {{s::k}}\");
+                xs as List<I> = [I::x {{ v = 1 }}, I::y];
                 ys as mut List<I> = xs.copy();
                 ys.push(xs[0].copy());
                 print(\"{{xs}} {{ys}}\");
                 no_is as List<I> = [];
-                ms as List<~I> = [I::Y, no_is.first()];
+                ms as List<~I> = [I::y, no_is.first()];
                 ns as List<~I> = ms.copy();
                 print(ns.len());
             }}"
         ),
-        "S { o = O::R, k = 1 } O::R 2\n\
-         [I::X { v = 1 }, I::Y] [I::X { v = 1 }, I::Y, I::X { v = 1 }]\n\
+        "S { o = O::r, k = 1 } O::r 2\n\
+         [I::x { v = 1 }, I::y] [I::x { v = 1 }, I::y, I::x { v = 1 }]\n\
          2\n",
     );
 }
@@ -1909,13 +1909,13 @@ fn a_copy_through_a_mut_ref_reads_the_place() {
         &format!(
             "{COPIED_ENUMS}
             main() {{
-                a as mut I = I::X {{ v = 1 }};
+                a as mut I = I::x {{ v = 1 }};
                 ra as MutRef<I> = a.mut_ref();
                 b as I = ra.copy();
-                m as mut ~I = I::Y;
+                m as mut ~I = I::y;
                 rm as MutRef<~I> = m.mut_ref();
                 n as ~I = rm.copy();
-                s as mut S = S {{ o = O::R, k = 1 }};
+                s as mut S = S {{ o = O::r, k = 1 }};
                 rs as MutRef<S> = s.mut_ref();
                 t as S = rs.copy();
                 w as mut string = \"{{1}}a\";
@@ -1927,16 +1927,16 @@ fn a_copy_through_a_mut_ref_reads_the_place() {
                 print(\"{{b}} {{n.or(a)}} {{t}} {{x}} {{p.or(w)}}\");
             }}"
         ),
-        "I::X { v = 1 } I::Y S { o = O::R, k = 1 } 1a 2b\n",
+        "I::x { v = 1 } I::y S { o = O::r, k = 1 } 1a 2b\n",
     );
 }
 
 #[test]
 fn a_variant_with_memory_of_its_own_stays_refused_by_the_check() {
     let case = Case::new(
-        "enum T { W(s as string), N }
+        "enum T { w(s as string), n }
          main() {
-             a as T = T::N;
+             a as T = T::n;
              b as T = a.copy();
              print(\"{b}\");
          }",
@@ -2084,19 +2084,19 @@ fn a_part_of_a_temporary_record_is_freed_in_machine_code() {
         mk() as P {\n    n as int = 2;\n    return P { x = 1, \
         y = \"{n}b\" };\n}\n";
     both_answer(
-        &format!("{makers}main() {{\n    print(\"{{mk().y}}\");\n}}"),
+        &format!("{makers}main() {{\n    print(\"{{mk()::y}}\");\n}}"),
         "2b\n",
     );
     both_answer(
         &format!(
-            "{makers}main() {{\n    n as int = mk().x;\n    \
+            "{makers}main() {{\n    n as int = mk()::x;\n    \
              print(\"{{n}}\");\n}}"
         ),
         "1\n",
     );
     both_answer(
         &format!(
-            "{makers}main() {{\n    s as string = mk().y;\n    \
+            "{makers}main() {{\n    s as string = mk()::y;\n    \
              print(s);\n}}"
         ),
         "2b\n",
@@ -2139,7 +2139,7 @@ fn a_map_question_frees_its_temporary_in_machine_code() {
     both_answer(
         &format!(
             "main() {{\n    {map}    \
-             if \"{{1}}k\" within m {{\n        \
+             if m.has(\"{{1}}k\") {{\n        \
              print(\"yes\");\n    }}\n    print(\"end\");\n}}"
         ),
         "end\n",
@@ -2198,7 +2198,7 @@ fn or_over_a_part_of_a_temporary_owns_it_in_machine_code() {
         t = \"{n}t\" };\n}\n";
     both_answer(
         &format!(
-            "{rec}main() {{\n    print(mk().o.or(\"no\"));\n}}"
+            "{rec}main() {{\n    print(mk()::o.or(\"no\"));\n}}"
         ),
         "2o\n",
     );
@@ -2355,7 +2355,7 @@ fn search_predicates_run_and_native_agree() {
         has_big(r as Ref<List<int>>) as bool { return r.any(10..); }
         long_word(s as Ref<string>) as bool { return s.len() > 3; }
         struct Pair { x as int; y as int; }
-        wide_pair(p as Ref<Pair>) as bool { return p.x + p.y > 5; }
+        wide_pair(p as Ref<Pair>) as bool { return p::x + p::y > 5; }
         main() {
             xs as List<int> = [1, 4, 9, 12];
             rows as List<List<int>> = [[1, 2], [3, 10], [20]];
@@ -2370,7 +2370,7 @@ fn search_predicates_run_and_native_agree() {
             w as ~string = words.find(long_word);
             print(\"{w.or(\"no\")}\");
             z as Pair = Pair { x = 0, y = 0 };
-            px as int = ps.find(wide_pair).or(z).x;
+            px as int = ps.find(wide_pair).or(z)::x;
             print(\"{px}\");
         }
     ";
@@ -2443,9 +2443,9 @@ fn search_data_patterns_run_and_native_agree() {
             active as bool;
         }
         enum Shape {
-            Dot,
-            Circle(r as int),
-            Box(frame as Rect),
+            dot,
+            circle(r as int),
+            box(frame as Rect),
         }
         classify(n as int) as string {
             return match n {
@@ -2478,29 +2478,29 @@ fn search_data_patterns_run_and_native_agree() {
             target_id as int = 2;
             by_id as ~Person = make_people().find(Person { id =
             target_id, .. });
-            print(\"{by_id.or(fallback).age}\");
+            print(\"{by_id.or(fallback)::age}\");
             senior as ~Person = make_people().find[Person { active =
             true, age, exp, .. }](age + exp > 40);
-            print(\"{senior.or(fallback).name}\");
+            print(\"{senior.or(fallback)::name}\");
             adult as ~Person = people.find(Person { age = 18.., active
             = true, .. });
-            print(\"{adult.or(fallback).id}\");
+            print(\"{adult.or(fallback)::id}\");
 
             shapes as List<Shape> = [
-                Shape::Dot,
-                Shape::Circle { r = 5 },
-                Shape::Circle { r = 14 },
-                Shape::Box { frame = Rect { width = 6, height = 4 } },
+                Shape::dot,
+                Shape::circle { r = 5 },
+                Shape::circle { r = 14 },
+                Shape::box { frame = Rect { width = 6, height = 4 } },
             ];
             expected_r as int = 5;
-            has_r as bool = shapes.any(Shape::Circle(expected_r));
-            has_range as bool = shapes.any(Shape::Circle(10..20));
-            big_box as bool = shapes.any[Shape::Box(Rect { width,
+            has_r as bool = shapes.any(Shape::circle(expected_r));
+            has_range as bool = shapes.any(Shape::circle(10..20));
+            big_box as bool = shapes.any[Shape::box(Rect { width,
             height = 3.., .. })](width > 4);
-            c_any as ~Shape = shapes.copy().find(Shape::Circle(_));
-            c_wide as ~Shape = shapes.find[Shape::Circle(r)](r > 10);
-            print(\"{c_any.or(Shape::Dot)}\");
-            print(\"{c_wide.or(Shape::Dot)}\");
+            c_any as ~Shape = shapes.copy().find(Shape::circle(_));
+            c_wide as ~Shape = shapes.find[Shape::circle(r)](r > 10);
+            print(\"{c_any.or(Shape::dot)}\");
+            print(\"{c_wide.or(Shape::dot)}\");
             print(\"{has_r} {has_range} {big_box}\");
 
             print(\"{classify(-1)} {classify(0)} {classify(5)} {classify(12)}\");
@@ -2511,20 +2511,20 @@ fn search_data_patterns_run_and_native_agree() {
                 _ => \"kid\",
             };
             print(msg);
-            sh as Shape = Shape::Circle { r = 7 };
+            sh as Shape = Shape::circle { r = 7 };
             sz as string = match sh {
-                Shape::Circle(1..10) => \"mid\",
-                Shape::Circle(_) => \"other\",
-                Shape::Box(Rect { width = 5.., .. }) => \"wide\",
-                Shape::Box(_) => \"narrow\",
-                Shape::Dot => \"dot\",
+                Shape::circle(1..10) => \"mid\",
+                Shape::circle(_) => \"other\",
+                Shape::box(Rect { width = 5.., .. }) => \"wide\",
+                Shape::box(_) => \"narrow\",
+                Shape::dot => \"dot\",
             };
             print(sz);
         }
     ";
     both_answer(
         src,
-        "2\ntrue\n25\nBoris\n3\nShape::Circle { r = 5 }\nShape::Circle { r = 14 }\ntrue true true\nneg zero small big\nKate\nmid\n",
+        "2\ntrue\n25\nBoris\n3\nShape::circle { r = 5 }\nShape::circle { r = 14 }\ntrue true true\nneg zero small big\nKate\nmid\n",
     );
 }
 
@@ -2542,10 +2542,10 @@ fn search_data_pattern_errors() {
     assert!(err.contains("E2021"), "{err}");
 
     let no_bind = Case::new(
-        "enum Shape { Dot, Circle(r as int) }
+        "enum Shape { dot, circle(r as int) }
          main() {
-             xs as List<Shape> = [Shape::Dot];
-             print(\"{xs.any[Shape::Circle(_)](true)}\");
+             xs as List<Shape> = [Shape::dot];
+             print(\"{xs.any[Shape::circle(_)](true)}\");
          }",
     )
     .run("check");
@@ -2566,10 +2566,10 @@ fn search_data_pattern_errors() {
     assert!(err.contains("E2020"), "{err}");
 
     let dup_bind = Case::new(
-        "enum Pair { Both(a as int, b as int) }
+        "enum Pair { both(a as int, b as int) }
          main() {
-             ps as List<Pair> = [Pair::Both { a = 1, b = 2 }];
-             print(\"{ps.any[Pair::Both(a, b)](a == b)}\");
+             ps as List<Pair> = [Pair::both { a = 1, b = 2 }];
+             print(\"{ps.any[Pair::both(a, b)](a == b)}\");
          }
          struct Two { x as int; y as int; }",
     )

@@ -5,7 +5,7 @@ use lib::types;
 
 read_n(e as types::E) as int {
     return match e {
-        types::E::V(s) => s.n,
+        types::E::v(s) => s::n,
     };
 }
 

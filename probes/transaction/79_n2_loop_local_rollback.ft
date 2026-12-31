@@ -45,12 +45,12 @@ main() {
     xs0 as mut List<List<int>> = [[1]];
     vx as MutRef<List<List<int>>> = xs0.mut_ref();
     r1 as int ~ E = loop1(vx);
-    n1 as int = match r1 { y as int => y, ~e as E => e.n, };
+    n1 as int = match r1 { y as int => y, ~e as E => e::n, };
     print("loop1 {n1} {xs0}");
     r2 as int ~ E = loop_local_list();
-    n2 as int = match r2 { y as int => y, ~e as E => e.n, };
+    n2 as int = match r2 { y as int => y, ~e as E => e::n, };
     print("loop_local_list {n2}");
     r3 as int ~ E = loop_local_map();
-    n3 as int = match r3 { y as int => y, ~e as E => e.n, };
+    n3 as int = match r3 { y as int => y, ~e as E => e::n, };
     print("loop_local_map {n3}");
 }

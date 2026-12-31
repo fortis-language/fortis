@@ -1,0 +1,24 @@
+//@ expect: run-pass
+//@ stdout: contains "fail not 42x\nok 42\n"
+use syntax;
+
+main() {
+    raw as string = "42x";
+    line as Ref<string> = raw.ref();
+    a as int ~ syntax::Syntax = syntax::port(line);
+    sa as string = match a {
+        v as int => "{v}",
+        ~syntax::Syntax::empty => "empty",
+        ~syntax::Syntax::not_number(text) => "not {text}",
+    };
+    print("fail {sa}");
+    good as string = "42";
+    okline as Ref<string> = good.ref();
+    b as int ~ syntax::Syntax = syntax::port(okline);
+    sb as string = match b {
+        v as int => "{v}",
+        ~syntax::Syntax::empty => "empty",
+        ~syntax::Syntax::not_number(text) => "not {text}",
+    };
+    print("ok {sb}");
+}

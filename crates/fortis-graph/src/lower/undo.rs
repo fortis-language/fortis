@@ -64,6 +64,7 @@ impl<'a> Lower<'a> {
                         Access::Rollback,
                     )?;
                     let n = self.read_minted(*len, "len", *at);
+                    // Rollback analysis depends on the name `cut~` and the arming span.
                     self.method_op(list, "cut~", vec![n], *whole);
                     self.seal_with(End::Goto(after));
                     self.switch_to(after);
@@ -90,6 +91,7 @@ impl<'a> Lower<'a> {
                     )?;
                     let i = self.read_minted(*index, "index", *at);
                     let o = self.read_minted(*old, "old", *at);
+                    // Rollback analysis depends on the name `back~` and the arming span.
                     self.method_op(map, "back~", vec![i, o], *whole);
                     self.seal_with(End::Goto(after));
                     self.switch_to(after);

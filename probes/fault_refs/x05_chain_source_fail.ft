@@ -1,0 +1,33 @@
+//@ expect: check-fail
+//@ stderr: contains "error[E5020]"
+//@ stderr: contains "is lent to"
+struct ViewErr {
+    text as Ref<string>;
+}
+
+fail_with(line as Ref<string>) as int ~ ViewErr {
+    return ~ViewErr { text = line };
+}
+
+c(line as Ref<string>) as int ~ ViewErr {
+    return fail_with(line);
+}
+
+b(line as Ref<string>) as int ~ ViewErr {
+    return c(line)?;
+}
+
+a(line as Ref<string>) as int ~ ViewErr {
+    return b(line)?;
+}
+
+main() {
+    raw as mut string = "alpha";
+    line as Ref<string> = raw.ref();
+    r as int ~ ViewErr = a(line);
+    raw = "changed";
+    n as int = match r {
+        v as int => v,
+        ~ViewErr { text } => text.len(),
+    };
+}

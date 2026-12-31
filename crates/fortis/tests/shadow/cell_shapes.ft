@@ -1,9 +1,9 @@
 cell C {
     n as mut int = 0;
 
-    bump() as int mut {
-        state.n = state.n + 1;
-        return state.n;
+    mut state.bump() as int {
+        state::n = state::n + 1;
+        return state::n;
     }
 }
 
@@ -15,10 +15,10 @@ struct Pair {
 cell Nest {
     n as mut int = 0;
 
-    twice() as int mut {
+    mut state.twice() as int {
         inner as Cell<C> = create C();
-        state.n = state.n + inner.ask().bump() + inner.ask().bump();
-        return state.n;
+        state::n = state::n + inner.ask().bump() + inner.ask().bump();
+        return state::n;
     }
 }
 
@@ -45,8 +45,8 @@ main() {
     print(through(a));
     pair as Pair = Pair { left = a, right = a };
     list as List<Addr<C>> = [a, a];
-    print(pair.left.ask().bump());
-    print(pair.right.ask().bump());
+    print(pair::left.ask().bump());
+    print(pair::right.ask().bump());
     print(list[1].ask().bump());
     m as mut Map<string, Addr<C>> = Map();
     m.put("c", a);

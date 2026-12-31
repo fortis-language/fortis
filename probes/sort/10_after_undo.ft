@@ -1,0 +1,11 @@
+//@ expect: check-fail
+//@ stderr: contains "E5024"
+
+f() as ~int {
+    xs as mut List<int> = [2, 1];
+    xs.push~(3);
+    xs.sort[x](x);
+    return 1;
+}
+
+main() { print("{f().or(0)}"); }

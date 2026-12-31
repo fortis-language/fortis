@@ -46,7 +46,7 @@ fn s4_lowers_addr_deref_and_write_through() {
     let g = graph_of(
         "struct Point { x as mut int; }
          work(p as *mut Point, xs as *mut List<int>) {
-             (*p).x = 1;
+             (*p)::x = 1;
              (*xs)[0] = 2;
          }
          main() {

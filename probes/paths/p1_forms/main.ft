@@ -1,0 +1,45 @@
+//@ expect: run-pass
+//@ stdout: contains "6 1 3"
+//@ stdout: contains "10 true true"
+//@ stdout: contains "B 22 1"
+//@ stdout: contains "Ann 0"
+use helper;
+
+struct User {
+    name as mut string;
+    age as mut int;
+}
+
+struct Rule {
+    apply as (int) as int (pure);
+}
+
+enum Colour {
+    red,
+    blue,
+}
+
+double(n as int) as int (pure) {
+    return n * 2;
+}
+
+make_user(name as string) as User {
+    return User { name = name, age = 1 };
+}
+
+show_name(p as *User) as string {
+    return (*p)::name.copy();
+}
+
+main() {
+    u as mut User = make_user("Ann");
+    print("{helper::twice(3)} {u::age} {u::name.len()}");
+    r as Rule = Rule { apply = double };
+    print("{r::apply(5)} {Colour::red == Colour::red} {Colour::blue.copy() == Colour::blue}");
+    rows as mut List<User> = [make_user("A"), make_user("B")];
+    rows[1]::age = 22;
+    rows[0]::name = "B";
+    print("{rows[0]::name} {rows[1]::age} {make_user("C")::name.len()}");
+    u::age = 0;
+    print("{show_name(&u)} {u::age}");
+}

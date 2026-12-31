@@ -11,9 +11,9 @@ cell C {
         State { n = 0 }
     }
 
-    bump() as int mut {
-        state.n += 1;
-        return state.n;
+    mut state.bump() as int {
+        state::n += 1;
+        return state::n;
     }
 }
 
@@ -42,7 +42,7 @@ probe(which as int) as int ~ E {
         y
     } {
         v as int => v,
-        ~e as E => e.n,
+        ~e as E => e::n,
     };
     return ~E { n = r };
 }
@@ -53,15 +53,15 @@ main() {
     d as int ~ E = probe(2);
     n1 as int = match a {
         v as int => v,
-        ~e as E => e.n,
+        ~e as E => e::n,
     };
     n2 as int = match b {
         v as int => v,
-        ~e as E => e.n,
+        ~e as E => e::n,
     };
     n3 as int = match d {
         v as int => v,
-        ~e as E => e.n,
+        ~e as E => e::n,
     };
     print("{n1} {n2} {n3}");
 }

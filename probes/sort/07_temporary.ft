@@ -1,0 +1,8 @@
+//@ expect: check-fail
+//@ stderr: contains "E5005"
+
+make() as List<int> { return [2, 1]; }
+
+main() {
+    make().sort[x](x);
+}

@@ -4,9 +4,9 @@
 cell Log {
     n as mut int = 0;
 
-    mark() mut {
+    mut state.mark() {
         print("письмо ушло");
-        state.n = state.n + 1;
+        state::n = state::n + 1;
     }
 }
 
@@ -17,8 +17,8 @@ cell Counter {
         State { log = l }
     }
 
-    atomic go() {
-        emit state.log.mark();
+    atomic state.go() {
+        emit state::log.mark();
         small as i8 = 127;
         small + 1~;
     }

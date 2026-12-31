@@ -1,0 +1,70 @@
+//@ expect: run-pass
+//@ stdout: contains "8 8"
+//@ stdout: contains "bad bad"
+//@ stdout: contains "13 13 -1 -1"
+//@ stdout: contains "3 3 0 0"
+
+enum Fail { bad }
+
+pick(fail as bool) as int ~ Fail {
+    if fail {
+        return ~Fail::bad;
+    }
+    return 7;
+}
+
+via_q(fail as bool) as int ~ Fail {
+    v as int = pick(fail)?;
+    return v + 1;
+}
+
+via_return(fail as bool) as int ~ Fail {
+    v as int = pick(fail).or_return();
+    return v + 1;
+}
+
+describe(fail as bool) as string {
+    a as int ~ Fail = via_q(fail);
+    b as int ~ Fail = via_return(fail);
+    at as string = match a {
+        x as int => "{x}",
+        ~Fail::bad => "bad",
+    };
+    bt as string = match b {
+        x as int => "{x}",
+        ~Fail::bad => "bad",
+    };
+    return "{at} {bt}";
+}
+
+when_value(n as int) as int {
+    v as ~int = n.when { |x| x > 1 };
+    return v.or(0);
+}
+
+if_value(n as int) as int {
+    if n > 1 {
+        return n;
+    }
+    return 0;
+}
+
+main() {
+    print("{describe(false)}");
+    print("{describe(true)}");
+
+    a as ~int = (1..5).find[x](x == 3);
+    b as ~int = (1..5).find[x](x == 9);
+    t1 as int = a.then { |v| v + 10 }.or(-1);
+    m1 as int = match a {
+        v as int => v + 10,
+        ~ => -1,
+    };
+    t2 as int = b.then { |v| v + 10 }.or(-1);
+    m2 as int = match b {
+        v as int => v + 10,
+        ~ => -1,
+    };
+    print("{t1} {m1} {t2} {m2}");
+    print("{when_value(3)} {if_value(3)} {when_value(1)} {if_value(1)}");
+}

@@ -197,11 +197,7 @@ impl Body<'_, '_> {
         }
         if matches!(ty, Ty::Decimal) {
             let (x, y) = (self.mem(a, ty)?, self.mem(b, ty)?);
-            let pair = LlvmTy::Struct(vec![LlvmTy::Int(32), I1]);
-            let both = self.f.call(pair, "@ft.dec_cmp", &[x, y]);
-            let bad = self.f.part(&both, 1, I1);
-            self.guard(&bad, span, Reason::ArithmeticOverflow)?;
-            let sign = self.f.part(&both, 0, LlvmTy::Int(32));
+            let sign = self.f.call(LlvmTy::Int(32), "@ft.dec_key_cmp", &[x, y]);
             let pred = comparison(op, true).unwrap_or(IntPred::Eq);
             return Ok(self.f.icmp(pred, &sign, &Value::int(32, 0)));
         }

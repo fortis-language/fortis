@@ -200,7 +200,7 @@ main() {
     inside as () as int = capture(opt) () as int { opt.or(0) };
     print("{inside()}");
     h as Nested = Nested { tag = "own" };
-    width as () as int = capture(h) () as int { h.tag.len() };
+    width as () as int = capture(h) () as int { h::tag.len() };
     print("{width()}");
     inner as (int) as int = capture(d) (x as int) as int {
         x + 1
@@ -222,15 +222,15 @@ fn a_capturing_closure_crosses_containers_and_reassignments() {
 inc(x as int) as int (pure) { x + 1 }
 
 struct Holder { cb as mut (int) as int; }
-enum Choice { Callback(cb as (int) as int), Missing, }
+enum Choice { callback(cb as (int) as int), missing, }
 
 main() {
     factor as int = 10;
     p as mut Holder = Holder { cb = inc };
-    p.cb = capture(factor) (x as int) as int { x + factor };
-    print("{(p.cb)(1)}");
-    p.cb = inc;
-    print("{(p.cb)(1)}");
+    p::cb = capture(factor) (x as int) as int { x + factor };
+    print("{(p::cb)(1)}");
+    p::cb = inc;
+    print("{(p::cb)(1)}");
     xs as mut List<(int) as int> = [
         capture(factor) (x as int) as int { x + factor }
     ];
@@ -243,12 +243,12 @@ main() {
     opt as ~((int) as int) =
         capture(factor) (x as int) as int { x + factor };
     print("{opt.or(inc)(3)}");
-    chosen as Choice = Choice::Callback {
+    chosen as Choice = Choice::callback {
         cb = capture(factor) (x as int) as int { x + factor }
     };
     n as int = match chosen {
-        Choice::Callback(cb) => cb(4),
-        Choice::Missing => 0,
+        Choice::callback(cb) => cb(4),
+        Choice::missing => 0,
     };
     print("{n}");
     f as mut (int) as int = inc;
@@ -663,9 +663,9 @@ fn parse_shows_a_mut_parameter_of_an_anonymous_function() {
 #[test]
 fn an_enum_with_storage_is_not_captured_by_copy() {
     let direct = Source::new(
-        r#"enum Tag { Named(s as string), Empty }
+        r#"enum Tag { named(s as string), empty }
            main() {
-               t as Tag = Tag::Named { s = "x" };
+               t as Tag = Tag::named { s = "x" };
                f as () as int = capture(t.copy()) () as int { 1 };
                print("{f()}");
            }"#,
@@ -674,9 +674,9 @@ fn an_enum_with_storage_is_not_captured_by_copy() {
     assert!(direct.contains("E5016"), "{direct}");
 
     let optional = Source::new(
-        r#"enum Tag { Named(s as string), Empty }
+        r#"enum Tag { named(s as string), empty }
            main() {
-               t as Tag = Tag::Named { s = "x" };
+               t as Tag = Tag::named { s = "x" };
                m as ~Tag = t;
                f as () as int = capture(m.copy()) () as int { 1 };
                print("{f()}");
@@ -686,9 +686,9 @@ fn an_enum_with_storage_is_not_captured_by_copy() {
     assert!(optional.contains("E5016"), "{optional}");
 
     let inline = Source::new(
-        r#"enum Num { N(n as int), Zero }
+        r#"enum Num { n(n as int), zero }
            main() {
-               x as Num = Num::N { n = 5 };
+               x as Num = Num::n { n = 5 };
                f as () as int = capture(x.copy()) () as int { 1 };
                print("{f()}");
            }"#,
@@ -703,7 +703,7 @@ fn a_user_copy_method_is_called_and_counted() {
         r#"struct Card {
                name as string;
 
-               copy() as Card {
+               state.copy() as Card {
                    Card { name = "copied" }
                }
            }
@@ -711,10 +711,10 @@ fn a_user_copy_method_is_called_and_counted() {
            main() {
                c as Card = Card { name = "orig" };
                f as () as string = capture(c.copy()) () as string {
-                   c.name.copy()
+                   c::name.copy()
                };
                print(f());
-               print(c.name);
+               print(c::name);
            }"#,
     );
     paths(&source, "copied\norig\n");
@@ -729,7 +729,7 @@ fn an_optional_user_copy_is_absent_and_optional_scalars_copy() {
         r#"struct Card {
                name as string;
 
-               copy() as Card {
+               state.copy() as Card {
                    Card { name = "copied" }
                }
            }
@@ -792,13 +792,13 @@ fn generic_captures_and_function_values_substitute_bound() {
                cp as ((Pair) as Pair) = make_const_box(Pair { a = 1, b
                = 2 });
                got as Pair = cp(Pair { a = 3, b = 4 });
-               print("{got.a} {got.b}");
+               print("{got::a} {got::b}");
                fd as decimal = apply_fn(
                    (v as decimal) as decimal { v + 1.0d }, 2.5d);
                print("{fd}");
                pf as (Pair) as Pair = (p as Pair) as Pair { p };
                rp as Pair = apply_fn(pf, Pair { a = 7, b = 8 });
-               print("{rp.a} {rp.b}");
+               print("{rp::a} {rp::b}");
            }"#,
     );
     paths(&source, "2.50\n3 4\n3.50\n7 8\n");
@@ -811,7 +811,7 @@ fn a_user_copy_may_return_another_type() {
         r#"struct Weird {
                x as int;
 
-               copy() as string { "copied" }
+               state.copy() as string { "copied" }
            }
 
            main() {
@@ -820,7 +820,7 @@ fn a_user_copy_may_return_another_type() {
                    w.copy()
                };
                print(f());
-               print("{w.x}");
+               print("{w::x}");
            }"#,
     );
     paths(&source, "copied\n1\n");
@@ -878,7 +878,7 @@ struct Pair { a as int; b as int; }
 main() {
     c as (int) as int = inc;
     n as Pair = Pair { a = 1, b = 2 };
-    f as () as int = capture(c, n) () as int { c(n.a) + n.b };
+    f as () as int = capture(c, n) () as int { c(n::a) + n::b };
     print(f());
 }"#,
     );
@@ -903,7 +903,7 @@ main() {
         _q as Span<~string> = a.alloc(opt);
         _g as Span<() as int (no_capture)> =
             a.alloc(() as int { 1 });
-        sum as int = p.get(0).then { |v| v.a + v.b.to_i64() }
+        sum as int = p.get(0).then { |v| v::a + v::b.to_i64() }
             .or(0);
         print(n.get(0).or(0));
         print(sum);

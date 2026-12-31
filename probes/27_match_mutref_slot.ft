@@ -14,7 +14,7 @@ main() {
     l as mut L = L { next = p };
     r as MutRef<L> = l.mut_ref();
     v as int = match r {
-        L { next } => next.then { |q| q.a + q.b }.or(0),
+        L { next } => next.then { |q| q::a + q::b }.or(0),
         _ => 0,
     };
     print("{v}");

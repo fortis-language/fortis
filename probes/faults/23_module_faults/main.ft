@@ -5,7 +5,7 @@ use shop;
 show(r as int ~ shop::Short) as string {
     return match r {
         v as int => "value {v}",
-        ~s as shop::Short => "short {s.missing}",
+        ~s as shop::Short => "short {s::missing}",
     };
 }
 

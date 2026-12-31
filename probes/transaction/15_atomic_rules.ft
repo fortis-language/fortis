@@ -18,39 +18,39 @@ cell C {
         State { pair = Pair { a = 0, b = 0 }, xs = [], m = Map() }
     }
 
-    atomic run(fail as bool) as int ~ E mut {
+    atomic mut state.run(fail as bool) as int ~ E {
         v as int = match {
-            state.pair.a = 5;
-            ~{ state.pair.a = 0; }
-            alias as MutRef<Pair> = state.pair.mut_ref();
-            alias.a = 3;
-            ~{ alias.a = 1; }
-            state.xs.push~(9);
-            state.m.put~(1, 2);
+            state::pair::a = 5;
+            ~{ state::pair::a = 0; }
+            alias as MutRef<Pair> = state::pair.mut_ref();
+            alias::a = 3;
+            ~{ alias::a = 1; }
+            state::xs.push~(9);
+            state::m.put~(1, 2);
             if fail {
                 ~E { n = 4 }?;
             }
             5
         } {
             v as int => v,
-            ~e as E => e.n,
+            ~e as E => e::n,
         };
         if fail {
             return v;
         }
-        return v + state.pair.a;
+        return v + state::pair::a;
     }
 
-    get_a() as int {
-        return state.pair.a;
+    state.get_a() as int {
+        return state::pair::a;
     }
 
-    get_xs() as int {
-        return state.xs.len();
+    state.get_xs() as int {
+        return state::xs.len();
     }
 
-    get_m() as int {
-        return state.m.len();
+    state.get_m() as int {
+        return state::m.len();
     }
 }
 
@@ -59,13 +59,13 @@ main() {
     r1 as int ~ E = c.ask().run(true);
     n1 as int = match r1 {
         v as int => v,
-        ~e as E => e.n,
+        ~e as E => e::n,
     };
     print("{n1} {c.ask().get_a()} {c.ask().get_xs()} {c.ask().get_m()}");
     r2 as int ~ E = c.ask().run(false);
     n2 as int = match r2 {
         v as int => v,
-        ~e as E => e.n,
+        ~e as E => e::n,
     };
     print("{n2} {c.ask().get_a()} {c.ask().get_xs()} {c.ask().get_m()}");
 }

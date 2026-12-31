@@ -29,11 +29,11 @@ main() {
     b as int ~ E = f(1);
     va as int = match a {
         x as int => x,
-        ~e as E => -e.n,
+        ~e as E => -e::n,
     };
     vb as int = match b {
         x as int => x,
-        ~e as E => -e.n,
+        ~e as E => -e::n,
     };
     print("{va} {vb}");
 }

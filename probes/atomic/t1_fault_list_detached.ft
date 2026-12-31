@@ -1,0 +1,35 @@
+//@ expect: run-pass
+//@ stdout: contains "8\n3"
+struct Failed {
+    xs as mut List<int>;
+}
+
+cell Holder {
+    nested as mut List<List<int>> = [[3, 1]];
+
+    atomic mut state.work() as int ~ Failed {
+        xs as mut List<int> = state::nested.pop().or_stop("empty");
+        xs[0] = 8;
+        return ~Failed { xs = xs };
+    }
+
+    state.first() as int {
+        return state::nested[0][0];
+    }
+}
+
+main() {
+    c as Cell<Holder> = create Holder();
+    r as int ~ Failed = c.ask().work();
+    match r {
+        n as int => {
+            print("{n}");
+        },
+        ~bad as Failed => {
+            out as mut Failed = bad;
+            print("{out::xs[0]}");
+            out::xs[0] = 9;
+        },
+    };
+    print("{c.ask().first()}");
+}

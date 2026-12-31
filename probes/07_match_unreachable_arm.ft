@@ -1,12 +1,12 @@
 //@ expect: check-fail
 //@ stderr: contains "this arm never runs"
-enum Color { Red, Green, Blue }
+enum Color { red, green, blue }
 
 main() {
-    c as Color = Color::Red;
+    c as Color = Color::red;
     t as string = match c {
         _ => "any",
-        Color::Red => "red",
+        Color::red => "red",
     };
     print("{t}");
 }

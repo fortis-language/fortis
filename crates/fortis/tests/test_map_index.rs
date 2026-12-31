@@ -244,7 +244,7 @@ main() {
 }
 
 #[test]
-fn map_equality_traps_on_decimal_value_before_checking_next_key() {
+fn map_equality_answers_on_decimal_value_before_checking_next_key() {
     let source = r#"
 main() {
     a as mut Map<int, decimal> = Map();
@@ -256,16 +256,7 @@ main() {
     print("{a == b}");
 }
 "#;
-    let case = Case::new(source);
-    for (command, level) in [("run", ""), ("native", "0"), ("native", "3")] {
-        let out = case.run(command, level);
-        let text = String::from_utf8_lossy(&out.stderr);
-        assert_eq!(out.status.code(), Some(101), "{command} {level}: {text}");
-        assert!(
-            text.contains("R1001") && text.contains("ArithmeticOverflow"),
-            "{command} {level}: {text}"
-        );
-    }
+    assert_eq!(agrees(source), "false\n");
 }
 
 #[test]
@@ -311,7 +302,7 @@ main() {
 }
 
 #[test]
-fn plain_decimal_equality_still_traps() {
+fn plain_decimal_equality_answers() {
     let source = r#"
 main() {
     a as decimal = 170141183460469231731687303715884105727;
@@ -319,20 +310,7 @@ main() {
     print("{a == b}");
 }
 "#;
-    let case = Case::new(source);
-    let vm = case.run("run", "");
-    let text = String::from_utf8_lossy(&vm.stderr);
-    assert_eq!(vm.status.code(), Some(101), "{text}");
-    assert!(text.contains("R1001") && text.contains("ArithmeticOverflow"), "{text}");
-    for level in ["0", "3"] {
-        let native = case.run("native", level);
-        let text = String::from_utf8_lossy(&native.stderr);
-        assert_eq!(native.status.code(), Some(101), "-O{level}: {text}");
-        assert!(
-            text.contains("R1001") && text.contains("ArithmeticOverflow"),
-            "-O{level}: {text}"
-        );
-    }
+    assert_eq!(agrees(source), "false\n");
 }
 
 #[test]

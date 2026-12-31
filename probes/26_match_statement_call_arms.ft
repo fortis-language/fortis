@@ -1,0 +1,49 @@
+//@ expect: run-pass
+//@ stdout: "one\ninner\nother\nfull 2\n2\nrolled back\n"
+enum Kind { one, two, other }
+
+say(text as string) { print(text); }
+
+size(items as List<string>) as int {
+    print("full {items.len()}");
+    return items.len();
+}
+
+step(n as int) as ~() {
+    if n > 1 {
+        return ~;
+    }
+    return;
+}
+
+run(n as int) as ~() {
+    match Kind::one { Kind::one => step(n)?, _ => step(0)? };
+    print(n);
+    return;
+}
+
+main() {
+    for kind in [Kind::one, Kind::two, Kind::other] {
+        match kind {
+            Kind::one => say("one"),
+            Kind::two => match kind {
+                Kind::two => say("inner"),
+                _ => say("never"),
+            },
+            Kind::other => say("other"),
+        };
+    }
+    // The answers of both arms are thrown away, and the lists are freed.
+    match Kind::two {
+        Kind::one => size([]),
+        _ => size(["a", "b"]),
+    };
+    items as mut List<string> = [];
+    match Kind::one {
+        Kind::one => items.push("x"),
+        _ => items.push("y"),
+    };
+    items.push("z");
+    print(items.len());
+    match run(5) { () => say("done"), ~ => say("rolled back") };
+}

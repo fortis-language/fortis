@@ -3,7 +3,7 @@
 cell Counter {
     n as int = 0;
 
-    count() as ~int {
+    state.count() as ~int {
         found as List<int> = [];
         return found.first();
     }

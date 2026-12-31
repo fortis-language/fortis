@@ -11,17 +11,17 @@ cell C {
         State { xs = [0, 0, 0] }
     }
 
-    atomic bad() as int ~ E mut {
+    atomic mut state.bad() as int ~ E {
         v as int = match {
-            state.xs[0] = 50;
+            state::xs[0] = 50;
             ~{
-                if state.xs.len() == 99 {
-                    state.xs[0] = 7;
+                if state::xs.len() == 99 {
+                    state::xs[0] = 7;
                 }
             }
             ~E { n = 1 }?;
         } {
-            ~e as E => e.n,
+            ~e as E => e::n,
         };
         return v;
     }

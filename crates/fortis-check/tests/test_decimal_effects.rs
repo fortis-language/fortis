@@ -2,7 +2,7 @@ use fortis_diagnostics::{Sink, SourceFile};
 use fortis_lexer::Lexer;
 
 #[test]
-fn decimal_comparison_requires_panic_effect() {
+fn decimal_comparison_never_requires_panic() {
     for op in ["==", "!=", "<", "<=", ">", ">="] {
         let src = format!(
             "f(a as decimal, b as decimal) as bool
@@ -14,9 +14,7 @@ fn decimal_comparison_requires_panic_effect() {
         let program = fortis_parser::parse(tokens, &mut sink);
         fortis_check::check(&program, &mut sink);
         assert!(
-            sink.diagnostics()
-                .iter()
-                .any(|d| d.message.contains("panic")),
+            sink.diagnostics().is_empty(),
             "{op}: {:?}",
             sink.diagnostics()
         );
@@ -35,14 +33,14 @@ fn messages(src: &str) -> Vec<String> {
 }
 
 #[test]
-fn aggregate_and_generic_decimal_comparisons_require_panic() {
+fn aggregate_and_generic_decimal_comparisons_do_not_require_panic() {
     for (decl, ty) in [
         ("", "List<decimal>"),
         ("", "~decimal"),
         ("", "Map<int, decimal>"),
         ("struct Box<T> { value as T; }", "Box<Box<decimal>>"),
         ("entity E { amount as decimal; }", "E"),
-        ("enum E { V(amount as decimal) }", "E"),
+        ("enum E { v(amount as decimal) }", "E"),
     ] {
         let src = format!(
             "{decl}
@@ -52,7 +50,7 @@ fn aggregate_and_generic_decimal_comparisons_require_panic() {
         );
         let got = messages(&src);
         assert!(
-            got.iter().any(|e| e.contains("panic")),
+            got.iter().all(|e| !e.contains("panic")),
             "{ty}: {got:?}"
         );
     }
@@ -61,7 +59,7 @@ fn aggregate_and_generic_decimal_comparisons_require_panic() {
 #[test]
 fn decimal_map_key_searches_do_not_require_panic() {
     for body in [
-        "if 1.5d within values {}",
+        "if values.has(1.5d) {}",
         "values.get(1.5d)~;",
         "values.put(1.5d, 0);",
         "values[1.5d] = 0;",
@@ -80,38 +78,37 @@ fn decimal_map_key_searches_do_not_require_panic() {
         return match x { 1.5d => 1, _ => 0 };
     } main() {}",
     );
-    assert!(got.iter().any(|e| e.contains("panic")), "{got:?}");
+    assert!(got.iter().all(|e| !e.contains("panic")), "{got:?}");
 }
 
 #[test]
-fn map_comparison_checks_decimal_values_but_not_keys() {
-    for (ty, wants_panic) in [
-        ("Map<decimal, int>", false),
-        ("Map<int, decimal>", true),
-        ("Map<Map<decimal, int>, int>", false),
+fn map_comparison_never_requires_panic() {
+    for ty in [
+        "Map<decimal, int>",
+        "Map<int, decimal>",
+        "Map<Map<decimal, int>, int>",
     ] {
         let got = messages(&format!(
             "f(a as {ty}, b as {ty}) as bool (alloc) {{
                 return a == b;
             }} main() {{}}"
         ));
-        assert_eq!(
-            got.iter().any(|e| e.contains("panic")),
-            wants_panic,
+        assert!(
+            got.iter().all(|e| !e.contains("panic")),
             "{ty}: {got:?}"
         );
     }
 }
 
 #[test]
-fn expanding_generic_comparison_terminates_with_conservative_effect() {
+fn expanding_generic_comparison_terminates_without_panic() {
     let got = messages(
         "struct Grow<T> { next as Grow<List<T>>; }
         f(a as Grow<int>, b as Grow<int>) as bool (alloc) {
             return a == b;
         } main() {}",
     );
-    assert!(got.iter().any(|e| e.contains("panic")), "{got:?}");
+    assert!(got.iter().all(|e| !e.contains("panic")), "{got:?}");
 }
 
 #[test]

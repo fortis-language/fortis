@@ -1,0 +1,26 @@
+//@ expect: run-pass
+//@ stdout: contains "map sum 3 count 1 find bb mapvals [10, 20] empty 0"
+//@ stdout: contains "tree keep [2] map [11, 22] sum 30 find 2 any true count 2 empty 0 0 false"
+
+main() {
+m as mut Map<string, int> = Map();
+m.put("a", 1);
+m.put("bb", 2);
+mr as Ref<Map<string, int>> = m.ref();
+mf as string = match mr.find[k, v](v == 2) {
+    k as Ref<string> => "{k}",
+    ~ => "none",
+};
+mvals as List<int> = mr.map[_, v](v * 10);
+em as Map<string, int> = Map();
+emr as Ref<Map<string, int>> = em.ref();
+print("map sum {mr.sum[_, v](v)} count {mr.count[_, v](v > 1)} find {mf} mapvals {mvals} empty {emr.sum[_, v](v)}");
+
+tm as mut TreeMap<int, int> = TreeMap();
+tm.put(2, 20);
+tm.put(1, 10);
+tr as Ref<TreeMap<int, int>> = tm.ref();
+et as TreeMap<int, int> = TreeMap();
+etr as Ref<TreeMap<int, int>> = et.ref();
+print("tree keep {tr.keep[_, v](v > 10)} map {tr.map[k, v](k + v)} sum {tr.sum[_, v](v)} find {tr.find[_, v](v > 10).or(-1)} any {tr.any[_, v](v == 20)} count {tr.count[_, v](v > 0)} empty {etr.sum[_, v](v)} {etr.count[_, v](true)} {etr.any[_, v](true)}");
+}

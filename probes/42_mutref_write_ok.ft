@@ -2,13 +2,13 @@
 //@ stdout: contains "12 1 5"
 entity Box {
     n as mut int = 0;
-    bump() mut {
-        state.n = state.n + 1;
+    mut state.bump() {
+        state::n = state::n + 1;
     }
 }
 
 shadow_ok(out as MutRef<Box>) as int (pure) {
-    base as int = out.n;
+    base as int = out::n;
     shadow out as mut int = base + 10;
     out = out + 2;
     return out;
@@ -16,7 +16,7 @@ shadow_ok(out as MutRef<Box>) as int (pure) {
 
 owned_method_ok(b as mut Box) as int (pure) {
     b.bump();
-    return b.n;
+    return b::n;
 }
 
 struct CellVal {
@@ -24,14 +24,14 @@ struct CellVal {
 }
 
 bump_cell(c as MutRef<CellVal>) {
-    c.n = c.n + 1;
+    c::n = c::n + 1;
 }
 
 local_mutref_ok() as int (pure) {
     c as mut CellVal = CellVal { n = 4 };
     rc as MutRef<CellVal> = c.mut_ref();
     bump_cell(rc);
-    return c.n;
+    return c::n;
 }
 
 main() {

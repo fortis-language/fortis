@@ -1,0 +1,21 @@
+//@ expect: run-pass
+//@ stdout: contains "20 30 20"
+//@ stdout: contains "-1 -1"
+in_if(xs as Ref<List<int>>, i as int) as int (pure) {
+    if 0 <= i < xs.len() { return xs[i]; }
+    return -1;
+}
+in_req(xs as Ref<List<int>>, i as int) as int (pure)
+    requires 0 <= i < xs.len() {
+    return xs[i];
+}
+after_return(xs as Ref<List<int>>, i as int) as int (pure) {
+    if !(0 <= i < xs.len()) { return -1; }
+    return xs[i];
+}
+main() {
+    xs as List<int> = [10, 20, 30];
+    view as Ref<List<int>> = xs.ref();
+    print("{in_if(view, 1)} {in_req(view, 2)} {after_return(view, 1)}");
+    print("{in_if(view, 5)} {after_return(view, 5)}");
+}

@@ -22,8 +22,8 @@ by_return(fail as bool) as int ~ A | B {
 by_arg(r as int ~ A | B) as string {
     return match r {
         v as int => "value {v}",
-        ~a as A => "a {a.n}",
-        ~b as B => "b {b.n}",
+        ~a as A => "a {a::n}",
+        ~b as B => "b {b::n}",
     };
 }
 

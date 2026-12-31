@@ -1,0 +1,9 @@
+//@ expect: run-pass
+//@ stdout: contains "0 0 3 4"
+use limits;
+
+const LOCAL as limits::Point = limits::Point { x = 3, y = 4 };
+
+main() {
+    print("{limits::ORIGIN::x} {limits::ORIGIN::y} {LOCAL::x} {LOCAL::y}");
+}

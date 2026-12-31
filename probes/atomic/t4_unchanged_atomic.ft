@@ -1,0 +1,22 @@
+//@ expect: run-pass
+//@ stdout: contains "0 1"
+
+cell Counter {
+    n as mut int = 0;
+
+    atomic state.read() as int {
+        return state::n;
+    }
+
+    atomic mut state.inc() as int {
+        state::n = state::n + 1;
+        return state::n;
+    }
+}
+
+main() {
+    c as Cell<Counter> = create Counter();
+    v as int = c.ask().read();
+    after as int = c.ask().inc();
+    print("{v} {after}");
+}

@@ -1,5 +1,5 @@
 use cycle::b;
 
-public ping() as int {
+public ping() as int (pure) {
     return b::pong();
 }

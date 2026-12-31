@@ -1,0 +1,34 @@
+//@ expect: check-fail
+//@ stderr: contains "error[E5020]"
+//@ stderr: contains "is lent to"
+use std::parse;
+
+enum Syntax {
+    empty,
+    not_number(text as Ref<string>),
+}
+
+port(line as Ref<string>) as int ~ Syntax {
+    return parse::int(line, 10)? ~Syntax::not_number { text = line };
+}
+
+main() {
+    a as mut string = "alpha";
+    b as mut string = "beta";
+    la as Ref<string> = a.ref();
+    lb as Ref<string> = b.ref();
+    r as mut int ~ Syntax = 7;
+    flag as bool = a.len() > 3;
+    if flag {
+        r = port(la);
+    } else {
+        r = port(lb);
+    }
+    a = "changed";
+    n as int = match r {
+        v as int => v,
+        ~Syntax::empty => 0,
+        ~Syntax::not_number(text) => text.len(),
+    };
+    print("{n}");
+}

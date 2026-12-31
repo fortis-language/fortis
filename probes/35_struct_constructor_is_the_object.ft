@@ -9,5 +9,5 @@ struct Pair {
 }
 main() {
     p as Pair = Pair();
-    print("{p.first} {p.second}");
+    print("{p::first} {p::second}");
 }

@@ -29,8 +29,8 @@ fn fails_code(src: &str, code: Code, snippet: &str) {
 const COUNTER: &str = "cell Counter {
     n as mut int = 0;
     make() as State { State { n = 0 } }
-    bump() mut { state.n += 1; }
-    get() as int { return state.n; }
+    mut state.bump() { state::n += 1; }
+    state.get() as int { return state::n; }
 }";
 
 #[test]
@@ -55,7 +55,7 @@ fn b1_and_s6_addr_identity_and_operations() {
              m as mut Map<Addr<Counter>, int> = Map();
              m.put(a, 1);
              h as Holder = Holder {{ target = b }};
-             h.target.post().bump();
+             h::target.post().bump();
              print(\"{{a}} {{same}} {{diff}} {{read(a)}}\");
          }}"
     ));
@@ -108,8 +108,8 @@ fn b2_peer_ring_checks_cleanly() {
     ok("cell Peer {
             other as mut ~Addr<Peer>;
             make() as State { State { other~ } }
-            meet(p as Addr<Peer>) mut { state.other = p; }
-            ping() as int { return 1; }
+            mut state.meet(p as Addr<Peer>) { state::other = p; }
+            state.ping() as int { return 1; }
         }
         main() {
             a as Cell<Peer> = create Peer();
@@ -123,15 +123,15 @@ fn b2_peer_ring_checks_cleanly() {
 #[test]
 fn s7_ref_and_std_ref_are_identical_types() {
     ok("struct Point { x as mut int; }
-        read(r as std::Ref<Point>) as int { return r.x; }
-        bump(m as std::MutRef<Point>) { m.x += 1; }
+        read(r as std::Ref<Point>) as int { return r::x; }
+        bump(m as std::MutRef<Point>) { m::x += 1; }
         main() {
             p as mut Point = Point { x = 1 };
             r as std::Ref<Point> = p.ref();
             print(read(r));
             m as std::MutRef<Point> = p.mut_ref();
             bump(m);
-            print(p.x);
+            print(p::x);
         }");
 }
 
@@ -156,7 +156,7 @@ fn c1_c2_c9_c11_owner_lifecycle_and_optional_create() {
                 checked as ~int = positive(start);
                 State { money = checked.or_return() }
             }
-            balance() as int { return state.money; }
+            state.balance() as int { return state::money; }
         }
         open_acc(start as int) as ~int {
             acc as Cell<Account> = (create Account(start)).or_return();
@@ -446,7 +446,7 @@ fn e5018_on_a_cell_parameter_does_not_cascade_into_e5005() {
         "cell C {
              n as mut int = 0;
              make() as State { State { } }
-             atomic go(me as Cell<C>) mut { state.n = 1; }
+             atomic mut state.go(me as Cell<C>) { state::n = 1; }
          }
          main() { }",
     );
@@ -463,7 +463,7 @@ fn e5018_on_a_cell_parameter_does_not_cascade_into_e5005() {
         "cell C {
              n as mut int = 0;
              make() as State { State { } }
-             go(me as Addr<C>) { state.n = 1; }
+             state.go(me as Addr<C>) { state::n = 1; }
          }
          main() { }",
     );

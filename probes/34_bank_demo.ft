@@ -1,9 +1,9 @@
 //@ expect: run-pass
 //@ stdout: contains "alice: 750.00, bob: 350.00"
 enum TransferResult {
-    Done,
-    InsufficientFunds,
-    AccountNotFound,
+    done,
+    insufficient_funds,
+    account_not_found,
 }
 
 struct Balance {
@@ -27,36 +27,36 @@ entity Account {
 cell Bank {
     accounts as mut Map<uint, Account> = Map();
 
-    open(id as uint, owner as string, initial as decimal) as uint mut {
+    mut state.open(id as uint, owner as string, initial as decimal) as uint {
         account as Account = Account(id, owner, initial);
-        state.accounts.put(id, account);
+        state::accounts.put(id, account);
         return id;
     }
 
-    atomic transfer(from_id as uint, to_id as uint, amount as decimal) as TransferResult mut {
+    atomic mut state.transfer(from_id as uint, to_id as uint, amount as decimal) as TransferResult {
         both as mut bool = false;
-        if from_id within state.accounts {
-            if to_id within state.accounts {
+        if state::accounts.has(from_id) {
+            if state::accounts.has(to_id) {
                 both = true;
             }
         }
         if !both {
-            return TransferResult::AccountNotFound;
+            return TransferResult::account_not_found;
         }
-        from as MutRef<Account> = state.accounts[from_id].mut_ref();
-        if from.balance.amount < amount {
-            return TransferResult::InsufficientFunds;
+        from as MutRef<Account> = state::accounts[from_id].mut_ref();
+        if from::balance::amount < amount {
+            return TransferResult::insufficient_funds;
         }
-        from.balance.amount = from.balance.amount - amount;
-        to as MutRef<Account> = state.accounts[to_id].mut_ref();
-        to.balance.amount = to.balance.amount + amount;
-        return TransferResult::Done;
+        from::balance::amount = from::balance::amount - amount;
+        to as MutRef<Account> = state::accounts[to_id].mut_ref();
+        to::balance::amount = to::balance::amount + amount;
+        return TransferResult::done;
     }
 
-    balance_of(id as uint) as ~Balance {
-        accounts as Ref<Map<uint, Account>> = state.accounts.ref();
+    state.balance_of(id as uint) as ~Balance {
+        accounts as Ref<Map<uint, Account>> = state::accounts.ref();
         view as Ref<Account> = accounts.get(id).or_return();
-        return view.balance.copy();
+        return view::balance.copy();
     }
 }
 
@@ -70,9 +70,9 @@ main() {
 
     moved as TransferResult = bank.ask().transfer(1, 2, 250.00d);
     status as string = match moved {
-        TransferResult::Done => "done",
-        TransferResult::InsufficientFunds => "transfer failed",
-        TransferResult::AccountNotFound => "transfer failed",
+        TransferResult::done => "done",
+        TransferResult::insufficient_funds => "transfer failed",
+        TransferResult::account_not_found => "transfer failed",
     };
     print(status);
 
@@ -80,7 +80,7 @@ main() {
     bob as ~Balance = bank.ask().balance_of(2);
     alice.then { |a|
         bob.then { |b|
-            print("alice: {a.amount}, bob: {b.amount}");
+            print("alice: {a::amount}, bob: {b::amount}");
         }~;
     }~;
 }

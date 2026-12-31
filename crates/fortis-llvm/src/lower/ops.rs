@@ -169,6 +169,7 @@ impl<'a> Body<'a, '_> {
                     self.held(ty, val)
                 }
             },
+            Op::SortNext { list, at, before } => self.sort_next(*list, *at, *before),
             Op::Index { base, at } => {
                 let (ty, val) = self.plain(*base)?;
                 let Val::One(head) = val else { return Err(Error::new(format!("{} has no elements", ty.name()))) };

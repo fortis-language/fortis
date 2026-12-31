@@ -1,0 +1,8 @@
+//@ expect: check-fail
+//@ stderr: contains "error[E7009]: the statement does nothing"
+enum Kind { one, two }
+
+main() {
+    match Kind::one { Kind::one => 1, Kind::two => 2 };
+    match Kind::one { Kind::one => { 1 }, Kind::two => { 2 } };
+}

@@ -1,0 +1,5 @@
+//@ expect: check-fail
+//@ stderr: contains "E3012"
+//@ stderr: contains "BAD_CONST"
+const bad_const as int = 1;
+main() {}

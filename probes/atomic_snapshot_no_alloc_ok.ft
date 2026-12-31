@@ -3,12 +3,12 @@
 cell C {
     n as mut int = 0;
 
-    atomic read() as ~int (no_alloc) {
-        return state.n.div(1);
+    atomic state.read() as ~int (no_alloc) {
+        return state::n.div(1);
     }
 
-    atomic set() mut (no_alloc) {
-        state.n = 7;
+    atomic mut state.set() (no_alloc) {
+        state::n = 7;
     }
 }
 

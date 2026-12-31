@@ -10,7 +10,7 @@ use fortis_diagnostics::{Diagnostic, Sink, Span, codes};
 use fortis_graph::{ARMED, Access, BlockId, Graph, Instr, Op, Part, PlaceUse, Reg, StoreRole};
 use fortis_tree::{BinOp, BindingId, BindingKind, Resolution, TypeKind, UnOp};
 
-use crate::{Checker, Tables, Ty, TypeInfo, carries_owned, mir::{MirBody, ProgramMir}, moves_whole, reaches};
+use crate::{Checker, Tables, Ty, TypeInfo, carries_owned, is_fallible_view, is_view, mir::{MirBody, ProgramMir}, moves_whole, reaches};
 
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
 enum Step {
@@ -143,15 +143,17 @@ impl Value {
         }
     }
 
-    fn project(mut self, path: &[Step], limit: usize) -> Self {
+    fn project(mut self, path: &[Step], limit: usize, through: bool) -> Self {
         self.place = self.place.map(|p| p.projected(path, limit));
-        self.loans = self.loans.into_iter().map(|mut loan| {
-            loan.place = loan.place.projected(path, limit);
-            loan
-        }).collect();
-        self.origins = self.origins.into_iter()
-            .map(|place| place.projected(path, limit))
-            .collect();
+        if !through {
+            self.loans = self.loans.into_iter().map(|mut loan| {
+                loan.place = loan.place.projected(path, limit);
+                loan
+            }).collect();
+            self.origins = self.origins.into_iter()
+                .map(|place| place.projected(path, limit))
+                .collect();
+        }
         self.held.clear();
         self
     }
@@ -238,6 +240,7 @@ struct GiveCheck<'a> {
     span_typed: HashMap<(u32, u32, u32), Ty>,
     said: HashSet<(u32, u32, u32)>,
     lent_said: HashSet<Span>,
+    view_said: HashSet<Span>,
 }
 
 struct Body<'a> {
@@ -295,6 +298,7 @@ pub(crate) fn check_given(
         span_typed: HashMap::new(),
         said: HashSet::new(),
         lent_said: HashSet::new(),
+        view_said: HashSet::new(),
     };
     let mut bodies: Vec<_> = program.bodies.values()
         .chain(program.defaults.values().map(|(_, body)| body))
@@ -676,6 +680,143 @@ impl GiveCheck<'_> {
         })
     }
 
+    fn tables(&self) -> Tables<'_> {
+        Tables { enums: self.enums, types: self.types, payloads: self.payloads }
+    }
+
+    /// A value that holds views inside a named fault.
+    fn carrier(&self, ty: &Ty) -> bool {
+        is_view(ty, &self.tables()) || is_fallible_view(ty, &self.tables())
+    }
+
+    /// A value whose loans outlive the instruction that made it.
+    fn lends(&self, ty: &Ty) -> bool {
+        carries_loan(ty) || self.carrier(ty)
+    }
+
+    /// Type of a place's root binding, or of the load that defines it.
+    fn root_ty(&self, body: &Body<'_>, root: BindingId) -> Option<Ty> {
+        let graph = body.graph();
+        graph.binding_types.get(&root).cloned().or_else(|| {
+            graph.blocks.iter().flat_map(|b| &b.instrs).find_map(|i| match i {
+                Instr::Set { dest, op: Op::Load { binding, .. }, .. } if *binding == root => {
+                    body.ty(*dest).cloned()
+                }
+                _ => None,
+            })
+        })
+    }
+
+    /// Places the views in `value` may look into. Empty means unknown for a bare reference.
+    fn sources(&self, body: &Body<'_>, value: &Value) -> BTreeSet<Loan> {
+        let Some(made) = value.span else { return BTreeSet::new() };
+        let mut out: BTreeSet<_> = value.loans.iter().cloned()
+            .map(|l| Loan { change: false, ..l })
+            .chain(value.origins.iter().cloned().map(|place| Loan { place, change: false, made }))
+            .collect();
+        if let Some(place) = &value.place {
+            let ty = self.root_ty(body, place.root);
+            let carrier = ty.as_ref().is_some_and(|t| self.carrier(t.behind()));
+            let handle = ty.as_ref().is_some_and(|t| matches!(t, Ty::Ref(_) | Ty::MutRef(_)));
+            let param = body.graph().params.iter().any(|(id, _, _)| *id == place.root);
+            // A local `Ref` adds nothing to its own sources. A local `MutRef` is kept:
+            // a write through it must still meet this loan.
+            let shared = ty.as_ref().is_some_and(|t| matches!(t, Ty::Ref(_)));
+            let keep = !carrier && (!handle || param || !shared && !out.is_empty());
+            if keep {
+                out.insert(Loan { place: place.clone(), change: false, made });
+            }
+        }
+        out
+    }
+
+    fn targets_of(&self, ty: &Ty, out: &mut Vec<Ty>) {
+        match ty {
+            Ty::Data(name, args) => {
+                let Some(info) = self.types.get(name) else { return };
+                let bound = crate::bind_of(&info.generics, args);
+                for (_, field, _) in &info.fields {
+                    if let Ty::Ref(v) = Checker::substitute(field, &bound) {
+                        out.push(*v);
+                    }
+                }
+            }
+            Ty::Enum(name) => {
+                let head = format!("{name}.");
+                for (case, fields) in self.payloads {
+                    if case.starts_with(&head) {
+                        for (_, field) in fields {
+                            if let Ty::Ref(v) = field {
+                                out.push((**v).clone());
+                            }
+                        }
+                    }
+                }
+            }
+            _ => {}
+        }
+    }
+
+    fn targets(&self, ty: &Ty) -> Vec<Ty> {
+        let mut out = Vec::new();
+        match ty.behind() {
+            Ty::Optional(_, faults) => {
+                for atom in faults.types() {
+                    self.targets_of(atom, &mut out);
+                }
+            }
+            other => self.targets_of(other, &mut out),
+        }
+        out
+    }
+
+    fn may_view(&self, from: &Ty, result: &Ty) -> bool {
+        self.targets(result).iter().any(|v| {
+            Checker::holds_var(v)
+                || reaches(from, self.types, self.payloads, &|t| t == v || matches!(t, Ty::Var(_)))
+        })
+    }
+
+    fn declared_method(&self, body: &Body<'_>, base: Reg, name: &str) -> bool {
+        match body.ty(base).map(Ty::behind) {
+            Some(Ty::Data(owner, _)) => self.types.get(owner).is_some_and(|t| {
+                t.methods.contains_key(name.trim_end_matches('~'))
+            }),
+            _ => false,
+        }
+    }
+
+    fn inputs(&self, body: &Body<'_>, op: &Op, dest: Reg) -> Vec<Reg> {
+        let result = body.ty(dest);
+        match op {
+            Op::Call { args, .. } => {
+                let Some(result) = result else { return Vec::new() };
+                args.iter().copied().filter(|r| {
+                    let Some(ty) = body.ty(*r) else { return false };
+                    if !matches!(ty, Ty::Ref(_) | Ty::MutRef(_)) {
+                        return false;
+                    }
+                    self.may_view(ty.behind(), result)
+                }).collect()
+            }
+            Op::MethodCall { base, name, args } if self.declared_method(body, *base, name) => {
+                let Some(result) = result else { return Vec::new() };
+                args.iter().copied().filter(|r| {
+                    let Some(ty) = body.ty(*r) else { return false };
+                    if !matches!(ty, Ty::Ref(_) | Ty::MutRef(_)) {
+                        return false;
+                    }
+                    self.may_view(ty.behind(), result)
+                }).collect()
+            }
+            _ => op.operands().into_iter().filter(|r| {
+                body.ty(*r).is_some_and(|t| {
+                    matches!(t, Ty::Ref(_) | Ty::MutRef(_)) || self.carrier(t)
+                })
+            }).collect(),
+        }
+    }
+
     fn check_body(&mut self, body: &Body<'_>, sink: &mut Sink) {
         let graph = body.graph();
         let mut incoming = vec![None; graph.blocks.len()];
@@ -827,6 +968,8 @@ impl GiveCheck<'_> {
                             // the places the older reference borrowed.
                             if let Some(ty @ (Ty::Ref(_) | Ty::MutRef(_) | Ty::Ptr(_) | Ty::MutPtr(_))) = ty
                                 && let Some(place) = saved.place.as_ref().filter(|p| p.root != *binding)
+                                && !self.root_ty(body, place.root)
+                                    .is_some_and(|t| self.carrier(t.behind()))
                             {
                                 let change = matches!(ty, Ty::MutRef(_) | Ty::MutPtr(_));
                                 saved.loans.insert(Loan { place: place.clone(), change, made });
@@ -840,10 +983,13 @@ impl GiveCheck<'_> {
                                     BindingKind::BlockParam | BindingKind::PatternBinding
                                 ));
                             let keep = ty.is_some_and(|t| {
-                                carries_loan(t) || param && self.owns(t)
+                                self.lends(t) || param && self.owns(t)
                             });
                             if !keep {
                                 saved.loans.clear();
+                            }
+                            if let Some(sink) = sink.as_deref_mut() {
+                                self.check_scope_outlives(*binding, *span, ty, &saved, sink);
                             }
                             saved.place = None;
                             saved.held.clear();
@@ -867,6 +1013,13 @@ impl GiveCheck<'_> {
                         state.moved.retain(|m| !target.replaces(&m.place));
                     }
                 }
+            }
+        }
+        if let Some(sink) = sink.as_deref_mut() {
+            if let fortis_graph::End::Return(Some(reg)) =
+                body.graph().blocks[block.0 as usize].end
+            {
+                self.check_return_view(body, block, reg, &regs, sink);
             }
         }
         regs
@@ -898,8 +1051,12 @@ impl GiveCheck<'_> {
                 Value { viewed: true, ..Value::default() }
             }
             Op::BeforeRun { .. } => Value { viewed: true, ..Value::default() },
-            Op::Field { base, name } => reg(base).project(&[Step::Field(name.clone())], body.projection_limit),
-            Op::Index { base, at } => reg(base).project(&[body.index(*at)], body.projection_limit),
+            Op::Field { base, name } => {
+                let through = body.ty(*base)
+                    .is_some_and(|t| self.carrier(t.behind()));
+                reg(base).project(&[Step::Field(name.clone())], body.projection_limit, through)
+            }
+            Op::Index { base, at } => reg(base).project(&[body.index(*at)], body.projection_limit, false),
             Op::Inside(base)
             | Op::FaultPart { value: base, .. }
             | Op::Widen { value: base }
@@ -933,6 +1090,18 @@ impl GiveCheck<'_> {
             }
             Op::MethodCall { base, name, args } if args.is_empty() && matches!(name.as_str(), "ref" | "mut_ref") => {
                 self.borrow(reg(base), name == "mut_ref", span)
+            }
+            Op::MethodCall { base, name, .. } if name == "leave~" => {
+                let mut v = reg(base);
+                v.place = None;
+                v
+            }
+            _ if body.ty(dest).is_some_and(|t| self.carrier(t)) && !passes_through(op) => {
+                let loans = self.inputs(body, op, dest).into_iter()
+                    .filter_map(|r| regs.get(&r))
+                    .flat_map(|v| self.sources(body, v))
+                    .collect();
+                Value { loans, ..Value::default() }
             }
             Op::MethodCall { base, name, args }
                 if matches!(name.as_str(), "get" | "first" | "last" | "at" | "or" | "or_stop") =>
@@ -1014,6 +1183,17 @@ impl GiveCheck<'_> {
             _ => return,
         };
         let operands = op.operands();
+        if let Op::Replace { base: target, value: new_value, .. } = op
+            && let Some(root_place) = regs.get(target).and_then(|v| v.place.as_ref())
+            && self.root_ty(body, root_place.root)
+                .is_some_and(|t| self.carrier(t.behind()))
+            && let Some(newv) = regs.get(new_value)
+        {
+            let sources = self.sources(body, newv);
+            if !sources.is_empty() {
+                state.bindings.entry(root_place.root).or_default().loans.extend(sources);
+            }
+        }
         let spans: BTreeSet<_> = operands.iter().filter_map(|r| regs.get(r))
             .flat_map(|v| &v.spans).copied().collect();
         if spans.is_empty() {
@@ -1165,7 +1345,7 @@ impl GiveCheck<'_> {
             }
         }
         if gives && refusal.is_none() && !capture {
-            if !ty.is_some_and(carries_loan) {
+            if !ty.is_some_and(|t| self.lends(t)) {
                 for loan in &value.loans {
                     state.moved.insert(Moved {
                         span: *span,
@@ -1196,7 +1376,7 @@ impl GiveCheck<'_> {
         for step in &place.path {
             match step {
                 Step::Field(f) => {
-                    text.push('.');
+                    text.push_str("::");
                     text.push_str(f);
                 }
                 Step::Number(_) | Step::Index | Step::Tail => text.push_str("[…]"),
@@ -1244,6 +1424,21 @@ fn carries_loan(ty: &Ty) -> bool {
     }
 }
 
+fn passes_through(op: &Op) -> bool {
+    matches!(
+        op,
+        Op::Load { .. }
+            | Op::Field { .. }
+            | Op::Index { .. }
+            | Op::Inside(_)
+            | Op::FaultPart { .. }
+            | Op::Widen { .. }
+            | Op::Fault { .. }
+            | Op::WrapMaybe { .. }
+            | Op::Next { .. }
+    )
+}
+
 /// Types whose value can change a place it names when handed to another body.
 fn mutable_handle(ty: Option<&Ty>) -> bool {
     matches!(ty, Some(Ty::MutRef(_) | Ty::MutPtr(_) | Ty::MutSpan(_)))
@@ -1263,6 +1458,34 @@ impl GiveCheck<'_> {
         span: Span,
         sink: &mut Sink,
     ) {
+        if point.body.ty(dest).is_some_and(|t| self.carrier(t))
+            && !passes_through(op)
+        {
+            for input in self.inputs(point.body, op, dest) {
+                let Some(ty) = point.body.ty(input) else { continue };
+                if !matches!(ty, Ty::Ref(_) | Ty::MutRef(_)) {
+                    continue;
+                }
+                if matches!(point.body.defs.get(&input), Some((Op::Const(_), _))) {
+                    continue;
+                }
+                let empty = regs.get(&input)
+                    .is_none_or(|v| self.sources(point.body, v).is_empty());
+                if empty {
+                    sink.push(
+                        Diagnostic::error(
+                            codes::E5030,
+                            "the source of this view is not known, and a fault may carry it out",
+                            span,
+                        )
+                        .with_help(
+                            "take the value as a `Ref` parameter, or pass a copy",
+                        ),
+                    );
+                    break;
+                }
+            }
+        }
         match op {
             Op::Replace { base, path, .. } | Op::WriteThrough { ptr: base, path, .. } => {
                 let Some(v) = regs.get(base) else { return };
@@ -1281,6 +1504,17 @@ impl GiveCheck<'_> {
                 }
             }
             Op::MethodCall { base, name, args } => {
+                if matches!(name.as_str(), "cut~" | "back~")
+                    && let Some(receiver) = regs.get(base)
+                {
+                    if let Some(place) = receiver.place.as_ref() {
+                        self.undone(point, state, regs, place, span, sink);
+                    } else {
+                        for loan in &receiver.loans {
+                            self.undone(point, state, regs, &loan.place, span, sink);
+                        }
+                    }
+                }
                 let own = match point.body.ty(*base).map(Ty::behind) {
                     Some(Ty::Data(owner, _)) => self.types.get(owner)
                         .is_some_and(|t| t.methods.contains_key(name.trim_end_matches('~'))),
@@ -1411,23 +1645,207 @@ impl GiveCheck<'_> {
         // An assignment can evaluate its pointer before evaluating the
         // value to store. The pointer's origin stays live until the store,
         // even if its named binding has already had its last load.
-        let live_values = live.regs.iter()
-            .filter(|reg| Some(**reg) != own && point.body.ty(**reg).is_some_and(carries_loan))
-            .filter_map(|reg| regs.get(reg))
-            .chain(live.bindings.iter().filter(|id| {
-                point.body.graph().is_minted(**id)
-                    && point.body.graph().binding_types.get(id).is_some_and(carries_loan)
-            }).filter_map(|id| state.bindings.get(id)));
-        for value in live_values {
-            if let (Some(by), Some(last)) = (value.via, value.root_span)
-                && let Some(loan) = value.loans.iter().find(|l| {
-                    l.place.loan_conflicts(place) && (l.change || touch != Touch::Read)
-                })
-            {
+        for reg in &live.regs {
+            if Some(*reg) == own {
+                continue;
+            }
+            let Some(ty) = point.body.ty(*reg) else { continue };
+            if !self.lends(ty) {
+                continue;
+            }
+            let Some(value) = regs.get(reg) else { continue };
+            let Some(loan) = value.loans.iter().find(|l| {
+                l.place.loan_conflicts(place) && (l.change || touch != Touch::Read)
+            }) else { continue };
+            if self.carrier(ty.behind()) {
+                self.rollback_view(loan, at, sink);
+                return;
+            }
+            if let (Some(by), Some(last)) = (value.via, value.root_span) {
                 self.report_loan(loan, by, at, last, sink);
                 return;
             }
         }
+        for id in &live.bindings {
+            if !point.body.graph().is_minted(*id) {
+                continue;
+            }
+            let Some(ty) = point.body.graph().binding_types.get(id) else { continue };
+            if !self.lends(ty) {
+                continue;
+            }
+            let Some(value) = state.bindings.get(id) else { continue };
+            let Some(loan) = value.loans.iter().find(|l| {
+                l.place.loan_conflicts(place) && (l.change || touch != Touch::Read)
+            }) else { continue };
+            if self.carrier(ty.behind()) {
+                self.rollback_view(loan, at, sink);
+                return;
+            }
+            if let (Some(by), Some(last)) = (value.via, value.root_span) {
+                self.report_loan(loan, by, at, last, sink);
+                return;
+            }
+        }
+    }
+
+    fn rollback_view(&mut self, loan: &Loan, primary: Span, sink: &mut Sink) {
+        if !self.view_said.insert(loan.made) {
+            return;
+        }
+        sink.push(
+            Diagnostic::error(
+                codes::E5030,
+                "the fault carries a view of a value that rollback destroys",
+                primary,
+            )
+            .with_place(loan.made, "the view starts here")
+            .with_help("declare the field as an owned type and pass a copy"),
+        );
+    }
+
+    fn undone(
+        &mut self,
+        point: &Point<'_>,
+        state: &State,
+        regs: &BTreeMap<Reg, Value>,
+        place: &Place,
+        span: Span,
+        sink: &mut Sink,
+    ) {
+        let live = point.live();
+        let mut found: Option<(Loan, Ty, Span)> = None;
+        for id in &live.bindings {
+            let Some(ty) = point.body.graph().binding_types.get(id) else { continue };
+            if !self.lends(ty) {
+                continue;
+            }
+            let Some(value) = state.bindings.get(id) else { continue };
+            if let Some(loan) = value.loans.iter().find(|l| l.place.loan_conflicts(place)) {
+                found = Some((loan.clone(), ty.clone(), value.span.unwrap_or(span)));
+                break;
+            }
+        }
+        if found.is_none() {
+            for reg in &live.regs {
+                let Some(ty) = point.body.ty(*reg) else { continue };
+                if !self.lends(ty) {
+                    continue;
+                }
+                let Some(value) = regs.get(reg) else { continue };
+                if let Some(loan) = value.loans.iter().find(|l| l.place.loan_conflicts(place)) {
+                    found = Some((loan.clone(), ty.clone(), value.span.unwrap_or(span)));
+                    break;
+                }
+            }
+        }
+        let Some((loan, ty, primary)) = found else { return };
+        if !self.view_said.insert(loan.made) {
+            return;
+        }
+        let local = point.body.mir.meta.arming.iter().any(|arm| arm.span == span);
+        let label = if local {
+            "undone when the block leaves with a fault"
+        } else {
+            "undone when the function leaves with a fault"
+        };
+        sink.push(
+            Diagnostic::error(
+                codes::E5030,
+                "the fault carries a view of a value that rollback destroys",
+                primary,
+            )
+            .with_label(format!("`{}` carries it out", ty.name()))
+            .with_place(span, label)
+            .with_place(loan.made, "the view starts here")
+            .with_help("declare the field as an owned type and pass a copy"),
+        );
+    }
+
+    fn check_scope_outlives(
+        &mut self,
+        binding: BindingId,
+        span: Span,
+        ty: Option<&Ty>,
+        saved: &Value,
+        sink: &mut Sink,
+    ) {
+        let carrier = ty.is_some_and(|t| self.carrier(t.behind()));
+        let ref_pattern = ty.is_some_and(|t| matches!(t, Ty::Ref(_) | Ty::MutRef(_)))
+            && self.resolution.binding(binding).is_some_and(|b| {
+                b.kind == BindingKind::PatternBinding
+            });
+        if !carrier && !ref_pattern {
+            return;
+        }
+        let outlives = |root: BindingId| match (
+            self.resolution.binding(root),
+            self.resolution.binding(binding),
+        ) {
+            (Some(from), Some(to)) => self.resolution.scope_contains(from.scope, to.scope),
+            _ => true,
+        };
+        let Some(loan) = saved.loans.iter().find(|l| !outlives(l.place.root)) else {
+            return;
+        };
+        if !self.view_said.insert(loan.made) {
+            return;
+        }
+        let to = self.name_of(binding);
+        let root = self.name_of(loan.place.root);
+        sink.push(
+            Diagnostic::error(
+                codes::E5030,
+                format!(
+                    "the fault in `{to}` looks into `{root}`, which ends with its block"
+                ),
+                span,
+            )
+            .with_place(loan.made, "the view starts here")
+            .with_help(format!(
+                "declare `{root}` next to `{to}`, or keep a copy in the fault"
+            )),
+        );
+    }
+
+    fn check_return_view(
+        &mut self,
+        body: &Body<'_>,
+        block: BlockId,
+        reg: Reg,
+        regs: &BTreeMap<Reg, Value>,
+        sink: &mut Sink,
+    ) {
+        let Some(ty) = body.ty(reg) else { return };
+        if !self.carrier(ty.behind()) {
+            return;
+        }
+        let Some(value) = regs.get(&reg) else { return };
+        let Some(loan) = value.loans.iter().find(|loan| {
+            !matches!(
+                self.root_ty(body, loan.place.root).as_ref(),
+                Some(Ty::Ref(_) | Ty::MutRef(_))
+            )
+        }) else {
+            return;
+        };
+        if !self.view_said.insert(loan.made) {
+            return;
+        }
+        let root = self.name_of(loan.place.root);
+        let at = body.mir.meta.exits.get(&block).copied().unwrap_or(loan.made);
+        sink.push(
+            Diagnostic::error(
+                codes::E5030,
+                format!(
+                    "the fault carries a view of `{root}`, which ends with this function"
+                ),
+                at,
+            )
+            .with_label(format!("`{}` carries it out", ty.name()))
+            .with_place(loan.made, "the view starts here")
+            .with_help("declare the field as an owned type and pass a copy"),
+        );
     }
 
     fn temporary_conflict(
@@ -1482,7 +1900,7 @@ impl GiveCheck<'_> {
         for part in &loan.place.path {
             match part {
                 Step::Field(name) => {
-                    root.push('.');
+                    root.push_str("::");
                     root.push_str(name);
                 }
                 Step::Number(index) => {
@@ -1506,15 +1924,7 @@ impl GiveCheck<'_> {
 
     /// Type of a place, stepping from its root binding along its path.
     fn place_ty(&self, body: &Body<'_>, place: &Place) -> Option<Ty> {
-        let graph = body.graph();
-        let mut ty = graph.binding_types.get(&place.root).cloned().or_else(|| {
-            graph.blocks.iter().flat_map(|b| &b.instrs).find_map(|i| match i {
-                Instr::Set { dest, op: Op::Load { binding, .. }, .. } if *binding == place.root => {
-                    body.ty(*dest).cloned()
-                }
-                _ => None,
-            })
-        })?;
+        let mut ty = self.root_ty(body, place.root)?;
         for step in &place.path {
             while let Ty::Ref(inner) | Ty::MutRef(inner) | Ty::Ptr(inner) | Ty::MutPtr(inner) = ty {
                 ty = *inner;
@@ -1546,8 +1956,14 @@ impl GiveCheck<'_> {
             return;
         }
         let Some(walks) = point.body.mir.meta.scopes.get(&(point.block.0, point.at)) else { return };
-        for walk in walks.iter().rev().filter_map(|reg| state.scopes.get(reg)) {
+        for reg in walks.iter().rev() {
+            let Some(walk) = state.scopes.get(reg) else { continue };
             if walk.step {
+                // A fault's last read ends its loans; only its drop remains, and
+                // dropping a payload never reads through a `Ref`.
+                if point.body.ty(*reg).is_some_and(|t| self.carrier(t.behind())) {
+                    continue;
+                }
                 if let (Some(by), Some(source)) = (walk.value.via, walk.value.root_span)
                     && let Some(loan) = walk.value.loans.iter().find(|l| l.place.loan_conflicts(place) && (l.change || touch != Touch::Read))
                 {
@@ -1951,13 +2367,195 @@ mod tests {
 
     const POINT: &str = "struct Point { x as mut int; y as int; }
         struct Line { start as Point; end as Point; }
-        take(p as Point) { print(\"{p.x}\"); }";
+        take(p as Point) { print(\"{p::x}\"); }";
 
     fn said(body: &str) -> Vec<Code> {
         diagnostics(&format!("{POINT} main() {{ {body} }}"))
             .iter()
             .map(|d| d.code)
             .collect()
+    }
+
+    #[test]
+    fn may_view_follows_reachable_types_only() {
+        use super::GiveCheck;
+        use crate::*;
+        use fortis_diagnostics::{Sink, SourceFile};
+        use fortis_lexer::Lexer;
+        use std::collections::{HashMap, HashSet};
+
+        let src = "struct Bad<T> { text as Ref<T>; }
+                   struct Phantom<T> { tag as int; }
+                   struct Box<T> { value as T; }
+                   struct Grow<T> { next as ~Grow<List<T>>; }";
+        let file = SourceFile::new(0, "probe", src);
+        let mut sink = Sink::new();
+        let tokens = Lexer::new(&file, &mut sink).tokenize();
+        let program = fortis_parser::parse(tokens, &mut sink);
+        let enums = collect_enums(&program, &mut sink);
+        let types = collect_types(&program, &enums, &mut sink);
+        let payloads = collect_payloads(&program, &enums, &types, &mut sink);
+        assert!(sink.diagnostics().is_empty());
+        let resolution = fortis_tree::Resolution::default();
+        let check = GiveCheck {
+            resolution: &resolution,
+            enums: &enums,
+            types: &types,
+            payloads: &payloads,
+            span_typed: HashMap::new(),
+            said: HashSet::new(),
+            lent_said: HashSet::new(),
+            view_said: HashSet::new(),
+        };
+        let generics = ["T".to_string()];
+        let ty = |text: &str| {
+            let written = fortis_tree::parse_canonical(text).unwrap();
+            resolve_in(&written, &enums, &types, &generics, &[]).expect(text)
+        };
+        let result = ty("int ~ Bad<string>");
+        assert!(!check.may_view(&ty("Phantom<string>"), &result));
+        assert!(check.may_view(&ty("Box<T>"), &result));
+        assert!(check.may_view(&ty("Box<string>"), &result));
+        assert!(!check.may_view(&ty("Box<int>"), &result));
+        assert!(check.may_view(&ty("Grow<int>"), &result));
+    }
+
+    #[test]
+    fn a_fault_view_of_an_old_fault_owning_field_does_not_leave() {
+        use super::check_given;
+        use crate::mir::{MirBody, ProgramMir};
+        use crate::*;
+        use fortis_diagnostics::{Sink, SourceFile};
+        use fortis_graph::{Block as MirBlock, End, Graph, Instr, MirMeta, Op, Reg, RegionId};
+        use fortis_lexer::Lexer;
+        use fortis_tree::{BindingId, NodeTable};
+        use std::collections::{BTreeMap, HashMap};
+
+        let src = "struct Old { note as string; }
+                   struct ViewErr { text as Ref<string>; note as string; }";
+        let file = SourceFile::new(0, "probe", src);
+        let mut sink = Sink::new();
+        let tokens = Lexer::new(&file, &mut sink).tokenize();
+        let program = fortis_parser::parse(tokens, &mut sink);
+        let enums = collect_enums(&program, &mut sink);
+        let types = collect_types(&program, &enums, &mut sink);
+        let payloads = collect_payloads(&program, &enums, &types, &mut sink);
+        assert!(sink.diagnostics().is_empty());
+        let resolution = fortis_tree::Resolution::default();
+        let generics: [String; 0] = [];
+        let ty = |text: &str| {
+            let written = fortis_tree::parse_canonical(text).unwrap();
+            resolve_in(&written, &enums, &types, &generics, &[]).expect(text)
+        };
+        let old_ty = ty("int ~ Old");
+        let view_ty = ty("ViewErr");
+        let fault_ty = ty("int ~ ViewErr");
+        let string_ty = ty("string");
+        let ref_string_ty = ty("Ref<string>");
+        let owner = BindingId(1);
+        let sp = || fortis_diagnostics::Span::new(0, 0, 0);
+        let graph = Graph {
+            kind: "function",
+            name: "old_fault".into(),
+            blocks: vec![MirBlock {
+                instrs: vec![
+                    Instr::Set {
+                        dest: Reg(0),
+                        op: Op::Load { binding: owner, name: "old".into() },
+                        span: sp(),
+                    },
+                    Instr::Set {
+                        dest: Reg(1),
+                        op: Op::FaultPart {
+                            value: Reg(0),
+                            fault: "Old".into(),
+                        },
+                        span: sp(),
+                    },
+                    Instr::Set {
+                        dest: Reg(2),
+                        op: Op::Field { base: Reg(1), name: "note".into() },
+                        span: sp(),
+                    },
+                    Instr::Set {
+                        dest: Reg(3),
+                        op: Op::MethodCall {
+                            base: Reg(2),
+                            name: "ref".into(),
+                            args: Vec::new(),
+                        },
+                        span: sp(),
+                    },
+                    Instr::Set {
+                        dest: Reg(4),
+                        op: Op::Const("\"new\"".into()),
+                        span: sp(),
+                    },
+                    Instr::Set {
+                        dest: Reg(5),
+                        op: Op::Record {
+                            name: "ViewErr".into(),
+                            fields: vec![
+                                ("text".into(), Reg(3)),
+                                ("note".into(), Reg(4)),
+                            ],
+                        },
+                        span: sp(),
+                    },
+                    Instr::Set {
+                        dest: Reg(6),
+                        op: Op::Fault { value: Reg(5), cause: None, site: 0 },
+                        span: sp(),
+                    },
+                    Instr::Drop { binding: owner, span: sp() },
+                ],
+                end: End::Return(Some(Reg(6))),
+                region: RegionId(0),
+            }],
+            regions: vec![None],
+            stepped: Vec::new(),
+            minted_from: 100,
+            condition_calls: HashMap::new(),
+            params: Vec::new(),
+            result: Some(fault_ty),
+            reg_types: vec![
+                Some(old_ty),
+                Some(ty("Old")),
+                Some(string_ty),
+                Some(ref_string_ty),
+                Some(ty("string")),
+                Some(view_ty),
+                Some(ty("int ~ ViewErr")),
+            ],
+            binding_types: BTreeMap::from([(owner, ty("int ~ Old"))]),
+            site_ids: BTreeMap::new(),
+        };
+        let mut meta = MirMeta::default();
+        meta.exits.insert(fortis_graph::BlockId(0), sp());
+        let mir = ProgramMir {
+            bodies: BTreeMap::from([(
+                "old_fault".to_string(),
+                MirBody { graph, meta },
+            )]),
+            lifted_keys: HashMap::new(),
+            defaults: HashMap::new(),
+            requires: NodeTable::new(),
+            whens: NodeTable::new(),
+        };
+        let mut sink = Sink::new();
+        check_given(
+            &mir,
+            &resolution,
+            &enums,
+            &types,
+            &payloads,
+            &mut sink,
+        );
+        assert!(
+            sink.diagnostics().iter().any(|d| d.code == codes::E5030),
+            "{:?}",
+            sink.diagnostics()
+        );
     }
 
     fn fine(body: &str) {
@@ -1969,7 +2567,7 @@ mod tests {
     #[test]
     fn assignment_gives_the_value_away() {
         assert_eq!(
-            said(&format!("{P} q as Point = p; print(\"{{p.x}}\");")),
+            said(&format!("{P} q as Point = p; print(\"{{p::x}}\");")),
             vec![codes::E5001]
         );
     }
@@ -1978,8 +2576,8 @@ mod tests {
     fn one_move_is_refused_once() {
         assert_eq!(
             said(&format!(
-                "{P} q as Point = p; print(\"{{p.x}}\");
-                 print(\"{{p.y}}\");"
+                "{P} q as Point = p; print(\"{{p::x}}\");
+                 print(\"{{p::y}}\");"
             )),
             vec![codes::E5001]
         );
@@ -1990,7 +2588,7 @@ mod tests {
         let found: Vec<Code> = diagnostics(
             "entity Node { next as mut ~Node;
                  make() as State { State { next~ } }
-                 hold(n as Node) mut { state.next = n; } }
+                 mut state.hold(n as Node) { state::next = n; } }
              main() { a as mut Node = Node(); a.hold(a); }",
         )
         .iter()
@@ -2002,18 +2600,18 @@ mod tests {
     #[test]
     fn a_copy_is_asked_for_by_name() {
         fine(&format!(
-            "{P} q as mut Point = p.copy(); q.x = 5;
-             print(\"{{p.x}} {{q.x}}\");"
+            "{P} q as mut Point = p.copy(); q::x = 5;
+             print(\"{{p::x}} {{q::x}}\");"
         ));
     }
 
     #[test]
     fn an_argument_gives_the_value_away() {
         assert_eq!(
-            said(&format!("{P} take(p); print(\"{{p.x}}\");")),
+            said(&format!("{P} take(p); print(\"{{p::x}}\");")),
             vec![codes::E5001]
         );
-        fine(&format!("{P} take(p.copy()); print(\"{{p.x}}\");"));
+        fine(&format!("{P} take(p.copy()); print(\"{{p::x}}\");"));
     }
 
     #[test]
@@ -2021,7 +2619,7 @@ mod tests {
         assert_eq!(
             said(&format!(
                 "{P} ps as mut List<Point> = []; ps.push(p);
-                 print(\"{{p.x}}\");"
+                 print(\"{{p::x}}\");"
             )),
             vec![codes::E5001]
         );
@@ -2032,13 +2630,13 @@ mod tests {
         assert_eq!(
             said(&format!(
                 "{P} m as mut Map<Point, int> = Map(); m[p] = 1;
-                 print(\"{{p.x}}\");"
+                 print(\"{{p::x}}\");"
             )),
             vec![codes::E5001]
         );
         fine(&format!(
             "{P} m as mut Map<Point, int> = Map(); m[p.copy()] = 1;
-             print(\"{{p.x}}\");"
+             print(\"{{p::x}}\");"
         ));
     }
 
@@ -2048,26 +2646,26 @@ mod tests {
             start = Point { x = 1, y = 2 },
             end = Point { x = 3, y = 4 } };";
         fine(&format!(
-            "{line} s as Point = line.start;
-             print(\"{{s.x}} {{line.end.x}}\");"
+            "{line} s as Point = line::start;
+             print(\"{{s::x}} {{line::end::x}}\");"
         ));
         assert_eq!(
             said(&format!(
-                "{line} s as Point = line.start;
-                 print(\"{{line.start.x}}\");"
+                "{line} s as Point = line::start;
+                 print(\"{{line::start::x}}\");"
             )),
             vec![codes::E5001]
         );
         assert_eq!(
             said(&format!(
-                "{line} s as Point = line.start;
+                "{line} s as Point = line::start;
                  q as Line = line;"
             )),
             vec![codes::E5001]
         );
         fine(&format!(
-            "{line} s as Point = line.start.copy();
-             print(\"{{s.x}} {{line.end.x}}\");"
+            "{line} s as Point = line::start.copy();
+             print(\"{{s::x}} {{line::end::x}}\");"
         ));
     }
 
@@ -2077,7 +2675,7 @@ mod tests {
             diagnostics(
                 "struct Point { x as mut int; y as int; }
                  struct Line { start as Point; end as Point;
-                     first() as Point { return state.start; } }
+                     state.first() as Point { return state::start; } }
                  main() {}"
             )
             .iter()
@@ -2094,11 +2692,11 @@ mod tests {
         assert_eq!(
             said(&format!(
                 "{c} d as ~Point = c.when {{ |p| r as Point = p;
-                     r.x > 0 }};"
+                     r::x > 0 }};"
             )),
             vec![codes::E5015]
         );
-        let eat = "eat(p as Point) as bool { print(\"{p.x}\"); return
+        let eat = "eat(p as Point) as bool { print(\"{p::x}\"); return
                    true; }";
         let got: Vec<Code> = diagnostics(&format!(
             "{POINT} {eat} main() {{ {ps} q as ~Point =
@@ -2109,7 +2707,7 @@ mod tests {
         .collect();
         assert!(got.contains(&codes::E5015), "{got:?}");
         fine(&format!(
-            "{c} d as ~Point = c.when {{ |p| p.x > 0 }};"
+            "{c} d as ~Point = c.when {{ |p| p::x > 0 }};"
         ));
     }
 
@@ -2150,7 +2748,7 @@ mod tests {
     fn a_branch_that_gives_gives_for_good() {
         assert_eq!(
             said(&format!(
-                "{P} if p.x > 0 {{ take(p); }} print(\"{{p.x}}\");"
+                "{P} if p::x > 0 {{ take(p); }} print(\"{{p::x}}\");"
             )),
             vec![codes::E5001]
         );
@@ -2171,7 +2769,7 @@ mod tests {
     fn a_loop_condition_gives_on_every_pass() {
         let found: Vec<Code> = diagnostics(
             "struct Point { x as mut int; y as int; }
-             eats(p as Point) as bool { return p.x > 5; }
+             eats(p as Point) as bool { return p::x > 5; }
              main() {
                  p as mut Point = Point { x = 1, y = 2 };
                  n as mut int = 0;
@@ -2187,7 +2785,7 @@ mod tests {
     #[test]
     fn a_loop_condition_that_reads_is_fine() {
         fine(&format!(
-            "{P} while p.x < 5 {{ p.x = p.x + 1; }}"
+            "{P} while p::x < 5 {{ p::x = p::x + 1; }}"
         ));
     }
 
@@ -2195,7 +2793,7 @@ mod tests {
     fn a_new_value_makes_the_name_good_again() {
         fine(&format!(
             "{P} take(p); p = Point {{ x = 7, y = 8 }};
-             print(\"{{p.x}}\");"
+             print(\"{{p::x}}\");"
         ));
     }
 
@@ -2224,31 +2822,31 @@ mod tests {
         fine(
             "line as Line = Line { start = Point { x = 1, y = 2 },
                                    end = Point { x = 3, y = 4 } };
-             twin as Line = line.copy(); print(\"{line.start.x}\");",
+             twin as Line = line.copy(); print(\"{line::start::x}\");",
         );
         ok("struct Box<T> { value as T; }
             main() {
                 b as Box<int> = Box { value = 2 };
                 c as Box<int> = b.copy();
-                print(\"{b.value}\");
+                print(\"{b::value}\");
             }");
     }
 
     #[test]
     fn an_enum_holding_itself_moves_and_has_no_word_copy() {
         const SELF_HOLDING: &str =
-            "enum E { X(n as ~E), Y(k as int) }";
+            "enum E { x(n as ~E), y(k as int) }";
         let codes = |body: &str| {
             diagnostics(&format!("{SELF_HOLDING} main() {{ {body} }}"))
                 .iter()
                 .map(|d| d.code)
                 .collect::<Vec<_>>()
         };
-        let a = "a as E = E::Y { k = 5 };";
+        let a = "a as E = E::y { k = 5 };";
         assert_eq!(
             codes(&format!(
-                "{a} b as E = E::X {{ n = a }};
-                 c as E = E::X {{ n = a }};"
+                "{a} b as E = E::x {{ n = a }};
+                 c as E = E::x {{ n = a }};"
             )),
             vec![codes::E5001]
         );
@@ -2259,9 +2857,9 @@ mod tests {
     }
 
     const LEND: &str = "struct Box { n as mut int; }
-        bump(w as MutRef<Box>) { w.n = w.n + 1; }
-        two(a as MutRef<Box>, b as MutRef<Box>) { a.n = b.n; }
-        put(w as MutRef<Box>, b as Box) { w.n = b.n; }";
+        bump(w as MutRef<Box>) { w::n = w::n + 1; }
+        two(a as MutRef<Box>, b as MutRef<Box>) { a::n = b::n; }
+        put(w as MutRef<Box>, b as Box) { w::n = b::n; }";
 
     fn lend(body: &str) -> Vec<Code> {
         diagnostics(&format!("{LEND} main() {{ {body} }}"))
@@ -2277,7 +2875,7 @@ mod tests {
         assert_eq!(
             lend(&format!(
                 "{HELD} w as MutRef<Box> = b.mut_ref();
-                 print(\"{{b.n}}\"); bump(w);"
+                 print(\"{{b::n}}\"); bump(w);"
             )),
             vec![codes::E5020]
         );
@@ -2289,7 +2887,7 @@ mod tests {
             lend(
                 "xs as mut List<Box> = [Box { n = 1 }];
                  v as Ref<Box> = xs[0].ref();
-                 xs.push(Box { n = 2 }); print(\"{v.n}\");"
+                 xs.push(Box { n = 2 }); print(\"{v::n}\");"
             ),
             vec![codes::E5020]
         );
@@ -2299,8 +2897,8 @@ mod tests {
     fn a_ref_keeps_the_place_unchanged() {
         assert_eq!(
             lend(&format!(
-                "{HELD} r as Ref<Box> = b.ref(); print(\"{{b.n}}\");
-                 b.n = 5; print(\"{{r.n}}\");"
+                "{HELD} r as Ref<Box> = b.ref(); print(\"{{b::n}}\");
+                 b::n = 5; print(\"{{r::n}}\");"
             )),
             vec![codes::E5020]
         );
@@ -2320,7 +2918,7 @@ mod tests {
     fn after_the_last_use_the_place_is_free() {
         assert!(lend(&format!(
             "{HELD} w as MutRef<Box> = b.mut_ref(); bump(w);
-             print(\"{{b.n}}\");"
+             print(\"{{b::n}}\");"
         ))
         .is_empty());
     }
@@ -2333,7 +2931,7 @@ mod tests {
                  n as mut int = 0;
                  while n < 2 {{
                      bump(w);
-                     print(\"{{b.n}}\");
+                     print(\"{{b::n}}\");
                      n = n + 1;
                  }}"
             )),
@@ -2348,7 +2946,7 @@ mod tests {
              c as bool = true;
              if c {{
                  bump(w);
-                 print(\"{{b.n}}\");
+                 print(\"{{b::n}}\");
              }} else {{
                  bump(w);
              }}"
@@ -2363,7 +2961,7 @@ mod tests {
                 "{HELD} w as MutRef<Box> = b.mut_ref();
                  c as bool = true;
                  if c {{
-                     print(\"{{b.n}}\");
+                     print(\"{{b::n}}\");
                  }}
                  bump(w);"
             )),
@@ -2379,7 +2977,7 @@ mod tests {
                  n as mut int = 0;
                  while n < 2 {{
                      if n == 0 {{
-                         print(\"{{b.n}}\");
+                         print(\"{{b::n}}\");
                      }} else {{
                          bump(w);
                      }}
@@ -2401,8 +2999,8 @@ mod tests {
     }
 
     const SPANS: &str = "struct H { r as MutSpan<int>; q as MutSpan<int>;
-            join(o as MutSpan<int>) { o.set(0, 1)~; } }
-        entity Ent { n as mut int; look(o as MutRef<Ent>) as int { return state.n; } }
+            state.join(o as MutSpan<int>) { o.set(0, 1)~; } }
+        entity Ent { n as mut int; state.look(o as MutRef<Ent>) as int { return state::n; } }
         two(a as MutSpan<int>, b as MutSpan<int>) { b.set(0, 2)~; }
         maybe(a as ~MutSpan<int>, b as MutSpan<int>) { b.set(0, 2)~; }
         hold(h as H, b as MutSpan<int>) { }
@@ -2436,7 +3034,7 @@ mod tests {
             "u as MutSpan<int> = match true { true => s, _ => t }; two(u, t);".to_string(),
             "u as mut MutSpan<int> = s; if s.get(0).or(0) > 9 { u = t; } two(u, s);".to_string(),
             "f as (MutSpan<int>, MutSpan<int>) as () = two; f(s, s);".to_string(),
-            "h as H = H { r = s, q = t }; two(h.r, s);".to_string(),
+            "h as H = H { r = s, q = t }; two(h::r, s);".to_string(),
             "h as H = H { r = s, q = t }; h.join(t);".to_string(),
             "h as H = H { r = s, q = t }; hold(h, s);".to_string(),
             format!("{list} xs.push(s); two(xs[0], s);"),
@@ -2470,7 +3068,7 @@ mod tests {
             diagnostics(
                 "struct P { n as mut int; m as mut int; }
                  ptrs(a as *mut int, b as *mut int) { *a = *b; }
-                 main() { p as mut P = P { n = 1, m = 2 }; ptrs(&mut p.n, &mut p.m); }"
+                 main() { p as mut P = P { n = 1, m = 2 }; ptrs(&mut p::n, &mut p::m); }"
             )
             .len(),
             0
@@ -2510,7 +3108,7 @@ mod tests {
                  w as MutRef<~Box> = f.mut_ref();
                  w.then { |b|
                      bump(b);
-                     print(\"{f.or(z).n}\");
+                     print(\"{f.or(z)::n}\");
                  }~;"
             ),
             vec![codes::E5020]
@@ -2548,13 +3146,13 @@ mod tests {
         assert_eq!(
             said(&format!(
                 "{x} p as Point = x.or(spare);
-                 print(\"{{spare.x}}\");"
+                 print(\"{{spare::x}}\");"
             )),
             vec![codes::E5001]
         );
         fine(&format!(
-            "{x} print(\"{{x.or(spare).y}}\");
-             print(\"{{spare.x}}\");"
+            "{x} print(\"{{x.or(spare)::y}}\");
+             print(\"{{spare::x}}\");"
         ));
     }
 
@@ -2648,9 +3246,9 @@ mod tests {
         for (edit, rejected) in [
             ("alias.put(\"b\", 2);", true),
             ("edit(alias);", true),
-            ("s.m.put(\"b\", 2);", true),
+            ("s::m.put(\"b\", 2);", true),
             ("edit_box(s);", true),
-            ("s.other.put(\"b\", 2);", false),
+            ("s::other.put(\"b\", 2);", false),
         ] {
             let source = format!(
                 "struct Box {{
@@ -2660,9 +3258,9 @@ mod tests {
                  edit(m as MutRef<Map<string, int>>) {{
                      m.put(\"b\", 2);
                  }}
-                 edit_box(s as MutRef<Box>) {{ s.m.put(\"b\", 2); }}
+                 edit_box(s as MutRef<Box>) {{ s::m.put(\"b\", 2); }}
                  walk(s as MutRef<Box>) {{
-                     view as MutRef<Map<string, int>> = s.m.mut_ref();
+                     view as MutRef<Map<string, int>> = s::m.mut_ref();
                      alias as MutRef<Map<string, int>> = view;
                      for k in view {{
                          {edit}
@@ -2701,9 +3299,9 @@ mod tests {
             ys as mut List<string>;
             zs as mut List<string>;
         }
-        enum Wrap { Empty, Full(bag as Bag), }
+        enum Wrap { empty, full(bag as Bag), }
         none() as ~Bag { return ~; }
-        grow(b as MutRef<Bag>) { b.ys.push(\"q\"); }";
+        grow(b as MutRef<Bag>) { b::ys.push(\"q\"); }";
 
     fn bag(params: &str, body: &str) -> Vec<Code> {
         diagnostics(&format!("{BAG} f({params}) {{ {body} }} main() {{}}"))
@@ -2722,11 +3320,11 @@ mod tests {
         };
         for (params, head) in [("", made.as_str()), ("r as MutRef<Bag>", "")] {
             for edit in [
-                r#"r.ys[0] = "z";"#,
-                r#"r.ys.push("z");"#,
-                "r.ys = [];",
+                r#"r::ys[0] = "z";"#,
+                r#"r::ys.push("z");"#,
+                "r::ys = [];",
                 "grow(r);",
-                "print(r.ys.len());",
+                "print(r::ys.len());",
             ] {
                 let used = matched(&format!("{edit} print(ys.len());"));
                 assert_eq!(
@@ -2738,16 +3336,16 @@ mod tests {
                 assert_eq!(bag(params, &format!("{head} {last}")), vec![], "{head} {last}");
             }
             for edit in [
-                r#"r.zs.push("z"); print(ys.len());"#,
+                r#"r::zs.push("z"); print(ys.len());"#,
                 r#"ys.push("a"); zs.push("b"); ys.push("c");"#,
             ] {
                 assert_eq!(bag(params, &format!("{head} {}", matched(edit))), vec![], "{edit}");
             }
         }
         for (make, edit) in [
-            ("mut_ref", r#"b.ys[0] = "z";"#),
-            ("ref", r#"b.ys[0] = "z";"#),
-            ("ref", r#"b.ys.push("z");"#),
+            ("mut_ref", r#"b::ys[0] = "z";"#),
+            ("ref", r#"b::ys[0] = "z";"#),
+            ("ref", r#"b::ys.push("z");"#),
         ] {
             let view = if make == "ref" { "Ref" } else { "MutRef" };
             let head = format!("{owner} r as {view}<Bag> = b.{make}();");
@@ -2757,7 +3355,7 @@ mod tests {
             assert_eq!(bag("", &format!("{head} {last}")), vec![], "{head} {last}");
         }
         assert_eq!(
-            bag("r as Ref<Bag>", &matched("print(r.ys.len()); print(ys.len());")),
+            bag("r as Ref<Bag>", &matched("print(r::ys.len()); print(ys.len());")),
             vec![]
         );
     }
@@ -2766,30 +3364,30 @@ mod tests {
     fn every_way_through_a_reference_keeps_the_place() {
         for (params, body) in [
             ("r as MutRef<Wrap>", "match r {
-                Wrap::Full(bag) => { r = Wrap::Empty; print(bag.ys.len()); }, _ => {}, };"),
+                Wrap::full(bag) => { r = Wrap::empty; print(bag::ys.len()); }, _ => {}, };"),
             ("r as MutRef<~Bag>", "match r {
-                bag as Bag => { r = none(); print(bag.ys.len()); }, ~ => {}, };"),
-            ("r as MutRef<~Bag>", "r.then { |bag| r = none(); print(bag.ys.len()); }~;"),
+                bag as Bag => { r = none(); print(bag::ys.len()); }, ~ => {}, };"),
+            ("r as MutRef<~Bag>", "r.then { |bag| r = none(); print(bag::ys.len()); }~;"),
             ("r as MutRef<List<string>>",
                 r#"r.first().then { |s| r.push("z"); print(s); }~;"#),
             ("r as MutRef<Map<string, string>>",
                 r#"r.get("a").then { |s| r.put("a", "z"); print(s); }~;"#),
             ("r as MutRef<Bag>", r#"v as MutRef<Bag> = r; w as MutRef<Bag> = v;
-                s as Ref<string> = w.ys[0].ref(); r.ys.push("z"); print(s);"#),
+                s as Ref<string> = w::ys[0].ref(); r::ys.push("z"); print(s);"#),
             ("", r#"b as mut Bag = Bag { ys = ["a"], zs = [] };
                 r as MutRef<Bag> = b.mut_ref(); v as MutRef<Bag> = r;
-                s as Ref<string> = v.ys[0].ref(); r.ys.push("z"); print(s);"#),
+                s as Ref<string> = v::ys[0].ref(); r::ys.push("z"); print(s);"#),
         ] {
             assert_eq!(bag(params, body), vec![codes::E5020], "{body}");
         }
         for (params, body) in [
-            ("r as MutRef<~Bag>", "r.then { |bag| print(bag.ys.len()); r = none(); }~;"),
+            ("r as MutRef<~Bag>", "r.then { |bag| print(bag::ys.len()); r = none(); }~;"),
             ("r as MutRef<List<string>>",
                 r#"r.first().then { |s| print(s); r.push("z"); }~;"#),
             ("r as MutRef<List<int>>",
                 "r.first().then { |n| r.push(n + 1); print(n); }~;"),
-            ("r as MutRef<Bag>", r#"v as MutRef<Bag> = r; v.ys.push("a");
-                r.ys.push("z");"#),
+            ("r as MutRef<Bag>", r#"v as MutRef<Bag> = r; v::ys.push("a");
+                r::ys.push("z");"#),
         ] {
             assert_eq!(bag(params, body), vec![], "{body}");
         }
@@ -2797,7 +3395,7 @@ mod tests {
 
     #[test]
     fn a_walk_holds_a_list_bound_by_match() {
-        for edit in [r#"r.ys.push("z");"#, r#"r.ys[0] = "z";"#] {
+        for edit in [r#"r::ys.push("z");"#, r#"r::ys[0] = "z";"#] {
             let src = format!(
                 r#"struct Bag {{ ys as mut List<string>; }}
                 main() {{
@@ -2813,7 +3411,7 @@ mod tests {
                         }},
                         _ => 0,
                     }};
-                    print("{{b.ys.len()}} {{u}}");
+                    print("{{b::ys.len()}} {{u}}");
                 }}"#
             );
             refuses_walk_change(&src);
@@ -2823,9 +3421,9 @@ mod tests {
     #[test]
     fn a_walk_holds_a_map_bound_by_match_through_either_alias() {
         let before = "v as MutRef<Map<string, string>> =
-                      r.m.mut_ref();";
+                      r::m.mut_ref();";
         for (decl, walk, edit) in [
-            ("", "m", r#"r.m.put("a", "changed");"#),
+            ("", "m", r#"r::m.put("a", "changed");"#),
             (before, "v", r#"m.put("a", "changed");"#),
             (before, "m", r#"v.put("a", "changed");"#),
         ] {
@@ -2833,7 +3431,7 @@ mod tests {
                 r#"struct Bag {{ m as mut Map<string, string>; }}
                 main() {{
                     b as mut Bag = Bag {{ m = Map() }};
-                    b.m.put("a", "original");
+                    b::m.put("a", "original");
                     r as MutRef<Bag> = b.mut_ref();
                     u as int = match r {{
                         Bag {{ m }} => {{
@@ -2861,7 +3459,7 @@ mod tests {
         }
         main() {
             bag as mut Bag = Bag { a = Map(), b = Map() };
-            bag.a.put("a", 1);
+            bag::a.put("a", 1);
             r as MutRef<Bag> = bag.mut_ref();
             u as int = match r {
                 Bag { a, b } => {
@@ -2869,7 +3467,7 @@ mod tests {
                         b.put("b", 2);
                         print(k);
                     }
-                    r.a.put("a", 4);
+                    r::a.put("a", 4);
                     1
                 },
                 _ => 0,
@@ -2883,17 +3481,17 @@ mod tests {
     fn a_walk_holds_a_nested_variant_field_bound_by_match() {
         refuses_walk_change(
             r#"struct Bag { xs as mut List<string>; }
-            enum Wrap { Empty, Full(bag as Bag), }
+            enum Wrap { empty, full(bag as Bag), }
             struct Slot { wrap as mut Wrap; }
             main() {
                 slot as mut Slot = Slot {
-                    wrap = Wrap::Full { bag = Bag { xs = ["x"] } },
+                    wrap = Wrap::full { bag = Bag { xs = ["x"] } },
                 };
                 r as Ref<Slot> = slot.ref();
                 u as int = match r {
-                    Slot { wrap = Wrap::Full(Bag { xs }) } => {
+                    Slot { wrap = Wrap::full(Bag { xs }) } => {
                         for s in xs {
-                            slot.wrap = Wrap::Empty;
+                            slot::wrap = Wrap::empty;
                             print("{s.len()}");
                         }
                         1
@@ -2941,7 +3539,7 @@ mod tests {
             said(
                 "xs as mut List<Point> = [Point { x = 1, y = 2 }];
                  v as MutRef<List<Point>> = xs.mut_ref();
-                 for item in v { v[0].x = 9; item.x = 8; }",
+                 for item in v { v[0]::x = 9; item::x = 8; }",
             ),
             vec![codes::E5020],
         );
@@ -2984,12 +3582,12 @@ mod tests {
         let got = notes(
             "l as Line = Line { start = Point { x = 1, y = 2 },
                                end = Point { x = 3, y = 4 } };
-             s as Point = l.start;
+             s as Point = l::start;
              take(s);
-             print(\"{l.start.x}\");",
+             print(\"{l::start::x}\");",
         );
         assert!(
-            got.iter().any(|n| n.contains("`l.start.copy()`")),
+            got.iter().any(|n| n.contains("`l::start.copy()`")),
             "{got:?}"
         );
     }
@@ -3013,7 +3611,7 @@ mod tests {
     fn a_part_of_a_type_parameter_is_offered_a_reference() {
         let found = diagnostics(
             "struct Pair<A> { left as A;
-                 first() as A { return state.left; } }
+                 state.first() as A { return state::left; } }
              main() { p as Pair<int> = Pair { left = 1 };
                  print(\"{p.first()}\"); }",
         );
@@ -3034,7 +3632,7 @@ mod tests {
 
     #[test]
     fn the_note_names_no_assignment() {
-        let got = notes(&format!("{P} take(p); print(\"{{p.x}}\");"));
+        let got = notes(&format!("{P} take(p); print(\"{{p::x}}\");"));
         assert!(
             got.iter().any(|n| n.contains("`p.copy()`")),
             "{got:?}"
@@ -3057,11 +3655,11 @@ mod tests {
     fn no_copy_is_offered_where_one_word_does_not_copy() {
         let got = advice(
             "struct Holder { items as List<int>; tag as int; }
-             keep(h as Holder) { print(\"{h.tag}\"); }
+             keep(h as Holder) { print(\"{h::tag}\"); }
              main() {
                  h as Holder = Holder { items = [1], tag = 7 };
                  keep(h);
-                 print(\"{h.tag}\");
+                 print(\"{h::tag}\");
              }",
         );
         assert!(
@@ -3096,7 +3694,7 @@ mod tests {
         let got = advice(
             "cell Worker {
                  seen as mut int = 0;
-                 tick() mut { state.seen = state.seen + 1; }
+                 mut state.tick() { state::seen = state::seen + 1; }
              }
              main() {
                  w as Cell<Worker> = create Worker();
@@ -3118,7 +3716,7 @@ mod tests {
         let got = advice(
             "cell Worker {
                  seen as mut int = 0;
-                 tick() mut { state.seen = state.seen + 1; }
+                 mut state.tick() { state::seen = state::seen + 1; }
              }
              main() {
                  w as ~Cell<Worker> = create Worker();
@@ -3144,7 +3742,7 @@ mod tests {
             "{SHARED}
              cell Worker {{
                  seen as mut int = 0;
-                 take(s as Shared) mut {{ state.seen = 1; }}
+                 mut state.take(s as Shared) {{ state::seen = 1; }}
              }}
              main() {{
                  w as Cell<Worker> = create Worker();
@@ -3163,7 +3761,7 @@ mod tests {
             "{SHARED}
              cell Keeper {{
                  kept as Shared = Shared {{ n = 1 }};
-                 give() as Shared {{ return state.kept; }}
+                 state.give() as Shared {{ return state::kept; }}
              }}
              main() {{ }}"
         ));
@@ -3176,14 +3774,14 @@ mod tests {
             "{SHARED}
              cell Keeper {{
                  kept as Shared = Shared {{ n = 1 }};
-                 give() as Shared {{
-                     return Shared {{ n = state.kept.n }};
+                 state.give() as Shared {{
+                     return Shared {{ n = state::kept::n }};
                  }}
              }}
              main() {{
                  w as Cell<Keeper> = create Keeper();
                  s as Shared = w.ask().give();
-                 print(\"{{s.n}}\");
+                 print(\"{{s::n}}\");
                  w.drain();
              }}"
         ));
@@ -3206,8 +3804,8 @@ mod tests {
     fn a_walked_field_is_not_replaced() {
         assert_eq!(
             walk(&format!(
-                "{BOX} for n in b.items {{ print(\"{{n}}\");
-                 b.items = [7, 8]; }}"
+                "{BOX} for n in b::items {{ print(\"{{n}}\");
+                 b::items = [7, 8]; }}"
             )),
             vec![codes::E5020]
         );
@@ -3219,15 +3817,15 @@ mod tests {
             walk(
                 "xs as mut List<int> = [1, 2];
                  f as ~int = xs.find[n]((Group { items = xs,
-                     other = [] }).items.len() > n);
+                     other = [] })::items.len() > n);
                  print(\"{f.or(-1)}\");"
             ),
             vec![codes::E5020, codes::E5001]
         );
         assert_eq!(
             walk(&format!(
-                "{BOX} f as ~int = b.items.find[n]((Group {{
-                 items = b.items, other = [] }}).items.len() > n);
+                "{BOX} f as ~int = b::items.find[n]((Group {{
+                 items = b::items, other = [] }})::items.len() > n);
                  print(\"{{f.or(-1)}}\");"
             )),
             vec![codes::E5020, codes::E5001]
@@ -3238,8 +3836,8 @@ mod tests {
     fn a_walk_lets_its_element_and_neighbours_be_written() {
         assert_eq!(
             walk(&format!(
-                "{BOX} for n in b.items {{ b.items[1] = 8; b.other = [n]; }}
-                 b.items = [7]; print(\"{{b.items.len()}} {{b.other.len()}}\");"
+                "{BOX} for n in b::items {{ b::items[1] = 8; b::other = [n]; }}
+                 b::items = [7]; print(\"{{b::items.len()}} {{b::other.len()}}\");"
             )),
             vec![]
         );
@@ -3248,26 +3846,26 @@ mod tests {
     #[test]
     fn break_flows_to_the_exit_and_continue_flows_to_the_header() {
         fine(&format!(
-            "{P} while true {{ take(p); break; }} p = Point {{ x = 3, y = 4 }}; print(p.x);"
+            "{P} while true {{ take(p); break; }} p = Point {{ x = 3, y = 4 }}; print(p::x);"
         ));
         assert_eq!(
-            said(&format!("{P} while true {{ take(p); break; }} print(p.x);")),
+            said(&format!("{P} while true {{ take(p); break; }} print(p::x);")),
             vec![codes::E5001]
         );
         fine(&format!(
-            "{P} while p.x < 2 {{ take(p); p = Point {{ x = 3, y = 4 }}; continue; }} print(p.x);"
+            "{P} while p::x < 2 {{ take(p); p = Point {{ x = 3, y = 4 }}; continue; }} print(p::x);"
         ));
         assert_eq!(
-            said(&format!("{P} while p.x < 2 {{ take(p); continue; }}")),
+            said(&format!("{P} while p::x < 2 {{ take(p); continue; }}")),
             vec![codes::E5001]
         );
     }
 
     #[test]
     fn only_paths_that_reach_the_join_contribute_moves() {
-        fine(&format!("{P} if p.x == 1 {{ take(p); return; }} print(p.x);"));
+        fine(&format!("{P} if p::x == 1 {{ take(p); return; }} print(p::x);"));
         assert_eq!(
-            said(&format!("{P} if p.x == 1 {{ take(p); }} print(p.x);")),
+            said(&format!("{P} if p::x == 1 {{ take(p); }} print(p::x);")),
             vec![codes::E5001]
         );
     }

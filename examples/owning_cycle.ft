@@ -13,8 +13,8 @@ main() {
     while rings < 100000 {
         a as mut Node = Node(1);
         b as mut Node = Node(2);
-        a.next = b;
-        b.next = a;
+        a::next = b;
+        b::next = a;
         rings = rings + 1;
     }
     print("колец: {rings}");

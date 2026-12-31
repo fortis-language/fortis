@@ -14,9 +14,9 @@ entity User {
 
 main() {
     u as ~User = User("");
-    shown as string = u.then { |x| x.name }.or("безымянный");
+    shown as string = u.then { |x| x::name }.or("безымянный");
     print("{shown}");
     ok as ~User = User("alice");
-    ok_name as string = ok.then { |x| x.name }.or("?");
+    ok_name as string = ok.then { |x| x::name }.or("?");
     print("{ok_name}");
 }

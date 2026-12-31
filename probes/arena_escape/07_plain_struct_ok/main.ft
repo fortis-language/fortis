@@ -10,5 +10,5 @@ main() {
         a.alloc(1)~;
         Point { x = 3, y = 4 }
     };
-    print("{p.x + p.y}");
+    print("{p::x + p::y}");
 }

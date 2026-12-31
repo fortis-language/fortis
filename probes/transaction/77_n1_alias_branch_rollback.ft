@@ -44,7 +44,7 @@ h(s as MutRef<S>, c as bool) as int ~ E {
             if c {
                 xs.push~(9);
             } else {
-                s.xs.push~(8);
+                s::xs.push~(8);
             }
             3
         },
@@ -59,7 +59,7 @@ d(s as MutRef<S>, c as bool) as int ~ E {
             if c {
                 xs.push~(9);
             } else {
-                q.xs.push~(8);
+                q::xs.push~(8);
             }
             4
         },
@@ -81,7 +81,7 @@ k(xs as MutRef<List<int>>, c as bool) as int ~ E {
         5
     } {
         v as int => v,
-        ~e as E => e.n,
+        ~e as E => e::n,
     };
     return r;
 }
@@ -90,51 +90,51 @@ main() {
     a1 as mut List<int> = [1];
     va1 as MutRef<List<int>> = a1.mut_ref();
     r1 as int ~ E = f(va1, false);
-    n1 as int = match r1 { x as int => x, ~e as E => e.n, };
+    n1 as int = match r1 { x as int => x, ~e as E => e::n, };
     print("f false {n1} {a1}");
     a2 as mut List<int> = [1];
     va2 as MutRef<List<int>> = a2.mut_ref();
     r2 as int ~ E = f(va2, true);
-    n2 as int = match r2 { x as int => x, ~e as E => e.n, };
+    n2 as int = match r2 { x as int => x, ~e as E => e::n, };
     print("f true {n2} {a2}");
     a3 as mut List<int> = [1];
     va3 as MutRef<List<int>> = a3.mut_ref();
     r3 as int ~ E = g(va3, false);
-    n3 as int = match r3 { x as int => x, ~e as E => e.n, };
+    n3 as int = match r3 { x as int => x, ~e as E => e::n, };
     print("g false {n3} {a3}");
     a4 as mut List<int> = [1];
     va4 as MutRef<List<int>> = a4.mut_ref();
     r4 as int ~ E = g(va4, true);
-    n4 as int = match r4 { x as int => x, ~e as E => e.n, };
+    n4 as int = match r4 { x as int => x, ~e as E => e::n, };
     print("g true {n4} {a4}");
     s1 as mut S = S { xs = [1] };
     vs1 as MutRef<S> = s1.mut_ref();
     r5 as int ~ E = h(vs1, false);
-    n5 as int = match r5 { x as int => x, ~e as E => e.n, };
-    print("h false {n5} {s1.xs}");
+    n5 as int = match r5 { x as int => x, ~e as E => e::n, };
+    print("h false {n5} {s1::xs}");
     s2 as mut S = S { xs = [2] };
     vs2 as MutRef<S> = s2.mut_ref();
     r6 as int ~ E = h(vs2, true);
-    n6 as int = match r6 { x as int => x, ~e as E => e.n, };
-    print("h true {n6} {s2.xs}");
+    n6 as int = match r6 { x as int => x, ~e as E => e::n, };
+    print("h true {n6} {s2::xs}");
     s3 as mut S = S { xs = [3] };
     vs3 as MutRef<S> = s3.mut_ref();
     r7 as int ~ E = d(vs3, false);
-    n7 as int = match r7 { x as int => x, ~e as E => e.n, };
-    print("d false {n7} {s3.xs}");
+    n7 as int = match r7 { x as int => x, ~e as E => e::n, };
+    print("d false {n7} {s3::xs}");
     s4 as mut S = S { xs = [4] };
     vs4 as MutRef<S> = s4.mut_ref();
     r8 as int ~ E = d(vs4, true);
-    n8 as int = match r8 { x as int => x, ~e as E => e.n, };
-    print("d true {n8} {s4.xs}");
+    n8 as int = match r8 { x as int => x, ~e as E => e::n, };
+    print("d true {n8} {s4::xs}");
     a5 as mut List<int> = [1];
     va5 as MutRef<List<int>> = a5.mut_ref();
     r9 as int ~ E = k(va5, false);
-    n9 as int = match r9 { x as int => x, ~e as E => e.n, };
+    n9 as int = match r9 { x as int => x, ~e as E => e::n, };
     print("k false {n9} {a5}");
     a6 as mut List<int> = [1];
     va6 as MutRef<List<int>> = a6.mut_ref();
     r10 as int ~ E = k(va6, true);
-    n10 as int = match r10 { x as int => x, ~e as E => e.n, };
+    n10 as int = match r10 { x as int => x, ~e as E => e::n, };
     print("k true {n10} {a6}");
 }

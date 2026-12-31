@@ -11,22 +11,22 @@ cell C {
         State { xs = [] }
     }
 
-    one() as int ~ E mut {
-        state.xs.push~(1);
+    mut state.one() as int ~ E {
+        state::xs.push~(1);
         ~{
-            print("undo {state.xs.len()}");
+            print("undo {state::xs.len()}");
         }
         return ~E { n = 1 };
     }
 
-    two() as int ~ E mut {
-        state.xs.push~(2);
-        return state.xs.len();
+    mut state.two() as int ~ E {
+        state::xs.push~(2);
+        return state::xs.len();
     }
 
-    three() as int mut {
-        state.xs.push(3);
-        return state.xs.len();
+    mut state.three() as int {
+        state::xs.push(3);
+        return state::xs.len();
     }
 }
 
@@ -35,13 +35,13 @@ main() {
     r as int ~ E = c.ask().one();
     line as string = match r {
         v as int => "val {v}",
-        ~e as E => "err {e.n}",
+        ~e as E => "err {e::n}",
     };
     print(line);
     t as int ~ E = c.ask().two();
     nt as int = match t {
         v as int => v,
-        ~e as E => -e.n,
+        ~e as E => -e::n,
     };
     print("two {nt}");
     print("three {c.ask().three()}");

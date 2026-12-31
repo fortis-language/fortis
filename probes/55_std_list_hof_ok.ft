@@ -15,30 +15,21 @@ add(a as int, b as int) as int (pure) {
     return a + b;
 }
 
-positive(n as int) as ~int (pure) {
-    return n.when { |v|
-        v > 0
-    };
-}
-
-keep_long(s as string) as ~string (pure) {
-    return s.when { |v|
-        v.len() > 1
-    };
-}
-
 parse_ten(s as string) as ~int (pure) {
     view as Ref<string> = s.ref();
     return parse::int(view, 10);
 }
 
 main() {
-    ys as List<int> = list::map([1, 2, 3], double);
+    nums as List<int> = [1, 2, 3];
+    ys as List<int> = nums.map[x](double(x));
     print("map={ys[0]} {ys[1]} {ys[2]}");
     print("fold={list::fold([1, 2, 3], 0, add)}");
-    ks as List<int> = list::filter([-1, 0, 2, 3], positive);
+    signs as List<int> = [-1, 0, 2, 3];
+    ks as List<int> = signs.keep[x](x > 0);
     print("filter={ks.len()} {ks[0]} {ks[1]}");
-    ws as List<string> = list::filter(["a", "bb", "ccc"], keep_long);
+    words as List<string> = ["a", "bb", "ccc"];
+    ws as List<string> = words.keep[x](x.len() > 1);
     print("strings={ws.len()} {ws[0]} {ws[1]}");
     ns as List<int> = list::filter_map(
         ["10", "bad", "20"],

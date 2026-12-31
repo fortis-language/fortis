@@ -391,26 +391,26 @@ public ascii_upper(text as Ref<string>) as string (alloc, panic) {
 }
 
 public enum Encoding {
-    Utf8,
-    Utf16Le,
-    Utf16Be,
-    Utf32Le,
-    Utf32Be,
+    utf8,
+    utf16_le,
+    utf16_be,
+    utf32_le,
+    utf32_be,
 }
 
 private unit_width(encoding as Encoding) as int (pure) {
     return match encoding {
-        Encoding::Utf8 => 1,
-        Encoding::Utf16Le => 2,
-        Encoding::Utf16Be => 2,
-        Encoding::Utf32Le => 4,
-        Encoding::Utf32Be => 4,
+        Encoding::utf8 => 1,
+        Encoding::utf16_le => 2,
+        Encoding::utf16_be => 2,
+        Encoding::utf32_le => 4,
+        Encoding::utf32_be => 4,
     };
 }
 
 private big_endian(encoding as Encoding) as bool (pure) {
-    return encoding == Encoding::Utf16Be
-        || encoding == Encoding::Utf32Be;
+    return encoding == Encoding::utf16_be
+        || encoding == Encoding::utf32_be;
 }
 
 private unit_shift(i as int, width as int, big as bool) as u32 (pure) {
@@ -570,14 +570,14 @@ private decode_units(
             true => read_utf8(data, at, remaining),
             false => read_wide(data, at, remaining, width, big),
         };
-        if lossy && step.value == INVALID_SCALAR {
+        if lossy && step::value == INVALID_SCALAR {
             put_utf8(out, 65533);
         } else {
-            value as u32 = step.value;
+            value as u32 = step::value;
             value.when { |v| v < INVALID_SCALAR }.or_return()~;
             put_utf8(out, value);
         }
-        at += step.consumed;
+        at += step::consumed;
     }
     return from_bytes(bytes);
 }

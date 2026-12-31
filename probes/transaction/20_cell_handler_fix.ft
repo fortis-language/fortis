@@ -11,15 +11,15 @@ cell C {
         State { xs = [] }
     }
 
-    one() as int ~ E mut {
-        state.xs.push~(1);
-        ~{ print("undo seen {state.xs.len()}"); }
+    mut state.one() as int ~ E {
+        state::xs.push~(1);
+        ~{ print("undo seen {state::xs.len()}"); }
         return ~E { n = 1 };
     }
 
-    two() as int mut {
-        state.xs.push(2);
-        return state.xs.len();
+    mut state.two() as int {
+        state::xs.push(2);
+        return state::xs.len();
     }
 }
 
@@ -28,7 +28,7 @@ main() {
     r as int ~ E = c.ask().one();
     line as string = match r {
         v as int => "val {v}",
-        ~e as E => "err {e.n}",
+        ~e as E => "err {e::n}",
     };
     print(line);
     print("two {c.ask().two()}");

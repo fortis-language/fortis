@@ -60,12 +60,12 @@ fn the_window_answers_every_body() {
         "entity Counter {
              n as mut int = 0;
              make() as State { State { n = 0 } }
-             bump(by as int) mut { state.n = state.n + by; }
+             mut state.bump(by as int) { state::n = state::n + by; }
          }
          main() {
              c as mut Counter = Counter();
              c.bump(2);
-             print(\"{c.n}\");
+             print(\"{c::n}\");
          }",
     )
     .live();

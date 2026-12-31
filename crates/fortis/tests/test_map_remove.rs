@@ -151,8 +151,8 @@ struct Box { m as mut Map<int, int>; xs as mut List<int>; }
 main() {
     b as mut Box = Box { m = Map(), xs = [1] };
     s as mut Ref<Box> = b.ref();
-    gone as ~int = s.m.remove(1);
-    s.xs.pop();
+    gone as ~int = s::m.remove(1);
+    s::xs.pop();
 }
 "#,
         r#"
@@ -183,7 +183,7 @@ fn remove_in_pure_across_a_module_boundary_is_refused() {
     std::fs::write(
         root.join("writer.ft"),
         r#"
-public drop_one(m as MutRef<Map<int, int>>, k as int) {
+public drop_one(m as MutRef<Map<int, int>>, k as int) (io) {
     gone as ~int = m.remove(k);
     if gone.or(0) == 0 {
         print("none");
@@ -221,19 +221,19 @@ fn remove_never_leaks_owned_values_or_atomic_rollbacks() {
     let source = r#"
 cell Shelf {
     items as mut Map<string, string> = Map();
-    fill() mut {
-        state.items.put("a", "one");
-        state.items.put("b", "two");
+    mut state.fill() {
+        state::items.put("a", "one");
+        state::items.put("b", "two");
     }
-    atomic take_and_fail(k as string, keep as bool) as ~string mut {
-        gone as ~string = state.items.remove(k);
+    atomic mut state.take_and_fail(k as string, keep as bool) as ~string {
+        gone as ~string = state::items.remove(k);
         return gone.when { |_v| keep };
     }
-    summary() as string {
-        view as Ref<Map<string, string>> = state.items.ref();
+    state.summary() as string {
+        view as Ref<Map<string, string>> = state::items.ref();
         a as string = view.get("a").then { |s| s.copy() }.or("-");
         b as string = view.get("b").then { |s| s.copy() }.or("-");
-        n as int = state.items.len();
+        n as int = state::items.len();
         return "{n} {a} {b}";
     }
 }

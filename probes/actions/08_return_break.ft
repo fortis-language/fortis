@@ -1,0 +1,29 @@
+//@ expect: run-pass
+//@ stdout: contains "early bb"
+//@ stdout: contains "after [\"a\", \"bb\", \"ccc\"]"
+//@ stdout: contains "broke 7"
+
+use_ref(xs as Ref<List<string>>) as string {
+    for s in xs.keep[t](t.len() > 0).map[u](u.copy()) {
+        if s.len() == 2 {
+            return "early {s}";
+        }
+    }
+    return "none";
+}
+
+main() {
+    xs as List<string> = ["a", "bb", "ccc"];
+    xv as Ref<List<string>> = xs.ref();
+    print(use_ref(xv));
+    print("after {xs}");
+    ys as List<int> = [1, 2, 3, 4];
+    total as mut int = 0;
+    for y in ys.keep[v](v > 1).map[w](w + 1) {
+        total += y;
+        if y == 4 {
+            break;
+        }
+    }
+    print("broke {total}");
+}

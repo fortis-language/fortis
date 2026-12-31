@@ -6,9 +6,9 @@ entity Node {
 cell Box {
     node as ~Node;
 
-    show() as int {
-        node as Ref<~Node> = state.node.ref();
-        return node.then { |n| n.value }.or_else {
+    state.show() as int {
+        node as Ref<~Node> = state::node.ref();
+        return node.then { |n| n::value }.or_else {
             print("{~}");
             41
         };

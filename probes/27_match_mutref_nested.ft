@@ -29,8 +29,8 @@ struct Top {
 }
 
 enum Wrap {
-    Node(inner as Inner),
-    Empty,
+    node(inner as Inner),
+    empty,
 }
 
 main() {
@@ -59,8 +59,8 @@ main() {
         },
         _ => 0,
     };
-    print("out={got} {o.inner.n} {o.inner.s} {o.inner.xs.len()}");
-    print("map={o.inner.m.len()}");
+    print("out={got} {o::inner::n} {o::inner::s} {o::inner::xs.len()}");
+    print("map={o::inner::m.len()}");
     t as mut Top = Top {
         mid = Mid {
             leaf = Leaf {
@@ -76,8 +76,8 @@ main() {
         },
         _ => 0,
     };
-    print("depth={depth} {t.mid.leaf.text}");
-    w as mut Wrap = Wrap::Node {
+    print("depth={depth} {t::mid::leaf::text}");
+    w as mut Wrap = Wrap::node {
         inner = Inner {
             n = 1,
             s = "{1}ab",
@@ -88,7 +88,7 @@ main() {
     };
     wr as MutRef<Wrap> = w.mut_ref();
     vn as int = match wr {
-        Wrap::Node(Inner { s, xs, m, .. }) => {
+        Wrap::node(Inner { s, xs, m, .. }) => {
             s = "{4}ghi";
             xs.push("{5}ij");
             m.put("{6}k", "{7}v");
@@ -98,7 +98,7 @@ main() {
     };
     wv as Ref<Wrap> = w.ref();
     sum as int = match wv {
-        Wrap::Node(Inner { xs, m, .. }) => xs.len() + m.len(),
+        Wrap::node(Inner { xs, m, .. }) => xs.len() + m.len(),
         _ => 0,
     };
     print("wrap={vn} {sum}");

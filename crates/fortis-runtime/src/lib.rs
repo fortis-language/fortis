@@ -1,6 +1,6 @@
 //! Runtime: the C-ABI entry points that generated code calls rather than emits.
 //!
-//! There are 25 functions, and this list forms a fixed contract. Everything
+//! There are 26 functions, and this list forms a fixed contract. Everything
 //! generated code cannot perform inline it requests here by name, and each symbol
 //! appears in emitted LLVM IR as a `declare`. The contract is kept small on
 //! purpose so as much of the language as possible stays in the language itself.
@@ -9,6 +9,7 @@
 //! the signatures.
 
 mod tree;
+pub mod sort;
 
 use core::fmt::Write as _;
 use std::cell::RefCell;

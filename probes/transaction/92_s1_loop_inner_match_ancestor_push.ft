@@ -14,7 +14,7 @@ struct E {
 sh(r as int ~ E) as int {
     return match r {
         x as int => x,
-        ~e as E => 0 - e.n,
+        ~e as E => 0 - e::n,
     };
 }
 
@@ -82,7 +82,7 @@ run_in_match(xs as MutRef<List<List<int>>>, c as bool) as int {
         }
         ~E { n = 1 }?;
     } {
-        ~e as E => 0 - e.n,
+        ~e as E => 0 - e::n,
     };
 }
 

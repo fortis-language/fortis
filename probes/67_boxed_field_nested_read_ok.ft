@@ -6,16 +6,16 @@ struct Node {
     next as mut ~Node;
 }
 after(n as Ref<Node>) as int {
-    step as Ref<~Node> = n.next.ref();
-    return step.then { |x| x.value }.or(0);
+    step as Ref<~Node> = n::next.ref();
+    return step.then { |x| x::value }.or(0);
 }
 show_mut(r as MutRef<Node>) {
-    step as Ref<~Node> = r.next.ref();
+    step as Ref<~Node> = r::next.ref();
     v as int = step.then { |n| after(n) }.or(0);
     print("{v}");
 }
 show_ref(r as Ref<Node>) {
-    step as Ref<~Node> = r.next.ref();
+    step as Ref<~Node> = r::next.ref();
     v as int = step.then { |n| after(n) }.or(0);
     print("{v}");
 }

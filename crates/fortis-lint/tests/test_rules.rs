@@ -94,7 +94,7 @@ fn requires_reads_are_not_unused() {
          within_limit(n as int) as bool {
              return n < 150;
          }
-         greet(p as Person) as ~string requires p.age > 0 && positive(p.age) requires within_limit(p.age) {
+         greet(p as Person) as ~string requires p::age > 0 && positive(p::age) requires within_limit(p::age) {
              return \"hi\";
          }
          main() {
@@ -118,7 +118,7 @@ fn the_stranger_is_still_named_unused() {
          stranger() as bool {
              return true;
          }
-         greet(p as Person) as ~string requires positive(p.age) {
+         greet(p as Person) as ~string requires positive(p::age) {
              return \"hi\";
          }
          main() {
@@ -147,7 +147,7 @@ fn constants_and_receivers_are_not_bindings_to_use_up() {
         "const UNUSED as int = 1;
          cell Counter {
              n as mut int = 0;
-             bump() mut { state.n = 1; }
+             mut state.bump() { state::n = 1; }
          }
          main() { _c as Cell<Counter> = create Counter(); }",
     );
@@ -513,7 +513,7 @@ fn type_used_in_literal_is_not_named() {
         "struct Box { v as int; }
          main() {
              b as Box = Box { v = 1 };
-             print(b.v);
+             print(b::v);
          }",
     );
     let dead: Vec<_> = found(&sink)
@@ -527,7 +527,7 @@ fn type_used_in_literal_is_not_named() {
 fn type_used_only_in_signature_is_not_named() {
     let sink = lint(
         "struct Box { v as int; }
-         f(b as Box) { print(b.v); }
+         f(b as Box) { print(b::v); }
          main() { f(Box { v = 1 }); }",
     );
     let dead: Vec<_> = found(&sink)
@@ -554,7 +554,7 @@ fn type_with_only_self_reference_is_named() {
 #[test]
 fn unused_enum_is_named() {
     let sink = lint(
-        "enum Mode { On, Off }
+        "enum Mode { on, off }
          main() { print(\"x\"); }",
     );
     let dead: Vec<_> = found(&sink)
@@ -568,11 +568,11 @@ fn unused_enum_is_named() {
 #[test]
 fn enum_used_in_match_is_not_named() {
     let sink = lint(
-        "enum Mode { On, Off }
+        "enum Mode { on, off }
          main() {
-             m as Mode = Mode::On;
+             m as Mode = Mode::on;
              match m {
-                 Mode::On => print(1),
+                 Mode::on => print(1),
                  _ => print(0),
              };
          }",
@@ -607,7 +607,7 @@ fn unread_field_is_named() {
         "struct P { x as int; y as int; }
          main() {
              p as P = P { x = 1, y = 2 };
-             print(p.x);
+             print(p::x);
          }",
     );
     let dead: Vec<_> = found(&sink)
@@ -674,11 +674,11 @@ fn field_read_in_method_is_not_named() {
         "struct P {
              x as int;
              y as int;
-             get_y() as int { return state.y; }
+             state.get_y() as int { return state::y; }
          }
          main() {
              p as P = P { x = 1, y = 2 };
-             print(p.x);
+             print(p::x);
              p.get_y();
          }",
     );
@@ -695,8 +695,8 @@ fn field_read_through_optional_chain_is_not_named() {
         "struct P { x as int; y as int; }
          main() {
              p as ~P = P { x = 1, y = 2 };
-             print(p.then { |point| point.x }.or(0));
-             print(p.then { |point| point.y }.or(0));
+             print(p.then { |point| point::x }.or(0));
+             print(p.then { |point| point::y }.or(0));
          }",
     );
     let dead: Vec<_> = found(&sink)
@@ -713,7 +713,7 @@ fn assignment_path_reads_intermediate_fields_but_not_last() {
          struct A { b as mut B; }
          main() {
              a as mut A = A { b = B { c = 0 } };
-             a.b.c = 1;
+             a::b::c = 1;
          }",
     );
     let dead: Vec<_> = found(&sink)
@@ -742,7 +742,7 @@ fn public_functions_and_constants_are_roots() {
     let sink = lint(
         "public const LIMIT as int = 4;
          private helper() as int { return 1; }
-         public entry() as int { return helper(); }
+         public entry() as int (pure) { return helper(); }
          private unused() {}
          main() {}",
     );
@@ -759,7 +759,7 @@ fn public_field_is_not_reported() {
         "public struct P { x as int; public y as int; }
          main() {
              p as P = P { x = 1, y = 2 };
-             print(p.x);
+             print(p::x);
          }",
     );
     let dead: Vec<_> = found(&sink)
@@ -812,9 +812,9 @@ fn allowing_rule_silences_types_and_fields() {
 fn field_read_by_enum_whole_display_is_not_named() {
     let sink = lint(
         "struct Rect { width as int; height as int; }
-         enum Shape { Box(frame as Rect), Dot }
+         enum Shape { box(frame as Rect), dot }
          main() {
-             s as mut Shape = Shape::Box(Rect(10, 20));
+             s as mut Shape = Shape::box(Rect(10, 20));
              print(\"{s}\");
          }",
     );
@@ -875,15 +875,15 @@ fn facts_knows_member_base_in_all_four_contexts() {
         struct Point { x as int; }
         entity Host {
             pt as Point;
-            bump() as int { return state.pt.x; }
+            state.bump() as int { return state::pt::x; }
         }
         test member {
             p as Point = Point { x = 1 };
-            print(\"{p.x}\");
+            print(\"{p::x}\");
         }
         main() {
             p as Point = Point { x = 2 };
-            print(\"{p.x}\");
+            print(\"{p::x}\");
         }
     ";
     let p = program(src);
@@ -927,11 +927,11 @@ fn generic_type_whole_display_marks_inner_fields_as_read() {
 fn generic_type_comparison_marks_variant_fields_as_read() {
     let sink = lint(
         "struct P { x as int; y as int; }
-         enum Shape { Dot(p as P), Blank }
+         enum Shape { dot(p as P), blank }
          struct Holder<T> { s as T; }
          main() {
              h as Holder<Shape> =
-                 Holder { s = Shape::Dot(P { x = 1, y = 2 }) };
+                 Holder { s = Shape::dot(P { x = 1, y = 2 }) };
              print(h == h.copy());
          }",
     );
@@ -967,8 +967,8 @@ fn unknown_base_marks_field_read_across_all_types() {
          struct Other { b as int; }
          main() {
              o as mut Outer = Outer { b = Inner { c = 1 } };
-             o.b.c = 2;
-             print(o.b.c);
+             o::b::c = 2;
+             print(o::b::c);
              _ot as Other = Other { b = 5 };
          }",
     );

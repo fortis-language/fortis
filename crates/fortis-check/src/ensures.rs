@@ -67,9 +67,6 @@ fn outside(e: &Expr, top: bool) -> Option<Diagnostic> {
             .or_else(|| {
                 rest.iter().find_map(|(_, e)| outside(e, false))
             }),
-        ExprKind::Within { at, list } => {
-            outside(at, false).or_else(|| outside(list, false))
-        }
         ExprKind::Member { base, path: false, .. } => {
             outside(base, false)
         }
@@ -79,7 +76,9 @@ fn outside(e: &Expr, top: bool) -> Option<Diagnostic> {
             })
         }
         ExprKind::MethodCall { base, name, args, .. } => {
-            if name == "len" && args.is_empty() {
+            if name == "has" && args.len() == 1 {
+                outside(base, false).or_else(|| outside(&args[0], false))
+            } else if name == "len" && args.is_empty() {
                 outside(base, false)
             } else if READERS.contains(&name.as_str())
                 || BinOp::from_method(name).is_some()
@@ -130,7 +129,7 @@ fn comparison(op: BinOp) -> bool {
 fn unsupported(at: Span, says: impl Into<String>) -> Diagnostic {
     Diagnostic::error(codes::E6022, says.into(), at).with_note(
         "a postcondition uses `!`, `&&`, `||`, comparisons of integers, \
-         fields, `.len()`, `within`, and one `match` on the result",
+         fields, `.len()`, `.has()`, and one `match` on the result",
     )
 }
 
@@ -409,15 +408,19 @@ impl<'a> Checker<'a> {
                 }
                 out.ok_or_else(|| unsupported(e.span, "nothing is compared"))
             }
-            ExprKind::Within { at, list } => {
-                let key = self.term(names, at)?;
-                let (path, ty) = self.path(names, list)?;
+            ExprKind::MethodCall {
+                base,
+                name,
+                args,
+                ..
+            } if name == "has" && args.len() == 1 => {
+                let key = self.term(names, &args[0])?;
+                let (path, ty) = self.path(names, base)?;
                 match ty.behind() {
-                    Ty::List(_) => Ok(Formula::WithinList(key, path)),
                     Ty::Map(..) => Ok(Formula::WithinMap(key, path)),
                     _ => Err(unsupported(
-                        list.span,
-                        "`within` looks into a list or a map",
+                        base.span,
+                        "`has` looks into a map",
                     )),
                 }
             }

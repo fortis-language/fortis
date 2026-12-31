@@ -5,22 +5,22 @@ struct Bag {
 }
 
 enum Card {
-    Expired,
-    Declined(code as int),
+    expired,
+    declined(code as int),
 }
 
 value(r as Ref<int ~ Bag>) as int {
     return match r {
         v as int => v,
-        ~b as Bag => b.s.len(),
+        ~b as Bag => b::s.len(),
     };
 }
 
 card(r as Ref<int ~ Card>) as int {
     return match r {
         v as int => v,
-        ~Card::Declined(code) => code,
-        ~Card::Expired => 1,
+        ~Card::declined(code) => code,
+        ~Card::expired => 1,
     };
 }
 
@@ -31,7 +31,7 @@ main() {
     y as int ~ Bag = ~Bag { s = "abc" };
     fail as Ref<int ~ Bag> = y.ref();
     print("{value(fail)}");
-    c as Card = Card::Declined { code = 7 };
+    c as Card = Card::declined { code = 7 };
     z as int ~ Card = ~c;
     done as Ref<int ~ Card> = z.ref();
     print("{card(done)}");

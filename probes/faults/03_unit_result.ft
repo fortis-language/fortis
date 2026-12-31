@@ -16,7 +16,7 @@ check(n as int) as () ~ Short {
 describe(r as () ~ Short) as string {
     return match r {
         () => "ok",
-        ~s as Short => "short {s.missing}",
+        ~s as Short => "short {s::missing}",
     };
 }
 

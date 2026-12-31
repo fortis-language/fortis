@@ -1,0 +1,8 @@
+//@ expect: check-fail
+//@ stderr: contains "a sort key is an integer, `decimal`, `char` or `string`"
+//@ stderr: contains "E4012"
+
+main() {
+    xs as mut List<bool> = [true, false];
+    xs.sort[x](x);
+}

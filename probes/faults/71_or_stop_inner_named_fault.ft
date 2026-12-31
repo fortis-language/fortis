@@ -18,7 +18,7 @@ gs(k as int) as (int ~ S) ~ Own {
 show_s(r as Ref<int ~ S>) as string {
     return match r {
         v as int => "value {v}",
-        ~b as S => b.t.copy(),
+        ~b as S => b::t.copy(),
     };
 }
 

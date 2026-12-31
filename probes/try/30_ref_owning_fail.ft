@@ -13,12 +13,12 @@ struct Node {
 }
 
 f(h as Ref<H>) as int ~ Box {
-    a as int = h.x?;
-    return a + h.k;
+    a as int = h::x?;
+    return a + h::k;
 }
 
 val(r as Ref<Node>) as ~int {
-    return r.next?.value;
+    return r::next?::value;
 }
 
 main() { }

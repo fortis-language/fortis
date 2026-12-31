@@ -109,12 +109,12 @@ get(v as int) as Big ~ Big {
 }
 probe(p as MutRef<P>, v as int) as int {
     r as int = match {
-        p.n = 1;
-        ~{ p.n = 0; }
+        p::n = 1;
+        ~{ p::n = 0; }
         get(v)
     } {
-        b as Big => b.n + p.n,
-        ~b as Big => b.n + p.n + b.s.len() + b.xs.len(),
+        b as Big => b::n + p::n,
+        ~b as Big => b::n + p::n + b::s.len() + b::xs.len(),
     };
     return r;
 }
@@ -123,7 +123,7 @@ main() {
     v as MutRef<P> = p.mut_ref();
     a as int = probe(v, 0);
     b as int = probe(v, 1);
-    print("{a} {b} {p.n}");
+    print("{a} {b} {p::n}");
 }
 "#;
     assert_eq!(run_ok(src), "4 12 0\n");
@@ -148,7 +148,7 @@ main() {
     b as int = match {
         ~E { n = 8 }?;
     } {
-        ~e as E => e.n,
+        ~e as E => e::n,
     };
     c as int = match {
         ~?;
@@ -160,7 +160,7 @@ main() {
         v
     } {
         x as int => x,
-        ~e as E => e.n,
+        ~e as E => e::n,
     };
     print("{a} {b} {c} {d}");
 }
@@ -189,17 +189,17 @@ deep() as int ~ E {
                 if xs.len() == 999 { ~E { n = 0 }?; }
                 return ~E { n = 99 };
             } {
-                ~e as E => e.n,
+                ~e as E => e::n,
             };
             b
         } {
             v as int => v,
-            ~e as E => e.n,
+            ~e as E => e::n,
         };
         a
     } {
         v as int => v,
-        ~e as E => e.n,
+        ~e as E => e::n,
     };
     return r;
 }
@@ -207,7 +207,7 @@ main() {
     got as int ~ E = deep();
     line as string = match got {
         v as int => "val {v}",
-        ~e as E => "err {e.n}",
+        ~e as E => "err {e::n}",
     };
     print(line);
 }
@@ -230,7 +230,7 @@ f(xs as MutRef<List<int>>, c as bool) as int ~ E {
         7
     } {
         v as int => v,
-        ~e as E => e.n,
+        ~e as E => e::n,
     };
     return r;
 }
@@ -240,7 +240,7 @@ main() {
     got as int ~ E = f(v, true);
     line as string = match got {
         n as int => "{n} len {xs.len()}",
-        ~e as E => "err {e.n}",
+        ~e as E => "err {e::n}",
     };
     print(line);
 }
@@ -256,10 +256,10 @@ struct P { n as mut int; }
 f() as int {
     p as mut P = P { n = 0 };
     r as int = match {
-        p.n = 1;
-        ~{ p.n = 0; }
-        if p.n == 999 { ~?; }
-        if p.n == 1 { return 5; }
+        p::n = 1;
+        ~{ p::n = 0; }
+        if p::n == 999 { ~?; }
+        if p::n == 1 { return 5; }
         1
     } {
         v as int => v,
@@ -334,7 +334,7 @@ main() {
     got as () ~ E = probe(true, false);
     line as string = match got {
         () => "unit",
-        ~e as E => "{e.n}",
+        ~e as E => "{e::n}",
     };
     print(line);
 }
@@ -346,10 +346,10 @@ struct E { n as int; }
 struct P { n as mut int; }
 probe(p as MutRef<P>, c as bool) as () ~ E {
     line as string = match {
-        p.n = 1;
-        ~{ p.n = 0; }
+        p::n = 1;
+        ~{ p::n = 0; }
         if c { return; }
-        if p.n == 999 { ~?; }
+        if p::n == 999 { ~?; }
         "ok"
     } {
         v as string => v,
@@ -496,29 +496,29 @@ cell C {
     pair as mut Pair;
     xs as mut List<int> = [];
     make() as State { State { pair = Pair { a = 0 }, xs = [] } }
-    atomic run(fail as bool) as int ~ E mut {
+    atomic mut state.run(fail as bool) as int ~ E {
         v as int = match {
-            state.pair.a = 5;
-            ~{ state.pair.a = 0; }
-            state.xs.push~(9);
+            state::pair::a = 5;
+            ~{ state::pair::a = 0; }
+            state::xs.push~(9);
             if fail { ~E { n = 4 }?; }
             5
         } {
             v as int => v,
-            ~e as E => e.n,
+            ~e as E => e::n,
         };
         if fail { return v; }
-        return v + state.pair.a;
+        return v + state::pair::a;
     }
-    get_a() as int { return state.pair.a; }
-    get_xs() as int { return state.xs.len(); }
+    state.get_a() as int { return state::pair::a; }
+    state.get_xs() as int { return state::xs.len(); }
 }
 main() {
     c as Cell<C> = create C();
     r1 as int ~ E = c.ask().run(true);
-    n1 as int = match r1 { v as int => v, ~e as E => e.n };
+    n1 as int = match r1 { v as int => v, ~e as E => e::n };
     r2 as int ~ E = c.ask().run(false);
-    n2 as int = match r2 { v as int => v, ~e as E => e.n };
+    n2 as int = match r2 { v as int => v, ~e as E => e::n };
     print("{n1} {c.ask().get_a()} {c.ask().get_xs()} {n2}");
 }
 "#;
@@ -530,14 +530,14 @@ struct E { n as int; }
 cell C {
     n as mut int = 0;
     make() as State { State { n = 0 } }
-    atomic bad() as int ~ E mut {
+    atomic mut state.bad() as int ~ E {
         v as int = match {
-            state.n = 1;
-            if state.n == 999 { ~E { n = 1 }?; }
+            state::n = 1;
+            if state::n == 999 { ~E { n = 1 }?; }
             5
         } {
             v as int => v,
-            ~e as E => e.n,
+            ~e as E => e::n,
         };
         return v;
     }
@@ -556,7 +556,7 @@ fn review_v2_move_after_rollback_is_rejected() {
     let eat = r#"
 struct E { n as int; }
 sh(r as int ~ E) as string {
-    return match r { v as int => "v {v}", ~e as E => "e {e.n}", };
+    return match r { v as int => "v {v}", ~e as E => "e {e::n}", };
 }
 eat(xs as List<int>) as int { return xs.len(); }
 f() as int ~ E {
@@ -595,9 +595,9 @@ struct E { n as int; }
 struct P { xs as mut List<int>; }
 f() as int ~ E {
     p as mut P = P { xs = [1] };
-    p.xs.push~(2);
+    p::xs.push~(2);
     q as P = p;
-    return ~E { n = q.xs.len() };
+    return ~E { n = q::xs.len() };
 }
 main() { _r as int ~ E = f(); }
 "#;
@@ -639,7 +639,7 @@ f() as int ~ E {
         1
     } {
         v as int => v,
-        ~e as E => e.n,
+        ~e as E => e::n,
     };
     return ~E { n = r };
 }
@@ -660,7 +660,7 @@ f() as int ~ E {
         1
     } {
         v as int => v,
-        ~e as E => e.n,
+        ~e as E => e::n,
     };
     return ~E { n = r };
 }
@@ -688,12 +688,12 @@ main() {
     m.put(1, ["a1", "b1"]);
     v as MutRef<Map<int, List<string>>> = m.mut_ref();
     r1 as int ~ E = f(v);
-    n1 as int = match r1 { x as int => x, ~e as E => e.n, };
+    n1 as int = match r1 { x as int => x, ~e as E => e::n, };
     print("{n1} {m}");
     n as mut Map<int, List<int>> = Map();
     w as MutRef<Map<int, List<int>>> = n.mut_ref();
     r2 as int ~ E = g(w);
-    n2 as int = match r2 { x as int => x, ~e as E => e.n, };
+    n2 as int = match r2 { x as int => x, ~e as E => e::n, };
     print("{n2} {n}");
 }
 "#;
@@ -750,7 +750,7 @@ main() {
         r#"
 struct S { xs as mut List<int>; }
 f(ss as MutRef<List<S>>) as int ~ E {
-    for s in ss { s.xs.push~(9); }
+    for s in ss { s::xs.push~(9); }
     return ~E { n = 1 };
 }
 main() {
@@ -797,7 +797,7 @@ f() as int ~ E {
 }
 main() {
     r as int ~ E = f();
-    n as int = match r { x as int => x, ~e as E => e.n, };
+    n as int = match r { x as int => x, ~e as E => e::n, };
     print("{n}");
 }
 "#;
@@ -883,14 +883,14 @@ main() {
     xs as mut List<List<int>> = [[1], [2], [3]];
     vx as MutRef<List<List<int>>> = xs.mut_ref();
     r1 as int ~ E = f(vx);
-    n1 as int = match r1 { x as int => x, ~e as E => e.n, };
+    n1 as int = match r1 { x as int => x, ~e as E => e::n, };
     print("{n1} {xs}");
     ys as mut List<List<int>> = [[1], [2], [3]];
     q as mut List<int> = [0, 1, 2];
     vy as MutRef<List<List<int>>> = ys.mut_ref();
     vq as MutRef<List<int>> = q.mut_ref();
     r2 as int ~ E = g(vy, vq);
-    n2 as int = match r2 { x as int => x, ~e as E => e.n, };
+    n2 as int = match r2 { x as int => x, ~e as E => e::n, };
     print("{n2} {ys} q {q}");
 }
 "#;
@@ -911,7 +911,7 @@ f(xs as MutRef<List<List<int>>>) as int ~ E {
     return ~E { n = 1 };
 }
 g(s as MutRef<S>) as int ~ E {
-    s.xs.push~(5);
+    s::xs.push~(5);
     r as int = match s {
         S { xs } => { xs.push(9); 1 },
     };
@@ -943,51 +943,51 @@ cell C {
             s2 = S2 { ys = [0] },
         }
     }
-    atomic a1() as int ~ E mut {
-        q as MutRef<List<P>> = state.ps.mut_ref();
+    atomic mut state.a1() as int ~ E {
+        q as MutRef<List<P>> = state::ps.mut_ref();
         v as int = match {
-            for p in q { p.a = 50; }
+            for p in q { p::a = 50; }
             ~E { n = 1 }?;
-        } { ~e as E => e.n, };
+        } { ~e as E => e::n, };
         return v;
     }
-    atomic a2() as int ~ E mut {
+    atomic mut state.a2() as int ~ E {
         v as int = match {
-            for p in state.rows { p.push(50); }
+            for p in state::rows { p.push(50); }
             ~E { n = 1 }?;
-        } { ~e as E => e.n, };
+        } { ~e as E => e::n, };
         return v;
     }
-    atomic a3() as int ~ E mut {
+    atomic mut state.a3() as int ~ E {
         v as int = match {
-            for p in state.rows { p[0] = 50; }
+            for p in state::rows { p[0] = 50; }
             ~E { n = 1 }?;
-        } { ~e as E => e.n, };
+        } { ~e as E => e::n, };
         return v;
     }
-    atomic a4() as int ~ E mut {
+    atomic mut state.a4() as int ~ E {
         v as int = match {
-            for p in state.rows { p.push~(50); }
+            for p in state::rows { p.push~(50); }
             ~E { n = 1 }?;
-        } { ~e as E => e.n, };
+        } { ~e as E => e::n, };
         return v;
     }
-    atomic a5() as int ~ E mut {
-        q as MutRef<S2> = state.s2.mut_ref();
+    atomic mut state.a5() as int ~ E {
+        q as MutRef<S2> = state::s2.mut_ref();
         v as int = match {
             out as int = match q { S2 { ys } => { ys.push(50); 1 }, };
             if out == 9 { ~E { n = 0 }?; }
             ~E { n = 1 }?;
-        } { ~e as E => e.n, };
+        } { ~e as E => e::n, };
         return v;
     }
-    atomic a6() as int ~ E mut {
+    atomic mut state.a6() as int ~ E {
         shadow i0 as mut int = 0;
         v as int = match {
-            state.rows[i0] = [50];
-            ~{ state.rows[i0] = [1]; }
+            state::rows[i0] = [50];
+            ~{ state::rows[i0] = [1]; }
             ~E { n = 1 }?;
-        } { ~e as E => e.n, };
+        } { ~e as E => e::n, };
         return v;
     }
 }
@@ -1002,21 +1002,21 @@ struct E { n as int; }
 cell C {
     xs as mut List<int> = [0, 0, 0];
     make() as State { State { xs = [0, 0, 0] } }
-    atomic good(i as int, fail as bool) as int ~ E mut {
+    atomic mut state.good(i as int, fail as bool) as int ~ E {
         k as int = i;
         v as int = match {
-            state.xs[k] = 50;
-            ~{ state.xs[k] = 1; }
+            state::xs[k] = 50;
+            ~{ state::xs[k] = 1; }
             if fail { ~E { n = 1 }?; }
             5
-        } { v as int => v, ~e as E => e.n, };
+        } { v as int => v, ~e as E => e::n, };
         return v;
     }
 }
 main() {
     c as Cell<C> = create C();
     r as int ~ E = c.ask().good(0, false);
-    n as int = match r { v as int => v, ~e as E => e.n, };
+    n as int = match r { v as int => v, ~e as E => e::n, };
     print("{n}");
 }
 "#;
@@ -1041,12 +1041,12 @@ main() {
     a as mut List<List<int>> = [[7], [7]];
     va as MutRef<List<List<int>>> = a.mut_ref();
     r1 as int ~ E = f(va, 0);
-    n1 as int = match r1 { x as int => x, ~e as E => e.n, };
+    n1 as int = match r1 { x as int => x, ~e as E => e::n, };
     print("{n1} {a}");
     b as mut List<List<int>> = [[7], [7]];
     vb as MutRef<List<List<int>>> = b.mut_ref();
     r2 as int ~ E = f(vb, 0);
-    n2 as int = match r2 { x as int => x, ~e as E => e.n, };
+    n2 as int = match r2 { x as int => x, ~e as E => e::n, };
     print("{n2} {b}");
 }
 "#;
@@ -1063,7 +1063,7 @@ probe(fail as bool) as List<int> {
         x
     } {
         v as List<int> => v,
-        ~e as E => [e.n],
+        ~e as E => [e::n],
     };
     return r;
 }
@@ -1074,7 +1074,7 @@ word(fail as bool) as string {
         x
     } {
         v as string => v,
-        ~e as E => "e {e.n}",
+        ~e as E => "e {e::n}",
     };
     return r;
 }
@@ -1094,38 +1094,38 @@ struct E { n as int; }
 cell C {
     m as mut Map<int, int> = Map();
     make() as State { State { m = Map() } }
-    atomic good() as int ~ E mut {
+    atomic mut state.good() as int ~ E {
         v as int = match {
-            state.m.put(3, 4);
-            ~{ state.m.remove(3)~; }
+            state::m.put(3, 4);
+            ~{ state::m.remove(3)~; }
             ~E { n = 1 }?;
-        } { ~e as E => e.n, };
+        } { ~e as E => e::n, };
         return v;
     }
-    atomic bad() as int ~ E mut {
+    atomic mut state.bad() as int ~ E {
         v as int = match {
-            state.m.put(3, 4);
-            ~{ state.m.remove(9)~; }
+            state::m.put(3, 4);
+            ~{ state::m.remove(9)~; }
             ~E { n = 1 }?;
-        } { ~e as E => e.n, };
+        } { ~e as E => e::n, };
         return v;
     }
-    atomic bad_key() as int ~ E mut {
+    atomic mut state.bad_key() as int ~ E {
         k as mut int = 3;
         v as int = match {
-            state.m.put(k, 4);
-            ~{ state.m.remove(k)~; }
+            state::m.put(k, 4);
+            ~{ state::m.remove(k)~; }
             ~E { n = 1 }?;
-        } { ~e as E => e.n, };
+        } { ~e as E => e::n, };
         return v;
     }
-    atomic bad_expr() as int ~ E mut {
+    atomic mut state.bad_expr() as int ~ E {
         k as int = 3;
         v as int = match {
-            state.m.put(k + 1, 4);
-            ~{ state.m.remove(k + 2)~; }
+            state::m.put(k + 1, 4);
+            ~{ state::m.remove(k + 2)~; }
             ~E { n = 1 }?;
-        } { ~e as E => e.n, };
+        } { ~e as E => e::n, };
         return v;
     }
 }
@@ -1224,27 +1224,27 @@ struct E { n as int; }
 cell C {
     xs as mut List<int> = [];
     make() as State { State { xs = [] } }
-    one() as int ~ E mut {
-        state.xs.push~(1);
-        ~{ print("undo {state.xs.len()}"); }
+    mut state.one() as int ~ E {
+        state::xs.push~(1);
+        ~{ print("undo {state::xs.len()}"); }
         return ~E { n = 1 };
     }
-    two() as int ~ E mut {
-        state.xs.push~(2);
-        return state.xs.len();
+    mut state.two() as int ~ E {
+        state::xs.push~(2);
+        return state::xs.len();
     }
-    three() as int mut {
-        state.xs.push(3);
-        return state.xs.len();
+    mut state.three() as int {
+        state::xs.push(3);
+        return state::xs.len();
     }
 }
 main() {
     c as Cell<C> = create C();
     r as int ~ E = c.ask().one();
-    line as string = match r { v as int => "val {v}", ~e as E => "err {e.n}" };
+    line as string = match r { v as int => "val {v}", ~e as E => "err {e::n}" };
     print(line);
     t as int ~ E = c.ask().two();
-    nt as int = match t { v as int => v, ~e as E => -e.n };
+    nt as int = match t { v as int => v, ~e as E => -e::n };
     print("two {nt}");
     print("three {c.ask().three()}");
 }
@@ -1256,7 +1256,7 @@ main() {
 struct E { n as int; }
 cell W {
     make() as State { State {} }
-    value() as int ~ E { return ~E { n = 1 }; }
+    state.value() as int ~ E { return ~E { n = 1 }; }
 }
 main() {
     w as Cell<W> = create W();

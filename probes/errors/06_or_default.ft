@@ -1,6 +1,6 @@
 //@ expect: run-pass
 //@ stdout: contains "good=7 bad=42"
-enum DbError { Timeout }
+enum DbError { timeout }
 
 connect(good as bool) as ~int {
     good.when { |g| g }.or_return()~;

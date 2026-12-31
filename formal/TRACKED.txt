@@ -85,6 +85,7 @@ crates/fortis-llvm/src/lower/types.rs
 crates/fortis-llvm/src/sites.rs
 crates/fortis-llvm/src/toolchain.rs
 crates/fortis-llvm/src/writer.rs
+crates/fortis-runtime/src/sort.rs
 crates/fortis-trap/src/lib.rs
 crates/fortis-tree/src/resolution.rs
 crates/fortis/src/bodies.rs

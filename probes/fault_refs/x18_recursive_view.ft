@@ -1,0 +1,23 @@
+//@ expect: run-pass
+//@ stdout: contains "4\n"
+struct ViewErr {
+    text as Ref<string>;
+}
+
+walk(line as Ref<string>, n as int) as int ~ ViewErr {
+    if n == 0 {
+        return ~ViewErr { text = line };
+    }
+    return walk(line, n - 1)?;
+}
+
+main() {
+    raw as string = "deep";
+    line as Ref<string> = raw.ref();
+    r as int ~ ViewErr = walk(line, 3);
+    n as int = match r {
+        v as int => v,
+        ~ViewErr { text } => text.len(),
+    };
+    print("{n}");
+}

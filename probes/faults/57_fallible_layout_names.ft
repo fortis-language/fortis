@@ -20,11 +20,11 @@ struct Node {
 }
 
 show(a as Pt, b as Pt) as int {
-    return a.x + b.y + b.z;
+    return a::x + b::y + b::z;
 }
 
 v_of(n as Node) as int {
-    return n.v;
+    return n::v;
 }
 
 main() {
@@ -33,6 +33,6 @@ main() {
     q as Pt = Pt { x = 4, y = 5, z = 6 };
     n as Node = Node { v = 5, next~ };
     print("{show(p, q)}");
-    print("{h.r.or(8)}");
+    print("{h::r.or(8)}");
     print("{v_of(n)}");
 }

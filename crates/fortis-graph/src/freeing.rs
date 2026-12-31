@@ -3,6 +3,7 @@ use std::collections::BTreeSet;
 use fortis_tree::{BindingId, UnOp};
 
 use crate::ir::{Block, BlockId, End, Graph, Instr, Op, Reg};
+use crate::Ty;
 use crate::lifetimes::{
     ends_on_edge, last_needed, touches_name, writes,
 };
@@ -66,6 +67,7 @@ pub fn views_of(
                         Op::Inside(base)
                         | Op::FaultPart { value: base, .. }
                         | Op::Widen { value: base }
+                        | Op::Fault { value: base, .. }
                         | Op::Field { base, .. }
                         | Op::Index { base, .. }
                         | Op::Next { source: base, .. } => {
@@ -73,6 +75,10 @@ pub fn views_of(
                                 through.insert(*dest);
                             }
                             carrying.contains(base)
+                                && carrying.insert(*dest)
+                        }
+                        Op::Record { .. } | Op::Variant { .. } | Op::Call { .. } => {
+                            carries_through(graph, op, *dest, |r| carrying.contains(&r))
                                 && carrying.insert(*dest)
                         }
                         Op::Unary {
@@ -183,6 +189,39 @@ fn written_once(graph: &Graph, binding: BindingId) -> bool {
         .take(2)
         .count()
         == 1
+}
+
+/// Reports whether an operation carries a view from an operand into its result:
+/// a nominal or optional result built with a reference operand.
+fn carries_through(
+    graph: &Graph,
+    op: &Op,
+    dest: Reg,
+    carrying: impl Fn(Reg) -> bool,
+) -> bool {
+    let result = graph
+        .reg_types
+        .get(dest.0 as usize)
+        .and_then(Option::as_ref)
+        .is_some_and(|t| matches!(t, Ty::Optional(..) | Ty::Data(..) | Ty::Enum(_)));
+    if !result {
+        return false;
+    }
+    let reference = |r: &Reg| {
+        carrying(*r)
+            && graph
+                .reg_types
+                .get(r.0 as usize)
+                .and_then(Option::as_ref)
+                .is_some_and(|t| matches!(t, Ty::Ref(_) | Ty::MutRef(_)))
+    };
+    match op {
+        Op::Record { fields, .. } | Op::Variant { fields, .. } => {
+            fields.iter().any(|(_, r)| reference(r))
+        }
+        Op::Call { args, .. } => args.iter().any(reference),
+        _ => false,
+    }
 }
 
 /// Reports whether `value` comes from a collection query (or `.or`/`.or_stop`
@@ -306,7 +345,7 @@ pub fn freeing(
             binding,
             at: Where::After(
                 block_id,
-                needed_until(block, at, end, binding, &all_bindings),
+                needed_until(graph, block, at, end, binding, &all_bindings),
             ),
         });
     }
@@ -389,6 +428,7 @@ fn overwritten(
                         at: Where::After(
                             block_id,
                             needed_until(
+                                graph,
                                 block,
                                 last,
                                 at,
@@ -419,6 +459,7 @@ fn overwritten(
 /// `g` twice and concatenates afterward — so this scans all loads since the
 /// segment's store and takes the farthest use of those registers or their views.
 fn needed_until(
+    graph: &Graph,
     block: &Block,
     last: usize,
     end: usize,
@@ -434,7 +475,7 @@ fn needed_until(
             let instr = &block.instrs[at];
             bindings.iter().any(|b| touches_name(instr, *b))
         })
-        .map(|at| used_until(block, at, end))
+        .map(|at| used_until(graph, block, at, end))
         .max()
         .unwrap_or(last)
 }
@@ -444,7 +485,7 @@ fn needed_until(
 /// Loading a binding only moves it into a register; freeing must wait until that
 /// register and any derived views (field, element, `~T` payload, or `.or`, `.when`,
 /// `get`, `first`, `last`, `at` results) finish being read.
-fn used_until(block: &Block, at: usize, end: usize) -> usize {
+fn used_until(graph: &Graph, block: &Block, at: usize, end: usize) -> usize {
     let Instr::Set { dest, .. } = &block.instrs[at] else {
         return at;
     };
@@ -471,7 +512,8 @@ fn used_until(block: &Block, at: usize, end: usize) -> usize {
                 }
                 Op::Inside(base)
                 | Op::FaultPart { value: base, .. }
-                | Op::Widen { value: base } => seen.contains(base),
+                | Op::Widen { value: base }
+                | Op::Fault { value: base, .. } => seen.contains(base),
                 Op::Unary {
                     op: fortis_tree::UnOp::Addr
                         | fortis_tree::UnOp::AddrMut
@@ -481,6 +523,9 @@ fn used_until(block: &Block, at: usize, end: usize) -> usize {
                 Op::MethodCall { base, name, args } => {
                     seen.contains(base) && looks_inside(name)
                         || name == "or" && args.iter().any(|a| seen.contains(a))
+                }
+                Op::Record { .. } | Op::Variant { .. } | Op::Call { .. } => {
+                    carries_through(graph, op, *dest, |r| seen.contains(&r))
                 }
                 _ => false,
             };

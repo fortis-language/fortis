@@ -78,7 +78,7 @@ fn b1_match_keeps_both_callback_effect_parameters() {
 fn b2a_own_effects_sees_callbacks_and_messages_in_defaults() {
     let callback = r#"noisy() as bool (io) { print(42); return true; }
         struct S { ok as bool = (noisy)(); }
-        f() as bool () { s as S = S {}; return s.ok; }
+        f() as bool () { s as S = S {}; return s::ok; }
         main() { print(f()); }"#;
     let diags = diagnostics(callback);
     assert!(
@@ -90,7 +90,7 @@ fn b2a_own_effects_sees_callbacks_and_messages_in_defaults() {
     let message = r#"cell C {
             n as int = 0;
             make() as State { State {} }
-            get() as int { return state.n; }
+            state.get() as int { return state::n; }
         }
         struct S {
             ok as bool = match true {
@@ -103,7 +103,7 @@ fn b2a_own_effects_sees_callbacks_and_messages_in_defaults() {
         }
         f() as bool (alloc) {
             s as S = S {};
-            return s.ok;
+            return s::ok;
         }
         main() {}"#;
     let said = diagnostics(message);
@@ -125,7 +125,7 @@ fn b2b_deal_sees_defaults_and_create_and_local_callback() {
         struct S { ok as bool = (noisy)(); }
         cell C {
             make() as State { State {} }
-            atomic go() { s as S = S {}; }
+            atomic state.go() { s as S = S {}; }
         }
         main() {}"#;
     let diags = diagnostics(default_callback);
@@ -152,7 +152,7 @@ fn b2b_deal_sees_defaults_and_create_and_local_callback() {
         }
         cell C {
             make() as State { State {} }
-            atomic go() { s as S = S {}; }
+            atomic state.go() { s as S = S {}; }
         }
         main() {}"#;
     assert!(
@@ -163,7 +163,7 @@ fn b2b_deal_sees_defaults_and_create_and_local_callback() {
 
     let local_call = r#"cell C {
             make() as State { State {} }
-            atomic go(f as (int) as int (no_capture)) as int {
+            atomic state.go(f as (int) as int (no_capture)) as int {
                 return f(1);
             }
         }
@@ -178,7 +178,7 @@ fn b2b_deal_sees_defaults_and_create_and_local_callback() {
     let pure_call = r#"pass(x as int) as int (pure) { return x; }
         cell C {
             make() as State { State {} }
-            atomic go(f as (int) as int (pure, no_capture)) as int {
+            atomic state.go(f as (int) as int (pure, no_capture)) as int {
                 return f(1);
             }
         }
@@ -195,7 +195,7 @@ fn b3_direct_create_in_atomic_is_rejected() {
     let src = r#"cell D { make() as State { State {} } }
         cell C {
             make() as State { State {} }
-            atomic go() {
+            atomic state.go() {
                 d as Cell<D> = create D();
             }
         }
@@ -212,7 +212,7 @@ fn b3_direct_create_in_atomic_is_rejected() {
 fn b2c_condition_purity_sees_named_helpers_and_methods_in_defaults() {
     let helper = r#"noisy() as bool (io) { print(1); return true; }
         struct S { ok as bool = noisy(); }
-        check_it() as ~int requires (S {}).ok { return 1; }
+        check_it() as ~int requires (S {})::ok { return 1; }
         main() { check_it()~; }"#;
     let diags = diagnostics(helper);
     assert!(
@@ -223,11 +223,11 @@ fn b2c_condition_purity_sees_named_helpers_and_methods_in_defaults() {
 
     let method = r#"struct H {
             n as int = 0;
-            bad() as bool { print(1); return true; }
+            state.bad() as bool { print(1); return true; }
         }
         struct S { ok as bool = (H {}).bad(); }
         check_it(x as ~int) as ~int {
-            return x.when { |v| (S {}).ok };
+            return x.when { |v| (S {})::ok };
         }
         main() { check_it(1)~; }"#;
     let diags = diagnostics(method);
@@ -261,7 +261,7 @@ fn b2d_write_analysis_sees_defaults_and_capture_copy() {
             return f(1);
         }
         struct S { ok as int = uncertain(); }
-        f(x as int) as ~int requires (S {}).ok > 0 { return x; }
+        f(x as int) as ~int requires (S {})::ok > 0 { return x; }
         main() { f(1)~; }"#;
     let diags = diagnostics(requires_write);
     assert!(
@@ -277,10 +277,10 @@ fn b2d_write_analysis_sees_defaults_and_capture_copy() {
         }
         struct H {
             n as int = 0;
-            bad() as int { return uncertain(); }
+            state.bad() as int { return uncertain(); }
         }
         struct S { ok as int = (H {}).bad(); }
-        f(x as int) as ~int requires (S {}).ok > 0 { return x; }
+        f(x as int) as ~int requires (S {})::ok > 0 { return x; }
         main() { f(1)~; }"#;
     let diags = diagnostics(requires_method_write);
     assert!(
@@ -295,11 +295,11 @@ fn b2d_write_analysis_sees_defaults_and_capture_copy() {
             f as (int) as int = pass;
             return f(1);
         }
-        struct S { ok as int = uncertain(); }
         quiet() as int (pure) { return 1; }
+        struct S { ok as int = quiet(); }
         f() as int (pure) {
-            S as () as int (pure) = quiet;
-            return S();
+            s as () as int (pure) = quiet;
+            return s();
         }
         main() { print("{f()}"); }"#;
     assert!(
@@ -315,9 +315,9 @@ fn b2d_write_analysis_sees_defaults_and_capture_copy() {
         }
         struct S {
             n as int = 0;
-            copy() as S {
+            state.copy() as S {
                 v as int = uncertain();
-                return S { n = state.n + v - v };
+                return S { n = state::n + v - v };
             }
         }
         f(s as S) as (() as int) (idempotent) {

@@ -1,0 +1,26 @@
+//@ expect: run-pass
+//@ stdout: contains "outer new\n"
+struct ViewErr {
+    text as Ref<string>;
+    note as string;
+}
+
+fail_with(line as Ref<string>) as int ~ ViewErr {
+    return ~ViewErr { text = line, note = "old" };
+}
+
+replace(line as Ref<string>) as int ~ ViewErr {
+    old as int ~ ViewErr = fail_with(line);
+    return old? ~ViewErr { text = line, note = "new" };
+}
+
+main() {
+    raw as string = "outer";
+    line as Ref<string> = raw.ref();
+    r as int ~ ViewErr = replace(line);
+    s as string = match r {
+        v as int => "value {v}",
+        ~ViewErr { text, note } => "{text} {note}",
+    };
+    print("{s}");
+}

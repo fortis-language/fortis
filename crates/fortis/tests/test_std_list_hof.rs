@@ -18,9 +18,6 @@ const SCALARS: &str = r#"use std::list;
 
 double(x as int) as int (pure) { return x * 2; }
 add(a as int, b as int) as int (pure) { return a + b; }
-positive(n as int) as ~int (pure) {
-    return n.when { |v| v > 0 };
-}
 to_word(n as int) as ~string (pure) {
     word as string = "hit";
     return word.when { |s| n % 2 == 1 };
@@ -33,48 +30,52 @@ above_one(n as u8) as ~u8 (pure) {
 }
 
 compose(xs as List<int>) as List<int> (alloc, panic) {
-    kept as List<int> = list::filter(xs, positive);
-    doubled as List<int> = list::map(kept, double);
-    return doubled;
+    return xs.keep[x](x > 0).map[y](y * 2);
 }
 
 fold_chain(xs as List<int>) as int (alloc, panic) {
-    mapped as List<int> = list::map(xs, double);
-    kept as List<int> = list::filter(mapped, positive);
+    mapped as List<int> = xs.map[x](x * 2);
+    kept as List<int> = mapped.keep[x](x > 0);
     return list::fold(kept, 0, add);
 }
 
 main() {
-    ys as List<int> = list::map([1, 2, 3], double);
+    xs0 as List<int> = [1, 2, 3];
+    ys as List<int> = xs0.map[x](double(x));
     print("map={ys.len()} {ys[0]} {ys[1]} {ys[2]}");
     print("fold={list::fold([1, 2, 3], 0, add)}");
-    ks as List<int> = list::filter([-1, 0, 2, 3], positive);
+    fs as List<int> = [-1, 0, 2, 3];
+    ks as List<int> = fs.keep[x](x > 0);
     print("filter={ks.len()} {ks[0]} {ks[1]}");
     ws as List<string> = list::filter_map([1, 2, 3, 4], to_word);
     print("fm={ws.len()} {ws[0]} {ws[1]}");
 
     raw1 as List<u8> = [1, 2, 3];
-    us as List<u8> = list::map(raw1, twice_u8);
+    us as List<u8> = raw1.map[x](twice_u8(x));
     print("umap={us[0]} {us[2]}");
     raw2 as List<u8> = [1, 2, 3];
     zero as u8 = 0;
     print("ufold={list::fold(raw2, zero, add_u8)}");
     raw3 as List<u8> = [0, 1, 2, 3];
-    uk as List<u8> = list::filter(raw3, above_one);
+    uk as List<u8> = raw3.keep[x](x > 1);
     print("ufilter={uk.len()} {uk[0]} {uk[1]}");
     raw4 as List<u8> = [0, 1, 2, 3];
     um as List<u8> = list::filter_map(raw4, above_one);
     print("ufm={um.len()} {um[0]} {um[1]}");
 
-    all_k as List<int> = list::filter([1, 2, 3], positive);
-    none_k as List<int> = list::filter([-2, -1], positive);
+    fk as List<int> = [1, 2, 3];
+    all_k as List<int> = fk.keep[x](x > 0);
+    nk as List<int> = [-2, -1];
+    none_k as List<int> = nk.keep[x](x > 0);
     all_fm as List<string> = list::filter_map([1, 3], to_word);
     none_fm as List<string> = list::filter_map([2, 4], to_word);
     print("edge={all_k.len()} {none_k.len()} {all_fm.len()} {none_fm.len()}");
 
-    em as List<int> = list::map::<int, int>([], double);
+    e1 as List<int> = [];
+    em as List<int> = e1.map[x](double(x));
     ef as int = list::fold::<int, int>([], 7, add);
-    ek as List<int> = list::filter::<int>([], positive);
+    e2 as List<int> = [];
+    ek as List<int> = e2.keep[x](x > 0);
     em2 as List<string> =
         list::filter_map::<int, string>([], to_word);
     print("empty={em.len()} {ef} {ek.len()} {em2.len()}");
@@ -126,10 +127,6 @@ pack(s as string) as Pack (alloc) {
     return Pack { label = s, nums = [n] };
 }
 
-keep_long(s as string) as ~string (pure) {
-    return s.when { |v| v.len() > 1 };
-}
-
 keep_pack(s as string) as ~Pack (alloc) {
     n as int = s.len();
     if n <= 1 {
@@ -139,11 +136,11 @@ keep_pack(s as string) as ~Pack (alloc) {
 }
 
 pack_size(p as Pack) as int (pure) {
-    return p.label.len() + p.nums.len();
+    return p::label.len() + p::nums.len();
 }
 
 keep_rich(p as Pack) as ~Pack (pure) {
-    return p.when { |v| v.nums.len() > 0 };
+    return p.when { |v| v::nums.len() > 0 };
 }
 
 sum_inner(xs as List<int>) as int (pure) {
@@ -152,10 +149,6 @@ sum_inner(xs as List<int>) as int (pure) {
         total = total + x;
     }
     return total;
-}
-
-keep_nonempty(xs as List<int>) as ~List<int> (pure) {
-    return xs.when { |v| v.len() > 0 };
 }
 
 merge(acc as mut List<int>, inner as List<int>) as List<int> (alloc) {
@@ -177,27 +170,27 @@ grow(acc as mut List<int>, item as string) as List<int> (alloc) {
 }
 
 add_name(acc as mut Acc, item as string) as Acc (alloc, panic) {
-    acc.names.push(item);
-    acc.total = acc.total + 1;
+    acc::names.push(item);
+    acc::total = acc::total + 1;
     return acc;
 }
 
 main() {
     ss as List<string> = ["a", "bb", "ccc"];
-    a as List<string> = list::map(ss, identity);
+    a as List<string> = ss.map[s](identity(s));
     print("str_map={a.len()} {a[0]} {a[2]}");
 
     ps as List<string> = ["x", "yy"];
-    b as List<Pack> = list::map(ps, pack);
-    print("struct_map={b.len()} {b[0].label} {b[1].label} {b[1].nums.len()}");
+    b as List<Pack> = ps.map[s](pack(s));
+    print("struct_map={b.len()} {b[0]::label} {b[1]::label} {b[1]::nums.len()}");
 
     f1 as List<string> = ["a", "bb", "ccc"];
-    c as List<string> = list::filter(f1, keep_long);
+    c as List<string> = f1.keep[s](s.len() > 1);
     print("str_filter={c.len()} {c[0]} {c[1]}");
 
     fm as List<string> = ["a", "bb", "ccc"];
     d as List<Pack> = list::filter_map(fm, keep_pack);
-    print("str_fm={d.len()} {d[0].label} {d[1].label}");
+    print("str_fm={d.len()} {d[0]::label} {d[1]::label}");
 
     fm2 as List<string> = ["a", "b"];
     gone as List<Pack> = list::filter_map(fm2, keep_pack);
@@ -207,31 +200,29 @@ main() {
         Pack { label = "one", nums = [1] },
         Pack { label = "two", nums = [2, 3] },
     ];
-    sizes as List<int> = list::map(packs, pack_size);
+    sizes as List<int> = packs.map[p](pack_size(p));
     print("pack_map={sizes[0]} {sizes[1]}");
 
     packs2 as List<Pack> = [
         Pack { label = "empty", nums = [] },
         Pack { label = "full", nums = [1] },
     ];
-    rich as List<Pack> = list::filter(packs2, keep_rich);
-    print("pack_filter={rich.len()} {rich[0].label}");
+    rich as List<Pack> = packs2.keep[p](p::nums.len() > 0);
+    print("pack_filter={rich.len()} {rich[0]::label}");
 
     packs3 as List<Pack> = [
         Pack { label = "a", nums = [] },
         Pack { label = "b", nums = [9] },
     ];
     rich2 as List<Pack> = list::filter_map(packs3, keep_rich);
-    print("pack_fm={rich2.len()} {rich2[0].label}");
+    print("pack_fm={rich2.len()} {rich2[0]::label}");
 
     nested as List<List<int>> = [[], [1], [2, 3]];
-    nested_kept as List<List<int>> = list::filter(
-        nested, keep_nonempty
-    );
+    nested_kept as List<List<int>> = nested.keep[x](x.len() > 0);
     print("nested_filter={nested_kept.len()} {nested_kept[0].len()} {nested_kept[1].len()}");
 
     nested2 as List<List<int>> = [[1, 2], [3], []];
-    nested_sizes as List<int> = list::map(nested2, sum_inner);
+    nested_sizes as List<int> = nested2.map[x](sum_inner(x));
     print("nested_map={nested_sizes[0]} {nested_sizes[1]} {nested_sizes[2]}");
 
     nested3 as List<List<int>> = [[4], [], [5, 6]];
@@ -250,7 +241,7 @@ main() {
     acc as Acc = list::fold(
         names, Acc { total = 0, names = [] }, add_name
     );
-    print("fold_struct={acc.names.len()} {acc.total} {acc.names[0]} {acc.names[1]}");
+    print("fold_struct={acc::names.len()} {acc::total} {acc::names[0]} {acc::names[1]}");
 
     empty_s as string = list::fold::<string, string>([], "stay", cat);
     print("fold_empty={empty_s}");
@@ -289,7 +280,7 @@ double_captured(xs as List<int>, factor as int) as List<int>
         capture(factor) (v as int) as int (pure) {
             return v * factor;
         };
-    return list::map(xs, f);
+    return xs.map[v](f(v));
 }
 
 fold_captured(xs as List<int>, bias as int) as int (alloc, panic) {
@@ -303,11 +294,11 @@ fold_captured(xs as List<int>, bias as int) as int (alloc, panic) {
 
 filter_captured(xs as List<int>, limit as int) as List<int>
     (alloc, panic) {
-    keep as (int) as ~int (pure) =
-        capture(limit) (n as int) as ~int (pure) {
-            return n.when { |v| v > limit };
+    ok as (int) as bool (pure) =
+        capture(limit) (n as int) as bool (pure) {
+            return n > limit;
         };
-    return list::filter(xs, keep);
+    return xs.keep[v](ok(v));
 }
 
 filter_map_captured(
@@ -353,12 +344,7 @@ main() {
         capture(k1) (x as int) as int (pure) { return x + k1; },
         capture(k2) (x as int) as int (pure) { return x + k2; },
     ];
-    mapped_f as List<(int) as int> = list::map(
-        funcs,
-        (f as (int) as int) as ((int) as int) (pure) {
-            return f;
-        },
-    );
+    mapped_f as List<(int) as int> = funcs.map[f](f);
     print("closure_map={mapped_f.len()} {mapped_f[0](1)} {mapped_f[1](1)}");
 
     k3 as int = 3;
@@ -367,14 +353,14 @@ main() {
         capture(k3) (x as int) as int (pure) { return x + k3; },
         capture(k4) (x as int) as int (pure) { return x + k4; },
     ];
-    kept_f as List<(int) as int> = list::filter(funcs2, keep_all);
+    kept_f as List<(int) as int> = funcs2.keep[f](true);
     print("closure_filter={kept_f.len()} {kept_f[0](1)} {kept_f[1](1)}");
 
     k5 as int = 5;
     funcs3 as List<(int) as int> = [
         capture(k5) (x as int) as int (pure) { return x + k5; },
     ];
-    gone_f as List<(int) as int> = list::filter(funcs3, keep_none);
+    gone_f as List<(int) as int> = funcs3.keep[f](false);
     print("closure_drop={gone_f.len()}");
 
     k6 as int = 5;
@@ -396,7 +382,7 @@ main() {
     funcs6 as List<(int) as int> = [
         capture(k9) (x as int) as int (pure) { return x + k9; },
     ];
-    vals as List<int> = list::map(funcs6, invoke);
+    vals as List<int> = funcs6.map[f](invoke(f));
     print("closure_invoke={vals[0]}");
 
     base as int = 1;
@@ -440,11 +426,10 @@ fn panics_inside_callbacks_agree_three_ways() {
     let cases: &[(&str, &str, &str)] = &[
         (
             "map",
-            r#"use std::list;
-boom(x as int) as int (pure) { return 10 / x; }
+            r#"boom(x as int) as int (pure) { return 10 / x; }
 main() {
     xs as List<int> = [1, 0, 2];
-    ys as List<int> = list::map(xs, boom);
+    ys as List<int> = xs.map[x](boom(x));
     print("{ys.len()}");
 }
 "#,
@@ -463,14 +448,13 @@ main() {
         ),
         (
             "filter",
-            r#"use std::list;
-boom(n as int) as ~int (panic) {
+            r#"boom(n as int) as bool (panic) {
     _q as int = n.div(n).or_stop("mid");
-    return n.when { |v| v > 0 };
+    return n > 0;
 }
 main() {
     xs as List<int> = [1, 0, 3];
-    ys as List<int> = list::filter(xs, boom);
+    ys as List<int> = xs.keep[x](boom(x));
     print("{ys.len()}");
 }
 "#,
@@ -504,7 +488,7 @@ const CONTRACT_CALLBACKS: &str = r#"use std::list;
 
 pass(x as int) as int (pure) { return x; }
 add(a as int, b as int) as int (pure) { return a + b; }
-keep(n as int) as ~int (pure) { return n.when { |v| v > 0 }; }
+is_positive(n as int) as bool (pure) { return n > 0; }
 to_word(n as int) as ~string (pure) {
     word as string = "hit";
     return word.when { |s| n > 0 };
@@ -514,9 +498,9 @@ log_add(a as int, b as int) as int (io, panic) {
     print(b);
     return a + b;
 }
-log_keep(n as int) as ~int (io, panic) {
+log_positive(n as int) as bool (io, panic) {
     print(n);
-    return n.when { |v| v > 0 };
+    return n > 0;
 }
 log_word(n as int) as ~string (io, panic) {
     print(n);
@@ -535,11 +519,11 @@ noalloc_fold(xs as List<int>) as int (no_alloc) {
 }
 
 alloc_map(xs as List<int>) as List<int> (alloc, panic) {
-    return list::map(xs, pass);
+    return xs.map[x](pass(x));
 }
 
 alloc_filter(xs as List<int>) as List<int> (alloc, panic) {
-    return list::filter(xs, keep);
+    return xs.keep[x](is_positive(x));
 }
 
 alloc_fm(xs as List<int>) as List<string> (alloc, panic) {
@@ -547,11 +531,11 @@ alloc_fm(xs as List<int>) as List<string> (alloc, panic) {
 }
 
 io_map(xs as List<int>) as List<int> (alloc, io, panic) {
-    return list::map(xs, log_int);
+    return xs.map[x](log_int(x));
 }
 
 io_filter(xs as List<int>) as List<int> (alloc, io, panic) {
-    return list::filter(xs, log_keep);
+    return xs.keep[x](log_positive(x));
 }
 
 io_fm(xs as List<int>) as List<string> (alloc, io, panic) {
@@ -628,8 +612,6 @@ fn contracts_hold_at_the_std_list_boundary() {
     }
 
     let alloc_cases: &[(&str, &str, &str)] = &[
-        ("map", "List<int>", "pass"),
-        ("filter", "List<int>", "keep"),
         ("filter_map", "List<string>", "to_word"),
     ];
     for (function, result, callback) in alloc_cases {
@@ -652,15 +634,33 @@ fn contracts_hold_at_the_std_list_boundary() {
                 )),
                 "{function}/{contract}: {text}"
             );
-            if *function == "filter" {
-                assert!(!text.contains("std::list::filter_map"), "{text}");
-            }
+        }
+    }
+
+    for (action, call) in [
+        ("map", "xs.map[x](pass(x))"),
+        ("keep", "xs.keep[x](is_positive(x))"),
+    ] {
+        for contract in ["pure", "no_alloc"] {
+            let source = format!(
+                "{CONTRACT_CALLBACKS}\n\
+                 bad(xs as List<int>) as List<int> ({contract}) {{\n\
+                     return {call};\n\
+                 }}\n\
+                 main() {{}}\n"
+            );
+            let out = run_compiler("check", &source);
+            let text = said(&out);
+            assert!(!out.status.success(), "{action}/{contract}: {text}");
+            assert!(text.contains("E6002"), "{action}/{contract}: {text}");
+            assert!(
+                text.contains("`alloc`"),
+                "{action}/{contract}: {text}"
+            );
         }
     }
 
     let io_cases: &[(&str, &str, &str)] = &[
-        ("map", "List<int>", "log_int"),
-        ("filter", "List<int>", "log_keep"),
         ("filter_map", "List<string>", "log_word"),
     ];
     for (function, result, callback) in io_cases {
@@ -686,14 +686,46 @@ fn contracts_hold_at_the_std_list_boundary() {
         assert!(text.contains("`io`"), "{function}/pure: {text}");
     }
 
+    for (action, result, call) in [
+        ("map", "List<int>", "xs.map[x](log_int(x))"),
+        ("keep", "List<int>", "xs.keep[x](log_positive(x))"),
+    ] {
+        let declared = format!(
+            "{CONTRACT_CALLBACKS}\n\
+             bad(xs as List<int>) as {result} (alloc, panic) {{\n\
+                 return {call};\n\
+             }}\n\
+             main() {{}}\n"
+        );
+        let out = run_compiler("check", &declared);
+        let text = said(&out);
+        assert!(!out.status.success(), "{action}: {text}");
+        assert!(text.contains("E6001"), "{action}: {text}");
+        assert!(text.contains("`io`"), "{action}: {text}");
+
+        let pure = format!(
+            "{CONTRACT_CALLBACKS}\n\
+             bad(xs as List<int>) as {result} (pure) {{\n\
+                 return {call};\n\
+             }}\n\
+             main() {{}}\n"
+        );
+        let out = run_compiler("check", &pure);
+        let text = said(&out);
+        assert!(!out.status.success(), "{action}/pure: {text}");
+        assert!(text.contains("E6002"), "{action}/pure: {text}");
+        assert!(text.contains("`io`"), "{action}/pure: {text}");
+    }
+
     for (function, body) in [
         (
-            "filter",
-            "keep_copy(s as string) as ~string (alloc) {\n\
-                 return s.copy().when { |v| v.len() > 0 };\n\
+            "keep",
+            "keep_copy(s as string) as bool (alloc) {\n\
+                 c as string = s.copy();\n\
+                 return c.len() > 0;\n\
              }\n\
              bad(xs as List<string>) as List<string> (pure) {\n\
-                 return list::filter(xs, keep_copy);\n\
+                 return xs.keep[s](keep_copy(s.copy()));\n\
              }",
         ),
         (
@@ -702,7 +734,7 @@ fn contracts_hold_at_the_std_list_boundary() {
                  return s.copy();\n\
              }\n\
              bad(xs as List<string>) as List<string> (pure) {\n\
-                 return list::map(xs, copy_str);\n\
+                 return xs.map[s](copy_str(s));\n\
              }",
         ),
     ] {
@@ -725,7 +757,7 @@ fn contracts_hold_at_the_std_list_boundary() {
     let undeclared_alloc = r#"use std::list;
 copy_str(s as string) as string (alloc) { return s.copy(); }
 bad(xs as List<string>) as List<string> (panic) {
-    return list::map(xs, copy_str);
+    return xs.map[s](copy_str(s));
 }
 main() {}
 "#;
@@ -743,11 +775,16 @@ const SPECIALIZATIONS: &str = r#"use std::list;
 
 pass(x as int) as int (pure) { return x; }
 add(a as int, b as int) as int (pure) { return a + b; }
-keep(n as int) as ~int (pure) { return n.when { |v| v > 0 }; }
+positive(n as int) as bool (pure) { return n > 0; }
+keep_pos(n as int) as ~int (pure) { return n.when { |v| v > 0 }; }
 log_int(x as int) as int (io, panic) { print(x); return x; }
 log_add(a as int, b as int) as int (io, panic) {
     print(b);
     return a + b;
+}
+log_positive(n as int) as bool (io, panic) {
+    print(n);
+    return n > 0;
 }
 log_keep(n as int) as ~int (io, panic) {
     print(n);
@@ -755,13 +792,17 @@ log_keep(n as int) as ~int (io, panic) {
 }
 
 main() {
-    am as List<int> = list::map([1], pass);
-    bm as List<int> = list::map([2], log_int);
+    x1 as List<int> = [1];
+    x2 as List<int> = [2];
+    am as List<int> = x1.map[x](pass(x));
+    bm as List<int> = x2.map[x](log_int(x));
     cf as int = list::fold([1], 0, add);
     df as int = list::fold([2], 0, log_add);
-    ek as List<int> = list::filter([1], keep);
-    fk as List<int> = list::filter([2], log_keep);
-    gm as List<int> = list::filter_map([1], keep);
+    x3 as List<int> = [1];
+    ek as List<int> = x3.keep[x](positive(x));
+    x4 as List<int> = [2];
+    fk as List<int> = x4.keep[x](log_positive(x));
+    gm as List<int> = list::filter_map([1], keep_pos);
     hm as List<int> = list::filter_map([2], log_keep);
     print("{am.len()} {bm.len()} {cf} {df} {ek.len()} {fk.len()} {gm.len()} {hm.len()}");
 }
@@ -777,10 +818,9 @@ fn one_machine_copy_per_std_list_function() {
 
     assert_eq!(
         cells::machine_copies(SPECIALIZATIONS, &[
-            "std::list::map<", "std::list::fold<",
-            "std::list::filter<", "std::list::filter_map<",
+            "std::list::fold<", "std::list::filter_map<",
         ]),
-        [1, 1, 1, 1],
+        [1, 1],
     );
 }
 
@@ -789,11 +829,10 @@ fn consuming_the_source_after_a_hof_is_refused() {
     let cases: &[(&str, &str)] = &[
         (
             "map",
-            r#"use std::list;
-double(x as int) as int (pure) { return x * 2; }
+            r#"identity(s as string) as string (pure) { return s; }
 main() {
-    xs as List<int> = [1, 2];
-    ys as List<int> = list::map(xs, double);
+    xs as List<string> = ["a", "b"];
+    ys as List<string> = xs.map[s](identity(s));
     print("{xs.len()} {ys.len()}");
 }
 "#,
@@ -811,11 +850,9 @@ main() {
         ),
         (
             "filter",
-            r#"use std::list;
-keep(n as int) as ~int (pure) { return n.when { |v| v > 0 }; }
-main() {
-    xs as List<int> = [1, 2];
-    ys as List<int> = list::filter(xs, keep);
+            r#"main() {
+    xs as List<string> = ["a", "b"];
+    ys as List<string> = xs.keep[s](s.len() > 0);
     print("{xs.len()} {ys.len()}");
 }
 "#,

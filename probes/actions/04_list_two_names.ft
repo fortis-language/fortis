@@ -1,0 +1,9 @@
+//@ expect: check-fail
+//@ stderr: contains "E4021"
+
+struct P { n as int; }
+
+main() {
+    xs as List<P> = [P { n = 1 }];
+    print(xs.count[a, b](a::n > 0));
+}

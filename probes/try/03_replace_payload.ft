@@ -16,8 +16,8 @@ struct B {
     second as string;
 }
 enum E {
-    V(tag as string),
-    None,
+    v(tag as string),
+    none,
 }
 
 source(kind as int) as int ~ A {
@@ -43,7 +43,7 @@ replace(kind as int) as int ~ B {
 
 replace_enum(kind as int) as int ~ E {
     ~{ print("enum rollback {~}"); }
-    good as int = source(kind)? ~E::V {
+    good as int = source(kind)? ~E::v {
         tag = say("tag", "{~}"),
     };
     return good;
@@ -59,22 +59,22 @@ replace_name(kind as int) as int ~ B {
 peek_a() as string {
     return match source(1) {
         v as int => "value {v}",
-        ~a as A => a.s.copy(),
+        ~a as A => a::s.copy(),
     };
 }
 
 describe(r as int ~ B) as string {
     return match r {
         v as int => "value {v}",
-        ~b as B => "rev {b.first}/{b.second}",
+        ~b as B => "rev {b::first}/{b::second}",
     };
 }
 
 describe_e(r as int ~ E) as string {
     return match r {
         v as int => "value {v}",
-        ~E::V(tag) => "tag {tag}",
-        ~E::None => "none",
+        ~E::v(tag) => "tag {tag}",
+        ~E::none => "none",
     };
 }
 

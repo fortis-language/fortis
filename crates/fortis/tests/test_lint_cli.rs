@@ -201,11 +201,11 @@ fn a_module_nobody_names_is_reported_at_its_use() {
     );
     case.write(
         "prices.ft",
-        "public unused_rate() as int { return 1; }",
+        "public unused_rate() as int (pure) { return 1; }",
     );
     case.write(
         "cart.ft",
-        "public total(n as int) as int { return n * 2; }",
+        "public total(n as int) as int (panic) { return n * 2; }",
     );
     let checked = case.run("check", &[]);
     assert_eq!(checked.status.code(), Some(0));

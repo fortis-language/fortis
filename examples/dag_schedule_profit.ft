@@ -22,9 +22,9 @@ struct Edge {
 }
 
 enum ScheduleError {
-    TooManyTasks,
-    InvalidEdge,
-    Cycle,
+    too_many_tasks,
+    invalid_edge,
+    cycle,
 }
 
 prerequisite_masks(
@@ -37,10 +37,11 @@ prerequisite_masks(
     }
 
     for edge in edges {
-        if !(edge.from within masks) || !(edge.to within masks) {
-            return ~ScheduleError::InvalidEdge;
+        if !(0 <= edge::from < masks.len())
+            || !(0 <= edge::to < masks.len()) {
+            return ~ScheduleError::invalid_edge;
         }
-        masks[edge.to] = masks[edge.to] | (1 << edge.from);
+        masks[edge::to] = masks[edge::to] | (1 << edge::from);
     }
     return masks;
 }
@@ -61,7 +62,7 @@ max_profit(
 ) as int ~ ScheduleError {
     task_count as int = score.len();
     if task_count > MAX_TASKS {
-        return ~ScheduleError::TooManyTasks;
+        return ~ScheduleError::too_many_tasks;
     }
     prerequisites as List<int> = prerequisite_masks(task_count, edges)?;
 
@@ -98,7 +99,7 @@ max_profit(
     }
 
     if best[full] == UNREACHABLE {
-        return ~ScheduleError::Cycle;
+        return ~ScheduleError::cycle;
     }
     return best[full];
 }
@@ -106,9 +107,9 @@ max_profit(
 show_schedule(label as string, edges as List<Edge>, score as List<i32>) {
     result as string = match max_profit(edges, score) {
         profit as int => "{profit}",
-        ~ScheduleError::TooManyTasks => "too many tasks",
-        ~ScheduleError::InvalidEdge => "invalid task index",
-        ~ScheduleError::Cycle => "dependency cycle",
+        ~ScheduleError::too_many_tasks => "too many tasks",
+        ~ScheduleError::invalid_edge => "invalid task index",
+        ~ScheduleError::cycle => "dependency cycle",
     };
     print("{label}: {result}");
 }

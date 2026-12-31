@@ -1,6 +1,26 @@
 # Changelog
 
-## Unreleased
+## 2026/12/31 — 0.1.30
+
+### Added / Changed
+
+- feat(faults): allow `struct` and `enum` fields of type `Ref<T>`; such
+  types may be named faults in function and method results, local
+  declarations, and fault arms. A view stored in a fault tracks the
+  places it looks into through constructors, calls, field reads, copies,
+  widening, and rethrows. Changing a live source reports `E5020`. The
+  new `E5030` reports a view that cannot stay valid: a fault leaving with
+  a view of a local or by-value value, a carrier stored in a wider scope,
+  a rollback or `~{ ... }` change that destroys a viewed place, or a view
+  with no known source.
+- feat(formal): extend the moves specification and proofs with carrier
+  projection, rollback overlap, and fault-view root eligibility, and add
+  differential checks for them.
+- fix(codegen): a string literal passed as `Ref<string>` now uses a static
+  address cell instead of a stack slot, so a fault returned with a view
+  of the literal stays valid after the call returns.
+- fix(ownership): temporary lifetime and free plans, and the ownership
+  verifier, follow view fields through constructed values and calls.
 
 ### Fixed
 

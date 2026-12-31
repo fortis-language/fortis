@@ -52,10 +52,10 @@ fn aggregate_sizes_use_fields_and_generic_arguments() {
         "struct Pair<T> { a as T; b as ~byte; }
          struct SizeEmpty {}
          struct Nested { p as Pair<int>; ok as bool; }
-         enum Payload { Small(n as byte),
-                        Large(a as int, b as char), SizeEmpty }
-         enum Pick { Open, Closed }
-         enum Only { Alone }",
+         enum Payload { small(n as byte),
+                        large(a as int, b as char), size_empty }
+         enum Pick { open, closed }
+         enum Only { alone }",
     );
     assert_eq!(size(&layout, "Pair<int>"), Size::Fixed(17));
     assert_eq!(size(&layout, "Pair<byte>"), Size::Fixed(10));
@@ -80,7 +80,7 @@ fn dynamic_contents_do_not_change_indirect_handle_sizes() {
         "struct Text { text as string; }
          entity Node { next as ~Node; text as string; }
          cell Worker { state as string; }
-         enum TextOrNumber { Text(s as string), Number(n as int) }",
+         enum TextOrNumber { text(s as string), number(n as int) }",
     );
     for name in [
         "string",
@@ -110,7 +110,7 @@ fn unknown_arguments_and_recursive_layouts_are_not_one_byte() {
          struct Grow<T> { next as Grow<List<T>>; }
          struct SizeMissing { absent as Undeclared; }
          struct Pair<T> { field as T; }
-         enum Ring { Node(next as ~Ring) }
+         enum Ring { node(next as ~Ring) }
          struct Mixed { text as string; unknown as Undeclared; }",
     );
     for name in ["Loop", "Grow<int>", "SizeMissing", "Mixed", "Ring"] {
@@ -142,7 +142,7 @@ fn aggregate_overflow_is_unknown_instead_of_wrapping() {
 fn runtime_fields_share_declared_generic_resolution() {
     let layout = layout(
         "struct Packet<T> { item as T; label as string; }
-         enum Message { Number(value as int), SizeEmpty }
+         enum Message { number(value as int), size_empty }
          struct SizeMissing { value as Undeclared; }",
     );
     let packet = layout.resolve("Packet<string>").unwrap();
@@ -154,14 +154,14 @@ fn runtime_fields_share_declared_generic_resolution() {
         ])
     );
     assert_eq!(
-        layout.variant_types("Message", "Number"),
+        layout.variant_types("Message", "number"),
         Some(vec![("value".into(), Ty::from_name("int").unwrap()),])
     );
     assert_eq!(
-        layout.variant_types("Message", "SizeEmpty"),
+        layout.variant_types("Message", "size_empty"),
         Some(vec![])
     );
-    assert_eq!(layout.variant_types("Message", "Absent"), None);
+    assert_eq!(layout.variant_types("Message", "absent"), None);
     let missing = layout.resolve("SizeMissing").unwrap();
     assert_eq!(layout.field_types(&missing), None);
 }
@@ -201,7 +201,7 @@ fn type_names_with_fault_sets_resolve_back() {
     let layout = layout(
         "struct Short { missing as int; }
          struct Bad<T> { value as T; }
-         enum Card { Declined(code as int), Expired }",
+         enum Card { declined(code as int), expired }",
     );
     for (written, shown) in [
         ("~int", "~i64"),
@@ -239,7 +239,7 @@ fn type_names_with_fault_sets_resolve_back() {
 fn a_named_fault_has_a_fixed_size_and_is_not_boxed() {
     let layout = layout(
         "struct Node { back as ~Node; }
-         enum Card { Expired }",
+         enum Card { expired }",
     );
     assert_eq!(size(&layout, "int ~ Card"), Size::Fixed(9));
     assert_eq!(size(&layout, "~(int ~ Card)"), Size::Fixed(10));

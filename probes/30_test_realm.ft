@@ -1,7 +1,7 @@
 //@ expect: test-pass
 enum Status {
-    Pending,
-    Done,
+    pending,
+    done,
 }
 
 entity Item {
@@ -9,18 +9,18 @@ entity Item {
     status as mut Status;
 
     make(id as uint) as State {
-        State { id = id, status = Status::Pending }
+        State { id = id, status = Status::pending }
     }
 
-    finish() mut {
-        state.status = Status::Done;
+    mut state.finish() {
+        state::status = Status::done;
     }
 }
 
 test item_finishes {
     item as mut Item = Item(1);
     item.finish();
-    assert item.status == Status::Done;
+    assert item::status == Status::done;
 }
 
 test arithmetic_is_strict {

@@ -67,9 +67,11 @@ fn explained_examples_raise_their_own_code() {
         codes::E5008,
         codes::E5009,
         codes::E5011,
+        codes::E5032,
         codes::E6003,
         codes::E6006,
         codes::E6007,
+        codes::E6030,
     ] {
         let source = rule(code).unwrap().example.join("\n");
         let got = Case::new(&source).run(&["check", "main.ft"]);
@@ -345,10 +347,10 @@ fn mandatory_rules_are_errors_and_cannot_be_allowed() {
             "cell C {
                  n as mut int = 0;
                  make() as State { State { } }
-                 count() as ~int { return state.n; }
-                 atomic go(me as Addr<C>) mut {
+                 state.count() as ~int { return state::n; }
+                 atomic mut state.go(me as Addr<C>) {
                      me.ask().count().or(0)~;
-                     state.n = 1;
+                     state::n = 1;
                  }
              }
              main() { c as Cell<C> = create C(); c.post().go(&c); }\n",
@@ -356,9 +358,9 @@ fn mandatory_rules_are_errors_and_cannot_be_allowed() {
         (
             "E7001",
             concat!(
-                "enum E { A, B }\n",
-                "main() { e as E = E::A; ",
-                "n as int = match e { E::A => 1, }; ",
+                "enum E { a, b }\n",
+                "main() { e as E = E::a; ",
+                "n as int = match e { E::a => 1, }; ",
                 "print(\"{n}\"); }\n",
             ),
         ),

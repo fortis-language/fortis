@@ -39,12 +39,12 @@ main() {
     r1 as int ~ E = top();
     n1 as int = match r1 {
         x as int => x,
-        ~e as E => e.n,
+        ~e as E => e::n,
     };
     r2 as int ~ E = nested(true);
     n2 as int = match r2 {
         x as int => x,
-        ~e as E => e.n,
+        ~e as E => e::n,
     };
     print("n {n1} {n2}");
 }

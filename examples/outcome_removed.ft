@@ -1,6 +1,6 @@
 //@ отвергается: `Outcome` was removed
 enum ReadError {
-    NotFound
+    not_found
 }
 
 give() as Outcome<int ! ReadError> {

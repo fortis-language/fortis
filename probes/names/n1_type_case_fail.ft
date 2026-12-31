@@ -1,0 +1,11 @@
+//@ expect: check-fail
+//@ stderr: contains "E3012"
+//@ stderr: contains "BadType"
+//@ stderr: contains "BadEnum"
+//@ stderr: contains "BadCell"
+//@ stderr: contains "BadEntity"
+struct bad_type { n as int; }
+enum bad_enum { ok }
+cell bad_cell { n as mut int = 0; }
+entity bad_entity { n as mut int; }
+main() {}

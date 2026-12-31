@@ -1,0 +1,28 @@
+//@ expect: check-fail
+//@ stderr: contains "error[E5030]"
+//@ stderr: contains "ends with this function"
+struct E {
+    s as string;
+}
+
+struct ViewErr {
+    text as Ref<string>;
+}
+
+fail() as int ~ E {
+    return ~E { s = "bad" };
+}
+
+escape() as int ~ ViewErr {
+    r as int ~ E = fail();
+    n as int = match r {
+        v as int => v,
+        ~c as E => {
+            line as Ref<string> = c::s.ref();
+            return ~ViewErr { text = line };
+        },
+    };
+    return n;
+}
+
+main() {}

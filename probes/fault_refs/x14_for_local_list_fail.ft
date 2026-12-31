@@ -1,0 +1,24 @@
+//@ expect: check-fail
+//@ stderr: contains "error[E5030]"
+//@ stderr: contains "ends with this function"
+use std::parse;
+
+enum Syntax {
+    empty,
+    not_number(text as Ref<string>),
+}
+
+port(line as Ref<string>) as int ~ Syntax {
+    return parse::int(line, 10)? ~Syntax::not_number { text = line };
+}
+
+local_scan() as int ~ Syntax {
+    xs as List<string> = ["ab"];
+    for y in xs {
+        line as Ref<string> = y.ref();
+        return port(line)?;
+    }
+    return 0;
+}
+
+main() {}

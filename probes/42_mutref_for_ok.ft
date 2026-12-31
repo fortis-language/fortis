@@ -7,7 +7,7 @@ struct Box {
 read(xs as MutRef<List<Box>>) as int (pure) {
     total as mut int = 0;
     for item in xs {
-        total = total + item.n;
+        total = total + item::n;
     }
     return total;
 }
@@ -15,7 +15,7 @@ read(xs as MutRef<List<Box>>) as int (pure) {
 count(view as Ref<List<Box>>) as int (pure) {
     total as mut int = 0;
     for item in view {
-        total = total + item.n;
+        total = total + item::n;
     }
     return total;
 }

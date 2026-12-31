@@ -10,14 +10,14 @@ struct P {
 
 probe(p as MutRef<P>, c as bool) as () ~ E {
     line as string = match {
-        p.n = 1;
+        p::n = 1;
         ~{
-            p.n = 0;
+            p::n = 0;
         }
         if c {
             return;
         }
-        if p.n == 999 {
+        if p::n == 999 {
             ~?;
         }
         "ok"

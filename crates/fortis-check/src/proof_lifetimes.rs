@@ -328,11 +328,6 @@ fn expression(e: &Expr, visit: &mut dyn FnMut(&Stmt)) {
             expression(base, visit);
             expression(at, visit);
         }
-        ExprKind::Within { at, list } => {
-            expression(at, visit);
-            expression(list, visit);
-        }
-
         ExprKind::VariantLit { base, fields, .. } => {
             expression(base, visit);
             for (_, _, e) in fields {

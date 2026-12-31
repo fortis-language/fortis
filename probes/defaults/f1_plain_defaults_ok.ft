@@ -1,0 +1,13 @@
+//@ expect: run-pass
+//@ stdout: contains "8080 true text 1"
+struct Point {
+    n as int = 8080;
+    yes as bool = true;
+    name as string = "text";
+}
+entity Node { n as int = 1; }
+main() {
+    p as Point = Point {};
+    e as Node = Node {};
+    print("{p::n} {p::yes} {p::name} {e::n}");
+}

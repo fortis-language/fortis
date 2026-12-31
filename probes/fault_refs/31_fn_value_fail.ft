@@ -1,0 +1,17 @@
+//@ expect: check-fail
+//@ stderr: contains "error[E5018]"
+//@ stderr: contains "called directly"
+use std::parse;
+
+enum Syntax {
+    empty,
+    not_number(text as Ref<string>),
+}
+
+port(line as Ref<string>) as int ~ Syntax {
+    return parse::int(line, 10)? ~Syntax::not_number { text = line };
+}
+
+main() {
+    _f as (Ref<string>) as int ~ Syntax = port;
+}

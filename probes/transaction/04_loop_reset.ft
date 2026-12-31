@@ -28,7 +28,7 @@ main() {
     got as int ~ E = probe(500);
     line as string = match got {
         v as int => "val {v}",
-        ~e as E => "err {e.n}",
+        ~e as E => "err {e::n}",
     };
     print(line);
 }

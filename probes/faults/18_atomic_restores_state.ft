@@ -11,13 +11,13 @@ cell Counter {
         State { n = start }
     }
 
-    atomic step() as int ~ Bomb mut {
-        state.n = 99;
-        return ~Bomb { s = "boom {state.n}" };
+    atomic mut state.step() as int ~ Bomb {
+        state::n = 99;
+        return ~Bomb { s = "boom {state::n}" };
     }
 
-    get() as int {
-        return state.n;
+    state.get() as int {
+        return state::n;
     }
 }
 
@@ -26,7 +26,7 @@ main() {
     r as int ~ Bomb = c.ask().step();
     line as string = match r {
         v as int => "value {v}",
-        ~b as Bomb => b.s,
+        ~b as Bomb => b::s,
     };
     print(line);
     print(c.ask().get());

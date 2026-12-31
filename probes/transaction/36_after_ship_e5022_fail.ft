@@ -9,11 +9,11 @@ struct Ticket {
 }
 
 release(h as Ticket) {
-    print("release {h.id}");
+    print("release {h::id}");
 }
 
 ship(h as Ticket) {
-    print("ship {h.id}");
+    print("ship {h::id}");
 }
 
 fail() as int ~ E {
@@ -31,7 +31,7 @@ probe() as int ~ E {
         v
     } {
         x as int => x,
-        ~e as E => e.n,
+        ~e as E => e::n,
     };
     return r;
 }

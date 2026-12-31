@@ -78,7 +78,7 @@
     #[test]
     fn question_builds_try_and_keeps_postfixes() {
         let (program, errors) =
-            build("main() { x as int = p?.field; }");
+            build("main() { x as int = p?::field; }");
         assert_eq!(errors, 0);
         let Stmt::Let(l) = &program.functions[0].body.statements[0]
         else {
@@ -144,7 +144,7 @@
         assert!(a.ends.is_empty());
         assert!(matches!(&a.value.kind, ExprKind::Int(v) if v == "1"));
 
-        let a = assigned("xs[i].n <<= 2;");
+        let a = assigned("xs[i]::n <<= 2;");
         assert_eq!(a.path.len(), 2);
         assert_eq!(a.ends.len(), 2);
         assert_eq!(a.op, Some(BinOp::Shl));
@@ -207,7 +207,7 @@
             (src.find(']').unwrap() + 1) as u32
         );
 
-        let src = "main() {\n    a.b[i].c += 1;\n}";
+        let src = "main() {\n    a::b[i]::c += 1;\n}";
         let (program, errors) = build(src);
         assert_eq!(errors, 0, "не разобралось: {src}");
         let Stmt::Assign(a) = &program.functions[0].body.statements[0]
@@ -216,7 +216,7 @@
         };
         assert_eq!(a.ends.len(), a.path.len());
         let last = a.ends.last().expect("шаги есть");
-        assert_eq!(last.end, (src.find(".c").unwrap() + 2) as u32);
+        assert_eq!(last.end, (src.find("::c").unwrap() + 3) as u32);
     }
 
     /// Formats an expression AST with explicit parentheses to reveal precedence.
@@ -413,8 +413,8 @@
         let lit = "struct Rect { width as int; }
                    main() { print(\"{Rect { width = 1 }}\"); }";
         assert_eq!(found_codes(lit), [codes::E2005]);
-        let var = "enum Shape { Circle(r as int) }
-                   main() { print(\"{Shape::Circle { r = 1 }}\"); }";
+        let var = "enum Shape { circle(r as int) }
+                   main() { print(\"{Shape::circle { r = 1 }}\"); }";
         assert_eq!(found_codes(var), [codes::E2005]);
     }
 
@@ -437,7 +437,7 @@
 
     #[test]
     fn a_variant_with_data_is_still_a_literal() {
-        let e = value_of("Shape::Circle { r = 1 }");
+        let e = value_of("Shape::circle { r = 1 }");
         let literal = matches!(e.kind, ExprKind::VariantLit { .. });
         assert!(literal, "{e:?}");
     }
@@ -466,7 +466,7 @@
             matches!(sum.kind, ExprKind::Binary { .. }),
             "{sum:?}"
         );
-        let field = value_of("(s.cb)(3)");
+        let field = value_of("(s::cb)(3)");
         let ExprKind::CallValue { callee, .. } = &field.kind else {
             panic!("ожидался вызов значения: {field:?}");
         };
@@ -687,7 +687,7 @@ mod search_tests {
     #[test]
     fn a_field_named_find_still_indexes() {
         let (program, errors) = build(
-            "main() { x as int = b.find[0]; }",
+            "main() { x as int = b::find[0]; }",
         );
         assert_eq!(errors, 0);
         let Stmt::Let(l) = &program.functions[0].body.statements[0]
@@ -789,7 +789,7 @@ mod nesting_tests {
         let chain = format!(
             "main() {{ a as int = {}a{}; }}",
             "(".repeat(50),
-            ").b.b.b.b.b.b".repeat(50)
+            ")::b::b::b::b::b::b".repeat(50)
         );
         let (_program, errors) = build(&chain);
         assert!(
@@ -838,7 +838,7 @@ mod nesting_tests {
     fn a_wide_row_is_not_deep() {
         let wide = format!(
             "main() {{ a as List<int> = [{}0]; }}",
-            "p.x + q.y, ".repeat(300)
+            "p::x + q::y, ".repeat(300)
         );
         let (_program, errors) = build(&wide);
         assert_eq!(errors, 0);
@@ -920,10 +920,10 @@ mod removed_tests {
         for src in [
             "f() { fail as int = 1; try as mut int = 2; }",
             "f() { try = fail + 1; print(\"{try} {fail}\"); }",
-            "f() { fail(1); x = try.next; }",
+            "f() { fail(1); x = try::next; }",
             "f() { n as int = match k { fail => 1, _ => 2 }; }",
             "f() { while try { try = false; } }",
-            "f() { if try within xs { } }",
+            "f() { if try && within { } }",
             "fail(n as int) as int { return n; }",
         ] {
             assert_eq!(messages(src), Vec::<String>::new(), "{src:?}");
@@ -965,7 +965,7 @@ mod qualified_tests {
     /// Verifies `a::parse("z")` parses as a qualified call.
     #[test]
     fn a_module_call_is_a_call() {
-        let (prog, errors) = build("main() { a::parse(\"z\"); }");
+        let (prog, errors) = build("use a; main() { a::parse(\"z\"); }");
         assert_eq!(errors, 0);
         let Stmt::Expr(e) = &prog.functions[0].body.statements[0]
         else {
@@ -1002,7 +1002,7 @@ mod qualified_tests {
     /// Verifies arbitrarily long module paths treat the final segment as the function.
     #[test]
     fn a_module_path_is_as_long_as_written() {
-        let (prog, errors) = build("main() { a::b::c::f(1); }");
+        let (prog, errors) = build("use a; main() { a::b::c::f(1); }");
         assert_eq!(errors, 0);
         let Stmt::Expr(e) = &prog.functions[0].body.statements[0]
         else {
@@ -1017,15 +1017,15 @@ mod qualified_tests {
     #[test]
     fn parsed_expr_ids_are_unique_and_dense() {
         let src = r#"
-            enum Answer { Yes, Later(days as int) }
+            enum Answer { yes, later(days as int) }
             show(x as ~Answer) as int {
                 inner(n as int) as int { return n + 1; }
                 f as (int) as int = (k as int) as int { return k * 2; };
                 return match x {
                     empty => 0,
                     v as Answer => match v {
-                        Answer::Yes => inner(f(1)),
-                        Answer::Later(d) => {
+                        Answer::yes => inner(f(1)),
+                        Answer::later(d) => {
                             print("d={d + 1}");
                             d
                         },
@@ -1071,7 +1071,7 @@ mod ensures {
         assert!(f.effects.is_none());
         let prog = clean(
             "b(xs as MutRef<List<int>>) (pure) ensures xs.len() > 0
-             ensures 0 within xs {
+             ensures 0 < xs.len() {
                 xs.push(1);
             }",
         );
@@ -1088,7 +1088,7 @@ mod ensures {
             "c(xs as Ref<List<int>>, i as int) out as ~int
              requires i > 0
              ensures match out {
-                 v as int => v within xs,
+                 v as int => 0 <= v < xs.len(),
                  ~ => (xs.len() == 0),
              }
              ensures (i > 0) {
@@ -1101,16 +1101,19 @@ mod ensures {
             panic!("{:?}", f.ensures[0]);
         };
         assert_eq!(m.arms.len(), 2);
-        assert!(matches!(m.arms[0].value.kind, ExprKind::Within { .. }));
+        assert!(matches!(
+            m.arms[0].value.kind,
+            ExprKind::Chain { .. }
+        ));
         assert!(matches!(m.arms[0].pattern, Pattern::Typed { .. }));
         assert!(matches!(m.arms[1].pattern, Pattern::Absent(_)));
     }
 
     #[test]
-    fn requires_within_and_multiple_clauses() {
+    fn requires_comparison_and_multiple_clauses() {
         let prog = clean(
             "find(xs as Ref<List<int>>, i as int) as ~int
-             requires i within xs
+             requires i < xs.len()
              requires i >= 0
              ensures true {
                 return xs.at(i).or_return();
@@ -1120,16 +1123,16 @@ mod ensures {
         assert_eq!(f.requires.len(), 2);
         assert!(matches!(
             f.requires[0].kind,
-            ExprKind::Within { .. }
+            ExprKind::Binary { op: BinOp::Lt, .. }
         ));
         assert_eq!(f.ensures.len(), 1);
     }
 
     #[test]
-    fn within_binds_tighter_than_logical_operators() {
+    fn comparison_chain_binds_tighter_than_logical_operators() {
         let prog = clean(
             "c(xs as Ref<List<int>>, i as int, flag as bool) as bool
-             ensures i within xs || flag { return true; }",
+             ensures 0 <= i < xs.len() || flag { return true; }",
         );
         let ExprKind::Binary { op, left, .. } =
             &prog.functions[0].ensures[0].condition.kind
@@ -1137,10 +1140,10 @@ mod ensures {
             panic!("expected `||`");
         };
         assert_eq!(*op, fortis_tree::BinOp::Or);
-        assert!(matches!(left.kind, ExprKind::Within { .. }));
+        assert!(matches!(left.kind, ExprKind::Chain { .. }));
         let prog = clean(
             "d(xs as Ref<List<int>>, i as int, flag as bool) as bool
-             ensures flag && i within xs { return true; }",
+             ensures flag && 0 <= i < xs.len() { return true; }",
         );
         let ExprKind::Binary { op, right, .. } =
             &prog.functions[0].ensures[0].condition.kind
@@ -1148,7 +1151,7 @@ mod ensures {
             panic!("expected `&&`");
         };
         assert_eq!(*op, fortis_tree::BinOp::And);
-        assert!(matches!(right.kind, ExprKind::Within { .. }));
+        assert!(matches!(right.kind, ExprKind::Chain { .. }));
     }
 
     #[test]
@@ -1221,9 +1224,9 @@ mod ensures {
         let placement = [
             "a() out as int { return 1; }",
             "a() out as int (pure) { return 1; }",
-            "struct S { n as int; f() as int ensures true { return 1; } }",
-            "struct S { n as int; f() requires true { } }",
-            "struct S { n as int; f() out as int { return 1; } }",
+            "struct S { n as int; state.f() as int ensures true { return 1; } }",
+            "struct S { n as int; state.f() requires true { } }",
+            "struct S { n as int; state.f() out as int { return 1; } }",
             "struct S { n as int; make() ensures true { } }",
             "struct S { n as int; make() out as S { return S { n = 1 }; } }",
             "main() { f() as int ensures true { return 1; } print(f()); }",
@@ -1377,7 +1380,7 @@ mod ensures {
             ("f(x as ~ | A) { }", codes::E2001),
             ("main() { x as int = ~ | A; }", codes::E2001),
             ("main() { x as int = ~f(); }", codes::E2001),
-            ("main() { x as int = ~c.field; }", codes::E2001),
+            ("main() { x as int = ~c::; }", codes::E2001),
         ] {
             let found = found_codes(src);
             assert!(found.contains(&code), "{src}: {found:?}");
@@ -1388,10 +1391,10 @@ mod ensures {
     fn fault_expressions_keep_values_names_and_parentheses_apart() {
         let (program, errors) = build(
             "struct Short { missing as int; }
-             enum Card { Expired }
+             enum Card { expired }
              main() {
                  a as ~Short = ~Short { missing = 1 };
-                 b as ~Card = ~Card::Expired;
+                 b as ~Card = ~Card::expired;
                  c as ~int = ~x;
                  d as ~int = ~(x);
              }",
@@ -1410,7 +1413,7 @@ mod ensures {
         assert!(matches!(let_expr(0).kind, ExprKind::StructLit { .. }));
         assert!(matches!(
             &let_expr(1).kind,
-            ExprKind::Member { name, path: true, .. } if name == "Expired"
+            ExprKind::Member { name, path: true, .. } if name == "expired"
         ));
         assert!(matches!(&let_expr(2).kind, ExprKind::Name(n) if n == "x"));
         assert_eq!(let_expr(2).span.end - let_expr(2).span.start, 1);
@@ -1422,7 +1425,7 @@ mod ensures {
     fn fault_returns_and_fault_patterns_parse() {
         let (program, errors) = build(
             "struct Short { missing as int; }
-             enum Card { Expired, Declined(code as int) }
+             enum Card { expired, declined(code as int) }
              struct Limit { sku as int; }
              empty() as ~int { return ~; }
              one() as int ~ Short { return ~Short { missing = 1 }; }
@@ -1434,8 +1437,8 @@ mod ensures {
                      ~_ => \"any\",
                      ~c as Card => \"card\",
                      ~Limit { sku, .. } => \"limit\",
-                     ~Card::Declined(code) => \"declined\",
-                     ~Card::Expired => \"expired\",
+                     ~Card::declined(code) => \"declined\",
+                     ~Card::expired => \"expired\",
                  };
              }",
         );
@@ -1482,7 +1485,7 @@ mod ensures {
             Pattern::Literal(Expr {
                 kind: ExprKind::Member { path: true, name, .. },
                 ..
-            }) if name == "Expired"
+            }) if name == "expired"
         ));
     }
 
@@ -1491,7 +1494,7 @@ mod ensures {
         let (program, errors) = build(
             "struct A { n as int; }
              struct B { n as int; }
-             enum E { A }
+             enum E { a }
              outer() as int {
                  inner() as int ~ A | B {
                      return ~A { n = 1 };
@@ -1502,7 +1505,7 @@ mod ensures {
                  n as Node = Node { next~ };
                  x as mut ~int = 1;
                  x~;
-                 if f() == ~E::A { print(\"hit\"); }
+                 if f() == ~E::a { print(\"hit\"); }
              }",
         );
         assert_eq!(errors, 0);
@@ -1584,8 +1587,8 @@ mod ensures {
     fn a_fault_binding_takes_only_a_type_path() {
         let (_, errors) = build(
             "struct A { }
-             enum E { C }
-             main() { x as int ~ E = ~E::C; }
+             enum E { c }
+             main() { x as int ~ E = ~E::c; }
              f(r as int ~ E) as int {
                  return match r {
                      v as int => v,
@@ -1594,7 +1597,7 @@ mod ensures {
              }",
         );
         assert!(errors > 0);
-        let good = "enum E { C }
+        let good = "enum E { c }
             f(r as int ~ E) as int {
                 return match r {
                     v as int => v,

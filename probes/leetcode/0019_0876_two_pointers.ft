@@ -20,7 +20,7 @@ build_from(values as List<int>, from as int, skip as int) as ~ListNode {
     while i >= from {
         if i != skip {
             node as mut ListNode = ListNode { val = values[i], next~ };
-            node.next = head;
+            node::next = head;
             head = node;
         }
         i = i - 1;
@@ -39,8 +39,8 @@ values_of(head as ~ListNode) as List<int> {
     while going {
         going = false;
         at.then { |node|
-            out.push(node.val);
-            at = node.next;
+            out.push(node::val);
+            at = node::next;
             going = true;
         }~;
     }

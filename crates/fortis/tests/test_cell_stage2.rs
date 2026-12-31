@@ -44,8 +44,8 @@ fn stopped_and_busy_cells_report_the_same_fault() {
     let out = three_ways(
         r#"cell C {
     n as int = 4;
-    value() as int { return state.n; }
-    again(me as Addr<C>) as int { return me.ask().value(); }
+    state.value() as int { return state::n; }
+    state.again(me as Addr<C>) as int { return me.ask().value(); }
 }
 main() {
     c as Cell<C> = create C();
@@ -61,7 +61,7 @@ main() {
 fn a_captured_address_can_read_until_the_cell_stops() {
     let text = r#"cell C {
     n as int = 7;
-    get() as int { return state.n; }
+    state.get() as int { return state::n; }
 }
 main() {
     c as Cell<C> = create C();
@@ -82,8 +82,8 @@ fn the_handler_counts_as_a_call_at_the_message_site() {
         let text = format!(
             "cell C {{
     n as int = 3;
-    touch() {{ print(state.n); }}
-    get() as int {{ return state.n; }}
+    state.touch() {{ print(state::n); }}
+    state.get() as int {{ return state::n; }}
 }}
 visit(a as Addr<C>, n as int) {{
     if n > 0 {{
@@ -113,12 +113,12 @@ fn ask_returns_a_packed_value_and_finishes_its_fifo() {
 }
 cell C {
     seen as mut int = 0;
-    later(flag as bool, wide as i128, price as decimal, item as "#,
-            r#"Packet) mut {
-        state.seen += 1;
-        print("{state.seen} {flag} {wide} {price} {item}");
+    mut state.later(flag as bool, wide as i128, price as decimal, item as "#,
+            r#"Packet) {
+        state::seen += 1;
+        print("{state::seen} {flag} {wide} {price} {item}");
     }
-    send(me as Addr<C>) as Packet {
+    state.send(me as Addr<C>) as Packet {
         wide as i128 = 18446744073709551616;
         price as decimal = 12.50d;
         me.post().later(true, wide, price, Packet { wide = wide, "#,
@@ -127,7 +127,7 @@ cell C {
             r#"price = price, text = "two" });
         return Packet { wide = wide, price = price, text = "answer" };
     }
-    count() as int { return state.seen; }
+    state.count() as int { return state::seen; }
 }
 main() {
     c as Cell<C> = create C();

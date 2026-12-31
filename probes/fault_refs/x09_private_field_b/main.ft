@@ -1,0 +1,17 @@
+//@ expect: check-fail
+//@ stderr: contains "error[E5020]"
+//@ stderr: contains "is lent to"
+use lib;
+
+main() {
+    o as mut lib::Owner = lib::Owner { tag = 1 };
+    view as Ref<lib::Owner> = o.ref();
+    r as int ~ lib::Syntax = lib::fail(view);
+    o = lib::Owner { tag = 2 };
+    n as int = match r {
+        v as int => v,
+        ~lib::Syntax::empty => 0,
+        ~lib::Syntax::not_number(text) => text.len(),
+    };
+    print("{n}");
+}

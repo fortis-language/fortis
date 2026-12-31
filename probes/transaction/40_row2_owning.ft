@@ -19,14 +19,14 @@ get(v as int) as Big ~ Big {
 
 probe(p as MutRef<P>, v as int) as int {
     r as int = match {
-        p.n = 1;
+        p::n = 1;
         ~{
-            p.n = 0;
+            p::n = 0;
         }
         get(v)
     } {
-        b as Big => b.n + p.n,
-        ~b as Big => b.n + p.n + b.s.len() + b.xs.len(),
+        b as Big => b::n + p::n,
+        ~b as Big => b::n + p::n + b::s.len() + b::xs.len(),
     };
     return r;
 }
@@ -36,5 +36,5 @@ main() {
     v as MutRef<P> = p.mut_ref();
     a as int = probe(v, 0);
     b as int = probe(v, 1);
-    print("{a} {b} {p.n}");
+    print("{a} {b} {p::n}");
 }

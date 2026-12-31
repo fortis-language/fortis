@@ -1,0 +1,10 @@
+//@ expect: run-pass
+//@ stdout: contains "1 2 4"
+struct Box<T> { value as T; }
+const MAX_TASKS as int = 4;
+main() {
+    _x as int = 1;
+    x1 as int = 2;
+    b as Box<int> = Box { value = _x + 1 };
+    print("{_x} {b::value} {MAX_TASKS + x1 - x1}");
+}

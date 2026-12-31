@@ -1,0 +1,32 @@
+//@ expect: run-pass
+//@ stdout: contains "[1, 1, 2, 3, 3]"
+//@ stdout: contains "[3, 3, 2, 1, 1]"
+//@ stdout: contains "[]"
+//@ stdout: contains "[5]"
+//@ stdout: contains "[1, 2]"
+//@ stdout: contains "1:2\n1:1\n2:1\n2:2\n3:1"
+
+struct P { key as int; id as int; }
+
+main() {
+    xs as mut List<int> = [3, 1, 2, 1, 3];
+    xs.sort[x](x);
+    print("{xs}");
+    ys as mut List<int> = [3, 1, 2, 1, 3];
+    ys.sort_descending[y](y);
+    print("{ys}");
+    e as mut List<int> = [];
+    e.sort[x](x);
+    print("{e}");
+    o as mut List<int> = [5];
+    o.sort[x](x);
+    print("{o}");
+    t as mut List<int> = [2, 1];
+    t.sort[x](x);
+    print("{t}");
+    ps as mut List<P> = [P { key = 2, id = 1 }, P { key = 1, id = 2 }, P { key = 1, id = 1 }, P { key = 2, id = 2 }, P { key = 3, id = 1 }];
+    ps.sort[p](p::key);
+    for p in ps {
+        print("{p::key}:{p::id}");
+    }
+}

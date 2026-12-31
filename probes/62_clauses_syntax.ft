@@ -14,7 +14,7 @@ use_names() as int {
 }
 
 pick(xs as Ref<List<int>>, i as int) out as ~int
-    requires i within xs
+    requires 0 <= i < xs.len()
     requires i >= 0
     ensures true
     ensures true || false {

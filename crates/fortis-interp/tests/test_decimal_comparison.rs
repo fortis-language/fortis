@@ -1,6 +1,6 @@
 use fortis_diagnostics::{Sink, SourceFile};
 use fortis_interp::{
-    Decimal, Escape, Fault, Opt, Value, checked_same, run,
+    Decimal, Escape, Opt, Value, checked_same, run,
 };
 use fortis_lexer::Lexer;
 
@@ -17,8 +17,8 @@ fn run_source(source: &str) -> Result<Vec<String>, Escape> {
 }
 
 #[test]
-fn equality_reports_the_same_overflow_as_ordering() {
-    for operation in ["==", "!=", "<"] {
+fn comparisons_answer_across_distant_scales() {
+    for (operation, expected) in [("==", "false"), ("!=", "true"), ("<", "false"), (">", "true")] {
         let source = format!(
             "main() {{
                 a as decimal =
@@ -28,8 +28,9 @@ fn equality_reports_the_same_overflow_as_ordering() {
             }}"
         );
         assert_eq!(
-            run_source(&source),
-            Err(Escape::Fault(Fault::ArithmeticOverflow))
+            run_source(&source).unwrap(),
+            [expected],
+            "{operation}"
         );
     }
 }
@@ -43,7 +44,7 @@ fn equality_across_scales_still_compares_values() {
 }
 
 #[test]
-fn nested_optional_equality_propagates_overflow() {
+fn nested_optional_equality_answers() {
     assert_eq!(
         run_source(
             "main() {
@@ -52,8 +53,9 @@ fn nested_optional_equality_propagates_overflow() {
                 b as ~decimal = 1.5d;
                 print(a == b);
             }"
-        ),
-        Err(Escape::Fault(Fault::ArithmeticOverflow))
+        )
+        .unwrap(),
+        ["false"]
     );
 }
 
@@ -78,12 +80,12 @@ fn map_search_treats_scale_overflow_as_not_equal() {
 #[test]
 fn every_language_key_search_never_traps_on_scale_overflow() {
     for (operation, expected) in [
-        ("if 1.5d within values { print(1); }", Vec::<&str>::new()),
+        ("if values.has(1.5d) { print(1); }", Vec::<&str>::new()),
         ("print(values.get(1.5d).or(0));", vec!["0"]),
         ("values.put(1.5d, 2); print(values.len());", vec!["2"]),
         (
             "values[1.5d] = 2;
-                if 1.5d within values { print(\"yes\"); }",
+                if values.has(1.5d) { print(\"yes\"); }",
             vec!["yes"],
         ),
     ] {
@@ -105,7 +107,7 @@ fn every_language_key_search_never_traps_on_scale_overflow() {
 }
 
 #[test]
-fn literal_patterns_preserve_failure() {
+fn literal_patterns_answer() {
     assert_eq!(
         run_source(
             "main() {
@@ -113,8 +115,9 @@ fn literal_patterns_preserve_failure() {
                     170141183460469231731687303715884105727;
                 print(match amount { 1.5d => 1, _ => 0 });
             }"
-        ),
-        Err(Escape::Fault(Fault::ArithmeticOverflow))
+        )
+        .unwrap(),
+        ["0"]
     );
 }
 
@@ -141,7 +144,7 @@ fn maps_are_equal_by_contents_not_by_order() {
 }
 
 #[test]
-fn recursive_aggregate_equality_preserves_failure() {
+fn recursive_aggregate_equality_answers() {
     let big = Value::Dec(Decimal::from_int(i128::MAX));
     let small = Value::Dec(Decimal::parse("1.5").unwrap());
     let decimal_wrapped = |value: Value| {
@@ -152,6 +155,6 @@ fn recursive_aggregate_equality_preserves_failure() {
     };
     assert_eq!(
         checked_same(&decimal_wrapped(big), &decimal_wrapped(small)),
-        Err(Escape::Fault(Fault::ArithmeticOverflow))
+        Ok(false)
     );
 }

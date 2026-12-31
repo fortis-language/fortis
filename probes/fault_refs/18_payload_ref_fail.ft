@@ -1,0 +1,26 @@
+//@ expect: check-fail
+//@ stderr: contains "error[E5020]"
+//@ stderr: contains "is lent to"
+struct E {
+    s as string;
+}
+
+fail() as int ~ E {
+    return ~E { s = "bad" };
+}
+
+consume(x as E) {
+    print(x::s);
+}
+
+main() {
+    r as int ~ E = fail();
+    n as int = match r {
+        v as int => v,
+        ~c as E => {
+            line as Ref<string> = c::s.ref();
+            consume(c);
+            line.len()
+        },
+    };
+}

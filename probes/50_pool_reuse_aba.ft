@@ -12,7 +12,7 @@ struct Node {
 }
 
 show(n as Ref<Node>) as int {
-    return n.value;
+    return n::value;
 }
 
 main() {
@@ -34,7 +34,7 @@ main() {
         -1
     }~;
     pool::inspect(view, fresh.duplicate(), (n as Ref<Node>) as int {
-        print("fresh {n.value}");
-        return n.value;
+        print("fresh {n::value}");
+        return n::value;
     }).or_stop("look")~;
 }
