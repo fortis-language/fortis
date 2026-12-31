@@ -28,7 +28,7 @@ related: E0001
 
 E0004 cli_usage
 title: the command line is not understood
-example: fortis --format json run shop.ft
+example: fortis run shop.ft --unknown
 related: E0005
     The command, a flag, or an argument is not one the compiler knows.
     The message names the part that was not understood. Run `fortis
@@ -602,7 +602,7 @@ related: E4013
 
 E4016 field_count
 title: wrong number of fields
-example: match a { Answer::Later(days, extra) => ... }
+example: match a { Answer::later(days, extra) => ... }
 related: E4010
     A pattern that extracts fields names a different number of them
     than the variant declares. Extraction is all or nothing: either
@@ -692,7 +692,7 @@ related: E4001 E4026
 
 E4024 empty_collection_type
 title: the empty value has no type to take
-example: xs = [];
+example: print([]);
 related: E4004
     An empty list, an empty map and a block of zeros have no element
     showing their type. The type must come from the place the value
@@ -719,7 +719,7 @@ related: E4025 E4023
 
 E4027 string_insert_type
 title: this value cannot go into a string
-example: print("{arena}");
+example: main() { arena(bytes(64), "t") { |a| s as Span<int> = a.alloc(1); print("{s}"); }; }
 related: E4001
     A substitution in a string takes a value with a textual form. An
     arena, a span or another view has none: showing it would show
@@ -871,8 +871,8 @@ related: E4001 E5015
 
 E4043 too_many_specializations
 title: the program needs too many copies of a generic
-example: value_of<T>(x as T) as int { return 1; }
-example: main() { print("{value_of(1)} {value_of(true)}"); }
+example: value_of<T>(x as T) as int { return value_of([x]); }
+example: main() { print("{value_of(1)}"); }
 related: E4004 E9005
     Machine code needs a copy of a generic for every type it is used
     with, and a program keeps at most 256 copies. A generic that calls
@@ -1289,8 +1289,8 @@ related: E6001
     `pure`, `idempotent`, `parallel` and pure `requires`/`.when`
     conditions refuse it.
 
-E6003 ask_in_deal
-title: `ask` inside a deal
+E6003 ask_in_transaction
+title: `ask` inside a transaction
 example: cell Counter { state.value() as int { return 1; } }
 example: cell Shop {
 example:     atomic state.take(c as Addr<Counter>) as int {
@@ -1299,10 +1299,10 @@ example:     }
 example: }
 example: main() { }
 related: E6007 E6009
-    A deal rolls its state back if it fails. An answer received with
-    `ask` comes from another cell that has already acted, and that
+    A transaction rolls its state back if it fails. An answer received
+    with `ask` comes from another cell that has already acted, and that
     action cannot be rolled back. Use `emit` with a handler that
-    returns no value, or move the question outside the deal.
+    returns no value, or move the question outside the transaction.
 
 E6005 callee_lacks_contract
 title: the callee does not carry the contract
@@ -1314,25 +1314,26 @@ related: E6002
     contract or effect declaration. Add the needed declaration to the
     callee. Carried contracts also apply to calls within a file.
 
-E6006 deal_requires_cell
-title: a deal belongs to a cell
+E6006 transaction_requires_cell
+title: a transaction belongs to a cell
 example: struct S { n as int; atomic state.bump() as int { return 1; } }
 example: main() { }
 related: E6003
-    Only cell handlers can run as an `atomic` deal. The deal stages
-    changes to the cell state and commits them on success. Use a
-    regular method on a struct or entity, or put the state and the
-    handler in a `cell` if the operation needs rollback.
+    Only cell handlers can run as an `atomic` transaction. The
+    transaction stages changes to the cell state and commits them on
+    success. Use a regular method on a struct or entity, or put the
+    state and the handler in a `cell` if the operation needs rollback.
 
-E6007 deal_forbidden_call
+E6007 transaction_forbidden_call
 title: the call leaves a trace
 example: cell C { atomic state.bump() { print("a"); } }
 example: main() { }
 related: E6003 E6009
-    A deal may change only what can be rolled back. Printing, posting,
-    stopping a cell and any call that reaches such an effect leave a
-    trace outside the state, and a rollback cannot undo them. Defer a
-    message with `emit`, or move the action out of the deal.
+    A transaction may change only what can be rolled back. Printing,
+    posting, stopping a cell and any call that reaches such an effect
+    leave a trace outside the state, and a rollback cannot undo them.
+    Defer a message with `emit`, or move the action out of the
+    transaction.
 
     Inside the first block of a transactional `match { ... }` in an
     `atomic` handler, the snapshot sees only the final handler result,
@@ -1345,17 +1346,17 @@ related: E6003 E6009
     branches of the `match` and writes inside `~{ ... }` (without
     `emit`) are allowed.
 
-E6009 emit_outside_deal
-title: `emit` exists only inside a deal
+E6009 emit_outside_transaction
+title: `emit` exists only inside a transaction
 example: main() { emit c.ping(); }
 related: E6007
-    `emit` defers a message until the deal succeeds. Outside a deal
-    there is nothing to defer to, and the message would be sent
-    anyway. Write `post` when the message must go now.
+    `emit` defers a message until the transaction succeeds. Outside a
+    transaction there is nothing to defer to, and the message would be
+    sent anyway. Write `post` when the message must go now.
 
 E6010 handler_answer
 title: the answer shape does not fit the message
-example: c.post(value());   // handler returns int
+example: c.post().value();   // handler returns int
     `post` and `emit` take no answer, so their handler must declare no
     result; `ask` expects an answer, so its handler must declare one.
     The message and the handler have to agree on whether an answer
@@ -1591,7 +1592,7 @@ related: E8001 E0002
 E8003 private_name
 title: the name is private to its module
 example: private helper() {}
-example: // another file: helper();
+example: // another file: lib::helper();
 related: E8009 E8014
     Only the declaring file can use a private name or member.
     A scenario uses the public interface even in that file.
@@ -1683,7 +1684,9 @@ related: E9002 E9003
 
 E9002 const_budget
 title: the constant computation exceeds the step budget
-example: const LIMIT as int = f();
+example: count() as int (pure) { n as mut int = 0; while n < 300000 { n = n + 1; } return n; }
+example: const LIMIT as int = count();
+example: main() { }
 related: E9001 E9003
     Constants are computed with a bounded number of steps so that a
     build cannot hang on a runaway expression. This constant did not
@@ -1797,9 +1800,10 @@ related: I1002
     A compiled program stopped for a cause that has no `R` code. The
     message names it: `out of memory` when the system gives no memory,
     `print failed` when standard output or standard error cannot be
-    written, `freed twice or never allocated` when a block is released
-    wrongly. The first two come from the environment; the last one is
-    a compiler defect, so report the program that triggered it.
+    written, `read failed` when standard input cannot be read, and
+    `freed twice or never allocated` when a block is released wrongly.
+    The first three come from the environment; the last one is a
+    compiler defect, so report the program that triggered it.
 
 I1004 internal_invariant
 title: internal compiler error: broken invariant

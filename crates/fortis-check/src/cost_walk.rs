@@ -3,8 +3,8 @@ use super::{Cost, Spend, SpendKind};
 use crate::effects::is_atomic_snapshot;
 use crate::{Size, Ty};
 use fortis_tree::{
-    Expr, ExprKind, Method, SearchHead, SearchOp, Stmt,
-    StrPart, TypeDecl,
+    AssignStmt, Expr, ExprKind, Method, SearchHead, SearchOp, Stmt,
+    Step, StrPart, TypeDecl,
 };
 
 /// An `atomic` handler that writes and may leave empty takes a deep snapshot
@@ -122,9 +122,7 @@ pub(super) fn spend_in(
                         _ => {}
                     }
                 }
-                if a.op.is_some() {
-                    ctx.place_read_id(a.id, a.name_span, out);
-                }
+                spend_written_place(a, ctx, out);
                 spend_expr(&a.value, ctx, out);
             }
             Stmt::Return(r) => {
@@ -203,6 +201,58 @@ fn spend_search(
     }
 }
 
+/// Records the indirections of writing a place, matching how reading the
+/// same place is counted.
+fn spend_written_place(
+    a: &AssignStmt,
+    ctx: &Cost,
+    out: &mut Vec<Spend>,
+) {
+    let mut current = if let Some(ptr) = &a.deref {
+        let ptr_ty = ctx.ty(ptr);
+        let pointee = match &ptr_ty {
+            Ty::Ptr(inner) | Ty::MutPtr(inner) => (**inner).clone(),
+            _ => return,
+        };
+        ctx.pointer_indirect(a.name_span, &ptr_ty, out);
+        ctx.indirect_ty(a.name_span, &pointee, out);
+        pointee
+    } else {
+        let Some(root) = ctx.ty_id(a.root_id) else {
+            return;
+        };
+        ctx.indirect_ty(a.name_span, &root, out);
+        root
+    };
+    for (i, step) in a.path.iter().enumerate() {
+        let owner = current.behind();
+        let next = match step {
+            Step::Field(name, _) => ctx
+                .layout
+                .field_types(owner)
+                .and_then(|fields| {
+                    fields
+                        .into_iter()
+                        .find(|(n, _)| n == name)
+                        .map(|(_, ty)| ty)
+                }),
+            Step::Index(_) => match owner {
+                Ty::List(item) | Ty::Span(item) | Ty::MutSpan(item) => {
+                    Some((**item).clone())
+                }
+                Ty::Map(_, value, _) => Some((**value).clone()),
+                _ => None,
+            },
+        };
+        let Some(next) = next else {
+            return;
+        };
+        let end = a.ends.get(i).copied().unwrap_or_else(|| step.span());
+        ctx.indirect_ty(a.name_span.to(end), &next, out);
+        current = next;
+    }
+}
+
 pub(crate) fn spend_expr(e: &Expr, ctx: &Cost, out: &mut Vec<Spend>) {
     let alloc = SpendKind::Allocation;
     match &e.kind {
@@ -224,7 +274,7 @@ pub(crate) fn spend_expr(e: &Expr, ctx: &Cost, out: &mut Vec<Spend>) {
             if ctx.shared(&ty) {
                 ctx.add(e, alloc, "reference", ty.clone(), None, out);
             }
-            ctx.defaults(e, name, fields, out);
+            ctx.defaults(e, name, Some(fields), out);
             let declared = ctx.layout.field_types(&ty);
             for (field, span, value) in fields {
                 ctx.boxed(&ty, declared.as_ref(), field, *span, value, out);
@@ -232,7 +282,10 @@ pub(crate) fn spend_expr(e: &Expr, ctx: &Cost, out: &mut Vec<Spend>) {
             }
         }
         ExprKind::Str(parts) => {
-            if parts.iter().any(|p| matches!(p, StrPart::Expr(_))) {
+            if parts
+                .iter()
+                .any(|p| matches!(p, StrPart::Expr(_) | StrPart::Why(_)))
+            {
                 ctx.add(
                     e,
                     alloc,
@@ -340,10 +393,15 @@ pub(crate) fn spend_expr(e: &Expr, ctx: &Cost, out: &mut Vec<Spend>) {
             }
         }
         ExprKind::Call { callee, args, .. } => {
+            let has_make = ctx
+                .types
+                .get(callee.as_str())
+                .is_some_and(|d| d.make.is_some());
             if callee == "Map"
                 || callee == "TreeMap"
                 || callee == "Map::with_seed"
-                || ctx.shared(&ctx.ty(e))
+                || !has_make
+                    && ctx.shared(&ctx.ty(e))
                     && ctx.types.contains_key(callee.as_str())
             {
                 ctx.add(
@@ -359,7 +417,7 @@ pub(crate) fn spend_expr(e: &Expr, ctx: &Cost, out: &mut Vec<Spend>) {
                     out,
                 );
             }
-            ctx.defaults(e, callee, &[], out);
+            ctx.defaults(e, callee, None, out);
             if let Some(p) = crate::primitive(callee) {
                 if p.alloc == Some(crate::PrimAlloc::String) {
                     ctx.add(
@@ -399,21 +457,17 @@ pub(crate) fn spend_expr(e: &Expr, ctx: &Cost, out: &mut Vec<Spend>) {
         }
         ExprKind::Fault(inner) => spend_expr(inner, ctx, out),
         ExprKind::Unary { op, value } => {
-            if matches!(
-                op,
-                fortis_tree::UnOp::Addr | fortis_tree::UnOp::AddrMut
-            ) {
-                let ty = ctx.ty(e);
-                if matches!(ty, Ty::Ptr(_) | Ty::MutPtr(_)) {
-                    ctx.add(
-                        e,
-                        SpendKind::Indirection,
-                        "pointer",
-                        ty,
-                        Some(Size::Fixed(8)),
-                        out,
-                    );
+            let ty = ctx.ty(e);
+            match op {
+                fortis_tree::UnOp::Addr | fortis_tree::UnOp::AddrMut => {
+                    ctx.pointer_indirect(e.span, &ty, out);
                 }
+                fortis_tree::UnOp::Deref => {
+                    let ptr = ctx.ty(value);
+                    ctx.pointer_indirect(e.span, &ptr, out);
+                    ctx.indirect_ty(e.span, &ty, out);
+                }
+                _ => {}
             }
             spend_expr(value, ctx, out);
         }
@@ -481,7 +535,7 @@ pub(crate) fn spend_expr(e: &Expr, ctx: &Cost, out: &mut Vec<Spend>) {
         ExprKind::SearchCall { .. } => spend_search(e, ctx, out, true),
         ExprKind::Create { name, args } => {
             ctx.add(e, alloc, "cell", ctx.ty(e), None, out);
-            ctx.defaults(e, name, &[], out);
+            ctx.defaults(e, name, None, out);
             for a in args {
                 spend_expr(a, ctx, out);
             }

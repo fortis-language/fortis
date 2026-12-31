@@ -7,7 +7,7 @@ use crate::Ty;
 use crate::lifetimes::{
     ends_on_edge, last_needed, touches_name, writes,
 };
-use crate::liveness::Reach;
+use crate::liveness::{Reach, RegViews, reg_views};
 
 /// Program point where a free is placed.
 ///
@@ -193,7 +193,7 @@ fn written_once(graph: &Graph, binding: BindingId) -> bool {
 
 /// Reports whether an operation carries a view from an operand into its result:
 /// a nominal or optional result built with a reference operand.
-fn carries_through(
+pub(crate) fn carries_through(
     graph: &Graph,
     op: &Op,
     dest: Reg,
@@ -320,10 +320,13 @@ pub fn freeing(
     let views = views_of(graph, binding, looking, given);
     let mut all_bindings = views;
     all_bindings.insert(binding);
+    let carried = &reach.views;
 
     let untouched = graph.blocks.iter().all(|block| {
         block.instrs.iter().all(|i| {
-            !all_bindings.iter().any(|b| touches_name(i, *b))
+            !all_bindings
+                .iter()
+                .any(|b| touches_name(i, *b, carried))
         })
     });
     if untouched {
@@ -341,12 +344,18 @@ pub fn freeing(
             continue;
         }
         let end = block.instrs.len();
+        let after = needed_until(
+            graph,
+            reach,
+            block,
+            at,
+            end,
+            binding,
+            &all_bindings,
+        );
         out.push(Freed {
             binding,
-            at: Where::After(
-                block_id,
-                needed_until(graph, block, at, end, binding, &all_bindings),
-            ),
+            at: Where::After(block_id, after),
         });
     }
 
@@ -354,7 +363,9 @@ pub fn freeing(
         let from = BlockId(no as u32);
         let block = &graph.blocks[no];
         let last = block.instrs.iter().rposition(|i| {
-            all_bindings.iter().any(|b| touches_name(i, *b))
+            all_bindings
+                .iter()
+                .any(|b| touches_name(i, *b, carried))
         });
         if last.is_some_and(|at| {
             gives_binding(block, from, at, binding, given)
@@ -410,6 +421,7 @@ fn overwritten(
     all_bindings: &BTreeSet<BindingId>,
     given: &BTreeSet<(BlockId, usize)>,
 ) -> Vec<Freed> {
+    let views = &reach.views;
     let mut out = Vec::new();
     for (no, block) in graph.blocks.iter().enumerate() {
         let block_id = BlockId(no as u32);
@@ -429,6 +441,7 @@ fn overwritten(
                             block_id,
                             needed_until(
                                 graph,
+                                reach,
                                 block,
                                 last,
                                 at,
@@ -440,7 +453,10 @@ fn overwritten(
                 }
                 owned = true;
                 seen = Some(at);
-            } else if all_bindings.iter().any(|b| touches_name(instr, *b)) {
+            } else if all_bindings
+                .iter()
+                .any(|b| touches_name(instr, *b, views))
+            {
                 if owned {
                     seen = Some(at);
                     if gives_binding(block, block_id, at, binding, given) {
@@ -460,12 +476,14 @@ fn overwritten(
 /// segment's store and takes the farthest use of those registers or their views.
 fn needed_until(
     graph: &Graph,
+    reach: &Reach,
     block: &Block,
     last: usize,
     end: usize,
     binding: BindingId,
     bindings: &BTreeSet<BindingId>,
 ) -> usize {
+    let views = &reach.views;
     let from = block.instrs[..last]
         .iter()
         .rposition(|i| writes(i, binding))
@@ -473,9 +491,17 @@ fn needed_until(
     (from..=last)
         .filter(|&at| {
             let instr = &block.instrs[at];
-            bindings.iter().any(|b| touches_name(instr, *b))
+            bindings
+                .iter()
+                .any(|b| touches_name(instr, *b, views))
         })
-        .map(|at| used_until(graph, block, at, end))
+        .map(|at| match &block.instrs[at] {
+            Instr::Set {
+                op: Op::Load { .. },
+                ..
+            } => used_until(graph, block, at, end),
+            _ => at,
+        })
         .max()
         .unwrap_or(last)
 }
@@ -538,7 +564,7 @@ fn used_until(graph: &Graph, block: &Block, at: usize, end: usize) -> usize {
 }
 
 /// Reports whether a method returns a view into its receiver.
-fn looks_inside(name: &str) -> bool {
+pub(crate) fn looks_inside(name: &str) -> bool {
     matches!(
         name,
         "or" | "or_stop" | "when" | "get" | "first" | "last" | "at"
@@ -584,6 +610,14 @@ pub fn returned_reads(graph: &Graph) -> BTreeSet<(BlockId, usize)> {
 /// receiver owner and must not be freed there. `.when` is excluded because its
 /// true path keeps the value in place.
 pub fn placeholders(graph: &Graph) -> BTreeSet<(BlockId, usize)> {
+    let views = reg_views(graph);
+    placeholders_with(graph, &views)
+}
+
+fn placeholders_with(
+    graph: &Graph,
+    views: &RegViews,
+) -> BTreeSet<(BlockId, usize)> {
     let mut out = BTreeSet::new();
     for (no, block) in graph.blocks.iter().enumerate() {
         let End::Branch { cond, then, other } = &block.end else {
@@ -605,7 +639,7 @@ pub fn placeholders(graph: &Graph) -> BTreeSet<(BlockId, usize)> {
                 continue;
             };
             if *value == asked
-                && rewritten(graph, *then, *other, *binding)
+                && rewritten(graph, views, *then, *other, *binding)
             {
                 out.insert((BlockId(no as u32), at));
             }
@@ -621,6 +655,7 @@ pub fn placeholders(graph: &Graph) -> BTreeSet<(BlockId, usize)> {
 /// reaching the merge block `stop` without overwriting do (as in `.when`).
 fn rewritten(
     graph: &Graph,
+    views: &RegViews,
     from: BlockId,
     stop: BlockId,
     binding: BindingId,
@@ -635,8 +670,10 @@ fn rewritten(
             return false;
         }
         let block = &graph.blocks[at.0 as usize];
-        let first =
-            block.instrs.iter().find(|i| touches_name(i, binding));
+        let first = block
+            .instrs
+            .iter()
+            .find(|i| touches_name(i, binding, views));
         match first {
             Some(i) if writes(i, binding) => continue,
             Some(_) => return false,
@@ -664,7 +701,7 @@ pub fn freeing_all(
 ) -> Vec<Freed> {
     let mut given = given.clone();
     given.extend(returned_reads(graph));
-    given.extend(placeholders(graph));
+    given.extend(placeholders_with(graph, &reach.views));
     let mut out = Vec::new();
     for b in owning {
         out.extend(freeing(graph, reach, *b, looking, &given));

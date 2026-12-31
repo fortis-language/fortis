@@ -2,8 +2,8 @@ import Lean
 
 /-!
 TCB axiom and modifier auditor for `formal`.
-Verifies that every listed target theorem/spec declaration relies only on
-allowed foundational axioms and no unsafe/partial/extern/implemented_by
+Verifies that every specification and proof declaration relies only on allowed
+foundational axioms and no unsafe/partial/extern/implemented_by
 shortcuts. Semantic adequacy of `Formal.Spec.*` and theorem statements is
 checked separately by spec review, witness/negative theorems, and `diff-rust`.
 -/
@@ -144,8 +144,8 @@ private def constSpecTheorems : List Name := [
   `stepSpec_accepted_preserves_bound, `stepSpec_limit_witness,
   `canSee_iff, `pub_visible_everywhere, `sameModule_sees_all,
   `private_visible_in_same_module, `priv_hidden_outside_module,
-  `pkg_hidden_externally, `unspecified_visible_in_entry_scenario,
-  `unspecified_hidden_in_imported_scenario, `canSee_monotone,
+  `pkg_hidden_externally, `unspecified_hidden_in_scenario,
+  `canSee_monotone,
   `visibility_monotone_witness, `cell_field_hidden_externally
 ]
 
@@ -324,7 +324,7 @@ private def cellsTheorems : List Name := [
   `busy_cell_post_succeeds, `drain_ready_transitions_to_stopped,
   `post_after_drain_traps_R1009, `atomic_commit_delivers_letters,
   `atomic_rollback_restores_state_and_drops_letters,
-  `atomic_fault_stops_and_drops_letters, `boundary_decision_witness,
+  `atomic_fault_returns_payload_and_restores_state, `boundary_decision_witness,
   `message_effect_decision_witness, `atomic_deferred_emit_decision_witness
 ]
 
@@ -491,7 +491,7 @@ private def machineLayoutOperations : List Name := [
 
 private def matchOperations : List Name := [
   `listAt?, `hasType, `allHasType, `isIrrefutable, `allIrrefutable,
-  `matchesPat, `allMatches, `patFits, `allPatFits,
+  `symbolicMatchesPat, `symbolicAllMatches, `patFits, `allPatFits,
   `MatchTy.size, `tysSize, `variantsSize,
   `withIndices, `pairsSize, `wilds,
   `specConcrete, `specWild, `specRecord, `specVariant,
@@ -565,10 +565,10 @@ private def specTargets : List Name :=
     qualified `Formal.Sort sortOperations ++
     qualified `Formal.Actions actionsOperations
 
-private def trapTargets : List (Name × Bool × Bool) := [
-  (`Formal.AuditTrap.trap_sorry, true, true),
-  (`Formal.AuditTrap.trap_native, true, true),
-  (`Formal.AuditTrap.trap_impl, false, true)
+private def trapTargets : List (Name × Bool) := [
+  (`Formal.AuditTrap.trap_sorry, true),
+  (`Formal.AuditTrap.trap_native, true),
+  (`Formal.AuditTrap.trap_impl, false)
 ]
 
 private def allowedAxiom (allowChoice : Bool) (name : Name) : Bool :=
@@ -623,91 +623,109 @@ private def violations (env : Environment) (root : Name) (expectTheorem allowCho
       pending := value.getUsedConstants.toList ++ pending
   return failures
 
-private def isProofModule (modName : Name) : Bool :=
-  match modName with
-  | .str (.str (.str .anonymous "Formal") "Proofs") _ => true
-  | _ => false
-
-private def moduleAllowsChoice (modName : Name) : Bool :=
-  modName == `Formal.Proofs.Graph ||
-    modName == `Formal.Proofs.Decimal ||
-    modName == `Formal.Proofs.Freeing ||
-    modName == `Formal.Proofs.FreeingViews ||
-    modName == `Formal.Proofs.FreeingReg
-
-private def isCompilerGeneratedThm (name : Name) : Bool :=
-  isPrivateName name ||
-    name.isInternalDetail ||
-    match name with
-    | .str _ s =>
-      s.startsWith "congr_eq_" || s.startsWith "eq_" || s.startsWith "match_" ||
-        s.startsWith "_proof_" || s == "sizeOf_spec" || s == "injEq" || s == "inj"
-    | _ => false
-
-private def extraProofTheorems (env : Environment) (targetSet : NameSet) : Array (Name × Bool) := Id.run do
-  let mut extras : Array (Name × Bool) := #[]
+private def modelDeclarations (env : Environment) (root : Name) : Array Name := Id.run do
+  let mut names := #[]
   for i in [:env.header.moduleNames.size] do
     let modName := env.header.moduleNames[i]!
-    if isProofModule modName then
-      let allowChoice := moduleAllowsChoice modName
-      let mdata := env.header.moduleData[i]!
-      for name in mdata.constNames do
-        if let some (ConstantInfo.thmInfo _) := env.find? name then
-          if !isCompilerGeneratedThm name && !targetSet.contains name then
-            extras := extras.push (name, allowChoice)
-  return extras
+    if (`Formal.Spec).isPrefixOf modName || (`Formal.Proofs).isPrefixOf modName ||
+        (root != `Formal && modName == root) then
+      names := names ++ env.header.moduleData[i]!.constNames
+  return names
+
+/-- These executable auxiliaries accompany kernel-checked definitions. The
+    ordinary declaration still gets the full dependency check. -/
+private def isGeneratedImplementation (env : Environment) (name : Name) : Bool :=
+  if let some parent := Compiler.isUnsafeRecName? name then
+    match env.find? parent, env.find? name with
+    | some (.defnInfo checked), some (.defnInfo compiled) =>
+      (match checked.safety, compiled.safety with | .safe, .partial => true | _, _ => false) &&
+        checked.type == compiled.type
+    | _, _ => false
+  else if let .str parent "_impl" := name then
+    Compiler.getImplementedBy? env parent == some name && isCompilerCtorIdxImpl env parent name
+  else false
+
+private def hasGeneratedComponent (name : Name) : Bool :=
+  let rec go : Name → Bool
+    | .anonymous => false
+    | .num parent _ => go parent
+    | .str parent s =>
+      s.startsWith "_proof_" || s.startsWith "_simp_" || s.startsWith "match_" ||
+        s.startsWith "congr_eq_" || s == "eq_def" ||
+        (s.startsWith "eq_" && (s.drop 3).all Char.isDigit) ||
+        s.startsWith "_sparseCasesOn" || s == "_unsafe_rec" || s == "_sunfold" ||
+        s == "_f" || s == "splitter" || go parent
+  go name
+
+private def isNestedUnderInstance (name : Name) : Bool :=
+  let rec go : Name → Bool
+    | .anonymous => false
+    | .num parent _ => go parent
+    | .str parent _ =>
+      (match parent with
+       | .str _ p => p.startsWith "inst"
+       | _ => false) || go parent
+  go name
+
+/-- Compiler-generated proof/equation auxiliaries and nested derived-instance
+    bodies are checked through their authored parent declaration; they are not
+    separate model roots. -/
+private def isGeneratedAuxiliary (env : Environment) (name : Name) : Bool :=
+  isGeneratedImplementation env name ||
+    hasGeneratedComponent name ||
+    isNestedUnderInstance name
 
 def run (args : List String) : IO UInt32 := do
-  let (root, targets, auditAllProofs) ←
+  let (root, targets) ←
     match args with
     | [] =>
       let contractsThms :=
-        (qualified `Formal.Proofs.Contracts contractsTheorems).map (·, true, false)
+        (qualified `Formal.Proofs.Contracts contractsTheorems).map (·, true)
       let graphThms :=
-        (qualified `Formal.Graph graphTheorems).map (·, true, true)
+        (qualified `Formal.Graph graphTheorems).map (·, true)
       let decimalThms :=
-        (qualified `Formal.Proofs.Decimal decimalTheorems).map (·, true, true)
+        (qualified `Formal.Proofs.Decimal decimalTheorems).map (·, true)
       let trapThms :=
-        (qualified `Formal.Proofs.Trap trapTheorems).map (·, true, false)
+        (qualified `Formal.Proofs.Trap trapTheorems).map (·, true)
       let layoutThms :=
-        (qualified `Formal.Proofs.Layout layoutTheorems).map (·, true, false)
+        (qualified `Formal.Proofs.Layout layoutTheorems).map (·, true)
       let capabilitiesThms :=
-        (qualified `Formal.Proofs.Capabilities capabilitiesTheorems).map (·, true, false)
+        (qualified `Formal.Proofs.Capabilities capabilitiesTheorems).map (·, true)
       let arenaThms :=
-        (qualified `Formal.Proofs.Arena arenaTheorems).map (·, true, false)
+        (qualified `Formal.Proofs.Arena arenaTheorems).map (·, true)
       let freeingThms :=
-        (qualified `Formal.Proofs.Freeing freeingTheorems).map (·, true, true)
+        (qualified `Formal.Proofs.Freeing freeingTheorems).map (·, true)
       let movesThms :=
-        (qualified `Formal.Proofs.Moves movesTheorems).map (·, true, false)
+        (qualified `Formal.Proofs.Moves movesTheorems).map (·, true)
       let lostCostThms :=
-        (qualified `Formal.Proofs.LostCost lostCostTheorems).map (·, true, false)
+        (qualified `Formal.Proofs.LostCost lostCostTheorems).map (·, true)
       let constSpecThms :=
-        (qualified `Formal.Proofs.ConstSpec constSpecTheorems).map (·, true, false)
+        (qualified `Formal.Proofs.ConstSpec constSpecTheorems).map (·, true)
       let writeProofThms :=
-        (qualified `Formal.Proofs.WriteProof writeProofTheorems).map (·, true, false)
+        (qualified `Formal.Proofs.WriteProof writeProofTheorems).map (·, true)
       let layoutRecThms :=
-        (qualified `Formal.Proofs.LayoutRec layoutRecTheorems).map (·, true, false)
+        (qualified `Formal.Proofs.LayoutRec layoutRecTheorems).map (·, true)
       let freeingViewsThms :=
-        (qualified `Formal.Proofs.FreeingViews freeingViewsTheorems).map (·, true, true)
+        (qualified `Formal.Proofs.FreeingViews freeingViewsTheorems).map (·, true)
       let freeingRegThms :=
-        (qualified `Formal.Proofs.FreeingReg freeingRegTheorems).map (·, true, true)
+        (qualified `Formal.Proofs.FreeingReg freeingRegTheorems).map (·, true)
       let userContractsThms :=
-        (qualified `Formal.Proofs.UserContracts userContractsTheorems).map (·, true, false)
+        (qualified `Formal.Proofs.UserContracts userContractsTheorems).map (·, true)
       let machineLayoutThms :=
-        (qualified `Formal.Proofs.MachineLayout machineLayoutTheorems).map (·, true, false)
+        (qualified `Formal.Proofs.MachineLayout machineLayoutTheorems).map (·, true)
       let matchThms :=
-        (qualified `Formal.Proofs.Match matchTheorems).map (·, true, false)
+        (qualified `Formal.Proofs.Match matchTheorems).map (·, true)
       let rollbackThms :=
-        (qualified `Formal.Proofs.Rollback rollbackTheorems).map (·, true, false)
+        (qualified `Formal.Proofs.Rollback rollbackTheorems).map (·, true)
       let cellsThms :=
-        (qualified `Formal.Proofs.Cells cellsTheorems).map (·, true, false)
+        (qualified `Formal.Proofs.Cells cellsTheorems).map (·, true)
       let sortThms :=
-        (qualified `Formal.Proofs.Sort sortTheorems).map (·, true, false)
+        (qualified `Formal.Proofs.Sort sortTheorems).map (·, true)
       let actionsThms :=
-        (qualified `Formal.Proofs.Actions actionsTheorems).map (·, true, false)
+        (qualified `Formal.Proofs.Actions actionsTheorems).map (·, true)
       let metaPropsThms :=
-        (qualified `Formal.Proofs.MetaProperties metaPropertiesTheorems).map (·, true, false)
-      let specs := specTargets.map (·, false, false)
+        (qualified `Formal.Proofs.MetaProperties metaPropertiesTheorems).map (·, true)
+      let specs := specTargets.map (·, false)
       pure (`Formal,
         contractsThms ++ graphThms ++ decimalThms ++ trapThms ++ layoutThms ++
           capabilitiesThms ++ arenaThms ++ freeingThms ++
@@ -715,32 +733,39 @@ def run (args : List String) : IO UInt32 := do
           writeProofThms ++ layoutRecThms ++ freeingViewsThms ++
           freeingRegThms ++ userContractsThms ++ machineLayoutThms ++
           matchThms ++ rollbackThms ++ cellsThms ++ sortThms ++
-          actionsThms ++ metaPropsThms ++ specs,
-        true)
-    | ["--trap"] => pure (`Formal.AuditTrap, trapTargets, false)
+          actionsThms ++ metaPropsThms ++ specs)
+    | ["--trap"] => pure (`Formal.AuditTrap, trapTargets)
     | _ => throw (IO.userError "usage: formal-audit [--trap]")
   initSearchPath (← findSysroot)
   -- Import kernel declarations and persisted attribute entries without running initializers.
   let env ← importModules #[{ module := root }] {}
+  let exemptions : Std.HashSet String ←
+    if root == `Formal then
+      let path := System.FilePath.mk "Formal/choice-allowlist.txt"
+      let lines := (← IO.FS.readFile path).splitOn "\n"
+      pure (lines.foldl (fun table line =>
+        let stripped := (line.splitOn "#")[0]!.trimAscii.toString
+        if stripped.isEmpty then table else table.insert stripped) {})
+    else pure {}
   let mut failed := false
-  let mut targetSet : NameSet := {}
-  for (target, expectTheorem, allowChoice) in targets do
-    targetSet := targetSet.insert target
-    for violation in ← violations env target expectTheorem allowChoice do
+  let mut rejectedPrivateChoice := false
+  let mut audited : NameSet := {}
+  let mut count := 0
+  for (name, expectTheorem) in targets.toArray ++ (modelDeclarations env root).map (·, false) do
+    if audited.contains name then continue
+    audited := audited.insert name
+    if isGeneratedAuxiliary env name then continue
+    count := count + 1
+    for violation in ← violations env name expectTheorem (exemptions.contains name.toString) do
       failed := true
-      IO.eprintln s!"{target}: {violation}"
-  let mut extraCount := 0
-  if auditAllProofs then
-    for (name, allowChoice) in extraProofTheorems env targetSet do
-      extraCount := extraCount + 1
-      for violation in ← violations env name true allowChoice do
-        failed := true
-        IO.eprintln s!"{name}: {violation}"
+      if isPrivateName name && violation == "forbidden axiom Classical.choice" then
+        rejectedPrivateChoice := true
+      IO.eprintln s!"{name}: {violation}"
+  if root == `Formal.AuditTrap && !rejectedPrivateChoice then
+    IO.eprintln "formal-audit missed the private declaration in the trap module"
+    return 2
   if failed then return 1
-  if extraCount > 0 then
-    IO.println s!"ok: audited {targets.length} explicit declarations + {extraCount} helper theorems in {root}"
-  else
-    IO.println s!"ok: audited {targets.length} declarations in {root}"
+  IO.println s!"ok: audited {count} declarations in {root}"
   return 0
 
 end Formal.Audit

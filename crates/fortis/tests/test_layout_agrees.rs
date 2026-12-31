@@ -1,5 +1,5 @@
 use std::fs;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use fortis_check::Layout;
 use fortis_llvm::layout::{Kind, Shape, VariantCase, layouts, offsets, tag_bytes};
@@ -108,14 +108,21 @@ main() {
 }
 ";
 
+fn workspace(name: &str) -> PathBuf {
+    let dir = std::env::temp_dir().join(format!(
+        "lang-layout-agrees-{}-{name}", std::process::id()));
+    fs::create_dir_all(&dir).expect("временный каталог");
+    dir
+}
+
 #[test]
 fn enums_and_decimals_inside_a_record_agree_too() {
-    let dir = std::env::temp_dir().join("lang-layout-agrees");
-    fs::create_dir_all(&dir).expect("временный каталог");
+    let dir = workspace("mixed");
     let path = dir.join("mixed.ft");
     fs::write(&path, MIXED).expect("программа записана");
     let mut tally = Tally::default();
     agree(&path, &mut tally);
+    fs::remove_dir_all(&dir).expect("временный каталог удалён");
     assert!(tally.faults.is_empty(), "{}", tally.faults.join("
 "));
     assert_eq!((tally.checked, tally.skipped), (2, 0));
@@ -134,12 +141,12 @@ main() {{
 ",
         names.join(", ")
     );
-    let dir = std::env::temp_dir().join("lang-layout-agrees");
-    fs::create_dir_all(&dir).expect("временный каталог");
+    let dir = workspace("big");
     let path = dir.join("big.ft");
     fs::write(&path, source).expect("программа записана");
     let mut tally = Tally::default();
     agree(&path, &mut tally);
+    fs::remove_dir_all(&dir).expect("временный каталог удалён");
     assert!(tally.faults.is_empty(), "{}", tally.faults.join("
 "));
     assert_eq!((tally.checked, tally.skipped), (1, 0));

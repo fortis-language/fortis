@@ -41,7 +41,10 @@ if ! command -v lake >/dev/null 2>&1; then
 fi
 
 # Prevent the Elan proxy from downloading a missing toolchain.
-lake_path=$(command -v lake)
+if ! lake_path=$(command -v lake); then
+    printf 'lake not found in PATH or %s/.elan/bin; install Lean 4 with Elan first\n' "$HOME" >&2
+    exit 1
+fi
 if elan_path=$(command -v elan) && [ "$(dirname "$lake_path")" = "$(dirname "$elan_path")" ]; then
     ELAN_TOOLCHAIN=$(tr -d '\r\n' < "$formal/lean-toolchain")
     if ! elan toolchain list | awk -v required="$ELAN_TOOLCHAIN" \

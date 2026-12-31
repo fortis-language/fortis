@@ -240,19 +240,35 @@ pub trait Output {
 /// Output sink writing directly to standard output.
 pub struct Stdout;
 
+impl Stdout {
+    /// Flushes program output and stops with `I1003` if it cannot be written.
+    pub fn finish() {
+        if fortis_trap::flush_stdout().is_err()
+            || fortis_trap::flush_stderr().is_err()
+        {
+            fortis_trap::halt_bytes("print failed", 0);
+        }
+    }
+}
+
+fn put_stdout(bytes: &[u8]) {
+    if fortis_trap::write_stdout(bytes).is_err() {
+        fortis_trap::halt_bytes("print failed", bytes.len());
+    }
+}
+
 impl Output for Stdout {
     fn line(&mut self, text: &str) {
-        println!("{text}");
+        put_stdout(text.as_bytes());
+        put_stdout(b"\n");
     }
     fn text(&mut self, text: &str) {
-        use std::io::Write;
-        let mut out = std::io::stdout().lock();
-        let _ = out.write_all(text.as_bytes());
+        put_stdout(text.as_bytes());
     }
     fn err(&mut self, text: &str) {
-        use std::io::Write;
-        let mut out = std::io::stderr().lock();
-        let _ = out.write_all(text.as_bytes());
+        if fortis_trap::write_stderr(text.as_bytes()).is_err() {
+            fortis_trap::halt_bytes("print failed", text.len());
+        }
     }
 }
 
@@ -435,6 +451,9 @@ pub(crate) fn read_stdin_line(limit: u64) -> Result<String, Reason> {
     INPUT.with(|given| match &mut *given.borrow_mut() {
         Some(text) => fortis_trap::read_line_from(text, limit),
         None => {
+            if fortis_trap::stdin_unreadable() {
+                fortis_trap::halt("read failed");
+            }
             let mut input = std::io::stdin().lock();
             fortis_trap::read_line_from(&mut input, limit)
         }
@@ -445,6 +464,9 @@ pub(crate) fn read_stdin_byte() -> Result<u8, Reason> {
     INPUT.with(|given| match &mut *given.borrow_mut() {
         Some(text) => fortis_trap::read_byte_from(text),
         None => {
+            if fortis_trap::stdin_unreadable() {
+                fortis_trap::halt("read failed");
+            }
             let mut input = std::io::stdin().lock();
             fortis_trap::read_byte_from(&mut input)
         }
@@ -455,6 +477,9 @@ pub(crate) fn read_stdin_char() -> Result<char, Reason> {
     INPUT.with(|given| match &mut *given.borrow_mut() {
         Some(text) => fortis_trap::read_char_from(text),
         None => {
+            if fortis_trap::stdin_unreadable() {
+                fortis_trap::halt("read failed");
+            }
             let mut input = std::io::stdin().lock();
             fortis_trap::read_char_from(&mut input)
         }
@@ -651,23 +676,25 @@ pub(crate) fn call_primitive_with_sites(
     }
 }
 pub(crate) fn show(v: &Value) -> String {
-    show_with_depth_and_sites(v, Depth::Top, None)
+    show_from(v, Depth::Top, None, None)
 }
 
 pub(crate) fn show_with_sites(
     v: &Value,
     sites: &fortis_check::SiteTable,
+    cells: &CellTable<CellState, Letter>,
 ) -> String {
-    show_with_depth_and_sites(v, Depth::Top, Some(sites))
+    show_from(v, Depth::Top, Some(sites), Some(cells))
 }
 pub(crate) fn show_with_depth(v: &Value, depth: Depth) -> String {
-    show_with_depth_and_sites(v, depth, None)
+    show_from(v, depth, None, None)
 }
 
-fn show_with_depth_and_sites(
+fn show_from(
     v: &Value,
     depth: Depth,
     sites: Option<&fortis_check::SiteTable>,
+    cells: Option<&CellTable<CellState, Letter>>,
 ) -> String {
     let mut out = String::new();
     let mut todo = vec![Shown::Value(v.clone(), depth)];
@@ -675,7 +702,7 @@ fn show_with_depth_and_sites(
         match step {
             Shown::Text(t) => out.push_str(&t),
             Shown::Value(v, depth) => {
-                show_one(&v, depth, &mut out, &mut todo, sites)
+                show_one(&v, depth, &mut out, &mut todo, sites, cells)
             }
         }
     }
@@ -701,6 +728,7 @@ fn show_one(
     out: &mut String,
     todo: &mut Vec<Shown>,
     sites: Option<&fortis_check::SiteTable>,
+    cells: Option<&CellTable<CellState, Letter>>,
 ) {
     match v {
         Value::Bool(b) => out.push_str(&b.to_string()),
@@ -805,11 +833,11 @@ fn show_one(
         }
         Value::Unit => {}
         Value::Pinned(_) | Value::Ref(..) => {
-            let shown = behind_with_cells(v, None).unwrap_or(Value::Unit);
+            let shown = behind_with_cells(v, cells).unwrap_or(Value::Unit);
             todo.push(Shown::Value(shown, depth))
         }
         Value::Ptr { .. } => {
-            let shown = pointed_with_cells(v, None).unwrap_or(Value::Unit);
+            let shown = pointed_with_cells(v, cells).unwrap_or(Value::Unit);
             todo.push(Shown::Value(shown, depth))
         }
     }
@@ -4081,20 +4109,13 @@ mod list_tests {
     #[test]
     fn a_growing_list_names_its_fault() {
         let program = build(
-            "main() { a as mut List<int> = [1, 2];
-                      for n in a { a.push(n); } }",
-        );
-        let mut lines: Vec<String> = Vec::new();
-        assert_eq!(
-            run(&program, &mut lines).expect_err("ожидалась авария"),
-            Escape::Fault(Fault::CollectionModifiedDuringIteration)
-        );
-        let program = build(
-            "f(xs as mut List<int>) as int {
-                 for x in xs { xs.push(2); return 1; }
-                 return 0;
+            "grow(xs as MutRef<List<int>>) as bool {
+                 xs.push(3);
+                 return true;
              }
-             main() { xs as mut List<int> = [1]; print(f(xs)); }",
+             main() { a as mut List<int> = [1, 2];
+                      v as MutRef<List<int>> = a.mut_ref();
+                      print(v.count[x](grow(v) && x > 0)); }",
         );
         let mut lines: Vec<String> = Vec::new();
         assert_eq!(
@@ -4785,15 +4806,12 @@ fn arena_call(
                 return Err(Fault::ArenaExhausted.into());
             }
             let from = s.slots.len();
-            s.slots
-                .try_reserve(1)
-                .map_err(|_| Fault::ArenaExhausted)?;
-            s.costs
-                .try_reserve(1)
-                .map_err(|_| Fault::ArenaExhausted)?;
-            s.types
-                .try_reserve(1)
-                .map_err(|_| Fault::ArenaExhausted)?;
+            if s.slots.try_reserve(1).is_err()
+                || s.costs.try_reserve(1).is_err()
+                || s.types.try_reserve(1).is_err()
+            {
+                fortis_trap::halt("out of memory");
+            }
             s.left -= cost;
             s.slots.push(value);
             s.costs.push(cost);
@@ -4823,16 +4841,13 @@ fn arena_call(
                 return Err(Fault::ArenaExhausted.into());
             }
             let from = s.slots.len();
-            from.checked_add(count).ok_or(Fault::ArenaExhausted)?;
-            s.slots
-                .try_reserve(count)
-                .map_err(|_| Fault::ArenaExhausted)?;
-            s.costs
-                .try_reserve(count)
-                .map_err(|_| Fault::ArenaExhausted)?;
-            s.types
-                .try_reserve(count)
-                .map_err(|_| Fault::ArenaExhausted)?;
+            if from.checked_add(count).is_none()
+                || s.slots.try_reserve(count).is_err()
+                || s.costs.try_reserve(count).is_err()
+                || s.types.try_reserve(count).is_err()
+            {
+                fortis_trap::halt("out of memory");
+            }
             s.left -= cost;
             s.slots.extend(std::iter::repeat_n(zero, count));
             s.costs.extend(std::iter::repeat_n(unit, count));

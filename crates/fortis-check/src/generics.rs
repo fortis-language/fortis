@@ -152,28 +152,38 @@ impl<'a> Checker<'a> {
     }
 
     /// Binds type parameters from call arguments and returns indices of already-reported args.
-    ///
-    /// Arguments with concrete types bind first so they can supply context to integer
-    /// literals, `empty`, and empty list literals on a second pass.
     pub(crate) fn bind_args(
         &mut self,
         args: &[Expr],
         params: &[Ty],
         bound: &mut HashMap<String, Ty>,
     ) -> Vec<usize> {
+        self.bind_values(
+            args.iter().zip(params).enumerate().map(|(i, (a, t))| {
+                (i, a, t, a.span)
+            }),
+            bound,
+        )
+    }
+
+    /// Binds self-typed expressions first, so their types can guide literals.
+    pub(crate) fn bind_values<'e>(
+        &mut self,
+        values: impl Iterator<Item = (usize, &'e Expr, &'e Ty, Span)>,
+        bound: &mut HashMap<String, Ty>,
+    ) -> Vec<usize> {
         let mut said = Vec::new();
-        let mut order: Vec<usize> =
-            (0..args.len().min(params.len())).collect();
-        order.sort_by_key(|&i| Self::leans_on_place(&args[i]));
-        for i in order {
-            let (a, want) = (&args[i], &params[i]);
-            let hint = Self::substitute(want, bound);
-            let place = (Self::leans_on_place(a) > 0
-                && !Self::holds_var(&hint))
-            .then_some(&hint);
+        let mut values: Vec<_> = values
+            .map(|(i, a, want, at)| (Self::leans_on_place(a), i, a, want, at))
+            .collect();
+        values.sort_by_key(|&(rank, ..)| rank);
+        for (rank, i, a, want, at) in values {
+            let place = (rank > 0
+                && !Self::has_open_var(want, &|name| !bound.contains_key(name)))
+                .then(|| Self::substitute(want, bound));
             let before = self.sink.error_count();
-            if let Some(actual) = self.expr(a, place) {
-                self.bind_vars(want, &actual, bound, a.span);
+            if let Some(actual) = self.expr(a, place.as_ref()) {
+                self.bind_vars(want, &actual, bound, at);
             }
             if self.sink.error_count() > before {
                 said.push(i);
@@ -184,16 +194,21 @@ impl<'a> Checker<'a> {
 
     /// Returns whether `ty` still contains an unbound type parameter.
     pub(crate) fn holds_var(ty: &Ty) -> bool {
+        Self::has_open_var(ty, &|_| true)
+    }
+
+    fn has_open_var(ty: &Ty, open: &impl Fn(&str) -> bool) -> bool {
+        let has = |ty: &Ty| Self::has_open_var(ty, open);
         match ty {
-            Ty::Var(_) => true,
-            Ty::Optional(t, faults) => Self::holds_var(t)
+            Ty::Var(name) => open(name),
+            Ty::Optional(t, faults) => has(t)
                 || faults.has_var()
-                || faults.types().any(Self::holds_var),
-            Ty::List(t) => Self::holds_var(t),
-            Ty::Map(k, v, _) => Self::holds_var(k) || Self::holds_var(v),
-            Ty::Data(_, args) => args.iter().any(Self::holds_var),
-            Ty::Fn(sig) => sig.params.iter().any(Self::holds_var)
-                || sig.result.as_deref().is_some_and(Self::holds_var),
+                || faults.types().any(has),
+            Ty::List(t) => has(t),
+            Ty::Map(k, v, _) => has(k) || has(v),
+            Ty::Data(_, args) => args.iter().any(has),
+            Ty::Fn(sig) => sig.params.iter().any(has)
+                || sig.result.as_deref().is_some_and(has),
             _ => false,
         }
     }
@@ -223,22 +238,36 @@ impl<'a> Checker<'a> {
     }
 
     /// Classifies how strongly an argument depends on context: 0 for self-typed,
-    /// 1 for integer literals needing width, 2 for `empty` and empty list literals.
+    /// 1 for literals that have a default type, 2 for those that need a type.
     pub(crate) fn leans_on_place(e: &Expr) -> u8 {
         match &e.kind {
             ExprKind::Int(_) | ExprKind::Float(_) => 1,
             ExprKind::Unary {
                 op: UnOp::Neg,
                 value,
-            } if matches!(
-                value.kind,
-                ExprKind::Int(_) | ExprKind::Float(_)
-            ) =>
+            } => Self::leans_on_place(value),
+            ExprKind::Binary { op, left, right }
+                if matches!(
+                    op,
+                    BinOp::Add | BinOp::Sub | BinOp::Mul | BinOp::Div | BinOp::Rem
+                        | BinOp::Shl | BinOp::Shr | BinOp::BitAnd | BinOp::BitXor
+                        | BinOp::BitOr
+                ) =>
             {
-                1
+                let left = Self::leans_on_place(left);
+                let right = Self::leans_on_place(right);
+                if left == 0 || right == 0 { 0 } else { left.max(right) }
             }
             ExprKind::Empty => 2,
-            ExprKind::ListLit(items) if items.is_empty() => 2,
+            ExprKind::ListLit(items) => {
+                items.first().map_or(2, Self::leans_on_place)
+            }
+            ExprKind::Call { callee, generic_args, .. }
+                if generic_args.is_empty()
+                    && matches!(callee.as_str(), "Map" | "TreeMap" | "Map::with_seed") =>
+            {
+                2
+            }
             _ => 0,
         }
     }

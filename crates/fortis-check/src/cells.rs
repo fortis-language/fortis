@@ -140,7 +140,7 @@ impl<'a> Checker<'a> {
         };
         let copies = self.has_copy(inner)
             && (**value == Ty::Str
-                || self.inline(inner, &mut Vec::new()));
+                || self.inline(inner, &mut Walk::default()));
         let help = if copies {
             format!("copy it: `{name}.copy()`")
         } else {
@@ -166,6 +166,7 @@ impl<'a> Checker<'a> {
     /// Rejects `.ref()` outside a binding declaration so borrow checking can track
     /// the reference's lifetime by its variable name.
     pub(crate) fn ref_outside(&mut self, word: &str, span: Span) {
+        let kind = if word == "mut_ref" { "MutRef" } else { "Ref" };
         self.sink.push(
             Diagnostic::error(
                 codes::E5017,
@@ -173,7 +174,7 @@ impl<'a> Checker<'a> {
                 span,
             )
             .with_help(format!(
-                "name it first: `view as Ref<T> = place.{word}();`"
+                "name it first: `view as {kind}<T> = place.{word}();`"
             )),
         );
     }
@@ -347,18 +348,13 @@ impl<'a> Checker<'a> {
 pub(crate) fn moves_whole(
     ty: &Ty,
     types: &HashMap<String, TypeInfo>,
-    payloads: &HashMap<String, Vec<(String, Ty)>>,
+    payloads: &Payloads,
 ) -> bool {
     match ty {
         Ty::Data(name, _) => types
             .get(name)
             .is_none_or(|t| t.kind != TypeKind::Cell),
-        Ty::Enum(name) => {
-            let head = format!("{name}.");
-            payloads
-                .iter()
-                .any(|(k, v)| k.starts_with(&head) && !v.is_empty())
-        }
+        Ty::Enum(name) => variant_fields(payloads, name).next().is_some(),
         Ty::Optional(inner, faults) => {
             moves_whole(inner, types, payloads)
                 || faults.types().any(|t| moves_whole(t, types, payloads))
@@ -394,10 +390,8 @@ pub(crate) fn holds_ref(ty: &Ty, tables: &Tables) -> bool {
                     })
                 })
         }
-        Ty::Enum(name) => tables.payloads.iter().any(|(case, fields)| {
-            case.strip_prefix(name.as_str()).is_some_and(|rest| rest.starts_with('.'))
-                && fields.iter().any(|(_, t)| matches!(t, Ty::Ref(_) | Ty::MutRef(_)))
-        }),
+        Ty::Enum(name) => variant_fields(tables.payloads, name)
+            .any(|(_, t)| matches!(t, Ty::Ref(_) | Ty::MutRef(_))),
         Ty::Fn(sig) => fn_answer(sig, &|t| holds_ref(t, tables)),
         _ => false,
     }
@@ -487,7 +481,7 @@ pub(crate) fn check_ref_types(
     program: &Program,
     enums: &HashMap<String, Vec<String>>,
     types: &HashMap<String, TypeInfo>,
-    payloads: &HashMap<String, Vec<(String, Ty)>>,
+    payloads: &Payloads,
     sink: &mut Sink,
 ) {
     let mut written: Vec<(&TypeExpr, Span, RefPosition, Vec<String>)> = Vec::new();
@@ -644,7 +638,7 @@ fn check_fault_atoms(
     text: &TypeExpr,
     enums: &HashMap<String, Vec<String>>,
     types: &HashMap<String, TypeInfo>,
-    payloads: &HashMap<String, Vec<(String, Ty)>>,
+    payloads: &Payloads,
     generics: &[String],
     sink: &mut Sink,
 ) {
@@ -872,7 +866,7 @@ pub(crate) fn check_ptr_types(
     program: &Program,
     enums: &HashMap<String, Vec<String>>,
     types: &HashMap<String, TypeInfo>,
-    payloads: &HashMap<String, Vec<(String, Ty)>>,
+    payloads: &Payloads,
     sink: &mut Sink,
 ) {
     let tables = Tables { enums, types, payloads };
@@ -1555,7 +1549,7 @@ impl<'a> Checker<'a> {
                     self.sink.push(
                         Diagnostic::error(
                             codes::E6003,
-                            "not allowed in a deal: `ask`",
+                            "not allowed in a transaction: `ask`",
                             e.span,
                         )
                         .with_note(
@@ -1584,13 +1578,13 @@ impl<'a> Checker<'a> {
             self.sink.push(
                 Diagnostic::error(
                     codes::E6007,
-                    format!("not allowed in a deal: {what}"),
+                    format!("not allowed in a transaction: {what}"),
                     span,
                 )
                 .with_note(
                     "there is nothing to roll this back with; a \
-                     message can be deferred to the end of the deal \
-                     with `emit`",
+                     message can be deferred to the end of the \
+                     transaction with `emit`",
                 ),
             );
             None
@@ -1610,12 +1604,12 @@ impl<'a> Checker<'a> {
             self.sink.push(
                 Diagnostic::error(
                     codes::E6009,
-                    "`emit` exists only inside a deal",
+                    "`emit` exists only inside a transaction",
                     e.span,
                 )
                 .with_note(
-                    "outside a deal there is nothing to defer to: \
-                     write `post`",
+                    "outside a transaction there is nothing to defer \
+                     to: write `post`",
                 ),
             );
         } else if let Some((cell, handler)) = self.message(message, "emit") {
@@ -1635,8 +1629,8 @@ impl<'a> Checker<'a> {
                         e.span,
                     )
                     .with_note(
-                        "no one can wait for an answer: the deal \
-                        is still running",
+                        "no one can wait for an answer: the \
+                        transaction is still running",
                     )
                     .with_note(
                         "an asynchronous message cannot pass a fault \

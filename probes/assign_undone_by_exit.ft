@@ -1,0 +1,56 @@
+//@ expect: run-pass
+//@ stdout: "init-0\n5\ntrue\n[1]\n"
+// `break` inside the assigned value leaves the old value in place.
+make(n as int) as ~string {
+    if n == 0 {
+        return ~;
+    }
+    return "held-{n}";
+}
+
+main() {
+    y as mut string = "init-{0}";
+    n as mut ~int = 5;
+    b as mut bool = true;
+    xs as mut ~List<int> = [1];
+    seven as ~int = 7;
+    for i in 0..4 {
+        y = make(i).or_else {
+            if i == 0 {
+                break;
+            }
+            "fallback-{1}"
+        };
+    }
+    for i in 0..4 {
+        n = seven.then { |v|
+            if i == 0 {
+                break;
+            }
+            v
+        };
+    }
+    for i in 0..4 {
+        b = 1 < 2 < match seven {
+            v as int => {
+                if i == 0 {
+                    break;
+                }
+                v - 10
+            },
+            ~ => 0,
+        };
+    }
+    for i in 0..4 {
+        xs = seven.then { |v|
+            if i == 0 {
+                break;
+            }
+            [v]
+        };
+    }
+    print(y);
+    print("{n.or(-1)}");
+    print(b);
+    print(xs.or([]));
+}

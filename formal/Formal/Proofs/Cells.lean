@@ -149,17 +149,25 @@ theorem drain_ready_transitions_to_stopped :
 theorem post_after_drain_traps_R1009 :
     (stepLifecycle (stepLifecycle .ready .drain).1 .post).2 = .stoppedTrap := rfl
 
-theorem atomic_commit_delivers_letters {S M : Type} (before after : S)
-    (held : List M) :
-    resolveAtomicTurn before after held .commit = (after, held, true) := rfl
+theorem atomic_commit_delivers_letters {S M A F : Type} (before after : S)
+    (held : List M) (answer : A) :
+    resolveAtomicTurn before after held (.commit answer : TurnOutcome A F) =
+      (after, held, .commit answer) := rfl
 
-theorem atomic_rollback_restores_state_and_drops_letters {S M : Type}
+theorem atomic_rollback_restores_state_and_drops_letters {S M A F : Type}
     (before after : S) (held : List M) :
-    resolveAtomicTurn before after held .rollbackEmpty = (before, [], true) := rfl
+    resolveAtomicTurn before after held (.rollbackEmpty : TurnOutcome A F) =
+      (before, [], .rollbackEmpty) := rfl
 
-theorem atomic_fault_stops_and_drops_letters {S M : Type}
-    (before after : S) (held : List M) :
-    resolveAtomicTurn before after held .fault = (before, [], false) := rfl
+theorem atomic_fault_returns_payload_and_restores_state {S M A F : Type}
+    (before after : S) (held : List M) (failure : F) :
+    resolveAtomicTurn before after held (.rollbackFault failure : TurnOutcome A F) =
+      (before, [], .rollbackFault failure) := rfl
+
+theorem atomic_trap_keeps_state_and_drops_letters {S M A F : Type}
+    (before after : S) (held : List M) (code : Nat) :
+    resolveAtomicTurn before after held (.trap code : TurnOutcome A F) =
+      (after, [], .trap code) := rfl
 
 /-! ## Concrete witnesses for the three confirmed match-arm bugs (positive and negative) -/
 

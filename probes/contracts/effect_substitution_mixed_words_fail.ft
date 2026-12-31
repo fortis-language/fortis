@@ -1,0 +1,17 @@
+//@ expect: check-fail
+//@ stderr: contains "E4001"
+identity(x as int) as int (pure) {
+    return x;
+}
+show(x as int) as int (io) {
+    print(x);
+    return x;
+}
+choose<(E)>(a as (int) as int (E), b as (int) as int (E), first as bool)
+as ((int) as int (E)) {
+    return match first { true => a, false => b };
+}
+main() {
+    cb as (int) as int (pure) = choose(identity, show, false);
+    print(cb(2));
+}

@@ -7,6 +7,8 @@ No `import Lean`. Total, pure definitions only.
 
 namespace Formal.Layout
 
+set_option backward.match.sparseCases false
+
 def maxU64 : Nat := 2 ^ 64 - 1
 
 inductive Size where

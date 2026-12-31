@@ -1,6 +1,16 @@
 //! File reading and UTF-8 validation for source inputs.
 use std::fmt;
-use std::path::Path;
+use std::path::{Path, PathBuf};
+
+/// Path as diagnostics show it: forward slashes on Windows only.
+pub fn shown_path(path: &Path) -> String {
+    let shown = path.display().to_string();
+    if cfg!(windows) {
+        shown.replace('\\', "/")
+    } else {
+        shown
+    }
+}
 
 /// Failure kind when reading a file. Callers pick the diagnostic code
 /// (`E0...` for entry files, `E8...` for modules).
@@ -28,7 +38,7 @@ impl fmt::Display for ReadError {
 }
 
 pub fn read_source(path: &Path) -> Result<String, ReadError> {
-    let shown = path.display().to_string().replace('\\', "/");
+    let shown = shown_path(path);
     let bytes = std::fs::read(path).map_err(|why| ReadError {
         problem: if why.kind() == std::io::ErrorKind::NotFound {
             ReadProblem::Missing
@@ -58,14 +68,12 @@ const STD: &[(&str, &str)] = &[
     ("std/pool.ft", include_str!("../../../std/pool.ft")),
 ];
 
-/// Read a module: embedded for `std`, otherwise from disk.
+/// Read an embedded standard-library module.
 ///
-/// `std` is reserved by the compiler; a local `std/` directory is ignored.
-pub fn read_module(path: &Path) -> Result<String, ReadError> {
-    if !path.starts_with("std") {
-        return read_source(path);
-    }
-    let shown = path.display().to_string().replace('\\', "/");
+/// `std` is reserved by the compiler; a local `std/` directory is ignored
+/// for imports. Only imports whose path starts with `std` use this source.
+pub fn read_embedded(path: &Path) -> Result<String, ReadError> {
+    let shown = shown_path(path);
     match STD.iter().find(|(file, _)| *file == shown) {
         Some((_, text)) => Ok(text.to_string()),
         None => Err(ReadError {
@@ -73,6 +81,48 @@ pub fn read_module(path: &Path) -> Result<String, ReadError> {
             message: format!("`std` has no module {shown}"),
         }),
     }
+}
+
+/// Real path of a module whose file or directory names differ from the
+/// written `use` path only in letter case.
+///
+/// `root` is the directory of the entry file; `steps` are the `::`
+/// components of the import, with the last one naming a `.ft` file.
+pub fn case_mismatch(root: &Path, steps: &[String]) -> Option<PathBuf> {
+    let mut actual = root.to_path_buf();
+    let mut differs = false;
+    for (at, step) in steps.iter().enumerate() {
+        let dir = if actual.as_os_str().is_empty() {
+            Path::new(".")
+        } else {
+            actual.as_path()
+        };
+        let want = if at + 1 == steps.len() {
+            format!("{step}.ft")
+        } else {
+            step.clone()
+        };
+        let folded = want.to_lowercase();
+        let mut exact = None;
+        let mut other = None;
+        for entry in std::fs::read_dir(dir).ok()?.flatten() {
+            let name = entry.file_name();
+            if name == std::ffi::OsStr::new(&want) {
+                exact = Some(name);
+            } else if other.is_none()
+                && name.to_string_lossy().to_lowercase() == folded
+            {
+                other = Some(name);
+            }
+        }
+        let (name, changed) = match exact {
+            Some(name) => (name, false),
+            None => (other?, true),
+        };
+        differs |= changed;
+        actual.push(name);
+    }
+    differs.then_some(actual)
 }
 
 /// Whether the embedded standard library contains a module at `path`.

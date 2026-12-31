@@ -1,0 +1,13 @@
+//@ expect: check-fail
+//@ stderr: contains "E5032"
+struct S {
+    ok as bool = ((x as int) as bool {
+        xs as List<int> = [x];
+        return xs.len() > 0;
+    })(1);
+}
+
+main() {
+    s as S = S {};
+    print("{s::ok}");
+}

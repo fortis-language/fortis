@@ -128,12 +128,10 @@ fn machine_layout_geometry_matches_lean_model() {
     let formal_dir = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
         .join("../../formal");
     assert!(formal_dir.join("Formal/Diff.lean").is_file());
-    let lake = std::env::var_os("USERPROFILE")
-        .map(|home| PathBuf::from(home).join(".elan/bin/lake.exe"))
-        .filter(|path| path.is_file())
-        .unwrap_or_else(|| PathBuf::from("lake"));
+    let lake = lake_tool();
     let built = Command::new(&lake).args(["--no-cache", "build", "Formal.Diff"])
-        .current_dir(&formal_dir).output().expect("could not build Lean oracle");
+        .current_dir(&formal_dir).output()
+        .unwrap_or_else(|e| panic!("could not build Lean oracle with {}: {e}", lake.display()));
     assert!(built.status.success(), "{built:?}");
     let mut command = Command::new(lake);
     command.args(["--no-cache", "env", "lean", "--run", "Formal/Diff.lean"])
@@ -174,4 +172,18 @@ fn machine_layout_geometry_matches_lean_model() {
 
 fn optional(kind: Kind) -> Kind {
     Kind::Maybe(Inner::from_kind(kind).unwrap())
+}
+
+fn lake_tool() -> PathBuf {
+    let home = if cfg!(windows) {
+        std::env::var_os("USERPROFILE")
+    } else {
+        std::env::var_os("HOME")
+    };
+    let local = home.map(|home| {
+        let name = if cfg!(windows) { "lake.exe" } else { "lake" };
+        PathBuf::from(home).join(".elan/bin").join(name)
+    });
+    local.filter(|path| path.is_file())
+        .unwrap_or_else(|| PathBuf::from("lake"))
 }

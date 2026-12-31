@@ -1,67 +1,92 @@
-//@ expect: check-fail
-//@ stderr: contains "value was moved; name still needed"
+//@ expect: run-pass
+//@ stdout: "пример 1: 8\nпример 2: 2\nпример 3: нет\n"
 entity ListNode {
     val as int;
-    next as mut ~ListNode;
-    seen as mut bool = false;
+    next as ~int;
+    seen as mut bool;
 }
 
-has<T>(x as ~T) as bool {
+has(x as ~int) as bool {
     return x.then { |_v| true }.or(false);
 }
 
-empty_node() as ~ListNode {
+empty_node() as ~int {
     return ~;
 }
 
-build(values as List<int>, tail as ~ListNode) as ~ListNode {
-    head as mut ~ListNode = tail;
+build(
+    pool as MutRef<List<ListNode>>,
+    values as List<int>,
+    tail as ~int
+) as ~int {
+    head as mut ~int = tail;
     i as mut int = values.len() - 1;
     while i >= 0 {
-        node as mut ListNode = ListNode { val = values[i], next~ };
-        node::next = head;
-        head = node;
+        at as int = pool.len();
+        node as ListNode = ListNode {
+            val = values[i],
+            next = head,
+            seen = false,
+        };
+        pool.push(node);
+        head = at;
         i = i - 1;
     }
     return head;
 }
 
-mark(head as ~ListNode, value as bool) {
-    at as mut ~ListNode = head;
+mark(pool as MutRef<List<ListNode>>, head as ~int, value as bool) {
+    at as mut ~int = head;
     while has(at) {
-        node as ListNode = at.or_stop("список кончился неожиданно");
-        marked as mut ListNode = node;
-        marked::seen = value;
-        at = node::next;
+        idx as int = at.or_stop("список кончился неожиданно");
+        node as MutRef<ListNode> = pool[idx].mut_ref();
+        node::seen = value;
+        at = pool[idx]::next;
     }
 }
 
-meet(one as ~ListNode, two as ~ListNode) as ~ListNode {
-    mark(one, true);
-    at as mut ~ListNode = two;
-    while has(at) {
-        node as ListNode = at.or_stop("список кончился неожиданно");
-        if node::seen {
-            break;
+meet(
+    pool as MutRef<List<ListNode>>,
+    one as ~int,
+    two as ~int
+) as ~int {
+    mark(pool, one, true);
+    at as mut ~int = two;
+    found as mut ~int = empty_node();
+    going as mut bool = true;
+    while going && has(at) {
+        idx as int = at.or_stop("список кончился неожиданно");
+        if pool[idx]::seen {
+            found = at;
+            going = false;
+        } else {
+            at = pool[idx]::next;
         }
-        at = node::next;
     }
-    mark(one, false);
-    return at;
+    mark(pool, one, false);
+    return found;
 }
 
 main() {
-    none as ~ListNode = empty_node();
-    common as ~ListNode = build([8, 4, 5], none);
-    first as ~ListNode = build([4, 1], common);
-    found as ~ListNode = meet(first, build([5, 6, 1], common));
-    one as int = found.then { |n| n::val }.or(-1);
+    pool as mut List<ListNode> = [];
+    view as MutRef<List<ListNode>> = pool.mut_ref();
+    common as ~int = build(view, [8, 4, 5], empty_node());
+    first as ~int = build(view, [4, 1], common);
+    second as ~int = build(view, [5, 6, 1], common);
+    found as ~int = meet(view, first, second);
+    one as int = found.then { |idx| view[idx]::val }.or(-1);
     print("пример 1: {one}");
-    tail as ~ListNode = build([2, 4], none);
-    second as ~ListNode = meet(build([1, 9, 1], tail), build([3], tail));
-    two as int = second.then { |n| n::val }.or(-1);
+
+    tail as ~int = build(view, [2, 4], empty_node());
+    left as ~int = build(view, [1, 9, 1], tail);
+    right as ~int = build(view, [3], tail);
+    second_found as ~int = meet(view, left, right);
+    two as int = second_found.then { |idx| view[idx]::val }.or(-1);
     print("пример 2: {two}");
-    third as ~ListNode = meet(build([2, 6, 4], none), build([1, 5], none));
+
+    left_three as ~int = build(view, [2, 6, 4], empty_node());
+    right_three as ~int = build(view, [1, 5], empty_node());
+    third as ~int = meet(view, left_three, right_three);
     if !has(third) {
         print("пример 3: нет");
     }

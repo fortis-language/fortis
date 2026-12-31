@@ -5,7 +5,7 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
-use fortis_diagnostics::{codes, rule};
+use fortis_diagnostics::{Code, codes, rule, rules};
 
 struct Case(PathBuf);
 
@@ -93,6 +93,27 @@ fn explained_examples_raise_their_own_code() {
 
 /// Every usage, read, and compile error carries a code and every trap names
 /// its reason (`I1003` and `I1004` are tested separately).
+#[test]
+fn usage_errors_honor_json_format() {
+    let case = Case::new("main() {}\n");
+    for args in [
+        &["--format", "json", "check", "main.ft", "--unknown"][..],
+        &["--format", "json", "unknown", "main.ft"][..],
+        &["--format", "json", "--explain", "E9999"][..],
+    ] {
+        let got = case.run(args);
+        assert_eq!(got.code, Some(2), "{args:?}: {got:?}");
+        let line = got.err.lines().next().unwrap_or("");
+        assert!(line.starts_with('{'), "{args:?}: {}", got.err);
+        assert!(line.contains("\"code\":\"E0004\""), "{args:?}: {}", got.err);
+        assert!(
+            line.contains("\"severity\":\"error\""),
+            "{args:?}: {}",
+            got.err
+        );
+    }
+}
+
 #[test]
 fn every_cli_failure_has_code() {
     let rows: &[(&str, &str, &[&str], i32, &str)] = &[
@@ -465,8 +486,8 @@ fn e4006_snapshot() {
             "  |                                  ",
             "expected due to this: `int` is `i64`\n",
             "  |\n",
-            "  = help: reach the value first: `.or(...)`, ",
-            "`.then { |v| ... }` or `.or_return()`\n",
+            "  = help: reach the value first: `.or(...)` or ",
+            "`.or_return()`\n",
             "  = note: for more information, ",
             "try `fortis --explain E4006`\n",
             "error: could not compile `main.ft` ",
@@ -553,4 +574,193 @@ fn e0001_snapshot() {
         )),
         "{text}"
     );
+}
+
+/// Examples that need a command line, other files, preconditions, or a larger
+/// fragment of surrounding declarations instead of a standalone file.
+const EXTERNAL: &[&str] = &[
+    "E0001", "E0002", "E0003", "E0004", "E0005", "E0006", "E2013", "E2017",
+    "E3010", "E4004", "E4006", "E4008", "E4009", "E4010", "E4011", "E4013",
+    "E4014", "E4016", "E4019", "E4020", "E4025", "E4032", "E4034", "E4035",
+    "E4039", "E4041", "E4042", "E5007", "E5010", "E5013", "E5014", "E5015",
+    "E5017", "E5018", "E5020", "E5021", "E5022", "E5024", "E5025", "E5027",
+    "E5029", "E5030", "E6005", "E6010", "E6012", "E6016", "E6021", "E7001",
+    "E7002", "E7006", "E8002", "E8003", "E8011", "E8012", "E8014", "E8016",
+    "E8017", "E9001", "E9005", "E9009", "E9010", "E9014", "I1001", "I1002",
+    "I1003", "I1004", "W1002", "W3002",
+];
+
+struct Slot {
+    root: PathBuf,
+}
+
+impl Slot {
+    fn new() -> Slot {
+        static NEXT: AtomicUsize = AtomicUsize::new(0);
+        let root = std::env::temp_dir().join(format!(
+            "lang-explain-{}-{}",
+            std::process::id(),
+            NEXT.fetch_add(1, Ordering::Relaxed),
+        ));
+        fs::create_dir_all(&root).unwrap();
+        Slot { root }
+    }
+
+    fn writes(&self, files: &[(&str, &str)]) {
+        for (name, text) in files {
+            fs::write(self.root.join(name), text).unwrap();
+        }
+    }
+
+    fn check(&self, args: &[&str]) -> (Option<i32>, String, String) {
+        let out = Command::new(env!("CARGO_BIN_EXE_fortis"))
+            .current_dir(&self.root)
+            .args(args)
+            .output()
+            .unwrap();
+        (
+            out.status.code(),
+            String::from_utf8_lossy(&out.stdout).into_owned(),
+            String::from_utf8_lossy(&out.stderr).into_owned(),
+        )
+    }
+}
+
+impl Drop for Slot {
+    fn drop(&mut self) {
+        let _ = fs::remove_dir_all(&self.root);
+    }
+}
+
+fn has_code(text: &str, code: Code) -> bool {
+    let marker = format!("[{code}]");
+    text.contains(&marker)
+}
+
+fn candidates(lines: &[&str]) -> Vec<String> {
+    let joined = lines.join("\n");
+    let wrap = |body: &str| {
+        format!(
+            "main() {{\n{}\n}}\n",
+            body.lines()
+                .map(|line| format!("    {line}"))
+                .collect::<Vec<_>>()
+                .join("\n")
+        )
+    };
+    let mut out = vec![format!("{joined}\n"), wrap(&joined)];
+    for line in lines {
+        out.push(format!("{line}\n"));
+        out.push(wrap(line));
+    }
+    out
+}
+
+fn examples_match_their_codes() {
+    let mut bad = Vec::new();
+    for rule in rules() {
+        let name = rule.code.text();
+        if EXTERNAL.contains(&name) {
+            continue;
+        }
+        let slot = Slot::new();
+        let mut matched = false;
+        for source in candidates(&rule.example) {
+            slot.writes(&[("main.ft", &source)]);
+            let (_, _, err) = slot.check(&["check", "main.ft"]);
+            if has_code(&err, rule.code) {
+                matched = true;
+                break;
+            }
+        }
+        if !matched {
+            bad.push(format!("{}: {:?}", name, rule.example));
+        }
+    }
+    assert!(bad.is_empty(), "stale examples:\n{}", bad.join("\n"));
+}
+
+#[test]
+fn every_example_matches_its_rule() {
+    examples_match_their_codes();
+}
+
+#[test]
+fn stale_examples_that_need_context_now_work() {
+    let e4016 = rule(fortis_diagnostics::codes::E4016).unwrap();
+    let snippet = e4016
+        .example
+        .join("\n")
+        .replace("...", "0");
+    let slot = Slot::new();
+    slot.writes(&[
+        (
+            "main.ft",
+            &format!(
+                "enum Answer {{ later(days as int) }}\n\
+                 main() {{ a as Answer = Answer::later {{ days = 1 }}; \
+                 print({snippet}); }}\n"
+            ),
+        ),
+    ]);
+    let (_, _, err) = slot.check(&["check", "main.ft"]);
+    assert!(has_code(&err, fortis_diagnostics::codes::E4016), "{err}");
+
+    let e6010 = rule(fortis_diagnostics::codes::E6010).unwrap();
+    let call = e6010.example[0].split("//").next().unwrap().trim();
+    let slot = Slot::new();
+    slot.writes(&[(
+        "main.ft",
+        &format!(
+            "cell C {{ state.value() as int {{ return 1; }} }}\n\
+             main() {{ c as Cell<C> = create C(); {call} }}\n"
+        ),
+    )]);
+    let (_, _, err) = slot.check(&["check", "main.ft"]);
+    assert!(has_code(&err, fortis_diagnostics::codes::E6010), "{err}");
+
+    let e8003 = rule(fortis_diagnostics::codes::E8003).unwrap();
+    assert!(
+        e8003.example.iter().any(|line| line.contains("lib::helper")),
+        "{:?}",
+        e8003.example
+    );
+    let slot = Slot::new();
+    slot.writes(&[
+        ("lib.ft", "private helper() {}\n"),
+        ("main.ft", "use lib;\nmain() { lib::helper(); }\n"),
+    ]);
+    let (_, _, err) = slot.check(&["check", "main.ft"]);
+    assert!(has_code(&err, fortis_diagnostics::codes::E8003), "{err}");
+
+    let e0004 = rule(fortis_diagnostics::codes::E0004).unwrap();
+    let args: Vec<&str> = e0004.example[0]
+        .strip_prefix("fortis ")
+        .unwrap()
+        .split_whitespace()
+        .collect();
+    let slot = Slot::new();
+    let (code, _, err) = slot.check(&args);
+    assert_eq!(code, Some(2), "{err}");
+    assert!(has_code(&err, fortis_diagnostics::codes::E0004), "{err}");
+
+    for code in [
+        fortis_diagnostics::codes::E4024,
+        fortis_diagnostics::codes::E4027,
+        fortis_diagnostics::codes::E4043,
+        fortis_diagnostics::codes::E9002,
+    ] {
+        let rule = rule(code).unwrap();
+        let slot = Slot::new();
+        let mut ok = false;
+        for source in candidates(&rule.example) {
+            slot.writes(&[("main.ft", &source)]);
+            let (_, _, err) = slot.check(&["check", "main.ft"]);
+            if has_code(&err, code) {
+                ok = true;
+                break;
+            }
+        }
+        assert!(ok, "{} does not produce its code", code);
+    }
 }

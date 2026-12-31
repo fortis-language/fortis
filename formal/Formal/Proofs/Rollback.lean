@@ -3,11 +3,10 @@ import Formal.Spec.Rollback
 /-!
 Constructive proofs for `Formal.Rollback`.
 
-Verified compiler semantics (see `crates/fortis-interp/src/lib.rs`):
-- One undo frame is owned by each function call (`call_body` pushes a fresh
-  `Vec<Armed>` onto `ARMED`);
-- `push~`/`put~` prepend inverses to the current frame (`remember_undo`);
-- absence exit runs the frame head-first (`roll_back`);
+The model follows graph lowering in `crates/fortis-graph/src/lower/undo.rs`:
+- Each function call owns an undo frame;
+- `push~`/`put~` record inverses in the frame;
+- a failure exit runs the frame newest-first;
 - value return drops the frame without splicing it into the caller;
 - `~{ ... }` arms a handler in the same frame and runs it on absence in the
   same reverse arming order.
@@ -16,6 +15,8 @@ Verified compiler semantics (see `crates/fortis-interp/src/lib.rs`):
 namespace Formal.Proofs.Rollback
 
 open Formal.Rollback
+
+set_option backward.match.sparseCases false
 
 /-! ## Algebraic inverses for one reversible mutation -/
 
@@ -1630,5 +1631,160 @@ theorem ordered_actions_unwind_reverse :
     listGet out.1 0 = [7] ∧
     mapLookup out.1 1 5 = none := by
   decide
+
+private theorem cut_after_push (s : Store) (p : ObjId) (v : Val) :
+    applyCut (pushList s p v) p (listGet s p).length = s := by
+  cases s with
+  | mk lists maps =>
+    simp only [applyCut, pushList, listGet, listSet]
+    congr 1
+    funext x
+    by_cases h : x = p <;> simp_all
+
+private theorem restore_after_put (s : Store) (p : ObjId) (k : Key) (v : Val) :
+    applyRollbackAction (mapSet s p k v) (.restore p k (mapLookup s p k)) = s := by
+  cases h : mapLookup s p k <;>
+    simpa [applyRollbackAction, restoreBack, applyUndoEntry, putMap, h] using
+      applyUndoEntry_put_inverse s p k v
+
+/-- A command whose inverse is recorded in the current frame. -/
+def LogsIn (tracked : List ObjId) : RbCmd → Prop
+  | .push p _ => tracked.contains p = true
+  | .put .. => True
+  | _ => False
+
+private theorem nat_beq_self (n : Nat) : (n == n) = true := by
+  induction n with
+  | zero => rfl
+  | succ n ih => exact ih
+
+private theorem filter_epoch_cons_self (e : Nat) (a : RollbackAction)
+    (rest : List (Nat × RollbackAction)) :
+    List.filter (fun t => t.1 == e) ((e, a) :: rest) =
+      (e, a) :: List.filter (fun t => t.1 == e) rest :=
+  List.filter_cons_of_pos (nat_beq_self e)
+
+private theorem rbStep_logs_inverse (st : RbState) (f : Frame) (tail : List Frame)
+    (c : RbCmd) (hframe : st.frames = f :: tail) (hc : LogsIn f.tracked c) :
+    let next := rbStep st c
+    ∃ f' tail', next.frames = f' :: tail' ∧ f'.tracked = f.tracked ∧ f'.epoch = f.epoch ∧
+      (f'.actions.filter (fun t => t.1 == f.epoch)).isEmpty = false ∧
+      applyActionsEpoch next.store f' f.epoch = applyActionsEpoch st.store f f.epoch := by
+  cases c with
+  | push p v =>
+    have hcontains : f.tracked.contains p = true := by
+      simpa only [LogsIn] using hc
+    let n := (listGet st.store p).length
+    let armed := armCurrent f p n
+    let tail' := tail.map fun g => if hasArmedSlot g p then logCut (armSlot g p n) p n else g
+    have ha : armed.tracked = f.tracked ∧ armed.epoch = f.epoch ∧ armed.actions = f.actions := by
+      simp only [armed, armCurrent]
+      split <;> simp [setFrameSlot]
+    refine ⟨logCut armed p n, tail', ?_, ?_, ?_, ?_, ?_⟩
+    · simp only [rbStep, pushArmedLog, hframe, armAllFramesLog, hcontains, armed, n, tail',
+        ↓reduceIte]
+    · rw [logCut, ha.1]
+    · rw [logCut, ha.2.1]
+    · rw [logCut, ha.2.1, filter_epoch_cons_self]
+      rfl
+    · simp only [rbStep, pushArmedLog, applyActionsEpoch, logCut, ha.2.1, ha.2.2,
+        filter_epoch_cons_self, List.map_cons, List.foldl_cons, applyRollbackAction, n,
+        cut_after_push]
+  | put p k v =>
+    let old := mapLookup st.store p k
+    let f' := { f with
+      backs := (f.epoch, p, k, old) :: f.backs
+      actions := (f.epoch, .restore p k old) :: f.actions }
+    refine ⟨f', tail, ?_, rfl, rfl, ?_, ?_⟩
+    · unfold rbStep
+      rw [hframe]
+    · simp only [f', filter_epoch_cons_self]
+      rfl
+    · simp only [rbStep, f', applyActionsEpoch, filter_epoch_cons_self, List.map_cons,
+        List.foldl_cons, old]
+      rw [restore_after_put st.store p k v]
+  | enter _ | observe _ | commit | abort | fail | mark _ => exact False.elim hc
+
+/-- Any sequence of reversible writes in one epoch has an inverse in the
+ordered log of the actual command interpreter, even with enclosing frames. -/
+theorem runRbCmds_epoch_inverse (st : RbState) (f : Frame) (tail : List Frame)
+    (hframe : st.frames = f :: tail) (cmds : List RbCmd)
+    (hcmds : ∀ c ∈ cmds, LogsIn f.tracked c) :
+    let next := runRbCmds st cmds
+    ∃ f' tail', next.frames = f' :: tail' ∧ f'.tracked = f.tracked ∧ f'.epoch = f.epoch ∧
+      ((f'.actions.filter (fun t => t.1 == f.epoch)).isEmpty = true →
+        cmds = [] ∧ (f.actions.filter (fun t => t.1 == f.epoch)).isEmpty = true) ∧
+      applyActionsEpoch next.store f' f.epoch = applyActionsEpoch st.store f f.epoch := by
+  induction cmds generalizing st f tail with
+  | nil => exact ⟨f, tail, hframe, rfl, rfl, fun h => ⟨rfl, h⟩, rfl⟩
+  | cons c rest ih =>
+    obtain ⟨g, gs, hg, htrack, hepoch, hlog, hinv⟩ :=
+      rbStep_logs_inverse st f tail c hframe (hcmds c (by simp))
+    obtain ⟨g', gs', hg', htrack', hepoch', hempty, hinv'⟩ :=
+      ih (rbStep st c) g gs hg (fun a ha => htrack ▸ hcmds a (List.mem_cons_of_mem _ ha))
+    refine ⟨g', gs', hg', htrack'.trans htrack, hepoch'.trans hepoch, ?_, ?_⟩
+    · rw [← hepoch]
+      rw [← hepoch] at hlog
+      intro h
+      have h' := (hempty h).2
+      rw [hlog] at h'
+      cases h'
+    · rw [← hepoch]
+      simpa only [runRbCmds, hepoch, hinv] using hinv'
+
+/-- An epoch started with no previous writes restores its entry store when
+there is at least one logged write. This is the action branch of `rollbackStep`. -/
+theorem rollback_logged_epoch_restores (st : RbState) (f : Frame) (tail : List Frame)
+    (hframe : st.frames = f :: tail) (cmds : List RbCmd) (hne : cmds ≠ [])
+    (hcmds : ∀ c ∈ cmds, LogsIn f.tracked c)
+    (hfresh : f.actions.filter (fun t => t.1 == f.epoch) = []) :
+    let next := runRbCmds st cmds
+    ∃ f' tail', next.frames = f' :: tail' ∧ f'.epoch = f.epoch ∧
+      (rollbackStep f' (next.store, []) f.epoch).1 = st.store := by
+  obtain ⟨f', tail', hframes, _, hepoch, hempty, hinv⟩ :=
+    runRbCmds_epoch_inverse st f tail hframe cmds hcmds
+  refine ⟨f', tail', hframes, hepoch, ?_⟩
+  have hlog : (f'.actions.filter (fun t => t.1 == f.epoch)).isEmpty = false := by
+    cases h : (f'.actions.filter (fun t => t.1 == f.epoch)).isEmpty with
+    | false => rfl
+    | true => exact False.elim (hne (hempty h).1)
+  simpa [rollbackStep, hlog, applyActionsEpoch, hfresh] using hinv
+
+private def epochObservation (f : Frame) (s : Store) (e : Nat) : List Nat :=
+  if e < f.epoch then
+    match frameObserver f e with
+    | some p => [(listGet s p).length]
+    | none => []
+  else []
+
+/-- Given the checkpoint inverse for every epoch, the frame restores entry
+state and its handlers observe the pre-undo store in reverse epoch order.
+An epoch with no logged actions has an identity legacy rollback. -/
+theorem rollbackFrame_logged_observers (f : Frame) (checkpoint : Nat → Store)
+    (hinv : ∀ e ≤ f.epoch, applyActionsEpoch (checkpoint (e + 1)) f e = checkpoint e)
+    (hnoLog : ∀ e ≤ f.epoch, (f.actions.filter (fun t => t.1 == e)).isEmpty = true →
+      applyCutsEpoch (applyBacksEpoch (checkpoint (e + 1)) f e) f e = checkpoint e) :
+    rollbackFrame (checkpoint (f.epoch + 1)) f =
+      (checkpoint 0, (List.range (f.epoch + 1)).reverse.flatMap
+        (fun e => epochObservation f (checkpoint (e + 1)) e)) := by
+  have hstep (e : Nat) (he : e ≤ f.epoch) (seen : List Nat) :
+      rollbackStep f (checkpoint (e + 1), seen) e =
+        (checkpoint e, seen ++ epochObservation f (checkpoint (e + 1)) e) := by
+    unfold rollbackStep epochObservation
+    cases hlog : (f.actions.filter (fun t => t.1 == e)).isEmpty <;>
+      (simp [hlog, hinv e he, fun h => hnoLog e he h] <;> rfl)
+  have hfold (n : Nat) (hn : n ≤ f.epoch + 1) (seen : List Nat) :
+      (List.range n).reverse.foldl (rollbackStep f) (checkpoint n, seen) =
+        (checkpoint 0, seen ++ (List.range n).reverse.flatMap
+          (fun e => epochObservation f (checkpoint (e + 1)) e)) := by
+    induction n generalizing seen with
+    | zero => simp
+    | succ n ih =>
+      rw [List.range_succ, List.reverse_append]
+      simp only [List.reverse_singleton, List.cons_append, List.nil_append, List.foldl_cons,
+        List.flatMap_cons]
+      have hn' : n ≤ f.epoch := Nat.le_of_succ_le_succ hn
+      rw [hstep n hn', ih (Nat.le_succ_of_le hn'), List.append_assoc]
+  exact hfold (f.epoch + 1) (Nat.le_refl _) []
 
 end Formal.Proofs.Rollback

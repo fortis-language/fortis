@@ -133,7 +133,7 @@ enum Kind {
 }
 
 struct Names<'a> {
-    homes: HashMap<String, Vec<(FileId, Kind)>>,
+    homes: HashMap<String, Vec<(FileId, Kind, bool)>>,
     modules: &'a Modules,
 }
 
@@ -144,28 +144,32 @@ impl<'a> Names<'a> {
             homes: HashMap::new(),
             modules,
         };
-        let mut add = |name: &str, at: Span, kind| {
+        let mut add = |name: &str, at: Span, kind, vis: Vis| {
             let homes =
                 names.homes.entry(name.to_string()).or_default();
-            if !homes.contains(&(at.file, kind)) {
-                homes.push((at.file, kind));
+            match homes
+                .iter_mut()
+                .find(|(file, k, _)| *file == at.file && *k == kind)
+            {
+                Some(home) => home.2 |= vis.is_public(),
+                None => homes.push((at.file, kind, vis.is_public())),
             }
         };
         for f in &program.functions {
             if !builtins.contains_key(f.name.as_str())
                 && f.name != "main"
             {
-                add(&f.name, f.name_span, Kind::Function);
+                add(&f.name, f.name_span, Kind::Function, f.vis);
             }
         }
         for d in &program.types {
-            add(&d.name, d.name_span, Kind::Type);
+            add(&d.name, d.name_span, Kind::Type, d.vis);
         }
         for e in &program.enums {
-            add(&e.name, e.name_span, Kind::Enum);
+            add(&e.name, e.name_span, Kind::Enum, e.vis);
         }
         for c in &program.consts {
-            add(&c.name, c.name_span, Kind::Const);
+            add(&c.name, c.name_span, Kind::Const, c.vis);
         }
         names
     }
@@ -173,16 +177,29 @@ impl<'a> Names<'a> {
     fn files(
         &self,
         name: &str,
-        accept: impl Fn(Kind) -> bool,
+        accept: &impl Fn(Kind) -> bool,
     ) -> Vec<FileId> {
         let mut files = Vec::new();
-        for &(file, kind) in self.homes.get(name).into_iter().flatten()
+        for &(file, kind, _) in self.homes.get(name).into_iter().flatten()
         {
             if accept(kind) && !files.contains(&file) {
                 files.push(file);
             }
         }
         files
+    }
+
+    fn is_public(
+        &self,
+        name: &str,
+        file: FileId,
+        accept: impl Fn(Kind) -> bool,
+    ) -> bool {
+        self.homes.get(name).into_iter().flatten().any(
+            |&(home, kind, public)| {
+                home == file && public && accept(kind)
+            },
+        )
     }
 
     fn links(&self, file: FileId, module: &str) -> Vec<&Link> {
@@ -239,14 +256,14 @@ impl Rewrite<'_, '_> {
         if let Some((module, bare)) = name.rsplit_once("::") {
             return self.qualified(module, bare, at, accept);
         }
-        let files = self.names.files(name, accept);
+        let files = self.names.files(name, &accept);
         if files.is_empty() {
             return None;
         }
         if files.contains(&self.file) {
             return Some(self.names.canonical(self.file, name));
         }
-        self.unqualified(name, &files, at);
+        self.unqualified(name, &files, at, &accept);
         None
     }
 
@@ -256,6 +273,7 @@ impl Rewrite<'_, '_> {
         name: &str,
         files: &[FileId],
         at: Span,
+        accept: &impl Fn(Kind) -> bool,
     ) {
         let mut near: Vec<&Link> = Vec::new();
         for l in self.names.used_by(self.file) {
@@ -270,54 +288,82 @@ impl Rewrite<'_, '_> {
                 .clone()
                 .unwrap_or_else(|| "main".to_string())
         };
+        let private_note = |path: &str| {
+            format!(
+                "`{name}` is private in `{path}`: only `public` \
+                 declarations are visible from another file"
+            )
+        };
         let (message, note) = match near.as_slice() {
             [only] => {
-                let short =
-                    self.names.links(self.file, &only.name);
-                let prefix = if !only.name.is_empty()
-                    && short.len() == 1
-                {
-                    &only.name
+                let note = if self.names.is_public(name, only.target, accept) {
+                    let short =
+                        self.names.links(self.file, &only.name);
+                    let prefix = if !only.name.is_empty()
+                        && short.len() == 1
+                    {
+                        &only.name
+                    } else {
+                        &only.path
+                    };
+                    format!(
+                        "qualify imported names with their module: \
+                         `{prefix}::{name}`"
+                    )
                 } else {
-                    &only.path
+                    private_note(&only.path)
                 };
                 (
                     format!(
                         "`{name}` belongs to module `{}`",
                         only.path
                     ),
-                    format!(
-                        "qualify imported names with their module: \
-                         `{prefix}::{name}`"
-                    ),
+                    note,
                 )
             }
             [] => {
                 let path = module_path(files[0]);
-                let short =
-                    path.rsplit("::").next().unwrap_or(&path);
+                let note = if self.names.is_public(name, files[0], accept) {
+                    let short =
+                        path.rsplit("::").next().unwrap_or(&path);
+                    format!(
+                        "add `use {path};` and write \
+                         `{short}::{name}`"
+                    )
+                } else {
+                    private_note(&path)
+                };
                 (
                     format!(
                         "`{name}` belongs to module `{path}`, which \
                          this file does not `use`"
                     ),
-                    format!(
-                        "add `use {path};` and write \
-                         `{short}::{name}`"
-                    ),
+                    note,
                 )
             }
             many => {
                 let examples: Vec<String> = many
                     .iter()
+                    .filter(|l| {
+                        self.names.is_public(name, l.target, accept)
+                    })
                     .map(|l| format!("`{}::{name}`", l.path))
                     .collect();
-                (
-                    format!("`{name}` belongs to multiple modules"),
+                let note = if examples.is_empty() {
+                    format!(
+                        "`{name}` is private in every module that \
+                         declares it: only `public` declarations are \
+                         visible from another file"
+                    )
+                } else {
                     format!(
                         "qualify with the module name, for example {}",
                         examples.join(" or ")
-                    ),
+                    )
+                };
+                (
+                    format!("`{name}` belongs to multiple modules"),
+                    note,
                 )
             }
         };
@@ -375,7 +421,7 @@ impl Rewrite<'_, '_> {
             return None;
         };
         let declared =
-            self.names.files(bare, accept).contains(&target);
+            self.names.files(bare, &accept).contains(&target);
         if !declared {
             self.sink.push(
                 Diagnostic::error(
@@ -549,7 +595,7 @@ impl Rewrite<'_, '_> {
                 let target = hits[0].target;
                 if self
                     .names
-                    .files(bare, |k| k == Kind::Const)
+                    .files(bare, &|k| k == Kind::Const)
                     .contains(&target)
                 {
                     return Some(self.names.canonical(target, bare));
@@ -557,7 +603,7 @@ impl Rewrite<'_, '_> {
             }
             return None;
         }
-        let files = self.names.files(head, |k| k == Kind::Const);
+        let files = self.names.files(head, &|k| k == Kind::Const);
         files
             .contains(&self.file)
             .then(|| self.names.canonical(self.file, head))
@@ -567,12 +613,12 @@ impl Rewrite<'_, '_> {
         let Some((module, bare)) = name.rsplit_once("::") else {
             return !self
                 .names
-                .files(name, |k| k == Kind::Enum)
+                .files(name, &|k| k == Kind::Enum)
                 .is_empty();
         };
         !self.names.links(self.file, module).is_empty()
             && self.names.homes.get(bare).is_some_and(|homes| {
-                homes.iter().any(|(_, kind)| *kind == Kind::Enum)
+                homes.iter().any(|(_, kind, _)| *kind == Kind::Enum)
             })
     }
 
@@ -584,11 +630,11 @@ impl Rewrite<'_, '_> {
             return hits.len() == 1
                 && self
                     .names
-                    .files(bare, |k| k == Kind::Type)
+                    .files(bare, &|k| k == Kind::Type)
                     .contains(&hits[0].target);
         }
         self.names
-            .files(name, |k| k == Kind::Type)
+            .files(name, &|k| k == Kind::Type)
             .contains(&self.file)
     }
 
@@ -888,7 +934,7 @@ impl Rewrite<'_, '_> {
                         && self.bindings.use_at(base.span).is_none()
                         && !self
                             .names
-                            .files(head, |k| k == Kind::Const)
+                            .files(head, &|k| k == Kind::Const)
                             .contains(&self.file)
                     {
                         self.qualified(
@@ -1111,8 +1157,8 @@ mod tests {
         sink.diagnostics().iter().map(|d| d.code.to_string()).collect()
     }
 
-    const IN_A: &str = "parse() as int { return 1; }";
-    const IN_B: &str = "parse() as int { return 2; }";
+    const IN_A: &str = "public parse() as int { return 1; }";
+    const IN_B: &str = "public parse() as int { return 2; }";
 
     /// Imported declarations always retain their module path.
     #[test]
@@ -1161,6 +1207,29 @@ mod tests {
         assert_eq!(
             said.notes,
             ["qualify imported names with their module: `a::parse`"]
+        );
+    }
+
+    /// A bare call to a private imported name does not suggest qualification.
+    #[test]
+    fn a_bare_private_function_explains_visibility() {
+        let files = [
+            ("a.ft", "private secret() as int { return 1; }"),
+            ("main.ft", "use a; main() { print(secret()); }"),
+        ];
+        let (sink, _) = load("e8017-private", &files);
+        assert_eq!(codes(&sink), ["E8017"]);
+        let said = &sink.diagnostics()[0];
+        assert_eq!(said.message, "`secret` belongs to module `a`");
+        assert!(
+            said.notes.iter().any(|note| note.contains("private")),
+            "{:?}",
+            said.notes
+        );
+        assert!(
+            !said.notes.iter().any(|note| note.contains("a::secret")),
+            "{:?}",
+            said.notes
         );
     }
 

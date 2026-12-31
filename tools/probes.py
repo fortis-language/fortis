@@ -76,7 +76,8 @@ HEAD = ("# Доказанные пробы: прошли прогон, и кни
         + "# Список растёт: имя уходит отсюда лишь вместе с самой пробой."
         + chr(10) + chr(10))
 
-QUOTED = re.compile(r'^(contains|not-contains)\s+"(.*)"$')
+QUOTED = re.compile(r'^(?:(contains|not-contains)\s+)?"(.*)"$')
+STRING = re.compile(r'^"(.*)"$')
 
 
 def unescape(text):
@@ -109,7 +110,7 @@ def directives(text):
     a single line (`$` under `re.M` recognizes LF but not CR).
     """
     text = text.replace(CR + LF, LF).replace(CR, LF)
-    spec = {"stdout": [], "stderr": [], "unknown": []}
+    spec = {"stdout": [], "stderr": [], "unknown": [], "bad": []}
     for key, value in DIRECTIVE.findall(text):
         if key not in KNOWN:
             spec["unknown"].append(key)
@@ -117,13 +118,18 @@ def directives(text):
         if key in ("stdout", "stderr"):
             m = QUOTED.match(value)
             if m:
-                spec[key].append((m.group(1), unescape(m.group(2))))
+                spec[key].append(
+                    (m.group(1) or "exact", unescape(m.group(2))))
+            else:
+                spec["bad"].append(
+                    "неизвестная форма %s: %s" % (key, value[:40]))
         elif key == "stdin":
-            raw = value.strip('"')
-            for a, b in ((BS + "r", chr(13)), (BS + "n", chr(10)),
-                         (BS + "t", chr(9)), (BS * 2, BS)):
-                raw = raw.replace(a, b)
-            spec["stdin"] = raw
+            m = STRING.match(value)
+            if m:
+                spec["stdin"] = unescape(m.group(1))
+            else:
+                spec["bad"].append(
+                    "неизвестная форма stdin: %s" % value[:40])
         elif key == "exit-code":
             spec["exit"] = int(value)
         else:
@@ -191,6 +197,7 @@ def run_one(compiler, path, spec, inline):
     # `run-pass`.
     bad = ["директива `%s` прогонщику неизвестна" % k
            for k in spec["unknown"]]
+    bad.extend(spec["bad"])
     want = spec.get("expect")
     if want is not None and want not in MODE:
         bad.append("ожидание `%s` прогонщику неизвестно" % want)
@@ -236,6 +243,9 @@ def run_one(compiler, path, spec, inline):
     for stream, text in (("stdout", out), ("stderr", err)):
         for kind, fragment in spec[stream]:
             present = fragment in text
+            if kind == "exact" and text != fragment:
+                shown = fragment[:40].replace(LF, BS + "n").replace(CR, BS + "r")
+                bad.append("в %s не совпало «%s»" % (stream, shown))
             if kind == "contains" and not present:
                 bad.append("в %s нет «%s»" % (stream, fragment[:40]))
             if kind == "not-contains" and present:
@@ -313,7 +323,7 @@ def main():
             for b in bad:
                 print("    %s" % b, file=sys.stderr)
         print("проба %s" % ("не прошла" if failures else "прошла"))
-        return 1 if (a.check and failures) else 0
+        return 1 if failures else 0
 
     # Regressed: listed as proven and now failing.
     broke = sorted((rel, bad) for rel, bad in failures if rel in proven)

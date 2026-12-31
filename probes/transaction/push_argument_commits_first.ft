@@ -1,0 +1,59 @@
+//@ expect: run-pass
+//@ stdout: "1 [7]\n1 [[1, 7]]\n5 [7, 5]\n"
+// What an argument of `push~` commits is not undone with that `push~`.
+struct E {
+    n as int;
+}
+
+flat(xs as MutRef<List<int>>, fails as bool) as int ~ E {
+    xs.push~(match {
+        xs.push~(7);
+        if xs.len() == 99 {
+            ~?;
+        }
+        5
+    } {
+        v as int => v,
+        ~ => 0,
+    });
+    if fails {
+        return ~E { n = 1 };
+    }
+    return xs[1];
+}
+
+nested(xs as MutRef<List<List<int>>>, i as int) as int ~ E {
+    xs[i].push~(match {
+        xs[i].push~(7);
+        if xs.len() == 99 {
+            ~?;
+        }
+        9
+    } {
+        v as int => v,
+        ~ => 0,
+    });
+    return ~E { n = 1 };
+}
+
+code(got as int ~ E) as int {
+    return match got {
+        x as int => x,
+        ~e as E => e::n,
+    };
+}
+
+main() {
+    xs as mut List<int> = [];
+    v as MutRef<List<int>> = xs.mut_ref();
+    a as int = code(flat(v, true));
+    print("{a} {xs}");
+    ys as mut List<List<int>> = [[1]];
+    w as MutRef<List<List<int>>> = ys.mut_ref();
+    b as int = code(nested(w, 0));
+    print("{b} {ys}");
+    zs as mut List<int> = [];
+    u as MutRef<List<int>> = zs.mut_ref();
+    c as int = code(flat(u, false));
+    print("{c} {zs}");
+}

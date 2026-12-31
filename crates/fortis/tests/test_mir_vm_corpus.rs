@@ -62,6 +62,33 @@ fn collect_ft_files(root: &Path, out: &mut Vec<PathBuf>) {
     walk(root, root, out);
 }
 
+fn unescape(text: &str) -> String {
+    let mut out = String::new();
+    let mut chars = text.chars();
+    while let Some(c) = chars.next() {
+        if c == '\\' {
+            if let Some(next) = chars.next() {
+                match next {
+                    '"' => out.push('"'),
+                    'n' => out.push('\n'),
+                    'r' => out.push('\r'),
+                    't' => out.push('\t'),
+                    '\\' => out.push('\\'),
+                    _ => {
+                        out.push('\\');
+                        out.push(next);
+                    }
+                }
+            } else {
+                out.push('\\');
+            }
+        } else {
+            out.push(c);
+        }
+    }
+    out
+}
+
 fn parse_directives(text: &str) -> (String, bool) {
     let normalized = text.replace("\r\n", "\n").replace('\r', "\n");
     let mut stdin = String::new();
@@ -77,17 +104,18 @@ fn parse_directives(text: &str) -> (String, bool) {
         let key = key.trim_end();
         let value = value.trim();
         if key == "stdin" {
-            let raw = value.trim_matches('"');
-            stdin = raw
-                .replace("\\r", "\r")
-                .replace("\\n", "\n")
-                .replace("\\t", "\t")
-                .replace("\\\\", "\\");
+            stdin = unescape(value.trim_matches('"'));
         } else if key == "ignore" {
             ignored = true;
         }
     }
     (stdin, ignored)
+}
+
+#[test]
+fn directive_escapes_are_parsed_once() {
+    let (stdin, _) = parse_directives(r#"//@ stdin: "\\n\r""#);
+    assert_eq!(stdin, "\\n\r");
 }
 
 #[test]

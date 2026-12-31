@@ -4,7 +4,7 @@ use std::collections::HashSet;
 use fortis_check::Ty;
 use fortis_diagnostics::{Diagnostic, Span, codes};
 use fortis_tree::{
-    BinOp, BindingId, BindingKind, Expr, ExprKind, Param, Pattern,
+    BinOp, BindingId, BindingKind, Expr, ExprKind, Function, Param, Pattern,
     Program, Step, Stmt, StrPart,
 };
 
@@ -385,6 +385,9 @@ pub fn types(ctx: &LintContext<'_>, writer: &mut LintWriter<'_>) {
                         }
                     });
                 }
+                Stmt::Fn(f) => {
+                    note_signature(f, b.span, program, &mut used_types);
+                }
                 Stmt::Assign(a) => {
                     if a.path.len() > 1 {
                         for step in &a.path[..a.path.len() - 1] {
@@ -478,6 +481,9 @@ pub fn types(ctx: &LintContext<'_>, writer: &mut LintWriter<'_>) {
             }
             ExprKind::VariantLit { base, .. } => {
                 note_type_base(base, ctx, program, &mut used_types);
+            }
+            ExprKind::Fn(f) => {
+                note_signature(&f.function, e.span, program, &mut used_types);
             }
             ExprKind::SearchCall { head, .. } => {
                 match &**head {
@@ -673,6 +679,22 @@ fn is_inside_own_type(
     false
 }
 
+/// Notes the types named in the signature of a nested or anonymous function.
+fn note_signature(
+    f: &Function,
+    at: Span,
+    program: &Program,
+    used: &mut HashSet<String>,
+) {
+    for ty in f.params.iter().map(|p| &p.ty).chain(&f.result) {
+        ty.visit_names(&mut |name, _| {
+            if !is_inside_own_type(at, name, program) {
+                used.insert(name.to_string());
+            }
+        });
+    }
+}
+
 fn note_type_base(
     base: &Expr,
     ctx: &LintContext<'_>,
@@ -788,6 +810,9 @@ pub fn imports(ctx: &LintContext<'_>, writer: &mut LintWriter<'_>) {
             continue;
         };
         let here = |at: Span| at.file == module.id;
+        if program.tests.iter().any(|t| here(t.name_span)) {
+            continue;
+        }
         let mut names: Vec<&str> = Vec::new();
         names.extend(
             program
@@ -949,6 +974,37 @@ mod tests {
         assert!(
             said.iter().any(|m| m
                 == "nested function `spin` is never used"),
+            "{said:?}"
+        );
+    }
+
+    #[test]
+    fn a_type_in_an_anonymous_signature_is_used() {
+        let said = unused(
+            "struct Hidden { x as int; }
+             apply<T>(_f as (T) as int) as int { return 0; }
+             main() {
+                 n as int = apply((_h as Hidden) as int { return 0; });
+                 print(\"{n}\");
+             }",
+        );
+        assert!(
+            said.iter().all(|m| !m.contains("type `Hidden`")),
+            "{said:?}"
+        );
+    }
+
+    #[test]
+    fn a_type_in_a_nested_signature_is_used() {
+        let said = unused(
+            "struct Hidden { x as int; }
+             main() {
+                 take(_h as Hidden) as int { return 0; }
+                 print(1);
+             }",
+        );
+        assert!(
+            said.iter().all(|m| !m.contains("type `Hidden`")),
             "{said:?}"
         );
     }

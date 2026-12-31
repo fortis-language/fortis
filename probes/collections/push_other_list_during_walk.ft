@@ -1,0 +1,10 @@
+//@ expect: run-pass
+//@ stdout: "[1, 2]\n"
+main() {
+    xs as List<int> = [1, 2];
+    ys as mut List<int> = [];
+    for x in xs {
+        ys.push(x);
+    }
+    print(ys);
+}

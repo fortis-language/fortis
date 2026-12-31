@@ -1,4 +1,5 @@
 use super::*;
+use std::collections::HashSet;
 
 /// Returns the underlying type behind a reference: `Ref<T>` and `MutRef<T>` unwrap to `T`.
 pub(crate) fn behind_ref(ty: &Ty) -> &Ty {
@@ -17,24 +18,124 @@ pub(crate) fn condition_span(block: &fortis_tree::InlineBlock) -> Span {
     }
 }
 
-/// Structural node count of a type expression. Stops recursive walks when
-/// a type repeats without shrinking (preventing non-termination on growing recursion).
-pub(crate) fn type_complexity(ty: &Ty) -> usize {
+/// Types written directly inside `ty`.
+fn parts(ty: &Ty) -> Vec<&Ty> {
     match ty {
-        Ty::Data(_, args) => {
-            1 + args.iter().map(type_complexity).sum::<usize>()
-        }
+        Ty::Data(_, args) => args.iter().collect(),
         Ty::Optional(t, faults) => {
-            1 + type_complexity(t)
-                + faults.types().map(type_complexity).sum::<usize>()
+            std::iter::once(&**t).chain(faults.types()).collect()
         }
         Ty::List(t)
         | Ty::Span(t)
-        | Ty::MutSpan(t) => 1 + type_complexity(t),
-        Ty::Map(k, v, _) => 1 + type_complexity(k) + type_complexity(v),
-        Ty::Fn(sig) => 1 + sig.params.iter().map(type_complexity).sum::<usize>()
-            + sig.result.as_deref().map_or(0, type_complexity),
-        _ => 1,
+        | Ty::MutSpan(t)
+        | Ty::Ref(t)
+        | Ty::MutRef(t)
+        | Ty::Ptr(t)
+        | Ty::MutPtr(t) => vec![&**t],
+        Ty::Map(k, v, _) => vec![&**k, &**v],
+        Ty::Fn(sig) => {
+            sig.params.iter().chain(sig.result.as_deref()).collect()
+        }
+        _ => Vec::new(),
+    }
+}
+
+/// Reports whether `prev` can be read out of `ty` by dropping wrappers:
+/// `G<T>` out of `G<G<T>>`, but not `G<A>` out of `G<G<B>>`.
+///
+/// A walk that grows without end always meets such a pair, and types that
+/// merely share a wrapper do not make one.
+///
+/// `failed` keeps the pairs already refused: without it deeply nested types
+/// take exponential time.
+fn grows_from(
+    prev: &Ty,
+    ty: &Ty,
+    failed: &mut HashSet<(*const Ty, *const Ty)>,
+) -> bool {
+    if prev == ty {
+        return true;
+    }
+    if failed.contains(&(prev as *const Ty, ty as *const Ty)) {
+        return false;
+    }
+    let (small, big) = (parts(prev), parts(ty));
+    let same_head = match (prev, ty) {
+        (Ty::Data(a, _), Ty::Data(b, _)) => a == b,
+        _ => std::mem::discriminant(prev) == std::mem::discriminant(ty),
+    };
+    let found = big.iter().any(|part| grows_from(prev, part, failed))
+        || same_head
+            && !small.is_empty()
+            && small.len() == big.len()
+            && small
+                .iter()
+                .zip(&big)
+                .all(|(a, b)| grows_from(a, b, failed));
+    if !found {
+        failed.insert((prev, ty));
+    }
+    found
+}
+
+/// Reports whether `ty` is `prev` again or has the same declaration and
+/// grows from it.
+pub fn grown(prev: &Ty, ty: &Ty) -> bool {
+    match (prev, ty) {
+        (Ty::Data(a, _), Ty::Data(b, _)) => {
+            a == b && grows_from(prev, ty, &mut HashSet::new())
+        },
+        _ => prev == ty,
+    }
+}
+
+/// Fields of enum variants keyed by `Enum.Variant`; ordered, so the variants
+/// of one enum lie side by side.
+pub type Payloads = BTreeMap<String, Vec<(String, Ty)>>;
+
+/// Fields of every variant of `name`.
+pub(crate) fn variant_fields<'a>(
+    payloads: &'a Payloads,
+    name: &str,
+) -> impl Iterator<Item = &'a (String, Ty)> {
+    let head = format!("{name}.");
+    payloads
+        .range(head.clone()..)
+        .take_while(move |(k, _)| k.starts_with(&head))
+        .flat_map(|(_, fields)| fields)
+}
+
+/// Types met while walking what a type holds.
+#[derive(Default)]
+pub struct Walk {
+    /// Types from the root down to the current one.
+    pub path: Vec<Ty>,
+    /// Types walked in full. They did not settle the answer, so meeting one
+    /// again cannot settle it either.
+    done: Vec<Ty>,
+}
+
+impl Walk {
+    pub fn enter(&mut self, ty: &Ty) {
+        self.path.push(ty.clone());
+    }
+
+    pub fn leave(&mut self) {
+        self.done.extend(self.path.pop());
+    }
+
+    pub fn finished(&self, ty: &Ty) -> bool {
+        self.done.contains(ty)
+    }
+
+    pub fn met(&self, ty: &Ty) -> bool {
+        self.path.contains(ty) || self.finished(ty)
+    }
+
+    /// `ty` is on the path already, or grows from a type of the same
+    /// declaration there: `G<G<T>>` inside `G<T>`.
+    pub fn repeats(&self, ty: &Ty) -> bool {
+        self.path.iter().any(|prev| grown(prev, ty))
     }
 }
 
@@ -43,7 +144,7 @@ pub(crate) fn type_complexity(ty: &Ty) -> usize {
 pub(crate) fn holds_optional(
     ty: &Ty,
     types: &HashMap<String, TypeInfo>,
-    payloads: &HashMap<String, Vec<(String, Ty)>>,
+    payloads: &Payloads,
 ) -> bool {
     reaches(ty, types, payloads, &|t| matches!(t, Ty::Optional(..)))
 }
@@ -53,7 +154,7 @@ pub(crate) fn holds_optional(
 pub(crate) fn reaches(
     ty: &Ty,
     types: &HashMap<String, TypeInfo>,
-    payloads: &HashMap<String, Vec<(String, Ty)>>,
+    payloads: &Payloads,
     leaf: &dyn Fn(&Ty) -> bool,
 ) -> bool {
     reaches_with_growth(ty, types, payloads, true, false, &mut |t| leaf(t))
@@ -62,7 +163,7 @@ pub(crate) fn reaches(
 pub(crate) fn reaches_with_growth(
     ty: &Ty,
     types: &HashMap<String, TypeInfo>,
-    payloads: &HashMap<String, Vec<(String, Ty)>>,
+    payloads: &Payloads,
     assume_match_on_growth: bool,
     only_map_values: bool,
     leaf: &mut dyn FnMut(&Ty) -> bool,
@@ -70,11 +171,11 @@ pub(crate) fn reaches_with_growth(
     fn visit(
         ty: &Ty,
         types: &HashMap<String, TypeInfo>,
-        payloads: &HashMap<String, Vec<(String, Ty)>>,
+        payloads: &Payloads,
         assume_match_on_growth: bool,
         only_map_values: bool,
         leaf: &mut dyn FnMut(&Ty) -> bool,
-        seen: &mut Vec<Ty>,
+        seen: &mut Walk,
     ) -> bool {
         if leaf(ty) {
             return true;
@@ -96,18 +197,15 @@ pub(crate) fn reaches_with_growth(
                     || visit(v, types, payloads, assume_match_on_growth, only_map_values, leaf, seen)
             }
             Ty::Data(name, args) => {
-                if seen.contains(ty) {
+                if seen.met(ty) {
                     return false;
                 }
-                if seen.iter().any(|prev| {
-                    matches!(prev, Ty::Data(n, _) if n == name)
-                        && type_complexity(ty) >= type_complexity(prev)
-                }) {
+                if seen.repeats(ty) {
                     return assume_match_on_growth || args.iter().any(|arg| {
                         visit(arg, types, payloads, assume_match_on_growth, only_map_values, leaf, seen)
                     });
                 }
-                seen.push(ty.clone());
+                seen.enter(ty);
                 let found = types.get(name).is_some_and(|d| {
                     let bound = d
                         .generics
@@ -127,22 +225,18 @@ pub(crate) fn reaches_with_growth(
                         )
                     })
                 });
-                seen.pop();
+                seen.leave();
                 found
             }
             Ty::Enum(name) => {
-                if seen.contains(ty) {
+                if seen.met(ty) {
                     return false;
                 }
-                seen.push(ty.clone());
-                let found =
-                    payloads.iter().any(|(variant, fields)| {
-                        variant.starts_with(&format!("{name}."))
-                            && fields.iter().any(|(_, t)| {
-                                visit(t, types, payloads, assume_match_on_growth, only_map_values, leaf, seen)
-                            })
-                    });
-                seen.pop();
+                seen.enter(ty);
+                let found = variant_fields(payloads, name).any(|(_, t)| {
+                    visit(t, types, payloads, assume_match_on_growth, only_map_values, leaf, seen)
+                });
+                seen.leave();
                 found
             }
             Ty::Decimal
@@ -169,7 +263,7 @@ pub(crate) fn reaches_with_growth(
         assume_match_on_growth,
         only_map_values,
         leaf,
-        &mut Vec::new(),
+        &mut Walk::default(),
     )
 }
 
@@ -617,7 +711,7 @@ pub enum Carries {
 pub struct Tables<'a> {
     pub enums: &'a HashMap<String, Vec<String>>,
     pub types: &'a HashMap<String, TypeInfo>,
-    pub payloads: &'a HashMap<String, Vec<(String, Ty)>>,
+    pub payloads: &'a Payloads,
 }
 
 /// Builds a capability lookup closure from the active generic parameter bounds.
@@ -668,10 +762,7 @@ pub(crate) fn carries_parts(ty: &Ty, tables: &Tables) -> (Carries, bool) {
             continue;
         }
         if let Ty::Data(name, _) = &cur {
-            if ancestors.iter().any(|prev| {
-                matches!(prev, Ty::Data(n, _) if n == name)
-                    && type_complexity(&cur) >= type_complexity(prev)
-            }) {
+            if ancestors.iter().any(|prev| grown(prev, &cur)) {
                 return (Carries::Unknown(name.clone()), false);
             }
         }
@@ -735,21 +826,13 @@ pub(crate) fn carries_parts(ty: &Ty, tables: &Tables) -> (Carries, bool) {
                 }
             }
             Ty::Enum(name) => {
-                let head = format!("{name}.");
                 let own = Ty::optional(cur.clone());
-                for (key, fields) in tables.payloads {
-                    if key.starts_with(&head) {
-                        for (_, field) in fields {
-                            if *field == own {
-                                answer = answer.max(Carries::Owned);
-                                owned = true;
-                            }
-                            queue.push((
-                                field.clone(),
-                                ancestors.clone(),
-                            ));
-                        }
+                for (_, field) in variant_fields(tables.payloads, name) {
+                    if *field == own {
+                        answer = answer.max(Carries::Owned);
+                        owned = true;
                     }
+                    queue.push((field.clone(), ancestors.clone()));
                 }
             }
             _ => {}

@@ -1,11 +1,11 @@
 import Formal.Spec.Rollback
 import Formal.Spec.UserContracts
 
+set_option backward.match.sparseCases false
+
 namespace Formal.Proofs.UserContracts
 
 open Formal.UserContracts
-
-set_option backward.match.sparseCases false
 
 theorem envLookup_bind_same (env : Env) (x : VarId) (v : Val) :
     envLookup (envBind env x v) x = some v := by
@@ -791,6 +791,29 @@ theorem eval_congr_reads {env env' : Env} {e : PureExpr}
     · rw [envLookup_bind_ne _ _ hxy, envLookup_bind_ne _ _ hxy]
       exact h x (List.mem_append_right _ hx)
 
+private theorem envBind_congr_at {env env' : Env} {x y : VarId} (v : Val)
+    (h : envLookup env y = envLookup env' y) :
+    envLookup (envBind env x v) y = envLookup (envBind env' x v) y := by
+  by_cases heq : y = x
+  · subst y
+    rw [envLookup_bind_same, envLookup_bind_same]
+  · rw [envLookup_bind_ne _ _ heq, envLookup_bind_ne _ _ heq, h]
+
+private theorem bindFaultFields_congr {env env' : Env} {e : PureExpr} (fields : List Val)
+    (bindings : List (Nat × VarId))
+    (he : ∀ x ∈ exprReads e, envLookup env x = envLookup env' x) :
+    (bindFaultFields fields env bindings).map (evalResult · e) =
+      (bindFaultFields fields env' bindings).map (evalResult · e) := by
+  induction bindings generalizing env env' with
+  | nil => simp [bindFaultFields, evalResult, eval_congr_reads he]
+  | cons bind rest ih =>
+    obtain ⟨idx, x⟩ := bind
+    cases hv : valAt? fields idx with
+    | none => simp [bindFaultFields, hv]
+    | some v =>
+      simpa [bindFaultFields, hv] using
+        ih (fun y hy => envBind_congr_at v (he y hy))
+
 theorem postResult_congr_reads {env env' : Env} (r : Layered) {p : Post}
     (h : ∀ x ∈ postReads p, envLookup env x = envLookup env' x) :
     postResult env r p = postResult env' r p := by
@@ -805,13 +828,28 @@ theorem postResult_congr_reads {env env' : Env} (r : Layered) {p : Post}
     cases pat with
     | any => exact hsame
     | absent => cases r <;> first | exact hsame | exact hrest
+    | anyFault => cases r <;> first | exact hsame | exact hrest
+    | unit => cases r <;> first | exact hrest | (rename_i inner; cases inner <;> first | exact hsame | exact hrest)
+    | fault tag bindings =>
+      cases r <;> try exact hrest
+      rename_i actual fields
+      simp only [postResult, armEnv]
+      by_cases ht : actual = tag
+      · have hdec : decide (actual = tag) = true := decide_eq_true ht
+        have hc := bindFaultFields_congr fields bindings he
+        cases h1 : bindFaultFields fields env bindings <;>
+          cases h2 : bindFaultFields fields env' bindings <;>
+          simp_all only [hdec, ite_true, Option.map_none, Option.map_some,
+            Option.some.injEq, reduceCtorEq]
+      · have hdec : decide (actual = tag) = false := decide_eq_false ht
+        simpa [hdec] using hrest
     | typed n x =>
       cases hp : peel n r with
       | none => simpa only [postResult, armEnv, hp, Option.map_none] using hrest
       | some inner =>
         cases inner with
-        | empty => simpa only [postResult, armEnv, hp, Option.map_some] using hsame
-        | present _ => simpa only [postResult, armEnv, hp, Option.map_some] using hsame
+        | empty | present _ | fault _ _ | unit =>
+          simpa only [postResult, armEnv, hp, Option.map_some] using hsame
         | val v =>
           have hbound : eval (envBind env x v) e = eval (envBind env' x v) e :=
             eval_congr_reads fun y hy => by
@@ -996,5 +1034,10 @@ theorem reversible_change_witness :
     evalResult (after false) filled = .ok ∧ evalResult (after false) (.var 1) = .ok ∧
       evalResult (after true) filled = .false ∧ evalResult (after true) (.var 1) = .false :=
   ⟨rfl, rfl, rfl, rfl⟩
+
+theorem post_named_fault_binds_payload (env : Env) (tag : Nat) (v : Int) :
+    postResult env (.fault tag [.int v]) [(.fault tag [(0, 9)], placeIs 9 v)] = .ok := by
+  simp [postResult, armEnv, bindFaultFields, valAt?, placeIs, evalResult, eval, envBind,
+    envLookup, evalBin, valEq]
 
 end Formal.Proofs.UserContracts

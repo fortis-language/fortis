@@ -257,12 +257,12 @@ impl<'a> Checker<'a> {
     /// Reuses the already-inferred argument types from the type table so literals
     /// keep their contextual width (such as `i128` keys).
     pub(crate) fn args_escape(&mut self, receiver: &Expr, args: &[Expr]) {
-        let Some(root) = Self::place_root(receiver) else {
+        let Some(root) = self.place_root_binding(receiver) else {
             return;
         };
         for arg in args {
             if let Some(ty) = self.typed.get(arg.id).cloned() {
-                self.escapes_arena(&ty, &root, arg.span);
+                self.escapes_arena(&ty, Some(root), arg.span);
             }
         }
     }
@@ -328,12 +328,17 @@ pub fn check_map_keys(
             here.into_iter().map(|(name, span)| (name, span, vec![])),
         );
     }
+    for variant in program.enums.iter().flat_map(|e| &e.variants) {
+        seen.extend(
+            variant.fields.iter().map(|f| (&f.ty, f.ty.span, vec![])),
+        );
+    }
     for (name, span, generics) in seen {
         let Some(ty) = resolve_in(name, enums, types, &generics, &[])
         else {
             continue;
         };
-        let Some((why, kind)) = unfit_key_kind(&ty, types, &mut Vec::new()) else {
+        let Some((why, kind)) = unfit_key_kind(&ty, types, &mut Walk::default()) else {
             continue;
         };
         say_unfit_key(sink, &why, kind, span);
@@ -395,7 +400,7 @@ pub(crate) fn check_map_instances(
             bound.iter().cloned().collect();
         if bound
             .values()
-            .any(|v| unfit_key(v, types, &mut Vec::new()).is_some())
+            .any(|v| unfit_key(v, types, &mut Walk::default()).is_some())
         {
             continue;
         }
@@ -405,12 +410,12 @@ pub(crate) fn check_map_instances(
             else {
                 continue;
             };
-            if unfit_key(&ty, types, &mut Vec::new()).is_some() {
+            if unfit_key(&ty, types, &mut Walk::default()).is_some() {
                 continue;
             }
             let ty = Checker::substitute(&ty, &bound);
             let Some((why, kind)) =
-                unfit_key_kind(&ty, types, &mut Vec::new())
+                unfit_key_kind(&ty, types, &mut Walk::default())
             else {
                 continue;
             };
@@ -453,7 +458,7 @@ pub(crate) fn lets_in<'a>(
 pub(crate) fn unfit_key(
     t: &Ty,
     types: &HashMap<String, TypeInfo>,
-    seen: &mut Vec<Ty>,
+    seen: &mut Walk,
 ) -> Option<String> {
     unfit_key_kind(t, types, seen).map(|(why, _)| why)
 }
@@ -462,7 +467,7 @@ pub(crate) fn unfit_key(
 pub(crate) fn unfit_key_kind(
     t: &Ty,
     types: &HashMap<String, TypeInfo>,
-    seen: &mut Vec<Ty>,
+    seen: &mut Walk,
 ) -> Option<(String, MapKind)> {
     match t {
         Ty::Map(key, value, kind) => {
@@ -512,21 +517,15 @@ pub(crate) fn unfit_tree_key(t: &Ty) -> Option<String> {
 pub(crate) fn unfit_inside(
     t: &Ty,
     types: &HashMap<String, TypeInfo>,
-    seen: &mut Vec<Ty>,
+    seen: &mut Walk,
 ) -> Option<(String, MapKind)> {
     let Ty::Data(name, args) = t else {
         return None;
     };
-    if seen.contains(t) {
+    if seen.finished(t) || seen.repeats(t) {
         return None;
     }
-    if seen.iter().any(|prev| {
-        matches!(prev, Ty::Data(n, _) if n == name)
-            && type_complexity(t) >= type_complexity(prev)
-    }) {
-        return None;
-    }
-    seen.push(t.clone());
+    seen.enter(t);
     let info = types.get(name);
     let bound = info.map(|i| bind_of(&i.generics, args));
     let found = args
@@ -540,7 +539,7 @@ pub(crate) fn unfit_inside(
                 })
             })
         });
-    seen.pop();
+    seen.leave();
     found
 }
 
@@ -551,13 +550,13 @@ pub(crate) fn unfit_part(
     t: &Ty,
     types: &HashMap<String, TypeInfo>,
 ) -> Option<String> {
-    unfit_seen(t, types, &mut Vec::new())
+    unfit_seen(t, types, &mut Walk::default())
 }
 
 pub(crate) fn unfit_seen(
     t: &Ty,
     types: &HashMap<String, TypeInfo>,
-    seen: &mut Vec<String>,
+    seen: &mut Walk,
 ) -> Option<String> {
     match t {
         Ty::Bool
@@ -581,33 +580,23 @@ pub(crate) fn unfit_seen(
             if info.kind == TypeKind::Cell {
                 return Some(name.clone());
             }
-            let here = t.name();
-            if seen.contains(&here) {
+            if seen.finished(t) {
+                return None;
+            }
+            if seen.repeats(t) {
                 return Some(name.clone());
             }
-            seen.push(here);
+            seen.enter(t);
             let bound = bind_of(&info.generics, args);
             let unstable =
                 info.fields.iter().find_map(|(_, ty, _)| {
                     let concrete = Checker::substitute(ty, &bound);
-                    if supplied_key_type(ty) {
-                        unfit_part(&concrete, types)
-                    } else {
-                        unfit_seen(&concrete, types, seen)
-                    }
+                    unfit_seen(&concrete, types, seen)
                 });
-            seen.pop();
+            seen.leave();
             unstable
         }
         _ => Some(t.name()),
-    }
-}
-
-pub(crate) fn supplied_key_type(ty: &Ty) -> bool {
-    match ty {
-        Ty::Var(_) => true,
-        Ty::Optional(inner, _) => supplied_key_type(inner),
-        _ => false,
     }
 }
 

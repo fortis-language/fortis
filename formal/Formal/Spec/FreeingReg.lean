@@ -13,6 +13,8 @@ Pure, total, constructive definitions with no `Classical.choice`, `sorry`,
 
 namespace Formal.FreeingReg
 
+set_option backward.match.sparseCases false
+
 open Formal.Graph Formal.Freeing Formal.FreeingViews
 
 /-- Virtual register identifier matching `Reg` in `fortis-graph/src/ir.rs`. -/

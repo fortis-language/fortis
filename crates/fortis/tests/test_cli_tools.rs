@@ -283,29 +283,23 @@ fn an_arena_runs_in_machine_code_like_the_interpreter() {
 }
 
 #[test]
-fn a_list_changed_during_a_walk_stops_both_paths() {
+fn a_list_changed_during_a_walk_is_refused_in_both_paths() {
     let walks = [
         "for x in xs { xs.push(x); }",
         "for x in xs { xs.push(x); break; }",
         "for x in xs { xs.push(x); return; }",
     ];
-    let trap = |out: &std::process::Output| {
-        String::from_utf8_lossy(&out.stderr)
-            .lines()
-            .filter(|l| l.contains("runtime trap"))
-            .map(str::to_string)
-            .collect::<Vec<_>>()
-    };
     for walk in walks {
         let case = Case::new(&format!(
             "main() {{ xs as mut List<int> = [1, 2]; {walk} }}"
         ));
         let interpreted = case.run("run");
         let native = case.run("native");
-        assert_eq!(native.status.code(), Some(101), "{native:?}");
-        let said = trap(&native);
-        assert_eq!(said, trap(&interpreted), "{walk}");
-        assert!(said[0].contains("[R1010]"), "{said:?}");
+        for out in [&interpreted, &native] {
+            assert_eq!(out.status.code(), Some(1), "{out:?}");
+            let said = String::from_utf8_lossy(&out.stderr);
+            assert!(said.contains("E5020"), "{said}");
+        }
     }
 }
 
@@ -394,6 +388,22 @@ fn cost_uses_the_imported_sources_own_line_and_file() {
 }
 
 #[test]
+fn free_keeps_a_sorted_list_alive_through_the_loop() {
+    let case = Case::new(
+        "main() {
+             xs as mut List<int> = [3, 1, 2];
+             xs.sort[x](x);
+             print(\"done\");
+         }",
+    );
+    let result = case.run("free");
+    assert!(result.status.success(), "{result:?}");
+    let text = String::from_utf8(result.stdout).unwrap();
+    assert!(text.contains("on edge 1 -> 3"), "{text}");
+    assert!(!text.contains("on edge 2 -> 4"), "{text}");
+}
+
+#[test]
 fn cost_names_the_declaration_behind_a_handle() {
     let case = Case::new(
         "entity Box { v as int; }
@@ -425,6 +435,8 @@ fn cost_separates_indirection_from_memory_requests() {
 fn layout_shows_every_field_and_every_enum() {
     let case = Case::new(
         "struct Named { name as string; n as int; }
+         struct Box<T> { value as T; tag as int; }
+         cell C { _n as mut int = 0; _xs as List<int> = []; }
          enum Shape { dot, line(len as int) }
          main() { }",
     );
@@ -433,6 +445,12 @@ fn layout_shows_every_field_and_every_enum() {
     let text = String::from_utf8(result.stdout).unwrap();
     assert!(text.contains("  name at 0: varies"), "{text}");
     assert!(text.contains("  n at ?: 8 b"), "{text}");
+    assert!(text.contains("struct Box\n"), "{text}");
+    assert!(text.contains("  value at 0: unknown"), "{text}");
+    assert!(text.contains("  tag at ?: 8 b"), "{text}");
+    assert!(text.contains("cell C\n"), "{text}");
+    assert!(text.contains("  _n at 0: 8 b"), "{text}");
+    assert!(text.contains("  _xs at 8: 8 b"), "{text}");
     assert!(text.contains("enum Shape: 9 b"), "{text}");
 }
 
@@ -1243,7 +1261,7 @@ fn a_map_view_can_be_written_after_its_walk() {
         assert!(out.status.success(), "{mode}: {out:?}");
         assert_eq!(out.stdout, expected, "{mode}");
     }
-    #[cfg(all(windows, target_env = "msvc"))]
+    #[cfg(any(target_os = "linux", all(windows, target_env = "msvc")))]
     {
         let built = case.run("build");
         assert!(built.status.success(), "{built:?}");
@@ -1305,10 +1323,16 @@ fn a_walk_over_any_list_ends_in_machine_code() {
          }",
     );
     let edits = Case::new(
-        "main() {
+        "grow(xs as MutRef<List<~int>>, v as ~int) as bool {
+             xs.push(v);
+             return true;
+         }
+         main() {
              nothing as List<int> = [];
              xs as mut List<~int> = [1, nothing.first()];
-             for x in xs { xs.push(x); }
+             view as MutRef<List<~int>> = xs.mut_ref();
+             n as int = view.count[x](grow(view, 3) && x.or(0) > 0);
+             print(\"{n}\");
          }",
     );
     let timed = |case: &Case, command: &str| {
@@ -1630,7 +1654,7 @@ fn a_view_is_equal_when_it_views_the_same_slots() {
 }
 
 #[test]
-#[cfg(all(windows, target_env = "msvc"))]
+#[cfg(any(target_os = "linux", all(windows, target_env = "msvc")))]
 fn a_built_program_agrees_on_steps_and_views() {
     let cases = [
         (
@@ -1968,7 +1992,7 @@ fn a_join_frees_the_parts_computed_for_it() {
 }
 
 /// Sorted entries in the test directory.
-#[cfg(all(windows, target_env = "msvc"))]
+#[cfg(any(target_os = "linux", all(windows, target_env = "msvc")))]
 fn listed(case: &Case) -> Vec<String> {
     let mut names: Vec<String> = fs::read_dir(&case.0)
         .unwrap()
@@ -1979,7 +2003,7 @@ fn listed(case: &Case) -> Vec<String> {
 }
 
 #[test]
-#[cfg(all(windows, target_env = "msvc"))]
+#[cfg(any(target_os = "linux", all(windows, target_env = "msvc")))]
 fn the_build_command_writes_a_program_that_runs_alone() {
     let case = Case::new("main() { print(\"готово\"); }");
     fs::write(case.0.join("main.o"), "мой").unwrap();
@@ -1988,7 +2012,10 @@ fn the_build_command_writes_a_program_that_runs_alone() {
     let told = String::from_utf8(built.stdout).unwrap();
     assert!(told.starts_with("written "), "{told}");
     assert!(told.trim_end().ends_with("main.exe"), "{told}");
+    #[cfg(all(windows, target_env = "msvc"))]
     assert_eq!(listed(&case), ["main.exe", "main.ft", "main.o", "main.pdb"]);
+    #[cfg(target_os = "linux")]
+    assert_eq!(listed(&case), ["main.exe", "main.ft", "main.o"]);
     let mine = fs::read_to_string(case.0.join("main.o")).unwrap();
     assert_eq!(mine, "мой");
     let ran = Command::new(case.0.join("main.exe"))
@@ -1999,7 +2026,7 @@ fn the_build_command_writes_a_program_that_runs_alone() {
 }
 
 #[test]
-#[cfg(all(windows, target_env = "msvc"))]
+#[cfg(any(target_os = "linux", all(windows, target_env = "msvc")))]
 fn an_executable_write_error_names_the_output_path() {
     let case = Case::new("main() { print(\"готово\"); }");
     fs::create_dir(case.0.join("main.exe")).unwrap();

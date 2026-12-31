@@ -76,8 +76,8 @@ impl<'a> Checker<'a> {
                         self.sink.push(
                             Diagnostic::error(
                                 codes::E6007,
-                                "not allowed in a deal: `emit` inside a \
-                                 matched block",
+                                "not allowed in a transaction: `emit` inside \
+                                 a matched block",
                                 e.span,
                             )
                             .with_note(
@@ -589,7 +589,7 @@ impl<'a> Checker<'a> {
             Diagnostic::error(
                 codes::E6007,
                 format!(
-                    "not allowed in a deal: unpaired write to \
+                    "not allowed in a transaction: unpaired write to \
                      `{label}` inside a matched block"
                 ),
                 span,
@@ -681,9 +681,16 @@ impl<'a> Checker<'a> {
                         _ => false,
                     }) || expr(checker, &a.value, place, key)
                 }
-                // A write inside a conditional, loop, or match is not a
-                // guaranteed restoring write for an `atomic` compensation.
-                Stmt::If(_) | Stmt::While(_) | Stmt::For(_) => false,
+                // Every branch must write; a loop body may not run at all.
+                Stmt::If(i) => {
+                    expr(checker, &i.cond, place, key)
+                        || i.else_block.as_ref().is_some_and(|other| {
+                            [&i.then_block, other].iter().all(|b| {
+                                stmts(checker, &b.statements, place, key)
+                            })
+                        })
+                }
+                Stmt::While(_) | Stmt::For(_) => false,
                 Stmt::Return(r) => r
                     .value
                     .as_ref()
@@ -748,9 +755,10 @@ impl<'a> Checker<'a> {
                 | ExprKind::Member { base: value, .. } => {
                     expr(checker, value, place, key)
                 }
-                ExprKind::Binary { left, right, .. } => {
+                ExprKind::Binary { op, left, right } => {
                     expr(checker, left, place, key)
-                        || expr(checker, right, place, key)
+                        || !matches!(op, BinOp::And | BinOp::Or)
+                            && expr(checker, right, place, key)
                 }
                 ExprKind::Index { base, at } => {
                     expr(checker, base, place, key)
@@ -798,28 +806,23 @@ impl<'a> Checker<'a> {
                 ExprKind::Block(b) => {
                     stmts(checker, &b.statements, place, key)
                 }
-                ExprKind::ChainCall { base, block, .. } => {
+                // The block of a step and the condition of a search may not
+                // run at all.
+                ExprKind::ChainCall { base, .. } => {
                     expr(checker, base, place, key)
-                        || stmts(
-                            checker,
-                            &block.body.statements,
-                            place,
-                            key,
-                        )
                 }
                 ExprKind::SearchCall { base, head, .. } => {
                     expr(checker, base, place, key)
-                        || match &**head {
-                            SearchHead::Arg(x) => {
-                                expr(checker, x, place, key)
-                            }
-                            SearchHead::Pattern { .. } => false,
-                            SearchHead::Bind { cond, .. } => {
-                                expr(checker, cond, place, key)
-                            }
-                        }
+                        || matches!(&**head, SearchHead::Arg(x)
+                            if expr(checker, x, place, key))
                 }
-                ExprKind::Match(_) => false,
+                ExprKind::Match(m) => {
+                    expr(checker, &m.scrutinee, place, key)
+                        || !m.arms.is_empty()
+                            && m.arms.iter().all(|arm| {
+                                expr(checker, &arm.value, place, key)
+                            })
+                }
                 ExprKind::Str(parts) => parts.iter().any(|p| {
                     matches!(p, StrPart::Expr(x) if expr(checker, x, place, key))
                 }),

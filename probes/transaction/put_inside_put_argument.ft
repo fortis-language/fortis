@@ -1,0 +1,41 @@
+//@ expect: run-pass
+//@ stdout: "Map { 1 = 100 }\nMap { 1 = 100 }\n"
+key(m as MutRef<Map<int, int>>) as ~int {
+    m.put~(match {
+        m.put~(1, 100);
+        if m.len() == 99 {
+            ~?;
+        }
+        2
+    } {
+        v as int => v,
+        ~ => 0,
+    }, 200);
+    ~?;
+    return 1;
+}
+
+value(m as MutRef<Map<int, int>>) as ~int {
+    m.put~(1, match {
+        m.put~(1, 50);
+        if m.len() == 1 {
+            ~?;
+        }
+        99
+    } {
+        v as int => v,
+        ~ => 0,
+    });
+    ~?;
+    return 1;
+}
+
+main() {
+    m as mut Map<int, int> = Map();
+    v as MutRef<Map<int, int>> = m.mut_ref();
+    key(v)~;
+    print(m);
+    w as MutRef<Map<int, int>> = m.mut_ref();
+    value(w)~;
+    print(m);
+}

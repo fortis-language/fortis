@@ -97,7 +97,7 @@ main() {{
     );
     let text = failed(&text, "E4019");
     assert!(text.contains("`Point` is not ordered"), "{text}");
-    assert!(text.contains("<T: ordered>"), "{text}");
+    assert!(text.contains("`T` is declared `ordered`"), "{text}");
 }
 
 #[test]
@@ -210,7 +210,7 @@ main() {{
 "
     );
     let text = failed(&text, "E4019");
-    assert!(text.contains("<T: equatable>"), "{text}");
+    assert!(text.contains("`T` is declared `equatable`"), "{text}");
 }
 
 #[test]
@@ -365,7 +365,7 @@ main() {{
 "
     );
     let text = failed(&text, "E5016");
-    assert!(text.contains("<T: copyable>"), "{text}");
+    assert!(text.contains("`T` is declared `copyable`"), "{text}");
 }
 
 #[test]
@@ -443,7 +443,7 @@ main() {{ {case} }}
 "
         );
         let text = failed(&text, "E4006");
-        assert!(text.contains("<T: printable>"), "{text}");
+        assert!(text.contains("`T` is declared `printable`"), "{text}");
     }
 }
 

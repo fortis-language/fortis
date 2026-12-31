@@ -63,22 +63,6 @@ pub(super) struct Body<'a, 'm> {
     pub here: (BlockId, usize),
 }
 
-fn rpo(graph: &Graph) -> Vec<BlockId> {
-    let mut seen = vec![false; graph.blocks.len()];
-    let mut stack = vec![(graph.entry(), false)];
-    let mut output = Vec::new();
-    while let Some((id, visited)) = stack.pop() {
-        if visited {
-            output.push(id);
-        } else if !std::mem::replace(&mut seen[id.0 as usize], true) {
-            stack.push((id, true));
-            stack.extend(graph.after(id).into_iter().map(|next| (next, false)));
-        }
-    }
-    output.reverse();
-    output
-}
-
 /// Emits one body into the module.
 pub(super) fn emit(cx: &mut Cx<'_>, name: &str) -> Result<(), Error> {
     let routine = cx.routine(name)?;
@@ -166,7 +150,7 @@ impl<'a> Body<'a, '_> {
     }
 
     fn function(&mut self, name: &str) -> Result<(), Error> {
-        let order = rpo(self.graph);
+        let order = self.graph.reverse_postorder();
         let captured = self.cx.captured(name)?.0;
         let mentioned = order.iter().flat_map(|id| &self.graph.blocks[id.0 as usize].instrs)
             .filter_map(|instr| match instr {
@@ -927,6 +911,30 @@ impl<'a> Body<'a, '_> {
         Ok(())
     }
 
+    /// Stops with `IndexOutOfBounds` if `bad`; the message shows the index as it was
+    /// before it was narrowed to an address.
+    pub fn guard_index(&mut self, bad: &Value, span: Span, index: Reg, count: &Value) -> Result<(), Error> {
+        let (ty, val) = self.plain(index)?;
+        let (Ty::Int(w), Val::One(index)) = (&ty, val) else {
+            return Err(Error::new(format!("{} is not an index", ty.name())));
+        };
+        let widen = if w.signed { Cast::Sext } else { Cast::Zext };
+        let site = Value::int(32, self.cx.site(span, Reason::IndexOutOfBounds)?);
+        let dbg = self.cx.dbg_location(span, &self.name);
+        let pair = self.f.index_pair();
+        self.f.when(bad, |f| {
+            let wide = if w.bits == 128 { index } else { f.cast(widen, &index, LlvmTy::Int(128)) };
+            f.store(&wide, &pair);
+            let count = f.cast(Cast::Sext, count, LlvmTy::Int(128));
+            let at = f.at(&pair, 16);
+            f.store(&count, &at);
+            let detail = f.cast(Cast::Ptrtoint, &pair, I64);
+            let table = Value::new(LlvmTy::Ptr, "@fortis_site_table");
+            f.call_at(LlvmTy::Void, "@fortis_trap", &[site, table, detail, i64v(0)], dbg);
+        });
+        Ok(())
+    }
+
     /// Calls a body by name. `args` match its parameters and are handed over.
     pub fn call_body(&mut self, name: &str, args: &[Val], span: Option<Span>) -> Result<(Ty, Val), Error> {
         let routine = self.cx.routine(name)?;
@@ -960,9 +968,11 @@ impl<'a> Body<'a, '_> {
         let ty = scalar.unwrap_or(LlvmTy::Void);
         let got = match span {
             Some(span) => {
-                let site = self.cx.site(span, Reason::StackLimitExceeded)?;
                 let dbg = self.cx.dbg_location(span, &self.name);
-                self.f.deeper(&Value::int(32, site), dbg, |f| f.call(ty, symbol, &args))
+                match self.cx.unit.sites.index_of(span, Reason::StackLimitExceeded) {
+                    Some(site) => self.f.deeper(&Value::int(32, site), dbg, |f| f.call(ty, symbol, &args)),
+                    None => self.f.call_at(ty, symbol, &args, dbg),
+                }
             }
             None => self.f.call(ty, symbol, &args),
         };

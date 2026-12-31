@@ -1,0 +1,7 @@
+//@ expect: check-fail
+//@ stderr: contains "E4005"
+enum Holder {
+    item(data as TreeMap<bool, int>),
+}
+main() {
+}

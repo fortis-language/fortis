@@ -236,6 +236,7 @@ fn parser(tokens: Vec<Token>, sink: &mut Sink) -> Parser<'_> {
         no_bare_block: false,
         in_substitution: false,
         dropped_arm: false,
+        pattern_deep: false,
         tail_ok: false,
         tail_statement: false,
         enclosing: None,
@@ -340,6 +341,9 @@ struct Parser<'a> {
     /// Whether the just-parsed `match` arm used a removed pattern (already diagnosed
     /// and omitted from the AST).
     dropped_arm: bool,
+    /// Whether a pattern parse stopped at the nesting limit so callers do not
+    /// retry it as an expression.
+    pattern_deep: bool,
     /// Whether a trailing expression without `;` is permitted (true inside arena
     /// bodies).
     tail_ok: bool,
@@ -427,31 +431,44 @@ impl<'a> Parser<'a> {
             return true;
         }
         if self.at_word("const") {
-            if self.const_follows_a_name() {
+            let next = self.tokens.get(self.pos + 1).map(|t| &t.kind);
+            if matches!(next, Some(TokenKind::LParen | TokenKind::Lt)) {
                 return self
-                    .const_decl(vis)
-                    .map(|c| p.consts.push(c))
+                    .function(vis)
+                    .map(|f| p.functions.push(f))
                     .is_some();
             }
-            self.sink.push(
-                Diagnostic::error(
-                    codes::E2016,
-                    "`const` before a function is not allowed: \
-                     declare an ordinary function with `pure`",
-                    at,
-                )
-                .with_label(
-                    "`const` declares a constant, not a \
-                             function",
-                )
-                .with_help("write `pure` on an ordinary function"),
-            );
-            self.bump();
-            return self.function(vis).is_some();
+            if matches!(next, Some(TokenKind::Ident(_)))
+                && !self.const_follows_a_name()
+            {
+                self.sink.push(
+                    Diagnostic::error(
+                        codes::E2016,
+                        "`const` before a function is not allowed: \
+                         declare an ordinary function with `pure`",
+                        at,
+                    )
+                    .with_label(
+                        "`const` declares a constant, not a \
+                                 function",
+                    )
+                    .with_help("write `pure` on an ordinary function"),
+                );
+                self.bump();
+                return self.function(vis).is_some();
+            }
+            return self
+                .const_decl(vis)
+                .map(|c| p.consts.push(c))
+                .is_some();
         }
-        if self.at_word("struct")
+        if (self.at_word("struct")
             || self.at_word("entity")
-            || self.at_word("cell")
+            || self.at_word("cell"))
+            && !matches!(
+                self.tokens.get(self.pos + 1).map(|t| &t.kind),
+                Some(TokenKind::LParen | TokenKind::Lt)
+            )
         {
             let mut recovered = false;
             let made = self.type_decl(vis, &mut recovered);
@@ -626,6 +643,12 @@ impl<'a> Parser<'a> {
     /// Distinguishes a `const` declaration from a disallowed `const f(...)` form,
     /// skipping type arguments so diagnostics point at `const`.
     fn const_follows_a_name(&self) -> bool {
+        if !matches!(
+            self.tokens.get(self.pos + 1).map(|t| &t.kind),
+            Some(TokenKind::Ident(_))
+        ) {
+            return false;
+        }
         let mut at = self.pos + 2;
         if matches!(
             self.tokens.get(at).map(|t| &t.kind),
@@ -1383,6 +1406,7 @@ impl<'a> Parser<'a> {
         let open = self.expect(&TokenKind::LBrace, "`{`")?;
         self.deeper()?;
         let outer = std::mem::replace(&mut self.tail_ok, tail);
+        let flags = self.lift();
         let mut statements = Vec::new();
         while !self.at(&TokenKind::RBrace) && !self.at(&TokenKind::Eof)
         {
@@ -1394,6 +1418,7 @@ impl<'a> Parser<'a> {
         }
         self.tail_ok = outer;
         self.depth -= 1;
+        self.restore(flags);
         let close = self.expect(&TokenKind::RBrace, "`}`")?;
         let tail = tail
             && self.tail_statement
@@ -3109,6 +3134,7 @@ fn parse_fragment(
         no_bare_block: false,
         in_substitution: true,
         dropped_arm: false,
+        pattern_deep: false,
         tail_ok: false,
         tail_statement: false,
         enclosing,
@@ -3679,6 +3705,7 @@ impl<'a> Parser<'a> {
     /// separate keyword token.
     fn arm(&mut self, conditions: bool) -> Option<Arm> {
         let start = self.peek().span;
+        self.pattern_deep = false;
         let removed = self.at_word("ok")
             && self.next_is(&TokenKind::LParen)
             || self.at_removed("fail");
@@ -3734,18 +3761,23 @@ impl<'a> Parser<'a> {
                  `.first()` or `.or_return()`",
             );
         }
+        let outer = self.lift();
         let value = if self.at(&TokenKind::LBrace) {
-            let block = self.braced(true)?;
-            Expr {
-                id: self.next_id(),
-                span: block.span,
-                kind: ExprKind::Block(Box::new(block)),
-            }
+            self.braced(true).map(|block| {
+                let span = block.span;
+                Expr {
+                    id: self.next_id(),
+                    span,
+                    kind: ExprKind::Block(Box::new(block)),
+                }
+            })
         } else if conditions {
-            self.condition()?
+            self.condition()
         } else {
-            self.expression()?
+            self.expression()
         };
+        self.restore(outer);
+        let value = value?;
         let span = start.to(value.span);
         Some(Arm {
             id: self.next_id(),
@@ -3788,6 +3820,8 @@ impl<'a> Parser<'a> {
             self.record_pattern(true)?
         } else if let Some(variant) = self.variant_pattern() {
             variant
+        } else if self.pattern_deep {
+            return None;
         } else if matches!(self.peek().kind, TokenKind::Ident(_))
             && self.next_is(&TokenKind::ColonColon)
         {
@@ -4031,31 +4065,45 @@ impl<'a> Parser<'a> {
     /// Expands `State` in type position to the enclosing type declaration with its
     /// parameters so downstream phases and diagnostics see the real type name.
     fn own_type(&mut self, at: Span) -> Option<TypeExpr> {
-        let Some((name, generics)) = self.enclosing.clone() else {
-            self.outside_state(at);
-            return Some(TypeExpr::named("State", at));
+        let full = match self.enclosing.clone() {
+            Some((name, generics)) => {
+                let full = TypeExpr {
+                    kind: TypeExprKind::Named {
+                        name,
+                        name_span: at,
+                        args: generics
+                            .into_iter()
+                            .map(|name| TypeExpr::named(name, at))
+                            .collect(),
+                    },
+                    span: at,
+                };
+                if self.at(&TokenKind::Lt) {
+                    self.sink.push(
+                        Diagnostic::error(
+                            codes::E3006,
+                            format!("`State` already names `{full}`"),
+                            at,
+                        )
+                        .with_label("`State` takes no type arguments")
+                        .with_note("write `State` alone"),
+                    );
+                }
+                full
+            }
+            None => {
+                self.outside_state(at);
+                TypeExpr::named("State", at)
+            }
         };
-        let full = TypeExpr {
-            kind: TypeExprKind::Named {
-                name,
-                name_span: at,
-                args: generics
-                    .into_iter()
-                    .map(|name| TypeExpr::named(name, at))
-                    .collect(),
-            },
-            span: at,
-        };
-        if self.at(&TokenKind::Lt) {
-            self.sink.push(
-                Diagnostic::error(
-                    codes::E3006,
-                    format!("`State` already names `{full}`"),
-                    at,
-                )
-                .with_label("`State` takes no type arguments")
-                .with_note("write `State` alone"),
-            );
+        if self.eat(&TokenKind::Lt) {
+            loop {
+                self.type_name("argument type")?;
+                if !self.eat(&TokenKind::Comma) {
+                    break;
+                }
+            }
+            self.close_angle()?;
         }
         Some(full)
     }
@@ -4340,6 +4388,7 @@ impl<'a> Parser<'a> {
         op_span: Span,
     ) -> Option<Expr> {
         self.expect(&TokenKind::LParen, "`(`")?;
+        self.pattern_deep = false;
         let head = if self.at(&TokenKind::LBracket)
             && self.next_is(&TokenKind::DotDot)
         {
@@ -4354,6 +4403,8 @@ impl<'a> Parser<'a> {
         } else if let Some(pattern) = self.variant_pattern_mode(false) {
             let span = pattern_span(&pattern, op_span);
             SearchHead::Pattern { pattern, span }
+        } else if self.pattern_deep {
+            return None;
         } else if self.record_follows()
         {
             let start = self.pos;
@@ -4407,6 +4458,7 @@ impl<'a> Parser<'a> {
     ) -> Option<Expr> {
         let open = self.expect(&TokenKind::LBracket, "`[`")?;
         let outer = self.lift();
+        self.pattern_deep = false;
         let pattern = self.parse_pattern(true, true, true);
         self.restore(outer);
         let pattern = pattern?;
@@ -5423,6 +5475,9 @@ impl<'a> Parser<'a> {
         self.expect(&TokenKind::Keyword(Keyword::Enum), "`enum`")?;
         let (name, name_span) = self.ident("enum name")?;
         self.expect(&TokenKind::LBrace, "`{`")?;
+        if self.at(&TokenKind::RBrace) {
+            self.unexpected("variant");
+        }
         let mut variants = Vec::new();
         while !self.at(&TokenKind::RBrace) && !self.at(&TokenKind::Eof)
         {
@@ -5634,6 +5689,22 @@ impl<'a> Parser<'a> {
         top_bind: bool,
         bind_bare: bool,
     ) -> Option<Pattern> {
+        let entry = self.depth;
+        if self.deeper().is_none() {
+            self.pattern_deep = true;
+            return None;
+        }
+        let got = self.parse_pattern_inner(bind, top_bind, bind_bare);
+        self.depth = entry;
+        got
+    }
+
+    fn parse_pattern_inner(
+        &mut self,
+        bind: bool,
+        top_bind: bool,
+        bind_bare: bool,
+    ) -> Option<Pattern> {
         if self.at(&TokenKind::LBracket) {
             self.list_pattern_rejected()?;
             return None;
@@ -5651,6 +5722,9 @@ impl<'a> Parser<'a> {
         } else {
             self.variant_pattern_mode(false)
         };
+        if self.pattern_deep {
+            return None;
+        }
         if let Some(p) = variant_pat {
             return Some(p);
         }
@@ -5801,6 +5875,9 @@ impl<'a> Parser<'a> {
         let (name, name_span) = self.ident("variant name")?;
         let mut fields = Vec::new();
         if self.eat(&TokenKind::LParen) {
+            if self.at(&TokenKind::RParen) {
+                self.unexpected("variant field");
+            }
             while !self.at(&TokenKind::RParen)
                 && !self.at(&TokenKind::Eof)
             {

@@ -1,5 +1,9 @@
-//@ expect: check-pass
-equal(a as decimal, b as decimal) as bool (io) {
+//@ expect: run-pass
+//@ stdout: "true\n"
+equal(a as decimal, b as decimal) as bool (pure) {
     return a == b;
 }
-main() {}
+
+main() {
+    print("{equal(1.0d, 1.0d)}");
+}

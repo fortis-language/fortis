@@ -1,0 +1,24 @@
+//@ expect: run-pass
+//@ stdout: "[R { k = 1, v = \"b\" }, R { k = 3, v = \"a\" }]\n[[1, 2, 3], [1]]\n"
+// `sort` in a generic function whose element type holds `T`.
+struct R<T> {
+    k as int;
+    v as T;
+}
+
+order<T>(xs as List<R<T>>) as List<R<T>> {
+    ys as mut List<R<T>> = xs;
+    ys.sort[x](x::k);
+    return ys;
+}
+
+longest<T>(xs as List<List<T>>) as List<List<T>> {
+    ys as mut List<List<T>> = xs;
+    ys.sort_descending[x](x.len());
+    return ys;
+}
+
+main() {
+    print(order([R { k = 3, v = "a" }, R { k = 1, v = "b" }]));
+    print(longest([[1], [1, 2, 3]]));
+}

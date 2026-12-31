@@ -13,7 +13,7 @@ use crate::{
     CellState, Detail, Escape, Fault, Letter, Mailbox, Opt, Outcome, Place, Store, Value,
     absent, absent_at_sites, arith_method, behind_with_cells, call_primitive_with_sites,
     cell_handle, copy_whole, descend_with_cells, field_of_with_cells,
-    list_method_with_sites, machine_of, make_range, map_method, narrow, own_method, slot,
+    list_method_with_sites, machine_of, make_range, map_method, own_method, slot,
     pointed_with_cells, reach_with_cells, retag, retag_spelling, said_index, show_with_sites,
     slot_of, unary, write_at_with_cells,
 };
@@ -45,8 +45,12 @@ pub(super) fn eval_const(text: &str, ty: Option<&Ty>, span: Span, sites: &fortis
     }
     match ty {
         Some(Ty::Float(bits)) => {
-            let v: f64 = text.parse().expect("checker parsed float");
-            Value::Float(narrow(v, *bits), *bits)
+            let v = if *bits == 32 {
+                f64::from(text.parse::<f32>().expect("checker parsed float"))
+            } else {
+                text.parse::<f64>().expect("checker parsed float")
+            };
+            Value::Float(v, *bits)
         }
         Some(Ty::Decimal) => Value::Dec(Decimal::parse(text).expect("checker parsed decimal")),
         Some(Ty::Int(w)) => Value::Int(text.parse().expect("checker parsed int"), *w),
@@ -220,7 +224,7 @@ impl<'a> Vm<'a> {
             ));
         }
         if callee == "print" {
-            self.out.line(&show_with_sites(&vals[0], &self.checked.sites));
+            self.out.line(&show_with_sites(&vals[0], &self.checked.sites, &self.cells));
             return Ok(Value::Unit);
         }
         if let Some(rest) = callee.strip_prefix("$inv_reg:") {
@@ -255,6 +259,7 @@ impl<'a> Vm<'a> {
             return Ok(Value::Resource(*n));
         }
         if fortis_check::primitive(callee).is_some() {
+            let vals = self.values_behind(vals)?;
             return call_primitive_with_sites(
                 callee,
                 &vals,
@@ -271,6 +276,11 @@ impl<'a> Vm<'a> {
             return Ok(mark_received(res, span, &self.checked.sites));
         }
         Err(Fault::UnresolvedBinding.into())
+    }
+
+    /// Reads through references, including those into cell state.
+    fn values_behind(&self, vals: Vec<Value>) -> Outcome<Vec<Value>> {
+        vals.iter().map(|v| behind_with_cells(v, Some(&self.cells))).collect()
     }
 
     #[inline(never)]
@@ -328,7 +338,12 @@ impl<'a> Vm<'a> {
                 Ok(Value::Opt(Opt::Empty(cause)))
             }
             Op::WrapMaybe { value } => {
-                let v = behind_with_cells(&frame.get_reg(*value), Some(&self.cells))?;
+                let raw = frame.get_reg(*value);
+                let keeps_ref = matches!(
+                    reg_type(graph, dest),
+                    Some(Ty::Optional(inner, _)) if matches!(**inner, Ty::Ref(_) | Ty::MutRef(_))
+                );
+                let v = if keeps_ref { raw } else { behind_with_cells(&raw, Some(&self.cells))? };
                 Ok(Value::Opt(Opt::Some(Box::new(v))))
             }
             Op::Present(value) => {
@@ -502,10 +517,10 @@ impl<'a> Vm<'a> {
                                 } else if let Value::Cause(c) = v {
                                     s.push_str(&sites.show(c));
                                 } else {
-                                    s.push_str(&show_with_sites(&v, sites));
+                                    s.push_str(&show_with_sites(&v, sites, &self.cells));
                                 }
                             } else {
-                                s.push_str(&show_with_sites(&v, sites));
+                                s.push_str(&show_with_sites(&v, sites, &self.cells));
                             }
                         }
                     }
@@ -750,7 +765,7 @@ impl<'a> Vm<'a> {
                                 })
                                 .copied()
                                 .expect("checker ensured field default");
-                            self.call_body(idx, Vec::new(), None, Vec::new())?
+                            self.traced(Some((caller, span)), |vm| vm.call_body(idx, Vec::new(), None, Vec::new()))?
                         }
                     };
                     laid.push((f.name.clone(), retag(v, &f.ty, self.program)));
@@ -809,7 +824,7 @@ impl<'a> Vm<'a> {
                                 f.name.clone(),
                             ))
                         {
-                            let v = self.call_body(idx, Vec::new(), None, Vec::new())?;
+                            let v = self.traced(Some((caller, span)), |vm| vm.call_body(idx, Vec::new(), None, Vec::new()))?;
                             laid.push((f.name.clone(), retag(v, &f.ty, self.program)));
                         }
                     }
@@ -1267,6 +1282,7 @@ impl<'a> Vm<'a> {
             );
         }
         if matches!(owner, Value::Map(..)) {
+            let vals = self.values_behind(vals)?;
             return map_method(self.program, &owner, name, vals, span, &self.checked.sites);
         }
         if matches!(owner, Value::Arena(_) | Value::Span { .. }) {

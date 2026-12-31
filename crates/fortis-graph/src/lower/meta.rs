@@ -63,6 +63,7 @@ pub enum Access {
     Borrow,
     MutBorrow,
     Update,
+    Push,
     Pop,
     Write,
 }

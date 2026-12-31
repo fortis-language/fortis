@@ -1,3 +1,5 @@
+//@ expect: run-pass
+//@ stdout: "created user id = 1\nloaded: User(1, Alice, UserStatus::active)\nstatus: active\n"
 enum UserStatus {
     active,
     blocked,

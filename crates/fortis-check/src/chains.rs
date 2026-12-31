@@ -235,6 +235,53 @@ impl<'a> Checker<'a> {
         Some(())
     }
 
+    /// Rejects a sort key that reads the list being sorted: the key is computed
+    /// again for each comparison, while the elements change places. The length
+    /// stays the same and may be read.
+    fn key_reads_sorted(&mut self, base: &Expr, key: &Expr, op: SearchOp) {
+        let Some(sorted) = self.place_key_expr(base) else {
+            return;
+        };
+        let mut inner = std::collections::HashSet::new();
+        let found = expr_where(key, &mut |e| {
+            let base = match &e.kind {
+                ExprKind::MethodCall { base, name, .. } if name == "len" => {
+                    inner.insert(base.id);
+                    return None;
+                }
+                ExprKind::Member { base, .. }
+                | ExprKind::Index { base, .. }
+                | ExprKind::Unary { op: UnOp::Deref, value: base } => {
+                    Some(base.id)
+                }
+                ExprKind::Name(_) => None,
+                _ => return None,
+            };
+            let part = inner.contains(&e.id);
+            inner.extend(base.filter(|_| part));
+            let place = self.place_key_expr(e)?;
+            inner.extend(base);
+            (!part && place.overlaps(&sorted)).then_some(e.span)
+        });
+        if let Some(at) = found {
+            self.sink.push(
+                Diagnostic::error(
+                    codes::E5020,
+                    format!(
+                        "the key of `.{}` reads the list being sorted",
+                        op.name()
+                    ),
+                    at,
+                )
+                .with_place(base.span, "sorted here")
+                .with_note(
+                    "the elements change places while keys are compared",
+                )
+                .with_help("take the value into a variable before the sort"),
+            );
+        }
+    }
+
     /// Checks list and map actions, including a chain of `keep`/`map`.
     pub(crate) fn search_call(
         &mut self,
@@ -244,42 +291,11 @@ impl<'a> Checker<'a> {
         at: Span,
         whole: Span,
         head: &SearchHead,
+        expected: Option<&Ty>,
     ) -> Option<Ty> {
         if matches!(op, SearchOp::Sort | SearchOp::SortDescending) {
             return self.sort_call(expr_id, base, op, at, whole, head);
         }
-        let pre = if let SearchHead::Arg(arg) = head {
-            let owner = self.expr(base, None);
-            let is_method = owner.as_ref().is_some_and(|t| {
-                match t.behind() {
-                    Ty::Data(n, _) | Ty::Cell(n) | Ty::Addr(n) => {
-                        self.types.get(n).is_some_and(|i| {
-                            i.methods.contains_key(op.name())
-                        })
-                    }
-                    _ => false,
-                }
-            });
-            if is_method {
-                let owner = owner?;
-                let got = self.method_on(
-                    &owner,
-                    base,
-                    op.name(),
-                    at,
-                    std::slice::from_ref(arg),
-                    None,
-                );
-                self.method_instance(expr_id, &owner, op.name());
-                if let Some(ty) = &got {
-                    self.typed.insert(expr_id, ty.clone());
-                }
-                return got;
-            }
-            Some(owner)
-        } else {
-            None
-        };
         let mut inner: Vec<(&Expr, SearchOp, Span, &SearchHead)> = Vec::new();
         let mut source_expr = base;
         while let ExprKind::SearchCall {
@@ -297,24 +313,42 @@ impl<'a> Checker<'a> {
             }
         }
         inner.reverse();
+        let source_ty = self.expr(source_expr, None);
+        if inner.is_empty()
+            && let SearchHead::Arg(arg) = head
+            && let Some(owner) = &source_ty
+            && let Ty::Data(n, _) | Ty::Cell(n) | Ty::Addr(n) = owner.behind()
+            && self.types.get(n).is_some_and(|i| i.methods.contains_key(op.name()))
+        {
+            let got = self.method_on(
+                owner, base, op.name(), at, std::slice::from_ref(arg), None,
+            );
+            self.method_instance(expr_id, owner, op.name());
+            if let Some(ty) = &got {
+                self.typed.insert(expr_id, ty.clone());
+            }
+            return got;
+        }
         let first_op = inner.first().map(|x| x.1).unwrap_or(op);
         let first_head = inner.first().map(|x| x.3).unwrap_or(head);
         let first_pair = matches!(
             first_head,
             SearchHead::Bind { value: Some(_), .. }
         );
-        let (_, item, value) = if pre.is_some() && std::ptr::eq(source_expr, base) {
-            self.walk_source_from(
-                pre.flatten(),
-                source_expr,
-                first_pair,
-                Some(first_op),
-            )
+        let (_, item, value_ty) = self.walk_source_from(
+            source_ty, source_expr, first_pair, Some(first_op),
+        );
+        let output_item = match expected {
+            Some(Ty::List(t)) => Some(t.as_ref()),
+            _ => None,
+        };
+        // A trailing keep preserves the item produced by the last map.
+        let contextual_map = if op == SearchOp::Keep && output_item.is_some() {
+            inner.iter().rposition(|(_, op, _, _)| *op == SearchOp::Map)
         } else {
-            self.walk_source(source_expr, first_pair, Some(first_op))
+            None
         };
         let mut item = item?;
-        let value_ty = value;
         for (idx, (stage, sop, _op_span, shead)) in inner.iter().enumerate() {
             let pair = matches!(
                 shead,
@@ -324,20 +358,16 @@ impl<'a> Checker<'a> {
                 let list_ty = Ty::List(Box::new(item.clone()));
                 self.two_names_only_map(stage.span, &list_ty);
             }
-            let stage_value = if idx == 0 {
-                value_ty.clone()
-            } else {
-                None
-            };
-            let before = item.clone();
+            let stage_value = if idx == 0 { value_ty.as_ref() } else { None };
+            let place = if contextual_map == Some(idx) { output_item } else { None };
             let out = self.search_head(
                 *sop,
                 shead,
-                &before,
-                stage_value.as_ref(),
+                &item,
+                stage_value,
                 stage.span,
                 stage.span,
-                false,
+                place,
             )?;
             if *sop == SearchOp::Map {
                 item = out;
@@ -354,90 +384,29 @@ impl<'a> Checker<'a> {
             let list_ty = Ty::List(Box::new(item.clone()));
             self.two_names_only_map(whole, &list_ty);
         }
-        let final_value = if has_inner { None } else { value_ty.clone() };
-        let mut is_sum = false;
+        let final_value = if has_inner { None } else { value_ty.as_ref() };
+        let place = if op == SearchOp::Map { output_item } else { None };
+        let out = self.search_head(op, head, &item, final_value, at, whole, place)?;
         let result = match op {
-            SearchOp::Find => {
-                self.search_head(
-                    op,
-                    head,
-                    &item,
-                    final_value.as_ref(),
-                    at,
-                    whole,
-                    false,
-                )?;
-                Ty::optional(item.clone())
-            }
-            SearchOp::Any => {
-                self.search_head(
-                    op,
-                    head,
-                    &item,
-                    final_value.as_ref(),
-                    at,
-                    whole,
-                    false,
-                )?;
-                Ty::Bool
-            }
-            SearchOp::Count => {
-                self.search_head(
-                    op,
-                    head,
-                    &item,
-                    final_value.as_ref(),
-                    at,
-                    whole,
-                    false,
-                )?;
-                Ty::Int(IntWidth::signed(64))
-            }
+            SearchOp::Find => Ty::optional(item),
+            SearchOp::Any => Ty::Bool,
+            SearchOp::Count => Ty::Int(IntWidth::signed(64)),
             SearchOp::Keep => {
-                self.search_head(
-                    op,
-                    head,
-                    &item,
-                    final_value.as_ref(),
-                    at,
-                    whole,
-                    false,
-                )?;
-                let ty = Ty::List(Box::new(item.clone()));
+                let ty = Ty::List(Box::new(item));
                 self.refuse_list_ref(&ty, head, at);
                 ty
             }
             SearchOp::Map => {
-                let out = self.search_head(
-                    op,
-                    head,
-                    &item,
-                    final_value.as_ref(),
-                    at,
-                    whole,
-                    false,
-                )?;
                 let ty = Ty::List(Box::new(out));
                 self.refuse_list_ref(&ty, head, at);
                 ty
             }
-            SearchOp::Sum => {
-                is_sum = true;
-                self.search_head(
-                    op,
-                    head,
-                    &item,
-                    final_value.as_ref(),
-                    at,
-                    whole,
-                    true,
-                )?
-            }
+            SearchOp::Sum => out,
             SearchOp::Sort | SearchOp::SortDescending => {
                 return None;
             }
         };
-        if is_sum
+        if op == SearchOp::Sum
             && matches!(
                 result,
                 Ty::Int(_) | Ty::Decimal | Ty::Float(_)
@@ -522,14 +491,15 @@ impl<'a> Checker<'a> {
             },
             at,
         );
-        let item = match &owner {
-            Ty::Ref(_) | Ty::MutRef(_) => {
-                self.through(&owner, (*raw_item).clone())
-            }
-            _ => (*raw_item).clone(),
+        // A sort key reads an element through a shared view.
+        let item = if matches!(owner, Ty::Ref(_) | Ty::MutRef(_))
+            && moves_whole(&raw_item, self.types, self.payloads)
+        {
+            Ty::Ref(raw_item)
+        } else {
+            *raw_item
         };
-        let through = matches!(item, Ty::Ref(_) | Ty::MutRef(_))
-            .then_some(&item);
+        let through = matches!(item, Ty::Ref(_)).then_some(&item);
         let bound = self.check_pattern(
             pattern,
             Some(item.behind()),
@@ -540,8 +510,10 @@ impl<'a> Checker<'a> {
         self.bind_pattern_scope(bound, BindKind::StepParam);
         let key = self.expr(cond, None);
         self.scopes.pop();
+        self.key_reads_sorted(base, cond, op);
         if let Some(key) = key {
-            if key == Ty::Unit {
+            let key = key.behind();
+            if *key == Ty::Unit {
                 self.sink.push(
                     Diagnostic::error(
                         codes::E4028,
@@ -598,7 +570,7 @@ impl<'a> Checker<'a> {
         value: Option<&Ty>,
         at: Span,
         whole: Span,
-        sum: bool,
+        expected: Option<&Ty>,
     ) -> Option<Ty> {
         match head {
             SearchHead::Arg(arg) => {
@@ -621,8 +593,12 @@ impl<'a> Checker<'a> {
                 }
                 let compare = item.behind().clone();
                 if let ExprKind::Range { start, end } = &arg.kind {
+                    let place = match compare {
+                        Ty::Int(w) => Some(Ty::Range(w)),
+                        _ => None,
+                    };
                     let r = self.range_value(
-                        start, end.as_deref(), None, arg.span,
+                        start, end.as_deref(), place.as_ref(), arg.span,
                     );
                     if let Some(Ty::Range(w)) = r {
                         self.typed.insert(arg.id, Ty::Range(w));
@@ -733,10 +709,8 @@ impl<'a> Checker<'a> {
                         );
                     }
                 } else {
-                    let t = self.expr(arg, Some(&compare));
-                    if let Some(actual) = t
-                        && !self.takes(&actual, &compare, arg.id, arg.span)
-                    {
+                    let actual = self.expr(arg, Some(&compare))?;
+                    if !self.takes(&actual, &compare, arg.id, arg.span) {
                         self.sink.push(
                             Diagnostic::error(
                                 codes::E4001,
@@ -755,6 +729,7 @@ impl<'a> Checker<'a> {
                         );
                         return None;
                     }
+                    self.require_equatable(&compare, arg.span)?;
                 }
                 Some(Ty::Unit)
             }
@@ -858,8 +833,8 @@ impl<'a> Checker<'a> {
                             },
                         );
                 }
-                if sum || op == SearchOp::Map {
-                    let t = self.expr(cond, None);
+                if matches!(op, SearchOp::Sum | SearchOp::Map) {
+                    let t = self.expr(cond, expected);
                     self.scopes.pop();
                     let Some(t) = t else { return None };
                     if t == Ty::Unit {
@@ -878,7 +853,7 @@ impl<'a> Checker<'a> {
                         );
                         return None;
                     }
-                    if sum {
+                    if op == SearchOp::Sum {
                         let ok = matches!(
                             t,
                             Ty::Int(_)

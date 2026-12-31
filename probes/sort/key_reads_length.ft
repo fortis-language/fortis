@@ -1,0 +1,15 @@
+//@ expect: check-pass
+//@ expect: run-pass
+//@ stdout: "[3, 2, 1]\n[3, 2, 1]\n"
+struct Group {
+    xs as mut List<int>;
+    base as int;
+}
+
+main() {
+    g as mut Group = Group { xs = [3, 1, 2], base = 10 };
+    g::xs.sort[x]((x * 2) % g::xs.len());
+    print(g::xs);
+    g::xs.sort[x](g::base - x);
+    print(g::xs);
+}

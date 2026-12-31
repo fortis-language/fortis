@@ -1,0 +1,10 @@
+//@ expect: test-pass
+public struct Point {
+    public x as int;
+}
+public current() as Point (pure) {
+    return Point { x = 1 };
+}
+scenario reads_public {
+    assert current()::x == 1;
+}

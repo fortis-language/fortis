@@ -147,7 +147,9 @@ impl Body<'_, '_> {
         let size = self.cx.types.stride(inner)?;
         match name {
             "alloc" => {
-                let val = self.consume(args[0], inner)?;
+                // The arena owns a copy; the argument stays with its owner.
+                let val = self.value(args[0], inner)?;
+                let val = self.duplicate(inner, &val)?;
                 let from = self.mem(&val, inner)?;
                 let cost = self.f.slot(8);
                 self.f.store(&i64v(0), &cost);

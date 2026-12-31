@@ -285,12 +285,10 @@ fn dominators(graph: &Graph, reachable: &[bool]) -> Vec<Vec<bool>> {
             }
         })
         .collect();
+    let order = graph.reverse_postorder();
     loop {
         let mut changed = false;
-        for b in 1..n {
-            if !reachable[b] {
-                continue;
-            }
+        for b in order.iter().skip(1).map(|b| b.0 as usize) {
             let mut next = reachable.to_vec();
             for &p in &preds[b] {
                 for i in 0..n {

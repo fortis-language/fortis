@@ -294,14 +294,6 @@ impl Ty {
         Ty::Optional(inner.into(), Faults::unnamed())
     }
 
-    /// Debug text that serves as an identity and growth measure of layouts.
-    ///
-    /// Growth compares lengths, so a plain `~T` keeps the text it had before
-    /// fault sets: the extra field must not move the recursion threshold.
-    pub fn layout_key(&self) -> String {
-        format!("{self:?}").replace(", Faults([Unnamed])", "")
-    }
-
     /// Total structural order matching [`PartialEq`] field for field, used as a
     /// canonical tie-breaker in [`Faults`].
     pub(crate) fn cmp_structural(&self, other: &Self) -> std::cmp::Ordering {

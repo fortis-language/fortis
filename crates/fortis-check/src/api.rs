@@ -247,7 +247,7 @@ printing by these names",
                 answering: false,
                 in_atomic: false,
                 in_arena: 0,
-                arena_level: 0,
+                arena_body: None,
                 floors: Vec::new(),
                 undo_frames: Vec::new(),
                 };
@@ -321,7 +321,7 @@ printing by these names",
             answering: false,
             in_atomic: false,
             in_arena: 0,
-            arena_level: 0,
+            arena_body: None,
             floors: Vec::new(),
             undo_frames: Vec::new(),
         };
@@ -369,7 +369,7 @@ printing by these names",
             answering: false,
             in_atomic: false,
             in_arena: 0,
-            arena_level: 0,
+            arena_body: None,
             floors: Vec::new(),
             undo_frames: Vec::new(),
         };
@@ -450,7 +450,7 @@ printing by these names",
                 Diagnostic::error(
                     codes::E6007,
                     format!(
-                        "not allowed in a deal: `{callee}` may \
+                        "not allowed in a transaction: `{callee}` may \
                          change `state` inside a matched block"
                     ),
                     at,
@@ -481,7 +481,7 @@ printing by these names",
         check_reach(f, &reach, sink);
         check_write_reach(f, &writes, sink);
     }
-    check_deals(program, &reach, &cost, sink);
+    check_transactions(program, &reach, &cost, sink);
     check_conditions(
         program,
         &cost,

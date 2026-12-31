@@ -1,0 +1,10 @@
+//@ expect: check-fail
+//@ stderr: contains "E4003"
+first<T>(a as T, b as T) as T {
+    return a;
+}
+
+main() {
+    n as i8 = 5;
+    print(first(200 + 2, n));
+}

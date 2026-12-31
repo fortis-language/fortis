@@ -1,0 +1,15 @@
+//@ expect: check-fail
+//@ stderr: contains "error[E5024]"
+f(m as MutRef<Map<decimal, Map<int, int>>>) as ~int {
+    m[1.0d].put~(1, 10);
+    m[1.00d].put(2, 20);
+    return ~;
+}
+
+main() {
+    m as mut Map<decimal, Map<int, int>> = Map();
+    m.put(1.0d, Map());
+    v as MutRef<Map<decimal, Map<int, int>>> = m.mut_ref();
+    f(v)~;
+    print(m);
+}

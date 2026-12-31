@@ -111,8 +111,10 @@ impl<'a> Vm<'a> {
         caller: Option<(&str, Span)>,
         call: impl FnOnce(&mut Self) -> Outcome<T>,
     ) -> Outcome<T> {
+        let rejected = self.depth >= MAX_CALL_DEPTH;
         let res = call(self);
         if res.is_err()
+            && !rejected
             && let Some((name, site)) = caller
         {
             self.trace.push((name.to_string(), site));
@@ -389,7 +391,7 @@ impl<'a> Vm<'a> {
                     .get(&(name.to_string(), f.name.clone()))
                     .or_else(|| self.unit.field_defaults.get(&(decl.name.clone(), f.name.clone())))
                 {
-                    Some(&idx) => self.call_body(idx, Vec::new(), None, Vec::new())?,
+                    Some(&idx) => self.traced(caller, |vm| vm.call_body(idx, Vec::new(), None, Vec::new()))?,
                     None if f.ty.optional_inner().is_some() => crate::absent(fortis_trap::Reason::FieldUnset),
                     None => Value::Unit,
                 };

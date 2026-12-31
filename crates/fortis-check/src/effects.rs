@@ -792,13 +792,13 @@ pub fn is_atomic_snapshot(m: &Method) -> bool {
         && m.writes
         && m.result
             .as_ref()
-            .is_some_and(|r| matches!(r.kind, TypeExprKind::Optional(..)))
+            .is_some_and(|r| r.optional_inner().is_some())
 }
 
 /// Returns the handler name span when `body` is an `atomic` handler that
 /// may fail and writes state: codegen snapshots `state` through
 /// `@fortis_alloc` for exactly those handlers.
-fn deal_snapshot_alloc(body: &Block, program: &Program) -> Option<Span> {
+fn transaction_snapshot_alloc(body: &Block, program: &Program) -> Option<Span> {
     program.types.iter().flat_map(|d| d.methods.iter().map(move |m| (d, m))).find_map(
         |(_, m)| {
             (is_atomic_snapshot(m) && m.body.span == body.span)
@@ -836,11 +836,11 @@ pub(crate) fn own_effects(
     }
     if let Some(first) = cost::spending_in_with(&body.statements, cost)
         .iter()
-        .find(|s| s.kind.requests_memory())
+        .find(|s| cost.requests_memory(s))
     {
         used.push(("alloc", first.span, None));
     }
-    if let Some(at) = deal_snapshot_alloc(body, program) {
+    if let Some(at) = transaction_snapshot_alloc(body, program) {
         used.push(("alloc", at, None));
     }
     let printed = first_output(&body.statements).or_else(|| {
@@ -1057,6 +1057,35 @@ pub fn expr_where<'a>(
         BodyNode::Expr(e) => mark(e),
         BodyNode::Stmt(_) => None,
     })
+}
+
+/// Visits every expression `e` evaluates, including bodies of anonymous
+/// functions called immediately, recursively.
+pub(crate) fn walk_executed<'a>(
+    e: &'a Expr,
+    visit: &mut dyn FnMut(&'a Expr),
+) {
+    let mut bodies: Vec<&'a fortis_tree::Block> = Vec::new();
+    let mut mark = |x: &'a Expr, bodies: &mut Vec<&'a fortis_tree::Block>| {
+        visit(x);
+        if let ExprKind::CallValue { callee, .. } = &x.kind
+            && let ExprKind::Fn(f) = &callee.kind
+        {
+            bodies.push(&f.function.body);
+        }
+    };
+    walk_expr(e, &mut |node| {
+        if let BodyNode::Expr(x) = node {
+            mark(x, &mut bodies);
+        }
+        None
+    });
+    while let Some(body) = bodies.pop() {
+        first_where(&body.statements, &mut |x| {
+            mark(x, &mut bodies);
+            None
+        });
+    }
 }
 
 pub(crate) enum BodyNode<'a> {

@@ -1,9 +1,18 @@
 //! Detects unreachable statements.
 use fortis_diagnostics::{Diagnostic, codes};
-use fortis_tree::Stmt;
+use fortis_tree::{ExprKind, Stmt};
 
 use crate::walk;
 use crate::{LintContext, LintWriter};
+
+/// Whether execution cannot continue to the next statement of a block.
+pub(crate) fn always_exits(stmt: &Stmt) -> bool {
+    match stmt {
+        Stmt::Return(_) | Stmt::Break(_) | Stmt::Continue(_) => true,
+        Stmt::Assert(e) => matches!(&e.kind, ExprKind::Bool(false)),
+        _ => false,
+    }
+}
 
 pub fn unreachable(
     ctx: &LintContext<'_>,
@@ -25,10 +34,7 @@ pub fn unreachable(
                     ),
                 );
             }
-            after_exit |= matches!(
-                stmt,
-                Stmt::Return(_) | Stmt::Break(_) | Stmt::Continue(_)
-            );
+            after_exit |= always_exits(stmt);
         }
     });
 }

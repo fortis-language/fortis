@@ -1,0 +1,19 @@
+//@ expect: run-pass
+//@ stdout: contains "Pair { item = 1, items = [] }\n"
+//@ stdout: contains "Pair { item = 2, items = [] }\n"
+//@ stdout: contains "Index { item = 3, values = Map {} }\n"
+struct Pair<T> {
+    item as T;
+    items as List<T>;
+}
+
+struct Index<T> {
+    item as T;
+    values as Map<string, T>;
+}
+
+main() {
+    print(Pair { item = 1, items = [] });
+    print(Pair { items = [], item = 2 });
+    print(Index { values = Map(), item = 3 });
+}

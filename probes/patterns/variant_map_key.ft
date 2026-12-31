@@ -1,0 +1,9 @@
+//@ expect: run-pass
+//@ stdout: "item\n"
+enum Holder {
+    item(data as Map<int, int>),
+    ordered(data as TreeMap<int, int>),
+}
+main() {
+    print("item");
+}

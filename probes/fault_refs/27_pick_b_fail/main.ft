@@ -1,6 +1,6 @@
 //@ expect: check-fail
 //@ stderr: contains "error[E5020]"
-//@ stderr: contains "is lent to"
+//@ stderr: contains "`right` is lent to `r`"
 use lib;
 
 main() {
@@ -9,7 +9,7 @@ main() {
     la as Ref<string> = left.ref();
     lb as Ref<string> = right.ref();
     r as int ~ lib::Syntax = lib::pick(la, lb);
-    left = "changed";
+    right = "changed";
     n as int = match r {
         v as int => v,
         ~lib::Syntax::empty => 0,

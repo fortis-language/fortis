@@ -4,9 +4,9 @@ use std::process::ExitCode;
 use fortis_diagnostics::{LONGEST_FILE, Sink, SourceFile, codes};
 use fortis_lexer::Lexer;
 
-pub(super) fn show(path: &str) -> ExitCode {
-    let shown = path.replace('\\', "/");
-    let source = match fortis::read_source(std::path::Path::new(path)) {
+pub(super) fn show(path: &std::path::Path) -> ExitCode {
+    let shown = fortis::shown_path(path);
+    let source = match fortis::read_source(path) {
         Ok(source) => source,
         Err(error) => {
             let mut sink = Sink::new();
@@ -15,7 +15,7 @@ pub(super) fn show(path: &str) -> ExitCode {
                 _ => codes::E0001,
             };
             sink.error(code, error.message, None);
-            eprint!("{}", super::report(&shown, &[], &sink));
+            tell!("{}", super::report(&shown, &[], &sink));
             return ExitCode::from(2);
         }
     };
@@ -29,7 +29,7 @@ pub(super) fn show(path: &str) -> ExitCode {
             ),
             None,
         );
-        eprint!("{}", super::report(&shown, &[], &sink));
+        tell!("{}", super::report(&shown, &[], &sink));
         return ExitCode::from(2);
     }
     let file = SourceFile::new(0, shown, source);
@@ -38,7 +38,7 @@ pub(super) fn show(path: &str) -> ExitCode {
     super::finish(std::slice::from_ref(&file), &sink, || {
         for token in tokens {
             let (line, col) = file.line_col(token.span.start);
-            println!("{line:>4}:{col:<3} {:?}", token.kind);
+            sayln!("{line:>4}:{col:<3} {:?}", token.kind);
         }
     })
 }

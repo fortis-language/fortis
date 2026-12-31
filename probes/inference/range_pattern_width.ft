@@ -1,0 +1,10 @@
+//@ expect: check-fail
+//@ stderr: contains "E4035"
+main() {
+    n as u8 = 2;
+    last as i16 = 5;
+    print(match n {
+        1..last => "range",
+        _ => "other",
+    });
+}

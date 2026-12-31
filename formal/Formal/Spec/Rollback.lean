@@ -1,12 +1,9 @@
 /-!
-Operational model of absence rollback, mirroring:
-- `crates/fortis-interp/src/lib.rs` (`call_body`, `roll_back`,
-  `remember_undo`, `ARMED`)
-- `crates/fortis-graph/src/lower.rs` (`Armed::Undo`, `Armed::Cut`,
-  `Armed::Back`)
+Operational model of failure rollback, mirroring `Armed::Cut`, `Armed::Back`,
+and compensation lowering in `crates/fortis-graph/src/lower/undo.rs`.
+The VM executes the resulting graph instructions.
 
-Each function call owns one undo frame (`ARMED` is a stack of frames, one
-pushed per call). A reversible `push~`/`put~` mutates the store and prepends
+Each function call owns one undo frame. A reversible `push~`/`put~` mutates the store and prepends
 its inverse to the current frame (if any). On an absence exit the frame is
 popped and its inverses run in reverse arming order (head-first on
 `UndoFrame`); on a value exit the frame is dropped without being merged into

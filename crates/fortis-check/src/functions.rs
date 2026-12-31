@@ -501,7 +501,7 @@ impl<'a> Checker<'a> {
         let saved_answering =
             std::mem::replace(&mut self.answering, false);
         let saved_arena = std::mem::replace(&mut self.in_arena, 0);
-        let saved_level = std::mem::replace(&mut self.arena_level, 0);
+        let saved_body = self.arena_body.take();
         let saved_atomic = std::mem::replace(&mut self.in_atomic, false);
         let saved_frames_local = std::mem::take(&mut self.undo_frames);
         let saved_undos = std::mem::replace(
@@ -575,7 +575,7 @@ impl<'a> Checker<'a> {
         self.making = saved_making;
         self.answering = saved_answering;
         self.in_arena = saved_arena;
-        self.arena_level = saved_level;
+        self.arena_body = saved_body;
         self.in_atomic = saved_atomic;
         self.top_undos = saved_undos;
         self.undo_frames = saved_frames_local;
@@ -993,13 +993,15 @@ impl<'a> Checker<'a> {
                 self.fresh_fault = was_fresh;
                 self.answering = false;
                 if let Some(actual) = got {
-                    self.return_from_arena(&actual, v.span);
+                    self.leaves_arena(&actual, "return", v.span);
                     let place = self.result_place.clone();
                     let declared = place.as_ref();
                     if !self.takes_declared(
                         &actual, &want, v.id, v.span, declared,
                     ) {
-                        if holds_ref(&actual, &self.tables()) {
+                        if holds_ref(&actual, &self.tables())
+                            && !is_fallible_view(&actual, &self.tables())
+                        {
                             self.ref_left(&actual, v.span);
                         } else {
                             self.sink.push(
@@ -1160,7 +1162,7 @@ impl<'a> Checker<'a> {
                     let value = bound["V"].clone();
                     let why = match kind {
                         MapKind::Hash => {
-                            if unfit_key(&key, self.types, &mut Vec::new())
+                            if unfit_key(&key, self.types, &mut Walk::default())
                                 .is_none()
                             {
                                 unfit_part(&key, self.types)
@@ -1556,10 +1558,9 @@ impl<'a> Checker<'a> {
                         _ => ContractSpec::default().boundary(),
                     };
                     for id in want.trace_vars() {
-                        let entry = esubst
-                            .entry(id)
-                            .or_insert_with(EffectSet::empty);
-                        *entry = entry.union(&boundary);
+                        esubst.entry(id)
+                            .and_modify(|entry| *entry = entry.union(&boundary))
+                            .or_insert_with(|| boundary.clone());
                     }
                 }
                 actuals.push(actual);
@@ -1662,42 +1663,8 @@ impl<'a> Checker<'a> {
         let wanted = params.iter().chain(std::iter::repeat(&None));
         for (a, want) in args.iter().zip(wanted) {
             let got = self.expr(a, want.as_ref());
-            if callee == "print" {
-                if let Some(actual) = &got {
-                    if holds_optional(
-                        actual,
-                        self.types,
-                        self.payloads,
-                    ) {
-                        self.refuse_show(
-                            actual,
-                            a.span,
-                            "`print` shows",
-                        );
-                    } else {
-                        let tables = self.tables();
-                        if let Some(name) = capabilities::missing(
-                            actual,
-                            Capability::Printable,
-                            &cap_env(&self.caps),
-                            &tables,
-                        ) {
-                            self.sink.push(
-                                Diagnostic::error(
-                                    codes::E4006,
-                                    format!(
-                                        "`{name}` has no printed form"
-                                    ),
-                                    a.span,
-                                )
-                                .with_note(format!(
-                                    "declare the parameter as \
-                                     `<{name}: printable>`"
-                                )),
-                            );
-                        }
-                    }
-                }
+            if callee == "print" && let Some(actual) = &got {
+                self.check_printable(actual, a.span, "`print` shows");
             }
             if let (Some(want), Some(actual)) = (want, &got) {
                 if !self.takes(actual, want, a.id, a.span)

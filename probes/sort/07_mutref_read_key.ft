@@ -1,0 +1,11 @@
+//@ expect: run-pass
+//@ stdout: contains "[\"a\", \"b\", \"c\"]\n[\"c\", \"b\", \"a\"]\n"
+main() {
+    xs as mut List<string> = ["c", "a", "b"];
+    view as MutRef<List<string>> = xs.mut_ref();
+    view.sort[x](x);
+    print(xs);
+    again as MutRef<List<string>> = xs.mut_ref();
+    again.sort_descending[x](x);
+    print(xs);
+}

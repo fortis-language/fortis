@@ -54,6 +54,47 @@ fn the_window_names_the_binding_and_where_it_ends() {
     assert!(text.contains("passes"), "{text}");
 }
 
+const NESTED: &str = "main() {
+    base as int = 0;
+    inner(x as int) as int {
+        xs as List<int> = [1, 2, 3];
+        return xs.len() + x;
+    }
+    f as () as int = capture(base) () as int {
+        ys as List<int> = [4, 5];
+        return ys.len() + base;
+    };
+    print(\"{inner(1)} {f()}\");
+}";
+
+fn run(command: &str, source: &str) -> String {
+    let case = Case::new(source);
+    let out = Command::new(env!("CARGO_BIN_EXE_fortis"))
+        .arg(command)
+        .arg(case.0.join("main.ft"))
+        .output()
+        .unwrap();
+    assert!(out.status.success(), "{command}: {:?}", out);
+    String::from_utf8(out.stdout).unwrap()
+}
+
+#[test]
+fn lifted_bodies_appear_in_graph_live_free_and_regions() {
+    let graph = run("graph", NESTED);
+    assert!(graph.contains("function main$0"), "{graph}");
+    assert!(graph.contains("function main$1"), "{graph}");
+    let live = run("live", NESTED);
+    assert!(live.contains("xs"), "{live}");
+    assert!(live.contains("ys"), "{live}");
+    let free = run("free", NESTED);
+    assert!(free.contains("function main$0"), "{free}");
+    assert!(free.contains("xs"), "{free}");
+    assert!(free.contains("ys"), "{free}");
+    let regions = run("regions", NESTED);
+    assert!(regions.contains("function main$0"), "{regions}");
+    assert!(regions.contains("function main$1"), "{regions}");
+}
+
 #[test]
 fn the_window_answers_every_body() {
     let result = Case::new(

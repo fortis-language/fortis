@@ -1,5 +1,5 @@
-//@ expect: run-fail
-//@ stderr: contains "CollectionModifiedDuringIteration: _n in xs"
+//@ expect: check-fail
+//@ stderr: contains "E5020"
 advance() as ~int {
     xs as mut List<int> = [1];
     missing as List<int> = [];

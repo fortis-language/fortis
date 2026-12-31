@@ -1,0 +1,18 @@
+//@ expect: run-pass
+//@ stdout: "1\n"
+struct Point {
+    x as int;
+    state.or(v as Point) as int {
+        return v::x + LATE;
+    }
+}
+const A as int = get();
+const LATE as int = 7;
+get() as int (pure) {
+    p as ~Point = Point { x = 1 };
+    q as Point = p.or(Point { x = 0 });
+    return q::x;
+}
+main() {
+    print(A);
+}

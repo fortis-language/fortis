@@ -88,7 +88,29 @@ def native(compiler, path, directory, data, level):
         ran.stderr = built.stderr + ran.stderr
         return ran, None
     finally:
-        exe.unlink()
+        try:
+            exe.unlink()
+        except OSError:
+            pass
+
+
+def is_trap(code, stderr):
+    return code == 101 and b"runtime trap[" in stderr
+
+
+def counts_for(ok, traps, expected_faults):
+    return {
+        "native": ok,
+        "programs": ok + traps,
+        "faults": expected_faults,
+        "trapped": traps,
+    }
+
+
+def self_check():
+    assert counts_for(1, 1, 1) == {"native": 1, "programs": 2, "faults": 1, "trapped": 1}
+    assert is_trap(101, b"runtime trap[R1002]: DivisionByZero")
+    assert not is_trap(101, b"boom")
 
 
 def compare(compiler, path, directory, discover):
@@ -101,7 +123,7 @@ def compare(compiler, path, directory, discover):
         return None, [f"{path}: MIR-VM {limit}"]
     if vm.returncode == 0:
         trap = False
-    elif vm.returncode == 101 and b"runtime trap[" in vm.stderr:
+    elif is_trap(vm.returncode, vm.stderr):
         trap = True
     elif discover and vm.returncode in (1, 2):
         return None, []
@@ -135,7 +157,7 @@ def main():
 
     folders = ("examples", "probes")
     expected = {}
-    if args.bless:
+    if args.bless or args.diff:
         programs = sorted(p.relative_to(ROOT) for folder in folders for p in (ROOT / folder).rglob("*.ft"))
     else:
         lines = NATIVE_TXT.read_text(encoding="utf-8").splitlines()
@@ -153,17 +175,19 @@ def main():
 
     matched = []
     errors = []
-    ok = traps = 0
+    ok = traps = expected_faults = 0
     # Keep source paths relative and leave any existing native files untouched.
-    with TemporaryDirectory(prefix="fortis-native-") as temp:
+    with TemporaryDirectory(prefix="fortis-native-", ignore_cleanup_errors=True) as temp:
         directory = Path(temp)
         for folder in folders:
             shutil.copytree(ROOT / folder, directory / folder,
                             ignore=shutil.ignore_patterns("*.exe", "*.o"))
         with ThreadPoolExecutor(max_workers=min(8, os.cpu_count() or 1)) as workers:
-            results = workers.map(lambda p: compare(compiler, p, directory, args.bless), programs)
+            results = workers.map(lambda p: compare(compiler, p, directory, args.bless or args.diff), programs)
             for path, (trap, failures) in zip(programs, results):
                 errors.extend(failures)
+                if trap is not None and trap:
+                    expected_faults += 1
                 if trap is not None and not failures:
                     matched.append(path.as_posix())
                     if trap:
@@ -171,8 +195,8 @@ def main():
                     else:
                         ok += 1
 
-    counts = dict(zip(COUNTS, (ok, ok, traps, traps)))
-    if not args.bless and (counts != expected or len(matched) != len(programs)):
+    counts = counts_for(ok, traps, expected_faults)
+    if not args.bless and not args.diff and (counts != expected or len(matched) != len(programs)):
         errors.append(f"{NATIVE_TXT.name}: expected {expected}, matched {counts}")
     print(f"MIR-VM == LLVM -O0 == LLVM -O3: {len(matched)}/{len(programs)}, "
           f"ok={ok}, traps={traps}, mismatches/failures={len(errors)}")
@@ -187,4 +211,5 @@ def main():
 
 
 if __name__ == "__main__":
+    self_check()
     sys.exit(main())

@@ -14,7 +14,10 @@ fn workshop() -> PathBuf {
         .duration_since(std::time::UNIX_EPOCH)
         .expect("time")
         .as_nanos();
-    let dir = std::env::temp_dir().join(format!("fortis-review-{no}-{turn}"));
+    let dir = std::env::temp_dir().join(format!(
+        "fortis-review-{}-{no}-{turn}",
+        std::process::id()
+    ));
     std::fs::create_dir_all(&dir).unwrap();
     dir
 }

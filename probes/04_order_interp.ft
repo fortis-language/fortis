@@ -1,4 +1,5 @@
 //@ expect: run-pass
+//@ stdout: "eval\neval\neval\neval\na=3, b=4\n"
 next(label as int) as int {
     print("eval");
     return label;

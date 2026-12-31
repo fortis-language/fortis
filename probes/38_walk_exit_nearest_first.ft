@@ -1,5 +1,5 @@
-//@ expect: run-fail
-//@ stderr: contains "CollectionModifiedDuringIteration: y in ys"
+//@ expect: check-fail
+//@ stderr: contains "E5020"
 f() as ~int {
     xs as mut List<int> = [1];
     ys as mut List<int> = [1];

@@ -1,6 +1,6 @@
 //@ expect: check-pass
 private hidden() as int { return 1; }
-plain() as int { return 2; }
+public plain() as int (pure) { return 2; }
 test sample { assert hidden() == 1; }
 scenario use_sample { assert plain() == 2; }
 main() { print("{hidden()} {plain()}"); }

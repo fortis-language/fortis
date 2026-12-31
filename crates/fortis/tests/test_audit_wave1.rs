@@ -6,7 +6,22 @@ mod native;
 use std::path::{Path, PathBuf};
 use std::process::{Output};
 
-fn workshop() -> PathBuf {
+struct Workshop(PathBuf);
+
+impl std::ops::Deref for Workshop {
+    type Target = Path;
+    fn deref(&self) -> &Path {
+        &self.0
+    }
+}
+
+impl Drop for Workshop {
+    fn drop(&mut self) {
+        std::fs::remove_dir_all(&self.0).ok();
+    }
+}
+
+fn workshop() -> Workshop {
     static NEXT: std::sync::atomic::AtomicU32 =
         std::sync::atomic::AtomicU32::new(0);
     let turn = NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
@@ -14,10 +29,12 @@ fn workshop() -> PathBuf {
         .duration_since(std::time::UNIX_EPOCH)
         .expect("часы идут вперёд")
         .as_nanos();
-    let dir = std::env::temp_dir()
-        .join(format!("lang-audit-{no}-{turn}"));
+    let dir = std::env::temp_dir().join(format!(
+        "lang-audit-{}-{no}-{turn}",
+        std::process::id()
+    ));
     std::fs::create_dir_all(&dir).unwrap();
-    dir
+    Workshop(dir)
 }
 
 fn compiler(command: &str, source: &Path, input: &[u8]) -> Output {
@@ -34,7 +51,6 @@ fn three_ways(text: &str, input: &[u8]) -> Output {
     assert_eq!(ran.status.code(), run.status.code(), "{ran:?}");
     assert_eq!(ran.stdout, run.stdout, "{ran:?}");
     assert_eq!(ran.stderr, run.stderr, "{ran:?}");
-    std::fs::remove_dir_all(&dir).ok();
     ran
 }
 
@@ -58,7 +74,6 @@ fn native_is_clean(text: &str) {
     native::run_native("probe", &program, &prepared.checked, &files)
         .expect("запуск без утечек");
     assert_eq!(fortis_runtime::outstanding(), 0, "блоки остались");
-    std::fs::remove_dir_all(&dir).ok();
 }
 
 #[test]
@@ -193,7 +208,7 @@ fn search_checks_length_on_the_last_step_and_on_an_early_hit() {
         n as bool = v.any[k](grow(v) && k > 0);
         print(n);
     }"#);
-    assert_search_traps(r#"main() {
+    assert_search_refused(r#"main() {
         xs as mut List<int> = [1];
         yes as ~bool = true;
         n as ~int = xs.find[k](yes.then { |b|
@@ -202,7 +217,7 @@ fn search_checks_length_on_the_last_step_and_on_an_early_hit() {
         }.or(false));
         print(n.or(0));
     }"#);
-    assert_search_traps(r#"later(no as ~int) as ~int {
+    assert_search_refused(r#"later(no as ~int) as ~int {
         xs as mut List<int> = [1];
         yes as ~bool = true;
         n as bool = xs.any[k](yes.then { |b|
@@ -224,6 +239,14 @@ fn assert_search_traps(text: &str) {
     assert!(ran.stdout.is_empty(), "{ran:?}");
     let said = String::from_utf8_lossy(&ran.stderr);
     assert!(said.contains("[R1010]"), "{said}");
+}
+
+fn assert_search_refused(text: &str) {
+    let ran = three_ways(text, b"");
+    assert_eq!(ran.status.code(), Some(1), "{ran:?}");
+    assert!(ran.stdout.is_empty(), "{ran:?}");
+    let said = String::from_utf8_lossy(&ran.stderr);
+    assert!(said.contains("E5020"), "{said}");
 }
 
 #[test]
@@ -384,7 +407,6 @@ fn a_foreign_pure_declares_panic_for_a_caller_without_it() {
             String::from_utf8_lossy(&fine.stderr)
         );
     }
-    std::fs::remove_dir_all(&dir).ok();
 }
 
 #[test]

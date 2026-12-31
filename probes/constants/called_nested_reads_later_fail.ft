@@ -1,0 +1,13 @@
+//@ expect: check-fail
+//@ stderr: contains "E9007"
+const A as int = outer();
+const LATE as int = 5;
+outer() as int (pure) {
+    inner() as int {
+        return LATE;
+    }
+    return inner();
+}
+main() {
+    print(A);
+}

@@ -1,0 +1,29 @@
+//@ expect: run-pass
+//@ stdout: "[Item { n = 1 }, Item { n = 9 }]\n[\"a\", \"zz\"]\n[Item { n = 5 }, Item { n = 9 }]\n"
+// `find` on `MutRef<List<T>>` finds the element itself, not a copy.
+struct Item {
+    n as mut int;
+}
+
+main() {
+    xs as mut List<Item> = [Item { n = 1 }, Item { n = 2 }];
+    v as MutRef<List<Item>> = xs.mut_ref();
+    first as MutRef<Item> = v.find[i](i::n == 2).or_stop("none");
+    first::n = 9;
+    print(xs);
+    ys as mut List<string> = ["a", "bb"];
+    w as MutRef<List<string>> = ys.mut_ref();
+    second as MutRef<string> = w.find[s](s.len() == 2).or_stop("none");
+    second = "zz";
+    print(ys);
+    again as MutRef<List<Item>> = xs.mut_ref();
+    match again.find[i](i::n == 1) {
+        found as MutRef<Item> => {
+            found::n = 5;
+        },
+        ~ => {
+            print("none");
+        },
+    };
+    print(xs);
+}

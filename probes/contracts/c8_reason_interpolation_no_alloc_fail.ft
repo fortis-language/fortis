@@ -1,0 +1,15 @@
+//@ expect: check-fail
+//@ stderr: contains "contract `no_alloc`: body allocates memory"
+absent() as ~string {
+    return ~;
+}
+
+label(x as ~string) as string (no_alloc) {
+    return x.or_else {
+        "x {~}"
+    };
+}
+
+main() {
+    print(label(absent()));
+}

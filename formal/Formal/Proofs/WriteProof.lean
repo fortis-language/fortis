@@ -209,26 +209,12 @@ theorem originOrUnknown_none_is_external :
 theorem localOwned_not_external_write (s : WriteSummary) (id : Nat) :
     recordWriteOrigins s [.owned id] = s := rfl
 
-theorem pureAllows_iff (s : WriteSummary) (paramIsMutRef : Nat → Bool) :
-    pureAllows s paramIsMutRef = true ↔
+theorem pureAllows_iff (s : WriteSummary) :
+    pureAllows s = true ↔
       s.unknownExternal = false ∧
       s.writesReceiver = false ∧
-      ∀ i ∈ s.writtenParams, paramIsMutRef i = false := by
-  unfold pureAllows
-  cases h1 : s.unknownExternal <;> cases h2 : s.writesReceiver
-  · simp only [Bool.not_false, Bool.true_and, true_and]
-    rw [all_eq_true_iff]
-    constructor
-    · intro h i hi
-      have hb := h i hi
-      cases hm : paramIsMutRef i with
-      | false => rfl
-      | true => rw [hm] at hb; cases hb
-    · intro h i hi
-      rw [h i hi]; rfl
-  · simp
-  · simp
-  · simp
+      s.writtenParams = [] := by
+  simp [pureAllows, and_assoc]
 
 /-! ## Conditional writes and the R1 signature boundary -/
 
@@ -284,9 +270,9 @@ theorem r1_declared_mut_param_witness :
     let call : CallSite := { callee := some 0, recvOrigins := none, argOrigins := [[.owned 0]] }
     let demand : ConditionalDemand := { param := 0, mayWrite := true }
     pureAllows (applyForeignCall [{ writtenParams := [0], demands := [demand] }] subst
-      WriteSummary.empty call) (fun _ => false) = false ∧
+      WriteSummary.empty call) = false ∧
     pureAllows (applyForeignCall [{ demands := [demand] }] subst
-      WriteSummary.empty call) (fun _ => false) = true := by
+      WriteSummary.empty call) = true := by
   decide
 
 private def fnLeaf : FnBody :=
@@ -310,7 +296,7 @@ theorem call_chain_and_mutual_recursion_write_witness :
     let mutualRun := propagateFuel [fnRecA, fnRecB] 3 [WriteSummary.empty, WriteSummary.empty]
     (listGetD chain 1 WriteSummary.empty).writtenParams = [1] ∧
     (listGetD mutualRun 0 WriteSummary.empty).writtenParams = [0] ∧
-    pureAllows (listGetD mutualRun 0 WriteSummary.empty) (fun i => decide (i = 0)) = false := by
+    pureAllows (listGetD mutualRun 0 WriteSummary.empty) = false := by
   decide
 
 /-! ## ProofLifetimes theorems -/

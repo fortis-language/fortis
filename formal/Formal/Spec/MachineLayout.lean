@@ -30,6 +30,7 @@ inductive MachineKind where
   | closure
   | text
   | maybe (inner : MachineKind)
+  | fallible (payloadBytes : Nat)
   | range
   | record (id : Nat)
   | variant (id : Nat)
@@ -90,6 +91,7 @@ def kindSizeFuel (shapes : List MachineShape) : Nat → MachineKind → Nat
   | _ + 1, .closure => 16
   | _ + 1, .text => 8
   | fuel + 1, .maybe inner => 1 + Nat.max (kindSizeFuel shapes fuel inner) 8
+  | _ + 1, .fallible payloadBytes => 1 + payloadBytes
   | _ + 1, .range => 17
   | fuel + 1, .record id =>
       match listAt? shapes id with

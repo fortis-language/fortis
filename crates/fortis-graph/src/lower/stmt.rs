@@ -94,7 +94,7 @@ impl<'a> Lower<'a> {
                     .get(&b.id)
                     .cloned()
                     .ok_or(Untranslated(b.span))?;
-                self.active_undo.insert(slot.action_index);
+                self.active_undo.insert(slot.action_index, self.region);
                 if let Some(frame) = self.frames.last() {
                     if frame.local
                         && let Some(key) = frame.key

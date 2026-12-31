@@ -32,7 +32,7 @@ fn typed_routine(
     bound: &HashMap<String, Ty>,
 ) -> Option<(Graph, MirMeta)> {
     let (tys, result) = if let Some(params) = r.param_tys {
-        (params.to_vec(), nested_result.cloned())
+        (params.to_vec(), r.result.cloned().or_else(|| nested_result.cloned()))
     } else {
         signatures.get(&r.name).cloned()
             .or_else(|| type_copy_types(layout, &r.name))
@@ -71,7 +71,7 @@ pub fn checked_graphs(
     let nodes = fortis_check::NodesBySpan::new(program);
     let layout = Layout::new(program);
     let signatures = typed_signatures(program);
-    crate::routines(program).iter().filter_map(|r| {
+    crate::routines(program, checked).iter().filter_map(|r| {
         let (graph, meta) = typed_routine(
             r, &r.name, program, &layout, checked, &nodes, &signatures, None, &HashMap::new(),
         )?;
@@ -103,7 +103,7 @@ pub(crate) fn prove_postconditions(
     let nodes = fortis_check::NodesBySpan::new(program);
     let layout = Layout::new(program);
     let signatures = typed_signatures(program);
-    let routines = crate::routines(program);
+    let routines = crate::routines(program, checked);
     let mut open: Vec<_> = program
         .functions
         .iter()
@@ -189,6 +189,7 @@ pub(crate) fn unproved_entries(
                 name: format!("{}.{}", d.name, m.name),
                 params: &m.params,
                 param_tys: None,
+                result: None,
                 binding: None,
                 body: &m.body,
             };

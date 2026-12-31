@@ -53,10 +53,8 @@ pub fn build_native(source: &Path) -> PathBuf {
 pub fn runtime() -> &'static Path {
     static ARCHIVE: OnceLock<PathBuf> = OnceLock::new();
     ARCHIVE.get_or_init(|| {
-        if let Ok(archive) = fortis_llvm::toolchain::runtime_archive() {
-            return archive;
-        }
-        // Cargo can build the runtime as an rlib when running a single test target.
+        // A single test target builds the runtime only as an rlib, so the archive
+        // beside it can be missing or older than the sources.
         let profile = Path::new(env!("CARGO_BIN_EXE_fortis")).parent().unwrap();
         let mut cmd = Command::new(env!("CARGO"));
         cmd.current_dir(Path::new(env!("CARGO_MANIFEST_DIR")).join("../.."))
@@ -72,7 +70,7 @@ pub fn runtime() -> &'static Path {
 }
 
 pub fn link_object(object: &Path, exe: &Path) {
-    fortis_llvm::link_executable(object, runtime(), exe).unwrap();
+    fortis_llvm::link_executable(object, runtime(), exe, 64 << 20).unwrap();
     #[cfg(target_os = "linux")]
     {
         let image = std::fs::read(exe).unwrap();
@@ -93,7 +91,8 @@ pub fn write_object(
     name: &str, program: &Program, checked: &CheckArtifact, object: &Path, files: &[SourceFile],
 ) -> Result<(), Error> {
     let ll = module_with_bodies(name, program, checked, files)?;
-    fortis_llvm::compile_to_object(&ll, OptLevel::O2, object, false)
+    fortis_llvm::compile_to_object(&ll, OptLevel::O2, object, false)?;
+    Ok(())
 }
 
 pub fn build_executable(

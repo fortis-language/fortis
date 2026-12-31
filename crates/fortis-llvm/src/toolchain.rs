@@ -26,16 +26,129 @@ impl OptLevel {
     }
 }
 
+/// Whether `path` is a regular file the current process may execute.
+fn executable(path: &Path) -> bool {
+    if !path.is_file() {
+        return false;
+    }
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        path.metadata()
+            .is_ok_and(|meta| meta.permissions().mode() & 0o111 != 0)
+    }
+    #[cfg(not(unix))]
+    {
+        true
+    }
+}
+
+fn tool_file(name: &str) -> String {
+    format!("{name}{}", std::env::consts::EXE_SUFFIX)
+}
+
+/// Directories searched for LLVM tools when `FORTIS_LLVM_BIN` is unset.
+fn fallback_directories() -> Vec<PathBuf> {
+    let mut dirs = Vec::new();
+    if let Some(prefix) = std::env::var_os("LLVM_SYS_211_PREFIX")
+        .filter(|value| !value.is_empty())
+    {
+        dirs.push(PathBuf::from(prefix).join("bin"));
+    }
+    if let Some(path) = std::env::var_os("PATH") {
+        dirs.extend(std::env::split_paths(&path));
+    }
+    if cfg!(windows) {
+        dirs.push(PathBuf::from(
+            "C:/llvm21/llvm-21.1.1-windows-amd64-msvc17-msvcrt/bin",
+        ));
+    } else {
+        dirs.push(PathBuf::from("/usr/lib/llvm21/bin"));
+        dirs.push(PathBuf::from("/usr/lib/llvm-21/bin"));
+    }
+    dirs
+}
+
 /// Resolves an LLVM executable using the native tool search order.
 pub fn llvm_tool(name: &str) -> PathBuf {
-    let file = format!("{name}{}", std::env::consts::EXE_SUFFIX);
-    let direct = std::env::var_os("FORTIS_LLVM_BIN").map(PathBuf::from);
-    let prefix = std::env::var_os("LLVM_SYS_211_PREFIX").map(|p| PathBuf::from(p).join("bin"));
-    let path = std::env::var_os("PATH").unwrap_or_default();
-    let host = cfg!(windows).then(|| PathBuf::from("C:/llvm21/llvm-21.1.1-windows-amd64-msvc17-msvcrt/bin"));
-    direct.into_iter().chain(std::env::split_paths(&path)).chain(prefix).chain(host)
+    let file = tool_file(name);
+    let direct = std::env::var_os("FORTIS_LLVM_BIN")
+        .filter(|value| !value.is_empty());
+    let dirs = match direct {
+        Some(dir) => vec![PathBuf::from(dir)],
+        None => fallback_directories(),
+    };
+    dirs.into_iter()
         .map(|dir| dir.join(&file))
-        .find(|path| path.is_file()).unwrap_or_else(|| file.into())
+        .find(|path| executable(path))
+        .unwrap_or_else(|| file.into())
+}
+
+/// Checks one tool's reported version; LLVM 21 is required.
+fn check_version(tool: &Path) -> Result<(), Error> {
+    let output = Command::new(tool).arg("--version").output()
+        .map_err(|e| Error::Tool(format!("{}: {e}", tool.display())))?;
+    let text = format!(
+        "{}{}",
+        String::from_utf8_lossy(&output.stdout),
+        String::from_utf8_lossy(&output.stderr)
+    );
+    if !output.status.success() {
+        return Err(Error::Tool(format!(
+            "{} --version exited with {}",
+            tool.display(), output.status
+        )));
+    }
+    let version = text.lines().find_map(|line| {
+        line.split_once("LLVM version ").map(|(_, rest)| {
+            rest.split_whitespace().next().unwrap_or_default().to_string()
+        })
+    });
+    match version {
+        Some(version) if version.starts_with("21.") => Ok(()),
+        Some(version) => Err(Error::Tool(format!(
+            "{}: LLVM 21.1 is required, found LLVM version {version}",
+            tool.display()
+        ))),
+        None => Err(Error::Tool(format!(
+            "{} --version did not report an LLVM version",
+            tool.display()
+        ))),
+    }
+}
+
+/// Finds one directory that holds all requested tools of LLVM 21.1.
+/// `FORTIS_LLVM_BIN` is the only directory searched when it is set; otherwise a
+/// directory with another version is passed over.
+fn resolve_tools(names: &[&str]) -> Result<Vec<PathBuf>, Error> {
+    let direct = std::env::var_os("FORTIS_LLVM_BIN")
+        .filter(|value| !value.is_empty());
+    let dirs = match &direct {
+        Some(dir) => vec![PathBuf::from(dir)],
+        None => fallback_directories(),
+    };
+    let mut refused = None;
+    for dir in dirs {
+        let paths: Vec<PathBuf> =
+            names.iter().map(|name| dir.join(tool_file(name))).collect();
+        if let Some(path) = paths.iter().find(|path| !executable(path)) {
+            if direct.is_some() {
+                return Err(Error::Tool(format!(
+                    "{}: not found or not executable in FORTIS_LLVM_BIN",
+                    path.display()
+                )));
+            }
+            continue;
+        }
+        match paths.iter().try_for_each(|path| check_version(path)) {
+            Ok(()) => return Ok(paths),
+            Err(why) => refused = refused.or(Some(why)),
+        }
+    }
+    Err(refused.unwrap_or_else(|| Error::Tool(format!(
+        "{} not found; install LLVM 21.1 or set FORTIS_LLVM_BIN",
+        names.join(" and ")
+    ))))
 }
 
 fn checked(tool: &Path, ran: io::Result<Output>, llvm: bool) -> Result<Output, Error> {
@@ -49,9 +162,7 @@ fn checked(tool: &Path, ran: io::Result<Output>, llvm: bool) -> Result<Output, E
         output.status, String::from_utf8_lossy(&output.stderr),
         String::from_utf8_lossy(&output.stdout)
     );
-    if llvm && Command::new(tool).arg("--version").output().is_ok_and(|v| {
-        v.status.success() && String::from_utf8_lossy(&v.stdout).contains("LLVM version 21.")
-    }) {
+    if llvm {
         Err(Error::Failed(message))
     } else {
         Err(Error::Tool(message))
@@ -74,72 +185,202 @@ fn piped(tool: &Path, cmd: &mut Command, input: &[u8]) -> Result<Output, Error> 
 
 /// Verifies textual IR using LLVM's verifier.
 pub fn verify_ir(ll: &str) -> Result<(), Error> {
-    let opt = llvm_tool("opt");
-    piped(&opt, Command::new(&opt).args(["-passes=verify", "-disable-output", "-"]), ll.as_bytes())?;
+    let tools = resolve_tools(&["opt"])?;
+    verify_with(&tools[0], ll)
+}
+
+fn verify_with(opt: &Path, ll: &str) -> Result<(), Error> {
+    piped(opt, Command::new(opt).args(["-passes=verify", "-disable-output", "-"]), ll.as_bytes())?;
     Ok(())
 }
 
-/// Optimizes the module, verifies each pass, and writes a native object.
-pub fn compile_to_object(ll: &str, opt_level: OptLevel, obj_path: &Path, pic: bool) -> Result<(), Error> {
-    let llc = llvm_tool("llc");
-    let opt = llvm_tool("opt");
+/// Optimizes the module and writes a native object.
+/// Returns the stack the program needs, in bytes.
+pub fn compile_to_object(ll: &str, opt_level: OptLevel, obj_path: &Path, pic: bool) -> Result<u64, Error> {
+    let tools = resolve_tools(&["opt", "llc"])?;
+    let (opt, llc) = (&tools[0], &tools[1]);
+    verify_with(opt, ll)?;
     let level = opt_level.level();
     let bitcode = piped(
-        &opt,
-        Command::new(&opt).args([&format!("-passes=default<O{level}>"), "-verify-each", "-o", "-", "-"]),
+        opt,
+        Command::new(opt).args([&format!("-passes=default<O{level}>"), "-o", "-", "-"]),
         ll.as_bytes(),
     )?;
-    let mut cmd = Command::new(&llc);
+    let mut cmd = Command::new(llc);
     // Tail merging folds identical trap calls and keeps one callsite's debug
     // location, losing the inlined frames of the other callsites.
-    cmd.args([&format!("-O={level}"), "-filetype=obj", "-pick-merged-source-locations"]);
+    cmd.args([&format!("-O={level}"), "-filetype=obj", "-pick-merged-source-locations",
+        "-pass-remarks-analysis=prologepilog"]);
     if pic || cfg!(target_os = "linux") {
         cmd.arg("-relocation-model=pic");
     }
     cmd.args(["-o", "-", "-"]);
-    let object = piped(&llc, &mut cmd, &bitcode.stdout)?;
-    write_output(obj_path, std::fs::write(obj_path, object.stdout))
+    let object = piped(llc, &mut cmd, &bitcode.stdout)?;
+    write_output(obj_path, write_atomic(obj_path, &object.stdout))?;
+    Ok(stack_size(&String::from_utf8_lossy(&object.stderr)))
+}
+
+/// Room for `CALL_DEPTH` copies of the largest frame, from the frame sizes
+/// reported by `llc`, and for the runtime and the generated release and
+/// comparison code below the innermost call.
+fn stack_size(remarks: &str) -> u64 {
+    const RUNTIME: u64 = 64 << 20;
+    // Return address and saved registers, which the reported size leaves out.
+    const SAVED: u64 = 256;
+    let largest = remarks.lines()
+        .filter_map(|line| line.split_once(" stack bytes in function ")?.0.rsplit(' ').next()?.parse::<u64>().ok())
+        .max().unwrap_or(0);
+    let calls = (largest + SAVED).saturating_mul(u64::from(crate::abi::CALL_DEPTH));
+    calls.saturating_add(RUNTIME).next_multiple_of(1 << 16)
 }
 
 fn write_output<T>(path: &Path, result: io::Result<T>) -> Result<(), Error> {
     result.map(|_| ()).map_err(|e| Error::Output(format!("{}: {e}", path.display())))
 }
 
-/// Creates a new temporary build directory. An earlier process with the same
-/// id may have left its directory behind, so a taken name is skipped.
-fn create_build_dir() -> Result<PathBuf, Error> {
+/// Writes `bytes` to a new file beside `path`, then renames it over `path`.
+fn write_atomic(path: &Path, bytes: &[u8]) -> io::Result<()> {
+    let temp = path.with_file_name(format!(".fortis-object-{}", std::process::id()));
+    let done = std::fs::write(&temp, bytes).and_then(|()| std::fs::rename(&temp, path));
+    if done.is_err() {
+        let _ = std::fs::remove_file(&temp);
+    }
+    done
+}
+
+/// Creates a new temporary build directory beside `exe`, so that the finished
+/// files are renamed into place and never written there. An earlier process with
+/// the same id may have left its directory behind, so a taken name is skipped.
+fn create_build_dir(exe: &Path) -> Result<PathBuf, Error> {
     static NEXT: AtomicUsize = AtomicUsize::new(0);
     loop {
-        let temp = std::env::temp_dir().join(format!(
-            "fortis-build-{}-{}", std::process::id(), NEXT.fetch_add(1, Ordering::Relaxed),
+        let temp = exe.with_file_name(format!(
+            ".fortis-build-{}-{}", std::process::id(), NEXT.fetch_add(1, Ordering::Relaxed),
         ));
         match std::fs::create_dir(&temp) {
             Ok(()) => return Ok(temp),
             Err(e) if e.kind() == io::ErrorKind::AlreadyExists => {}
-            Err(e) => return Err(Error::Tool(format!("{}: {e}", temp.display()))),
+            Err(e) => return Err(Error::Output(format!("{}: {e}", temp.display()))),
         }
     }
 }
 
-/// Compiles and links a native executable, then writes it to the requested path.
+/// Compiles and links a native executable, then moves it to the requested path.
 pub fn build_executable(ll: &str, level: OptLevel, runtime: &Path, exe: &Path) -> Result<(), Error> {
-    let temp = create_build_dir()?;
+    interrupt::watch();
+    let result = build_executable_inner(ll, level, runtime, exe);
+    interrupt::finish();
+    result
+}
+
+fn build_executable_inner(ll: &str, level: OptLevel, runtime: &Path, exe: &Path) -> Result<(), Error> {
+    let temp = create_build_dir(exe)?;
     let object = temp.join("main.o");
-    let name = exe.file_name().unwrap_or_else(|| std::ffi::OsStr::new("main.exe"));
-    let binary = temp.join(name);
+    // Linked under its final name: the executable records the name of its PDB.
+    let binary = temp.join(exe.file_name().unwrap_or_else(|| std::ffi::OsStr::new("main.exe")));
     let result = compile_to_object(ll, level, &object, false)
-        .and_then(|()| link_executable(&object, runtime, &binary))
+        .and_then(|stack| link_executable(&object, runtime, &binary, stack))
         .and_then(|()| {
-            write_output(exe, std::fs::copy(&binary, exe))?;
+            if interrupt::caught() {
+                return Err(Error::Output("interrupted".into()));
+            }
+            write_output(exe, std::fs::rename(&binary, exe))?;
             let pdb = binary.with_extension("pdb");
             if pdb.is_file() {
                 let target = exe.with_extension("pdb");
-                write_output(&target, std::fs::copy(&pdb, &target))?;
+                write_output(&target, std::fs::rename(&pdb, &target))?;
             }
             Ok(())
         });
     let _ = std::fs::remove_dir_all(temp);
     result
+}
+
+/// Turns an interrupt into a flag so that cleanup runs before the process ends.
+mod interrupt {
+    use std::sync::Once;
+    use std::sync::atomic::{AtomicI32, Ordering};
+
+    static ONCE: Once = Once::new();
+    static CAUGHT: AtomicI32 = AtomicI32::new(0);
+
+    #[cfg(unix)]
+    mod system {
+        const SIGINT: i32 = 2;
+        const SIGTERM: i32 = 15;
+        const SIG_DFL: usize = 0;
+
+        unsafe extern "C" {
+            fn signal(sig: i32, handler: usize) -> usize;
+            fn raise(sig: i32) -> i32;
+        }
+
+        extern "C" fn catch(sig: i32) {
+            super::note(sig);
+        }
+
+        pub fn listen() {
+            let handler = catch as *const () as usize;
+            unsafe {
+                signal(SIGINT, handler);
+                signal(SIGTERM, handler);
+            }
+        }
+
+        pub fn end(sig: i32) -> ! {
+            unsafe {
+                signal(sig, SIG_DFL);
+                raise(sig);
+            }
+            std::process::exit(128 + sig)
+        }
+    }
+
+    #[cfg(windows)]
+    mod system {
+        type Handler = extern "system" fn(u32) -> i32;
+
+        unsafe extern "system" {
+            fn SetConsoleCtrlHandler(handler: Option<Handler>, add: i32) -> i32;
+        }
+
+        /// Ctrl+C and Ctrl+Break are events 0 and 1; closing the console is
+        /// left to the system.
+        extern "system" fn catch(event: u32) -> i32 {
+            if event > 1 {
+                return 0;
+            }
+            super::note(0xC000_013A_u32 as i32);
+            1
+        }
+
+        pub fn listen() {
+            unsafe { SetConsoleCtrlHandler(Some(catch), 1) };
+        }
+
+        pub fn end(status: i32) -> ! {
+            std::process::exit(status)
+        }
+    }
+
+    fn note(cause: i32) {
+        let _ = CAUGHT.compare_exchange(0, cause, Ordering::SeqCst, Ordering::SeqCst);
+    }
+
+    pub fn watch() {
+        ONCE.call_once(system::listen);
+    }
+
+    pub fn caught() -> bool {
+        CAUGHT.load(Ordering::SeqCst) != 0
+    }
+
+    pub fn finish() {
+        let cause = CAUGHT.load(Ordering::SeqCst);
+        if cause != 0 {
+            system::end(cause);
+        }
+    }
 }
 
 /// Finds the runtime archive in the Cargo profile of the running executable.
@@ -154,20 +395,21 @@ pub fn runtime_archive() -> Result<PathBuf, Error> {
         .ok_or_else(|| Error::Tool(format!("{name} not found beside {}. Build the workspace or the fortis-runtime package in the same profile", exe.display())))
 }
 
-/// Links a Fortis object with the supplied native runtime archive.
-pub fn link_executable(object: &Path, runtime: &Path, exe: &Path) -> Result<(), Error> {
+/// Links a Fortis object with the supplied native runtime archive and gives the
+/// program `stack` bytes of stack.
+pub fn link_executable(object: &Path, runtime: &Path, exe: &Path, stack: u64) -> Result<(), Error> {
     match Target::host()? {
-        Target::WindowsMsvc => link_msvc(object, runtime, exe),
+        Target::WindowsMsvc => link_msvc(object, runtime, exe, stack),
         Target::LinuxElf => {
             let cc = Path::new("cc");
             checked(cc, Command::new(cc).args([object, runtime]).args(["-pie", "-ldl", "-lpthread", "-lm", "-lrt", "-lutil"])
-                .arg("-o").arg(exe).output(), false)?;
+                .arg(format!("-Wl,-z,stack-size={stack}")).arg("-o").arg(exe).output(), false)?;
             Ok(())
         }
     }
 }
 
-fn link_msvc(object: &Path, runtime: &Path, exe: &Path) -> Result<(), Error> {
+fn link_msvc(object: &Path, runtime: &Path, exe: &Path, stack: u64) -> Result<(), Error> {
     const LINK: &str = "bin/Hostx64/x64/link.exe";
     const MSVC_LIB: &str = "lib/x64";
     const UCRT: &str = "ucrt/x64";
@@ -199,8 +441,8 @@ fn link_msvc(object: &Path, runtime: &Path, exe: &Path) -> Result<(), Error> {
     let mut out = std::ffi::OsString::from("/OUT:");
     out.push(&exe);
     let mut cmd = Command::new(&linker);
-    cmd.args(["/NOLOGO", "/MACHINE:X64", "/SUBSYSTEM:CONSOLE", "/STACK:67108864", "/DEBUG", "/INCREMENTAL:NO"])
-        .arg(out).args([object, runtime]).args([
+    cmd.args(["/NOLOGO", "/MACHINE:X64", "/SUBSYSTEM:CONSOLE", "/DEBUG", "/INCREMENTAL:NO"])
+        .arg(format!("/STACK:{stack}")).arg(out).args([object, runtime]).args([
             "libcmt.lib", "libvcruntime.lib", "libucrt.lib", "kernel32.lib",
             "ntdll.lib", "ws2_32.lib", "userenv.lib", "advapi32.lib", "synchronization.lib",
         ]);
@@ -232,14 +474,41 @@ mod tests {
     use super::*;
 
     #[test]
+    fn the_stack_holds_every_permitted_call() {
+        let remarks = "remark: a.ft:3:1: 40 stack bytes in function 'f'\n\
+                       remark: <unknown>:0:0: 1000000 stack bytes in function 'g'\n";
+        assert!(stack_size(remarks) > 120 * 1_000_000);
+        assert!(stack_size("") >= 64 << 20);
+    }
+
+    #[test]
+    fn a_failed_atomic_replacement_leaves_no_temporary_file() {
+        let root = std::env::temp_dir()
+            .join(format!("fortis-atomic-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        std::fs::create_dir_all(&root).unwrap();
+        let target = root.join("out");
+        std::fs::create_dir(&target).unwrap();
+        assert!(write_atomic(&target, b"new").is_err());
+        assert!(target.is_dir());
+        let names: Vec<std::ffi::OsString> = std::fs::read_dir(&root)
+            .unwrap()
+            .map(|entry| entry.unwrap().file_name())
+            .collect();
+        assert_eq!(names, [std::ffi::OsString::from("out")]);
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
     fn a_leftover_build_directory_is_skipped() {
+        let exe = std::env::temp_dir().join("main.exe");
         let taken: Vec<_> = (0..3)
-            .map(|n| std::env::temp_dir().join(format!("fortis-build-{}-{n}", std::process::id())))
+            .map(|n| exe.with_file_name(format!(".fortis-build-{}-{n}", std::process::id())))
             .collect();
         for dir in &taken {
             std::fs::create_dir_all(dir).unwrap();
         }
-        let fresh = create_build_dir();
+        let fresh = create_build_dir(&exe);
         for dir in &taken {
             std::fs::remove_dir(dir).unwrap();
         }

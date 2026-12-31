@@ -1,0 +1,13 @@
+//@ expect: run-pass
+//@ stdout: "2 3\n"
+identity(x as int) as int (pure) {
+    return x;
+}
+keep<(E)>(cb as (int) as int (E)) as ((int) as int (E)) {
+    return cb;
+}
+main() {
+    exact as (int) as int (pure) = keep(keep(identity));
+    smaller as (int) as int (no_alloc) = keep(identity);
+    print("{exact(2)} {smaller(3)}");
+}

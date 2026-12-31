@@ -1,0 +1,16 @@
+//@ expect: run-pass
+//@ stdout: contains "1 2"
+struct P {
+    x as int;
+    y as int;
+}
+
+copy_both(a as P) as P (pure, no_alloc) {
+    return a.copy();
+}
+
+main() {
+    p as P = P { x = 1, y = 2 };
+    q as P = copy_both(p);
+    print("{q::x} {q::y}");
+}

@@ -1,0 +1,34 @@
+//@ expect: run-pass
+//@ stdout: "false\ntrue\nabsent\ntrue\nfalse\n"
+// `&&` and `||` over a branching operand give a `bool` that is wrapped after.
+risky(n as int) as ~bool {
+    if n == 0 {
+        return ~;
+    }
+    return n == 1;
+}
+
+both(flag as bool, n as int) as ~bool {
+    return flag && risky(n)?;
+}
+
+either(flag as bool, n as int) as ~bool {
+    flag || risky(n).or(false)
+}
+
+show(b as ~bool) {
+    match b {
+        v as bool => print(v),
+        ~ => print("absent"),
+    };
+}
+
+main() {
+    show(both(false, 0));
+    show(both(true, 1));
+    show(both(true, 0));
+    show(either(true, 0));
+    x as mut ~bool = true;
+    x = x.or(false) && risky(2).or(true);
+    show(x);
+}

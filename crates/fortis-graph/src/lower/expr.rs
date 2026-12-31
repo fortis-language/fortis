@@ -225,7 +225,8 @@ impl<'a> Lower<'a> {
                 let base_mode = match (behind, name.as_str()) {
                     (_, "mut_ref") => Access::Write,
                     (Some(Ty::List(_) | Ty::Map(..)), "pop" | "remove") => Access::Pop,
-                    (Some(Ty::List(_)), "push") | (Some(Ty::Map(..)), "put") => Access::Update,
+                    (Some(Ty::List(_)), "push") => Access::Push,
+                    (Some(Ty::Map(..)), "put") => Access::Update,
                     (Some(Ty::Data(t, _)), method) if self.mutating_method(t, method) => Access::Write,
                     _ if given && query && test.as_ref().is_some_and(can_move) => Access::Take,
                     _ => Access::Read,
@@ -250,7 +251,7 @@ impl<'a> Lower<'a> {
                 let base_reg = got.remove(0);
                 if !matches!(base_mode, Access::Take) && !args.is_empty() {
                     let finish = match base_mode {
-                        Access::Write | Access::Update | Access::Pop => Access::FinishWrite,
+                        Access::Write | Access::Update | Access::Push | Access::Pop => Access::FinishWrite,
                         _ => Access::FinishRead,
                     };
                     self.place_use(base_reg, finish, base.span);
@@ -701,41 +702,38 @@ impl<'a> Lower<'a> {
 
     /// Lowers `list.push(args...)` on a receiver already evaluated through a
     /// prepared place, keeping the operand metadata of a plain method call.
+    /// `arm` runs between the arguments and the push and may branch.
     pub(super) fn push_prepared(
         &mut self,
         base: &Expr,
         list: Reg,
         args: &[Expr],
         at: Span,
+        arm: impl FnOnce(&mut Self) -> Result<(), Untranslated>,
     ) -> Result<Reg, Untranslated> {
-        self.use_with_type(list, Access::Update, base.span, None);
+        self.use_with_type(list, Access::Push, base.span, None);
         if let Some(meta) = &mut self.mir_meta {
             meta.operands.insert(list, Access::Project);
         }
-        let forks_after = args.iter().any(|a| forks(a, &self.meta));
-        let parked = if forks_after {
-            let id = self.minted();
-            self.lay(Instr::Store {
-                binding: id,
-                name: PARKED.to_string(),
-                value: list,
-                span: base.span,
-            });
-            Some(id)
-        } else {
-            None
+        let park = |low: &mut Self, value, span| {
+            let id = low.minted();
+            low.lay(Instr::Store { binding: id, name: PARKED.to_string(), value, span });
+            id
         };
+        let parked = park(self, list, base.span);
         let exprs: Vec<&Expr> = args.iter().collect();
-        let arg_regs = self.operands_with_receiver(
-            &exprs,
-            |_| Access::Give,
-            true,
-            None,
-        )?;
-        let list = match parked {
-            Some(id) => self.read_minted(id, PARKED, base.span),
-            None => list,
-        };
+        let given: Vec<_> = self
+            .operands_with_receiver(&exprs, |_| Access::Give, true, None)?
+            .into_iter()
+            .zip(args)
+            .map(|(value, arg)| (park(self, value, arg.span), arg.span))
+            .collect();
+        arm(self)?;
+        let arg_regs = given
+            .into_iter()
+            .map(|(id, span)| self.read_minted(id, PARKED, span))
+            .collect();
+        let list = self.read_minted(parked, PARKED, base.span);
         if !args.is_empty() {
             self.place_use(list, Access::FinishWrite, base.span);
         }
@@ -909,7 +907,8 @@ impl<'a> Lower<'a> {
     /// Because registers cannot cross block boundaries, merging paths always write to
     /// a binding. A self-referential fork such as `best = c.or_else { best }` merges
     /// into a temporary first so the second branch still reads the prior value of
-    /// `best`.
+    /// `best`. So does any fork assigned to an existing binding: `break`, `return`,
+    /// or a fault inside it leaves the assignment undone.
     pub(super) fn lower_into(
         &mut self,
         binding: BindingId,
@@ -925,8 +924,10 @@ impl<'a> Lower<'a> {
     ) -> Result<(), Untranslated> {
         let giving = matches!(access, Access::Give | Access::ReturnCell | Access::Take | Access::Capture | Access::Letter);
         let test = self.meta.types.get(e.id).filter(|t| giving && can_move(t)).cloned();
-        let reads = self.resolution.reads_within(e.span, binding);
-        if is_fork(e, &self.meta) && reads {
+        let assigned = matches!(self.store_target, Some((id, StoreRole::Assign)) if id == binding);
+        if is_fork(e, &self.meta)
+            && (assigned || self.resolution.reads_within(e.span, binding))
+        {
             let own = fork_name(e);
             let id = self.minted();
             self.lower_into_as(id, own, e.span, e, access)?;
@@ -1014,6 +1015,22 @@ impl<'a> Lower<'a> {
                 left,
                 right,
             } => {
+                let target = self.binding_types.get(&binding).cloned()
+                    .or_else(|| self.effective_at(span));
+                if matches!(target, Some(Ty::Optional(..))) {
+                    let id = self.minted();
+                    self.set_binding_ty(id, Ty::Bool);
+                    self.lower_into(id, fork_name(e), e.span, e)?;
+                    let got = self.read_minted(id, fork_name(e), e.span);
+                    let got = self.wrap_for_binding(got, binding, span);
+                    self.lay(Instr::Store {
+                        binding,
+                        name: name.to_string(),
+                        value: got,
+                        span,
+                    });
+                    return Ok(());
+                }
                 self.lower_into(binding, name, span, left)?;
                 let got = self.fresh();
                 self.lay(Instr::Set {
@@ -1086,8 +1103,25 @@ impl<'a> Lower<'a> {
     ) -> Result<(), Untranslated> {
         let after = self.opened();
         let mut left = self.lowered(first)?;
+        let mut at = first.span;
         for (i, (op, next)) in rest.iter().enumerate() {
+            if let Some(meta) = &mut self.mir_meta {
+                meta.operands.insert(left, Access::Read);
+            }
+            let parked = forks(next, &self.meta).then(|| {
+                let id = self.minted();
+                self.lay(Instr::Store {
+                    binding: id,
+                    name: PARKED.to_string(),
+                    value: left,
+                    span: at,
+                });
+                id
+            });
             let right = self.lowered(next)?;
+            if let Some(id) = parked {
+                left = self.read_minted(id, PARKED, at);
+            }
             let more = i + 1 < rest.len();
             let kept = if more && !self.is_place(next) {
                 let id = self.minted();
@@ -1131,6 +1165,7 @@ impl<'a> Lower<'a> {
                 Some(id) => self.read_minted(id, PARKED, next.span),
                 None => self.lowered(next)?,
             };
+            at = next.span;
         }
         self.seal_with(End::Goto(after));
         self.switch_to(after);

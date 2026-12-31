@@ -1,0 +1,11 @@
+//@ expect: check-fail
+//@ stderr: contains "E8003"
+struct Point {
+    x as int;
+}
+current() as Point {
+    return Point { x = 1 };
+}
+scenario reads_private {
+    assert current()::x == 1;
+}

@@ -725,7 +725,7 @@ mod search_tests {
 }
 
 mod nesting_tests {
-    use super::build;
+    use super::{build, found_codes};
 
     #[test]
     fn too_deep_is_reported_not_crashed() {
@@ -859,6 +859,36 @@ mod nesting_tests {
         let (_program, errors) =
             build("main() { a as int = ((1 + 2) * (3 - 4)); }");
         assert_eq!(errors, 0);
+    }
+
+    #[test]
+    fn deep_patterns_hit_the_nesting_limit() {
+        fn deep_codes(src: &str) -> Vec<fortis_diagnostics::Code> {
+            const ROOM: usize = 64 * 1024 * 1024;
+            std::thread::scope(|s| {
+                std::thread::Builder::new()
+                    .stack_size(ROOM)
+                    .spawn_scoped(s, || found_codes(src))
+                    .expect("parse thread")
+                    .join()
+                    .expect("parsing does not panic")
+            })
+        }
+        let variant = format!(
+            "enum E {{ a }}\nmain() {{ x as E = E::a; match x {{ {}_ {} => 1, _ => 0 }}; }}",
+            "E::a(".repeat(300),
+            ")".repeat(300)
+        );
+        let codes = deep_codes(&variant);
+        assert!(codes.contains(&crate::codes::E2013), "{codes:?}");
+
+        let record = format!(
+            "struct S {{ a as int; }}\nmain() {{ x as int = 0; match x {{ {}_ {} => 1, _ => 0 }}; }}",
+            "S { a = ".repeat(300),
+            "}".repeat(300)
+        );
+        let codes = deep_codes(&record);
+        assert!(codes.contains(&crate::codes::E2013), "{codes:?}");
     }
 }
 
@@ -1605,6 +1635,100 @@ mod ensures {
                 };
             }";
         let (_, errors) = build(good);
+        assert_eq!(errors, 0);
+    }
+}
+
+mod syntax_tests {
+    use super::{build, found_codes};
+    use crate::codes;
+
+    #[test]
+    fn match_arms_in_a_header_allow_literals_and_blocks() {
+        let src = r#"struct Point {
+    x as int;
+}
+
+main() {
+    p as Point = Point { x = 1 };
+    if match 1 {
+        1 => Point { x = 1 },
+        _ => Point { x = 2 },
+    } == p {
+        print("ok");
+    }
+    for x in match 1 {
+        1 => p.then { Point { x = 1 } }.or_else { Point { x = 2 } },
+        _ => { Point { x = 2 } },
+    } {
+        print("x");
+    }
+}"#;
+        let (_, errors) = build(src);
+        assert_eq!(errors, 0);
+    }
+
+    #[test]
+    fn contextual_words_name_top_level_functions() {
+        let src = r#"struct(n as int) as int {
+    return n + 1;
+}
+entity(n as int) as int {
+    return n + 2;
+}
+cell(n as int) as int {
+    return n + 3;
+}
+const(n as int) as int {
+    return n + 4;
+}
+struct<T>(x as T) as T {
+    return x;
+}
+const<T>(x as T) as T {
+    return x;
+}
+public {
+    private(n as int) as int {
+        return n;
+    }
+}
+main() {
+}"#;
+        let (_, errors) = build(src);
+        assert_eq!(errors, 0);
+    }
+
+    #[test]
+    fn enums_need_a_variant_and_parentheses_need_a_field() {
+        for src in ["enum E {}", "enum E { a() }", "enum E { a(,) }"] {
+            let found = found_codes(src);
+            assert!(found.contains(&codes::E2001), "{src}: {found:?}");
+        }
+        let (_, errors) =
+            build("enum E { a, b(c as int), }");
+        assert_eq!(errors, 0);
+    }
+
+    #[test]
+    fn state_type_arguments_are_consumed_after_the_diagnostic() {
+        for src in [
+            "struct Box<T> { n as State<int>; }",
+            "struct Box<T> { n as List<State<int>>; }",
+            "f(v as State<int>) { }",
+        ] {
+            let found = found_codes(src);
+            assert_eq!(found, vec![codes::E3006], "{src}");
+        }
+    }
+
+    #[test]
+    fn nested_interpolation_keeps_quoted_braces() {
+        let src = r#"main() {
+    s as string = "}";
+    print("{ "{s == "}"}" }");
+}"#;
+        let (_, errors) = build(src);
         assert_eq!(errors, 0);
     }
 }

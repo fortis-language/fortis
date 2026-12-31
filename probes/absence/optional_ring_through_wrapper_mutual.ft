@@ -1,0 +1,12 @@
+//@ expect: run-pass
+//@ stdout: "2 3\n"
+struct Box<T> { value as T; }
+struct A { v as int; b as ~Box<Box<B>>; }
+struct B { v as int; c as ~Box<Box<C>>; }
+struct C { v as int; a as ~Box<Box<A>>; }
+main() {
+    a as A = A { v = 1, b~ };
+    b as B = B { v = 2, c~ };
+    c as C = C { v = 3, a = Box { value = Box { value = a } } };
+    print("{b::v} {c::v}");
+}

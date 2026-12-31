@@ -1,0 +1,18 @@
+//@ expect: test-pass
+//@ stdin: "hello\n"
+//@ stdout: "got hello\nreads_stdin: ok\nkeeps_invariant: ok\nchecks: 2, mismatched: 0\n"
+use std::io;
+
+test reads_stdin {
+    result as ~(~string) = io::line(bytes(64));
+    line as string = result.or_stop("end of input").or_stop("line rejected");
+    print("got {line}");
+    assert line == "hello";
+}
+
+scenario keeps_invariant {
+    n as mut int = 1;
+    invariant n > 0;
+    n = n + 3;
+    invariant n == 4;
+}

@@ -60,12 +60,43 @@ enum Verdict {
     Differs(String),
 }
 
+fn unescape(text: &str) -> String {
+    let mut out = String::new();
+    let mut chars = text.chars();
+    while let Some(c) = chars.next() {
+        if c == '\\' {
+            if let Some(next) = chars.next() {
+                match next {
+                    '"' => out.push('"'),
+                    'n' => out.push('\n'),
+                    'r' => out.push('\r'),
+                    't' => out.push('\t'),
+                    '\\' => out.push('\\'),
+                    _ => {
+                        out.push('\\');
+                        out.push(next);
+                    }
+                }
+            } else {
+                out.push('\\');
+            }
+        } else {
+            out.push(c);
+        }
+    }
+    out
+}
+
 /// Text for stdin from the `//@ stdin:` directive.
 fn input(source: &str) -> String {
     source.lines().filter_map(|l| l.strip_prefix("//@")?.trim_start().strip_prefix("stdin:"))
-        .map(|v| v.trim().trim_matches('"').replace("\\r", "\r").replace("\\n", "\n")
-            .replace("\\t", "\t").replace("\\\\", "\\"))
+        .map(|v| unescape(v.trim().trim_matches('"')))
         .last().unwrap_or_default()
+}
+
+#[test]
+fn directive_escapes_are_parsed_once() {
+    assert_eq!(input(r#"//@ stdin: "\\n\r""#), "\\n\r");
 }
 
 fn text_at(files: &[SourceFile], at: Span) -> &str {
@@ -219,7 +250,12 @@ fn native_corpus_matches_the_vm() {
                 let Some(name) = chosen.get(i) else { break };
                 let place: PathBuf = work.join(format!("p{i}"));
                 let ran = std::panic::catch_unwind(|| compare(Path::new(name), &place));
-                let verdict = ran.unwrap_or_else(|_| Verdict::Differs("the compiler panicked".into()));
+                let verdict = ran.unwrap_or_else(|payload| {
+                    let why = payload.downcast_ref::<&str>().map(|s| (*s).to_string())
+                        .or_else(|| payload.downcast_ref::<String>().cloned())
+                        .unwrap_or_else(|| "unknown panic".into());
+                    Verdict::Differs(format!("the compiler panicked: {why}"))
+                });
                 verdicts.lock().unwrap().insert(*name, verdict);
             }).unwrap();
         }

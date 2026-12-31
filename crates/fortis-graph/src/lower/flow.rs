@@ -1100,10 +1100,7 @@ impl<'a> Lower<'a> {
             return Err(Untranslated(whole));
         };
         let item_ty = self
-            .meta
-            .types
-            .get(*id)
-            .cloned()
+            .node_type(*id)
             .unwrap_or_else(|| (*raw_item).clone());
         let key_ty = self
             .expr_type(cond)

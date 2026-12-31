@@ -4,7 +4,7 @@ use std::borrow::Cow;
 use std::cell::RefCell;
 use std::collections::HashMap;
 
-use crate::{ConstScalars, Layout, Size, Ty, Types};
+use crate::{ConstScalars, Layout, Size, Ty, Types, Walk};
 
 #[path = "cost_walk.rs"]
 mod walk;
@@ -129,6 +129,17 @@ pub fn spending_with_constants(
     for body in anonymous {
         spend_in(&body.statements, &ctx, &mut out);
     }
+    let mut nested = Vec::new();
+    tree_walk::blocks(program, &mut |block| {
+        for s in &block.statements {
+            if let Stmt::Fn(f) = s {
+                nested.push(&f.body);
+            }
+        }
+    });
+    for body in nested {
+        spend_in(&body.statements, &ctx, &mut out);
+    }
     out.sort_by_key(|s| (s.span.file, s.span.start));
     out
 }
@@ -150,11 +161,27 @@ pub(super) fn spending_in_with(
     out
 }
 
-/// Reports whether evaluating `e` requests memory according to the cost walk.
+/// Reports whether evaluating `e` requests memory according to the cost walk,
+/// including anonymous functions it calls immediately.
 pub(crate) fn expr_requests_memory(e: &Expr, ctx: &Cost) -> bool {
     let mut out = Vec::new();
     spend_expr(e, ctx, &mut out);
-    out.iter().any(|spend| spend.kind.requests_memory())
+    if out.iter().any(|spend| ctx.requests_memory(spend)) {
+        return true;
+    }
+    let mut found = false;
+    crate::effects::walk_executed(e, &mut |x| {
+        if found {
+            return;
+        }
+        if let ExprKind::CallValue { callee, .. } = &x.kind
+            && let ExprKind::Fn(f) = &callee.kind
+        {
+            let spent = spending_in_with(&f.function.body.statements, ctx);
+            found = spent.iter().any(|spend| ctx.requests_memory(spend));
+        }
+    });
+    found
 }
 
 pub(super) struct Cost<'a> {
@@ -381,6 +408,18 @@ impl<'a> Cost<'a> {
         )
     }
 
+    pub(super) fn inline(&self, ty: &Ty) -> bool {
+        self.layout.inline(ty, &mut Walk::default())
+    }
+
+    pub(super) fn requests_memory(&self, spend: &Spend) -> bool {
+        match spend.kind {
+            SpendKind::Allocation => true,
+            SpendKind::Copy => !self.inline(&spend.ty),
+            SpendKind::Indirection => false,
+        }
+    }
+
     fn shared(&self, ty: &Ty) -> bool {
         match ty {
             Ty::Str | Ty::List(_) | Ty::Map(_, _, _) | Ty::Cell(_) => {
@@ -512,26 +551,61 @@ impl<'a> Cost<'a> {
         let Some(ty) = self.typed.get(id).cloned() else {
             return;
         };
-        if self.shared(&ty) {
+        self.indirect_ty(span, &ty, out);
+    }
+
+    /// Records the indirection for reading or writing a handle-backed type.
+    pub(super) fn indirect_ty(
+        &self,
+        span: fortis_diagnostics::Span,
+        ty: &Ty,
+        out: &mut Vec<Spend>,
+    ) {
+        if self.shared(ty) {
             self.add_at(
                 span,
                 SpendKind::Indirection,
                 "indirection",
-                ty,
+                ty.clone(),
                 None,
                 out,
             );
         }
     }
 
+    /// Records the indirection for taking or dereferencing a pointer.
+    pub(super) fn pointer_indirect(
+        &self,
+        span: fortis_diagnostics::Span,
+        ty: &Ty,
+        out: &mut Vec<Spend>,
+    ) {
+        if matches!(ty, Ty::Ptr(_) | Ty::MutPtr(_)) {
+            self.add_at(
+                span,
+                SpendKind::Indirection,
+                "pointer",
+                ty.clone(),
+                Some(Size::Fixed(8)),
+                out,
+            );
+        }
+    }
+
+    /// Unfolds defaults from `written` fields; callers constructing through a
+    /// constructor pass `None` because the constructor supplies the state.
     fn defaults(
         &self,
         e: &Expr,
         name: &str,
-        written: &[(String, Span, Expr)],
+        written: Option<&[(String, Span, Expr)]>,
         out: &mut Vec<Spend>,
     ) {
         if let Some(d) = self.types.get(name) {
+            if written.is_none() && d.make.is_some() {
+                return;
+            }
+            let written = written.unwrap_or(&[]);
             let owner = self.ty(e);
             let declared = self.layout.field_types(&owner);
             for field in &d.fields {

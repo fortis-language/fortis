@@ -9,12 +9,12 @@
 //! zero (the arena applies its own minimum of 1 byte separately).
 
 use std::cell::RefCell;
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
 
 use fortis_diagnostics::Sink;
 use fortis_tree::{Program, TypeExpr, TypeKind};
 
-use crate::{Checker, Ty, TypeInfo};
+use crate::{Checker, Ty, TypeInfo, Walk, bind_of, grown};
 
 /// Known byte count, value-dependent size, or unknown.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -153,8 +153,10 @@ impl Layout {
 
     /// Declared fields with generic type arguments substituted.
     pub fn field_types(&self, ty: &Ty) -> Option<Vec<(String, Ty)>> {
-        let Ty::Data(name, args) = ty else {
-            return None;
+        let (name, args) = match ty {
+            Ty::Data(name, args) => (name.as_str(), args.as_slice()),
+            Ty::Cell(name) => (name.as_str(), &[][..]),
+            _ => return None,
         };
         let info = self.types.get(name)?;
         if info.generics.len() != args.len() {
@@ -162,6 +164,13 @@ impl Layout {
         }
         let bound = crate::bind_of(&info.generics, args);
         Self::resolved_fields(self.fields.get(name)?, &bound)
+    }
+
+    /// Declared fields of a type by name, with generic parameters left as
+    /// type variables.
+    pub fn declared_fields(&self, name: &str) -> Option<Vec<(String, Ty)>> {
+        self.types.get(name)?;
+        Self::resolved_fields(self.fields.get(name)?, &HashMap::new())
     }
 
     /// Declared payload types for the selected enum variant.
@@ -209,26 +218,20 @@ impl Layout {
     fn measure(
         &self,
         ty: &Ty,
-        active: &mut Vec<(Ty, String)>,
+        active: &mut Vec<Ty>,
         slot: bool,
     ) -> Size {
-        let key = ty.layout_key();
+        // `Ty::key` reads the same for a type variable and a type of its name.
+        let key = format!("{ty:?}");
         if !slot
             && let Some(size) = self.cache.borrow().get(&key).copied()
         {
             return size;
         }
-        if active.iter().any(|(previous, previous_key)| {
-            if previous_key == &key {
-                return true;
-            }
-            matches!((previous, ty),
-                (Ty::Data(a, _), Ty::Data(b, _))
-                if a == b && key.len() >= previous_key.len())
-        }) {
+        if active.iter().any(|previous| grown(previous, ty)) {
             return Size::Unknown;
         }
-        active.push((ty.clone(), key.clone()));
+        active.push(ty.clone());
         let size = self.uncached(ty, active, slot);
         active.pop();
         if !slot {
@@ -240,7 +243,7 @@ impl Layout {
     fn uncached(
         &self,
         ty: &Ty,
-        active: &mut Vec<(Ty, String)>,
+        active: &mut Vec<Ty>,
         slot: bool,
     ) -> Size {
         match ty {
@@ -313,7 +316,7 @@ impl Layout {
         &self,
         name: &str,
         args: &[Ty],
-        active: &mut Vec<(Ty, String)>,
+        active: &mut Vec<Ty>,
         slot: bool,
     ) -> Size {
         let Some(info) = self.types.get(name) else {
@@ -339,7 +342,7 @@ impl Layout {
     fn enum_size(
         &self,
         name: &str,
-        active: &mut Vec<(Ty, String)>,
+        active: &mut Vec<Ty>,
         slot: bool,
     ) -> Size {
         let Some(variants) = self.variants.get(name) else {
@@ -362,7 +365,7 @@ impl Layout {
         &self,
         fields: &Fields,
         bound: &HashMap<String, Ty>,
-        active: &mut Vec<(Ty, String)>,
+        active: &mut Vec<Ty>,
         slot: bool,
     ) -> Size {
         fields.iter().fold(Size::Fixed(0), |size, (_, field)| {
@@ -372,6 +375,65 @@ impl Layout {
             });
             size.add(cost)
         })
+    }
+
+    /// Returns whether a value is completely inline, with no separate heap storage
+    /// (strings, lists, maps, or entities) inside.
+    ///
+    /// `.copy()` copies only inline values; deep copies would hide unbounded work
+    /// and shallow copies would alias owned storage. Nested heap values must be
+    /// copied explicitly piece by piece.
+    pub(crate) fn inline(&self, ty: &Ty, seen: &mut Walk) -> bool {
+        match ty {
+            Ty::Fn(sig) => sig.has("no_capture"),
+            Ty::Str | Ty::List(_) | Ty::Map(_, _, _) | Ty::Var(_) => false,
+            Ty::Arena | Ty::Span(_) | Ty::MutSpan(_) | Ty::Cell(_) => {
+                false
+            }
+            Ty::Optional(inner, faults) => {
+                self.inline(inner, seen)
+                    && faults.types().all(|t| self.inline(t, seen))
+            }
+            Ty::Data(name, args) => {
+                let Some(info) = self.types.get(name) else {
+                    return false;
+                };
+                if info.kind == TypeKind::Entity {
+                    return false;
+                }
+                if info.kind != TypeKind::Struct {
+                    return true;
+                }
+                if seen.met(ty) || seen.repeats(ty) {
+                    return seen.finished(ty);
+                }
+                seen.enter(ty);
+                let bound = bind_of(&info.generics, args);
+                let all = info.fields.iter().all(|(_, f, _)| {
+                    self.inline(&Checker::substitute(f, &bound), seen)
+                });
+                seen.leave();
+                all
+            }
+            Ty::Enum(name) => {
+                if seen.met(ty) {
+                    return seen.finished(ty);
+                }
+                seen.enter(ty);
+                let all = self
+                    .variants
+                    .get(name)
+                    .into_iter()
+                    .flat_map(|variants| variants.values())
+                    .flatten()
+                    .all(|(_, f)| {
+                        f.as_ref().is_some_and(|t| self.inline(t, seen))
+                    });
+                seen.leave();
+                all
+            }
+            _ => true,
+        }
     }
 
     /// Parameter and return types of a constructor.
@@ -439,7 +501,16 @@ impl Layout {
     /// stops at the first field without a fixed byte size, which is included as
     /// the last entry with its reported `Size`.
     pub fn offsets(&self, ty: &Ty) -> Option<Vec<Place>> {
-        let fields = self.field_types(ty)?;
+        Some(self.place_fields(self.field_types(ty)?))
+    }
+
+    /// Field offsets of a declared type by name, with generic parameters left
+    /// as type variables.
+    pub fn declared_offsets(&self, name: &str) -> Option<Vec<Place>> {
+        Some(self.place_fields(self.declared_fields(name)?))
+    }
+
+    fn place_fields(&self, fields: Vec<(String, Ty)>) -> Vec<Place> {
         let mut out = Vec::new();
         let mut at = 0u64;
         for (field, field_ty) in fields {
@@ -453,7 +524,7 @@ impl Layout {
             };
             at = next;
         }
-        Some(out)
+        out
     }
 }
 
@@ -486,64 +557,37 @@ impl Layout {
     ///
     /// Walks record fields and variant payloads without crossing handles, since
     /// handles break value-level cycles.
-    fn reaches_with(
-        &self,
-        ty: &Ty,
-        target: &str,
-        visited: &mut HashSet<String>,
-    ) -> bool {
-        match ty {
-            Ty::Enum(name) => {
-                if name == target {
-                    return true;
-                }
-                if !visited.insert(name.clone()) {
-                    return false;
-                }
-                if let Some(vars) = self.enums.get(name) {
-                    for var in vars {
-                        if let Some(fields) =
-                            self.variant_types(name, var)
-                        {
-                            for (_, f_ty) in fields {
-                                if self.reaches_with(
-                                    &f_ty, target, visited,
-                                ) {
-                                    return true;
-                                }
-                            }
-                        }
-                    }
-                }
-                false
-            }
-            Ty::Data(name, _) => {
-                if name == target {
-                    return true;
-                }
-                if self.handle(ty) {
-                    return false;
-                }
-                if !visited.insert(name.clone()) {
-                    return false;
-                }
-                if let Some(fields) = self.field_types(ty) {
-                    for (_, f_ty) in fields {
-                        if self.reaches_with(&f_ty, target, visited) {
-                            return true;
-                        }
-                    }
-                }
-                false
-            }
+    fn reaches_with(&self, ty: &Ty, target: &str, seen: &mut Walk) -> bool {
+        let fields = match ty {
             Ty::Optional(inner, faults) => {
-                self.reaches_with(inner, target, visited)
+                return self.reaches_with(inner, target, seen)
                     || faults
                         .types()
-                        .any(|t| self.reaches_with(t, target, visited))
+                        .any(|t| self.reaches_with(t, target, seen));
             }
-            _ => false,
-        }
+            Ty::Enum(name) | Ty::Data(name, _) if name == target => {
+                return true;
+            }
+            _ if self.handle(ty) || seen.finished(ty) || seen.repeats(ty) => {
+                return false;
+            }
+            Ty::Enum(name) => self
+                .enums
+                .get(name)
+                .into_iter()
+                .flatten()
+                .filter_map(|variant| self.variant_types(name, variant))
+                .flatten()
+                .collect(),
+            Ty::Data(..) => self.field_types(ty).unwrap_or_default(),
+            _ => return false,
+        };
+        seen.enter(ty);
+        let found = fields
+            .iter()
+            .any(|(_, field)| self.reaches_with(field, target, seen));
+        seen.leave();
+        found
     }
 
     /// Reports whether a field is heap-boxed: a `~T` holding the owning type or
@@ -563,6 +607,6 @@ impl Layout {
             Ty::Enum(name) => name,
             _ => return false,
         };
-        self.reaches_with(inner, target, &mut HashSet::new())
+        self.reaches_with(inner, target, &mut Walk::default())
     }
 }

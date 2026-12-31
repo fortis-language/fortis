@@ -7,6 +7,8 @@ No `import Lean`. Total, pure definitions only.
 
 namespace Formal.Decimal
 
+set_option backward.match.sparseCases false
+
 def minI128 : Int := -(2 ^ 127 : Nat)
 def maxI128 : Int := (2 ^ 127 : Nat) - 1
 def maxScale : Nat := 28

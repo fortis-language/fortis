@@ -1,0 +1,7 @@
+//@ expect: run-pass
+//@ stdout: "1\n"
+main() {
+    n as int = 99;
+    result as ~int = 1;
+    print(match result { value as int => value, ~ => n });
+}

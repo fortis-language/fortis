@@ -1,12 +1,32 @@
 //@ expect: run-pass
-//@ stdout: contains "eof"
-main() {
-    result as ~(~char) = std::io::char();
-    result.then { |c|
-        c.then { |ch|
-            print("got char: {ch}");
-        }~;
+//@ stdin: "ЖAЖ"
+//@ stdout: "char: Ж\nchar: A\nbyte: 208\ninner bad: true\neof\n"
+use std::text;
+
+show_char(r as ~(~char)) {
+    r.then { |layer|
+        layer.then { |ch|
+            print("char: {ch}");
+        }.or_else {
+            reason as string = "{~}";
+            view as Ref<string> = reason.ref();
+            bad as bool = text::contains(view, "R1019 NotUtf8");
+            print("inner bad: {bad}");
+        };
     }.or_else {
         print("eof");
     };
+}
+
+main() {
+    first as ~(~char) = std::io::char();
+    show_char(first);
+    second as ~(~char) = std::io::char();
+    show_char(second);
+    one as ~u8 = std::io::byte();
+    one.then { |b| print("byte: {b}"); }.or_else { print("eof"); };
+    third as ~(~char) = std::io::char();
+    show_char(third);
+    fourth as ~(~char) = std::io::char();
+    show_char(fourth);
 }

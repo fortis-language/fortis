@@ -189,6 +189,9 @@ theorem kindSize_decimal (shapes : List MachineShape) :
 theorem kindSize_range (shapes : List MachineShape) :
     kindSize shapes .range = 17 := (kindSize_basic_bounds shapes).2.2.2.1
 
+theorem kindSize_fallible (shapes : List MachineShape) (payloadBytes : Nat) :
+    kindSize shapes (.fallible payloadBytes) = 1 + payloadBytes := rfl
+
 theorem kindSize_missing_record (shapes : List MachineShape) (id : Nat)
     (h : listAt? shapes id = none) :
     kindSize shapes (.record id) = 0 := by

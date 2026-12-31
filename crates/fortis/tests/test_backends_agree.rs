@@ -368,7 +368,7 @@ fn interpreted(src: &str) -> Answer {
             .join()
             .expect("выполнение не паникует")
     });
-    std::fs::remove_file(&path).ok();
+    std::fs::remove_dir_all(path.parent().unwrap()).ok();
     answer
 }
 
@@ -442,7 +442,7 @@ fn text_at<'a>(
 fn machine(src: &str, call: &str) -> Answer {
     let path = written(src, "native");
     let out = native::cli("native", &path, b"", "");
-    std::fs::remove_file(&path).ok();
+    std::fs::remove_dir_all(path.parent().unwrap()).ok();
     let stderr = String::from_utf8_lossy(&out.stderr);
     if let Some(said) = stderr.split("runtime trap[").nth(1) {
         assert_eq!(out.status.code(), Some(101), "{call}: {stderr}");
@@ -471,19 +471,15 @@ fn machine(src: &str, call: &str) -> Answer {
     Answer::Printed(printed.to_string())
 }
 
-/// Write source text to a unique file so parallel tests do not collide.
+/// Write source text to a unique directory so parallel tests do not collide.
 fn written(src: &str, what: &str) -> PathBuf {
-    let dir = std::env::temp_dir().join("lang-agree");
-    std::fs::create_dir_all(&dir).unwrap();
     static NEXT: std::sync::atomic::AtomicU32 =
         std::sync::atomic::AtomicU32::new(0);
     let turn = NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-    let no = format!("{}-{turn}", std::process::id());
-    let name = if what == "ll" {
-        format!("p{no}.ll")
-    } else {
-        format!("{what}{no}.ft")
-    };
+    let dir = std::env::temp_dir().join(format!(
+        "lang-agree-{}-{turn}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let name = if what == "ll" { "probe.ll" } else { "probe.ft" };
     let path = dir.join(name);
     std::fs::write(&path, src).unwrap();
     path

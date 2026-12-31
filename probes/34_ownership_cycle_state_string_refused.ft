@@ -1,0 +1,20 @@
+//@ expect: check-fail
+//@ stderr: contains "error[E5015]"
+//@ stderr: contains "`state` stays with its owner"
+entity Listish {
+    items as mut string;
+    back as mut ~Listish;
+
+    make(items as string) as State {
+        State { items = items, back~ }
+    }
+
+    mut state.close() {
+        state::back = state;
+    }
+}
+
+main() {
+    h as mut Listish = Listish("два");
+    h.close();
+}

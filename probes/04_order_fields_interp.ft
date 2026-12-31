@@ -1,4 +1,5 @@
 //@ expect: run-pass
+//@ stdout: "mk_a\nmk_b\na=1 b=2\n"
 mk_a() as int {
     print("mk_a");
     return 1;

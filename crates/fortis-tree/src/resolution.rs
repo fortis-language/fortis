@@ -79,11 +79,22 @@ fn normalize_int_text(text: &str) -> String {
     }
 }
 
+/// Returns the canonical text of a decimal literal: `1.0` and `1.00` are equal.
+fn normalize_dec_text(text: &str) -> String {
+    let (whole, fraction) = text.split_once('.').unwrap_or((text, ""));
+    let whole = normalize_int_text(whole);
+    let fraction = fraction.replace('_', "");
+    match fraction.trim_end_matches('0') {
+        "" => whole,
+        rest => format!("{whole}.{rest}"),
+    }
+}
+
 /// Returns the canonical text of a compile-time constant index expression.
 pub fn const_index_text(e: &Expr) -> Option<String> {
     match &e.kind {
         ExprKind::Int(t) => Some(normalize_int_text(t)),
-        ExprKind::Dec(t) | ExprKind::Float(t) => Some(t.clone()),
+        ExprKind::Dec(t) => Some(normalize_dec_text(t)),
         ExprKind::Char(c) => Some(c.to_string()),
         ExprKind::Bool(b) => Some(b.to_string()),
         ExprKind::Str(parts)

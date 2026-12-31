@@ -702,27 +702,7 @@ pub(crate) fn compose_for(
         false => EffectSubst::new(),
     };
     for (id, set) in edge {
-        let mut mask = set.mask;
-        let mut vars = std::collections::BTreeSet::new();
-        for v in &set.vars {
-            match caller.get(v) {
-                Some(known) => {
-                    mask = mask.union(known.mask);
-                    vars.extend(known.vars.iter().copied());
-                }
-                None => {
-                    vars.insert(*v);
-                }
-            }
-        }
-        out.insert(
-            *id,
-            EffectSet {
-                mask,
-                vars,
-                settled: set.settled,
-            },
-        );
+        out.insert(*id, set.substituted(caller));
     }
     out
 }
@@ -745,7 +725,7 @@ pub(crate) fn sym_set(id: EffectParamId) -> EffectSet {
     EffectSet {
         mask: EffectMask::EMPTY,
         vars: std::iter::once(id).collect(),
-        settled: false,
+        ..EffectSet::default()
     }
 }
 
@@ -991,7 +971,7 @@ pub(crate) fn undeclared(fact: &str, any: bool) -> String {
 /// Checks that `atomic` transactions do not trigger irreversible side effects
 /// through callees (`print`, `post`, `ask`, `drain`). Deferred `emit` messages
 /// fire only after commit and are excluded.
-pub(crate) fn check_deals(
+pub(crate) fn check_transactions(
     program: &Program,
     g: &Graph,
     cost: &cost::Cost,
@@ -1012,8 +992,8 @@ pub(crate) fn check_deals(
                         sink.push(
                             Diagnostic::error(
                                 codes::E6007,
-                                "not allowed in a deal: a call of a \
-                                 function value lacks `pure`",
+                                "not allowed in a transaction: a call \
+                                 of a function value lacks `pure`",
                                 e.span,
                             )
                             .with_note(
@@ -1022,7 +1002,7 @@ pub(crate) fn check_deals(
                             )
                             .with_note(
                                 "mark the function `(pure)` or call it \
-                                 outside the deal",
+                                 outside the transaction",
                             ),
                         );
                     }
@@ -1036,12 +1016,13 @@ pub(crate) fn check_deals(
             )
             .into_iter()
                 .find_map(|(d, site)| {
-                    deal_default_issue(d, cost).map(|what| (site, what))
+                    transaction_default_issue(d, cost)
+                        .map(|what| (site, what))
                 });
             if let Some((at, what)) = default_trace {
                 let mut diag = Diagnostic::error(
                     codes::E6007,
-                    format!("not allowed in a deal: {what}"),
+                    format!("not allowed in a transaction: {what}"),
                     at,
                 )
                 .with_note(
@@ -1051,7 +1032,7 @@ pub(crate) fn check_deals(
                 if what == "a call of a function value lacks `pure`" {
                     diag = diag.with_note(
                         "mark the function `(pure)` or call it \
-                         outside the deal",
+                         outside the transaction",
                     );
                 }
                 sink.push(diag);
@@ -1080,8 +1061,8 @@ pub(crate) fn check_deals(
                 sink.push(
                     Diagnostic::error(
                         codes::E6007,
-                        "not allowed in a deal: a foreign call lacks \
-                         an effect declaration",
+                        "not allowed in a transaction: a foreign call \
+                         lacks an effect declaration",
                         *at,
                     )
                     .with_note(format!(
@@ -1112,7 +1093,7 @@ pub(crate) fn check_deals(
             sink.push(
                 Diagnostic::error(
                     codes::E6007,
-                    "not allowed in a deal: a call leaves a trace",
+                    "not allowed in a transaction: a call leaves a trace",
                     at,
                 )
                 .with_note(shown)
@@ -1147,7 +1128,7 @@ pub(crate) fn tail(
 }
 
 /// Returns any disallowed operation inside a field default evaluated in an `atomic` block.
-pub(crate) fn deal_default_issue(
+pub(crate) fn transaction_default_issue(
     d: &Expr,
     cost: &cost::Cost,
 ) -> Option<&'static str> {

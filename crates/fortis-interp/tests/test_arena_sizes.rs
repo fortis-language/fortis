@@ -16,16 +16,16 @@ fn execute(source: &str) -> Result<Vec<String>, Escape> {
 
 #[test]
 fn a_semicolon_takes_the_answer_away_from_the_arena() {
-    assert_eq!(
-        execute(
-            "side() as int (io) { print(9); return 2; }
-             main() {
-                 print(arena(bytes(8), \"tail\") { |a| side(); });
-             }"
-        )
-        .unwrap(),
-        ["9", ""]
-    );
+    let source = "side() as int (io) { print(9); return 2; }
+        main() {
+            print(arena(bytes(8), \"tail\") { |a| side(); });
+        }";
+    let file = SourceFile::new(0, "arena-sizes", source);
+    let mut sink = Sink::new();
+    let tokens = Lexer::new(&file, &mut sink).tokenize();
+    let program = fortis_parser::parse(tokens, &mut sink);
+    fortis_check::check(&program, &mut sink);
+    assert_eq!(sink.diagnostics()[0].message, "`()` has no printed form");
 }
 
 #[test]

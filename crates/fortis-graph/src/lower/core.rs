@@ -61,7 +61,7 @@ impl<'a> Lower<'a> {
             undo_plan: HashMap::new(),
             in_compensation: 0,
             executing: Vec::new(),
-            active_undo: std::collections::BTreeSet::new(),
+            active_undo: BTreeMap::new(),
             index_values: HashMap::new(),
             index_ready: false,
         }
@@ -549,7 +549,12 @@ impl<'a> Lower<'a> {
     }
 
     pub(super) fn expr_type(&self, e: &Expr) -> Option<Ty> {
-        let typed = self.meta.types.get(e.id)?;
+        self.node_type(e.id)
+    }
+
+    /// Checked type of a node with the active generic arguments applied.
+    pub(super) fn node_type(&self, id: NodeId) -> Option<Ty> {
+        let typed = self.meta.types.get(id)?;
         let ty = match self.active_bound() {
             Some(bound) => substituted(typed, bound),
             None => typed.clone(),

@@ -206,7 +206,7 @@ pub(crate) fn collect_types(
                 .make
                 .as_ref()
                 .and_then(|m| m.result.as_ref())
-                .is_some_and(|r| matches!(r.kind, TypeExprKind::Optional(..)));
+                .is_some_and(|r| r.optional_inner().is_some());
             info.methods = methods;
             info.defaults = d
                 .fields
@@ -224,7 +224,7 @@ pub(crate) fn collect_types(
 pub(crate) fn refuse_value_rings(
     program: &Program,
     types: &HashMap<String, TypeInfo>,
-    payloads: &HashMap<String, Vec<(String, Ty)>>,
+    payloads: &Payloads,
     sink: &mut Sink,
 ) {
     let records = program.types.iter().filter_map(|d| {
@@ -248,7 +248,7 @@ pub(crate) fn refuse_value_rings(
         (&e.name, own.collect::<Vec<_>>())
     });
     for (name, fields) in records.chain(variants) {
-        let mut walk = RingWalk::default();
+        let mut walk = Walk::default();
         let back = fields.iter().find(|(ty, _)| {
             leads_back(ty, name, types, payloads, &mut walk)
         });
@@ -363,24 +363,14 @@ pub(crate) fn default_ring(
     state[at] = 2;
 }
 
-/// State for the value-cycle walk: visited full types and active type-name stack.
-#[derive(Default)]
-pub(crate) struct RingWalk {
-    /// Already-visited types do not need to be re-explored.
-    pub(crate) seen: Vec<Ty>,
-    /// Type names on the current recursion path. Guards against both unrelated
-    /// cycles and growing generic instantiations like `G<G<T>>`.
-    pub(crate) path: Vec<String>,
-}
-
 /// Returns whether `ty` contains `name` by value, substituting generic arguments
 /// into fields (so field `T` of `Box<Node>` resolves to `Node`).
 pub(crate) fn leads_back(
     ty: &Ty,
     name: &str,
     types: &HashMap<String, TypeInfo>,
-    payloads: &HashMap<String, Vec<(String, Ty)>>,
-    walk: &mut RingWalk,
+    payloads: &Payloads,
+    walk: &mut Walk,
 ) -> bool {
     if let Ty::Optional(inner, faults) = ty {
         if faults.is_unnamed_only() {
@@ -406,26 +396,22 @@ pub(crate) fn leads_back(
             (n, held.collect())
         }
         Ty::Enum(n) => {
-            let head = format!("{n}.");
-            let data =
-                payloads.iter().filter(|(k, _)| k.starts_with(&head));
-            let held = data.flat_map(|(_, v)| v.iter().map(|f| &f.1));
-            (n, held.cloned().collect())
+            let held = variant_fields(payloads, n).map(|f| f.1.clone());
+            (n, held.collect())
         }
         _ => return false,
     };
     if now == name {
         return true;
     }
-    if walk.seen.contains(ty) || walk.path.contains(now) {
+    if walk.finished(ty) || walk.repeats(ty) {
         return false;
     }
-    walk.seen.push(ty.clone());
-    walk.path.push(now.clone());
+    walk.enter(ty);
     let found = inner
         .iter()
         .any(|t| leads_back(t, name, types, payloads, walk));
-    walk.path.pop();
+    walk.leave();
     found
 }
 
@@ -436,8 +422,8 @@ pub(crate) fn collect_payloads(
     enums: &HashMap<String, Vec<String>>,
     types: &HashMap<String, TypeInfo>,
     sink: &mut Sink,
-) -> HashMap<String, Vec<(String, Ty)>> {
-    let mut out = HashMap::new();
+) -> Payloads {
+    let mut out = Payloads::new();
     for e in &program.enums {
         for v in &e.variants {
             let mut fields: Vec<(String, Ty)> = Vec::new();

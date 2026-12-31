@@ -464,7 +464,7 @@ theorem stepSpec_limit_witness :
 
 theorem canSee_iff (v : Vis) (site : AccessSite) :
     canSee v site = true ↔
-      v.isPublic = true ∨ outside v site = false := by
+      v.isPublic = true ∨ outside site = false := by
   unfold canSee
   simp only [Bool.or_eq_true, Bool.not_eq_true']
 
@@ -482,23 +482,18 @@ theorem private_visible_in_same_module :
 
 theorem priv_hidden_outside_module :
     canSee .priv .external = false ∧
-    canSee .priv .sameModuleScenarioEntry = false ∧
-    canSee .priv .sameModuleScenarioImported = false := by
+    canSee .priv .sameModuleScenario = false := by
   decide
 
 /-- `visibility.rs` has no `pkg` level (`fortis_tree::Vis` is `Public | Private |
 Unspecified`). `Unspecified` is the only intermediate level; as a non-public
-visibility it is hidden from another file and from scenarios of imported files. -/
+visibility it is hidden from another file and from every scenario. -/
 theorem pkg_hidden_externally :
     canSee .unspecified .external = false := by
   decide
 
-theorem unspecified_visible_in_entry_scenario :
-    canSee .unspecified .sameModuleScenarioEntry = true := by
-  decide
-
-theorem unspecified_hidden_in_imported_scenario :
-    canSee .unspecified .sameModuleScenarioImported = false := by
+theorem unspecified_hidden_in_scenario :
+    canSee .unspecified .sameModuleScenario = false := by
   decide
 
 theorem canSee_monotone {a b : Vis} {site : AccessSite}
@@ -512,7 +507,7 @@ theorem visibility_monotone_witness :
     canSee .unspecified .external = false ∧
     canSee .pub .external = true ∧
     canSee .priv .sameModule = true ∧
-    canSee .unspecified .sameModuleScenarioEntry = true ∧
+    canSee .unspecified .sameModuleScenario = false ∧
     Vis.le .priv .unspecified = true ∧
     Vis.le .unspecified .pub = true := by
   decide

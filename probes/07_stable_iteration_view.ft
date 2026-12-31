@@ -1,5 +1,5 @@
-//@ expect: run-fail
-//@ stderr: contains "CollectionModifiedDuringIteration"
+//@ expect: check-fail
+//@ stderr: contains "E5020"
 main() {
     numbers as mut List<int> = [1, 2, 3];
 

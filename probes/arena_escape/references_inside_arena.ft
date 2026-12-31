@@ -1,0 +1,20 @@
+//@ expect: check-pass
+//@ expect: run-pass
+//@ stdout: "7 3\n"
+entity Box {
+    view as mut Span<int>;
+}
+
+main() {
+    arena(bytes(256), "x") { |a|
+        xs as mut List<Span<int>> = [];
+        edit as MutRef<List<Span<int>>> = xs.mut_ref();
+        edit.push(a.alloc(7));
+        b as mut Box = Box { view = a.alloc(1) };
+        e as MutRef<Box> = b.mut_ref();
+        e::view = a.alloc(2);
+        p as *mut Box = &mut b;
+        (*p)::view = a.alloc(3);
+        print("{xs[0].get(0).or(-1)} {b::view.get(0).or(-1)}");
+    };
+}

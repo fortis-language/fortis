@@ -1,0 +1,9 @@
+//@ expect: run-pass
+//@ stdout: contains "[[], []] [2, 2] [[], []]\n"
+main() {
+    xs as List<int> = [1, 2];
+    empty_lists as List<List<int>> = xs.map[x]([]);
+    narrow as List<i8> = xs.keep[x](x > 0).map[x](1 + 1);
+    kept as List<List<int>> = xs.map[x]([]).keep[x](true);
+    print("{empty_lists} {narrow} {kept}");
+}

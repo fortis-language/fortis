@@ -445,13 +445,13 @@ theorem propagateFuel_fixed (bodies : List FnBody) (fuel : Nat)
 
 /-- 15. `pureAllows` is antitone: if a larger summary satisfies a `pure` contract,
     every smaller summary satisfies it too. -/
-theorem pureAllows_antitone {a b : WriteSummary} {paramIsMutRef : Nat → Bool}
+theorem pureAllows_antitone {a b : WriteSummary}
     (hle : WriteSummary.le a b)
-    (hb : pureAllows b paramIsMutRef = true) :
-    pureAllows a paramIsMutRef = true := by
+    (hb : pureAllows b = true) :
+    pureAllows a = true := by
   have ⟨hunk, hrecv, hparams⟩ :=
-    (Formal.Proofs.WriteProof.pureAllows_iff b paramIsMutRef).mp hb
-  refine (Formal.Proofs.WriteProof.pureAllows_iff a paramIsMutRef).mpr ⟨?_, ?_, ?_⟩
+    (Formal.Proofs.WriteProof.pureAllows_iff b).mp hb
+  refine (Formal.Proofs.WriteProof.pureAllows_iff a).mpr ⟨?_, ?_, ?_⟩
   · cases ha : a.unknownExternal with
     | false => rfl
     | true =>
@@ -464,8 +464,11 @@ theorem pureAllows_antitone {a b : WriteSummary} {paramIsMutRef : Nat → Bool}
       have ht := hle.2.1 ha
       rw [hrecv] at ht
       cases ht
-  · intro i hi
-    exact hparams i (hle.1 i hi)
+  · cases ha : a.writtenParams with
+    | nil => rfl
+    | cons i is =>
+      have hi : i ∈ a.writtenParams := by simp [ha]
+      simpa [hparams] using hle.1 i hi
 
 /-! ### Full monotonicity of `propagateStep` in the summary table -/
 

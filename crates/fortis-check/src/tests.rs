@@ -868,7 +868,7 @@ mod scope_tests {
             .expect("E4006 сказан");
         assert!(
             d.help.iter().any(|h| h.contains(".or(...)")
-                && h.contains(".then { |v| ... }")
+                && !h.contains(".then")
                 && h.contains(".or_return()")),
             "{:?}",
             d.help
@@ -879,6 +879,39 @@ mod scope_tests {
             "{:?}",
             d.secondary
         );
+        ok("main() {
+                x as ~int = 5;
+                y as int = x.or(0);
+                print(\"{y}\");
+            }");
+        ok("take(x as ~int) as ~int {
+                y as int = x.or_return();
+                return y;
+            }
+            main() { print(\"{take(5).or(0)}\"); }");
+        let said = diagnostics(
+            "main() {
+                 x as ~int = 5;
+                 n as int = 2;
+                 m as ~int = x.then { |v| v } + n;
+                 print(\"{m.or(0)}\");
+             }",
+        );
+        let d = said
+            .iter()
+            .find(|d| d.code == fortis_diagnostics::codes::E4018)
+            .expect("E4018");
+        assert!(
+            d.notes.iter().any(|n| n.contains(".or(...)")
+                && !n.contains(".then")),
+            "{:?}",
+            d.notes
+        );
+        ok("main() {
+                x as ~int = 5;
+                n as int = 2;
+                print(\"{x.or(0) + n}\");
+            }");
     }
 
     #[test]
@@ -3585,7 +3618,7 @@ mod list_tests {
 }
 
 mod ref_tests {
-    use super::{fails_with, ok};
+    use super::{diagnostics, fails_with, ok};
 
     const RECT: &str = "struct Rect {
             width as mut int;
@@ -3623,6 +3656,30 @@ mod ref_tests {
             ),
             "a reference is made only in a declaration",
         );
+        let said = diagnostics(
+            "main() {
+                 m as mut Map<int, int> = Map();
+                 print(f(m.mut_ref()));
+             }
+             f(v as MutRef<Map<int, int>>) as int { return v.len(); }",
+        );
+        let d = said
+            .iter()
+            .find(|d| d.code == fortis_diagnostics::codes::E5017)
+            .expect("E5017");
+        assert!(
+            d.help.iter().any(|h| {
+                h.contains("view as MutRef<T> = place.mut_ref();")
+            }),
+            "{:?}",
+            d.help
+        );
+        ok("main() {
+                m as mut Map<int, int> = Map();
+                view as MutRef<Map<int, int>> = m.mut_ref();
+                print(f(view));
+            }
+            f(v as MutRef<Map<int, int>>) as int { return v.len(); }");
     }
 
     #[test]
@@ -4086,7 +4143,7 @@ mod generic_tests {
                 if items.len() == 0 { return fallback; }
                 return items[0]; }
             main() { s as string = first_of([1, 2], \"x\"); print(\"{s}\"); }",
-            "`T` is already inferred as `i64`, but here it is `string`",
+            "list holds `string`, but this is `i64`",
         );
     }
 
@@ -6645,7 +6702,7 @@ mod escape_tests {
     #[test]
     fn a_view_hidden_in_a_wrapper_does_not_either() {
         let none = HashMap::new();
-        let nothing = HashMap::new();
+        let nothing = crate::Payloads::new();
         let empty = HashMap::new();
         let tables = Tables {
             enums: &empty,
@@ -7123,7 +7180,7 @@ mod atomic_tests {
         state.ready() as bool { return true; }
     }";
 
-    fn in_deal(body: &str) -> String {
+    fn in_transaction(body: &str) -> String {
         format!(
             "{LOG}
              cell Worker {{
@@ -7154,7 +7211,7 @@ mod atomic_tests {
     }
 
     #[test]
-    fn immediate_messages_in_a_deal_are_rejected_at_any_depth() {
+    fn immediate_messages_in_a_transaction_are_rejected_at_any_depth() {
         for (statement, effect) in [
             ("log.post().tick();", "`post`"),
             ("log.drain();", "`drain`"),
@@ -7164,9 +7221,9 @@ mod atomic_tests {
                 .into_iter()
                 .chain([format!("~{{ {statement} }}")])
             {
-                let said = diagnostics(&in_deal(&body));
+                let said = diagnostics(&in_transaction(&body));
                 let code = if effect == "`ask`" { E6003 } else { E6007 };
-                let message = format!("not allowed in a deal: \
+                let message = format!("not allowed in a transaction: \
                                        {effect}");
                 let count = said
                     .iter()
@@ -7238,16 +7295,16 @@ mod atomic_tests {
     #[test]
     fn deferred_handler_effects_are_allowed_at_any_depth() {
         for body in message_bodies("emit log.hit(1);") {
-            ok(&in_deal(&body));
+            ok(&in_transaction(&body));
         }
     }
 
     #[test]
-    fn deferred_arguments_are_checked_inside_the_deal() {
+    fn deferred_arguments_are_checked_inside_the_transaction() {
         let body = in_match("emit log.hit(next());");
         let said = diagnostics(&format!(
             "{} next() as int {{ print(1); return 1; }}",
-            in_deal(&body)
+            in_transaction(&body)
         ));
         assert_eq!(said.len(), 1, "{said:?}");
         assert_eq!(said[0].code, E6007);
@@ -7261,7 +7318,7 @@ mod atomic_tests {
              _unused as (Addr<Log>) as () =
                  (log as Addr<Log>) { log.post().tick(); };";
         for body in [statements.to_string(), in_match(statements)] {
-            ok(&in_deal(&body));
+            ok(&in_transaction(&body));
             ok(&format!("{LOG} run() () {{ {body} }} main() {{}}"));
         }
     }
@@ -7288,7 +7345,7 @@ mod atomic_tests {
                      main() {{ c as Cell<C> = create C();
                                c.post().go(&c); }}"
                 ),
-                &format!("not allowed in a deal: {why}"),
+                &format!("not allowed in a transaction: {why}"),
             );
         }
     }
@@ -7301,7 +7358,7 @@ mod atomic_tests {
                       mut state.bump() { state::n = 1; }
                       mut state.go(me as Addr<C>) { emit me.bump(); } }
              main() { c as Cell<C> = create C(); c.post().go(&c); }",
-            "`emit` exists only inside a deal",
+            "`emit` exists only inside a transaction",
         );
         ok("cell C { n as mut int = 0;
                     make() as State { State { } }
@@ -7311,7 +7368,7 @@ mod atomic_tests {
     }
 
     #[test]
-    fn only_a_cell_makes_a_deal() {
+    fn only_a_cell_makes_a_transaction() {
         for kind in ["entity", "struct"] {
             fails_with(
                 &format!(
@@ -7320,7 +7377,7 @@ mod atomic_tests {
                                      {{ state::n = 1; }} }}
                      main() {{ }}"
                 ),
-                "a deal belongs to a cell, but `T` is",
+                "a transaction belongs to a cell, but `T` is",
             );
         }
     }
@@ -7332,7 +7389,7 @@ mod atomic_tests {
                         atomic state.tick() as int { return hidden(); } }
              hidden() as int { print(\"тут\"); return 1; }
              main() { b as Cell<Box> = create Box(); }",
-            "not allowed in a deal: a call leaves a trace",
+            "not allowed in a transaction: a call leaves a trace",
         );
         ok("cell Log { make() as State { State { } } mut state.add() {
             print(\"запись\"); } }
@@ -7343,6 +7400,42 @@ mod atomic_tests {
                                        return 1; }
             }
             main() { l as Cell<Log> = create Log(); }");
+    }
+
+    #[test]
+    fn an_ask_statement_is_an_action() {
+        fails_with(
+            "cell Counter {
+                 n as mut int = 0;
+                 mut state.bump() { state::n += 1; }
+                 state.get() as int { return state::n; }
+             }
+             main() {
+                 c as Cell<Counter> = create Counter();
+                 c.ask().bump();
+             }",
+            "handler `Counter.bump` gives no answer, but `ask` expects one",
+        );
+        ok("cell Counter {
+                n as mut int = 0;
+                mut state.bump() { state::n += 1; }
+                state.get() as int { return state::n; }
+            }
+            main() {
+                c as Cell<Counter> = create Counter();
+                c.ask().get();
+            }");
+        fails_with(
+            "enum Closed { now }
+             cell Counter {
+                 state.take() as () ~ Closed { return ~Closed::now; }
+             }
+             main() {
+                 c as Cell<Counter> = create Counter();
+                 c.ask().take();
+             }",
+            "the absence is thrown away",
+        );
     }
 
     #[test]
@@ -7357,7 +7450,7 @@ mod atomic_tests {
                       } }
              main() { }",
         );
-        assert_eq!(said, ["not allowed in a deal: `ask`"]);
+        assert_eq!(said, ["not allowed in a transaction: `ask`"]);
     }
 }
 
@@ -8099,8 +8192,13 @@ fn type_walks_enter_named_faults() {
     assert!(!has("int ~ Bad<T>", Capability::Equatable));
     assert!(!has("int ~ Bad<T>", Capability::Copyable));
 
-    assert_eq!(type_complexity(&ty("~int")), 2);
-    assert_eq!(type_complexity(&ty("int ~ Bad<int> | ~")), 4);
+    let grown = |prev: &str, now: &str| grown(&ty(prev), &ty(now));
+    assert!(grown("Bad<int>", "Bad<int>"));
+    assert!(grown("Bad<int>", "Bad<Bad<int>>"));
+    assert!(grown("Bad<~int>", "Bad<List<~List<int>>>"));
+    assert!(!grown("Bad<int>", "Bad<string>"));
+    assert!(!grown("Bad<int>", "Bad<Bad<string>>"));
+    assert!(!grown("Bad<Bad<int>>", "Bad<int>"));
 }
 
 /// Inference pairs a generic fault with the only actual fault of its name.

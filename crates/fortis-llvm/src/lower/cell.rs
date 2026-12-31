@@ -165,7 +165,7 @@ impl Body<'_, '_> {
             self.call_body(name, &vals, Some(span))?
         } else {
             let ty = state_of(name);
-            let state = self.record(name, &[], &ty)?;
+            let state = self.record(name, &[], &ty, span)?;
             (ty, state)
         };
         let cell = Ty::Cell(name.to_string());

@@ -11,7 +11,7 @@ pub(super) fn check_consts(
     resolution: &Resolution,
     enums: &HashMap<String, Vec<String>>,
     types: &HashMap<String, TypeInfo>,
-    payloads: &HashMap<String, Vec<(String, Ty)>>,
+    payloads: &Payloads,
     sink: &mut Sink,
 ) -> HashMap<String, Binding> {
     let mut known = HashMap::new();
@@ -42,7 +42,7 @@ pub(super) fn check_consts(
             );
             continue;
         };
-        if !constant_type(&ty, types, payloads, &mut Vec::new()) {
+        if !constant_type(&ty, types, payloads, &mut Walk::default()) {
             sink.error(
                 codes::E9009,
                 format!(
@@ -80,8 +80,8 @@ pub(super) fn check_consts(
 fn constant_type(
     ty: &Ty,
     types: &HashMap<String, TypeInfo>,
-    payloads: &HashMap<String, Vec<(String, Ty)>>,
-    seen: &mut Vec<Ty>,
+    payloads: &Payloads,
+    seen: &mut Walk,
 ) -> bool {
     match ty {
         Ty::Bool
@@ -96,13 +96,10 @@ fn constant_type(
             constant_type(inner, types, payloads, seen)
         }
         Ty::Data(name, args) => {
-            if seen.contains(ty) {
+            if seen.met(ty) {
                 return true;
             }
-            if seen.iter().any(|prior| {
-                matches!(prior, Ty::Data(n, _) if n == name)
-                    && type_complexity(ty) >= type_complexity(prior)
-            }) {
+            if seen.repeats(ty) {
                 return false;
             }
             let Some(info) = types.get(name) else {
@@ -117,7 +114,7 @@ fn constant_type(
                 .cloned()
                 .zip(args.iter().cloned())
                 .collect();
-            seen.push(ty.clone());
+            seen.enter(ty);
             let allowed =
                 info.fields.iter().all(|(_, field, mutable)| {
                     !mutable
@@ -128,25 +125,18 @@ fn constant_type(
                             seen,
                         )
                 });
-            seen.pop();
+            seen.leave();
             allowed
         }
         Ty::Enum(name) => {
-            if seen.contains(ty) {
+            if seen.met(ty) {
                 return true;
             }
-            seen.push(ty.clone());
-            let allowed = payloads
-                .iter()
-                .filter(|(variant, _)| {
-                    variant.starts_with(&format!("{name}."))
-                })
-                .all(|(_, fields)| {
-                    fields.iter().all(|(_, field)| {
-                        constant_type(field, types, payloads, seen)
-                    })
-                });
-            seen.pop();
+            seen.enter(ty);
+            let allowed = variant_fields(payloads, name).all(|(_, field)| {
+                constant_type(field, types, payloads, seen)
+            });
+            seen.leave();
             allowed
         }
         _ => false,
@@ -480,6 +470,7 @@ fn scan_indirect_call(
     else {
         return;
     };
+    let nested = Nested::collect(program, resolution);
     ConstScan {
         program,
         resolution,
@@ -490,8 +481,86 @@ fn scan_indirect_call(
         visited: HashSet::new(),
         reported: HashSet::new(),
         defaults: HashSet::new(),
+        nested,
     }
     .reads_consts(f, sink);
+}
+
+type SpanKey = (u32, u32, u32);
+
+fn span_key(span: Span) -> SpanKey {
+    (span.file, span.start, span.end)
+}
+
+/// Bodies of nested functions and closures in the program, keyed so the
+/// constant scan enters only those reachable from a call or value use.
+struct Nested {
+    bodies: Vec<Span>,
+    by_binding: HashMap<BindingId, Span>,
+    closure_lets: HashMap<SpanKey, BindingId>,
+}
+
+impl Nested {
+    fn collect(program: &Program, resolution: &Resolution) -> Self {
+        let mut nested = Self {
+            bodies: Vec::new(),
+            by_binding: HashMap::new(),
+            closure_lets: HashMap::new(),
+        };
+        walk::blocks(program, &mut |block| {
+            for stmt in &block.statements {
+                match stmt {
+                    Stmt::Fn(f) => {
+                        nested.bodies.push(f.body.span);
+                        if let Some(id) =
+                            resolution.declared_at(f.name_span, &f.name)
+                        {
+                            nested.by_binding.insert(id, f.body.span);
+                        }
+                    }
+                    Stmt::Let(l) => {
+                        if let ExprKind::Fn(f) = &l.value.kind
+                            && let Some(id) =
+                                resolution.declared_at(l.name_span, &l.name)
+                        {
+                            nested.by_binding
+                                .insert(id, f.function.body.span);
+                            nested.closure_lets
+                                .insert(span_key(l.value.span), id);
+                        }
+                    }
+                    _ => {}
+                }
+            }
+        });
+        walk::expressions(program, &mut |e| {
+            if let ExprKind::Fn(f) = &e.kind {
+                nested.bodies.push(f.function.body.span);
+            }
+        });
+        nested
+    }
+}
+
+fn bodies_region(bodies: &[Span], at: Span) -> Option<Span> {
+    bodies
+        .iter()
+        .copied()
+        .filter(|body| {
+            body.file == at.file
+                && body.start <= at.start
+                && at.end <= body.end
+        })
+        .min_by_key(|body| body.end - body.start)
+}
+
+fn in_region(
+    bodies: &[Span],
+    active: &HashSet<SpanKey>,
+    at: Span,
+) -> bool {
+    bodies_region(bodies, at)
+        .is_none_or(|body| active.contains(&span_key(body)))
 }
 
 struct ConstScan<'a> {
@@ -504,9 +573,84 @@ struct ConstScan<'a> {
     visited: HashSet<String>,
     reported: HashSet<String>,
     defaults: HashSet<String>,
+    nested: Nested,
 }
 
 impl<'a> ConstScan<'a> {
+    fn active_bodies(
+        &self,
+        statements: &[Stmt],
+        bodies: &[Span],
+    ) -> HashSet<SpanKey> {
+        let mut active = HashSet::new();
+        loop {
+            let before = active.len();
+            walk::statements_with(statements, &mut |e| {
+                if !in_region(bodies, &active, e.span) {
+                    return;
+                }
+                match &e.kind {
+                    ExprKind::Fn(f) => {
+                        if !self
+                            .nested
+                            .closure_lets
+                            .contains_key(&span_key(e.span))
+                        {
+                            active.insert(span_key(f.function.body.span));
+                        }
+                    }
+                    ExprKind::Name(_) => {
+                        if let Some(id) = self.resolution.use_at(e.span)
+                            && let Some(body) =
+                                self.nested.by_binding.get(&id)
+                        {
+                            active.insert(span_key(*body));
+                        }
+                    }
+                    ExprKind::Call { callee, .. } => {
+                        let head = Expr::call_head(callee, e.span);
+                        if let Some(id) = self.resolution.use_at(head.span)
+                            && let Some(body) =
+                                self.nested.by_binding.get(&id)
+                        {
+                            active.insert(span_key(*body));
+                        }
+                    }
+                    _ => {}
+                }
+            });
+            if active.len() == before {
+                return active;
+            }
+        }
+    }
+
+    fn walk_body(&mut self, statements: &[Stmt], label: &str, sink: &mut Sink) {
+        let (Some(first), Some(last)) = (statements.first(), statements.last())
+        else {
+            return;
+        };
+        let (first, last) = (first.span(), last.span());
+        let bodies: Vec<Span> = self
+            .nested
+            .bodies
+            .iter()
+            .copied()
+            .filter(|body| {
+                body.file == first.file
+                    && first.start <= body.start
+                    && body.end <= last.end
+            })
+            .collect();
+        let active = self.active_bodies(statements, &bodies);
+        walk::statements_with(statements, &mut |e| {
+            if !in_region(&bodies, &active, e.span) {
+                return;
+            }
+            self.check_expr(e, label, sink);
+        });
+    }
+
     /// Walks the body, `requires` clauses, and same-file calls of `f` to detect
     /// constant reads.
     fn reads_consts(&mut self, f: &Function, sink: &mut Sink) {
@@ -518,9 +662,7 @@ impl<'a> ConstScan<'a> {
                 self.check_expr(e, &f.name, sink);
             });
         }
-        walk::statements_with(&f.body.statements, &mut |e| {
-            self.check_expr(e, &f.name, sink);
-        });
+        self.walk_body(&f.body.statements, &f.name, sink);
     }
 
     fn reads_make(
@@ -532,9 +674,7 @@ impl<'a> ConstScan<'a> {
         if !self.visited.insert(format!("make:{owner}")) {
             return;
         }
-        walk::statements_with(&body.statements, &mut |e| {
-            self.check_expr(e, owner, sink);
-        });
+        self.walk_body(&body.statements, owner, sink);
     }
 
     fn reads_method(
@@ -549,17 +689,13 @@ impl<'a> ConstScan<'a> {
             return;
         }
         let label = format!("{owner}.{method}");
-        walk::statements_with(&body.statements, &mut |e| {
-            self.check_expr(e, &label, sink);
-        });
+        self.walk_body(&body.statements, &label, sink);
     }
 
     fn method_owner(&self, base: &Expr) -> Option<&'a TypeDecl> {
         let typed = self.typed?;
         let mut ty = typed.get(base.id)?;
-        while let Ty::Optional(inner, _)
-        | Ty::Ptr(inner)
-        | Ty::MutPtr(inner) = ty
+        while let Ty::Ptr(inner) | Ty::MutPtr(inner) = ty
         {
             ty = inner;
         }

@@ -1,0 +1,13 @@
+//@ expect: check-fail
+//@ stderr: contains "error[E5001]"
+// An invariant is evaluated after every later step, so its names stay in use.
+scenario moved {
+    xs as List<string> = ["a"];
+    invariant xs.len() == 1;
+    ys as mut List<string> = xs;
+    ys.push("b");
+    print("{ys.len()}");
+}
+
+main() {
+}

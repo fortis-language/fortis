@@ -284,8 +284,10 @@ fn workshop() -> PathBuf {
         .duration_since(std::time::UNIX_EPOCH)
         .expect("часы идут вперёд")
         .as_nanos();
-    let dir =
-        std::env::temp_dir().join(format!("fortis-exe-{no}-{turn}"));
+    let dir = std::env::temp_dir().join(format!(
+        "fortis-exe-{}-{no}-{turn}",
+        std::process::id()
+    ));
     std::fs::create_dir_all(&dir).unwrap();
     dir
 }
@@ -763,7 +765,7 @@ main() {
     }
 }
 
-#[cfg(all(windows, target_env = "msvc"))]
+#[cfg(any(target_os = "linux", all(windows, target_env = "msvc")))]
 mod static_program {
     use super::*;
     use std::process::Output;
@@ -789,9 +791,7 @@ mod static_program {
         let said = compiler("build", source);
         assert!(
             said.status.success(),
-            "программа не собрана. На этой цели сам cargo компонует \
-             через link.exe, так что его нехватка значит неисправную \
-             установку Visual Studio или Windows SDK: {}",
+            "программа не собрана: {}",
             String::from_utf8_lossy(&said.stderr)
         );
         source.with_extension("exe")
@@ -846,7 +846,10 @@ mod static_program {
             .map(|e| e.unwrap().file_name().into_string().unwrap())
             .collect();
         left.sort();
+        #[cfg(all(windows, target_env = "msvc"))]
         assert_eq!(left, ["probe.exe", "probe.ft", "probe.pdb"]);
+        #[cfg(target_os = "linux")]
+        assert_eq!(left, ["probe.exe", "probe.ft"]);
 
         let ran = alone(&exe);
         assert!(ran.status.success(), "код {:?}", ran.status.code());
@@ -855,7 +858,12 @@ mod static_program {
         assert_eq!(printed, said, "машина напечатала не то же");
 
         let image = std::fs::read(&exe).unwrap();
-        for name in ["fortis_runtime.dll", "VCRUNTIME140", "ucrtbase"] {
+        let forbidden: &[&str] = if cfg!(windows) {
+            &["fortis_runtime.dll", "VCRUNTIME140", "ucrtbase"]
+        } else {
+            &["libfortis_runtime.so"]
+        };
+        for name in forbidden {
             let name = name.as_bytes();
             assert!(
                 !image.windows(name.len()).any(|at| at == name),

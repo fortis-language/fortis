@@ -1,0 +1,27 @@
+//@ expect: run-pass
+//@ stdout: "1\n2\n7\n"
+struct Box<T> {
+    value as T;
+}
+
+struct Node {
+    id as int;
+    next as ~Box<Box<Node>>;
+}
+
+main() {
+    last as Node = Node { id = 7, next~ };
+    first as Node = Node {
+        id = 1,
+        next = Box { value = Box { value = last } },
+    };
+    xs as List<Node> = [first];
+    print(xs.len());
+    ys as Box<Box<int>> = Box { value = Box { value = 2 } };
+    zs as Box<Box<int>> = ys.copy();
+    print(zs::value::value);
+    print(match xs[0]::next {
+        b as Box<Box<Node>> => b::value::value::id,
+        ~ => 0,
+    });
+}

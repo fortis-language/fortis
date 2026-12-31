@@ -1,5 +1,9 @@
 //@ expect: check-fail
 //@ stderr: contains "name `missing0` is not declared"
+//@ stderr: contains "name `missing99` is not declared"
+//@ stderr: not-contains "name `missing100` is not declared"
+//@ stderr: contains "other errors are not shown: there were at least 50"
+//@ stderr: contains "due to 150 previous errors"
 main() {
     print("{missing0}");
     print("{missing1}");

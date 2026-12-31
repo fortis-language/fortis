@@ -8,10 +8,13 @@ use fortis_diagnostics::Sink;
 static COUNTER: AtomicUsize = AtomicUsize::new(0);
 
 fn module(src: &str) -> String {
-    let dir = std::env::temp_dir().join("lang-pointers-codegen");
-    std::fs::create_dir_all(&dir).unwrap();
     let id = COUNTER.fetch_add(1, Ordering::Relaxed);
-    let path = dir.join(format!("p{}_{}.ft", std::process::id(), id));
+    let dir = std::env::temp_dir().join(format!(
+        "lang-pointers-codegen-{}-{id}",
+        std::process::id()
+    ));
+    std::fs::create_dir_all(&dir).unwrap();
+    let path = dir.join("probe.ft");
     std::fs::write(&path, src).unwrap();
     let shown = path.to_string_lossy().to_string();
     let mut sink = Sink::new();
@@ -28,7 +31,7 @@ fn module(src: &str) -> String {
         &files,
     )
     .expect("LLVM IR складывается и проходит проверку модуля");
-    std::fs::remove_file(&path).ok();
+    std::fs::remove_dir_all(&dir).unwrap();
     text
 }
 
@@ -124,17 +127,16 @@ fn compiled(src: &str) -> String {
 
 /// Output from running a single subcommand (`run` or `compiled`).
 fn exec(src: &str, command: &str) -> String {
-    let dir = std::env::temp_dir().join("lang-pointers-codegen");
-    std::fs::create_dir_all(&dir).unwrap();
     let id = COUNTER.fetch_add(1, Ordering::Relaxed);
-    let path = dir.join(format!(
-        "{command}_{}_{}.ft",
-        std::process::id(),
-        id
+    let dir = std::env::temp_dir().join(format!(
+        "lang-pointers-codegen-{}-{id}",
+        std::process::id()
     ));
+    std::fs::create_dir_all(&dir).unwrap();
+    let path = dir.join("probe.ft");
     std::fs::write(&path, src).unwrap();
     let out = native::cli(command, &path, b"", "");
-    std::fs::remove_file(&path).ok();
+    std::fs::remove_dir_all(&dir).unwrap();
     assert!(
         out.status.success(),
         "{command} отказал: {}",

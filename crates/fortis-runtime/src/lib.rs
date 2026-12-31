@@ -1,6 +1,6 @@
 //! Runtime: the C-ABI entry points that generated code calls rather than emits.
 //!
-//! There are 26 functions, and this list forms a fixed contract. Everything
+//! There are 27 functions, and this list forms a fixed contract. Everything
 //! generated code cannot perform inline it requests here by name, and each symbol
 //! appears in emitted LLVM IR as a `declare`. The contract is kept small on
 //! purpose so as much of the language as possible stays in the language itself.
@@ -17,8 +17,8 @@ use std::collections::HashMap;
 use std::ffi::c_void;
 
 use fortis_trap::{
-    BAD_SITE_CODE, HALT_CODE, FortisSiteTable, Reason, detail,
-    pair_detail, trap_line,
+    BAD_SITE_CODE, FortisSiteTable, Reason, detail, pair_detail,
+    trap_line,
 };
 
 thread_local! {
@@ -28,7 +28,11 @@ thread_local! {
 
 fn ledger_in(addr: usize, bytes: usize) {
     LEDGER.with(|l| {
-        l.borrow_mut().insert(addr, bytes);
+        let mut ledger = l.borrow_mut();
+        if ledger.try_reserve(1).is_err() {
+            fortis_trap::halt("out of memory");
+        }
+        ledger.insert(addr, bytes);
     });
 }
 
@@ -41,7 +45,7 @@ pub fn ledger_out(addr: usize) -> Option<usize> {
 
 /// Returns how many blocks allocated on this thread have not yet been freed.
 ///
-/// This is a Rust helper, not part of the 25-symbol C ABI contract called by
+/// This is a Rust helper, not part of the C ABI contract called by
 /// generated code.
 pub fn outstanding() -> usize {
     LEDGER.with(|l| l.borrow().len())
@@ -63,7 +67,7 @@ pub extern "C" fn fortis_alloc(bytes: u64) -> *mut c_void {
     let want = if bytes == 0 { 1 } else { bytes as usize };
     let block = unsafe { malloc(want) };
     if block.is_null() {
-        halt("out of memory", want);
+        fortis_trap::halt("out of memory");
     }
     ledger_in(block as usize, want);
     block
@@ -90,7 +94,7 @@ pub unsafe extern "C" fn fortis_free(block: *mut c_void) {
         return;
     }
     let Some(bytes) = ledger_out(block as usize) else {
-        halt("freed twice or never allocated", 0);
+        fortis_trap::halt_bytes("freed twice or never allocated", 0);
     };
     unsafe {
         std::ptr::write_bytes(block.cast::<u8>(), 0xDD, bytes);
@@ -154,6 +158,9 @@ pub extern "C" fn fortis_cell_open(mailbox: *mut u8) -> u64 {
             }
             None => {
                 let index = cells.slots.len() as u32;
+                if cells.slots.try_reserve(1).is_err() {
+                    fortis_trap::halt("out of memory");
+                }
                 cells.slots.push(Slot {
                     generation: 1,
                     mailbox,
@@ -208,6 +215,9 @@ pub extern "C" fn fortis_cell_close(addr: u64) -> *mut u8 {
             std::mem::replace(&mut slot.mailbox, std::ptr::null_mut());
         if generation < u32::MAX {
             slot.generation = generation + 1;
+            if cells.free.try_reserve(1).is_err() {
+                fortis_trap::halt("out of memory");
+            }
             cells.free.push((addr >> 32) as u32);
         }
         mailbox
@@ -260,10 +270,8 @@ unsafe fn text_bytes<'a>(text: *const c_void) -> &'a [u8] {
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn fortis_write_text(text: *const c_void) {
     let signs = unsafe { text_bytes(text) };
-    use std::io::Write;
-    let mut out = std::io::stdout().lock();
-    if out.write_all(signs).is_err() {
-        halt("print failed", signs.len());
+    if fortis_trap::write_stdout(signs).is_err() {
+        fortis_trap::halt_bytes("print failed", signs.len());
     }
 }
 
@@ -276,22 +284,28 @@ pub unsafe extern "C" fn fortis_write_text(text: *const c_void) {
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn fortis_write_err(text: *const c_void) {
     let signs = unsafe { text_bytes(text) };
-    use std::io::Write;
-    let mut out = std::io::stderr().lock();
-    if out.write_all(signs).is_err() {
-        halt("print failed", signs.len());
+    if fortis_trap::write_stderr(signs).is_err() {
+        fortis_trap::halt_bytes("print failed", signs.len());
     }
 }
 
-/// Formats an `f64` as a heap-allocated string block.
+/// Writes the text of an `f64` into `out`: an 8-byte length and the bytes.
 ///
 /// Emitting the shortest round-tripping decimal representation (`7.5`, `0.1`,
 /// `NaN`) requires a substantial algorithm, so compiled code delegates to Rust's
-/// `to_string`, matching the interpreter output exactly. The returned handle is
-/// an ordinary heap string that can be printed, concatenated, and freed.
+/// `Display`, matching the interpreter output exactly.
+///
+/// # Safety
+/// `out` must be valid for writing 520 bytes; the longest text has 327.
 #[unsafe(no_mangle)]
-pub extern "C" fn fortis_float_text(value: f64) -> *mut c_void {
-    text_block(&value.to_string())
+pub unsafe extern "C" fn fortis_float_text(value: f64, out: *mut c_void) {
+    let mut text: StackText<512> = StackText { bytes: [0; 512], len: 0 };
+    let _ = write!(&mut text, "{value}");
+    let out = out.cast::<u8>();
+    unsafe {
+        out.cast::<u64>().write_unaligned(text.len as u64);
+        std::ptr::copy_nonoverlapping(text.bytes.as_ptr(), out.add(8), text.len);
+    }
 }
 
 /// Allocates a string block on the heap: an 8-byte length followed by its bytes.
@@ -308,12 +322,12 @@ fn text_block(text: &str) -> *mut c_void {
     block as *mut c_void
 }
 
-struct StackText {
-    bytes: [u8; 64],
+struct StackText<const N: usize> {
+    bytes: [u8; N],
     len: usize,
 }
 
-impl core::fmt::Write for StackText {
+impl<const N: usize> core::fmt::Write for StackText<N> {
     fn write_str(&mut self, text: &str) -> core::fmt::Result {
         let Some(end) = self.len.checked_add(text.len()) else {
             return Err(core::fmt::Error);
@@ -337,7 +351,7 @@ impl core::fmt::Write for StackText {
 #[unsafe(no_mangle)]
 pub extern "C" fn fortis_decimal_to_f64(lo: u64, hi: i64, scale: u32, bits: u32) -> f64 {
     let units = (((hi as u64 as u128) << 64) | lo as u128) as i128;
-    let mut text = StackText { bytes: [0; 64], len: 0 };
+    let mut text: StackText<64> = StackText { bytes: [0; 64], len: 0 };
     let _ = write!(&mut text, "{units}e-{scale}");
     let text = core::str::from_utf8(&text.bytes[..text.len]).expect("decimal text is UTF-8");
     if bits == 32 {
@@ -370,29 +384,77 @@ pub extern "C" fn fortis_hash(state: u64, ptr: *const u8, len: u64) -> u64 {
 /// contract minimal.
 #[unsafe(no_mangle)]
 pub extern "C" fn fortis_write_int(value: i64) {
-    use std::io::Write;
-    let mut out = std::io::stdout().lock();
-    if write!(out, "{value}").is_err() {
-        halt("print failed", 0);
+    let mut text: StackText<32> = StackText { bytes: [0; 32], len: 0 };
+    let _ = write!(&mut text, "{value}");
+    let bytes = &text.bytes[..text.len];
+    if fortis_trap::write_stdout(bytes).is_err() {
+        fortis_trap::halt_bytes("print failed", bytes.len());
     }
+}
+
+/// Runs the program on a stack that holds every permitted call.
+///
+/// The linker records the needed size in the executable. Windows applies it to
+/// the main thread by itself; Linux caps that thread at `ulimit -s`, so the
+/// program runs on a thread of its own there.
+#[unsafe(no_mangle)]
+pub extern "C" fn fortis_enter(program: extern "C" fn()) {
+    #[cfg(target_os = "linux")]
+    {
+        let stack = recorded_stack();
+        let ran = std::thread::Builder::new().stack_size(stack).spawn(move || program());
+        if !ran.is_ok_and(|thread| thread.join().is_ok()) {
+            fortis_trap::halt_bytes("the program stack is not available", stack);
+        }
+    }
+    #[cfg(not(target_os = "linux"))]
+    program();
+}
+
+/// Size from the `PT_GNU_STACK` header, written by `-z stack-size`. An object
+/// linked by hand without that option gets 64 MiB.
+#[cfg(target_os = "linux")]
+fn recorded_stack() -> usize {
+    #[repr(C)]
+    struct Header {
+        kind: u32,
+        flags: u32,
+        offset: u64,
+        address: u64,
+        physical: u64,
+        in_file: u64,
+        in_memory: u64,
+        align: u64,
+    }
+    unsafe extern "C" {
+        fn getauxval(kind: u64) -> u64;
+    }
+    const AT_PHDR: u64 = 3;
+    const AT_PHNUM: u64 = 5;
+    const PT_GNU_STACK: u32 = 0x6474_e551;
+    let headers = unsafe {
+        std::slice::from_raw_parts(getauxval(AT_PHDR) as *const Header, getauxval(AT_PHNUM) as usize)
+    };
+    headers.iter().find(|h| h.kind == PT_GNU_STACK && h.in_memory != 0)
+        .map_or(64 << 20, |h| h.in_memory as usize)
 }
 
 /// Flushes native program output and optionally checks runtime allocations.
 #[unsafe(no_mangle)]
 pub extern "C" fn fortis_finish() {
-    use std::io::Write;
-    let stdout = std::io::stdout().flush();
-    let stderr = std::io::stderr().flush();
+    let stdout = fortis_trap::flush_stdout();
+    let stderr = fortis_trap::flush_stderr();
     if stdout.is_err() || stderr.is_err() {
-        halt("print failed", 0);
+        fortis_trap::halt_bytes("print failed", 0);
     }
     if std::env::var_os("FORTIS_CHECK_LEAKS").as_deref() == Some(std::ffi::OsStr::new("1")) {
         let blocks = outstanding();
         let cells = live_cells();
         if blocks != 0 || cells != 0 {
-            eprintln!(
-                "error[I1004]: internal runtime error: machine code left {blocks} blocks unfreed and {cells} cells open at exit"
+            let said = format!(
+                "error[I1004]: internal runtime error: machine code left {blocks} blocks unfreed and {cells} cells open at exit\n"
             );
+            let _ = fortis_trap::write_stderr(said.as_bytes());
             std::process::exit(101);
         }
     }
@@ -457,7 +519,8 @@ fn print_call_trace(trap: Option<(&str, u32)>) {
                     continue;
                 }
             }
-            eprintln!("  called from: {name} — {file}:{line}");
+            let said = format!("  called from: {name} — {file}:{line}\n");
+            let _ = fortis_trap::write_stderr(said.as_bytes());
         } else if !trimmed.is_empty() {
             let name = line
                 .split_once(" - ")
@@ -488,9 +551,11 @@ pub extern "C" fn fortis_trap(
     detail0: usize,
     detail1: usize,
 ) -> ! {
-    eprintln!("{}", trap_message(site, table, detail0, detail1));
+    let said = format!("{}\n", trap_message(site, table, detail0, detail1));
+    let _ = fortis_trap::write_stderr(said.as_bytes());
     let place = trap_place(site, table);
     print_call_trace(place.as_ref().map(|(file, line)| (file.as_str(), *line)));
+    let _ = fortis_trap::flush_stdout();
     std::process::exit(101)
 }
 
@@ -506,12 +571,15 @@ pub extern "C" fn fortis_trap_because(
     detail1: usize,
     cause: u64,
 ) -> ! {
-    eprintln!("{}", trap_message(site, table, detail0, detail1));
+    let said = format!("{}\n", trap_message(site, table, detail0, detail1));
+    let _ = fortis_trap::write_stderr(said.as_bytes());
     if let Some(said) = cause_text(table, cause) {
-        eprintln!("  absent because: {said}");
+        let said = format!("  absent because: {said}\n");
+        let _ = fortis_trap::write_stderr(said.as_bytes());
     }
     let place = trap_place(site, table);
     print_call_trace(place.as_ref().map(|(file, line)| (file.as_str(), *line)));
+    let _ = fortis_trap::flush_stdout();
     std::process::exit(101)
 }
 
@@ -563,10 +631,15 @@ fn trap_message(
     }
     let subject = match view.detail_kind {
         detail::NONE => view.operation.to_string(),
-        detail::PAIR => pair_detail(
-            detail0 as isize as i128,
-            detail1 as isize as i128,
-        ),
+        detail::PAIR => {
+            if detail0 == 0 {
+                return malformed();
+            }
+            let raw = detail0 as *const u8;
+            let index = unsafe { (raw as *const i128).read_unaligned() };
+            let length = unsafe { (raw.add(16) as *const i128).read_unaligned() };
+            pair_detail(index, length)
+        }
         detail::STATIC => view.detail.to_string(),
         detail::DYNAMIC => match dynamic(detail0, detail1) {
             Some(label) if reason == Reason::ArenaExhausted => {
@@ -609,19 +682,6 @@ fn dynamic(pointer: usize, length: usize) -> Option<String> {
         std::slice::from_raw_parts(pointer as *const u8, length)
     };
     std::str::from_utf8(bytes).ok().map(str::to_string)
-}
-
-/// Halts the process for an environment error without an `R`-series reason code.
-///
-/// Avoids Rust panics because unwinding cannot cross generated stack frames.
-/// Reports internal code `I1003` (for example on out-of-memory, which is not a
-/// language-level `R`-reason).
-fn halt(why: &str, bytes: usize) -> ! {
-    eprintln!(
-        "error[{HALT_CODE}]: internal runtime error: {why}, \
-         {bytes} bytes"
-    );
-    std::process::exit(101)
 }
 
 #[cfg(test)]
@@ -803,8 +863,9 @@ mod tests {
             entries: entries.as_ptr(),
             text: TEXT.as_ptr(),
         };
+        let pair = [5i128, 3];
         assert_eq!(
-            trap_message(0, &table, 5, 3),
+            trap_message(0, &table, pair.as_ptr() as usize, 0),
             "runtime trap[R1004]: IndexOutOfBounds: index 5, length 3 \
              — shop.ft:7"
         );
@@ -824,11 +885,41 @@ mod tests {
             entries: entries.as_ptr(),
             text: TEXT.as_ptr(),
         };
+        let pair = [-1i128, 3];
         assert_eq!(
-            trap_message(0, &table, -1isize as usize, 3),
+            trap_message(0, &table, pair.as_ptr() as usize, 0),
             "runtime trap[R1004]: IndexOutOfBounds: index -1, \
              length 3 — shop.ft:7"
         );
+    }
+
+    #[test]
+    fn wide_indices_are_printed_in_full() {
+        let mut entry = an_entry(1004);
+        entry.detail_kind = detail::PAIR;
+        let entries = [entry];
+        let table = FortisSiteTable {
+            magic: fortis_trap::MAGIC,
+            version: fortis_trap::VERSION,
+            entry_size: std::mem::size_of::<FortisSiteEntry>() as u16,
+            count: 1,
+            text_len: TEXT.len() as u32,
+            entries: entries.as_ptr(),
+            text: TEXT.as_ptr(),
+        };
+        for (index, shown) in [
+            (i128::from(u64::MAX), "18446744073709551615"),
+            (i128::MAX, "170141183460469231731687303715884105727"),
+        ] {
+            let pair = [index, 3];
+            assert_eq!(
+                trap_message(0, &table, pair.as_ptr() as usize, 0),
+                format!(
+                    "runtime trap[R1004]: IndexOutOfBounds: index {shown}, \
+                     length 3 — shop.ft:7"
+                )
+            );
+        }
     }
 
     #[test]
@@ -1005,6 +1096,9 @@ pub unsafe extern "C" fn fortis_read_line(
     why: *mut u32,
 ) -> *mut c_void {
     let limit = limit.max(0) as u64;
+    if fortis_trap::stdin_unreadable() {
+        fortis_trap::halt("read failed");
+    }
     let mut input = std::io::stdin().lock();
     match fortis_trap::read_line_from(&mut input, limit) {
         Ok(text) => text_block(&text),
@@ -1018,6 +1112,9 @@ pub unsafe extern "C" fn fortis_read_line(
 /// Reads one byte from stdin, returning `0..=255` or `-1` on EOF.
 #[unsafe(no_mangle)]
 pub extern "C" fn fortis_read_byte() -> i32 {
+    if fortis_trap::stdin_unreadable() {
+        fortis_trap::halt("read failed");
+    }
     let mut input = std::io::stdin().lock();
     match fortis_trap::read_byte_from(&mut input) {
         Ok(byte) => i32::from(byte),
@@ -1032,6 +1129,9 @@ pub extern "C" fn fortis_read_byte() -> i32 {
 /// `why` must be valid for writing a reason code.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn fortis_read_char(why: *mut u32) -> u32 {
+    if fortis_trap::stdin_unreadable() {
+        fortis_trap::halt("read failed");
+    }
     let mut input = std::io::stdin().lock();
     match fortis_trap::read_char_from(&mut input) {
         Ok(c) => c as u32,

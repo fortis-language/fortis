@@ -1,0 +1,9 @@
+//@ expect: check-fail
+//@ stderr: contains "E8003"
+use lib;
+main() {
+    print(match lib::get() {
+        n as int => n,
+        ~lib::Error { n } => n,
+    });
+}

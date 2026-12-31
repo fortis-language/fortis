@@ -1,0 +1,20 @@
+//@ expect: check-fail
+//@ stderr: contains "error[E5015]"
+//@ stderr: contains "`state` stays with its owner"
+entity N {
+    n as mut int;
+    next as mut ~N;
+
+    make(n as int) as State {
+        State { n = n, next~ }
+    }
+
+    mut state.close() {
+        state::next = state;
+    }
+}
+
+main() {
+    a as mut N = N(1);
+    a.close();
+}

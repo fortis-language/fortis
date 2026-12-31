@@ -1,0 +1,8 @@
+//@ expect: check-fail
+//@ stderr: contains "-129 does not fit"
+main() {
+    last as i8 = 3;
+    for n in -129..last {
+        print(n);
+    }
+}

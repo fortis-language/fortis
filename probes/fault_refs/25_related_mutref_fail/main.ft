@@ -1,6 +1,6 @@
 //@ expect: check-fail
 //@ stderr: contains "error[E5020]"
-//@ stderr: contains "is lent to"
+//@ stderr: contains "`journal` is lent to `r`"
 use lib;
 
 main() {

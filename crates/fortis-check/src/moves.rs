@@ -7,10 +7,10 @@
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet, VecDeque};
 
 use fortis_diagnostics::{Diagnostic, Sink, Span, codes};
-use fortis_graph::{ARMED, Access, BlockId, Graph, Instr, Op, Part, PlaceUse, Reg, StoreRole};
+use fortis_graph::{ARMED, Access, BlockId, Graph, Instr, Op, PARKED, Part, PlaceUse, Reg, StoreRole};
 use fortis_tree::{BinOp, BindingId, BindingKind, Resolution, TypeKind, UnOp};
 
-use crate::{Checker, Tables, Ty, TypeInfo, carries_owned, is_fallible_view, is_view, mir::{MirBody, ProgramMir}, moves_whole, reaches};
+use crate::{Checker, Payloads, Tables, Ty, TypeInfo, Walk, carries_owned, is_fallible_view, is_view, mir::{MirBody, ProgramMir}, moves_whole, reaches, variant_fields};
 
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
 enum Step {
@@ -227,6 +227,7 @@ enum Touch {
     Read,
     Write,
     Update,
+    Push,
     Pop,
     Replace,
     Give,
@@ -236,10 +237,12 @@ struct GiveCheck<'a> {
     resolution: &'a Resolution,
     enums: &'a HashMap<String, Vec<String>>,
     types: &'a HashMap<String, TypeInfo>,
-    payloads: &'a HashMap<String, Vec<(String, Ty)>>,
+    payloads: &'a Payloads,
     span_typed: HashMap<(u32, u32, u32), Ty>,
     said: HashSet<(u32, u32, u32)>,
     lent_said: HashSet<Span>,
+    /// Calls whose fault may look into more than one argument.
+    several_sources: HashSet<Span>,
     view_said: HashSet<Span>,
 }
 
@@ -290,7 +293,7 @@ pub(crate) fn check_given(
     resolution: &Resolution,
     enums: &HashMap<String, Vec<String>>,
     types: &HashMap<String, TypeInfo>,
-    payloads: &HashMap<String, Vec<(String, Ty)>>,
+    payloads: &Payloads,
     sink: &mut Sink,
 ) {
     let mut check = GiveCheck {
@@ -298,6 +301,7 @@ pub(crate) fn check_given(
         span_typed: HashMap::new(),
         said: HashSet::new(),
         lent_said: HashSet::new(),
+        several_sources: HashSet::new(),
         view_said: HashSet::new(),
     };
     let mut bodies: Vec<_> = program.bodies.values()
@@ -413,6 +417,32 @@ pub(crate) fn check_armed_exits(program: &ProgramMir, sink: &mut Sink) {
     }
 }
 
+/// Registers read in a block other than the one that sets them.
+fn shared_registers(graph: &Graph) -> BTreeSet<Reg> {
+    let mut shared = BTreeSet::new();
+    for block in &graph.blocks {
+        let mut own = BTreeSet::new();
+        for instr in &block.instrs {
+            match instr {
+                Instr::Set { dest, op, .. } => {
+                    shared.extend(op.operands().into_iter().filter(|r| !own.contains(r)));
+                    own.insert(*dest);
+                }
+                Instr::Store { value, .. } if !own.contains(value) => {
+                    shared.insert(*value);
+                }
+                _ => {}
+            }
+        }
+        if let fortis_graph::End::Branch { cond, .. } = &block.end
+            && !own.contains(cond)
+        {
+            shared.insert(*cond);
+        }
+    }
+    shared
+}
+
 impl<'a> Body<'a> {
     fn new(mir: &'a MirBody) -> Self {
         let graph = &mir.graph;
@@ -498,6 +528,8 @@ impl<'a> Body<'a> {
 
     fn reachable_edges(&self) -> Vec<Vec<BlockId>> {
         let graph = self.graph();
+        let live = fortis_graph::reachable_on(graph, |block| graph.after(block)).out;
+        let shared = shared_registers(graph);
         let mut incoming = vec![None; graph.blocks.len()];
         let mut edges = vec![Vec::new(); graph.blocks.len()];
         incoming[0] = Some(Facts::default());
@@ -544,6 +576,9 @@ impl<'a> Body<'a> {
                 },
                 _ => graph.after(block),
             };
+            // Facts nobody reads later would be copied through every block.
+            facts.bindings.retain(|id, _| live[no].contains(id));
+            facts.registers.retain(|reg, _| shared.contains(reg));
             for &to in &edges[no] {
                 let target = &mut incoming[to.0 as usize];
                 let change = match target {
@@ -742,14 +777,9 @@ impl GiveCheck<'_> {
                 }
             }
             Ty::Enum(name) => {
-                let head = format!("{name}.");
-                for (case, fields) in self.payloads {
-                    if case.starts_with(&head) {
-                        for (_, field) in fields {
-                            if let Ty::Ref(v) = field {
-                                out.push((**v).clone());
-                            }
-                        }
+                for (_, field) in variant_fields(self.payloads, name) {
+                    if let Ty::Ref(v) = field {
+                        out.push((**v).clone());
                     }
                 }
             }
@@ -912,7 +942,7 @@ impl GiveCheck<'_> {
                     }
                     regs.insert(*dest, value);
                 }
-                Some(Instr::Store { binding, value, span, .. }) => {
+                Some(Instr::Store { binding, name, value, span }) => {
                     let v = regs.get(value).cloned().unwrap_or_default();
                     let role = body.mir.meta.stores.get(&(block.0, at)).copied();
                     let replace = matches!(body.defs.get(value), Some((Op::Replace { .. }, _)));
@@ -921,7 +951,9 @@ impl GiveCheck<'_> {
                             let place = Place::local(*binding);
                             self.conflicts(&point, state, &regs, &place, *span, Touch::Replace, None, sink);
                         }
+                        // A parked operand only waits for its call: the call is the access.
                         if !matches!(role, Some(StoreRole::Assign))
+                            && name != PARKED
                             && mutable_handle(body.graph().binding_types.get(binding))
                             && let Some(sink) = sink.as_deref_mut()
                             && let Some(place) = v.place.as_ref()
@@ -1277,6 +1309,7 @@ impl GiveCheck<'_> {
             match access {
                 Access::Write | Access::MutBorrow | Access::FinishWrite => Touch::Write,
                 Access::Update => Touch::Update,
+                Access::Push => Touch::Push,
                 Access::Pop => Touch::Pop,
                 _ if gives => Touch::Give,
                 _ => Touch::Read,
@@ -1313,7 +1346,7 @@ impl GiveCheck<'_> {
         let capture = gives && self.captured(place.root);
         if let Some(sink) = sink {
             let at = match access {
-                Access::Write | Access::Update | Access::Pop if !value.deref => value.root_span.unwrap_or(*span),
+                Access::Write | Access::Update | Access::Push | Access::Pop if !value.deref => value.root_span.unwrap_or(*span),
                 _ if projected && gives => value.root_span.unwrap_or(*span),
                 _ => *span,
             };
@@ -1461,7 +1494,11 @@ impl GiveCheck<'_> {
         if point.body.ty(dest).is_some_and(|t| self.carrier(t))
             && !passes_through(op)
         {
-            for input in self.inputs(point.body, op, dest) {
+            let inputs = self.inputs(point.body, op, dest);
+            if inputs.len() > 1 && matches!(op, Op::Call { .. } | Op::MethodCall { .. }) {
+                self.several_sources.insert(span);
+            }
+            for input in inputs {
                 let Some(ty) = point.body.ty(input) else { continue };
                 if !matches!(ty, Ty::Ref(_) | Ty::MutRef(_)) {
                     continue;
@@ -1714,6 +1751,14 @@ impl GiveCheck<'_> {
         sink: &mut Sink,
     ) {
         let live = point.live();
+        // The collection itself outlives the rollback, its elements may not. A
+        // fault leaves the block and must not look at it either.
+        let lost = |loan: &Loan, ty: &Ty| {
+            loan.place.loan_conflicts(place)
+                && (self.carrier(ty.behind())
+                    || loan.place.path.len() > place.path.len()
+                    || loan.place.path.ends_with(&[Step::Tail]))
+        };
         let mut found: Option<(Loan, Ty, Span)> = None;
         for id in &live.bindings {
             let Some(ty) = point.body.graph().binding_types.get(id) else { continue };
@@ -1721,7 +1766,7 @@ impl GiveCheck<'_> {
                 continue;
             }
             let Some(value) = state.bindings.get(id) else { continue };
-            if let Some(loan) = value.loans.iter().find(|l| l.place.loan_conflicts(place)) {
+            if let Some(loan) = value.loans.iter().find(|l| lost(l, ty)) {
                 found = Some((loan.clone(), ty.clone(), value.span.unwrap_or(span)));
                 break;
             }
@@ -1733,7 +1778,7 @@ impl GiveCheck<'_> {
                     continue;
                 }
                 let Some(value) = regs.get(reg) else { continue };
-                if let Some(loan) = value.loans.iter().find(|l| l.place.loan_conflicts(place)) {
+                if let Some(loan) = value.loans.iter().find(|l| lost(l, ty)) {
                     found = Some((loan.clone(), ty.clone(), value.span.unwrap_or(span)));
                     break;
                 }
@@ -1872,7 +1917,7 @@ impl GiveCheck<'_> {
                     && hold.made != at && hold.place.loan_conflicts(place) && match (hold.kind, touch) {
                     (Hold::Exclusive, _) => true,
                     (Hold::Receiver, Touch::Give) => false,
-                    (Hold::Operand | Hold::Receiver, Touch::Update | Touch::Pop) => place.path.len() < hold.place.path.len(),
+                    (Hold::Operand | Hold::Receiver, Touch::Update | Touch::Push | Touch::Pop) => place.path.len() < hold.place.path.len(),
                     (_, Touch::Read) => false,
                     _ => true,
                 }
@@ -1916,10 +1961,17 @@ impl GiveCheck<'_> {
         } else {
             format!("`{root}` is lent to `{by}` for reading: it does not change while `{by}` lives")
         };
-        sink.push(Diagnostic::error(codes::E5020, said, at)
+        let mut said = Diagnostic::error(codes::E5020, said, at)
             .with_place(loan.made, "lent here")
             .with_place(last, format!("`{by}` is still used here"))
-            .with_note("a reference lives until its last use"));
+            .with_note("a reference lives until its last use");
+        if self.several_sources.contains(&loan.made) {
+            said = said.with_note(
+                "the fault of a call may look into every argument its types allow: \
+                 the declaration decides, not the body",
+            );
+        }
+        sink.push(said);
     }
 
     /// Type of a place, stepping from its root binding along its path.
@@ -2004,12 +2056,12 @@ impl GiveCheck<'_> {
                 .any(|p| matches!(self.place_ty(point.body, p), Some(Ty::Map(..))));
             let triggered = if walk.search {
                 frozen
-                    || (same && matches!(touch, Touch::Give | Touch::Pop))
+                    || (same && matches!(touch, Touch::Give | Touch::Push | Touch::Pop))
                     || (touch == Touch::Replace && helds.iter().any(|held| place.replaces(held)))
                     || strictly_above
             } else {
                 frozen
-                    || (matches!(touch, Touch::Write | Touch::Replace | Touch::Give | Touch::Pop)
+                    || (matches!(touch, Touch::Write | Touch::Replace | Touch::Give | Touch::Push | Touch::Pop)
                         && replaces)
                     || (touch == Touch::Update && strictly_above && map_owner)
             };
@@ -2019,7 +2071,7 @@ impl GiveCheck<'_> {
             let (said, note) = if frozen {
                 (format!("`{root}` is walked: it is not changed until the walk ends"),
                     "a walk holds its place to the end of the loop")
-            } else if touch == Touch::Pop {
+            } else if matches!(touch, Touch::Push | Touch::Pop) {
                 (format!("`{root}` is walked: its length does not change until the walk ends"),
                     "a walk visits every element it started with")
             } else if touch == Touch::Update {
@@ -2309,7 +2361,7 @@ impl GiveCheck<'_> {
                     x,
                     self.types,
                     self.payloads,
-                    &mut Vec::new(),
+                    &mut Walk::default(),
                 )
                 .is_some()
         })
@@ -2405,6 +2457,7 @@ mod tests {
             span_typed: HashMap::new(),
             said: HashSet::new(),
             lent_said: HashSet::new(),
+            several_sources: HashSet::new(),
             view_said: HashSet::new(),
         };
         let generics = ["T".to_string()];

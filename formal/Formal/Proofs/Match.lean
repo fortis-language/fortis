@@ -5,6 +5,8 @@ Constructive proofs for the pattern-matching specification `Formal.Match`.
 All proofs are total and constructive.
 -/
 
+set_option backward.match.sparseCases false
+
 namespace Formal.Proofs.Match
 
 open Formal.Match
@@ -129,17 +131,17 @@ private theorem allHasType_length {vs : List MatchVal} {tys : List MatchTy}
       simp [hrest]
 
 private theorem allMatches_length {vs : List MatchVal} {ps : List Pat}
-    (h : allMatches vs ps = true) : vs.length = ps.length := by
+    (h : symbolicAllMatches vs ps = true) : vs.length = ps.length := by
   induction vs generalizing ps with
   | nil =>
     cases ps with
     | nil => rfl
-    | cons p ps => simp [allMatches] at h
+    | cons p ps => simp [symbolicAllMatches] at h
   | cons v vs ih =>
     cases ps with
-    | nil => simp [allMatches] at h
+    | nil => simp [symbolicAllMatches] at h
     | cons p ps =>
-      simp [allMatches] at h
+      simp [symbolicAllMatches] at h
       have hrest := ih h.2
       simp [hrest]
 
@@ -189,12 +191,12 @@ private theorem allHasType_append {vs1 vs2 : List MatchVal} {tys1 tys2 : List Ma
 
 private theorem allMatches_append {vs1 vs2 : List MatchVal} {ps1 ps2 : List Pat}
     (hlen : vs1.length = ps1.length) :
-    allMatches (vs1 ++ vs2) (ps1 ++ ps2) =
-      (allMatches vs1 ps1 && allMatches vs2 ps2) := by
+    symbolicAllMatches (vs1 ++ vs2) (ps1 ++ ps2) =
+      (symbolicAllMatches vs1 ps1 && symbolicAllMatches vs2 ps2) := by
   induction vs1 generalizing ps1 with
   | nil =>
     cases ps1 with
-    | nil => simp only [List.nil_append, allMatches, Bool.true_and]
+    | nil => simp only [List.nil_append, symbolicAllMatches, Bool.true_and]
     | cons p ps =>
       simp only [List.length_nil, List.length_cons] at hlen
       exact False.elim (nat_add_one_ne_zero ps.length hlen.symm)
@@ -206,7 +208,7 @@ private theorem allMatches_append {vs1 vs2 : List MatchVal} {ps1 ps2 : List Pat}
     | cons p ps =>
       have hlen' : vs.length = ps.length := Nat.succ.inj (by
         simpa only [List.length_cons] using hlen)
-      simp only [List.cons_append, allMatches, ih hlen', Bool.and_assoc]
+      simp only [List.cons_append, symbolicAllMatches, ih hlen', Bool.and_assoc]
 
 private theorem allPatFits_cons {t : MatchTy} {ts : List MatchTy} {p : Pat}
     {ps : List Pat} :
@@ -244,14 +246,14 @@ private theorem wilds_length (tys : List MatchTy) : (wilds tys).length = tys.len
   simp [wilds]
 
 private theorem allMatches_wilds {vs : List MatchVal} {tys : List MatchTy} :
-    allMatches vs (wilds tys) = true ↔ vs.length = tys.length := by
+    symbolicAllMatches vs (wilds tys) = true ↔ vs.length = tys.length := by
   induction vs generalizing tys with
   | nil =>
     cases tys with
     | nil =>
-      simp only [allMatches, wilds, List.map_nil, List.length_nil]
+      simp only [symbolicAllMatches, wilds, List.map_nil, List.length_nil]
     | cons t ts =>
-      simp only [allMatches, wilds, List.map_cons, List.length_nil, List.length_cons,
+      simp only [symbolicAllMatches, wilds, List.map_cons, List.length_nil, List.length_cons,
         Bool.false_eq_true]
       constructor
       · intro h; cases h
@@ -259,15 +261,15 @@ private theorem allMatches_wilds {vs : List MatchVal} {tys : List MatchTy} :
   | cons v vs ih =>
     cases tys with
     | nil =>
-      simp only [allMatches, wilds, List.map_nil, List.length_cons, List.length_nil,
+      simp only [symbolicAllMatches, wilds, List.map_nil, List.length_cons, List.length_nil,
         Bool.false_eq_true]
       constructor
       · intro h; cases h
       · intro h; exact nat_add_one_ne_zero vs.length h
     | cons t ts =>
-      change allMatches (v :: vs) (Pat.wild :: wilds ts) = true ↔
+      change symbolicAllMatches (v :: vs) (Pat.wild :: wilds ts) = true ↔
         (v :: vs).length = (t :: ts).length
-      simp only [allMatches, matchesPat, ih, Bool.true_and, List.length_cons]
+      simp only [symbolicAllMatches, symbolicMatchesPat, ih, Bool.true_and, List.length_cons]
       constructor
       · intro h; exact congrArg Nat.succ h
       · intro h; exact Nat.succ.inj h
@@ -276,20 +278,20 @@ private theorem allMatches_wilds {vs : List MatchVal} {tys : List MatchTy} :
 
 private theorem mem_specConcrete {v : MatchVal} {rows : List (List Pat)} {ps : List Pat}
     (h : ps ∈ specConcrete v rows) :
-    ∃ p, (p :: ps) ∈ rows ∧ matchesPat v p = true := by
+    ∃ p, (p :: ps) ∈ rows ∧ symbolicMatchesPat v p = true := by
   unfold specConcrete at h
   obtain ⟨row, hrow, hsome⟩ := List.mem_filterMap.mp h
   cases row with
   | nil => simp at hsome
   | cons p ps0 =>
     simp only at hsome
-    by_cases hm : matchesPat v p = true
+    by_cases hm : symbolicMatchesPat v p = true
     · simp only [hm, ite_true] at hsome
       have hps : ps0 = ps := Option.some.inj hsome
       subst ps0
       exact ⟨p, hrow, hm⟩
-    · have hmfalse : matchesPat v p = false := by
-        cases hval : matchesPat v p <;> simp_all
+    · have hmfalse : symbolicMatchesPat v p = false := by
+        cases hval : symbolicMatchesPat v p <;> simp_all
       simp [hmfalse] at hsome
 
 private theorem mem_specWild {rows : List (List Pat)} {ps : List Pat}
@@ -429,40 +431,40 @@ private theorem hasType_infinite_cases {v : MatchVal} (h : hasType v .infinite =
   | _ => simp [hasType] at h
 
 private theorem matches_bool_cases {v : MatchVal} {q : Pat}
-    (hv : hasType v .bool = true) (hq : matchesPat v q = true) :
+    (hv : hasType v .bool = true) (hq : symbolicMatchesPat v q = true) :
     q = Pat.wild ∨ ∃ b, q = Pat.boolLit b := by
   obtain ⟨b, rfl⟩ := hasType_bool_cases hv
   cases q with
   | wild => exact Or.inl rfl
   | boolLit b' => exact Or.inr ⟨b', rfl⟩
   | intLit _ | constRef _ | range _ _ | variant _ _ | record _ =>
-    simp [matchesPat] at hq
+    simp [symbolicMatchesPat] at hq
 
 private theorem matches_record_cases {v : MatchVal} {q : Pat}
     (hv : ∃ tys vals, v = .record vals ∧ allHasType vals tys = true)
-    (hq : matchesPat v q = true) :
+    (hq : symbolicMatchesPat v q = true) :
     q = Pat.wild ∨ ∃ pats, q = Pat.record pats := by
   obtain ⟨tys, vals, rfl, _⟩ := hv
   cases q with
   | wild => exact Or.inl rfl
   | record pats => exact Or.inr ⟨pats, rfl⟩
   | boolLit _ | intLit _ | constRef _ | range _ _ | variant _ _ =>
-    simp [matchesPat] at hq
+    simp [symbolicMatchesPat] at hq
 
 private theorem matches_enum_cases {v : MatchVal} {q : Pat}
     (hv : ∃ (_variants : List (List MatchTy)) (tag : Nat) (args : List MatchVal)
       (tys : List MatchTy), v = .variant tag args ∧ allHasType args tys = true)
-    (hq : matchesPat v q = true) :
+    (hq : symbolicMatchesPat v q = true) :
     q = Pat.wild ∨ ∃ tag args, q = Pat.variant tag args := by
   obtain ⟨_, tag, args, tys, rfl, _⟩ := hv
   cases q with
   | wild => exact Or.inl rfl
   | variant tag' args' => exact Or.inr ⟨tag', args', rfl⟩
   | boolLit _ | intLit _ | constRef _ | range _ _ | record _ =>
-    simp [matchesPat] at hq
+    simp [symbolicMatchesPat] at hq
 
 private theorem matches_infinite_cases {v : MatchVal} {q : Pat}
-    (hv : hasType v .infinite = true) (hq : matchesPat v q = true) :
+    (hv : hasType v .infinite = true) (hq : symbolicMatchesPat v q = true) :
     q = Pat.wild ∨ (∃ n, q = Pat.intLit n) ∨ (∃ k, q = Pat.constRef k) ∨
       ∃ lo hi, q = Pat.range lo hi := by
   rcases hasType_infinite_cases hv with ⟨n, rfl⟩ | ⟨k, rfl⟩
@@ -471,12 +473,12 @@ private theorem matches_infinite_cases {v : MatchVal} {q : Pat}
     | intLit n' => exact Or.inr (Or.inl ⟨n', rfl⟩)
     | range lo hi => exact Or.inr (Or.inr (Or.inr ⟨lo, hi, rfl⟩))
     | boolLit _ | constRef _ | variant _ _ | record _ =>
-      simp [matchesPat] at hq
+      simp [symbolicMatchesPat] at hq
   · cases q with
     | wild => exact Or.inl rfl
     | constRef k' => exact Or.inr (Or.inr (Or.inl ⟨k', rfl⟩))
     | boolLit _ | intLit _ | range _ _ | variant _ _ | record _ =>
-      simp [matchesPat] at hq
+      simp [symbolicMatchesPat] at hq
 
 private theorem allHasType_cons {v : MatchVal} {vs : List MatchVal} {t : MatchTy}
     {ts : List MatchTy} :
@@ -486,38 +488,38 @@ private theorem allHasType_cons {v : MatchVal} {vs : List MatchVal} {t : MatchTy
 
 private theorem allMatches_cons {v : MatchVal} {vs : List MatchVal} {p : Pat}
     {ps : List Pat} :
-    allMatches (v :: vs) (p :: ps) = true ↔
-      matchesPat v p = true ∧ allMatches vs ps = true := by
-  simp [allMatches]
+    symbolicAllMatches (v :: vs) (p :: ps) = true ↔
+      symbolicMatchesPat v p = true ∧ symbolicAllMatches vs ps = true := by
+  simp [symbolicAllMatches]
 
 private theorem matches_boolLit_eq {b b' : Bool}
-    (h : matchesPat (.bool b') (.boolLit b) = true) : b' = b := by
-  simp only [matchesPat, decide_eq_true_eq] at h
+    (h : symbolicMatchesPat (.bool b') (.boolLit b) = true) : b' = b := by
+  simp only [symbolicMatchesPat, decide_eq_true_eq] at h
   exact h.symm
 
 private theorem matches_intLit_eq {v : MatchVal} {n : Int}
-    (h : matchesPat v (.intLit n) = true) : v = .int n := by
+    (h : symbolicMatchesPat v (.intLit n) = true) : v = .int n := by
   cases v with
   | int m =>
-    simp only [matchesPat, decide_eq_true_eq] at h
+    simp only [symbolicMatchesPat, decide_eq_true_eq] at h
     exact congrArg MatchVal.int h.symm
   | bool _ | constRef _ | variant _ _ | record _ =>
-    simp [matchesPat] at h
+    simp [symbolicMatchesPat] at h
 
 private theorem matches_constRef_eq {v : MatchVal} {k : Nat}
-    (h : matchesPat v (.constRef k) = true) : v = .constRef k := by
+    (h : symbolicMatchesPat v (.constRef k) = true) : v = .constRef k := by
   cases v with
   | constRef j =>
-    simp only [matchesPat, decide_eq_true_eq] at h
+    simp only [symbolicMatchesPat, decide_eq_true_eq] at h
     exact congrArg MatchVal.constRef h.symm
   | bool _ | int _ | variant _ _ | record _ =>
-    simp [matchesPat] at h
+    simp [symbolicMatchesPat] at h
 
 private theorem matches_variant_components {tag tag' : Nat}
     {args : List MatchVal} (pargs : List Pat)
-    (h : matchesPat (.variant tag' args) (.variant tag pargs) = true) :
-    tag' = tag ∧ allMatches args pargs = true := by
-  simp only [matchesPat, Bool.and_eq_true, decide_eq_true_eq] at h
+    (h : symbolicMatchesPat (.variant tag' args) (.variant tag pargs) = true) :
+    tag' = tag ∧ symbolicAllMatches args pargs = true := by
+  simp only [symbolicMatchesPat, Bool.and_eq_true, decide_eq_true_eq] at h
   exact ⟨h.1.symm, h.2⟩
 
 private theorem nat_eq_of_decide {a b : Nat} (h : decide (a = b) = true) : a = b :=
@@ -527,25 +529,25 @@ private theorem nat_eq_of_decide {a b : Nat} (h : decide (a = b) = true) : a = b
 
 private theorem specConcrete_sound {v : MatchVal} {rows : List (List Pat)}
     {ps : List Pat} {vs : List MatchVal}
-    (hps : ps ∈ specConcrete v rows) (hm : allMatches vs ps = true) :
-    ∃ row ∈ rows, allMatches (v :: vs) row = true := by
+    (hps : ps ∈ specConcrete v rows) (hm : symbolicAllMatches vs ps = true) :
+    ∃ row ∈ rows, symbolicAllMatches (v :: vs) row = true := by
   obtain ⟨p, hprow, hmp⟩ := mem_specConcrete hps
-  exact ⟨p :: ps, hprow, by simp [allMatches, hmp, hm]⟩
+  exact ⟨p :: ps, hprow, by simp [symbolicAllMatches, hmp, hm]⟩
 
 private theorem specWild_sound {v : MatchVal} {rows : List (List Pat)}
     {ps : List Pat} {vs : List MatchVal}
-    (hps : ps ∈ specWild rows) (hm : allMatches vs ps = true) :
-    ∃ row ∈ rows, allMatches (v :: vs) row = true := by
+    (hps : ps ∈ specWild rows) (hm : symbolicAllMatches vs ps = true) :
+    ∃ row ∈ rows, symbolicAllMatches (v :: vs) row = true := by
   have hprow := mem_specWild hps
   refine ⟨Pat.wild :: ps, hprow, ?_⟩
-  simp [allMatches, matchesPat, hm]
+  simp [symbolicAllMatches, symbolicMatchesPat, hm]
 
 private theorem specRecord_sound {rows : List (List Pat)} {fields : List MatchTy}
     {ps : List Pat} {vals vs : List MatchVal}
     (hps : ps ∈ specRecord rows fields)
-    (hm : allMatches (vals ++ vs) ps = true)
+    (hm : symbolicAllMatches (vals ++ vs) ps = true)
     (htypes : allHasType vals fields = true) :
-    ∃ row ∈ rows, allMatches (.record vals :: vs) row = true := by
+    ∃ row ∈ rows, symbolicAllMatches (.record vals :: vs) row = true := by
   obtain ⟨p, ps0, hprow, hcases⟩ := mem_specRecord hps
   have hlen : vals.length = fields.length := allHasType_length htypes
   rcases hcases with ⟨rfl, hpsEq⟩ | ⟨pats, rfl, hlenPats, hpsEq⟩
@@ -554,49 +556,49 @@ private theorem specRecord_sound {rows : List (List Pat)} {fields : List MatchTy
       rw [wilds_length]
       exact hlen
     rw [allMatches_append hlenW] at hm
-    have hmTail : allMatches vs ps0 = true := (Bool.and_eq_true_iff.mp hm).2
+    have hmTail : symbolicAllMatches vs ps0 = true := (Bool.and_eq_true_iff.mp hm).2
     refine ⟨Pat.wild :: ps0, hprow, ?_⟩
-    simp [allMatches, matchesPat, hmTail]
+    simp [symbolicAllMatches, symbolicMatchesPat, hmTail]
   · subst hpsEq
     have hlenP : vals.length = pats.length := by
       rw [hlen, hlenPats]
     rw [allMatches_append hlenP] at hm
-    have h1 : allMatches vals pats = true := (Bool.and_eq_true_iff.mp hm).1
-    have h2 : allMatches vs ps0 = true := (Bool.and_eq_true_iff.mp hm).2
+    have h1 : symbolicAllMatches vals pats = true := (Bool.and_eq_true_iff.mp hm).1
+    have h2 : symbolicAllMatches vs ps0 = true := (Bool.and_eq_true_iff.mp hm).2
     refine ⟨Pat.record pats :: ps0, hprow, ?_⟩
-    simp [allMatches, matchesPat, h1, h2]
+    simp [symbolicAllMatches, symbolicMatchesPat, h1, h2]
 
 private theorem specVariant_sound {rows : List (List Pat)} {tag : Nat}
     {vfields : List MatchTy} {ps : List Pat} {args vs : List MatchVal}
     (hps : ps ∈ specVariant rows tag vfields)
-    (hm : allMatches (args ++ vs) ps = true)
+    (hm : symbolicAllMatches (args ++ vs) ps = true)
     (htypes : allHasType args vfields = true) :
-    ∃ row ∈ rows, allMatches (.variant tag args :: vs) row = true := by
+    ∃ row ∈ rows, symbolicAllMatches (.variant tag args :: vs) row = true := by
   obtain ⟨p, ps0, hprow, hcases⟩ := mem_specVariant hps
   have hlen : args.length = vfields.length := allHasType_length htypes
   rcases hcases with ⟨rfl, hpsEq⟩ | ⟨tag', pargs, rfl, htag, hlenPats, hpsEq⟩
   · subst hpsEq
-    have hmTail : allMatches vs ps0 = true := by
+    have hmTail : symbolicAllMatches vs ps0 = true := by
       have hlenW : args.length = (wilds vfields).length := by
         rw [wilds_length]
         exact hlen
       rw [allMatches_append hlenW] at hm
       exact (Bool.and_eq_true_iff.mp hm).2
     refine ⟨Pat.wild :: ps0, hprow, ?_⟩
-    simp [allMatches, matchesPat, hmTail]
+    simp [symbolicAllMatches, symbolicMatchesPat, hmTail]
   · subst hpsEq
     have hlenP : args.length = pargs.length := by
       rw [hlen, hlenPats]
     rw [allMatches_append hlenP] at hm
-    have h1 : allMatches args pargs = true := (Bool.and_eq_true_iff.mp hm).1
-    have h2 : allMatches vs ps0 = true := (Bool.and_eq_true_iff.mp hm).2
+    have h1 : symbolicAllMatches args pargs = true := (Bool.and_eq_true_iff.mp hm).1
+    have h2 : symbolicAllMatches vs ps0 = true := (Bool.and_eq_true_iff.mp hm).2
     refine ⟨Pat.variant tag' pargs :: ps0, hprow, ?_⟩
     subst htag
-    simp [allMatches, matchesPat, h1, h2]
+    simp [symbolicAllMatches, symbolicMatchesPat, h1, h2]
 
 private theorem rangeEmpty_no_match {lo : Int} {hi : Option Int}
     (hempty : rangeEmpty lo hi = true) (n : Int) :
-    matchesPat (.int n) (.range lo hi) = false := by
+    symbolicMatchesPat (.int n) (.range lo hi) = false := by
   cases hi with
   | none => simp [rangeEmpty] at hempty
   | some h =>
@@ -610,20 +612,20 @@ private theorem rangeEmpty_no_match {lo : Int} {hi : Option Int}
     · exact False.elim (hnot hcond)
     · have hfalse : (decide (lo ≤ n) && decide (n < h)) = false := by
         cases hval : (decide (lo ≤ n) && decide (n < h)) <;> simp_all
-      simp [matchesPat, hfalse]
+      simp [symbolicMatchesPat, hfalse]
 
 private theorem matches_range_int_iff (n : Int) (lo : Int) (hi : Option Int) :
-    matchesPat (.int n) (.range lo hi) = true ↔
+    symbolicMatchesPat (.int n) (.range lo hi) = true ↔
       lo ≤ n ∧ (match hi with | none => True | some h => n < h) := by
   cases hi with
-  | none => simp [matchesPat]
-  | some h => simp [matchesPat, Bool.and_eq_true, decide_eq_true_eq]
+  | none => simp [symbolicMatchesPat]
+  | some h => simp [symbolicMatchesPat, Bool.and_eq_true, decide_eq_true_eq]
 
 private theorem rangeContains_sound {outerLo innerLo : Int}
     {outerHi innerHi : Option Int} {n : Int}
     (hcontain : rangeContains outerLo outerHi innerLo innerHi = true)
-    (hm : matchesPat (.int n) (.range innerLo innerHi) = true) :
-    matchesPat (.int n) (.range outerLo outerHi) = true := by
+    (hm : symbolicMatchesPat (.int n) (.range innerLo innerHi) = true) :
+    symbolicMatchesPat (.int n) (.range outerLo outerHi) = true := by
   rw [matches_range_int_iff] at hm ⊢
   obtain ⟨hloN, hhi⟩ := hm
   unfold rangeContains at hcontain
@@ -644,21 +646,21 @@ private theorem rangeContains_sound {outerLo innerLo : Int}
 private theorem rangeCoverRows_sound {lo : Int} {hi : Option Int}
     {rows : List (List Pat)} {ps : List Pat} {vs : List MatchVal}
     (hps : ps ∈ rangeCoverRows lo hi rows)
-    (hm : allMatches vs ps = true) :
+    (hm : symbolicAllMatches vs ps = true) :
     ∃ row ∈ rows, ∀ n : Int,
-      matchesPat (.int n) (.range lo hi) = true →
-      allMatches (.int n :: vs) row = true := by
+      symbolicMatchesPat (.int n) (.range lo hi) = true →
+      symbolicAllMatches (.int n :: vs) row = true := by
   obtain ⟨p, ps0, hprow, hcases⟩ := mem_rangeCoverRows hps
   rcases hcases with ⟨rfl, hpsEq⟩ | ⟨lo', hi', rfl, hcont, hpsEq⟩
-  · have hm0 : allMatches vs ps0 = true := by simpa [hpsEq] using hm
+  · have hm0 : symbolicAllMatches vs ps0 = true := by simpa [hpsEq] using hm
     refine ⟨Pat.wild :: ps0, hprow, ?_⟩
     intro n _
-    simp [allMatches, matchesPat, hm0]
-  · have hm0 : allMatches vs ps0 = true := by simpa [hpsEq] using hm
+    simp [symbolicAllMatches, symbolicMatchesPat, hm0]
+  · have hm0 : symbolicAllMatches vs ps0 = true := by simpa [hpsEq] using hm
     refine ⟨Pat.range lo' hi' :: ps0, hprow, ?_⟩
     intro n hn
     have hmatchOuter := rangeContains_sound hcont hn
-    simp [allMatches, hm0, hmatchOuter]
+    simp [symbolicAllMatches, hm0, hmatchOuter]
 
 /-! ## Coverage matrix soundness -/
 
@@ -666,8 +668,8 @@ private def SoundPat (tys : List MatchTy) (qs : List Pat) (rows : List (List Pat
   coversPatList tys qs rows = true →
     ∀ vs : List MatchVal,
       allHasType vs tys = true →
-      allMatches vs qs = true →
-      ∃ row ∈ rows, allMatches vs row = true
+      symbolicAllMatches vs qs = true →
+      ∃ row ∈ rows, symbolicAllMatches vs row = true
 
 private def SoundOne (rest : List MatchTy) (qs : List Pat) (rows : List (List Pat))
     (tag : Nat) (qargs : List Pat) (pairs : List (Nat × List MatchTy)) : Prop :=
@@ -677,9 +679,9 @@ private def SoundOne (rest : List MatchTy) (qs : List Pat) (rows : List (List Pa
       (tag, vfields) ∈ pairs →
       allHasType args vfields = true →
       allHasType vs rest = true →
-      allMatches args qargs = true →
-      allMatches vs qs = true →
-      ∃ row ∈ rows, allMatches (.variant tag args :: vs) row = true
+      symbolicAllMatches args qargs = true →
+      symbolicAllMatches vs qs = true →
+      ∃ row ∈ rows, symbolicAllMatches (.variant tag args :: vs) row = true
 
 private def SoundVariants (rest : List MatchTy) (qs : List Pat) (rows : List (List Pat))
     (pairs : List (Nat × List MatchTy)) : Prop :=
@@ -688,8 +690,8 @@ private def SoundVariants (rest : List MatchTy) (qs : List Pat) (rows : List (Li
       (tag, vfields) ∈ pairs →
       allHasType args vfields = true →
       allHasType vs rest = true →
-      allMatches vs qs = true →
-      ∃ row ∈ rows, allMatches (.variant tag args :: vs) row = true
+      symbolicAllMatches vs qs = true →
+      ∃ row ∈ rows, symbolicAllMatches (.variant tag args :: vs) row = true
 
 private theorem coversPatList_sound_core :
     ∀ tys qs rows, SoundPat tys qs rows := by
@@ -706,7 +708,7 @@ private theorem coversPatList_sound_core :
     cases vs with
     | nil =>
       cases row with
-      | nil => exact ⟨[], hrow, by simp [allMatches]⟩
+      | nil => exact ⟨[], hrow, by simp [symbolicAllMatches]⟩
       | cons p ps => simp at hempty
     | cons v vs' => simp [allHasType] at hty
   · -- case2: [], q :: qs
@@ -759,7 +761,7 @@ private theorem coversPatList_sound_core :
       obtain ⟨hvb, _⟩ := allHasType_cons.mp hty
       obtain ⟨hvq, _⟩ := allMatches_cons.mp hm
       obtain ⟨b, rfl⟩ := hasType_bool_cases hvb
-      simp [matchesPat] at hvq
+      simp [symbolicMatchesPat] at hvq
   · -- case7: bool, constRef
     intro rows rest qs a hcov vs hty hm
     cases vs with
@@ -768,7 +770,7 @@ private theorem coversPatList_sound_core :
       obtain ⟨hvb, _⟩ := allHasType_cons.mp hty
       obtain ⟨hvq, _⟩ := allMatches_cons.mp hm
       obtain ⟨b, rfl⟩ := hasType_bool_cases hvb
-      simp [matchesPat] at hvq
+      simp [symbolicMatchesPat] at hvq
   · -- case8: bool, range
     intro rows rest qs lo hi hcov vs hty hm
     cases vs with
@@ -777,7 +779,7 @@ private theorem coversPatList_sound_core :
       obtain ⟨hvb, _⟩ := allHasType_cons.mp hty
       obtain ⟨hvq, _⟩ := allMatches_cons.mp hm
       obtain ⟨b, rfl⟩ := hasType_bool_cases hvb
-      simp [matchesPat] at hvq
+      simp [symbolicMatchesPat] at hvq
   · -- case9: bool, variant
     intro rows rest qs tag args hcov vs hty hm
     cases vs with
@@ -786,7 +788,7 @@ private theorem coversPatList_sound_core :
       obtain ⟨hvb, _⟩ := allHasType_cons.mp hty
       obtain ⟨hvq, _⟩ := allMatches_cons.mp hm
       obtain ⟨b, rfl⟩ := hasType_bool_cases hvb
-      simp [matchesPat] at hvq
+      simp [symbolicMatchesPat] at hvq
   · -- case10: bool, record
     intro rows rest qs fields hcov vs hty hm
     cases vs with
@@ -795,7 +797,7 @@ private theorem coversPatList_sound_core :
       obtain ⟨hvb, _⟩ := allHasType_cons.mp hty
       obtain ⟨hvq, _⟩ := allMatches_cons.mp hm
       obtain ⟨b, rfl⟩ := hasType_bool_cases hvb
-      simp [matchesPat] at hvq
+      simp [symbolicMatchesPat] at hvq
   · -- case7: record fields, wild
     intro rows rest qs fields ih hcov vs hty hm
     rw [coversPatList.eq_def] at hcov
@@ -812,9 +814,9 @@ private theorem coversPatList_sound_core :
         rfl
       have hlenW : vals.length = (wilds fields).length := by
         simpa [wilds] using hlen
-      have hmWild : allMatches vals (wilds fields) = true :=
+      have hmWild : symbolicAllMatches vals (wilds fields) = true :=
         allMatches_wilds.mpr (by simpa [wilds] using hlen)
-      have hmApp : allMatches (vals ++ vs') (wilds fields ++ qs) = true := by
+      have hmApp : symbolicAllMatches (vals ++ vs') (wilds fields ++ qs) = true := by
         rw [allMatches_append hlenW, hmWild, hqrest]
         rfl
       obtain ⟨rowSpec, hrowSpec, hmSpec⟩ := ih hcov (vals ++ vs') htyApp hmApp
@@ -830,15 +832,15 @@ private theorem coversPatList_sound_core :
       obtain ⟨htv, hrest⟩ := allHasType_cons.mp hty
       obtain ⟨hvq, hqrest⟩ := allMatches_cons.mp hm
       obtain ⟨vals, rfl, htypes⟩ := hasType_record_cases htv
-      have hmPats : allMatches vals pats = true := by
-        simpa [matchesPat] using hvq
+      have hmPats : symbolicAllMatches vals pats = true := by
+        simpa [symbolicMatchesPat] using hvq
       have hlenV := allHasType_length htypes
       have hlenP : vals.length = pats.length := by
         rw [hlenV, hlen]
       have htyApp : allHasType (vals ++ vs') (fields ++ rest) = true := by
         rw [allHasType_append hlenV, htypes, hrest]
         rfl
-      have hmApp : allMatches (vals ++ vs') (pats ++ qs) = true := by
+      have hmApp : symbolicAllMatches (vals ++ vs') (pats ++ qs) = true := by
         rw [allMatches_append hlenP, hmPats, hqrest]
         rfl
       obtain ⟨rowSpec, hrowSpec, hmSpec⟩ := ih hcov (vals ++ vs') htyApp hmApp
@@ -851,8 +853,8 @@ private theorem coversPatList_sound_core :
       obtain ⟨htv, hrest⟩ := allHasType_cons.mp hty
       obtain ⟨hvq, hqrest⟩ := allMatches_cons.mp hm
       obtain ⟨vals, rfl, htypes⟩ := hasType_record_cases htv
-      have hmPats : allMatches vals pats = true := by
-        simpa [matchesPat] using hvq
+      have hmPats : symbolicAllMatches vals pats = true := by
+        simpa [symbolicMatchesPat] using hvq
       have hlenV := allHasType_length htypes
       have hlenP := allMatches_length hmPats
       exact False.elim (hne (by rw [← hlenP, hlenV]))
@@ -864,7 +866,7 @@ private theorem coversPatList_sound_core :
       obtain ⟨htv, _⟩ := allHasType_cons.mp hty
       obtain ⟨hvq, _⟩ := allMatches_cons.mp hm
       obtain ⟨vals, rfl, _⟩ := hasType_record_cases htv
-      simp [matchesPat] at hvq
+      simp [symbolicMatchesPat] at hvq
   · -- case15: record, intLit
     intro rows rest qs fields n hcov vs hty hm
     cases vs with
@@ -873,7 +875,7 @@ private theorem coversPatList_sound_core :
       obtain ⟨htv, _⟩ := allHasType_cons.mp hty
       obtain ⟨hvq, _⟩ := allMatches_cons.mp hm
       obtain ⟨vals, rfl, _⟩ := hasType_record_cases htv
-      simp [matchesPat] at hvq
+      simp [symbolicMatchesPat] at hvq
   · -- case16: record, constRef
     intro rows rest qs fields k hcov vs hty hm
     cases vs with
@@ -882,7 +884,7 @@ private theorem coversPatList_sound_core :
       obtain ⟨htv, _⟩ := allHasType_cons.mp hty
       obtain ⟨hvq, _⟩ := allMatches_cons.mp hm
       obtain ⟨vals, rfl, _⟩ := hasType_record_cases htv
-      simp [matchesPat] at hvq
+      simp [symbolicMatchesPat] at hvq
   · -- case17: record, range
     intro rows rest qs fields lo hi hcov vs hty hm
     cases vs with
@@ -891,7 +893,7 @@ private theorem coversPatList_sound_core :
       obtain ⟨htv, _⟩ := allHasType_cons.mp hty
       obtain ⟨hvq, _⟩ := allMatches_cons.mp hm
       obtain ⟨vals, rfl, _⟩ := hasType_record_cases htv
-      simp [matchesPat] at hvq
+      simp [symbolicMatchesPat] at hvq
   · -- case18: record, variant
     intro rows rest qs fields tag args hcov vs hty hm
     cases vs with
@@ -900,7 +902,7 @@ private theorem coversPatList_sound_core :
       obtain ⟨htv, _⟩ := allHasType_cons.mp hty
       obtain ⟨hvq, _⟩ := allMatches_cons.mp hm
       obtain ⟨vals, rfl, _⟩ := hasType_record_cases htv
-      simp [matchesPat] at hvq
+      simp [symbolicMatchesPat] at hvq
   · -- case11: enum variants, wild
     intro rows rest qs variants ih3 hcov vs hty hm
     rw [coversPatList.eq_def] at hcov
@@ -935,7 +937,7 @@ private theorem coversPatList_sound_core :
       obtain ⟨htv, _⟩ := allHasType_cons.mp hty
       obtain ⟨hvq, _⟩ := allMatches_cons.mp hm
       obtain ⟨tag, args, tys, rfl, _, _⟩ := hasType_enum_cases htv
-      simp [matchesPat] at hvq
+      simp [symbolicMatchesPat] at hvq
   · -- case22: enum, intLit
     intro rows rest qs variants n hcov vs hty hm
     cases vs with
@@ -944,7 +946,7 @@ private theorem coversPatList_sound_core :
       obtain ⟨htv, _⟩ := allHasType_cons.mp hty
       obtain ⟨hvq, _⟩ := allMatches_cons.mp hm
       obtain ⟨tag, args, tys, rfl, _, _⟩ := hasType_enum_cases htv
-      simp [matchesPat] at hvq
+      simp [symbolicMatchesPat] at hvq
   · -- case23: enum, constRef
     intro rows rest qs variants k hcov vs hty hm
     cases vs with
@@ -953,7 +955,7 @@ private theorem coversPatList_sound_core :
       obtain ⟨htv, _⟩ := allHasType_cons.mp hty
       obtain ⟨hvq, _⟩ := allMatches_cons.mp hm
       obtain ⟨tag, args, tys, rfl, _, _⟩ := hasType_enum_cases htv
-      simp [matchesPat] at hvq
+      simp [symbolicMatchesPat] at hvq
   · -- case24: enum, range
     intro rows rest qs variants lo hi hcov vs hty hm
     cases vs with
@@ -962,7 +964,7 @@ private theorem coversPatList_sound_core :
       obtain ⟨htv, _⟩ := allHasType_cons.mp hty
       obtain ⟨hvq, _⟩ := allMatches_cons.mp hm
       obtain ⟨tag, args, tys, rfl, _, _⟩ := hasType_enum_cases htv
-      simp [matchesPat] at hvq
+      simp [symbolicMatchesPat] at hvq
   · -- case25: enum, record
     intro rows rest qs variants fields hcov vs hty hm
     cases vs with
@@ -971,7 +973,7 @@ private theorem coversPatList_sound_core :
       obtain ⟨htv, _⟩ := allHasType_cons.mp hty
       obtain ⟨hvq, _⟩ := allMatches_cons.mp hm
       obtain ⟨tag, args, tys, rfl, _, _⟩ := hasType_enum_cases htv
-      simp [matchesPat] at hvq
+      simp [symbolicMatchesPat] at hvq
   · -- case14: infinite, wild
     intro rows rest qs ih hcov vs hty hm
     rw [coversPatList.eq_def] at hcov
@@ -1020,7 +1022,7 @@ private theorem coversPatList_sound_core :
       · have hfalse := rangeEmpty_no_match hempty n
         rw [hfalse] at hvq
         simp at hvq
-      · simp [matchesPat] at hvq
+      · simp [symbolicMatchesPat] at hvq
   · -- case18: infinite range, non-empty
     intro rows rest qs lo hi hnotEmpty ih hcov vs hty hm
     rw [coversPatList.eq_def] at hcov
@@ -1034,7 +1036,7 @@ private theorem coversPatList_sound_core :
       have hvint : ∃ n, v = .int n := by
         rcases hasType_infinite_cases htv with ⟨n, rfl⟩ | ⟨k, rfl⟩
         · exact ⟨n, rfl⟩
-        · simp [matchesPat] at hvq
+        · simp [symbolicMatchesPat] at hvq
       obtain ⟨n, rfl⟩ := hvint
       obtain ⟨rowSpec, hrowSpec, hmSpec⟩ := ih hcov vs' hrest hqrest
       obtain ⟨row, hrow, hfun⟩ := rangeCoverRows_sound hrowSpec hmSpec
@@ -1047,7 +1049,7 @@ private theorem coversPatList_sound_core :
       obtain ⟨htv, _⟩ := allHasType_cons.mp hty
       obtain ⟨hvq, _⟩ := allMatches_cons.mp hm
       rcases hasType_infinite_cases htv with ⟨n, rfl⟩ | ⟨k, rfl⟩ <;>
-        simp [matchesPat] at hvq
+        simp [symbolicMatchesPat] at hvq
   · -- case32: infinite, variant
     intro rows rest qs tag args hcov vs hty hm
     cases vs with
@@ -1056,7 +1058,7 @@ private theorem coversPatList_sound_core :
       obtain ⟨htv, _⟩ := allHasType_cons.mp hty
       obtain ⟨hvq, _⟩ := allMatches_cons.mp hm
       rcases hasType_infinite_cases htv with ⟨n, rfl⟩ | ⟨k, rfl⟩ <;>
-        simp [matchesPat] at hvq
+        simp [symbolicMatchesPat] at hvq
   · -- case33: infinite, record
     intro rows rest qs fields hcov vs hty hm
     cases vs with
@@ -1065,7 +1067,7 @@ private theorem coversPatList_sound_core :
       obtain ⟨htv, _⟩ := allHasType_cons.mp hty
       obtain ⟨hvq, _⟩ := allMatches_cons.mp hm
       rcases hasType_infinite_cases htv with ⟨n, rfl⟩ | ⟨k, rfl⟩ <;>
-        simp [matchesPat] at hvq
+        simp [symbolicMatchesPat] at hvq
   · -- case20: coversOneVariant []
     intro rest qs rows tag qargs hcov huniq vfields args vs hmem htypes hrest hmArgs hmVs
     cases hmem
@@ -1086,7 +1088,7 @@ private theorem coversPatList_sound_core :
     have htyApp : allHasType (args ++ vs) (v ++ rest) = true := by
       rw [allHasType_append hlenArgs, htypes, hrest]
       rfl
-    have hmApp : allMatches (args ++ vs) (qargs ++ qs) = true := by
+    have hmApp : symbolicAllMatches (args ++ vs) (qargs ++ qs) = true := by
       rw [allMatches_append hlenQ, hmArgs, hmVs]
       rfl
     obtain ⟨rowSpec, hrowSpec, hmSpec⟩ := ih1 hbranch (args ++ vs) htyApp hmApp
@@ -1146,9 +1148,9 @@ private theorem coversPatList_sound_core :
         rfl
       have hlenW : args.length = (wilds v).length := by
         simpa [wilds] using hlenArgs
-      have hmWild : allMatches args (wilds v) = true :=
+      have hmWild : symbolicAllMatches args (wilds v) = true :=
         allMatches_wilds.mpr (by simpa [wilds] using hlenArgs)
-      have hmApp : allMatches (args ++ vs) (wilds v ++ qs) = true := by
+      have hmApp : symbolicAllMatches (args ++ vs) (wilds v ++ qs) = true := by
         rw [allMatches_append hlenW, hmWild, hmVs]
         rfl
       obtain ⟨rowSpec, hrowSpec, hmSpec⟩ := ih1 hcovHead (args ++ vs) htyApp hmApp
@@ -1189,11 +1191,11 @@ private theorem irrefutable_matches_all_aux :
       patFits ty p = true →
       isIrrefutable p = true →
       hasType v ty = true →
-      matchesPat v p = true := by
+      symbolicMatchesPat v p = true := by
   apply natStrongRec
   intro n ih p ty v hp hfit hirr hty
   cases p with
-    | wild => simp only [matchesPat]
+    | wild => simp only [symbolicMatchesPat]
     | boolLit _ | intLit _ | constRef _ | range _ _ | variant _ _ =>
       simp only [isIrrefutable] at hirr
       exact Bool.noConfusion hirr
@@ -1217,7 +1219,7 @@ private theorem irrefutable_matches_all_aux :
             allPatFits ts ps = true →
             allIrrefutable ps = true →
             allHasType vs ts = true →
-            allMatches vs ps = true := by
+            symbolicAllMatches vs ps = true := by
           intro ps
           induction ps with
           | nil =>
@@ -1252,7 +1254,7 @@ private theorem irrefutable_matches_all_aux :
                 have hsmallRest : ∀ r ∈ qs, patSize r < n :=
                   fun r hr => hsmall r (List.mem_cons_of_mem _ hr)
                 have htail := ihq ts' ws hsmallRest hfitrest hirrrest htyrest
-                change (matchesPat w q && allMatches ws qs) = true
+                change (symbolicMatchesPat w q && symbolicAllMatches ws qs) = true
                 rw [hhead, htail]
                 rfl
         have hsmall : ∀ q ∈ fields, patSize q < n := by
@@ -1265,7 +1267,7 @@ private theorem irrefutable_matches_all_aux :
           rw [Nat.add_comm]
           exact hlt
         have hmFields := hfields fields tys vals hsmall hfit hirr htypes
-        change allMatches vals fields = true
+        change symbolicAllMatches vals fields = true
         exact hmFields
 
 /-- If an irrefutable, well-typed pattern is matched against a well-typed
@@ -1274,7 +1276,7 @@ theorem irrefutable_matches_all (ty : MatchTy) (v : MatchVal) (p : Pat)
     (hfit : patFits ty p = true)
     (hirr : isIrrefutable p = true)
     (hty : hasType v ty = true) :
-    matchesPat v p = true :=
+    symbolicMatchesPat v p = true :=
   irrefutable_matches_all_aux (patSize p) p ty v rfl hfit hirr hty
 
 /-- Full coverage-matrix soundness: any type-correct value tuple matching the
@@ -1284,8 +1286,8 @@ theorem coversPatList_sound (tys : List MatchTy) (qs : List Pat)
     (hcov : coversPatList tys qs rows = true)
     (vs : List MatchVal)
     (hty : allHasType vs tys = true)
-    (hm : allMatches vs qs = true) :
-    ∃ row ∈ rows, allMatches vs row = true :=
+    (hm : symbolicAllMatches vs qs = true) :
+    ∃ row ∈ rows, symbolicAllMatches vs row = true :=
   coversPatList_sound_core tys qs rows hcov vs hty hm
 
 /-- Usefulness completeness: a witness value matching `arm` and no prior arm
@@ -1293,8 +1295,8 @@ theorem coversPatList_sound (tys : List MatchTy) (qs : List Pat)
 theorem isUseful_complete_witness (ty : MatchTy) (prior : List Pat) (arm : Pat)
     (v : MatchVal)
     (hty : hasType v ty = true)
-    (hm : matchesPat v arm = true)
-    (hnone : ∀ p ∈ prior, matchesPat v p = false) :
+    (hm : symbolicMatchesPat v arm = true)
+    (hnone : ∀ p ∈ prior, symbolicMatchesPat v p = false) :
     isUseful ty prior arm = true := by
   unfold isUseful
   cases hcov : coversPatList [ty] [arm] (prior.map (fun p => [p])) with
@@ -1302,14 +1304,14 @@ theorem isUseful_complete_witness (ty : MatchTy) (prior : List Pat) (arm : Pat)
   | true =>
     have htyList : allHasType [v] [ty] = true := by
       simpa [allHasType] using hty
-    have hmList : allMatches [v] [arm] = true := by
-      simpa [allMatches] using hm
+    have hmList : symbolicAllMatches [v] [arm] = true := by
+      simpa [symbolicAllMatches] using hm
     obtain ⟨row, hrowMem, hrowMatch⟩ :=
       coversPatList_sound [ty] [arm] (prior.map (fun p => [p])) hcov [v] htyList hmList
     rw [List.mem_map] at hrowMem
     obtain ⟨p, hpMem, rfl⟩ := hrowMem
-    have hpMatch : matchesPat v p = true := by
-      simpa [allMatches] using hrowMatch
+    have hpMatch : symbolicMatchesPat v p = true := by
+      simpa [symbolicAllMatches] using hrowMatch
     have hpFalse := hnone p hpMem
     exfalso
     rw [hpFalse] at hpMatch
@@ -1320,7 +1322,7 @@ theorem isUseful_complete_witness (ty : MatchTy) (prior : List Pat) (arm : Pat)
 theorem isExhaustive_sound (ty : MatchTy) (arms : List Pat)
     (h : isExhaustive ty arms = true) :
     ∀ v : MatchVal, hasType v ty = true →
-      ∃ p ∈ arms, matchesPat v p = true := by
+      ∃ p ∈ arms, symbolicMatchesPat v p = true := by
   intro v hty
   unfold isExhaustive isUseful at h
   have hcov : coversPatList [ty] [Pat.wild] (arms.map (fun p => [p])) = true := by
@@ -1329,19 +1331,19 @@ theorem isExhaustive_sound (ty : MatchTy) (arms : List Pat)
     | false => simp [hc] at h
   have htyList : allHasType [v] [ty] = true := by
     simpa [allHasType] using hty
-  have hmWild : allMatches [v] [Pat.wild] = true := by
-    simp [allMatches, matchesPat]
+  have hmWild : symbolicAllMatches [v] [Pat.wild] = true := by
+    simp [symbolicAllMatches, symbolicMatchesPat]
   obtain ⟨row, hrowMem, hrowMatch⟩ :=
     coversPatList_sound [ty] [Pat.wild] (arms.map (fun p => [p])) hcov [v] htyList hmWild
   rw [List.mem_map] at hrowMem
   obtain ⟨p, hpMem, rfl⟩ := hrowMem
-  exact ⟨p, hpMem, by simpa [allMatches] using hrowMatch⟩
+  exact ⟨p, hpMem, by simpa [symbolicAllMatches] using hrowMatch⟩
 
 /-- Alias matching the book-facing theorem name. -/
 theorem exhaustive_sound (ty : MatchTy) (arms : List Pat)
     (h : isExhaustive ty arms = true) :
     ∀ v : MatchVal, hasType v ty = true →
-      ∃ p ∈ arms, matchesPat v p = true :=
+      ∃ p ∈ arms, symbolicMatchesPat v p = true :=
   isExhaustive_sound ty arms h
 
 /-! ## Wildcard exhaustive completeness -/
@@ -1375,7 +1377,7 @@ private theorem mem_specConcrete_of_wild_cons {v : MatchVal}
     (h : Pat.wild :: ps ∈ rows) : ps ∈ specConcrete v rows := by
   unfold specConcrete
   apply List.mem_filterMap.mpr
-  exact ⟨Pat.wild :: ps, h, by simp [matchesPat]⟩
+  exact ⟨Pat.wild :: ps, h, by simp [symbolicMatchesPat]⟩
 
 private theorem mem_specWild_of_wild_cons {rows : List (List Pat)} {ps : List Pat}
     (h : Pat.wild :: ps ∈ rows) : ps ∈ specWild rows := by
@@ -1696,14 +1698,14 @@ theorem wildcard_exhaustive (ty : MatchTy) (arms : List Pat)
 
 private theorem specConcrete_singleton_map_any_empty (v : MatchVal) (arms : List Pat) :
     (specConcrete v (arms.map (fun p => [p]))).any (fun row => row.isEmpty) =
-      arms.any (fun p => matchesPat v p) := by
+      arms.any (fun p => symbolicMatchesPat v p) := by
   induction arms with
   | nil => rfl
   | cons p ps ih =>
     rw [List.map_cons]
     unfold specConcrete
     rw [List.filterMap_cons]
-    cases hm : matchesPat v p with
+    cases hm : symbolicMatchesPat v p with
     | true =>
       simp only [hm, List.any_cons, Bool.true_or]
       rfl
@@ -1725,12 +1727,12 @@ private theorem covers_base_specConcrete_bool (b : Bool) (arms : List Pat)
     have ih' := ih hrest
     by_cases hb : b' = b
     · subst b'
-      have hm : matchesPat (.bool b) (.boolLit b) = true := by simp [matchesPat]
+      have hm : symbolicMatchesPat (.bool b) (.boolLit b) = true := by simp [symbolicMatchesPat]
       rw [List.any_cons, hm]
       simp
     · have hdec : decide (b' = b) = false := decide_eq_false hb
-      have hm : matchesPat (.bool b) (.boolLit b') = false := by
-        simp [matchesPat, hdec]
+      have hm : symbolicMatchesPat (.bool b) (.boolLit b') = false := by
+        simp [symbolicMatchesPat, hdec]
       have hneq : Pat.boolLit b ≠ Pat.boolLit b' := by
         intro h
         injection h with h1
@@ -1772,7 +1774,7 @@ theorem enum_missing_variant_not_exhaustive
     (tag : Nat) (vfields : List MatchTy) (args : List MatchVal)
     (hget : listAt? variants tag = some vfields)
     (hargs : allHasType args vfields = true)
-    (hnone : ∀ p ∈ arms, matchesPat (.variant tag args) p = false) :
+    (hnone : ∀ p ∈ arms, symbolicMatchesPat (.variant tag args) p = false) :
     isExhaustive (.enumTy variants) arms = false := by
   cases h : isExhaustive (.enumTy variants) arms with
   | false => rfl
@@ -1806,9 +1808,9 @@ theorem enum_missing_variant_syntactic_not_exhaustive
     · rw [htag] at hp
       exact False.elim (hnoTag (Pat.variant tag qargs) hp qargs rfl)
     · have hdec : decide (tag' = tag) = false := decide_eq_false htag
-      simp [matchesPat, hdec]
+      simp [symbolicMatchesPat, hdec]
   | boolLit _ | intLit _ | constRef _ | range _ _ | record _ =>
-    simp [matchesPat]
+    simp [symbolicMatchesPat]
 
 /-- Repeating the same `constRef` on an infinite type makes the second arm
     unreachable (Bug 1). -/
@@ -1842,7 +1844,7 @@ theorem duplicate_const_second_unreachable (k : Nat) :
 
 private theorem armReachable_const_empty (k : Nat) :
     armReachable .infinite [] (Pat.constRef k) = true := by
-  have hself : matchesPat (.constRef k) (.constRef k) = true := by simp [matchesPat]
+  have hself : symbolicMatchesPat (.constRef k) (.constRef k) = true := by simp [symbolicMatchesPat]
   have hu : isUseful .infinite [] (.constRef k) = true :=
     isUseful_complete_witness .infinite [] (.constRef k) (.constRef k)
       rfl hself (by intro p hp; simp at hp)
@@ -1852,9 +1854,9 @@ private theorem armReachable_const_empty (k : Nat) :
 
 private theorem armReachable_const_ne (a b : Nat) (h : a ≠ b) :
     armReachable .infinite [Pat.constRef a] (Pat.constRef b) = true := by
-  have hself : matchesPat (.constRef b) (.constRef b) = true := by simp [matchesPat]
-  have hnotmatch : matchesPat (.constRef b) (.constRef a) = false := by
-    simp [matchesPat, decide_eq_false h]
+  have hself : symbolicMatchesPat (.constRef b) (.constRef b) = true := by simp [symbolicMatchesPat]
+  have hnotmatch : symbolicMatchesPat (.constRef b) (.constRef a) = false := by
+    simp [symbolicMatchesPat, decide_eq_false h]
   have hu : isUseful .infinite [.constRef a] (.constRef b) = true := by
     apply isUseful_complete_witness .infinite [.constRef a] (.constRef b) (.constRef b) rfl hself
     intro p hp
@@ -1892,7 +1894,7 @@ theorem bug2_bool_variant_exhaustive_witness :
     isExhaustive (.enumTy [[.bool], []])
       [.variant 0 [.boolLit true], .variant 0 [.boolLit false], .variant 1 []] = true := by
   simp [isExhaustive, isUseful, coversPatList, coversVariantList,
-    withIndices, specConcrete, specVariant, matchesPat, wilds]
+    withIndices, specConcrete, specVariant, symbolicMatchesPat, wilds]
 
 /-- Bug 2 witness: nested irrefutable record pattern inside a variant is
     exhaustive. -/
@@ -1901,14 +1903,14 @@ theorem bug2_record_variant_exhaustive_witness :
       [.variant 0 [.record [.wild, .wild]], .variant 1 []] = true := by
   simp [isExhaustive, isUseful, coversPatList, coversVariantList,
     withIndices, specConcrete, specVariant, specRecord, specWild,
-    matchesPat, wilds]
+    symbolicMatchesPat, wilds]
 
 /-- Bug 2 negative witness: missing `E::A(false)` is not exhaustive. -/
 theorem bug2_incomplete_variant_not_exhaustive_witness :
     isExhaustive (.enumTy [[.bool], []])
       [.variant 0 [.boolLit true], .variant 1 []] = false := by
   simp [isExhaustive, isUseful, coversPatList, coversVariantList,
-    withIndices, specConcrete, specVariant, matchesPat, wilds]
+    withIndices, specConcrete, specVariant, symbolicMatchesPat, wilds]
 
 /-- Bug 2 negative witness: a repeated variant-literal arm is unreachable. -/
 theorem bug2_duplicate_arm_unreachable_witness :
@@ -1916,7 +1918,7 @@ theorem bug2_duplicate_arm_unreachable_witness :
       [.variant 0 [.boolLit true], .variant 0 [.boolLit true], .variant 1 []] = some 1 := by
   simp [firstUnreachableArm, firstUnreachableGo, armReachable, isUseful, isExactDupLit,
     coversPatList, coversOneVariant, withIndices, specConcrete,
-    specVariant, matchesPat, wilds]
+    specVariant, symbolicMatchesPat, wilds]
 
 /-- Duplicate `intLit` and exact duplicate `range` are unreachable on infinite
     types, mirroring the Bug 1 duplicate-arm rule. -/
@@ -1933,6 +1935,23 @@ theorem wildcard_and_missing_wildcard_witness :
     isExhaustive .bool [Pat.boolLit true] = false := by
   constructor
   · exact wildcard_exhaustive .bool [Pat.wild] (by simp)
-  · simp [isExhaustive, isUseful, coversPatList, specConcrete, matchesPat]
+  · simp [isExhaustive, isUseful, coversPatList, specConcrete, symbolicMatchesPat]
+
+theorem constant_pattern_matches_iff (constants : Nat → Option RuntimeVal)
+    (name : Nat) (subject : RuntimeVal) :
+    matchesPat constants subject (.constRef name) = true ↔
+      ∃ value, constants name = some value ∧ subject.same value = true := by
+  cases hc : constants name <;> simp [matchesPat, hc]
+
+theorem constant_pattern_matches_integer (n k : Int) :
+    matchesPat (fun _ => some (.int k)) (.int n) (.constRef 0) = true ↔ n = k := by
+  simp [matchesPat, RuntimeVal.same]
+
+theorem unit_success_and_named_fault_coverage :
+    let ty : FallibleSubject := ⟨1, true, [some (.record [.infinite]), none]⟩
+    let arms : List FalliblePat := [.unit, .named 0 (.record [.wild]), .unnamed]
+    fallibleExhaustive ty arms = true ∧
+      fallibleExhaustive ty (arms.take 2) = false ∧
+      firstUnreachableFallible ty (arms ++ [.unnamed]) = some 3 := by decide +kernel
 
 end Formal.Proofs.Match

@@ -1,0 +1,7 @@
+//@ expect: run-pass
+//@ stdout: contains "0"
+main() {
+    m as mut Map<int, int> = Map();
+    view as MutRef<Map<int, int>> = m.mut_ref();
+    print("{view.len()}");
+}

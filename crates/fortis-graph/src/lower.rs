@@ -1,4 +1,4 @@
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 
 use fortis_diagnostics::Span;
 use fortis_tree::{
@@ -258,8 +258,9 @@ struct Lower<'a> {
     in_compensation: u32,
     /// Indices of rollback actions whose compensation is being lowered.
     executing: Vec<usize>,
-    /// Undo actions already reached in textual order in the current activation.
-    active_undo: std::collections::BTreeSet<usize>,
+    /// Undo actions already reached in textual order in the current activation,
+    /// with the region each one is declared in.
+    active_undo: BTreeMap<usize, RegionId>,
     /// Shared bindings caching evaluated index values for rollback bases,
     /// keyed by index expression node id.
     index_values: HashMap<u32, BindingId>,
@@ -520,6 +521,22 @@ pub fn lower_body_typed<'a>(
     Ok((low.into_graph(kind, name.to_string()), decls))
 }
 
+/// A scenario evaluates every `invariant` again after each later step, so the
+/// analyses see those reads as well.
+fn with_repeated_invariants(body: &TreeBlock) -> TreeBlock {
+    let mut repeated = body.clone();
+    repeated.statements.clear();
+    let mut invariants = Vec::new();
+    for s in &body.statements {
+        repeated.statements.push(s.clone());
+        repeated.statements.extend(invariants.iter().cloned());
+        if matches!(s, Stmt::Invariant(_)) {
+            invariants.push(s.clone());
+        }
+    }
+    repeated
+}
+
 /// Lowers a body into typed MIR and returns extra [`MirMeta`] for semantic analyses.
 pub fn lower_body_for_analysis<'a>(
     kind: &'static str,
@@ -533,7 +550,26 @@ pub fn lower_body_for_analysis<'a>(
     low.mir_meta = Some(MirMeta::default());
     low.requires = Some(Vec::new());
     low.cell_return = kind == "cell handler";
+    let repeated;
+    let body = if kind == "scenario" {
+        repeated = with_repeated_invariants(body);
+        &repeated
+    } else {
+        body
+    };
     low.start_body(body);
+    if kind == "when" {
+        // The block may leave a loop of the enclosing body; that path ends here.
+        let outside = low.opened();
+        low.loops.push(Loop {
+            again: outside,
+            after: outside,
+            walk: None,
+            depth: 0,
+            cell_depth: low.cell_frames.len(),
+            frame_depth: low.frames.len(),
+        });
+    }
     low.lower_block(body)?;
     low.finish_body(body.span);
     Ok(low.into_analysis(kind, name))

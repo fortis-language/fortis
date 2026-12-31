@@ -1,5 +1,7 @@
 //@ печатает: 70
-spend(have as int, amount as int) as int {
+//@ проверяет: balance_goes_negative: mismatch — examples/scenario_broken.ft:10:15, broken after examples/scenario_broken.ft:12:5
+//@ проверяет: checks: 1, mismatched: 1
+public spend(have as int, amount as int) as int (pure) {
     return have - amount;
 }
 

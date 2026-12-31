@@ -2,7 +2,7 @@
 
 use std::collections::BTreeMap;
 
-use fortis_check::Layout;
+use fortis_check::{Layout, grown};
 use fortis_graph::Ty;
 use fortis_tree::Program;
 
@@ -360,11 +360,7 @@ impl<'a> Builder<'a> {
             }
             return Ok(kind(id as u32));
         }
-        if self.active.iter().any(|i| matches!(
-            (&self.ids[*i as usize], ty),
-            (earlier @ Ty::Data(owner, _), Ty::Data(current, _)) if owner == current
-                && ty.layout_key().len() >= earlier.layout_key().len()
-        )) {
+        if self.active.iter().any(|&i| grown(&self.ids[i as usize], ty)) {
             return Err(Error::new(format!("non-finite packed layout for {name}")));
         }
         let id = u32::try_from(self.shapes.len()).map_err(|_| too_large())?;

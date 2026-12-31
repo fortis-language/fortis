@@ -29,6 +29,105 @@
   exit precedes the rollback, so nothing on it needs the old value.
   Regression in 0.1.29 (#40).
 
+#### Memory and rollback
+
+- fix(vm): `find` on a `MutRef<List<T>>` returns the element itself. Writes
+  through it used to be lost or stopped the VM.
+- fix(codegen): `arena.alloc` copies a `string` or `~string`; machine code
+  used to take it from its owner.
+- fix(cells): a cell owner written as `(~Cell<C>)` closes its cell.
+- fix(assign): `break`, `continue`, `return`, or a fault inside an assigned
+  value leaves the old value of the target untouched.
+- fix(codegen): the program stack holds all 120 permitted calls whatever
+  their frame size, on Windows and Linux.
+- fix(codegen): `sort` in a generic function, a tail after `~?`, `&&`/`||`
+  with a fallible right side, and a recursive field behind two wrappers no
+  longer break the native build.
+- fix(rollback): what the argument of `push~` or `put~` commits is kept
+  when that change is undone, and a compensation declared outside an arena
+  runs outside it. A compensation may read the changed list or map through a
+  local reference, and may restore `state` in every branch of `if` or
+  `match`.
+
+#### Checks
+
+- fix(check): types shared by many fields, large numbers of enums, and long
+  runs of `match` are checked in linear time instead of exponential or
+  quadratic time.
+- fix(check): a struct that holds itself by value through generic wrappers
+  is `E4036`, and such a struct as a map key is `E4005`, instead of an
+  internal error, a stack overflow, or a hang.
+- fix(check): capabilities apply to concrete types as well as to type
+  parameters, in `print`, `==`, patterns, and value searches.
+- fix(check): literal types follow generic arguments, struct fields, range
+  bounds, range subjects, and the expected type of `[...]` results.
+- fix(check): `pure`, `no_alloc`, and the other contract words of a passed
+  function are kept when `(E)` is substituted.
+- fix(check): constant expressions accept the built-in `.or` of a `~T`, and
+  functions that are never called no longer make a constant invalid.
+- fix(check): a private field cannot be read through a fault pattern, and a
+  private name is refused in a scenario by default.
+- fix(cost): `{~}` in a string is an allocation and a flat record copy is
+  not. `cost` reports writes, pointer dereferences, nested functions, and
+  one allocation per object made through `make`.
+
+#### Parser
+
+- fix(parser): deeply nested patterns are `E2013` instead of a compiler
+  stack overflow.
+- fix(lexer): a quoted brace inside a nested string no longer closes the
+  outer `{...}` substitution, and a token after an invalid symbol is
+  reported at its own place.
+- fix(parser): struct literals and blocks are allowed inside `match` arms
+  within an `if`, `while`, or `for` header.
+
+#### Input, output, and traps
+
+- fix(runtime): write, read, out-of-memory, and closed-stream failures are
+  `I1003` with exit code 101 in the VM and in machine code, and the bytes
+  are the same on Windows and Linux.
+- fix(runtime): `print` with substitutions, `print` of a float, and printing
+  a list of strings no longer allocate memory.
+- fix(trap): call traces of machine code match the VM at every optimization
+  level; an index trap shows the original `u64` or `i128` index; an `f32`
+  literal is rounded once.
+
+#### Tools
+
+- fix(cli): a relative input path under `std` is read from disk, and module
+  names must match file names exactly on every system.
+- fix(cli): `build` and `object` refuse an output path that is an input,
+  replace the output atomically, remove temporary directories on
+  interruption, and refuse unknown `FORTIS_OPT` values.
+- fix(llvm): all LLVM tools come from one directory and must be 21.1
+  (`E0006`); `FORTIS_LLVM_BIN` is exclusive. `opt` no longer verifies the
+  module after every pass.
+- fix(lint): `forbid` cannot be lowered later; `W1002`, `W1003`, `W2002`,
+  and `W3004` no longer report used or unreachable code.
+- fix(cli): `graph`, `live`, `free`, and `regions` cover nested and anonymous
+  functions; `layout` shows generic declarations and cell fields; usage
+  errors honor `--format json`.
+- feat(formal): the models cover named faults, fallible layout, `atomic`
+  outcomes, ordered rollback, action chains, constant patterns, and writes
+  through `*mut` and `MutSpan`.
+
+### Breaking changes
+
+1. `push` into the list a `for` loop walks is `E5020`, as `pop`
+   and `sort` already were. The program always stopped with `R1010` before.
+2. Changing a place read by a chained comparison inside that comparison, and
+   reading the sorted list in its own sort key, are `E5020`.
+3. A name in an `invariant` cannot be moved later in the scenario (`E5001`).
+4. A view that leaves an arena through `?`, a reference, or a pointer is
+   `E5003`.
+5. A typed pattern that hides an outer name needs `shadow`; a `match` arm
+   covered by an earlier range is unreachable; the key type of a `Map` in an
+   enum payload is checked.
+6. A `scenario` sees only `public` names of its own file (`E8003`), also
+   when a declaration carries no visibility word.
+7. An `enum` without variants and a variant with empty parentheses are
+   refused.
+
 ## 2026/12/30 — 0.1.29
 
 ### Added / Changed

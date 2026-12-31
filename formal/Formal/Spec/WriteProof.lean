@@ -16,6 +16,8 @@ No imports. Total, pure definitions only.
 
 namespace Formal.WriteProof
 
+set_option backward.match.sparseCases false
+
 /-! ## Interprocedural external-write analysis (`write_analysis.rs`) -/
 
 inductive Origin where
@@ -140,11 +142,11 @@ def propagateFuel (bodies : List FnBody) : Nat → List WriteSummary → List Wr
       if next = summaries then summaries
       else propagateFuel bodies fuel next
 
-/-- Whether a `pure` / `idempotent` / `parallel` contract allows the summary:
-no unknown external write, no receiver write, and no mutated `MutRef` parameter. -/
-def pureAllows (s : WriteSummary) (paramIsMutRef : Nat → Bool) : Bool :=
+/-- Whether the summary permits `pure`. Written parameters already denote
+external origins, including writes through `MutRef`, `*mut`, and `MutSpan`. -/
+def pureAllows (s : WriteSummary) : Bool :=
   !s.unknownExternal && !s.writesReceiver &&
-    s.writtenParams.all (fun i => !paramIsMutRef i)
+    s.writtenParams.isEmpty
 
 /-! ## Conditional writes through `(E)` and the R1 signature boundary -/
 

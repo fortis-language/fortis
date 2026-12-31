@@ -6,18 +6,19 @@ static COUNTER: std::sync::atomic::AtomicUsize =
     std::sync::atomic::AtomicUsize::new(0);
 
 fn module(src: &str) -> String {
-    let dir = std::env::temp_dir().join("lang-bodies");
-    std::fs::create_dir_all(&dir).unwrap();
     let id = COUNTER.fetch_add(
         1,
         std::sync::atomic::Ordering::Relaxed,
     );
-    let path = dir.join(
-        format!("p{}_{}.ft", std::process::id(), id),
-    );
+    let dir = std::env::temp_dir().join(format!(
+        "lang-bodies-{}-{id}",
+        std::process::id(),
+    ));
+    std::fs::create_dir_all(&dir).unwrap();
+    let path = dir.join("probe.ft");
     std::fs::write(&path, src).unwrap();
     let out = native::cli("llvm", &path, b"", "");
-    std::fs::remove_file(&path).unwrap();
+    std::fs::remove_dir_all(&dir).unwrap();
     assert!(out.status.success(), "{out:?}");
     String::from_utf8(out.stdout).unwrap()
 }
@@ -164,7 +165,10 @@ fn a_wide_division_stays_in_the_module() {
         "div(n as i128, d as i128) as i128 { return n / d; }
          main() { div(8, 4)~; }",
     );
+    #[cfg(all(windows, target_env = "msvc"))]
     assert!(text.contains("@ft.sdivrem"), "{text}");
+    #[cfg(not(all(windows, target_env = "msvc")))]
+    assert!(text.contains("sdiv i128"), "{text}");
     assert!(!text.contains("__divti3"), "{text}");
 }
 

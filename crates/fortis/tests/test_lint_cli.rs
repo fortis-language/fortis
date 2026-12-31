@@ -127,6 +127,77 @@ fn forbid_in_config_denies_and_a_flag_cannot_lower_it() {
 }
 
 #[test]
+fn forbid_survives_a_deny_and_a_later_allow() {
+    let case = Case::new("main() { unused as int = 1; }");
+    case.write("fortis.lint", "unused_variable = forbid\n");
+    let denied = case.run("check", &["--deny", "unused_variable"]);
+    assert_eq!(denied.status.code(), Some(1), "{denied:?}");
+    let said = stderr(&denied);
+    assert!(said.contains("error[W1001]"), "{said}");
+
+    let lowered = case.run(
+        "check",
+        &["--deny", "unused_variable", "--allow", "unused_variable"],
+    );
+    assert_eq!(lowered.status.code(), Some(2), "{lowered:?}");
+    assert!(
+        stderr(&lowered).contains("forbidden and cannot be lowered"),
+        "{lowered:?}"
+    );
+
+    let file = Case::new("main() { unused as int = 1; }");
+    file.write(
+        "fortis.lint",
+        "unused_variable = forbid\nunused_variable = deny\n\
+         unused_variable = allow\n",
+    );
+    let result = file.run("check", &[]);
+    assert_eq!(result.status.code(), Some(2), "{result:?}");
+    assert!(
+        stderr(&result).contains("forbidden and cannot be lowered"),
+        "{result:?}"
+    );
+}
+
+#[test]
+fn a_parent_config_is_found_from_a_relative_input_path() {
+    let case = Case::new("main() { unused as int = 1; }");
+    case.write("fortis.lint", "unused_variable = deny\n");
+    let sub = case.0.join("sub");
+    fs::create_dir_all(&sub).unwrap();
+    fs::write(sub.join("main.ft"), "main() { unused as int = 1; }")
+        .unwrap();
+    let out = Command::new(env!("CARGO_BIN_EXE_fortis"))
+        .current_dir(&sub)
+        .args(["check", "main.ft"])
+        .output()
+        .unwrap();
+    assert_eq!(out.status.code(), Some(1), "{:?}", out);
+    let said = String::from_utf8_lossy(&out.stderr);
+    assert!(said.contains("error[W1001]"), "{said}");
+}
+
+#[test]
+fn an_imported_check_keeps_the_import_used() {
+    let case = Case::new("use lib;\nmain() {}\n");
+    case.write(
+        "lib.ft",
+        "private actual() as int (pure) { return 1; }\n\
+         test checks_actual { assert actual() == 2; }\n",
+    );
+    let checked = case.run("check", &[]);
+    assert_eq!(checked.status.code(), Some(0), "{checked:?}");
+    assert!(
+        !stderr(&checked).contains("W1002"),
+        "{}",
+        stderr(&checked)
+    );
+    let tested = case.run("test", &[]);
+    assert_eq!(tested.status.code(), Some(1), "{tested:?}");
+    assert!(stdout(&tested).contains("checks_actual: mismatch"), "{tested:?}");
+}
+
+#[test]
 fn an_explicit_config_replaces_the_nearest_one() {
     let case = Case::new("main() { unused as int = 1; }");
     case.write("fortis.lint", "unused_variable = forbid\n");

@@ -1,0 +1,25 @@
+//@ expect: check-fail
+//@ stderr: contains "error[E5024]"
+struct Helper {
+    state.edit(m as MutRef<Map<int, int>>) {
+        m.put(2, 20);
+    }
+}
+
+main() {
+    m as mut Map<int, int> = Map();
+    h as Helper = Helper {};
+    r as int = match {
+        m.put~(1, 10);
+        v as MutRef<Map<int, int>> = m.mut_ref();
+        h.edit(v);
+        if m.len() == 2 {
+            ~?;
+        }
+        5
+    } {
+        x as int => x,
+        ~ => { print(m); 0 },
+    };
+    print(r);
+}

@@ -1,0 +1,10 @@
+//@ expect: check-fail
+//@ stderr: contains "error[E4001]"
+struct V { text as Ref<string>; }
+f(l as Ref<string>) as int ~ V { return ~V { text = l }; }
+g(l as Ref<string>) as string ~ V { return f(l); }
+main() {
+    s as string = "abc";
+    r as Ref<string> = s.ref();
+    print(match g(r) { t as string => t, ~V { text } => text.copy(), });
+}

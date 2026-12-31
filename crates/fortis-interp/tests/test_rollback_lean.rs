@@ -202,23 +202,30 @@ main() {{
         .collect();
 
     let formal_dir = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../formal");
-    if !formal_dir.join("Formal/Diff.lean").is_file() {
-        return;
-    }
-    let lake = std::env::var_os("USERPROFILE")
-        .map(|h| PathBuf::from(h).join(".elan/bin/lake.exe"))
-        .filter(|p| p.is_file())
-        .unwrap_or_else(|| PathBuf::from("lake"));
-    let Ok(mut child) = Command::new(&lake)
+    assert!(
+        formal_dir.join("Formal/Diff.lean").is_file(),
+        "Lean model is missing at {}",
+        formal_dir.display()
+    );
+    let lake = lake_tool();
+    let built = Command::new(&lake)
+        .args(["--no-cache", "build", "Formal.Diff"])
+        .current_dir(&formal_dir)
+        .output()
+        .unwrap_or_else(|e| {
+            panic!("could not build Lean oracle with {}: {e}", lake.display())
+        });
+    assert!(built.status.success(), "could not build Lean oracle: {built:?}");
+    let mut child = Command::new(&lake)
         .args(["--no-cache", "env", "lean", "--run", "Formal/Diff.lean"])
         .current_dir(&formal_dir)
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::inherit())
         .spawn()
-    else {
-        return;
-    };
+        .unwrap_or_else(|e| {
+            panic!("could not start Lean oracle with {}: {e}", lake.display())
+        });
     let mut stdin = child.stdin.take().unwrap();
     let mut stdout = BufReader::new(child.stdout.take().unwrap());
     for (query, actual_interp) in &results {
@@ -231,4 +238,18 @@ main() {{
     drop(stdin);
     let status = child.wait().unwrap();
     assert!(status.success(), "Lean Diff.lean exited with {status}");
+}
+
+fn lake_tool() -> PathBuf {
+    let home = if cfg!(windows) {
+        std::env::var_os("USERPROFILE")
+    } else {
+        std::env::var_os("HOME")
+    };
+    let local = home.map(|home| {
+        let name = if cfg!(windows) { "lake.exe" } else { "lake" };
+        PathBuf::from(home).join(".elan/bin").join(name)
+    });
+    local.filter(|path| path.is_file())
+        .unwrap_or_else(|| PathBuf::from("lake"))
 }

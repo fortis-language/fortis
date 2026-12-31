@@ -41,7 +41,7 @@ use crate::{
     ContractSpec, EffectParamId, EffectSubst, Signature, Ty, TypeInfo, capabilities, cost,
     mir::{MirBody, ProgramMir},
     reaches, requires_control_flow,
-    types::reaches_with_growth,
+    types::{reaches_with_growth, Payloads},
 };
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -198,8 +198,6 @@ pub struct WriteAnalysis {
 /// Write summary of every body as its signature declares it, with the file of
 /// the module that owns the body.
 type Interfaces = HashMap<String, (u32, WriteSummary)>;
-
-type Payloads = HashMap<String, Vec<(String, Ty)>>;
 
 #[derive(Default)]
 struct BodySpec {
@@ -1779,7 +1777,7 @@ mod tests {
             resolution: &resolution,
             functions: &functions,
             types: &types,
-            payloads: &HashMap::new(),
+            payloads: &Payloads::new(),
             interfaces: &HashMap::new(),
             substs: &substs,
         };
