@@ -146,7 +146,7 @@ fn root(e: &Expr) -> &Expr {
     }
 }
 
-/// Span of the base before the last assignment step (`p` for `p.x`,
+/// Span of the base before the last assignment step (`p` for `p::x`,
 /// `p.inner` for `p.inner.x`).
 fn base_span(a: &fortis_tree::AssignStmt) -> Span {
     let rest = a.ends.split_last().map(|(_, rest)| rest);

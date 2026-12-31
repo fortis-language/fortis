@@ -571,7 +571,7 @@ impl<'a> Lower<'a> {
         Ok(())
     }
 
-    /// Lowers a path assignment: `p.x = 9`, `xs[i] = 9`, `p.inner.n = 9`.
+    /// Lowers a path assignment: `p::x = 9`, `xs[i] = 9`, `p::inner::n = 9`.
     ///
     /// Evaluates path indices first, then the right-hand side, and loads the root
     /// binding last immediately before the store so overwrite freeing does not treat
@@ -696,7 +696,7 @@ impl<'a> Lower<'a> {
         Ok(())
     }
 
-    /// Lowers `p.x op= y`, evaluating path indices once and reusing them for both the
+    /// Lowers `p::x op= y`, evaluating path indices once and reusing them for both the
     /// read and the write.
     pub(super) fn lower_part_compound(
         &mut self,

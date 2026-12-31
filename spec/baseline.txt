@@ -12550,14 +12550,14 @@ ok
 === check probes/35_default_builds_itself.ft
 вывод:
 сообщения:
-error[E4040]: the default of `Node.next` builds itself again: the value never ends
+error[E4040]: the default of `Node::next` builds itself again: the value never ends
  --> probes/35_default_builds_itself.ft:4:21
   |
 4 |     next as ~Node = Node {};
   |                     ^^^^^^^
   |
-  = help: write the field in the inner literal, and its default is not taken
-  = note: defaults: `Node.next` → `Node.next`
+  = help: remove the default and write the field where the value is built
+  = note: defaults: `Node::next` → `Node::next`
   = note: for more information, try `fortis --explain E4040`
 
 error[E5032]: the default of field `next` allocates
@@ -12573,14 +12573,14 @@ error: could not compile `probes/35_default_builds_itself.ft` due to 2 previous 
 === run probes/35_default_builds_itself.ft
 вывод:
 сообщения:
-error[E4040]: the default of `Node.next` builds itself again: the value never ends
+error[E4040]: the default of `Node::next` builds itself again: the value never ends
  --> probes/35_default_builds_itself.ft:4:21
   |
 4 |     next as ~Node = Node {};
   |                     ^^^^^^^
   |
-  = help: write the field in the inner literal, and its default is not taken
-  = note: defaults: `Node.next` → `Node.next`
+  = help: remove the default and write the field where the value is built
+  = note: defaults: `Node::next` → `Node::next`
   = note: for more information, try `fortis --explain E4040`
 
 error[E5032]: the default of field `next` allocates
@@ -16098,7 +16098,7 @@ error[E5029]: a recursive heap-boxed field has no slot address
 22 |     edit::<Node>(r);
    |     --------------- when instantiated here
    |
-   = note: take `MutRef` to the owner (`head.mut_ref()`) and write `r.next = ...`, write the field directly, or break the recursion with an `entity` or `std::pool` handle
+   = note: take `MutRef` to the owner (`head.mut_ref()`) and write `r::next = ...`, write the field directly, or break the recursion with an `entity` or `std::pool` handle
    = note: for more information, try `fortis --explain E5029`
 error: could not compile `probes/55_generic_explicit_edit_fail.ft` due to 1 previous error
 выход: 1
@@ -16114,7 +16114,7 @@ error[E5029]: a recursive heap-boxed field has no slot address
 22 |     edit::<Node>(r);
    |     --------------- when instantiated here
    |
-   = note: take `MutRef` to the owner (`head.mut_ref()`) and write `r.next = ...`, write the field directly, or break the recursion with an `entity` or `std::pool` handle
+   = note: take `MutRef` to the owner (`head.mut_ref()`) and write `r::next = ...`, write the field directly, or break the recursion with an `entity` or `std::pool` handle
    = note: for more information, try `fortis --explain E5029`
 error: could not compile `probes/55_generic_explicit_edit_fail.ft` due to 1 previous error
 выход: 1
@@ -16851,7 +16851,7 @@ error[E5029]: a recursive heap-boxed field has no slot address
 22 |     edit(r);
    |     ------- when instantiated here
    |
-   = note: take `MutRef` to the owner (`head.mut_ref()`) and write `r.next = ...`, write the field directly, or break the recursion with an `entity` or `std::pool` handle
+   = note: take `MutRef` to the owner (`head.mut_ref()`) and write `r::next = ...`, write the field directly, or break the recursion with an `entity` or `std::pool` handle
    = note: for more information, try `fortis --explain E5029`
 error: could not compile `probes/67_boxed_field_generic_fail.ft` due to 1 previous error
 выход: 1
@@ -16867,7 +16867,7 @@ error[E5029]: a recursive heap-boxed field has no slot address
 22 |     edit(r);
    |     ------- when instantiated here
    |
-   = note: take `MutRef` to the owner (`head.mut_ref()`) and write `r.next = ...`, write the field directly, or break the recursion with an `entity` or `std::pool` handle
+   = note: take `MutRef` to the owner (`head.mut_ref()`) and write `r::next = ...`, write the field directly, or break the recursion with an `entity` or `std::pool` handle
    = note: for more information, try `fortis --explain E5029`
 error: could not compile `probes/67_boxed_field_generic_fail.ft` due to 1 previous error
 выход: 1
@@ -16880,7 +16880,7 @@ error[E5029]: a recursive heap-boxed field has no slot address
 12 |         Chain::link(next) => 1,
    |                     ^^^^ `next` is kept in a heap block
    |
-   = note: take `MutRef` to the owner (`head.mut_ref()`) and write `r.next = ...`, write the field directly, or break the recursion with an `entity` or `std::pool` handle
+   = note: take `MutRef` to the owner (`head.mut_ref()`) and write `r::next = ...`, write the field directly, or break the recursion with an `entity` or `std::pool` handle
    = note: for more information, try `fortis --explain E5029`
 error: could not compile `probes/67_boxed_field_match_fail.ft` due to 1 previous error
 выход: 1
@@ -16893,7 +16893,7 @@ error[E5029]: a recursive heap-boxed field has no slot address
 12 |         Chain::link(next) => 1,
    |                     ^^^^ `next` is kept in a heap block
    |
-   = note: take `MutRef` to the owner (`head.mut_ref()`) and write `r.next = ...`, write the field directly, or break the recursion with an `entity` or `std::pool` handle
+   = note: take `MutRef` to the owner (`head.mut_ref()`) and write `r::next = ...`, write the field directly, or break the recursion with an `entity` or `std::pool` handle
    = note: for more information, try `fortis --explain E5029`
 error: could not compile `probes/67_boxed_field_match_fail.ft` due to 1 previous error
 выход: 1
@@ -16906,7 +16906,7 @@ error[E5029]: a recursive heap-boxed field has no slot address
 10 |     r as MutRef<~Node> = head::next.mut_ref();
    |                          ^^^^^^^^^^ `next` is kept in a heap block
    |
-   = note: take `MutRef` to the owner (`head.mut_ref()`) and write `r.next = ...`, write the field directly, or break the recursion with an `entity` or `std::pool` handle
+   = note: take `MutRef` to the owner (`head.mut_ref()`) and write `r::next = ...`, write the field directly, or break the recursion with an `entity` or `std::pool` handle
    = note: for more information, try `fortis --explain E5029`
 error: could not compile `probes/67_boxed_field_mutref_fail.ft` due to 1 previous error
 выход: 1
@@ -16919,7 +16919,7 @@ error[E5029]: a recursive heap-boxed field has no slot address
 10 |     r as MutRef<~Node> = head::next.mut_ref();
    |                          ^^^^^^^^^^ `next` is kept in a heap block
    |
-   = note: take `MutRef` to the owner (`head.mut_ref()`) and write `r.next = ...`, write the field directly, or break the recursion with an `entity` or `std::pool` handle
+   = note: take `MutRef` to the owner (`head.mut_ref()`) and write `r::next = ...`, write the field directly, or break the recursion with an `entity` or `std::pool` handle
    = note: for more information, try `fortis --explain E5029`
 error: could not compile `probes/67_boxed_field_mutref_fail.ft` due to 1 previous error
 выход: 1
@@ -16932,7 +16932,7 @@ error[E5029]: a recursive heap-boxed field has no slot address
 12 |     r as MutRef<~B> = a::b.mut_ref();
    |                       ^^^^ `b` is kept in a heap block
    |
-   = note: take `MutRef` to the owner (`head.mut_ref()`) and write `r.next = ...`, write the field directly, or break the recursion with an `entity` or `std::pool` handle
+   = note: take `MutRef` to the owner (`head.mut_ref()`) and write `r::next = ...`, write the field directly, or break the recursion with an `entity` or `std::pool` handle
    = note: for more information, try `fortis --explain E5029`
 error: could not compile `probes/67_boxed_field_mutual_fail.ft` due to 1 previous error
 выход: 1
@@ -16945,7 +16945,7 @@ error[E5029]: a recursive heap-boxed field has no slot address
 12 |     r as MutRef<~B> = a::b.mut_ref();
    |                       ^^^^ `b` is kept in a heap block
    |
-   = note: take `MutRef` to the owner (`head.mut_ref()`) and write `r.next = ...`, write the field directly, or break the recursion with an `entity` or `std::pool` handle
+   = note: take `MutRef` to the owner (`head.mut_ref()`) and write `r::next = ...`, write the field directly, or break the recursion with an `entity` or `std::pool` handle
    = note: for more information, try `fortis --explain E5029`
 error: could not compile `probes/67_boxed_field_mutual_fail.ft` due to 1 previous error
 выход: 1
@@ -16958,7 +16958,7 @@ error[E5029]: a recursive heap-boxed field has no slot address
 18 |         Outer::wrap(Tree::node(left)) => 1,
    |                                ^^^^ `left` is kept in a heap block
    |
-   = note: take `MutRef` to the owner (`head.mut_ref()`) and write `r.next = ...`, write the field directly, or break the recursion with an `entity` or `std::pool` handle
+   = note: take `MutRef` to the owner (`head.mut_ref()`) and write `r::next = ...`, write the field directly, or break the recursion with an `entity` or `std::pool` handle
    = note: for more information, try `fortis --explain E5029`
 error: could not compile `probes/67_boxed_field_nested_match_fail.ft` due to 1 previous error
 выход: 1
@@ -16971,7 +16971,7 @@ error[E5029]: a recursive heap-boxed field has no slot address
 18 |         Outer::wrap(Tree::node(left)) => 1,
    |                                ^^^^ `left` is kept in a heap block
    |
-   = note: take `MutRef` to the owner (`head.mut_ref()`) and write `r.next = ...`, write the field directly, or break the recursion with an `entity` or `std::pool` handle
+   = note: take `MutRef` to the owner (`head.mut_ref()`) and write `r::next = ...`, write the field directly, or break the recursion with an `entity` or `std::pool` handle
    = note: for more information, try `fortis --explain E5029`
 error: could not compile `probes/67_boxed_field_nested_match_fail.ft` due to 1 previous error
 выход: 1
@@ -17012,7 +17012,7 @@ error[E5029]: a recursive heap-boxed field has no slot address
 10 |     p as *~Node = &head::next;
    |                   ^^^^^^^^^^^ `next` is kept in a heap block
    |
-   = note: take `MutRef` to the owner (`head.mut_ref()`) and write `r.next = ...`, write the field directly, or break the recursion with an `entity` or `std::pool` handle
+   = note: take `MutRef` to the owner (`head.mut_ref()`) and write `r::next = ...`, write the field directly, or break the recursion with an `entity` or `std::pool` handle
    = note: for more information, try `fortis --explain E5029`
 
 error[E5029]: a recursive heap-boxed field has no slot address
@@ -17021,7 +17021,7 @@ error[E5029]: a recursive heap-boxed field has no slot address
 11 |     q as *mut ~Node = &mut head::next;
    |                       ^^^^^^^^^^^^^^^ `next` is kept in a heap block
    |
-   = note: take `MutRef` to the owner (`head.mut_ref()`) and write `r.next = ...`, write the field directly, or break the recursion with an `entity` or `std::pool` handle
+   = note: take `MutRef` to the owner (`head.mut_ref()`) and write `r::next = ...`, write the field directly, or break the recursion with an `entity` or `std::pool` handle
    = note: for more information, try `fortis --explain E5029`
 error: could not compile `probes/67_boxed_field_pointer_fail.ft` due to 2 previous errors
 выход: 1
@@ -17034,7 +17034,7 @@ error[E5029]: a recursive heap-boxed field has no slot address
 10 |     p as *~Node = &head::next;
    |                   ^^^^^^^^^^^ `next` is kept in a heap block
    |
-   = note: take `MutRef` to the owner (`head.mut_ref()`) and write `r.next = ...`, write the field directly, or break the recursion with an `entity` or `std::pool` handle
+   = note: take `MutRef` to the owner (`head.mut_ref()`) and write `r::next = ...`, write the field directly, or break the recursion with an `entity` or `std::pool` handle
    = note: for more information, try `fortis --explain E5029`
 
 error[E5029]: a recursive heap-boxed field has no slot address
@@ -17043,7 +17043,7 @@ error[E5029]: a recursive heap-boxed field has no slot address
 11 |     q as *mut ~Node = &mut head::next;
    |                       ^^^^^^^^^^^^^^^ `next` is kept in a heap block
    |
-   = note: take `MutRef` to the owner (`head.mut_ref()`) and write `r.next = ...`, write the field directly, or break the recursion with an `entity` or `std::pool` handle
+   = note: take `MutRef` to the owner (`head.mut_ref()`) and write `r::next = ...`, write the field directly, or break the recursion with an `entity` or `std::pool` handle
    = note: for more information, try `fortis --explain E5029`
 error: could not compile `probes/67_boxed_field_pointer_fail.ft` due to 2 previous errors
 выход: 1
@@ -19860,7 +19860,16 @@ error[E6002]: contract `no_alloc`: body allocates memory
    |
    = note: here the body has effect `alloc`
    = note: for more information, try `fortis --explain E6002`
-error: could not compile `probes/audit_b6a_default_box.ft` due to 1 previous error
+
+error[E5032]: the default of field `next` allocates
+  --> probes/audit_b6a_default_box.ft:6:18
+   |
+ 6 |     next as ~N = N { v = 7, next~ };
+   |                  ^^^^^^^^^^^^^^^^^^
+   |
+   = help: pass the value where the object is made
+   = note: for more information, try `fortis --explain E5032`
+error: could not compile `probes/audit_b6a_default_box.ft` due to 2 previous errors
 выход: 1
 === run probes/audit_b6a_default_box.ft
 вывод:
@@ -19873,7 +19882,16 @@ error[E6002]: contract `no_alloc`: body allocates memory
    |
    = note: here the body has effect `alloc`
    = note: for more information, try `fortis --explain E6002`
-error: could not compile `probes/audit_b6a_default_box.ft` due to 1 previous error
+
+error[E5032]: the default of field `next` allocates
+  --> probes/audit_b6a_default_box.ft:6:18
+   |
+ 6 |     next as ~N = N { v = 7, next~ };
+   |                  ^^^^^^^^^^^^^^^^^^
+   |
+   = help: pass the value where the object is made
+   = note: for more information, try `fortis --explain E5032`
+error: could not compile `probes/audit_b6a_default_box.ft` due to 2 previous errors
 выход: 1
 === check probes/audit_b6b_emit_alloc.ft
 вывод:
@@ -22224,6 +22242,32 @@ error[E5032]: the default of field `xs` allocates
   = help: pass the value where the object is made
   = note: for more information, try `fortis --explain E5032`
 error: could not compile `probes/defaults/f1_struct_default_alloc_fail.ft` due to 1 previous error
+выход: 1
+=== check probes/defaults/f1_struct_default_boxed_fail.ft
+вывод:
+сообщения:
+error[E5032]: the default of field `child` allocates
+ --> probes/defaults/f1_struct_default_boxed_fail.ft:5:22
+  |
+5 |     child as ~Tree = Tree { child~ };
+  |                      ^^^^^^^^^^^^^^^
+  |
+  = help: pass the value where the object is made
+  = note: for more information, try `fortis --explain E5032`
+error: could not compile `probes/defaults/f1_struct_default_boxed_fail.ft` due to 1 previous error
+выход: 1
+=== run probes/defaults/f1_struct_default_boxed_fail.ft
+вывод:
+сообщения:
+error[E5032]: the default of field `child` allocates
+ --> probes/defaults/f1_struct_default_boxed_fail.ft:5:22
+  |
+5 |     child as ~Tree = Tree { child~ };
+  |                      ^^^^^^^^^^^^^^^
+  |
+  = help: pass the value where the object is made
+  = note: for more information, try `fortis --explain E5032`
+error: could not compile `probes/defaults/f1_struct_default_boxed_fail.ft` due to 1 previous error
 выход: 1
 === check probes/errors/06_or_default.ft
 вывод:

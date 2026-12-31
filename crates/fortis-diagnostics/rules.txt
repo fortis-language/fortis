@@ -562,7 +562,7 @@ related: E4012 E4011
 
 E4011 unknown_variant
 title: the enum has no such variant or constructor
-example: answer as Answer = Answer::Maybe;
+example: answer as Answer = Answer::maybe;
 related: E4010 E4013
     The name after `::` is not a variant of the enum, a variant
     that carries data is written without it, or a type without a
@@ -847,9 +847,9 @@ related: E4036
     A literal takes the default of every field it does not write. A
     default that builds the same type, directly or through other
     defaults, takes that default again, and building one value never
-    ends. The size is fine: the inner value is behind `~`. Write the
-    field in the inner literal, `Node { next~ }`, and its default is
-    not taken.
+    ends. The size is fine: the inner value is behind `~`. Remove the
+    default and write the field where the value is built:
+    `Node { next~ }`.
 
 E4041 search_condition_not_bool
 title: the search condition is not a bool
@@ -888,10 +888,10 @@ example: print("{a}");
 related: E5003 E5015 E5016
     The value is given away: after `b = a` the name `a` no longer
     holds it. An argument, a `return`, `push` and `put` give it away
-    too. Taking a field of your own value (`s = line.start`) gives
-    away only that static field path: sibling fields (`line.end`)
+    too. Taking a field of your own value (`s = line::start`) gives
+    away only that static field path: sibling fields (`line::end`)
     stay available, while the moved field and the whole `line` remain
-    unavailable until the field is refilled (`line.start = ...`).
+    unavailable until the field is refilled (`line::start = ...`).
     Taking an element by index (`xs[i]`, `xs.first()`) or walking a
     list of compound values gives away that list (or that list field,
     leaving sibling fields of the enclosing record available). The
@@ -1108,9 +1108,9 @@ related: E5001 E5017
     a loop it holds it to the end of the loop. While a `MutRef` lives,
     the place is not read, written or given away by any other name.
     While a `Ref` lives, the place is read, but not written or given
-    away. Disjoint static field paths (`s.a.mut_ref()` and
-    `s.b.mut_ref()`) do not conflict; the same path, a prefix path
-    (`s` and `s.a`), and indexed elements (`xs[0]` and `xs[1]`)
+    away. Disjoint static field paths (`s::a.mut_ref()` and
+    `s::b.mut_ref()`) do not conflict; the same path, a prefix path
+    (`s` and `s::a`), and indexed elements (`xs[0]` and `xs[1]`)
     conflict. One `MutRef` (or two overlapping `MutRef`s) is not
     passed twice to one call. A `for` walk or a search with `find`,
     `any` or `count` holds the source and its enclosing places until
@@ -1233,7 +1233,7 @@ related: E5015 E5019 E5020
     `.mut_ref()`, `&`/`&mut`, and `match` bindings through `Ref`/`MutRef`
     ask for that address and are refused; an explicit `.ref()` returns a
     view of the field value without a slot address. Take a `MutRef` to
-    the owner instead (`head.mut_ref()`) and write `r.next = ...`.
+    the owner instead (`head.mut_ref()`) and write `r::next = ...`.
     Writing the field directly is allowed, and so is `entity` or a
     `std::pool` handle, which break the recursion.
 
@@ -1261,8 +1261,9 @@ related: E6001
     A default that runs when an object is built cannot allocate memory:
     the value can be supplied where the object is made instead. Pass the
     value in the struct or entity literal, or give the field a default
-    such as `8080`, `true` or `"text"`. A `cell` is exempt because
-    `create` builds its state.
+    such as `8080`, `true` or `"text"`. A value in a recursive field,
+    `next as ~Node` inside `Node`, is kept in a heap block, so it
+    allocates too. A `cell` is exempt because `create` builds its state.
 
 E6001 effect_not_declared
 title: the effect is not declared
@@ -1448,7 +1449,7 @@ title: this is not supported in a postcondition
 example: f(xs as List<int>) out as int ensures out == xs.len() { return 1; }
 related: E6021 E6002
     A postcondition uses `true`, `false`, `!`, `&&`, `||`, comparisons of
-    integers, fields, `.len()`, `within`, and one `match` on the result.
+    integers, fields, `.len()`, `.has(key)`, and one `match` on the result.
     It names the result, copied parameters, parameters passed by
     reference, and constants. A parameter given into ownership is gone
     after the call: pass a `Ref` instead.

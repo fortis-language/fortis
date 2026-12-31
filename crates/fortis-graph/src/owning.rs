@@ -654,7 +654,7 @@ struct Taker<'a> {
 ///
 /// Steps with an answer (`.then`, `.find`, `.with`) pre-fill their
 /// binding before branching. When the receiver is a borrowed part
-/// (`head.next`), only its absence reaches the binding and the part stays
+/// (`head::next`), only its absence reaches the binding and the part stays
 /// owned by its host. `.when` never writes a separate answer.
 fn carries_only_absence(graph: &Graph, binding: BindingId, reg: Reg) -> bool {
     let part = matches!(

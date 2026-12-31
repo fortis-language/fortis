@@ -605,6 +605,7 @@ defaults/f1_cell_default_ok.ft
 defaults/f1_entity_default_alloc_fail.ft
 defaults/f1_plain_defaults_ok.ft
 defaults/f1_struct_default_alloc_fail.ft
+defaults/f1_struct_default_boxed_fail.ft
 errors/06_or_default.ft
 explicit_cost_concept/09_effect_io_allows_print.ft
 explicit_cost_concept/10_effect_rejects_undeclared_io.ft

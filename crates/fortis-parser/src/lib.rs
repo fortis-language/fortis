@@ -21,8 +21,8 @@
 //! field            = ident "as" [ "mut" ] type [ "=" expr ] ";"
 //! constructor      = "make" "(" [ params ] ")" [ "as" type ]
 //!                    [ contract ] fn_body
-//! method           = [ "atomic" ] ident "(" [ params ] ")"
-//!                    [ "as" type ] [ "mut" ] [ contract ] fn_body
+//! method           = [ "atomic" ] [ "mut" ] "state" "." ident
+//!                    "(" [ params ] ")" [ "as" type ] [ contract ] fn_body
 //!
 //! enum_decl        = "enum" ident "{" variant { "," variant } [ "," ] "}"
 //! variant          = ident [ "(" variant_field { "," variant_field } ")" ]
@@ -73,7 +73,7 @@
 //! assign_stmt      = assign_place ( "=" | "+=" | "-=" | "*=" | "/="
 //!                    | "%=" | "&=" | "|=" | "^=" | "<<=" | ">>=" ) expr ";"
 //! assign_place     = ( "*" unary | "(" assign_place ")" | ident )
-//!                    { "." ident | "[" expr "]" }
+//!                    { "::" ident | "[" expr "]" }
 //! decl_stmt        = [ "shadow" ] ident "as" [ "mut" ] type "=" expr ";"
 //! condition        = expr
 //!
@@ -108,12 +108,16 @@
 //! field_pattern    = ".." | ident [ "=" pattern ]
 //!
 //! postfix          = { index | "?" [ "~" fault ] | step | search
-//!                    | "." "or_return" "(" ")" | method_call | "." ident }
+//!                    | "." "or_return" "(" ")" | method_call
+//!                    | "(" [ args ] ")" | "::" ident }
 //! index            = "[" expr "]"
 //! step             = "." ( "then" | "when" | "or_else" ) step_block
 //! step_block       = "{" [ "|" ident { "," ident } "|" ] { stmt } [ expr ] "}"
-//! search           = "." ( "find" | "any" | "count" )
-//!                    ( "(" search_rule ")" | "[" pattern "]" "(" expr ")" )
+//! search           = "." ( "find" | "any" | "count" | "keep" )
+//!                    "(" search_rule ")"
+//!                    | "." action "[" pattern [ "," ident ] "]" "(" expr ")"
+//! action           = "find" | "any" | "count" | "keep" | "map" | "sum"
+//!                    | "sort" | "sort_descending"
 //! search_rule      = expr | pattern
 //! method_call      = "." ident [ "~" ] "(" [ args ] ")"
 //!
@@ -2459,7 +2463,7 @@ impl<'a> Parser<'a> {
     /// Parses `expr~;` (explicit discard / ending a value).
     ///
     /// The `~` must be adjacent to the expression with no intervening whitespace so
-    /// `node.next ~;` is not ambiguous. Type checking determines whether the target
+    /// `node::next ~;` is not ambiguous. Type checking determines whether the target
     /// is a value, binding, or `~T` slot.
     fn end_of_value(&mut self, value: Expr) -> Option<Stmt> {
         let tilde = self.bump().span;
@@ -3375,7 +3379,7 @@ impl<'a> Parser<'a> {
 
     /// ```text
     /// assign_place = ( "*" unary | "(" assign_place ")" | ident )
-    ///                { "." ident | "[" expr "]" }
+    ///                { "::" ident | "[" expr "]" }
     /// ```
     fn assign_place(
         &mut self,
@@ -4321,8 +4325,9 @@ impl<'a> Parser<'a> {
     }
 
     /// ```text
-    /// search      = "." ( "find" | "any" | "count" )
-    ///               ( "(" search_rule ")" | "[" pattern "]" "(" expr ")" )
+    /// search      = "." ( "find" | "any" | "count" | "keep" )
+    ///               "(" search_rule ")"
+    ///               | "." action "[" pattern [ "," ident ] "]" "(" expr ")"
     /// search_rule = expr | pattern
     /// ```
     ///
@@ -5146,7 +5151,7 @@ impl<'a> Parser<'a> {
     /// ```text
     /// postfix = { index | "?" [ fault_expr ] | step | search
     ///           | "." "or_return" "(" ")" | method_call
-    ///           | "(" [ args ] ")" | "." ident }
+    ///           | "(" [ args ] ")" | "::" ident }
     /// ```
     ///
     /// Parses chained postfix operations, which bind tighter than all binary

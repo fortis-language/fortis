@@ -205,6 +205,13 @@ impl<'a> Checker<'a> {
                 );
                 self.sink.push(if other == "get_or" {
                     said.with_note("ask and replace: `xs.at(i).or(d)`")
+                } else if matches!(
+                    other,
+                    "map" | "sum" | "sort" | "sort_descending"
+                ) {
+                    said.with_help(format!(
+                        "`{other}` names the element first: `.{other}[x](...)`"
+                    ))
                 } else {
                     said.with_note(
                         "there are: len, is_empty, push, pop, copy, \

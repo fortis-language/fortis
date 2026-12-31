@@ -2664,9 +2664,23 @@ mod data_tests {
              main() { }",
             ring,
         );
-        ok("struct Node { next as ~Node = Node { next~ };
+        // A recursive `~T` field keeps its value in a heap block.
+        fails_with(
+            "struct Node { next as ~Node = Node { next~ };
                 tag as string = \"x\"; }
-            main() { n as Node = Node {}; print(n::tag); }");
+             main() { n as Node = Node {}; print(n::tag); }",
+            "the default of field `next` allocates",
+        );
+        fails_with(
+            "struct Node<T> { value as ~T; next as ~Node<T> =
+                Node { value~, next~ }; }
+             main() { }",
+            "the default of field `next` allocates",
+        );
+        ok("struct Point { x as int = 1; }
+            struct Shape { at as ~Point = Point {}; }
+            main() { s as Shape = Shape {};
+                n as int = s::at.then { |p| p::x }.or(0); print(n); }");
     }
 }
 

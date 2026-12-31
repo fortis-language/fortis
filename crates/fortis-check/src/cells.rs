@@ -12,7 +12,7 @@ pub(crate) fn boxed_field_diagnostic(
     .with_label(format!("`{field}` is kept in a heap block"))
     .with_note(
         "take `MutRef` to the owner (`head.mut_ref()`) and write \
-         `r.next = ...`, write the field directly, or break the \
+         `r::next = ...`, write the field directly, or break the \
          recursion with an `entity` or `std::pool` handle",
     )
 }

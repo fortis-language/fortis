@@ -84,7 +84,7 @@ pub enum Op {
     },
     /// List literal built from evaluated registers.
     List(Vec<Reg>),
-    /// Field read: `p.x`.
+    /// Field read: `p::x`.
     Field {
         base: Reg,
         name: String,
@@ -167,7 +167,7 @@ pub enum Op {
         at: Reg,
         before: Reg,
     },
-    /// Copy-with-updated-part used to lower path assignments like `p.x = 9`.
+    /// Copy-with-updated-part used to lower path assignments like `p::x = 9`.
     ///
     /// There is no separate field-store instruction: bindings are always written as a
     /// whole so liveness and overwrite freeing treat field updates uniformly.
