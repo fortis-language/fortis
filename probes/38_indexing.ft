@@ -24,7 +24,7 @@ main() {
     print("get = {fallback}");
 
     i as int = 1;
-    if i within nums {
+    if 0 <= i < nums.len() {
         proven as int = nums[i];
         print("proven: {proven}");
     }

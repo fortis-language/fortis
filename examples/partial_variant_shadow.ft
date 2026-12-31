@@ -1,5 +1,5 @@
 //@ отвергается: `try` was removed
-enum E { A }
+enum E { a }
 
 choose(n as int) as int {
     if n == 0 {

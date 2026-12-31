@@ -1,21 +1,21 @@
 //@ stdout: contains "принято"
-enum E { X(n as ~E) }
+enum E { x(n as ~E) }
 
 cell Keeper {
     taken as mut int = 0;
 
-    take(_e as E) mut {
-        state.taken = state.taken + 1;
+    mut state.take(_e as E) {
+        state::taken = state::taken + 1;
     }
 
-    count() as int {
-        return state.taken;
+    state.count() as int {
+        return state::taken;
     }
 }
 
 main() {
     k as Cell<Keeper> = create Keeper();
-    k.post().take(E::X { n~ });
+    k.post().take(E::x { n~ });
     if k.ask().count() == 1 {
         print("принято");
     }

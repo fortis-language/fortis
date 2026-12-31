@@ -1,0 +1,23 @@
+//@ expect: run-pass
+//@ stdout: contains "9 9"
+read_if(ages as Ref<Map<int, int>>, k as int) as int (pure) {
+    if ages.has(k) { return ages[k]; }
+    return 0;
+}
+read_req(ages as Ref<Map<int, int>>, k as int) as int (pure)
+    requires ages.has(k) {
+    return ages[k];
+}
+read_tree(ages as Ref<TreeMap<int, int>>, k as int) as int (pure)
+    requires ages.has(k) {
+    return ages[k];
+}
+main() {
+    ages as mut Map<int, int> = Map();
+    ages.put(4, 9);
+    view as Ref<Map<int, int>> = ages.ref();
+    tree as mut TreeMap<int, int> = TreeMap();
+    tree.put(4, 9);
+    tview as Ref<TreeMap<int, int>> = tree.ref();
+    print("{read_if(view, 4)} {read_req(view, 4)} {read_tree(tview, 4)}");
+}

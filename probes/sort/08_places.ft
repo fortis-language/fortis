@@ -1,0 +1,31 @@
+//@ expect: run-pass
+//@ stdout: contains "[1, 2, 3]"
+//@ stdout: contains "[2, 3, 4]"
+//@ stdout: contains "[[1, 3], [2, 4]]"
+//@ stdout: contains "1"
+
+struct Inner { xs as mut List<int>; }
+struct Outer { inner as mut Inner; }
+
+cell C {
+    xs as mut List<int> = [3, 1, 2];
+    mut state.run() as int {
+        state::xs.sort[x](x);
+        return state::xs[0];
+    }
+}
+
+main() {
+    xs as mut List<int> = [3, 1, 2];
+    v as MutRef<List<int>> = xs.mut_ref();
+    v.sort[x](x);
+    print("{xs}");
+    o as mut Outer = Outer { inner = Inner { xs = [4, 2, 3] } };
+    o::inner::xs.sort[x](x);
+    print("{o::inner::xs}");
+    rows as mut List<List<int>> = [[3, 1], [2, 4]];
+    rows[0].sort[x](x);
+    print("{rows}");
+    c as Cell<C> = create C();
+    print("{c.ask().run()}");
+}

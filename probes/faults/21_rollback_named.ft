@@ -17,7 +17,7 @@ main() {
     print("{xs.len()}");
     line as string = match r {
         () => "ok",
-        ~p as Problem => p.s,
+        ~p as Problem => p::s,
     };
     print(line);
 }

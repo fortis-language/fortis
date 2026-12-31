@@ -614,6 +614,41 @@ impl<'a> Vm<'a> {
                     _ => unreachable!("iterable source"),
                 }
             }
+            Op::SortNext { list, at, before } => {
+                let raw_list = frame.get_reg(*list);
+                let src = behind_with_cells(&raw_list, Some(&self.cells))?;
+                let Value::Int(at_value, _) = behind_with_cells(
+                    &frame.get_reg(*at),
+                    Some(&self.cells),
+                )? else {
+                    unreachable!("sort place is int");
+                };
+                let Value::Bool(before_value) = behind_with_cells(
+                    &frame.get_reg(*before),
+                    Some(&self.cells),
+                )? else {
+                    unreachable!("sort comparison is bool");
+                };
+                let Value::List(items, _) = &src else {
+                    unreachable!("sort target is list");
+                };
+                let Some(pos_binding) = find_def(graph, *at).and_then(|(op, _)| match op {
+                    Op::Load { binding, .. } => Some(*binding),
+                    _ => None,
+                }) else {
+                    unreachable!("sort place is a binding");
+                };
+                let items = Rc::clone(items);
+                let run = frame
+                    .sort_runs
+                    .entry(pos_binding)
+                    .or_insert_with(|| fortis_runtime::sort::SortRun::new(items.borrow().len()));
+                let len = items.borrow().len();
+                let next = run.next(len, at_value as i64, before_value, |a, m, b| {
+                    items.borrow_mut()[a..b].rotate_left(m - a);
+                });
+                Ok(Value::Int(next as i128, IntWidth::signed(64)))
+            }
             Op::Index { base, at } => {
                 let owner = behind_with_cells(&frame.get_reg(*base), Some(&self.cells))?;
                 let place = behind_with_cells(&frame.get_reg(*at), Some(&self.cells))?;

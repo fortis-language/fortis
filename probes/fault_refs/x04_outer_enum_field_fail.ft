@@ -6,8 +6,8 @@ struct ViewErr {
 }
 
 enum Outer {
-    A(inner as ViewErr),
-    B,
+    a(inner as ViewErr),
+    b,
 }
 
 main() {}

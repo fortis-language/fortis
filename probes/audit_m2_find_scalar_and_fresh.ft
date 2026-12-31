@@ -10,11 +10,11 @@ struct P { x as int; }
 entity Hold {
     xs as mut List<int>;
     make() as Hold { Hold { xs = [1, 2] } }
-    probe() mut {
-        state.xs.find[x](x > 1).then { |v| state.xs.push(v); }~;
+    mut state.probe() {
+        state::xs.find[x](x > 1).then { |v| state::xs.push(v); }~;
     }
-    text() as string mut {
-        return "{state.xs}";
+    mut state.text() as string {
+        return "{state::xs}";
     }
 }
 
@@ -24,7 +24,8 @@ main() {
     print("{xs}");
 
     ps as mut List<P> = [P { x = 1 }, P { x = 2 }];
-    ps.find[x](x.x > 1).then { |v| ps.push(v); }~;
+    vp as MutRef<List<P>> = ps.mut_ref();
+    vp.find[x](x::x > 1).then { |e| e::x }.then { |n| vp.push(P { x = n }); }~;
     print("{ps}");
 
     h as mut Hold = Hold();
@@ -51,6 +52,7 @@ main() {
     print("{ns}");
 
     ss as mut List<string> = ["a", "bb"];
-    ss.find[x](x.len() > 1).then { |v| "{v}!" }.then { |t| ss.push(t); }~;
+    vs as MutRef<List<string>> = ss.mut_ref();
+    vs.find[x](x.len() > 1).then { |v| "{v}!" }.then { |t| vs.push(t); }~;
     print("{ss}");
 }

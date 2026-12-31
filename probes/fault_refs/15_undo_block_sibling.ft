@@ -10,8 +10,8 @@ struct Holder {
 }
 
 f(holder as MutRef<Holder>) as int ~ ViewErr {
-    line as Ref<string> = holder.a.ref();
-    ~{ holder.b = "changed"; }
+    line as Ref<string> = holder::a.ref();
+    ~{ holder::b = "changed"; }
     return ~ViewErr { text = line };
 }
 
@@ -23,5 +23,5 @@ main() {
         v as int => "value {v}",
         ~ViewErr { text } => text.copy(),
     };
-    print("{s} {h.b}");
+    print("{s} {h::b}");
 }

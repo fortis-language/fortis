@@ -17,7 +17,7 @@ f(xs as MutRef<List<int>>, c as bool) as int ~ E {
         7
     } {
         v as int => v,
-        ~e as E => e.n,
+        ~e as E => e::n,
     };
     return r;
 }
@@ -28,7 +28,7 @@ main() {
     got as int ~ E = f(v, true);
     line as string = match got {
         n as int => "{n} len {xs.len()}",
-        ~e as E => "err {e.n}",
+        ~e as E => "err {e::n}",
     };
     print(line);
 }

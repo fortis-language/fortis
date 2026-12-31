@@ -1,13 +1,13 @@
 //@ expect: run-pass
 //@ stdout: contains "ship 1\nrelease 2\nrelease 5\nrelease 4\nval 20\nval 0\nrelease 1\ncard\n"
 enum Stock {
-    NoItem(sku as int),
-    Short(have as int, need as int),
+    no_item(sku as int),
+    short(have as int, need as int),
 }
 
 enum Card {
-    Declined(code as int),
-    Expired,
+    declined(code as int),
+    expired,
 }
 
 struct Limit {
@@ -36,28 +36,28 @@ struct Wallet {
 }
 
 hold(shop as MutRef<Shop>, sku as int, count as int) as Ticket ~ Stock {
-    if shop.stock < count {
-        return ~Stock::Short { have = shop.stock, need = count };
+    if shop::stock < count {
+        return ~Stock::short { have = shop::stock, need = count };
     }
     return Ticket { sku = sku };
 }
 
 release(shop as MutRef<Shop>, h as Ticket) {
-    print("release {h.sku}");
-    shop.released += 1;
+    print("release {h::sku}");
+    shop::released += 1;
 }
 
 ship(shop as MutRef<Shop>, h as Ticket) {
-    print("ship {h.sku}");
-    shop.shipped += 1;
+    print("ship {h::sku}");
+    shop::shipped += 1;
 }
 
 price(shop as MutRef<Shop>, sku as int) as int ~ Stock {
     if sku == 2 {
-        return ~Stock::NoItem { sku = sku };
+        return ~Stock::no_item { sku = sku };
     }
     if sku == 4 {
-        return ~Stock::Short { have = 0, need = 1 };
+        return ~Stock::short { have = 0, need = 1 };
     }
     return 10;
 }
@@ -71,9 +71,9 @@ quote(sku as int, unit as int) as int ~ Limit {
 
 pay(wallet as MutRef<Wallet>, sum as int) as int ~ Card {
     if sum > 100 {
-        return ~Card::Declined { code = 51 };
+        return ~Card::declined { code = 51 };
     }
-    wallet.spent += sum;
+    wallet::spent += sum;
     return sum;
 }
 
@@ -85,19 +85,19 @@ settle(
     done as mut int = 0;
     for job in jobs {
         paid as int = match {
-            if job.stop_all {
+            if job::stop_all {
                 return done;
             }
-            h as Ticket = hold(shop, job.sku, 1)?;
+            h as Ticket = hold(shop, job::sku, 1)?;
             ~{
                 release(shop, h);
             }
-            if job.budget == 0 {
-                return ~Card::Declined { code = 0 };
+            if job::budget == 0 {
+                return ~Card::declined { code = 0 };
             }
-            cost as int = quote(job.sku, price(shop, job.sku)?)?;
-            if cost > job.budget {
-                ~Limit { sku = job.sku, count = 1 }?;
+            cost as int = quote(job::sku, price(shop, job::sku)?)?;
+            if cost > job::budget {
+                ~Limit { sku = job::sku, count = 1 }?;
             }
             taken as int = pay(wallet, cost)?;
             ship(shop, h);
@@ -107,10 +107,10 @@ settle(
             ~Limit { .. } => {
                 continue;
             },
-            ~Stock::NoItem(_) => {
+            ~Stock::no_item(_) => {
                 continue;
             },
-            ~Stock::Short(_, _) => {
+            ~Stock::short(_, _) => {
                 break;
             },
             ~c as Card => {
@@ -141,7 +141,7 @@ main() {
         ~c as Card => "card",
     };
     print(line);
-    _unused as int = shop.released;
+    _unused as int = shop::released;
 
     shop2 as mut Shop = Shop { stock = 10, released = 0, shipped = 0 };
     wallet2 as mut Wallet = Wallet { spent = 0 };

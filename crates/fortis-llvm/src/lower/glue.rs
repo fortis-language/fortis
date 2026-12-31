@@ -758,19 +758,8 @@ impl Cx<'_> {
                 let same = self.eq_at_with(f, inner, &x, &y, &site, total)?;
                 self.differ(f, &same);
             }
-            Ty::Decimal if total => {
-                let same = self.eq_at_with(f, ty, &p, &q, &site, total)?;
-                self.differ(f, &same);
-            }
             Ty::Decimal => {
-                let pair = LlvmTy::Struct(vec![LlvmTy::Int(32), I1]);
-                let both = f.call(pair, "@ft.dec_cmp", &[p, q]);
-                let bad = f.part(&both, 1, I1);
-                f.when(&bad, |f| {
-                    let table = ptr("@fortis_site_table");
-                    f.call(LlvmTy::Void, "@fortis_trap", &[site, table, i64v(0), i64v(0)]);
-                });
-                let sign = f.part(&both, 0, LlvmTy::Int(32));
+                let sign = f.call(LlvmTy::Int(32), "@ft.dec_key_cmp", &[p, q]);
                 let same = f.icmp(IntPred::Eq, &sign, &Value::int(32, 0));
                 self.differ(f, &same);
             }

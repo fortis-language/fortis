@@ -11,11 +11,11 @@ struct Holder {
 }
 
 clear(h as MutRef<Holder>) {
-    h.a = "cleared";
+    h::a = "cleared";
 }
 
 f(holder as MutRef<Holder>) as int ~ ViewErr {
-    line as Ref<string> = holder.a.ref();
+    line as Ref<string> = holder::a.ref();
     ~{ clear(holder); }
     return ~ViewErr { text = line };
 }

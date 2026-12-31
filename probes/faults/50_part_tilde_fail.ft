@@ -5,5 +5,5 @@ struct Short { missing as int; }
 struct S { x as int ~ Short; }
 main() {
     s as mut S = S { x = 1 };
-    s.x~;
+    s::x~;
 }

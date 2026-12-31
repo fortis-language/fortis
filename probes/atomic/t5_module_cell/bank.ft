@@ -1,0 +1,15 @@
+public cell Safe {
+    items as mut List<string> = ["a"];
+
+    public atomic mut state.take(ok as bool) as ~int (alloc) {
+        state::items.push("b");
+        if !ok {
+            return ~;
+        }
+        return state::items.len();
+    }
+
+    public state.size() as int (pure) {
+        return state::items.len();
+    }
+}

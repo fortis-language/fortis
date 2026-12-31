@@ -20,7 +20,7 @@ fn a_price_set_by_a_declaration_names_it() {
         main() {
             b as Box = Box { v = 1 };
             p as Point = Point { x = 2 };
-            print(\"{b.v} {p.x}\");
+            print(\"{b::v} {p::x}\");
         }";
     let mut sink = Sink::new();
     let file = SourceFile::new(0, "cost", src);
@@ -98,7 +98,7 @@ fn no_alloc_allows_a_field_read_of_a_value() {
         "struct Q { x as int; }
         struct P { x as int; inner as Q; }
         f(p as P) as int (no_alloc, panic) {
-            return p.x + p.inner.x; } main() {}",
+            return p::x + p::inner::x; } main() {}",
     );
     assert!(got.is_empty(), "{got:?}");
 }
@@ -106,8 +106,8 @@ fn no_alloc_allows_a_field_read_of_a_value() {
 #[test]
 fn method_name_collision_does_not_invent_builtin_growth() {
     let got = errors(
-        "entity Quiet { push() {} }
-        entity Loud { push() { xs as List<int> = [1]; } }
+        "entity Quiet { state.push() {} }
+        entity Loud { state.push() { xs as List<int> = [1]; } }
         f(q as Quiet) (no_alloc) { q.push(); } main() {}",
     );
     assert!(got.is_empty(), "{got:?}");

@@ -1,0 +1,4 @@
+//@ expect: check-fail
+//@ stderr: contains "E5032"
+entity Bag { xs as List<int> = [1, 2]; }
+main() {}

@@ -1,4 +1,4 @@
-public discount(total as int) as int {
+public discount(total as int) as int (panic) {
     if total >= 1000 {
         return total / 10;
     }

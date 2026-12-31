@@ -5,11 +5,11 @@ use fortis_llvm::layout::{self, Kind, Leaf, Shape};
 
 #[test]
 fn packed_offsets_and_sizes_match_the_checker() {
-    let variants = (0..257).map(|i| format!("V{i}(value as u32)")).collect::<Vec<_>>().join(",\n");
+    let variants = (0..257).map(|i| format!("v{i}(value as u32)")).collect::<Vec<_>>().join(",\n");
     let source = format!(r#"
 enum Small {{
-    One(amount as decimal),
-    Two
+    one(amount as decimal),
+    two
 }}
 enum Wide {{
     {variants}

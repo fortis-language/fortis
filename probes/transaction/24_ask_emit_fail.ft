@@ -9,7 +9,7 @@ cell Worker {
         State {}
     }
 
-    value() as int ~ E {
+    state.value() as int ~ E {
         return ~E { n = 1 };
     }
 }
@@ -21,8 +21,8 @@ cell Manager {
         State { worker = w }
     }
 
-    atomic run() mut {
-        emit state.worker.value();
+    atomic mut state.run() {
+        emit state::worker.value();
     }
 }
 

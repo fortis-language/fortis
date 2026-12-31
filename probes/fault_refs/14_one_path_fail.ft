@@ -4,12 +4,12 @@
 use std::parse;
 
 enum Syntax {
-    Empty,
-    NotNumber(text as Ref<string>),
+    empty,
+    not_number(text as Ref<string>),
 }
 
 port(line as Ref<string>) as int ~ Syntax {
-    return parse::int(line, 10)? ~Syntax::NotNumber { text = line };
+    return parse::int(line, 10)? ~Syntax::not_number { text = line };
 }
 
 f(book as MutRef<List<string>>, fail as bool) as int ~ Syntax {
@@ -18,10 +18,10 @@ f(book as MutRef<List<string>>, fail as bool) as int ~ Syntax {
     r as int ~ Syntax = port(line);
     n as int = match r {
         v as int => v,
-        ~Syntax::Empty => 0,
-        ~Syntax::NotNumber(text) => {
+        ~Syntax::empty => 0,
+        ~Syntax::not_number(text) => {
             if fail {
-                return ~Syntax::NotNumber { text = text };
+                return ~Syntax::not_number { text = text };
             }
             0
         },

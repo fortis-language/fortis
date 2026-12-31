@@ -12,7 +12,7 @@ plain(x as int ~ Box) as int ~ Box {
     ~{
         line as string = match x {
             v as int => "undo {v}",
-            ~b as Box => "undo {b.s}",
+            ~b as Box => "undo {b::s}",
         };
         print(line);
     }
@@ -24,7 +24,7 @@ replace(x as int ~ Box) as int ~ Box {
     ~{
         line as string = match x {
             v as int => "undo {v}",
-            ~b as Box => "undo {b.s}",
+            ~b as Box => "undo {b::s}",
         };
         print(line);
     }

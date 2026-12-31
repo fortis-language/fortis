@@ -10,7 +10,7 @@ fail() as int ~ E {
 }
 
 consume(x as E) {
-    print(x.s);
+    print(x::s);
 }
 
 main() {
@@ -18,7 +18,7 @@ main() {
     n as int = match r {
         v as int => v,
         ~c as E => {
-            line as Ref<string> = c.s.ref();
+            line as Ref<string> = c::s.ref();
             consume(c);
             line.len()
         },

@@ -10,8 +10,8 @@ cell Worker {
         State { kept = Shared { n = 0 } }
     }
 
-    give() as Shared {
-        return state.kept;
+    state.give() as Shared {
+        return state::kept;
     }
 }
 

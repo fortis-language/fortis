@@ -37,6 +37,9 @@ pub use nodes::{NodesBySpan, node_spans};
 /// Owns the value when the argument moves; retains the borrow when it only views.
 pub const PARKED: &str = "parked";
 
+/// Store marker for a name that only views a search step's element owner.
+pub const SEARCH_VIEW: &str = "$search_view";
+
 /// Synthetic binding tracking cell liveness (`1` alive, `0` closed) across
 /// branches where only some paths close the cell explicitly.
 const ALIVE: &str = "alive";
@@ -411,9 +414,6 @@ fn forks(e: &Expr, checked: &LowerMeta<'_>) -> bool {
         ExprKind::Unary { value, .. } => forks(value, checked),
         ExprKind::Binary { left, right, .. } => {
             forks(left, checked) || forks(right, checked)
-        }
-        ExprKind::Within { at, list } => {
-            forks(at, checked) || forks(list, checked)
         }
         ExprKind::Index { base, at } => {
             forks(base, checked) || forks(at, checked)

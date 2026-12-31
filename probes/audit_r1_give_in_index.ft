@@ -16,7 +16,7 @@ eat_nested(xs as List<List<int>>) as int {
 }
 
 eat_s(s as S) as int {
-    return s.xs.len();
+    return s::xs.len();
 }
 
 main() {
@@ -27,7 +27,7 @@ main() {
     ns as mut List<List<int>> = [[1, 2]];
     print("{ns[0][eat_nested(ns)]}");
     s as mut S = S { xs = [1, 2] };
-    print("{s.xs[eat_s(s)]}");
+    print("{s::xs[eat_s(s)]}");
     xs2 as mut List<List<int>> = [[1, 2]];
     for x in xs2[eat_nested(xs2)] {
         print("{x}");

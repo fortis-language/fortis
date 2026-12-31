@@ -29,6 +29,6 @@ main() {
         fill(a.alloc_zeroed(1), a.alloc_zeroed(1));
     };
     p as mut Point = Point { x = 1, y = 2 };
-    put(&mut p.x, &mut p.y);
-    print("{p.x} {p.y}");
+    put(&mut p::x, &mut p::y);
+    print("{p::x} {p::y}");
 }

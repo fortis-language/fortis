@@ -4,7 +4,7 @@ entity Box {
 }
 
 keep(b as MutRef<Box>, s as Span<int>) {
-    b.view = s;
+    b::view = s;
 }
 
 fill(b as MutRef<Box>) {
@@ -19,7 +19,7 @@ main() {
         b as mut Box = Box { view = first };
         edit as MutRef<Box> = b.mut_ref();
         fill(edit);
-        v as ~int = b.view.get(0);
+        v as ~int = b::view.get(0);
         v.then { |x|
             print("достали {x}");
         }~;

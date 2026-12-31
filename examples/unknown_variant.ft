@@ -1,5 +1,5 @@
 //@ отвергается: `ReadError` has no variant `Missing`
-enum ReadError { NotFound, Denied }
+enum ReadError { not_found, denied }
 
 main() {
     e as ReadError = ReadError::Missing;

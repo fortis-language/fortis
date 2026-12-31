@@ -1,0 +1,12 @@
+//@ expect: run-pass
+//@ stdout: contains "4 3 4"
+
+struct Row {
+    len as int;
+    raw as string;
+}
+
+main() {
+    row as Row = Row { len = 4, raw = "abc" };
+    print("{row::len} {row::raw.len()} {row::len}");
+}

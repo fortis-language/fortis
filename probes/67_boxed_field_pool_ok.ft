@@ -16,7 +16,7 @@ main() {
     ).or_stop("mid");
     done as bool = p.with_mut(
         mid.duplicate(), capture(root) (n as MutRef<Node>) {
-            r as MutRef<~pool::Handle<Node>> = n.parent.mut_ref();
+            r as MutRef<~pool::Handle<Node>> = n::parent.mut_ref();
             r = root.duplicate();
         },
     ).or_stop("edit");

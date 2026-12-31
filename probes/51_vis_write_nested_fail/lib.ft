@@ -3,8 +3,8 @@ public struct Hold {
 }
 
 public enum Slot {
-    Full(view as MutSpan<int>),
-    Free,
+    full(view as MutSpan<int>),
+    free,
 }
 
 public maybe(x as ~(~MutSpan<int>)) as int (pure) {

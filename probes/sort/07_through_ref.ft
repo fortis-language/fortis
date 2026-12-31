@@ -1,0 +1,8 @@
+//@ expect: check-fail
+//@ stderr: contains "E5005"
+
+main() {
+    xs as mut List<int> = [2, 1];
+    v as Ref<List<int>> = xs.ref();
+    v.sort[x](x);
+}

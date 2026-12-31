@@ -15,17 +15,17 @@ cell C {
         State { xs = [] }
     }
 
-    atomic bad() as int ~ E mut {
-        view as MutRef<List<int>> = state.xs.mut_ref();
+    atomic mut state.bad() as int ~ E {
+        view as MutRef<List<int>> = state::xs.mut_ref();
         v as int = match {
             bump(view);
-            if state.xs.len() == 999 {
+            if state::xs.len() == 999 {
                 ~E { n = 1 }?;
             }
             5
         } {
             v as int => v,
-            ~e as E => e.n,
+            ~e as E => e::n,
         };
         return v;
     }

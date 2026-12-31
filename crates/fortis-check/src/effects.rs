@@ -8,7 +8,7 @@ impl<'a> Checker<'a> {
         let Some(t) = self.expr(c, Some(&Ty::Bool)) else {
             return;
         };
-        if let Some(why) = requires_control_flow(c) {
+        if let Some(why) = requires_control_flow(c, "`requires`") {
             self.sink.push(
                 Diagnostic::error(codes::E6020, why.0, why.1)
                     .with_note(
@@ -38,31 +38,34 @@ impl<'a> Checker<'a> {
     }
 }
 
-/// Rejects `.or_return()`, `.or_stop(...)`, and `{ ... }` blocks inside `requires ...`.
-pub(crate) fn requires_control_flow(c: &Expr) -> Option<(&'static str, Span)> {
-    let mut hit: Option<(&'static str, Span)> = None;
+/// Rejects `.or_return()`, `.or_stop(...)`, and `{ ... }` blocks inside a
+/// condition-like expression.
+pub(crate) fn requires_control_flow(
+    c: &Expr,
+    word: &str,
+) -> Option<(String, Span)> {
+    let mut hit: Option<(String, Span)> = None;
     expr_where(c, &mut |e| {
         hit = match &e.kind {
             ExprKind::Try { question, .. } => Some((
                 if question.is_some() {
-                    "`?` is not allowed in `requires`"
+                    format!("`?` is not allowed in {word}")
                 } else {
-                    "`.or_return()` is not allowed in `requires`"
+                    format!("`.or_return()` is not allowed in {word}")
                 },
                 e.span,
             )),
             ExprKind::MethodCall { name, .. } if name == "or_stop" => {
-                Some(("`.or_stop()` is not allowed in \
-                       `requires`", e.span))
+                Some((format!("`.or_stop()` is not allowed in {word}"), e.span))
             }
             ExprKind::Block(_)
             | ExprKind::Arena(_)
             | ExprKind::ChainCall { .. } => {
-                Some(("blocks are not allowed in `requires`", e.span))
+                Some((format!("blocks are not allowed in {word}"), e.span))
             }
             _ => None,
         };
-        hit.map(|(_, at)| at)
+        hit.as_ref().map(|(_, at)| *at)
     });
     hit
 }
@@ -183,8 +186,7 @@ pub(crate) fn call_edges(
 /// `~T` (such as `xs.at(i)` or `a.div(b)`).
 pub(crate) fn panic_may_be_a_question() -> &'static str {
     "`panic` may be a question: `xs.at(i)` and `a.div(b)` return \
-     `~T` instead of stopping; `m.get(k)` asks whether the key \
-     exists; `i within xs` asks whether the place exists"
+     `~T` instead of stopping; `m.get(k)` and `m.has(k)` ask about a key"
 }
 
 /// Returns the diagnostic wording describing a violation of `contract_word`.
@@ -350,16 +352,15 @@ pub(crate) fn check_effects(
                 continue;
             }
             said.push((contract_word, *span));
-            sink.push(
-                Diagnostic::error(
-                    codes::E6002,
-                    broken(contract_word),
-                    *span,
-                )
-                .with_note(format!(
+            let broke =
+                Diagnostic::error(codes::E6002, broken(contract_word), *span);
+            sink.push(if any_effect_at(&used, *span) {
+                broke.with_label(NO_CONTRACT).with_help(NAME_CONTRACT)
+            } else {
+                broke.with_note(format!(
                     "here the body has effect `{effect}`"
-                )),
-            );
+                ))
+            });
         }
     }
 
@@ -379,6 +380,7 @@ pub(crate) fn check_effects(
         shown.push("()".to_string());
     }
     let trace = spec.trace.as_ref().expect("bounded trace");
+    let mut whole: Vec<Span> = Vec::new();
     for (effect, span, condition) in &used {
         if !OBSERVABLE.contains(effect) {
             continue;
@@ -392,13 +394,28 @@ pub(crate) fn check_effects(
         if covered {
             continue;
         }
-        let mut said = Diagnostic::error(
-            codes::E6001,
-            format!("effect `{effect}` is not declared"),
-            *span,
-        )
-        .with_note(format!("declared: {}", shown.join(", ")));
-        if *effect == "panic" && question_panics.contains(span) {
+        let any = any_effect_at(&used, *span);
+        if any && whole.contains(span) {
+            continue;
+        }
+        let param = condition.and_then(|id| {
+            scope.iter().find(|(_, known)| any && *known == id)
+        });
+        let title = match param {
+            Some((name, _)) => format!("effects `({name})` are not declared"),
+            None => undeclared(effect, any),
+        };
+        let mut said = Diagnostic::error(codes::E6001, title, *span)
+            .with_note(format!("declared: {}", shown.join(", ")));
+        if any {
+            whole.push(*span);
+            said = match param {
+                Some((name, _)) => {
+                    said.with_help(format!("add `{name}` to the list"))
+                }
+                None => said.with_label(NO_CONTRACT).with_help(NAME_CONTRACT),
+            };
+        } else if *effect == "panic" && question_panics.contains(span) {
             said = said.with_note(panic_may_be_a_question());
         }
         sink.push(said);
@@ -417,6 +434,157 @@ pub(crate) fn blamed<'a>(contracts: &[&'a str], fact: &str) -> Option<&'a str> {
 
 /// Synthesizes `Function` entries for methods and constructors that declare
 /// contracts, keyed by graph vertex name (such as `Point.make`, `Point.shift`).
+/// Reports a `public` function or method that has no contract list.
+///
+/// The suggested list is the observable part of the graph trace, followed by
+/// the effect parameters in scope. An empty trace suggests `(pure)`.
+pub(crate) fn check_public_contracts(
+    program: &Program,
+    reach: &crate::reach::Graph,
+    writes: &write_analysis::WriteAnalysis,
+    sink: &mut Sink,
+) {
+    let mut scopes: HashMap<String, Vec<(String, EffectParamId)>> =
+        HashMap::new();
+    let mut missing: Vec<String> = Vec::new();
+    for f in &program.functions {
+        if f.vis.is_public() && f.name != "main" && f.effects.is_none() {
+            scopes.insert(f.name.clone(), effect_scope_around(program, f));
+            missing.push(f.name.clone());
+        }
+    }
+    for d in &program.types {
+        for m in &d.methods {
+            if m.vis.is_public() && m.effects.is_none() {
+                let key = format!("{}.{}", d.name, m.name);
+                scopes.insert(key.clone(), Vec::new());
+                missing.push(key);
+            }
+        }
+    }
+    let has_write = |key: &str| {
+        writes.own_write(key).is_some() || writes.callee_write(key).is_some()
+    };
+    let reached: HashMap<&str, crate::reach::Reached> = missing
+        .iter()
+        .map(|key| (key.as_str(), reach.reached(key, &missing)))
+        .collect();
+    let is_pure = |key: &str| {
+        let found = &reached[key];
+        found.facts.iter().all(|fact| !OBSERVABLE.contains(fact))
+            && found.params.is_empty()
+            && !has_write(key)
+    };
+    let words_of = |key: &str, more: &[&'static str]| -> Vec<&str> {
+        let found = &reached[key];
+        let mut facts = found.facts.clone();
+        facts.extend(more);
+        // The bound `(pure)` of another file still lets the callee panic.
+        if found.crossed.iter().any(|callee| is_pure(callee)) {
+            facts.insert("panic");
+        }
+        let params = scopes[key]
+            .iter()
+            .filter(|(_, id)| found.params.contains(id))
+            .map(|(name, _)| name.as_str());
+        facts
+            .iter()
+            .copied()
+            .filter(|fact| {
+                OBSERVABLE.contains(fact)
+                    && !facts.iter().any(|f| f != fact && covers(f, fact))
+            })
+            .chain(params)
+            .collect()
+    };
+    let suggest = |key: &str, more: &[&'static str], extra: Option<&str>| {
+        let mut list = words_of(key, more);
+        if let Some(name) = extra.filter(|name| !list.contains(name)) {
+            list.push(name);
+        }
+        if !list.is_empty() {
+            format!("({})", list.join(", "))
+        } else if has_write(key) {
+            "()".to_string()
+        } else {
+            "(pure)".to_string()
+        }
+    };
+    let report = |kind: &str,
+                  key: &str,
+                  at: Span,
+                  params: &[Param],
+                  generics: Option<&[GenericParam]>| {
+        let said = Diagnostic::error(
+            codes::E6030,
+            format!("a public {kind} needs a contract list"),
+            at,
+        );
+        let Some(call) = reached[key].uncontracted else {
+            return said.with_help(format!("write {}", suggest(key, &[], None)));
+        };
+        let said = said.with_place(call, NO_CONTRACT);
+        let values: Vec<String> = params
+            .iter()
+            .filter(|p| {
+                matches!(
+                    p.ty.ungrouped().kind,
+                    TypeExprKind::Fn { contracts: None, .. }
+                )
+            })
+            .map(|p| format!("`{}`", p.name))
+            .collect();
+        let of = match values.len() {
+            0 => "that function value".to_string(),
+            _ => values.join(" and "),
+        };
+        let Some(generics) = generics.filter(|_| !values.is_empty()) else {
+            return said.with_help(format!(
+                "give the type of {of} a contract, such as `(pure)`, and \
+                 write {}",
+                // A `(pure)` function value may still panic.
+                suggest(key, &["panic"], None)
+            ));
+        };
+        let known = generics
+            .iter()
+            .find(|g| g.kind == GenericParamKind::Contract)
+            .map(|g| g.name.as_str());
+        let name = known.unwrap_or(
+            if generics.iter().any(|g| g.name == "E") { "Effects" } else { "E" },
+        );
+        let declare = match (known, generics.last()) {
+            (Some(_), _) => String::new(),
+            (None, None) => format!("declare `<({name})>`, "),
+            (None, Some(last)) => format!(
+                "add `({name})` after `{}` in the `<...>` list, ",
+                last.name
+            ),
+        };
+        said.with_help(format!(
+            "to pass the effects on, {declare}add `({name})` to the type of \
+             {of}, and write {}",
+            suggest(key, &[], Some(name))
+        ))
+    };
+    for f in &program.functions {
+        if f.vis.is_public() && f.name != "main" && f.effects.is_none() {
+            let generics = Some(&f.generics[..]);
+            sink.push(report(
+                "function", &f.name, f.name_span, &f.params, generics,
+            ));
+        }
+    }
+    for d in &program.types {
+        for m in &d.methods {
+            if m.vis.is_public() && m.effects.is_none() {
+                let key = format!("{}.{}", d.name, m.name);
+                sink.push(report("method", &key, m.name_span, &m.params, None));
+            }
+        }
+    }
+}
+
 pub(crate) fn signed_bodies(program: &Program) -> Vec<Function> {
     let mut out = Vec::new();
     for d in &program.types {
@@ -619,7 +787,7 @@ pub(crate) fn contract_words_of(f: &Function) -> Vec<&'static str> {
 
 /// An `atomic` handler that writes and may leave empty: codegen snapshots
 /// the cell state through `@fortis_alloc` for exactly those handlers.
-pub(crate) fn is_atomic_snapshot(m: &Method) -> bool {
+pub fn is_atomic_snapshot(m: &Method) -> bool {
     m.atomic
         && m.writes
         && m.result
@@ -983,9 +1151,6 @@ pub(crate) fn walk_expr<'a>(
         }
         ExprKind::Index { base, at } => {
             walk_expr(base, mark).or_else(|| walk_expr(at, mark))
-        }
-        ExprKind::Within { at, list } => {
-            walk_expr(at, mark).or_else(|| walk_expr(list, mark))
         }
         ExprKind::Member { base, .. } => walk_expr(base, mark),
         ExprKind::Try { base, fault, .. } => walk_expr(base, mark)

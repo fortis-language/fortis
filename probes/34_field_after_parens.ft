@@ -4,7 +4,7 @@ struct Box {
 }
 
 main() {
-    if (Box { x = 1 }).x == 1 {
+    if (Box { x = 1 })::x == 1 {
         print("да");
     }
 }

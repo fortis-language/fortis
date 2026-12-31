@@ -12,7 +12,7 @@
 struct Box {
     value as int;
     values as List<int>;
-    add(n as int) as int { return state.value + n; }
+    state.add(n as int) as int { return state::value + n; }
 }
 struct Outer {
     inner as ~Box;
@@ -37,10 +37,10 @@ wrap(b as ~Box) as ~Outer {
     return Outer { inner = b };
 }
 read_field(b as ~Box) as ~int {
-    return b?.value;
+    return b?::value;
 }
 read_field_paren(b as ~Box) as ~int {
-    return (b?).value;
+    return (b?)::value;
 }
 read_add(b as ~Box) as ~int {
     return b?.add(give(2));
@@ -49,13 +49,13 @@ read_add_missing(b as ~Box) as ~int {
     return b?.add(give(99));
 }
 read_item(b as ~Box) as ~int {
-    return b?.values[idx(1)];
+    return b?::values[idx(1)];
 }
 read_item_missing(b as ~Box) as ~int {
-    return b?.values[idx(9)];
+    return b?::values[idx(9)];
 }
 read_two(o as ~Outer) as ~int {
-    return o?.inner?.value;
+    return o?::inner?::value;
 }
 main() {
     print("value {read_field(present()).or(-1)}");

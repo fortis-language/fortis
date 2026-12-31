@@ -1,0 +1,1 @@
+public one() as int (pure) { return 1; }

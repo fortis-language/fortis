@@ -2,13 +2,13 @@
 //@ stderr: contains "E5020"
 entity N {
     xs as mut List<int>;
-    go() mut {
-        for s in state.xs {
+    mut state.go() {
+        for s in state::xs {
             state.wipe();
             print("{s}");
         }
     }
-    wipe() mut { state.xs = [7, 8]; }
+    mut state.wipe() { state::xs = [7, 8]; }
 }
 
 main() {

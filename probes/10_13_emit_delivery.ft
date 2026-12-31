@@ -3,12 +3,12 @@
 cell Log {
     seen as mut int = 0;
 
-    bump_seen(amount as int) mut {
-        state.seen = state.seen + amount;
+    mut state.bump_seen(amount as int) {
+        state::seen = state::seen + amount;
     }
 
-    current() as int {
-        return state.seen;
+    state.current() as int {
+        return state::seen;
     }
 }
 
@@ -20,14 +20,14 @@ cell Logger {
         State { log = l }
     }
 
-    atomic record(amount as int) as int mut {
-        state.count = state.count + amount;
-        emit state.log.bump_seen(amount);
+    atomic mut state.record(amount as int) as int {
+        state::count = state::count + amount;
+        emit state::log.bump_seen(amount);
         return amount;
     }
 
-    current() as int {
-        return state.count;
+    state.current() as int {
+        return state::count;
     }
 }
 

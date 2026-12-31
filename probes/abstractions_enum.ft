@@ -1,17 +1,17 @@
 //@ expect: run-pass
 //@ stdout: contains "green"
 enum Color {
-    Red,
-    Green,
-    Blue,
+    red,
+    green,
+    blue,
 }
 
 main() {
-    light as Color = Color::Green;
+    light as Color = Color::green;
     name as string = match light {
-        Color::Red => "red",
-        Color::Green => "green",
-        Color::Blue => "blue",
+        Color::red => "red",
+        Color::green => "green",
+        Color::blue => "blue",
     };
     print(name);
 }

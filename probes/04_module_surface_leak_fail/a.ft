@@ -1,4 +1,4 @@
-public parse(_s as string) as int {
+public parse(_s as string) as int (pure) {
     return 1;
 }
 

@@ -69,8 +69,8 @@ const COUNTER: &str = "cell Counter {
         State { n = start }
     }
 
-    value() as int {
-        return state.n;
+    state.value() as int {
+        return state::n;
     }
 }
 ";
@@ -95,8 +95,8 @@ fn a_cell_without_make_frees_its_defaults() {
         s as string = \"a\";
         xs as List<int> = [];
 
-        size() as int {
-            return state.s.len() + state.xs.len();
+        state.size() as int {
+            return state::s.len() + state::xs.len();
         }
     }
 
@@ -123,8 +123,8 @@ fn an_optional_make_and_lifo_closing_run_the_same_three_ways() {
             State { money = checked.or_return() }
         }
 
-        balance() as int {
-            return state.money;
+        state.balance() as int {
+            return state::money;
         }
     }
 
@@ -239,8 +239,8 @@ fn a_wildcard_match_closes_the_cell_it_moved() {
             State { s = \"hi\" }
         }
 
-        text() as string {
-            return state.s.copy();
+        state.text() as string {
+            return state::s.copy();
         }
     }
 ";

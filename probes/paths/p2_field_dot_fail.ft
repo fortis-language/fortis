@@ -1,0 +1,25 @@
+//@ expect: check-fail
+//@ stderr: contains "E2015"
+//@ stderr: contains "::name"
+//@ stderr: contains "::apply"
+
+struct User {
+    name as mut string;
+}
+
+struct Rule {
+    apply as (int) as int (pure);
+}
+
+double(n as int) as int (pure) {
+    return n * 2;
+}
+
+main() {
+    u as mut User = User { name = "Ann" };
+    print(u.name);
+    u.name = "B";
+    print("{u.name}");
+    r as Rule = Rule { apply = double };
+    print((r.apply)(5));
+}

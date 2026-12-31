@@ -91,7 +91,7 @@ fn ordered_rejects_a_record_at_the_call() {
 struct Point {{ x as int; }}
 main() {{
     p as Point = Point {{ x = 1 }};
-    print(\"{{min(p, p).x}}\");
+    print(\"{{min(p, p)::x}}\");
 }}
 "
     );
@@ -347,7 +347,7 @@ main() {{
     print(\"{{all.or([]).len()}}\");
     p2 as Pair2<int> = Pair2::<int> {{ a = 3 }};
     q2 as Pair2<int> = copy_pair(p2);
-    print(\"{{q2.a}}\");
+    print(\"{{q2::a}}\");
 }}
 "
     );
@@ -403,13 +403,13 @@ show_it<T: printable>(a as T) { print(a); }
 fn printable_accepts_flat_values() {
     let text = format!(
         "{PRINTABLE}
-enum Color {{ Red, Green }}
+enum Color {{ red, green }}
 f(x as int) as int {{ return x; }}
 main() {{
     show_it(1);
     show_it(\"text\");
     show_it(Flat {{ n = 1 }});
-    show_it(Color::Red);
+    show_it(Color::red);
     xs as List<int> = [1];
     show_it(xs);
     m as mut Map<string, int> = Map();
@@ -746,7 +746,7 @@ main() {
     assert!(stdout.starts_with("true\n"), "{stdout}");
 
     let rec_enum = r#"
-enum Tree { Leaf, Node(next as ~Tree) }
+enum Tree { leaf, node(next as ~Tree) }
 struct Wrap { tree as Tree; }
 need<T: equatable>() {}
 main() { need::<Wrap>(); }

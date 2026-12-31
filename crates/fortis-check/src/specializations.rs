@@ -929,7 +929,7 @@ mod tests {
                    }
                    main() {
                        s as S = S {};
-                       print(\"{s.n}\");
+                       print(\"{s::n}\");
                    }";
         let file = SourceFile::new(0, "проба", src);
         let mut sink = Sink::new();
@@ -1032,7 +1032,7 @@ mod tests {
                    }
                    main() {
                        b as Box<int> = Box { v = 7 };
-                       print(\"{b.n}\");
+                       print(\"{b::n}\");
                    }";
         let file = SourceFile::new(0, "проба", src);
         let mut sink = Sink::new();

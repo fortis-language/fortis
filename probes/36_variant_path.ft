@@ -1,22 +1,22 @@
 //@ expect: run-pass
-//@ stdout: contains "Shape::Circle { r = 3 } 27 Status::Open"
-enum Status { Open, Closed }
+//@ stdout: contains "Shape::circle { r = 3 } 27 Status::open"
+enum Status { open, closed }
 
 enum Shape {
-    Circle(r as int),
-    Dot
+    circle(r as int),
+    dot
 }
 
 area(s as Shape) as int {
     return match s {
-        Shape::Circle(r) => 3 * r * r,
-        Shape::Dot => 0,
+        Shape::circle(r) => 3 * r * r,
+        Shape::dot => 0,
     };
 }
 
 main() {
-    s as Shape = Shape::Circle { r = 3 };
-    st as Status = Status::Open;
-    c as Shape = Shape::Circle { r = 3 };
+    s as Shape = Shape::circle { r = 3 };
+    st as Status = Status::open;
+    c as Shape = Shape::circle { r = 3 };
     print("{s} {area(c)} {st}");
 }

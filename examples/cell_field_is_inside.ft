@@ -5,5 +5,5 @@ cell Counter {
 
 main() {
     c as Cell<Counter> = create Counter();
-    print("{c.count}");
+    print("{c::count}");
 }

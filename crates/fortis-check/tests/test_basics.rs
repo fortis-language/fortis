@@ -195,8 +195,8 @@ fn an_anonymous_body_is_isolated_like_a_nested_one() {
         "cell C {
             n as mut int = 0;
             make() as State { State { } }
-            show() as int {
-                f as () as int = () as int { return state.n; };
+            state.show() as int {
+                f as () as int = () as int { return state::n; };
                 return f();
             }
          }

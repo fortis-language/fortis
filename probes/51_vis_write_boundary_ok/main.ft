@@ -3,7 +3,7 @@
 use ops;
 
 read(view as MutRef<ops::Node>) as int (pure) {
-    return view.value;
+    return view::value;
 }
 
 look() as int (pure) {

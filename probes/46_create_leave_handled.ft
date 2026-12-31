@@ -12,8 +12,8 @@ cell Account {
         State { money = checked.or_return() }
     }
 
-    balance() as int {
-        return state.money;
+    state.balance() as int {
+        return state::money;
     }
 }
 

@@ -540,6 +540,29 @@ impl Rewrite<'_, '_> {
         }
     }
 
+    /// Canonical name of the constant named before the last path segment,
+    /// without reporting anything when it is not a constant.
+    fn const_before_last(&self, head: &str) -> Option<String> {
+        if let Some((module, bare)) = head.rsplit_once("::") {
+            let hits = self.names.links(self.file, module);
+            if hits.len() == 1 {
+                let target = hits[0].target;
+                if self
+                    .names
+                    .files(bare, |k| k == Kind::Const)
+                    .contains(&target)
+                {
+                    return Some(self.names.canonical(target, bare));
+                }
+            }
+            return None;
+        }
+        let files = self.names.files(head, |k| k == Kind::Const);
+        files
+            .contains(&self.file)
+            .then(|| self.names.canonical(self.file, head))
+    }
+
     fn enum_candidate(&self, name: &str) -> bool {
         let Some((module, bare)) = name.rsplit_once("::") else {
             return !self
@@ -551,6 +574,22 @@ impl Rewrite<'_, '_> {
             && self.names.homes.get(bare).is_some_and(|homes| {
                 homes.iter().any(|(_, kind)| *kind == Kind::Enum)
             })
+    }
+
+    /// Whether `name` is a declared type that the checker must report
+    /// as used in a value position.
+    fn type_candidate(&self, name: &str) -> bool {
+        if let Some((module, bare)) = name.rsplit_once("::") {
+            let hits = self.names.links(self.file, module);
+            return hits.len() == 1
+                && self
+                    .names
+                    .files(bare, |k| k == Kind::Type)
+                    .contains(&hits[0].target);
+        }
+        self.names
+            .files(name, |k| k == Kind::Type)
+            .contains(&self.file)
     }
 
     fn block(&mut self, block: &mut Block) {
@@ -661,6 +700,29 @@ impl Rewrite<'_, '_> {
                 }
                 for e in args.iter_mut() {
                     self.expr(e);
+                }
+                if let Some((head, last)) = callee.rsplit_once("::")
+                    && generic_args.is_empty()
+                    && let Some(constant) = self.const_before_last(head)
+                {
+                    let base = Expr::new(
+                        ExprKind::Name(constant),
+                        expr.span,
+                    );
+                    let field = Expr::new(
+                        ExprKind::Member {
+                            base: Box::new(base),
+                            name: last.to_string(),
+                            name_span: expr.span,
+                            path: false,
+                        },
+                        expr.span,
+                    );
+                    expr.kind = ExprKind::CallValue {
+                        callee: Box::new(field),
+                        args: std::mem::take(args),
+                    };
+                    return;
                 }
                 if let Some((head, variant)) = callee.rsplit_once("::")
                     && self.names.links(self.file, head).is_empty()
@@ -775,9 +837,34 @@ impl Rewrite<'_, '_> {
                 }
             }
             ExprKind::Member {
-                base, name, path, ..
+                base,
+                name,
+                name_span,
+                path,
             } => {
-                if *path && let ExprKind::Name(head) = &base.kind {
+                if *path
+                    && let ExprKind::Name(head) = &base.kind
+                    && let Some(constant) = self.const_before_last(head)
+                {
+                    let head_span = base.span;
+                    let base = Expr::new(
+                        ExprKind::Name(constant),
+                        head_span,
+                    );
+                    let name = name.clone();
+                    let name_span = *name_span;
+                    expr.kind = ExprKind::Member {
+                        base: Box::new(base),
+                        name,
+                        name_span,
+                        path: false,
+                    };
+                } else if *path
+                    && let ExprKind::Name(head) = &base.kind
+                    && self.type_candidate(head)
+                {
+                    // The checker reports a type used where a value is needed.
+                } else if *path && let ExprKind::Name(head) = &base.kind {
                     if !self.names.links(self.file, head).is_empty()
                         || !self.enum_candidate(head)
                     {
@@ -793,6 +880,24 @@ impl Rewrite<'_, '_> {
                         self.enum_base(base);
                     }
                 } else {
+                    if !*path
+                        && let ExprKind::Name(head) = &base.kind
+                        && head != "state"
+                        && !self.type_candidate(head)
+                        && !self.enum_candidate(head)
+                        && self.bindings.use_at(base.span).is_none()
+                        && !self
+                            .names
+                            .files(head, |k| k == Kind::Const)
+                            .contains(&self.file)
+                    {
+                        self.qualified(
+                            head,
+                            name,
+                            expr.span,
+                            |_| true,
+                        );
+                    }
                     self.expr(base);
                 }
             }
@@ -816,9 +921,9 @@ impl Rewrite<'_, '_> {
             ExprKind::VariantLit {
                 base,
                 variant,
+                variant_span,
                 generic_args,
                 fields,
-                ..
             } => {
                 for written in generic_args.iter_mut() {
                     self.ty(written);
@@ -827,6 +932,22 @@ impl Rewrite<'_, '_> {
                     self.expr(e);
                 }
                 if let ExprKind::Name(head) = &base.kind
+                    && let Some(constant) = self.const_before_last(head)
+                {
+                    let head_span = base.span;
+                    let base = Expr::new(
+                        ExprKind::Name(constant),
+                        head_span,
+                    );
+                    let name = variant.clone();
+                    let name_span = *variant_span;
+                    expr.kind = ExprKind::Member {
+                        base: Box::new(base),
+                        name,
+                        name_span,
+                        path: false,
+                    };
+                } else if let ExprKind::Name(head) = &base.kind
                     && (!self.names.links(self.file, head).is_empty()
                         || !self.enum_candidate(head))
                 {
@@ -852,10 +973,6 @@ impl Rewrite<'_, '_> {
             ExprKind::Index { base, at } => {
                 self.expr(base);
                 self.expr(at);
-            }
-            ExprKind::Within { at, list } => {
-                self.expr(at);
-                self.expr(list);
             }
             ExprKind::Arena(a) => {
                 self.expr(&mut a.cap);
@@ -1106,14 +1223,14 @@ mod tests {
     #[test]
     fn bare_types_enums_and_constants_are_refused() {
         let a = "public struct Entry { public n as int; }
-            public enum Mode { Fast }
+            public enum Mode { fast }
             public const LIMIT as int = 5;";
         let main = "use a;
             main() {
                 x as Entry = a::Entry { n = 1 };
-                m as Mode = a::Mode::Fast;
+                m as Mode = a::Mode::fast;
                 n as int = LIMIT;
-                print(\"{x.n}{n}\");
+                print(\"{x::n}{n}\");
             }";
         let files = [("a.ft", a), ("main.ft", main)];
         let (sink, _) = load("e8017-kinds", &files);
@@ -1279,30 +1396,30 @@ mod tests {
     fn qualified_declarations_survive_checking_and_execution() {
         let a = "public {
             struct Entry { public n as int; }
-            enum Mode { Fast, Wrap(n as int) }
+            enum Mode { fast, wrap(n as int) }
             const LIMIT as int = 5;
             cell Counter {
                 n as int = 3;
                 public make() as State { State {} }
-                public read() as int { return state.n; }
+                public state.read() as int (pure) { return state::n; }
             }
         }";
         let b = "public struct Entry { public n as int; }
-                 public enum Mode { Fast }
+                 public enum Mode { fast }
                  public const LIMIT as int = 7;";
         let main = "use a; use b;
             main() {
                 left as a::Entry = a::Entry { n = a::LIMIT };
                 right as b::Entry = b::Entry { n = b::LIMIT };
-                mode as a::Mode = a::Mode::Wrap(right.n);
-                fast as b::Mode = b::Mode::Fast;
+                mode as a::Mode = a::Mode::wrap(right::n);
+                fast as b::Mode = b::Mode::fast;
                 c as Cell<a::Counter> = create a::Counter();
                 print(match left { a::Entry { n } => n, _ => 0 });
                 print(match mode {
-                    a::Mode::Fast => 0,
-                    a::Mode::Wrap(n) => n,
+                    a::Mode::fast => 0,
+                    a::Mode::wrap(n) => n,
                 });
-                print(match fast { b::Mode::Fast => 1 });
+                print(match fast { b::Mode::fast => 1 });
                 print(c.ask().read());
             }";
         let (mut sink, p) = load(
@@ -1407,8 +1524,8 @@ mod tests {
         let module = "public struct Entry {
             private hidden as mut int = 0;
         }
-        public make_entry() as Entry { return Entry {}; }";
-        let write = "s as mut m::Entry = m::make_entry(); s.hidden = 1;";
+        public make_entry() as Entry (pure) { return Entry {}; }";
+        let write = "s as mut m::Entry = m::make_entry(); s::hidden = 1;";
         for body in [
             format!(r#"arena(bytes(64), "test") {{ |a| {write} }};"#),
             format!("value as int = match true {{ true => {{ {write} 0 }}, false => 1 }};"),
@@ -1426,17 +1543,17 @@ mod tests {
 
     #[test]
     fn linked_expr_ids_are_unique_and_dense() {
-        let m = "public enum Opt { None, Some(n as int) }
-                 public add(x as int) as int { return x + 1; }";
+        let m = "public enum Opt { none, some(n as int) }
+                 public add(x as int) as int (panic) { return x + 1; }";
         let main = "use m;
                     main() {
-                        v as m::Opt = m::Opt::Some(m::add(2));
+                        v as m::Opt = m::Opt::some(m::add(2));
                         print(match v {
-                            m::Opt::None => 0,
-                            m::Opt::Some(n) => n,
+                            m::Opt::none => 0,
+                            m::Opt::some(n) => n,
                         });
                         print(match v {
-                            m::Opt::Some { n = 3 } => 1,
+                            m::Opt::some { n = 3 } => 1,
                             _ => 0,
                         });
                     }";

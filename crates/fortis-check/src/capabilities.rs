@@ -1112,10 +1112,6 @@ pub(crate) fn written_expr<'a>(
             written_expr(left, out);
             written_expr(right, out);
         }
-        ExprKind::Within { at, list } => {
-            written_expr(at, out);
-            written_expr(list, out);
-        }
         ExprKind::Index { base, at } => {
             written_expr(base, out);
             written_expr(at, out);

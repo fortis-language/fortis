@@ -58,6 +58,7 @@ pub(super) struct Body<'a, 'm> {
     pub defs: BTreeMap<Reg, (&'a Op, Span)>,
     /// Collection length seen by the first step of a walk, per position binding.
     pub walks: BTreeMap<BindingId, Value>,
+    pub sorts: BTreeMap<BindingId, Value>,
     pub arenas: Vec<super::arena::Region>,
     pub here: (BlockId, usize),
 }
@@ -91,7 +92,7 @@ pub(super) fn emit(cx: &mut Cx<'_>, name: &str) -> Result<(), Error> {
     let mut body = Body {
         f: Fun::new(graph.blocks.len() as u32), name: name.to_string(), graph, routine, owned,
         slots: BTreeMap::new(), regs: BTreeMap::new(), temps: BTreeMap::new(),
-        last: LastUse::new(), defs, walks: BTreeMap::new(), arenas: Vec::new(),
+        last: LastUse::new(), defs, walks: BTreeMap::new(), sorts: BTreeMap::new(), arenas: Vec::new(),
         here: (BlockId(0), 0), cx,
     };
     let head = body.head(name)?;
@@ -212,6 +213,7 @@ impl<'a> Body<'a, '_> {
         }
         self.find_temps(&order)?;
         self.open_walks(&order);
+        self.open_sorts(&order);
         self.open_arenas(&order)?;
 
         let result = self.graph.result.clone().unwrap_or(Ty::Unit);

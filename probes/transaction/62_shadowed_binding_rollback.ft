@@ -25,7 +25,7 @@ main() {
     got as int ~ E = probe(v);
     n as int = match got {
         x as int => x,
-        ~e as E => e.n,
+        ~e as E => e::n,
     };
     print("{n} {ys.len()}");
 }

@@ -78,6 +78,11 @@ fn read_places(instr: &Instr) -> Vec<Reg> {
                 out.push(*source);
                 out.push(*at);
             }
+            Op::SortNext { list, at, before } => {
+                out.push(*list);
+                out.push(*at);
+                out.push(*before);
+            }
             Op::Record { fields, .. } => {
                 out.extend(fields.iter().map(|(_, r)| *r))
             }

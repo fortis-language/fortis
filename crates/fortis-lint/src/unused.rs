@@ -47,7 +47,10 @@ pub fn variables(ctx: &LintContext<'_>, writer: &mut LintWriter<'_>) {
 pub fn mutability(ctx: &LintContext<'_>, writer: &mut LintWriter<'_>) {
     let program = ctx.program;
     let mut writing: HashSet<&str> =
-        HashSet::from(["push", "pop", "put", "remove", "mut_ref"]);
+        HashSet::from([
+            "push", "pop", "put", "remove", "mut_ref",
+            "sort", "sort_descending",
+        ]);
     for t in &program.types {
         for m in t.methods.iter().filter(|m| m.writes) {
             writing.insert(&m.name);
@@ -80,6 +83,15 @@ pub fn mutability(ctx: &LintContext<'_>, writer: &mut LintWriter<'_>) {
         {
             let root = root(base);
             written.extend(ctx.resolution.use_at(root.span));
+        }
+        if let ExprKind::SearchCall {
+            base,
+            op: fortis_tree::SearchOp::Sort | fortis_tree::SearchOp::SortDescending,
+            ..
+        } = &e.kind
+        {
+            let r = root(base);
+            written.extend(ctx.resolution.use_at(r.span));
         }
         if let ExprKind::Unary {
             op: fortis_tree::UnOp::AddrMut,

@@ -1,0 +1,9 @@
+//@ expect: check-fail
+//@ stderr: contains "E2020"
+
+main() {
+    m as mut Map<string, int> = Map();
+    m.put("a", 1);
+    v as Ref<Map<string, int>> = m.ref();
+    print(v.count[_, _](true));
+}

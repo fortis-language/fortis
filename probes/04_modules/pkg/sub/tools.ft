@@ -1,3 +1,3 @@
-public double(value as int) as int {
+public double(value as int) as int (panic) {
     return value * 2;
 }

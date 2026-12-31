@@ -9,24 +9,24 @@ entity User {
         State { id = id, name = name }
     }
 
-    rename(name as string) mut {
-        state.name = name;
+    mut state.rename(name as string) {
+        state::name = name;
     }
 
-    award(points as int) mut {
-        state.points = state.points + points;
+    mut state.award(points as int) {
+        state::points = state::points + points;
     }
 
-    display() as string {
-        return "{state.id}: {state.name} ({state.points})";
+    state.display() as string {
+        return "{state::id}: {state::name} ({state::points})";
     }
 }
 
 struct Money {
     amount as decimal;
 
-    doubled() as decimal {
-        return state.amount * 2.0d;
+    state.doubled() as decimal {
+        return state::amount * 2.0d;
     }
 }
 

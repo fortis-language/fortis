@@ -150,6 +150,13 @@ pub(super) fn spending_in_with(
     out
 }
 
+/// Reports whether evaluating `e` requests memory according to the cost walk.
+pub(crate) fn expr_requests_memory(e: &Expr, ctx: &Cost) -> bool {
+    let mut out = Vec::new();
+    spend_expr(e, ctx, &mut out);
+    out.iter().any(|spend| spend.kind.requests_memory())
+}
+
 pub(super) struct Cost<'a> {
     program: &'a Program,
     types: HashMap<&'a str, &'a TypeDecl>,

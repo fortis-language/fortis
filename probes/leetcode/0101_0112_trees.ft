@@ -24,20 +24,20 @@ empty_tree() as ~TreeNode {
 
 join(v as int, l as ~TreeNode, r as ~TreeNode) as ~TreeNode {
     node as mut TreeNode = TreeNode { val = v, left~, right~ };
-    node.left = l;
-    node.right = r;
+    node::left = l;
+    node::right = r;
     return node;
 }
 
 left_only(v as int, l as ~TreeNode) as ~TreeNode {
     node as mut TreeNode = TreeNode { val = v, left~, right~ };
-    node.left = l;
+    node::left = l;
     return node;
 }
 
 right_only(v as int, r as ~TreeNode) as ~TreeNode {
     node as mut TreeNode = TreeNode { val = v, left~, right~ };
-    node.right = r;
+    node::right = r;
     return node;
 }
 
@@ -50,28 +50,28 @@ mirror(a as Ref<~TreeNode>, b as Ref<~TreeNode>) as bool {
     }
     return a.then { |x|
         b.then { |y|
-            xl as Ref<~TreeNode> = x.left.ref();
-            xr as Ref<~TreeNode> = x.right.ref();
-            yl as Ref<~TreeNode> = y.left.ref();
-            yr as Ref<~TreeNode> = y.right.ref();
-            x.val == y.val && mirror(xl, yr) && mirror(xr, yl)
+            xl as Ref<~TreeNode> = x::left.ref();
+            xr as Ref<~TreeNode> = x::right.ref();
+            yl as Ref<~TreeNode> = y::left.ref();
+            yr as Ref<~TreeNode> = y::right.ref();
+            x::val == y::val && mirror(xl, yr) && mirror(xr, yl)
         }.or(false)
     }.or(false);
 }
 
 symmetric(root as Ref<~TreeNode>) as bool {
     return root.then { |n|
-        l as Ref<~TreeNode> = n.left.ref();
-        r as Ref<~TreeNode> = n.right.ref();
+        l as Ref<~TreeNode> = n::left.ref();
+        r as Ref<~TreeNode> = n::right.ref();
         mirror(l, r)
     }.or(true);
 }
 
 path(root as Ref<~TreeNode>, sum as int, target as int) as bool {
     return root.then { |node|
-        s as int = sum + node.val;
-        l as Ref<~TreeNode> = node.left.ref();
-        r as Ref<~TreeNode> = node.right.ref();
+        s as int = sum + node::val;
+        l as Ref<~TreeNode> = node::left.ref();
+        r as Ref<~TreeNode> = node::right.ref();
         leafy as bool = !has(l) && !has(r);
         leafy && s == target || path(l, s, target) || path(r, s, target)
     }.or(false);

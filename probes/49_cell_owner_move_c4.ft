@@ -7,12 +7,12 @@ cell Counter {
         State { n = 0 }
     }
 
-    bump() mut {
-        state.n += 1;
+    mut state.bump() {
+        state::n += 1;
     }
 
-    get() as int {
-        return state.n;
+    state.get() as int {
+        return state::n;
     }
 }
 

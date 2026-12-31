@@ -1728,14 +1728,8 @@ fn checked_same_with(
     Ok(true)
 }
 
-fn decimal_same(a: Decimal, b: Decimal, keys: bool) -> Outcome<bool> {
-    if keys {
-        return Ok(a.key_eq(b));
-    }
-    match a.checked_eq(b) {
-        Some(same) => Ok(same),
-        None => Err(Fault::ArithmeticOverflow.into()),
-    }
+fn decimal_same(a: Decimal, b: Decimal, _keys: bool) -> Outcome<bool> {
+    Ok(a.key_eq(b))
 }
 
 /// Compares a single pair of values, pushing composite children onto the
@@ -2049,9 +2043,7 @@ fn order(
     Ok(match (left, right) {
         (Value::Int(a, _), Value::Int(b, _)) => a.partial_cmp(b),
         (Value::Float(a, _), Value::Float(b, _)) => a.partial_cmp(b),
-        (Value::Dec(a), Value::Dec(b)) => {
-            Some(a.partial_cmp(b).ok_or(Fault::ArithmeticOverflow)?)
-        }
+        (Value::Dec(a), Value::Dec(b)) => Some(a.key_cmp(*b)),
         (Value::Char(a), Value::Char(b)) => a.partial_cmp(b),
         (Value::Str(a), Value::Str(b)) => a.partial_cmp(b),
         (Value::Bool(a), Value::Bool(b)) => a.partial_cmp(b),
@@ -2160,7 +2152,7 @@ mod value_tests {
             fault(
                 "struct P { n as i8; }
                    main() { p as P = P { n = 127 };
-                            print(\"{p.n + 1}\"); }"
+                            print(\"{p::n + 1}\"); }"
             ),
             Fault::ArithmeticOverflow
         );
@@ -2189,17 +2181,17 @@ mod value_tests {
     }
 
     #[test]
-    fn an_impossible_alignment_is_a_fault_not_a_crash() {
+    fn a_distant_scale_compares_by_sign() {
         assert_eq!(
-            fault(
+            output(
                 "main() {
                  big as decimal =
                      170141183460469231731687303715884105727d;
                  small as decimal = 0.1d;
-                 print(\"{big < small}\");
+                 print(\"{big < small} {big > small}\");
                  }"
             ),
-            Fault::ArithmeticOverflow
+            vec!["false true"]
         );
     }
 
@@ -3323,8 +3315,8 @@ mod data_tests {
                 "struct Point { x as mut int; y as int; }
                   main() { p as Point = Point { x = 1, y = 2 };
                            q as mut Point = p.copy();
-                           q.x = 9;
-                           print(\"{p.x} {q.x}\"); }"
+                           q::x = 9;
+                           print(\"{p::x} {q::x}\"); }"
             ),
             vec!["1 9"]
         );
@@ -3337,8 +3329,8 @@ mod data_tests {
                 "entity Box { value as mut int; }
                   main() { a as mut Box = Box { value = 1 };
                            c as mut Box = a;
-                           c.value = 9;
-                           print(\"{c.value}\"); }"
+                           c::value = 9;
+                           print(\"{c::value}\"); }"
             ),
             vec!["9"]
         );
@@ -3350,12 +3342,12 @@ mod data_tests {
             output(
                 "entity Box { value as mut int; }
                   bump(b as mut Box) as Box {
-                      b.value = b.value + 1;
+                      b::value = b::value + 1;
                       return b;
                   }
                   main() { a as Box = Box { value = 1 };
                            c as Box = bump(a);
-                           print(\"{c.value}\"); }"
+                           print(\"{c::value}\"); }"
             ),
             vec!["2"]
         );
@@ -3366,10 +3358,10 @@ mod data_tests {
         assert_eq!(
             output(
                 "struct Point { x as mut int; }
-                  bump(p as mut Point) { p.x = p.x + 1; }
+                  bump(p as mut Point) { p::x = p::x + 1; }
                   main() { a as Point = Point { x = 1 };
                            bump(a.copy());
-                           print(\"{a.x}\"); }"
+                           print(\"{a::x}\"); }"
             ),
             vec!["1"]
         );
@@ -3398,8 +3390,8 @@ mod data_tests {
                     main() { o as mut Outer = Outer { inner = Inner {
                     n = 1 } };
                              copy as Outer = o.copy();
-                             o.inner.n = 9;
-                             print(\"{o.inner.n} {copy.inner.n}\");
+                             o::inner::n = 9;
+                             print(\"{o::inner::n} {copy::inner::n}\");
                              }"
             ),
             vec!["9 1"]
@@ -3414,8 +3406,8 @@ mod data_tests {
                     struct Holder { link as mut Shared; }
                     main() { s as Shared = Shared { n = 1 };
                              h as mut Holder = Holder { link = s };
-                             h.link.n = 9;
-                             print(\"{h.link.n}\"); }"
+                             h::link::n = 9;
+                             print(\"{h::link::n}\"); }"
             ),
             vec!["9"]
         );
@@ -3515,7 +3507,7 @@ mod deep_tests {
                  head as mut ~N = empty_chain();
                  for i in 0..n {{
                      node as mut N = N {{ v = 1, next~ }};
-                     node.next = head;
+                     node::next = head;
                      head = node;
                  }}
                  return head;
@@ -3571,6 +3563,114 @@ pub(crate) fn own_method(program: &Program, owner: &Value, name: &str) -> bool {
         .iter()
         .find(|d| d.name == *type_name)
         .is_some_and(|d| d.methods.iter().any(|m| m.name == name))
+}
+
+/// Copies the mutable nodes of a fault payload so restoring the cell state
+/// after a failed handler cannot change the returned fault. Shared nodes stay
+/// shared, and cell and address handles keep pointing at the same cell.
+pub(crate) fn detach_fault(value: &Value) -> Value {
+    use std::collections::HashMap;
+
+    fn walk(value: &Value, seen: &mut HashMap<usize, Value>) -> Value {
+        match value {
+            Value::List(items, item_type) => {
+                let key = std::rc::Rc::as_ptr(items) as *const () as usize;
+                if let Some(done) = seen.get(&key) {
+                    return done.clone();
+                }
+                let fresh = Rc::new(RefCell::new(Vec::new()));
+                let holder =
+                    Value::List(Rc::clone(&fresh), item_type.clone());
+                seen.insert(key, holder.clone());
+                let copied = items
+                    .borrow()
+                    .iter()
+                    .map(|item| walk(item, seen))
+                    .collect();
+                *fresh.borrow_mut() = copied;
+                holder
+            }
+            Value::Map(pairs, types, sorted) => {
+                let key = std::rc::Rc::as_ptr(pairs) as *const () as usize;
+                if let Some(done) = seen.get(&key) {
+                    return done.clone();
+                }
+                let fresh = Rc::new(RefCell::new(Vec::new()));
+                let holder = Value::Map(
+                    Rc::clone(&fresh),
+                    types.clone(),
+                    *sorted,
+                );
+                seen.insert(key, holder.clone());
+                let copied = pairs
+                    .borrow()
+                    .iter()
+                    .map(|(k, v)| (walk(k, seen), walk(v, seen)))
+                    .collect();
+                *fresh.borrow_mut() = copied;
+                holder
+            }
+            Value::Entity { type_name, fields } => {
+                let key = std::rc::Rc::as_ptr(fields) as *const () as usize;
+                if let Some(done) = seen.get(&key) {
+                    return done.clone();
+                }
+                let fresh = Rc::new(RefCell::new(Vec::new()));
+                let holder = Value::Entity {
+                    type_name: type_name.clone(),
+                    fields: Rc::clone(&fresh),
+                };
+                seen.insert(key, holder.clone());
+                let copied = fields
+                    .borrow()
+                    .iter()
+                    .map(|(name, field)| {
+                        (name.clone(), walk(field, seen))
+                    })
+                    .collect();
+                *fresh.borrow_mut() = copied;
+                holder
+            }
+            Value::Struct { type_name, fields } => Value::Struct {
+                type_name: type_name.clone(),
+                fields: fields
+                    .iter()
+                    .map(|(name, field)| {
+                        (name.clone(), walk(field, seen))
+                    })
+                    .collect(),
+            },
+            Value::Variant {
+                enum_name,
+                variant,
+                fields,
+            } => Value::Variant {
+                enum_name: enum_name.clone(),
+                variant: variant.clone(),
+                fields: fields
+                    .iter()
+                    .map(|(name, field)| {
+                        (name.clone(), walk(field, seen))
+                    })
+                    .collect(),
+            },
+            Value::Opt(Opt::Some(inner)) => {
+                Value::Opt(Opt::Some(Box::new(walk(inner, seen))))
+            }
+            Value::Opt(Opt::Fault {
+                fault,
+                value: inner,
+                cause,
+            }) => Value::Opt(Opt::Fault {
+                fault: Rc::clone(fault),
+                value: Box::new(walk(inner, seen)),
+                cause: *cause,
+            }),
+            other => other.clone(),
+        }
+    }
+
+    walk(value, &mut HashMap::new())
 }
 
 /// Explicit deep value copy (`.copy()`).
@@ -3641,8 +3741,8 @@ mod method_tests {
                 "entity Box { value as int;
                                  make(value as int) as State {
                                  State { value = value } }
-                                 shown() as int {
-                                 return state.value; } }
+                                 state.shown() as int {
+                                 return state::value; } }
                     main() { b as Box = Box(7);
                     print(\"{b.shown()}\"); }"
             ),
@@ -3656,10 +3756,10 @@ mod method_tests {
             output(
                 "entity Counter { n as mut int = 0;
                                      make() as State { State { } }
-                                     bump() mut { state.n =
-                                     state.n + 1; }
-                                     shown() as int {
-                                     return state.n; } }
+                                     mut state.bump() { state::n =
+                                     state::n + 1; }
+                                     state.shown() as int {
+                                     return state::n; } }
                     main() { a as mut Counter = Counter();
                              b as Counter = Counter();
                              a.bump();
@@ -3674,10 +3774,10 @@ mod method_tests {
         assert_eq!(
             output(
                 "struct Money { amount as int;
-                                   doubled() as int {
-                                   return state.amount * 2; } }
+                                   state.doubled() as int {
+                                   return state::amount * 2; } }
                     main() { m as Money = Money { amount = 21 };
-                             print(\"{m.doubled()} {m.amount}\"); }"
+                             print(\"{m.doubled()} {m::amount}\"); }"
             ),
             vec!["42 21"]
         );
@@ -3690,12 +3790,12 @@ mod method_tests {
                 "entity Box { value as mut int;
                                  make(value as int) as State {
                                  State { value = value } }
-                                 bump() mut { state.value =
-                                 state.value + 1; } }
+                                 mut state.bump() { state::value =
+                                 state::value + 1; } }
                     main() { a as mut Box = Box(1);
                              edit as MutRef<Box> = a.mut_ref();
                              edit.bump();
-                             print(\"{a.value}\"); }"
+                             print(\"{a::value}\"); }"
             ),
             vec!["2"]
         );
@@ -3715,7 +3815,7 @@ mod method_tests {
 
                  main() {
                      s as S = S();
-                     print(\"{s.n}\");
+                     print(\"{s::n}\");
                  }"
             ),
             vec!["7"]
@@ -3736,7 +3836,7 @@ mod method_tests {
 
                  main() {
                      s as S = S();
-                     s.n + 1~;
+                     s::n + 1~;
                  }"
             ),
             Fault::ArithmeticOverflow
@@ -3747,12 +3847,12 @@ mod method_tests {
     fn a_variant_payload_keeps_its_declared_width() {
         assert_eq!(
             fault_of(
-                "enum E { N(x as i8) }
+                "enum E { n(x as i8) }
 
                  main() {
-                     e as E = E::N { x = 127 };
+                     e as E = E::n { x = 127 };
                      got as i8 = match e {
-                         E::N(x) => x + 1,
+                         E::n(x) => x + 1,
                      };
                      got~;
                  }"
@@ -3767,7 +3867,7 @@ mod method_tests {
             output(
                 "struct P {
                      x as int;
-                     add(n as int) as int { return state.x + n; }
+                     state.add(n as int) as int { return state::x + n; }
                  }
                  loud() as int { print(\"считал\"); return 1; }
                  main() {
@@ -3775,9 +3875,9 @@ mod method_tests {
                      q as ~P = P { x = 4 };
                      rp as Ref<~P> = p.ref();
                      rq as Ref<~P> = q.ref();
-                     px as int = rp.then { |v| v.x }.or(0);
+                     px as int = rp.then { |v| v::x }.or(0);
                      pc as int = rp.then { |v| v.add(loud()) }.or(0);
-                     qx as int = rq.then { |v| v.x }.or(0);
+                     qx as int = rq.then { |v| v::x }.or(0);
                      qc as int = rq.then { |v| v.add(loud()) }.or(0);
                      print(\"{px} {pc} {qx} {qc}\");
                  }"
@@ -3791,7 +3891,7 @@ mod method_tests {
 mod variant_tests {
     use super::tests::output;
 
-    const ANSWER: &str = "enum Answer { Yes, No, Later(days as int) }
+    const ANSWER: &str = "enum Answer { yes, no, later(days as int) }
                           ";
 
     #[test]
@@ -3799,11 +3899,11 @@ mod variant_tests {
         assert_eq!(
             output(&format!(
                 "{ANSWER}main() {{
-                a as Answer = Answer::Later {{ days = 3 }};
+                a as Answer = Answer::later {{ days = 3 }};
                 s as string = match a {{
-                    Answer::Yes => \"да\",
-                    Answer::No => \"нет\",
-                    Answer::Later(days) => \"через {{days}}\",
+                    Answer::yes => \"да\",
+                    Answer::no => \"нет\",
+                    Answer::later(days) => \"через {{days}}\",
                 }};
                 print(s); }}"
             )),
@@ -3816,11 +3916,11 @@ mod variant_tests {
         assert_eq!(
             output(&format!(
                 "{ANSWER}main() {{
-                print(\"{{Answer::Yes}}\");
-                a as Answer = Answer::Later {{ days = 3 }};
+                print(\"{{Answer::yes}}\");
+                a as Answer = Answer::later {{ days = 3 }};
                 print(\"{{a}}\"); }}"
             )),
-            vec!["Answer::Yes", "Answer::Later { days = 3 }"]
+            vec!["Answer::yes", "Answer::later { days = 3 }"]
         );
     }
 }
@@ -4185,7 +4285,7 @@ mod ref_tests {
     use super::tests::output;
 
     const P: &str = "struct P { x as mut int; }
-        bump(w as MutRef<P>) { w.x = w.x + 1; }
+        bump(w as MutRef<P>) { w::x = w::x + 1; }
         ";
 
     fn run(body: &str) -> Vec<String> {
@@ -4199,7 +4299,7 @@ mod ref_tests {
                      p as mut P = P { x = 1 };
                      edit as MutRef<P> = p.mut_ref();
                      bump(edit);
-                     print(\"{p.x}\");
+                     print(\"{p::x}\");
                  }"),
             vec!["2"]
         );
@@ -4212,7 +4312,7 @@ mod ref_tests {
                      ps as mut List<P> = [P { x = 1 }, P { x = 5 }];
                      second as MutRef<P> = ps[1].mut_ref();
                      bump(second);
-                     print(\"{ps[0].x} {ps[1].x}\");
+                     print(\"{ps[0]::x} {ps[1]::x}\");
                  }"),
             vec!["1 6"]
         );
@@ -4260,7 +4360,7 @@ mod ref_tests {
                      p as mut P = P { x = 1 };
                      edit as MutRef<P> = p.mut_ref();
                      edit = P { x = 7 };
-                     print(\"{p.x}\");
+                     print(\"{p::x}\");
                  }"),
             vec!["7"]
         );
@@ -4276,7 +4376,7 @@ mod ref_tests {
                          bump(p);
                      }~;
                      z as P = P { x = 0 };
-                     print(\"{found.or(z).x}\");
+                     print(\"{found.or(z)::x}\");
                  }"),
             vec!["2"]
         );
@@ -4285,21 +4385,21 @@ mod ref_tests {
     #[test]
     fn a_match_through_a_mut_ref_changes_the_data() {
         assert_eq!(
-            run("enum Held { One(p as P), Nothing, }
+            run("enum Held { one(p as P), nothing, }
                  seven(w as MutRef<P>) as int {
-                     w.x = 7;
-                     return w.x;
+                     w::x = 7;
+                     return w::x;
                  }
                  main() {
-                     h as mut Held = Held::One { p = P { x = 1 } };
+                     h as mut Held = Held::one { p = P { x = 1 } };
                      edit as MutRef<Held> = h.mut_ref();
                      n as int = match edit {
-                         Held::One(p) => seven(p),
-                         Held::Nothing => 0,
+                         Held::one(p) => seven(p),
+                         Held::nothing => 0,
                      };
                      print(\"{n} {h}\");
                  }"),
-            vec!["7 Held::One { p = P { x = 7 } }"]
+            vec!["7 Held::one { p = P { x = 7 } }"]
         );
     }
 }
@@ -4395,12 +4495,12 @@ mod index_tests {
     }
 
     #[test]
-    fn within_answers_yes_and_no() {
+    fn bounds_answer_yes_and_no() {
         assert_eq!(
             output(
                 "main() { nums as List<int> = [1, 2];
-                             if 1 within nums { print(\"да\"); }
-                             if 9 within nums { print(\"нет\"); }
+                             if 0 <= 1 < nums.len() { print(\"да\"); }
+                             if 0 <= 9 < nums.len() { print(\"нет\"); }
                              else { print(\"за краем\"); } }"
             ),
             vec!["да", "за краем"]
@@ -4867,7 +4967,7 @@ mod arena_tests {
                             v1 as ~int = b.get(1);
                             v0.then { |x|
                                 v1.then { |y|
-                                    print(\"{x} {y} {b.len}\");
+                                    print(\"{x} {y} {b::len}\");
                                 }~;
                             }~;
                         };
@@ -4977,7 +5077,7 @@ mod escape_tests {
             fault_of(
                 "entity Box { view as mut Span<int>; }
                       keep(b as MutRef<Box>, s as Span<int>) {
-                          b.view = s;
+                          b::view = s;
                       }
                       fill(b as MutRef<Box>) {
                           arena(bytes(64), \"в\") { |a|
@@ -4990,7 +5090,7 @@ mod escape_tests {
                               b as mut Box = Box { view = seed };
                               edit as MutRef<Box> = b.mut_ref();
                               fill(edit);
-                              b.view.get(0)~;
+                              b::view.get(0)~;
                           };
                       }"
             ),
@@ -5025,10 +5125,10 @@ mod message_tests {
                 "cell Log {
                      text as mut string = \"\";
                      make() as State { State { text = \"\" } }
-                     add(s as string) mut {
-                         state.text = \"{state.text}{s}\"; }
-                     shown() as string {
-                         return state.text.copy(); } }
+                     mut state.add(s as string) {
+                         state::text = \"{state::text}{s}\"; }
+                     state.shown() as string {
+                         return state::text.copy(); } }
                  main() {
                      l as Cell<Log> = create Log();
                      l.post().add(\"а\");
@@ -5049,9 +5149,9 @@ mod message_tests {
                      count as mut int = 0;
                      make(start as int) as State { State { count =
                      start } }
-                     bump() mut {
-                         state.count = state.count + 1; }
-                     current() as int { return state.count; } }
+                     mut state.bump() {
+                         state::count = state::count + 1; }
+                     state.current() as int { return state::count; } }
                  main() {
                      a as Cell<Counter> = create Counter(0);
                      b as Cell<Counter> = create Counter(100);
@@ -5102,10 +5202,10 @@ mod deliver_tests {
     const TALKER: &str = "cell Talker {
         n as mut int = 0;
         make() as State { State { n = 0 } }
-        later() mut {
-            state.n = state.n + 1;
-            print(\"отложенное {state.n}\"); }
-        now(me as Addr<Talker>) mut {
+        mut state.later() {
+            state::n = state::n + 1;
+            print(\"отложенное {state::n}\"); }
+        mut state.now(me as Addr<Talker>) {
             print(\"начал\");
             me.post().later();
             print(\"кончил\"); } }
@@ -5131,14 +5231,14 @@ mod deliver_tests {
             "cell B {
                  idle as int = 0;
                  make() as State { State { } }
-                 hit(a as Addr<A>) as int { return a.ask().value(); } }
+                 state.hit(a as Addr<A>) as int { return a.ask().value(); } }
              cell A {
                  other as Addr<B>;
                  n as int = 1;
                  make(b as Addr<B>) as State { State { other = b } }
-                 value() as int { return state.n; }
-                 go(me as Addr<A>) as int {
-                     return state.other.ask().hit(me); } }
+                 state.value() as int { return state::n; }
+                 state.go(me as Addr<A>) as int {
+                     return state::other.ask().hit(me); } }
              main() {
                  b as Cell<B> = create B();
                  a as Cell<A> = create A(&b);
@@ -5157,8 +5257,8 @@ mod deliver_tests {
             "cell Log {
                  t as mut string = \"\";
                  make() as State { State { t = \"\" } }
-                 add(s as string) mut {
-                     state.t = \"{state.t}{s}\"; } }
+                 mut state.add(s as string) {
+                     state::t = \"{state::t}{s}\"; } }
              main() {
                  l as Cell<Log> = create Log();
                  l.post().add(\"а\");
@@ -5259,29 +5359,29 @@ mod atomic_tests {
     const BANK: &str = "cell Audit {
             lines as mut int;
             make() as State { State { lines = 0 } }
-            record(n as int) mut {
-                state.lines = state.lines + 1; }
-            count() as int { return state.lines; }
-            shout() { print(\"письмо\"); } }
+            mut state.record(n as int) {
+                state::lines = state::lines + 1; }
+            state.count() as int { return state::lines; }
+            state.shout() { print(\"письмо\"); } }
         cell Account {
             money as mut int;
             log as mut List<int>;
             book as Addr<Audit>;
             make(start as int, a as Addr<Audit>) as State {
                 State { money = start, log = [], book = a } }
-            atomic take(n as int) as ~int mut {
-                state.log.push(n);
-                emit state.book.record(n);
-                if n > state.money { nothing as List<int> = []; return
+            atomic mut state.take(n as int) as ~int {
+                state::log.push(n);
+                emit state::book.record(n);
+                if n > state::money { nothing as List<int> = []; return
                 nothing.first(); }
-                state.money = state.money - n;
-                return state.money; }
-            atomic burst() {
-                emit state.book.shout();
+                state::money = state::money - n;
+                return state::money; }
+            atomic state.burst() {
+                emit state::book.shout();
                 small as i8 = 127;
                 small + 1~; }
-            current() as string {
-                return \"{state.money} {state.log.len()}\"; } }
+            state.current() as string {
+                return \"{state::money} {state::log.len()}\"; } }
     ";
 
     #[test]
@@ -5342,18 +5442,18 @@ mod atomic_tests {
                 "cell Box {
                      n as mut int = 0;
                      m as mut int = 0;
-                     atomic inner() as ~int mut {
-                         state.m = 5;
+                     atomic mut state.inner() as ~int {
+                         state::m = 5;
                          nothing as List<int> = []; return
                          nothing.first();
                      }
-                     atomic outer() as ~int mut {
-                         state.n = 1;
+                     atomic mut state.outer() as ~int {
+                         state::n = 1;
                          (state.inner()).or(0)~;
                          return 2;
                      }
-                     current() as string {
-                         return \"{state.n} {state.m}\";
+                     state.current() as string {
+                         return \"{state::n} {state::m}\";
                      }
                  }
                  main() {
@@ -5372,25 +5472,25 @@ mod atomic_tests {
             output(
                 "cell Audit {
                      lines as mut int = 0;
-                     record(n as int) mut {
-                         state.lines = state.lines + n;
+                     mut state.record(n as int) {
+                         state::lines = state::lines + n;
                      }
-                     count() as int { return state.lines; }
+                     state.count() as int { return state::lines; }
                  }
                  cell Box {
                      a as Addr<Audit>;
                      m as mut int = 0;
                      make(x as Addr<Audit>) as State { State { a = x }
                      }
-                     atomic inner() as ~int mut {
-                         state.m = 5;
-                         emit state.a.record(1);
+                     atomic mut state.inner() as ~int {
+                         state::m = 5;
+                         emit state::a.record(1);
                          nothing as List<int> = []; return
                          nothing.first();
                      }
-                     probe() as int mut {
+                     mut state.probe() as int {
                          (state.inner()).or(0)~;
-                         return state.m;
+                         return state::m;
                      }
                  }
                  main() {
@@ -5414,16 +5514,16 @@ mod atomic_tests {
                     head as mut ~N = empty_chain();
                     for i in 0..n {
                         node as mut N = N { v = i, next~ };
-                        node.next = head;
+                        node::next = head;
                         head = node;
                     }
                     State { head = head }
                 }
-                atomic touch() as ~int mut {
+                atomic mut state.touch() as ~int {
                     nothing as List<int> = [];
                     return nothing.first();
                 }
-                alive() as int { return 1; }
+                state.alive() as int { return 1; }
             }
             main() {
                 k as Cell<Keep> = create Keep(50000);
@@ -5437,16 +5537,16 @@ mod atomic_tests {
     fn a_failed_assert_drops_the_letters_of_its_deal() {
         let src = "cell Log {
                 lines as mut int = 0;
-                add() mut {
-                    state.lines = state.lines + 1;
+                mut state.add() {
+                    state::lines = state::lines + 1;
                     print(\"письмо дошло\");
                 }
             }
             cell Worker {
                 log as Addr<Log>;
                 make(l as Addr<Log>) as State { State { log = l } }
-                atomic work() mut {
-                    emit state.log.add();
+                atomic mut state.work() {
+                    emit state::log.add();
                     assert false;
                 }
             }

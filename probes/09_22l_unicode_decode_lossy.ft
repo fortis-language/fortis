@@ -6,7 +6,7 @@ use std::text;
 main() {
     strict_data as List<u8> = [0, 216, 65, 0];
     lossy_data as List<u8> = [0, 216, 65, 0];
-    encoding as text::Encoding = text::Encoding::Utf16Le;
+    encoding as text::Encoding = text::Encoding::utf16_le;
     repaired as string = text::decode_lossy(lossy_data, encoding);
     assert repaired == "\u{FFFD}A";
     v as Ref<string> = repaired.ref();

@@ -75,6 +75,11 @@ fn rename(op: &mut Op, alias: &BTreeMap<Reg, Reg>) {
             one(source);
             one(at);
         }
+        Op::SortNext { list, at, before } => {
+            one(list);
+            one(at);
+            one(before);
+        }
         Op::Replace { base: root, path, value } | Op::WriteThrough { ptr: root, path, value } => {
             one(root);
             for part in path {

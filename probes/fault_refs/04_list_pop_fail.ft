@@ -4,12 +4,12 @@
 use std::parse;
 
 enum Syntax {
-    Empty,
-    NotNumber(text as Ref<string>),
+    empty,
+    not_number(text as Ref<string>),
 }
 
 port(line as Ref<string>) as int ~ Syntax {
-    return parse::int(line, 10)? ~Syntax::NotNumber { text = line };
+    return parse::int(line, 10)? ~Syntax::not_number { text = line };
 }
 
 main() {
@@ -19,7 +19,7 @@ main() {
     _gone as ~string = xs.pop();
     n as int = match r {
         v as int => v,
-        ~Syntax::Empty => 0,
-        ~Syntax::NotNumber(text) => text.len(),
+        ~Syntax::empty => 0,
+        ~Syntax::not_number(text) => text.len(),
     };
 }

@@ -160,22 +160,22 @@ fn a_return_inside_loop_or_or_return_stops_the_capacity_proof() {
                 return 0;
             }
             buf as MutSpan<u8> = a.alloc_zeroed(5000);
-            buf.len
+            buf::len
         };
         arena(bytes(8), \"s\") { |a|
             for x in [1, 2] {
                 return x;
             }
             buf as MutSpan<u8> = a.alloc_zeroed(5000);
-            buf.len
+            buf::len
         };
         arena(bytes(8), \"s\") { |a|
             if opt.or_return() {
                 b1 as MutSpan<u8> = a.alloc_zeroed(5000);
-                print(\"{b1.len}\");
+                print(\"{b1::len}\");
             } else {
                 b2 as MutSpan<u8> = a.alloc_zeroed(5000);
-                print(\"{b2.len}\");
+                print(\"{b2::len}\");
             }
             0
         }~;
@@ -194,7 +194,7 @@ fn break_inside_loop_still_counts_placement_after_loop() {
                 break;
             }
             buf as MutSpan<u8> = a.alloc_zeroed(16);
-            buf.len
+            buf::len
         }~;
     }",
     );

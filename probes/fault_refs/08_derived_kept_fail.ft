@@ -18,7 +18,7 @@ main() {
     n as int = match r {
         v as int => v,
         ~e as Bad => {
-            s as Ref<string> = e.text;
+            s as Ref<string> = e::text;
             r = make(rline);
             left = "changed";
             s.len()

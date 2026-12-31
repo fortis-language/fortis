@@ -11,28 +11,28 @@ cell C {
         State { xs = [] }
     }
 
-    atomic run() as int ~ E mut {
+    atomic mut state.run() as int ~ E {
         v as int = match {
             ~{
                 q as int = match {
-                    state.xs.push~(1);
+                    state::xs.push~(1);
                     ~E { n = 3 }?;
                 } {
-                    ~e as E => e.n,
+                    ~e as E => e::n,
                 };
                 if q != 3 {
-                    state.xs.push~(7);
+                    state::xs.push~(7);
                 }
             }
             ~E { n = 1 }?;
         } {
-            ~e as E => e.n,
+            ~e as E => e::n,
         };
         return v;
     }
 
-    get() as int {
-        return state.xs.len();
+    state.get() as int {
+        return state::xs.len();
     }
 }
 
@@ -41,7 +41,7 @@ main() {
     r as int ~ E = c.ask().run();
     n as int = match r {
         x as int => x,
-        ~e as E => e.n,
+        ~e as E => e::n,
     };
     print("{n} {c.ask().get()}");
     print("{c.ask().get()}");

@@ -1,12 +1,12 @@
 //@ expect: run-pass
 //@ stdout: "named\nnamed\nunnamed\nunnamed\nv ok\nv ok\n"
 enum E {
-    A,
+    a,
 }
 
 pick(k as int) as string ~ E | ~ {
     if k == 1 {
-        return ~E::A;
+        return ~E::a;
     }
     if k == 2 {
         return ~;
@@ -17,7 +17,7 @@ pick(k as int) as string ~ E | ~ {
 ref_pick(r as Ref<string ~ E | ~>) as string {
     return match r {
         ~ => "unnamed",
-        ~E::A => "named",
+        ~E::a => "named",
         v as string => "v {v}",
     };
 }
@@ -25,7 +25,7 @@ ref_pick(r as Ref<string ~ E | ~>) as string {
 mut_pick(r as MutRef<string ~ E | ~>) as string {
     return match r {
         ~ => "unnamed",
-        ~E::A => "named",
+        ~E::a => "named",
         v as string => "v {v}",
     };
 }

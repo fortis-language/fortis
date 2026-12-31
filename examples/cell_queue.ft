@@ -10,12 +10,12 @@ cell Talker {
         State { n = 0 }
     }
 
-    later() mut {
-        state.n = state.n + 1;
-        print("отложенное {state.n}");
+    mut state.later() {
+        state::n = state::n + 1;
+        print("отложенное {state::n}");
     }
 
-    now(me as Addr<Talker>) mut {
+    mut state.now(me as Addr<Talker>) {
         print("начал");
         me.post().later();
         print("кончил");

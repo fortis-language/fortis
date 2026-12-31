@@ -1,8 +1,8 @@
 //@ отвергается: `fail` was removed
-enum E { A, B }
+enum E { a, b }
 
 pick() as int {
-    fail E::B;
+    fail E::b;
 }
 
 main() {

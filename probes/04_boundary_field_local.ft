@@ -2,7 +2,7 @@
 //@ stderr: contains "name `name` is not declared"
 entity User {
     name as string;
-    greet() as string {
+    state.greet() as string {
         return name;
     }
 }

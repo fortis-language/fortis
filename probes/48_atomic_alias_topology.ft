@@ -17,18 +17,18 @@ cell Pair {
         State { a = bag, b = bag }
     }
 
-    atomic bad() as ~int mut {
-        state.a.items.push(2);
+    atomic mut state.bad() as ~int {
+        state::a::items.push(2);
         found as List<int> = [];
         return found.first();
     }
 
-    add() mut {
-        state.a.items.push(3);
+    mut state.add() {
+        state::a::items.push(3);
     }
 
-    shown() {
-        print("{state.a.items} {state.b.items}");
+    state.shown() {
+        print("{state::a::items} {state::b::items}");
     }
 }
 

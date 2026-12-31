@@ -47,6 +47,7 @@ fn the_library_exports_exactly_the_promised_names() {
         "fortis_tree_insert",
         "fortis_tree_remove",
         "fortis_tree_free",
+        "fortis_sort_next",
         "fortis_finish",
     ] {
         let shipped = defined.contains(&name);
@@ -54,7 +55,7 @@ fn the_library_exports_exactly_the_promised_names() {
     }
     let ours: Vec<&&str> =
         defined.iter().filter(|n| n.starts_with("fortis_")).collect();
-    assert_eq!(ours.len(), 25, "{ours:?}");
+    assert_eq!(ours.len(), 26, "{ours:?}");
 }
 
 #[test]

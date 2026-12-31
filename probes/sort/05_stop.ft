@@ -1,0 +1,9 @@
+//@ expect: check-fail
+//@ stderr: contains "E6020"
+
+maybe(x as int) as ~int { return x; }
+
+main() {
+    xs as mut List<int> = [2, 1];
+    xs.sort[x](maybe(x).or_stop("bad"));
+}

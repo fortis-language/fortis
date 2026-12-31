@@ -38,4 +38,8 @@ import Formal.Spec.Rollback
 import Formal.Proofs.Rollback
 import Formal.Spec.Cells
 import Formal.Proofs.Cells
+import Formal.Spec.Sort
+import Formal.Proofs.Sort
+import Formal.Spec.Actions
+import Formal.Proofs.Actions
 import Formal.Proofs.MetaProperties

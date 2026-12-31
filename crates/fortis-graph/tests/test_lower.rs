@@ -253,7 +253,7 @@ fn a_second_source_reading_its_own_target_reads_the_old_value() {
 fn a_part_write_reads_replaces_and_writes_the_whole_name() {
     let g = graph_of(
         "struct P { x as mut int; }
-         main() { p as mut P = P { x = 1 }; p.x = p.x + 1; }",
+         main() { p as mut P = P { x = 1 }; p::x = p::x + 1; }",
     );
     assert_eq!(
         print_graph(&g),
@@ -278,10 +278,10 @@ fn a_part_write_reads_replaces_and_writes_the_whole_name() {
 #[test]
 fn a_match_tests_each_arm_in_its_own_block() {
     let g = graph_of(
-        "enum Answer { Yes, No }
+        "enum Answer { yes, no }
          main() {
-             a as Answer = Answer::Yes;
-             n as int = match a { Answer::Yes => 1, Answer::No => 0, };
+             a as Answer = Answer::yes;
+             n as int = match a { Answer::yes => 1, Answer::no => 0, };
          }",
     );
     assert_eq!(
@@ -291,13 +291,13 @@ fn a_match_tests_each_arm_in_its_own_block() {
 ",
             "  block 0
 ",
-            "    r0 = Answer::Yes
+            "    r0 = Answer::yes
 ",
             "    a#1 <- r0
 ",
             "    r1 = a#1
 ",
-            "    r2 = r1 is Answer::Yes
+            "    r2 = r1 is Answer::yes
 ",
             "    if r2 goto block 2 else block 3
 ",
@@ -398,7 +398,7 @@ fn a_loop_prepares_cuts_only_for_its_own_function() {
 
 #[test]
 fn a_dotted_name_without_a_symbol_is_refused() {
-    let p = tree_of("main() { a as int = cart.size; }");
+    let p = tree_of("main() { a as int = cart::size; }");
     let checked = fortis_check::check_artifact(&p, &mut Sink::new());
     let refused = lower(&p.functions[0], checked.lower_meta());
     assert!(refused.is_err(), "{refused:?}");
@@ -410,10 +410,10 @@ fn letters_to_a_cell_read_its_handle() {
         "cell Counter {
              count as mut int = 0;
              make() as State { State { count = 0 } }
-             bump(by as int) mut {
-                 state.count = state.count + by;
+             mut state.bump(by as int) {
+                 state::count = state::count + by;
              }
-             current() as int { return state.count; }
+             state.current() as int { return state::count; }
          }
          main() {
              c as Cell<Counter> = create Counter();

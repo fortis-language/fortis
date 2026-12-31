@@ -49,7 +49,7 @@ main() {
     m as mut Map<int, int> = Map();
     m.put(5, 9);
     k as int = unproved(10, TWO);
-    if k within m { print(m[k]); }
+    if m.has(k) { print(m[k]); }
     print(divide(12, TWO));
     print(call(TWO));
     print(12 / TWO);
@@ -216,7 +216,7 @@ fn collection_changes_invalidate_membership() {
 {declaration}
 take(i as int) {{
     xs as mut List<int> = [1];
-    if i within xs {{
+    if 0 <= i < xs.len() {{
         {change}
         print(xs[i]);
     }}
@@ -239,7 +239,7 @@ take(i as int) as ~int {
     ~{ print(xs[i]); }
     xs.push~(1);
     print(xs[0]);
-    if i within xs {
+    if 0 <= i < xs.len() {
         print(xs[i]);
         return absent;
     }
@@ -265,7 +265,7 @@ fn an_opaque_module_write_invalidates_membership() {
 use writer;
 take(i as int) {
     xs as mut List<int> = [1];
-    if i within xs {
+    if 0 <= i < xs.len() {
         view as MutRef<List<int>> = xs.mut_ref();
         writer::shorten(view);
         print(xs[i]);
@@ -278,7 +278,7 @@ main() { take(0); }
     std::fs::write(
         folder.join("writer.ft"),
         r#"
-public shorten(xs as MutRef<List<int>>) { print(xs.pop().or(0)); }
+public shorten(xs as MutRef<List<int>>) (io) { print(xs.pop().or(0)); }
 "#,
     )
     .unwrap();
@@ -318,7 +318,7 @@ main() {
     m as mut Map<int, int> = Map();
     m.put(1, 9);
     k as mut int = 1;
-    if k within m {
+    if m.has(k) {
         k = 2;
         print(m[k]);
     }
@@ -545,7 +545,7 @@ main() { n as int = 3; print("{half(n)}"); }
 #[test]
 fn requires_facts_reach_the_caller_unless_the_call_mutates() {
     let source = r#"
-at_pos(xs as Ref<List<int>>, i as int) as int requires i within xs {
+at_pos(xs as Ref<List<int>>, i as int) as int requires 0 <= i < xs.len() {
     return xs[i];
 }
 divide(d as int) as int requires d != 0 {
@@ -683,15 +683,15 @@ half(n as int) as int requires n > 0 { return n; }
 q(n as int) as int requires half(n) > 1 { return n; }
 helper(n as int) as int { return half(n); }
 cell C {
-    atomic proved(x as int) as int {
+    atomic state.proved(x as int) as int {
         if x > 0 {
             return half(x);
         }
         return 0;
     }
-    atomic unproved(x as int) as int { return half(x); }
-    atomic via_helper(x as int) as int { return helper(x); }
-    atomic via_header(n as int) as int { return q(n); }
+    atomic state.unproved(x as int) as int { return half(x); }
+    atomic state.via_helper(x as int) as int { return helper(x); }
+    atomic state.via_header(n as int) as int { return q(n); }
 }
 main() {
 }
@@ -730,4 +730,23 @@ main() {
     let (stdout, stderr) = every_backend(bound_nan, 101);
     assert!(stdout.is_empty(), "{stdout:?}");
     assert!(String::from_utf8_lossy(&stderr).contains("R1020"));
+}
+
+
+#[test]
+fn has_proves_map_reads_without_runtime_checks() {
+    let source = r#"
+read_if(ages as Ref<Map<int, int>>, k as int) as int (pure) {
+    if ages.has(k) { return ages[k]; }
+    return 0;
+}
+read_req(ages as Ref<Map<int, int>>, k as int) as int (pure)
+    requires ages.has(k) { return ages[k]; }
+read_tree(ages as Ref<TreeMap<int, int>>, k as int) as int (pure)
+    requires ages.has(k) { return ages[k]; }
+main() { }
+"#;
+    let dump = graph(source);
+    assert!(dump.contains("[checked: static]"), "{dump}");
+    assert!(!dump.contains("R1005"), "{dump}");
 }

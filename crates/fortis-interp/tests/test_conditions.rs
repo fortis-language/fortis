@@ -24,11 +24,11 @@ const COUNTER: &str = r#"
 cell Counter {
     count as mut int = 0;
     make() as State { State { count = 0 } }
-    next() as ~int mut {
-        state.count = state.count + 1;
-        return state.count;
+    mut state.next() as ~int {
+        state::count = state::count + 1;
+        return state::count;
     }
-    current() as int { return state.count; }
+    state.current() as int { return state::count; }
 }
 "#;
 
@@ -260,12 +260,12 @@ fn invariant_checks_the_final_false_while_condition() {
         value as mut int = 1;
         calls as mut int = 0;
         make() as State { State { value = 1, calls = 0 } }
-        next() as bool mut {
-            state.calls = state.calls + 1;
-            if state.calls == 2 { state.value = 2; }
-            return state.calls == 1;
+        mut state.next() as bool {
+            state::calls = state::calls + 1;
+            if state::calls == 2 { state::value = 2; }
+            return state::calls == 1;
         }
-        current() as int { return state.value; }
+        state.current() as int { return state::value; }
     }
     scenario checked {
         gate as Cell<Gate> = create Gate();

@@ -80,12 +80,12 @@ const REQ_FIELD: &str = r#"struct Person {
 count(s as string) as int {
     return s.len();
 }
-greet(p as Person) as ~string requires count(p.name) > 0 {
-    return p.name;
+greet(p as Person) as ~string requires count(p::name) > 0 {
+    return p::name;
 }
 main() {
     p as Person = Person { name = "Анна" };
-    print("{p.name}");
+    print("{p::name}");
     n as int = count("x");
     got as string = greet(p).or("нет");
     print("{got} {n}");
@@ -105,12 +105,12 @@ main() { print("{guard(load(2)).or(0)}"); }
 const REQ_READS: &str = r#"struct Person {
     name as string;
 }
-greet(p as Person) as ~string requires p.name.len() > 0 {
-    return p.name;
+greet(p as Person) as ~string requires p::name.len() > 0 {
+    return p::name;
 }
 main() {
     p as Person = Person { name = "Анна" };
-    print("{p.name}");
+    print("{p::name}");
     got as string = greet(p).or("нет");
     print("{got} 1");
 }

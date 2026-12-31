@@ -8,5 +8,5 @@ struct Mine {
 
 main() {
     m as Mine = Mine {};
-    print(m.n);
+    print(m::n);
 }

@@ -3,12 +3,12 @@
 use std::parse;
 
 enum Syntax {
-    Empty,
-    NotNumber(text as Ref<string>),
+    empty,
+    not_number(text as Ref<string>),
 }
 
 port(line as Ref<string>) as int ~ Syntax {
-    return parse::int(line, 10)? ~Syntax::NotNumber { text = line };
+    return parse::int(line, 10)? ~Syntax::not_number { text = line };
 }
 
 struct Pair {
@@ -18,13 +18,13 @@ struct Pair {
 
 main() {
     p as mut Pair = Pair { a = "alpha", b = "beta" };
-    line as Ref<string> = p.a.ref();
+    line as Ref<string> = p::a.ref();
     r as int ~ Syntax = port(line);
-    p.b = "changed";
+    p::b = "changed";
     n as int = match r {
         v as int => v,
-        ~Syntax::Empty => 0,
-        ~Syntax::NotNumber(text) => text.len(),
+        ~Syntax::empty => 0,
+        ~Syntax::not_number(text) => text.len(),
     };
-    print("{n} {p.b}");
+    print("{n} {p::b}");
 }

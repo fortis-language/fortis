@@ -41,7 +41,7 @@ main() {
     r as int ~ Payload = relay(line);
     a as string = match r {
         v as int => "value {v}",
-        ~c as Payload => "{c.text} {c.owned}",
+        ~c as Payload => "{c::text} {c::owned}",
     };
     print(a);
     w as int ~ Payload | Other = widen(line);

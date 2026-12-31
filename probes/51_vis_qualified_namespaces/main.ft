@@ -6,10 +6,10 @@ use b;
 main() {
     x as a::Entry = a::Entry { n = 1 };
     y as b::Entry = b::Entry { n = 2 };
-    m as a::Mode = a::Mode::Fast;
+    m as a::Mode = a::Mode::fast;
     n as int = match m {
-        a::Mode::Fast => 10,
-        a::Mode::Slow => 20,
+        a::Mode::fast => 10,
+        a::Mode::slow => 20,
     };
-    print("{x.n + y.n + n + a::LIMIT}");
+    print("{x::n + y::n + n + a::LIMIT}");
 }

@@ -1,0 +1,17 @@
+//@ expect: run-pass
+//@ stdout: contains "true key"
+//@ stdout: contains "true key 8"
+//@ stdout: contains "true false"
+main() {
+    m as mut Map<string, int> = Map();
+    m.put("key", 7);
+    view as Ref<Map<string, int>> = m.ref();
+    key as string = "key";
+    print("{view.has(key)} {key}");
+    m.put(key, 8);
+    print("{m.has("key")} {"key"} {m.get("key").or(0)}");
+    t as mut TreeMap<string, int> = TreeMap();
+    t.put("a", 1);
+    tv as Ref<TreeMap<string, int>> = t.ref();
+    print("{tv.has("a")} {t.has("b")}");
+}

@@ -1,0 +1,7 @@
+//@ expect: check-fail
+//@ stderr: contains "E4011"
+//@ stderr: contains "no_owner"
+enum BoardError { no_owner, unknown_task }
+main() {
+    e as BoardError = BoardError::NoOwner;
+}

@@ -2,12 +2,12 @@
 //@ stderr: contains "`fail` was removed"
 //@ stderr: contains "`try` was removed"
 enum E {
-    X,
+    x,
     Y,
 }
 
 give() as ~int {
-    fail E::X;
+    fail E::x;
 }
 
 main() {

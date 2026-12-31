@@ -7,15 +7,15 @@ struct Rect {
 }
 
 area(rect as Ref<Rect>) as int {
-    return rect.width * rect.height;
+    return rect::width * rect::height;
 }
 
 stretch(rect as MutRef<Rect>, by as int) {
-    rect.width = rect.width + by;
+    rect::width = rect::width + by;
 }
 
 archive(rect as Rect) {
-    print("в архив: {rect.width} x {rect.height}");
+    print("в архив: {rect::width} x {rect::height}");
 }
 
 main() {
@@ -26,7 +26,7 @@ main() {
 
     edit as MutRef<Rect> = frame.mut_ref();
     stretch(edit, 2);
-    print("ширина {frame.width}");
+    print("ширина {frame::width}");
 
     archive(frame);
 }

@@ -18,7 +18,7 @@ escape() as int ~ ViewErr {
     n as int = match r {
         v as int => v,
         ~c as E => {
-            line as Ref<string> = c.s.ref();
+            line as Ref<string> = c::s.ref();
             return ~ViewErr { text = line };
         },
     };

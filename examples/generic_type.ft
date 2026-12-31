@@ -11,17 +11,17 @@ entity Holder<T> {
         State { value = value }
     }
 
-    replace(value as T) mut {
-        state.value = value;
+    mut state.replace(value as T) {
+        state::value = value;
     }
 }
 
 main() {
     number as Box<int> = Box { value = 1 };
     word as Box<string> = Box { value = "раз" };
-    print("{number.value} {word.value}");
+    print("{number::value} {word::value}");
 
     held as mut Holder<int> = Holder(7);
     held.replace(9);
-    print("{held.value}");
+    print("{held::value}");
 }

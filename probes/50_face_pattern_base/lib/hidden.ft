@@ -1,7 +1,7 @@
 private enum Secret {
-    X(n as int)
+    x(n as int)
 }
 
-public pick(n as int) as Secret {
-    return Secret::X { n = n };
+public pick(n as int) as Secret (pure) {
+    return Secret::x { n = n };
 }

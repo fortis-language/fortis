@@ -392,24 +392,24 @@ struct Node {
 }
 
 show(n as Ref<Node>) as int (pure) {
-    return n.value;
+    return n::value;
 }
 
 look(
-    pool as Ref<pool::Pool<Node>>, h as pool::Handle<Node>,
+    store as Ref<pool::Pool<Node>>, h as pool::Handle<Node>,
 ) as int (panic) {
-    return pool::inspect(pool, h, show).or_stop("look");
+    return pool::inspect(store, h, show).or_stop("look");
 }
 
 tell(n as Ref<Node>) as int (io) {
-    print("value {n.value}");
-    return n.value;
+    print("value {n::value}");
+    return n::value;
 }
 
 look_io(
-    pool as Ref<pool::Pool<Node>>, h as pool::Handle<Node>,
+    store as Ref<pool::Pool<Node>>, h as pool::Handle<Node>,
 ) as int (panic, io) {
-    return pool::inspect(pool, h, tell).or_stop("look");
+    return pool::inspect(store, h, tell).or_stop("look");
 }
 
 main() {
@@ -527,7 +527,7 @@ pass(x as int) as int (pure) {
 }
 
 cell Counter {
-    atomic go() { apply(pass)~; }
+    atomic state.go() { apply(pass)~; }
 }
 
 main() {
@@ -542,7 +542,7 @@ fn deal_bad() -> String {
              return x;\n\
          }}\n\n\
          cell Loud {{\n\
-             atomic bad() {{ apply(loud)~; }}\n\
+             atomic state.bad() {{ apply(loud)~; }}\n\
          }}\n"
     )
 }
@@ -574,13 +574,13 @@ loud(x as int) as int (io) {
 
 cell Log {
     seen as mut int = 0;
-    bump(n as int) mut { state.seen = state.seen + n; }
+    mut state.bump(n as int) { state::seen = state::seen + n; }
 }
 
 cell Counter {
     log as Addr<Log>;
     make(l as Addr<Log>) as State { State { log = l } }
-    atomic good() { emit state.log.bump(apply(pass)); }
+    atomic state.good() { emit state::log.bump(apply(pass)); }
 }
 
 main() {
@@ -605,7 +605,7 @@ pass(x as int) as int (pure) {
 }
 
 cell Counter {
-    atomic go() { ops::apply(1, pass)~; }
+    atomic state.go() { ops::apply(1, pass)~; }
 }
 
 main() {
@@ -744,7 +744,7 @@ public only_cb<(E)>(
 public self_write<(E)>(
     target as MutRef<Node>, cb as (MutRef<Node>) as int (E),
 ) as int (E) {
-    target.n = 42;
+    target::n = 42;
     return cb(target);
 }
 "#;
@@ -770,8 +770,8 @@ quiet(n as MutRef<mod_b::Node>) as int (pure) {
 }
 
 writing(n as MutRef<mod_b::Node>) as int () {
-    n.n = 9;
-    return n.n;
+    n::n = 9;
+    return n::n;
 }
 
 pass(x as int) as int (pure) {
@@ -861,12 +861,12 @@ may_write() (pure) {
 
 const NESTED: &str = r#"public struct Hold {
     public view as MutSpan<int>;
-    public size() as int (pure) { return 1; }
+    public state.size() as int (pure) { return 1; }
 }
 
 public enum Slot {
-    Full(view as MutSpan<int>),
-    Free,
+    full(view as MutSpan<int>),
+    free,
 }
 
 public bare(x as MutSpan<int>) as int (pure) { return 1; }
@@ -950,14 +950,14 @@ fn a_foreign_body_does_not_decide_for_the_client() {
     };
     let bodies = [
         module("return 1;"),
-        module("return v.n;"),
-        module("v.n = 2; return v.n;"),
+        module("return v::n;"),
+        module("v::n = 2; return v::n;"),
     ];
     let client = |call: &str| {
         format!(
             "use ops;\n\n\
-             read(v as MutRef<ops::Node>) as int (pure) {{ return v.n; }}\n\n\
-             bump(v as MutRef<ops::Node>) as int () {{ v.n = 3; return v.n; }}\n\n\
+             read(v as MutRef<ops::Node>) as int (pure) {{ return v::n; }}\n\n\
+             bump(v as MutRef<ops::Node>) as int () {{ v::n = 3; return v::n; }}\n\n\
              f() (pure) {{\n\
                  a as mut ops::Node = ops::Node {{ n = 1 }};\n\
                  {call}\n\
@@ -996,7 +996,7 @@ edit<(E)>(
     return cb(v);
 }
 
-read(v as MutRef<Node>) as int (pure) { return v.n; }
+read(v as MutRef<Node>) as int (pure) { return v::n; }
 
 f() (pure) {
     a as mut Node = Node { n = 1 };
@@ -1010,23 +1010,23 @@ main() { }
     assert!(out.status.success(), "{}", said(&out));
 }
 
-const PRIV_THIRD: &str = r#"public enum Opt { Some(v as MutSpan<int>), Empty }
+const PRIV_THIRD: &str = r#"public enum Opt { some(v as MutSpan<int>), empty }
 
-public none_opt() as Opt (pure) { return Opt::Empty; }
+public none_opt() as Opt (pure) { return Opt::empty; }
 public touch(o as Opt) as int (pure) { return 1; }
 "#;
 
 const PRIV_OPS: &str = r#"use third;
 
-private enum Opt { Some(v as MutSpan<int>), Empty }
+private enum Opt { some(v as MutSpan<int>), empty }
 
-private none_opt() as Opt (pure) { return Opt::Empty; }
+private none_opt() as Opt (pure) { return Opt::empty; }
 private take_opt(o as Opt) as int (pure) { return 1; }
 private same(s as MutSpan<int>) as MutSpan<int> (pure) { return s; }
 
 private deep(o as Opt) as int {
     return match o {
-        Opt::Some(v) => {
+        Opt::some(v) => {
             same(v).set(0, 2)~;
             1
         },
@@ -1075,20 +1075,20 @@ fn a_foreign_field_default_runs_as_code_of_its_own_module() {
 #[test]
 fn a_view_read_out_of_a_value_keeps_its_owner() {
     let head = "struct H { r as MutSpan<int>; n as mut int; }\n\
-                enum E { One(s as MutSpan<int>), Zero }\n\
+                enum E { one(s as MutSpan<int>), zero }\n\
                 struct Box<T> { v as T; n as mut int; }\n\
                 boxed<T>(x as T) (idempotent) { \
                     b as mut Box<T> = Box { v = x, n = 1 }; \
-                    w as MutRef<Box<T>> = b.mut_ref(); w.n = 2; }\n\
+                    w as MutRef<Box<T>> = b.mut_ref(); w::n = 2; }\n\
                 same(s as MutSpan<int>) as MutSpan<int> (pure) { return s; }\n";
     let run = |body: &str| run_modules("check", &format!("{head}{body}\nmain() {{ }}\n"), &[]);
     for body in [
-        "f(h as H) (pure) { h.r.set(0, 1)~; }",
-        "f(xs as Ref<List<H>>) (pure) { for h in xs { h.r.set(0, 1)~; } }",
+        "f(h as H) (pure) { h::r.set(0, 1)~; }",
+        "f(xs as Ref<List<H>>) (pure) { for h in xs { h::r.set(0, 1)~; } }",
         "f(xs as List<MutSpan<int>>) (pure) { xs[0].set(0, 1)~; }",
         "f(e as E) as int (pure) { \
-             return match e { E::One(s) => { s.set(0, 1)~; 1 }, _ => 0 }; }",
-        "f(s as MutSpan<int>) (pure) { h as H = H { r = s, n = 1 }; h.r.set(0, 1)~; }",
+             return match e { E::one(s) => { s.set(0, 1)~; 1 }, _ => 0 }; }",
+        "f(s as MutSpan<int>) (pure) { h as H = H { r = s, n = 1 }; h::r.set(0, 1)~; }",
         "f(s as MutSpan<int>) (pure) { same(s).set(0, 1)~; }",
         "f(s as MutSpan<int>) (idempotent) { \
              xs as mut List<MutSpan<int>> = []; xs.push(s); xs[0].set(0, 1)~; }",
@@ -1097,9 +1097,9 @@ fn a_view_read_out_of_a_value_keeps_its_owner() {
         assert!(text.contains("E6002"), "{body}: {text}");
     }
     for body in [
-        "f(h as mut H) (pure) { h.n = 1; }",
+        "f(h as mut H) (pure) { h::n = 1; }",
         "f(s as MutSpan<int>) (idempotent) { \
-             h as mut H = H { r = s, n = 1 }; w as MutRef<H> = h.mut_ref(); w.n = 2; }",
+             h as mut H = H { r = s, n = 1 }; w as MutRef<H> = h.mut_ref(); w::n = 2; }",
         "f(s as MutSpan<int>) (idempotent) { \
              xs as mut List<MutSpan<int>> = []; xs.push(s); xs = []; }",
     ] {
@@ -1149,7 +1149,7 @@ main() { outer(pass)~; }
 
 const EMPTY_MEMBER_GOOD: &str = r#"struct Ledger {
     n as int = 0;
-    m() as int () {
+    state.m() as int () {
         return 1;
     }
     make() as Ledger () {
@@ -1159,7 +1159,7 @@ const EMPTY_MEMBER_GOOD: &str = r#"struct Ledger {
 
 main() {
     l as Ledger = Ledger();
-    print("{l.m()} {l.n}");
+    print("{l.m()} {l::n}");
 }
 "#;
 
@@ -1170,7 +1170,7 @@ fn an_explicit_empty_boundary_survives_on_members() {
 
     let bad = r#"struct Ledger {
     n as int = 0;
-    m() as int () {
+    state.m() as int () {
         print(1);
         return 1;
     }
@@ -1597,7 +1597,7 @@ main() { bad(); }
     assert!(!out.status.success() && text.contains("E6002"), "{text}");
 
     let write_ok = r#"struct Node { n as mut int; }
-pass(n as MutRef<Node>) as int (pure) { return n.n; }
+pass(n as MutRef<Node>) as int (pure) { return n::n; }
 outer<(E)>(
     node as mut Node,
     cb as (MutRef<Node>) as int (E),
@@ -1621,8 +1621,8 @@ main() { f(); }
     assert!(out.status.success(), "{}", said(&out));
 
     let write_bad = write_ok.replace(
-        "pass(n as MutRef<Node>) as int (pure) { return n.n; }",
-        "pass(n as MutRef<Node>) as int () { n.n = 9; return n.n; }",
+        "pass(n as MutRef<Node>) as int (pure) { return n::n; }",
+        "pass(n as MutRef<Node>) as int () { n::n = 9; return n::n; }",
     );
     let out = run_compiler("check", &write_bad);
     let text = said(&out);
@@ -1637,7 +1637,7 @@ fn two_hop_symbolic_trace_is_checked_in_deals_and_requires() {
 relay<(F)>(cb as (int) as int (F)) as int (F) { return apply(cb); }
 loud(x as int) as int (io) { print(x); return x; }
 cell Counter {
-    atomic go() { relay(loud)~; }
+    atomic state.go() { relay(loud)~; }
 }
 main() {
     c as Cell<Counter> = create Counter();
@@ -1673,7 +1673,7 @@ relay<(F)>(cb as (int) as int (F)) as int (F) {
 }
 loud(x as int) as int (io) { print(x); return x; }
 cell Counter {
-    atomic go() { relay(loud)~; }
+    atomic state.go() { relay(loud)~; }
 }
 main() {
     c as Cell<Counter> = create Counter();

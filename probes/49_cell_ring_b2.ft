@@ -7,12 +7,12 @@ cell Peer {
         State { other~ }
     }
 
-    meet(p as Addr<Peer>) mut {
-        state.other = p;
+    mut state.meet(p as Addr<Peer>) {
+        state::other = p;
     }
 
-    ping() as int {
-        return match state.other {
+    state.ping() as int {
+        return match state::other {
             ~ => 0,
             _ => 1,
         };

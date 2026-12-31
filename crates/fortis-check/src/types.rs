@@ -38,23 +38,6 @@ pub(crate) fn type_complexity(ty: &Ty) -> usize {
     }
 }
 
-/// Returns whether comparing values of `ty` can trap (decimal scale alignment
-/// can overflow on widely separated scales).
-pub(crate) fn decimal_comparison(
-    ty: &Ty,
-    types: &HashMap<String, TypeInfo>,
-    payloads: &HashMap<String, Vec<(String, Ty)>>,
-) -> bool {
-    reaches_with_growth(
-        ty,
-        types,
-        payloads,
-        true,
-        true,
-        &mut |t| matches!(t, Ty::Decimal | Ty::Var(_)),
-    )
-}
-
 /// Returns whether `ty` contains an explicit optional (`~`), ignoring bare
 /// type parameters (which are checked via the `printable` capability).
 pub(crate) fn holds_optional(

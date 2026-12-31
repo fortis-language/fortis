@@ -90,10 +90,11 @@ pub fn looking_names(
         .flat_map(|b| b.instrs.iter())
         .filter_map(|i| match i {
             Instr::Store { binding, name, value, .. }
-                if graph.is_minted(*binding)
-                    && (name == "branch"
-                        || name == "walk"
-                        || name == crate::PARKED)
+                if name == crate::SEARCH_VIEW
+                    || (graph.is_minted(*binding)
+                        && (name == "branch"
+                            || name == "walk"
+                            || name == crate::PARKED))
                     || found_param(
                         graph, *binding, *value, resolution,
                     ) =>

@@ -1376,7 +1376,7 @@ impl GiveCheck<'_> {
         for step in &place.path {
             match step {
                 Step::Field(f) => {
-                    text.push('.');
+                    text.push_str("::");
                     text.push_str(f);
                 }
                 Step::Number(_) | Step::Index | Step::Tail => text.push_str("[…]"),
@@ -1900,7 +1900,7 @@ impl GiveCheck<'_> {
         for part in &loan.place.path {
             match part {
                 Step::Field(name) => {
-                    root.push('.');
+                    root.push_str("::");
                     root.push_str(name);
                 }
                 Step::Number(index) => {
@@ -2367,7 +2367,7 @@ mod tests {
 
     const POINT: &str = "struct Point { x as mut int; y as int; }
         struct Line { start as Point; end as Point; }
-        take(p as Point) { print(\"{p.x}\"); }";
+        take(p as Point) { print(\"{p::x}\"); }";
 
     fn said(body: &str) -> Vec<Code> {
         diagnostics(&format!("{POINT} main() {{ {body} }}"))
@@ -2567,7 +2567,7 @@ mod tests {
     #[test]
     fn assignment_gives_the_value_away() {
         assert_eq!(
-            said(&format!("{P} q as Point = p; print(\"{{p.x}}\");")),
+            said(&format!("{P} q as Point = p; print(\"{{p::x}}\");")),
             vec![codes::E5001]
         );
     }
@@ -2576,8 +2576,8 @@ mod tests {
     fn one_move_is_refused_once() {
         assert_eq!(
             said(&format!(
-                "{P} q as Point = p; print(\"{{p.x}}\");
-                 print(\"{{p.y}}\");"
+                "{P} q as Point = p; print(\"{{p::x}}\");
+                 print(\"{{p::y}}\");"
             )),
             vec![codes::E5001]
         );
@@ -2588,7 +2588,7 @@ mod tests {
         let found: Vec<Code> = diagnostics(
             "entity Node { next as mut ~Node;
                  make() as State { State { next~ } }
-                 hold(n as Node) mut { state.next = n; } }
+                 mut state.hold(n as Node) { state::next = n; } }
              main() { a as mut Node = Node(); a.hold(a); }",
         )
         .iter()
@@ -2600,18 +2600,18 @@ mod tests {
     #[test]
     fn a_copy_is_asked_for_by_name() {
         fine(&format!(
-            "{P} q as mut Point = p.copy(); q.x = 5;
-             print(\"{{p.x}} {{q.x}}\");"
+            "{P} q as mut Point = p.copy(); q::x = 5;
+             print(\"{{p::x}} {{q::x}}\");"
         ));
     }
 
     #[test]
     fn an_argument_gives_the_value_away() {
         assert_eq!(
-            said(&format!("{P} take(p); print(\"{{p.x}}\");")),
+            said(&format!("{P} take(p); print(\"{{p::x}}\");")),
             vec![codes::E5001]
         );
-        fine(&format!("{P} take(p.copy()); print(\"{{p.x}}\");"));
+        fine(&format!("{P} take(p.copy()); print(\"{{p::x}}\");"));
     }
 
     #[test]
@@ -2619,7 +2619,7 @@ mod tests {
         assert_eq!(
             said(&format!(
                 "{P} ps as mut List<Point> = []; ps.push(p);
-                 print(\"{{p.x}}\");"
+                 print(\"{{p::x}}\");"
             )),
             vec![codes::E5001]
         );
@@ -2630,13 +2630,13 @@ mod tests {
         assert_eq!(
             said(&format!(
                 "{P} m as mut Map<Point, int> = Map(); m[p] = 1;
-                 print(\"{{p.x}}\");"
+                 print(\"{{p::x}}\");"
             )),
             vec![codes::E5001]
         );
         fine(&format!(
             "{P} m as mut Map<Point, int> = Map(); m[p.copy()] = 1;
-             print(\"{{p.x}}\");"
+             print(\"{{p::x}}\");"
         ));
     }
 
@@ -2646,26 +2646,26 @@ mod tests {
             start = Point { x = 1, y = 2 },
             end = Point { x = 3, y = 4 } };";
         fine(&format!(
-            "{line} s as Point = line.start;
-             print(\"{{s.x}} {{line.end.x}}\");"
+            "{line} s as Point = line::start;
+             print(\"{{s::x}} {{line::end::x}}\");"
         ));
         assert_eq!(
             said(&format!(
-                "{line} s as Point = line.start;
-                 print(\"{{line.start.x}}\");"
+                "{line} s as Point = line::start;
+                 print(\"{{line::start::x}}\");"
             )),
             vec![codes::E5001]
         );
         assert_eq!(
             said(&format!(
-                "{line} s as Point = line.start;
+                "{line} s as Point = line::start;
                  q as Line = line;"
             )),
             vec![codes::E5001]
         );
         fine(&format!(
-            "{line} s as Point = line.start.copy();
-             print(\"{{s.x}} {{line.end.x}}\");"
+            "{line} s as Point = line::start.copy();
+             print(\"{{s::x}} {{line::end::x}}\");"
         ));
     }
 
@@ -2675,7 +2675,7 @@ mod tests {
             diagnostics(
                 "struct Point { x as mut int; y as int; }
                  struct Line { start as Point; end as Point;
-                     first() as Point { return state.start; } }
+                     state.first() as Point { return state::start; } }
                  main() {}"
             )
             .iter()
@@ -2692,11 +2692,11 @@ mod tests {
         assert_eq!(
             said(&format!(
                 "{c} d as ~Point = c.when {{ |p| r as Point = p;
-                     r.x > 0 }};"
+                     r::x > 0 }};"
             )),
             vec![codes::E5015]
         );
-        let eat = "eat(p as Point) as bool { print(\"{p.x}\"); return
+        let eat = "eat(p as Point) as bool { print(\"{p::x}\"); return
                    true; }";
         let got: Vec<Code> = diagnostics(&format!(
             "{POINT} {eat} main() {{ {ps} q as ~Point =
@@ -2707,7 +2707,7 @@ mod tests {
         .collect();
         assert!(got.contains(&codes::E5015), "{got:?}");
         fine(&format!(
-            "{c} d as ~Point = c.when {{ |p| p.x > 0 }};"
+            "{c} d as ~Point = c.when {{ |p| p::x > 0 }};"
         ));
     }
 
@@ -2748,7 +2748,7 @@ mod tests {
     fn a_branch_that_gives_gives_for_good() {
         assert_eq!(
             said(&format!(
-                "{P} if p.x > 0 {{ take(p); }} print(\"{{p.x}}\");"
+                "{P} if p::x > 0 {{ take(p); }} print(\"{{p::x}}\");"
             )),
             vec![codes::E5001]
         );
@@ -2769,7 +2769,7 @@ mod tests {
     fn a_loop_condition_gives_on_every_pass() {
         let found: Vec<Code> = diagnostics(
             "struct Point { x as mut int; y as int; }
-             eats(p as Point) as bool { return p.x > 5; }
+             eats(p as Point) as bool { return p::x > 5; }
              main() {
                  p as mut Point = Point { x = 1, y = 2 };
                  n as mut int = 0;
@@ -2785,7 +2785,7 @@ mod tests {
     #[test]
     fn a_loop_condition_that_reads_is_fine() {
         fine(&format!(
-            "{P} while p.x < 5 {{ p.x = p.x + 1; }}"
+            "{P} while p::x < 5 {{ p::x = p::x + 1; }}"
         ));
     }
 
@@ -2793,7 +2793,7 @@ mod tests {
     fn a_new_value_makes_the_name_good_again() {
         fine(&format!(
             "{P} take(p); p = Point {{ x = 7, y = 8 }};
-             print(\"{{p.x}}\");"
+             print(\"{{p::x}}\");"
         ));
     }
 
@@ -2822,31 +2822,31 @@ mod tests {
         fine(
             "line as Line = Line { start = Point { x = 1, y = 2 },
                                    end = Point { x = 3, y = 4 } };
-             twin as Line = line.copy(); print(\"{line.start.x}\");",
+             twin as Line = line.copy(); print(\"{line::start::x}\");",
         );
         ok("struct Box<T> { value as T; }
             main() {
                 b as Box<int> = Box { value = 2 };
                 c as Box<int> = b.copy();
-                print(\"{b.value}\");
+                print(\"{b::value}\");
             }");
     }
 
     #[test]
     fn an_enum_holding_itself_moves_and_has_no_word_copy() {
         const SELF_HOLDING: &str =
-            "enum E { X(n as ~E), Y(k as int) }";
+            "enum E { x(n as ~E), y(k as int) }";
         let codes = |body: &str| {
             diagnostics(&format!("{SELF_HOLDING} main() {{ {body} }}"))
                 .iter()
                 .map(|d| d.code)
                 .collect::<Vec<_>>()
         };
-        let a = "a as E = E::Y { k = 5 };";
+        let a = "a as E = E::y { k = 5 };";
         assert_eq!(
             codes(&format!(
-                "{a} b as E = E::X {{ n = a }};
-                 c as E = E::X {{ n = a }};"
+                "{a} b as E = E::x {{ n = a }};
+                 c as E = E::x {{ n = a }};"
             )),
             vec![codes::E5001]
         );
@@ -2857,9 +2857,9 @@ mod tests {
     }
 
     const LEND: &str = "struct Box { n as mut int; }
-        bump(w as MutRef<Box>) { w.n = w.n + 1; }
-        two(a as MutRef<Box>, b as MutRef<Box>) { a.n = b.n; }
-        put(w as MutRef<Box>, b as Box) { w.n = b.n; }";
+        bump(w as MutRef<Box>) { w::n = w::n + 1; }
+        two(a as MutRef<Box>, b as MutRef<Box>) { a::n = b::n; }
+        put(w as MutRef<Box>, b as Box) { w::n = b::n; }";
 
     fn lend(body: &str) -> Vec<Code> {
         diagnostics(&format!("{LEND} main() {{ {body} }}"))
@@ -2875,7 +2875,7 @@ mod tests {
         assert_eq!(
             lend(&format!(
                 "{HELD} w as MutRef<Box> = b.mut_ref();
-                 print(\"{{b.n}}\"); bump(w);"
+                 print(\"{{b::n}}\"); bump(w);"
             )),
             vec![codes::E5020]
         );
@@ -2887,7 +2887,7 @@ mod tests {
             lend(
                 "xs as mut List<Box> = [Box { n = 1 }];
                  v as Ref<Box> = xs[0].ref();
-                 xs.push(Box { n = 2 }); print(\"{v.n}\");"
+                 xs.push(Box { n = 2 }); print(\"{v::n}\");"
             ),
             vec![codes::E5020]
         );
@@ -2897,8 +2897,8 @@ mod tests {
     fn a_ref_keeps_the_place_unchanged() {
         assert_eq!(
             lend(&format!(
-                "{HELD} r as Ref<Box> = b.ref(); print(\"{{b.n}}\");
-                 b.n = 5; print(\"{{r.n}}\");"
+                "{HELD} r as Ref<Box> = b.ref(); print(\"{{b::n}}\");
+                 b::n = 5; print(\"{{r::n}}\");"
             )),
             vec![codes::E5020]
         );
@@ -2918,7 +2918,7 @@ mod tests {
     fn after_the_last_use_the_place_is_free() {
         assert!(lend(&format!(
             "{HELD} w as MutRef<Box> = b.mut_ref(); bump(w);
-             print(\"{{b.n}}\");"
+             print(\"{{b::n}}\");"
         ))
         .is_empty());
     }
@@ -2931,7 +2931,7 @@ mod tests {
                  n as mut int = 0;
                  while n < 2 {{
                      bump(w);
-                     print(\"{{b.n}}\");
+                     print(\"{{b::n}}\");
                      n = n + 1;
                  }}"
             )),
@@ -2946,7 +2946,7 @@ mod tests {
              c as bool = true;
              if c {{
                  bump(w);
-                 print(\"{{b.n}}\");
+                 print(\"{{b::n}}\");
              }} else {{
                  bump(w);
              }}"
@@ -2961,7 +2961,7 @@ mod tests {
                 "{HELD} w as MutRef<Box> = b.mut_ref();
                  c as bool = true;
                  if c {{
-                     print(\"{{b.n}}\");
+                     print(\"{{b::n}}\");
                  }}
                  bump(w);"
             )),
@@ -2977,7 +2977,7 @@ mod tests {
                  n as mut int = 0;
                  while n < 2 {{
                      if n == 0 {{
-                         print(\"{{b.n}}\");
+                         print(\"{{b::n}}\");
                      }} else {{
                          bump(w);
                      }}
@@ -2999,8 +2999,8 @@ mod tests {
     }
 
     const SPANS: &str = "struct H { r as MutSpan<int>; q as MutSpan<int>;
-            join(o as MutSpan<int>) { o.set(0, 1)~; } }
-        entity Ent { n as mut int; look(o as MutRef<Ent>) as int { return state.n; } }
+            state.join(o as MutSpan<int>) { o.set(0, 1)~; } }
+        entity Ent { n as mut int; state.look(o as MutRef<Ent>) as int { return state::n; } }
         two(a as MutSpan<int>, b as MutSpan<int>) { b.set(0, 2)~; }
         maybe(a as ~MutSpan<int>, b as MutSpan<int>) { b.set(0, 2)~; }
         hold(h as H, b as MutSpan<int>) { }
@@ -3034,7 +3034,7 @@ mod tests {
             "u as MutSpan<int> = match true { true => s, _ => t }; two(u, t);".to_string(),
             "u as mut MutSpan<int> = s; if s.get(0).or(0) > 9 { u = t; } two(u, s);".to_string(),
             "f as (MutSpan<int>, MutSpan<int>) as () = two; f(s, s);".to_string(),
-            "h as H = H { r = s, q = t }; two(h.r, s);".to_string(),
+            "h as H = H { r = s, q = t }; two(h::r, s);".to_string(),
             "h as H = H { r = s, q = t }; h.join(t);".to_string(),
             "h as H = H { r = s, q = t }; hold(h, s);".to_string(),
             format!("{list} xs.push(s); two(xs[0], s);"),
@@ -3068,7 +3068,7 @@ mod tests {
             diagnostics(
                 "struct P { n as mut int; m as mut int; }
                  ptrs(a as *mut int, b as *mut int) { *a = *b; }
-                 main() { p as mut P = P { n = 1, m = 2 }; ptrs(&mut p.n, &mut p.m); }"
+                 main() { p as mut P = P { n = 1, m = 2 }; ptrs(&mut p::n, &mut p::m); }"
             )
             .len(),
             0
@@ -3108,7 +3108,7 @@ mod tests {
                  w as MutRef<~Box> = f.mut_ref();
                  w.then { |b|
                      bump(b);
-                     print(\"{f.or(z).n}\");
+                     print(\"{f.or(z)::n}\");
                  }~;"
             ),
             vec![codes::E5020]
@@ -3146,13 +3146,13 @@ mod tests {
         assert_eq!(
             said(&format!(
                 "{x} p as Point = x.or(spare);
-                 print(\"{{spare.x}}\");"
+                 print(\"{{spare::x}}\");"
             )),
             vec![codes::E5001]
         );
         fine(&format!(
-            "{x} print(\"{{x.or(spare).y}}\");
-             print(\"{{spare.x}}\");"
+            "{x} print(\"{{x.or(spare)::y}}\");
+             print(\"{{spare::x}}\");"
         ));
     }
 
@@ -3246,9 +3246,9 @@ mod tests {
         for (edit, rejected) in [
             ("alias.put(\"b\", 2);", true),
             ("edit(alias);", true),
-            ("s.m.put(\"b\", 2);", true),
+            ("s::m.put(\"b\", 2);", true),
             ("edit_box(s);", true),
-            ("s.other.put(\"b\", 2);", false),
+            ("s::other.put(\"b\", 2);", false),
         ] {
             let source = format!(
                 "struct Box {{
@@ -3258,9 +3258,9 @@ mod tests {
                  edit(m as MutRef<Map<string, int>>) {{
                      m.put(\"b\", 2);
                  }}
-                 edit_box(s as MutRef<Box>) {{ s.m.put(\"b\", 2); }}
+                 edit_box(s as MutRef<Box>) {{ s::m.put(\"b\", 2); }}
                  walk(s as MutRef<Box>) {{
-                     view as MutRef<Map<string, int>> = s.m.mut_ref();
+                     view as MutRef<Map<string, int>> = s::m.mut_ref();
                      alias as MutRef<Map<string, int>> = view;
                      for k in view {{
                          {edit}
@@ -3299,9 +3299,9 @@ mod tests {
             ys as mut List<string>;
             zs as mut List<string>;
         }
-        enum Wrap { Empty, Full(bag as Bag), }
+        enum Wrap { empty, full(bag as Bag), }
         none() as ~Bag { return ~; }
-        grow(b as MutRef<Bag>) { b.ys.push(\"q\"); }";
+        grow(b as MutRef<Bag>) { b::ys.push(\"q\"); }";
 
     fn bag(params: &str, body: &str) -> Vec<Code> {
         diagnostics(&format!("{BAG} f({params}) {{ {body} }} main() {{}}"))
@@ -3320,11 +3320,11 @@ mod tests {
         };
         for (params, head) in [("", made.as_str()), ("r as MutRef<Bag>", "")] {
             for edit in [
-                r#"r.ys[0] = "z";"#,
-                r#"r.ys.push("z");"#,
-                "r.ys = [];",
+                r#"r::ys[0] = "z";"#,
+                r#"r::ys.push("z");"#,
+                "r::ys = [];",
                 "grow(r);",
-                "print(r.ys.len());",
+                "print(r::ys.len());",
             ] {
                 let used = matched(&format!("{edit} print(ys.len());"));
                 assert_eq!(
@@ -3336,16 +3336,16 @@ mod tests {
                 assert_eq!(bag(params, &format!("{head} {last}")), vec![], "{head} {last}");
             }
             for edit in [
-                r#"r.zs.push("z"); print(ys.len());"#,
+                r#"r::zs.push("z"); print(ys.len());"#,
                 r#"ys.push("a"); zs.push("b"); ys.push("c");"#,
             ] {
                 assert_eq!(bag(params, &format!("{head} {}", matched(edit))), vec![], "{edit}");
             }
         }
         for (make, edit) in [
-            ("mut_ref", r#"b.ys[0] = "z";"#),
-            ("ref", r#"b.ys[0] = "z";"#),
-            ("ref", r#"b.ys.push("z");"#),
+            ("mut_ref", r#"b::ys[0] = "z";"#),
+            ("ref", r#"b::ys[0] = "z";"#),
+            ("ref", r#"b::ys.push("z");"#),
         ] {
             let view = if make == "ref" { "Ref" } else { "MutRef" };
             let head = format!("{owner} r as {view}<Bag> = b.{make}();");
@@ -3355,7 +3355,7 @@ mod tests {
             assert_eq!(bag("", &format!("{head} {last}")), vec![], "{head} {last}");
         }
         assert_eq!(
-            bag("r as Ref<Bag>", &matched("print(r.ys.len()); print(ys.len());")),
+            bag("r as Ref<Bag>", &matched("print(r::ys.len()); print(ys.len());")),
             vec![]
         );
     }
@@ -3364,30 +3364,30 @@ mod tests {
     fn every_way_through_a_reference_keeps_the_place() {
         for (params, body) in [
             ("r as MutRef<Wrap>", "match r {
-                Wrap::Full(bag) => { r = Wrap::Empty; print(bag.ys.len()); }, _ => {}, };"),
+                Wrap::full(bag) => { r = Wrap::empty; print(bag::ys.len()); }, _ => {}, };"),
             ("r as MutRef<~Bag>", "match r {
-                bag as Bag => { r = none(); print(bag.ys.len()); }, ~ => {}, };"),
-            ("r as MutRef<~Bag>", "r.then { |bag| r = none(); print(bag.ys.len()); }~;"),
+                bag as Bag => { r = none(); print(bag::ys.len()); }, ~ => {}, };"),
+            ("r as MutRef<~Bag>", "r.then { |bag| r = none(); print(bag::ys.len()); }~;"),
             ("r as MutRef<List<string>>",
                 r#"r.first().then { |s| r.push("z"); print(s); }~;"#),
             ("r as MutRef<Map<string, string>>",
                 r#"r.get("a").then { |s| r.put("a", "z"); print(s); }~;"#),
             ("r as MutRef<Bag>", r#"v as MutRef<Bag> = r; w as MutRef<Bag> = v;
-                s as Ref<string> = w.ys[0].ref(); r.ys.push("z"); print(s);"#),
+                s as Ref<string> = w::ys[0].ref(); r::ys.push("z"); print(s);"#),
             ("", r#"b as mut Bag = Bag { ys = ["a"], zs = [] };
                 r as MutRef<Bag> = b.mut_ref(); v as MutRef<Bag> = r;
-                s as Ref<string> = v.ys[0].ref(); r.ys.push("z"); print(s);"#),
+                s as Ref<string> = v::ys[0].ref(); r::ys.push("z"); print(s);"#),
         ] {
             assert_eq!(bag(params, body), vec![codes::E5020], "{body}");
         }
         for (params, body) in [
-            ("r as MutRef<~Bag>", "r.then { |bag| print(bag.ys.len()); r = none(); }~;"),
+            ("r as MutRef<~Bag>", "r.then { |bag| print(bag::ys.len()); r = none(); }~;"),
             ("r as MutRef<List<string>>",
                 r#"r.first().then { |s| print(s); r.push("z"); }~;"#),
             ("r as MutRef<List<int>>",
                 "r.first().then { |n| r.push(n + 1); print(n); }~;"),
-            ("r as MutRef<Bag>", r#"v as MutRef<Bag> = r; v.ys.push("a");
-                r.ys.push("z");"#),
+            ("r as MutRef<Bag>", r#"v as MutRef<Bag> = r; v::ys.push("a");
+                r::ys.push("z");"#),
         ] {
             assert_eq!(bag(params, body), vec![], "{body}");
         }
@@ -3395,7 +3395,7 @@ mod tests {
 
     #[test]
     fn a_walk_holds_a_list_bound_by_match() {
-        for edit in [r#"r.ys.push("z");"#, r#"r.ys[0] = "z";"#] {
+        for edit in [r#"r::ys.push("z");"#, r#"r::ys[0] = "z";"#] {
             let src = format!(
                 r#"struct Bag {{ ys as mut List<string>; }}
                 main() {{
@@ -3411,7 +3411,7 @@ mod tests {
                         }},
                         _ => 0,
                     }};
-                    print("{{b.ys.len()}} {{u}}");
+                    print("{{b::ys.len()}} {{u}}");
                 }}"#
             );
             refuses_walk_change(&src);
@@ -3421,9 +3421,9 @@ mod tests {
     #[test]
     fn a_walk_holds_a_map_bound_by_match_through_either_alias() {
         let before = "v as MutRef<Map<string, string>> =
-                      r.m.mut_ref();";
+                      r::m.mut_ref();";
         for (decl, walk, edit) in [
-            ("", "m", r#"r.m.put("a", "changed");"#),
+            ("", "m", r#"r::m.put("a", "changed");"#),
             (before, "v", r#"m.put("a", "changed");"#),
             (before, "m", r#"v.put("a", "changed");"#),
         ] {
@@ -3431,7 +3431,7 @@ mod tests {
                 r#"struct Bag {{ m as mut Map<string, string>; }}
                 main() {{
                     b as mut Bag = Bag {{ m = Map() }};
-                    b.m.put("a", "original");
+                    b::m.put("a", "original");
                     r as MutRef<Bag> = b.mut_ref();
                     u as int = match r {{
                         Bag {{ m }} => {{
@@ -3459,7 +3459,7 @@ mod tests {
         }
         main() {
             bag as mut Bag = Bag { a = Map(), b = Map() };
-            bag.a.put("a", 1);
+            bag::a.put("a", 1);
             r as MutRef<Bag> = bag.mut_ref();
             u as int = match r {
                 Bag { a, b } => {
@@ -3467,7 +3467,7 @@ mod tests {
                         b.put("b", 2);
                         print(k);
                     }
-                    r.a.put("a", 4);
+                    r::a.put("a", 4);
                     1
                 },
                 _ => 0,
@@ -3481,17 +3481,17 @@ mod tests {
     fn a_walk_holds_a_nested_variant_field_bound_by_match() {
         refuses_walk_change(
             r#"struct Bag { xs as mut List<string>; }
-            enum Wrap { Empty, Full(bag as Bag), }
+            enum Wrap { empty, full(bag as Bag), }
             struct Slot { wrap as mut Wrap; }
             main() {
                 slot as mut Slot = Slot {
-                    wrap = Wrap::Full { bag = Bag { xs = ["x"] } },
+                    wrap = Wrap::full { bag = Bag { xs = ["x"] } },
                 };
                 r as Ref<Slot> = slot.ref();
                 u as int = match r {
-                    Slot { wrap = Wrap::Full(Bag { xs }) } => {
+                    Slot { wrap = Wrap::full(Bag { xs }) } => {
                         for s in xs {
-                            slot.wrap = Wrap::Empty;
+                            slot::wrap = Wrap::empty;
                             print("{s.len()}");
                         }
                         1
@@ -3539,7 +3539,7 @@ mod tests {
             said(
                 "xs as mut List<Point> = [Point { x = 1, y = 2 }];
                  v as MutRef<List<Point>> = xs.mut_ref();
-                 for item in v { v[0].x = 9; item.x = 8; }",
+                 for item in v { v[0]::x = 9; item::x = 8; }",
             ),
             vec![codes::E5020],
         );
@@ -3582,12 +3582,12 @@ mod tests {
         let got = notes(
             "l as Line = Line { start = Point { x = 1, y = 2 },
                                end = Point { x = 3, y = 4 } };
-             s as Point = l.start;
+             s as Point = l::start;
              take(s);
-             print(\"{l.start.x}\");",
+             print(\"{l::start::x}\");",
         );
         assert!(
-            got.iter().any(|n| n.contains("`l.start.copy()`")),
+            got.iter().any(|n| n.contains("`l::start.copy()`")),
             "{got:?}"
         );
     }
@@ -3611,7 +3611,7 @@ mod tests {
     fn a_part_of_a_type_parameter_is_offered_a_reference() {
         let found = diagnostics(
             "struct Pair<A> { left as A;
-                 first() as A { return state.left; } }
+                 state.first() as A { return state::left; } }
              main() { p as Pair<int> = Pair { left = 1 };
                  print(\"{p.first()}\"); }",
         );
@@ -3632,7 +3632,7 @@ mod tests {
 
     #[test]
     fn the_note_names_no_assignment() {
-        let got = notes(&format!("{P} take(p); print(\"{{p.x}}\");"));
+        let got = notes(&format!("{P} take(p); print(\"{{p::x}}\");"));
         assert!(
             got.iter().any(|n| n.contains("`p.copy()`")),
             "{got:?}"
@@ -3655,11 +3655,11 @@ mod tests {
     fn no_copy_is_offered_where_one_word_does_not_copy() {
         let got = advice(
             "struct Holder { items as List<int>; tag as int; }
-             keep(h as Holder) { print(\"{h.tag}\"); }
+             keep(h as Holder) { print(\"{h::tag}\"); }
              main() {
                  h as Holder = Holder { items = [1], tag = 7 };
                  keep(h);
-                 print(\"{h.tag}\");
+                 print(\"{h::tag}\");
              }",
         );
         assert!(
@@ -3694,7 +3694,7 @@ mod tests {
         let got = advice(
             "cell Worker {
                  seen as mut int = 0;
-                 tick() mut { state.seen = state.seen + 1; }
+                 mut state.tick() { state::seen = state::seen + 1; }
              }
              main() {
                  w as Cell<Worker> = create Worker();
@@ -3716,7 +3716,7 @@ mod tests {
         let got = advice(
             "cell Worker {
                  seen as mut int = 0;
-                 tick() mut { state.seen = state.seen + 1; }
+                 mut state.tick() { state::seen = state::seen + 1; }
              }
              main() {
                  w as ~Cell<Worker> = create Worker();
@@ -3742,7 +3742,7 @@ mod tests {
             "{SHARED}
              cell Worker {{
                  seen as mut int = 0;
-                 take(s as Shared) mut {{ state.seen = 1; }}
+                 mut state.take(s as Shared) {{ state::seen = 1; }}
              }}
              main() {{
                  w as Cell<Worker> = create Worker();
@@ -3761,7 +3761,7 @@ mod tests {
             "{SHARED}
              cell Keeper {{
                  kept as Shared = Shared {{ n = 1 }};
-                 give() as Shared {{ return state.kept; }}
+                 state.give() as Shared {{ return state::kept; }}
              }}
              main() {{ }}"
         ));
@@ -3774,14 +3774,14 @@ mod tests {
             "{SHARED}
              cell Keeper {{
                  kept as Shared = Shared {{ n = 1 }};
-                 give() as Shared {{
-                     return Shared {{ n = state.kept.n }};
+                 state.give() as Shared {{
+                     return Shared {{ n = state::kept::n }};
                  }}
              }}
              main() {{
                  w as Cell<Keeper> = create Keeper();
                  s as Shared = w.ask().give();
-                 print(\"{{s.n}}\");
+                 print(\"{{s::n}}\");
                  w.drain();
              }}"
         ));
@@ -3804,8 +3804,8 @@ mod tests {
     fn a_walked_field_is_not_replaced() {
         assert_eq!(
             walk(&format!(
-                "{BOX} for n in b.items {{ print(\"{{n}}\");
-                 b.items = [7, 8]; }}"
+                "{BOX} for n in b::items {{ print(\"{{n}}\");
+                 b::items = [7, 8]; }}"
             )),
             vec![codes::E5020]
         );
@@ -3817,15 +3817,15 @@ mod tests {
             walk(
                 "xs as mut List<int> = [1, 2];
                  f as ~int = xs.find[n]((Group { items = xs,
-                     other = [] }).items.len() > n);
+                     other = [] })::items.len() > n);
                  print(\"{f.or(-1)}\");"
             ),
             vec![codes::E5020, codes::E5001]
         );
         assert_eq!(
             walk(&format!(
-                "{BOX} f as ~int = b.items.find[n]((Group {{
-                 items = b.items, other = [] }}).items.len() > n);
+                "{BOX} f as ~int = b::items.find[n]((Group {{
+                 items = b::items, other = [] }})::items.len() > n);
                  print(\"{{f.or(-1)}}\");"
             )),
             vec![codes::E5020, codes::E5001]
@@ -3836,8 +3836,8 @@ mod tests {
     fn a_walk_lets_its_element_and_neighbours_be_written() {
         assert_eq!(
             walk(&format!(
-                "{BOX} for n in b.items {{ b.items[1] = 8; b.other = [n]; }}
-                 b.items = [7]; print(\"{{b.items.len()}} {{b.other.len()}}\");"
+                "{BOX} for n in b::items {{ b::items[1] = 8; b::other = [n]; }}
+                 b::items = [7]; print(\"{{b::items.len()}} {{b::other.len()}}\");"
             )),
             vec![]
         );
@@ -3846,26 +3846,26 @@ mod tests {
     #[test]
     fn break_flows_to_the_exit_and_continue_flows_to_the_header() {
         fine(&format!(
-            "{P} while true {{ take(p); break; }} p = Point {{ x = 3, y = 4 }}; print(p.x);"
+            "{P} while true {{ take(p); break; }} p = Point {{ x = 3, y = 4 }}; print(p::x);"
         ));
         assert_eq!(
-            said(&format!("{P} while true {{ take(p); break; }} print(p.x);")),
+            said(&format!("{P} while true {{ take(p); break; }} print(p::x);")),
             vec![codes::E5001]
         );
         fine(&format!(
-            "{P} while p.x < 2 {{ take(p); p = Point {{ x = 3, y = 4 }}; continue; }} print(p.x);"
+            "{P} while p::x < 2 {{ take(p); p = Point {{ x = 3, y = 4 }}; continue; }} print(p::x);"
         ));
         assert_eq!(
-            said(&format!("{P} while p.x < 2 {{ take(p); continue; }}")),
+            said(&format!("{P} while p::x < 2 {{ take(p); continue; }}")),
             vec![codes::E5001]
         );
     }
 
     #[test]
     fn only_paths_that_reach_the_join_contribute_moves() {
-        fine(&format!("{P} if p.x == 1 {{ take(p); return; }} print(p.x);"));
+        fine(&format!("{P} if p::x == 1 {{ take(p); return; }} print(p::x);"));
         assert_eq!(
-            said(&format!("{P} if p.x == 1 {{ take(p); }} print(p.x);")),
+            said(&format!("{P} if p::x == 1 {{ take(p); }} print(p::x);")),
             vec![codes::E5001]
         );
     }

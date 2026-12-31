@@ -7,6 +7,6 @@ struct Header {
 main() {
     arena(bytes(16), "t") { |a|
         buf as MutSpan<Header> = a.alloc_zeroed(2);
-        print("{buf.len}");
+        print("{buf::len}");
     };
 }

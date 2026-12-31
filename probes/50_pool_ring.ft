@@ -10,7 +10,7 @@ struct Node {
 }
 
 bump(n as MutRef<Node>) {
-    n.value = n.value + 1;
+    n::value = n::value + 1;
 }
 
 main() {
@@ -23,7 +23,7 @@ main() {
     ).or_stop("b");
     b2 as pool::Handle<Node> = b.duplicate();
     p.with_mut(a.duplicate(), capture(b2) (n as MutRef<Node>) {
-        n.next = b2.duplicate();
+        n::next = b2.duplicate();
     }).or_stop("link");
     p.with_mut(a.duplicate(), bump).or_stop("bump a");
     p.with_mut(b.duplicate(), bump).or_stop("bump b");
@@ -33,8 +33,8 @@ main() {
         nxt as pool::Handle<Node> = pool::inspect(
             view, h.duplicate(),
             (n as Ref<Node>) as pool::Handle<Node> {
-                print("value {n.value}");
-                link as Ref<~pool::Handle<Node>> = n.next.ref();
+                print("value {n::value}");
+                link as Ref<~pool::Handle<Node>> = n::next.ref();
                 return link.then { |q| q.duplicate() }
                     .or_stop("next");
             },

@@ -199,6 +199,8 @@ impl Vis {
 pub struct UseDecl {
     pub path: Vec<String>,
     pub span: Span,
+    /// Span of each path word, parallel to `path` when parsed from source.
+    pub word_spans: Vec<Span>,
 }
 
 /// Record type declaration: `struct` or `entity`.
@@ -697,11 +699,6 @@ pub enum ExprKind {
         generic_args: Vec<TypeExpr>,
         fields: Vec<(String, Span, Expr)>,
     },
-    /// Bounds check predicate (`i within items`).
-    Within {
-        at: Box<Expr>,
-        list: Box<Expr>,
-    },
     /// Cell instantiation (`create Worker(1)`).
     ///
     /// Distinct from constructor calls because it produces a handle to
@@ -907,17 +904,40 @@ pub enum SearchOp {
     Any,
     /// Number of matching elements (`int`).
     Count,
+    /// Matching elements as a list.
+    Keep,
+    /// Map each element to a new value.
+    Map,
+    /// Sum of each element value.
+    Sum,
+    /// Sort a mutable list by a key.
+    Sort,
+    /// Sort a mutable list by a key, descending.
+    SortDescending,
 }
 
 impl SearchOp {
-    pub const ALL: [SearchOp; 3] =
-        [SearchOp::Find, SearchOp::Any, SearchOp::Count];
+    pub const ALL: [SearchOp; 8] = [
+        SearchOp::Find,
+        SearchOp::Any,
+        SearchOp::Count,
+        SearchOp::Keep,
+        SearchOp::Map,
+        SearchOp::Sum,
+        SearchOp::Sort,
+        SearchOp::SortDescending,
+    ];
 
     pub fn name(self) -> &'static str {
         match self {
             SearchOp::Find => "find",
             SearchOp::Any => "any",
             SearchOp::Count => "count",
+            SearchOp::Keep => "keep",
+            SearchOp::Map => "map",
+            SearchOp::Sum => "sum",
+            SearchOp::Sort => "sort",
+            SearchOp::SortDescending => "sort_descending",
         }
     }
 
@@ -943,6 +963,8 @@ pub enum SearchHead {
     Bind {
         pattern: Pattern,
         pattern_span: Span,
+        /// Second map name (`[key, value]`), shaped like a `for` value name.
+        value: Option<ForValue>,
         cond: Box<Expr>,
     },
 }
@@ -1309,17 +1331,21 @@ fn print_expr(e: &Expr, depth: usize, out: &mut String) {
                 SearchHead::Pattern { pattern, .. } => {
                     print_pattern(pattern, depth + 1, out);
                 }
-                SearchHead::Bind { pattern, cond, .. } => {
-                    out.push_str(&format!("{pad}  {}\n", "slot"));
+                SearchHead::Bind {
+                    pattern,
+                    value,
+                    cond,
+                    ..
+                } => {
+                    let value = value
+                        .as_ref()
+                        .map(|v| format!(", {}", v.name))
+                        .unwrap_or_default();
+                    out.push_str(&format!("{pad}  {} {value}\n", "slot"));
                     print_pattern(pattern, depth + 2, out);
                     print_expr(cond, depth + 2, out);
                 }
             }
-        }
-        ExprKind::Within { at, list } => {
-            out.push_str(&format!("{pad}{}\n", "within"));
-            print_expr(at, depth + 1, out);
-            print_expr(list, depth + 1, out);
         }
         ExprKind::Index { base, at } => {
             out.push_str(&format!("{pad}{}\n", "at"));
@@ -2328,10 +2354,6 @@ fn assign_expr(e: &mut Expr, bump: &mut impl FnMut() -> NodeId) {
             assign_expr(left, bump);
             assign_expr(right, bump);
         }
-        ExprKind::Within { at, list } => {
-            assign_expr(at, bump);
-            assign_expr(list, bump);
-        }
         ExprKind::Index { base, at } => {
             assign_expr(base, bump);
             assign_expr(at, bump);
@@ -2400,8 +2422,16 @@ fn assign_expr(e: &mut Expr, bump: &mut impl FnMut() -> NodeId) {
                 SearchHead::Pattern { pattern, .. } => {
                     assign_pattern(pattern, bump);
                 }
-                SearchHead::Bind { pattern, cond, .. } => {
+                SearchHead::Bind {
+                    pattern,
+                    value,
+                    cond,
+                    ..
+                } => {
                     assign_pattern(pattern, bump);
+                    if let Some(v) = value {
+                        v.id = bump();
+                    }
                     assign_expr(cond, bump);
                 }
             }

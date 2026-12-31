@@ -7,7 +7,7 @@
 //@ stdout: contains "removed a"
 cell C {
     n as int = 1;
-    read() as int { return state.n; }
+    state.read() as int { return state::n; }
 }
 main() {
     s as mut TreeMap<int, string> = TreeMap();

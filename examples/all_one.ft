@@ -14,22 +14,22 @@ entity AllOne {
         State { counts = Map() }
     }
 
-    inc(key as string) mut {
-        count as int = state.counts.get(key).or(0);
-        state.counts.put(key, count + 1);
+    mut state.inc(key as string) {
+        count as int = state::counts.get(key).or(0);
+        state::counts.put(key, count + 1);
     }
 
-    dec(key as string) mut {
-        count as int = state.counts.get(key).or(0);
+    mut state.dec(key as string) {
+        count as int = state::counts.get(key).or(0);
         if count > 0 {
-            state.counts.put(key, count - 1);
+            state::counts.put(key, count - 1);
         }
     }
 
-    get_max_key() as string {
+    state.get_max_key() as string {
         best as mut int = 0;
         answer as mut string = "";
-        view as Ref<Map<string, int>> = state.counts.ref();
+        view as Ref<Map<string, int>> = state::counts.ref();
         for key in view {
             count as int = view.get(key).or(0);
             if count > best {
@@ -40,10 +40,10 @@ entity AllOne {
         return answer;
     }
 
-    get_min_key() as string {
+    state.get_min_key() as string {
         best as mut int = 0;
         answer as mut string = "";
-        view as Ref<Map<string, int>> = state.counts.ref();
+        view as Ref<Map<string, int>> = state::counts.ref();
         for key in view {
             count as int = view.get(key).or(0);
             if count > 0 {

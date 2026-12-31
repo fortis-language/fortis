@@ -5,6 +5,6 @@ public struct Entry {
 public const LIMIT as int = 5;
 
 public enum Mode {
-    Fast,
-    Slow
+    fast,
+    slow
 }

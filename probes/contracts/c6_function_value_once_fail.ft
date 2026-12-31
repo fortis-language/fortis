@@ -1,0 +1,26 @@
+//@ expect: check-fail
+//@ exit-code: 1
+//@ stderr: contains "error[E6001]: this call may have any effect"
+//@ stderr: contains "error[E6001]: effects `(E)` are not declared"
+//@ stderr: contains "due to 3 previous errors"
+helper(change as (int) as int) as int {
+    return change(1);
+}
+
+through(change as (int) as int) as int (io) {
+    return helper(change);
+}
+
+direct(change as (int) as int) as int (io) {
+    return change(1);
+}
+
+over<(E)>(change as (int) as int (E)) as int (io) {
+    return change(1);
+}
+
+next(n as int) as int { return n + 1; }
+
+main() {
+    print(through(next) + direct(next) + over(next));
+}

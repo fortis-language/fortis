@@ -1,9 +1,9 @@
 //@ stdout: contains "1"
-struct iPoint {
+struct IPoint {
     x as int;
 }
 
 main() {
-    p as iPoint = iPoint { x = 1 };
-    print("{p.x}");
+    p as IPoint = IPoint { x = 1 };
+    print("{p::x}");
 }

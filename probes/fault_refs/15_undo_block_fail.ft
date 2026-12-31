@@ -11,8 +11,8 @@ struct Holder {
 }
 
 f(holder as MutRef<Holder>) as int ~ ViewErr {
-    line as Ref<string> = holder.a.ref();
-    ~{ holder.a = "cleared"; }
+    line as Ref<string> = holder::a.ref();
+    ~{ holder::a = "cleared"; }
     return ~ViewErr { text = line };
 }
 

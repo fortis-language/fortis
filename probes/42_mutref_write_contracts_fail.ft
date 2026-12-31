@@ -1,26 +1,26 @@
 //@ expect: check-fail
 entity Box {
     n as mut int = 0;
-    bump() mut (pure) {
-        state.n = state.n + 1;
+    mut state.bump() (pure) {
+        state::n = state::n + 1;
     }
 }
 
 helper(b as MutRef<Box>) as bool {
-    b.n = b.n + 1;
+    b::n = b::n + 1;
     return true;
 }
 
 via_match(b as MutRef<Box>, flag as bool) as int (idempotent) {
     return match flag {
-        true => { b.n = b.n + 1; 1 },
+        true => { b::n = b::n + 1; 1 },
         false => 0,
     };
 }
 
 via_parallel(b as MutRef<Box>, flag as bool) as int (parallel) {
     return match flag {
-        true => { b.n = b.n + 1; 1 },
+        true => { b::n = b::n + 1; 1 },
         false => 0,
     };
 }

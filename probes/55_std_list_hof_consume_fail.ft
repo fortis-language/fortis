@@ -1,13 +1,8 @@
 //@ expect: check-fail
 //@ stderr: contains "E5001"
-use std::list;
-
-double(x as int) as int (pure) {
-    return x * 2;
-}
 
 main() {
-    xs as List<int> = [1, 2];
-    ys as List<int> = list::map(xs, double);
+    xs as List<string> = ["a", "b"];
+    ys as List<string> = xs.map[x](x.copy());
     print("{xs.len()} {ys.len()}");
 }

@@ -9,7 +9,7 @@ public cell Gate {
         State { n = 0 }
     }
 
-    public give() as Secret {
-        return Secret { n = state.n };
+    public state.give() as Secret (pure) {
+        return Secret { n = state::n };
     }
 }

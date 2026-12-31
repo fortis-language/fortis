@@ -12,8 +12,8 @@ main() {
     journal.push("b");
     n as int = match r {
         v as int => v,
-        ~lib::Syntax::Empty => 0,
-        ~lib::Syntax::NotNumber(text) => text.len(),
+        ~lib::Syntax::empty => 0,
+        ~lib::Syntax::not_number(text) => text.len(),
     };
     print("{n}");
 }

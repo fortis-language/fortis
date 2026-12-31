@@ -64,28 +64,28 @@ describe_plain(r as ~int) as string {
 describe_box(r as int ~ Box) as string {
     return match r {
         v as int => "value {v}",
-        ~b as Box => "box {b.s}",
+        ~b as Box => "box {b::s}",
     };
 }
 
 describe_e(r as int ~ E) as string {
     return match r {
         v as int => "value {v}",
-        ~e as E => "e {e.s}",
+        ~e as E => "e {e::s}",
     };
 }
 
 describe_unit(r as () ~ E) as string {
     return match r {
         () => "unit ok",
-        ~e as E => "unit e {e.s}",
+        ~e as E => "unit e {e::s}",
     };
 }
 
 describe_str(r as string ~ E) as string {
     return match r {
         s as string => "str {s}",
-        ~e as E => "str e {e.s}",
+        ~e as E => "str e {e::s}",
     };
 }
 
@@ -121,14 +121,14 @@ mut_list_ret() as ~int {
 
 mut_field_h() as int ~ Box {
     h as mut H = H { x = make(true, 11) };
-    ~{ print("field rollback {~}"); h.x = 7; }
-    return h.x?;
+    ~{ print("field rollback {~}"); h::x = 7; }
+    return h::x?;
 }
 
 mut_field_h_ret() as int ~ Box {
     h as mut H = H { x = make(true, 12) };
-    ~{ h.x = 7; }
-    return h.x.or_return();
+    ~{ h::x = 7; }
+    return h::x.or_return();
 }
 
 local_box_set_value() as int ~ Box {
@@ -165,14 +165,14 @@ owning_box() as int ~ Box {
     x as mut Good ~ Box = ~Box { s = "old" };
     ~{ print("owning rollback {~}"); x = Good { s = "made" }; }
     g as Good = x?;
-    return g.s.len();
+    return g::s.len();
 }
 
 owning_box_ret() as int ~ Box {
     x as mut Good ~ Box = ~Box { s = "old2" };
     ~{ print("owning rollback ret {~}"); x = Good { s = "made2" }; }
     g as Good = x.or_return();
-    return g.s.len();
+    return g::s.len();
 }
 
 unit_rollback() as () ~ E {

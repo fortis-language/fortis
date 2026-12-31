@@ -1,4 +1,4 @@
-public count(given as List<int>) as int {
+public count(given as List<int>) as int (alloc, panic) {
     mine as List<int> = [0, 0, 0];
     return given.len() + mine.len() - 3;
 }

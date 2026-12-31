@@ -50,12 +50,12 @@ to_unit(kind as int) as () ~ Big | Other | ~ {
 
 to_small(kind as int) as Small ~ Big | Other | ~ {
     x as Big = origin(kind)?;
-    return Small { n = x.s.len() };
+    return Small { n = x::s.len() };
 }
 
 to_big(kind as int) as Big ~ Big | Other | ~ {
     x as Small = source_small(kind)?;
-    return Big { s = "grown {x.n}", items = ["z"] };
+    return Big { s = "grown {x::n}", items = ["z"] };
 }
 
 from_unnamed(fail as bool) as Small ~ Big | ~ {
@@ -66,26 +66,26 @@ from_unnamed(fail as bool) as Small ~ Big | ~ {
 describe_big(r as () ~ Big | Other | ~) as string {
     return match r {
         () => "unit ok",
-        ~b as Big => "big fault {b.s} {b.items}",
-        ~o as Other => "other fault {o.t}",
+        ~b as Big => "big fault {b::s} {b::items}",
+        ~o as Other => "other fault {o::t}",
         ~ => "unnamed fault {~}",
     };
 }
 
 describe_small(r as Small ~ Big | Other | ~) as string {
     return match r {
-        s as Small => "small ok {s.n}",
-        ~b as Big => "big fault {b.s} {b.items}",
-        ~o as Other => "other fault {o.t}",
+        s as Small => "small ok {s::n}",
+        ~b as Big => "big fault {b::s} {b::items}",
+        ~o as Other => "other fault {o::t}",
         ~ => "unnamed fault {~}",
     };
 }
 
 describe_big_value(r as Big ~ Big | Other | ~) as string {
     return match r {
-        b as Big => b.s.copy(),
-        ~x as Big => "big fault {x.s} {x.items}",
-        ~o as Other => "other fault {o.t}",
+        b as Big => b::s.copy(),
+        ~x as Big => "big fault {x::s} {x::items}",
+        ~o as Other => "other fault {o::t}",
         ~ => "unnamed fault {~}",
     };
 }

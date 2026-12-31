@@ -1,12 +1,12 @@
 //@ expect: run-pass
 //@ stdout: "card\nunnamed\nvalue 7\n"
 enum Card {
-    Expired,
+    expired,
 }
 
 pick(k as int) as int ~ Card | ~ {
     if k == 1 {
-        return ~Card::Expired;
+        return ~Card::expired;
     }
     if k == 2 {
         return ~;
@@ -17,7 +17,7 @@ pick(k as int) as int ~ Card | ~ {
 show(r as int ~ Card | ~) as string {
     return match r {
         v as int => "value {v}",
-        ~Card::Expired => "card",
+        ~Card::expired => "card",
         ~ => "unnamed",
     };
 }

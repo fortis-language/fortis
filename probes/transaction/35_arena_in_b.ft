@@ -21,7 +21,7 @@ probe(fail as bool) as int ~ E {
         v
     } {
         x as int => x,
-        ~e as E => e.n,
+        ~e as E => e::n,
     };
     return r;
 }
@@ -31,11 +31,11 @@ main() {
     b as int ~ E = probe(true);
     la as string = match a {
         x as int => "{x}",
-        ~e as E => "err {e.n}",
+        ~e as E => "err {e::n}",
     };
     lb as string = match b {
         x as int => "{x}",
-        ~e as E => "{e.n}",
+        ~e as E => "{e::n}",
     };
     print(la);
     print(lb);

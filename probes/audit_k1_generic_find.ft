@@ -37,7 +37,7 @@ f_wrap<T: ordered>(xs as mut List<W<T>>, k as T) {
     xs.find[x](true).then {
         |n|
         xs = [];
-        b as bool = n.v < k;
+        b as bool = n::v < k;
         print("{b}");
     }~;
 }
@@ -48,8 +48,8 @@ f_ret<T>(p as *List<T>) as ~T (no_alloc) {
 
 entity Boxed<T> {
     xs as mut List<T>;
-    take() as ~T (no_alloc) {
-        return state.xs.find[x](true).then { |n| n };
+    state.take() as ~T (no_alloc) {
+        return state::xs.find[x](true).then { |n| n };
     }
 }
 

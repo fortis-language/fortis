@@ -156,12 +156,6 @@ impl Decimal {
         })
     }
 
-    /// Checked equality that aligns scales the same way as ordering.
-    pub fn checked_eq(self, other: Decimal) -> Option<bool> {
-        let (a, b, _) = self.align(other)?;
-        Some(a == b)
-    }
-
     /// Canonical form: trailing decimal zeros removed, zero becomes `(0, 0)`.
     pub fn canon(self) -> Decimal {
         let (mut units, mut scale) = (self.units, self.scale);
@@ -208,22 +202,20 @@ fn pow10(n: u32) -> Option<i128> {
 /// derived `PartialEq` comparing `(units, scale)` would treat them as unequal.
 impl PartialEq for Decimal {
     fn eq(&self, other: &Decimal) -> bool {
-        self.checked_eq(*other).unwrap_or(false)
+        self.key_eq(*other)
     }
 }
 
 /// Value ordering with scale alignment.
 ///
-/// Aligning scales ensures `1.5` and `1.50` compare equal. Returns `None`
-/// when alignment overflows on values with distant scales rather than
-/// producing an incorrect answer.
+/// Aligning scales ensures `1.5` and `1.50` compare equal. Values with
+/// distant scales compare as map keys do: by the overflowing side's sign.
 impl PartialOrd for Decimal {
     fn partial_cmp(
         &self,
         other: &Decimal,
     ) -> Option<std::cmp::Ordering> {
-        let (a, b, _) = self.align(*other)?;
-        Some(a.cmp(&b))
+        Some(self.key_cmp(*other))
     }
 }
 

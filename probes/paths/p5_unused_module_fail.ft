@@ -1,0 +1,7 @@
+//@ expect: check-fail
+//@ stderr: contains "E8010"
+
+main() {
+    x as int = a::parse();
+    print("{x}");
+}

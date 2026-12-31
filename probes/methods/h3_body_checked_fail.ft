@@ -1,0 +1,10 @@
+//@ expect: check-fail
+//@ stderr: contains "E2015"
+//@ stderr: contains "E2001"
+cell C {
+    n as mut int = 0;
+    total() as int {
+        q as int = ;
+    }
+}
+main() {}

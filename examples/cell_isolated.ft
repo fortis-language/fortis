@@ -8,8 +8,8 @@ cell Counter {
         State { count = start }
     }
 
-    value() as int {
-        return state.count;
+    state.value() as int {
+        return state::count;
     }
 }
 

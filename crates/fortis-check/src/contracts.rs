@@ -227,10 +227,6 @@ fn check_expr(e: &Expr, scope: &EffectScope, sink: &mut Sink) {
             check_expr(left, scope, sink);
             check_expr(right, scope, sink);
         }
-        ExprKind::Within { at, list } => {
-            check_expr(at, scope, sink);
-            check_expr(list, scope, sink);
-        }
         ExprKind::Index { base, at } => {
             check_expr(base, scope, sink);
             check_expr(at, scope, sink);

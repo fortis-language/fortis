@@ -1,5 +1,5 @@
 use lib::hidden;
 
 public enum E {
-    V(s as hidden::Secret)
+    v(s as hidden::Secret)
 }

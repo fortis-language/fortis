@@ -112,8 +112,8 @@ fn b2_lifo_order_at_block_exit() {
         "cell Peer {
              other as mut ~Addr<Peer>;
              make() as State { State { other~ } }
-             meet(p as Addr<Peer>) mut { state.other = p; }
-             ping() as int { return 1; }
+             mut state.meet(p as Addr<Peer>) { state::other = p; }
+             state.ping() as int { return 1; }
          }
          main() {
              a as Cell<Peer> = create Peer();
@@ -171,7 +171,7 @@ fn c12_o2_return_evaluates_value_before_closing_cells() {
         "cell Account {
              money as mut int = 10;
              make() as State { State { money = 10 } }
-             balance() as int { return state.money; }
+             state.balance() as int { return state::money; }
          }
          read_bal() as int {
              first as Cell<Account> = create Account();
@@ -245,7 +245,7 @@ fn c2_c12_or_return_does_not_close_uncreated_cell() {
     let g = graph_of(
         "cell Account {
              make() as ~State { State { } }
-             balance() as int { return 1; }
+             state.balance() as int { return 1; }
          }
          open() as ~int {
              first as Cell<Account> = (create Account()).or_return();
@@ -298,7 +298,7 @@ fn b1_unnamed_temporary_create_gets_drained() {
     let g = graph_of(
         "cell C {
              make() as State { State { } }
-             tick() { }
+             state.tick() { }
          }
          work() {
              (create C()).post().tick();
@@ -343,7 +343,7 @@ fn m4_branch_snapshots_keep_outer_optional_cell_in_else() {
     let g = graph_of(
         "cell C {
              make() as ~State { State { } }
-             val() as int { return 1; }
+             state.val() as int { return 1; }
          }
          work(ok as bool) as ~int {
              r as ~Cell<C> = create C();

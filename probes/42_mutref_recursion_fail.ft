@@ -5,7 +5,7 @@ struct Box {
 
 rotate(a as MutRef<Box>, b as MutRef<Box>, flag as bool) {
     if flag {
-        a.n = 9;
+        a::n = 9;
     } else {
         rotate(b, a, true);
     }

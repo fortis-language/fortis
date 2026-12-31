@@ -191,7 +191,7 @@ main() {
     k as string = "f";
     mm.put(k.copy(), f.copy());
     opt as ~((int) as int) = f.copy();
-    print("{f(5)} {xs[0](6)} {(b.cb)(7)} {mm[k](8)} {opt.or(f)(9)}");
+    print("{f(5)} {xs[0](6)} {(b::cb)(7)} {mm[k](8)} {opt.or(f)(9)}");
 }"#,
     );
     paths(&source, "6 7 8 9 10\n");
@@ -207,7 +207,7 @@ cell Worker {
     make(cb as (int) as int (no_capture)) as State {
         State { f = cb }
     }
-    apply(n as int) as int { (state.f)(n) }
+    state.apply(n as int) as int { (state::f)(n) }
 }
 main() {
     inc(x as int) as int { x + 1 }
@@ -281,8 +281,8 @@ main() {
         source.0.with_file_name("m.ft"),
         r#"
 private struct Hidden { x as int; }
-public ok() as int {
-    inner(h as Hidden) as int { return h.x; }
+public ok() as int (pure) {
+    inner(h as Hidden) as int { return h::x; }
     return inner(Hidden { x = 1 });
 }"#,
     )
@@ -359,7 +359,7 @@ main() { }"#,
     );
     let text =
         bare.failed("contract `pure`: body touches the outside world");
-    assert!(text.contains("here the body has effect"), "{text}");
+    assert!(text.contains("any effect is possible here"), "{text}");
 }
 
 #[test]
@@ -390,11 +390,11 @@ cell Account {
         State { money = 0 }
     }
 
-    atomic take(n as int) as int mut {
+    atomic mut state.take(n as int) as int {
         noisy() { print("inside deal"); }
         noisy();
-        state.money = state.money - n;
-        return state.money;
+        state::money = state::money - n;
+        return state::money;
     }
 }
 main() { }"#,
@@ -413,10 +413,10 @@ cell Ledger {
         State { total = 0 }
     }
 
-    atomic sink() as int {
+    atomic state.sink() as int {
         outer() { inner() { print("x"); } inner(); }
         outer();
-        return state.total;
+        return state::total;
     }
 }
 main() { }"#,

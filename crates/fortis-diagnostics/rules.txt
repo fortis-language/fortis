@@ -235,6 +235,8 @@ title: this form was removed from the language
 example: match x { ok(v) => v, fail => 0 }
 example: n as int = try { f() }.or_value(0);
 example: c as Color = Color.Red;
+example: user.name = 1;
+example: struct Box { n as int; size() as int { return 1; } }
 related: E4006
     The language has one way to say that a value may be missing: the
     type `~T`. The old model's forms that the parser catches with this
@@ -246,13 +248,18 @@ related: E4006
     absence is handled by `.then`, `.or`, `.or_else` or `.or_return()`.
     The dot is removed where a path is written with `::`: `use a.b;`
     and an enum variant — `Color.Red`, `Shape.Circle { r = 3 }`,
-    `Shape.Circle(r) =>` — are now `Color::Red` and so on. Replace a
+    `Shape.Circle(r) =>` — are now `Color::red` and so on. A field is
+    read and written with `::` too: `user.name` is `user::name` and
+    `state.count = 1` is `state::count = 1`. A method header puts
+    `state.` before its name and moves `mut` ahead of it:
+    `add(x as int) mut {` becomes `mut state.add(x as int) {`. Replace a
     `surface { ... }` block with `public` and `private` on
     declarations or visibility sections, and prefix `post`/`ask`/`drain`
     with chain calls `c.post().m(...)`, `c.ask().m(...)`, `c.drain()`.
-    Contract clauses now stand before `{`: write `requires c` and
-    `ensures c` instead of `(requires(c))`, `(ensures)`, or `ensures c;`
-    in the body.
+    The operator `within` was removed: write `0 <= i < xs.len()` for a
+    list, or `m.has(key)` for a map. Contract clauses now stand before
+    `{`: write `requires c` and `ensures c` instead of `(requires(c))`,
+    `(ensures)`, or `ensures c;` in the body.
 
 E2016 removed_const_function
 title: `const` cannot declare a function
@@ -271,9 +278,9 @@ example: keep one `make`; build the other shape with a function
 
 E2018 tilde_detached
 title: `~` is separated from what it ends
-example: node.next ~;
+example: node::next ~;
     The sign `~` says that a value is not there any more, and it
-    belongs to the name it touches: `next~` in a literal, `node.next~;`
+    belongs to the name it touches: `next~` in a literal, `node::next~;`
     as a statement. A space between the name and the sign would leave
     it unclear what ends: the whole value or its field. Write the sign
     right after the name.
@@ -387,12 +394,35 @@ related: E3002
 
 E3010 receiver_misuse
 title: `state` cannot be assigned whole
-example: bump() mut { state = Box { n = 9 }; }
+example: mut state.bump() { state = Box { n = 9 }; }
 related: E3006
     `state` names the object a method was called on;
     it is not a local variable. Assigning it would replace the name
     only inside the body and leave the caller's object unchanged.
     Write to its fields instead.
+
+E3012 name_case
+title: a name has the wrong case
+example: enum Colour { Red, } main() { }
+example: struct user_name { n as int; }
+related: E2004 E3006 E4011
+    A capitalised name is a type, a lower-case name is a value. Types
+    and type or effect parameters start with an upper-case letter and
+    contain no underscore. Constants are written in capitals.
+    Fields, methods, functions, variants, parameters, locals, loop
+    and pattern names, result names and module words in `use` have no
+    upper-case letter. A leading underscore is allowed. Choose the
+    name in the right case; the help shows the converted spelling,
+    with a suffix when the converted word is reserved by the language.
+
+E3013 module_name_taken
+title: a variable hides a module name
+example: use std::io; main() { io as int = 1; print(io); }
+related: E3012 E8010
+    A `use` gives a module its last word as a short name, and `std`
+    is always available. A parameter, local, loop name, pattern name
+    or bracket binding with the same name would hide that module and
+    take over `name::member`. Rename the variable.
 
 E4001 mismatched_types
 title: mismatched types
@@ -459,7 +489,7 @@ title: absence where a value is required
 example: n as int = prices.get(name);   // error[E4006]
 example: print("{prices.get(name)}");   // error[E4006]
 example: n as int = prices.get(name).or(0);
-example: price as int ~ Stock = stock.price;
+example: price as int ~ Stock = stock::price;
 related: E4001
     A `~T` or `T ~ A | B` can be empty or carry a named fault.
     Handle that case before using it where a `T` is required.
@@ -524,7 +554,7 @@ related: E4001
 E4010 unknown_field
 title: the type has no such field
 example: p as Point = Point { x = 1, y = 2 };
-example: print("{p.z}");
+example: print("{p::z}");
 related: E4012 E4011
     A field is read or written by a name the type does not declare.
     The help lists the fields that exist, in declaration order. Fields
@@ -534,7 +564,7 @@ E4011 unknown_variant
 title: the enum has no such variant or constructor
 example: answer as Answer = Answer::Maybe;
 related: E4010 E4013
-    The name after the dot is not a variant of the enum, a variant
+    The name after `::` is not a variant of the enum, a variant
     that carries data is written without it, or a type without a
     constructor is called as one. The help lists the variants or
     points to the literal form the type does use.
@@ -730,9 +760,9 @@ related: E4004
 E4033 type_not_value
 title: this is a type, not a value
 example: struct Point { x as int; }
-example: main() { print(Point.x); }
+example: main() { print(Point::x); }
 related: E4034
-    A type name stands left of a dot, where a value is needed. A field
+    A type name stands left of `::`, where a value is needed. A field
     belongs to a value, not to its type: build a value with a literal
     `Name { ... }` or with the constructor call, and read the field
     from it.
@@ -798,7 +828,7 @@ related: E4006
 
 E4039 field_cannot_be_absent
 title: this part has no absence and cannot be ended
-example: order.id~;
+example: order::id~;
 example: struct S { x as int ~ Card; }
 related: E2018
     `place~;` ends a value. A `~T` or `T ~ A | B` place stays and
@@ -907,11 +937,11 @@ related: E5007
 E5007 cell_changes_name
 title: a cell changes its contents, not its name
 example: c as mut Cell<Counter> = create Counter();
-example: c.n = 5;
+example: c::n = 5;
 related: E6013 E5013 E5005
     A value of type `Cell<T>` is a name for an isolated area, not the
-    area's state. From outside, its fields are not written with a dot:
-    `c.n = 5` is refused. Reading a field that way is `E5013`, and
+    area's state. From outside, its fields are not reached by `::`:
+    `c::n = 5` is refused. Reading a field that way is `E5013`, and
     reassigning the owner itself is `E5005`. Talk to the cell with
     `post` or `ask`, or change state through its handlers.
 
@@ -936,7 +966,7 @@ related: E5008
 
 E5010 cell_move_only
 title: a view does not cross a cell boundary
-example: take(part as Span<int>) mut { }
+example: state.take(part as Span<int>) { }
 related: E5003 E5013
     A cell is isolated: values cross its boundary by move, and the
     sender keeps nothing of what it sent. A view looks into an arena
@@ -972,10 +1002,10 @@ related: E5003 E5013
 E5013 field_in_cell
 title: the field lives inside a cell
 example: c as Cell<Counter> = create Counter();
-example: print("{c.count}");
+example: print("{c::count}");
 related: E5007 E5010
     A cell's state is private to the cell. Fields of a `Cell<T>`
-    cannot be read or written from outside by dot: the only way in is
+    cannot be read or written from outside by `::`: the only way in is
     a message that the cell handles. From outside, send `post` or
     `ask` to a handler.
 
@@ -990,13 +1020,13 @@ related: E5003 E5012
 
 E5015 part_given_away
 title: a part that belongs to someone else is not given away
-example: first() as Point { return state.start; }
+example: state.first() as Point { return state::start; }
 example: taken as Rect = view.or(spare);
 related: E5001 E5017
     A part of `state` belongs to its owner: the caller of a method,
     the cell of a handler. What is behind a reference belongs to the
     owner of the place. Giving it away would leave them without what
-    they still hold. Copy a value by name: `state.start.copy()`,
+    they still hold. Copy a value by name: `state::start.copy()`,
     `view.copy()`. An object has no copy, and neither has a value of a
     type parameter: leave it there and look at it through a reference.
     The parameter of `.when` and `.find` only looks at the value the
@@ -1071,7 +1101,7 @@ related: E5017
 E5020 lent_place
 title: the place is lent to a reference
 example: edit as MutRef<Point> = point.mut_ref();
-example: print("{point.x}");
+example: print("{point::x}");
 example: bump(edit);
 related: E5001 E5017
     A reference holds its place until the last use of its name; inside
@@ -1195,7 +1225,7 @@ related: E5001 E5015
 
 E5029 boxed_field_no_place
 title: a recursive heap-boxed field has no slot address
-example: r as MutRef<~Node> = head.next.mut_ref();
+example: r as MutRef<~Node> = head::next.mut_ref();
 related: E5015 E5019 E5020
     A field whose type reaches its owner by value, `next as ~Node`
     inside `Node`, is kept in a heap block: the record holds a handle,
@@ -1223,6 +1253,17 @@ related: E5003 E5017 E5018 E5020
     kept in a name declared outside the block of the value it looks
     into. Declare the field as an owned type and pass a copy.
 
+E5032 default_allocates
+title: a field default may not allocate
+example: struct S { xs as List<int> = []; }
+example: main() { }
+related: E6001
+    A default that runs when an object is built cannot allocate memory:
+    the value can be supplied where the object is made instead. Pass the
+    value in the struct or entity literal, or give the field a default
+    such as `8080`, `true` or `"text"`. A `cell` is exempt because
+    `create` builds its state.
+
 E6001 effect_not_declared
 title: the effect is not declared
 example: f() (alloc) { print("a"); }
@@ -1249,9 +1290,9 @@ related: E6001
 
 E6003 ask_in_deal
 title: `ask` inside a deal
-example: cell Counter { value() as int { return 1; } }
+example: cell Counter { state.value() as int { return 1; } }
 example: cell Shop {
-example:     atomic take(c as Addr<Counter>) as int {
+example:     atomic state.take(c as Addr<Counter>) as int {
 example:         return c.ask().value();
 example:     }
 example: }
@@ -1264,7 +1305,7 @@ related: E6007 E6009
 
 E6005 callee_lacks_contract
 title: the callee does not carry the contract
-example: // a.ft: public g() {}
+example: // a.ft: public g() () {}
 example: use a; f() (pure) { a::g(); }
 related: E6002
     A call across a module boundary is checked against the callee's
@@ -1274,7 +1315,7 @@ related: E6002
 
 E6006 deal_requires_cell
 title: a deal belongs to a cell
-example: struct S { n as int; atomic bump() as int { return 1; } }
+example: struct S { n as int; atomic state.bump() as int { return 1; } }
 example: main() { }
 related: E6003
     Only cell handlers can run as an `atomic` deal. The deal stages
@@ -1284,7 +1325,7 @@ related: E6003
 
 E6007 deal_forbidden_call
 title: the call leaves a trace
-example: cell C { atomic bump() { print("a"); } }
+example: cell C { atomic state.bump() { print("a"); } }
 example: main() { }
 related: E6003 E6009
     A deal may change only what can be rolled back. Printing, posting,
@@ -1429,6 +1470,18 @@ related: E6021 E6023
     at least one `ensures` clause, and only free functions declared in a
     module can have either clause.
 
+E6030 public_needs_contract
+title: a public declaration needs a contract list
+example: public f() { }
+example: main() { }
+related: E6001
+    A `public` function or method can be called from another module, so
+    its effects belong to its interface. Write the full effect list
+    after the return type; when it has no effects, write `(pure)`. The
+    help gives the complete list, ready to paste. A call of a function
+    value whose type has no contract may have any effect: give the type
+    a contract, or pass its effects on with an effect parameter `(E)`.
+
 E7001 match_incomplete
 title: the match is incomplete
 example: match flag { true => a }
@@ -1485,6 +1538,7 @@ related: E3001
     An expression used as a statement must have an effect: a call, a
     method call, a message, an arena, or a return of absence. A bare
     literal, name or arithmetic result is computed and thrown away.
+    A `match` is a statement when at least one of its arms acts.
     Write `expression~;` when throwing the value away is intended.
     `e?~;` throws away nothing when the success type is already `()`;
     remove the trailing `~` and write `e?;`.
@@ -1545,7 +1599,7 @@ related: E8009 E8014
 E8009 private_in_public
 title: a public signature uses a private type
 example: private struct Hidden { n as int; }
-example: public build() as Hidden { return Hidden { n = 1 }; }
+example: public build() as Hidden (pure) { return Hidden { n = 1 }; }
 related: E8003 E8014
     A public declaration or member exposes a type that clients
     cannot name. Make the type public or change the signature.
@@ -1664,14 +1718,6 @@ related: E9003
     refuses instead of substituting different code silently, because
     two execution paths that disagree would hide the disagreement. Run
     the program with `fortis run`, or rewrite the form.
-
-E9006 const_name_case
-title: the constant name is not in capitals
-example: const limit as int = 10;
-related: E9004
-    Constant names are written in capitals. The spelling marks a value
-    computed before the run and never changed, which separates it from
-    locals at the place of use. Rename it, for example `MAX_COUNT`.
 
 E9007 const_not_declared_above
 title: the name is not a constant declared above
@@ -1858,7 +1904,7 @@ related: W3001
 W3005 unproved_requires_in_atomic
 title: a `requires` check in a transaction is not proved
 example: half(n as int) as int requires n > 0 { return n; }
-example: cell C { atomic go(x as int) { half(x); } }
+example: cell C { atomic state.go(x as int) { half(x); } }
 example: main() { }
 related: E6018
     A direct call inside an `atomic` body has a `requires` condition
@@ -1950,3 +1996,7 @@ retired E2014 postfix_question
     the success value or leaves the enclosing function with the same
     fault, `e? ~E { ... }` replaces it, and recovery stays explicit
     with `.or(...)` and `.or_else { ... }`
+
+retired E9006 const_name_case
+replaced-by: E3012
+    the case of every declared name is checked together by E3012

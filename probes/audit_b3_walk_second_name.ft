@@ -20,8 +20,8 @@ walk_ref(s as MutRef<List<List<int>>>) {
 }
 
 walk_field(s as MutRef<List<Q>>) {
-    for r in s[0].xs {
-        s[0].xs = [1];
+    for r in s[0]::xs {
+        s[0]::xs = [1];
         print("{r}");
     }
 }

@@ -1,15 +1,15 @@
 //@ expect: check-fail
-//@ stderr: contains "the match is incomplete: not covered Blue"
-enum Color { Red, Green, Blue }
+//@ stderr: contains "the match is incomplete: not covered blue"
+enum Color { red, green, blue }
 
 pick(c as Color) as string {
     return match c {
-        Color::Red => "red",
-        Color::Green => "green",
+        Color::red => "red",
+        Color::green => "green",
     };
 }
 
 main() {
-    print(pick(Color::Red));
-    print(pick(Color::Blue));
+    print(pick(Color::red));
+    print(pick(Color::blue));
 }

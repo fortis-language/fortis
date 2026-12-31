@@ -17,7 +17,7 @@ build(values as List<int>) as ~ListNode {
     i as mut int = values.len() - 2;
     while i >= 0 {
         node as mut ListNode = ListNode { val = values[i], next~ };
-        node.next = head;
+        node::next = head;
         head = node;
         i = i - 1;
     }
@@ -31,8 +31,8 @@ values_of(head as ~ListNode) as List<int> {
     while going {
         going = false;
         at.then { |node|
-            out.push(node.val);
-            at = node.next;
+            out.push(node::val);
+            at = node::next;
             going = true;
         }~;
     }
@@ -42,8 +42,8 @@ values_of(head as ~ListNode) as List<int> {
 merge(one as ~ListNode, two as ~ListNode) as ~ListNode {
     first as Ref<~ListNode> = one.ref();
     second as Ref<~ListNode> = two.ref();
-    a as ~int = first.then { |n| n.val };
-    b as ~int = second.then { |n| n.val };
+    a as ~int = first.then { |n| n::val };
+    b as ~int = second.then { |n| n::val };
     if !known(a) {
         return two;
     }
@@ -52,13 +52,13 @@ merge(one as ~ListNode, two as ~ListNode) as ~ListNode {
     }
     if a.or(0) <= b.or(0) {
         head as mut ListNode = one.or_stop("голова не нашлась");
-        rest as ~ListNode = head.next;
-        head.next = merge(rest, two);
+        rest as ~ListNode = head::next;
+        head::next = merge(rest, two);
         return head;
     }
     head as mut ListNode = two.or_stop("голова не нашлась");
-    rest as ~ListNode = head.next;
-    head.next = merge(one, rest);
+    rest as ~ListNode = head::next;
+    head::next = merge(one, rest);
     return head;
 }
 

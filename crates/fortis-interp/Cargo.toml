@@ -8,6 +8,7 @@ license.workspace = true
 fortis-check = { workspace = true }
 fortis-diagnostics = { workspace = true }
 fortis-graph = { workspace = true }
+fortis-runtime = { workspace = true }
 fortis-trap = { workspace = true }
 fortis-tree = { workspace = true }
 

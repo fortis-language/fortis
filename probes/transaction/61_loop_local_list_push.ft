@@ -17,7 +17,7 @@ main() {
     r as int ~ E = f();
     n as int = match r {
         x as int => x,
-        ~e as E => e.n,
+        ~e as E => e::n,
     };
     print("{n}");
 }

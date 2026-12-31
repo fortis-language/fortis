@@ -555,11 +555,6 @@ impl<'a> Checker<'a> {
                                 through,
                                 true,
                             );
-                            self.note_pattern_sites(
-                                inner,
-                                arm.span,
-                                span,
-                            );
                             samples[chosen].push(inner);
                             arm_scope = Some(bound);
                             frame_ok = true;
@@ -1193,7 +1188,6 @@ impl<'a> Checker<'a> {
                     .cloned()
                     .collect();
             }
-            self.note_pattern_sites(&arm.pattern, arm.span, span);
             let want = result.clone().or_else(|| expected.cloned());
             self.scopes.push(HashMap::new());
             if let Some(bound) = arm_scope.take() {
@@ -1848,7 +1842,7 @@ impl<'a> Checker<'a> {
         let ExprKind::Name(enum_name) = &base.kind else {
             self.sink.error(
                 codes::E4011,
-                "an enum is expected left of the dot",
+                "an enum is expected left of `::`",
                 base.span,
             );
             return None;
@@ -1862,16 +1856,19 @@ impl<'a> Checker<'a> {
             return None;
         };
         if !variants.iter().any(|v| v == variant) {
-            self.sink.push(
-                Diagnostic::error(
-                    codes::E4011,
-                    format!(
-                        "`{enum_name}` has no variant `{variant}`"
-                    ),
-                    span,
-                )
-                .with_note(format!("one of: {}", variants.join(", "))),
-            );
+            let mut said = Diagnostic::error(
+                codes::E4011,
+                format!("`{enum_name}` has no variant `{variant}`"),
+                span,
+            )
+            .with_note(format!("one of: {}", variants.join(", ")));
+            let fixed = crate::names::lower_name(variant);
+            if variants.iter().any(|v| v == &fixed) {
+                said = said.with_help(format!(
+                    "write `{enum_name}::{fixed}`"
+                ));
+            }
+            self.sink.push(said);
             return None;
         }
         let Some(declared) = self.payload(enum_name, variant).cloned()
@@ -2354,7 +2351,7 @@ impl<'a> Checker<'a> {
         let ExprKind::Name(enum_name) = &base.kind else {
             self.sink.error(
                 codes::E4011,
-                "an enum is expected left of the dot",
+                "an enum is expected left of `::`",
                 base.span,
             );
             return Vec::new();
@@ -2385,17 +2382,24 @@ impl<'a> Checker<'a> {
         }
         let Some(declared) = self.payload(enum_name, variant).cloned()
         else {
-            self.sink.push(
-                Diagnostic::error(
-                    codes::E4011,
-                    format!("variant `{variant}` carries no data"),
-                    span,
-                )
-                .with_note(
-                    "an extracting pattern exists only for a variant \
-                            with data",
-                ),
+            let mut said = Diagnostic::error(
+                codes::E4011,
+                format!("variant `{variant}` carries no data"),
+                span,
+            )
+            .with_note(
+                "an extracting pattern exists only for a variant \
+                        with data",
             );
+            if let Some(variants) = self.enums.get(enum_name) {
+                let fixed = crate::names::lower_name(variant);
+                if variants.iter().any(|v| v == &fixed) {
+                    said = said.with_help(format!(
+                        "write `{enum_name}::{fixed}`"
+                    ));
+                }
+            }
+            self.sink.push(said);
             return Vec::new();
         };
         let field_names: Vec<String> =

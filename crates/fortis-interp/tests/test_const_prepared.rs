@@ -162,15 +162,15 @@ fn direct_typed_arithmetic_overflow_is_a_preparation_fault() {
 fn immutable_nested_values_keep_their_shapes_across_threads() {
     let (program, resolution) = build(
         "struct Point { x as int; }
-        enum Choice { No, Yes(value as Point) }
+        enum Choice { no, yes(value as Point) }
         const B as bool = true; const F as float = 1.5;
         const D as decimal = 1.25d; const C as char = 'x';
         const P as Point = Point { x = 3 };
-        const V as Choice = Choice::Yes { value = P };
+        const V as Choice = Choice::yes { value = P };
         none() as ~int (pure) { return (0).when { |k| k > 0 }; }
         const O as ~Choice = V; const NONE as ~int = none();
         main() { print(B); print(F); print(D); print(C);
-                 print(O.or(Choice::No)); print(NONE.or(-1)); }",
+                 print(O.or(Choice::no)); print(NONE.or(-1)); }",
     );
     let values = prep(&program, CONST_BUDGET).unwrap();
     assert_eq!(values.shown("missing"), None);
@@ -186,7 +186,7 @@ fn immutable_nested_values_keep_their_shapes_across_threads() {
             "1.5",
             "1.25",
             "x",
-            "Choice::Yes { value = Point { x = 3 } }",
+            "Choice::yes { value = Point { x = 3 } }",
             "-1"
         ]
     );
@@ -270,7 +270,7 @@ fn concrete_generic_constant_fields_keep_their_integer_width() {
     let (program, _) = build(
         "struct Box<T> { item as T; }
          const B as Box<u8> = Box { item = 255 };
-         const N as u8 = B.item + B.item;
+         const N as u8 = B::item + B::item;
          main() { print(N); }",
     );
     assert_eq!(
@@ -285,9 +285,9 @@ fn concrete_generic_constant_fields_keep_their_decimal_type() {
         output(
             "struct Box<T> { item as T; }
              const B as Box<decimal> = Box { item = 1 };
-             const HALF as decimal = B.item / 2;
+             const HALF as decimal = B::item / 2;
              main() { print(HALF == 0.50d);
-                      print(B.item / 2 == 0.50d); }"
+                      print(B::item / 2 == 0.50d); }"
         ),
         ["true", "true"]
     );
@@ -415,7 +415,7 @@ fn a_guarded_call_in_a_field_default_is_refused() {
         struct S { x as ~int = accept(0); }
         main() {
             s as S = S {};
-            print(\"{s.x.or(0)}\");
+            print(\"{s::x.or(0)}\");
         }";
     assert_eq!(unmet(source), ["accept(0)"]);
 }

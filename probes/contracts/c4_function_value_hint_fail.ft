@@ -1,0 +1,40 @@
+//@ expect: check-fail
+//@ stderr: contains "any effect is possible here: the type of the function value has no contract"
+//@ stderr: contains "declare `<(E)>`, add `(E)` to the type of `change`, and write (io, E)"
+//@ stderr: contains "add `(E)` after `T` in the `<...>` list, add `(E)` to the type of `change`, and write (alloc, E)"
+//@ stderr: contains "give the type of `change` a contract, such as `(pure)`, and write (panic)"
+//@ stderr: contains "= help: write (io)"
+//@ stderr: contains "= help: write (E)"
+public apply(change as (int) as int, value as int) as int {
+    print("start");
+    return change(value);
+}
+
+public map_all<T>(items as List<T>, change as (T) as T) as List<T> {
+    return items.map[item](change(item));
+}
+
+public struct Box {
+    public n as int;
+
+    public state.turn(change as (int) as int) as int {
+        return change(state::n);
+    }
+}
+
+local<(E)>(change as (int) as int (E), value as int) as int (E) {
+    return change(value);
+}
+
+loud(n as int) as int (io) {
+    print(n);
+    return n;
+}
+
+public known() as int { return local(loud, 1); }
+
+public pass<(E)>(change as (int) as int (E)) as int {
+    return local(change, 1);
+}
+
+main() {}

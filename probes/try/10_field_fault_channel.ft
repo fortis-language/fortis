@@ -14,13 +14,13 @@ none() as ~P {
 }
 
 project(p as ~P) as int ~ A | ~ {
-    return p?.v;
+    return p?::v;
 }
 
 describe(r as int ~ A | ~) as string {
     return match r {
         value as int => "value {value}",
-        ~a as A => "fault {a.n}",
+        ~a as A => "fault {a::n}",
         ~ => "absent {~}",
     };
 }

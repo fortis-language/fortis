@@ -1,4 +1,4 @@
-//@ expect: check-fail
+//@ expect: check-pass
 equal(a as decimal, b as decimal) as bool (io) {
     return a == b;
 }

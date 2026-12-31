@@ -1,0 +1,10 @@
+//@ expect: run-pass
+//@ stdout: contains "0"
+cell Bag {
+    xs as List<int> = [];
+    state.size() as int (pure) { return state::xs.len(); }
+}
+main() {
+    b as Cell<Bag> = create Bag();
+    print("{b.ask().size()}");
+}

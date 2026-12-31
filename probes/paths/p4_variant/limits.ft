@@ -1,0 +1,12 @@
+public enum Colour {
+    red,
+    blue,
+}
+
+public struct Box {
+    public x as int;
+}
+
+public make() as Box (pure) {
+    return Box { x = 7 };
+}

@@ -25,11 +25,11 @@ struct Box<T> {
         State { value = v }
     }
 
-    marked() as int {
-        return state.tag;
+    state.marked() as int {
+        return state::tag;
     }
 
-    renewed(v as T) as State {
+    state.renewed(v as T) as State {
         return Box(v);
     }
 }
@@ -42,11 +42,11 @@ entity Object<T> {
         State { value = v }
     }
 
-    marked() as int {
-        return state.tag;
+    state.marked() as int {
+        return state::tag;
     }
 
-    renewed(v as T) as State {
+    state.renewed(v as T) as State {
         return Object::<T>(v);
     }
 }
@@ -55,11 +55,11 @@ struct Pair<A, B> {
     first as Box<A>;
     second as B;
     label as string = "pair";
-    items as List<B> = [];
+    items as List<B>;
     names as Map<string, A>;
 
     make(a as A, b as B, names as Map<string, A>) as State {
-        State { first = Box(a), second = b, names = names }
+        State { first = Box(a), second = b, items = [], names = names }
     }
 }
 
@@ -73,7 +73,7 @@ struct Unit<T> {
         return State { };
     }
 
-    mark() as int {
+    state.mark() as int {
         return 1;
     }
 }
@@ -104,17 +104,17 @@ main() {
     c as Box<List<int>> = Box([1, 2]);
     d as Object<int> = object(2);
     e as Object<string> = object_explicit("bye");
-    print("{a.value} {b.value} {c.value.len()} {d.value} {e.value}");
-    print("{b.tag} {b.marked()} {e.tag} {e.marked()}");
+    print("{a::value} {b::value} {c::value.len()} {d::value} {e::value}");
+    print("{b::tag} {b.marked()} {e::tag} {e.marked()}");
     renewed as Box<int> = a.renewed(6);
     other as Object<string> = e.renewed("new");
-    print("{renewed.value} {other.value}");
+    print("{renewed::value} {other::value}");
 
     names as mut Map<string, string> = Map();
     names["key"] = "value";
     p as Pair<string, int> = pass(Pair("inside", 3, names));
-    print("{p.first.value} {p.second} {p.label} {p.items.len()}");
-    names_view as Ref<Map<string, string>> = p.names.ref();
+    print("{p::first::value} {p::second} {p::label} {p::items.len()}");
+    names_view as Ref<Map<string, string>> = p::names.ref();
     size as int = names_view.get("key").then { |v| v.len() }.or(0);
     print("{size}");
 
@@ -122,8 +122,8 @@ main() {
     small as Pair<int, string> = Pair(4, "small", empty);
     nested as Box<Pair<int, string>> = wrap_explicit(small);
     raw as Box<PlainPair> = Box(PlainPair { left = 5, right = "raw" });
-    print("{nested.value.first.value} {nested.value.second}");
-    print("{raw.value.left} {raw.value.right}");
+    print("{nested::value::first::value} {nested::value::second}");
+    print("{raw::value::left} {raw::value::right}");
 
     slots as mut pool::Pool<string> = pool::Pool();
     h as pool::Handle<string> = slots.insert("slot").or_stop("пул");

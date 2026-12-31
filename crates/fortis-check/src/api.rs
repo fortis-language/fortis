@@ -103,6 +103,7 @@ pub(crate) fn check_typed(
     }
     let resolution = Resolution::resolve(program);
     refuse_reserved_names(program, &resolution, sink);
+    names::check(program, &resolution, sink);
     contracts::check_program(program, sink);
     let builtins = builtins();
     let enums = collect_enums(program, sink);
@@ -466,6 +467,7 @@ printing by these names",
         }
     }
     let reach = graph(program, &panics, &cost, &notes.subst);
+    check_public_contracts(program, &reach, &writes, sink);
     for f in &program.functions {
         check_effects(
             f,
@@ -550,5 +552,6 @@ printing by these names",
         }
     }
 
+    crate::methods::check_field_defaults(program, &cost, &reach, sink);
     resolution
 }

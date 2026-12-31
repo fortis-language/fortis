@@ -7,12 +7,12 @@ struct N {
 }
 
 get(n as N) as ~N {
-    return n.next;
+    return n::next;
 }
 
 main() {
     n as N = N { v = 1, next~ };
     m as ~N = get(n);
-    v as int = m.then { |x| x.v }.or(-1);
+    v as int = m.then { |x| x::v }.or(-1);
     print("{v}");
 }

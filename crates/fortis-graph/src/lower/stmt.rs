@@ -227,6 +227,7 @@ impl<'a> Lower<'a> {
                     return Err(Untranslated(e.span));
                 };
                 self.search_into(
+                    e.id,
                     None,
                     base,
                     *op,

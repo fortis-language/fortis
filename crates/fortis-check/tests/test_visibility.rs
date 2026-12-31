@@ -28,7 +28,7 @@ fn check(module: &str, entry: &str) -> Vec<(Code, u32)> {
 #[test]
 fn imported_top_level_declarations_need_visibility() {
     let module = "f() {} struct S {} entity B {} cell C {}
-                  enum E { A } const K as int = 1;";
+                  enum E { a } const K as int = 1;";
     let said = check(module, "main() {}");
     assert_eq!(
         said.iter().filter(|s| **s == (codes::E8014, 1)).count(),
@@ -52,7 +52,7 @@ fn a_cross_module_contract_is_checked_on_the_signature() {
         []
     );
     assert_eq!(
-        check("public area() as int { return 1; }", entry),
+        check("public area() as int () { return 1; }", entry),
         [(codes::E6005, 0)]
     );
     assert_eq!(
@@ -69,12 +69,12 @@ fn private_names_are_unavailable_in_another_file() {
     let module = "private hidden() as int { return 1; }
                   private const LIMIT as int = 2;
                   private struct S { n as int; }
-                  private enum E { X }";
+                  private enum E { x }";
     for entry in [
         "main() { print(hidden()); }",
         "main() { print(LIMIT); }",
         "main() { s as S = S { n = 1 }; }",
-        "main() { e as E = E::X; }",
+        "main() { e as E = E::x; }",
         "guard() as ~int requires hidden() == 1 { return 1; }
          main() {}",
     ] {
@@ -91,13 +91,13 @@ fn private_fields_and_methods_are_unavailable_in_another_file() {
     let module = "public struct S {
                       public shown as int = 1;
                       private hidden as mut int = 2;
-                      private value() as int { return state.hidden; }
+                      private state.value() as int { return state::hidden; }
                   }
-                  public fresh() as S { return S {}; }";
+                  public fresh() as S (pure) { return S {}; }";
     for entry in [
-        "main() { s as S = fresh(); print(s.hidden); }",
-        "main() { s as ~S = fresh(); print(s.then { |item| item.hidden }.or(0)); }",
-        "main() { s as mut S = fresh(); s.hidden = 3; }",
+        "main() { s as S = fresh(); print(s::hidden); }",
+        "main() { s as ~S = fresh(); print(s.then { |item| item::hidden }.or(0)); }",
+        "main() { s as mut S = fresh(); s::hidden = 3; }",
         "main() { s as S = S { hidden = 3 }; }",
         "main() { s as S = fresh(); print(s.value()); }",
         "main() { s as S = fresh();
@@ -110,7 +110,7 @@ fn private_fields_and_methods_are_unavailable_in_another_file() {
         );
     }
     assert_eq!(
-        check(module, "main() { s as S = S {}; print(s.shown); }"),
+        check(module, "main() { s as S = S {}; print(s::shown); }"),
         []
     );
     assert!(
@@ -127,14 +127,14 @@ fn private_cell_make_and_handlers_are_unavailable() {
     let module = "public cell C {
                       n as mut int = 0;
                       public make() as State { State {} }
-                      private tick() {}
-                      private read() as int { return state.n; }
+                      private state.tick() {}
+                      private state.read() as int { return state::n; }
                   }";
     for entry in [
         "main() { c as Cell<C> = create C(); c.post().tick(); }",
         "main() { c as Cell<C> = create C(); print(c.ask().read()); }",
         "cell Sender { make() as State { State {} }
-            atomic send(to as Addr<C>) {
+            atomic state.send(to as Addr<C>) {
                 emit to.tick();
             } } main() {}",
     ] {
@@ -173,7 +173,7 @@ fn public_signatures_check_private_types_under_every_wrapper() {
     ] {
         let module = format!(
             "private struct P {{ n as int; }} private cell C {{}}
-             public expose(x as {ty}) {{}}"
+             public expose(x as {ty}) (pure) {{}}"
         );
         assert!(
             check(&module, "main() {}").contains(&(codes::E8009, 1)),
@@ -183,7 +183,7 @@ fn public_signatures_check_private_types_under_every_wrapper() {
     assert_eq!(
         check(
             "private struct P { n as int; }
-         public struct S { private data as P; private read(p as P) {}
+         public struct S { private data as P; private state.read(p as P) {}
          }",
             "main() {}"
         ),
@@ -195,11 +195,11 @@ fn public_signatures_check_private_types_under_every_wrapper() {
 fn public_const_enum_and_members_cannot_leak_private_types() {
     let module = "private struct P { n as int; }
                   public const PZERO as P = P { n = 0 };
-                  public enum E { Payload(p as P) }
+                  public enum E { payload(p as P) }
                   public struct S { public data as P; }
                   public entity R {
                       public make(p as P) as State { State {} }
-                      public get(p as P) {}
+                      public state.get(p as P) (pure) {}
                   }";
     let said = check(module, "main() {}");
     assert_eq!(
@@ -211,7 +211,7 @@ fn public_const_enum_and_members_cannot_leak_private_types() {
 
 #[test]
 fn same_file_keeps_inference_and_foreign_code_needs_declarations() {
-    let module = "public silent() {} public pure_call() (pure) {}
+    let module = "public silent() () {} public pure_call() (pure) {}
                   public io_call() (io) {} public alloc_call() (alloc)
                   {}";
     assert_eq!(check(module, "main() { silent(); }"), []);
@@ -227,8 +227,9 @@ fn same_file_keeps_inference_and_foreign_code_needs_declarations() {
         check(module, "f() (no_alloc) { pure_call(); } main() {}"),
         []
     );
+    assert_eq!(check(module, "f() (io) { silent(); } main() {}"), []);
     for (source, code) in [
-        ("f() (io) { silent(); }", codes::E6005),
+        ("f() (pure) { silent(); }", codes::E6005),
         ("f() (no_alloc) { silent(); }", codes::E6005),
         ("f() (pure) { io_call(); }", codes::E6002),
         ("f() (no_alloc) { alloc_call(); }", codes::E6002),
@@ -242,6 +243,15 @@ fn same_file_keeps_inference_and_foreign_code_needs_declarations() {
         let entry = format!("{source} main() {{}}");
         assert_eq!(check(module, &entry), [(code, 0)], "{entry}");
     }
+    let missing = "public silent() {}";
+    assert_eq!(
+        check(missing, "f() (io) { silent(); } main() {}"),
+        [(codes::E6030, 1), (codes::E6005, 0)]
+    );
+    assert_eq!(
+        check(missing, "f() (no_alloc) { silent(); } main() {}"),
+        [(codes::E6030, 1), (codes::E6005, 0)]
+    );
     assert_eq!(
         check("", "local() {} f() (pure) { local(); } main() {}"),
         []
@@ -255,7 +265,7 @@ fn conditions_deals_and_writes_use_foreign_signatures() {
             "public pred() as bool { return true; }",
             "f() as ~int requires pred() { return 1; } main() {}"
         ),
-        [(codes::E6005, 0)]
+        [(codes::E6030, 1), (codes::E6005, 0)]
     );
     assert_eq!(
         check(
@@ -269,15 +279,15 @@ fn conditions_deals_and_writes_use_foreign_signatures() {
     } main() {}";
     assert_eq!(
         check("public pred() as bool { return true; }", when),
-        [(codes::E6005, 0)]
+        [(codes::E6030, 1), (codes::E6005, 0)]
     );
     assert_eq!(
         check("public pred() as bool (pure) { return true; }", when),
         []
     );
     let deal = "cell C { make() as State { State {} }
-                         atomic turn() { other(); } } main() {}";
-    assert_eq!(check("public other() {}", deal), [(codes::E6007, 0)]);
+                         atomic state.turn() { other(); } } main() {}";
+    assert_eq!(check("public other() (ffi) {}", deal), [(codes::E6007, 0)]);
     assert_eq!(
         check("public other() (ffi) {}", deal),
         [(codes::E6007, 0)]
@@ -297,7 +307,7 @@ fn conditions_deals_and_writes_use_foreign_signatures() {
 fn public_make_and_methods_are_checked_at_the_boundary() {
     let module = "public struct S {
         public make() as State (pure) { State {} }
-        public value() as int (pure) { return 1; }
+        public state.value() as int (pure) { return 1; }
     }";
     let entry = "f() as int (pure) {
         s as S = S();
@@ -306,14 +316,17 @@ fn public_make_and_methods_are_checked_at_the_boundary() {
     assert_eq!(check(module, entry), []);
     let silent =
         module.replace("value() as int (pure)", "value() as int");
-    assert_eq!(check(&silent, entry), [(codes::E6005, 0)]);
+    assert_eq!(
+        check(&silent, entry),
+        [(codes::E6030, 1), (codes::E6005, 0)]
+    );
     let silent =
         module.replace("make() as State (pure)", "make() as State");
     assert_eq!(check(&silent, entry), [(codes::E6005, 0)]);
     let mutate = "f(s as mut E) (pure) {
         s.touch();
     } main() {}";
-    let entity = "public entity E { public touch() mut (pure) {} }";
+    let entity = "public entity E { public mut state.touch() (pure) {} }";
     assert_eq!(check(entity, mutate), [(codes::E6002, 0)]);
 }
 
@@ -334,7 +347,7 @@ fn canonical_reserved_state_names_are_rejected_with_e3006() {
     let mut sink = Sink::new();
     let mut program = Program::default();
     for (id, source) in [
-        (1, "public f() {} public struct S {}"),
+        (1, "public f() (pure) {} public struct S {}"),
         (0, "main() {}"),
     ] {
         let file = SourceFile::new(id, "visibility", source);
@@ -395,15 +408,15 @@ fn a_nondeterministic_primitive_crosses_the_boundary() {
 fn a_deal_cannot_call_a_nondeterministic_primitive() {
     let direct = "cell C { n as mut u64 = 0;
                   make() as State { State { n = 0 } }
-                  atomic turn() mut {
-                      state.n = pool_next_id();
+                  atomic mut state.turn() {
+                      state::n = pool_next_id();
                   } }
                   main() {}";
     assert_eq!(check("", direct), [(codes::E6007, 0)]);
     let helper = "jump() as u64 { return pool_next_id(); }
                   cell C { n as mut u64 = 0;
                   make() as State { State { n = 0 } }
-                  atomic turn() mut { state.n = jump(); } }
+                  atomic mut state.turn() { state::n = jump(); } }
                   main() {}";
     assert_eq!(check("", helper), [(codes::E6007, 0)]);
     let module = "public next_one() as u64 (alloc, nondet) {
@@ -411,15 +424,15 @@ fn a_deal_cannot_call_a_nondeterministic_primitive() {
                   }";
     let deal = "cell C { n as mut u64 = 0;
                  make() as State { State { n = 0 } }
-                 atomic turn() mut { state.n = next_one(); } }
+                 atomic mut state.turn() { state::n = next_one(); } }
                  main() {}";
     assert_eq!(check(module, deal), [(codes::E6007, 0)]);
     let defaulted = "struct S { id as u64 = pool_next_id(); }
                      cell C { n as mut u64 = 0;
                      make() as State { State { n = 0 } }
-                     atomic turn() mut {
+                     atomic mut state.turn() {
                          s as S = S {};
-                         state.n = s.id;
+                         state::n = s::id;
                      } }
                      main() {}";
     assert_eq!(check("", defaulted), [(codes::E6007, 0)]);

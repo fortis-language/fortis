@@ -182,7 +182,7 @@ fn llvm_ir(source: &str) -> String {
 #[test]
 fn passing_on_a_caught_named_fault_needs_no_allocation() {
     let ll = llvm_ir(r#"
-        enum Card { Expired, Declined }
+        enum Card { expired, declined }
         relay(r as int ~ Card) as int ~ Card {
             return match r {
                 v as int => v,
@@ -190,7 +190,7 @@ fn passing_on_a_caught_named_fault_needs_no_allocation() {
             };
         }
         main() {
-            r as int ~ Card = relay(~Card::Expired);
+            r as int ~ Card = relay(~Card::expired);
         }
     "#);
     assert!(!ll.contains("call ptr @fortis_alloc("), "{ll}");
@@ -200,11 +200,11 @@ fn passing_on_a_caught_named_fault_needs_no_allocation() {
 fn literal_view_uses_a_static_cell() {
     let ll = llvm_ir(r#"
         enum Syntax {
-            Empty,
-            NotNumber(text as Ref<string>),
+            empty,
+            not_number(text as Ref<string>),
         }
         port(line as Ref<string>) as int ~ Syntax {
-            return ~Syntax::NotNumber { text = line };
+            return ~Syntax::not_number { text = line };
         }
         load() as int ~ Syntax {
             return port("abc")?;
@@ -213,8 +213,8 @@ fn literal_view_uses_a_static_cell() {
             r as int ~ Syntax = load();
             n as int = match r {
                 v as int => v,
-                ~Syntax::Empty => 0,
-                ~Syntax::NotNumber(text) => text.len(),
+                ~Syntax::empty => 0,
+                ~Syntax::not_number(text) => text.len(),
             };
         }
     "#);

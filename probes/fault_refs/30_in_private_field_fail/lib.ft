@@ -2,6 +2,6 @@ public struct Owner {
     private text as Ref<string>;
 }
 
-public make(line as Ref<string>) as Owner {
+public make(line as Ref<string>) as Owner (pure) {
     return Owner { text = line };
 }

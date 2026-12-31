@@ -1,21 +1,21 @@
 //@ expect: check-fail
 //@ stderr: contains "E5029"
 enum Tree {
-    Nil,
-    Node(left as ~Tree),
+    nil,
+    node(left as ~Tree),
 }
 
 enum Outer {
-    Wrap(tree as Tree),
+    wrap(tree as Tree),
 }
 
 main() {
-    t as mut Outer = Outer::Wrap {
-        tree = Tree::Node { left = Tree::Nil },
+    t as mut Outer = Outer::wrap {
+        tree = Tree::node { left = Tree::nil },
     };
     r as MutRef<Outer> = t.mut_ref();
     n as int = match r {
-        Outer::Wrap(Tree::Node(left)) => 1,
+        Outer::wrap(Tree::node(left)) => 1,
         _ => 0,
     };
     print("{n}");

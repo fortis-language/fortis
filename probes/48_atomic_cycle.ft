@@ -15,16 +15,16 @@ cell Ring {
         State { node = N() }
     }
 
-    close() mut {
-        state.node.next = state.node;
+    mut state.close() {
+        state::node::next = state::node;
     }
 
-    atomic touch() {
+    atomic state.touch() {
     }
 
-    whole() as bool {
-        here as ~N = state.node;
-        return state.node.next == here;
+    state.whole() as bool {
+        here as ~N = state::node;
+        return state::node::next == here;
     }
 }
 

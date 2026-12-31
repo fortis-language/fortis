@@ -1,0 +1,8 @@
+//@ expect: check-fail
+//@ stderr: contains "E4021"
+
+main() {
+    m as mut Map<string, int> = Map();
+    m.put("a", 1);
+    print(m.count[k, v](true));
+}

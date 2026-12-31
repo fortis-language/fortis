@@ -11,12 +11,12 @@ struct Node {
 }
 
 parent_of(
-    pool as Ref<pool::Pool<Node>>, h as pool::Handle<Node>,
+    store as Ref<pool::Pool<Node>>, h as pool::Handle<Node>,
 ) as ~pool::Handle<Node> {
     return pool::inspect(
-        pool, h, (n as Ref<Node>) as pool::Handle<Node> {
-        print(n.name.copy());
-        link as Ref<~pool::Handle<Node>> = n.parent.ref();
+        store, h, (n as Ref<Node>) as pool::Handle<Node> {
+        print(n::name.copy());
+        link as Ref<~pool::Handle<Node>> = n::parent.ref();
         return link.then { |q| q.duplicate() }.or_stop("top");
     });
 }
@@ -39,8 +39,8 @@ main() {
         .or_stop("up2");
     rooted as bool = pool::inspect(
         view, up2, (n as Ref<Node>) as bool {
-            print(n.name.copy());
-            link as Ref<~pool::Handle<Node>> = n.parent.ref();
+            print(n::name.copy());
+            link as Ref<~pool::Handle<Node>> = n::parent.ref();
             return link.then { |_q| false }.or(true);
         },
     ).or_stop("root check");

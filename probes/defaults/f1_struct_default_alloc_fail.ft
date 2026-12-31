@@ -1,0 +1,4 @@
+//@ expect: check-fail
+//@ stderr: contains "E5032"
+struct Bag { xs as List<int> = []; }
+main() {}

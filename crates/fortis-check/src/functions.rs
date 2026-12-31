@@ -793,10 +793,6 @@ impl<'a> Checker<'a> {
                 self.undo_scan_expr(left, bodies);
                 self.undo_scan_expr(right, bodies);
             }
-            ExprKind::Within { at, list } => {
-                self.undo_scan_expr(at, bodies);
-                self.undo_scan_expr(list, bodies);
-            }
             ExprKind::Index { base, at } => {
                 self.undo_scan_expr(base, bodies);
                 self.undo_scan_expr(at, bodies);

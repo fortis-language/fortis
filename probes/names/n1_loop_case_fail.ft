@@ -1,0 +1,8 @@
+//@ expect: check-fail
+//@ stderr: contains "E3012"
+//@ stderr: contains "bad_loop"
+main() {
+    for BadLoop in 0..2 {
+        print("{BadLoop}");
+    }
+}

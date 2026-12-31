@@ -98,15 +98,15 @@ replace_nested(ok as bool) as int ~ B | C {
 describe(r as int ~ B | C) as string {
     return match r {
         v as int => "ok {v}",
-        ~b as B => "made {b.first.len()} {b.second} {b.third}",
-        ~c as C => "exited {c.t}",
+        ~b as B => "made {b::first.len()} {b::second} {b::third}",
+        ~c as C => "exited {c::t}",
     };
 }
 
 describe_unnamed(r as int ~ B | ~) as string {
     return match r {
         v as int => "ok {v}",
-        ~b as B => "made {b.second}",
+        ~b as B => "made {b::second}",
         ~ => "unnamed {~}",
     };
 }
@@ -114,8 +114,8 @@ describe_unnamed(r as int ~ B | ~) as string {
 describe_nested(r as int ~ B | C) as string {
     return match r {
         v as int => "ok {v}",
-        ~b as B => "made {b.second}",
-        ~c as C => "nested {c.t}",
+        ~b as B => "made {b::second}",
+        ~c as C => "nested {c::t}",
     };
 }
 

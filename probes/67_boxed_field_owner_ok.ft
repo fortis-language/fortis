@@ -6,17 +6,17 @@ struct Node {
     next as mut ~Node;
 }
 value_of(n as Ref<~Node>) as int {
-    return n.then { |x| x.value }.or(0);
+    return n.then { |x| x::value }.or(0);
 }
 show(r as MutRef<Node>) {
-    a as Ref<~Node> = r.next.ref();
+    a as Ref<~Node> = r::next.ref();
     print("{value_of(a)}");
-    r.next = Node { value = 5, next~ };
-    b as Ref<~Node> = r.next.ref();
+    r::next = Node { value = 5, next~ };
+    b as Ref<~Node> = r::next.ref();
     print("{value_of(b)}");
 }
 look(r as Ref<Node>) {
-    c as Ref<~Node> = r.next.ref();
+    c as Ref<~Node> = r::next.ref();
     print("{value_of(c)}");
 }
 main() {
@@ -24,7 +24,7 @@ main() {
     head as mut Node = Node { value = 1, next = tail };
     hr as MutRef<Node> = head.mut_ref();
     show(hr);
-    d as Ref<~Node> = head.next.ref();
+    d as Ref<~Node> = head::next.ref();
     print("{value_of(d)}");
     rr as Ref<Node> = head.ref();
     look(rr);

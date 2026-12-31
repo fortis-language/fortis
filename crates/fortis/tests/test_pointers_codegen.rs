@@ -87,13 +87,13 @@ fn s5_a1_a2_a3_a6_scalar_pointers_and_reborrow_ir() {
 fn s5_a8_a10_struct_field_and_list_index_pointers_ir() {
     let a8 = module(
         "struct Point { x as mut int; y as mut int; }
-         bump(p as *mut Point) { (*p).x += 1; }
+         bump(p as *mut Point) { (*p)::x += 1; }
          bump_field(q as *mut int) { *q += 1; }
          main() {
              pt as mut Point = Point { x = 1, y = 2 };
              bump(&mut pt);
-             bump_field(&mut pt.y);
-             print(pt.x + pt.y);
+             bump_field(&mut pt::y);
+             print(pt::x + pt::y);
          }",
     );
     assert!(a8.contains("define internal void @ft.f0(ptr"), "{a8}");

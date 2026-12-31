@@ -25,7 +25,7 @@ main() {
     r as int ~ ViewErr = relay(line);
     s as string = match r {
         v as int => "value {v}",
-        ~c as ViewErr => "{~} {c.text}",
+        ~c as ViewErr => "{~} {c::text}",
     };
     print("{s}");
 }

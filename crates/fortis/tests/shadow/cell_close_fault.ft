@@ -1,9 +1,9 @@
 cell Log {
     lines as mut List<string> = [];
 
-    put(line as string) mut {
+    mut state.put(line as string) {
         print("log {line}");
-        state.lines.push(line);
+        state::lines.push(line);
     }
 }
 
@@ -11,23 +11,23 @@ cell Work {
     n as mut int = 1;
     notes as mut List<string> = ["start"];
 
-    divide(d as int) mut {
-        state.notes.push("by {d}");
+    mut state.divide(d as int) {
+        state::notes.push("by {d}");
         print("divide by {d}");
-        state.n = 100 / d;
+        state::n = 100 / d;
     }
 
-    atomic plan(me as Addr<Work>, log as Addr<Log>, keep as bool) as ~int mut {
-        state.notes.push("plan {keep}");
+    atomic mut state.plan(me as Addr<Work>, log as Addr<Log>, keep as bool) as ~int {
+        state::notes.push("plan {keep}");
         emit log.put("plan {keep}");
         emit me.divide(5);
         emit me.divide(0);
-        return state.n.when { |n| keep };
+        return state::n.when { |n| keep };
     }
 
-    start(me as Addr<Work>, log as Addr<Log>) mut {
+    mut state.start(me as Addr<Work>, log as Addr<Log>) {
         state.plan(me, log, true).or(-1)~;
-        print("planned {state.notes}");
+        print("planned {state::notes}");
     }
 }
 

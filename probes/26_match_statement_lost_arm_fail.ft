@@ -1,0 +1,23 @@
+//@ expect: check-fail
+//@ stderr: contains "error[E7010]: the success value is thrown away"
+//@ stderr: contains "write the arm as `{ e?~; }`"
+enum Kind { one, two }
+
+step(n as int) as ~int {
+    if n > 1 {
+        return ~;
+    }
+    return n;
+}
+
+run() as ~() {
+    match Kind::one {
+        Kind::one => step(1)?,
+        Kind::two => step(2)?,
+    };
+    return;
+}
+
+main() {
+    run()~;
+}

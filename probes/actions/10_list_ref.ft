@@ -1,0 +1,11 @@
+//@ expect: check-fail
+//@ stderr: contains "E5018"
+//@ stderr: contains "copy the value: `.map[x](x.copy())`"
+
+main() {
+    xs as List<string> = ["a", "b"];
+    v as Ref<List<string>> = xs.ref();
+    a as List<string> = v.keep[x](true);
+    b as List<Ref<string>> = v.map[x](x);
+    print("{a} {b}");
+}

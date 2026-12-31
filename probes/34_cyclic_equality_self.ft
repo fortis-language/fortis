@@ -6,7 +6,7 @@ entity Node {
 
 main() {
     a as mut Node = Node { next~ };
-    a.next = a;
+    a::next = a;
     b as mut Node = a;
     print("{a == b}");
 }

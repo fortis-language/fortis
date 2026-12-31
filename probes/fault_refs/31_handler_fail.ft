@@ -12,7 +12,7 @@ cell Worker {
         State { n = 0 }
     }
 
-    value() as int ~ ViewErr {
+    state.value() as int ~ ViewErr {
         return 7;
     }
 }

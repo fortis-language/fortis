@@ -1,0 +1,8 @@
+//@ expect: run-pass
+//@ stdout: contains "[\"a\", \"bb\"]"
+
+main() {
+    xs as List<string> = ["a", "bb"];
+    ys as List<string> = xs.map[s](s);
+    print(ys);
+}

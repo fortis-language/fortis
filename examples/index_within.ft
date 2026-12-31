@@ -3,11 +3,11 @@
 main() {
     nums as List<int> = [10, 20, 30];
     i as int = 1;
-    if i within nums {
+    if 0 <= i < nums.len() {
         print("взяли {nums[i]}");
     }
     far as int = 99;
-    if far within nums {
+    if 0 <= far < nums.len() {
         print("сюда не дойдёт");
     } else {
         print("{far} за краем");

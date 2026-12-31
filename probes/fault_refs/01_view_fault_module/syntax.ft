@@ -1,10 +1,10 @@
 use std::parse;
 
 public enum Syntax {
-    Empty,
-    NotNumber(text as Ref<string>),
+    empty,
+    not_number(text as Ref<string>),
 }
 
-public port(line as Ref<string>) as int ~ Syntax {
-    return parse::int(line, 10)? ~Syntax::NotNumber { text = line };
+public port(line as Ref<string>) as int ~ Syntax (panic) {
+    return parse::int(line, 10)? ~Syntax::not_number { text = line };
 }

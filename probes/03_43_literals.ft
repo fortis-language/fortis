@@ -11,5 +11,5 @@ main() {
     dur as int = 5000000000;
     seq as List<int> = [1, 2, 3,];
     p as Point = Point { x = 1, y = 2 };
-    print("{d} {sz} {dur} {seq} {p.x} {p.y}");
+    print("{d} {sz} {dur} {seq} {p::x} {p::y}");
 }

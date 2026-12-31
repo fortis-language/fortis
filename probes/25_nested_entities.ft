@@ -14,16 +14,16 @@ entity Contact {
         State { id = id, name = name, address~ }
     }
 
-    attach(addr as Address) mut {
-        state.address = addr;
+    mut state.attach(addr as Address) {
+        state::address = addr;
     }
 
-    describe() as string {
-        view as Ref<~Address> = state.address.ref();
+    state.describe() as string {
+        view as Ref<~Address> = state::address.ref();
         view.then { |a|
-            return "{state.name} @ {a.city}, {a.street}";
+            return "{state::name} @ {a::city}, {a::street}";
         }~;
-        return "{state.name} (нет адреса)";
+        return "{state::name} (нет адреса)";
     }
 }
 

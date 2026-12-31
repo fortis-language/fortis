@@ -11,26 +11,26 @@ cell Counter {
         return State { n = 0 };
     }
 
-    read_pure() as int (pure) {
-        return state.n;
+    state.read_pure() as int (pure) {
+        return state::n;
     }
 
-    read_idem() as int (idempotent) {
-        return state.n;
+    state.read_idem() as int (idempotent) {
+        return state::n;
     }
 
-    noop_mut() mut (pure) {
+    mut state.noop_mut() (pure) {
     }
 
-    local_only() as int (pure) {
+    state.local_only() as int (pure) {
         tmp as mut int = 1;
         tmp = tmp + 2;
         return tmp;
     }
 
-    owned_arg(b as mut Box) as int (pure) {
-        b.n = 9;
-        return b.n;
+    state.owned_arg(b as mut Box) as int (pure) {
+        b::n = 9;
+        return b::n;
     }
 }
 

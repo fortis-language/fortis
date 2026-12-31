@@ -7,24 +7,24 @@ struct Node {
 }
 
 show(n as Ref<Node>) as int (pure) {
-    return n.value;
+    return n::value;
 }
 
 look(
-    pool as Ref<pool::Pool<Node>>, h as pool::Handle<Node>,
+    store as Ref<pool::Pool<Node>>, h as pool::Handle<Node>,
 ) as int (panic) {
-    return pool::inspect(pool, h, show).or_stop("look");
+    return pool::inspect(store, h, show).or_stop("look");
 }
 
 tell(n as Ref<Node>) as int (io) {
-    print("value {n.value}");
-    return n.value;
+    print("value {n::value}");
+    return n::value;
 }
 
 look_io(
-    pool as Ref<pool::Pool<Node>>, h as pool::Handle<Node>,
+    store as Ref<pool::Pool<Node>>, h as pool::Handle<Node>,
 ) as int (panic, io) {
-    return pool::inspect(pool, h, tell).or_stop("look");
+    return pool::inspect(store, h, tell).or_stop("look");
 }
 
 main() {

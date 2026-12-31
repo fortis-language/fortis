@@ -73,14 +73,14 @@ fn unsigned_indices_and_temporary_within_match_interp() {
              j as u8 = 255;
              print(xs[i]);
              print(xs[j]);
-             if i within xs { print(\"in\"); }
+             if i.to_i64() < xs.len() { print(\"in\"); }
              xs[i] = 999;
              print(xs[i]);
              h as mut Holder = Holder { xs = xs };
-             h.xs[j] = 888;
-             print(h.xs[j]);
-             if 0 within [7, 8] { print(\"lit\"); }
-             if 1 within mk() { print(\"call\"); }
+             h::xs[j] = 888;
+             print(h::xs[j]);
+             if 0 < ([7, 8]).len() { print(\"lit\"); }
+             if 0 <= 1 < mk().len() { print(\"call\"); }
          }",
     );
     assert_eq!(said, vec!["200", "255", "in", "999", "888", "lit", "call"]);
@@ -94,7 +94,7 @@ fn empty_optional_string_arena_costs_one_byte_everywhere() {
              e as ~string = empty();
              n as int = arena(bytes(1), \"s\") { |a|
                  v as Span<~string> = a.alloc(e);
-                 v.len
+                 v::len
              };
              print(n);
          }",
@@ -110,8 +110,8 @@ const GENERIC: &str = "struct Box<T> {
  const ITEM as Box<int> = Box { value = 12 };
  const OPT as ~Box<int> = Box { value = 7 };
  main() {
-     opt_value as int = OPT.then { |b| b.value }.or(-1);
-     print(\"{ITEM.value} {opt_value}\");
+     opt_value as int = OPT.then { |b| b::value }.or(-1);
+     print(\"{ITEM::value} {opt_value}\");
  }";
 
 /// Pattern matching on `decimal`: equal scale, differing scale, and record
@@ -167,8 +167,7 @@ fn a_decimal_match_is_read_the_same_by_the_machine() {
     std::fs::remove_dir_all(&dir).ok();
 }
 
-/// Scale overflow during pattern comparison must raise the same trap with
-/// the same source location.
+/// Decimal comparison in a pattern answers instead of trapping.
 const DECIMAL_MATCH_OVERFLOW: &str = "main() {
      a as decimal = 99999999999999999999999999999999999999d;
      n as int = match a { 1.0d => 42, _ => 0 };
@@ -176,49 +175,11 @@ const DECIMAL_MATCH_OVERFLOW: &str = "main() {
  }";
 
 #[test]
-fn a_decimal_match_overflow_traps_the_same() {
-    let dir = workshop();
-    let source = dir.join("probe.ft");
-    std::fs::write(&source, DECIMAL_MATCH_OVERFLOW).unwrap();
-    let shown = source.to_string_lossy().to_string();
-    let mut sink = Sink::new();
-    let (files, program) = fortis::load(&shown, &mut sink);
-    let program = program.expect("читается");
-    let prepared =
-        fortis::prepare(&program, &mut sink).unwrap_or_else(|| {
-            panic!("собрано: {:?}", sink.diagnostics())
-        });
-    assert!(!sink.has_errors(), "{:?}", sink.diagnostics());
-
-    let said = fortis_interp::run(&program, &mut Vec::new());
-    let said = said.expect_err("сравнение шкал не влезает");
-    assert!(
-        format!("{said:?}").contains("ArithmeticOverflow"),
-        "ожидалось переполнение шкал: {said:?}"
+fn a_decimal_match_answers_the_same() {
+    assert_eq!(
+        assert_links_and_matches_interp(DECIMAL_MATCH_OVERFLOW),
+        vec!["0"]
     );
-
-    let object = dir.join("probe.o");
-    native::write_object(
-        "probe",
-        &program,
-        &prepared.checked,
-        &object,
-        &files,
-    )
-    .expect("объектный файл пишется");
-
-    let program_file = link_object(&object);
-
-    let ran = Command::new(&program_file)
-        .output()
-        .expect("программа запускается");
-    assert_eq!(ran.status.code(), Some(101), "код аварии");
-    let said = String::from_utf8_lossy(&ran.stderr);
-    assert!(
-        said.contains("R1001") && said.contains("ArithmeticOverflow"),
-        "{said}"
-    );
-    std::fs::remove_dir_all(&dir).ok();
 }
 
 #[test]
@@ -253,7 +214,7 @@ const MUTREF_SLOT: &str = "struct Pair { a as int; b as int; }
          l as mut L = L { next = p };
          r as MutRef<L> = l.mut_ref();
          v as int = match r {
-             L { next } => next.then { |q| q.a + q.b }.or(0),
+             L { next } => next.then { |q| q::a + q::b }.or(0),
              _ => 0,
          };
          empty as mut Link<string> = Link { next~ };
@@ -294,9 +255,9 @@ fn a_post_to_a_handler_using_a_record_method_runs() {
     let source = dir.join("probe.ft");
     std::fs::write(
         &source,
-        "struct Box { n as int; len() as int { return state.n; } }
+        "struct Box { n as int; state.len() as int { return state::n; } }
          cell Keep {
-             touch() {
+             state.touch() {
                  b as Box = Box { n = 1 };
                  print(b.len());
              }
@@ -555,13 +516,13 @@ fn struct_program_agrees_with_interpreter() {
          main() {
              p as Point = Point { x = 1, y = 2 };
              q as mut Point = p.copy();
-             q.x = 9;
-             print(\"{p.x} {p.y}\");
-             print(\"{q.x} {q.y}\");
+             q::x = 9;
+             print(\"{p::x} {p::y}\");
+             print(\"{q::x} {q::y}\");
              b as mut Box = Box { p = q, tag = \"ящик\" };
-             print(\"{b.p.x} {b.tag}\");
-             b.p = Point { x = 42, y = 0 };
-             print(\"{b.p.x}\");
+             print(\"{b::p::x} {b::tag}\");
+             b::p = Point { x = 42, y = 0 };
+             print(\"{b::p::x}\");
          }",
     )
     .unwrap();
@@ -596,24 +557,24 @@ fn enum_and_maybe_program_agrees_with_interpreter() {
     std::fs::write(
         &source,
         "enum Answer {
-             Yes,
-             No,
-             Later(days as int, why as string),
+             yes,
+             no,
+             later(days as int, why as string),
          }
          describe(a as Answer) as string {
              return match a {
-                 Answer::Yes => \"да\",
-                 Answer::No => \"нет\",
-                 Answer::Later(days, why) => \"через {days}: {why}\",
+                 Answer::yes => \"да\",
+                 Answer::no => \"нет\",
+                 Answer::later(days, why) => \"через {days}: {why}\",
              };
          }
          fallback() as int {
              return 0;
          }
          main() {
-             print(describe(Answer::Yes));
+             print(describe(Answer::yes));
              later as Answer =
-                 Answer::Later { days = 3, why = \"занят\" };
+                 Answer::later { days = 3, why = \"занят\" };
              desc as string = describe(later);
              print(desc);
              found as ~int = 7;
@@ -682,20 +643,20 @@ main() {
     xs[0] = Named { tag = 2, name = "{2}b" };
     view as Ref<List<Named>> = xs.ref();
     for x in view {
-        print(x.name);
+        print(x::name);
     }
-    y as string = xs[0].name;
+    y as string = xs[0]::name;
     print(y);
 }"#),
         ("variant", r#"enum Mark {
-    One(f as u8, s as string),
-    Two
+    one(f as u8, s as string),
+    two
 }
 main() {
-    m as Mark = Mark::One { f = 1, s = "{2}s" };
+    m as Mark = Mark::one { f = 1, s = "{2}s" };
     t as string = match m {
-        Mark::One(f, s) => s,
-        Mark::Two => "",
+        Mark::one(f, s) => s,
+        Mark::two => "",
     };
     print(t);
 }"#),
@@ -716,58 +677,58 @@ main() {
 }
 main() {
     a as mut Node = Node { val = 1, next~ };
-    a.next = Node { val = 2, next~ };
-    rest as ~Node = a.next;
-    print(rest.then { |n| n.val }.or(0));
+    a::next = Node { val = 2, next~ };
+    rest as ~Node = a::next;
+    print(rest.then { |n| n::val }.or(0));
 }"#),
         ("ring", r#"enum Chain {
-    Link(n as int, next as ~Chain),
-    End
+    link(n as int, next as ~Chain),
+    end
 }
 main() {
-    c as Chain = Chain::Link { n = 1, next = Chain::End };
-    d as Chain = Chain::Link { n = 2, next = c };
-    _e as Chain = Chain::Link { n = 3, next~ };
+    c as Chain = Chain::link { n = 1, next = Chain::end };
+    d as Chain = Chain::link { n = 2, next = c };
+    _e as Chain = Chain::link { n = 3, next~ };
     k as int = match d {
-        Chain::Link(n, next) => next.then { |_r| n + 1 }.or(n),
-        Chain::End => 0,
+        Chain::link(n, next) => next.then { |_r| n + 1 }.or(n),
+        Chain::end => 0,
     };
     print(k);
 }"#),
         ("mutual_ring", r#"enum ChainA {
-    Link(n as int, next as ~ChainB),
-    End
+    link(n as int, next as ~ChainB),
+    end
 }
 enum ChainB {
-    Step(chain as ChainA)
+    step(chain as ChainA)
 }
 main() {
-    a0 as ChainA = ChainA::End;
-    b0 as ChainB = ChainB::Step { chain = a0 };
-    a1 as ChainA = ChainA::Link { n = 10, next = b0 };
-    b1 as ChainB = ChainB::Step { chain = a1 };
-    a2 as ChainA = ChainA::Link { n = 20, next = b1 };
+    a0 as ChainA = ChainA::end;
+    b0 as ChainB = ChainB::step { chain = a0 };
+    a1 as ChainA = ChainA::link { n = 10, next = b0 };
+    b1 as ChainB = ChainB::step { chain = a1 };
+    a2 as ChainA = ChainA::link { n = 20, next = b1 };
     k as int = match a2 {
-        ChainA::Link(_, next) => next.then { |b|
+        ChainA::link(_, next) => next.then { |b|
             match b {
-                ChainB::Step(chain) => match chain {
-                    ChainA::Link(n, _) => n,
-                    ChainA::End => 0,
+                ChainB::step(chain) => match chain {
+                    ChainA::link(n, _) => n,
+                    ChainA::end => 0,
                 },
             }
         }.or(0),
-        ChainA::End => 0,
+        ChainA::end => 0,
     };
     print(k);
 }"#),
         ("defaults", r#"entity Bag {
     n as int = 7;
-    names as mut List<string> = [];
+    names as mut List<string>;
 }
 main() {
-    b as mut Bag = Bag {};
-    b.names.push("{1}a");
-    print("{b.n} {b.names.len()}");
+    b as mut Bag = Bag { names = [] };
+    b::names.push("{1}a");
+    print("{b::n} {b::names.len()}");
 }"#),
         ("wide", r#"struct Q {
     a as string;
@@ -782,7 +743,7 @@ pick(n as int) as ~Q {
 }
 main() {
     q as ~Q = pick(5);
-    print(q.then { |v| v.e }.or(0));
+    print(q.then { |v| v::e }.or(0));
 }"#),
         ("overwrite", r#"pick(xs as Ref<List<string>>) as string {
     best as mut string = "";
@@ -914,9 +875,9 @@ mod static_program {
              }
              main() {
                  p as Point = Point { x = 7, tag = \"точка\" };
-                 print(\"{p.x} {p.tag}\");
+                 print(\"{p::x} {p::tag}\");
                  xs as mut List<string> = [\"а\"];
-                 xs.push(\"{p.x} б\");
+                 xs.push(\"{p::x} б\");
                  for x in xs {
                      print(x);
                  }

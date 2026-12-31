@@ -1,0 +1,12 @@
+//@ expect: run-pass
+//@ stdout: contains "[1, 2, 3]"
+
+sort_it(xs as mut List<int>) {
+    xs.sort[x](x * 2);
+    print("{xs}");
+}
+
+main() {
+    xs as mut List<int> = [3, 1, 2];
+    sort_it(xs);
+}

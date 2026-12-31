@@ -1,0 +1,52 @@
+//@ expect: run-pass
+//@ stdout: "start\n5\n1\n3\n2\n1\n1\n"
+public apply<(E)>(
+    change as (int) as int (E),
+    value as int
+) as int (io, E) {
+    print("start");
+    return change(value);
+}
+
+public map_all<T, (E)>(
+    items as List<T>,
+    change as (T) as T (E)
+) as List<T> (alloc, E) {
+    return items.map[item](change(item));
+}
+
+public struct Box {
+    public n as int;
+
+    public state.turn(change as (int) as int (pure)) as int (panic) {
+        return change(state::n);
+    }
+}
+
+local<(E)>(change as (int) as int (E), value as int) as int (E) {
+    return change(value);
+}
+
+loud(n as int) as int (io) {
+    print(n);
+    return n;
+}
+
+next(n as int) as int { return n + 1; }
+
+same(n as int) as int (pure) { return n; }
+
+public known() as int (io) { return local(loud, 1); }
+
+public pass<(E)>(change as (int) as int (E)) as int (E) {
+    return local(change, 1);
+}
+
+main() {
+    print(apply(next, 4));
+    print(map_all([1], next).len());
+    box as Box = Box { n = 3 };
+    print(box.turn(same));
+    print(pass(next));
+    print(known());
+}

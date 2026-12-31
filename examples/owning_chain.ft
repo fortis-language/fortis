@@ -11,6 +11,6 @@ entity Node {
 main() {
     a as mut Node = Node(1);
     b as Node = Node(2);
-    a.next = b;
-    print("{a.tag}");
+    a::next = b;
+    print("{a::tag}");
 }

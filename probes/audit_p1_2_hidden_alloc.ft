@@ -19,22 +19,22 @@ mk_node(n as Node) as Node (no_alloc) {
 
 box_assign(n as Node) (no_alloc) {
     node as mut Node = Node { v = 1, next~ };
-    node.next = n;
-    node.next~;
+    node::next = n;
+    node::next~;
 }
 
 enum Chain {
-    Nil,
-    Cons(head as int, tail as ~Chain),
+    nil,
+    cons(head as int, tail as ~Chain),
 }
 
 mk_chain() as Chain (no_alloc) {
-    return Chain::Cons { head = 1, tail = Chain::Nil };
+    return Chain::cons { head = 1, tail = Chain::nil };
 }
 
 cell Counter {
     n as mut int = 0;
-    add() mut { state.n = state.n + 1; }
+    mut state.add() { state::n = state::n + 1; }
 }
 
 send_msg(c as Addr<Counter>) (no_alloc) {

@@ -7,5 +7,5 @@ struct Node {
 main() {
     tail as Node = Node { value = 2, next~ };
     head as mut Node = Node { value = 1, next = tail };
-    r as MutRef<~Node> = head.next.mut_ref();
+    r as MutRef<~Node> = head::next.mut_ref();
 }

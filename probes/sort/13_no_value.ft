@@ -1,0 +1,8 @@
+//@ expect: check-fail
+//@ stderr: contains "declared type `i64`, but the value has type `()`"
+
+main() {
+    xs as mut List<int> = [2, 1];
+    x as int = xs.sort[a](a);
+    print("{x}");
+}

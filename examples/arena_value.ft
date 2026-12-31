@@ -3,7 +3,7 @@
 main() {
     n as int = arena(bytes(64), "счёт") { |a|
         buf as MutSpan<int> = a.alloc_zeroed(4);
-        buf.len
+        buf::len
     };
     print("слотов {n}");
 

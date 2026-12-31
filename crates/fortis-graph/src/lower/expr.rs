@@ -105,13 +105,6 @@ impl<'a> Lower<'a> {
                     right: got[1],
                 }
             }
-            ExprKind::Within { at, list } => {
-                let got = self.operands_as(&[at, list], |_| Access::Read, true)?;
-                Op::Within {
-                    at: got[0],
-                    list: got[1],
-                }
-            }
             ExprKind::CallValue { callee, args } => self.call_value(callee, args)?,
             ExprKind::Fn(f) => {
                 let mut captured = Vec::new();
@@ -187,6 +180,29 @@ impl<'a> Lower<'a> {
                 args,
             } if name == "push~" || name == "put~" => {
                 return self.undoable_change(e, *name_span, base, name, args);
+            }
+            ExprKind::MethodCall {
+                base,
+                name,
+                args,
+                ..
+            } if name == "has"
+                && args.len() == 1
+                && self
+                    .meta
+                    .types
+                    .get(base.id)
+                    .is_some_and(|t| matches!(t.behind(), Ty::Map(..))) =>
+            {
+                let got = self.operands_as(
+                    &[base, &args[0]],
+                    |i| if i == 0 { Access::Project } else { Access::Read },
+                    true,
+                )?;
+                Op::Within {
+                    at: got[1],
+                    list: got[0],
+                }
             }
             ExprKind::MethodCall {
                 base, name, args, ..
@@ -985,6 +1001,7 @@ impl<'a> Lower<'a> {
                 op_span,
                 head,
             } => self.search_into(
+                e.id,
                 Some((binding, name, span)),
                 base,
                 *op,

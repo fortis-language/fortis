@@ -453,12 +453,12 @@ theorem div_valid : ∀ (a b r : Decimal), a.Valid → b.Valid → a.div b = som
                 exact div_bump_no_overflow numerator bu hnum_in hbin hbu_ne_zero hbu_ne_min hnum_ne_min
               exact ⟨hin, hscale_hi⟩
 
-theorem checkedEq_refl : ∀ (d : Decimal), d.Valid → d.checkedEq d = some true := by
+theorem keyEq_refl : ∀ (d : Decimal), d.Valid → d.keyEq d = true := by
   intro d hd
   have hres : d.rescale d.scale = some d := by
     unfold Decimal.rescale
     simp [pow10, checkedI128_of_inI128 hd.1]
-  unfold Decimal.checkedEq Decimal.align
+  unfold Decimal.keyEq Decimal.align
   simp [hres]
 
 /-! ### Negative counterexamples and concrete witnesses -/

@@ -1,3 +1,3 @@
-public total() as int {
+public total() as int (pure) {
     return 1;
 }

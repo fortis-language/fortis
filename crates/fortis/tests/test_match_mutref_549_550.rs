@@ -61,8 +61,8 @@ const STRUCT_TO_ENUM: &str = r#"struct Inner {
 }
 
 enum Wrap {
-    Node(inner as Inner),
-    Empty,
+    node(inner as Inner),
+    empty,
 }
 
 struct Holder {
@@ -71,13 +71,13 @@ struct Holder {
 
 main() {
     h as mut Holder = Holder {
-        wrap = Wrap::Node {
+        wrap = Wrap::node {
             inner = Inner { n = 2, s = "{1}ab", xs = ["{2}cd"] },
         },
     };
     r as MutRef<Holder> = h.mut_ref();
     u as int = match r {
-        Holder { wrap = Wrap::Node(Inner { n, s, xs, .. }) } => {
+        Holder { wrap = Wrap::node(Inner { n, s, xs, .. }) } => {
             s = "{3}ef";
             xs.push("{4}gh");
             n + s.len() + xs.len()
@@ -86,7 +86,7 @@ main() {
     };
     rv as Ref<Holder> = h.ref();
     v as int = match rv {
-        Holder { wrap = Wrap::Node(Inner { s, xs, .. }) } => {
+        Holder { wrap = Wrap::node(Inner { s, xs, .. }) } => {
             s.len() + xs.len()
         },
         _ => 0,
@@ -130,7 +130,7 @@ main() {
     got as int = match r {
         Outer { mid = Mid { inner, .. } } => {
             rv as Ref<Inner> = inner.ref();
-            rv.x + rv.xs.len()
+            rv::x + rv::xs.len()
         },
         _ => 0,
     };
@@ -163,31 +163,31 @@ fn reborrow_ref_and_nested_entity_agree_three_ways() {
 }
 
 const SAME_FIELD_VARIANTS: &str = r#"enum Shared {
-    First(xs as List<int>),
-    Second(pad as int, xs as List<int>),
-    Third(pad as List<int>, xs as List<int>),
+    first(xs as List<int>),
+    second(pad as int, xs as List<int>),
+    third(pad as List<int>, xs as List<int>),
 }
 
 enum MixedBox {
-    Link(xs as ~MixedBox),
-    Flat(xs as List<int>),
-    Nil,
+    link(xs as ~MixedBox),
+    flat(xs as List<int>),
+    nil,
 }
 
 main() {
-    a as mut Shared = Shared::Second { pad = 0, xs = [1] };
+    a as mut Shared = Shared::second { pad = 0, xs = [1] };
     ra as MutRef<Shared> = a.mut_ref();
     v1 as int = match ra {
-        Shared::Second(_, xs) => {
+        Shared::second(_, xs) => {
             xs.push(42);
             xs[1]
         },
         _ => 0,
     };
-    b as mut Shared = Shared::Third { pad = [7, 8], xs = [5] };
+    b as mut Shared = Shared::third { pad = [7, 8], xs = [5] };
     rb as MutRef<Shared> = b.mut_ref();
     v2 as int = match rb {
-        Shared::Third(_, xs) => {
+        Shared::third(_, xs) => {
             xs.push(99);
             xs[1]
         },
@@ -195,13 +195,13 @@ main() {
     };
     bv as Ref<Shared> = b.ref();
     v3 as int = match bv {
-        Shared::Third(_, xs) => xs[0] + xs[1],
+        Shared::third(_, xs) => xs[0] + xs[1],
         _ => 0,
     };
-    c as mut MixedBox = MixedBox::Flat { xs = [3] };
+    c as mut MixedBox = MixedBox::flat { xs = [3] };
     rc as MutRef<MixedBox> = c.mut_ref();
     v4 as int = match rc {
-        MixedBox::Flat(xs) => {
+        MixedBox::flat(xs) => {
             xs.push(6);
             xs[0] + xs[1]
         },
@@ -240,21 +240,21 @@ main() {
 "#;
 
 const BOXED_ENUM: &str = r#"enum Tree {
-    Nil,
-    Node(left as ~Tree),
+    nil,
+    node(left as ~Tree),
 }
 
 enum Outer {
-    Wrap(tree as Tree),
+    wrap(tree as Tree),
 }
 
 main() {
-    t as mut Outer = Outer::Wrap {
-        tree = Tree::Node { left = Tree::Nil },
+    t as mut Outer = Outer::wrap {
+        tree = Tree::node { left = Tree::nil },
     };
     r as MutRef<Outer> = t.mut_ref();
     n as int = match r {
-        Outer::Wrap(Tree::Node(left)) => 1,
+        Outer::wrap(Tree::node(left)) => 1,
         _ => 0,
     };
     print("{n}");

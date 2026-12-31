@@ -22,7 +22,7 @@ main() {
         eat(x)
     } {
         () => 0,
-        ~b as Bad => x.len() + b.n,
+        ~b as Bad => x.len() + b::n,
     };
     print(n);
 }

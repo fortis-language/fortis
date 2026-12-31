@@ -47,7 +47,7 @@ main() {
     r1 as int ~ E = f(va, 0);
     n1 as int = match r1 {
         x as int => x,
-        ~e as E => e.n,
+        ~e as E => e::n,
     };
     print("{n1} {a}");
     b as mut List<List<int>> = [[7], [7]];
@@ -55,7 +55,7 @@ main() {
     r2 as int ~ E = f(vb, 1);
     n2 as int = match r2 {
         x as int => x,
-        ~e as E => e.n,
+        ~e as E => e::n,
     };
     print("{n2} {b}");
     c as mut List<List<int>> = [[7], [7]];
@@ -63,7 +63,7 @@ main() {
     r3 as int ~ E = m(vc);
     n3 as int = match r3 {
         x as int => x,
-        ~e as E => e.n,
+        ~e as E => e::n,
     };
     print("{n3} {c}");
 }

@@ -6,10 +6,10 @@ public struct Box {
     private s as Secret;
 }
 
-public ok() as int {
+public ok() as int (pure) {
     return 1;
 }
 
-public all() as List<Secret> {
+public all() as List<Secret> (alloc) {
     return [Secret { n = 1 }];
 }

@@ -330,19 +330,15 @@ fn decimal_reply(query: &str) -> String {
         }
         ["D", "EQ", u1, s1, u2, s2] => {
             let (a, b) = (parse_decimal(u1, s1), parse_decimal(u2, s2));
-            match a.checked_eq(b) {
-                None => "NONE",
-                Some(false) => "0",
-                Some(true) => "1",
-            }.into()
+            if a == b { "1" } else { "0" }.into()
         }
         ["D", "CMP", u1, s1, u2, s2] => {
             let (a, b) = (parse_decimal(u1, s1), parse_decimal(u2, s2));
             match a.partial_cmp(&b) {
-                None => "NONE",
                 Some(Ordering::Less) => "LT",
                 Some(Ordering::Equal) => "EQ",
                 Some(Ordering::Greater) => "GT",
+                None => panic!("decimal comparison is total"),
             }.into()
         }
         ["D", "KEYEQ", u1, s1, u2, s2] => {
@@ -1099,16 +1095,16 @@ fn moves_cases(cases: &mut FrontEndCases) -> Result<(), Failure> {
         pair() as Pair { Pair { a = \"a\", b = \"b\" } }
         outer() as Outer { Outer { p = pair() } }";
     let moved = [
-        ("-", ""), ("0,0", "_a as string = x.p.a;"),
-        ("0,1", "_b as string = x.p.b;"), ("0", "_p as Pair = x.p;"),
+        ("-", ""), ("0,0", "_a as string = x::p::a;"),
+        ("0,1", "_b as string = x::p::b;"), ("0", "_p as Pair = x::p;"),
         ("root", "_x as Outer = x;"),
-        ("0,0;0,1", "_a as string = x.p.a; _b as string = x.p.b;"),
+        ("0,0;0,1", "_a as string = x::p::a; _b as string = x::p::b;"),
     ];
     let writes = [
-        ("-", ""), ("0,0", "x.p.a = \"new\";"), ("0,1", "x.p.b = \"new\";"),
-        ("0", "x.p = pair();"), ("root", "x = outer();"),
+        ("-", ""), ("0,0", "x::p::a = \"new\";"), ("0,1", "x::p::b = \"new\";"),
+        ("0", "x::p = pair();"), ("root", "x = outer();"),
     ];
-    let reads = [("0,0", "x.p.a"), ("0,1", "x.p.b"), ("0", "x.p"), ("root", "x")];
+    let reads = [("0,0", "x::p::a"), ("0,1", "x::p::b"), ("0", "x::p"), ("root", "x")];
     for (left, yes) in moved {
         for (right, no) in moved {
             for (write, assign) in writes {
@@ -1120,11 +1116,11 @@ fn moves_cases(cases: &mut FrontEndCases) -> Result<(), Failure> {
             }
         }
     }
-    for (path, give) in [("-", ""), ("0", "_items as List<int> = data.items;"),
+    for (path, give) in [("-", ""), ("0", "_items as List<int> = data::items;"),
         ("root", "_data as Bucket = data;")] {
         let src = format!("struct Bucket {{ items as mut List<int>; }}
             main() {{ data as mut Bucket = Bucket {{ items = [1, 2] }}; {give}
-            data.items[0] = 5; print(data.items); }}");
+            data::items[0] = 5; print(data::items); }}");
         cases.acceptance(format!("M FLOW {path} - 0 1 0"), &src, &[codes::E5001])?;
     }
 
@@ -1135,13 +1131,13 @@ fn moves_cases(cases: &mut FrontEndCases) -> Result<(), Failure> {
         for (loan, loan_wire) in [("a", "f:0"), ("b", "f:1")] {
             for (touched, touch_wire) in [("a", "f:0"), ("b", "f:1")] {
                 for (action, touch, extra) in [
-                    ("read", format!("print(p.{touched}.n);"), ",f:0"),
-                    ("write", format!("p.{touched}.n = 5;"), ",f:0"),
-                    ("replace", format!("p.{touched} = box();"), ""),
+                    ("read", format!("print(p::{touched}::n);"), ",f:0"),
+                    ("write", format!("p::{touched}::n = 5;"), ",f:0"),
+                    ("replace", format!("p::{touched} = box();"), ""),
                 ] {
                     let src = format!("{BOX} main() {{
                         p as mut Duo = Duo {{ a = box(), b = box() }};
-                        view as {ty}<Box> = p.{loan}.{method}(); {touch} print(view.n);
+                        view as {ty}<Box> = p::{loan}.{method}(); {touch} print(view::n);
                     }}");
                     cases.acceptance(format!("M LOAN {change} {loan_wire} {touch_wire}{extra} {action}"),
                         &src, &[codes::E5020])?;
@@ -1153,7 +1149,7 @@ fn moves_cases(cases: &mut FrontEndCases) -> Result<(), Failure> {
                 let src = format!("{BOX} probe(i as int) {{
                     xs as mut List<Box> = [box(), box()];
                     view as {ty}<Box> = xs[{loan}].{method}();
-                    xs[{touched}] = box(); print(view.n);
+                    xs[{touched}] = box(); print(view::n);
                 }} main() {{}}");
                 cases.acceptance(format!("M LOAN {change} {loan_wire} {touch_wire} replace"),
                     &src, &[codes::E5020])?;
@@ -1170,8 +1166,8 @@ main() {
     owner as mut Box = Box { n = 1 };
     v as Ref<Box> = owner.ref();
     f as int ~ View = hold(v);
-    owner.n = 5;
-    n as int = match f { x as int => x, ~View { at } => at.n };
+    owner::n = 5;
+    n as int = match f { x as int => x, ~View { at } => at::n };
     print(\"{n}\");
 }
 ";
@@ -1357,8 +1353,8 @@ fn layout_rec_cases(cases: &mut FrontEndCases) -> Result<(), Failure> {
         struct Tail { a as int; text as string; z as char; }
         struct Box<T> { value as T; }
         struct Loop { next as ~Loop; }
-        enum Payload { Empty, Data(item as Outer), Marker(ch as char) }
-        enum Cycle { End, Next(tail as ~Cycle) }
+        enum Payload { empty, data(item as Outer), marker(ch as char) }
+        enum Cycle { end, next(tail as ~Cycle) }
         main() {}
         struct Double0 { value as i128; }
     ".to_owned();
@@ -1402,10 +1398,10 @@ fn write_proof_cases(cases: &mut FrontEndCases) -> Result<(), Failure> {
         struct Box { n as mut int; }
         top(b as MutRef<Box>) (pure) { mid(b); }
         mid(b as MutRef<Box>) { leaf(b); }
-        leaf(b as MutRef<Box>) { b.n = b.n + 1; }
+        leaf(b as MutRef<Box>) { b::n = b::n + 1; }
         main() {}
     ", writes)?;
-    for (direct, statement) in [("-", ""), ("p.0", "b.n = 1;")] {
+    for (direct, statement) in [("-", ""), ("p.0", "b::n = 1;")] {
         cases.acceptance(format!("WP WRITE 0 0 -;1:-:p.0,o.0 {direct};0:-:p.0,o.0"),
             &format!("
                 struct Box {{ n as mut int; }}
@@ -1421,10 +1417,10 @@ fn write_proof_cases(cases: &mut FrontEndCases) -> Result<(), Failure> {
     }
     cases.acceptance("WP WRITE 0 0 o.0;1:-:o.0 p.0".into(), "
         struct Box { n as mut int; }
-        leaf(b as MutRef<Box>) { b.n = b.n + 1; }
+        leaf(b as MutRef<Box>) { b::n = b::n + 1; }
         local(ext as MutRef<Box>) (pure) {
-            b as mut Box = Box { n = ext.n };
-            b.n = 1;
+            b as mut Box = Box { n = ext::n };
+            b::n = 1;
             view as MutRef<Box> = b.mut_ref();
             leaf(view);
         }
@@ -1478,7 +1474,7 @@ fn write_boundary_cases(cases: &mut FrontEndCases) -> Result<(), Failure> {
     let writes = &[codes::E6002];
     let node = "public struct Node { public n as mut int; }";
     // The callee's body, and what it does to its first parameter.
-    let bodies = [("return cb(v);", "-"), ("v.n = 2; return cb(v);", "p.0")];
+    let bodies = [("return cb(v);", "-"), ("v::n = 2; return cb(v);", "p.0")];
     for (body, direct) in bodies {
         let edit = format!("
             public edit<(E)>(v as MutRef<Node>, cb as (MutRef<Node>) as int (E)) as int (E) {{ {body} }}
@@ -1490,7 +1486,7 @@ fn write_boundary_cases(cases: &mut FrontEndCases) -> Result<(), Failure> {
             }}
         ");
         for (effect, mask) in [("pure", 0), ("panic", WRITE), ("", WRITE)] {
-            let head = format!("read(v as MutRef<Node>) as int ({effect}) {{ return v.n; }} main() {{}}");
+            let head = format!("read(v as MutRef<Node>) as int ({effect}) {{ return v::n; }} main() {{}}");
             let local = format!("{head}
                 f() (pure) {{ a as mut Node = Node {{ n = 1 }}; v as MutRef<Node> = a.mut_ref(); edit(v, read)~; }}");
             let param = format!("{head} f(v as MutRef<Node>) (pure) {{ edit(v, read)~; }}");
@@ -1510,7 +1506,7 @@ fn write_boundary_cases(cases: &mut FrontEndCases) -> Result<(), Failure> {
         // The same call inside one module is judged by the body.
         cases.acceptance(format!("WP CALL local 0 0;0;0;0 0=0 0:-:p.0 {direct}"), &format!("
             {node} {edit}
-            read(v as MutRef<Node>) as int (pure) {{ return v.n; }}
+            read(v as MutRef<Node>) as int (pure) {{ return v::n; }}
             f(v as MutRef<Node>) (pure) {{ edit(v, read)~; }}
             main() {{}}
         "), writes)?;
@@ -1525,7 +1521,7 @@ fn write_boundary_cases(cases: &mut FrontEndCases) -> Result<(), Failure> {
     let types = "
         public struct Hold { public r as MutSpan<int>; }
         public struct Deep { public h as ~Hold; }
-        public enum Slot { Full(r as MutSpan<int>), Free }
+        public enum Slot { full(r as MutSpan<int>), free }
     ";
     for (ty, written) in [
         ("MutSpan<int>", true), ("~MutSpan<int>", true), ("~(~MutSpan<int>)", true),
@@ -1560,7 +1556,7 @@ fn freeing_views_cases(cases: &mut FrontEndCases) -> Result<(), Failure> {
             borrow() {{
                 owner as mut Box = Box {{ values = [1] }};
                 first as {reference}<Box> = owner.{method}();
-                second as {reference}<List<int>> = first.values.{method}();
+                second as {reference}<List<int>> = first::values.{method}();
             }}
             main() {{}}
         ");
@@ -1981,24 +1977,24 @@ show(d as int) {",
 f(p as MutRef<P>, k as ~int) out as ~int
     @
 {
-    ~{ p.n = 1; }
-    ~{ p.n = 2; }
-    p.n = 7;
+    ~{ p::n = 1; }
+    ~{ p::n = 2; }
+    p::n = 7;
     v as int = k.or_return();
     v
 }
 show(has as bool) {",
         before: "p as mut P = P { n = 0 }; r as MutRef<P> = p.mut_ref(); out as ~int = f(r, k);",
         result: OPTIONAL,
-        places: "int {p.n},bool {has}",
+        places: "int {p::n},bool {has}",
         requires: "-",
         exits: "G V 1 W 0 I 7 U 0 I 2 U 0 I 1 R SOME VAL I 5 ; G B 1 W 0 I 7 U 0 I 2 U 0 I 1 R EMPTY",
         clauses: &[
-            ("match out { _v as int => p.n == 7, ~ => p.n == 1 }",
+            ("match out { _v as int => p::n == 7, ~ => p::n == 1 }",
                 "T 1 9 OP eq V 0 I 7 A OP eq V 0 I 1", true),
-            ("p.n > 0", "ANY OP gt V 0 I 0", true),
-            ("p.n == 7", "ANY OP eq V 0 I 7", false),
-            ("match out { _v as int => true, ~ => p.n == 2 }", "T 1 9 B 1 A OP eq V 0 I 2", false),
+            ("p::n > 0", "ANY OP gt V 0 I 0", true),
+            ("p::n == 7", "ANY OP eq V 0 I 7", false),
+            ("match out { _v as int => true, ~ => p::n == 2 }", "T 1 9 B 1 A OP eq V 0 I 2", false),
         ],
         inputs: &[("true", "0=0,1=true"), ("false", "0=0,1=false")],
     },
@@ -2019,7 +2015,7 @@ show(has as bool, one as bool) {",
         exits: "G V 1 W 0 OP add64 V 0 I 1 U 0 OP sub64 V 0 I 1 R SOME VAL I 5 ; \
                 G B 1 W 0 OP add64 V 0 I 1 U 0 OP sub64 V 0 I 1 R EMPTY",
         clauses: &[
-            ("match out { _v as int => 0 within xs, ~ => true }", "T 1 9 OP lt I 0 V 0 A B 1", true),
+            ("match out { _v as int => 0 < xs.len(), ~ => true }", "T 1 9 OP lt I 0 V 0 A B 1", true),
             ("xs.len() > 0", "ANY OP gt V 0 I 0", false),
         ],
         inputs: &[
@@ -2037,15 +2033,15 @@ show(has as bool, one as bool) {",
 }
 show(has as bool, one as bool) {",
         before: "m as mut Map<int, int> = Map(); if one { m.put(4, 1); }
-    r as MutRef<Map<int, int>> = m.mut_ref(); out as ~int = f(r, k); there as mut bool = false; if 4 within m { there = true; }",
+    r as MutRef<Map<int, int>> = m.mut_ref(); out as ~int = f(r, k); there as mut bool = false; if m.has(4) { there = true; }",
         result: OPTIONAL,
         places: "bool {there},bool {has}",
         requires: "-",
         exits: "G V 1 W 3 V 0 W 0 B 1 U 0 V 3 R SOME VAL I 5 ; \
                 G B 1 W 3 V 0 W 0 B 1 U 0 V 3 R EMPTY",
         clauses: &[
-            ("match out { _v as int => 4 within m, ~ => true }", "T 1 9 V 0 A B 1", true),
-            ("4 within m", "ANY V 0", false),
+            ("match out { _v as int => m.has(4), ~ => true }", "T 1 9 V 0 A B 1", true),
+            ("m.has(4)", "ANY V 0", false),
         ],
         inputs: &[
             ("true, false", "0=false,1=true"), ("false, false", "0=false,1=false"),
@@ -2057,8 +2053,8 @@ show(has as bool, one as bool) {",
 f(p as MutRef<P>, k as int) out as ~(~int) requires k < 9
     @
 {
-    ~{ p.n = 1; }
-    p.n = 7;
+    ~{ p::n = 1; }
+    p::n = 7;
     if k > 1 { some as ~int = k; return some; }
     if k == 1 { no as ~int = k.when { |_v| false }; return no; }
     xs as List<~int> = [];
@@ -2067,7 +2063,7 @@ f(p as MutRef<P>, k as int) out as ~(~int) requires k < 9
 show(k as int) {",
         before: "p as mut P = P { n = 0 }; r as MutRef<P> = p.mut_ref(); out as ~(~int) = f(r, k);",
         result: LAYERS,
-        places: "int {p.n},int {k}",
+        places: "int {p::n},int {k}",
         requires: "OP lt V 1 I 9",
         exits: "G OP gt V 1 I 1 W 0 I 7 U 0 I 1 R SOME SOME VAL V 1 ; \
                 G OP eq V 1 I 1 W 0 I 7 U 0 I 1 R SOME EMPTY ; \
@@ -2076,11 +2072,11 @@ show(k as int) {",
             ("match out { _v as int => k > 1, _w as ~int => k == 1, ~ => k < 1 }",
                 "T 2 9 OP gt V 1 I 1 T 1 9 OP eq V 1 I 1 A OP lt V 1 I 1", true),
             // An empty inner layer is no absence: nothing is rolled back.
-            ("match out { _v as int => p.n == 7, _w as ~int => p.n == 7, ~ => p.n == 1 }",
+            ("match out { _v as int => p::n == 7, _w as ~int => p::n == 7, ~ => p::n == 1 }",
                 "T 2 9 OP eq V 0 I 7 T 1 9 OP eq V 0 I 7 A OP eq V 0 I 1", true),
             ("match out { _v as int => true, _w as ~int => false, ~ => true }",
                 "T 2 9 B 1 T 1 9 B 0 A B 1", false),
-            ("match out { _v as int => true, _w as ~int => true, ~ => p.n == 7 }",
+            ("match out { _v as int => true, _w as ~int => true, ~ => p::n == 7 }",
                 "T 2 9 B 1 T 1 9 B 1 A OP eq V 0 I 7", false),
         ],
         inputs: &[("3", "0=0,1=3"), ("1", "0=0,1=1"), ("0", "0=0,1=0"), ("9", "0=0,1=9")],
@@ -2108,8 +2104,9 @@ show(d as int) {",
 fn ensures_cases(cases: &mut FrontEndCases) -> Result<(), Failure> {
     for case in ENSURES {
         for (clause, wire, proved) in case.clauses {
-            // `within` is written only in conditions.
-            let asked = clause.replace("0 within xs", "xs.len() > 0").replace("4 within m", "there");
+            let asked = clause
+                .replace("0 < xs.len()", "xs.len() > 0")
+                .replace("m.has(4)", "there");
             let source = |contract: &str, calls: &str| {
                 let has = if case.before.contains("r, k)") && case.places.contains("{has}") {
                     MAYBE
@@ -2187,20 +2184,20 @@ fn ensures_cases(cases: &mut FrontEndCases) -> Result<(), Failure> {
 fn learned_fact_cases(cases: &mut FrontEndCases) -> Result<(), Failure> {
     for (writes, wire) in [
         ("", "-"),
-        ("a.m = z;", "1=0"),
+        ("a::m = z;", "1=0"),
         // R3 tells apart only the fields of one record. A write to another record may
         // reach `a.n` too, so the wire also writes the old value of `a.n` back.
-        ("b.m = z;", "3=0,0=3"),
-        ("a.m = z; b.m = z;", "1=0,3=0,0=3"),
-        ("b.n = z;", "2=0,0=3"),
-        ("a.n = z;", "0=0"),
-        ("a.n = z; a.m = z;", "0=0,1=0"),
-        ("b.n = z; a.n = z + 5;", "2=0,0=3,0=5"),
+        ("b::m = z;", "3=0,0=3"),
+        ("a::m = z; b::m = z;", "1=0,3=0,0=3"),
+        ("b::n = z;", "2=0,0=3"),
+        ("a::n = z;", "0=0"),
+        ("a::n = z; a::m = z;", "0=0,1=0"),
+        ("b::n = z; a::n = z + 5;", "2=0,0=3,0=5"),
     ] {
         let src = format!(
             "struct P {{ n as mut int; m as mut int; }}
-set(p as MutRef<P>) ensures p.n != 0 {{
-    if p.n == 0 {{ p.n = 3; }}
+set(p as MutRef<P>) ensures p::n != 0 {{
+    if p::n == 0 {{ p::n = 3; }}
 }}
 caller(z as int) as int {{
     a as mut P = P {{ n = z, m = 1 }};
@@ -2208,7 +2205,7 @@ caller(z as int) as int {{
     r as MutRef<P> = a.mut_ref();
     set(r);
     {writes}
-    return 6 / a.n;
+    return 6 / a::n;
 }}
 main() {{ print(caller(0)); }}
 "
@@ -2229,7 +2226,7 @@ main() {{ print(caller(0)); }}
     Ok(())
 }
 
-/// A learned `4 within m` fact is lost after `remove`, even when another key
+/// A learned `m.has(4)` fact is lost after `remove`, even when another key
 /// was removed and the membership itself still holds.
 fn map_remove_fact_cases(cases: &mut FrontEndCases) -> Result<(), Failure> {
     for (writes, wire) in [
@@ -2239,7 +2236,7 @@ fn map_remove_fact_cases(cases: &mut FrontEndCases) -> Result<(), Failure> {
         ("n = n + 1;", "1=2"),
     ] {
         let src = format!(
-            "slot(m as MutRef<Map<int, int>>) ensures 4 within m {{
+            "slot(m as MutRef<Map<int, int>>) ensures m.has(4) {{
     m.put(4, 5);
 }}
 caller(n as mut int) as int {{
@@ -2428,37 +2425,37 @@ fn match_cases(cases: &mut FrontEndCases) -> Result<(), Failure> {
 
     let prelude = "
         struct Pair { x as bool; y as int; }
-        enum Inner { X, Y }
-        enum BoolE { A(b as bool), B }
-        enum RecE { A(p as Pair), B }
-        enum MultiE { A(a as bool, b as bool), B }
-        enum WrapE { W(i as Inner), Empty }
+        enum Inner { x, y }
+        enum BoolE { a(b as bool), b }
+        enum RecE { a(p as Pair), b }
+        enum MultiE { a(a as bool, b as bool), b }
+        enum WrapE { w(i as Inner), empty }
     ";
     for (ty_lang, ty_wire, arms_wire, arms_src) in [
         ("BoolE", "enum(bool;-)", "v:0(true) v:0(false) v:1",
-            "BoolE::A(true) => 1, BoolE::A(false) => 2, BoolE::B => 3"),
+            "BoolE::a(true) => 1, BoolE::a(false) => 2, BoolE::b => 3"),
         ("BoolE", "enum(bool;-)", "v:0(true) v:1",
-            "BoolE::A(true) => 1, BoolE::B => 3"),
+            "BoolE::a(true) => 1, BoolE::b => 3"),
         ("BoolE", "enum(bool;-)", "v:0(true) v:0(true) v:0(false) v:1",
-            "BoolE::A(true) => 1, BoolE::A(true) => 2, BoolE::A(false) => 3, BoolE::B => 4"),
+            "BoolE::a(true) => 1, BoolE::a(true) => 2, BoolE::a(false) => 3, BoolE::b => 4"),
         ("BoolE", "enum(bool;-)", "v:0(_) v:0(true) v:1",
-            "BoolE::A(_) => 1, BoolE::A(true) => 2, BoolE::B => 3"),
+            "BoolE::a(_) => 1, BoolE::a(true) => 2, BoolE::b => 3"),
         ("BoolE", "enum(bool;-)", "v:0(_) v:1 v:1",
-            "BoolE::A(_) => 1, BoolE::B => 2, BoolE::B => 3"),
+            "BoolE::a(_) => 1, BoolE::b => 2, BoolE::b => 3"),
         ("RecE", "enum(rec(bool,inf);-)", "v:0(rec(_,_)) v:1",
-            "RecE::A(Pair { x, y }) => 1, RecE::B => 2"),
+            "RecE::a(Pair { x, y }) => 1, RecE::b => 2"),
         ("RecE", "enum(rec(bool,inf);-)", "v:0(rec(true,_)) v:0(rec(false,_)) v:1",
-            "RecE::A(Pair { x = true, y = _ }) => 1, RecE::A(Pair { x = false, y = _ }) => 2, RecE::B => 3"),
+            "RecE::a(Pair { x = true, y = _ }) => 1, RecE::a(Pair { x = false, y = _ }) => 2, RecE::b => 3"),
         ("RecE", "enum(rec(bool,inf);-)", "v:0(rec(true,_)) v:1",
-            "RecE::A(Pair { x = true, y = _ }) => 1, RecE::B => 2"),
+            "RecE::a(Pair { x = true, y = _ }) => 1, RecE::b => 2"),
         ("MultiE", "enum(bool,bool;-)", "v:0(true,true) v:0(true,false) v:0(false,_) v:1",
-            "MultiE::A(true, true) => 1, MultiE::A(true, false) => 2, MultiE::A(false, _) => 3, MultiE::B => 4"),
+            "MultiE::a(true, true) => 1, MultiE::a(true, false) => 2, MultiE::a(false, _) => 3, MultiE::b => 4"),
         ("MultiE", "enum(bool,bool;-)", "v:0(true,true) v:0(false,_) v:1",
-            "MultiE::A(true, true) => 1, MultiE::A(false, _) => 3, MultiE::B => 4"),
+            "MultiE::a(true, true) => 1, MultiE::a(false, _) => 3, MultiE::b => 4"),
         ("WrapE", "enum(enum(-;-);-)", "v:0(v:0) v:0(v:1) v:1",
-            "WrapE::W(Inner::X) => 1, WrapE::W(Inner::Y) => 2, WrapE::Empty => 3"),
+            "WrapE::w(Inner::x) => 1, WrapE::w(Inner::y) => 2, WrapE::empty => 3"),
         ("WrapE", "enum(enum(-;-);-)", "v:0(v:0) v:1",
-            "WrapE::W(Inner::X) => 1, WrapE::Empty => 3"),
+            "WrapE::w(Inner::x) => 1, WrapE::empty => 3"),
     ] {
         let src = format!(
             "{prelude}\nprobe(e as {ty_lang}) as int {{ return match e {{ {arms_src} }}; }} main() {{}}"
@@ -2502,8 +2499,8 @@ fn cells_cases(cases: &mut FrontEndCases) -> Result<(), Failure> {
 
     let base_cell = "cell Worker {
         n as mut int = 0;
-        hit(x as int) mut { state.n = state.n + x; }
-        get() as int { return state.n; }
+        mut state.hit(x as int) { state::n = state::n + x; }
+        state.get() as int { return state::n; }
     }";
     for (query, src) in [
         (
@@ -2524,34 +2521,34 @@ fn cells_cases(cases: &mut FrontEndCases) -> Result<(), Failure> {
         ),
         (
             "CELL BOUNDARY field plain",
-            format!("{base_cell}\nmain() {{ c as Cell<Worker> = create Worker(); print(c.n); }}"),
+            format!("{base_cell}\nmain() {{ c as Cell<Worker> = create Worker(); print(c::n); }}"),
         ),
         (
             "CELL BOUNDARY local addr",
-            "cell Peer { ping() {} }
-             cell Worker { relay(a as Addr<Peer>) { a.post().ping(); } }
+            "cell Peer { state.ping() {} }
+             cell Worker { state.relay(a as Addr<Peer>) { a.post().ping(); } }
              main() { p as Cell<Peer> = create Peer(); w as Cell<Worker> = create Worker(); w.post().relay(&p); }".into(),
         ),
         (
             "CELL BOUNDARY local nocap",
-            "cell Worker { run(f as (int) as int (no_capture)) { print(f(1)); } }
+            "cell Worker { state.run(f as (int) as int (no_capture)) { print(f(1)); } }
              main() { w as Cell<Worker> = create Worker(); w.post().run((x as int) as int { x + 1 }); }".into(),
         ),
         (
             "CELL BOUNDARY local ref",
-            "cell Worker { bad(r as Ref<int>) {} } main() {}".into(),
+            "cell Worker { state.bad(r as Ref<int>) {} } main() {}".into(),
         ),
         (
             "CELL BOUNDARY local view",
-            "cell Worker { bad(v as Span<int>) {} } main() {}".into(),
+            "cell Worker { state.bad(v as Span<int>) {} } main() {}".into(),
         ),
         (
             "CELL BOUNDARY local cap",
-            "cell Worker { bad(f as (int) as int) {} } main() {}".into(),
+            "cell Worker { state.bad(f as (int) as int) {} } main() {}".into(),
         ),
         (
             "CELL BOUNDARY local movedfield",
-            "cell Worker { xs as List<int> = [1]; take() as List<int> { return state.xs; } } main() {}".into(),
+            "cell Worker { xs as List<int> = [1]; state.take() as List<int> { return state::xs; } } main() {}".into(),
         ),
     ] {
         cases.snippet(query.into(), &src, cell_codes, unique_checker_codes)?;
@@ -2620,37 +2617,37 @@ fn cells_cases(cases: &mut FrontEndCases) -> Result<(), Failure> {
 
     let log_cell = "cell Log {
         n as mut int = 0;
-        hit() mut { state.n = state.n + 1; }
-        say() { print(\"ok\"); }
+        mut state.hit() { state::n = state::n + 1; }
+        state.say() { print(\"ok\"); }
     }";
     for (query, src) in [
         (
             "CELL ATOMIC 0 0 0 0 0 0 0",
-            "struct S { n as int = 0; atomic bad() {} } main() {}".into(),
+            "struct S { n as int = 0; atomic state.bad() {} } main() {}".into(),
         ),
         (
             "CELL ATOMIC 1 1 0 0 0 0 0",
-            format!("{base_cell}\ncell Caller {{ atomic t(a as Addr<Worker>) as ~int {{ return a.ask().get(); }} }} main() {{}}"),
+            format!("{base_cell}\ncell Caller {{ atomic state.t(a as Addr<Worker>) as ~int {{ return a.ask().get(); }} }} main() {{}}"),
         ),
         (
             "CELL ATOMIC 1 0 1 0 0 0 0",
-            format!("{log_cell}\ncell Caller {{ atomic t(a as Addr<Log>) as ~int {{ a.post().hit(); return 1; }} }} main() {{}}"),
+            format!("{log_cell}\ncell Caller {{ atomic state.t(a as Addr<Log>) as ~int {{ a.post().hit(); return 1; }} }} main() {{}}"),
         ),
         (
             "CELL ATOMIC 1 0 1 0 0 0 0",
-            format!("{log_cell}\ncell Caller {{ atomic t(a as Addr<Log>) as ~int {{ match true {{ true => {{ a.post().hit(); }}, false => {{}} }}; return 1; }} }} main() {{}}"),
+            format!("{log_cell}\ncell Caller {{ atomic state.t(a as Addr<Log>) as ~int {{ match true {{ true => {{ a.post().hit(); }}, false => {{}} }}; return 1; }} }} main() {{}}"),
         ),
         (
             "CELL ATOMIC 1 0 0 0 0 0 1",
-            format!("{log_cell}\ncell Caller {{ atomic t(a as Addr<Log>) as ~int {{ emit a.say(); return 1; }} }} main() {{}}"),
+            format!("{log_cell}\ncell Caller {{ atomic state.t(a as Addr<Log>) as ~int {{ emit a.say(); return 1; }} }} main() {{}}"),
         ),
         (
             "CELL ATOMIC 1 0 0 0 0 0 1",
-            format!("{log_cell}\ncell Caller {{ atomic t(a as Addr<Log>) as ~int {{ match true {{ true => {{ emit a.say(); }}, false => {{}} }}; return 1; }} }} main() {{}}"),
+            format!("{log_cell}\ncell Caller {{ atomic state.t(a as Addr<Log>) as ~int {{ match true {{ true => {{ emit a.say(); }}, false => {{}} }}; return 1; }} }} main() {{}}"),
         ),
         (
             "CELL ATOMIC 1 0 0 0 1 0 0",
-            "cell Caller { atomic t() as ~int { print(1); return 1; } } main() {}".into(),
+            "cell Caller { atomic state.t() as ~int { print(1); return 1; } } main() {}".into(),
         ),
     ] {
         cases.snippet(query.into(), &src, cell_codes, unique_checker_codes)?;
@@ -2664,7 +2661,7 @@ fn const_spec_cases(cases: &mut FrontEndCases) -> Result<(), Failure> {
     let requires_const = "const ANSWER as ~int = match true { true => ok(), false => f() };";
     let method = "struct Box {
                       value as int;
-                      get() as int (pure) { if false { return LIMIT; } return state.value; }
+                      state.get() as int (pure) { if false { return LIMIT; } return state::value; }
                   }
                   read(box as Box) as int (pure) { return box.get(); }";
     let method_const = "const ANSWER as int = read(Box { value = 1 });";
@@ -2706,10 +2703,10 @@ fn const_spec_cases(cases: &mut FrontEndCases) -> Result<(), Failure> {
     for (vis, modifier) in [("private", "private "), ("unspecified", ""), ("public", "public ")] {
         let decl = format!(
             "public struct Box {{ {modifier}value as int = 9; }}\n\
-             public fresh() as Box {{ return Box {{}}; }}"
+             public fresh() as Box (pure) {{ return Box {{}}; }}"
         );
-        let main = "main() { print(fresh().value); }";
-        let scenario = "scenario client { assert fresh().value == 9; }";
+        let main = "main() { print(fresh()::value); }";
+        let scenario = "scenario client { assert fresh()::value == 9; }";
         let entry_scenario = format!("{decl}\n{scenario}\nmain() {{}}");
         let imported_scenario = format!("{decl}\n{scenario}");
         let same = format!("{decl}\n{main}");
@@ -2743,8 +2740,10 @@ fn const_spec_cases(cases: &mut FrontEndCases) -> Result<(), Failure> {
     Ok(())
 }
 
-fn rollback_lines(src: &str) -> Result<Vec<String>, Failure> {
-    let file = SourceFile::new(0, "<rollback-frames>", src);
+fn program_lines(
+    src: &str,
+) -> Result<(Vec<String>, Result<fortis_interp::Ended, fortis_interp::Escape>), Failure> {
+    let file = SourceFile::new(0, "<program>", src);
     let mut sink = Sink::new();
     let program = fortis_parser::parse(
         Lexer::new(&file, &mut sink).tokenize(),
@@ -2761,7 +2760,7 @@ fn rollback_lines(src: &str) -> Result<Vec<String>, Failure> {
         &checked,
         fortis_interp::CONST_BUDGET,
     )
-    .map_err(|_| "cannot prepare rollback constants")?;
+    .map_err(|_| "cannot prepare the constants of the program")?;
     let mut lines = Vec::new();
     let ended = fortis_interp::run_prepared(
         &program,
@@ -2769,6 +2768,11 @@ fn rollback_lines(src: &str) -> Result<Vec<String>, Failure> {
         &consts,
         &mut lines,
     );
+    Ok((lines, ended))
+}
+
+fn rollback_lines(src: &str) -> Result<Vec<String>, Failure> {
+    let (lines, ended) = program_lines(src)?;
     if !matches!(ended, Ok(_)) {
         return Err(format!(
             "rollback frame program did not finish normally: {ended:?}\n{src}"
@@ -2776,6 +2780,232 @@ fn rollback_lines(src: &str) -> Result<Vec<String>, Failure> {
         .into());
     }
     Ok(lines)
+}
+
+/// Answers and swaps of one sort. `answer` sees the places of a question and
+/// the items as they stand.
+fn sort_events<T: Copy>(
+    mut items: Vec<T>,
+    mut answer: impl FnMut(&[T], usize, usize) -> bool,
+) -> (String, Vec<T>) {
+    let mut state = fortis_runtime::sort::SortState::new(items.len());
+    let mut events = Vec::new();
+    let mut before = false;
+    loop {
+        let question = state.next(before, |a, m, b| {
+            events.push(format!("{a}/{m}/{b}"));
+            items[a..b].rotate_left(m - a);
+        });
+        let Some((x, y)) = question else { break };
+        events.push(format!("{x}?{y}"));
+        before = answer(&items, x, y);
+    }
+    let events = if events.is_empty() { "-".into() } else { events.join(";") };
+    (events, items)
+}
+
+fn xorshift(state: &mut u64) -> u64 {
+    *state ^= *state << 13;
+    *state ^= *state >> 7;
+    *state ^= *state << 17;
+    *state
+}
+
+fn sort_cases(cases: &mut FrontEndCases) -> Result<(), Failure> {
+    let mut lists: Vec<Vec<i64>> = vec![vec![]];
+    let mut from = 0;
+    for _ in 0..5 {
+        let to = lists.len();
+        for at in from..to {
+            for key in 0..3 {
+                let mut list = lists[at].clone();
+                list.push(key);
+                lists.push(list);
+            }
+        }
+        from = to;
+    }
+    let mut seed = 0x9e37_79b9_7f4a_7c15;
+    for len in [6, 7, 8, 9, 13, 16, 17, 31, 32, 33, 64, 100, 127, 150] {
+        for keys in [2, 5, 1000] {
+            lists.push((0..len).map(|_| (xorshift(&mut seed) % keys) as i64 - 1).collect());
+        }
+        lists.push((0..len).collect());
+        lists.push((0..len).rev().collect());
+    }
+    for keys in &lists {
+        for order in ["asc", "desc"] {
+            let items: Vec<_> = keys.iter().copied().zip(0usize..).collect();
+            let mut expected = items.clone();
+            expected.sort_by(|x, y| {
+                let by_key = x.0.cmp(&y.0);
+                if order == "asc" { by_key } else { by_key.reverse() }
+            });
+            let (events, sorted) = sort_events(items, |items, x, y| {
+                let (x, y) = (items[x].0, items[y].0);
+                if order == "asc" { x < y } else { x > y }
+            });
+            let query = format!("SO KEYS {order} {}", csv(keys));
+            if sorted != expected {
+                return Err(format!("{query}: not a stable sort: {sorted:?}").into());
+            }
+            let answer = format!("{events} {}", csv(sorted.iter().map(|item| item.1)));
+            cases.cases.push((query, answer, String::new()));
+        }
+    }
+    // Answers that no order gives: the questions and swaps must still agree.
+    for len in 0..70usize {
+        for round in 0..12 {
+            let bits: Vec<bool> = (0..len * 12)
+                .map(|_| match round {
+                    0 => true,
+                    1 => false,
+                    _ => xorshift(&mut seed) & 1 == 1,
+                })
+                .collect();
+            let mut left = bits.iter().copied();
+            let (events, items) =
+                sort_events((0..len).collect(), |_, _, _| left.next().unwrap_or(false));
+            let bits: String = bits.iter().map(|&bit| if bit { '1' } else { '0' }).collect();
+            let bits = if bits.is_empty() { "-".into() } else { bits };
+            cases.cases.push((
+                format!("SO ANSWERS {len} {bits}"),
+                format!("{events} {}", csv(items)),
+                String::new(),
+            ));
+        }
+    }
+    // Values with equal keys show in the result whether the program is stable.
+    for len in 1..=40u64 {
+        let keys: Vec<_> = (0..len).map(|_| (xorshift(&mut seed) % 60) as i64 - 20).collect();
+        for (order, action) in [("asc", "sort"), ("desc", "sort_descending")] {
+            let list = keys.iter().map(i64::to_string).collect::<Vec<_>>().join(", ");
+            let src = format!(
+                "key(x as int) as int (pure) {{\n    return x % 4;\n}}\n\
+                 main() {{\n    xs as mut List<int> = [{list}];\n    \
+                 xs.{action}[x](key(x));\n    print(\"{{xs}}\");\n}}\n"
+            );
+            let (mut lines, ended) = program_lines(&src)?;
+            let last = lines.pop();
+            let (Ok(_), Some(sorted)) = (&ended, last) else {
+                return Err(format!("sort program stopped: {ended:?}\n{src}").into());
+            };
+            let sorted = sorted.trim_matches(['[', ']']).replace(' ', "");
+            cases.cases.push((
+                format!("SO PROGRAM {order} {}", csv(&keys)),
+                sorted,
+                src,
+            ));
+        }
+    }
+    Ok(())
+}
+
+const ACTION_FUNCTIONS: &str = "\
+a(x as int) as bool (io, panic) {
+    print(\"a{x}\");
+    return x % 2 == 1;
+}
+b(x as int) as bool (io, panic) {
+    print(\"b{x}\");
+    return 12 / (x - 3) < 5;
+}
+c(x as int) as int (io, panic) {
+    print(\"c{x}\");
+    return x * 3 - 4;
+}
+d(x as int) as int (io, panic) {
+    print(\"d{x}\");
+    return 60 / (x - 1);
+}
+e(x as int) as int (io, panic) {
+    print(\"e{x}\");
+    return x % 2 * 4611686018427387904;
+}
+";
+
+/// Runs chains of list actions whose conditions write lines and may stop the
+/// program, and records the lines with the result or the stop code.
+fn action_cases(cases: &mut FrontEndCases) -> Result<(), Failure> {
+    let mut chains = vec![String::new()];
+    for first in ['a', 'b', 'c', 'd'] {
+        chains.push(first.into());
+        for second in ['a', 'b', 'c', 'd'] {
+            chains.push([first, second].iter().collect());
+        }
+    }
+    chains.extend(["acb", "cda", "bdc"].map(String::from));
+    let parts = std::thread::scope(|scope| {
+        let threads: Vec<_> = chains
+            .chunks(chains.len().div_ceil(4))
+            .map(|part| scope.spawn(move || chain_cases(part)))
+            .collect();
+        threads.into_iter().map(|thread| thread.join().expect("action cases")).collect::<Vec<_>>()
+    });
+    for part in parts {
+        cases.cases.extend(part?);
+    }
+    Ok(())
+}
+
+fn chain_cases(chains: &[String]) -> Result<Vec<(String, String, String)>, Failure> {
+    let action = |name: char| if matches!(name, 'a' | 'b') { "keep" } else { "map" };
+    let mut cases = Vec::new();
+    let lists: [&[i64]; 7] =
+        [&[], &[4], &[2, 5, 7], &[1, 2, 3], &[5, 4, -2, 9], &[7, 3, 5, 1], &[-1, -3, 8, 6, 11]];
+    for stages in chains {
+        for (last, functions) in [
+            ("find", "ab"), ("any", "ab"), ("count", "ab"),
+            ("keep", "ab"), ("map", "cd"), ("sum", "cde"),
+        ] {
+            for how in functions.chars() {
+                for items in lists {
+                    let list = items.iter().map(i64::to_string).collect::<Vec<_>>().join(", ");
+                    let mut chain = String::from("xs");
+                    for stage in stages.chars() {
+                        write!(chain, ".{}[x]({stage}(x))", action(stage))?;
+                    }
+                    write!(chain, ".{last}[x]({how}(x))")?;
+                    let got = match last {
+                        "find" => format!(
+                            "    got as ~int = {chain};\n    text as string = match got {{\n        \
+                             v as int => \"{{v}}\",\n        ~ => \"none\",\n    }};\n    print(text);"
+                        ),
+                        "keep" | "map" => {
+                            format!("    got as List<int> = {chain};\n    print(\"{{got}}\");")
+                        }
+                        "any" => format!("    got as bool = {chain};\n    print(\"{{got}}\");"),
+                        _ => format!("    got as int = {chain};\n    print(\"{{got}}\");"),
+                    };
+                    let src = format!(
+                        "{ACTION_FUNCTIONS}main() {{\n    xs as List<int> = [{list}];\n{got}\n}}\n"
+                    );
+                    let query = format!(
+                        "AC {} {last} {how} {}",
+                        if stages.is_empty() { "-" } else { stages },
+                        csv(items)
+                    );
+                    let (mut lines, ended) = program_lines(&src)?;
+                    let result = match &ended {
+                        Ok(_) => {
+                            let text = lines.pop().ok_or("the program wrote no result")?;
+                            match text.trim_matches(['[', ']']).replace(' ', "") {
+                                text if text.is_empty() => "-".into(),
+                                text => text,
+                            }
+                        }
+                        Err(fortis_interp::Escape::Fault(fault)) => match fault.reason() {
+                            Some(reason) => format!("stop{}", reason.code()),
+                            None => return Err(format!("{query}: {ended:?}\n{src}").into()),
+                        },
+                        Err(_) => return Err(format!("{query}: {ended:?}\n{src}").into()),
+                    };
+                    cases.push((query, format!("{} {result}", csv(lines)), src));
+                }
+            }
+        }
+    }
+    Ok(cases)
 }
 
 fn rollback_frame_expected(
@@ -2923,7 +3153,7 @@ probe(xs as MutRef<List<int>>) as int ~ E {
         5
     } {
         v as int => v,
-        ~e as E => e.n,
+        ~e as E => e::n,
     };
     return ~E { n = r };
 }
@@ -2954,7 +3184,7 @@ probe(xs as MutRef<List<int>>) as int ~ E {
         5
     } {
         v as int => v,
-        ~e as E => e.n,
+        ~e as E => e::n,
     };
     return ~E { n = r };
 }
@@ -3050,17 +3280,17 @@ probe(xs as MutRef<List<int>>) as int ~ E {
                 }
                 return ~E { n = 77 };
             } {
-                ~e as E => e.n,
+                ~e as E => e::n,
             };
             b
         } {
             v as int => v,
-            ~e as E => e.n,
+            ~e as E => e::n,
         };
         a
     } {
         v as int => v,
-        ~e as E => e.n,
+        ~e as E => e::n,
     };
     return r;
 }
@@ -3126,7 +3356,7 @@ probe(m as MutRef<Map<int, int>>) as int ~ E {
         1
     } {
         v as int => v,
-        ~e as E => e.n,
+        ~e as E => e::n,
     };
     return ~E { n = r };
 }
@@ -3218,7 +3448,7 @@ probe(xs as MutRef<List<int>>, fail as bool) as int ~ E {
         5
     } {
         v as int => v,
-        ~e as E => e.n,
+        ~e as E => e::n,
     };
     if fail {
         return ~E { n = 1 };
@@ -3331,7 +3561,7 @@ probe(xs as MutRef<List<int>>) as int ~ E {
             xs.push~(2);
             ~E { n = 3 }?;
         } {
-            ~e as E => e.n,
+            ~e as E => e::n,
         };
         if q != 3 { print(\"MARK bad\"); }
     }
@@ -3429,12 +3659,12 @@ probe(xs as MutRef<List<int>>) as int ~ E {
             }
             return ~E { n = 0 };
         } {
-            ~e as E => e.n,
+            ~e as E => e::n,
         };
         b
     } {
         v as int => v,
-        ~e as E => e.n,
+        ~e as E => e::n,
     };
     return ~E { n = a };
 }
@@ -3538,12 +3768,12 @@ fn synthetic(lean: Option<LeanCommand<'_>>) -> Result<(), Failure> {
         (query, answer)
     })).collect();
     let mut front_end = FrontEndCases::default();
-    let mut counts = [0; 13];
+    let mut counts = [0; 15];
     for (count, generate) in counts.iter_mut().zip([
         capability_cases, moves_cases, lost_cost_cases, arena_cases, const_spec_cases,
         layout_rec_cases, write_proof_cases, freeing_views_cases,
         freeing_reg_cases, user_contracts_cases, machine_layout_cases, match_cases,
-        cells_cases,
+        cells_cases, sort_cases, action_cases,
     ]) {
         let before = front_end.cases.len();
         generate(&mut front_end)?;
@@ -3580,9 +3810,9 @@ fn synthetic(lean: Option<LeanCommand<'_>>) -> Result<(), Failure> {
          {layout_count} layout cases ({} total)",
         cases.len(),
     );
-    println!("CAP={} M={} LC={} A={} CS={} LR={} WP={} FV={} FR={} UC={} ML={} MC={} CELL={} RB={} ({} extended cases, {} total)",
+    println!("CAP={} M={} LC={} A={} CS={} LR={} WP={} FV={} FR={} UC={} ML={} MC={} CELL={} SO={} AC={} RB={} ({} extended cases, {} total)",
         counts[0], counts[1], counts[2], counts[3], counts[4], counts[5], counts[6], counts[7],
-        counts[8], counts[9], counts[10], counts[11], counts[12], rb_count,
+        counts[8], counts[9], counts[10], counts[11], counts[12], counts[13], counts[14], rb_count,
         front_end.cases.len(), cases.len() + front_end.cases.len());
     Ok(())
 }
@@ -5881,10 +6111,6 @@ impl VcEmitter<'_> {
             ExprKind::Index { base, at } => {
                 mutated |= self.walk_expr(base, vars, assumptions, has_alias)?;
                 mutated |= self.walk_expr(at, vars, assumptions, has_alias)?;
-            }
-            ExprKind::Within { at, list } => {
-                mutated |= self.walk_expr(at, vars, assumptions, has_alias)?;
-                mutated |= self.walk_expr(list, vars, assumptions, has_alias)?;
             }
             ExprKind::Range { start, end } => {
                 mutated |= self.walk_expr(start, vars, assumptions, has_alias)?;

@@ -3,8 +3,8 @@
 cell Log {
     lines as mut int = 0;
 
-    record(n as int) mut {
-        state.lines = state.lines + n;
+    mut state.record(n as int) {
+        state::lines = state::lines + n;
     }
 }
 
@@ -16,17 +16,17 @@ cell Queue {
         State { log = l }
     }
 
-    push_val(v as int) mut {
-        state.total = state.total + v;
+    mut state.push_val(v as int) {
+        state::total = state::total + v;
     }
 
-    atomic push_deferred(v as int) as int mut {
-        emit state.log.record(v);
+    atomic mut state.push_deferred(v as int) as int {
+        emit state::log.record(v);
         return v;
     }
 
-    total_val() as int {
-        return state.total;
+    state.total_val() as int {
+        return state::total;
     }
 }
 

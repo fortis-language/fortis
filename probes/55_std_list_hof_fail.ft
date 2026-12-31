@@ -1,7 +1,6 @@
 //@ expect: check-fail
 //@ stderr: contains "E6002"
 //@ stderr: contains "`io`"
-use std::list;
 
 log(x as int) as int (io, panic) {
     print(x);
@@ -9,7 +8,7 @@ log(x as int) as int (io, panic) {
 }
 
 bad(xs as List<int>) as List<int> (pure) {
-    return list::map(xs, log);
+    return xs.map[x](log(x));
 }
 
 main() {

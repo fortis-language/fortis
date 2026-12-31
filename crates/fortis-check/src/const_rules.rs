@@ -17,20 +17,6 @@ pub(super) fn check_consts(
     let mut known = HashMap::new();
     let mut names = BTreeSet::new();
     for c in &program.consts {
-        let bare = c.name.rsplit("::").next().unwrap_or(&c.name);
-        if !shouting(bare) {
-            sink.push(
-                Diagnostic::error(
-                    codes::E9006,
-                    format!(
-                        "a constant name `{}` is written in capitals",
-                        c.name
-                    ),
-                    c.name_span,
-                )
-                .with_note("so the value is computed before the run"),
-            );
-        }
         if !names.insert((c.name_span.file, &c.name)) {
             sink.error(
                 codes::E9004,
@@ -165,12 +151,6 @@ fn constant_type(
         }
         _ => false,
     }
-}
-
-/// Reports whether `name` contains at least one letter and no lowercase letters.
-fn shouting(name: &str) -> bool {
-    name.chars().any(|c| c.is_alphabetic())
-        && !name.chars().any(|c| c.is_lowercase())
 }
 
 fn before_run(

@@ -1,0 +1,4 @@
+//@ expect: run-pass
+//@ stdout: contains "hi"
+use a;
+main() { a::outer(); }

@@ -29,11 +29,6 @@
   exit precedes the rollback, so nothing on it needs the old value.
   Regression in 0.1.29 (#40).
 
-### Breaking changes
-
-None expected: `E5018` is relaxed only for `Ref<T>` fields and named
-fault views in the newly allowed positions.
-
 ## 2026/12/30 — 0.1.29
 
 ### Added / Changed

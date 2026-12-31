@@ -3,12 +3,12 @@
 cell Sink {
     total as mut int = 0;
 
-    absorb(amount as int) mut {
-        state.total = state.total + amount;
+    mut state.absorb(amount as int) {
+        state::total = state::total + amount;
     }
 
-    current() as int {
-        return state.total;
+    state.current() as int {
+        return state::total;
     }
 }
 

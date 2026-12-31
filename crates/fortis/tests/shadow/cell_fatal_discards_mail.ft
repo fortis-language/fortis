@@ -1,9 +1,9 @@
 cell Worker {
-    later() mut {
+    mut state.later() {
         print("LATER");
     }
 
-    now(self as Addr<Worker>, divisor as int) {
+    state.now(self as Addr<Worker>, divisor as int) {
         print("NOW");
         self.post().later();
         print(10 / divisor);

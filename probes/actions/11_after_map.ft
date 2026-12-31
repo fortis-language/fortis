@@ -1,0 +1,8 @@
+//@ expect: check-fail
+//@ stderr: contains "E5001"
+
+main() {
+    xs as List<string> = ["a", "bb"];
+    m as List<string> = xs.map[s](s.copy());
+    print("{xs}");
+}

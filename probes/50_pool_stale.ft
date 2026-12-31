@@ -13,11 +13,11 @@ struct Node {
 }
 
 touch(n as MutRef<Node>) {
-    n.value = 0;
+    n::value = 0;
 }
 
 show(n as Ref<Node>) as int {
-    return n.value;
+    return n::value;
 }
 
 main() {

@@ -4,9 +4,9 @@
 cell C {
     n as mut int = 0;
 
-    atomic try_set() as ~int mut (no_alloc) {
-        state.n = 7;
-        return state.n.div(1);
+    atomic mut state.try_set() as ~int (no_alloc) {
+        state::n = 7;
+        return state::n.div(1);
     }
 }
 

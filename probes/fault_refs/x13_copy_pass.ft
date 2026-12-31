@@ -28,7 +28,7 @@ main() {
     r as int ~ ViewErr = relay(line);
     n as int = match r {
         v as int => v,
-        ~c as ViewErr => c.text.x,
+        ~c as ViewErr => c::text::x,
     };
     print("{n}");
 }

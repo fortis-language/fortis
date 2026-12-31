@@ -460,9 +460,9 @@ mod tests {
             struct Nine { flag as bool; n as int; }
             struct Sixteen { a as int; b as int; }
             struct Seventeen { flag as bool; a as int; b as int; }
-            enum Card { Expired, Declined(code as int) }
+            enum Card { expired, declined(code as int) }
             struct Limit { a as int; b as int; }
-            enum Stock { NoItem(code as int, note as int), Empty }
+            enum Stock { no_item(code as int, note as int), empty }
             probe(a as int ~ Empty, b as int ~ One,
                   c as int ~ Eight, d as int ~ Nine,
                   e as int ~ Sixteen, f as int ~ Seventeen,

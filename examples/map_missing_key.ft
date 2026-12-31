@@ -8,7 +8,7 @@ main() {
     none as int = cfg.get("host").or(0);
     print("по умолчанию {none}");
 
-    if "port" within cfg {
+    if cfg.has("port") {
         print("ключ на месте");
     }
 

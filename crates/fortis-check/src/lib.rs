@@ -45,6 +45,7 @@ mod functions;
 mod generics;
 mod infer;
 mod methods;
+mod names;
 mod patterns;
 mod proof;
 mod reach;

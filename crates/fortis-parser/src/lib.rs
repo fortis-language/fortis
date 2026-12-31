@@ -85,8 +85,7 @@
 //! bit_or           = bit_xor { "|" bit_xor }
 //! bit_xor          = bit_and { "^" bit_and }
 //! bit_and          = comparison { "&" comparison }
-//! comparison       = shift [ "within" shift ]
-//!                    | shift { ( "<" | "<=" | ">" | ">=" ) shift }
+//! comparison       = shift { ( "<" | "<=" | ">" | ">=" ) shift }
 //! shift            = sum { ( "<<" | ">>" ) sum }
 //! sum              = product { ( "+" | "-" ) product }
 //! product          = unary { ( "*" | "/" | "%" ) unary }
@@ -138,6 +137,8 @@
 //! Expressions have ten precedence levels, ordered from lowest (loosest binding)
 //! to highest (tightest binding), each parsed by its own method.
 
+use std::collections::HashSet;
+
 use fortis_diagnostics::{Diagnostic, Sink, SourceFile, Span, codes};
 use fortis_lexer::{Keyword, Lexer, StrPart as LexPart, Token, TokenKind};
 use fortis_tree::{
@@ -171,8 +172,54 @@ fn brace_prefix(tokens: &[Token]) -> Vec<i64> {
     out
 }
 
+fn scan_names(
+    tokens: &[Token],
+    braces: &[i64],
+) -> (HashSet<String>, HashSet<String>) {
+    let mut modules = HashSet::new();
+    modules.insert("std".to_string());
+    let mut consts = HashSet::new();
+    for (i, token) in tokens.iter().enumerate() {
+        if braces.get(i).copied().unwrap_or(0) != 0 {
+            continue;
+        }
+        match &token.kind {
+            TokenKind::Keyword(Keyword::Use) => {
+                let mut words = Vec::new();
+                let mut j = i + 1;
+                while let Some(next) = tokens.get(j) {
+                    match &next.kind {
+                        TokenKind::Ident(word) => {
+                            words.push(word.clone());
+                        }
+                        TokenKind::Semi | TokenKind::Eof => break,
+                        _ => {}
+                    }
+                    j += 1;
+                }
+                if let Some(first) = words.first() {
+                    modules.insert(first.clone());
+                }
+                if let Some(last) = words.last() {
+                    modules.insert(last.clone());
+                }
+            }
+            TokenKind::Ident(word) if word == "const" => {
+                if let Some(TokenKind::Ident(name)) =
+                    tokens.get(i + 1).map(|t| &t.kind)
+                {
+                    consts.insert(name.clone());
+                }
+            }
+            _ => {}
+        }
+    }
+    (modules, consts)
+}
+
 fn parser(tokens: Vec<Token>, sink: &mut Sink) -> Parser<'_> {
     let braces = brace_prefix(&tokens);
+    let (modules, consts) = scan_names(&tokens, &braces);
     Parser {
         tokens,
         braces,
@@ -188,7 +235,64 @@ fn parser(tokens: Vec<Token>, sink: &mut Sink) -> Parser<'_> {
         tail_ok: false,
         tail_statement: false,
         enclosing: None,
+        modules,
+        consts,
     }
+}
+
+fn method_header(
+    vis: Vis,
+    atomic: bool,
+    writes: bool,
+    name: &str,
+    params: &[Param],
+    result: Option<&TypeExpr>,
+    effects: Option<&Vec<(String, Span)>>,
+) -> String {
+    let mut out = String::new();
+    match vis {
+        Vis::Public => out.push_str("public "),
+        Vis::Private => out.push_str("private "),
+        Vis::Unspecified => {}
+    }
+    if atomic {
+        out.push_str("atomic ");
+    }
+    if writes {
+        out.push_str("mut ");
+    }
+    out.push_str("state.");
+    out.push_str(name);
+    out.push('(');
+    let parts: Vec<String> = params
+        .iter()
+        .map(|p| {
+            format!(
+                "{} as {}{}",
+                p.name,
+                if p.is_mut { "mut " } else { "" },
+                p.ty
+            )
+        })
+        .collect();
+    out.push_str(&parts.join(", "));
+    out.push(')');
+    if let Some(ty) = result {
+        out.push_str(" as ");
+        out.push_str(&ty.to_string());
+    }
+    if let Some(words) = effects {
+        out.push_str(" (");
+        out.push_str(
+            &words
+                .iter()
+                .map(|(word, _)| word.as_str())
+                .collect::<Vec<_>>()
+                .join(", "),
+        );
+        out.push(')');
+    }
+    out
 }
 
 /// Parses a standalone type annotation without any surrounding declaration.
@@ -240,6 +344,10 @@ struct Parser<'a> {
     /// Enclosing type declaration (`name` and generic parameters, e.g. `Box` and
     /// `Box<T>`) used to expand `State`.
     enclosing: Option<(String, Vec<String>)>,
+    /// Module words of this file: every `use` path's first and last word, and `std`.
+    modules: HashSet<String>,
+    /// Constants declared in this file, by name.
+    consts: HashSet<String>,
 }
 
 impl<'a> Parser<'a> {
@@ -368,7 +476,7 @@ impl<'a> Parser<'a> {
             || if member {
                 matches!(
                     next,
-                    Some(TokenKind::Keyword(Keyword::Atomic))
+                    Some(TokenKind::Keyword(Keyword::Atomic | Keyword::Mut))
                 ) || matches!(next, Some(TokenKind::Ident(n)) if n == "make")
                     || matches!(next, Some(TokenKind::Ident(_)))
                         && self.tokens.get(self.pos + 2).is_some_and(
@@ -377,6 +485,7 @@ impl<'a> Parser<'a> {
                                     t.kind,
                                     TokenKind::Keyword(Keyword::As)
                                         | TokenKind::LParen
+                                        | TokenKind::Dot
                                 )
                             },
                         )
@@ -481,10 +590,12 @@ impl<'a> Parser<'a> {
         let start = self.peek().span;
         self.bump();
         let mut path = Vec::new();
+        let mut word_spans = Vec::new();
         let mut dotted = None;
         loop {
             let (name, at) = self.ident("module name")?;
             path.push(name);
+            word_spans.push(at);
             if self.eat(&TokenKind::ColonColon) {
                 continue;
             }
@@ -505,6 +616,7 @@ impl<'a> Parser<'a> {
         Some(UseDecl {
             path,
             span: start.to(end),
+            word_spans,
         })
     }
     /// Distinguishes a `const` declaration from a disallowed `const f(...)` form,
@@ -2078,7 +2190,24 @@ impl<'a> Parser<'a> {
             name = self.own_name(name_span);
         }
         if self.at(&TokenKind::ColonColon) {
-            return self.qualified(name, name_span);
+            if self.type_args_ahead() {
+                return self.qualified(name, name_span);
+            }
+            let starts_upper = name
+                .chars()
+                .next()
+                .is_some_and(|c| c.is_uppercase());
+            let is_const = self.consts.contains(&name);
+            let is_module = self.modules.contains(&name);
+            if !is_const && (starts_upper || is_module) {
+                return self.qualified(name, name_span);
+            }
+            let base = Expr {
+                id: self.next_id(),
+                kind: ExprKind::Name(name),
+                span: name_span,
+            };
+            return self.members(base);
         }
         if self.at(&TokenKind::LBrace) && !self.no_struct_lit {
             return self.struct_lit(name, name_span, Vec::new());
@@ -2193,6 +2322,8 @@ impl<'a> Parser<'a> {
                         self.depth,
                         &mut self.next_id,
                         self.enclosing.clone(),
+                        self.modules.clone(),
+                        self.consts.clone(),
                     ) {
                         Some((e, bottom)) => {
                             self.peak = self.peak.max(bottom);
@@ -2589,6 +2720,179 @@ impl<'a> Parser<'a> {
     }
 }
 
+/// Renders a token slice back into readable source-like text for diagnostics.
+fn render_tokens(tokens: &[Token]) -> String {
+    let text = |kind: &TokenKind| -> String {
+        match kind {
+            TokenKind::Ident(name) => name.clone(),
+            TokenKind::Keyword(word) => keyword_word(*word).to_string(),
+            TokenKind::Str(parts) => {
+                let mut out = String::from("\"");
+                for part in parts {
+                    match part {
+                        LexPart::Text(t) => out.push_str(t),
+                        LexPart::Expr(raw, _) => {
+                            out.push('{');
+                            out.push_str(raw);
+                            out.push('}');
+                        }
+                    }
+                }
+                out.push('"');
+                out
+            }
+            TokenKind::Int(text)
+            | TokenKind::Dec(text)
+            | TokenKind::Float(text) => text.clone(),
+            TokenKind::Char(c) => format!("'{c}'"),
+            TokenKind::LParen => "(".into(),
+            TokenKind::RParen => ")".into(),
+            TokenKind::LBrace => "{".into(),
+            TokenKind::RBrace => "}".into(),
+            TokenKind::LBracket => "[".into(),
+            TokenKind::RBracket => "]".into(),
+            TokenKind::Semi => ";".into(),
+            TokenKind::Comma => ",".into(),
+            TokenKind::Plus => "+".into(),
+            TokenKind::Minus => "-".into(),
+            TokenKind::Star => "*".into(),
+            TokenKind::Slash => "/".into(),
+            TokenKind::Percent => "%".into(),
+            TokenKind::Shl => "<<".into(),
+            TokenKind::Shr => ">>".into(),
+            TokenKind::Amp => "&".into(),
+            TokenKind::Caret => "^".into(),
+            TokenKind::Pipe => "|".into(),
+            TokenKind::AmpAmp => "&&".into(),
+            TokenKind::PipePipe => "||".into(),
+            TokenKind::Bang => "!".into(),
+            TokenKind::Eq => "=".into(),
+            TokenKind::EqEq => "==".into(),
+            TokenKind::BangEq => "!=".into(),
+            TokenKind::FatArrow => "=>".into(),
+            TokenKind::Tilde => "~".into(),
+            TokenKind::Dot => ".".into(),
+            TokenKind::DotDot => "..".into(),
+            TokenKind::ColonColon => "::".into(),
+            TokenKind::Colon => ":".into(),
+            TokenKind::Question => "?".into(),
+            TokenKind::Lt => "<".into(),
+            TokenKind::LtEq => "<=".into(),
+            TokenKind::Gt => ">".into(),
+            TokenKind::GtEq => ">=".into(),
+            TokenKind::PlusEq => "+=".into(),
+            TokenKind::MinusEq => "-=".into(),
+            TokenKind::StarEq => "*=".into(),
+            TokenKind::SlashEq => "/=".into(),
+            TokenKind::PercentEq => "%=".into(),
+            TokenKind::AmpEq => "&=".into(),
+            TokenKind::PipeEq => "|=".into(),
+            TokenKind::CaretEq => "^=".into(),
+            TokenKind::ShlEq => "<<=".into(),
+            TokenKind::ShrEq => ">>=".into(),
+            TokenKind::Eof => String::new(),
+        }
+    };
+    let wordish = |kind: &TokenKind| {
+        matches!(
+            kind,
+            TokenKind::Ident(_)
+                | TokenKind::Keyword(_)
+                | TokenKind::Str(_)
+                | TokenKind::Int(_)
+                | TokenKind::Dec(_)
+                | TokenKind::Float(_)
+                | TokenKind::Char(_)
+        )
+    };
+    let binary = |kind: &TokenKind| {
+        matches!(
+            kind,
+            TokenKind::Plus
+                | TokenKind::Minus
+                | TokenKind::Star
+                | TokenKind::Slash
+                | TokenKind::Percent
+                | TokenKind::Shl
+                | TokenKind::Shr
+                | TokenKind::Amp
+                | TokenKind::Caret
+                | TokenKind::Pipe
+                | TokenKind::AmpAmp
+                | TokenKind::PipePipe
+                | TokenKind::Eq
+                | TokenKind::EqEq
+                | TokenKind::BangEq
+                | TokenKind::FatArrow
+                | TokenKind::Lt
+                | TokenKind::LtEq
+                | TokenKind::Gt
+                | TokenKind::GtEq
+                | TokenKind::PlusEq
+                | TokenKind::MinusEq
+                | TokenKind::StarEq
+                | TokenKind::SlashEq
+                | TokenKind::PercentEq
+                | TokenKind::AmpEq
+                | TokenKind::PipeEq
+                | TokenKind::CaretEq
+                | TokenKind::ShlEq
+                | TokenKind::ShrEq
+        )
+    };
+    let mut out = String::new();
+    for (i, token) in tokens.iter().enumerate() {
+        if i > 0 {
+            let prev = &tokens[i - 1].kind;
+            let cur = &token.kind;
+            let tight = matches!(
+                cur,
+                TokenKind::RParen
+                    | TokenKind::RBracket
+                    | TokenKind::RBrace
+                    | TokenKind::Comma
+                    | TokenKind::Semi
+                    | TokenKind::Colon
+                    | TokenKind::Dot
+                    | TokenKind::DotDot
+                    | TokenKind::ColonColon
+                    | TokenKind::Question
+            ) || matches!(
+                prev,
+                TokenKind::LParen
+                    | TokenKind::LBracket
+                    | TokenKind::LBrace
+                    | TokenKind::Dot
+                    | TokenKind::DotDot
+                    | TokenKind::ColonColon
+                    | TokenKind::Tilde
+                    | TokenKind::Bang
+            );
+            let unary = matches!(prev, TokenKind::Minus)
+                && (i == 1
+                    || !wordish(&tokens[i - 2].kind)
+                        && !matches!(
+                            tokens[i - 2].kind,
+                            TokenKind::RParen
+                                | TokenKind::RBracket
+                                | TokenKind::RBrace
+                        ));
+            let spaced = !tight
+                && !unary
+                && ((wordish(prev) && wordish(cur))
+                    || (wordish(prev) && binary(cur))
+                    || (binary(prev) && wordish(cur))
+                    || binary(prev) && binary(cur)
+                    || matches!(prev, TokenKind::Comma));
+            if spaced {
+                out.push(' ');
+            }
+        }
+        out.push_str(&text(&token.kind));
+    }
+    out
+}
+
 /// Returns the source spelling of a keyword token for diagnostics complaining
 /// about keywords used as identifiers.
 fn keyword_word(k: Keyword) -> &'static str {
@@ -2622,25 +2926,38 @@ fn keyword_word(k: Keyword) -> &'static str {
 
 impl<'a> Parser<'a> {
     /// ```text
-    /// comparison = shift [ "within" shift ]
-    ///            | shift { ( "<" | "<=" | ">" | ">=" ) shift }
+    /// comparison = shift { ( "<" | "<=" | ">" | ">=" ) shift }
     /// ```
     ///
     /// The only precedence level that builds a chained node: `0 <= i < n` parses as
-    /// a single chained comparison rather than `(0 <= i) < n`. `within` binds at
-    /// the same level, tighter than `&&` and `||`.
+    /// a single chained comparison rather than `(0 <= i) < n`.
     fn comparison(&mut self) -> Option<Expr> {
+        let start = self.pos;
         let first = self.shift()?;
         if self.at_word("within") {
+            let first_end = self.pos;
             self.pos += 1;
+            let second_start = self.pos;
             let list = self.shift()?;
+            let second_end = self.pos;
+            let left = render_tokens(&self.tokens[start..first_end]);
+            let right = render_tokens(&self.tokens[second_start..second_end]);
             let span = first.span.to(list.span);
+            self.sink.push(
+                Diagnostic::error(
+                    codes::E2015,
+                    "`within` was removed",
+                    span,
+                )
+                .with_label("this form is not in the language")
+                .with_help(format!(
+                    "write `0 <= {left} < {right}.len()` for a list, \
+                     or `{right}.has({left})` for a map"
+                )),
+            );
             return Some(Expr {
                 id: self.next_id(),
-                kind: ExprKind::Within {
-                    at: Box::new(first),
-                    list: Box::new(list),
-                },
+                kind: ExprKind::Bool(false),
                 span,
             });
         }
@@ -2716,6 +3033,8 @@ fn parse_fragment(
     depth: u32,
     next_id: &mut u32,
     enclosing: Option<(String, Vec<String>)>,
+    modules: HashSet<String>,
+    consts: HashSet<String>,
 ) -> Option<(Expr, u32)> {
     let file = fortis_diagnostics::SourceFile::new(
         at.file,
@@ -2789,6 +3108,8 @@ fn parse_fragment(
         tail_ok: false,
         tail_statement: false,
         enclosing,
+        modules,
+        consts,
     };
     if inner.at(&TokenKind::Eof) {
         inner.sink.push(
@@ -3031,7 +3352,7 @@ impl<'a> Parser<'a> {
         };
         loop {
             match self.tokens.get(at).map(|t| &t.kind) {
-                Some(TokenKind::Dot) => {
+                Some(TokenKind::Dot | TokenKind::ColonColon) => {
                     if !matches!(
                         self.tokens.get(at + 1).map(|t| &t.kind),
                         Some(TokenKind::Ident(_))
@@ -3088,8 +3409,25 @@ impl<'a> Parser<'a> {
                 )
             };
         loop {
-            if self.eat(&TokenKind::Dot) {
+            if self.eat(&TokenKind::ColonColon) {
                 let (field, at) = self.ident("field name")?;
+                path.push(Step::Field(field, at));
+                ends.push(at);
+                continue;
+            }
+            if self.at(&TokenKind::Dot) {
+                let dot = self.bump().span;
+                let (field, at) = self.ident("field name")?;
+                self.sink.push(
+                    Diagnostic::error(
+                        codes::E2015,
+                        "a field is written with `::`, not `.`"
+                            .to_string(),
+                        dot.to(at),
+                    )
+                    .with_label("this form is not in the language")
+                    .with_help(format!("write `::{field}`")),
+                );
                 path.push(Step::Field(field, at));
                 ends.push(at);
                 continue;
@@ -4067,12 +4405,24 @@ impl<'a> Parser<'a> {
         let pattern = self.parse_pattern(true, true, true);
         self.restore(outer);
         let pattern = pattern?;
+        let value = if self.eat(&TokenKind::Comma) {
+            let (name, span) = self.ident("second search name")?;
+            Some(ForValue {
+                id: self.next_id(),
+                name,
+                span,
+            })
+        } else {
+            None
+        };
         let close_b = self.expect(&TokenKind::RBracket, "`]`")?;
         let pattern_span = match &pattern {
             Pattern::Bind { span, .. } => *span,
             _ => open.to(close_b),
         };
-        if pattern.bindings().is_empty() {
+        if pattern.bindings().is_empty()
+            && value.as_ref().is_none_or(|v| v.name == "_")
+        {
             self.sink.push(
                 Diagnostic::error(
                     codes::E2020,
@@ -4099,6 +4449,7 @@ impl<'a> Parser<'a> {
                 head: Box::new(SearchHead::Bind {
                     pattern,
                     pattern_span,
+                    value,
                     cond: Box::new(cond),
                 }),
             },
@@ -4487,9 +4838,7 @@ impl<'a> Parser<'a> {
                 }
                 continue;
             }
-            if self.at(&TokenKind::Keyword(Keyword::Atomic))
-                || self.next_is(&TokenKind::LParen)
-            {
+            if self.member_is_method() {
                 methods.push(self.method(vis)?);
                 continue;
             }
@@ -4546,25 +4895,175 @@ impl<'a> Parser<'a> {
         })
     }
 
+    /// Whether the current member starts a method header.
+    fn member_is_method(&self) -> bool {
+        let mut at = self.pos;
+        loop {
+            match self.tokens.get(at).map(|t| &t.kind) {
+                Some(TokenKind::Keyword(Keyword::Atomic | Keyword::Mut)) => {
+                    at += 1;
+                }
+                Some(TokenKind::Ident(word))
+                    if (word == "public" || word == "private")
+                        && self.tokens.get(at + 1).map(|t| &t.kind)
+                            != Some(&TokenKind::LParen) =>
+                {
+                    at += 1;
+                }
+                _ => break,
+            }
+        }
+        match self.tokens.get(at).map(|t| &t.kind) {
+            Some(TokenKind::Ident(word)) if word == "state" => matches!(
+                self.tokens.get(at + 1).map(|t| &t.kind),
+                Some(TokenKind::Dot | TokenKind::LParen)
+            ),
+            Some(TokenKind::Ident(_)) => matches!(
+                self.tokens.get(at + 1).map(|t| &t.kind),
+                Some(TokenKind::LParen)
+            ),
+            _ => false,
+        }
+    }
+
     /// ```text
-    /// method = [ "atomic" ] ident "(" [ params ] ")"
-    ///          [ "as" type ] [ "mut" ] [ contract ] fn_body
+    /// method = [ "public" | "private" ] [ "atomic" ] [ "mut" ]
+    ///          "state" "." Name "(" [ params ] ")" [ "as" type ]
+    ///          [ contract ] fn_body
     /// ```
     ///
-    /// `mut` follows the signature because it qualifies the receiver; `atomic`
-    /// precedes the name because it qualifies the entire handler.
+    /// The old header without `state`, and with `mut` after the result,
+    /// is diagnosed and recovered.
     fn method(&mut self, vis: Vis) -> Option<Method> {
-        let atomic = self.eat(&TokenKind::Keyword(Keyword::Atomic));
+        let start = self.peek().span;
+        let mut outer = vis;
+        let mut atomic = false;
+        let mut writes = false;
+        let mut wrong_order = false;
+        let mut order: Vec<u8> = Vec::new();
+        loop {
+            if self.at(&TokenKind::Keyword(Keyword::Atomic)) {
+                if order.contains(&3) {
+                    wrong_order = true;
+                }
+                atomic = true;
+                order.push(2);
+                self.bump();
+                continue;
+            }
+            if self.at(&TokenKind::Keyword(Keyword::Mut)) {
+                if order.contains(&3) {
+                    wrong_order = true;
+                }
+                writes = true;
+                order.push(3);
+                self.bump();
+                continue;
+            }
+            if (self.at_word("public") || self.at_word("private"))
+                && !self.next_is(&TokenKind::LParen)
+            {
+                let word = if self.at_word("public") {
+                    Vis::Public
+                } else {
+                    Vis::Private
+                };
+                if outer != Vis::Unspecified {
+                    wrong_order = true;
+                } else {
+                    if !order.is_empty() {
+                        wrong_order = true;
+                    }
+                    outer = word;
+                }
+                order.push(1);
+                self.bump();
+                continue;
+            }
+            break;
+        }
+        let states_method = matches!(
+            &self.peek().kind,
+            TokenKind::Ident(word) if word == "state"
+        ) && self.next_is(&TokenKind::Dot);
+        if states_method {
+            self.bump();
+            self.bump();
+            let (name, name_span) = self.ident("method name")?;
+            self.expect(&TokenKind::LParen, "`(`")?;
+            let params = self.params()?;
+            self.expect(&TokenKind::RParen, "`)`")?;
+            let (result_name, result) = self.result()?;
+            let effects = self.signed_effects(&result_name, "a method")?;
+            let body = self.body(result.is_some())?;
+            let header = method_header(
+                outer,
+                atomic,
+                writes,
+                &name,
+                &params,
+                result.as_ref(),
+                effects.as_ref(),
+            );
+            if wrong_order {
+                self.sink.push(
+                    Diagnostic::error(
+                        codes::E2001,
+                        "method modifiers are out of order",
+                        start,
+                    )
+                    .with_label(
+                        "write them in the order: visibility, \
+                         `atomic`, `mut`, `state`",
+                    )
+                    .with_help(format!("write `{header}`")),
+                );
+            }
+            return Some(Method {
+                vis: outer,
+                name,
+                name_span,
+                params,
+                result,
+                writes,
+                atomic,
+                effects,
+                body,
+            });
+        }
         let (name, name_span) = self.ident("method name")?;
         self.expect(&TokenKind::LParen, "`(`")?;
         let params = self.params()?;
         self.expect(&TokenKind::RParen, "`)`")?;
         let (result_name, result) = self.result()?;
-        let writes = self.eat(&TokenKind::Keyword(Keyword::Mut));
+        let trailing_mut = self.eat(&TokenKind::Keyword(Keyword::Mut));
+        let writes = writes || trailing_mut;
         let effects = self.signed_effects(&result_name, "a method")?;
+        let header_end = self
+            .tokens
+            .get(self.pos.saturating_sub(1))
+            .map_or(name_span, |t| t.span);
         let body = self.body(result.is_some())?;
+        let header = method_header(
+            outer,
+            atomic,
+            writes,
+            &name,
+            &params,
+            result.as_ref(),
+            effects.as_ref(),
+        );
+        self.sink.push(
+            Diagnostic::error(
+                codes::E2015,
+                "a method header is written with `state`",
+                start.to(header_end),
+            )
+            .with_label("this form is not in the language")
+            .with_note(format!("write `{header}`")),
+        );
         Some(Method {
-            vis,
+            vis: outer,
             name,
             name_span,
             params,
@@ -4660,7 +5159,9 @@ impl<'a> Parser<'a> {
             let link = self.at(&TokenKind::LBracket)
                 || self.at(&TokenKind::LParen)
                 || self.at(&TokenKind::Dot)
-                || self.at(&TokenKind::Question);
+                || self.at(&TokenKind::Question)
+                || (self.at(&TokenKind::ColonColon)
+                    && !self.type_args_ahead());
             if !link {
                 break;
             }
@@ -4669,6 +5170,24 @@ impl<'a> Parser<'a> {
                 return None;
             }
             bottom += 1;
+            if self.at(&TokenKind::ColonColon)
+                && !self.type_args_ahead()
+            {
+                self.bump();
+                let (name, name_span) = self.ident("field name")?;
+                let span = base.span.to(name_span);
+                base = Expr {
+                    id: self.next_id(),
+                    kind: ExprKind::Member {
+                        base: Box::new(base),
+                        name,
+                        name_span,
+                        path: false,
+                    },
+                    span,
+                };
+                continue;
+            }
             if self.at(&TokenKind::LParen) {
                 let (args, close) = self.call_args()?;
                 base = Expr {
@@ -4713,6 +5232,7 @@ impl<'a> Parser<'a> {
                         || self.at(&TokenKind::LParen)
                         || self.at(&TokenKind::Dot)
                         || self.at(&TokenKind::Question)
+                        || self.at(&TokenKind::ColonColon)
                     {
                         let at = self.peek().span;
                         self.sink.push(
@@ -4753,25 +5273,38 @@ impl<'a> Parser<'a> {
                 base = self.chain_step(base, op, dot.to(name_span))?;
                 continue;
             }
-            if let Some(op) = SearchOp::from_name(&name) {
+            if let Some(op) = SearchOp::from_name(&name)
+                && !matches!(
+                    &base.kind,
+                    ExprKind::MethodCall { name, args, .. }
+                        if name == "post" && args.is_empty()
+                )
+            {
                 if self.at(&TokenKind::LBrace) {
-                    if !self.in_substitution {
-                        self.sink.push(
-                            Diagnostic::error(
-                                codes::E2005,
-                                format!(
-                                    "`.{}` no longer takes a block",
-                                    op.name()
+                    if matches!(
+                        op,
+                        SearchOp::Find | SearchOp::Any | SearchOp::Count
+                    ) {
+                        if !self.in_substitution {
+                            self.sink.push(
+                                Diagnostic::error(
+                                    codes::E2005,
+                                    format!(
+                                        "`.{}` no longer takes a block",
+                                        op.name()
+                                    ),
+                                    name_span,
+                                )
+                                .with_label("a block follows this name")
+                                .with_help(
+                                    "write the condition in brackets: \
+                                     `find[x](x > 3)`, the rule in brackets: \
+                                     `find(2)`, `any(10..)`",
                                 ),
-                                name_span,
-                            )
-                            .with_label("a block follows this name")
-                            .with_help(
-                                "write the condition in brackets: \
-                                 `find[x](x > 3)`, the rule in brackets: \
-                                 `find(2)`, `any(10..)`",
-                            ),
-                        );
+                            );
+                        }
+                    } else {
+                        self.block_not_allowed(&name, name_span);
                     }
                     self.inline_block()?;
                     continue;
@@ -4784,7 +5317,15 @@ impl<'a> Parser<'a> {
                     )?;
                     continue;
                 }
-                if self.at(&TokenKind::LParen)
+                let boxed = matches!(
+                    op,
+                    SearchOp::Map
+                        | SearchOp::Sum
+                        | SearchOp::Sort
+                        | SearchOp::SortDescending
+                );
+                if !boxed
+                    && self.at(&TokenKind::LParen)
                     && self.tokens.get(self.pos + 1).is_some_and(|t| {
                         t.kind != TokenKind::RParen
                     })
@@ -4835,6 +5376,22 @@ impl<'a> Parser<'a> {
                     base = self.ask_link(base)?;
                 }
                 continue;
+            }
+            let action = (self.at(&TokenKind::ColonColon)
+                && self.type_args_ahead())
+                || (self.at(&TokenKind::LBracket) && self.slot_ahead())
+                || (self.at(&TokenKind::LBrace)
+                    && ChainOp::from_name(&name).is_some());
+            if !action {
+                self.sink.push(
+                    Diagnostic::error(
+                        codes::E2015,
+                        "a field is read with `::`, not `.`".to_string(),
+                        dot.to(name_span),
+                    )
+                    .with_label("this form is not in the language")
+                    .with_help(format!("write `::{name}`")),
+                );
             }
             let span = base.span.to(name_span);
             base = Expr {
@@ -5917,19 +6474,31 @@ impl<'a> Parser<'a> {
         module_span: Span,
         raw: bool,
     ) -> Option<Expr> {
+        let starts_upper = |text: &str| {
+            text.chars()
+                .next()
+                .is_some_and(|c| c.is_uppercase())
+        };
         let mut path = vec![module];
         let mut last = module_span;
-        while self.at(&TokenKind::ColonColon) && !self.type_args_ahead()
+        let mut seen_upper = starts_upper(&path[0]);
+        let mut tail = 0usize;
+        while self.at(&TokenKind::ColonColon)
+            && !self.type_args_ahead()
+            && !(seen_upper && tail >= 1)
         {
             self.bump();
             let (name, at) = self.ident("function name")?;
             last = at;
+            if seen_upper {
+                tail += 1;
+            } else if starts_upper(&name) {
+                seen_upper = true;
+            }
             path.push(name);
         }
         let args = self.type_args()?;
-        let mut path = path;
-        let mut last = last;
-        while !args.is_empty()
+        if !args.is_empty()
             && self.at(&TokenKind::ColonColon)
             && !self.type_args_ahead()
         {

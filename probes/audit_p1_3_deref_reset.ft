@@ -9,7 +9,7 @@ struct Boxed {
 }
 
 reset_field(q as *mut Boxed) {
-    (*q).b~;
+    (*q)::b~;
 }
 
 main() {
@@ -22,7 +22,7 @@ main() {
     box as mut Boxed = Boxed { b = 9 };
     q as *mut Boxed = &mut box;
     reset_field(q);
-    b as int = box.b.then { |v| v }.or(-1);
+    b as int = box::b.then { |v| v }.or(-1);
     print("{b}");
 
     s as mut ~string = "hello";

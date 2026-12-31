@@ -7,19 +7,19 @@ struct B { xs as mut List<string>; }
 entity Holder {
     xs as mut List<string>;
     make() as Holder { Holder { xs = ["1", "2{2}"] } }
-    c() mut { state.xs = []; }
-    pop_probe() mut {
-        state.xs.find[x](x.len() > 1).then { |v| state.xs.pop()~; print(v); }~;
+    mut state.c() { state::xs = []; }
+    mut state.pop_probe() {
+        state::xs.find[x](x.len() > 1).then { |v| state::xs.pop()~; print(v); }~;
     }
-    call_probe() mut {
-        state.xs.find[x](x.len() > 1).then { |v| state.c(); print(v); }~;
+    mut state.call_probe() {
+        state::xs.find[x](x.len() > 1).then { |v| state.c(); print(v); }~;
     }
 }
 
 entity E {
     xs as mut List<string>;
     make() as E { E { xs = ["1", "2{2}"] } }
-    c() mut { state.xs = []; }
+    mut state.c() { state::xs = []; }
 }
 
 z(p as *mut List<string>) as int {
@@ -34,12 +34,12 @@ local_assign() {
 
 field_assign() {
     s as mut S = S { xs = ["1", "2{2}"] };
-    s.xs.find[x](x.len() > 1).then { |v| s.xs = []; print(v); }~;
+    s::xs.find[x](x.len() > 1).then { |v| s::xs = []; print(v); }~;
 }
 
 outside_entity() {
     e as mut E = E();
-    e.xs.find[x](x.len() > 1).then { |v| e.c(); print(v); }~;
+    e::xs.find[x](x.len() > 1).then { |v| e.c(); print(v); }~;
 }
 
 ptr_pop() {
@@ -69,7 +69,7 @@ ptr_call() {
 ptr_field() {
     b as mut B = B { xs = ["1", "2{2}"] };
     p as *mut B = &mut b;
-    (*p).xs.find[x](x.len() > 1).then { |s| (*p).xs = []; print(s); }~;
+    (*p)::xs.find[x](x.len() > 1).then { |s| (*p)::xs = []; print(s); }~;
 }
 
 ptr_index() {

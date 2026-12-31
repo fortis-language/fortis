@@ -28,7 +28,7 @@ inside(m as MutRef<Map<int, List<string>>>) as int ~ E {
         3
     } {
         v as int => v,
-        ~e as E => e.n,
+        ~e as E => e::n,
     };
     return ~E { n = r };
 }
@@ -46,7 +46,7 @@ main() {
     r1 as int ~ E = existing(v);
     line1 as string = match r1 {
         x as int => "e {x}",
-        ~e as E => "f {e.n}",
+        ~e as E => "f {e::n}",
     };
     print("{line1} {m}");
 
@@ -55,7 +55,7 @@ main() {
     r2 as int ~ E = absent(w);
     line2 as string = match r2 {
         x as int => "e {x}",
-        ~e as E => "f {e.n}",
+        ~e as E => "f {e::n}",
     };
     print("{line2} {n}");
 
@@ -65,7 +65,7 @@ main() {
     r3 as int ~ E = inside(u);
     line3 as string = match r3 {
         x as int => "e {x}",
-        ~e as E => "f {e.n}",
+        ~e as E => "f {e::n}",
     };
     print("{line3} {p}");
 
@@ -75,7 +75,7 @@ main() {
     r4 as int ~ E = nested(w2);
     line4 as string = match r4 {
         x as int => "e {x}",
-        ~e as E => "f {e.n}",
+        ~e as E => "f {e::n}",
     };
     print("{line4} {n2}");
 }

@@ -13,7 +13,7 @@ struct Node {
 }
 
 show(n as Ref<Node>) as int {
-    return n.value;
+    return n::value;
 }
 
 main() {
@@ -32,7 +32,7 @@ main() {
         false
     }~;
     b.with_mut(ha.duplicate(), (n as MutRef<Node>) {
-        n.value = 0;
+        n::value = 0;
     }).or_else {
         print("with_mut {~}");
         false
@@ -44,7 +44,7 @@ main() {
     }~;
     print("b len {b.len()}");
     pool::inspect(bview, hb.duplicate(), (n as Ref<Node>) as int {
-        print("intact {n.value}");
-        return n.value;
+        print("intact {n::value}");
+        return n::value;
     }).or_stop("look")~;
 }

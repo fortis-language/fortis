@@ -56,15 +56,15 @@ struct Bag { n as int; }
 struct Has { r as int ~ Bag; }
 struct Pt { x as int; y as int; z as int; }
 struct Node { v as int; next as ~Node; }
-show(a as Pt, b as Pt) as int { return a.x + b.y + b.z; }
-v_of(n as Node) as int { return n.v; }
+show(a as Pt, b as Pt) as int { return a::x + b::y + b::z; }
+v_of(n as Node) as int { return n::v; }
 main() {
     h as Has = Has { r = ~Bag { n = 1 } };
     p as Pt = Pt { x = 1, y = 2, z = 3 };
     q as Pt = Pt { x = 4, y = 5, z = 6 };
     n as Node = Node { v = 5, next~ };
     print("{show(p, q)}");
-    print("{h.r.or(8)}");
+    print("{h::r.or(8)}");
     print("{v_of(n)}");
 }
 "#;
@@ -83,7 +83,7 @@ struct Bag { s as string; }
 value(r as Ref<int ~ Bag>) as int {
     return match r {
         v as int => v,
-        ~b as Bag => b.s.len(),
+        ~b as Bag => b::s.len(),
     };
 }
 main() {
@@ -234,7 +234,7 @@ struct P { v as int ~ A; }
 main() {
     xs as List<P> = [];
     p as ~P = xs.at(0);
-    print(match p?.v { v as int => v, ~a as A => a.n });
+    print(match p?::v { v as int => v, ~a as A => a::n });
 }
 "#;
     let out = check(src);
@@ -250,11 +250,11 @@ fn try_exit_passes_named_and_unnamed_faults_from_a_field() {
 struct A { n as int; }
 struct P { v as int ~ A; }
 none() as ~P { return ~; }
-project(p as ~P) as int ~ A | ~ { return p?.v; }
+project(p as ~P) as int ~ A | ~ { return p?::v; }
 describe(r as int ~ A | ~) as int {
     return match r {
         v as int => v,
-        ~a as A => a.n,
+        ~a as A => a::n,
         ~ => -1,
     };
 }
@@ -316,11 +316,11 @@ struct Bomb { s as string; }
 cell Counter {
     n as mut int = 0;
     make(start as int) as State { State { n = start } }
-    atomic step() as int ~ Bomb mut {
-        state.n = 99;
-        return ~Bomb { s = "boom {state.n}" };
+    atomic mut state.step() as int ~ Bomb {
+        state::n = 99;
+        return ~Bomb { s = "boom {state::n}" };
     }
-    get() as int { return state.n; }
+    state.get() as int { return state::n; }
 }
 main() {
     c as Cell<Counter> = create Counter(7);
@@ -329,7 +329,7 @@ main() {
         r as int ~ Bomb = c.ask().step();
         line as string = match r {
             v as int => "value {v}",
-            ~b as Bomb => b.s,
+            ~b as Bomb => b::s,
         };
         if line.len() == 0 { print("bad"); }
         i = i + 1;

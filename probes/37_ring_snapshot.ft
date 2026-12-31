@@ -16,17 +16,17 @@ cell Keeper {
         State { held = Holder() }
     }
 
-    atomic touch() mut {
-        state.held.back = state.held;
+    atomic mut state.touch() {
+        state::held::back = state::held;
     }
 
-    shown() as string {
-        return "{state.held.items}";
+    state.shown() as string {
+        return "{state::held::items}";
     }
 
-    whole() as bool {
-        here as ~Holder = state.held;
-        return state.held.back == here;
+    state.whole() as bool {
+        here as ~Holder = state::held;
+        return state::held::back == here;
     }
 }
 

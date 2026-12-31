@@ -115,10 +115,10 @@ fn a_moved_argument_survives_reassignment_in_a_later_branch() {
 fn reference_arguments_keep_their_places_across_a_later_branch() {
     let text = r#"struct Point { x as mut int; }
     see(r as Ref<Point>, n as int) {
-        print("{r.x} {n}");
+        print("{r::x} {n}");
     }
     change(r as MutRef<Point>, n as int) {
-        r.x = n;
+        r::x = n;
     }
     main() {
         p as mut Point = Point { x = 1 };
@@ -128,7 +128,7 @@ fn reference_arguments_keep_their_places_across_a_later_branch() {
         see(r, missing.or_else { 3 });
         m as MutRef<Point> = p.mut_ref();
         change(m, missing.or_else { 4 });
-        print(p.x);
+        print(p::x);
     }"#;
     assert_eq!(shown(text), "1 3\n4\n");
 }
@@ -236,11 +236,11 @@ fn aliases_of_walked_elements_write_to_the_original_fields() {
         v as MutRef<List<Box>> = xs.mut_ref();
         for item in v {
             q as MutRef<Box> = item;
-            q.p.x = 7;
+            q::p::x = 7;
             r as MutRef<Box> = q;
-            r.p.x = r.p.x + 1;
+            r::p::x = r::p::x + 1;
         }
-        print("{xs[0].p.x} {xs[1].p.x}");
+        print("{xs[0]::p::x} {xs[1]::p::x}");
     }"#;
     assert_eq!(shown(text), "8 8\n");
 }
@@ -308,13 +308,13 @@ fn writing_through_pointer_into_list_and_struct_is_clean() {
         nodes as mut List<Node> = [];
         nodes.push(Node { name = "a" });
         p as *mut List<Node> = &mut nodes;
-        (*p)[0].name = "b";
-        print("{nodes[0].name}");
+        (*p)[0]::name = "b";
+        print("{nodes[0]::name}");
         box as mut Box = Box { items = [] };
-        box.items.push(Node { name = "c" });
+        box::items.push(Node { name = "c" });
         q as *mut Box = &mut box;
-        (*q).items[0].name = "d";
-        print("{box.items[0].name}");
+        (*q)::items[0]::name = "d";
+        print("{box::items[0]::name}");
     }"#;
     assert_eq!(shown(text), "b\nd\n");
     native_is_clean(text);
@@ -392,24 +392,24 @@ fn a_deep_write_through_mut_ref_frees_the_old_heap_value() {
     let text = r#"entity Node { name as mut string; }
     struct Box { items as mut List<string>; }
     set_box(r as MutRef<Box>, p as string) {
-        r.items[0] = "{p}_new";
+        r::items[0] = "{p}_new";
     }
     set_node(r as MutRef<List<Node>>, p as string) {
-        r[0].name = "{p}_new";
+        r[0]::name = "{p}_new";
     }
     main() {
         seed as string = "s";
         b as mut Box = Box { items = [] };
-        b.items.push("{seed}_old");
+        b::items.push("{seed}_old");
         r as MutRef<Box> = b.mut_ref();
         set_box(r, seed);
-        print("{b.items[0]}");
+        print("{b::items[0]}");
         c as string = "c";
         xs as mut List<Node> = [];
         xs.push(Node { name = "{c}_old" });
         q as MutRef<List<Node>> = xs.mut_ref();
         set_node(q, c);
-        print("{xs[0].name}");
+        print("{xs[0]::name}");
     }"#;
     assert_eq!(shown(text), "s_new\nc_new\n");
     native_is_clean(text);
@@ -601,35 +601,35 @@ fn boxed_field_writes_through_pointer_and_lists_are_clean() {
     main() {
         h as mut Node = Node { next~, adjacent = 42 };
         p as *mut Node = &mut h;
-        (*p).next = Node { next~, adjacent = 1 };
-        (*p).next = Node { next = Node { next~, adjacent = 2 },
+        (*p)::next = Node { next~, adjacent = 1 };
+        (*p)::next = Node { next = Node { next~, adjacent = 2 },
         adjacent = 3 };
-        first as Ref<~Node> = h.next.ref();
-        v1 as int = first.then { |node| node.adjacent }.or(0);
-        print("{v1} {h.adjacent}");
+        first as Ref<~Node> = h::next.ref();
+        v1 as int = first.then { |node| node::adjacent }.or(0);
+        print("{v1} {h::adjacent}");
         clear as *mut Node = &mut h;
-        (*clear).next = empty_node();
-        second as Ref<~Node> = h.next.ref();
-        v2 as int = second.then { |node| node.adjacent }.or(0);
-        print("{v2} {h.adjacent}");
+        (*clear)::next = empty_node();
+        second as Ref<~Node> = h::next.ref();
+        v2 as int = second.then { |node| node::adjacent }.or(0);
+        print("{v2} {h::adjacent}");
         r as mut Root = Root {
             branch = Branch { node = Node { next~, adjacent = 43 } },
             items = [[Node { next = Node { next~, adjacent = 4 },
             adjacent = 44 }]],
         };
         q as *mut Root = &mut r;
-        (*q).branch.node.next = Node { next~, adjacent = 5 };
-        (*q).items[0][0].next = Node { next~, adjacent = 6 };
-        third as Ref<~Node> = r.branch.node.next.ref();
-        v3 as int = third.then { |node| node.adjacent }.or(0);
-        print("{v3} {r.branch.node.adjacent}");
-        fourth as Ref<~Node> = r.items[0][0].next.ref();
-        v4 as int = fourth.then { |node| node.adjacent }.or(0);
-        print("{v4} {r.items[0][0].adjacent}");
-        r.items[0][0].next = Node { next~, adjacent = 7 };
-        fifth as Ref<~Node> = r.items[0][0].next.ref();
-        v5 as int = fifth.then { |node| node.adjacent }.or(0);
-        print("{v5} {r.items[0][0].adjacent}");
+        (*q)::branch::node::next = Node { next~, adjacent = 5 };
+        (*q)::items[0][0]::next = Node { next~, adjacent = 6 };
+        third as Ref<~Node> = r::branch::node::next.ref();
+        v3 as int = third.then { |node| node::adjacent }.or(0);
+        print("{v3} {r::branch::node::adjacent}");
+        fourth as Ref<~Node> = r::items[0][0]::next.ref();
+        v4 as int = fourth.then { |node| node::adjacent }.or(0);
+        print("{v4} {r::items[0][0]::adjacent}");
+        r::items[0][0]::next = Node { next~, adjacent = 7 };
+        fifth as Ref<~Node> = r::items[0][0]::next.ref();
+        v5 as int = fifth.then { |node| node::adjacent }.or(0);
+        print("{v5} {r::items[0][0]::adjacent}");
     }"#;
     assert_eq!(shown(text), "3 42\n0 42\n5 43\n6 44\n7 44\n");
     native_is_clean(text);

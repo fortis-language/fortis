@@ -389,13 +389,6 @@ impl<'a> Checker<'a> {
                     self.same_type(&prev, &t, next.span);
                     if let Some(ty) = &t {
                         self.ordered(*op, ty, next.span);
-                        if decimal_comparison(
-                            ty,
-                            self.types,
-                            self.payloads,
-                        ) {
-                            self.panics.push(e.span);
-                        }
                     }
                     prev = t;
                 }
@@ -487,9 +480,6 @@ impl<'a> Checker<'a> {
                 let owner = self.expr(base, None)?;
                 self.item_at(owner.behind(), at, e.span, true)
             }
-            ExprKind::Within { at, list } => {
-                self.within(at, list)
-            }
             ExprKind::Empty => self.empty_literal(e.span, expected),
             ExprKind::Fault(inner) => {
                 self.fault_expr(e, inner, expected)
@@ -527,22 +517,7 @@ impl<'a> Checker<'a> {
             ExprKind::Index { .. } | ExprKind::Arena(_) => {
                 ty.is_some()
             }
-            ExprKind::MethodCall { .. } | ExprKind::Within { .. } => false,
-            ExprKind::Match(m) => {
-                m.arms
-                    .iter()
-                    .any(|a| matches!(&a.pattern, Pattern::Literal(_)))
-                    && self
-                        .typed
-                        .get(m.scrutinee.id)
-                        .is_some_and(|t| {
-                            decimal_comparison(
-                                t,
-                                self.types,
-                                self.payloads,
-                            )
-                        })
-            }
+            ExprKind::MethodCall { .. } => false,
             _ => false,
         };
         let question = match &e.kind {
@@ -783,7 +758,7 @@ impl<'a> Checker<'a> {
                 None
             }
             _ => {
-                self.refuse_named_step(owner, name, span, None);
+                self.refuse_named_step(owner, name, span, None, false);
                 None
             }
         }
@@ -1041,27 +1016,12 @@ impl<'a> Checker<'a> {
             );
             return None;
         }
-        let decimal = [&lt, &rt].iter().any(|t| {
-            t.as_ref().is_some_and(|ty| {
-                matches!(ty, Ty::Decimal)
-                    || decimal_comparison(
-                        ty,
-                        self.types,
-                        self.payloads,
-                    )
-            })
-        });
-        let shifts = matches!(
-            op,
-            BinOp::Rem
-                | BinOp::Eq
-                | BinOp::Ne
-                | BinOp::Lt
-                | BinOp::Le
-                | BinOp::Gt
-                | BinOp::Ge
-        );
-        if decimal && shifts {
+        if matches!(op, BinOp::Rem)
+            && [&lt, &rt]
+                .into_iter()
+                .flatten()
+                .any(|ty| matches!(ty, Ty::Decimal))
+        {
             self.notes.sites.note(span, Reason::ArithmeticOverflow);
         }
         if let (Some(a), Some(b)) = (&lt, &rt) {
@@ -1089,18 +1049,6 @@ impl<'a> Checker<'a> {
         }
         self.same_type(&lt, &rt, span)?;
         let t = lt?;
-        if matches!(
-            op,
-            BinOp::Eq
-                | BinOp::Ne
-                | BinOp::Lt
-                | BinOp::Le
-                | BinOp::Gt
-                | BinOp::Ge
-        ) && decimal_comparison(&t, self.types, self.payloads)
-        {
-            self.panics.push(span);
-        }
         match op {
             BinOp::Add
             | BinOp::Sub
@@ -1323,11 +1271,15 @@ impl<'a> Checker<'a> {
                     .sites
                     .note(e.span, Reason::StackLimitExceeded);
             }
-            ExprKind::MethodCall { name, .. }
+            ExprKind::MethodCall { base, name, .. }
                 if !matches!(
                     name.as_str(),
                     "len" | "copy" | "ref" | "mut_ref" | "push" | "or"
-                ) =>
+                ) && !(name == "has"
+                    && matches!(&base.kind, ExprKind::Name(n)
+                        if self.lookup(n).is_some_and(|b| {
+                            matches!(b.ty.behind(), Ty::Map(..))
+                        }))) =>
             {
                 self.notes
                     .sites
@@ -1361,6 +1313,7 @@ impl<'a> Checker<'a> {
                             pattern,
                             pattern_span,
                             cond,
+                            ..
                         } => {
                             let prefix = match pattern {
                                 Pattern::Bind { name, .. } => {
@@ -1413,58 +1366,6 @@ impl<'a> Checker<'a> {
                     e.span,
                     Reason::CollectionModifiedDuringIteration,
                 );
-            }
-            _ => {}
-        }
-    }
-
-    /// Records pattern-comparison trap sites in the same positions as lowering:
-    /// literal on the arm span, nested fields on the field name, variants on the
-    /// pattern itself. Needed only when decimal scale alignment can overflow.
-    pub(crate) fn note_pattern_sites(
-        &mut self,
-        pattern: &Pattern,
-        at: Span,
-        shown: Span,
-    ) {
-        let may = |self_: &Self, e: &Expr| {
-            self_.typed.get(e.id).is_some_and(|ty| {
-                decimal_comparison(ty, &self_.types, &self_.payloads)
-            })
-        };
-        let said = vec![Part::Source(shown.file, shown.start, shown.end)];
-        match pattern {
-            Pattern::Literal(v) => {
-                if may(self, v) {
-                    self.notes.sites.note_said(
-                        at,
-                        Reason::ArithmeticOverflow,
-                        said,
-                    );
-                }
-            }
-            Pattern::Range { start, end, span, .. } => {
-                if may(self, start)
-                    || end.as_deref().is_some_and(|e| may(self, e))
-                {
-                    self.notes.sites.note_said(
-                        *span,
-                        Reason::ArithmeticOverflow,
-                        said,
-                    );
-                }
-            }
-            Pattern::Record { fields, .. } => {
-                for f in fields {
-                    self.note_pattern_sites(&f.pattern, f.name_span, shown);
-                }
-            }
-            Pattern::VariantWith { args, variant_span, .. } => {
-                for a in args {
-                    let fspan =
-                        pattern_span(a).unwrap_or(*variant_span);
-                    self.note_pattern_sites(a, fspan, shown);
-                }
             }
             _ => {}
         }
@@ -1884,57 +1785,7 @@ impl<'a> Checker<'a> {
                 self.declare(l, declared);
             }
             Stmt::Expr(e) => {
-                let acting_match = matches!(
-                    &e.kind,
-                    ExprKind::Match(m) if m.arms.iter().any(|a| {
-                        matches!(a.value.kind, ExprKind::Block(_))
-                    })
-                );
-                if let ExprKind::Try {
-                    question: Some(question),
-                    fault,
-                    ..
-                } = &e.kind
-                {
-                    let was = self.fault_statement;
-                    self.fault_statement = false;
-                    let ty = self.expr(e, None);
-                    self.fault_statement = was;
-                    if let Some(t) = ty
-                        && t != Ty::Unit
-                    {
-                        let help = if fault.is_none() {
-                            "write `e?~;` to discard the success value"
-                        } else {
-                            "discard the success value with `~;`"
-                        };
-                        self.sink.push(
-                            Diagnostic::error(
-                                codes::E7010,
-                                "the success value is thrown away",
-                                *question,
-                            )
-                            .with_label(format!(
-                                "this success has type `{}`",
-                                t.name()
-                            ))
-                            .with_help(help),
-                        );
-                    }
-                    return;
-                }
-                if !acting_match
-                    && !matches!(
-                        e.kind,
-                        ExprKind::Call { .. }
-                            | ExprKind::CallValue { .. }
-                            | ExprKind::MethodCall { .. }
-                            | ExprKind::Arena(_)
-                            | ExprKind::Try { .. }
-                            | ExprKind::ChainCall { .. }
-                            | ExprKind::Fault(_)
-                    )
-                {
+                if matches!(e.kind, ExprKind::Block(_)) || !acts(e) {
                     self.sink.error(
                         codes::E7009,
                         "the statement does nothing",
@@ -1946,6 +1797,7 @@ impl<'a> Checker<'a> {
                 self.fault_statement = matches!(e.kind, ExprKind::Fault(_));
                 self.expr(e, None);
                 self.fault_statement = was;
+                self.lost_success(e, false);
             }
             Stmt::If(i) => self.if_stmt(i),
             Stmt::Fn(f) => self.nested_function(f),
@@ -2219,6 +2071,55 @@ impl<'a> Checker<'a> {
 }
 
 impl<'a> Checker<'a> {
+    /// Reports a success value of `e?` that the statement `e;` throws away,
+    /// also when `e?` is the value of a `match` arm.
+    fn lost_success(&mut self, e: &Expr, bare_arm: bool) {
+        match &e.kind {
+            ExprKind::Match(m) => {
+                for arm in &m.arms {
+                    self.lost_success(&arm.value, true);
+                }
+            }
+            ExprKind::Block(b) if b.tail => {
+                if let Some(Stmt::Expr(value)) = b.statements.last() {
+                    self.lost_success(value, false);
+                }
+            }
+            ExprKind::Try {
+                question: Some(question),
+                fault,
+                ..
+            } => {
+                let Some(t) =
+                    self.typed.get(e.id).filter(|t| **t != Ty::Unit)
+                else {
+                    return;
+                };
+                let help = if bare_arm {
+                    "to discard the success value, write the arm as \
+                     `{ e?~; }`"
+                } else if fault.is_none() {
+                    "write `e?~;` to discard the success value"
+                } else {
+                    "discard the success value with `~;`"
+                };
+                self.sink.push(
+                    Diagnostic::error(
+                        codes::E7010,
+                        "the success value is thrown away",
+                        *question,
+                    )
+                    .with_label(format!(
+                        "this success has type `{}`",
+                        t.name()
+                    ))
+                    .with_help(help),
+                );
+            }
+            _ => {}
+        }
+    }
+
     /// Checks a reset statement (`expr~;`).
     ///
     /// A mutable `~T` place becomes empty while remaining readable and requires
@@ -2489,7 +2390,7 @@ impl<'a> Checker<'a> {
                 .with_label(
                     "this is the called object, not a variable",
                 )
-                .with_note("write to fields: `state.field = ...`"),
+                .with_note("write to fields: `state::field = ...`"),
             );
             return;
         }
@@ -2619,8 +2520,7 @@ impl<'a> Checker<'a> {
                 ),
                 BindKind::Receiver => (
                     "the method is not marked `mut`",
-                    "if it must change, write `mut` at the end of its \
-                     signature",
+                    "if it must change, write `mut state.name(...)`",
                 ),
                 BindKind::Other
                 | BindKind::Refused
@@ -2710,7 +2610,7 @@ impl<'a> Checker<'a> {
         self.loops -= 1;
     }
 
-    fn two_names_only_map(&mut self, span: Span, ty: &Ty) {
+    pub(crate) fn two_names_only_map(&mut self, span: Span, ty: &Ty) {
         let (said, note) = if matches!(ty, Ty::MutRef(_)) {
             (
                 format!(
@@ -2737,12 +2637,114 @@ impl<'a> Checker<'a> {
         );
     }
 
+    /// Checks the source of a `for` loop or an action and gives the
+    /// element and, for a map with two names, the value type.
+    pub(crate) fn walk_source(
+        &mut self,
+        expr: &Expr,
+        pair: bool,
+        search: Option<SearchOp>,
+    ) -> (Option<Ty>, Option<Ty>, Option<Ty>) {
+        let source = self.expr(expr, None);
+        self.walk_source_from(source, expr, pair, search)
+    }
+
+    pub(crate) fn walk_source_from(
+        &mut self,
+        source: Option<Ty>,
+        expr: &Expr,
+        pair: bool,
+        search: Option<SearchOp>,
+    ) -> (Option<Ty>, Option<Ty>, Option<Ty>) {
+        let mut item = None;
+        let mut value = None;
+        match source.clone() {
+            Some(Ty::Range(w)) if !pair => item = Some(Ty::Int(w)),
+            Some(Ty::List(t)) if !pair => item = Some(*t),
+            Some(source @ (Ty::Ref(_) | Ty::MutRef(_)))
+                if !pair && matches!(source.behind(), Ty::List(_)) =>
+            {
+                let Ty::List(t) = source.behind().clone() else {
+                    unreachable!("checked just above")
+                };
+                item = Some(self.through(&source, *t));
+            }
+            Some(source @ (Ty::Ref(_) | Ty::MutRef(_)))
+                if matches!(source.behind(), Ty::Map(_, _, _)) =>
+            {
+                let Ty::Map(key, val, _) = source.behind().clone() else {
+                    unreachable!("checked just above")
+                };
+                if pair && matches!(source, Ty::MutRef(_)) {
+                    self.two_names_only_map(expr.span, &source);
+                } else {
+                    item = Some(self.through(
+                        &Ty::Ref(key.clone()),
+                        *key,
+                    ));
+                    if pair {
+                        value = Some(self.through(
+                            &Ty::Ref(val.clone()),
+                            *val,
+                        ));
+                    }
+                }
+            }
+            Some(other)
+                if pair && !matches!(other, Ty::Map(_, _, _)) =>
+            {
+                self.two_names_only_map(expr.span, &other);
+            }
+            Some(other) => {
+                if let Some(op) = search
+                    && !matches!(other, Ty::Map(_, _, _))
+                {
+                    self.sink.push(
+                        Diagnostic::error(
+                            codes::E4012,
+                            format!(
+                                "`{}` has no search `{}`",
+                                other.name(),
+                                op.name()
+                            ),
+                            expr.span,
+                        )
+                        .with_note("a search walks a list"),
+                    );
+                } else {
+                    let note = if matches!(other, Ty::Map(_, _, _)) {
+                        "a map is walked through a reference: \
+                         `view as Ref<...> = m.ref(); for key in view`"
+                    } else {
+                        "a range is written `a..b`, or `a..` up to \
+                         the edge of the type"
+                    };
+                    self.sink.push(
+                        Diagnostic::error(
+                            codes::E4021,
+                            format!(
+                                "a range or a list can be walked, but \
+                                 this is `{}`",
+                                other.name()
+                            ),
+                            expr.span,
+                        )
+                        .with_note(note),
+                    );
+                }
+            }
+            None => {}
+        }
+        (source, item, value)
+    }
+
     /// Checks a `for` loop.
     ///
     /// The source must be a range, a list, or a reference to a list or map.
     /// The loop variable takes the exact element or bound type (not `int` by default).
     pub(crate) fn for_stmt(&mut self, f: &ForStmt) {
-        let source = self.expr(&f.source, None);
+        let pair = f.value.is_some();
+        let (source, item, value) = self.walk_source(&f.source, pair, None);
         let element_place = self.place_key_expr(&f.source).map(|mut p| {
             p.steps.push(PlaceStep::DynIndex(f.id.0));
             p
@@ -2771,69 +2773,6 @@ impl<'a> Checker<'a> {
                 f.name_span.to(f.source.span),
                 Reason::CollectionModifiedDuringIteration,
             );
-        }
-        let pair = f.value.is_some();
-        let mut item = None;
-        let mut value = None;
-        match source {
-            Some(Ty::Range(w)) if !pair => item = Some(Ty::Int(w)),
-            Some(Ty::List(t)) if !pair => item = Some(*t),
-            Some(source @ (Ty::Ref(_) | Ty::MutRef(_)))
-                if !pair && matches!(source.behind(), Ty::List(_)) =>
-            {
-                let Ty::List(t) = source.behind().clone() else {
-                    unreachable!("checked just above")
-                };
-                item = Some(self.through(&source, *t));
-            }
-            Some(source @ (Ty::Ref(_) | Ty::MutRef(_)))
-                if matches!(source.behind(), Ty::Map(_, _, _)) =>
-            {
-                let Ty::Map(key, val, _) = source.behind().clone() else {
-                    unreachable!("checked just above")
-                };
-                if pair && matches!(source, Ty::MutRef(_)) {
-                    self.two_names_only_map(f.source.span, &source);
-                } else {
-                    item = Some(self.through(
-                        &Ty::Ref(key.clone()),
-                        *key,
-                    ));
-                    if pair {
-                        value = Some(self.through(
-                            &Ty::Ref(val.clone()),
-                            *val,
-                        ));
-                    }
-                }
-            }
-            Some(other)
-                if pair && !matches!(other, Ty::Map(_, _, _)) =>
-            {
-                self.two_names_only_map(f.source.span, &other);
-            }
-            Some(other) => {
-                let note = if matches!(other, Ty::Map(_, _, _)) {
-                    "a map is walked through a reference: \
-                     `view as Ref<...> = m.ref(); for key in view`"
-                } else {
-                    "a range is written `a..b`, or `a..` up to \
-                     the edge of the type"
-                };
-                self.sink.push(
-                    Diagnostic::error(
-                        codes::E4021,
-                        format!(
-                            "a range or a list can be walked, but \
-                                 this is `{}`",
-                            other.name()
-                        ),
-                        f.source.span,
-                    )
-                    .with_note(note),
-                );
-            }
-            None => {}
         }
         for (name, span) in std::iter::once((&f.name, f.name_span))
             .chain(f.value.as_ref().map(|v| (&v.name, v.span)))
@@ -2973,7 +2912,7 @@ impl<'a> Checker<'a> {
     }
 }
 
-/// Formats a place expression as dotted names (for example, `obj.log`).
+/// Formats a place expression as a field path (for example, `obj::log`).
 /// Returns `None` for indexed or computed expressions.
 pub(crate) fn place_words(e: &Expr) -> Option<String> {
     let (name, _, steps) = fortis_tree::as_place(e)?;
@@ -2981,7 +2920,7 @@ pub(crate) fn place_words(e: &Expr) -> Option<String> {
     for step in steps {
         match step {
             Step::Field(f, _) => {
-                out.push('.');
+                out.push_str("::");
                 out.push_str(&f);
             }
             Step::Index(_) => return None,
@@ -3012,6 +2951,29 @@ pub(crate) fn needs_return(result: Option<&Ty>) -> bool {
         Some(Ty::Optional(inner, _)) if **inner == Ty::Unit => false,
         Some(_) => true,
         None => false,
+    }
+}
+
+/// Returns whether the statement `e;` does something besides computing a value.
+///
+/// A `match` acts when any of its arms does; a block written only as `{ value }`
+/// acts when that value does.
+fn acts(e: &Expr) -> bool {
+    match &e.kind {
+        ExprKind::Match(m) => m.arms.iter().any(|a| acts(&a.value)),
+        ExprKind::Block(b) => match &b.statements[..] {
+            [Stmt::Expr(value)] if b.tail => acts(value),
+            _ => true,
+        },
+        ExprKind::Call { .. }
+        | ExprKind::CallValue { .. }
+        | ExprKind::MethodCall { .. }
+        | ExprKind::Arena(_)
+        | ExprKind::Try { .. }
+        | ExprKind::ChainCall { .. }
+        | ExprKind::Fault(_)
+        | ExprKind::SearchCall { .. } => true,
+        _ => false,
     }
 }
 
@@ -3390,6 +3352,7 @@ impl<'a> Checker<'a> {
         step: &str,
         span: Span,
         value: Option<&str>,
+        field: bool,
     ) {
         let Ty::Optional(_, faults) = owner else {
             return;
@@ -3427,10 +3390,17 @@ impl<'a> Checker<'a> {
             Some(Ty::Optional(_, to)) if faults.is_subset_of(to)
         );
         let help = match (can_leave, value) {
+            (true, Some(name)) if field => format!(
+                "pass the fault on with `?` before `::`: \
+                 `{name}?::{step}`"
+            ),
             (true, Some(name)) => format!(
                 "pass the fault on with `?` before the dot: \
                  `{name}?.{step}`"
             ),
+            (true, None) if field => {
+                "pass the fault on with `?` before `::`".to_string()
+            }
             (true, None) => "pass the fault on with `?` before the dot"
                 .to_string(),
             (false, _) => "handle it here with `match`, `.or(...)` \

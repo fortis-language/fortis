@@ -1,0 +1,19 @@
+//@ expect: run-pass
+//@ stdout: contains "0 [3, 1, 2]"
+
+enum E { bad }
+
+cell C {
+    xs as mut List<int> = [3, 1, 2];
+    atomic mut state.run() as int ~ E {
+        state::xs.sort[x](x);
+        return ~E::bad;
+    }
+    state.get() as string { return "{state::xs}"; }
+}
+
+main() {
+    c as Cell<C> = create C();
+    r as int ~ E = c.ask().run();
+    print("{r.or(0)} {c.ask().get()}");
+}

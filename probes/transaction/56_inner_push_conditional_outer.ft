@@ -27,7 +27,7 @@ main() {
     r1 as int ~ E = f(va, true);
     n1 as int = match r1 {
         x as int => x,
-        ~e as E => e.n,
+        ~e as E => e::n,
     };
     print("{n1} {a}");
 
@@ -36,7 +36,7 @@ main() {
     r2 as int ~ E = f(vb, false);
     n2 as int = match r2 {
         x as int => x,
-        ~e as E => e.n,
+        ~e as E => e::n,
     };
     print("{n2} {b}");
 }

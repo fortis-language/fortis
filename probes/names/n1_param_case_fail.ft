@@ -1,0 +1,5 @@
+//@ expect: check-fail
+//@ stderr: contains "E3012"
+//@ stderr: contains "BadParam"
+struct Box<bad_param> { value as bad_param; }
+main() {}

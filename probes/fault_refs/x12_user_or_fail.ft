@@ -8,7 +8,7 @@ struct ViewErr {
 struct Holder {
     tag as int;
 
-    or(x as Ref<string>) as int ~ ViewErr {
+    state.or(x as Ref<string>) as int ~ ViewErr {
         return ~ViewErr { text = x };
     }
 }

@@ -1,0 +1,5 @@
+//@ expect: check-fail
+//@ stderr: contains "E3012"
+//@ stderr: contains "bad_param"
+f(BadParam as int) as int { return BadParam; }
+main() {}

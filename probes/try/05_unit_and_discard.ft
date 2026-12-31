@@ -46,14 +46,14 @@ use_discard(fail as bool) as int ~ E {
 describe_unit(r as int ~ E) as string {
     return match r {
         v as int => "value {v}",
-        ~e as E => "unit fault {e.s}",
+        ~e as E => "unit fault {e::s}",
     };
 }
 
 describe_discard(r as int ~ E) as string {
     return match r {
         v as int => "value {v}",
-        ~e as E => "discard fault {e.s}",
+        ~e as E => "discard fault {e::s}",
     };
 }
 

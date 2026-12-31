@@ -5,9 +5,9 @@ struct S { m as mut Map<int, List<int>>; }
 
 entity Reg {
     m as mut Map<int, List<int>>;
-    run() mut {
-        for r in state.m[1] {
-            state.m.put(1, [4, 5, 6]);
+    mut state.run() {
+        for r in state::m[1] {
+            state::m.put(1, [4, 5, 6]);
             print("{r}");
         }
     }
@@ -36,8 +36,8 @@ list_push(s as MutRef<List<List<int>>>) {
 
 field_put() {
     s as mut S = S { m = Map() };
-    for r in s.m[1] {
-        s.m.put(1, [4, 5, 6]);
+    for r in s::m[1] {
+        s::m.put(1, [4, 5, 6]);
         print("{r}");
     }
 }
@@ -52,9 +52,9 @@ list_put() {
 
 alias_put() {
     s as mut S = S { m = Map() };
-    w as MutRef<Map<int, List<int>>> = s.m.mut_ref();
+    w as MutRef<Map<int, List<int>>> = s::m.mut_ref();
     for r in w[1] {
-        s.m.put(1, []);
+        s::m.put(1, []);
         print("{r}");
     }
 }

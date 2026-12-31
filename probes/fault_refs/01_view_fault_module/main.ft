@@ -8,8 +8,8 @@ main() {
     a as int ~ syntax::Syntax = syntax::port(line);
     sa as string = match a {
         v as int => "{v}",
-        ~syntax::Syntax::Empty => "empty",
-        ~syntax::Syntax::NotNumber(text) => "not {text}",
+        ~syntax::Syntax::empty => "empty",
+        ~syntax::Syntax::not_number(text) => "not {text}",
     };
     print("fail {sa}");
     good as string = "42";
@@ -17,8 +17,8 @@ main() {
     b as int ~ syntax::Syntax = syntax::port(okline);
     sb as string = match b {
         v as int => "{v}",
-        ~syntax::Syntax::Empty => "empty",
-        ~syntax::Syntax::NotNumber(text) => "not {text}",
+        ~syntax::Syntax::empty => "empty",
+        ~syntax::Syntax::not_number(text) => "not {text}",
     };
     print("ok {sb}");
 }

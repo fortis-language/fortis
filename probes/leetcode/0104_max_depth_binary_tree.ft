@@ -13,21 +13,21 @@ leaf(v as int) as ~TreeNode {
 
 join(v as int, l as ~TreeNode, r as ~TreeNode) as ~TreeNode {
     node as mut TreeNode = TreeNode { val = v, left~, right~ };
-    node.left = l;
-    node.right = r;
+    node::left = l;
+    node::right = r;
     return node;
 }
 
 right_only(v as int, r as ~TreeNode) as ~TreeNode {
     node as mut TreeNode = TreeNode { val = v, left~, right~ };
-    node.right = r;
+    node::right = r;
     return node;
 }
 
 depth(root as Ref<~TreeNode>) as int {
     return root.then { |node|
-        left as Ref<~TreeNode> = node.left.ref();
-        right as Ref<~TreeNode> = node.right.ref();
+        left as Ref<~TreeNode> = node::left.ref();
+        right as Ref<~TreeNode> = node::right.ref();
         deeper as mut int = depth(left);
         r as int = depth(right);
         if r > deeper {

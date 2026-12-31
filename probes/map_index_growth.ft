@@ -12,21 +12,21 @@ put_undo(m as MutRef<Map<int, int>>) as ~int {
 }
 cell Vault {
     items as mut Map<int, int> = Map();
-    fill(n as int) mut {
+    mut state.fill(n as int) {
         for i in 0..n {
-            state.items.put(i, i);
+            state::items.put(i, i);
         }
     }
-    atomic drop_and_fail(k as int) as ~int mut {
-        _gone as ~int = state.items.remove(k);
+    atomic mut state.drop_and_fail(k as int) as ~int {
+        _gone as ~int = state::items.remove(k);
         found as List<int> = [];
         return found.first();
     }
-    count() as int {
-        return state.items.len();
+    state.count() as int {
+        return state::items.len();
     }
-    value(k as int) as int {
-        return state.items.get(k).or(-1);
+    state.value(k as int) as int {
+        return state::items.get(k).or(-1);
     }
 }
 main() {

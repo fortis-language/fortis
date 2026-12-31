@@ -1,5 +1,72 @@
 use super::*;
 
+/// Reports a `struct` or `entity` field default that may allocate.
+pub(crate) fn check_field_defaults(
+    program: &Program,
+    cost: &crate::cost::Cost,
+    reach: &crate::reach::Graph,
+    sink: &mut Sink,
+) {
+    for d in &program.types {
+        if d.kind == TypeKind::Cell {
+            continue;
+        }
+        for f in &d.fields {
+            let Some(default) = &f.default else {
+                continue;
+            };
+            let mut allocates =
+                crate::cost::expr_requests_memory(default, cost);
+            if !allocates {
+                expr_where(default, &mut |e| {
+                    let hit = match &e.kind {
+                        ExprKind::Call { callee, .. } => {
+                            reach.trace.get(callee).is_some_and(|trace| {
+                                trace.contains("alloc")
+                            })
+                        }
+                        ExprKind::MethodCall { base, name, .. } => {
+                            match cost.ty(base).behind() {
+                                Ty::Data(type_name, _) => {
+                                    let key = format!(
+                                        "{type_name}.{}",
+                                        name.trim_end_matches('~')
+                                    );
+                                    reach.trace.get(&key).is_some_and(|trace| {
+                                        trace.contains("alloc")
+                                    })
+                                }
+                                _ => false,
+                            }
+                        }
+                        ExprKind::Create { .. } => true,
+                        _ => false,
+                    };
+                    if hit {
+                        allocates = true;
+                        Some(e.span)
+                    } else {
+                        None
+                    }
+                });
+            }
+            if allocates {
+                sink.push(
+                    Diagnostic::error(
+                        codes::E5032,
+                        format!(
+                            "the default of field `{}` allocates",
+                            f.name
+                        ),
+                        default.span,
+                    )
+                    .with_help("pass the value where the object is made"),
+                );
+            }
+        }
+    }
+}
+
 /// Reports whether a receiver path reads through a pointer dereference.
 fn behind_pointer(e: &Expr) -> bool {
     match &e.kind {
@@ -354,9 +421,8 @@ impl<'a> Checker<'a> {
 }
 
 impl<'a> Checker<'a> {
-    /// Checks `::` vs `.` access: variants use `::` and fields use `.`.
-    /// `Color.Red` reports `E2015` with a hint and continues as `Color::Red`;
-    /// `p::x` is rejected because `::` is not valid on values.
+    /// Checks an enum path: `Color::Red` names a variant. A field read
+    /// uses the same `::`, while actions use `.`.
     pub(crate) fn variant_path(
         &mut self,
         base: &Expr,
@@ -367,25 +433,10 @@ impl<'a> Checker<'a> {
         let ExprKind::Name(head) = &base.kind else {
             return Some(());
         };
-        let variant = self.lookup(head).is_none()
-            && self
-                .enums
-                .get(head)
-                .is_some_and(|vs| vs.iter().any(|v| v == name));
-        if !path && variant {
-            self.sink.push(
-                Diagnostic::error(
-                    codes::E2015,
-                    format!("`{head}.{name}` was removed"),
-                    at,
-                )
-                .with_label("this form is not in the language")
-                .with_note(format!(
-                    "a variant is named with `::`: `{head}::{name}`"
-                )),
-            );
-        }
-        if path && !self.enums.contains_key(head) {
+        if path
+            && !self.enums.contains_key(head)
+            && !self.types.contains_key(head)
+        {
             self.sink.push(
                 Diagnostic::error(
                     codes::E4011,
@@ -393,8 +444,8 @@ impl<'a> Checker<'a> {
                     at,
                 )
                 .with_note(
-                    "`::` names a variant of an enum or a function of \
-                     a module; a field is read with a dot"
+                    "`::` names a variant of an enum, a function of \
+                     a module, or a field of a value"
                         .to_string(),
                 ),
             );
@@ -446,17 +497,19 @@ impl<'a> Checker<'a> {
                     }
                     return Some(Ty::Enum(head.clone()));
                 }
-                self.sink.push(
-                    Diagnostic::error(
-                        codes::E4011,
-                        format!("`{head}` has no variant `{name}`"),
-                        span,
-                    )
-                    .with_note(format!(
-                        "one of: {}",
-                        variants.join(", ")
-                    )),
-                );
+                let mut said = Diagnostic::error(
+                    codes::E4011,
+                    format!("`{head}` has no variant `{name}`"),
+                    span,
+                )
+                .with_note(format!("one of: {}", variants.join(", ")));
+                let fixed = crate::names::lower_name(name);
+                if variants.iter().any(|v| v == &fixed) {
+                    said = said.with_help(format!(
+                        "write `{head}::{fixed}`"
+                    ));
+                }
+                self.sink.push(said);
                 return None;
             }
         }
@@ -468,6 +521,7 @@ impl<'a> Checker<'a> {
                 name,
                 span,
                 label.as_deref(),
+                true,
             );
             return None;
         }
@@ -849,10 +903,6 @@ impl<'a> Checker<'a> {
                 self.scan_undo_places_expr(left, loop_span);
                 self.scan_undo_places_expr(right, loop_span);
             }
-            ExprKind::Within { at, list } => {
-                self.scan_undo_places_expr(at, loop_span);
-                self.scan_undo_places_expr(list, loop_span);
-            }
             ExprKind::Index { base, at } => {
                 self.scan_undo_places_expr(base, loop_span);
                 self.scan_undo_places_expr(at, loop_span);
@@ -1103,7 +1153,7 @@ impl<'a> Checker<'a> {
             return;
         }
         let writes = match owner.behind() {
-            Ty::List(_) => matches!(name, "push" | "pop"),
+            Ty::List(_) => matches!(name, "push" | "pop" | "sort" | "sort_descending"),
             Ty::Map(_, _, _) => matches!(name, "put" | "remove"),
             Ty::Data(t, _) => self
                 .types
@@ -1436,7 +1486,7 @@ impl<'a> Checker<'a> {
         for step in &key.steps {
             match step {
                 PlaceStep::Field(name) => {
-                    out.push('.');
+                    out.push_str("::");
                     out.push_str(name);
                 }
                 PlaceStep::ConstIndex(text) => {

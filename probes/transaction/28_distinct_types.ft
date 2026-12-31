@@ -21,7 +21,7 @@ probe(xs as MutRef<List<int>>, fail as bool) as int ~ E {
         "{b}"
     } {
         v as string => v.len(),
-        ~e as E => e.n,
+        ~e as E => e::n,
     };
     return r;
 }
@@ -33,11 +33,11 @@ main() {
     b as int ~ E = probe(v, false);
     la as string = match a {
         x as int => "val {x}",
-        ~e as E => "{e.n} {xs.len()}",
+        ~e as E => "{e::n} {xs.len()}",
     };
     lb as string = match b {
         x as int => "{x} {xs.len()}",
-        ~e as E => "err {e.n}",
+        ~e as E => "err {e::n}",
     };
     print(la);
     print(lb);

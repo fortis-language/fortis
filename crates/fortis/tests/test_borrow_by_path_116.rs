@@ -79,8 +79,8 @@ fn field_references_keep_an_unused_owner_alive() {
         &format!("{LIST_FIELDS}{BOTH}
             main() {{
                 s as mut S = S {{ a = [], b = [] }};
-                a as MutRef<List<int>> = s.a.mut_ref();
-                b as MutRef<List<int>> = s.b.mut_ref();
+                a as MutRef<List<int>> = s::a.mut_ref();
+                b as MutRef<List<int>> = s::b.mut_ref();
                 both(a, b);
             }}"),
         "1 2\n",
@@ -92,8 +92,8 @@ fn reborrows_of_disjoint_fields_keep_the_owner_alive() {
     three_ways(
         &format!("{LIST_FIELDS}{BOTH}
             split(r as MutRef<S>) {{
-                a as MutRef<List<int>> = r.a.mut_ref();
-                b as MutRef<List<int>> = r.b.mut_ref();
+                a as MutRef<List<int>> = r::a.mut_ref();
+                b as MutRef<List<int>> = r::b.mut_ref();
                 both(a, b);
             }}
             main() {{
@@ -102,8 +102,8 @@ fn reborrows_of_disjoint_fields_keep_the_owner_alive() {
                 split(r);
                 t as mut S = S {{ a = [], b = [] }};
                 q as MutRef<S> = t.mut_ref();
-                a as MutRef<List<int>> = q.a.mut_ref();
-                b as MutRef<List<int>> = q.b.mut_ref();
+                a as MutRef<List<int>> = q::a.mut_ref();
+                b as MutRef<List<int>> = q::b.mut_ref();
                 both(a, b);
             }}"),
         "1 2\n1 2\n",
@@ -118,23 +118,23 @@ fn inline_record_fields_are_mutated_in_place() {
         struct Pair { a as mut Inner; b as mut Inner; }
         struct Outer { inner as mut Pair; }
         both(a as MutRef<Inner>, b as MutRef<Inner>) {
-            a.value = a.value + 10;
-            b.value = b.value + 20;
+            a::value = a::value + 10;
+            b::value = b::value + 20;
         }
         main() {
             o as mut Outer =
                 Outer { inner = Pair {
                     a = Inner { value = 1 }, b = Inner { value = 2 } }
                     };
-            a as MutRef<Inner> = o.inner.a.mut_ref();
-            b as MutRef<Inner> = o.inner.b.mut_ref();
+            a as MutRef<Inner> = o::inner::a.mut_ref();
+            b as MutRef<Inner> = o::inner::b.mut_ref();
             both(a, b);
-            print("{o.inner.a.value} {o.inner.b.value}");
-            inner as MutRef<Pair> = o.inner.mut_ref();
-            left as MutRef<Inner> = inner.a.mut_ref();
-            right as MutRef<Inner> = inner.b.mut_ref();
+            print("{o::inner::a::value} {o::inner::b::value}");
+            inner as MutRef<Pair> = o::inner.mut_ref();
+            left as MutRef<Inner> = inner::a.mut_ref();
+            right as MutRef<Inner> = inner::b.mut_ref();
             both(left, right);
-            print("{o.inner.a.value} {o.inner.b.value}");
+            print("{o::inner::a::value} {o::inner::b::value}");
         }
         "#,
         "11 22\n21 42\n",
@@ -146,7 +146,7 @@ fn mutable_field_references_work_across_native_representations() {
     three_ways(
         r#"
         entity Node { value as mut int; }
-        enum Flag { On(value as int), Off }
+        enum Flag { on(value as int), off }
         struct Fields {
             node as mut Node;
             text as mut string;
@@ -157,7 +157,7 @@ fn mutable_field_references_work_across_native_representations() {
         edit(n as MutRef<Node>, t as MutRef<string>,
              m as MutRef<Map<int, int>>, v as MutRef<~string>,
              f as MutRef<Flag>) {
-            n.value = 2;
+            n::value = 2;
             m.put(0, 3);
             text as string = t.copy();
             maybe as ~string = v.copy();
@@ -168,18 +168,18 @@ fn mutable_field_references_work_across_native_representations() {
             s as mut Fields = Fields {
                 node = Node { value = 1 }, text = "{1} old",
                 table = Map(), maybe = "{4} old",
-                flag = Flag::On { value = 5 }
+                flag = Flag::on { value = 5 }
             };
-            n as MutRef<Node> = s.node.mut_ref();
-            t as MutRef<string> = s.text.mut_ref();
-            m as MutRef<Map<int, int>> = s.table.mut_ref();
-            v as MutRef<~string> = s.maybe.mut_ref();
-            f as MutRef<Flag> = s.flag.mut_ref();
+            n as MutRef<Node> = s::node.mut_ref();
+            t as MutRef<string> = s::text.mut_ref();
+            m as MutRef<Map<int, int>> = s::table.mut_ref();
+            v as MutRef<~string> = s::maybe.mut_ref();
+            f as MutRef<Flag> = s::flag.mut_ref();
             edit(n, t, m, v, f);
-            print("{s.node.value} {s.table.get(0).or(0)}");
+            print("{s::node::value} {s::table.get(0).or(0)}");
         }
         "#,
-        "1 old 4 old Flag::On { value = 5 }\n2 3\n",
+        "1 old 4 old Flag::on { value = 5 }\n2 3\n",
     );
 }
 
@@ -193,8 +193,8 @@ fn a_shared_field_and_a_mutable_sibling_can_be_used_together() {
             }}
             main() {{
                 s as mut S = S {{ a = [1], b = [] }};
-                a as Ref<List<int>> = s.a.ref();
-                b as MutRef<List<int>> = s.b.mut_ref();
+                a as Ref<List<int>> = s::a.ref();
+                b as MutRef<List<int>> = s::b.mut_ref();
                 mix(a, b);
             }}"),
         "1 2\n",
@@ -215,24 +215,24 @@ fn rejected(text: &str, diagnostic: &str) {
 #[test]
 fn conflicting_access_names_the_lent_field() {
     for access in [
-        "other as MutRef<List<int>> = s.a.mut_ref();
+        "other as MutRef<List<int>> = s::a.mut_ref();
          print(other.len());",
-        "other as Ref<List<int>> = s.a.ref(); print(other.len());",
-        "s.a = [];",
-        "print(s.a.len());",
+        "other as Ref<List<int>> = s::a.ref(); print(other.len());",
+        "s::a = [];",
+        "print(s::a.len());",
         "s = S { a = [], b = [] };",
         "print(s);",
-        "other as MutRef<S> = s.mut_ref(); print(other.b.len());",
+        "other as MutRef<S> = s.mut_ref(); print(other::b.len());",
     ] {
         rejected(
             &format!("{LIST_FIELDS}
                 main() {{
                     s as mut S = S {{ a = [], b = [] }};
-                    a as MutRef<List<int>> = s.a.mut_ref();
+                    a as MutRef<List<int>> = s::a.mut_ref();
                     {access}
                     a.push(1);
                 }}"),
-            "`s.a` is lent",
+            "`s::a` is lent",
         );
     }
 }
@@ -245,12 +245,12 @@ fn prefix_and_index_paths_still_conflict() {
             main() {{
                 o as mut Outer = Outer {{ inner = S {{ a = [], b = []
                 }} }};
-                inner as MutRef<S> = o.inner.mut_ref();
-                a as MutRef<List<int>> = o.inner.a.mut_ref();
+                inner as MutRef<S> = o::inner.mut_ref();
+                a as MutRef<List<int>> = o::inner::a.mut_ref();
                 a.push(1);
-                inner.b.push(2);
+                inner::b.push(2);
             }}"),
-        "`o.inner` is lent",
+        "`o::inner` is lent",
     );
     rejected(
         r#"
@@ -268,18 +268,18 @@ fn prefix_and_index_paths_still_conflict() {
 
 #[test]
 fn a_reborrow_still_blocks_writing_or_moving_its_owner() {
-    for access in ["s.a.push(9);", "take(s);"] {
+    for access in ["s::a.push(9);", "take(s);"] {
         rejected(
             &format!("{LIST_FIELDS}
-                take(s as S) {{ print(s.a.len()); }}
+                take(s as S) {{ print(s::a.len()); }}
                 main() {{
                     s as mut S = S {{ a = [], b = [] }};
                     r as MutRef<S> = s.mut_ref();
-                    a as MutRef<List<int>> = r.a.mut_ref();
+                    a as MutRef<List<int>> = r::a.mut_ref();
                     {access}
                     a.push(1);
                 }}"),
-            "`s.a` is lent",
+            "`s::a` is lent",
         );
     }
     rejected(
@@ -288,12 +288,12 @@ fn a_reborrow_still_blocks_writing_or_moving_its_owner() {
             main() {{
                 o as mut Outer = Outer {{ inner = S {{ a = [], b = []
                 }} }};
-                r as MutRef<S> = o.inner.mut_ref();
-                a as MutRef<List<int>> = r.a.mut_ref();
-                o.inner.a.push(9);
+                r as MutRef<S> = o::inner.mut_ref();
+                a as MutRef<List<int>> = r::a.mut_ref();
+                o::inner::a.push(9);
                 a.push(1);
             }}"),
-        "`o.inner.a` is lent",
+        "`o::inner::a` is lent",
     );
 }
 
@@ -302,13 +302,13 @@ fn calls_reject_overlapping_mutable_arguments() {
     for (setup, call) in [
         ("", "both(a, a);"),
         ("r as MutRef<S> = s.mut_ref();
-          b as MutRef<List<int>> = r.a.mut_ref();", "both(a, b);"),
+          b as MutRef<List<int>> = r::a.mut_ref();", "both(a, b);"),
     ] {
         rejected(
             &format!("{LIST_FIELDS}{BOTH}
                 main() {{
                     s as mut S = S {{ a = [], b = [] }};
-                    a as MutRef<List<int>> = s.a.mut_ref();
+                    a as MutRef<List<int>> = s::a.mut_ref();
                     {setup}
                     {call}
                 }}"),
@@ -331,9 +331,9 @@ fn whole_writes_through_text_references() {
             change(r);
             print(s);
             o as mut Field = Field { text = "{3} old" };
-            r2 as MutRef<string> = o.text.mut_ref();
+            r2 as MutRef<string> = o::text.mut_ref();
             r2 = "{4} local";
-            print(o.text);
+            print(o::text);
         }
         "#,
         "2 new\n4 local\n",
@@ -345,21 +345,21 @@ fn whole_writes_through_record_and_enum_references() {
     three_ways(
         r#"
         struct Pair { text as string; items as List<int>; }
-        enum Choice { Text(value as string), None }
+        enum Choice { text(value as string), none }
         change(r as MutRef<Pair>, e as MutRef<Choice>) {
             r = Pair { text = "{2} new", items = [9, 8] };
-            e = Choice::Text { value = "{4} new" };
+            e = Choice::text { value = "{4} new" };
         }
         main() {
             p as mut Pair = Pair { text = "{1} old", items = [0] };
-            c as mut Choice = Choice::Text { value = "{3} old" };
+            c as mut Choice = Choice::text { value = "{3} old" };
             r as MutRef<Pair> = p.mut_ref();
             e as MutRef<Choice> = c.mut_ref();
             change(r, e);
-            print("{p.text} {p.items[0]} {c}");
+            print("{p::text} {p::items[0]} {c}");
         }
         "#,
-        "2 new 9 Choice::Text { value = \"4 new\" }\n",
+        "2 new 9 Choice::text { value = \"4 new\" }\n",
     );
 }
 
@@ -407,7 +407,7 @@ fn whole_writes_through_list_map_and_entity_references() {
             m = Map();
             m.put(1, 2);
             n = Node { value = "{2} new" };
-            print(n.value);
+            print(n::value);
         }
         main() {
             l as mut List<int> = [0];
@@ -419,7 +419,7 @@ fn whole_writes_through_list_map_and_entity_references() {
             nr as MutRef<Node> = n.mut_ref();
             change(lr, mr, nr);
             print("{l[0]} {l[2]} {m.get(0).or(0)}");
-            print("{m.get(1).or(0)} {n.value}");
+            print("{m.get(1).or(0)} {n::value}");
         }
         "#,
         "2 new\n9 8 0\n2 2 new\n",
@@ -458,17 +458,17 @@ fn a_boxed_field_is_read_and_written_through_references() {
             next as mut ~Node;
         }
         value_of(n as Ref<~Node>) as int {
-            return n.then { |x| x.value }.or(0);
+            return n.then { |x| x::value }.or(0);
         }
         show(r as MutRef<Node>) {
-            first as Ref<~Node> = r.next.ref();
+            first as Ref<~Node> = r::next.ref();
             print("{value_of(first)}");
-            r.next = Node { value = 5, next~ };
-            second as Ref<~Node> = r.next.ref();
+            r::next = Node { value = 5, next~ };
+            second as Ref<~Node> = r::next.ref();
             print("{value_of(second)}");
         }
         look(r as Ref<Node>) {
-            third as Ref<~Node> = r.next.ref();
+            third as Ref<~Node> = r::next.ref();
             print("{value_of(third)}");
         }
         main() {
@@ -476,11 +476,11 @@ fn a_boxed_field_is_read_and_written_through_references() {
             head as mut Node = Node { value = 1, next = tail };
             hr as MutRef<Node> = head.mut_ref();
             show(hr);
-            fourth as Ref<~Node> = head.next.ref();
+            fourth as Ref<~Node> = head::next.ref();
             print("{value_of(fourth)}");
             rr as Ref<Node> = head.ref();
             look(rr);
-            print("{head.value}");
+            print("{head::value}");
         }
         "#,
         "2\n5\n5\n5\n1\n",
@@ -497,11 +497,11 @@ fn an_entity_field_is_not_heap_boxed() {
         }
         main() {
             head as mut Node = Node { value = 1, next~ };
-            head.next = Node { value = 2, next~ };
-            r as MutRef<~Node> = head.next.mut_ref();
+            head::next = Node { value = 2, next~ };
+            r as MutRef<~Node> = head::next.mut_ref();
             r = Node { value = 3, next~ };
-            seen as Ref<~Node> = head.next.ref();
-            v as int = seen.then { |n| n.value }.or(0);
+            seen as Ref<~Node> = head::next.ref();
+            v as int = seen.then { |n| n::value }.or(0);
             print("{v}");
         }
         "#,
@@ -520,8 +520,8 @@ fn a_reference_to_a_boxed_field_value_is_allowed() {
         main() {
             tail as Node = Node { value = 2, next~ };
             head as Node = Node { value = 1, next = tail };
-            r as Ref<~Node> = head.next.ref();
-            v as int = r.then { |n| n.value }.or(0);
+            r as Ref<~Node> = head::next.ref();
+            v as int = r.then { |n| n::value }.or(0);
             print("{v}");
         }
         "#,
@@ -539,9 +539,9 @@ fn a_mutable_reference_to_a_boxed_field_is_refused() {
         main() {
             tail as Node = Node { value = 2, next~ };
             head as mut Node = Node { value = 1, next = tail };
-            r as MutRef<~Node> = head.next.mut_ref();
+            r as MutRef<~Node> = head::next.mut_ref();
             change(r);
-            v as int = head.next.then { |n| n.value }.or(0);
+            v as int = head::next.then { |n| n::value }.or(0);
             print("{v}");
         }
     "#);
@@ -568,16 +568,16 @@ fn nested_boxed_field_reads_through_references_agree_three_ways() {
             next as mut ~Node;
         }
         after(n as Ref<Node>) as int {
-            step as Ref<~Node> = n.next.ref();
-            return step.then { |x| x.value }.or(0);
+            step as Ref<~Node> = n::next.ref();
+            return step.then { |x| x::value }.or(0);
         }
         show_mut(r as MutRef<Node>) {
-            step as Ref<~Node> = r.next.ref();
+            step as Ref<~Node> = r::next.ref();
             v as int = step.then { |n| after(n) }.or(0);
             print("{v}");
         }
         show_ref(r as Ref<Node>) {
-            step as Ref<~Node> = r.next.ref();
+            step as Ref<~Node> = r::next.ref();
             v as int = step.then { |n| after(n) }.or(0);
             print("{v}");
         }
@@ -622,15 +622,15 @@ fn nested_match_patterns_check_immediate_owner_for_boxed_fields() {
         };
         let code = format!(
             r#"
-            enum Tree {{ Nil, Node(left as ~Tree), }}
-            enum Outer {{ Wrap(tree as Tree), }}
+            enum Tree {{ nil, node(left as ~Tree), }}
+            enum Outer {{ wrap(tree as Tree), }}
             main() {{
-                t as mut Outer = Outer::Wrap {{
-                    tree = Tree::Node {{ left = Tree::Nil }},
+                t as mut Outer = Outer::wrap {{
+                    tree = Tree::node {{ left = Tree::nil }},
                 }};
                 r as {ref_kind} = t.{call}();
                 n as int = match r {{
-                    Outer::Wrap(Tree::Node(left)) => 1,
+                    Outer::wrap(Tree::node(left)) => 1,
                     _ => 0,
                 }};
                 print("{{n}}");
@@ -681,14 +681,14 @@ fn generic_specialization_refuses_boxed_field_address() {
         struct Link<T> { next as mut ~T; }
         struct Node { value as int; link as mut Link<Node>; }
         edit<T>(link as MutRef<Link<T>>) {
-            _r as MutRef<~T> = link.next.mut_ref();
+            _r as MutRef<~T> = link::next.mut_ref();
         }
         main() {
             n as mut Node = Node {
                 value = 1,
                 link = Link { next~ },
             };
-            r as MutRef<Link<Node>> = n.link.mut_ref();
+            r as MutRef<Link<Node>> = n::link.mut_ref();
             edit(r);
         }
         "#,
@@ -696,7 +696,7 @@ fn generic_specialization_refuses_boxed_field_address() {
         struct Link<T> { next as mut ~T; }
         struct Node { value as int; link as mut Link<Node>; }
         addr<T>(link as mut Link<T>) {
-            _p as *mut ~T = &mut link.next;
+            _p as *mut ~T = &mut link::next;
         }
         main() {
             l as mut Link<Node> = Link { next~ };
@@ -717,7 +717,7 @@ fn generic_specialization_refuses_boxed_field_address() {
                 value = 1,
                 link = Link { next~ },
             };
-            r as Ref<Link<Node>> = n.link.ref();
+            r as Ref<Link<Node>> = n::link.ref();
             print("{peek(r)}");
         }
         "#,
@@ -735,14 +735,14 @@ fn generic_specialization_refuses_boxed_field_address() {
         r#"
         struct Link<T> { next as mut ~T; }
         set_next<T>(link as MutRef<Link<T>>, v as T) {
-            r as MutRef<~T> = link.next.mut_ref();
+            r as MutRef<~T> = link::next.mut_ref();
             r = v;
         }
         main() {
             l as mut Link<string> = Link { next~ };
             r as MutRef<Link<string>> = l.mut_ref();
             set_next(r, "ok");
-            print(l.next.or("no"));
+            print(l::next.or("no"));
         }
         "#,
         "ok\n",

@@ -267,9 +267,6 @@ impl Capacity<'_> {
             ExprKind::Index { base, at } => {
                 self.expr(base, arena) + self.expr(at, arena)
             }
-            ExprKind::Within { at, list } => {
-                self.expr(at, arena) + self.expr(list, arena)
-            }
             ExprKind::Member { base, .. } => self.expr(base, arena),
             ExprKind::Try { base, fault, .. } => {
                 self.expr(base, arena)

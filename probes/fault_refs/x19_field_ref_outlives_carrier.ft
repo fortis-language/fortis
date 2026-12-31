@@ -15,7 +15,7 @@ main() {
     n as int = match r {
         v as int => v,
         ~e as ViewErr => {
-            s as Ref<string> = e.text;
+            s as Ref<string> = e::text;
             e~;
             s.len()
         },

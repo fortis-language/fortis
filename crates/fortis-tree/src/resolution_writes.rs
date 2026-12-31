@@ -75,9 +75,6 @@ fn expression(e: &Expr, id: BindingId, r: &Resolution) -> bool {
         ExprKind::Binary { left, right, .. } => {
             expression(left, id, r) || expression(right, id, r)
         }
-        ExprKind::Within { at, list } => {
-            expression(at, id, r) || expression(list, id, r)
-        }
         ExprKind::Index { base, at } => {
             expression(base, id, r) || expression(at, id, r)
         }

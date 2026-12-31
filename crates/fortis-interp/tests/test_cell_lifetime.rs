@@ -19,17 +19,17 @@ cell Counter {
         State { n = 0 }
     }
 
-    bump() mut {
-        state.n += 1;
+    mut state.bump() {
+        state::n += 1;
     }
 
-    bump_loud() mut {
-        state.n += 1;
-        print("bump {state.n}");
+    mut state.bump_loud() {
+        state::n += 1;
+        print("bump {state::n}");
     }
 
-    get() as int {
-        return state.n;
+    state.get() as int {
+        return state::n;
     }
 }
 
@@ -116,11 +116,11 @@ cell Peer {
         State { other~ }
     }
 
-    meet(p as Addr<Peer>) mut {
-        state.other = p;
+    mut state.meet(p as Addr<Peer>) {
+        state::other = p;
     }
 
-    ping() as int {
+    state.ping() as int {
         return 1;
     }
 }
@@ -163,8 +163,8 @@ cell Account {
         State { balance = checked.or_return() }
     }
 
-    current() as int {
-        return state.balance;
+    state.current() as int {
+        return state::balance;
     }
 }
 
@@ -208,12 +208,12 @@ cell Log {
         State { text = "" }
     }
 
-    add(s as string) mut {
-        state.text = "{state.text}{s}";
+    mut state.add(s as string) {
+        state::text = "{state::text}{s}";
     }
 
-    shown() as string {
-        return state.text.copy();
+    state.shown() as string {
+        return state::text.copy();
     }
 }
 
@@ -261,8 +261,8 @@ cell Account {
         State { balance = checked.or_return() }
     }
 
-    current() as int {
-        return state.balance;
+    state.current() as int {
+        return state::balance;
     }
 }
 
@@ -286,12 +286,12 @@ main() {
 fn e8_a_faulting_letter_does_not_leak_the_slot() {
     let src = r#"
 cell Boom {
-    later() mut {
+    mut state.later() {
         small as i8 = 127;
         small + 1~;
     }
 
-    go(me as Addr<Boom>) mut {
+    mut state.go(me as Addr<Boom>) {
         me.post().later();
         small as i8 = 127;
         small + 1~;
@@ -513,12 +513,12 @@ cell Talker {
         State { n = 0 }
     }
 
-    later() mut {
-        state.n = state.n + 1;
-        print("later {state.n}");
+    mut state.later() {
+        state::n = state::n + 1;
+        print("later {state::n}");
     }
 
-    now(me as Addr<Talker>) mut {
+    mut state.now(me as Addr<Talker>) {
         print("start");
         me.post().later();
         print("end");
@@ -544,7 +544,7 @@ cell B {
         State { }
     }
 
-    hit(a as Addr<A>) as int {
+    state.hit(a as Addr<A>) as int {
         return a.ask().value();
     }
 }
@@ -557,12 +557,12 @@ cell A {
         State { other = b }
     }
 
-    value() as int {
-        return state.n;
+    state.value() as int {
+        return state::n;
     }
 
-    go(me as Addr<A>) as int {
-        return state.other.ask().hit(me);
+    state.go(me as Addr<A>) as int {
+        return state::other.ask().hit(me);
     }
 }
 
@@ -581,7 +581,7 @@ fn e6_an_ask_answers_with_an_optional() {
 cell Counter {
     n as int = 0;
 
-    count() as ~int {
+    state.count() as ~int {
         found as List<int> = [];
         return found.first();
     }
@@ -605,12 +605,12 @@ cell Audit {
         State { lines = 0 }
     }
 
-    record(n as int) mut {
-        state.lines = state.lines + 1;
+    mut state.record(n as int) {
+        state::lines = state::lines + 1;
     }
 
-    count() as int {
-        return state.lines;
+    state.count() as int {
+        return state::lines;
     }
 }
 
@@ -622,14 +622,14 @@ cell Account {
         State { money = start, book = a }
     }
 
-    atomic take(n as int) as ~int mut {
-        emit state.book.record(n);
-        if n > state.money {
+    atomic mut state.take(n as int) as ~int {
+        emit state::book.record(n);
+        if n > state::money {
             none as List<int> = [];
             return none.first();
         }
-        state.money = state.money - n;
-        return state.money;
+        state::money = state::money - n;
+        return state::money;
     }
 }
 
@@ -654,11 +654,11 @@ cell Boom {
         State { n = 0 }
     }
 
-    later() mut {
+    mut state.later() {
         print("later");
     }
 
-    go(me as Addr<Boom>) mut {
+    mut state.go(me as Addr<Boom>) {
         me.post().later();
         small as i8 = 127;
         small + 1~;
@@ -685,7 +685,7 @@ cell Bad {
         State { n = 0 }
     }
 
-    atomic boom() mut {
+    atomic mut state.boom() {
         small as i8 = 127;
         small + 1~;
     }

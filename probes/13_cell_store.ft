@@ -2,17 +2,17 @@
 cell TaskStore {
     tasks as mut Map<uint, string> = Map();
 
-    add(id as uint, title as string) mut {
-        state.tasks.put(id, title);
+    mut state.add(id as uint, title as string) {
+        state::tasks.put(id, title);
     }
 
-    lookup(id as uint) as ~string {
-        v as Ref<Map<uint, string>> = state.tasks.ref();
+    state.lookup(id as uint) as ~string {
+        v as Ref<Map<uint, string>> = state::tasks.ref();
         return v.get(id).then { |s| s.copy() };
     }
 
-    count() as int {
-        return state.tasks.len();
+    state.count() as int {
+        return state::tasks.len();
     }
 }
 

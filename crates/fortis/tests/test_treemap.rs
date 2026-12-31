@@ -241,7 +241,7 @@ main() {
 }
 
 #[test]
-fn treemap_equality_traps_on_decimal_value_before_checking_next_key() {
+fn treemap_equality_answers_on_decimal_value_before_checking_next_key() {
     let source = r#"
 main() {
     a as mut TreeMap<int, decimal> = TreeMap();
@@ -253,21 +253,5 @@ main() {
     print("{a == b}");
 }
 "#;
-    let case = Case::new(source);
-    let vm = case.run("run", "");
-    let vm_text = String::from_utf8_lossy(&vm.stderr);
-    assert_eq!(vm.status.code(), Some(101), "{vm_text}");
-    assert!(
-        vm_text.contains("R1001") && vm_text.contains("ArithmeticOverflow"),
-        "{vm_text}"
-    );
-    for level in ["0", "3"] {
-        let native = case.run("native", level);
-        let text = String::from_utf8_lossy(&native.stderr);
-        assert_eq!(native.status.code(), Some(101), "-O{level}: {text}");
-        assert!(
-            text.contains("R1001") && text.contains("ArithmeticOverflow"),
-            "-O{level}: {text}"
-        );
-    }
+    assert_eq!(agrees(source), "false\n");
 }

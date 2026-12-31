@@ -1,5 +1,5 @@
 use bank::cart;
 
-public from_bank() as int {
+public from_bank() as int (pure) {
     return cart::total();
 }

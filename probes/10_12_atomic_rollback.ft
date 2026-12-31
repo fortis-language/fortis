@@ -3,14 +3,14 @@
 cell Account {
     balance as mut int = 0;
 
-    atomic bump_then_fail(amount as int) as ~int mut {
-        state.balance = state.balance + amount;
+    atomic mut state.bump_then_fail(amount as int) as ~int {
+        state::balance = state::balance + amount;
         found as List<int> = [];
         return found.first();
     }
 
-    current() as int {
-        return state.balance;
+    state.current() as int {
+        return state::balance;
     }
 }
 

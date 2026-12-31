@@ -13,7 +13,7 @@ valid(s as List<char>) as bool {
     top as mut int = 0;
     for i in 0..s.len() {
         c as char = s[i];
-        if c within pair {
+        if pair.has(c) {
             if top < stack.len() {
                 stack[top] = pair[c];
             } else {

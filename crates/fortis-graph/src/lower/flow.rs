@@ -12,7 +12,435 @@ pub(super) fn finds(e: &Expr) -> bool {
     }
 }
 
+
+enum SearchRule {
+    Value(Reg),
+    Range { start: Reg, end: Option<Reg> },
+    Predicate {
+        callee: String,
+        takes_ref: bool,
+        arg_span: Span,
+    },
+    Pattern,
+    Cond,
+}
+
+struct SearchAction<'a> {
+    op: SearchOp,
+    head: &'a SearchHead,
+    op_span: Span,
+    whole: Span,
+    value_in: Option<Ty>,
+    item_out: Option<Ty>,
+}
+
 impl<'a> Lower<'a> {
+    fn whole_moves_ty(&self, ty: &Ty) -> bool {
+        fn moves(ty: &Ty, program: Option<&Program>) -> bool {
+            match ty {
+                Ty::Optional(inner, faults) => {
+                    moves(inner, program)
+                        || faults.types().any(|t| moves(&t, program))
+                }
+                Ty::Data(name, _) => program
+                    .and_then(|p| p.types.iter().find(|d| d.name == *name))
+                    .is_none_or(|d| d.kind != fortis_tree::TypeKind::Cell),
+                Ty::Enum(name) => program
+                    .and_then(|p| p.enums.iter().find(|e| e.name == *name))
+                    .is_some_and(|e| {
+                        e.variants.iter().any(|v| !v.fields.is_empty())
+                    }),
+                Ty::Fn(sig) => !sig.has("no_capture"),
+                Ty::Str
+                | Ty::List(_)
+                | Ty::Map(_, _, _)
+                | Ty::Var(_)
+                | Ty::Cell(_)
+                | Ty::Ptr(_)
+                | Ty::MutPtr(_) => true,
+                _ => false,
+            }
+        }
+        moves(ty, self.typed.and_then(|t| t.program))
+    }
+
+    fn through_ty(&self, source: &Ty, item: Ty) -> Ty {
+        if !self.whole_moves_ty(&item) {
+            return item;
+        }
+        match source {
+            Ty::MutRef(_) => Ty::MutRef(Box::new(item)),
+            _ => Ty::Ref(Box::new(item)),
+        }
+    }
+
+    fn source_item_types(
+        &self,
+        source: Option<&Ty>,
+    ) -> (Option<Ty>, Option<Ty>) {
+        let Some(source) = source else {
+            return (None, None);
+        };
+        match source {
+            Ty::Range(w) => (Some(Ty::Int(*w)), None),
+            Ty::List(t) => (Some((**t).clone()), None),
+            Ty::Ref(inner) | Ty::MutRef(inner) => match &**inner {
+                Ty::List(t) => {
+                    (Some(self.through_ty(source, (**t).clone())), None)
+                }
+                Ty::Map(k, v, _) => (
+                    Some(self.through_ty(
+                        &Ty::Ref(k.clone()),
+                        (**k).clone(),
+                    )),
+                    Some(self.through_ty(
+                        &Ty::Ref(v.clone()),
+                        (**v).clone(),
+                    )),
+                ),
+                _ => (None, None),
+            },
+            _ => (None, None),
+        }
+    }
+
+    fn search_cond_type(&self, head: &SearchHead) -> Ty {
+        if let SearchHead::Bind { cond, .. } = head {
+            self.expr_type(cond)
+                .or_else(|| self.effective_at(cond.span))
+                .unwrap_or(Ty::Unit)
+        } else {
+            Ty::Unit
+        }
+    }
+
+    fn search_rule(
+        &mut self,
+        head: &SearchHead,
+    ) -> Result<SearchRule, Untranslated> {
+        Ok(match head {
+            SearchHead::Arg(arg) => match &arg.kind {
+                ExprKind::Range { start, end } => {
+                    let start = self.lowered(start)?;
+                    let end = match end {
+                        Some(end) => Some(self.lowered(end)?),
+                        None => None,
+                    };
+                    SearchRule::Range { start, end }
+                }
+                ExprKind::Name(callee)
+                    if self.meta.predicate_at(arg.id).is_some() =>
+                {
+                    let takes_ref =
+                        self.meta.predicate_at(arg.id).unwrap_or(false);
+                    SearchRule::Predicate {
+                        callee: callee.clone(),
+                        takes_ref,
+                        arg_span: arg.span,
+                    }
+                }
+                _ => SearchRule::Value(self.lowered(arg)?),
+            },
+            SearchHead::Pattern { .. } => SearchRule::Pattern,
+            SearchHead::Bind { .. } => SearchRule::Cond,
+        })
+    }
+
+    fn search_push(&mut self, list: BindingId, value: Reg, span: Span) {
+        let base = self.read_minted(list, "kept", span);
+        let dest = self.fresh();
+        self.lay(Instr::Set {
+            dest,
+            op: Op::MethodCall {
+                base,
+                name: "push".to_string(),
+                args: vec![value],
+            },
+            span,
+        });
+        self.set_reg_ty(dest, Ty::Unit);
+    }
+
+    fn mark_pattern_looking(&mut self, pattern: &Pattern) {
+        if let Some(meta) = &mut self.mir_meta {
+            for (name, span) in pattern.bindings() {
+                if let Some(id) = self.resolution.declared_at(span, &name) {
+                    meta.looking.insert(id);
+                }
+            }
+        }
+    }
+
+    fn bind_search_views(
+        &mut self,
+        head: &SearchHead,
+        owner: BindingId,
+        item_ty: &Ty,
+        value_owner: Option<BindingId>,
+        value_ty: Option<&Ty>,
+        skip: BlockId,
+        view: bool,
+    ) -> Result<(), Untranslated> {
+        let SearchHead::Bind {
+            pattern,
+            pattern_span,
+            value,
+            ..
+        } = head
+        else {
+            return Ok(());
+        };
+        if view {
+            self.mark_pattern_looking(pattern);
+        }
+        match pattern {
+            Pattern::Bind { name, span, .. } => {
+                let uid = self
+                    .resolution
+                    .declared_at(*span, name)
+                    .ok_or(Untranslated(*span))?;
+                if !self.binding_types.contains_key(&uid) {
+                    self.set_binding_ty(uid, item_ty.clone());
+                }
+                if uid != owner {
+                    let loaded = self.read_minted(owner, name, *span);
+                    self.set_reg_ty(loaded, item_ty.clone());
+                    self.lay(Instr::Store {
+                        binding: uid,
+                        name: if view {
+                            crate::SEARCH_VIEW.to_string()
+                        } else {
+                            name.clone()
+                        },
+                        value: loaded,
+                        span: *span,
+                    });
+                }
+            }
+            Pattern::Wildcard => {}
+            _ => {
+                let test = self.read_minted(owner, "walk", *pattern_span);
+                self.set_reg_ty(test, item_ty.clone());
+                let ok = self.opened();
+                self.test_pattern(
+                    test,
+                    pattern,
+                    ok,
+                    skip,
+                    *pattern_span,
+                )?;
+                self.switch_to(ok);
+                let loaded =
+                    self.read_minted(owner, "walk", *pattern_span);
+                self.set_reg_ty(loaded, item_ty.clone());
+                self.bind_pattern(loaded, pattern)?;
+            }
+        }
+        if let Some(v) = value
+            && v.name != "_"
+            && let Some(vo) = value_owner
+        {
+            let vid = self
+                .resolution
+                .declared_at(v.span, &v.name)
+                .ok_or(Untranslated(v.span))?;
+            if view && let Some(meta) = &mut self.mir_meta {
+                meta.looking.insert(vid);
+            }
+            let ty = value_ty.cloned().unwrap_or(Ty::Unit);
+            let loaded = self.read_minted(vo, &v.name, v.span);
+            self.set_reg_ty(loaded, ty.clone());
+            self.lay(Instr::Store {
+                binding: vid,
+                name: if view {
+                    crate::SEARCH_VIEW.to_string()
+                } else {
+                    v.name.clone()
+                },
+                value: loaded,
+                span: v.span,
+            });
+            if !self.binding_types.contains_key(&vid) {
+                self.set_binding_ty(vid, ty);
+            }
+        }
+        Ok(())
+    }
+
+    fn claim_map_name(
+        &mut self,
+        head: &SearchHead,
+        owner: BindingId,
+        item_ty: &Ty,
+    ) -> Result<BindingId, Untranslated> {
+        let SearchHead::Bind {
+            pattern: Pattern::Bind { name, span, .. },
+            ..
+        } = head
+        else {
+            return Ok(owner);
+        };
+        let uid = self
+            .resolution
+            .declared_at(*span, name)
+            .ok_or(Untranslated(*span))?;
+        if uid != owner {
+            let moved = self.read_minted(owner, "moved", *span);
+            self.set_reg_ty(moved, item_ty.clone());
+            self.place_use(moved, Access::Give, *span);
+            self.lay(Instr::Store {
+                binding: uid,
+                name: name.clone(),
+                value: moved,
+                span: *span,
+            });
+            if !self.binding_types.contains_key(&uid) {
+                self.set_binding_ty(uid, item_ty.clone());
+            }
+        }
+        Ok(uid)
+    }
+
+    /// Evaluates an action head for one element. Returns a boolean register,
+    /// or `None` when a pattern test already branched to `yes`/`no`.
+    fn search_condition(
+        &mut self,
+        head: &SearchHead,
+        rule: &SearchRule,
+        owner: BindingId,
+        item_ty: &Ty,
+        yes: BlockId,
+        no: BlockId,
+        whole: Span,
+        walk: &Walk,
+        op_span: Span,
+    ) -> Result<Option<Reg>, Untranslated> {
+        Ok(match (head, rule) {
+            (SearchHead::Bind { cond, .. }, SearchRule::Cond) => {
+                self.walks.push(walk.clone());
+                let got = self.lowered(cond);
+                self.walks.pop();
+                Some(got?)
+            }
+            (
+                SearchHead::Arg(arg),
+                SearchRule::Value(target_reg),
+            ) => {
+                let elem =
+                    self.read_minted(owner, "walk", arg.span);
+                self.set_reg_ty(elem, item_ty.clone());
+                let same = self.fresh();
+                self.lay(Instr::Set {
+                    dest: same,
+                    op: Op::Binary {
+                        op: BinOp::Eq,
+                        left: elem,
+                        right: *target_reg,
+                    },
+                    span: whole,
+                });
+                Some(same)
+            }
+            (
+                SearchHead::Arg(arg),
+                SearchRule::Range { start, end },
+            ) => {
+                let elem =
+                    self.read_minted(owner, "walk", arg.span);
+                self.set_reg_ty(elem, item_ty.clone());
+                let lower = self.fresh();
+                self.lay(Instr::Set {
+                    dest: lower,
+                    op: Op::Binary {
+                        op: BinOp::Ge,
+                        left: elem,
+                        right: *start,
+                    },
+                    span: whole,
+                });
+                if let Some(end) = end {
+                    let up = self.fresh();
+                    self.lay(Instr::Set {
+                        dest: up,
+                        op: Op::Binary {
+                            op: BinOp::Lt,
+                            left: elem,
+                            right: *end,
+                        },
+                        span: whole,
+                    });
+                    let both = self.fresh();
+                    self.lay(Instr::Set {
+                        dest: both,
+                        op: Op::Binary {
+                            op: BinOp::And,
+                            left: lower,
+                            right: up,
+                        },
+                        span: whole,
+                    });
+                    Some(both)
+                } else {
+                    Some(lower)
+                }
+            }
+            (
+                SearchHead::Arg(arg),
+                SearchRule::Predicate {
+                    callee,
+                    takes_ref,
+                    arg_span,
+                },
+            ) => {
+                let elem =
+                    self.read_minted(owner, "walk", arg.span);
+                self.set_reg_ty(elem, item_ty.clone());
+                let passed = if *takes_ref {
+                    let ref_span = Span::new(
+                        arg_span.file,
+                        arg_span.end,
+                        arg_span.end,
+                    );
+                    let r = self.fresh();
+                    self.lay(Instr::Set {
+                        dest: r,
+                        op: Op::MethodCall {
+                            base: elem,
+                            name: "ref".to_string(),
+                            args: Vec::new(),
+                        },
+                        span: ref_span,
+                    });
+                    r
+                } else {
+                    elem
+                };
+                let matched = self.fresh();
+                self.lay(Instr::Set {
+                    dest: matched,
+                    op: Op::Call {
+                        callee: callee.clone(),
+                        args: vec![passed],
+                    },
+                    span: op_span,
+                });
+                self.set_reg_ty(matched, Ty::Bool);
+                Some(matched)
+            }
+            (SearchHead::Pattern { pattern, span }, SearchRule::Pattern) => {
+                let elem = self.read_minted(owner, "walk", *span);
+                self.set_reg_ty(elem, item_ty.clone());
+                self.test_pattern(elem, pattern, yes, no, *span)?;
+                None
+            }
+            _ => return Err(Untranslated(whole)),
+        })
+    }
+}
+
+impl<'a> Lower<'a> {
+
+
     /// Lowers `name = base.then/when/or_else { ... }`.
     ///
     /// Before branching, `name` receives the fallback value (receiver emptiness for
@@ -648,35 +1076,375 @@ impl<'a> Lower<'a> {
         Ok(())
     }
 
-    /// Lowers list searches: `xs.find(rule)`, `xs.any(rule)`, and
-    /// `xs.count[v](cond)`.
-    ///
-    /// Uses the same walk protocol as `for`. Value rules evaluate once before the
-    /// loop; slot conditions evaluate per element with the element binding acting as
-    /// a view. `find` stores the match and stops, `any` stores `true` and stops, and
-    /// `count` increments and continues.
+    /// Lowers `sort` and `sort_descending` in place with one state loop.
+    fn sort_into(
+        &mut self,
+        base: &Expr,
+        op: SearchOp,
+        head: &SearchHead,
+        op_span: Span,
+        whole: Span,
+    ) -> Result<(), Untranslated> {
+        let SearchHead::Bind {
+            pattern: Pattern::Bind { id, name, span },
+            cond,
+            ..
+        } = head
+        else {
+            return Err(Untranslated(whole));
+        };
+        let base_ty = self
+            .expr_type(base)
+            .ok_or(Untranslated(whole))?;
+        let Ty::List(raw_item) = base_ty.behind().clone() else {
+            return Err(Untranslated(whole));
+        };
+        let item_ty = self
+            .meta
+            .types
+            .get(*id)
+            .cloned()
+            .unwrap_or_else(|| (*raw_item).clone());
+        let key_ty = self
+            .expr_type(cond)
+            .unwrap_or_else(|| Ty::Int(IntWidth::signed(64)));
+        let list = self.lowered_as(base, Access::Write)?;
+        let uid = self
+            .resolution
+            .declared_at(*span, name)
+            .ok_or(Untranslated(*span))?;
+        if !self.binding_types.contains_key(&uid) {
+            self.set_binding_ty(uid, item_ty.clone());
+        }
+        let place = self.minted();
+        self.set_binding_ty(place, Ty::Int(IntWidth::signed(64)));
+        let minus = self.lay_i64("-1", op_span);
+        self.lay(Instr::Store {
+            binding: place,
+            name: "place".to_string(),
+            value: minus,
+            span: op_span,
+        });
+        let second = self.minted();
+        self.set_binding_ty(second, Ty::Bool);
+        let before = self.minted();
+        self.set_binding_ty(before, Ty::Bool);
+        let left = self.minted();
+        self.set_binding_ty(left, key_ty.clone());
+        let false0 = self.bool_const("false", op_span);
+        self.lay(Instr::Store {
+            binding: second,
+            name: "second".to_string(),
+            value: false0,
+            span: op_span,
+        });
+        self.lay(Instr::Store {
+            binding: before,
+            name: "before".to_string(),
+            value: false0,
+            span: op_span,
+        });
+        if let Some(meta) = &mut self.mir_meta {
+            meta.looking.insert(uid);
+            meta.looking.insert(left);
+        }
+
+        let again = self.opened();
+        let body = self.opened();
+        let after = self.opened();
+        self.seal_with(End::Goto(again));
+
+        self.switch_to(again);
+        let place_read = self.read_minted(place, "place", whole);
+        self.set_reg_ty(
+            place_read,
+            Ty::Int(IntWidth::signed(64)),
+        );
+        let before_read = self.read_minted(before, "before", whole);
+        self.set_reg_ty(before_read, Ty::Bool);
+        let idx = self.fresh();
+        self.lay(Instr::Set {
+            dest: idx,
+            op: Op::SortNext {
+                list,
+                at: place_read,
+                before: before_read,
+            },
+            span: op_span,
+        });
+        self.set_reg_ty(idx, Ty::Int(IntWidth::signed(64)));
+        self.lay(Instr::Store {
+            binding: place,
+            name: "place".to_string(),
+            value: idx,
+            span: whole,
+        });
+        let zero = self.lay_i64("0", whole);
+        let done = self.fresh();
+        self.lay(Instr::Set {
+            dest: done,
+            op: Op::Binary {
+                op: BinOp::Lt,
+                left: idx,
+                right: zero,
+            },
+            span: whole,
+        });
+        self.set_reg_ty(done, Ty::Bool);
+        self.seal_with(End::Branch {
+            cond: done,
+            then: after,
+            other: body,
+        });
+
+        self.switch_to(body);
+        let elem = self.fresh();
+        self.lay(Instr::Set {
+            dest: elem,
+            op: Op::Index { base: list, at: idx },
+            span: whole,
+        });
+        self.set_reg_ty(elem, item_ty.clone());
+        self.lay(Instr::Store {
+            binding: uid,
+            name: crate::SEARCH_VIEW.to_string(),
+            value: elem,
+            span: *span,
+        });
+        self.set_reg_ty(elem, item_ty.clone());
+        let key = self.lowered(cond)?;
+        self.set_reg_ty(key, key_ty.clone());
+        let second_read = self.read_minted(second, "second", whole);
+        self.set_reg_ty(second_read, Ty::Bool);
+        let keep_first = self.opened();
+        let keep_second = self.opened();
+        self.seal_with(End::Branch {
+            cond: second_read,
+            then: keep_second,
+            other: keep_first,
+        });
+        self.switch_to(keep_first);
+        self.lay(Instr::Store {
+            binding: left,
+            name: crate::SEARCH_VIEW.to_string(),
+            value: key,
+            span: whole,
+        });
+        let yes = self.bool_const("true", whole);
+        self.lay(Instr::Store {
+            binding: second,
+            name: "second".to_string(),
+            value: yes,
+            span: whole,
+        });
+        self.seal_with(End::Goto(again));
+        self.switch_to(keep_second);
+        let left_read = self.read_minted(left, "left", whole);
+        self.set_reg_ty(left_read, key_ty.clone());
+        let cmp = self.fresh();
+        self.lay(Instr::Set {
+            dest: cmp,
+            op: Op::Binary {
+                op: if op == SearchOp::SortDescending {
+                    BinOp::Gt
+                } else {
+                    BinOp::Lt
+                },
+                left: left_read,
+                right: key,
+            },
+            span: whole,
+        });
+        self.set_reg_ty(cmp, Ty::Bool);
+        self.lay(Instr::Store {
+            binding: before,
+            name: "before".to_string(),
+            value: cmp,
+            span: whole,
+        });
+        let no = self.bool_const("false", whole);
+        self.lay(Instr::Store {
+            binding: second,
+            name: "second".to_string(),
+            value: no,
+            span: whole,
+        });
+        self.seal_with(End::Goto(again));
+        self.switch_to(after);
+        Ok(())
+    }
+
+    fn bool_const(&mut self, text: &str, span: Span) -> Reg {
+        let reg = self.fresh();
+        self.lay(Instr::Set {
+            dest: reg,
+            op: Op::Const(text.to_string()),
+            span,
+        });
+        self.set_reg_ty(reg, Ty::Bool);
+        reg
+    }
+
+    /// Lowers actions `find`, `any`, `count`, `keep`, `map`, `sum`, including
+    /// a chain of `keep`/`map` stages in one loop.
     pub(super) fn search_into(
         &mut self,
+        call_id: NodeId,
         target: Option<(BindingId, &str, Span)>,
         base: &Expr,
         op: SearchOp,
         head: &SearchHead,
         (op_span, whole): (Span, Span),
-        test: Option<Ty>,
+        _test: Option<Ty>,
     ) -> Result<(), Untranslated> {
+        if let SearchHead::Arg(arg) = head {
+            let owner = self.expr_type(base);
+            let method = matches!(
+                owner.as_ref().map(|t| t.behind().clone()),
+                Some(Ty::Data(..) | Ty::Cell(_) | Ty::Addr(_))
+            );
+            if method {
+                let synthetic = Expr {
+                    id: call_id,
+                    span: whole,
+                    kind: ExprKind::MethodCall {
+                        base: Box::new(base.clone()),
+                        name: op.name().to_string(),
+                        name_span: op_span,
+                        args: vec![arg.clone()],
+                    },
+                };
+                let got = self.lowered_as(&synthetic, Access::Give)?;
+                if let Some((binding, name, span)) = target {
+                    self.lay_store_as(
+                        StoreRole::Bind { inherits: false },
+                        Instr::Store {
+                            binding,
+                            name: name.to_string(),
+                            value: got,
+                            span,
+                        },
+                    );
+                }
+                return Ok(());
+            }
+        }
+        if matches!(op, SearchOp::Sort | SearchOp::SortDescending) {
+            return self.sort_into(base, op, head, op_span, whole);
+        }
+        let mut inner_raw: Vec<(SearchOp, &SearchHead, Span, Span)> =
+            Vec::new();
+        let mut source = base;
+        while let ExprKind::SearchCall {
+            base: inner_base,
+            op: inner_op,
+            op_span: inner_span,
+            head: inner_head,
+        } = &source.kind
+        {
+            if matches!(inner_op, SearchOp::Keep | SearchOp::Map) {
+                inner_raw.push((
+                    *inner_op,
+                    inner_head,
+                    *inner_span,
+                    source.span,
+                ));
+                source = inner_base;
+            } else {
+                break;
+            }
+        }
+        inner_raw.reverse();
+        let first_op =
+            inner_raw.first().map(|x| x.0).unwrap_or(op);
+        let first_head =
+            inner_raw.first().map(|x| x.1).unwrap_or(head);
+        let first_pair = matches!(
+            first_head,
+            SearchHead::Bind { value: Some(_), .. }
+        );
+        let source_ty = self.expr_type(source);
+        let (item_opt, value_opt) =
+            self.source_item_types(source_ty.as_ref());
+        let base_item = item_opt.unwrap_or(Ty::Unit);
+        let value_ty = if first_pair { value_opt } else { None };
+
+        let mut actions: Vec<SearchAction> = Vec::new();
+        let mut cur_item = base_item.clone();
+        for (i, (sop, shead, sop_span, s_whole)) in
+            inner_raw.iter().enumerate()
+        {
+            let out = match sop {
+                SearchOp::Keep => Some(cur_item.clone()),
+                SearchOp::Map => Some(self.search_cond_type(shead)),
+                _ => None,
+            };
+            actions.push(SearchAction {
+                op: *sop,
+                head: shead,
+                op_span: *sop_span,
+                whole: *s_whole,
+                value_in: if i == 0 { value_ty.clone() } else { None },
+                item_out: out.clone(),
+            });
+            if let Some(out) = out {
+                cur_item = out;
+            }
+        }
+        let final_out = match op {
+            SearchOp::Keep => Some(cur_item.clone()),
+            SearchOp::Map | SearchOp::Sum => {
+                Some(self.search_cond_type(head))
+            }
+            _ => None,
+        };
+        let final_value_in = if inner_raw.is_empty() {
+            value_ty.clone()
+        } else {
+            None
+        };
+        let final_is_stage = matches!(op, SearchOp::Keep | SearchOp::Map);
+
+        let deref = matches!(
+            &source.kind,
+            ExprKind::Unary {
+                op: fortis_tree::UnOp::Deref,
+                ..
+            }
+        );
+        let takes = !deref
+            && matches!(
+                first_op,
+                SearchOp::Find | SearchOp::Keep | SearchOp::Map
+            );
+        let access = if takes {
+            Access::Walk
+        } else {
+            Access::Search
+        };
+        let copy_item = matches!(
+            base_item,
+            Ty::Int(_) | Ty::Float(_) | Ty::Decimal | Ty::Char | Ty::Bool | Ty::Range(_)
+        );
+        let source_moves = takes
+            && !deref
+            && !copy_item
+            && matches!(
+                self.expr_type(source),
+                Some(Ty::List(_))
+            );
         let mut move_walk = None;
-        let test = test.filter(|_| op == SearchOp::Find);
-        let held = if self.is_place(base) {
+        let held = if self.is_place(source) {
             if self.mir_meta.is_some() {
-                let source = self.lowered_as(base, Access::Project)?;
-                self.use_with_type(source, Access::Search, base.span, test);
-                move_walk = Some(source);
+                let value = self.lowered_as(source, Access::Project)?;
+                self.use_with_type(value, access, source.span, None);
+                move_walk = Some(value);
             }
             None
         } else {
-            let value = self.lowered_as(base, Access::Project)?;
+            let value = self.lowered_as(source, Access::Project)?;
             if self.mir_meta.is_some() {
-                self.use_with_type(value, Access::Search, base.span, test);
+                self.use_with_type(value, access, source.span, None);
                 move_walk = Some(value);
             }
             let id = self.minted();
@@ -684,100 +1452,130 @@ impl<'a> Lower<'a> {
                 binding: id,
                 name: "walk".to_string(),
                 value,
-                span: base.span,
+                span: source.span,
             });
             Some(id)
         };
-        if let Some((id, name, span)) = target {
-            let (text, layer, at) = match op {
-                SearchOp::Find => (None, Layer::Carried, op_span),
-                SearchOp::Any => (Some("false"), Layer::Produced, span),
-                SearchOp::Count => (Some("0"), Layer::Produced, span),
-            };
-            let init = self.fresh();
-            let init = match text {
-                Some(t) => {
-                    self.lay(Instr::Set {
-                        dest: init,
-                        op: Op::Const(t.to_string()),
-                        span: at,
-                    });
-                    init
-                }
-                None => {
-                    if !self.binding_types.contains_key(&id)
-                        && let Some(ty) = self.effective_at(whole)
-                    {
-                        self.set_binding_ty(id, ty);
-                    }
-                    self.lay_step_empty(init, at, id, span, whole)
-                }
-            };
-            self.lay(Instr::Store {
-                binding: id,
-                name: name.to_string(),
-                value: init,
-                span,
-            });
-            self.stepped(id, init, layer, whole);
+
+        let mut inner_rules = Vec::with_capacity(actions.len());
+        for action in &actions {
+            inner_rules.push(self.search_rule(action.head)?);
         }
-        enum Rule {
-            Value(Reg),
-            Range { start: Reg, end: Option<Reg> },
-            Predicate {
-                callee: String,
-                takes_ref: bool,
-                arg_span: Span,
-            },
-            Pattern,
-            Cond,
-        }
-        let rule = match head {
-            SearchHead::Arg(arg) => match &arg.kind {
-                ExprKind::Range { start, end } => {
-                    let start = self.lowered(start)?;
-                    let end = match end {
-                        Some(end) => Some(self.lowered(end)?),
-                        None => None,
+        let final_rule = self.search_rule(head)?;
+
+        let mut result_list = None;
+        let mut sum_acc = None;
+        match op {
+            SearchOp::Keep | SearchOp::Map => {
+                let out_ty = final_out.clone().unwrap_or(Ty::Unit);
+                let list_ty = Ty::List(Box::new(out_ty));
+                let list = self.minted();
+                self.set_binding_ty(list, list_ty.clone());
+                let init = self.fresh();
+                self.lay(Instr::Set {
+                    dest: init,
+                    op: Op::List(Vec::new()),
+                    span: whole,
+                });
+                self.set_reg_ty(init, list_ty);
+                self.lay(Instr::Store {
+                    binding: list,
+                    name: "kept".to_string(),
+                    value: init,
+                    span: whole,
+                });
+                result_list = Some(list);
+            }
+            SearchOp::Sum => {
+                let ty = final_out.clone().unwrap_or(Ty::Int(
+                    IntWidth::signed(64),
+                ));
+                let acc = self.minted();
+                self.set_binding_ty(acc, ty.clone());
+                let zero = self.fresh();
+                self.lay(Instr::Set {
+                    dest: zero,
+                    op: Op::Const("0".to_string()),
+                    span: whole,
+                });
+                self.set_reg_ty(zero, ty);
+                self.lay(Instr::Store {
+                    binding: acc,
+                    name: "sum".to_string(),
+                    value: zero,
+                    span: whole,
+                });
+                sum_acc = Some(acc);
+            }
+            _ => {
+                if let Some((id, name, span)) = target {
+                    let (text, layer, at) = match op {
+                        SearchOp::Find => (None, Layer::Carried, op_span),
+                        SearchOp::Any => {
+                            (Some("false"), Layer::Produced, span)
+                        }
+                        SearchOp::Count => {
+                            (Some("0"), Layer::Produced, span)
+                        }
+                        _ => return Err(Untranslated(whole)),
                     };
-                    Rule::Range { start, end }
+                    let init = self.fresh();
+                    let init = match text {
+                        Some(t) => {
+                            self.lay(Instr::Set {
+                                dest: init,
+                                op: Op::Const(t.to_string()),
+                                span: at,
+                            });
+                            if op == SearchOp::Count {
+                                self.set_reg_ty(
+                                    init,
+                                    Ty::Int(IntWidth::signed(64)),
+                                );
+                            }
+                            init
+                        }
+                        None => {
+                            if !self.binding_types.contains_key(&id)
+                                && let Some(ty) =
+                                    self.effective_at(whole)
+                            {
+                                self.set_binding_ty(id, ty);
+                            }
+                            self.lay_step_empty(
+                                init, at, id, span, whole,
+                            )
+                        }
+                    };
+                    self.lay(Instr::Store {
+                        binding: id,
+                        name: name.to_string(),
+                        value: init,
+                        span,
+                    });
+                    self.stepped(id, init, layer, whole);
                 }
-                ExprKind::Name(callee)
-                    if self.meta.predicate_at(arg.id).is_some() =>
-                {
-                    let takes_ref = self
-                        .meta
-                        .predicate_at(arg.id)
-                        .unwrap_or(false);
-                    Rule::Predicate {
-                        callee: callee.clone(),
-                        takes_ref,
-                        arg_span: arg.span,
-                    }
-                }
-                _ => Rule::Value(self.lowered(arg)?),
-            },
-            SearchHead::Pattern { .. } => Rule::Pattern,
-            SearchHead::Bind { .. } => Rule::Cond,
-        };
+            }
+        }
+
         let pos_id = self.minted();
-        let zero = self.lay_i64("0", base.span);
+        let zero = self.lay_i64("0", source.span);
         self.lay(Instr::Store {
             binding: pos_id,
             name: "place".to_string(),
             value: zero,
-            span: base.span,
+            span: source.span,
         });
         let again = self.opened();
         let body = self.opened();
-        let hit = self.opened();
-        let miss = self.opened();
+        let skip = self.opened();
         let after = self.opened();
+        let hit = self.opened();
         self.seal_with(End::Goto(again));
 
         self.switch_to(again);
         let walk = Walk {
-            source: base.clone(),
+            source: source.clone(),
             held,
             pos: pos_id,
             span: whole,
@@ -790,9 +1588,9 @@ impl<'a> Lower<'a> {
         });
 
         self.switch_to(body);
-        let source = self.again(base, held, "walk")?;
+        let source_reg = self.again(source, held, "walk")?;
         let at_reg = self.read_minted(pos_id, "place", whole);
-        let elem_span = match head {
+        let first_elem_span = match first_head {
             SearchHead::Bind { pattern_span, .. } => *pattern_span,
             SearchHead::Pattern { span, .. } => *span,
             SearchHead::Arg(arg) => match &arg.kind {
@@ -800,43 +1598,75 @@ impl<'a> Lower<'a> {
                 _ => arg.span,
             },
         };
-        let (item, item_name, item_span) = match head {
-            SearchHead::Bind {
-                pattern: Pattern::Bind { name, span, .. },
-                ..
-            } => {
-                let id = self
-                    .resolution
-                    .declared_at(*span, name)
-                    .ok_or(Untranslated(*span))?;
-                (id, name.clone(), *span)
-            }
-            SearchHead::Arg(_)
-            | SearchHead::Pattern { .. }
-            | SearchHead::Bind { .. } => {
-                (self.minted(), "walk".to_string(), elem_span)
-            }
+        let key_owner = {
+            let id = self.minted();
+            self.set_binding_ty(id, base_item.clone());
+            id
         };
-        let next = self.fresh();
+        if !self.binding_types.contains_key(&key_owner) {
+            self.set_binding_ty(key_owner, base_item.clone());
+        }
+        let next_key = self.fresh();
         self.lay(Instr::Set {
-            dest: next,
+            dest: next_key,
             op: Op::Next {
-                source,
+                source: source_reg,
                 at: at_reg,
                 value: false,
             },
-            span: elem_span,
+            span: first_elem_span,
         });
+        self.set_reg_ty(next_key, base_item.clone());
         self.lay_store_as(
             StoreRole::Bind { inherits: false },
             Instr::Store {
-                binding: item,
-                name: item_name.clone(),
-                value: next,
-                span: item_span,
+                binding: key_owner,
+                name: if source_moves {
+                    "element".to_string()
+                } else {
+                    crate::SEARCH_VIEW.to_string()
+                },
+                value: next_key,
+                span: first_elem_span,
             },
         );
-        let one = self.lay_i64("1", base.span);
+        let mut value_owner = None;
+        if first_pair
+            && let Some(vty) = value_ty.clone()
+        {
+            let vo = self.minted();
+            self.set_binding_ty(vo, vty.clone());
+            let next_val = self.fresh();
+            let val_span = match first_head {
+                SearchHead::Bind { value: Some(v), .. } => v.span,
+                _ => first_elem_span,
+            };
+            self.lay(Instr::Set {
+                dest: next_val,
+                op: Op::Next {
+                    source: source_reg,
+                    at: at_reg,
+                    value: true,
+                },
+                span: val_span,
+            });
+            self.set_reg_ty(next_val, vty.clone());
+            self.lay_store_as(
+                StoreRole::Bind { inherits: false },
+                Instr::Store {
+                    binding: vo,
+                    name: if source_moves {
+                        "value".to_string()
+                    } else {
+                        crate::SEARCH_VIEW.to_string()
+                    },
+                    value: next_val,
+                    span: val_span,
+                },
+            );
+            value_owner = Some(vo);
+        }
+        let one = self.lay_i64("1", source.span);
         let next_pos = self.fresh();
         self.lay(Instr::Set {
             dest: next_pos,
@@ -845,259 +1675,420 @@ impl<'a> Lower<'a> {
                 left: at_reg,
                 right: one,
             },
-            span: base.span,
+            span: source.span,
         });
-        self.set_reg_ty(
-            next_pos,
-            Ty::Int(IntWidth::signed(64)),
-        );
+        self.set_reg_ty(next_pos, Ty::Int(IntWidth::signed(64)));
         self.lay(Instr::Store {
             binding: pos_id,
             name: "place".to_string(),
             value: next_pos,
             span: whole,
         });
-        if !matches!(head, SearchHead::Arg(_)) {
+
+        let pushed_scope = move_walk.is_some();
+        if pushed_scope {
             self.ownership_scopes.extend(move_walk);
         }
-        match (&rule, head) {
-            (Rule::Value(target_reg), _) => {
-                let same = self.fresh();
-                self.lay(Instr::Set {
-                    dest: same,
-                    op: Op::Binary {
-                        op: BinOp::Eq,
-                        left: next,
-                        right: *target_reg,
-                    },
-                    span: whole,
-                });
-                self.seal_with(End::Branch {
-                    cond: same,
-                    then: hit,
-                    other: miss,
-                });
-            }
-            (Rule::Range { start, end }, _) => {
-                let lower = self.fresh();
-                self.lay(Instr::Set {
-                    dest: lower,
-                    op: Op::Binary {
-                        op: BinOp::Ge,
-                        left: next,
-                        right: *start,
-                    },
-                    span: whole,
-                });
-                match end {
-                    Some(end) => {
-                        let upper_block = self.opened();
-                        self.seal_with(End::Branch {
-                            cond: lower,
-                            then: upper_block,
-                            other: miss,
-                        });
-                        self.switch_to(upper_block);
-                        let upper = self.fresh();
-                        self.lay(Instr::Set {
-                            dest: upper,
-                            op: Op::Binary {
-                                op: BinOp::Lt,
-                                left: next,
-                                right: *end,
-                            },
-                            span: whole,
-                        });
-                        self.seal_with(End::Branch {
-                            cond: upper,
-                            then: hit,
-                            other: miss,
-                        });
-                    }
-                    None => {
-                        self.seal_with(End::Branch {
-                            cond: lower,
-                            then: hit,
-                            other: miss,
-                        });
-                    }
-                }
-            }
-            (Rule::Predicate { callee, takes_ref, arg_span }, _) => {
-                let elem = self.read_minted(item, &item_name,
-                item_span);
-                let passed = if *takes_ref {
-                    let ref_span = Span::new(
-                        arg_span.file,
-                        arg_span.end,
-                        arg_span.end,
-                    );
-                    let r = self.fresh();
-                    self.lay(Instr::Set {
-                        dest: r,
-                        op: Op::MethodCall {
-                            base: elem,
-                            name: "ref".to_string(),
-                            args: Vec::new(),
+
+        let mut current_owner = key_owner;
+        let mut current_item = base_item.clone();
+        let current_value_owner = value_owner;
+
+        for (idx, action) in actions.iter().enumerate() {
+            let rule = &inner_rules[idx];
+            match action.op {
+                SearchOp::Keep => {
+                    self.bind_search_views(
+                        action.head,
+                        current_owner,
+                        &current_item,
+                        if idx == 0 {
+                            current_value_owner
+                        } else {
+                            None
                         },
-                        span: ref_span,
-                    });
-                    r
-                } else {
-                    elem
-                };
-                let matched = self.fresh();
-                self.lay(Instr::Set {
-                    dest: matched,
-                    op: Op::Call {
-                        callee: callee.clone(),
-                        args: vec![passed],
-                    },
-                    span: op_span,
-                });
-                self.set_reg_ty(matched, Ty::Bool);
-                self.seal_with(End::Branch {
-                    cond: matched,
-                    then: hit,
-                    other: miss,
-                });
-            }
-            (Rule::Pattern, SearchHead::Pattern { pattern, span }) => {
-                self.test_pattern(next, pattern, hit, miss, *span)?;
-            }
-            (
-                Rule::Cond,
-                SearchHead::Bind {
-                    pattern,
-                    pattern_span,
-                    cond,
-                },
-            ) => {
-                if let Some(meta) = &mut self.mir_meta {
-                    for (name, span) in pattern.bindings() {
-                        if let Some(id) = self.resolution.declared_at(span, &name) {
-                            meta.looking.insert(id);
-                        }
-                    }
-                }
-                if matches!(pattern, Pattern::Bind { .. }) {
-                    self.walks.push(walk.clone());
-                    let got = self.lowered(cond)?;
-                    self.walks.pop();
-                    self.seal_with(End::Branch {
-                        cond: got,
-                        then: hit,
-                        other: miss,
-                    });
-                } else {
-                    let check_ok = self.opened();
-                    self.test_pattern(
-                        next,
-                        pattern,
-                        check_ok,
-                        miss,
-                        *pattern_span,
+                        action.value_in.as_ref(),
+                        skip,
+                        true,
                     )?;
-                    self.switch_to(check_ok);
-                    let elem_val =
-                        self.read_minted(item, &item_name, item_span);
-                    self.bind_pattern(elem_val, pattern)?;
-                    self.walks.push(walk.clone());
-                    let got = self.lowered(cond)?;
-                    self.walks.pop();
-                    self.seal_with(End::Branch {
-                        cond: got,
-                        then: hit,
-                        other: miss,
-                    });
+                    let pass = self.opened();
+                    let branched = self.search_condition(
+                        action.head,
+                        rule,
+                        current_owner,
+                        &current_item,
+                        pass,
+                        skip,
+                        action.whole,
+                        &walk,
+                        action.op_span,
+                    )?;
+                    if let Some(cond_reg) = branched {
+                        self.seal_with(End::Branch {
+                            cond: cond_reg,
+                            then: pass,
+                            other: skip,
+                        });
+                    }
+                    self.switch_to(pass);
                 }
-            }
-            (Rule::Pattern | Rule::Cond, _) => {
-                return Err(Untranslated(whole));
-            }
-        }
-        if !matches!(head, SearchHead::Arg(_)) && move_walk.is_some() {
-            self.ownership_scopes.pop();
-        }
-        self.switch_to(miss);
-        self.seal_with(End::Goto(again));
-        self.switch_to(hit);
-        if op != SearchOp::Count {
-            self.walk_more(&walk)?;
-        }
-        match op {
-            SearchOp::Find => {
-                if let Some((id, name, span)) = target {
-                    let got =
-                        self.read_minted(item, &item_name, item_span);
-                    let stored = self.wrap_for_binding(got, id, span);
-                    self.lay(Instr::Store {
-                        binding: id,
-                        name: name.to_string(),
-                        value: stored,
-                        span,
-                    });
-                    self.stepped(id, stored, Layer::Produced, whole);
-                }
-                self.seal_with(End::Goto(after));
-            }
-            SearchOp::Any => {
-                if let Some((id, name, span)) = target {
-                    let yes = self.fresh();
-                    self.lay(Instr::Set {
-                        dest: yes,
-                        op: Op::Const("true".to_string()),
-                        span,
-                    });
-                    self.lay(Instr::Store {
-                        binding: id,
-                        name: name.to_string(),
-                        value: yes,
-                        span,
-                    });
-                    self.stepped(id, yes, Layer::Produced, whole);
-                }
-                self.seal_with(End::Goto(after));
-            }
-            SearchOp::Count => {
-                if let Some((id, name, span)) = target {
-                    let had = self.fresh();
-                    self.lay(Instr::Set {
-                        dest: had,
-                        op: Op::Load {
-                            binding: id,
-                            name: name.to_string(),
+                SearchOp::Map => {
+                    current_owner = self.claim_map_name(
+                        action.head,
+                        current_owner,
+                        &current_item,
+                    )?;
+                    self.bind_search_views(
+                        action.head,
+                        current_owner,
+                        &current_item,
+                        if idx == 0 {
+                            current_value_owner
+                        } else {
+                            None
                         },
-                        span,
+                        action.value_in.as_ref(),
+                        skip,
+                        false,
+                    )?;
+                    let SearchHead::Bind { cond, .. } = action.head
+                    else {
+                        return Err(Untranslated(action.whole));
+                    };
+                    self.walks.push(walk.clone());
+                    let got = self.lowered_as(cond, Access::Give);
+                    self.walks.pop();
+                    let got = got?;
+                    let out = action
+                        .item_out
+                        .clone()
+                        .unwrap_or(Ty::Unit);
+                    let next_owner = self.minted();
+                    self.set_binding_ty(next_owner, out.clone());
+                    self.lay(Instr::Store {
+                        binding: next_owner,
+                        name: "mapped".to_string(),
+                        value: got,
+                        span: action.whole,
                     });
-                    let one = self.fresh();
-                    self.lay(Instr::Set {
-                        dest: one,
-                        op: Op::Const("1".to_string()),
-                        span,
-                    });
+                    current_owner = next_owner;
+                    current_item = out;
+                }
+                _ => return Err(Untranslated(action.whole)),
+            }
+        }
+
+        if final_is_stage {
+            match op {
+                SearchOp::Map => {
+                    current_owner = self.claim_map_name(
+                        head,
+                        current_owner,
+                        &current_item,
+                    )?;
+                    self.bind_search_views(
+                        head,
+                        current_owner,
+                        &current_item,
+                        if actions.is_empty() {
+                            current_value_owner
+                        } else {
+                            None
+                        },
+                        final_value_in.as_ref(),
+                        skip,
+                        false,
+                    )?;
+                    let SearchHead::Bind { cond, .. } = head else {
+                        return Err(Untranslated(whole));
+                    };
+                    self.walks.push(walk.clone());
+                    let got = self.lowered_as(cond, Access::Give);
+                    self.walks.pop();
+                    let got = got?;
+                    let list = result_list.ok_or(Untranslated(whole))?;
+                    self.search_push(list, got, whole);
+                    self.seal_with(End::Goto(again));
+                }
+                SearchOp::Keep => {
+                    self.bind_search_views(
+                        head,
+                        current_owner,
+                        &current_item,
+                        if actions.is_empty() {
+                            current_value_owner
+                        } else {
+                            None
+                        },
+                        final_value_in.as_ref(),
+                        skip,
+                        true,
+                    )?;
+                    let pass = self.opened();
+                    let branched = self.search_condition(
+                        head,
+                        &final_rule,
+                        current_owner,
+                        &current_item,
+                        pass,
+                        skip,
+                        whole,
+                        &walk,
+                        op_span,
+                    )?;
+                    if let Some(cond_reg) = branched {
+                        self.seal_with(End::Branch {
+                            cond: cond_reg,
+                            then: pass,
+                            other: skip,
+                        });
+                    }
+                    self.switch_to(pass);
+                    let list = result_list.ok_or(Untranslated(whole))?;
+                    let elem = self.read_minted(
+                        current_owner,
+                        "kept",
+                        whole,
+                    );
+                    self.set_reg_ty(elem, current_item.clone());
+                    self.place_use(elem, Access::Give, whole);
+                    self.search_push(list, elem, whole);
+                    self.seal_with(End::Goto(again));
+                }
+                _ => return Err(Untranslated(whole)),
+            }
+        } else {
+            match op {
+                SearchOp::Sum => {
+                    self.bind_search_views(
+                        head,
+                        current_owner,
+                        &current_item,
+                        if actions.is_empty() {
+                            current_value_owner
+                        } else {
+                            None
+                        },
+                        final_value_in.as_ref(),
+                        skip,
+                        true,
+                    )?;
+                    let SearchHead::Bind { cond, .. } = head else {
+                        return Err(Untranslated(whole));
+                    };
+                    self.walks.push(walk.clone());
+                    let got = self.lowered(cond);
+                    self.walks.pop();
+                    let got = got?;
+                    let sum_ty = final_out.clone().unwrap_or(Ty::Int(
+                        IntWidth::signed(64),
+                    ));
+                    let acc = sum_acc.ok_or(Untranslated(whole))?;
+                    let had = self.read_minted(acc, "sum", whole);
+                    self.set_reg_ty(had, sum_ty.clone());
                     let plus = self.fresh();
                     self.lay(Instr::Set {
                         dest: plus,
                         op: Op::Binary {
                             op: BinOp::Add,
                             left: had,
-                            right: one,
+                            right: got,
                         },
-                        span,
+                        span: whole,
                     });
+                    self.set_reg_ty(plus, sum_ty.clone());
                     self.lay(Instr::Store {
-                        binding: id,
-                        name: name.to_string(),
+                        binding: acc,
+                        name: "sum".to_string(),
                         value: plus,
-                        span,
+                        span: whole,
                     });
+                    self.seal_with(End::Goto(again));
                 }
-                self.seal_with(End::Goto(again));
+                SearchOp::Find | SearchOp::Any | SearchOp::Count => {
+                    self.bind_search_views(
+                        head,
+                        current_owner,
+                        &current_item,
+                        if actions.is_empty() {
+                            current_value_owner
+                        } else {
+                            None
+                        },
+                        final_value_in.as_ref(),
+                        skip,
+                        true,
+                    )?;
+                    let branched = self.search_condition(
+                        head,
+                        &final_rule,
+                        current_owner,
+                        &current_item,
+                        hit,
+                        skip,
+                        whole,
+                        &walk,
+                        op_span,
+                    )?;
+                    if let Some(cond_reg) = branched {
+                        self.seal_with(End::Branch {
+                            cond: cond_reg,
+                            then: hit,
+                            other: skip,
+                        });
+                    }
+                }
+                _ => return Err(Untranslated(whole)),
             }
         }
+
+        if pushed_scope {
+            self.ownership_scopes.pop();
+        }
+        self.switch_to(skip);
+        self.seal_with(End::Goto(again));
+
+        if matches!(op, SearchOp::Find | SearchOp::Any | SearchOp::Count) {
+            self.switch_to(hit);
+            if op != SearchOp::Count {
+                self.walk_more(&walk)?;
+            }
+            if let Some((id, name, span)) = target {
+                match op {
+                    SearchOp::Find => {
+                        let got = self.read_minted(
+                            current_owner,
+                            "found",
+                            span,
+                        );
+                        self.set_reg_ty(got, current_item.clone());
+                        self.place_use(got, Access::Give, span);
+                        let stored = self.wrap_for_binding(got, id, span);
+                        self.lay(Instr::Store {
+                            binding: id,
+                            name: name.to_string(),
+                            value: stored,
+                            span,
+                        });
+                        self.stepped(id, stored, Layer::Produced, whole);
+                    }
+                    SearchOp::Any => {
+                        let yes = self.fresh();
+                        self.lay(Instr::Set {
+                            dest: yes,
+                            op: Op::Const("true".to_string()),
+                            span,
+                        });
+                        self.set_reg_ty(yes, Ty::Bool);
+                        self.lay(Instr::Store {
+                            binding: id,
+                            name: name.to_string(),
+                            value: yes,
+                            span,
+                        });
+                        self.stepped(id, yes, Layer::Produced, whole);
+                    }
+                    SearchOp::Count => {
+                        self.search_count_inc(id, name, span);
+                    }
+                    _ => {}
+                }
+            }
+            self.seal_with(End::Goto(if op == SearchOp::Count {
+                again
+            } else {
+                after
+            }));
+        }
+
         self.switch_to(after);
+        if let Some((id, name, span)) = target {
+            match op {
+                SearchOp::Keep | SearchOp::Map => {
+                    if let Some(list) = result_list {
+                        let got =
+                            self.read_minted(list, "kept", span);
+                        self.place_use(got, Access::Give, span);
+                        let stored =
+                            self.wrap_for_binding(got, id, span);
+                        self.lay(Instr::Store {
+                            binding: id,
+                            name: name.to_string(),
+                            value: stored,
+                            span,
+                        });
+                        self.stepped(
+                            id,
+                            stored,
+                            Layer::Produced,
+                            whole,
+                        );
+                    }
+                }
+                SearchOp::Sum => {
+                    if let Some(acc) = sum_acc {
+                        let got = self.read_minted(acc, "sum", span);
+                        self.place_use(got, Access::Give, span);
+                        let stored =
+                            self.wrap_for_binding(got, id, span);
+                        self.lay(Instr::Store {
+                            binding: id,
+                            name: name.to_string(),
+                            value: stored,
+                            span,
+                        });
+                        self.stepped(
+                            id,
+                            stored,
+                            Layer::Produced,
+                            whole,
+                        );
+                    }
+                }
+                _ => {}
+            }
+        }
         Ok(())
     }
 
+    fn search_count_inc(
+        &mut self,
+        id: BindingId,
+        name: &str,
+        span: Span,
+    ) {
+        let had = self.fresh();
+        self.lay(Instr::Set {
+            dest: had,
+            op: Op::Load {
+                binding: id,
+                name: name.to_string(),
+            },
+            span,
+        });
+        let one = self.fresh();
+        self.lay(Instr::Set {
+            dest: one,
+            op: Op::Const("1".to_string()),
+            span,
+        });
+        self.set_reg_ty(one, Ty::Int(IntWidth::signed(64)));
+        let plus = self.fresh();
+        self.lay(Instr::Set {
+            dest: plus,
+            op: Op::Binary {
+                op: BinOp::Add,
+                left: had,
+                right: one,
+            },
+            span,
+        });
+        self.set_reg_ty(plus, Ty::Int(IntWidth::signed(64)));
+        self.lay(Instr::Store {
+            binding: id,
+            name: name.to_string(),
+            value: plus,
+            span,
+        });
+    }
 }

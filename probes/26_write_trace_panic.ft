@@ -3,12 +3,12 @@
 struct Box { n as mut int; }
 
 set_value(b as MutRef<Box>) (panic) {
-    b.n = 9;
+    b::n = 9;
 }
 
 main() {
     b as mut Box = Box { n = 0 };
     r as MutRef<Box> = b.mut_ref();
     set_value(r);
-    print(b.n);
+    print(b::n);
 }

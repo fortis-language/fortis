@@ -235,10 +235,7 @@ impl<'a> Checker<'a> {
         Some(())
     }
 
-    /// Checks list search methods: `find`, `any`, and `count`.
-    ///
-    /// Accepts a value (`==`), a range (membership), or a predicate block with a
-    /// block-scoped element binding. Returns `~T`, `bool`, or `int` respectively.
+    /// Checks list and map actions, including a chain of `keep`/`map`.
     pub(crate) fn search_call(
         &mut self,
         expr_id: NodeId,
@@ -248,64 +245,389 @@ impl<'a> Checker<'a> {
         whole: Span,
         head: &SearchHead,
     ) -> Option<Ty> {
-        let owner = self.expr(base, None)?;
-        let item = match (op, &owner) {
-            (_, Ty::List(item)) => item,
-            (SearchOp::Any | SearchOp::Count, Ty::Ref(inner) | Ty::MutRef(inner)) => {
-                if let Ty::List(item) = &**inner {
-                    item
-                } else {
-                    self.sink.push(
-                        Diagnostic::error(
-                            codes::E4012,
-                            format!("`{}` has no search \
-                                     `{}`", owner.name(), op.name()),
-                            at,
-                        )
-                        .with_note("a search walks a list"),
-                    );
-                    return None;
+        if matches!(op, SearchOp::Sort | SearchOp::SortDescending) {
+            return self.sort_call(expr_id, base, op, at, whole, head);
+        }
+        let pre = if let SearchHead::Arg(arg) = head {
+            let owner = self.expr(base, None);
+            let is_method = owner.as_ref().is_some_and(|t| {
+                match t.behind() {
+                    Ty::Data(n, _) | Ty::Cell(n) | Ty::Addr(n) => {
+                        self.types.get(n).is_some_and(|i| {
+                            i.methods.contains_key(op.name())
+                        })
+                    }
+                    _ => false,
                 }
-            }
-            (SearchOp::Find, Ty::Ref(inner) | Ty::MutRef(inner))
-                if matches!(&**inner, Ty::List(_)) =>
-            {
-                self.sink.push(
-                    Diagnostic::error(
-                        codes::E5015,
-                        "what is behind a reference stays with its \
-                         owner",
-                        base.span,
-                    )
-                    .with_note("`find` moves the found element out of \
-                                the list")
-                    .with_help("use `any` or `count` to inspect \
-                                through a reference"),
+            });
+            if is_method {
+                let owner = owner?;
+                let got = self.method_on(
+                    &owner,
+                    base,
+                    op.name(),
+                    at,
+                    std::slice::from_ref(arg),
+                    None,
                 );
-                return None;
+                self.method_instance(expr_id, &owner, op.name());
+                if let Some(ty) = &got {
+                    self.typed.insert(expr_id, ty.clone());
+                }
+                return got;
             }
-            _ => {
-                self.sink.push(
-                    Diagnostic::error(
-                        codes::E4012,
-                        format!("`{}` has no search \
-                                 `{}`", owner.name(), op.name()),
-                        at,
-                    )
-                    .with_note("a search walks a list"),
-                );
+            Some(owner)
+        } else {
+            None
+        };
+        let mut inner: Vec<(&Expr, SearchOp, Span, &SearchHead)> = Vec::new();
+        let mut source_expr = base;
+        while let ExprKind::SearchCall {
+            base: inner_base,
+            op: inner_op,
+            op_span: inner_span,
+            head: inner_head,
+        } = &source_expr.kind
+        {
+            if matches!(inner_op, SearchOp::Keep | SearchOp::Map) {
+                inner.push((source_expr, *inner_op, *inner_span, inner_head));
+                source_expr = inner_base;
+            } else {
+                break;
+            }
+        }
+        inner.reverse();
+        let first_op = inner.first().map(|x| x.1).unwrap_or(op);
+        let first_head = inner.first().map(|x| x.3).unwrap_or(head);
+        let first_pair = matches!(
+            first_head,
+            SearchHead::Bind { value: Some(_), .. }
+        );
+        let (_, item, value) = if pre.is_some() && std::ptr::eq(source_expr, base) {
+            self.walk_source_from(
+                pre.flatten(),
+                source_expr,
+                first_pair,
+                Some(first_op),
+            )
+        } else {
+            self.walk_source(source_expr, first_pair, Some(first_op))
+        };
+        let mut item = item?;
+        let value_ty = value;
+        for (idx, (stage, sop, _op_span, shead)) in inner.iter().enumerate() {
+            let pair = matches!(
+                shead,
+                SearchHead::Bind { value: Some(_), .. }
+            );
+            if idx > 0 && pair {
+                let list_ty = Ty::List(Box::new(item.clone()));
+                self.two_names_only_map(stage.span, &list_ty);
+            }
+            let stage_value = if idx == 0 {
+                value_ty.clone()
+            } else {
+                None
+            };
+            let before = item.clone();
+            let out = self.search_head(
+                *sop,
+                shead,
+                &before,
+                stage_value.as_ref(),
+                stage.span,
+                stage.span,
+                false,
+            )?;
+            if *sop == SearchOp::Map {
+                item = out;
+            }
+            self.typed
+                .insert(stage.id, Ty::List(Box::new(item.clone())));
+        }
+        let has_inner = !inner.is_empty();
+        let final_pair = matches!(
+            head,
+            SearchHead::Bind { value: Some(_), .. }
+        );
+        if has_inner && final_pair {
+            let list_ty = Ty::List(Box::new(item.clone()));
+            self.two_names_only_map(whole, &list_ty);
+        }
+        let final_value = if has_inner { None } else { value_ty.clone() };
+        let mut is_sum = false;
+        let result = match op {
+            SearchOp::Find => {
+                self.search_head(
+                    op,
+                    head,
+                    &item,
+                    final_value.as_ref(),
+                    at,
+                    whole,
+                    false,
+                )?;
+                Ty::optional(item.clone())
+            }
+            SearchOp::Any => {
+                self.search_head(
+                    op,
+                    head,
+                    &item,
+                    final_value.as_ref(),
+                    at,
+                    whole,
+                    false,
+                )?;
+                Ty::Bool
+            }
+            SearchOp::Count => {
+                self.search_head(
+                    op,
+                    head,
+                    &item,
+                    final_value.as_ref(),
+                    at,
+                    whole,
+                    false,
+                )?;
+                Ty::Int(IntWidth::signed(64))
+            }
+            SearchOp::Keep => {
+                self.search_head(
+                    op,
+                    head,
+                    &item,
+                    final_value.as_ref(),
+                    at,
+                    whole,
+                    false,
+                )?;
+                let ty = Ty::List(Box::new(item.clone()));
+                self.refuse_list_ref(&ty, head, at);
+                ty
+            }
+            SearchOp::Map => {
+                let out = self.search_head(
+                    op,
+                    head,
+                    &item,
+                    final_value.as_ref(),
+                    at,
+                    whole,
+                    false,
+                )?;
+                let ty = Ty::List(Box::new(out));
+                self.refuse_list_ref(&ty, head, at);
+                ty
+            }
+            SearchOp::Sum => {
+                is_sum = true;
+                self.search_head(
+                    op,
+                    head,
+                    &item,
+                    final_value.as_ref(),
+                    at,
+                    whole,
+                    true,
+                )?
+            }
+            SearchOp::Sort | SearchOp::SortDescending => {
                 return None;
             }
         };
+        if is_sum
+            && matches!(
+                result,
+                Ty::Int(_) | Ty::Decimal | Ty::Float(_)
+            )
+        {
+            self.notes.sites.note(whole, Reason::ArithmeticOverflow);
+        }
+        self.typed.insert(expr_id, result.clone());
+        Some(result)
+    }
+
+    /// Checks `sort` and `sort_descending` on a mutable list.
+    fn sort_call(
+        &mut self,
+        expr_id: NodeId,
+        base: &Expr,
+        op: SearchOp,
+        at: Span,
+        whole: Span,
+        head: &SearchHead,
+    ) -> Option<Ty> {
+        let SearchHead::Bind {
+            pattern,
+            value,
+            cond,
+            ..
+        } = head
+        else {
+            self.sink.push(
+                Diagnostic::error(
+                    codes::E4001,
+                    format!("`.{}` takes `[name](key)`", op.name()),
+                    at,
+                ),
+            );
+            return None;
+        };
+        if value.is_some() || !matches!(pattern, Pattern::Bind { .. }) {
+            self.sink.push(
+                Diagnostic::error(
+                    codes::E4001,
+                    format!("`.{}` takes `[name](key)`", op.name()),
+                    whole,
+                ),
+            );
+            return None;
+        }
+        let owner = self.expr(base, None)?;
+        let Ty::List(raw_item) = owner.behind().clone() else {
+            self.sink.push(
+                Diagnostic::error(
+                    codes::E4012,
+                    format!("`.{}` works only on a list", op.name()),
+                    at,
+                )
+                .with_note("a sort changes the order of a list in place"),
+            );
+            return None;
+        };
+        if !self.writable(base) {
+            let (why, note) = self.not_writable(base);
+            self.sink.push(
+                Diagnostic::error(
+                    codes::E5005,
+                    format!(
+                        "`{}` changes the list, but it {why}",
+                        op.name()
+                    ),
+                    base.span,
+                )
+                .with_note(note),
+            );
+            return None;
+        }
+        self.plain_change(
+            &owner,
+            base,
+            if op == SearchOp::SortDescending {
+                "sort_descending"
+            } else {
+                "sort"
+            },
+            at,
+        );
+        let item = match &owner {
+            Ty::Ref(_) | Ty::MutRef(_) => {
+                self.through(&owner, (*raw_item).clone())
+            }
+            _ => (*raw_item).clone(),
+        };
+        let through = matches!(item, Ty::Ref(_) | Ty::MutRef(_))
+            .then_some(&item);
+        let bound = self.check_pattern(
+            pattern,
+            Some(item.behind()),
+            through,
+            true,
+        );
+        self.scopes.push(HashMap::new());
+        self.bind_pattern_scope(bound, BindKind::StepParam);
+        let key = self.expr(cond, None);
+        self.scopes.pop();
+        if let Some(key) = key {
+            if key == Ty::Unit {
+                self.sink.push(
+                    Diagnostic::error(
+                        codes::E4028,
+                        format!(
+                            "the key of `.{}` gives no value",
+                            op.name()
+                        ),
+                        cond.span,
+                    )
+                    .with_note("end the key with a value"),
+                );
+            } else if !(key.is_ordered()
+                && !matches!(key, Ty::Float(_)))
+            {
+                self.sink.push(
+                    Diagnostic::error(
+                        codes::E4012,
+                        "a sort key is an integer, `decimal`, `char` or \
+                         `string`"
+                            .to_string(),
+                        cond.span,
+                    )
+                    .with_note(format!(
+                        "this key gives `{}`",
+                        key.name()
+                    )),
+                );
+            }
+        }
+        if let Some((why, at)) =
+            requires_control_flow(cond, "a sort key")
+        {
+            self.sink.push(
+                Diagnostic::error(codes::E6020, why, at)
+                    .with_note(
+                        "a sort key must be a single pure expression",
+                    )
+                    .with_help(
+                        "move exits or blocks out of the key",
+                    ),
+            );
+        }
+        self.notes.sites.note(whole, Reason::IndexOutOfBounds);
+        self.typed.insert(expr_id, Ty::Unit);
+        Some(Ty::Unit)
+    }
+
+    /// Checks the head of one action and gives its element type.
+    fn search_head(
+        &mut self,
+        op: SearchOp,
+        head: &SearchHead,
+        item: &Ty,
+        value: Option<&Ty>,
+        at: Span,
+        whole: Span,
+        sum: bool,
+    ) -> Option<Ty> {
         match head {
             SearchHead::Arg(arg) => {
+                if matches!(op, SearchOp::Map | SearchOp::Sum) {
+                    self.sink.push(
+                        Diagnostic::error(
+                            codes::E4001,
+                            format!(
+                                "`.{}` takes `[name](expression)`",
+                                op.name()
+                            ),
+                            arg.span,
+                        )
+                        .with_help(format!(
+                            "write `.{}[x](...)`",
+                            op.name()
+                        )),
+                    );
+                    return None;
+                }
+                let compare = item.behind().clone();
                 if let ExprKind::Range { start, end } = &arg.kind {
-                    let r =
-                        self.range_value(start, end.as_deref(), None, arg.span);
+                    let r = self.range_value(
+                        start, end.as_deref(), None, arg.span,
+                    );
                     if let Some(Ty::Range(w)) = r {
                         self.typed.insert(arg.id, Ty::Range(w));
                         self.same_type(
-                            &Some((**item).clone()),
+                            &Some(compare),
                             &Some(Ty::Int(w)),
                             arg.span,
                         );
@@ -336,13 +658,12 @@ impl<'a> Checker<'a> {
                             let takes_ref = ok_sig
                                 && matches!(
                                     &params[0],
-                                    Ty::Ref(inner) if **inner == **item
+                                    Ty::Ref(inner) if **inner == *item
                                 );
-                            let takes_val = ok_sig && params[0] == **item;
+                            let takes_val = ok_sig && params[0] == *item;
                             if takes_ref || (takes_val && !needs_ref) {
                                 self.typed
-                                    .insert(arg.id, (**item).clone());
-                                self.typed.insert(expr_id, Ty::Bool);
+                                    .insert(arg.id, item.clone());
                                 self.notes
                                     .predicates
                                     .insert(arg.id, takes_ref);
@@ -370,11 +691,12 @@ impl<'a> Checker<'a> {
                                 );
                             } else {
                                 let want = if needs_ref {
-                                    format!("(Ref<{}>) as
-                                             bool", item.name())
+                                    format!(
+                                        "(Ref<{}>) as bool",
+                                        item.name()
+                                    )
                                 } else {
-                                    format!("({}) as
-                                             bool", item.name())
+                                    format!("({}) as bool", item.name())
                                 };
                                 let got = {
                                     let ps: Vec<String> = params
@@ -384,8 +706,7 @@ impl<'a> Checker<'a> {
                                     let ret = result
                                         .as_ref()
                                         .map_or("unit".to_string(), Ty::name);
-                                    format!("({}) as \
-                                             {ret}", ps.join(", "))
+                                    format!("({}) as {ret}", ps.join(", "))
                                 };
                                 self.sink.push(Diagnostic::error(
                                     codes::E4042,
@@ -401,8 +722,7 @@ impl<'a> Checker<'a> {
                         self.sink.push(
                             Diagnostic::error(
                                 codes::E3001,
-                                format!("name `{name}` is not \
-                                         declared"),
+                                format!("name `{name}` is not declared"),
                                 arg.span,
                             )
                             .with_help(format!(
@@ -413,17 +733,9 @@ impl<'a> Checker<'a> {
                         );
                     }
                 } else {
-                    let t = self.expr(arg, Some(item));
-                    if let Some(ty) = &t
-                        && decimal_comparison(ty, &self.types, &self.payloads)
-                    {
-                        self.notes.sites.note(
-                            whole,
-                            Reason::ArithmeticOverflow,
-                        );
-                    }
+                    let t = self.expr(arg, Some(&compare));
                     if let Some(actual) = t
-                        && !self.takes(&actual, item, arg.id, arg.span)
+                        && !self.takes(&actual, &compare, arg.id, arg.span)
                     {
                         self.sink.push(
                             Diagnostic::error(
@@ -444,27 +756,154 @@ impl<'a> Checker<'a> {
                         return None;
                     }
                 }
+                Some(Ty::Unit)
             }
-            SearchHead::Pattern { pattern, span } => {
-                self.typed.insert(expr_id, (**item).clone());
-                self.check_pattern(pattern, Some(item), None, false);
-                self.note_pattern_sites(pattern, *span, whole);
+            SearchHead::Pattern { pattern, .. } => {
+                if matches!(op, SearchOp::Map | SearchOp::Sum) {
+                    self.sink.push(
+                        Diagnostic::error(
+                            codes::E4001,
+                            format!(
+                                "`.{}` takes `[name](expression)`",
+                                op.name()
+                            ),
+                            whole,
+                        ),
+                    );
+                    return None;
+                }
+                let through = matches!(
+                    item,
+                    Ty::Ref(_) | Ty::MutRef(_)
+                )
+                .then_some(item);
+                self.check_pattern(
+                    pattern,
+                    Some(item.behind()),
+                    through,
+                    false,
+                );
+                Some(Ty::Unit)
             }
             SearchHead::Bind {
                 pattern,
-                pattern_span,
+                value: second,
                 cond,
+                ..
             } => {
-                self.typed.insert(expr_id, (**item).clone());
+                let through = matches!(
+                    item,
+                    Ty::Ref(_) | Ty::MutRef(_)
+                )
+                .then_some(item);
                 let bound = self.check_pattern(
                     pattern,
-                    Some(item),
-                    None,
+                    Some(item.behind()),
+                    through,
                     true,
                 );
-                self.note_pattern_sites(pattern, *pattern_span, whole);
                 self.scopes.push(HashMap::new());
                 self.bind_pattern_scope(bound, BindKind::StepParam);
+                if let Some(v) = second
+                    && v.name != "_"
+                {
+                    let ty = value
+                        .cloned()
+                        .unwrap_or_else(|| item.clone());
+                    self.typed.insert(v.id, ty.clone());
+                    let exists = self
+                        .scopes
+                        .last()
+                        .is_some_and(|s| s.contains_key(&v.name));
+                    if exists {
+                        self.sink.push(
+                            Diagnostic::error(
+                                codes::E3003,
+                                format!(
+                                    "name `{}` is bound twice in the slot",
+                                    v.name
+                                ),
+                                v.span,
+                            )
+                            .with_note(
+                                "every name in a slot must be distinct",
+                            ),
+                        );
+                    } else if self.lookup(&v.name).is_some() {
+                        self.sink.push(
+                            Diagnostic::error(
+                                codes::E3004,
+                                format!(
+                                    "name `{}` shadows an outer one",
+                                    v.name
+                                ),
+                                v.span,
+                            )
+                            .with_note(
+                                "choose another name: a slot binding \
+                                 cannot use `shadow`",
+                            ),
+                        );
+                    }
+                    self.scopes
+                        .last_mut()
+                        .expect("scope exists")
+                        .insert(
+                            v.name.clone(),
+                            Binding {
+                                ty,
+                                is_mut: false,
+                                kind: BindKind::StepParam,
+                                fault_arm: None,
+                            },
+                        );
+                }
+                if sum || op == SearchOp::Map {
+                    let t = self.expr(cond, None);
+                    self.scopes.pop();
+                    let Some(t) = t else { return None };
+                    if t == Ty::Unit {
+                        self.sink.push(
+                            Diagnostic::error(
+                                codes::E4028,
+                                format!(
+                                    "the expression of `.{}` gives no value",
+                                    op.name()
+                                ),
+                                cond.span,
+                            )
+                            .with_note(
+                                "end the expression with a value, not `;`",
+                            ),
+                        );
+                        return None;
+                    }
+                    if sum {
+                        let ok = matches!(
+                            t,
+                            Ty::Int(_)
+                                | Ty::Float(_)
+                                | Ty::Decimal
+                        );
+                        if !ok {
+                            self.sink.push(
+                                Diagnostic::error(
+                                    codes::E4017,
+                                    format!(
+                                        "`sum` needs an integer, `f32`, \
+                                         `f64` or `decimal`, but this is `{}`",
+                                        t.name()
+                                    ),
+                                    cond.span,
+                                ),
+                            );
+                            return Some(Ty::Int(
+                                IntWidth::signed(64),
+                            ));
+                        }
+                    }
+                    return Some(t);
+                }
                 let t = self.expr(cond, Some(&Ty::Bool));
                 self.scopes.pop();
                 if let Some(t) = t
@@ -488,14 +927,39 @@ impl<'a> Checker<'a> {
                     );
                     return None;
                 }
+                Some(Ty::Unit)
             }
         }
-        let answer = match op {
-            SearchOp::Find => Ty::optional(item.clone()),
-            SearchOp::Any => Ty::Bool,
-            SearchOp::Count => Ty::Int(IntWidth::signed(64)),
+    }
+
+    /// Reports a reference held by a list result of `keep` or `map`.
+    fn refuse_list_ref(&mut self, ty: &Ty, head: &SearchHead, at: Span) {
+        let Ty::List(item) = ty else { return };
+        if !holds_ref(item, &self.tables()) {
+            return;
+        }
+        let name = match head {
+            SearchHead::Bind {
+                pattern: Pattern::Bind { name, .. },
+                ..
+            } => name.clone(),
+            _ => "v".to_string(),
         };
-        Some(answer)
+        self.sink.push(
+            Diagnostic::error(
+                codes::E5018,
+                format!(
+                    "a reference does not leave its block: `{}` \
+                     would keep it",
+                    ty.name()
+                ),
+                at,
+            )
+            .with_note("a list holds values, not views")
+            .with_help(format!(
+                "copy the value: `.map[{name}]({name}.copy())`"
+            )),
+        );
     }
 
     /// Checks the `.or_else` fallback block using the same target rules as `.or(d)`.

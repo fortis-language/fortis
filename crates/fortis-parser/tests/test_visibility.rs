@@ -24,7 +24,7 @@ fn visibility_sections_and_names() {
     let (p, sink) = parsed(
         "public { struct private {
              public { private as int; }
-             public() as int { return state.private; }
+             state.public() as int { return state::private; }
          } }
          private public(private as int) as int { return private; }
          main() { private as int = public(1); }",
@@ -48,7 +48,7 @@ fn visibility_is_rejected_in_forbidden_positions() {
         "public test t {}",
         "private scenario s {}",
         "public main() {}",
-        "enum E { public A }",
+        "enum E { public a }",
         "enum E { public { A } }",
         "cell C { public x as int; }",
         "cell C { private { x as int; } }",
@@ -71,7 +71,7 @@ fn removed_surface_recovers_at_next_declaration() {
 fn qualified_types_values_and_patterns_parse() {
     assert!(
         errors(
-            "main() {
+            "use m; main() {
             c as Cell<m::Counter> = create m::Counter();
             e as m::Entry = m::Entry { n = m::LIMIT };
             v as m::Mode = m::Mode::Fast;

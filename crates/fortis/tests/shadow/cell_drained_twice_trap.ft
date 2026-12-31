@@ -1,9 +1,9 @@
 cell C {
     names as mut List<string> = ["a"];
 
-    add(name as string) mut {
-        state.names.push(name);
-        print(state.names);
+    mut state.add(name as string) {
+        state::names.push(name);
+        print(state::names);
     }
 }
 

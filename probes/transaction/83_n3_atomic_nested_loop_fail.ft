@@ -11,17 +11,17 @@ cell C {
         State { rows = [[1], [2]] }
     }
 
-    atomic bad() as int ~ E mut {
+    atomic mut state.bad() as int ~ E {
         v as int = match {
             for i in 0..2 {
                 k as int = i;
                 for j in 0..2 {
-                    state.rows[k].push~(j);
+                    state::rows[k].push~(j);
                 }
             }
             ~E { n = 1 }?;
         } {
-            ~e as E => e.n,
+            ~e as E => e::n,
         };
         return v;
     }

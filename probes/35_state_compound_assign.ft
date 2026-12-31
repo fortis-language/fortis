@@ -3,12 +3,12 @@
 entity Counter {
     n as mut int = 0;
 
-    bump() mut {
-        state.n += 1;
+    mut state.bump() {
+        state::n += 1;
     }
 
-    get() as int {
-        return state.n;
+    state.get() as int {
+        return state::n;
     }
 }
 
@@ -16,5 +16,5 @@ main() {
     c as mut Counter = Counter {};
     c.bump();
     c.bump();
-    print("{c.get()} {c.n}");
+    print("{c.get()} {c::n}");
 }

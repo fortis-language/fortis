@@ -31,7 +31,7 @@ keep(h as pool::Handle<Node>) as pool::Handle<Node> (pure) {
 }
 
 bump(n as MutRef<Node>) {
-    n.value = n.value + 1;
+    n::value = n::value + 1;
 }
 
 main() {
@@ -44,7 +44,7 @@ main() {
     }).or_stop("b");
     b2 as pool::Handle<Node> = b.duplicate();
     p.with_mut(a.duplicate(), capture(b2) (n as MutRef<Node>) {
-        n.next = b2.duplicate();
+        n::next = b2.duplicate();
     }).or_stop("link");
     p.with_mut(keep(a.duplicate()), bump).or_stop("bump a");
     p.with_mut(keep(b.duplicate()), bump).or_stop("bump b");
@@ -54,8 +54,8 @@ main() {
         nxt as pool::Handle<Node> = pool::inspect(
             view, keep(h.duplicate()),
             (n as Ref<Node>) as pool::Handle<Node> {
-                print("{n.name.copy()} {n.value} {n.xs.len()}");
-                link as Ref<~pool::Handle<Node>> = n.next.ref();
+                print("{n::name.copy()} {n::value} {n::xs.len()}");
+                link as Ref<~pool::Handle<Node>> = n::next.ref();
                 return link.then { |q| q.duplicate() }
                     .or_stop("next");
             },
@@ -83,7 +83,7 @@ main() {
     ).or_stop("mid");
     done as bool = p.with_mut(
         mid.duplicate(), capture(root) (n as MutRef<Node>) {
-            r as MutRef<~pool::Handle<Node>> = n.parent.mut_ref();
+            r as MutRef<~pool::Handle<Node>> = n::parent.mut_ref();
             r = root.duplicate();
         },
     ).or_stop("edit");
@@ -108,12 +108,12 @@ struct Node {
 }
 
 parent_of(
-    pool as Ref<pool::Pool<Node>>, h as pool::Handle<Node>,
+    store as Ref<pool::Pool<Node>>, h as pool::Handle<Node>,
 ) as ~pool::Handle<Node> {
     return pool::inspect(
-        pool, h, (n as Ref<Node>) as pool::Handle<Node> {
-            print(n.name.copy());
-            link as Ref<~pool::Handle<Node>> = n.parent.ref();
+        store, h, (n as Ref<Node>) as pool::Handle<Node> {
+            print(n::name.copy());
+            link as Ref<~pool::Handle<Node>> = n::parent.ref();
             return link.then { |q| q.duplicate() }.or_stop("top");
         },
     );
@@ -137,8 +137,8 @@ main() {
         .or_stop("up2");
     rooted as bool = pool::inspect(
         view, up2, (n as Ref<Node>) as bool {
-            print(n.name.copy());
-            link as Ref<~pool::Handle<Node>> = n.parent.ref();
+            print(n::name.copy());
+            link as Ref<~pool::Handle<Node>> = n::parent.ref();
             return link.then { |_q| false }.or(true);
         },
     ).or_stop("root");
@@ -160,11 +160,11 @@ struct Node {
 }
 
 touch(n as MutRef<Node>) {
-    n.value = 0;
+    n::value = 0;
 }
 
 show(n as Ref<Node>) as int {
-    return n.value;
+    return n::value;
 }
 
 main() {
@@ -204,7 +204,7 @@ main_aba() {
     view as Ref<pool::Pool<Other>> = p.ref();
     shown as int = pool::inspect(
         view, old.duplicate(), (n as Ref<Other>) as int {
-            return n.value;
+            return n::value;
         },
     ).or_stop("shown");
     print("aba value {shown}");
@@ -278,9 +278,9 @@ main() {
     first as pool::Handle<Node> = kept.first().or_stop("keep");
     view as Ref<pool::Pool<Node>> = p.ref();
     pool::inspect(view, first.duplicate(), (n as Ref<Node>) as int {
-        print("name {n.name.copy()}");
-        print("xs {n.xs.at(0).or(-1)} {n.xs.len()}");
-        return n.xs.len();
+        print("name {n::name.copy()}");
+        print("xs {n::xs.at(0).or(-1)} {n::xs.len()}");
+        return n::xs.len();
     }).or_stop("look")~;
     print("kept {p.len()}");
     p.remove(first.duplicate()).or_stop("drop");
@@ -342,11 +342,11 @@ const GENERATION: &str = r#"struct Edge {
 }
 
 edit(n as MutRef<Edge>) {
-    n.value = n.value + 1;
+    n::value = n::value + 1;
 }
 
 show(n as Ref<Edge>) as int {
-    return n.value;
+    return n::value;
 }
 
 check_stale(tag as string, cause as string) {
@@ -364,35 +364,35 @@ check_stale(tag as string, cause as string) {
 main() {
     p as mut Pool<Edge> = Pool();
     p.insert(Edge { value = 0 })~;
-    p.slots[0].generation = 4294967294;
+    p::slots[0]::generation = 4294967294;
     pen as Handle<Edge> = Handle {
-        pool_id = p.id,
+        pool_id = p::id,
         bits = 4294967294,
     };
     assert p.has(pen.duplicate());
     assert p.remove(pen.duplicate()).or(false);
-    assert p.slots[0].generation == 4294967295;
+    assert p::slots[0]::generation == 4294967295;
     assert !p.has(pen.duplicate());
     again as Handle<Edge> = p.insert(
         Edge { value = 1 },
     ).or_stop("again");
-    assert p.slots.len() == 1;
-    assert p.slots[0].generation == 4294967295;
+    assert p::slots.len() == 1;
+    assert p::slots[0]::generation == 4294967295;
     assert p.has(again.duplicate());
     assert p.remove(again.duplicate()).or(false);
-    assert p.slots[0].generation == 0;
+    assert p::slots[0]::generation == 0;
     assert !p.has(again.duplicate());
     fresh as Handle<Edge> = p.insert(
         Edge { value = 2 },
     ).or_stop("fresh");
-    assert p.slots.len() == 2;
+    assert p::slots.len() == 2;
     assert p.has(fresh.duplicate());
     assert !p.remove(again.duplicate()).or_else {
         check_stale("retired", "{~}");
         false
     };
     zero as Handle<Edge> = Handle {
-        pool_id = p.id,
+        pool_id = p::id,
         bits = 0,
     };
     assert !p.has(zero.duplicate());
@@ -410,7 +410,7 @@ main() {
         -1
     } == -1;
     far as Handle<Edge> = Handle {
-        pool_id = p.id,
+        pool_id = p::id,
         bits = 21474836481,
     };
     assert !p.has(far.duplicate());
@@ -420,7 +420,7 @@ main() {
     };
     q as mut Pool<Edge> = Pool();
     empty as Handle<Edge> = Handle {
-        pool_id = q.id,
+        pool_id = q::id,
         bits = 1,
     };
     assert !q.has(empty.duplicate());
@@ -534,7 +534,7 @@ main() {
     h as pool::Handle<Node> = p.insert(
         Node { value = 1 },
     ).or_stop(\"h\");
-    print(h.pool_id);
+    print(h::pool_id);
 }";
 
 #[test]
@@ -546,7 +546,7 @@ fn a_handle_pool_id_is_closed() {
 
 #[test]
 fn a_handle_bits_are_closed() {
-    let source = PRIVATE_ID.replace("h.pool_id", "h.bits");
+    let source = PRIVATE_ID.replace("h::pool_id", "h::bits");
     let out = said(&run_compiler("check", &source));
     assert!(out.contains("E8003"), "{out}");
     assert!(out.contains("bits"), "{out}");
@@ -565,7 +565,7 @@ cell Holder {
         State { n = 0 }
     }
 
-    atomic attempt() {
+    atomic state.attempt() {
         p as mut pool::Pool<Node> = pool::Pool();
         p.len()~;
     }
@@ -596,7 +596,7 @@ main() {
     ).or_stop(\"h\");
     view as Ref<pool::Pool<Node>> = p.ref();
     pool::inspect(view, h.duplicate(), (n as Ref<Node>) as int {
-        return n.value;
+        return n::value;
     })~;
 }";
 

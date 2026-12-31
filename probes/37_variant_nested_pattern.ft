@@ -6,23 +6,23 @@ struct Rect {
 }
 
 enum Shape {
-    Dot,
-    Circle(r as int),
-    Box(frame as Rect),
+    dot,
+    circle(r as int),
+    box(frame as Rect),
 }
 
 describe(s as Shape) as string {
     return match s {
-        Shape::Circle(1..10) => "mid",
-        Shape::Circle(_) => "other",
-        Shape::Box(Rect { width = 5.., .. }) => "wide",
-        Shape::Box(_) => "narrow",
-        Shape::Dot => "dot",
+        Shape::circle(1..10) => "mid",
+        Shape::circle(_) => "other",
+        Shape::box(Rect { width = 5.., .. }) => "wide",
+        Shape::box(_) => "narrow",
+        Shape::dot => "dot",
     };
 }
 
 main() {
-    a as string = describe(Shape::Circle { r = 4 });
-    b as string = describe(Shape::Dot);
+    a as string = describe(Shape::circle { r = 4 });
+    b as string = describe(Shape::dot);
     print("{a} {b}");
 }

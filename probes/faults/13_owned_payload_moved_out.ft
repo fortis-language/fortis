@@ -14,7 +14,7 @@ make(fail as bool, n as int) as string ~ Box {
 take_out(r as string ~ Box) as string {
     return match r {
         v as string => v,
-        ~b as Box => b.s,
+        ~b as Box => b::s,
     };
 }
 

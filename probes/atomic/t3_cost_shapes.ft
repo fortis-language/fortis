@@ -1,0 +1,34 @@
+//@ expect: run-pass
+//@ stdout: contains "2 3"
+
+enum Fail { none }
+
+cell Counter {
+    n as mut int = 1;
+
+    atomic mut state.bump() as int ~ Fail {
+        state::n = state::n + 1;
+        return state::n;
+    }
+
+    state.get() as int { return state::n; }
+}
+
+cell Bag {
+    xs as mut List<int> = [1, 2];
+
+    atomic mut state.add() as int ~ Fail {
+        state::xs.push(3);
+        return state::xs.len();
+    }
+
+    state.size() as int { return state::xs.len(); }
+}
+
+main() {
+    c as Cell<Counter> = create Counter();
+    b as Cell<Bag> = create Bag();
+    grew as int ~ Fail = c.ask().bump();
+    added as int ~ Fail = b.ask().add();
+    print("{grew.or(0)} {added.or(0)}");
+}

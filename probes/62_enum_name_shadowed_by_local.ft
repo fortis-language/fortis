@@ -1,40 +1,40 @@
 //@ expect: run-pass
-//@ stdout: contains "Card::D { code = 7 } Card::Unit 1"
+//@ stdout: contains "Card::d { code = 7 } Card::unit 1"
 //@ stdout: contains "d 7"
 //@ stdout: contains "true unit"
 //@ stdout: contains "d 5"
-//@ stdout: contains "field 4 Color::Red"
-enum Card { D(code as int), Unit }
+//@ stdout: contains "field 4 Color::red"
+enum Card { d(code as int), unit }
 
-enum Color { Red, Green }
+enum Color { red, green }
 
 struct Paint {
-    Red as int;
+    red as int;
 }
 
-pack(Card as int) as Card {
-    return Card::D { code = Card };
+pack(card as int) as Card {
+    return Card::d { code = card };
 }
 
 say(c as Card) as string {
     return match c {
-        Card::D(code) => "d {code}",
-        Card::Unit => "unit",
+        Card::d(code) => "d {code}",
+        Card::unit => "unit",
     };
 }
 
 main() {
-    Card as int = 1;
-    full as Card = Card::D { code = 7 };
-    unit as Card = Card::Unit;
-    print("{full} {unit} {Card}");
+    card as int = 1;
+    full as Card = Card::d { code = 7 };
+    unit as Card = Card::unit;
+    print("{full} {unit} {card}");
     print(match full {
-        Card::D(code) => "d {code}",
-        Card::Unit => "unit",
+        Card::d(code) => "d {code}",
+        Card::unit => "unit",
     });
-    print("{unit == Card::Unit} {say(unit)}");
+    print("{unit == Card::unit} {say(unit)}");
     print(say(pack(5)));
-    Color as Paint = Paint { Red = 4 };
-    red as Color = Color::Red;
-    print("field {Color.Red} {red}");
+    color as Paint = Paint { red = 4 };
+    red as Color = Color::red;
+    print("field {color::red} {red}");
 }

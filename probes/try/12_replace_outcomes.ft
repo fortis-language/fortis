@@ -45,8 +45,8 @@ run(kind as int, p as bool, q as bool) as int ~ E | C {
 describe(r as int ~ E | C) as string {
     return match r {
         value as int => "value {value}",
-        ~e as E => "replaced {e.a} / {e.b}",
-        ~c as C => "exited {c.c}",
+        ~e as E => "replaced {e::a} / {e::b}",
+        ~c as C => "exited {c::c}",
     };
 }
 

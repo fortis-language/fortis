@@ -1,0 +1,10 @@
+//@ expect: check-fail
+//@ stderr: contains "E5005"
+//@ stderr: contains "mut state.name(...)"
+cell C {
+    n as mut int = 0;
+    state.bump() {
+        state::n = 1;
+    }
+}
+main() {}

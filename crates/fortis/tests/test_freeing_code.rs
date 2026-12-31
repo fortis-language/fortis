@@ -165,8 +165,8 @@ fn a_part_write_keeps_the_name_whole() {
         "struct Box { items as mut List<int>; }
          main() {
              b as mut Box = Box { items = [1] };
-             b.items = [7, 8];
-             print(\"{b.items}\");
+             b::items = [7, 8];
+             print(\"{b::items}\");
          }",
     );
     let resolution = &checked.resolution;
@@ -236,14 +236,14 @@ fn a_compound_write_to_the_receiver_does_not_free_it() {
     runs(
         "entity Counter {
              n as mut int;
-             bump() mut {
-                 state.n += 1;
+             mut state.bump() {
+                 state::n += 1;
              }
          }
          main() {
              c as mut Counter = Counter { n = 0 };
              c.bump();
-             print(c.n);
+             print(c::n);
          }",
         b"1\n",
     );

@@ -5,7 +5,7 @@ use std::text;
 main() {
     input as string = "hi";
     v as Ref<string> = input.ref();
-    data as List<u8> = text::encode(v, text::Encoding::Utf16Le);
+    data as List<u8> = text::encode(v, text::Encoding::utf16_le);
     first as u8 = data.at(0).or_stop("первый байт");
     print("bytes={data.len()} first={first}");
 }

@@ -16,12 +16,29 @@ pub(super) fn spend_atomic_snapshot(
     out: &mut Vec<Spend>,
 ) {
     if is_atomic_snapshot(method) {
+        let ty = Ty::Data(decl.name.clone(), Vec::new());
+        let size = match ctx.layout.field_types(&ty) {
+            Some(fields) => fields
+                .iter()
+                .try_fold(0u64, |sum, (_, field)| {
+                    if matches!(field, Ty::List(_) | Ty::Map(..) | Ty::Str) {
+                        return None;
+                    }
+                    match ctx.layout.size_of(field) {
+                        Size::Fixed(n) => sum.checked_add(n),
+                        _ => None,
+                    }
+                })
+                .map(Size::Fixed)
+                .unwrap_or(Size::Dynamic),
+            None => Size::Dynamic,
+        };
         ctx.add_at(
             method.name_span,
             SpendKind::Allocation,
             "snapshot",
-            Ty::Data(decl.name.clone(), Vec::new()),
-            None,
+            ty,
+            Some(size),
             out,
         );
     }
@@ -137,7 +154,56 @@ pub(super) fn spend_in(
     }
 }
 
-pub(super) fn spend_expr(e: &Expr, ctx: &Cost, out: &mut Vec<Spend>) {
+fn spend_search(
+    e: &Expr,
+    ctx: &Cost,
+    out: &mut Vec<Spend>,
+    materialize: bool,
+) {
+    let ExprKind::SearchCall { base, op, head, .. } = &e.kind else {
+        spend_expr(e, ctx, out);
+        return;
+    };
+    if materialize && matches!(op, SearchOp::Keep | SearchOp::Map) {
+        ctx.add(
+            e,
+            SpendKind::Allocation,
+            "list",
+            ctx.ty(e),
+            Some(Size::Dynamic),
+            out,
+        );
+    }
+    if matches!(
+        &base.kind,
+        ExprKind::SearchCall { op: SearchOp::Keep | SearchOp::Map, .. }
+    ) {
+        spend_search(base, ctx, out, false);
+    } else {
+        spend_expr(base, ctx, out);
+    }
+    if *op == SearchOp::Find {
+        ctx.place_read(e, out);
+    }
+    match &**head {
+        SearchHead::Arg(e) => {
+            if !matches!(&e.kind, ExprKind::Name(_))
+                || ctx.resolution.use_at(e.span).is_some()
+            {
+                spend_expr(e, ctx, out);
+            }
+        }
+        SearchHead::Pattern { pattern, .. } => {
+            pattern.visit_exprs(&mut |e| spend_expr(e, ctx, out));
+        }
+        SearchHead::Bind { pattern, cond, .. } => {
+            pattern.visit_exprs(&mut |e| spend_expr(e, ctx, out));
+            spend_expr(cond, ctx, out);
+        }
+    }
+}
+
+pub(crate) fn spend_expr(e: &Expr, ctx: &Cost, out: &mut Vec<Spend>) {
     let alloc = SpendKind::Allocation;
     match &e.kind {
         ExprKind::ListLit(items) => {
@@ -356,10 +422,6 @@ pub(super) fn spend_expr(e: &Expr, ctx: &Cost, out: &mut Vec<Spend>) {
             spend_expr(at, ctx, out);
             ctx.place_read(e, out);
         }
-        ExprKind::Within { at, list } => {
-            spend_expr(at, ctx, out);
-            spend_expr(list, ctx, out);
-        }
         ExprKind::Member { base, .. } => {
             spend_expr(base, ctx, out);
             ctx.place_read(e, out);
@@ -416,28 +478,7 @@ pub(super) fn spend_expr(e: &Expr, ctx: &Cost, out: &mut Vec<Spend>) {
             spend_expr(base, ctx, out);
             spend_in(&block.body.statements, ctx, out);
         }
-        ExprKind::SearchCall { base, op, head, .. } => {
-            if *op == SearchOp::Find {
-                ctx.place_read(e, out);
-            }
-            spend_expr(base, ctx, out);
-            match &**head {
-                SearchHead::Arg(e) => {
-                    if !matches!(&e.kind, ExprKind::Name(_))
-                        || ctx.resolution.use_at(e.span).is_some()
-                    {
-                        spend_expr(e, ctx, out);
-                    }
-                }
-                SearchHead::Pattern { pattern, .. } => {
-                    pattern.visit_exprs(&mut |e| spend_expr(e, ctx, out));
-                }
-                SearchHead::Bind { pattern, cond, .. } => {
-                    pattern.visit_exprs(&mut |e| spend_expr(e, ctx, out));
-                    spend_expr(cond, ctx, out);
-                }
-            }
-        }
+        ExprKind::SearchCall { .. } => spend_search(e, ctx, out, true),
         ExprKind::Create { name, args } => {
             ctx.add(e, alloc, "cell", ctx.ty(e), None, out);
             ctx.defaults(e, name, &[], out);

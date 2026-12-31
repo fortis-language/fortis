@@ -544,10 +544,10 @@ mod lost_tests {
                  z as mut ~int = half(3);
                  if x.or(0) > 0 {{ z = half(4); }}
                  p as mut Box = Box {{ v = half(3) }};
-                 p.v = half(4);
+                 p::v = half(4);
                  n as mut int = 1;
                  n = 2;
-                 print(\"{{x.or(0)}} {{y.or(0)}} {{z.or(0)}} {{p.v.or(0)}} {{n}}\");
+                 print(\"{{x.or(0)}} {{y.or(0)}} {{z.or(0)}} {{p::v.or(0)}} {{n}}\");
              }}"
         ));
     }
@@ -624,7 +624,7 @@ mod refused_tests {
             said(
                 "struct Point { x as Foo; y as int; }
                  main() { p as Point = Point { x = 1, y = 2 };
-                          print(\"{p.y}\"); }"
+                          print(\"{p::y}\"); }"
             ),
             vec![codes::E4002]
         );
@@ -929,7 +929,7 @@ mod scope_tests {
         assert!(
             d.notes.iter().any(|n| n.contains("xs.at(i)")
                 && n.contains("a.div(b)")
-                && n.contains("within")),
+                && n.contains("has")),
             "{:?}",
             d.notes
         );
@@ -1072,11 +1072,11 @@ mod scope_tests {
             ),
             (
                 "match",
-                "enum E { A(x as int), B }
+                "enum E { a(x as int), b }
                  main() {
                      x as int = 9;
-                     e as E = E::A { x = 1 };
-                     v as int = match e { E::A(x) => x, E::B => 0 };
+                     e as E = E::a { x = 1 };
+                     v as int = match e { E::a(x) => x, E::b => 0 };
                      print(v);
                  }",
             ),
@@ -1256,14 +1256,14 @@ mod loop_tests {
     fn a_receiver_cannot_be_replaced_whole() {
         fails_with(
             "entity Box { n as int = 1;
-                          reset() mut { state = Box { n = 9 }; } }
+                          mut state.reset() { state = Box { n = 9 }; } }
              main() { b as mut Box = Box {}; b.reset(); }",
             "`state` cannot be assigned whole",
         );
         ok("entity Box { n as mut int = 1;
-                         bump() mut { state.n = 9; } }
+                         mut state.bump() { state::n = 9; } }
             main() { b as mut Box = Box {}; b.bump();
-                     print(\"{b.n}\"); }");
+                     print(\"{b::n}\"); }");
     }
 
     #[test]
@@ -1376,7 +1376,7 @@ mod function_tests {
                  }
              }
 
-             main() { s as S = S(); print(\"{s.n}\"); }",
+             main() { s as S = S(); print(\"{s::n}\"); }",
             "the function must return `S`",
         );
     }
@@ -1399,7 +1399,7 @@ mod function_tests {
                  s as S;
 
                  make(given as mut S) as State {
-                     given.n = 9;
+                     given::n = 9;
                      State { s = given }
                  }
              }
@@ -1407,7 +1407,7 @@ mod function_tests {
              main() {
                  one as S = S { n = 1 };
                  b as B = B(one);
-                 print(\"{b.s.n}\");
+                 print(\"{b::s::n}\");
              }",
             "cannot be written",
         );
@@ -1436,12 +1436,12 @@ mod function_tests {
                  n as int;
 
                  make() as State {
-                     print(\"{state.n}\");
+                     print(\"{state::n}\");
                      State { n = 1 }
                  }
              }
 
-             main() { s as S = S(); print(\"{s.n}\"); }",
+             main() { s as S = S(); print(\"{s::n}\"); }",
             "name `state` is not declared",
         );
     }
@@ -1457,7 +1457,7 @@ mod function_tests {
                  }
              }
 
-             main() { c as C = C(); print(\"{c.n}\"); }",
+             main() { c as C = C(); print(\"{c::n}\"); }",
             "field `n` is named twice",
         );
     }
@@ -1473,7 +1473,7 @@ mod function_tests {
                  }
              }
 
-             main() { d as D = D(true); print(\"{d.n}\"); }");
+             main() { d as D = D(true); print(\"{d::n}\"); }");
         fails_with(
             "entity D {
                  n as int;
@@ -1483,7 +1483,7 @@ mod function_tests {
                  }
              }
 
-             main() { d as D = D(true); print(\"{d.n}\"); }",
+             main() { d as D = D(true); print(\"{d::n}\"); }",
             "the constructor of `D` does not return a value",
         );
     }
@@ -1500,7 +1500,7 @@ mod function_tests {
                  }
              }
 
-             main() { d as D = D(); print(\"{d.n}\"); }",
+             main() { d as D = D(); print(\"{d::n}\"); }",
             "it is not built with a literal",
         );
     }
@@ -1516,7 +1516,7 @@ mod function_tests {
                  }
              }
 
-             main() { d as D = D(); print(\"{d.n}\"); }",
+             main() { d as D = D(); print(\"{d::n}\"); }",
             "the constructor of `D` gives `State` or `~State`",
         );
     }
@@ -1573,10 +1573,10 @@ mod match_tests {
     #[test]
     fn every_variant_named_leaves_nothing_below() {
         fails_with(
-            "enum Phase { Open, Closed }
-             main() { s as Phase = Phase::Open;
+            "enum Phase { open, closed }
+             main() { s as Phase = Phase::open;
                     n as int = match s {
-                        Phase::Open => 1, Phase::Closed => 2, _ => 3 };
+                        Phase::open => 1, Phase::closed => 2, _ => 3 };
                     print(\"{n}\"); }",
             "never runs",
         );
@@ -1585,11 +1585,11 @@ mod match_tests {
     #[test]
     fn a_variant_named_twice_is_dead() {
         fails_with(
-            "enum Phase { Open, Closed }
-             main() { s as Phase = Phase::Open;
+            "enum Phase { open, closed }
+             main() { s as Phase = Phase::open;
                     n as int = match s {
-                        Phase::Open => 1, Phase::Open => 3,
-                        Phase::Closed => 2 };
+                        Phase::open => 1, Phase::open => 3,
+                        Phase::closed => 2 };
                     print(\"{n}\"); }",
             "never runs",
         );
@@ -1710,11 +1710,11 @@ mod match_tests {
     #[test]
     fn a_variant_pattern_is_checked_against_anything() {
         fails_with(
-            "enum E { X(n as int) }
+            "enum E { x(n as int) }
 
              main() {
                  s as string = match 1 {
-                     E::X(n) => \"вариант\",
+                     E::x(n) => \"вариант\",
                      _ => \"прочее\",
                  };
                  print(\"{s}\");
@@ -1824,13 +1824,13 @@ mod match_tests {
     #[test]
     fn an_enum_variant_duplicate_is_reported_once() {
         let said = diagnostics(
-            "enum Phase { Open, Closed }
+            "enum Phase { open, closed }
              main() {
-                 s as Phase = Phase::Open;
+                 s as Phase = Phase::open;
                  n as int = match s {
-                     Phase::Open => 1,
-                     Phase::Open => 2,
-                     Phase::Closed => 3,
+                     Phase::open => 1,
+                     Phase::open => 2,
+                     Phase::closed => 3,
                  };
                  print(\"{n}\");
              }",
@@ -1846,145 +1846,145 @@ mod match_tests {
 
     #[test]
     fn enum_payload_bools_are_exhaustive_by_arms() {
-        ok("enum E { A(b as bool), B }
+        ok("enum E { a(b as bool), b }
             main() {
-                e as E = E::B;
+                e as E = E::b;
                 n as int = match e {
-                    E::A(true) => 1,
-                    E::A(false) => 2,
-                    E::B => 3,
+                    E::a(true) => 1,
+                    E::a(false) => 2,
+                    E::b => 3,
                 };
                 print(\"{n}\");
             }");
         assert_eq!(
             errors(
-                "enum E { A(b as bool), B }
+                "enum E { a(b as bool), b }
                  main() {
-                     e as E = E::B;
+                     e as E = E::b;
                      n as int = match e {
-                         E::A(true) => 1,
-                         E::B => 2,
+                         E::a(true) => 1,
+                         E::b => 2,
                      };
                      print(\"{n}\");
                  }"
             ),
-            ["the match is incomplete: not covered A"]
+            ["the match is incomplete: not covered a"]
         );
     }
 
     #[test]
     fn nested_enum_payload_is_exhaustive_by_inner_variants() {
-        ok("enum Inner { X, Y }
-            enum E { A(i as Inner), B }
+        ok("enum Inner { x, y }
+            enum E { a(i as Inner), b }
             main() {
-                e as E = E::B;
+                e as E = E::b;
                 n as int = match e {
-                    E::A(Inner::X) => 1,
-                    E::A(Inner::Y) => 2,
-                    E::B => 3,
+                    E::a(Inner::x) => 1,
+                    E::a(Inner::y) => 2,
+                    E::b => 3,
                 };
                 print(\"{n}\");
             }");
         assert_eq!(
             errors(
-                "enum Inner { X, Y }
-                 enum E { A(i as Inner), B }
+                "enum Inner { x, y }
+                 enum E { a(i as Inner), b }
                  main() {
-                     e as E = E::B;
+                     e as E = E::b;
                      n as int = match e {
-                         E::A(Inner::X) => 1,
-                         E::B => 2,
+                         E::a(Inner::x) => 1,
+                         E::b => 2,
                      };
                      print(\"{n}\");
                  }"
             ),
-            ["the match is incomplete: not covered A"]
+            ["the match is incomplete: not covered a"]
         );
     }
 
     #[test]
     fn multi_argument_payload_is_exhaustive_by_arms() {
-        ok("enum E { A(x as bool, y as bool), B }
+        ok("enum E { a(x as bool, y as bool), b }
             main() {
-                e as E = E::B;
+                e as E = E::b;
                 n as int = match e {
-                    E::A(true, true) => 1,
-                    E::A(true, false) => 2,
-                    E::A(false, _) => 3,
-                    E::B => 4,
+                    E::a(true, true) => 1,
+                    E::a(true, false) => 2,
+                    E::a(false, _) => 3,
+                    E::b => 4,
                 };
                 print(\"{n}\");
             }");
         assert_eq!(
             errors(
-                "enum E { A(x as bool, y as bool), B }
+                "enum E { a(x as bool, y as bool), b }
                  main() {
-                     e as E = E::B;
+                     e as E = E::b;
                      n as int = match e {
-                         E::A(true, true) => 1,
-                         E::A(true, false) => 2,
-                         E::A(false, true) => 3,
-                         E::B => 4,
+                         E::a(true, true) => 1,
+                         E::a(true, false) => 2,
+                         E::a(false, true) => 3,
+                         E::b => 4,
                      };
                      print(\"{n}\");
                  }"
             ),
-            ["the match is incomplete: not covered A"]
+            ["the match is incomplete: not covered a"]
         );
     }
 
     #[test]
     fn record_payload_is_exhaustive_when_fields_are() {
         ok("struct P { x as bool; y as bool; }
-            enum E { A(p as P), B }
+            enum E { a(p as P), b }
             main() {
-                e as E = E::B;
+                e as E = E::b;
                 n as int = match e {
-                    E::A(P { x = _, y = true }) => 1,
-                    E::A(P { x = _, y = false }) => 2,
-                    E::B => 3,
+                    E::a(P { x = _, y = true }) => 1,
+                    E::a(P { x = _, y = false }) => 2,
+                    E::b => 3,
                 };
                 print(\"{n}\");
             }");
         ok("struct P { x as int; y as bool; }
-            enum E { A(p as P), B }
+            enum E { a(p as P), b }
             main() {
-                e as E = E::B;
+                e as E = E::b;
                 n as int = match e {
-                    E::A(P { .. }) => 1,
-                    E::B => 2,
+                    E::a(P { .. }) => 1,
+                    E::b => 2,
                 };
                 print(\"{n}\");
             }");
         assert_eq!(
             errors(
                 "struct P { x as bool; y as bool; }
-                 enum E { A(p as P), B }
+                 enum E { a(p as P), b }
                  main() {
-                     e as E = E::B;
+                     e as E = E::b;
                      n as int = match e {
-                         E::A(P { x = true, y = _ }) => 1,
-                         E::B => 2,
+                         E::a(P { x = true, y = _ }) => 1,
+                         E::b => 2,
                      };
                      print(\"{n}\");
                  }"
             ),
-            ["the match is incomplete: not covered A"]
+            ["the match is incomplete: not covered a"]
         );
     }
 
     #[test]
     fn duplicate_or_subsumed_nested_variant_arms_are_dead() {
         for arms in [
-            "E::A(true) => 1, E::A(true) => 2, \
-             E::A(false) => 3, E::B => 4",
-            "E::A(_) => 1, E::A(true) => 2, \
-             E::A(false) => 3, E::B => 4",
+            "E::a(true) => 1, E::a(true) => 2, \
+             E::a(false) => 3, E::b => 4",
+            "E::a(_) => 1, E::a(true) => 2, \
+             E::a(false) => 3, E::b => 4",
         ] {
             let src = format!(
-                "enum E {{ A(b as bool), B }}
+                "enum E {{ a(b as bool), b }}
                  main() {{
-                     e as E = E::B;
+                     e as E = E::b;
                      n as int = match e {{ {arms} }};
                      print(\"{{n}}\");
                  }}"
@@ -1992,27 +1992,27 @@ mod match_tests {
             fails_with(&src, "this arm never runs");
         }
         let multi = format!(
-            "enum E {{ A(x as bool, y as bool), B }}
+            "enum E {{ a(x as bool, y as bool), b }}
              main() {{
-                 e as E = E::B;
+                 e as E = E::b;
                  n as int = match e {{
                      {} }};
                  print(\"{{n}}\");
              }}",
-            "E::A(true, _) => 1, E::A(true, false) => 2, \
-             E::A(false, _) => 3, E::B => 4"
+            "E::a(true, _) => 1, E::a(true, false) => 2, \
+             E::a(false, _) => 3, E::b => 4"
         );
         fails_with(&multi, "this arm never runs");
         fails_with(
-            "enum Inner { X, Y }
-             enum E { A(i as Inner), B }
+            "enum Inner { x, y }
+             enum E { a(i as Inner), b }
              main() {
-                 e as E = E::B;
+                 e as E = E::b;
                  n as int = match e {
-                     E::A(Inner::X) => 1,
-                     E::A(Inner::X) => 2,
-                     E::A(Inner::Y) => 3,
-                     E::B => 4,
+                     E::a(Inner::x) => 1,
+                     E::a(Inner::x) => 2,
+                     E::a(Inner::y) => 3,
+                     E::b => 4,
                  };
                  print(\"{n}\");
              }",
@@ -2020,14 +2020,14 @@ mod match_tests {
         );
         fails_with(
             "struct P { x as int; }
-             enum E { A(p as P), B }
+             enum E { a(p as P), b }
              main() {
-                 e as E = E::B;
+                 e as E = E::b;
                  n as int = match e {
-                     E::A(P { x = 1 }) => 1,
-                     E::A(P { x = 1 }) => 2,
-                     E::A(_) => 3,
-                     E::B => 4,
+                     E::a(P { x = 1 }) => 1,
+                     E::a(P { x = 1 }) => 2,
+                     E::a(_) => 3,
+                     E::b => 4,
                  };
                  print(\"{n}\");
              }",
@@ -2036,7 +2036,7 @@ mod match_tests {
     }
 
     #[test]
-    fn decimal_range_end_notes_its_overflow_site() {
+    fn decimal_range_end_notes_no_overflow_site() {
         let src = "const ZERO as int = 0;
                    main() {
                        d as decimal = 1.0d;
@@ -2048,17 +2048,9 @@ mod match_tests {
         let tokens = fortis_lexer::Lexer::new(&file, &mut sink).tokenize();
         let program = fortis_parser::parse(tokens, &mut sink);
         let checked = crate::check_artifact(&program, &mut sink);
-        let start = src.find("ZERO..1.0d").unwrap() as u32;
-        let end = start + "ZERO..1.0d".len() as u32;
-        let site = checked
-            .sites
-            .entries()
-            .iter()
-            .find(|s| {
-                s.reason == Some(fortis_trap::Reason::ArithmeticOverflow)
-            })
-            .expect("место переполнения границы диапазона");
-        assert_eq!(site.at, (0, start, end));
+        assert!(checked.sites.entries().iter().all(|s| {
+            s.reason != Some(fortis_trap::Reason::ArithmeticOverflow)
+        }));
     }
 }
 
@@ -2420,12 +2412,12 @@ mod step_hint_tests {
              take() as Short ~ Short { return ~Short { missing = 1 }; }
              outer() as int ~ Short {
                  x as Short ~ Short = take();
-                 return x.missing;
+                 return x::missing;
              }
              main() { }",
         );
         assert!(
-            channel.iter().any(|h| h.contains("x?.missing")),
+            channel.iter().any(|h| h.contains("x?::missing")),
             "{channel:?}"
         );
 
@@ -2434,7 +2426,7 @@ mod step_hint_tests {
              take() as Short ~ Short { return ~Short { missing = 1 }; }
              main() {
                  x as Short ~ Short = take();
-                 y as int = x.missing;
+                 y as int = x::missing;
                  print(\"{y}\");
              }",
         );
@@ -2445,7 +2437,7 @@ mod step_hint_tests {
             "{local:?}"
         );
         assert!(
-            !local.iter().any(|h| h.contains("x?.missing")),
+            !local.iter().any(|h| h.contains("x?::missing")),
             "{local:?}"
         );
 
@@ -2455,7 +2447,7 @@ mod step_hint_tests {
              take() as Short ~ Short { return ~Short { missing = 1 }; }
              outer() as int ~ Other {
                  x as Short ~ Short = take();
-                 return x.missing;
+                 return x::missing;
              }
              main() { }",
         );
@@ -2464,7 +2456,7 @@ mod step_hint_tests {
             "{incompatible:?}"
         );
         assert!(
-            !incompatible.iter().any(|h| h.contains("x?.missing")),
+            !incompatible.iter().any(|h| h.contains("x?::missing")),
             "{incompatible:?}"
         );
     }
@@ -2480,11 +2472,11 @@ mod data_tests {
     fn a_literal_names_every_field() {
         ok(&format!(
             "{POINT}main() {{ p as Point = Point {{ x = 1, y = 2 }};
-                     print(\"{{p.x}}\"); }}"
+                     print(\"{{p::x}}\"); }}"
         ));
         ok(&format!(
             "{POINT}main() {{ p as Point = Point {{ y = 2, x = 1 }};
-                     print(\"{{p.y}}\"); }}"
+                     print(\"{{p::y}}\"); }}"
         ));
         fails_with(
             &format!(
@@ -2524,13 +2516,13 @@ mod data_tests {
         ok(&format!(
             "{POINT}main() {{ p as mut Point = Point {{
                      x = 1, y = 2 }};
-                     p.x = 9; print(\"{{p.x}}\"); }}"
+                     p::x = 9; print(\"{{p::x}}\"); }}"
         ));
         fails_with(
             &format!(
                 "{POINT}main() {{ p as Point = Point {{
                              x = 1, y = 2 }};
-                            p.x = 9; }}"
+                            p::x = 9; }}"
             ),
             "`p` cannot be written",
         );
@@ -2538,7 +2530,7 @@ mod data_tests {
             &format!(
                 "{POINT}main() {{
                              p as mut Point = Point {{ x = 1, y = 2 }};
-                            p.y = 9; }}"
+                            p::y = 9; }}"
             ),
             "field `y` cannot be written",
         );
@@ -2547,11 +2539,11 @@ mod data_tests {
     #[test]
     fn a_name_that_is_a_type_is_not_a_value() {
         fails_with(
-            &format!("{POINT}main() {{ print(\"{{Point.x}}\"); }}"),
+            &format!("{POINT}main() {{ print(\"{{Point::x}}\"); }}"),
             "`Point` is a type, not a value",
         );
         fails_with(
-            "main() { p as int = 1; print(\"{p.x}\"); }",
+            "main() { p as int = 1; print(\"{p::x}\"); }",
             "`i64` has no fields",
         );
     }
@@ -2584,7 +2576,7 @@ mod data_tests {
             "`List` is a built-in type",
         );
         fails_with(
-            "enum string { A }
+            "enum string { a }
                     main() { }",
             "`string` is a built-in type",
         );
@@ -2596,7 +2588,7 @@ mod data_tests {
         ok("struct Inner { n as int; }
             struct Outer { inner as Inner; }
             main() { o as Outer = Outer { inner = Inner { n = 1 } };
-                     print(\"{o.inner.n}\"); }");
+                     print(\"{o::inner::n}\"); }");
     }
 
     #[test]
@@ -2607,14 +2599,14 @@ mod data_tests {
         ok(&format!(
             "{NEST}main() {{ o as mut Outer = Outer {{
                      inner = Inner {{ n = 1 }} }};
-                     o.inner.n = 9; print(\"{{o.inner.n}}\"); }}"
+                     o::inner::n = 9; print(\"{{o::inner::n}}\"); }}"
         ));
         fails_with(
             "struct Inner { n as int; }
                     struct Outer { inner as mut Inner; }
                     main() { o as mut Outer = Outer { inner = Inner {
                     n = 1 } };
-                             o.inner.n = 9; }",
+                             o::inner::n = 9; }",
             "field `n` cannot be written",
         );
         fails_with(
@@ -2622,14 +2614,14 @@ mod data_tests {
                     struct Outer { inner as Inner; }
                     main() { o as mut Outer = Outer { inner = Inner {
                     n = 1 } };
-                             o.inner.n = 9; }",
+                             o::inner::n = 9; }",
             "field `inner` cannot be written",
         );
         fails_with(
             &format!(
                 "{NEST}main() {{ o as mut Outer = Outer {{
                              inner = Inner {{ n = 1 }} }};
-                            o.inner.missing = 9; }}"
+                            o::inner::missing = 9; }}"
             ),
             "has no field",
         );
@@ -2674,7 +2666,7 @@ mod data_tests {
         );
         ok("struct Node { next as ~Node = Node { next~ };
                 tag as string = \"x\"; }
-            main() { n as Node = Node {}; print(n.tag); }");
+            main() { n as Node = Node {}; print(n::tag); }");
     }
 }
 
@@ -2687,10 +2679,10 @@ mod method_tests {
                             points as mut int = 0;
                             make(id as int, name as string) as State {
                                 State { id = id, name = name } }
-                            rename(name as string) mut {
-                            state.name = name; }
-                            shown() as string {
-                                return state.name.copy(); } }
+                            mut state.rename(name as string) {
+                            state::name = name; }
+                            state.shown() as string {
+                                return state::name.copy(); } }
                         ";
 
     #[test]
@@ -2701,7 +2693,7 @@ mod method_tests {
             "is named twice",
         );
         fails_with(
-            "entity B { f(x as int, x as int) as int { return x; } }
+            "entity B { state.f(x as int, x as int) as int { return x; } }
              main() { b as B = B {}; print(\"{b.f(1, 2)}\"); }",
             "is named twice",
         );
@@ -2710,12 +2702,12 @@ mod method_tests {
     #[test]
     fn an_unknown_type_in_a_method_signature_is_refused() {
         fails_with(
-            "entity B { x as int = 0; f() as Missing {} }
+            "entity B { x as int = 0; state.f() as Missing {} }
              main() { b as B = B {}; b.f(); }",
             "unknown type",
         );
         fails_with(
-            "entity B { x as int = 0; f(y as Missing) {} }
+            "entity B { x as int = 0; state.f(y as Missing) {} }
              main() { b as B = B {}; }",
             "unknown type",
         );
@@ -2724,12 +2716,12 @@ mod method_tests {
     #[test]
     fn a_method_answer_may_be_absent() {
         fails_with(
-            "entity B { n as int = 1; get() as ~int { nothing as
+            "entity B { n as int = 1; state.get() as ~int { nothing as
              List<int> = []; return nothing.first(); } }
              main() { b as B = B {}; n as int = b.get(); }",
             "may be absent where `i64` is required",
         );
-        ok("entity B { n as int = 1; get() as ~int { nothing as
+        ok("entity B { n as int = 1; state.get() as ~int { nothing as
             List<int> = []; return nothing.first(); } }
             main() {
                 b as B = B {};
@@ -2841,14 +2833,14 @@ mod method_tests {
                  tag as int = 0;
                  make(b as Box) as State {
                      other as mut Box = b;
-                     other.n = 9;
+                     other::n = 9;
                      State { }
                  }
              }
              main() {
                  b as Box = Box { n = 1 };
                  Maker(b)~;
-                 print(\"{b.n}\");
+                 print(\"{b::n}\");
              }",
             "field `n` cannot be written: declared without `mut`",
         );
@@ -2858,46 +2850,44 @@ mod method_tests {
     fn a_constructor_fills_every_field() {
         fails_with(
             "entity Box { n as int; make() as State { State { } } }
-             main() { b as Box = Box(); print(\"{b.n}\"); }",
+             main() { b as Box = Box(); print(\"{b::n}\"); }",
             "unnamed fields: n",
         );
         ok("entity Box { n as int = 0; make() as State { State { } } }
-            main() { b as Box = Box(); print(\"{b.n}\"); }");
+            main() { b as Box = Box(); print(\"{b::n}\"); }");
     }
 
     #[test]
     fn a_default_is_checked_like_any_expression() {
         fails_with(
             "struct Box { n as int = \"нет \"; }
-             main() { b as Box = Box {}; print(\"{b.n}\"); }",
+             main() { b as Box = Box {}; print(\"{b::n}\"); }",
             "field `n` is declared `i64`, but the default is `string`",
         );
         assert_eq!(
             super::errors(
-                "probe() as ~int { nothing as List<int> = []; return
-                 nothing.first(); }
+                "probe() as ~int { return ~; }
                  struct S { x as int = probe().or_return(); }
-                 main() { s as S = S {}; print(\"{s.x}\"); }"
+                 main() { s as S = S {}; print(\"{s::x}\"); }"
             ),
             ["a field default cannot leave with `.or_return()`"]
         );
-        ok("probe() as ~int { nothing as List<int> = []; return
-            nothing.first(); }
+        ok("probe() as ~int { return ~; }
             struct S { x as int = probe().or(7); }
-            main() { s as S = S {}; print(\"{s.x}\"); }");
+            main() { s as S = S {}; print(\"{s::x}\"); }");
     }
 
     #[test]
     fn a_method_returns_on_every_path() {
         fails_with(
-            "entity Box { n as int = 1; get() as int {} }
+            "entity Box { n as int = 1; state.get() as int {} }
              main() { b as Box = Box {}; print(\"{b.get()}\"); }",
             "method `get` does not return a value on every path",
         );
         fails_with(
             "entity Box {
                  n as int = 1;
-                 get(f as bool) as int { if f { return 1; } }
+                 state.get(f as bool) as int { if f { return 1; } }
              }
              main() { b as Box = Box {}; print(\"{b.get(true)}\"); }",
             "method `get` does not return a value on every path",
@@ -2909,7 +2899,7 @@ mod method_tests {
         fails_with(
             &format!(
                 "{USER}main() {{ u as mut User = User(1, \"а\");
-                            u.id = 2; }}"
+                            u::id = 2; }}"
             ),
             "field `id` cannot be written",
         );
@@ -2954,7 +2944,7 @@ mod method_tests {
     #[test]
     fn a_default_may_be_left_out() {
         ok("struct Point { x as int; y as int = 0; }
-            main() { p as Point = Point { x = 1 }; print(\"{p.y}\");
+            main() { p as Point = Point { x = 1 }; print(\"{p::y}\");
             }");
         fails_with(
             "struct Point { x as int; y as int = 0; }
@@ -2966,7 +2956,7 @@ mod method_tests {
     #[test]
     fn a_value_has_no_writing_methods() {
         let src = "struct Point { x as mut int;
-                                   move() mut { state.x = 1; } }
+                                   mut state.move() { state::x = 1; } }
                     main() { }";
         fails_with(
             src,
@@ -2989,7 +2979,7 @@ mod method_tests {
     #[test]
     fn a_ring_is_not_copied_even_by_parts() {
         const NODE: &str = "struct Node { n as int; next as ~Node; }
-            enum Chain { End, Link(n as int, next as ~Chain) }";
+            enum Chain { end, link(n as int, next as ~Chain) }";
         for (body, said) in [
             (
                 "a as Node = Node { n = 1, next~ };
@@ -2997,7 +2987,7 @@ mod method_tests {
                 "`Node` holds a `Node` inside",
             ),
             (
-                "a as Chain = Chain::End; b as Chain = a.copy();",
+                "a as Chain = Chain::end; b as Chain = a.copy();",
                 "`Chain` holds a `Chain` inside",
             ),
             (
@@ -3020,8 +3010,8 @@ mod method_tests {
             "{NODE} main() {{
                  a as Node = Node {{ n = 1, next~ }};
                  view as Ref<Node> = a.ref();
-                 b as Node = Node {{ n = view.n, next~ }};
-                 print(\"{{b.n}}\");
+                 b as Node = Node {{ n = view::n, next~ }};
+                 print(\"{{b::n}}\");
              }}"
         ));
     }
@@ -3029,12 +3019,12 @@ mod method_tests {
     #[test]
     fn a_method_does_not_take_a_field_name() {
         fails_with(
-            "struct P { x as int; x() as int { return state.x; } }
+            "struct P { x as int; state.x() as int { return state::x; } }
                     main() { }",
             "`P` has a field `x`",
         );
         ok("struct P { x as int; }
-            struct Q { y as int; x() as int { return state.y; } }
+            struct Q { y as int; state.x() as int { return state::y; } }
             main() { }");
     }
 
@@ -3067,8 +3057,8 @@ mod method_tests {
                      State { k = 0 }
                  }
 
-                 take(b as Box<Shared>) mut {
-                     state.k = 1;
+                 mut state.take(b as Box<Shared>) {
+                     state::k = 1;
                  }
              }
 
@@ -3092,8 +3082,8 @@ mod method_tests {
                     State { k = 0 }
                 }
 
-                take(b as Box<Shared>) mut {
-                    state.k = 1;
+                mut state.take(b as Box<Shared>) {
+                    state::k = 1;
                 }
             }
 
@@ -3115,8 +3105,8 @@ mod method_tests {
                      State { n = 0 }
                  }
 
-                 take(items as List<int>) mut {
-                     state.n = items.len();
+                 mut state.take(items as List<int>) {
+                     state::n = items.len();
                  }
              }
 
@@ -3139,8 +3129,8 @@ mod method_tests {
              cell C {
                  k as mut int = 0;
                  make() as State { State { k = 0 } }
-                 take(s as Shared) mut { state.k = s.n; }
-                 keep(h as Holder) mut { state.k = h.s.n; }
+                 mut state.take(s as Shared) { state::k = s::n; }
+                 mut state.keep(h as Holder) { state::k = h::s::n; }
              }";
         for (body, said) in [
             (
@@ -3149,7 +3139,7 @@ mod method_tests {
                      t as mut Shared = Shared(1);
                      s as Shared = t;
                      c.post().take(s);
-                     t.n = 99;
+                     t::n = 99;
                      c.drain();
                  }",
                 "value was moved; name still needed",
@@ -3162,7 +3152,7 @@ mod method_tests {
                      c as Cell<C> = create C();
                      t as mut Shared = Shared(1);
                      pass_on(t, &c);
-                     t.n = 99;
+                     t::n = 99;
                      c.drain();
                  }",
                 "value was moved; name still needed",
@@ -3173,7 +3163,7 @@ mod method_tests {
                      s as mut Shared = Shared(1);
                      h as Holder = Holder { s = s };
                      c.post().keep(h);
-                     s.n = 77;
+                     s::n = 77;
                      c.drain();
                  }",
                 "value was moved; name still needed",
@@ -3215,8 +3205,8 @@ mod method_tests {
                     State { n = 0 }
                 }
 
-                take(o as Addr<Other>) mut {
-                    state.n = 1;
+                mut state.take(o as Addr<Other>) {
+                    state::n = 1;
                 }
             }
 
@@ -3237,7 +3227,7 @@ mod method_tests {
                      State { name = checked.or_return() }
                  }
              }
-             main() { u as User = User(\"\"); print(\"{u.name}\"); }",
+             main() { u as User = User(\"\"); print(\"{u::name}\"); }",
             "may be absent where `User` is required",
         );
         ok("entity User {
@@ -3250,7 +3240,7 @@ mod method_tests {
             }
             main() {
                 shown as string =
-                    User(\"\").then { |u| u.name }.or(\"безымянный\");
+                    User(\"\").then { |u| u::name }.or(\"безымянный\");
                 print(\"{shown}\");
             }");
     }
@@ -3261,7 +3251,7 @@ mod method_tests {
                 x as int;
                 make(x as int) as State { State { x = x } }
             }
-            main() { p as Point = Point(1); print(\"{p.x}\"); }");
+            main() { p as Point = Point(1); print(\"{p::x}\"); }");
     }
 
     #[test]
@@ -3269,14 +3259,14 @@ mod method_tests {
         const NODE: &str = "entity N {
                                 v as int;
                                 next as mut ~N;
-                                ping() as int { return 1; }
+                                state.ping() as int { return 1; }
                             }";
         ok(&format!(
             "{NODE}
              none() as ~N {{ return ~; }}
-             read(p as ~N) as ~int {{ return p?.v; }}
+             read(p as ~N) as ~int {{ return p?::v; }}
              read_next(p as ~N) as ~int {{
-                 return p?.next?.v;
+                 return p?::next?::v;
              }}
              ping(p as ~N) as ~int {{ return p?.ping(); }}
              main() {{ }}"
@@ -3284,7 +3274,7 @@ mod method_tests {
         fails_with(
             &format!(
                 "{NODE} main() {{ p as N = N {{ v = 1, next~ }};
-                         print(\"{{p?.v}}\"); }}"
+                         print(\"{{p?::v}}\"); }}"
             ),
             "`?` handles a value that may be absent, but `N` is \
              always there",
@@ -3302,7 +3292,7 @@ mod method_tests {
     #[test]
     fn a_method_through_a_question_mark_takes_the_result() {
         let e = errors(
-            "entity N { v as int; touch() as int { return 1; } }
+            "entity N { v as int; state.touch() as int { return 1; } }
              read(p as ~N) as ~int { return p?.touch(); }
              main() { }",
         );
@@ -3315,34 +3305,34 @@ mod method_tests {
             "struct Node { v as int; next as ~Node; }
              main() { a as Node = Node { v = 1, next~ };
                       b as Node = a.copy(); }",
-            "enum E { X(n as ~E), Y }
-             main() { a as E = E::Y; b as E = a.copy(); }",
+            "enum E { x(n as ~E), y }
+             main() { a as E = E::y; b as E = a.copy(); }",
         ] {
             fails_with(ring, "one word would copy every link");
         }
         ok("struct P { x as int; y as ~int; }
             main() { a as P = P { x = 1, y~ };
-                     b as P = a.copy(); print(\"{b.x}\"); }");
+                     b as P = a.copy(); print(\"{b::x}\"); }");
     }
 }
 
 mod variant_tests {
     use super::{fails_with, ok};
 
-    const ANSWER: &str = "enum Answer { Yes, No, Later(days as int) }
+    const ANSWER: &str = "enum Answer { yes, no, later(days as int) }
                           ";
 
     #[test]
     fn a_variant_with_data_is_built_by_naming_its_fields() {
         ok(&format!(
             "{ANSWER}main() {{ a as Answer = \
-             Answer::Later {{ days = 3 }};
+             Answer::later {{ days = 3 }};
                      print(\"{{a}}\"); }}"
         ));
         fails_with(
             &format!(
                 "{ANSWER}main() {{ a as Answer = \
-                 Answer::Later {{ }}; }}"
+                 Answer::later {{ }}; }}"
             ),
             "fields not named: days",
         );
@@ -3350,7 +3340,7 @@ mod variant_tests {
             &format!(
                 "{ANSWER}main() {{
                              a as Answer = \
-                             Answer::Later {{ missing = 3 }};
+                             Answer::later {{ missing = 3 }};
                              }}"
             ),
             "has no field",
@@ -3359,7 +3349,7 @@ mod variant_tests {
             &format!(
                 "{ANSWER}main() {{
                              a as Answer = \
-                             Answer::Later {{ days = \"x\" }};
+                             Answer::later {{ days = \"x\" }};
                              }}"
             ),
             "is assigned `string`",
@@ -3369,26 +3359,23 @@ mod variant_tests {
     #[test]
     fn a_variant_is_named_with_a_path_not_a_dot() {
         fails_with(
-            &format!("{ANSWER}main() {{ a as Answer = Answer.Yes; }}"),
-            "`Answer.Yes` was removed",
+            &format!("{ANSWER}main() {{ a as Answer = Answer.yes; }}"),
+            "a field is read with `::`",
         );
-        fails_with(
-            "struct P { x as int; }
-             main() { p as P = P { x = 1 }; n as int = p::x; }",
-            "`p::x` names no variant",
-        );
+        ok("struct P { x as int; }
+             main() { p as P = P { x = 1 }; n as int = p::x; print(\"{n}\"); }");
     }
 
     #[test]
     fn a_variant_with_data_has_no_bare_name() {
         fails_with(
             &format!(
-                "{ANSWER}main() {{ a as Answer = Answer::Later; }}"
+                "{ANSWER}main() {{ a as Answer = Answer::later; }}"
             ),
-            "variant `Later` needs data",
+            "variant `later` needs data",
         );
         ok(&format!(
-            "{ANSWER}main() {{ a as Answer = Answer::Yes;
+            "{ANSWER}main() {{ a as Answer = Answer::yes;
                      print(\"{{a}}\"); }}"
         ));
     }
@@ -3397,25 +3384,25 @@ mod variant_tests {
     fn a_pattern_extracts_by_field_name() {
         ok(&format!(
             "{ANSWER}main() {{ a as Answer = \
-             Answer::Later {{ days = 3 }};
+             Answer::later {{ days = 3 }};
                      s as string = match a {{
-                         Answer::Yes => \"да\",
-                         Answer::No => \"нет\",
-                         Answer::Later(days) => \"через {{days}}\",
+                         Answer::yes => \"да\",
+                         Answer::no => \"нет\",
+                         Answer::later(days) => \"через {{days}}\",
                      }};
                      print(s); }}"
         ));
         fails_with(
             &format!(
                 "{ANSWER}main() {{
-                             a as Answer = Answer::Yes;
+                             a as Answer = Answer::yes;
                             s as string = match a {{
-                                Answer::Yes => \"да\", Answer::No =>
+                                Answer::yes => \"да\", Answer::no =>
                                 \"нет\",
-                                Answer::Later(d) => \"поздно\", }};
+                                Answer::later(d) => \"поздно\", }};
                             print(s); }}"
             ),
-            "`Later` has field `days` here",
+            "`later` has field `days` here",
         );
     }
 
@@ -3423,18 +3410,18 @@ mod variant_tests {
     fn an_enum_is_exhaustive_without_a_wildcard() {
         fails_with(
             &format!(
-                "{ANSWER}main() {{ a as Answer = Answer::Yes;
+                "{ANSWER}main() {{ a as Answer = Answer::yes;
                             s as string = match a {{
-                                Answer::Yes => \"да\",
-                                Answer::Later(days) => \"поздно\", }};
+                                Answer::yes => \"да\",
+                                Answer::later(days) => \"поздно\", }};
                             print(s); }}"
             ),
-            "the match is incomplete: not covered No",
+            "the match is incomplete: not covered no",
         );
         ok(&format!(
-            "{ANSWER}main() {{ a as Answer = Answer::Yes;
+            "{ANSWER}main() {{ a as Answer = Answer::yes;
                      s as string = match a {{
-                     Answer::Yes => \"да\", _ => \"иначе\", }};
+                     Answer::yes => \"да\", _ => \"иначе\", }};
                      print(s); }}"
         ));
     }
@@ -3442,12 +3429,12 @@ mod variant_tests {
     #[test]
     fn a_variant_does_not_hold_its_enum_by_value() {
         let ring = "lies in itself by value";
-        fails_with("enum E { X(n as E), Y } main() { }", ring);
+        fails_with("enum E { x(n as E), y } main() { }", ring);
         fails_with(
-            "enum E { X(s as S), Y } struct S { e as E; } main() { }",
+            "enum E { x(s as S), y } struct S { e as E; } main() { }",
             ring,
         );
-        ok("enum E { X(n as ~E), Y } main() { }");
+        ok("enum E { x(n as ~E), y } main() { }");
     }
 }
 
@@ -3590,8 +3577,8 @@ mod ref_tests {
             width as mut int;
             height as int;
         }
-        area(r as Ref<Rect>) as int { return r.width * r.height; }
-        grow(r as MutRef<Rect>) { r.width = r.width + 1; }
+        area(r as Ref<Rect>) as int { return r::width * r::height; }
+        grow(r as MutRef<Rect>) { r::width = r::width + 1; }
         ";
 
     fn rect_program(body: &str) -> String {
@@ -3651,7 +3638,7 @@ mod ref_tests {
                  main() {
                      f as Rect = Rect { width = 2, height = 3 };
                      view as Ref<Rect> = f.ref();
-                     print(\"{same(view).width}\");
+                     print(\"{same(view)::width}\");
                  }",
             ),
             "a reference does not go into `T`",
@@ -3666,7 +3653,7 @@ mod ref_tests {
                  r as int ~ ViewErr = ~ViewErr { text = line };
                  return match r {
                      v as int => v,
-                     ~e as ViewErr => { e.text = line; 0 },
+                     ~e as ViewErr => { e::text = line; 0 },
                  };
              }
              main() {}",
@@ -3691,7 +3678,7 @@ mod ref_tests {
                 "main() {
                      f as mut Rect = Rect { width = 2, height = 3 };
                      view as Ref<Rect> = f.ref();
-                     view.width = 5;
+                     view::width = 5;
                  }",
             ),
             "a `Ref` only reads",
@@ -3724,18 +3711,18 @@ mod ref_tests {
     #[test]
     fn a_step_and_a_match_look_through_a_reference() {
         ok(&rect_program(
-            "enum Shape { Box(frame as Rect), Dot, }
+            "enum Shape { box(frame as Rect), dot, }
              main() {
                  found as mut ~Rect = Rect { width = 2, height = 3 };
                  edit as MutRef<~Rect> = found.mut_ref();
                  edit.then { |r|
                      grow(r);
                  }~;
-                 s as Shape = Shape::Dot;
+                 s as Shape = Shape::dot;
                  look as Ref<Shape> = s.ref();
                  w as int = match look {
-                     Shape::Box(frame) => area(frame),
-                     Shape::Dot => 0,
+                     Shape::box(frame) => area(frame),
+                     Shape::dot => 0,
                  };
              }",
         ));
@@ -3752,7 +3739,7 @@ mod ref_tests {
                     if key == \"a\" && view.get(key).or(0) > 0 {
                         best = key.copy();
                     }
-                    if key within view {
+                    if view.has(key) {
                         if \"a\" <= key < \"z\" {
                             print(\"{view[key]}\");
                         }
@@ -3791,7 +3778,7 @@ mod ref_tests {
 
     #[test]
     fn a_taking_step_does_not_go_behind_a_reference() {
-        for step in ["view?.width", "view.or_return().width"] {
+        for step in ["view?::width", "view.or_return()::width"] {
             let src = format!(
                 "{RECT} pick(f as ~Rect) as ~int {{
                      view as Ref<~Rect> = f.ref();
@@ -3812,7 +3799,7 @@ mod ref_tests {
                 "{help:?}"
             );
         }
-        for step in ["view?.width", "view.or_return().width"] {
+        for step in ["view?::width", "view.or_return()::width"] {
             let src = format!(
                 "{RECT} pick(f as mut ~Rect) as ~int {{
                      view as MutRef<~Rect> = f.mut_ref();
@@ -3828,7 +3815,7 @@ mod ref_tests {
         let src = "struct Bag { items as List<int>; }
             pick(f as ~Bag) as ~int {
                 view as Ref<~Bag> = f.ref();
-                n as int = view.or_return().items.len();
+                n as int = view.or_return()::items.len();
                 return n;
             }
             main() { }";
@@ -3843,7 +3830,7 @@ mod ref_tests {
         ok(&rect_program(
             "pick(f as ~Rect) as ~int {
                  view as Ref<~Rect> = f.ref();
-                 return view.copy()?.width;
+                 return view.copy()?::width;
              }
              main() { }",
         ));
@@ -3920,17 +3907,12 @@ mod index_tests {
     }
 
     #[test]
-    fn within_asks_about_a_place_in_a_list() {
-        ok("main() { nums as List<int> = [1, 2]; i as int = 1;
-                     if i within nums { print(\"{nums[i]}\"); } }");
+    fn has_asks_about_a_map_key() {
+        ok("main() { m as mut Map<int, int> = Map(); m.put(1, 2);
+                     if m.has(1) { print(\"{m[1]}\"); } }");
         fails_with(
-            "main() { nums as List<int> = [1];
-                             if \"раз\" within nums { } }",
-            "left of `within`: a place, but this is `string`",
-        );
-        fails_with(
-            "main() { n as int = 1; if 0 within n { } }",
-            "right of `within` is a list or a map, but this is `i64`",
+            "main() { nums as List<int> = [1]; if nums.has(1) { } }",
+            "list has no method `has`",
         );
     }
 
@@ -3955,8 +3937,8 @@ mod index_tests {
     fn a_place_goes_through_fields() {
         ok("struct Row { cells as mut List<int>; }
             main() { r as mut Row = Row { cells = [1, 2] };
-                     r.cells[0] = 9;
-                     print(\"{r.cells[0]}\"); }");
+                     r::cells[0] = 9;
+                     print(\"{r::cells[0]}\"); }");
     }
 
     #[test]
@@ -4017,7 +3999,7 @@ mod generic_tests {
     #[test]
     fn a_parameter_is_inferred_through_a_declared_generic_type() {
         ok("struct Box<T> { v as T; }
-            unbox<T>(b as Box<T>) as T { return b.v; }
+            unbox<T>(b as Box<T>) as T { return b::v; }
             deep<U>(b as Box<Box<Box<U>>>) as U {
                 return unbox(unbox(unbox(b)));
             }
@@ -4029,7 +4011,7 @@ mod generic_tests {
             }");
         fails_with(
             "struct Box<T> { v as T; }
-             same<T>(a as Box<T>, b as Box<T>) as T { return a.v; }
+             same<T>(a as Box<T>, b as Box<T>) as T { return a::v; }
              main() {
                  x as Box<int> = Box { v = 1 };
                  y as Box<string> = Box { v = \"два\" };
@@ -4080,16 +4062,16 @@ mod generic_tests {
 
     #[test]
     fn a_parameter_is_inferred_through_shape() {
-        ok("firstOf<T>(items as List<T>, fallback as T) as T {
+        ok("first_of<T>(items as List<T>, fallback as T) as T {
                 if items.len() == 0 { return fallback; }
                 return items[0]; }
-            main() { n as int = firstOf([1, 2], 0); print(\"{n}\");
+            main() { n as int = first_of([1, 2], 0); print(\"{n}\");
             }");
         fails_with(
-            "firstOf<T>(items as List<T>, fallback as T) as T {
+            "first_of<T>(items as List<T>, fallback as T) as T {
                 if items.len() == 0 { return fallback; }
                 return items[0]; }
-            main() { s as string = firstOf([1, 2], \"x\"); print(\"{s}\"); }",
+            main() { s as string = first_of([1, 2], \"x\"); print(\"{s}\"); }",
             "`T` is already inferred as `i64`, but here it is `string`",
         );
     }
@@ -4108,7 +4090,7 @@ mod generic_tests {
         ok("struct Box<T> { value as T; }
             main() { b as Box<int> = Box { value = 1 };
                      w as Box<string> = Box { value = \"раз\" };
-                     print(\"{b.value} {w.value}\"); }");
+                     print(\"{b::value} {w::value}\"); }");
     }
 
     #[test]
@@ -4131,7 +4113,7 @@ mod generic_tests {
         fails_with(
             "struct Box<T> { value as T; }
                     main() { b as Box<int> = Box { value = 1 };
-                             s as string = b.value; }",
+                             s as string = b::value; }",
             "declared type `string`, but the value has type `i64`",
         );
     }
@@ -4141,10 +4123,10 @@ mod generic_tests {
         ok("entity Holder<T> {
                 value as mut T;
                 make(value as T) as State { State { value = value } }
-                replace(value as T) mut { state.value = value; } }
+                mut state.replace(value as T) { state::value = value; } }
             main() { c as mut Holder<int> = Holder(7);
                      c.replace(9);
-                     print(\"{c.value}\"); }");
+                     print(\"{c::value}\"); }");
         fails_with(
             "entity Holder<T> {
                         value as mut T;
@@ -4224,8 +4206,8 @@ mod generic_tests {
         ok("entity Box<T> {
                 filled as mut bool;
                 make() as State { State { filled = false } }
-                fill(_v as T) mut { state.filled = true; }
-                ready() as bool { return state.filled; }
+                mut state.fill(_v as T) { state::filled = true; }
+                state.ready() as bool { return state::filled; }
             }
             boxed() as Box<int> { return Box(); }
             main() {
@@ -4247,7 +4229,7 @@ mod generic_tests {
             }
             main() {
                 p as Box<int, string> = Box(1);
-                print(p.first.or(0));
+                print(p::first.or(0));
             }");
     }
 
@@ -4319,9 +4301,9 @@ mod cost_tests {
             snapshots(
                 "cell C {
                      n as mut int = 0;
-                     atomic try_set() as ~int mut {
-                         state.n = 7;
-                         return state.n.div(1);
+                     atomic mut state.try_set() as ~int {
+                         state::n = 7;
+                         return state::n.div(1);
                      }
                  }
                  main() {}"
@@ -4332,10 +4314,10 @@ mod cost_tests {
             snapshots(
                 "cell C {
                      n as mut int = 0;
-                     atomic read() as ~int {
-                         return state.n.div(1);
+                     atomic state.read() as ~int {
+                         return state::n.div(1);
                      }
-                     atomic set() mut { state.n = 7; }
+                     atomic mut state.set() { state::n = 7; }
                  }
                  main() {}"
             ),
@@ -4451,13 +4433,13 @@ mod cost_tests {
         fails_with(
             "struct P { items as mut List<int>; }
 
-             f(p as MutRef<P>) (pure) { p.items[0] = p.items[0] + 1; }
+             f(p as MutRef<P>) (pure) { p::items[0] = p::items[0] + 1; }
 
              main() {
                  p as mut P = P { items = [1] };
                  edit as MutRef<P> = p.mut_ref();
                  f(edit);
-                 print(\"{p.items[0]}\");
+                 print(\"{p::items[0]}\");
              }",
             "pure",
         );
@@ -4490,14 +4472,14 @@ mod cost_tests {
                      State { n = 0 }
                  }
 
-                 ping() as int {
-                     return state.n;
+                 state.ping() as int {
+                     return state::n;
                  }
              }
 
              main() {
                  got as int = arena(bytes(64), \"т\") {
-                     |a| a.alloc_zeroed(4).len
+                     |a| a.alloc_zeroed(4)::len
                  };
                  w as Cell<W> = create W();
                  w.ask().ping()~;
@@ -4703,7 +4685,7 @@ mod effect_tests {
             errors(
                 "entity Box { n as mut int; }
                     bump(b as MutRef<Box>) (idempotent) {
-                        b.n = b.n + 1;
+                        b::n = b::n + 1;
                     }
                     main() {}"
             ),
@@ -4715,10 +4697,10 @@ mod effect_tests {
     fn a_write_into_an_owned_argument_stays_at_home() {
         ok("struct Point { x as mut int; }
             bump(p as mut Point) (idempotent, alloc, panic)
-            { p.x = p.x + 1; }
+            { p::x = p::x + 1; }
             main() { q as mut Point = Point { x = 1 }; bump(q); }");
         ok("entity Box { n as mut int; }
-            own(b as mut Box) (idempotent) { b.n = b.n + 1; }
+            own(b as mut Box) (idempotent) { b::n = b::n + 1; }
             main() {}");
     }
 
@@ -4729,8 +4711,8 @@ mod effect_tests {
                 "entity Inner { n as mut int; }
                     entity Outer { inner as mut Inner; }
                     reach(o as MutRef<Outer>) (idempotent) {
-                        i as MutRef<Inner> = o.inner.mut_ref();
-                        i.n = i.n + 1;
+                        i as MutRef<Inner> = o::inner.mut_ref();
+                        i::n = i::n + 1;
                     }
                     main() {}"
             )
@@ -4753,8 +4735,8 @@ mod effect_tests {
         ok("entity Box { n as mut int; }
             fresh() as int (idempotent) {
                 c as mut Box = Box { n = 1 };
-                c.n = c.n + 1;
-                return c.n;
+                c::n = c::n + 1;
+                return c::n;
             }
             main() { print(\"{fresh()}\"); }");
     }
@@ -4865,10 +4847,10 @@ mod effect_tests {
     fn the_write_rejection_speaks_in_every_list() {
         for src in [
             "entity B { n as mut int = 0;
-                 bump() mut (write) { state.n += 1; } }
+                 mut state.bump() (write) { state::n += 1; } }
              main() { }",
             "cell C { n as mut int = 0;
-                 bump() mut (write) { state.n += 1; } }
+                 mut state.bump() (write) { state::n += 1; } }
              main() { }",
             "cell C { n as mut int = 0;
                  make() as State (write) { State { } } }
@@ -4899,7 +4881,7 @@ mod effect_tests {
     #[test]
     fn a_write_without_allocation_passes_no_alloc() {
         ok("struct B { n as mut int; }
-            set(b as MutRef<B>) (no_alloc) { b.n = 9; }
+            set(b as MutRef<B>) (no_alloc) { b::n = 9; }
             main() { }");
     }
 
@@ -4916,7 +4898,7 @@ mod effect_tests {
         ok("f() (pure, panic) {} main() {}");
         fails_with(
             "struct B { n as mut int; }
-             set(b as MutRef<B>) (parallel, panic) { b.n = 9; }
+             set(b as MutRef<B>) (parallel, panic) { b::n = 9; }
              main() { }",
             "contract `parallel`: call order is observable",
         );
@@ -4927,15 +4909,15 @@ mod effect_tests {
         assert_eq!(
             errors(
                 "entity Box<T> { n as mut int = 0; v as T; }
-                 set<T>(b as MutRef<Box<T>>) (pure) { b.n = 9; }
+                 set<T>(b as MutRef<Box<T>>) (pure) { b::n = 9; }
                  main() { }"
             ),
             ["contract `pure`: body touches the outside world"]
         );
         ok("entity Box<T> { n as mut int = 0; v as T; }
             set<T>(b as mut Box<T>) as int (pure) {
-                b.n = 9;
-                return b.n;
+                b::n = 9;
+                return b::n;
             }
             main() { }");
     }
@@ -4945,7 +4927,7 @@ mod effect_tests {
         let cell = "cell C {
                         x as mut int = 0;
                         make() as State { State { } }
-                        add() mut { state.x = state.x + 1; }
+                        mut state.add() { state::x = state::x + 1; }
                     }";
         for body in [
             "f(c as Addr<C>) as int (pure) {
@@ -4997,8 +4979,8 @@ mod requires_argument_tests {
             r#"struct Person { name as string; }
                count(s as string) as int { return s.len(); }
                greet(p as Person) as ~string
-                   requires count(p.name) > 0 {
-                   return p.name;
+                   requires count(p::name) > 0 {
+                   return p::name;
                }
                main() {
                    p as Person = Person { name = "Анна" };
@@ -5040,15 +5022,15 @@ mod requires_argument_tests {
     #[test]
     fn an_optional_field_is_taken_through_a_fallback() {
         for expr in [
-            r#"o.then { |record| record.s }.or("")"#,
-            r#"o.then { |record| record.s }.or_else { "" }"#,
-            r#"o.then { |record| record.s }.or_stop("s")"#,
+            r#"o.then { |record| record::s }.or("")"#,
+            r#"o.then { |record| record::s }.or_else { "" }"#,
+            r#"o.then { |record| record::s }.or_stop("s")"#,
         ] {
             let src = format!(
                 "struct Box {{ s as string; }}
                  take(x as string) as bool {{ return x.len() > 0; }}
                  f(o as ~Box) as ~int requires take({expr}) {{
-                     return o.then {{ |b| b.s.len() }}.or(0);
+                     return o.then {{ |b| b::s.len() }}.or(0);
                  }}
                  main() {{
                      o as ~Box = Box {{ s = \"hi\" }};
@@ -5125,7 +5107,7 @@ mod requires_argument_tests {
     fn a_value_and_a_step_take_their_parts() {
         for src in [
             r#"struct Box { value as string; }
-               wrap(b as Box) as bool { return b.value.len() > 0; }
+               wrap(b as Box) as bool { return b::value.len() > 0; }
                f(s as string) as ~int
                    requires wrap(Box { value = s }) {
                    return 1;
@@ -5150,8 +5132,8 @@ mod requires_argument_tests {
     fn reading_a_field_passes() {
         ok(r#"struct Person { name as string; }
               greet(p as Person) as ~string
-                  requires p.name.len() > 0 {
-                  return p.name;
+                  requires p::name.len() > 0 {
+                  return p::name;
               }
               main() {
                   p as Person = Person { name = "Анна" };
@@ -5204,7 +5186,7 @@ mod reach_tests {
         assert_eq!(
             errors(
                 "struct S { x as int = 1 / 0; }
-                 f() as int (alloc) { s as S = S {}; return s.x; }
+                 f() as int (alloc) { s as S = S {}; return s::x; }
                  main() { print(f()); }"
             ),
             ["effect `panic` is not declared"]
@@ -5213,7 +5195,7 @@ mod reach_tests {
             struct S { n as int = loud(); m as int = 4; }
             f() as int (pure) {
                 s as S = S { n = 3 };
-                return s.m;
+                return s::m;
             }
             main() { print(f()); }");
     }
@@ -5269,7 +5251,7 @@ mod reach_tests {
     fn a_method_and_make_carry_their_contract() {
         ok("entity E {
                 make() as State (idempotent) { State { } }
-                inner() as int (idempotent) { return 1; }
+                state.inner() as int (idempotent) { return 1; }
             }
             f() as int (alloc, idempotent) {
                 e as E = E();
@@ -5279,8 +5261,8 @@ mod reach_tests {
         assert_eq!(
             errors(
                 "entity E { n as mut int = 0;
-                            bump() mut (pure) {
-                                state.n = state.n + 1;
+                            mut state.bump() (pure) {
+                                state::n = state::n + 1;
                             } }
                  main() { e as mut E = E {}; e.bump(); }"
             ),
@@ -5358,7 +5340,7 @@ mod reach_tests {
             errors(
                 "entity Thing {
                         n as int;
-                        items() as List<int> { return [1]; }
+                        state.items() as List<int> { return [1]; }
                     }
                     outer(t as Thing) as int (no_alloc) {
                         return t.items().len();
@@ -5381,7 +5363,7 @@ mod reach_tests {
                     }
                     build() as Bag (no_alloc) { return Bag(); }
                     main() { b as Bag = build();
-                    print(\"{b.xs.len()}\"); }"
+                    print(\"{b::xs.len()}\"); }"
             )
             .len(),
             1
@@ -5454,18 +5436,18 @@ mod reach_tests {
     fn cell_messages_and_drain_require_panic() {
         for bad in [
             "cell C {
-                 tick() {}
+                 state.tick() {}
              }
              go(c as Addr<C>) (conc, alloc) { c.post().tick(); }
              main() { c as Cell<C> = create C(); go(&c); }",
             "cell C {
-                 val() as int { return 1; }
+                 state.val() as int { return 1; }
              }
              go(c as Addr<C>) as int (conc, wait, alloc) { return
              c.ask().val(); }
              main() { c as Cell<C> = create C(); print(go(&c)); }",
             "cell C {
-                 tick() {}
+                 state.tick() {}
              }
              go() (conc, wait, alloc) {
                  c as Cell<C> = create C();
@@ -5483,8 +5465,8 @@ mod reach_tests {
             );
         }
         ok("cell C {
-                tick() {}
-                val() as int { return 1; }
+                state.tick() {}
+                state.val() as int { return 1; }
             }
             go(c as Addr<C>) as int (conc, wait, alloc, panic) {
                 c.post().tick();
@@ -5508,7 +5490,7 @@ mod write_analysis_tests {
         assert_eq!(
             errors(
                 "entity Box { n as mut int = 0;
-                              bump() mut (pure) { state.n = state.n +
+                              mut state.bump() (pure) { state::n = state::n +
                               1; } }
                  main() { }"
             ),
@@ -5517,7 +5499,7 @@ mod write_analysis_tests {
         assert_eq!(
             errors(
                 "entity Box { n as mut int = 0; }
-                 bump(b as MutRef<Box>) (pure) { b.n = b.n + 1; }
+                 bump(b as MutRef<Box>) (pure) { b::n = b::n + 1; }
                  main() { }"
             ),
             vec!["contract `pure`: body touches the outside world"]
@@ -5552,7 +5534,7 @@ mod write_analysis_tests {
                 "entity Box { n as mut int = 0; }
                  f(b as MutRef<Box>, flag as bool) as int (pure) {
                      return match flag {
-                         true => { b.n = 1; 1 },
+                         true => { b::n = 1; 1 },
                          false => 0,
                      };
                  }
@@ -5567,7 +5549,7 @@ mod write_analysis_tests {
         assert_eq!(
             errors(
                 "entity Box { n as mut int = 0; }
-                 helper(b as MutRef<Box>) { b.n = b.n + 1; }
+                 helper(b as MutRef<Box>) { b::n = b::n + 1; }
                  outer(b as MutRef<Box>) (pure) { helper(b); }
                  main() { }"
             ),
@@ -5606,7 +5588,7 @@ mod write_analysis_tests {
             main() { }");
         ok("entity Pool { n as mut u64 = 0;
                 make() as State { State { n = pool_next_id() } }
-                gen() as u64 { return pool_next_id(); } }
+                state.gen() as u64 { return pool_next_id(); } }
             main() { }");
     }
 
@@ -5618,7 +5600,7 @@ mod write_analysis_tests {
                  f(b as MutRef<Box>, flag as bool) as int (idempotent)
                  {
                      return match flag {
-                         true => { b.n = 1; 1 },
+                         true => { b::n = 1; 1 },
                          false => 0,
                      };
                  }
@@ -5631,7 +5613,7 @@ mod write_analysis_tests {
                 "entity Box { n as mut int = 0; }
                  f(b as MutRef<Box>, flag as bool) as int (parallel) {
                      return match flag {
-                         true => { b.n = 1; 1 },
+                         true => { b::n = 1; 1 },
                          false => 0,
                      };
                  }
@@ -5646,7 +5628,7 @@ mod write_analysis_tests {
         assert_eq!(
             errors(
                 "entity Box { n as mut int = 0; }
-                 bump(b as MutRef<Box>) as bool { b.n = b.n + 1;
+                 bump(b as MutRef<Box>) as bool { b::n = b::n + 1;
                  return true; }
                  f(b as MutRef<Box>) as ~int requires bump(b) {
                  return 1; }
@@ -5661,7 +5643,7 @@ mod write_analysis_tests {
         assert_eq!(
             errors(
                 "entity Box { n as mut int = 0; }
-                 bump(b as MutRef<Box>) as bool { b.n = b.n + 1;
+                 bump(b as MutRef<Box>) as bool { b::n = b::n + 1;
                  return true; }
                  f(b as MutRef<Box>, v as ~int) as ~int {
                      return v.when { |n| bump(b) };
@@ -5698,10 +5680,10 @@ mod write_analysis_tests {
     #[test]
     fn r10_owned_entity_mut_method_stays_local() {
         ok("entity Box { n as mut int = 0;
-                        bump() mut { state.n = state.n + 1; } }
+                        mut state.bump() { state::n = state::n + 1; } }
             touch(b as mut Box) as int (pure) {
                 b.bump();
-                return b.n;
+                return b::n;
             }
             main() { }");
     }
@@ -5709,15 +5691,15 @@ mod write_analysis_tests {
     #[test]
     fn r11_r12_readonly_and_local_mutref_stay_pure() {
         ok("struct Box { n as mut int; }
-            read_only(b as MutRef<Box>) as int (pure) { return b.n; }
+            read_only(b as MutRef<Box>) as int (pure) { return b::n; }
             main() { }");
         ok("struct Box { n as mut int; }
-            bump(b as MutRef<Box>) { b.n = b.n + 1; }
+            bump(b as MutRef<Box>) { b::n = b::n + 1; }
             local_only() as int (pure) {
                 x as mut Box = Box { n = 0 };
                 rx as MutRef<Box> = x.mut_ref();
                 bump(rx);
-                return x.n;
+                return x::n;
             }
             main() { }");
     }
@@ -5736,34 +5718,34 @@ mod write_analysis_tests {
     #[test]
     fn all_ast_forms_report_external_writes() {
         let bx = "struct Box { n as mut int; opt as mut ~int; }
-                  bump(b as MutRef<Box>) as int { b.n = b.n + 1;
-                  return b.n; }";
+                  bump(b as MutRef<Box>) as int { b::n = b::n + 1;
+                  return b::n; }";
         let cases = [
             "in_if_cond(b as MutRef<Box>) (pure) { if bump(b) > 0 { }
              }",
             "in_while_body(b as MutRef<Box>, k as int) (pure) {
-                 i as mut int = 0; while i < k { b.n = i; i = i + 1; }
+                 i as mut int = 0; while i < k { b::n = i; i = i + 1; }
              }",
             "in_for_body(b as MutRef<Box>) (pure) {
-                 for i in 0..2 { b.n = i; }
+                 for i in 0..2 { b::n = i; }
              }",
             "in_undo(b as MutRef<Box>) as ~int (pure) {
-                 ~{ b.n = 1; } return 1;
+                 ~{ b::n = 1; } return 1;
              }",
-            "in_reset(b as MutRef<Box>) (pure) { b.opt~; }",
+            "in_reset(b as MutRef<Box>) (pure) { b::opt~; }",
             "in_search(b as MutRef<Box>, xs as Ref<List<int>>) as bool
              (pure) {
                  return xs.any[v](bump(b) > v);
              }",
             "in_then(b as MutRef<Box>, x as ~int) as ~int (pure) {
-                 return x.then { |v| b.n = v; v };
+                 return x.then { |v| b::n = v; v };
              }",
             "in_match_alias(b as MutRef<Box>, flag as bool) (pure) {
                  l as mut Box = Box { n = 0, opt~ };
                  lr as MutRef<Box> = l.mut_ref();
                  t as MutRef<Box> = match flag { true => b, false =>
                  lr };
-                 t.n = 2;
+                 t::n = 2;
              }",
         ];
         for c in cases {
@@ -5779,8 +5761,8 @@ mod write_analysis_tests {
     fn param_selection_methods_and_paths_are_exact() {
         ok("struct Box { n as mut int; }
             swap_first(a as MutRef<Box>, b as MutRef<Box>) as int {
-                a.n = a.n + 1;
-                return b.n;
+                a::n = a::n + 1;
+                return b::n;
             }
             safe(ext as MutRef<Box>) as int (pure) {
                 loc as mut Box = Box { n = 0 };
@@ -5790,7 +5772,7 @@ mod write_analysis_tests {
             main() {}");
         let said = diagnostics(
             "struct Box { n as mut int; }
-             leaf(b as MutRef<Box>) { b.n = b.n + 1; }
+             leaf(b as MutRef<Box>) { b::n = b::n + 1; }
              mid(b as MutRef<Box>) { leaf(b); }
              top(b as MutRef<Box>) (pure) { mid(b); }
              main() {}",
@@ -5804,7 +5786,7 @@ mod write_analysis_tests {
 
         ok("struct Box { n as mut int; }
             p(b as MutRef<Box>, n as int) as int (pure) {
-                if n <= 0 { return b.n; }
+                if n <= 0 { return b::n; }
                 return q(b, n - 1);
             }
             q(b as MutRef<Box>, n as int) as int (pure) {
@@ -5819,7 +5801,7 @@ mod write_analysis_tests {
                      if n > 0 { q(b, n - 1); }
                  }
                  q(b as MutRef<Box>, n as int) (pure) {
-                     if n <= 0 { b.n = 1; return; }
+                     if n <= 0 { b::n = 1; return; }
                      p(b, n - 1);
                  }
                  main() {}"
@@ -5867,7 +5849,7 @@ mod write_analysis_tests {
             errors(
                 "struct Box { n as mut int; }
                  bump(b as MutRef<Box>) as bool {
-                     b.n = b.n + 1;
+                     b::n = b::n + 1;
                      return true;
                  }
                  f(v as ~int) as ~int {
@@ -5886,12 +5868,12 @@ mod write_analysis_tests {
         let said = diagnostics(
             "entity Box {
                  n as mut int = 0;
-                 bump() mut (pure) {
+                 mut state.bump() (pure) {
                      sr as MutRef<Box> = state.mut_ref();
                      inc(sr);
                  }
              }
-             inc(b as MutRef<Box>) { b.n = b.n + 1; }
+             inc(b as MutRef<Box>) { b::n = b::n + 1; }
              main() {}",
         );
         assert!(said.iter().any(|d| d.code == codes::E6002), "{said:?}");
@@ -5901,7 +5883,7 @@ mod write_analysis_tests {
             errors(
                 "entity Box {
                      n as mut int = 0;
-                     bump() mut { state.n = state.n + 1; }
+                     mut state.bump() { state::n = state::n + 1; }
                  }
                  via_mut_ref(b as MutRef<Box>) (pure) { b.bump(); }
                  main() {}"
@@ -5909,7 +5891,7 @@ mod write_analysis_tests {
             vec!["contract `pure`: body touches the outside world"]
         );
 
-        ok("entity Box { n as mut int = 0; touch() mut (pure) { } }
+        ok("entity Box { n as mut int = 0; mut state.touch() (pure) { } }
             main() {}");
 
         for code in [
@@ -5937,13 +5919,13 @@ mod write_analysis_tests {
     fn metamorphic_direct_branch_match_and_helper_agree() {
         let base = "struct Box { n as mut int; }";
         let variants = [
-            "w(b as MutRef<Box>) (pure) { b.n = 1; }",
-            "w(b as MutRef<Box>) (pure) { if true { b.n = 1; } }",
+            "w(b as MutRef<Box>) (pure) { b::n = 1; }",
+            "w(b as MutRef<Box>) (pure) { if true { b::n = 1; } }",
             "w(b as MutRef<Box>) as int (pure) {
-                 return match true { true => { b.n = 1; 1 }, false =>
+                 return match true { true => { b::n = 1; 1 }, false =>
                  0 };
              }",
-            "h(b as MutRef<Box>) { b.n = 1; }
+            "h(b as MutRef<Box>) { b::n = 1; }
              w(b as MutRef<Box>) (pure) { h(b); }",
         ];
         for v in variants {
@@ -5963,7 +5945,7 @@ mod write_analysis_tests {
                 "{base}
                  change(xs as MutRef<List<Box>>) (pure) {{
                      for item in xs {{
-                         item.n = 9;
+                         item::n = 9;
                      }}
                  }}
                  main() {{}}"
@@ -5973,7 +5955,7 @@ mod write_analysis_tests {
         assert_eq!(
             errors(&format!(
                 "{base}
-                 write_item(b as MutRef<Box>) {{ b.n = 9; }}
+                 write_item(b as MutRef<Box>) {{ b::n = 9; }}
                  change(xs as MutRef<List<Box>>) (pure) {{
                      for item in xs {{
                          write_item(item);
@@ -5993,14 +5975,14 @@ mod write_analysis_tests {
              read(xs as MutRef<List<Box>>) as int (pure) {{
                  total as mut int = 0;
                  for item in xs {{
-                     total = total + item.n;
+                     total = total + item::n;
                  }}
                  return total;
              }}
              count(view as Ref<List<Box>>) as int (pure) {{
                  total as mut int = 0;
                  for item in view {{
-                     total = total + item.n;
+                     total = total + item::n;
                  }}
                  return total;
              }}
@@ -6026,29 +6008,29 @@ mod write_analysis_tests {
                 errors(&format!(
                     "cell C {{
                          n as mut int = 0;
-                         bump() mut ({contract}) {{ state.n += 1; }}
+                         mut state.bump() ({contract}) {{ state::n += 1; }}
                      }}
                      main() {{}}"
                 )),
                 vec![expected],
-                "state.n += 1 under {contract}"
+                "state::n += 1 under {contract}"
             );
             assert_eq!(
                 errors(&format!(
                     "cell C {{
                          n as mut int = 0;
-                         set_it() mut ({contract}) {{ state.n = 9; }}
+                         mut state.set_it() ({contract}) {{ state::n = 9; }}
                      }}
                      main() {{}}"
                 )),
                 vec![expected],
-                "state.n = 9 under {contract}"
+                "state::n = 9 under {contract}"
             );
             assert_eq!(
                 errors(&format!(
                     "cell C {{
                          n as mut int = 0;
-                         atomic tx() mut ({contract}) {{ state.n = 9;
+                         atomic mut state.tx() ({contract}) {{ state::n = 9;
                          }}
                      }}
                      main() {{}}"
@@ -6062,7 +6044,7 @@ mod write_analysis_tests {
             errors(
                 "cell C {
                      xs as mut List<int> = [];
-                     add() mut (alloc, idempotent) { state.xs.push(1);
+                     mut state.add() (alloc, idempotent) { state::xs.push(1);
                      }
                  }
                  main() {}"
@@ -6072,12 +6054,12 @@ mod write_analysis_tests {
         assert_eq!(
             errors(
                 "struct Box { n as mut int; }
-                 leaf(b as MutRef<Box>) { b.n = 9; }
+                 leaf(b as MutRef<Box>) { b::n = 9; }
                  mid(b as MutRef<Box>) { leaf(b); }
                  cell C {
                      bx as mut Box = Box { n = 0 };
-                     via_helper() mut (pure) {
-                         r as MutRef<Box> = state.bx.mut_ref();
+                     mut state.via_helper() (pure) {
+                         r as MutRef<Box> = state::bx.mut_ref();
                          mid(r);
                      }
                  }
@@ -6089,8 +6071,8 @@ mod write_analysis_tests {
             errors(
                 "cell C {
                      n as mut int = 0;
-                     inc() mut { state.n = state.n + 1; }
-                     via_method() mut (pure) { state.inc(); }
+                     mut state.inc() { state::n = state::n + 1; }
+                     mut state.via_method() (pure) { state.inc(); }
                  }
                  main() {}"
             ),
@@ -6103,9 +6085,9 @@ mod write_analysis_tests {
         fails_with(
             "cell C {
                  n as mut int = 0;
-                 atomic try_set() as ~int mut (no_alloc) {
-                     state.n = 7;
-                     return state.n.div(1);
+                 atomic mut state.try_set() as ~int (no_alloc) {
+                     state::n = 7;
+                     return state::n.div(1);
                  }
              }
              main() {}",
@@ -6113,10 +6095,10 @@ mod write_analysis_tests {
         );
         ok("cell C {
                 n as mut int = 0;
-                atomic read() as ~int (no_alloc) {
-                    return state.n.div(1);
+                atomic state.read() as ~int (no_alloc) {
+                    return state::n.div(1);
                 }
-                atomic set() mut (no_alloc) { state.n = 7; }
+                atomic mut state.set() (no_alloc) { state::n = 7; }
             }
             main() {}");
     }
@@ -6128,19 +6110,19 @@ mod write_analysis_tests {
                 n as mut int = 0;
                 make() as State (alloc, idempotent) { return State { n
                 = 0 }; }
-                get() as int (pure) { return state.n; }
-                get_idem() as int (idempotent) { return state.n; }
-                get_par() as int (parallel) { return state.n; }
-                noop_mut() mut (pure) { }
-                noop_idem() mut (idempotent) { }
-                local_work() as int (pure) {
+                state.get() as int (pure) { return state::n; }
+                state.get_idem() as int (idempotent) { return state::n; }
+                state.get_par() as int (parallel) { return state::n; }
+                mut state.noop_mut() (pure) { }
+                mut state.noop_idem() (idempotent) { }
+                state.local_work() as int (pure) {
                     x as mut int = 1;
                     x = x + 2;
                     return x;
                 }
-                poke(b as mut Box) as int (pure) {
-                    b.n = 9;
-                    return b.n;
+                state.poke(b as mut Box) as int (pure) {
+                    b::n = 9;
+                    return b::n;
                 }
             }
             main() {}");
@@ -6167,7 +6149,7 @@ mod write_analysis_tests {
     fn shortest_write_path_is_chosen_deterministically() {
         let said = diagnostics(
             "struct Box { n as mut int; }
-             leaf(b as MutRef<Box>) { b.n = 1; }
+             leaf(b as MutRef<Box>) { b::n = 1; }
              medium(b as MutRef<Box>) { leaf(b); }
              long_way(b as MutRef<Box>) { medium(b); }
              short_way(b as MutRef<Box>) { leaf(b); }
@@ -6198,7 +6180,7 @@ mod write_analysis_tests {
                  rotate(a as MutRef<Box>, b as MutRef<Box>,
                         flag as bool) {
                      if flag {
-                         a.n = 9;
+                         a::n = 9;
                      } else {
                          rotate(b, a, true);
                      }
@@ -6221,14 +6203,14 @@ mod write_analysis_tests {
              swap_ok(a as MutRef<Box>, b as MutRef<Box>,
                      flag as bool) {
                  if flag {
-                     a.n = 9;
+                     a::n = 9;
                  } else {
                      swap_ok(b, a, true);
                  }
              }
              even(a as MutRef<Box>, depth as int) {
                  if depth <= 0 {
-                     a.n = 9;
+                     a::n = 9;
                  } else {
                      odd(a, depth - 1);
                  }
@@ -6255,7 +6237,7 @@ mod write_analysis_tests {
                 "struct Box { n as mut int; }
                  even(a as MutRef<Box>, depth as int) {
                      if depth <= 0 {
-                         a.n = 9;
+                         a::n = 9;
                      } else {
                          odd(a, depth - 1);
                      }
@@ -6286,7 +6268,7 @@ mod write_analysis_tests {
              }
              f3(a as MutRef<Box>, b as MutRef<Box>,
                 c as MutRef<Box>, k as int) {
-                 if k == 0 { c.n = 7; return; }
+                 if k == 0 { c::n = 7; return; }
                  f1(a, b, c, k - 1);
              }
              caller(ext as MutRef<Box>) (pure) {
@@ -6311,8 +6293,8 @@ mod write_analysis_tests {
 
         let tie = diagnostics(
             "struct Box { n as mut int; }
-             leaf_a(b as MutRef<Box>) { b.n = 1; }
-             leaf_b(b as MutRef<Box>) { b.n = 2; }
+             leaf_a(b as MutRef<Box>) { b::n = 1; }
+             leaf_b(b as MutRef<Box>) { b::n = 2; }
              top(b as MutRef<Box>) (pure) {
                  leaf_b(b);
                  leaf_a(b);
@@ -6339,7 +6321,7 @@ mod write_analysis_tests {
                  branch_write(b as MutRef<Box>, flag as bool) (pure) {
                      if flag {
                          r as MutRef<Box> = b;
-                         r.n = 1;
+                         r::n = 1;
                      }
                  }
                  loop_forward(b as MutRef<Box>, limit as int) (pure) {
@@ -6347,7 +6329,7 @@ mod write_analysis_tests {
                      while i < limit {
                          tmp as MutRef<Box> = b;
                          if i == 2 {
-                             tmp.n = i;
+                             tmp::n = i;
                          }
                          i = i + 1;
                      }
@@ -6365,13 +6347,13 @@ mod write_analysis_tests {
             read_fwd(b as MutRef<Box>) as int (pure) {
                 r1 as MutRef<Box> = b;
                 r2 as MutRef<Box> = r1;
-                return r2.n;
+                return r2::n;
             }
             main() {}");
 
         // Local MutRef forwarded through .then stays pure on own memory.
         ok("struct Box { n as mut int; }
-            bump(b as MutRef<Box>) { b.n = b.n + 1; }
+            bump(b as MutRef<Box>) { b::n = b::n + 1; }
             local_then(y as ~int) as int (pure) {
                 x as mut Box = Box { n = 0 };
                 y.then { |v|
@@ -6379,7 +6361,7 @@ mod write_analysis_tests {
                     bump(rx);
                     v
                 }~;
-                return x.n;
+                return x::n;
             }
             main() {}");
 
@@ -6389,16 +6371,16 @@ mod write_analysis_tests {
                 make(start as int) as State (alloc, idempotent) {
                     return State { n = start };
                 }
-                bump() mut { state.n = state.n + 1; }
+                mut state.bump() { state::n = state::n + 1; }
             }
             main() {}");
         assert_eq!(
             errors(
                 "entity Counter {
                      n as mut int = 0;
-                     bump() mut (pure) {
+                     mut state.bump() (pure) {
                          r as MutRef<Counter> = state.mut_ref();
-                         r.n = r.n + 1;
+                         r::n = r::n + 1;
                      }
                  }
                  main() {}"
@@ -6416,7 +6398,7 @@ mod write_analysis_tests {
              struct WithDefault { x as int = unknown_writer(); }
              build() as int (pure) {
                  w as WithDefault = WithDefault {};
-                 return w.x;
+                 return w::x;
              }
              main() {}",
         );
@@ -6434,7 +6416,7 @@ mod write_analysis_tests {
                  outer(b as MutRef<Box>) (pure) {
                      inner(x as MutRef<Box>) {
                          y as MutRef<Box> = x;
-                         y.n = 7;
+                         y::n = 7;
                      }
                      inner(b);
                  }
@@ -6452,9 +6434,9 @@ mod write_analysis_tests {
              }
              struct Item {
                  n as int = 0;
-                 copy() as Item {
+                 state.copy() as Item {
                      v as int = unknown_writer();
-                     return Item { n = state.n + v - v };
+                     return Item { n = state::n + v - v };
                  }
              }
              wrap(it as Item) as (() as int) (alloc, idempotent) {
@@ -6627,7 +6609,7 @@ mod escape_tests {
         ok("main() {
                 n as int = arena(bytes(64), \"т\") { |a|
                     b as MutSpan<int> = a.alloc_zeroed(4);
-                    b.len
+                    b::len
                 };
                 print(\"{n}\");
             }");
@@ -6694,9 +6676,9 @@ mod escape_tests {
             main() {
                 c as Count = arena(bytes(64), \"т\") {
                     |a| b as MutSpan<int> = a.alloc_zeroed(4);
-                        Count { n = b.len }
+                        Count { n = b::len }
                 };
-                print(\"{c.n}\");
+                print(\"{c::n}\");
             }");
     }
 
@@ -6734,11 +6716,11 @@ mod escape_tests {
     #[test]
     fn a_view_in_a_variant_payload_does_not_leave_either() {
         fails_with(
-            "enum E { X(s as Span<int>) }
+            "enum E { x(s as Span<int>) }
 
              main() {
                  e as E = arena(bytes(64), \"т\") {
-                     |a| E::X { s = a.alloc(1) }
+                     |a| E::x { s = a.alloc(1) }
                  };
              }",
             "`E` does not outlive the arena",
@@ -6802,7 +6784,7 @@ mod escape_tests {
 
     #[test]
     fn a_ring_in_a_type_answers_instead_of_falling() {
-        ok("enum E { X(n as ~E) }
+        ok("enum E { x(n as ~E) }
 
             cell C {
                 n as mut int = 0;
@@ -6811,8 +6793,8 @@ mod escape_tests {
                     State { n = 0 }
                 }
 
-                take(e as E) mut {
-                    state.n = 1;
+                mut state.take(e as E) {
+                    state::n = 1;
                 }
             }
 
@@ -6831,8 +6813,8 @@ mod cell_tests {
                             make(start as int) as State {
                                 State { count = start }
                             }
-                            current() as int {
-                                return state.count;
+                            state.current() as int {
+                                return state::count;
                             }
                         }
                        ";
@@ -6853,7 +6835,7 @@ mod cell_tests {
             &format!(
                 "{CELL}main() {{
                      c as Cell<Counter> = create Counter(1);
-                     print(\"{{c.count}}\");
+                     print(\"{{c::count}}\");
                  }}"
             ),
             "field `count` lives inside `Counter`",
@@ -6879,7 +6861,7 @@ mod cell_tests {
             "entity Shared { n as mut int; }
              cell Worker {
                  seen as mut int = 0;
-                 take(s as Shared) mut { state.seen = 1; }
+                 mut state.take(s as Shared) { state::seen = 1; }
              }
              main() {
                  w as Cell<Worker> = create Worker();
@@ -6893,7 +6875,7 @@ mod cell_tests {
         ok("entity Shared { n as mut int; }
             cell Worker {
                 seen as mut int = 0;
-                take(s as Shared) mut { state.seen = 1; }
+                mut state.take(s as Shared) { state::seen = 1; }
             }
             main() {
                 w as Cell<Worker> = create Worker();
@@ -6904,7 +6886,7 @@ mod cell_tests {
         ok("struct Point { x as int; }
             cell Worker {
                 seen as mut int = 0;
-                take(p as Point) mut { state.seen = p.x; }
+                mut state.take(p as Point) { state::seen = p::x; }
             }
             main() { w as Cell<Worker> = create Worker(); }");
     }
@@ -6914,7 +6896,7 @@ mod cell_tests {
         let src = "entity Shared { n as mut int; }
              cell Worker {
                  seen as mut int = 0;
-                 take(s as Ref<Shared>) mut { state.seen = s.n; }
+                 mut state.take(s as Ref<Shared>) { state::seen = s::n; }
              }
              main() { }";
         fails_with(src, "a reference does not cross into a cell");
@@ -6939,7 +6921,7 @@ mod cell_tests {
              main() {
                  x as Shared = Shared { n = 1 };
                  w as Cell<Worker> = create Worker(x);
-                 print(\"{x.n}\");
+                 print(\"{x::n}\");
                  w.drain();
              }",
             "value was moved; name still needed",
@@ -6995,11 +6977,11 @@ mod message_tests {
                              count as mut int = 0;
                              make(start as int) as State {
                                  State { count = start } }
-                             bump(n as int) mut {
-                                 state.count =
-                                     state.count + n; }
-                             current() as int {
-                                 return state.count; } }
+                             mut state.bump(n as int) {
+                                 state::count =
+                                     state::count + n; }
+                             state.current() as int {
+                                 return state::count; } }
                           ";
 
     #[test]
@@ -7021,7 +7003,7 @@ mod message_tests {
                 &format!(
                     "{COUNTER}main() {{
                          c as {handle} = create Counter(5);
-                         c.count = 9;
+                         c::count = 9;
                      }}"
                 ),
                 "is changed by its cell",
@@ -7062,7 +7044,7 @@ mod message_tests {
     fn a_post_refuses_an_answering_handler() {
         fails_with(
             "cell C { n as int = 0; make() as State { State { } }
-                      beep() as ~int { nothing as List<int> = [];
+                      state.beep() as ~int { nothing as List<int> = [];
                       return nothing.first(); } }
              main() { c as Cell<C> = create C(); c.post().beep(); }",
             "`post` takes no answer",
@@ -7073,7 +7055,7 @@ mod message_tests {
     fn an_ask_carries_the_absence_to_the_sender() {
         fails_with(
             "cell C { n as int = 0; make() as State { State { } }
-                      get() as ~int { nothing as List<int> = [];
+                      state.get() as ~int { nothing as List<int> = [];
                       return nothing.first(); } }
              main() { c as Cell<C> = create C();
                       n as int = c.ask().get(); }",
@@ -7122,16 +7104,16 @@ mod atomic_tests {
     use super::{diagnostics, fails_with, ok};
 
     const LOG: &str = "cell Log {
-        hit(n as int) { print(n); }
-        tick() {}
-        ready() as bool { return true; }
+        state.hit(n as int) { print(n); }
+        state.tick() {}
+        state.ready() as bool { return true; }
     }";
 
     fn in_deal(body: &str) -> String {
         format!(
             "{LOG}
              cell Worker {{
-                 atomic run(log as Addr<Log>) as ~int {{
+                 atomic state.run(log as Addr<Log>) as ~int {{
                      {body}
                      return 1;
                  }}
@@ -7273,11 +7255,11 @@ mod atomic_tests {
     #[test]
     fn a_turn_leaves_no_trace_it_cannot_undo() {
         for (body, why) in [
-            ("print(\"след\"); state.n = 1;", "print"),
-            ("me.post().bump(); state.n = 1;", "`post`"),
-            ("me.drain(); state.n = 1;", "`drain`"),
+            ("print(\"след\"); state::n = 1;", "print"),
+            ("me.post().bump(); state::n = 1;", "`post`"),
+            ("me.drain(); state::n = 1;", "`drain`"),
             (
-                "me.ask().count().or(0)~; state.n = 1;",
+                "me.ask().count().or(0)~; state::n = 1;",
                 "`ask`",
             ),
         ] {
@@ -7285,9 +7267,9 @@ mod atomic_tests {
                 &format!(
                     "cell C {{ n as mut int = 0;
                                make() as State {{ State {{ }} }}
-                               bump() mut {{ state.n = 2; }}
-                               count() as ~int {{ return state.n; }}
-                               atomic go(me as Addr<C>) mut
+                               mut state.bump() {{ state::n = 2; }}
+                               state.count() as ~int {{ return state::n; }}
+                               atomic mut state.go(me as Addr<C>)
                                    {{ {body} }} }}
                      main() {{ c as Cell<C> = create C();
                                c.post().go(&c); }}"
@@ -7302,15 +7284,15 @@ mod atomic_tests {
         fails_with(
             "cell C { n as mut int = 0;
                       make() as State { State { } }
-                      bump() mut { state.n = 1; }
-                      go(me as Addr<C>) mut { emit me.bump(); } }
+                      mut state.bump() { state::n = 1; }
+                      mut state.go(me as Addr<C>) { emit me.bump(); } }
              main() { c as Cell<C> = create C(); c.post().go(&c); }",
             "`emit` exists only inside a deal",
         );
         ok("cell C { n as mut int = 0;
                     make() as State { State { } }
-                    bump() mut { state.n = 1; }
-                    atomic go(me as Addr<C>) mut { emit me.bump(); } }
+                    mut state.bump() { state::n = 1; }
+                    atomic mut state.go(me as Addr<C>) { emit me.bump(); } }
             main() { c as Cell<C> = create C(); c.post().go(&c); }");
     }
 
@@ -7320,8 +7302,8 @@ mod atomic_tests {
             fails_with(
                 &format!(
                     "{kind} T {{ n as mut int = 0;
-                                 atomic go() mut
-                                     {{ state.n = 1; }} }}
+                                 atomic mut state.go()
+                                     {{ state::n = 1; }} }}
                      main() {{ }}"
                 ),
                 "a deal belongs to a cell, but `T` is",
@@ -7333,17 +7315,17 @@ mod atomic_tests {
     fn a_turn_leaves_no_trace_through_a_call_either() {
         fails_with(
             "cell Box { make() as State { State { } }
-                        atomic tick() as int { return hidden(); } }
+                        atomic state.tick() as int { return hidden(); } }
              hidden() as int { print(\"тут\"); return 1; }
              main() { b as Cell<Box> = create Box(); }",
             "not allowed in a deal: a call leaves a trace",
         );
-        ok("cell Log { make() as State { State { } } add() mut {
+        ok("cell Log { make() as State { State { } } mut state.add() {
             print(\"запись\"); } }
             cell Box {
                 log as Addr<Log>;
                 make(l as Addr<Log>) as State { State { log = l } }
-                atomic tick() as int { emit state.log.add();
+                atomic state.tick() as int { emit state::log.add();
                                        return 1; }
             }
             main() { l as Cell<Log> = create Log(); }");
@@ -7352,12 +7334,12 @@ mod atomic_tests {
     #[test]
     fn a_question_in_a_header_is_named_once() {
         let said = super::errors(
-            "cell O { make() as State { State { } } ready() as bool {
+            "cell O { make() as State { State { } } state.ready() as bool {
              return true; } }
              cell B { n as mut int = 0;
                       make() as State { State { } }
-                      atomic go(o as Addr<O>) mut {
-                          if o.ask().ready() { state.n = 1; }
+                      atomic mut state.go(o as Addr<O>) {
+                          if o.ask().ready() { state::n = 1; }
                       } }
              main() { }",
         );
@@ -7839,11 +7821,11 @@ mod capability_tests {
         ok("cell C {
                 n as mut int;
                 make() as State { State { n = 0 } }
-                atomic keep(x as int) as int {
+                atomic state.keep(x as int) as int {
                     helper(cb as () as int) as int { cb() }
                     _unused as ((() as int) as int) =
                         (cb as () as int) as int { cb() };
-                    return state.n + x;
+                    return state::n + x;
                 }
             }
             main() {}");
@@ -7937,7 +7919,7 @@ mod capability_tests {
                 "struct P { text as string; a as int; }
                  main() {
                      p as P = P { text = \"hi\", a = 1 };
-                     f as () as int = capture(p) () as int { p.a };
+                     f as () as int = capture(p) () as int { p::a };
                      print(f());
                  }"
             ),
@@ -7979,8 +7961,8 @@ fn view_type_predicates_follow_the_allowed_positions() {
                struct Box<T> { value as T; }
                struct Phantom<T> { tag as int; }
                struct MutView { view as MutRef<string>; }
-               enum Syntax { Empty, NotNumber(text as Ref<string>) }
-               enum PlainEnum { A, B }";
+               enum Syntax { empty, not_number(text as Ref<string>) }
+               enum PlainEnum { a, b }";
     let file = SourceFile::new(0, "view", src);
     let mut sink = Sink::new();
     let tokens = Lexer::new(&file, &mut sink).tokenize();
@@ -8060,8 +8042,8 @@ fn type_walks_enter_named_faults() {
     let src = "struct Flat { n as int; }
                struct Text { s as string; }
                struct Bad<T> { value as T; }
-               enum Card { Declined(why as string), Expired }
-               enum Plain { A, B }";
+               enum Card { declined(why as string), expired }
+               enum Plain { a, b }";
     let file = SourceFile::new(0, "проба", src);
     let mut sink = Sink::new();
     let tokens = Lexer::new(&file, &mut sink).tokenize();
@@ -8183,8 +8165,8 @@ mod named_fault_rules {
                }
                show(r as Short ~ Short) as int {
                    return match r {
-                       s as Short => s.missing,
-                       ~s as Short => s.missing,
+                       s as Short => s::missing,
+                       ~s as Short => s::missing,
                    };
                }
                main() {
@@ -8226,9 +8208,9 @@ mod named_fault_rules {
                 codes::E3003,
             ),
             (
-                r#"enum Card { Expired }
+                r#"enum Card { expired }
                    struct Short { missing as int; }
-                   f() as int ~ Short { return ~Card::Expired; }
+                   f() as int ~ Short { return ~Card::expired; }
                    main() { }"#,
                 codes::E4001,
             ),
@@ -8248,7 +8230,7 @@ mod named_fault_rules {
                    take() as Short ~ Short { return ~Short { missing = 1 }; }
                    main() {
                        x as Short ~ Short = take();
-                       y as int = x.missing;
+                       y as int = x::missing;
                        print("{y}");
                    }"#,
                 codes::E4006,
@@ -8283,7 +8265,7 @@ mod named_fault_rules {
                    f() as int ~ Short { return ~Short { missing = 1 }; }
                    main() {
                        x as int ~ Short = f();
-                       y as ~int = x?.missing;
+                       y as ~int = x?::missing;
                        print("{y.or(0)}");
                    }"#,
                 codes::E4006,
@@ -8302,9 +8284,9 @@ mod named_fault_rules {
                 codes::E4007,
             ),
             (
-                r#"enum Card { Expired }
+                r#"enum Card { expired }
                    main() {
-                       xs as List<int ~ Card> = [~Card::Expired];
+                       xs as List<int ~ Card> = [~Card::expired];
                        ys as List<int> = xs.found();
                        zs as ~List<int> = xs.all();
                        print("{ys.len()} {zs.len()}");
@@ -8354,7 +8336,7 @@ mod named_fault_rules {
             ),
             (
                 r#"struct S { x as int ~ Card; }
-                   enum Card { Expired }
+                   enum Card { expired }
                    main() { s as S = S { x~ }; }"#,
                 codes::E4039,
             ),
@@ -8363,7 +8345,7 @@ mod named_fault_rules {
                    struct S { x as int ~ Short; }
                    main() {
                        s as mut S = S { x = 1 };
-                       s.x~;
+                       s::x~;
                    }"#,
                 codes::E4039,
             ),
@@ -8377,7 +8359,7 @@ mod named_fault_rules {
                 r#"struct Short { missing as int; }
                    cell C {
                        make() as State { State {} }
-                       value() as int ~ Short { return ~Short { missing = 1 }; }
+                       state.value() as int ~ Short { return ~Short { missing = 1 }; }
                    }
                    main() {
                        c as Cell<C> = create C();
@@ -8389,12 +8371,12 @@ mod named_fault_rules {
                 r#"struct Short { missing as int; }
                    cell Worker {
                        make() as State { State {} }
-                       value() as int ~ Short { return ~Short { missing = 1 }; }
+                       state.value() as int ~ Short { return ~Short { missing = 1 }; }
                    }
                    cell Manager {
                        worker as Addr<Worker>;
                        make(w as Addr<Worker>) as State { State { worker = w } }
-                       atomic run() mut { emit state.worker.value(); }
+                       atomic mut state.run() { emit state::worker.value(); }
                    }
                    main() {
                        w as Cell<Worker> = create Worker();
@@ -8454,7 +8436,7 @@ mod named_fault_rules {
               }
               pick() as int ~ Short {
                   x as Short ~ Short = make();
-                  y as int = x?.missing;
+                  y as int = x?::missing;
                   return y;
               }
               main() { }"#);
@@ -8478,7 +8460,7 @@ mod named_fault_rules {
                            x as int ~ Boxed<int> = wrap(1);
                            y as string ~ Boxed<string> = wrap("s");
                            z as string = y.or("z");
-                           print("{h.keep.or(0)} {x.or(0)} {z}");
+                           print("{h::keep.or(0)} {x.or(0)} {z}");
                        }"#;
         let check = |limit: usize| {
             let file = SourceFile::new(0, "faults", src);

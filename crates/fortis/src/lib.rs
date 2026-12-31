@@ -295,7 +295,11 @@ fn library_paths(tokens: &[fortis_lexer::Token]) -> Vec<UseDecl> {
             }
             if !found.iter().any(|u| u.path == path) {
                 let span = tokens[start].span.to(tokens[at].span);
-                found.push(UseDecl { path, span });
+                found.push(UseDecl {
+                    path,
+                    span,
+                    word_spans: Vec::new(),
+                });
             }
         }
         scan_literal(tokens, start, &mut found);

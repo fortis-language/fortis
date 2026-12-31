@@ -8,8 +8,8 @@ struct ViewErr {
 struct Holder {
     name as string;
 
-    fail() as int ~ ViewErr {
-        line as Ref<string> = state.name.ref();
+    state.fail() as int ~ ViewErr {
+        line as Ref<string> = state::name.ref();
         return ~ViewErr { text = line };
     }
 }

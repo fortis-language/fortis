@@ -38,8 +38,8 @@ main() {
         fill(again, s);
         fill(same(s), s);
         pair as Pair = Pair { left = s, right = t };
-        fill(pair.left, s);
+        fill(pair::left, s);
     };
     p as mut Point = Point { x = 1, y = 2 };
-    put(&mut p.x, &mut p.x);
+    put(&mut p::x, &mut p::x);
 }

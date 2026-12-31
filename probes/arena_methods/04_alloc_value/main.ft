@@ -15,7 +15,7 @@ main() {
         hdr as Span<Header> = a.alloc(Header { magic = 51966 });
         hv as ~Header = hdr.get(0);
         hv.then { |h|
-            print("magic: {h.magic}");
+            print("magic: {h::magic}");
         }~;
     };
 }

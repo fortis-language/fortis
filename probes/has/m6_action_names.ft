@@ -1,0 +1,33 @@
+//@ expect: run-pass
+//@ stdout: contains "231 1 2 3 4 5 6"
+struct Holder {
+    within as int;
+    has as int;
+    keep as int;
+    map as int;
+    sum as int;
+    sort as int;
+}
+within() as int { return 1; }
+has() as int { return 2; }
+keep() as int { return 3; }
+map() as int { return 4; }
+sum() as int { return 5; }
+sort() as int { return 6; }
+use_each() as int {
+    within as int = 10;
+    has as int = 20;
+    keep as int = 30;
+    map as int = 40;
+    sum as int = 50;
+    sort as int = 60;
+    h as Holder = Holder {
+        within = 1, has = 2, keep = 3,
+        map = 4, sum = 5, sort = 6,
+    };
+    return within + has + keep + map + sum + sort
+        + h::within + h::has + h::keep + h::map + h::sum + h::sort;
+}
+main() {
+    print("{use_each()} {within()} {has()} {keep()} {map()} {sum()} {sort()}");
+}

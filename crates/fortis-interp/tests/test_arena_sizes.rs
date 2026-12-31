@@ -149,11 +149,11 @@ fn every_numeric_zero_uses_its_declared_byte_count() {
 fn enum_slots_charge_the_largest_declared_payload() {
     assert_eq!(
         execute(
-            "enum Message { Empty, Full(value as i128) }
+            "enum Message { empty, full(value as i128) }
             capacity() as Resource { return bytes(15); }
             main() {
                 arena(capacity(), \"enum\") { |a|
-                    value as Span<Message> = a.alloc(Message::Empty);
+                    value as Span<Message> = a.alloc(Message::empty);
                 };
             }"
         ),
@@ -245,7 +245,7 @@ fn shrinking_a_dynamic_slot_returns_the_size_difference() {
                         a.alloc(\"abcdef\");
                     value.set(0, \"a\")~;
                     extra as Span<string> = a.alloc(\"12345\");
-                    print(extra.len);
+                    print(extra::len);
                 };
             }"
         )

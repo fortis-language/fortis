@@ -1,0 +1,5 @@
+//@ expect: check-fail
+//@ stderr: contains "E3012"
+//@ stderr: contains "write `E`"
+f<(e)>(x as int) as int (e) { return x; }
+main() {}

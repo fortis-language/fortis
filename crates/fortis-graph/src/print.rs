@@ -139,6 +139,9 @@ pub fn shown_op(op: &Op) -> String {
             let what = if *value { "next value" } else { "next" };
             format!("{what} of r{} from r{}", source.0, at.0)
         }
+        Op::SortNext { list, at, before } => {
+            format!("sort r{} at r{} before r{}", list.0, at.0, before.0)
+        }
         Op::Record { name, fields } => {
             let each: Vec<String> = fields
                 .iter()

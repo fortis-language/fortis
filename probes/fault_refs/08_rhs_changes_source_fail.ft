@@ -21,7 +21,7 @@ main() {
     n as int = match r {
         v as int => v,
         ~e as Bad => {
-            s as Ref<string> = e.text;
+            s as Ref<string> = e::text;
             lv as MutRef<string> = left.mut_ref();
             r = change(lv, lline);
             s.len()

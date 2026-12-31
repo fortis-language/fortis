@@ -28,6 +28,7 @@ pub(super) struct Frame {
     regs: Vec<Option<Value>>,
     bindings: FastMap<BindingId, Value>,
     pub(super) walk_lens: FastMap<BindingId, usize>,
+    pub(super) sort_runs: FastMap<BindingId, fortis_runtime::sort::SortRun>,
 }
 
 impl Frame {
@@ -36,6 +37,7 @@ impl Frame {
             regs: vec![None; reg_cap],
             bindings: FastMap::default(),
             walk_lens: FastMap::default(),
+            sort_runs: FastMap::default(),
         }
     }
 
@@ -547,32 +549,44 @@ impl<'a> Vm<'a> {
         args: Vec<Value>,
     ) -> Outcome<Value> {
         let (_, addr) = crate::cell_handle(cell).expect("checker ensured cell");
+        let keep = self.unit.body(body_idx).atomic_snapshot;
         let mut linked = Vec::new();
-        let before: Vec<(String, Value)> = self
-            .cells
-            .resolve(addr)
-            .expect("checker ensured live cell")
-            .fields
-            .iter()
-            .map(|(n, v)| (n.clone(), snapshot(v, &mut linked)))
-            .collect();
+        let before: Vec<(String, Value)> = if keep {
+            self.cells
+                .resolve(addr)
+                .expect("checker ensured live cell")
+                .fields
+                .iter()
+                .map(|(n, v)| (n.clone(), snapshot(v, &mut linked)))
+                .collect()
+        } else {
+            Vec::new()
+        };
         self.held_letters.push(Vec::new());
         let got = self.traced(caller, |vm| {
             vm.call_body(body_idx, args, Some(cell.clone()), Vec::new())
         });
         let mine = self.held_letters.pop().unwrap_or_default();
-        match got {
-            Ok(Value::Opt(
-                Opt::Empty(_) | Opt::Fault { .. },
-            )) => {
+        let mut got = got;
+        if matches!(
+            &got,
+            Ok(Value::Opt(Opt::Empty(_) | Opt::Fault { .. }))
+        ) {
+            if keep {
+                if let Ok(Value::Opt(Opt::Fault { value, .. })) =
+                    &mut got
+                {
+                    **value = crate::detach_fault(value);
+                }
                 if let Ok(state) = self.cells.resolve_mut(addr) {
                     state.fields = before;
                 }
                 put_back(linked);
-                return got;
             }
-            Err(Escape::Fault(_) | Escape::Broken(_)) => return got,
-            _ => {}
+            return got;
+        }
+        if matches!(&got, Err(Escape::Fault(_) | Escape::Broken(_))) {
+            return got;
         }
         for (to, letter) in mine {
             self.cell_deliver(&to, letter)?;
@@ -865,10 +879,10 @@ mod tests {
     fn stop_addr_implicit_propagates_queued_fault_and_closes_slot() {
         let src = r#"
 cell Worker {
-    boom(d as int) as int mut {
+    mut state.boom(d as int) as int {
         return 10 / d;
     }
-    ok_boom() mut {
+    mut state.ok_boom() {
         assert 1 == 2;
     }
 }

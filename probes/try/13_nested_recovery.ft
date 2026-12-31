@@ -28,7 +28,7 @@ pick(kind as int) as int ~ Outer {
 describe(r as int ~ Outer) as string {
     return match r {
         value as int => "value {value}",
-        ~outer as Outer => "outer {outer.b}",
+        ~outer as Outer => "outer {outer::b}",
     };
 }
 

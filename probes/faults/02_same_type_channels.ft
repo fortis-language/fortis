@@ -13,8 +13,8 @@ take(have as int, need as int) as Short ~ Short {
 
 show(r as Short ~ Short) as string {
     return match r {
-        s as Short => "value {s.missing}",
-        ~s as Short => "fault {s.missing}",
+        s as Short => "value {s::missing}",
+        ~s as Short => "fault {s::missing}",
     };
 }
 

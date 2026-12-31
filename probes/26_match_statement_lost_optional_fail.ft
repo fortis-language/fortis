@@ -1,0 +1,14 @@
+//@ expect: check-fail
+//@ stderr: contains "error[E7010]: the absence is thrown away"
+enum Kind { one, two }
+
+step(n as int) as ~int {
+    if n > 1 {
+        return ~;
+    }
+    return n;
+}
+
+main() {
+    match Kind::one { Kind::one => step(1), Kind::two => step(2) };
+}

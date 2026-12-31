@@ -9,12 +9,12 @@ entity Box {
 }
 
 bump(b as MutRef<Box>) {
-    b.value = b.value + 1;
+    b::value = b::value + 1;
 }
 
 main() {
     box as mut Box = Box(1);
     edit as MutRef<Box> = box.mut_ref();
     bump(edit);
-    print("box.value after plain call = {box.value}");
+    print("box.value after plain call = {box::value}");
 }

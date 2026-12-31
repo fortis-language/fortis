@@ -11,14 +11,14 @@ entity Box {
 }
 
 bump(b as mut Box) as Box {
-    b.value = b.value + 1;
+    b::value = b::value + 1;
     return b;
 }
 
 main() {
     p as Point = Point { x = 1, y = 2 };
     q as mut Point = p.copy();
-    q.x = 9;
+    q::x = 9;
     print("p = {p}");
     print("q = {q}");
 

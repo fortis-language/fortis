@@ -14,5 +14,5 @@ entity User {
 
 main() {
     u as User = User("");
-    print("{u.name}");
+    print("{u::name}");
 }

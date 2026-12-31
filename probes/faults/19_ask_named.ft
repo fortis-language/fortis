@@ -11,18 +11,18 @@ cell Shop {
         State { stock = n }
     }
 
-    buy(n as int) as int ~ Short {
-        if n > state.stock {
-            return ~Short { missing = n - state.stock };
+    state.buy(n as int) as int ~ Short {
+        if n > state::stock {
+            return ~Short { missing = n - state::stock };
         }
-        return state.stock - n;
+        return state::stock - n;
     }
 }
 
 show(r as int ~ Short) as string {
     return match r {
         v as int => "value {v}",
-        ~s as Short => "short {s.missing}",
+        ~s as Short => "short {s::missing}",
     };
 }
 

@@ -9,11 +9,11 @@ main() {
     xs as mut List<Box> = [b];
     all as MutRef<List<Box>> = xs.mut_ref();
     for f in all {
-        f.n = 5;
+        f::n = 5;
     }
-    print("{xs[0].n}");
+    print("{xs[0]::n}");
     first as MutRef<Box> = xs[0].mut_ref();
-    first.n = 7;
-    m as int = first.n;
-    print("{xs[0].n} {m}");
+    first::n = 7;
+    m as int = first::n;
+    print("{xs[0]::n} {m}");
 }

@@ -2,7 +2,7 @@
 //@ stderr: contains "expected `)`, found name `database`"
 //@ stderr: contains "|"
 process(packet as int) as int
-    (requires database.read)
+    (requires database::read)
 {
     return packet;
 }

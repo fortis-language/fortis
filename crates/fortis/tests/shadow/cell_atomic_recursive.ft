@@ -7,8 +7,8 @@ struct Item {
     price as decimal;
 }
 enum Chain {
-    Link(item as Item, next as ~Chain),
-    End
+    link(item as Item, next as ~Chain),
+    end
 }
 cell Box {
     node as mut Node;
@@ -20,32 +20,32 @@ cell Box {
         item as Item = Item { name = "first", price = 1.25d };
         State {
             node = Node { value = 1, next = tail },
-            chain = Chain::Link {
+            chain = Chain::link {
                 item = Item { name = "link", price = 2.50d },
-                next = Chain::End
+                next = Chain::end
             },
             info = item,
             nums = [3.75d]
         }
     }
-    atomic change(keep as bool) as ~int mut {
-        state.node = Node { value = 9, next~ };
-        state.chain = Chain::End;
-        state.info = Item { name = "last", price = 4.00d };
-        return state.node.value.when { |x| keep };
+    atomic mut state.change(keep as bool) as ~int {
+        state::node = Node { value = 9, next~ };
+        state::chain = Chain::end;
+        state::info = Item { name = "last", price = 4.00d };
+        return state::node::value.when { |x| keep };
     }
-    show() as string {
-        link as Ref<Chain> = state.chain.ref();
+    state.show() as string {
+        link as Ref<Chain> = state::chain.ref();
         name_len as int = match link {
-            Chain::Link(item, _) => item.name.len(),
-            Chain::End => 0,
+            Chain::link(item, _) => item::name.len(),
+            Chain::end => 0,
         };
-        after as Ref<~Node> = state.node.next.ref();
-        price as Ref<~Item> = state.info.ref();
-        after_value as int = after.then { |n| n.value }.or(0);
+        after as Ref<~Node> = state::node::next.ref();
+        price as Ref<~Item> = state::info.ref();
+        after_value as int = after.then { |n| n::value }.or(0);
         price_value as decimal =
-            price.then { |item| item.price }.or(0.00d);
-        return "{name_len} {state.node.value} {after_value} {price_value} {state.nums}";
+            price.then { |item| item::price }.or(0.00d);
+        return "{name_len} {state::node::value} {after_value} {price_value} {state::nums}";
     }
 }
 main() {

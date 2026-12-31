@@ -1,9 +1,9 @@
 //@ expect: check-fail
 //@ stderr: contains "error[E4010]: `i64` has no fields"
-enum Card { A, B }
+enum Card { a, b }
 
 main() {
-    Card as int = 1;
-    c as Card = Card.A;
-    print("{c} {Card}");
+    card as int = 1;
+    c as Card = card::a;
+    print("{c} {card}");
 }

@@ -79,7 +79,7 @@ main() {
             p as int = xs.pop().or(0);
             ys.push("{8}kl");
             p2 as ~string = ys.pop();
-            iv as int = items[0].v.len();
+            iv as int = items[0]::v.len();
             items.push(
                 Item {
                     v = "{9}mn",
@@ -101,18 +101,18 @@ main() {
             p2v as int = p2.then { |x|
                 x.len()
             }.or(0);
-            node.value = 8;
+            node::value = 8;
             pl.insert(9).or_stop("i");
             view as Ref<string> = t.get(key).or("-");
             n + s.len() + xs.len() + ys.len() + items.len()
                 + m.len() + t.len() + olv + omv + osv + p2v + iv
-                + node.value + pl.len() + view.len() + p
+                + node::value + pl.len() + view.len() + p
         },
         _ => 0,
     };
-    print("bag={u} {bag.s} {bag.xs.len()} {bag.ys.len()}");
-    print("lens={bag.items.len()} {bag.m.len()} {bag.t.len()}");
-    print("obj={bag.node.value} {bag.pl.len()}");
+    print("bag={u} {bag::s} {bag::xs.len()} {bag::ys.len()}");
+    print("lens={bag::items.len()} {bag::m.len()} {bag::t.len()}");
+    print("obj={bag::node::value} {bag::pl.len()}");
     tv as Ref<Bag> = bag.ref();
     rv as int = match tv {
         Bag {
@@ -140,7 +140,7 @@ main() {
             }.or(0);
             xs.len() + ys.len() + items.len() + m.len() + t.len()
                 + s.len() + rv_ol + rv_om + rv_os
-                + node.value + pl.len()
+                + node::value + pl.len()
         },
         _ => 0,
     };

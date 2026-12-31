@@ -13,16 +13,16 @@ fail() as int ~ E {
 }
 
 probe(p as MutRef<P>) out as int ~ E
-    requires p.n == 0
+    requires p::n == 0
     ensures match out {
         v as int => true,
-        ~e as E => p.n == 5,
+        ~e as E => p::n == 5,
     }
 {
     r as int = match {
-        p.n = 5;
+        p::n = 5;
         ~{
-            p.n = 0;
+            p::n = 0;
         }
         v as int = fail()?;
         3

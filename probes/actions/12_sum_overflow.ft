@@ -1,0 +1,11 @@
+//@ expect: run-fail
+//@ stdout: contains "start"
+//@ stderr: contains "R1001"
+//@ stderr: contains "xs.sum[x](x)"
+
+main() {
+    xs as List<u8> = [200, 100, 200];
+    print("start");
+    t as u8 = xs.sum[x](x);
+    print("{t}");
+}

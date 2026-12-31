@@ -1,7 +1,7 @@
-native: 704
-programs: 704
-faults: 59
-trapped: 59
+native: 754
+programs: 754
+faults: 63
+trapped: 63
 examples/aliases.ft
 examples/all_one.ft
 examples/answer_variants.ft
@@ -271,6 +271,7 @@ probes/16_decimal_equality_scales.ft
 probes/18_strings.ft
 probes/19_decimal.ft
 probes/20_loops.ft
+probes/21_decimal_compare_effect.ft
 probes/21_div_of_minimum.ft
 probes/21_rem_of_minimum.ft
 probes/21_shadow_scope.ft
@@ -281,6 +282,7 @@ probes/23_quoted_text.ft
 probes/24_no_alloc_contract.ft
 probes/25_nested_entities.ft
 probes/26_match_arm_writes_outer.ft
+probes/26_match_statement_call_arms.ft
 probes/26_write_trace_panic.ft
 probes/27_function_values.ft
 probes/27_match_mutref_box_text.ft
@@ -406,6 +408,22 @@ probes/absence/23_decimal_question.ft
 probes/absence/24_float32_question.ft
 probes/abstractions_contract.ft
 probes/abstractions_enum.ft
+probes/actions/01_all_sources.ft
+probes/actions/01_all_sources_maps.ft
+probes/actions/02_ref_element.ft
+probes/actions/03_map_names.ft
+probes/actions/05_order.ft
+probes/actions/06_chain_runtime.ft
+probes/actions/07_early.ft
+probes/actions/08_return_break.ft
+probes/actions/09_map_moves.ft
+probes/actions/11_survives.ft
+probes/actions/12_sum_overflow.ft
+probes/actions/12_sum_types.ft
+probes/actions/13_walk_change.ft
+probes/actions/14_user_methods.ft
+probes/actions/15_nested_atomic.ft
+probes/actions/16_field_functions.ft
 probes/alphabet_encoding.ft
 probes/alphabet_line_endings.ft
 probes/arena_escape/05_scalar_ok/main.ft
@@ -426,6 +444,11 @@ probes/arena_methods/11_effect_alloc_declared/main.ft
 probes/arena_methods/17_nested_arenas/main.ft
 probes/arena_methods/20_set_out_of_bounds/main.ft
 probes/arena_methods/21_byte_alias/main.ft
+probes/atomic/t1_fault_list_detached.ft
+probes/atomic/t2_deep_payload.ft
+probes/atomic/t3_cost_shapes.ft
+probes/atomic/t4_unchanged_atomic.ft
+probes/atomic/t5_module_cell/main.ft
 probes/atomic_snapshot_no_alloc_ok.ft
 probes/audit_b2_find_scalar_then.ft
 probes/audit_b2_find_when_len_ok.ft
@@ -436,9 +459,17 @@ probes/audit_p0_1_facts_div.ft
 probes/audit_p0_1_facts_index.ft
 probes/audit_p1_3_deref_reset.ft
 probes/audit_p2_1_negative_arena.ft
+probes/contracts/c1_public_lists_ok.ft
+probes/contracts/c2_two_modules_ok/main.ft
+probes/contracts/c3_exempt_declarations_ok.ft
+probes/contracts/c5_function_value_hint_ok.ft
 probes/control_flow_short_circuit_guard.ft
 probes/control_flow_short_circuit_side_effect.ft
 probes/control_flow_short_circuit_when_needed.ft
+probes/decimal/d1_total_order.ft
+probes/decimal/d2_list_tree_sort.ft
+probes/defaults/f1_cell_default_ok.ft
+probes/defaults/f1_plain_defaults_ok.ft
 probes/errors/06_or_default.ft
 probes/explicit_cost_concept/09_effect_io_allows_print.ft
 probes/explicit_cost_concept/11_arena_returns_tail_value.ft
@@ -518,6 +549,12 @@ probes/for_pair_owned.ft
 probes/for_pair_wildcard.ft
 probes/for_wildcard_nested.ft
 probes/generic_printable_interp.ft
+probes/has/m1_has_maps.ft
+probes/has/m2_has_proofs.ft
+probes/has/m3_has_remove_trap.ft
+probes/has/m3_put_rollback_trap.ft
+probes/has/m4_list_guards.ft
+probes/has/m6_action_names.ft
 probes/int_to_float_exact.ft
 probes/leetcode/0001_two_sum.ft
 probes/leetcode/0002_add_two_numbers.ft
@@ -569,6 +606,8 @@ probes/map_remove_owned.ft
 probes/map_remove_reinsert.ft
 probes/map_remove_twice.ft
 probes/map_with_seed.ft
+probes/methods/h1_combinations_ok.ft
+probes/names/n4_allowed_names.ft
 probes/numeric_methods/01_clamp/main.ft
 probes/numeric_methods/02_is_zero/main.ft
 probes/numeric_methods/03_floor/main.ft
@@ -602,6 +641,13 @@ probes/operations_overflow_i8.ft
 probes/operations_remainder.ft
 probes/operations_width_in_expression.ft
 probes/operations_width_intermediate.ft
+probes/order/o1_forms_agree.ft
+probes/paths/p1_forms/main.ft
+probes/paths/p3_origin/main.ft
+probes/paths/p4_variant/main.ft
+probes/paths/p7_no_module_ok.ft
+probes/paths/p8_field_and_method.ft
+probes/paths/p9_field_len.ft
 probes/range_functions/01_half_open/main.ft
 probes/range_functions/02_inclusive/main.ft
 probes/range_functions/03_equal_half_open/main.ft
@@ -615,6 +661,14 @@ probes/range_functions/10_inclusive_max/main.ft
 probes/range_functions/11_bound_order/main.ft
 probes/range_functions/12_expression_bounds/main.ft
 probes/range_functions/18_large_break_is_lazy/main.ft
+probes/sort/01_stable.ft
+probes/sort/02_thousand.ft
+probes/sort/03_keys.ft
+probes/sort/06_overflow.ft
+probes/sort/08_places.ft
+probes/sort/11_atomic.ft
+probes/sort/12_repeat.ft
+probes/sort/14_cost.ft
 probes/stdin_methods/01_required_ascii/main.ft
 probes/stdin_methods/02_required_unicode/main.ft
 probes/stdin_methods/03_required_empty_line/main.ft

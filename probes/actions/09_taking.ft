@@ -1,0 +1,15 @@
+//@ expect: check-fail
+//@ stderr: contains "E5015"
+
+consume(s as string) as int { return s.len(); }
+
+main() {
+    xs as List<string> = ["a", "bb"];
+    a as bool = xs.any[s](consume(s) > 0);
+    b as int = xs.count[s](consume(s) > 0);
+    c as ~string = xs.find[s](consume(s) > 0);
+    d as List<string> = xs.keep[s](consume(s) > 0);
+    e as int = xs.sum[s](consume(s));
+    absent as string = "";
+    print("{a} {b} {c.or(absent)} {d} {e}");
+}

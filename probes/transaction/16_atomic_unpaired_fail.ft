@@ -11,16 +11,16 @@ cell C {
         State { n = 0 }
     }
 
-    atomic bad() as int ~ E mut {
+    atomic mut state.bad() as int ~ E {
         v as int = match {
-            state.n = 1;
-            if state.n == 999 {
+            state::n = 1;
+            if state::n == 999 {
                 ~E { n = 1 }?;
             }
             5
         } {
             v as int => v,
-            ~e as E => e.n,
+            ~e as E => e::n,
         };
         return v;
     }

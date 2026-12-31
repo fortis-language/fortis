@@ -3,7 +3,7 @@
 struct S {
     n as int;
 
-    f() as int ensures true {
+    state.f() as int ensures true {
         return 1;
     }
 }

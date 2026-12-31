@@ -2,7 +2,7 @@
 //@ stdout: contains "пример 1: [\"((()))\", \"(()())\", \"(())()\", \"()(())\", \"()()()\"]"
 //@ stdout: contains "пример 2: [\"()\"]"
 entity Found {
-    all as mut List<string> = [];
+    all as mut List<string>;
 }
 
 dfs(found as MutRef<Found>, n as int, open as int, close as int, t as string) {
@@ -10,7 +10,7 @@ dfs(found as MutRef<Found>, n as int, open as int, close as int, t as string) {
         return;
     }
     if open == n && close == n {
-        found.all.push(t);
+        found::all.push(t);
         return;
     }
     dfs(found, n, open + 1, close, "{t}(");
@@ -18,10 +18,10 @@ dfs(found as MutRef<Found>, n as int, open as int, close as int, t as string) {
 }
 
 generate(n as int) as List<string> {
-    found as mut Found = Found {};
+    found as mut Found = Found { all = [] };
     edit as MutRef<Found> = found.mut_ref();
     dfs(edit, n, 0, 0, "");
-    return found.all;
+    return found::all;
 }
 
 main() {

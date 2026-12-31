@@ -1,0 +1,7 @@
+//@ expect: check-fail
+//@ stderr: contains "E3012"
+//@ stderr: contains "bad_local"
+main() {
+    BadLocal as int = 1;
+    print("{BadLocal}");
+}

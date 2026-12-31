@@ -12,36 +12,36 @@ cell C {
         State { n = 0, xs = [] }
     }
 
-    atomic step(fail as bool) as int ~ E mut {
+    atomic mut state.step(fail as bool) as int ~ E {
         v as int = match {
-            state.n = 7;
-            ~{ state.n = 0; }
-            state.xs.push~(1);
+            state::n = 7;
+            ~{ state::n = 0; }
+            state::xs.push~(1);
             if fail {
                 ~E { n = 3 }?;
             }
             5
         } {
             v as int => v,
-            ~e as E => e.n,
+            ~e as E => e::n,
         };
         if fail {
             return v;
         }
-        return v + state.n;
+        return v + state::n;
     }
 
-    atomic fail() as int ~ E mut {
-        state.n = 9;
+    atomic mut state.fail() as int ~ E {
+        state::n = 9;
         return ~E { n = 4 };
     }
 
-    get_n() as int {
-        return state.n;
+    state.get_n() as int {
+        return state::n;
     }
 
-    get_xs() as int {
-        return state.xs.len();
+    state.get_xs() as int {
+        return state::xs.len();
     }
 }
 
@@ -50,25 +50,25 @@ main() {
     r1 as int ~ E = c.ask().step(false);
     n1 as int = match r1 {
         v as int => v,
-        ~e as E => e.n,
+        ~e as E => e::n,
     };
     print(n1);
     r2 as int ~ E = c.ask().step(true);
     n2 as int = match r2 {
         v as int => v,
-        ~e as E => e.n,
+        ~e as E => e::n,
     };
     print(n2);
     r3 as int ~ E = c.ask().step(false);
     n3 as int = match r3 {
         v as int => v,
-        ~e as E => e.n,
+        ~e as E => e::n,
     };
     print(n3);
     r4 as int ~ E = c.ask().fail();
     line as string = match r4 {
         v as int => "val {v}",
-        ~e as E => "err {e.n}",
+        ~e as E => "err {e::n}",
     };
     print("{line} {c.ask().get_n()} {c.ask().get_xs()}");
 }

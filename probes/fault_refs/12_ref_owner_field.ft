@@ -9,7 +9,7 @@ struct Owner {
 }
 
 peek(owner as Ref<Owner>) as int ~ ViewErr {
-    line as Ref<string> = owner.name.ref();
+    line as Ref<string> = owner::name.ref();
     return ~ViewErr { text = line };
 }
 
