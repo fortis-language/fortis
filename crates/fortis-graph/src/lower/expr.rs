@@ -296,6 +296,9 @@ impl<'a> Lower<'a> {
             },
             ExprKind::Ask(inner) => self.letter(Letter::Ask, inner)?,
             ExprKind::Range { start, end } => {
+                let Some(start) = start.as_deref() else {
+                    return Err(Untranslated(e.span));
+                };
                 let mut all: Vec<&Expr> = vec![start];
                 all.extend(end.as_deref());
                 let got = self.operands(&all)?;

@@ -1,0 +1,12 @@
+//@ expect: check-fail
+//@ stderr: contains "a literal is not allowed in a header"
+struct P {
+    x as int;
+}
+
+main() {
+    a as P = P { x = 1 };
+    if a == P { x = 1 } {
+        print("yes");
+    }
+}

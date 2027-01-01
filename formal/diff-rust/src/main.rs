@@ -6375,7 +6375,9 @@ impl VcEmitter<'_> {
                 mutated |= self.walk_expr(at, vars, assumptions, has_alias)?;
             }
             ExprKind::Range { start, end } => {
-                mutated |= self.walk_expr(start, vars, assumptions, has_alias)?;
+                if let Some(start) = start {
+                    mutated |= self.walk_expr(start, vars, assumptions, has_alias)?;
+                }
                 if let Some(end) = end {
                     mutated |= self.walk_expr(end, vars, assumptions, has_alias)?;
                 }

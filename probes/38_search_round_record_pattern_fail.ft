@@ -1,0 +1,12 @@
+//@ expect: check-fail
+//@ stderr: contains "E2020"
+//@ stderr: contains "square brackets"
+struct P {
+    x as int;
+    y as int = 0;
+}
+
+main() {
+    ps as List<P> = [P { x = 1 }];
+    print(ps.any(P { x = 1.., .. }));
+}

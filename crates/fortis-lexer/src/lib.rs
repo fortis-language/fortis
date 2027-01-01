@@ -179,11 +179,12 @@ pub struct Lexer<'a> {
     file: &'a SourceFile,
     sink: &'a mut Sink,
     pos: usize,
+    after_value: bool,
 }
 
 impl<'a> Lexer<'a> {
     pub fn new(file: &'a SourceFile, sink: &'a mut Sink) -> Lexer<'a> {
-        Lexer { file, sink, pos: 0 }
+        Lexer { file, sink, pos: 0, after_value: false }
     }
 
     /// Scans the entire file into a vector of tokens.
@@ -197,6 +198,7 @@ impl<'a> Lexer<'a> {
             let span =
                 Span::new(self.file.id, start as u32, self.pos as u32);
             let done = kind == TokenKind::Eof;
+            self.after_value = token_ends_value(&kind);
             tokens.push(Token { kind, span });
             if done {
                 return tokens;
@@ -223,6 +225,11 @@ impl<'a> Lexer<'a> {
         let Some(b) = self.peek() else {
             return Some(TokenKind::Eof);
         };
+        if (b == b'-' && self.peek_at(1) == Some(b'-'))
+            || (b == b'+' && self.peek_at(1) == Some(b'+'))
+        {
+            return self.double_sign(b);
+        }
         if let Some(kind) = self.two_char() {
             return Some(kind);
         }
@@ -467,6 +474,78 @@ impl<'a> Lexer<'a> {
         kind
     }
 
+    /// Reports `--` or `++` written as two adjacent signs.
+    fn double_sign(&mut self, b: u8) -> Option<TokenKind> {
+        let start = self.pos;
+        self.bump_char();
+        self.bump_char();
+        let span = Span::new(
+            self.file.id,
+            start as u32,
+            self.pos as u32,
+        );
+        let next_expr = self.next_starts_expression();
+        if b == b'-' {
+            self.sink.push(
+                Diagnostic::error(
+                    codes::E2015,
+                    "`--` is not an operator",
+                    span,
+                )
+                .with_label("a decrement is written `-= 1`")
+                .with_help(
+                    "write `i -= 1;`; a double minus is written `- -x`",
+                ),
+            );
+            next_expr.then_some(TokenKind::Minus)
+        } else {
+            self.sink.push(
+                Diagnostic::error(
+                    codes::E2015,
+                    "`++` is not an operator",
+                    span,
+                )
+                .with_label("an increment is written `+= 1`")
+                .with_help("write `i += 1;`"),
+            );
+            (self.after_value && next_expr).then_some(TokenKind::Plus)
+        }
+    }
+
+    fn next_starts_expression(&self) -> bool {
+        let mut at = self.pos;
+        while let Some(b) = self.file.src.as_bytes().get(at).copied() {
+            if b.is_ascii_whitespace() {
+                at += 1;
+                continue;
+            }
+            if b == b'/' {
+                match self.file.src.as_bytes().get(at + 1).copied() {
+                    Some(b'/') => return false,
+                    Some(b'*') => return true,
+                    _ => return true,
+                }
+            }
+            return matches!(
+                b,
+                b'a'..=b'z'
+                    | b'A'..=b'Z'
+                    | b'_'
+                    | b'0'..=b'9'
+                    | b'('
+                    | b'['
+                    | b'"'
+                    | b'\''
+                    | b'~'
+                    | b'-'
+                    | b'!'
+                    | b'*'
+                    | b'&'
+            );
+        }
+        false
+    }
+
     fn peek(&self) -> Option<u8> {
         self.file.src.as_bytes().get(self.pos).copied()
     }
@@ -487,6 +566,23 @@ impl<'a> Lexer<'a> {
             self.pos += c.len_utf8();
         }
     }
+}
+
+/// Returns whether a token can end a value expression.
+fn token_ends_value(kind: &TokenKind) -> bool {
+    matches!(
+        kind,
+        TokenKind::Ident(_)
+            | TokenKind::Int(_)
+            | TokenKind::Dec(_)
+            | TokenKind::Float(_)
+            | TokenKind::Char(_)
+            | TokenKind::Str(_)
+            | TokenKind::Keyword(Keyword::True | Keyword::False)
+            | TokenKind::RParen
+            | TokenKind::RBracket
+            | TokenKind::RBrace
+    )
 }
 
 /// Returns whether `c` may start an identifier (an ASCII letter or
@@ -790,8 +886,35 @@ impl<'a> Lexer<'a> {
                 self.bump_char();
             }
         }
-        let digits: String =
-            self.file.src[start..self.pos].replace('_', "");
+        let end = self.pos;
+        let raw = &self.file.src[start..end];
+        let bytes = raw.as_bytes();
+        let bad = bytes.iter().enumerate().any(|(i, &b)| {
+            b == b'_'
+                && !(i > 0
+                    && bytes[i - 1].is_ascii_digit()
+                    && i + 1 < bytes.len()
+                    && bytes[i + 1].is_ascii_digit())
+        });
+        if bad {
+            let span = Span::new(
+                self.file.id,
+                start as u32,
+                end as u32,
+            );
+            self.sink.push(
+                Diagnostic::error(
+                    codes::E1009,
+                    "an underscore in a number must stand between two digits",
+                    span,
+                )
+                .with_label("this underscore separates no digits")
+                .with_note(
+                    "write `1_000_000`; a lone underscore is not a number",
+                ),
+            );
+        }
+        let digits: String = raw.replace('_', "");
         if self.peek() == Some(b'd') {
             self.bump_char();
             return TokenKind::Dec(digits);

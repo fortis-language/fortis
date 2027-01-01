@@ -258,7 +258,9 @@ fn check_expr(e: &Expr, scope: &EffectScope, sink: &mut Sink) {
             }
         }
         ExprKind::Range { start, end } => {
-            check_expr(start, scope, sink);
+            if let Some(start) = start {
+                check_expr(start, scope, sink);
+            }
             if let Some(end) = end {
                 check_expr(end, scope, sink);
             }

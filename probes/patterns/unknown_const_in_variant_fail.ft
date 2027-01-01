@@ -1,0 +1,9 @@
+//@ expect: check-fail
+//@ stderr: contains "E3001"
+enum E {
+    a(x as int),
+}
+
+main() {
+    print(match E::a(2) { E::a(MISSING) => 1, _ => 0, });
+}

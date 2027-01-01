@@ -2060,6 +2060,9 @@ impl<'a> Checker<'a> {
     ) {
         let mut seen: Vec<String> = Vec::new();
         for (name, ty, at) in bound {
+            if name == "_" {
+                continue;
+            }
             if seen.contains(&name) {
                 self.sink.push(
                     Diagnostic::error(
@@ -2110,7 +2113,7 @@ impl<'a> Checker<'a> {
             | Pattern::Unit(_)
             | Pattern::Fault { .. } => Vec::new(),
             Pattern::Bind { id, name, span } => {
-                if !bind_allowed {
+                if !bind_allowed || name == "_" {
                     return Vec::new();
                 }
                 let Some(subj) = subject else {
@@ -2133,7 +2136,7 @@ impl<'a> Checker<'a> {
                     _ => None,
                 };
                 let r = self.range_value(
-                    start,
+                    Some(start),
                     end.as_deref(),
                     place.as_ref(),
                     *span,

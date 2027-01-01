@@ -20,7 +20,10 @@ impl<'a> Checker<'a> {
     pub(crate) fn bind_params(&mut self, params: &[Param]) {
         let mut seen: Vec<&str> = Vec::new();
         for p in params {
-            if p.name == "state" || p.name == "State" {
+            let wildcard = p.name == "_";
+            if !wildcard
+                && (p.name == "state" || p.name == "State")
+            {
                 self.sink.push(
                     Diagnostic::error(
                         codes::E3006,
@@ -36,7 +39,7 @@ impl<'a> Checker<'a> {
                 );
                 continue;
             }
-            if seen.contains(&p.name.as_str()) {
+            if !wildcard && seen.contains(&p.name.as_str()) {
                 self.sink.push(
                     Diagnostic::error(
                         codes::E3003,
@@ -54,7 +57,9 @@ impl<'a> Checker<'a> {
                 );
                 continue;
             }
-            seen.push(&p.name);
+            if !wildcard {
+                seen.push(&p.name);
+            }
             let Some(ty) = resolve_in(
                 &p.ty,
                 self.enums,
@@ -76,6 +81,9 @@ impl<'a> Checker<'a> {
                 p.name_span,
                 self.sink,
             );
+            if wildcard {
+                continue;
+            }
             self.scopes.last_mut().expect("scope exists").insert(
                 p.name.clone(),
                 Binding {
@@ -533,6 +541,9 @@ impl<'a> Checker<'a> {
         self.scopes.push(HashMap::new());
         self.floors.push((self.scopes.len() - 1, anonymous));
         for name in refused {
+            if name == "_" {
+                continue;
+            }
             self.scopes.last_mut().expect("scope exists").insert(
                 name.clone(),
                 Binding {
@@ -544,6 +555,9 @@ impl<'a> Checker<'a> {
             );
         }
         for (name, ty) in captures {
+            if name == "_" {
+                continue;
+            }
             self.scopes.last_mut().expect("scope exists").insert(
                 name.clone(),
                 Binding {
@@ -811,7 +825,9 @@ impl<'a> Checker<'a> {
                 }
             }
             ExprKind::Range { start, end } => {
-                self.undo_scan_expr(start, bodies);
+                if let Some(start) = start {
+                    self.undo_scan_expr(start, bodies);
+                }
                 if let Some(end) = end {
                     self.undo_scan_expr(end, bodies);
                 }

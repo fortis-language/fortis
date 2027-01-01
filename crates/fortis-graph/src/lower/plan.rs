@@ -149,7 +149,9 @@ fn collect_nested_pushes_expr(
             }
         }
         ExprKind::Range { start, end } => {
-            collect_nested_pushes_expr(meta, start, out);
+            if let Some(start) = start {
+                collect_nested_pushes_expr(meta, start, out);
+            }
             if let Some(end) = end {
                 collect_nested_pushes_expr(meta, end, out);
             }
@@ -362,7 +364,9 @@ fn scan_expr(meta: &LowerMeta<'_>, e: &Expr, out: &mut EpochEvents) {
             }
         }
         ExprKind::Range { start, end } => {
-            scan_expr(meta, start, out);
+            if let Some(start) = start {
+                scan_expr(meta, start, out);
+            }
             if let Some(end) = end {
                 scan_expr(meta, end, out);
             }

@@ -1,5 +1,5 @@
-native: 831
-programs: 893
+native: 844
+programs: 906
 faults: 62
 trapped: 62
 examples/aliases.ft
@@ -143,19 +143,23 @@ probes/01_lone_cr_whitespace.ft
 probes/01_nested_comment.ft
 probes/01_nul_in_string.ft
 probes/02_arithmetic.ft
+probes/02_capture_call_header.ft
 probes/02_cause.ft
 probes/02_contextual_as_identifiers.ft
 probes/02_contract_words_as_ids.ft
+probes/02_double_minus_allowed.ft
 probes/02_empty_as_id_direct_use.ft
 probes/02_empty_as_id_only.ft
 probes/02_fail_as_id.ft
 probes/02_leading_underscore_number_bound.ft
+probes/02_number_underscore_ok.ft
+probes/02_optional_function_zero.ft
 probes/02_present_within_contains_ok_failed_as_ids.ft
 probes/02_sequences.ft
 probes/02_string_unicode_escape.ft
+probes/02_two_comparisons_as_arguments.ft
 probes/02_wildcard.ft
-probes/02_wildcard_as_name.ft
-probes/02_wildcard_as_var_error.ft
+probes/02_wildcard_allowed.ft
 probes/03_31_program/main.ft
 probes/03_33_contract_pure_ok.ft
 probes/03_37_compound_assign_bitwise_fault.ft
@@ -198,6 +202,7 @@ probes/06_comparisons.ft
 probes/06_division_by_zero.ft
 probes/06_float_methods.ft
 probes/06_float_methods_working.ft
+probes/06_generic_close_glue.ft
 probes/06_is_finite.ft
 probes/06_is_nan.ft
 probes/06_is_zero.ft
@@ -319,6 +324,8 @@ probes/36_recursive_enum_cell.ft
 probes/36_recursive_enum_two.ft
 probes/36_recursive_enum_type.ft
 probes/36_variant_path.ft
+probes/36_variant_short_fault_parenthesized_ok.ft
+probes/36_variant_short_one_ok.ft
 probes/37_absence_over_stdlib_wrapper.ft
 probes/37_for_copy_snapshot.ft
 probes/37_for_sees_index_write.ft
@@ -326,6 +333,11 @@ probes/37_variant_nested_pattern.ft
 probes/38_find_trap_keeps_reason.ft
 probes/38_indexing.ft
 probes/38_search_forms.ft
+probes/38_search_header_forms.ft
+probes/38_search_narrow_range_value.ft
+probes/38_search_round_values.ft
+probes/38_search_user_methods.ft
+probes/38_search_user_one_arg.ft
 probes/38_walk_list_element.ft
 probes/39_generic_entity_field_width.ft
 probes/39_optional_inside_list.ft
@@ -705,6 +717,7 @@ probes/paths/p4_variant/main.ft
 probes/paths/p7_no_module_ok.ft
 probes/paths/p8_field_and_method.ft
 probes/paths/p9_field_len.ft
+probes/patterns/const_in_variant_ok.ft
 probes/patterns/range_overlap.ft
 probes/patterns/typed_bindings.ft
 probes/patterns/variant_map_key.ft

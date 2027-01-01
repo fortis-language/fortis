@@ -556,6 +556,9 @@ impl<'a> Checker<'a> {
     /// Inserts a binding into the innermost scope without duplicate checks.
 
     pub(crate) fn bind_here(&mut self, name: &str, ty: Ty, kind: BindKind) {
+        if name == "_" {
+            return;
+        }
         self.scopes.last_mut().expect("scope exists").insert(
             name.to_string(),
             Binding {
@@ -745,6 +748,30 @@ impl<'a> Checker<'a> {
         whole: Span,
     ) -> Option<Ty> {
         let owner = self.expr(base, None)?;
+        if matches!(name, "find" | "any" | "count" | "keep")
+            && matches!(
+                owner.behind(),
+                Ty::List(_) | Ty::Map(..) | Ty::Range(_)
+            )
+        {
+            self.sink.push(
+                Diagnostic::error(
+                    codes::E2001,
+                    "a search takes one rule",
+                    args.get(1).map_or(span, |a| a.span),
+                )
+                .with_label(match args.len() {
+                    0 => "no rule here",
+                    1 => "a comma after the rule is not written",
+                    _ => "second argument here",
+                })
+                .with_note(
+                    "the rule is one value, one range or \
+                     `find[name](condition)`",
+                ),
+            );
+            return None;
+        }
         let own = matches!(owner.behind(), Ty::Data(n, _)
             if self.types.contains_key(n.as_str()));
         if let Ty::Data(ty, _) = owner.behind()
@@ -940,7 +967,9 @@ impl<'a> Checker<'a> {
                 }
             }
             ExprKind::Range { start, end } => {
-                self.scan_undo_places_expr(start, loop_span);
+                if let Some(start) = start {
+                    self.scan_undo_places_expr(start, loop_span);
+                }
                 if let Some(end) = end {
                     self.scan_undo_places_expr(end, loop_span);
                 }
@@ -2456,6 +2485,10 @@ impl<'a> Checker<'a> {
     /// Reports an undeclared name (`E3001`), adding a specific hint if `state` is
     /// used inside a constructor where no receiver exists yet.
     pub(crate) fn undeclared(&mut self, name: &str, span: Span) {
+        if name == "_" {
+            self.wildcard_read(span);
+            return;
+        }
         let said = Diagnostic::error(
             codes::E3001,
             format!("name `{name}` is not declared"),
@@ -2468,6 +2501,21 @@ impl<'a> Checker<'a> {
             ),
             false => said,
         });
+    }
+
+    /// Reports a read of the wildcard `_`, which holds no value.
+    pub(crate) fn wildcard_read(&mut self, span: Span) {
+        self.sink.push(
+            Diagnostic::error(
+                codes::E3001,
+                "`_` holds no value",
+                span,
+            )
+            .with_label("`_` is a wildcard, not a name")
+            .with_help(
+                "name the value, or drop a result with `f()~;`",
+            ),
+        );
     }
 
     /// Checks a `make` constructor: returns its own type, `~` of it, or its type

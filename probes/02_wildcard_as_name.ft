@@ -1,6 +1,7 @@
-//@ expect: run-pass
-//@ stdout: "1\n"
+//@ expect: check-fail
+//@ stderr: contains "E2004"
+//@ stderr: contains "f()~;"
 main() {
     _ as int = 1;
-    print("{_}");
+    print("1");
 }

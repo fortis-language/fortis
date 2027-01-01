@@ -431,7 +431,9 @@ fn forks(e: &Expr, checked: &LowerMeta<'_>) -> bool {
             forks(base, checked) || args.iter().any(|x| forks(x, checked))
         }
         ExprKind::Range { start, end } => {
-            forks(start, checked)
+            start
+                .as_deref()
+                .is_some_and(|x| forks(x, checked))
                 || end.as_deref().is_some_and(|x| forks(x, checked))
         }
         ExprKind::Str(parts) => parts.iter().any(|p| match p {

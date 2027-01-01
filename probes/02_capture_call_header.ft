@@ -1,0 +1,16 @@
+//@ expect: run-pass
+//@ stdout: "yes\n"
+run(n as int) as (() as bool) {
+    return capture(n) () as bool { n > 0 };
+}
+
+capture(n as int) as (() as bool) {
+    return run(n);
+}
+
+main() {
+    a as int = 1;
+    if capture(a)() {
+        print("yes");
+    }
+}

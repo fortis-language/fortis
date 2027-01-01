@@ -122,6 +122,15 @@ related: E1007
     It makes visible what the eye cannot tell apart in the text, such
     as a no-break space \u{A0}.
 
+E1009 malformed_number
+title: an underscore in a number separates no digits
+example: n as int = 1_;
+related: E4003
+    An underscore inside a numeric literal stands only between two
+    digits, as in `1_000_000` or `1_000d`. A trailing or doubled
+    underscore, or one next to the `d` suffix, is refused rather than
+    read as a number. Leading zeros such as `007` are ordinary digits.
+
 E2001 expected_token
 title: unexpected token
 example: main() { return 1 }
@@ -131,10 +140,12 @@ example: main() { return 1 }
     missing punctuation mark usually explains it.
     A replacement after `? ~` is a name, path, literal or a
     parenthesized expression: `e? ~E { ... }` or `e? ~(expr)`. In an
-    `if`, `while` or `match` header a literal replacement is written
-    `? ~(E { ... })`, and a link after a replacement needs brackets:
-    `(e? ~E).m()`. A fault exit is a statement: `~?;` or
-    `return ~E { ... };`.
+    `if`, `while`, `for` or `match` header a literal replacement is
+    written `? ~(E { ... })`, and a link after a replacement needs
+    brackets: `(e? ~E).m()`. A fault exit is a statement: `~?;` or
+    `return ~E { ... };`. No `;` is written after the block of `if`,
+    `while`, `for` or `~{ ... }`; `match` and `arena` take one. A step
+    without names is written without bars: `{ ... }`, not `{ || ... }`.
 
 E2004 reserved_word
 title: a language word cannot be a name
@@ -142,7 +153,10 @@ example: main() { mut as int = 1; }
 related: E2001
     A declaration or an expression used a word that the language
     reserves for syntax. Choose another name. A reserved word can
-    still be part of a longer identifier, such as `if_count`.
+    still be part of a longer identifier, such as `if_count`. The
+    wildcard `_` is not a name either: it cannot declare a variable,
+    constant, function, method, field, variant, type, type parameter
+    or module. To drop the result of a call write `f()~;`.
 
 E2005 block_not_allowed
 title: a block is taken only by three steps
@@ -259,7 +273,9 @@ related: E4006
     The operator `within` was removed: write `0 <= i < xs.len()` for a
     list, or `m.has(key)` for a map. Contract clauses now stand before
     `{`: write `requires c` and `ensures c` instead of `(requires(c))`,
-    `(ensures)`, or `ensures c;` in the body.
+    `(ensures)`, or `ensures c;` in the body. A doubled sign `--` or
+    `++` is not an operator either: write `i -= 1;` or `i += 1;`, and
+    two negations `- -x`.
 
 E2016 removed_const_function
 title: `const` cannot declare a function
@@ -279,20 +295,27 @@ example: keep one `make`; build the other shape with a function
 E2018 tilde_detached
 title: `~` is separated from what it ends
 example: node::next ~;
-    The sign `~` says that a value is not there any more, and it
-    belongs to the name it touches: `next~` in a literal, `node::next~;`
-    as a statement. A space between the name and the sign would leave
-    it unclear what ends: the whole value or its field. Write the sign
-    right after the name.
+    The sign `~` says that the value before it is not there any more,
+    and it is written right after the expression it ends: `next~` in a
+    literal, `node::next~;` as a statement, `a + a~;` ends the sum. A
+    space before the sign would leave unclear which expression ends.
+    Write the sign right after the expression it ends.
 
 E2020 search_slot_needs_a_name
-title: a search slot binds a name
+title: a search rule needs a value or a name
 example: xs.find[_](true)
+example: xs.any(Person { age = 18.., .. })
 related: E2001 E2021
-    The slot `[...]` of a search exists to name the element, and `_`
-    names nothing. A condition without a name is a rule in round
-    brackets: `xs.find(2)`, `xs.any(10..)`. Name the element:
-    `xs.find[v](v > 3)`.
+    Round brackets of `find`, `any`, `count` and `keep` hold an
+    ordinary value or condition: `xs.find(2)`, `xs.any(10..)`,
+    `people.any(P { x = 2 })`, `xs.find(has_big)`. A pattern is
+    written only in square brackets, where it names elements or
+    fields: `xs.any[p](p::age >= 18)`,
+    `xs.count[Shape::rect(w, h)](w < h)`. A pattern in round brackets
+    such as `Person { age = 18.., .. }`, `Shape::circle(_)` or `_` is
+    refused; for `_` test the collection itself with `.len()` or
+    `.is_empty()` when it has them. The slot `[...]` must bind at
+    least one name, so `xs.find[_](true)` is refused too.
 
 E2021 list_pattern_not_allowed
 title: list pattern is not supported
@@ -313,7 +336,9 @@ related: E3002
     ends with that block, and a declaration is visible after its own
     statement, not before it. A declaration that was refused, for
     example one with an unknown type, still declares its name: its
-    uses stay silent, because the error is already reported once.
+    uses stay silent, because the error is already reported once. A
+    lone `_` holds no value: it is a wildcard where a binding is
+    allowed and cannot be read anywhere.
 
 E3002 duplicate_item
 title: the item is declared twice
@@ -589,7 +614,10 @@ related: E4016
     built, in a literal outside the type and in the literal that
     `make` returns alike. A field left out would hold nothing, and
     the reader would get no value. A `~T` field that starts empty is
-    named with the sign: `Node { v = 1, next~ }`.
+    named with the sign: `Node { v = 1, next~ }`. A variant with one
+    field may also be built in short form `Refusal::too_long(size)`;
+    a variant with several fields is built with names:
+    `Shape::rect { w = 2, h = 3 }`.
 
 E4014 duplicate_field
 title: the field is named twice
@@ -605,9 +633,10 @@ title: wrong number of fields
 example: match a { Answer::later(days, extra) => ... }
 related: E4010
     A pattern that extracts fields names a different number of them
-    than the variant declares. Extraction is all or nothing: either
-    the pattern names every field, or it names the variant without
-    extracting anything.
+    than the variant declares. Matching a variant with data is all or
+    nothing: write every field, using `_` for one that is not needed:
+    `E::a(_, _)`. The bare name `E::a` does not match a variant that
+    carries data.
 
 E4017 operator_not_applicable
 title: the operator does not apply to this type

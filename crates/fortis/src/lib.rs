@@ -196,7 +196,7 @@ pub fn load_path(
         .enumerate()
         .filter_map(|(id, path)| path.as_ref().map(|_| id as u32))
         .collect();
-    link::link(&mut program, &modules, sink);
+    link::link(&mut program, &modules, &files, sink);
     (files, Ok(program))
 }
 

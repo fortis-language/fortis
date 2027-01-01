@@ -1,0 +1,7 @@
+//@ expect: check-fail
+//@ stderr: contains "E2015"
+//@ stderr: contains "patterns hold no calls"
+main() {
+    xs as List<int> = [1];
+    print(match 1 { xs.len() => "a", _ => "c", });
+}

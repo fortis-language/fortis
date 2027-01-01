@@ -1,0 +1,8 @@
+//@ expect: check-fail
+//@ stderr: contains "no `;` is written after a `for` block"
+main() {
+    n as mut int = 0;
+    for i in 0..2 {
+        n += i;
+    };
+}

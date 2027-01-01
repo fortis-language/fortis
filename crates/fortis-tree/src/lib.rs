@@ -772,7 +772,7 @@ pub enum ExprKind {
     /// runs through the type's maximum value inclusive (for example,
     /// `low..` on `u8` reaches `255` without overflowing).
     Range {
-        start: Box<Expr>,
+        start: Option<Box<Expr>>,
         end: Option<Box<Expr>>,
     },
     /// Struct literal (`Point { x = 1, y = 2 }`).
@@ -1376,7 +1376,9 @@ fn print_expr(e: &Expr, depth: usize, out: &mut String) {
         }
         ExprKind::Range { start, end } => {
             out.push_str(&format!("{pad}{}\n", "range"));
-            print_expr(start, depth + 1, out);
+            if let Some(start) = start {
+                print_expr(start, depth + 1, out);
+            }
             if let Some(end) = end {
                 print_expr(end, depth + 1, out);
             }
@@ -2388,7 +2390,9 @@ fn assign_expr(e: &mut Expr, bump: &mut impl FnMut() -> NodeId) {
             }
         }
         ExprKind::Range { start, end } => {
-            assign_expr(start, bump);
+            if let Some(start) = start {
+                assign_expr(start, bump);
+            }
             if let Some(end) = end {
                 assign_expr(end, bump);
             }

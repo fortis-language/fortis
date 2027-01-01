@@ -1,6 +1,6 @@
-//@ expect: run-pass
-//@ stdout: contains "1"
+//@ expect: check-fail
+//@ stderr: contains "E3001"
+//@ stderr: contains "`_` holds no value"
 main() {
-    _ as int = 1;
     print("{_}");
 }

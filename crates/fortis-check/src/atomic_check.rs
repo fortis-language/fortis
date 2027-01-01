@@ -599,9 +599,11 @@ impl<'a> Checker<'a> {
                 }
             }
             ExprKind::Range { start, end } => {
-                self.protected_expr(
-                    start, stack, None, body_key,
-                );
+                if let Some(start) = start {
+                    self.protected_expr(
+                        start, stack, None, body_key,
+                    );
+                }
                 if let Some(end) = end {
                     self.protected_expr(
                         end, stack, None, body_key,
@@ -957,10 +959,11 @@ impl<'a> Checker<'a> {
                         })
                 }
                 ExprKind::Range { start, end } => {
-                    expr(checker, start, place, key, sets)
-                        || end.as_deref().is_some_and(|x| {
-                            expr(checker, x, place, key, sets)
-                        })
+                    start.as_deref().is_some_and(|x| {
+                        expr(checker, x, place, key, sets)
+                    }) || end.as_deref().is_some_and(|x| {
+                        expr(checker, x, place, key, sets)
+                    })
                 }
                 ExprKind::Try { base, fault, .. } => {
                     expr(checker, base, place, key, sets)

@@ -402,7 +402,9 @@ pub(crate) fn spend_expr(e: &Expr, ctx: &Cost, out: &mut Vec<Spend>) {
             spend_expr(right, ctx, out);
         }
         ExprKind::Range { start, end } => {
-            spend_expr(start, ctx, out);
+            if let Some(start) = start {
+                spend_expr(start, ctx, out);
+            }
             if let Some(end) = end {
                 spend_expr(end, ctx, out);
             }

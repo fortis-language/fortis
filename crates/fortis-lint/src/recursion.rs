@@ -270,7 +270,7 @@ fn call_in(
         ExprKind::Member { base, .. } => call_in(base, f, ctx),
         ExprKind::ListLit(items) => first(items, f, ctx),
         ExprKind::Range { start, end } => {
-            first(std::iter::once(&**start).chain(end.as_deref()), f, ctx)
+            first(start.iter().map(|e| &**e).chain(end.iter().map(|e| &**e)), f, ctx)
         }
         ExprKind::StructLit { fields, .. } => {
             first(fields.iter().map(|(_, _, e)| e), f, ctx)

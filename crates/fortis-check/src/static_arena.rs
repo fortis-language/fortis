@@ -248,7 +248,7 @@ impl Capacity<'_> {
             | ExprKind::Create { args, .. }
             | ExprKind::ListLit(args) => many(args),
             ExprKind::Range { start, end } => {
-                self.expr(start, arena)
+                start.as_ref().map_or(0, |e| self.expr(e, arena))
                     + end.as_ref().map_or(0, |e| self.expr(e, arena))
             }
             ExprKind::Binary { op, left, right } => {

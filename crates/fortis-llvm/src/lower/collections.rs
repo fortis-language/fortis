@@ -209,6 +209,24 @@ impl Body<'_, '_> {
 
     pub fn within(&mut self, at: Reg, list: Reg) -> Result<Value, Error> {
         let (ty, val) = self.plain(list)?;
+        if let (Ty::Range(w), Val::Mem(range)) = (&ty, &val) {
+            let n = self.index_bits(at, *w)?;
+            let start = self.f.load(I64, range);
+            let end_at = self.f.at(range, 8);
+            let end = self.f.load(I64, &end_at);
+            let through_at = self.f.at(range, 16);
+            let through = self.f.load(I1, &through_at);
+            let (ge, lt, le) = if w.signed {
+                (IntPred::Sge, IntPred::Slt, IntPred::Sle)
+            } else {
+                (IntPred::Uge, IntPred::Ult, IntPred::Ule)
+            };
+            let lower = self.f.icmp(ge, &n, &start);
+            let open = self.f.icmp(lt, &n, &end);
+            let closed = self.f.icmp(le, &n, &end);
+            let upper = self.f.pick(&through, &closed, &open);
+            return Ok(self.f.bin(Binary::And, &lower, &upper));
+        }
         let Val::One(head) = val else { return Err(Error::new(format!("{} has no members", ty.name()))) };
         if matches!(ty, Ty::Map(..)) {
             let i = self.key_index(&ty, &head, at)?;

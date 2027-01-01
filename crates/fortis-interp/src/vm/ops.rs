@@ -714,6 +714,17 @@ impl<'a> Vm<'a> {
                     let has = matches!(slot(&pairs.borrow(), &place, *sorted)?, Ok(_));
                     return Ok(Value::Bool(has));
                 }
+                if let Value::Range { next, end, through, .. } = &owner {
+                    let Value::Int(n, _) = &place else {
+                        unreachable!("checker matched range membership");
+                    };
+                    let inside = if *through {
+                        *n >= *next && *n <= *end
+                    } else {
+                        *n >= *next && *n < *end
+                    };
+                    return Ok(Value::Bool(inside));
+                }
                 let (Value::Int(n, _), Value::List(items, _)) = (&place, &owner) else {
                     unreachable!("checker matched within");
                 };

@@ -336,7 +336,7 @@ impl<'a> Checker<'a> {
             SearchHead::Bind { value: Some(_), .. }
         );
         let (_, item, value_ty) = self.walk_source_from(
-            source_ty, source_expr, first_pair, Some(first_op),
+            source_ty.clone(), source_expr, first_pair, Some(first_op),
         );
         let output_item = match expected {
             Some(Ty::List(t)) => Some(t.as_ref()),
@@ -368,6 +368,7 @@ impl<'a> Checker<'a> {
                 stage.span,
                 stage.span,
                 place,
+                source_ty.as_ref(),
             )?;
             if *sop == SearchOp::Map {
                 item = out;
@@ -386,7 +387,16 @@ impl<'a> Checker<'a> {
         }
         let final_value = if has_inner { None } else { value_ty.as_ref() };
         let place = if op == SearchOp::Map { output_item } else { None };
-        let out = self.search_head(op, head, &item, final_value, at, whole, place)?;
+        let out = self.search_head(
+            op,
+            head,
+            &item,
+            final_value,
+            at,
+            whole,
+            place,
+            source_ty.as_ref(),
+        )?;
         let result = match op {
             SearchOp::Find => Ty::optional(item),
             SearchOp::Any => Ty::Bool,
@@ -561,6 +571,113 @@ impl<'a> Checker<'a> {
         Some(Ty::Unit)
     }
 
+    /// Reports a search rule value whose type does not fit the element.
+    fn rule_mismatch(
+        &mut self,
+        actual: &Ty,
+        item: &Ty,
+        at: Span,
+    ) -> Option<Ty> {
+        self.sink.push(
+            Diagnostic::error(
+                codes::E4001,
+                format!(
+                    "the search rule has type `{}`, but the list \
+                     holds `{}`",
+                    actual.name(),
+                    item.name()
+                ),
+                at,
+            )
+            .with_label(format!("this is `{}`", actual.name())),
+        );
+        None
+    }
+
+    /// Recognizes a data pattern whose syntax is an ordinary expression.
+    fn search_pattern_hint(&self, e: &Expr) -> Option<String> {
+        const RECORD: &str = "bind the element and compare a field: \
+                              `xs.any[p](p::age >= 18)`";
+        const VARIANT: &str = "name the element in square brackets \
+                               and test it: \
+                               `xs.count[Shape::rect(w, h)](w < h)`";
+        match &e.kind {
+            ExprKind::StructLit { fields, .. } => {
+                for (_, _, value) in fields {
+                    if matches!(value.kind, ExprKind::Range { .. })
+                        || matches!(
+                            &value.kind,
+                            ExprKind::Name(name) if name == "_"
+                        )
+                    {
+                        return Some(RECORD.to_string());
+                    }
+                    if let Some(help) = self.search_pattern_hint(value) {
+                        return Some(help);
+                    }
+                }
+                None
+            }
+            ExprKind::VariantLit { fields, .. } => {
+                for (_, _, value) in fields {
+                    if matches!(value.kind, ExprKind::Range { .. })
+                        || matches!(
+                            &value.kind,
+                            ExprKind::Name(name) if name == "_"
+                        )
+                    {
+                        return Some(VARIANT.to_string());
+                    }
+                }
+                for (_, _, value) in fields {
+                    if let Some(help) = self.search_pattern_hint(value) {
+                        return Some(help);
+                    }
+                }
+                None
+            }
+            ExprKind::Call { callee, args, .. } => {
+                let first =
+                    callee.split("::").next().unwrap_or(callee);
+                let variant = callee.contains("::")
+                    && first
+                        .chars()
+                        .next()
+                        .is_some_and(char::is_uppercase);
+                if variant
+                    && args.iter().any(|a| {
+                        matches!(a.kind, ExprKind::Range { .. })
+                            || matches!(
+                                &a.kind,
+                                ExprKind::Name(n) if n == "_"
+                            )
+                    })
+                {
+                    return Some(VARIANT.to_string());
+                }
+                None
+            }
+            _ => None,
+        }
+    }
+
+    /// Reports whether a type has a zero-argument method used in a hint.
+    fn hint_has_method(&self, ty: &Ty, name: &str) -> bool {
+        match ty.behind() {
+            Ty::List(_) | Ty::Map(..) => {
+                matches!(name, "len" | "is_empty")
+            }
+            Ty::Str => name == "len",
+            Ty::Span(_) | Ty::MutSpan(_) => name == "len",
+            Ty::Data(ty, _) => self
+                .types
+                .get(ty)
+                .and_then(|info| info.methods.get(name))
+                .is_some_and(|m| m.params.is_empty()),
+            _ => false,
+        }
+    }
+
     /// Checks the head of one action and gives its element type.
     fn search_head(
         &mut self,
@@ -571,6 +688,7 @@ impl<'a> Checker<'a> {
         at: Span,
         whole: Span,
         expected: Option<&Ty>,
+        owner: Option<&Ty>,
     ) -> Option<Ty> {
         match head {
             SearchHead::Arg(arg) => {
@@ -591,24 +709,103 @@ impl<'a> Checker<'a> {
                     );
                     return None;
                 }
-                let compare = item.behind().clone();
-                if let ExprKind::Range { start, end } = &arg.kind {
-                    let place = match compare {
-                        Ty::Int(w) => Some(Ty::Range(w)),
-                        _ => None,
-                    };
-                    let r = self.range_value(
-                        start, end.as_deref(), place.as_ref(), arg.span,
+                if matches!(&arg.kind, ExprKind::Name(name) if name == "_")
+                {
+                    let mut said = Diagnostic::error(
+                        codes::E2020,
+                        "a pattern is not a search rule",
+                        arg.span,
+                    )
+                    .with_label("`_` names no value to compare")
+                    .with_note(
+                        "round brackets of a search hold a value or \
+                         a condition, never a pattern",
                     );
-                    if let Some(Ty::Range(w)) = r {
-                        self.typed.insert(arg.id, Ty::Range(w));
-                        self.same_type(
-                            &Some(compare),
-                            &Some(Ty::Int(w)),
-                            arg.span,
-                        );
+                    let has_len = owner.is_some_and(|t| {
+                        self.hint_has_method(t, "len")
+                    });
+                    let has_empty = owner.is_some_and(|t| {
+                        self.hint_has_method(t, "is_empty")
+                    });
+                    if has_len || has_empty {
+                        let help = match (has_len, has_empty) {
+                            (true, true) => {
+                                "to test for elements, write \
+                                 `!xs.is_empty()` or `xs.len() > 0`"
+                            }
+                            (true, false) => {
+                                "to test for elements, write \
+                                 `xs.len() > 0`"
+                            }
+                            _ => {
+                                "to test for elements, write \
+                                 `!xs.is_empty()`"
+                            }
+                        };
+                        said = said.with_help(help);
                     }
-                } else if let ExprKind::Name(name) = &arg.kind
+                    self.sink.push(said);
+                    return None;
+                }
+                if let Some(help) = self.search_pattern_hint(arg) {
+                    self.sink.push(
+                        Diagnostic::error(
+                            codes::E2020,
+                            "a pattern is written in square brackets",
+                            arg.span,
+                        )
+                        .with_label("a round search rule is a value")
+                        .with_help(help),
+                    );
+                    return None;
+                }
+                let compare = item.behind().clone();
+                if matches!(&arg.kind, ExprKind::Range { .. }) {
+                    let ExprKind::Range { start, end } = &arg.kind
+                    else {
+                        unreachable!()
+                    };
+                    return match &compare {
+                        Ty::Int(w) => {
+                            let r = self.range_value(
+                                start.as_deref(),
+                                end.as_deref(),
+                                Some(&Ty::Range(*w)),
+                                arg.span,
+                            );
+                            if let Some(Ty::Range(w)) = r {
+                                self.typed
+                                    .insert(arg.id, Ty::Range(w));
+                                self.same_type(
+                                    &Some(compare.clone()),
+                                    &Some(Ty::Int(w)),
+                                    arg.span,
+                                );
+                                Some(Ty::Unit)
+                            } else {
+                                None
+                            }
+                        }
+                        Ty::Range(_) => {
+                            let actual =
+                                self.expr(arg, Some(&compare))?;
+                            if !self.takes(
+                                &actual, &compare, arg.id, arg.span,
+                            ) {
+                                return self.rule_mismatch(
+                                    &actual, item, arg.span,
+                                );
+                            }
+                            self.require_equatable(&compare, arg.span)?;
+                            Some(Ty::Unit)
+                        }
+                        _ => {
+                            let actual = self.expr(arg, None)?;
+                            self.rule_mismatch(&actual, item, arg.span)
+                        }
+                    };
+                }
+                if let ExprKind::Name(name) = &arg.kind
                     && self.lookup(name).is_none()
                 {
                     if let Some((refused, generics_empty, params, result)) =
@@ -647,7 +844,9 @@ impl<'a> Checker<'a> {
                                     at,
                                     Reason::StackLimitExceeded,
                                 );
-                            } else if takes_val && needs_ref {
+                                return Some(Ty::Unit);
+                            }
+                            if takes_val && needs_ref {
                                 self.sink.push(
                                     Diagnostic::error(
                                         codes::E4042,
@@ -665,72 +864,119 @@ impl<'a> Checker<'a> {
                                         item.name()
                                     )),
                                 );
-                            } else {
-                                let want = if needs_ref {
-                                    format!(
-                                        "(Ref<{}>) as bool",
-                                        item.name()
-                                    )
-                                } else {
-                                    format!("({}) as bool", item.name())
-                                };
-                                let got = {
-                                    let ps: Vec<String> = params
-                                        .iter()
-                                        .map(Ty::name)
-                                        .collect();
-                                    let ret = result
-                                        .as_ref()
-                                        .map_or("unit".to_string(), Ty::name);
-                                    format!("({}) as {ret}", ps.join(", "))
-                                };
-                                self.sink.push(Diagnostic::error(
-                                    codes::E4042,
-                                    format!(
-                                        "predicate `{name}` has type \
-                                         `{got}`, expected `{want}`"
-                                    ),
-                                    arg.span,
-                                ));
+                                return Some(Ty::Unit);
                             }
-                        }
-                    } else {
-                        self.sink.push(
-                            Diagnostic::error(
-                                codes::E3001,
-                                format!("name `{name}` is not declared"),
-                                arg.span,
-                            )
-                            .with_help(format!(
-                                "to name the current element, use \
-                                 `{}[{name}](...)`",
-                                op.name()
-                            )),
-                        );
-                    }
-                } else {
-                    let actual = self.expr(arg, Some(&compare))?;
-                    if !self.takes(&actual, &compare, arg.id, arg.span) {
-                        self.sink.push(
-                            Diagnostic::error(
-                                codes::E4001,
+                            let want = if needs_ref {
+                                format!("(Ref<{}>) as bool", item.name())
+                            } else {
+                                format!("({}) as bool", item.name())
+                            };
+                            let got = {
+                                let ps: Vec<String> =
+                                    params.iter().map(Ty::name).collect();
+                                let ret = result
+                                    .as_ref()
+                                    .map_or("unit".to_string(), Ty::name);
+                                format!("({}) as {ret}", ps.join(", "))
+                            };
+                            self.sink.push(Diagnostic::error(
+                                codes::E4042,
                                 format!(
-                                    "the search rule has type `{}`, \
-                                     but the list holds `{}`",
-                                    actual.name(),
-                                    item.name()
+                                    "predicate `{name}` has type \
+                                     `{got}`, expected `{want}`"
+                                ),
+                                arg.span,
+                            ));
+                            return Some(Ty::Unit);
+                        }
+                        return Some(Ty::Unit);
+                    }
+                    self.sink.push(
+                        Diagnostic::error(
+                            codes::E3001,
+                            format!("name `{name}` is not declared"),
+                            arg.span,
+                        )
+                        .with_help(format!(
+                            "to name the current element, use \
+                             `{}[{name}](...)`",
+                            op.name()
+                        )),
+                    );
+                    return None;
+                }
+                let actual = self.expr(arg, Some(&compare))?;
+                if let Ty::Fn(sig) = &actual
+                    && !matches!(compare, Ty::Fn(_))
+                {
+                    let tables = Tables {
+                        enums: self.enums,
+                        types: self.types,
+                        payloads: self.payloads,
+                    };
+                    let needs_ref = carries_owned(&compare, &tables);
+                    let ok_sig = sig.params.len() == 1
+                        && sig.result.as_deref() == Some(&Ty::Bool);
+                    let takes_ref = ok_sig
+                        && matches!(
+                            &sig.params[0],
+                            Ty::Ref(inner) if **inner == compare
+                        );
+                    let takes_val = ok_sig && sig.params[0] == compare;
+                    if takes_ref || (takes_val && !needs_ref) {
+                        self.notes.predicates.insert(arg.id, takes_ref);
+                        self.notes.sites.note(
+                            at,
+                            Reason::StackLimitExceeded,
+                        );
+                        return Some(Ty::Unit);
+                    }
+                    if takes_val && needs_ref {
+                        self.sink.push(
+                            Diagnostic::error(
+                                codes::E4042,
+                                format!(
+                                    "a predicate takes `{}` by ownership",
+                                    compare.name()
                                 ),
                                 arg.span,
                             )
-                            .with_label(format!(
-                                "this is `{}`",
-                                actual.name()
+                            .with_help(format!(
+                                "use a reference parameter `Ref<{}>` \
+                                 so the search does not consume \
+                                 elements",
+                                compare.name()
                             )),
                         );
-                        return None;
+                        return Some(Ty::Unit);
                     }
-                    self.require_equatable(&compare, arg.span)?;
+                    let want = if needs_ref {
+                        format!("(Ref<{}>) as bool", compare.name())
+                    } else {
+                        format!("({}) as bool", compare.name())
+                    };
+                    self.sink.push(Diagnostic::error(
+                        codes::E4042,
+                        format!(
+                            "predicate has type `{}`, expected `{want}`",
+                            actual.name()
+                        ),
+                        arg.span,
+                    ));
+                    return Some(Ty::Unit);
                 }
+                if let Ty::Range(w) = &actual
+                    && let Ty::Int(iw) = &compare
+                {
+                    if w == iw {
+                        return Some(Ty::Unit);
+                    }
+                    return self.rule_mismatch(&actual, item, arg.span);
+                }
+                if !self.takes(&actual, &compare, arg.id, arg.span) {
+                    return self.rule_mismatch(&actual, item, arg.span);
+                }
+                self.require_equatable(&compare, arg.span)?;
                 Some(Ty::Unit)
             }
             SearchHead::Pattern { pattern, .. } => {
@@ -1033,6 +1279,9 @@ impl<'a> Checker<'a> {
             if let Some(&pid) = block.param_ids.get(idx) {
                 self.typed.insert(pid, ty.clone());
             }
+            if name == "_" {
+                continue;
+            }
             if seen.contains(name) {
                 self.sink.push(
                     Diagnostic::error(
@@ -1064,7 +1313,9 @@ impl<'a> Checker<'a> {
         }
         self.scopes.push(HashMap::new());
         for ((name, _), ty) in block.params.iter().zip(params) {
-            self.bind_here(name, ty.clone(), BindKind::StepParam);
+            if name != "_" {
+                self.bind_here(name, ty.clone(), BindKind::StepParam);
+            }
         }
         let (rest, tail) = match block.body.statements.split_last() {
             Some((Stmt::Expr(e), rest)) if block.body.tail => {

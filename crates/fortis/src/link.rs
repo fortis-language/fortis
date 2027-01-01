@@ -36,6 +36,7 @@ pub(crate) struct Modules {
 pub(crate) fn link(
     program: &mut Program,
     modules: &Modules,
+    files: &[fortis_diagnostics::SourceFile],
     sink: &mut Sink,
 ) {
     let names = Names::new(program, modules);
@@ -51,11 +52,16 @@ pub(crate) fn link(
     for c in &mut program.consts {
         c.name = names.canonical(c.name_span.file, &c.name);
     }
-    rewrite(program, &names, sink);
+    rewrite(program, &names, files, sink);
     fortis_tree::reassign_ids(program);
 }
 
-fn rewrite(program: &mut Program, names: &Names<'_>, sink: &mut Sink) {
+fn rewrite(
+    program: &mut Program,
+    names: &Names<'_>,
+    files: &[fortis_diagnostics::SourceFile],
+    sink: &mut Sink,
+) {
     let bindings = Resolution::resolve(program);
     let variants = program
         .enums
@@ -72,6 +78,7 @@ fn rewrite(program: &mut Program, names: &Names<'_>, sink: &mut Sink) {
         names,
         bindings: &bindings,
         variants,
+        files,
         file: 0,
         generics: Vec::new(),
         sink,
@@ -238,8 +245,23 @@ struct Rewrite<'a, 's> {
     file: FileId,
     bindings: &'a Resolution,
     variants: HashMap<(String, String), Vec<String>>,
+    files: &'a [fortis_diagnostics::SourceFile],
     generics: Vec<String>,
     sink: &'s mut Sink,
+}
+
+impl Rewrite<'_, '_> {
+    fn source(&self, span: Span) -> String {
+        self.files
+            .get(span.file as usize)
+            .and_then(|f| {
+                f.src
+                    .get(span.start as usize..span.end as usize)
+            })
+            .unwrap_or("")
+            .trim()
+            .to_string()
+    }
 }
 
 impl Rewrite<'_, '_> {
@@ -506,6 +528,45 @@ impl Rewrite<'_, '_> {
                 span,
                 ..
             } => {
+                if let Some((head, variant)) =
+                    name.rsplit_once("::")
+                    && self.names.links(self.file, head).is_empty()
+                    && self.enum_candidate(head)
+                    && self
+                        .variants
+                        .keys()
+                        .any(|(_, v)| v == variant)
+                    && (*rest
+                        || !fields
+                            .iter()
+                            .all(|f| matches!(f.pattern, Pattern::Literal(_))))
+                {
+                    let args: Vec<&str> =
+                        fields.iter().map(|f| f.name.as_str()).collect();
+                    let written = format!(
+                        "{head}::{variant}({})",
+                        args.join(", ")
+                    );
+                    self.sink.push(
+                        Diagnostic::error(
+                            codes::E2001,
+                            format!(
+                                "a variant pattern is written \
+                                 `{written}`"
+                            ),
+                            *span,
+                        )
+                        .with_label(
+                            "braces name record fields, not variant \
+                             payload",
+                        )
+                        .with_help(format!(
+                            "write `{written}`",
+                        )),
+                    );
+                    *pattern = Pattern::Wildcard;
+                    return;
+                }
                 if !*rest
                     && let Some((head, variant)) =
                         name.rsplit_once("::")
@@ -782,14 +843,51 @@ impl Rewrite<'_, '_> {
                         return;
                     };
                     let variant = variant.to_string();
-                    let names = self
+                    let field_names = self
                         .variants
-                        .get(&(name.clone(), variant.clone()));
+                        .get(&(name.clone(), variant.clone()))
+                        .cloned();
+                    if let Some(names) = &field_names
+                        && names.len() >= 2
+                    {
+                        let callee_text = callee.clone();
+                        let written: Vec<String> = args
+                            .iter()
+                            .map(|a| self.source(a.span))
+                            .collect();
+                        let parts: Vec<String> = written
+                            .iter()
+                            .enumerate()
+                            .map(|(i, text)| {
+                                let field = names
+                                    .get(i)
+                                    .map_or("field", String::as_str);
+                                format!("{field} = {text}")
+                            })
+                            .collect();
+                        self.sink.push(
+                            Diagnostic::error(
+                                codes::E4013,
+                                "a variant with several fields is built \
+                                 with names",
+                                expr.span,
+                            )
+                            .with_label(
+                                "positional fields hide which value \
+                                 goes where",
+                            )
+                            .with_help(format!(
+                                "write `{callee_text} {{ {} }}`",
+                                parts.join(", ")
+                            )),
+                        );
+                    }
                     let fields = std::mem::take(args)
                         .into_iter()
                         .enumerate()
                         .map(|(i, e)| {
-                            let field = names
+                            let field = field_names
+                                .as_ref()
                                 .and_then(|n| n.get(i))
                                 .cloned()
                                 .unwrap_or_else(|| format!("#{i}"));
@@ -864,7 +962,9 @@ impl Rewrite<'_, '_> {
                 }
             }
             ExprKind::Range { start, end } => {
-                self.expr(start);
+                if let Some(start) = start {
+                    self.expr(start);
+                }
                 if let Some(end) = end {
                     self.expr(end);
                 }
@@ -910,7 +1010,10 @@ impl Rewrite<'_, '_> {
                     && self.type_candidate(head)
                 {
                     // The checker reports a type used where a value is needed.
-                } else if *path && let ExprKind::Name(head) = &base.kind {
+                } else if *path
+                    && let ExprKind::Name(head) = &base.kind
+                    && head != "_"
+                {
                     if !self.names.links(self.file, head).is_empty()
                         || !self.enum_candidate(head)
                     {
@@ -929,6 +1032,7 @@ impl Rewrite<'_, '_> {
                     if !*path
                         && let ExprKind::Name(head) = &base.kind
                         && head != "state"
+                        && head != "_"
                         && !self.type_candidate(head)
                         && !self.enum_candidate(head)
                         && self.bindings.use_at(base.span).is_none()

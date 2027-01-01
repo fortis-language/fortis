@@ -290,7 +290,9 @@ fn expression(e: &Expr, visit: &mut dyn FnMut(&Stmt)) {
             }
         }
         ExprKind::Range { start, end } => {
-            expression(start, visit);
+            if let Some(start) = start {
+                expression(start, visit);
+            }
             if let Some(end) = end {
                 expression(end, visit);
             }

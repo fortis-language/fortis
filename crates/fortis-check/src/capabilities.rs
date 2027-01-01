@@ -1137,7 +1137,9 @@ pub(crate) fn written_expr<'a>(
             }
         }
         ExprKind::Range { start, end } => {
-            written_expr(start, out);
+            if let Some(start) = start {
+                written_expr(start, out);
+            }
             if let Some(end) = end {
                 written_expr(end, out);
             }

@@ -5349,6 +5349,16 @@ result: 7.5
 total = 59.9700
 сообщения:
 выход: 0
+=== check probes/02_capture_call_header.ft
+вывод:
+ok
+сообщения:
+выход: 0
+=== run probes/02_capture_call_header.ft
+вывод:
+yes
+сообщения:
+выход: 0
 === check probes/02_cause.ft
 вывод:
 ok
@@ -5381,6 +5391,95 @@ ok
 1 2 3 4 5 6
 сообщения:
 выход: 0
+=== check probes/02_double_minus_allowed.ft
+вывод:
+ok
+сообщения:
+выход: 0
+=== run probes/02_double_minus_allowed.ft
+вывод:
+6 5 7 5
+-- inside string
+сообщения:
+выход: 0
+=== check probes/02_double_minus_binary_fail.ft
+вывод:
+сообщения:
+error[E2015]: `--` is not an operator
+ --> probes/02_double_minus_binary_fail.ft:7:12
+  |
+7 |     print(a--b);
+  |            ^^ a decrement is written `-= 1`
+  |
+  = help: write `i -= 1;`; a double minus is written `- -x`
+  = note: for more information, try `fortis --explain E2015`
+error: could not compile `probes/02_double_minus_binary_fail.ft` due to 1 previous error
+выход: 1
+=== run probes/02_double_minus_binary_fail.ft
+вывод:
+сообщения:
+error[E2015]: `--` is not an operator
+ --> probes/02_double_minus_binary_fail.ft:7:12
+  |
+7 |     print(a--b);
+  |            ^^ a decrement is written `-= 1`
+  |
+  = help: write `i -= 1;`; a double minus is written `- -x`
+  = note: for more information, try `fortis --explain E2015`
+error: could not compile `probes/02_double_minus_binary_fail.ft` due to 1 previous error
+выход: 1
+=== check probes/02_double_minus_fail.ft
+вывод:
+сообщения:
+error[E2015]: `--` is not an operator
+ --> probes/02_double_minus_fail.ft:7:16
+  |
+7 |     j as int = --i;
+  |                ^^ a decrement is written `-= 1`
+  |
+  = help: write `i -= 1;`; a double minus is written `- -x`
+  = note: for more information, try `fortis --explain E2015`
+error: could not compile `probes/02_double_minus_fail.ft` due to 1 previous error
+выход: 1
+=== run probes/02_double_minus_fail.ft
+вывод:
+сообщения:
+error[E2015]: `--` is not an operator
+ --> probes/02_double_minus_fail.ft:7:16
+  |
+7 |     j as int = --i;
+  |                ^^ a decrement is written `-= 1`
+  |
+  = help: write `i -= 1;`; a double minus is written `- -x`
+  = note: for more information, try `fortis --explain E2015`
+error: could not compile `probes/02_double_minus_fail.ft` due to 1 previous error
+выход: 1
+=== check probes/02_double_minus_postfix_fail.ft
+вывод:
+сообщения:
+error[E2015]: `--` is not an operator
+ --> probes/02_double_minus_postfix_fail.ft:6:6
+  |
+6 |     i--;
+  |      ^^ a decrement is written `-= 1`
+  |
+  = help: write `i -= 1;`; a double minus is written `- -x`
+  = note: for more information, try `fortis --explain E2015`
+error: could not compile `probes/02_double_minus_postfix_fail.ft` due to 1 previous error
+выход: 1
+=== run probes/02_double_minus_postfix_fail.ft
+вывод:
+сообщения:
+error[E2015]: `--` is not an operator
+ --> probes/02_double_minus_postfix_fail.ft:6:6
+  |
+6 |     i--;
+  |      ^^ a decrement is written `-= 1`
+  |
+  = help: write `i -= 1;`; a double minus is written `- -x`
+  = note: for more information, try `fortis --explain E2015`
+error: could not compile `probes/02_double_minus_postfix_fail.ft` due to 1 previous error
+выход: 1
 === check probes/02_empty_as_id_direct_use.ft
 вывод:
 ok
@@ -5401,6 +5500,32 @@ ok
 value = 5
 сообщения:
 выход: 0
+=== check probes/02_empty_step_bars_fail.ft
+вывод:
+сообщения:
+error[E2001]: a step without names is written without bars
+ --> probes/02_empty_step_bars_fail.ft:5:23
+  |
+5 |     print(a.or_else { || 1 });
+  |                       ^^ these two bars start no parameter list
+  |
+  = help: drop the bars: `{ ... }`
+  = note: for more information, try `fortis --explain E2001`
+error: could not compile `probes/02_empty_step_bars_fail.ft` due to 1 previous error
+выход: 1
+=== run probes/02_empty_step_bars_fail.ft
+вывод:
+сообщения:
+error[E2001]: a step without names is written without bars
+ --> probes/02_empty_step_bars_fail.ft:5:23
+  |
+5 |     print(a.or_else { || 1 });
+  |                       ^^ these two bars start no parameter list
+  |
+  = help: drop the bars: `{ ... }`
+  = note: for more information, try `fortis --explain E2001`
+error: could not compile `probes/02_empty_step_bars_fail.ft` due to 1 previous error
+выход: 1
 === check probes/02_fail_as_id.ft
 вывод:
 ok
@@ -5492,25 +5617,27 @@ ok
 === check probes/02_no_increment.ft
 вывод:
 сообщения:
-error[E2001]: expected expression, found `+`
- --> probes/02_no_increment.ft:4:7
+error[E2015]: `++` is not an operator
+ --> probes/02_no_increment.ft:6:6
   |
-4 |     i++;
-  |       ^
+6 |     i++;
+  |      ^^ an increment is written `+= 1`
   |
-  = note: for more information, try `fortis --explain E2001`
+  = help: write `i += 1;`
+  = note: for more information, try `fortis --explain E2015`
 error: could not compile `probes/02_no_increment.ft` due to 1 previous error
 выход: 1
 === run probes/02_no_increment.ft
 вывод:
 сообщения:
-error[E2001]: expected expression, found `+`
- --> probes/02_no_increment.ft:4:7
+error[E2015]: `++` is not an operator
+ --> probes/02_no_increment.ft:6:6
   |
-4 |     i++;
-  |       ^
+6 |     i++;
+  |      ^^ an increment is written `+= 1`
   |
-  = note: for more information, try `fortis --explain E2001`
+  = help: write `i += 1;`
+  = note: for more information, try `fortis --explain E2015`
 error: could not compile `probes/02_no_increment.ft` due to 1 previous error
 выход: 1
 === check probes/02_no_ternary.ft
@@ -5561,6 +5688,116 @@ error[E4001]: a fault is a `struct` or an `enum`, this is `i64`
   = note: for more information, try `fortis --explain E4001`
 error: could not compile `probes/02_no_tilde_expr.ft` due to 1 previous error
 выход: 1
+=== check probes/02_number_underscore_fail.ft
+вывод:
+сообщения:
+error[E1009]: an underscore in a number must stand between two digits
+ --> probes/02_number_underscore_fail.ft:4:11
+  |
+4 |     print(1_);
+  |           ^^ this underscore separates no digits
+  |
+  = note: write `1_000_000`; a lone underscore is not a number
+  = note: for more information, try `fortis --explain E1009`
+
+error[E1009]: an underscore in a number must stand between two digits
+ --> probes/02_number_underscore_fail.ft:5:11
+  |
+5 |     print(1__0);
+  |           ^^^^ this underscore separates no digits
+  |
+  = note: write `1_000_000`; a lone underscore is not a number
+  = note: for more information, try `fortis --explain E1009`
+
+error[E1009]: an underscore in a number must stand between two digits
+ --> probes/02_number_underscore_fail.ft:6:11
+  |
+6 |     print(1_d);
+  |           ^^ this underscore separates no digits
+  |
+  = note: write `1_000_000`; a lone underscore is not a number
+  = note: for more information, try `fortis --explain E1009`
+error: could not compile `probes/02_number_underscore_fail.ft` due to 3 previous errors
+выход: 1
+=== run probes/02_number_underscore_fail.ft
+вывод:
+сообщения:
+error[E1009]: an underscore in a number must stand between two digits
+ --> probes/02_number_underscore_fail.ft:4:11
+  |
+4 |     print(1_);
+  |           ^^ this underscore separates no digits
+  |
+  = note: write `1_000_000`; a lone underscore is not a number
+  = note: for more information, try `fortis --explain E1009`
+
+error[E1009]: an underscore in a number must stand between two digits
+ --> probes/02_number_underscore_fail.ft:5:11
+  |
+5 |     print(1__0);
+  |           ^^^^ this underscore separates no digits
+  |
+  = note: write `1_000_000`; a lone underscore is not a number
+  = note: for more information, try `fortis --explain E1009`
+
+error[E1009]: an underscore in a number must stand between two digits
+ --> probes/02_number_underscore_fail.ft:6:11
+  |
+6 |     print(1_d);
+  |           ^^ this underscore separates no digits
+  |
+  = note: write `1_000_000`; a lone underscore is not a number
+  = note: for more information, try `fortis --explain E1009`
+error: could not compile `probes/02_number_underscore_fail.ft` due to 3 previous errors
+выход: 1
+=== check probes/02_number_underscore_ok.ft
+вывод:
+ok
+сообщения:
+выход: 0
+=== run probes/02_number_underscore_ok.ft
+вывод:
+1000000
+1000.00
+7
+сообщения:
+выход: 0
+=== check probes/02_optional_function_result_fail.ft
+вывод:
+сообщения:
+error[E2001]: a function result of function type needs parentheses
+ --> probes/02_optional_function_result_fail.ft:4:11
+  |
+4 | make() as ~() as int {
+  |           ^^^^^^^^^^
+  |
+  = note: write `as (~(() as int))`
+  = note: for more information, try `fortis --explain E2001`
+error: could not compile `probes/02_optional_function_result_fail.ft` due to 1 previous error
+выход: 1
+=== run probes/02_optional_function_result_fail.ft
+вывод:
+сообщения:
+error[E2001]: a function result of function type needs parentheses
+ --> probes/02_optional_function_result_fail.ft:4:11
+  |
+4 | make() as ~() as int {
+  |           ^^^^^^^^^^
+  |
+  = note: write `as (~(() as int))`
+  = note: for more information, try `fortis --explain E2001`
+error: could not compile `probes/02_optional_function_result_fail.ft` due to 1 previous error
+выход: 1
+=== check probes/02_optional_function_zero.ft
+вывод:
+ok
+сообщения:
+выход: 0
+=== run probes/02_optional_function_zero.ft
+вывод:
+1
+сообщения:
+выход: 0
 === check probes/02_present_within_contains_ok_failed_as_ids.ft
 вывод:
 ok
@@ -5571,6 +5808,110 @@ ok
 6 7 8 9 10
 сообщения:
 выход: 0
+=== check probes/02_semicolon_after_block_fail.ft
+вывод:
+сообщения:
+error[E2001]: no `;` is written after an `if` block
+ --> probes/02_semicolon_after_block_fail.ft:6:6
+  |
+6 |     };
+  |      ^ a block ends the statement by itself
+  |
+  = help: remove the `;`
+  = note: for more information, try `fortis --explain E2001`
+error: could not compile `probes/02_semicolon_after_block_fail.ft` due to 1 previous error
+выход: 1
+=== run probes/02_semicolon_after_block_fail.ft
+вывод:
+сообщения:
+error[E2001]: no `;` is written after an `if` block
+ --> probes/02_semicolon_after_block_fail.ft:6:6
+  |
+6 |     };
+  |      ^ a block ends the statement by itself
+  |
+  = help: remove the `;`
+  = note: for more information, try `fortis --explain E2001`
+error: could not compile `probes/02_semicolon_after_block_fail.ft` due to 1 previous error
+выход: 1
+=== check probes/02_semicolon_after_for_fail.ft
+вывод:
+сообщения:
+error[E2001]: no `;` is written after a `for` block
+ --> probes/02_semicolon_after_for_fail.ft:7:6
+  |
+7 |     };
+  |      ^ a block ends the statement by itself
+  |
+  = help: remove the `;`
+  = note: for more information, try `fortis --explain E2001`
+error: could not compile `probes/02_semicolon_after_for_fail.ft` due to 1 previous error
+выход: 1
+=== run probes/02_semicolon_after_for_fail.ft
+вывод:
+сообщения:
+error[E2001]: no `;` is written after a `for` block
+ --> probes/02_semicolon_after_for_fail.ft:7:6
+  |
+7 |     };
+  |      ^ a block ends the statement by itself
+  |
+  = help: remove the `;`
+  = note: for more information, try `fortis --explain E2001`
+error: could not compile `probes/02_semicolon_after_for_fail.ft` due to 1 previous error
+выход: 1
+=== check probes/02_semicolon_after_undo_fail.ft
+вывод:
+сообщения:
+error[E2001]: no `;` is written after a `~{ ... }` block
+ --> probes/02_semicolon_after_undo_fail.ft:4:24
+  |
+4 |     ~{ print("undo"); };
+  |                        ^ a block ends the statement by itself
+  |
+  = help: remove the `;`
+  = note: for more information, try `fortis --explain E2001`
+error: could not compile `probes/02_semicolon_after_undo_fail.ft` due to 1 previous error
+выход: 1
+=== run probes/02_semicolon_after_undo_fail.ft
+вывод:
+сообщения:
+error[E2001]: no `;` is written after a `~{ ... }` block
+ --> probes/02_semicolon_after_undo_fail.ft:4:24
+  |
+4 |     ~{ print("undo"); };
+  |                        ^ a block ends the statement by itself
+  |
+  = help: remove the `;`
+  = note: for more information, try `fortis --explain E2001`
+error: could not compile `probes/02_semicolon_after_undo_fail.ft` due to 1 previous error
+выход: 1
+=== check probes/02_semicolon_after_while_fail.ft
+вывод:
+сообщения:
+error[E2001]: no `;` is written after a `while` block
+ --> probes/02_semicolon_after_while_fail.ft:7:6
+  |
+7 |     };
+  |      ^ a block ends the statement by itself
+  |
+  = help: remove the `;`
+  = note: for more information, try `fortis --explain E2001`
+error: could not compile `probes/02_semicolon_after_while_fail.ft` due to 1 previous error
+выход: 1
+=== run probes/02_semicolon_after_while_fail.ft
+вывод:
+сообщения:
+error[E2001]: no `;` is written after a `while` block
+ --> probes/02_semicolon_after_while_fail.ft:7:6
+  |
+7 |     };
+  |      ^ a block ends the statement by itself
+  |
+  = help: remove the `;`
+  = note: for more information, try `fortis --explain E2001`
+error: could not compile `probes/02_semicolon_after_while_fail.ft` due to 1 previous error
+выход: 1
 === check probes/02_sequences.ft
 вывод:
 ok
@@ -5591,6 +5932,16 @@ ok
 letter: ABC
 сообщения:
 выход: 0
+=== check probes/02_two_comparisons_as_arguments.ft
+вывод:
+ok
+сообщения:
+выход: 0
+=== run probes/02_two_comparisons_as_arguments.ft
+вывод:
+1
+сообщения:
+выход: 0
 === check probes/02_wildcard.ft
 вывод:
 ok
@@ -5601,26 +5952,174 @@ ok
 running
 сообщения:
 выход: 0
+=== check probes/02_wildcard_allowed.ft
+вывод:
+ok
+сообщения:
+выход: 0
+=== run probes/02_wildcard_allowed.ft
+вывод:
+1 2 5 4 any
+сообщения:
+выход: 0
+=== check probes/02_wildcard_arg_fail.ft
+вывод:
+сообщения:
+error[E3001]: `_` holds no value
+ --> probes/02_wildcard_arg_fail.ft:7:7
+  |
+7 |     f(_);
+  |       ^ `_` is a wildcard, not a name
+  |
+  = help: name the value, or drop a result with `f()~;`
+  = note: for more information, try `fortis --explain E3001`
+error: could not compile `probes/02_wildcard_arg_fail.ft` due to 1 previous error
+выход: 1
+=== run probes/02_wildcard_arg_fail.ft
+вывод:
+сообщения:
+error[E3001]: `_` holds no value
+ --> probes/02_wildcard_arg_fail.ft:7:7
+  |
+7 |     f(_);
+  |       ^ `_` is a wildcard, not a name
+  |
+  = help: name the value, or drop a result with `f()~;`
+  = note: for more information, try `fortis --explain E3001`
+error: could not compile `probes/02_wildcard_arg_fail.ft` due to 1 previous error
+выход: 1
 === check probes/02_wildcard_as_name.ft
 вывод:
-ok
 сообщения:
-выход: 0
+error[E2004]: `_` cannot be a name
+ --> probes/02_wildcard_as_name.ft:5:5
+  |
+5 |     _ as int = 1;
+  |     ^ `_` is a wildcard, not a name
+  |
+  = help: drop the result with `f()~;`
+  = note: choose another name
+  = note: for more information, try `fortis --explain E2004`
+error: could not compile `probes/02_wildcard_as_name.ft` due to 1 previous error
+выход: 1
 === run probes/02_wildcard_as_name.ft
 вывод:
-1
 сообщения:
-выход: 0
+error[E2004]: `_` cannot be a name
+ --> probes/02_wildcard_as_name.ft:5:5
+  |
+5 |     _ as int = 1;
+  |     ^ `_` is a wildcard, not a name
+  |
+  = help: drop the result with `f()~;`
+  = note: choose another name
+  = note: for more information, try `fortis --explain E2004`
+error: could not compile `probes/02_wildcard_as_name.ft` due to 1 previous error
+выход: 1
 === check probes/02_wildcard_as_var_error.ft
 вывод:
-ok
 сообщения:
-выход: 0
+error[E3001]: `_` holds no value
+ --> probes/02_wildcard_as_var_error.ft:5:13
+  |
+5 |     print("{_}");
+  |             ^ `_` is a wildcard, not a name
+  |
+  = help: name the value, or drop a result with `f()~;`
+  = note: for more information, try `fortis --explain E3001`
+error: could not compile `probes/02_wildcard_as_var_error.ft` due to 1 previous error
+выход: 1
 === run probes/02_wildcard_as_var_error.ft
 вывод:
-1
 сообщения:
-выход: 0
+error[E3001]: `_` holds no value
+ --> probes/02_wildcard_as_var_error.ft:5:13
+  |
+5 |     print("{_}");
+  |             ^ `_` is a wildcard, not a name
+  |
+  = help: name the value, or drop a result with `f()~;`
+  = note: for more information, try `fortis --explain E3001`
+error: could not compile `probes/02_wildcard_as_var_error.ft` due to 1 previous error
+выход: 1
+=== check probes/02_wildcard_capture_fail.ft
+вывод:
+сообщения:
+error[E3001]: `_` holds no value
+ --> probes/02_wildcard_capture_fail.ft:6:30
+  |
+6 |     f as () as int = capture(_) () as int { 1 };
+  |                              ^ `_` is a wildcard, not a name
+  |
+  = help: name the value, or drop a result with `f()~;`
+  = note: for more information, try `fortis --explain E3001`
+error: could not compile `probes/02_wildcard_capture_fail.ft` due to 1 previous error
+выход: 1
+=== run probes/02_wildcard_capture_fail.ft
+вывод:
+сообщения:
+error[E3001]: `_` holds no value
+ --> probes/02_wildcard_capture_fail.ft:6:30
+  |
+6 |     f as () as int = capture(_) () as int { 1 };
+  |                              ^ `_` is a wildcard, not a name
+  |
+  = help: name the value, or drop a result with `f()~;`
+  = note: for more information, try `fortis --explain E3001`
+error: could not compile `probes/02_wildcard_capture_fail.ft` due to 1 previous error
+выход: 1
+=== check probes/02_wildcard_field_fail.ft
+вывод:
+сообщения:
+error[E2004]: `_` cannot be a name
+ --> probes/02_wildcard_field_fail.ft:4:5
+  |
+4 |     _ as int;
+  |     ^ `_` is a wildcard, not a name
+  |
+  = note: choose another name
+  = note: for more information, try `fortis --explain E2004`
+error: could not compile `probes/02_wildcard_field_fail.ft` due to 1 previous error
+выход: 1
+=== run probes/02_wildcard_field_fail.ft
+вывод:
+сообщения:
+error[E2004]: `_` cannot be a name
+ --> probes/02_wildcard_field_fail.ft:4:5
+  |
+4 |     _ as int;
+  |     ^ `_` is a wildcard, not a name
+  |
+  = note: choose another name
+  = note: for more information, try `fortis --explain E2004`
+error: could not compile `probes/02_wildcard_field_fail.ft` due to 1 previous error
+выход: 1
+=== check probes/02_wildcard_member_fail.ft
+вывод:
+сообщения:
+error[E3001]: `_` holds no value
+ --> probes/02_wildcard_member_fail.ft:5:11
+  |
+5 |     print(_::x);
+  |           ^^^^ `_` is a wildcard, not a name
+  |
+  = help: name the value, or drop a result with `f()~;`
+  = note: for more information, try `fortis --explain E3001`
+error: could not compile `probes/02_wildcard_member_fail.ft` due to 1 previous error
+выход: 1
+=== run probes/02_wildcard_member_fail.ft
+вывод:
+сообщения:
+error[E3001]: `_` holds no value
+ --> probes/02_wildcard_member_fail.ft:5:11
+  |
+5 |     print(_::x);
+  |           ^^^^ `_` is a wildcard, not a name
+  |
+  = help: name the value, or drop a result with `f()~;`
+  = note: for more information, try `fortis --explain E3001`
+error: could not compile `probes/02_wildcard_member_fail.ft` due to 1 previous error
+выход: 1
 === check probes/03_31_program/app/utils.ft
 вывод:
 сообщения:
@@ -7159,6 +7658,18 @@ ok
 === run probes/06_float_methods_working.ft
 вывод:
 sqrt = 3
+сообщения:
+выход: 0
+=== check probes/06_generic_close_glue.ft
+вывод:
+ok
+сообщения:
+выход: 0
+=== run probes/06_generic_close_glue.ft
+вывод:
+[1] [[1]] P { n = 1 }
+list
+2 true
 сообщения:
 выход: 0
 === check probes/06_is_finite.ft
@@ -12908,6 +13419,55 @@ ok
 Shape::circle { r = 3 } 27 Status::open
 сообщения:
 выход: 0
+=== check probes/36_variant_short_fault_parenthesized_ok.ft
+вывод:
+ok
+сообщения:
+выход: 0
+=== run probes/36_variant_short_fault_parenthesized_ok.ft
+вывод:
+6
+сообщения:
+выход: 0
+=== check probes/36_variant_short_one_ok.ft
+вывод:
+ok
+сообщения:
+выход: 0
+=== run probes/36_variant_short_one_ok.ft
+вывод:
+Shape::rect { w = 2, h = 3 }
+5
+1
+6
+сообщения:
+выход: 0
+=== check probes/36_variant_short_two_fail.ft
+вывод:
+сообщения:
+error[E4013]: a variant with several fields is built with names
+ --> probes/36_variant_short_two_fail.ft:9:18
+  |
+9 |     s as Shape = Shape::rect(2, 3);
+  |                  ^^^^^^^^^^^^^^^^^ positional fields hide which value goes where
+  |
+  = help: write `Shape::rect { w = 2, h = 3 }`
+  = note: for more information, try `fortis --explain E4013`
+error: could not compile `probes/36_variant_short_two_fail.ft` due to 1 previous error
+выход: 1
+=== run probes/36_variant_short_two_fail.ft
+вывод:
+сообщения:
+error[E4013]: a variant with several fields is built with names
+ --> probes/36_variant_short_two_fail.ft:9:18
+  |
+9 |     s as Shape = Shape::rect(2, 3);
+  |                  ^^^^^^^^^^^^^^^^^ positional fields hide which value goes where
+  |
+  = help: write `Shape::rect { w = 2, h = 3 }`
+  = note: for more information, try `fortis --explain E4013`
+error: could not compile `probes/36_variant_short_two_fail.ft` due to 1 previous error
+выход: 1
 === check probes/37_absence_over_stdlib_wrapper.ft
 вывод:
 ok
@@ -13203,6 +13763,49 @@ ok
 Shape::circle { r = 14 } 4 true
 сообщения:
 выход: 0
+=== check probes/38_search_header_forms.ft
+вывод:
+ok
+сообщения:
+warning[W1003]: field `x` of `P` is never read
+ --> probes/38_search_header_forms.ft:4:5
+  |
+4 |     x as int;
+  |     ^
+  |
+  = note: it is written but never read, shown or compared
+
+warning[W1003]: field `y` of `P` is never read
+ --> probes/38_search_header_forms.ft:5:5
+  |
+5 |     y as int;
+  |     ^
+  |
+  = note: it is written but never read, shown or compared
+warning: `probes/38_search_header_forms.ft` compiled with 2 warnings
+выход: 0
+=== run probes/38_search_header_forms.ft
+вывод:
+yes
+yes2
+сообщения:
+warning[W1003]: field `x` of `P` is never read
+ --> probes/38_search_header_forms.ft:4:5
+  |
+4 |     x as int;
+  |     ^
+  |
+  = note: it is written but never read, shown or compared
+
+warning[W1003]: field `y` of `P` is never read
+ --> probes/38_search_header_forms.ft:5:5
+  |
+5 |     y as int;
+  |     ^
+  |
+  = note: it is written but never read, shown or compared
+warning: `probes/38_search_header_forms.ft` compiled with 2 warnings
+выход: 0
 === check probes/38_search_list_pattern_fail.ft
 вывод:
 сообщения:
@@ -13229,6 +13832,20 @@ error[E2021]: list pattern is not supported
   = note: for more information, try `fortis --explain E2021`
 error: could not compile `probes/38_search_list_pattern_fail.ft` due to 1 previous error
 выход: 1
+=== check probes/38_search_narrow_range_value.ft
+вывод:
+ok
+сообщения:
+выход: 0
+=== run probes/38_search_narrow_range_value.ft
+вывод:
+3
+3
+1 2
+2 1
+3
+сообщения:
+выход: 0
 === check probes/38_search_predicate_owned_fail.ft
 вывод:
 сообщения:
@@ -13254,6 +13871,164 @@ error[E4042]: predicate `take_row` takes `List<i64>` by ownership
   = help: use a reference parameter `Ref<List<i64>>` so the search does not consume elements
   = note: for more information, try `fortis --explain E4042`
 error: could not compile `probes/38_search_predicate_owned_fail.ft` due to 1 previous error
+выход: 1
+=== check probes/38_search_round_record_pattern_fail.ft
+вывод:
+сообщения:
+error[E2020]: a pattern is written in square brackets
+  --> probes/38_search_round_record_pattern_fail.ft:11:18
+   |
+11 |     print(ps.any(P { x = 1.., .. }));
+   |                  ^^^^^^^^^^^^^^^^^ a round search rule is a value
+   |
+   = help: write the pattern in square brackets with a test: `xs.any[p](p::age >= 18)`
+   = note: for more information, try `fortis --explain E2020`
+error: could not compile `probes/38_search_round_record_pattern_fail.ft` due to 1 previous error
+выход: 1
+=== run probes/38_search_round_record_pattern_fail.ft
+вывод:
+сообщения:
+error[E2020]: a pattern is written in square brackets
+  --> probes/38_search_round_record_pattern_fail.ft:11:18
+   |
+11 |     print(ps.any(P { x = 1.., .. }));
+   |                  ^^^^^^^^^^^^^^^^^ a round search rule is a value
+   |
+   = help: write the pattern in square brackets with a test: `xs.any[p](p::age >= 18)`
+   = note: for more information, try `fortis --explain E2020`
+error: could not compile `probes/38_search_round_record_pattern_fail.ft` due to 1 previous error
+выход: 1
+=== check probes/38_search_round_values.ft
+вывод:
+ok
+сообщения:
+warning[W1003]: field `x` of `P` is never read
+ --> probes/38_search_round_values.ft:6:5
+  |
+6 |     x as int;
+  |     ^
+  |
+  = note: it is written but never read, shown or compared
+
+warning[W1003]: field `y` of `P` is never read
+ --> probes/38_search_round_values.ft:7:5
+  |
+7 |     y as int = 0;
+  |     ^
+  |
+  = note: it is written but never read, shown or compared
+warning: `probes/38_search_round_values.ft` compiled with 2 warnings
+выход: 0
+=== run probes/38_search_round_values.ft
+вывод:
+true
+true
+false
+true
+true
+false
+true
+true
+1
+true
+true
+сообщения:
+warning[W1003]: field `x` of `P` is never read
+ --> probes/38_search_round_values.ft:6:5
+  |
+6 |     x as int;
+  |     ^
+  |
+  = note: it is written but never read, shown or compared
+
+warning[W1003]: field `y` of `P` is never read
+ --> probes/38_search_round_values.ft:7:5
+  |
+7 |     y as int = 0;
+  |     ^
+  |
+  = note: it is written but never read, shown or compared
+warning: `probes/38_search_round_values.ft` compiled with 2 warnings
+выход: 0
+=== check probes/38_search_round_variant_pattern_fail.ft
+вывод:
+сообщения:
+error[E2020]: a pattern is written in square brackets
+  --> probes/38_search_round_variant_pattern_fail.ft:10:18
+   |
+10 |     print(xs.any(Shape::circle(_)));
+   |                  ^^^^^^^^^^^^^^^^ a round search rule is a value
+   |
+   = help: name the element in square brackets and test it: `xs.count[Shape::rect(w, h)](w < h)`
+   = note: for more information, try `fortis --explain E2020`
+error: could not compile `probes/38_search_round_variant_pattern_fail.ft` due to 1 previous error
+выход: 1
+=== run probes/38_search_round_variant_pattern_fail.ft
+вывод:
+сообщения:
+error[E2020]: a pattern is written in square brackets
+  --> probes/38_search_round_variant_pattern_fail.ft:10:18
+   |
+10 |     print(xs.any(Shape::circle(_)));
+   |                  ^^^^^^^^^^^^^^^^ a round search rule is a value
+   |
+   = help: name the element in square brackets and test it: `xs.count[Shape::rect(w, h)](w < h)`
+   = note: for more information, try `fortis --explain E2020`
+error: could not compile `probes/38_search_round_variant_pattern_fail.ft` due to 1 previous error
+выход: 1
+=== check probes/38_search_round_variant_range_fail.ft
+вывод:
+сообщения:
+error[E2020]: a pattern is written in square brackets
+  --> probes/38_search_round_variant_range_fail.ft:11:18
+   |
+11 |     print(xs.any(Shape::circle(10..20)));
+   |                  ^^^^^^^^^^^^^^^^^^^^^ a round search rule is a value
+   |
+   = help: name the element in square brackets and test it: `xs.count[Shape::rect(w, h)](w < h)`
+   = note: for more information, try `fortis --explain E2020`
+error: could not compile `probes/38_search_round_variant_range_fail.ft` due to 1 previous error
+выход: 1
+=== run probes/38_search_round_variant_range_fail.ft
+вывод:
+сообщения:
+error[E2020]: a pattern is written in square brackets
+  --> probes/38_search_round_variant_range_fail.ft:11:18
+   |
+11 |     print(xs.any(Shape::circle(10..20)));
+   |                  ^^^^^^^^^^^^^^^^^^^^^ a round search rule is a value
+   |
+   = help: name the element in square brackets and test it: `xs.count[Shape::rect(w, h)](w < h)`
+   = note: for more information, try `fortis --explain E2020`
+error: could not compile `probes/38_search_round_variant_range_fail.ft` due to 1 previous error
+выход: 1
+=== check probes/38_search_round_wildcard_fail.ft
+вывод:
+сообщения:
+error[E2020]: a pattern is not a search rule
+ --> probes/38_search_round_wildcard_fail.ft:6:18
+  |
+6 |     print(xs.any(_));
+  |                  ^ `_` names no value to compare
+  |
+  = help: to test for elements, write `!xs.is_empty()` or `xs.len() > 0`
+  = note: round brackets of a search hold a value or a condition, never a pattern
+  = note: for more information, try `fortis --explain E2020`
+error: could not compile `probes/38_search_round_wildcard_fail.ft` due to 1 previous error
+выход: 1
+=== run probes/38_search_round_wildcard_fail.ft
+вывод:
+сообщения:
+error[E2020]: a pattern is not a search rule
+ --> probes/38_search_round_wildcard_fail.ft:6:18
+  |
+6 |     print(xs.any(_));
+  |                  ^ `_` names no value to compare
+  |
+  = help: to test for elements, write `!xs.is_empty()` or `xs.len() > 0`
+  = note: round brackets of a search hold a value or a condition, never a pattern
+  = note: for more information, try `fortis --explain E2020`
+error: could not compile `probes/38_search_round_wildcard_fail.ft` due to 1 previous error
 выход: 1
 === check probes/38_search_slot_no_name_fail.ft
 вывод:
@@ -13281,6 +14056,58 @@ error[E2020]: a search slot binds a name
    = note: for more information, try `fortis --explain E2020`
 error: could not compile `probes/38_search_slot_no_name_fail.ft` due to 1 previous error
 выход: 1
+=== check probes/38_search_user_methods.ft
+вывод:
+ok
+сообщения:
+warning[W1003]: field `n` of `Q` is never read
+ --> probes/38_search_user_methods.ft:4:5
+  |
+4 |     n as int;
+  |     ^
+  |
+  = note: it is written but never read, shown or compared
+warning: `probes/38_search_user_methods.ft` compiled with 1 warning
+выход: 0
+=== run probes/38_search_user_methods.ft
+вывод:
+3 4 5 6
+сообщения:
+warning[W1003]: field `n` of `Q` is never read
+ --> probes/38_search_user_methods.ft:4:5
+  |
+4 |     n as int;
+  |     ^
+  |
+  = note: it is written but never read, shown or compared
+warning: `probes/38_search_user_methods.ft` compiled with 1 warning
+выход: 0
+=== check probes/38_search_user_one_arg.ft
+вывод:
+ok
+сообщения:
+warning[W1003]: field `n` of `R` is never read
+ --> probes/38_search_user_one_arg.ft:4:5
+  |
+4 |     n as int;
+  |     ^
+  |
+  = note: it is written but never read, shown or compared
+warning: `probes/38_search_user_one_arg.ft` compiled with 1 warning
+выход: 0
+=== run probes/38_search_user_one_arg.ft
+вывод:
+1 2 3 4
+сообщения:
+warning[W1003]: field `n` of `R` is never read
+ --> probes/38_search_user_one_arg.ft:4:5
+  |
+4 |     n as int;
+  |     ^
+  |
+  = note: it is written but never read, shown or compared
+warning: `probes/38_search_user_one_arg.ft` compiled with 1 warning
+выход: 0
 === check probes/38_walk_exit_nearest_first.ft
 вывод:
 сообщения:
@@ -17747,7 +18574,7 @@ ok
 R1012 Rejected: failed: v > 10 — probes/absence/22_cause_words.ft:33
 R1014 NotFound: no x where x > 5 — probes/absence/22_cause_words.ft:34
 R1014 NotFound: no [Mark::on(level)] where level > 5 — probes/absence/22_cause_words.ft:35
-R1014 NotFound: no element matching Mark::on — probes/absence/22_cause_words.ft:36
+R1014 NotFound: no element for rule Mark::on(9) — probes/absence/22_cause_words.ft:36
 R1014 NotFound: no element for rule big — probes/absence/22_cause_words.ft:37
 R1021 FieldUnset: ended: next of Node — probes/absence/22_cause_words.ft:38
 R1022 LetGo: released: head::next — probes/absence/22_cause_words.ft:41
@@ -24657,6 +25484,162 @@ ok
 0
 сообщения:
 выход: 0
+=== check probes/errors/10_call_in_pattern_fail.ft
+вывод:
+сообщения:
+error[E2015]: patterns hold no calls
+ --> probes/errors/10_call_in_pattern_fail.ft:6:21
+  |
+6 |     print(match 1 { xs.len() => "a", _ => "c", });
+  |                     ^^^^^^ this is a call in a pattern
+  |
+  = help: bind the value before `match` and call a method in the arm
+  = note: for more information, try `fortis --explain E2015`
+error: could not compile `probes/errors/10_call_in_pattern_fail.ft` due to 1 previous error
+выход: 1
+=== run probes/errors/10_call_in_pattern_fail.ft
+вывод:
+сообщения:
+error[E2015]: patterns hold no calls
+ --> probes/errors/10_call_in_pattern_fail.ft:6:21
+  |
+6 |     print(match 1 { xs.len() => "a", _ => "c", });
+  |                     ^^^^^^ this is a call in a pattern
+  |
+  = help: bind the value before `match` and call a method in the arm
+  = note: for more information, try `fortis --explain E2015`
+error: could not compile `probes/errors/10_call_in_pattern_fail.ft` due to 1 previous error
+выход: 1
+=== check probes/errors/10_contract_after_requires_fail.ft
+вывод:
+сообщения:
+error[E2001]: the contract list stands before `requires`
+ --> probes/errors/10_contract_after_requires_fail.ft:3:14
+  |
+3 | f(x as bool) requires x (pure) { }
+  |              ^^^^^^^^^^ this contract list belongs before `requires`
+  |
+  = help: write the contract list before the clause: `f(x as bool) (pure) requires x { }`
+  = note: for more information, try `fortis --explain E2001`
+error: could not compile `probes/errors/10_contract_after_requires_fail.ft` due to 1 previous error
+выход: 1
+=== run probes/errors/10_contract_after_requires_fail.ft
+вывод:
+сообщения:
+error[E2001]: the contract list stands before `requires`
+ --> probes/errors/10_contract_after_requires_fail.ft:3:14
+  |
+3 | f(x as bool) requires x (pure) { }
+  |              ^^^^^^^^^^ this contract list belongs before `requires`
+  |
+  = help: write the contract list before the clause: `f(x as bool) (pure) requires x { }`
+  = note: for more information, try `fortis --explain E2001`
+error: could not compile `probes/errors/10_contract_after_requires_fail.ft` due to 1 previous error
+выход: 1
+=== check probes/errors/10_literal_in_header_fail.ft
+вывод:
+сообщения:
+error[E2001]: a literal is not allowed in a header
+ --> probes/errors/10_literal_in_header_fail.ft:9:15
+  |
+9 |     if a == P { x = 1 } {
+  |               ^ this brace starts a literal
+  |
+  = help: wrap the literal in round brackets, or take it into a name first
+  = note: for more information, try `fortis --explain E2001`
+error: could not compile `probes/errors/10_literal_in_header_fail.ft` due to 1 previous error
+выход: 1
+=== run probes/errors/10_literal_in_header_fail.ft
+вывод:
+сообщения:
+error[E2001]: a literal is not allowed in a header
+ --> probes/errors/10_literal_in_header_fail.ft:9:15
+  |
+9 |     if a == P { x = 1 } {
+  |               ^ this brace starts a literal
+  |
+  = help: wrap the literal in round brackets, or take it into a name first
+  = note: for more information, try `fortis --explain E2001`
+error: could not compile `probes/errors/10_literal_in_header_fail.ft` due to 1 previous error
+выход: 1
+=== check probes/errors/10_search_two_args_fail.ft
+вывод:
+сообщения:
+error[E2001]: a search takes one rule
+ --> probes/errors/10_search_two_args_fail.ft:6:24
+  |
+6 |     print("{xs.find(1, 2)}");
+  |                        ^ second argument here
+  |
+  = note: the rule is one value, one range or `find[name](condition)`
+  = note: for more information, try `fortis --explain E2001`
+error: could not compile `probes/errors/10_search_two_args_fail.ft` due to 1 previous error
+выход: 1
+=== run probes/errors/10_search_two_args_fail.ft
+вывод:
+сообщения:
+error[E2001]: a search takes one rule
+ --> probes/errors/10_search_two_args_fail.ft:6:24
+  |
+6 |     print("{xs.find(1, 2)}");
+  |                        ^ second argument here
+  |
+  = note: the rule is one value, one range or `find[name](condition)`
+  = note: for more information, try `fortis --explain E2001`
+error: could not compile `probes/errors/10_search_two_args_fail.ft` due to 1 previous error
+выход: 1
+=== check probes/errors/10_type_args_without_colons_fail.ft
+вывод:
+сообщения:
+error[E2001]: type arguments are written with `::`
+ --> probes/errors/10_type_args_without_colons_fail.ft:8:11
+  |
+8 |     print(id<int>(1));
+  |           ^^ this type argument list lacks `::`
+  |
+  = help: write `id::<...>(...)`
+  = note: for more information, try `fortis --explain E2001`
+error: could not compile `probes/errors/10_type_args_without_colons_fail.ft` due to 1 previous error
+выход: 1
+=== run probes/errors/10_type_args_without_colons_fail.ft
+вывод:
+сообщения:
+error[E2001]: type arguments are written with `::`
+ --> probes/errors/10_type_args_without_colons_fail.ft:8:11
+  |
+8 |     print(id<int>(1));
+  |           ^^ this type argument list lacks `::`
+  |
+  = help: write `id::<...>(...)`
+  = note: for more information, try `fortis --explain E2001`
+error: could not compile `probes/errors/10_type_args_without_colons_fail.ft` due to 1 previous error
+выход: 1
+=== check probes/errors/10_variant_brace_pattern_fail.ft
+вывод:
+сообщения:
+error[E2001]: a variant pattern is written `E::a(x)`
+ --> probes/errors/10_variant_brace_pattern_fail.ft:8:27
+  |
+8 |     print(match E::a(2) { E::a { x } => x, });
+  |                           ^^^^^^^^^^ braces name record fields, not variant payload
+  |
+  = help: write `E::a(x)`
+  = note: for more information, try `fortis --explain E2001`
+error: could not compile `probes/errors/10_variant_brace_pattern_fail.ft` due to 1 previous error
+выход: 1
+=== run probes/errors/10_variant_brace_pattern_fail.ft
+вывод:
+сообщения:
+error[E2001]: a variant pattern is written `E::a(x)`
+ --> probes/errors/10_variant_brace_pattern_fail.ft:8:27
+  |
+8 |     print(match E::a(2) { E::a { x } => x, });
+  |                           ^^^^^^^^^^ braces name record fields, not variant payload
+  |
+  = help: write `E::a(x)`
+  = note: for more information, try `fortis --explain E2001`
+error: could not compile `probes/errors/10_variant_brace_pattern_fail.ft` due to 1 previous error
+выход: 1
 === check probes/explicit_cost_concept/09_effect_io_allows_print.ft
 вывод:
 ok
@@ -34452,6 +35435,60 @@ ok
 4 3 4
 сообщения:
 выход: 0
+=== check probes/patterns/const_in_variant_ok.ft
+вывод:
+ok
+сообщения:
+выход: 0
+=== run probes/patterns/const_in_variant_ok.ft
+вывод:
+1 0
+сообщения:
+выход: 0
+=== check probes/patterns/lower_name_must_match_field_fail.ft
+вывод:
+сообщения:
+error[E4010]: `a` has field `x` here
+ --> probes/patterns/lower_name_must_match_field_fail.ft:9:32
+  |
+9 |     print(match E::a(2) { E::a(q) => 1, _ => 0, });
+  |                                ^
+  |
+  = note: names in a pattern are field names and cannot be renamed
+  = note: for more information, try `fortis --explain E4010`
+
+error[E7002]: this arm never runs
+ --> probes/patterns/lower_name_must_match_field_fail.ft:9:41
+  |
+9 |     print(match E::a(2) { E::a(q) => 1, _ => 0, });
+  |                                         ^^^^^^
+  |
+  = note: the variants above cover every value
+  = note: for more information, try `fortis --explain E7002`
+error: could not compile `probes/patterns/lower_name_must_match_field_fail.ft` due to 2 previous errors
+выход: 1
+=== run probes/patterns/lower_name_must_match_field_fail.ft
+вывод:
+сообщения:
+error[E4010]: `a` has field `x` here
+ --> probes/patterns/lower_name_must_match_field_fail.ft:9:32
+  |
+9 |     print(match E::a(2) { E::a(q) => 1, _ => 0, });
+  |                                ^
+  |
+  = note: names in a pattern are field names and cannot be renamed
+  = note: for more information, try `fortis --explain E4010`
+
+error[E7002]: this arm never runs
+ --> probes/patterns/lower_name_must_match_field_fail.ft:9:41
+  |
+9 |     print(match E::a(2) { E::a(q) => 1, _ => 0, });
+  |                                         ^^^^^^
+  |
+  = note: the variants above cover every value
+  = note: for more information, try `fortis --explain E7002`
+error: could not compile `probes/patterns/lower_name_must_match_field_fail.ft` due to 2 previous errors
+выход: 1
 === check probes/patterns/range_covers_arm_fail.ft
 вывод:
 сообщения:
@@ -34542,6 +35579,30 @@ ok
 1
 сообщения:
 выход: 0
+=== check probes/patterns/unknown_const_in_variant_fail.ft
+вывод:
+сообщения:
+error[E3001]: name `MISSING` is not declared
+ --> probes/patterns/unknown_const_in_variant_fail.ft:8:32
+  |
+8 |     print(match E::a(2) { E::a(MISSING) => 1, _ => 0, });
+  |                                ^^^^^^^
+  |
+  = note: for more information, try `fortis --explain E3001`
+error: could not compile `probes/patterns/unknown_const_in_variant_fail.ft` due to 1 previous error
+выход: 1
+=== run probes/patterns/unknown_const_in_variant_fail.ft
+вывод:
+сообщения:
+error[E3001]: name `MISSING` is not declared
+ --> probes/patterns/unknown_const_in_variant_fail.ft:8:32
+  |
+8 |     print(match E::a(2) { E::a(MISSING) => 1, _ => 0, });
+  |                                ^^^^^^^
+  |
+  = note: for more information, try `fortis --explain E3001`
+error: could not compile `probes/patterns/unknown_const_in_variant_fail.ft` due to 1 previous error
+выход: 1
 === check probes/patterns/variant_map_key.ft
 вывод:
 ok

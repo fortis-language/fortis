@@ -75,7 +75,7 @@ main() {
     twice('я');
     twice(Point { x = 1, y = -2 });
     twice(Shape::dot);
-    twice(Shape::line(Point { x = 1, y = 2 }, Point { x = 3, y = 4 }));
+    twice(Shape::line { from = Point { x = 1, y = 2 }, to = Point { x = 3, y = 4 } });
     b as Box<Point> = pair(Point { x = 9, y = 8 });
     print("{b::value::x}");
     empty as ~int = nothing();

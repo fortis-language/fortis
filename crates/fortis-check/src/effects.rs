@@ -1134,9 +1134,12 @@ pub(crate) fn walk_expr<'a>(
         | ExprKind::Create { args, .. }
         | ExprKind::ListLit(args) => every(args, mark),
         ExprKind::Range { start, end } => {
-            walk_expr(start, mark).or_else(|| {
-                end.as_ref().and_then(|e| walk_expr(e, mark))
-            })
+            start
+                .as_ref()
+                .and_then(|e| walk_expr(e, mark))
+                .or_else(|| {
+                    end.as_ref().and_then(|e| walk_expr(e, mark))
+                })
         }
         ExprKind::CallValue { callee: base, args }
         | ExprKind::MethodCall { base, args, .. } => {

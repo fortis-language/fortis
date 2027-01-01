@@ -26,13 +26,11 @@ main() {
         Person { name = "Boris", age = 30, active = true },
     ];
     view as Ref<List<Person>> = people.ref();
-    adults as int = view.count(Person { age = 18.., .. });
+    adults as int = view.count[p](p::age >= 18);
     has_boris as bool = people.any[Person { active = true, name, .. }](
         name.len() > 3
     );
-    found as ~Person = people.find(
-        Person { age = 18.., active = true, .. }
-    );
+    found as ~Person = people.find[p](p::age >= 18 && p::active);
     fallback as Person = Person { name = "", age = 0, active = false };
     shapes as List<Shape> = [
         Shape::dot,

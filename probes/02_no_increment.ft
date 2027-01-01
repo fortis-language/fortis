@@ -1,4 +1,6 @@
 //@ expect: check-fail
+//@ stderr: contains "E2015"
+//@ stderr: contains "i += 1;"
 main() {
     i as mut int = 0;
     i++;

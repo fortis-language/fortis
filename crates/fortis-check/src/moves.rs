@@ -3611,7 +3611,8 @@ mod tests {
             main() {
                 xs as mut List<Word> = [Word { text = "1", tag = 0 }];
                 v as MutRef<List<Word>> = xs.mut_ref();
-                hit as bool = v.any(Word { text = "{query(v)}", .. });
+                hit as bool = v.any[Word { text, .. }](
+                    text.len() > 0 && query(v) >= 0);
                 print(hit);
             }"#,
         );

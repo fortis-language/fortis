@@ -1,0 +1,10 @@
+//@ expect: check-fail
+//@ stderr: contains "no `;` is written after a `~{ ... }` block"
+f() as ~int {
+    ~{ print("undo"); };
+    return 1;
+}
+
+main() {
+    print(f().or(0));
+}

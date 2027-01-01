@@ -2,7 +2,7 @@
 //@ stdout: contains "R1012 Rejected: failed: v > 10 — "
 //@ stdout: contains "R1014 NotFound: no x where x > 5 — "
 //@ stdout: contains "R1014 NotFound: no [Mark::on(level)] where level > 5 — "
-//@ stdout: contains "R1014 NotFound: no element matching Mark::on — "
+//@ stdout: contains "R1014 NotFound: no element for rule Mark::on(9) — "
 //@ stdout: contains "R1014 NotFound: no element for rule big — "
 //@ stdout: contains "R1022 LetGo: released: head::next — "
 //@ stdout: contains "R1021 FieldUnset: ended: next of Node — "

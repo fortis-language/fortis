@@ -272,25 +272,31 @@ impl<'a> Checker<'a> {
                 }
                 Some(Ty::Str)
             }
-            ExprKind::Name(name) => match self.lookup(name) {
-                Some(b) if b.kind == BindKind::Refused => None,
-                Some(b) if b.kind == BindKind::ReturnName => {
-                    self.return_name_used(name, e.span);
-                    None
+            ExprKind::Name(name) => {
+                if name == "_" {
+                    self.wildcard_read(e.span);
+                    return None;
                 }
-                Some(b) => Some(b.ty.clone()),
-                None if self.functions.contains_key(name.as_str()) => {
-                    self.function_value(name, e.span)
-                }
-                None => {
-                    if self.hidden_outer(name) {
-                        self.hidden_name(name, e.span);
-                    } else {
-                        self.undeclared(name, e.span);
+                match self.lookup(name) {
+                    Some(b) if b.kind == BindKind::Refused => None,
+                    Some(b) if b.kind == BindKind::ReturnName => {
+                        self.return_name_used(name, e.span);
+                        None
                     }
-                    None
+                    Some(b) => Some(b.ty.clone()),
+                    None if self.functions.contains_key(name.as_str()) => {
+                        self.function_value(name, e.span)
+                    }
+                    None => {
+                        if self.hidden_outer(name) {
+                            self.hidden_name(name, e.span);
+                        } else {
+                            self.undeclared(name, e.span);
+                        }
+                        None
+                    }
                 }
-            },
+            }
             ExprKind::Unary { op, value } => {
                 let expected = payload(expected);
                 let unsigned_expected = matches!(expected,
@@ -465,7 +471,7 @@ impl<'a> Checker<'a> {
                 self.list_lit(items, e.span, payload(expected))
             }
             ExprKind::Range { start, end } => self.range_value(
-                start,
+                start.as_deref(),
                 end.as_deref(),
                 payload(expected),
                 e.span,
@@ -484,6 +490,10 @@ impl<'a> Checker<'a> {
                 name_span,
                 path,
             } => {
+                if matches!(&base.kind, ExprKind::Name(n) if n == "_") {
+                    self.wildcard_read(e.span);
+                    return None;
+                }
                 self.variant_path(base, name, e.span, *path)?;
                 self.member(base, name, *name_span, *path)
             }
@@ -2849,7 +2859,7 @@ impl<'a> Checker<'a> {
     /// expected width to literal bounds (making `0..n` with `n as u8` use `u8`).
     pub(crate) fn range_value(
         &mut self,
-        start: &Expr,
+        start: Option<&Expr>,
         end: Option<&Expr>,
         expected: Option<&Ty>,
         span: Span,
@@ -2858,26 +2868,57 @@ impl<'a> Checker<'a> {
             Some(Ty::Range(w)) => Some(Ty::Int(*w)),
             _ => None,
         };
-        let (a, b) = match end {
-            None => (self.expr(start, want.as_ref())?, None),
-            Some(end) if Self::leans_on_place(start) == 1
-                && Self::leans_on_place(end) == 0 => {
+        let (a, b) = match (start, end) {
+            (None, Some(end)) => {
                 let b = self.expr(end, want.as_ref())?;
-                (self.expr(start, Some(&b))?, Some(b))
+                (None, Some(b))
             }
-            Some(end) => {
+            (None, None) => {
+                self.sink.push(
+                    Diagnostic::error(
+                        codes::E2001,
+                        "a range needs an end",
+                        span,
+                    )
+                    .with_note("write `a..b`, `a..` or `..b`"),
+                );
+                return None;
+            }
+            (Some(start), None) => {
+                (Some(self.expr(start, want.as_ref())?), None)
+            }
+            (Some(start), Some(end))
+                if Self::leans_on_place(start) == 1
+                    && Self::leans_on_place(end) == 0 =>
+            {
+                let b = self.expr(end, want.as_ref())?;
+                (Some(self.expr(start, Some(&b))?), Some(b))
+            }
+            (Some(start), Some(end)) => {
                 let a = self.expr(start, want.as_ref())?;
                 let b = self.expr(end, Some(&a))?;
-                (a, Some(b))
+                (Some(a), Some(b))
             }
         };
-        let Ty::Int(wa) = a else {
-            let other = b.as_ref().unwrap_or(&a);
-            self.range_refused(&a, other, span);
+        let bound = a.as_ref().or(b.as_ref())
+            .expect("a range has at least one bound");
+        let Ty::Int(wa) = bound else {
+            let other = if a.is_some() {
+                b.as_ref().unwrap_or(bound)
+            } else {
+                bound
+            };
+            self.range_refused(bound, other, span);
             None?
         };
-        if let Some(b) = b.filter(|b| *b != Ty::Int(wa)) {
-            self.range_refused(&a, &b, span);
+        let wa = *wa;
+        if let Some(other) = a
+            .as_ref()
+            .into_iter()
+            .chain(b.as_ref())
+            .find(|t| **t != Ty::Int(wa))
+        {
+            self.range_refused(&Ty::Int(wa), other, span);
         }
         Some(Ty::Range(wa))
     }

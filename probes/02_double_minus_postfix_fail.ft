@@ -1,0 +1,8 @@
+//@ expect: check-fail
+//@ stderr: contains "E2015"
+//@ stderr: contains "- -x"
+main() {
+    i as mut int = 5;
+    i--;
+    print("done");
+}

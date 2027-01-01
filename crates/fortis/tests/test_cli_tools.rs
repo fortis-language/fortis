@@ -2497,20 +2497,20 @@ fn search_data_patterns_run_and_native_agree() {
             fallback as Person = Person {
                 id = 0, name = \"\", age = 0, exp = 0, active = false
             };
-            n_adult as int = people.count(Person { age = 18.., .. });
+            n_adult as int = people.count[p](p::age >= 18);
             print(\"{n_adult}\");
             adult_named as bool = people.any[Person { name, age, ..
             }](name.len() > 3 && age >= 18);
             print(\"{adult_named}\");
             target_id as int = 2;
-            by_id as ~Person = make_people().find(Person { id =
-            target_id, .. });
+            by_id as ~Person = make_people().find[p](p::id ==
+            target_id);
             print(\"{by_id.or(fallback)::age}\");
             senior as ~Person = make_people().find[Person { active =
             true, age, exp, .. }](age + exp > 40);
             print(\"{senior.or(fallback)::name}\");
-            adult as ~Person = people.find(Person { age = 18.., active
-            = true, .. });
+            adult as ~Person = people.find[p](p::age >= 18 &&
+            p::active);
             print(\"{adult.or(fallback)::id}\");
 
             shapes as List<Shape> = [
@@ -2521,10 +2521,12 @@ fn search_data_patterns_run_and_native_agree() {
             ];
             expected_r as int = 5;
             has_r as bool = shapes.any(Shape::circle(expected_r));
-            has_range as bool = shapes.any(Shape::circle(10..20));
+            has_range as bool = shapes.any[Shape::circle(r)](
+                r >= 10 && r < 20);
             big_box as bool = shapes.any[Shape::box(Rect { width,
             height = 3.., .. })](width > 4);
-            c_any as ~Shape = shapes.copy().find(Shape::circle(_));
+            c_any as ~Shape = shapes.copy().find[Shape::circle(r)](
+                r >= 0);
             c_wide as ~Shape = shapes.find[Shape::circle(r)](r > 10);
             print(\"{c_any.or(Shape::dot)}\");
             print(\"{c_wide.or(Shape::dot)}\");
@@ -2578,6 +2580,18 @@ fn search_data_pattern_errors() {
     .run("check");
     assert!(!no_bind.status.success(), "{no_bind:?}");
     let err = String::from_utf8(no_bind.stderr).unwrap();
+    assert!(err.contains("E2020"), "{err}");
+
+    let round_pattern = Case::new(
+        "enum Shape { dot, circle(r as int) }
+         main() {
+             xs as List<Shape> = [Shape::dot];
+             print(\"{xs.any(Shape::circle(_))}\");
+         }",
+    )
+    .run("check");
+    assert!(!round_pattern.status.success(), "{round_pattern:?}");
+    let err = String::from_utf8(round_pattern.stderr).unwrap();
     assert!(err.contains("E2020"), "{err}");
 
     let shorthand_no_slot = Case::new(

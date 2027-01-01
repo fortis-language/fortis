@@ -1,0 +1,12 @@
+//@ expect: check-fail
+//@ stderr: contains "E2020"
+//@ stderr: contains "square brackets"
+enum Shape {
+    dot,
+    circle(r as int),
+}
+
+main() {
+    xs as List<Shape> = [Shape::circle { r = 15 }];
+    print(xs.any(Shape::circle(10..20)));
+}

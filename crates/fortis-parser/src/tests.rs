@@ -603,7 +603,7 @@ mod range_tests {
         else {
             panic!("ожидалось объявление");
         };
-        let ExprKind::Range { start, end } = &l.value.kind else {
+        let ExprKind::Range { start: Some(start), end } = &l.value.kind else {
             panic!("ожидался диапазон: {src}");
         };
         (*start.clone(), end.as_ref().map(|e| *e.clone()))
@@ -705,10 +705,15 @@ mod search_tests {
     }
 
     #[test]
-    fn a_search_takes_one_rule() {
-        let (_, errors) =
+    fn a_search_with_two_arguments_is_a_method_call() {
+        let (program, errors) =
             build("main() { x as int = xs.find(1, 2); }");
-        assert_eq!(errors, 1);
+        assert_eq!(errors, 0);
+        let Stmt::Let(l) = &program.functions[0].body.statements[0]
+        else {
+            panic!("ожидалось объявление");
+        };
+        assert!(matches!(l.value.kind, ExprKind::MethodCall { .. }));
     }
 
     #[test]

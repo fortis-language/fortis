@@ -1,0 +1,9 @@
+//@ expect: check-fail
+//@ stderr: contains "a variant pattern is written `E::a(x)`"
+enum E {
+    a(x as int),
+}
+
+main() {
+    print(match E::a(2) { E::a { x } => x, });
+}

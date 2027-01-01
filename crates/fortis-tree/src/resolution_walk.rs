@@ -145,7 +145,9 @@ impl Resolver {
         self.table
             .declarations
             .insert((site(span), name.into()), id);
-        frame.1.insert(name.into(), id);
+        if name != "_" {
+            frame.1.insert(name.into(), id);
+        }
         id
     }
     fn name(&mut self, name: &str, span: Span) {
@@ -388,7 +390,9 @@ impl Resolver {
                 }
             }
             Pattern::Bind { name, span, .. } => {
-                self.declare(name, *span, kind, false);
+                if name != "_" {
+                    self.declare(name, *span, kind, false);
+                }
             }
             Pattern::Record { fields, .. } => {
                 for f in fields {
@@ -407,8 +411,11 @@ impl Resolver {
                 ty,
                 ..
             } => {
-                let id = self.declare(name, *name_span, kind, false);
-                self.mark_cell_type(id, ty);
+                if name != "_" {
+                    let id =
+                        self.declare(name, *name_span, kind, false);
+                    self.mark_cell_type(id, ty);
+                }
             }
             Pattern::Fault { inner, .. } => self.pattern(inner, kind),
             Pattern::Wildcard | Pattern::Absent(_) | Pattern::Unit(_) => {}
@@ -456,7 +463,9 @@ impl Resolver {
                 }
             }
             ExprKind::Range { start, end } => {
-                self.expr(start);
+                if let Some(start) = start {
+                    self.expr(start);
+                }
                 if let Some(end) = end {
                     self.expr(end);
                 }
