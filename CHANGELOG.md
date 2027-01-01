@@ -4,6 +4,13 @@
 
 ### Added / Changed
 
+- feat(install): install and update Fortis from released archives with
+  `install/install.sh` (Linux x86-64) and `install/install.ps1` (Windows
+  x86-64), and add `fortis update [X.Y.Z]`. The scripts place the
+  compiler, runtime archive and LLVM tools in `~/.fortis`, verify the
+  SHA-256 checksum, replace files with rollback, and add
+  `~/.fortis/bin` to `PATH`; `fortis update` runs the current install
+  script and accepts an optional exact version.
 - feat(faults): allow `struct` and `enum` fields of type `Ref<T>`; such
   types may be named faults in function and method results, local
   declarations, and fault arms. A view stored in a fault tracks the

@@ -848,7 +848,15 @@ mod static_program {
             .collect();
         left.sort();
         #[cfg(all(windows, target_env = "msvc"))]
-        assert_eq!(left, ["probe.exe", "probe.ft", "probe.pdb"]);
+        {
+            assert_eq!(left, ["probe.exe", "probe.ft", "probe.pdb"]);
+            let folder = dir.file_name().unwrap().to_string_lossy().into_owned();
+            let bytes = std::fs::read(&exe).unwrap();
+            assert!(
+                !bytes.windows(folder.len()).any(|part| part == folder.as_bytes()),
+                "the program stores the folder it was built in"
+            );
+        }
         #[cfg(target_os = "linux")]
         assert_eq!(left, ["probe.exe", "probe.ft"]);
 

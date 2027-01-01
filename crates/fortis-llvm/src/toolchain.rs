@@ -47,16 +47,29 @@ fn tool_file(name: &str) -> String {
     format!("{name}{}", std::env::consts::EXE_SUFFIX)
 }
 
-/// Directories searched for LLVM tools when `FORTIS_LLVM_BIN` is unset.
-fn fallback_directories() -> Vec<PathBuf> {
+/// Directory with LLVM tools shipped beside an installed compiler:
+/// `<root>/llvm/bin` for a compiler at `<root>/bin/fortis`, reached through
+/// the real path so that a symbolic link to the compiler finds its home.
+fn installed_llvm_bin(exe: &Path) -> Option<PathBuf> {
+    let exe = std::fs::canonicalize(exe).ok()?;
+    let root = exe.parent()?.parent()?;
+    Some(root.join("llvm").join("bin"))
+}
+
+fn search_directories(
+    exe: Option<&Path>,
+    llvm_sys_prefix: Option<&std::ffi::OsStr>,
+    path: Option<&std::ffi::OsStr>,
+) -> Vec<PathBuf> {
     let mut dirs = Vec::new();
-    if let Some(prefix) = std::env::var_os("LLVM_SYS_211_PREFIX")
-        .filter(|value| !value.is_empty())
-    {
+    if let Some(dir) = exe.and_then(installed_llvm_bin) {
+        dirs.push(dir);
+    }
+    if let Some(prefix) = llvm_sys_prefix.filter(|value| !value.is_empty()) {
         dirs.push(PathBuf::from(prefix).join("bin"));
     }
-    if let Some(path) = std::env::var_os("PATH") {
-        dirs.extend(std::env::split_paths(&path));
+    if let Some(path) = path {
+        dirs.extend(std::env::split_paths(path));
     }
     if cfg!(windows) {
         dirs.push(PathBuf::from(
@@ -67,6 +80,16 @@ fn fallback_directories() -> Vec<PathBuf> {
         dirs.push(PathBuf::from("/usr/lib/llvm-21/bin"));
     }
     dirs
+}
+
+/// Directories searched for LLVM tools when `FORTIS_LLVM_BIN` is unset.
+fn fallback_directories() -> Vec<PathBuf> {
+    let exe = std::env::current_exe().ok();
+    search_directories(
+        exe.as_deref(),
+        std::env::var_os("LLVM_SYS_211_PREFIX").as_deref(),
+        std::env::var_os("PATH").as_deref(),
+    )
 }
 
 /// Resolves an LLVM executable using the native tool search order.
@@ -441,7 +464,9 @@ fn link_msvc(object: &Path, runtime: &Path, exe: &Path, stack: u64) -> Result<()
     let mut out = std::ffi::OsString::from("/OUT:");
     out.push(&exe);
     let mut cmd = Command::new(&linker);
-    cmd.args(["/NOLOGO", "/MACHINE:X64", "/SUBSYSTEM:CONSOLE", "/DEBUG", "/INCREMENTAL:NO"])
+    cmd.args(["/NOLOGO", "/MACHINE:X64", "/SUBSYSTEM:CONSOLE", "/DEBUG", "/INCREMENTAL:NO",
+        // Record the name of the PDB, not the folder the program was built in.
+        "/PDBALTPATH:%_PDB%"])
         .arg(format!("/STACK:{stack}")).arg(out).args([object, runtime]).args([
             "libcmt.lib", "libvcruntime.lib", "libucrt.lib", "kernel32.lib",
             "ntdll.lib", "ws2_32.lib", "userenv.lib", "advapi32.lib", "synchronization.lib",
@@ -515,5 +540,55 @@ mod tests {
         let fresh = fresh.unwrap();
         assert!(!taken.contains(&fresh));
         std::fs::remove_dir(fresh).unwrap();
+    }
+
+    fn installed_layout(name: &str) -> PathBuf {
+        let root = std::env::temp_dir()
+            .join(format!("fortis-llvm-order-{name}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        std::fs::create_dir_all(root.join("bin")).unwrap();
+        std::fs::create_dir_all(root.join("llvm/bin")).unwrap();
+        std::fs::write(root.join("bin").join(tool_file("fortis")), b"").unwrap();
+        std::fs::canonicalize(root).unwrap()
+    }
+
+    #[test]
+    fn the_llvm_beside_the_installed_compiler_is_searched_first() {
+        let root = installed_layout("first");
+        let exe = root.join("bin").join(tool_file("fortis"));
+        let prefix = std::ffi::OsStr::new("/sys/llvm");
+        let joined = std::env::join_paths(["/tools", "/usr/bin"]).unwrap();
+        let dirs = search_directories(Some(&exe), Some(prefix), Some(&joined));
+        assert_eq!(dirs[0], root.join("llvm").join("bin"));
+        assert_eq!(dirs[1], PathBuf::from("/sys/llvm").join("bin"));
+        assert_eq!(dirs[2], PathBuf::from("/tools"));
+        assert_eq!(dirs[3], PathBuf::from("/usr/bin"));
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_symbolic_link_to_the_compiler_finds_the_llvm_at_its_real_home() {
+        let root = installed_layout("link");
+        let link = std::env::temp_dir()
+            .join(format!("fortis-llvm-link-{}", std::process::id()));
+        let _ = std::fs::remove_file(&link);
+        std::os::unix::fs::symlink(
+            root.join("bin").join(tool_file("fortis")),
+            &link,
+        )
+        .unwrap();
+        let dirs = search_directories(Some(&link), None, None);
+        assert_eq!(dirs[0], root.join("llvm").join("bin"));
+        let _ = std::fs::remove_file(&link);
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn without_an_installed_llvm_the_old_order_stays() {
+        let dirs = search_directories(None, Some(std::ffi::OsStr::new("")), Some(std::ffi::OsStr::new("/bin")));
+        assert_eq!(dirs[0], PathBuf::from("/bin"));
+        let dirs = search_directories(None, Some(std::ffi::OsStr::new("/p")), None);
+        assert_eq!(dirs[0], PathBuf::from("/p").join("bin"));
     }
 }

@@ -16,6 +16,7 @@
 //!   fortis llvm    <file>  print LLVM IR module
 //!   fortis object  <file>  emit object file
 //!   fortis build   <file>  link standalone executable
+//!   fortis update  [X.Y.Z] replace the installed compiler
 //! ```
 
 use std::alloc::{GlobalAlloc, Layout, System};
@@ -129,12 +130,14 @@ macro_rules! tellln {
 }
 
 mod lex;
+mod update;
 
 /// Opening `usage` header for `fortis --help` and invalid invocations.
 /// Commands and flags are appended from `COMMANDS` and `FLAGS` to avoid
 /// duplicating the command list.
 const USAGE: &str = "\
 usage: fortis <command> <file.ft> [flags]
+       fortis update [X.Y.Z]
        fortis --explain <CODE>
        fortis --version
 ";
@@ -177,12 +180,14 @@ const COMMANDS: &[(&str, &str)] = &[
     ("llvm", "print the LLVM module"),
     ("object", "write the object file"),
     ("build", "build the executable file"),
+    ("update", "install the latest release or an optional version X.Y.Z"),
 ];
 
 enum Start {
     Help,
     Version,
     Explain(String),
+    Update(Option<String>),
     Run(Invocation),
 }
 
@@ -248,6 +253,9 @@ fn parse_args(args: &[OsString]) -> Result<Start, String> {
         return Ok(Start::Help);
     }
     if asked(&["--version", "-V"]) {
+        if args.get(1).and_then(|arg| arg.to_str()) == Some("update") {
+            return Err("`update` takes no flags except `--help`".to_string());
+        }
         return Ok(Start::Version);
     }
     let mut rest = args[1..].iter();
@@ -255,6 +263,7 @@ fn parse_args(args: &[OsString]) -> Result<Start, String> {
     let mut config = None;
     let mut lint = Vec::new();
     let mut explain = None;
+    let mut saw_flag = false;
     while let Some(arg) = rest.next() {
         let Some(text) = arg.to_str() else {
             if arg.to_string_lossy().starts_with('-') {
@@ -277,8 +286,12 @@ fn parse_args(args: &[OsString]) -> Result<Start, String> {
                 .ok_or_else(|| format!("value of `{flag}` is not valid UTF-8"))
         };
         match text {
-            "--deny-warnings" => lint.push(LintFlag::DenyWarnings),
+            "--deny-warnings" => {
+                saw_flag = true;
+                lint.push(LintFlag::DenyWarnings);
+            }
             "--allow" | "--warn" | "--deny" | "--forbid" => {
+                saw_flag = true;
                 let raw = value(text)?;
                 let name = text_value(text, &raw)?;
                 let level = match text {
@@ -290,9 +303,11 @@ fn parse_args(args: &[OsString]) -> Result<Start, String> {
                 lint.push(LintFlag::Level(name, level));
             }
             "--config" => {
+                saw_flag = true;
                 config = Some(PathBuf::from(value(text)?));
             }
             "--format" => {
+                saw_flag = true;
                 let raw = value(text)?;
                 let name = text_value(text, &raw)?;
                 if Format::parse(&name).is_none() {
@@ -302,6 +317,7 @@ fn parse_args(args: &[OsString]) -> Result<Start, String> {
                 }
             }
             "--explain" => {
+                saw_flag = true;
                 let raw = value(text)?;
                 explain = Some(text_value(text, &raw)?);
             }
@@ -328,6 +344,32 @@ fn parse_args(args: &[OsString]) -> Result<Start, String> {
     };
     if !COMMANDS.iter().any(|(name, _)| *name == cmd) {
         return Err(format!("unknown command `{cmd}`"));
+    }
+    if cmd == "update" {
+        if saw_flag {
+            return Err("`update` takes no flags except `--help`".to_string());
+        }
+        let version = match words.next() {
+            None => None,
+            Some(raw) => {
+                let text = raw
+                    .to_str()
+                    .ok_or_else(|| "the version is not valid UTF-8".to_string())?;
+                if !update::valid_version(text) {
+                    return Err(format!(
+                        "`{text}` is not a version: write X.Y.Z with digits only"
+                    ));
+                }
+                Some(text.to_string())
+            }
+        };
+        if let Some(extra) = words.next() {
+            return Err(format!(
+                "unexpected argument `{}`",
+                extra.to_string_lossy()
+            ));
+        }
+        return Ok(Start::Update(version));
     }
     let Some(path) = words.next() else {
         return Err(help_text());
@@ -375,6 +417,7 @@ fn work() -> ExitCode {
             return ExitCode::SUCCESS;
         }
         Ok(Start::Explain(code)) => return explained(&code),
+        Ok(Start::Update(version)) => return update::run(version.as_deref()),
         Ok(Start::Run(invocation)) => invocation,
         Err(said) => return usage(&said),
     };

@@ -1,0 +1,327 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - 'v*'
+
+permissions:
+  contents: read
+
+jobs:
+  version:
+    runs-on: ubuntu-22.04
+    permissions:
+      contents: read
+    steps:
+      - name: Check out the tag
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+      - name: Check the tag against Cargo.toml
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import os, re, sys
+          from pathlib import Path
+          text = Path('Cargo.toml').read_text(encoding='utf-8')
+          section = text.split('[workspace.package]', 1)[1].split('\n[', 1)[0]
+          match = re.search(r'^\s*version\s*=\s*"([^"]+)"', section, re.M)
+          if not match:
+              print('error: workspace.package.version not found in Cargo.toml', file=sys.stderr)
+              sys.exit(1)
+          version = match.group(1)
+          tag = os.environ['GITHUB_REF_NAME']
+          if tag != 'v' + version:
+              print(f'error: tag {tag} does not match Cargo.toml version {version}', file=sys.stderr)
+              sys.exit(1)
+          print(f'tag {tag} matches Cargo.toml version {version}')
+          PY
+
+  build:
+    needs: version
+    runs-on: ${{ matrix.os }}
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: windows-2022
+            platform: windows
+            python: python
+            exe: .exe
+            runtime: fortis_runtime.lib
+            archive: fortis-x86_64-pc-windows-msvc.zip
+            llvm_archive: clang+llvm-21.1.1-x86_64-pc-windows-msvc.tar.xz
+            llvm_url: https://github.com/llvm/llvm-project/releases/download/llvmorg-21.1.1/clang%2Bllvm-21.1.1-x86_64-pc-windows-msvc.tar.xz
+            llvm_sha256: 2a5b94a59270d6c60128d5cac244dc898fcf061a72de1633554e98881f8ade55
+            llvm_prefix: clang+llvm-21.1.1-x86_64-pc-windows-msvc
+            llvm_tools: bin/opt.exe bin/llc.exe
+            rustflags: -C target-feature=+crt-static
+          - os: ubuntu-22.04
+            platform: linux
+            python: python3
+            exe: ""
+            runtime: libfortis_runtime.a
+            archive: fortis-x86_64-unknown-linux-gnu.tar.gz
+            llvm_archive: LLVM-21.1.1-Linux-X64.tar.xz
+            llvm_url: https://github.com/llvm/llvm-project/releases/download/llvmorg-21.1.1/LLVM-21.1.1-Linux-X64.tar.xz
+            llvm_sha256: fe9886992273e469fbd664851cbee2f125b383664694684923a41af1c71b9632
+            llvm_prefix: LLVM-21.1.1-Linux-X64
+            llvm_tools: bin/opt bin/llc
+            rustflags: ""
+    steps:
+      - name: Check out the tag
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+      - name: Download and verify official LLVM 21.1.1
+        shell: bash
+        env:
+          LLVM_URL: ${{ matrix.llvm_url }}
+          LLVM_SHA256: ${{ matrix.llvm_sha256 }}
+          LLVM_ARCHIVE: ${{ matrix.llvm_archive }}
+          LLVM_PREFIX: ${{ matrix.llvm_prefix }}
+          LLVM_TOOLS: ${{ matrix.llvm_tools }}
+          PYTHON: ${{ matrix.python }}
+        run: |
+          set -euo pipefail
+          rm -rf .llvm
+          mkdir -p .llvm/root
+          curl -fsSL --proto '=https' --tlsv1.2 -o ".llvm/$LLVM_ARCHIVE" "$LLVM_URL"
+          actual=$(sha256sum ".llvm/$LLVM_ARCHIVE" | awk '{print $1}')
+          if [ "$actual" != "$LLVM_SHA256" ]; then
+            echo "LLVM archive checksum mismatch: got $actual" >&2
+            exit 1
+          fi
+          "$PYTHON" - <<'PY'
+          import os, pathlib, tarfile
+          archive = pathlib.Path('.llvm') / os.environ['LLVM_ARCHIVE']
+          dest = pathlib.Path('.llvm/root')
+          prefix = os.environ['LLVM_PREFIX'] + '/'
+          wanted = {name for name in os.environ['LLVM_TOOLS'].split()}
+          found = set()
+          with tarfile.open(archive, 'r:xz') as tf:
+              for member in tf:
+                  name = member.name
+                  if name.startswith('./'):
+                      name = name[2:]
+                  if not name.startswith(prefix):
+                      continue
+                  inner = name[len(prefix):]
+                  if inner in wanted and member.isfile():
+                      member.name = inner
+                      tf.extract(member, dest)
+                      path = dest / inner
+                      path.chmod(0o755)
+                      found.add(inner)
+          missing = sorted(wanted - found)
+          if missing:
+              raise SystemExit('missing from LLVM archive: ' + ', '.join(missing))
+          PY
+          rm -f ".llvm/$LLVM_ARCHIVE"
+          version=$(".llvm/root/bin/opt${{ matrix.exe }}" --version)
+          echo "$version"
+          printf '%s\n' "$version" | grep -q 'LLVM version 21.1.1'
+          ".llvm/root/bin/llc${{ matrix.exe }}" --version | grep -q 'LLVM version 21.1.1'
+      - name: Build release
+        shell: bash
+        env:
+          RUSTFLAGS: ${{ matrix.rustflags }}
+          CARGO_BUILD_JOBS: 4
+        run: |
+          set -euo pipefail
+          cargo build --release -p fortis -p fortis-runtime
+      # The two skipped tests compare the compiler with the Lean model and need Lean.
+      - name: Run the tests
+        shell: bash
+        env:
+          CARGO_BUILD_JOBS: 4
+          FORTIS_LLVM_BIN: ${{ github.workspace }}/.llvm/root/bin
+        run: |
+          set -euo pipefail
+          cargo test --workspace -- \
+            --skip machine_layout_geometry_matches_lean_model \
+            --skip rollback_runtime_matches_lean_model
+      - name: Package release archive
+        shell: bash
+        env:
+          PYTHON: ${{ matrix.python }}
+          EXE: ${{ matrix.exe }}
+          RUNTIME: ${{ matrix.runtime }}
+          ARCHIVE: ${{ matrix.archive }}
+        run: |
+          set -euo pipefail
+          rm -rf dist
+          mkdir -p dist
+          "$PYTHON" tools/package.py \
+            --fortis "target/release/fortis$EXE" \
+            --runtime "target/release/$RUNTIME" \
+            --llvm .llvm/root \
+            --out dist
+          test -f "dist/$ARCHIVE"
+          test -f dist/SHA256SUMS
+      - name: Build invented versions for installer tests
+        shell: bash
+        env:
+          RUSTFLAGS: ${{ matrix.rustflags }}
+          CARGO_BUILD_JOBS: 4
+          PYTHON: ${{ matrix.python }}
+          EXE: ${{ matrix.exe }}
+          RUNTIME: ${{ matrix.runtime }}
+          CARGO_TARGET_DIR: >-
+            ${{ github.workspace }}/.fixture-target
+        run: |
+          set -euo pipefail
+          rm -rf .fixture-src .fixture-target dist-fixtures
+          mkdir -p .fixture-src
+          cp -R Cargo.toml Cargo.lock crates std .fixture-src/
+          for version in 0.9.1 0.9.2; do
+            "$PYTHON" - "$version" <<'PY'
+          import re, sys
+          from pathlib import Path
+          path = Path('.fixture-src/crates/fortis/Cargo.toml')
+          text = path.read_text(encoding='utf-8')
+          text = re.sub(r'^version(?:\.[a-z]+)? = .*$', f'version = "{sys.argv[1]}"', text, count=1, flags=re.M)
+          path.write_text(text, encoding='utf-8', newline='\n')
+          PY
+            (cd .fixture-src && cargo build --release -p fortis)
+            "$PYTHON" tools/package.py \
+              --fortis ".fixture-target/release/fortis$EXE" \
+              --runtime "target/release/$RUNTIME" \
+              --llvm .llvm/root \
+              --out "dist-fixtures/$version"
+          done
+      - name: Upload release archive
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: dist-${{ matrix.platform }}
+          path: dist
+          if-no-files-found: error
+      - name: Upload test fixtures
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: fixtures-${{ matrix.platform }}
+          path: dist-fixtures
+          if-no-files-found: error
+
+  install-test:
+    needs: build
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: windows-2022
+            platform: windows
+          - os: ubuntu-22.04
+            platform: linux
+          - os: ubuntu-24.04
+            platform: linux
+    runs-on: ${{ matrix.os }}
+    steps:
+      - name: Check out the tag
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+      - name: Download release archive
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: dist-${{ matrix.platform }}
+          path: release
+      - name: Download test fixtures
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: fixtures-${{ matrix.platform }}
+          path: fixtures
+      - name: Verify release checksums
+        shell: bash
+        run: |
+          set -euo pipefail
+          (cd release && sha256sum -c SHA256SUMS)
+      - name: Installer checks (Windows PowerShell 5.1)
+        if: runner.os == 'Windows'
+        shell: powershell
+        run: |
+          $tag = $env:GITHUB_REF_NAME
+          if ($tag.StartsWith('v')) { $tag = $tag.Substring(1) }
+          & powershell -NoProfile -ExecutionPolicy Bypass -File "$env:GITHUB_WORKSPACE\install\test\test.ps1" `
+            -OldArchive "$env:GITHUB_WORKSPACE\fixtures\0.9.1\fortis-x86_64-pc-windows-msvc.zip" `
+            -NewArchive "$env:GITHUB_WORKSPACE\fixtures\0.9.2\fortis-x86_64-pc-windows-msvc.zip" `
+            -ReleaseArchive "$env:GITHUB_WORKSPACE\release\fortis-x86_64-pc-windows-msvc.zip" `
+            -ReleaseVersion $tag
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: Installer checks (PowerShell 7)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $tag = $env:GITHUB_REF_NAME
+          if ($tag.StartsWith('v')) { $tag = $tag.Substring(1) }
+          & pwsh -NoProfile -ExecutionPolicy Bypass -File "$env:GITHUB_WORKSPACE\install\test\test.ps1" `
+            -OldArchive "$env:GITHUB_WORKSPACE\fixtures\0.9.1\fortis-x86_64-pc-windows-msvc.zip" `
+            -NewArchive "$env:GITHUB_WORKSPACE\fixtures\0.9.2\fortis-x86_64-pc-windows-msvc.zip" `
+            -ReleaseArchive "$env:GITHUB_WORKSPACE\release\fortis-x86_64-pc-windows-msvc.zip" `
+            -ReleaseVersion $tag
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: Installer checks (Linux)
+        if: runner.os == 'Linux'
+        shell: bash
+        env:
+          FORTIS_TEST_RELEASE: ${{ github.workspace }}/release/fortis-x86_64-unknown-linux-gnu.tar.gz
+          FORTIS_TEST_RELEASE_VERSION: ${{ github.ref_name }}
+        run: |
+          set -euo pipefail
+          bash install/test/test.sh \
+            "$GITHUB_WORKSPACE/fixtures/0.9.1/fortis-x86_64-unknown-linux-gnu.tar.gz" \
+            "$GITHUB_WORKSPACE/fixtures/0.9.2/fortis-x86_64-unknown-linux-gnu.tar.gz"
+
+  release:
+    needs: [version, build, install-test]
+    runs-on: ubuntu-22.04
+    permissions:
+      contents: write
+    steps:
+      - name: Check out the tag
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+      - name: Download Windows archive
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: dist-windows
+          path: artifacts/windows
+      - name: Download Linux archive
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: dist-linux
+          path: artifacts/linux
+      - name: Assemble the five release files
+        shell: bash
+        run: |
+          set -euo pipefail
+          rm -rf dist
+          mkdir -p dist
+          cp artifacts/windows/fortis-x86_64-pc-windows-msvc.zip dist/
+          cp artifacts/linux/fortis-x86_64-unknown-linux-gnu.tar.gz dist/
+          cp install/install.sh dist/install.sh
+          cp install/install.ps1 dist/install.ps1
+          { cat artifacts/windows/SHA256SUMS; cat artifacts/linux/SHA256SUMS; } | sort -k2 > dist/SHA256SUMS
+          (cd dist && sha256sum -c SHA256SUMS)
+      - name: Create draft release
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          tag="$GITHUB_REF_NAME"
+          if draft=$(gh release view "$tag" --json isDraft --jq .isDraft 2>/dev/null); then
+            if [ "$draft" != true ]; then
+              echo "release $tag is already published; its files are not replaced" >&2
+              exit 1
+            fi
+            gh release upload "$tag" \
+              dist/fortis-x86_64-pc-windows-msvc.zip \
+              dist/fortis-x86_64-unknown-linux-gnu.tar.gz \
+              dist/SHA256SUMS dist/install.sh dist/install.ps1 --clobber
+          else
+            gh release create "$tag" \
+              dist/fortis-x86_64-pc-windows-msvc.zip \
+              dist/fortis-x86_64-unknown-linux-gnu.tar.gz \
+              dist/SHA256SUMS dist/install.sh dist/install.ps1 \
+              --draft --title "Fortis $tag" --notes "Release $tag"
+          fi
