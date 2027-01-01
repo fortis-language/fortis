@@ -807,10 +807,11 @@ title: the constructor gives its own type
 example: struct P { x as int; make() as int { 1 } }
 related: E4034 E4028
     `make` is a function by agreement: it declares its answer, and the
-    answer is the type it is written in, `as State`, or `~State` when
-    it may build nothing. The body returns a literal of that type, the
-    one place where such a literal is allowed. There is no `state`
-    inside: the object does not exist until it is built.
+    answer is the type it is written in, `as State`, `~State` when it
+    may build nothing, or `State ~ Fault` when it says why it built
+    nothing. The body returns a literal of that type, the one place
+    where such a literal is allowed. There is no `state` inside: the
+    object does not exist until it is built.
 
 E4038 reason_outside_handling
 title: `{~}` is written where no absence is handled

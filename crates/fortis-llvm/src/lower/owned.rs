@@ -171,9 +171,15 @@ impl Owned {
             Instr::Store { binding, .. } => Some(*binding),
             _ => None,
         }).collect::<BTreeSet<_>>();
+        // The unnamed owner of a cell only closes it: a refusal stays with the
+        // value it came in.
+        let closing = graph.blocks.iter().flat_map(|b| &b.instrs).filter_map(|i| match i {
+            Instr::Store { binding, name, .. } if name == "$cell" => Some(*binding),
+            _ => None,
+        }).collect::<BTreeSet<_>>();
         let mut bindings = BTreeSet::new();
         for (id, ty) in &graph.binding_types {
-            let borrowed = looking.contains(id) || routine.captures.contains(id) && !stored.contains(id);
+            let borrowed = looking.contains(id) || closing.contains(id) || routine.captures.contains(id) && !stored.contains(id);
             if !borrowed && cx.types.owns(ty)? {
                 bindings.insert(*id);
             }
@@ -220,7 +226,7 @@ pub(super) fn is_fresh(graph: &Graph, op: &Op) -> bool {
     match op {
         Op::Call { callee, .. } => callee != "print",
         Op::CallValue { .. } | Op::FnValue { .. } | Op::Join(_) | Op::Record { .. } | Op::Variant { .. }
-        | Op::List(_) | Op::Binary { .. } | Op::Message { .. } => true,
+        | Op::List(_) | Op::Binary { .. } | Op::Message { .. } | Op::Create { .. } => true,
         Op::MethodCall { base, name, .. } => {
             let own = graph.reg_types.get(base.0 as usize).and_then(Option::as_ref)
                 .is_some_and(|t| matches!(plain(t), Ty::Data(..)));

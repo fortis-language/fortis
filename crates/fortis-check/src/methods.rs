@@ -536,16 +536,24 @@ impl<'a> Checker<'a> {
         self.field_ty(&t, name, span).map(|(ty, _)| ty)
     }
 
-    /// Returns `C` or `~C` depending on whether type `name`'s constructor can fail.
-    pub(crate) fn maybe_built(&self, name: &str, built: Ty) -> Ty {
-        let leaves = self
+    /// Returns `built` with the faults that type `name`'s constructor declares.
+    /// `bound` gives the type arguments of this construction.
+    pub(crate) fn maybe_built(
+        &self,
+        name: &str,
+        built: Ty,
+        bound: &HashMap<String, Ty>,
+    ) -> Ty {
+        let faults = self
             .types
             .get(name)
-            .is_some_and(|t| t.make_leaves);
-        if leaves {
-            Ty::optional(built)
-        } else {
-            built
+            .and_then(|t| t.make_faults.as_ref());
+        match faults {
+            Some(faults) => Ty::Optional(
+                Box::new(built),
+                faults.map(|ty| Self::substitute(ty, bound)),
+            ),
+            None => built,
         }
     }
 
@@ -725,7 +733,7 @@ impl<'a> Checker<'a> {
             })
             .collect();
         let built = Ty::Data(name.to_string(), args);
-        Some(self.maybe_built(name, built))
+        Some(self.maybe_built(name, built, &bound))
     }
 
     /// Checks a method call such as `u.rename("alice")`.
@@ -2273,10 +2281,11 @@ impl<'a> Checker<'a> {
             for p in params {
                 written.push((&p.ty, p.ty.span));
             }
-            for m in &d.methods {
-                if let Some(name) = &m.result {
-                    written.push((name, name.span));
-                }
+            let results = d.make.iter().filter_map(|m| m.named_faults()).chain(
+                d.methods.iter().filter_map(|m| m.result.as_ref()),
+            );
+            for name in results {
+                written.push((name, name.span));
             }
             for (name, span) in written {
                 let generics = self.generics.clone();
@@ -2458,7 +2467,8 @@ impl<'a> Checker<'a> {
         });
     }
 
-    /// Checks a `make` constructor: returns its own type or `~` of it, produces a
+    /// Checks a `make` constructor: returns its own type, `~` of it, or its type
+    /// with named faults, produces a
     /// literal of that type, and has no `state` receiver yet.
     pub(crate) fn make_decl(&mut self, d: &TypeDecl, m: &Make, owner: &Ty) {
         let written = self.make_result(d, m, owner);
@@ -2513,21 +2523,33 @@ impl<'a> Checker<'a> {
             span: d.name_span,
         });
         let written = m.result.as_ref().and_then(resolve);
-        let maybe = |t: Ty| Ty::optional(t);
         match (&own, &written) {
             (Some(o), Some(w)) if o == w => return Some(owner.clone()),
-            (Some(o), Some(w)) if maybe(o.clone()) == *w => {
-                return Some(maybe(owner.clone()));
+            (Some(o), Some(Ty::Optional(inner, faults))) if *o == **inner => {
+                return Some(Ty::Optional(
+                    Box::new(owner.clone()),
+                    faults.clone(),
+                ));
             }
             _ => {}
         }
         let at = m.result.as_ref().map_or(m.span, |ty| ty.span);
+        if written.is_none() && m.named_faults().is_some() {
+            for fault in m.faults().filter(|ty| resolve(ty).is_none()) {
+                self.sink.error(
+                    codes::E4002,
+                    format!("unknown type `{fault}`"),
+                    fault.span,
+                );
+            }
+            return Some(Ty::optional(owner.clone()));
+        }
         self.sink.push(
             Diagnostic::error(
                 codes::E4037,
                 format!(
-                    "the constructor of `{}` gives `State` or \
-                     `~State`",
+                    "the constructor of `{}` gives `State`, \
+                     `~State`, or `State ~ Fault`",
                     d.name
                 ),
                 at,

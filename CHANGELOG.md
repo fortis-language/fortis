@@ -13,6 +13,10 @@
   a view of a local or by-value value, a carrier stored in a wider scope,
   a rollback or `~{ ... }` change that destroys a viewed place, or a view
   with no known source.
+- feat(faults): a constructor of a `struct`, `entity`, or `cell` may name
+  its faults, `make(...) as State ~ Fault`. The caller of `Name(...)` or
+  `create Name(...)` handles them as the faults of a function; before, the
+  constructor could only refuse with an unnamed `~State`.
 - feat(formal): extend the moves specification and proofs with carrier
   projection, rollback overlap, and fault-view root eligibility, and add
   differential checks for them.

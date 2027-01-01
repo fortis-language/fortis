@@ -1,0 +1,17 @@
+//@ expect: run-pass
+//@ stdout: "need 7\nhave 12\n"
+use bank;
+
+open(sum as int) as int ~ bank::Short {
+    account as Cell<bank::Account> = (create bank::Account(sum))?;
+    return account.ask().have();
+}
+
+main() {
+    for sum in [3, 12] {
+        match open(sum) {
+            n as int => print("have {n}"),
+            ~e as bank::Short => print("need {e::need}"),
+        };
+    }
+}

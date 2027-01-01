@@ -1,0 +1,29 @@
+//@ expect: run-fail
+//@ stdout: "4\n"
+//@ stderr: contains "R1015"
+//@ stderr: contains "absent because: Neg"
+struct Neg {
+    got as int;
+}
+
+cell Inner {
+    n as int;
+
+    make(n as int) as State ~ Neg {
+        if n < 0 {
+            return ~Neg { got = n };
+        }
+        return State { n = n };
+    }
+
+    state.get() as int {
+        return state::n;
+    }
+}
+
+main() {
+    a as Cell<Inner> = (create Inner(4)).or_stop("cell {~}");
+    print("{a.ask().get()}");
+    b as Cell<Inner> = (create Inner(-4)).or_stop("cell {~}");
+    print("{b.ask().get()}");
+}

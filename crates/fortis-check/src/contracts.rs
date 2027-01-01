@@ -56,6 +56,9 @@ pub(crate) fn check_program(program: &Program, sink: &mut Sink) {
         }
         if let Some(m) = &d.make {
             params(&m.params, &[], sink);
+            if let Some(r) = &m.result {
+                check_type(r, &[], sink);
+            }
             check_block(&m.body, &[], sink);
         }
         for m in &d.methods {

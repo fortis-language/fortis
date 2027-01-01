@@ -160,8 +160,9 @@ impl ProgramMir {
                 let key = format!("{}.make", d.name);
                 let param_tys = info.and_then(|i| i.make.as_deref()).unwrap_or(&[]);
                 let params = typed_params(resolution, &m.params, param_tys);
+                let result = info.map(|i| i.make_type(&d.name));
                 if let Some((mir, lifted)) =
-                    lower_one("constructor", &key, &key, &m.body, None, &params, None)
+                    lower_one("constructor", &key, &key, &m.body, None, &params, result.as_ref())
                 {
                     out.bodies.insert(key, mir);
                     record_lifted(&mut out.lifted_keys, &mut queue, lifted);

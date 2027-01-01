@@ -1,0 +1,27 @@
+//@ expect: check-fail
+//@ stderr: contains "error[E8009]: public signature of `Account.make` uses private type `Neg`"
+struct Neg {
+    got as int;
+}
+
+public cell Account {
+    n as mut int;
+
+    public make(k as int) as State ~ Neg {
+        if k < 0 {
+            return ~Neg { got = k };
+        }
+        return State { n = k };
+    }
+
+    state.get() as int {
+        return state::n;
+    }
+}
+
+main() {
+    match create Account(-1) {
+        a as Cell<Account> => print("{a.ask().get()}"),
+        ~e as Neg => print("negative: {e::got}"),
+    };
+}

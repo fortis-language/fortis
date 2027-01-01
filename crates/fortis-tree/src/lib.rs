@@ -261,8 +261,8 @@ pub struct Field {
 /// Type constructor (`make`).
 ///
 /// Unnamed and invoked via the type name (for example, `User(1)`).
-/// Returns its own type or `~` of it (`as State`) by yielding a
-/// literal of that type. Has no receiver because the instance does not
+/// Returns its own type (`as State`), `~State`, or `State ~ Fault` by yielding
+/// a literal of that type. Has no receiver because the instance does not
 /// exist yet.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Make {
@@ -274,6 +274,22 @@ pub struct Make {
     pub effects: Option<Vec<(String, Span)>>,
     pub body: Block,
     pub span: Span,
+}
+
+impl Make {
+    /// Types of the named faults the result declares, as in `State ~ Neg`.
+    pub fn faults(&self) -> impl Iterator<Item = &TypeExpr> {
+        let faults = match self.result.as_ref().map(|r| &r.ungrouped().kind) {
+            Some(TypeExprKind::Optional(_, faults)) => faults.as_slice(),
+            _ => &[],
+        };
+        faults.iter().filter_map(FaultExpr::ty)
+    }
+
+    /// The declared result when it names faults.
+    pub fn named_faults(&self) -> Option<&TypeExpr> {
+        self.result.as_ref().filter(|_| self.faults().next().is_some())
+    }
 }
 
 /// Method: a function with a receiver.

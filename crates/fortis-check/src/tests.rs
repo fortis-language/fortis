@@ -1550,7 +1550,7 @@ mod function_tests {
              }
 
              main() { d as D = D(); print(\"{d::n}\"); }",
-            "the constructor of `D` gives `State` or `~State`",
+            "the constructor of `D` gives `State`, `~State`, or `State ~ Fault`",
         );
     }
 }

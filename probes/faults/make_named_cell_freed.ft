@@ -1,0 +1,54 @@
+//@ expect: run-pass
+//@ stdout: "bad b0\nb0\nb1\nbad b2\nb0\nb1\nb2\nb3\nok a3\nxtrue\nxfalse\nany\n"
+struct Bad {
+    name as string;
+}
+
+cell Shop {
+    name as string;
+
+    make(name as string, fail as bool) as State ~ Bad {
+        if fail {
+            return ~Bad { name = name };
+        }
+        return State { name = name };
+    }
+
+    state.about() as string {
+        return state::name.copy();
+    }
+}
+
+pick(k as int) as string ~ Bad {
+    for i in 0..5 {
+        a as Cell<Shop> = (create Shop("a{i}", false))?;
+        b as Cell<Shop> = (create Shop("b{i}", i == k))?;
+        print(b.ask().about());
+        if i == 3 {
+            return a.ask().about();
+        }
+    }
+    return "end";
+}
+
+fallback(fail as bool) as string {
+    return match create Shop("x{fail}", fail) {
+        s as Cell<Shop> => s.ask().about(),
+        ~b as Bad => b::name,
+    };
+}
+
+main() {
+    for k in [0, 2, 4] {
+        match pick(k) {
+            s as string => print("ok {s}"),
+            ~b as Bad => print("bad {b::name}"),
+        };
+    }
+    print(fallback(true));
+    print(fallback(false));
+    unused as Cell<Shop> ~ Bad = create Shop("u{1}", true);
+    match unused {
+        _ => print("any"),
+    };
+}

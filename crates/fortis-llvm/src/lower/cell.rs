@@ -147,17 +147,23 @@ impl Body<'_, '_> {
         let cell = Ty::Cell(name.to_string());
         let open = |body: &mut Self, state: Value| body.f.call(I64, "@ft.cell_open", &[state]);
         match (&made, state) {
-            (Ty::Optional(..), Val::Mem(at)) => {
+            (Ty::Optional(_, faults), Val::Mem(at)) => {
+                // A state pointer and a cell address have one size, so a
+                // refusal keeps its bytes.
+                let ty = Ty::Optional(Box::new(cell), faults.clone());
+                let val = self.widen(&made, &Val::Mem(at.clone()), &ty)?;
+                let out = self.mem(&val, &ty)?;
                 let present = self.f.load(I1, &at);
+                let (some, done) = (self.f.w.fresh_label(), self.f.w.fresh_label());
+                self.f.w.branch(&present, some, done);
+                self.f.w.block(some);
                 let payload = self.f.at(&at, 1);
-                let cause = self.f.load(I64, &payload);
-                let ty = Ty::optional(cell);
-                let val = self.maybe(&ty, &present, &cause, |body, out| {
-                    let state = body.f.load(LlvmTy::Ptr, &payload);
-                    let addr = open(body, state);
-                    body.f.store(&addr, out);
-                    Ok(())
-                })?;
+                let state = self.f.load(LlvmTy::Ptr, &payload);
+                let addr = open(self, state);
+                let place = self.f.at(&out, 1);
+                self.f.store(&addr, &place);
+                self.f.w.br(done);
+                self.f.w.block(done);
                 Ok((ty, val))
             }
             (_, Val::One(state)) => {

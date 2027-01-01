@@ -600,7 +600,7 @@ pub(crate) fn signed_bodies(program: &Program) -> Vec<Function> {
                 generics: Vec::new(),
                 name_span: m.span,
                 params: m.params.clone(),
-                result: None,
+                result: m.result.clone(),
                 body: m.body.clone(),
             });
         }

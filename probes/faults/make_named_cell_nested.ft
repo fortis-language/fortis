@@ -1,0 +1,55 @@
+//@ expect: run-pass
+//@ stdout: "ok aa\nbad abab\nbad abcabc\nbad abcd\n"
+struct Bad {
+    name as string;
+}
+
+cell Inner {
+    name as string;
+
+    make(name as string) as State ~ Bad {
+        if name.len() > 3 {
+            return ~Bad { name = name };
+        }
+        return State { name = name };
+    }
+
+    state.about() as string {
+        return state::name.copy();
+    }
+}
+
+cell Outer {
+    label as string;
+
+    make(name as string) as State ~ Bad {
+        inner as Cell<Inner> = (create Inner(name))?;
+        return State { label = inner.ask().about() };
+    }
+
+    state.about() as string {
+        return state::label.copy();
+    }
+
+    state.spawn(name as string) as string ~ Bad {
+        return ((create Inner(name))?).ask().about();
+    }
+}
+
+try_all(name as string) as string {
+    got as string ~ Bad = match create Outer(name.copy()) {
+        o as Cell<Outer> => o.ask().spawn("{name}{name}"),
+        ~b as Bad => ~b,
+    };
+    return match got {
+        s as string => "ok {s}",
+        ~b as Bad => "bad {b::name}",
+    };
+}
+
+main() {
+    print(try_all("a"));
+    print(try_all("ab"));
+    print(try_all("abc"));
+    print(try_all("abcd"));
+}

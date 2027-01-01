@@ -528,6 +528,10 @@ pub(crate) fn check_ref_types(
                     letters.push(p.ty.span);
                 }
             }
+            if let Some(r) = m.named_faults() {
+                let pos = if open { RefPosition::Result } else { RefPosition::Closed };
+                written.push((r, r.span, pos, g.clone()));
+            }
             bodies.push((&m.body, g.clone()));
         }
         for m in &d.methods {
@@ -790,6 +794,9 @@ pub(crate) fn check_cell_types(
             for p in &m.params {
                 written.push((&p.ty, p.ty.span, false, g.clone()));
             }
+            for r in m.faults() {
+                written.push((r, r.span, false, g.clone()));
+            }
             bodies.push((&m.body, g.clone()));
         }
         for m in &d.methods {
@@ -910,6 +917,9 @@ pub(crate) fn check_ptr_types(
                 if !open {
                     letters.push(p.ty.span);
                 }
+            }
+            for r in m.faults() {
+                written.push((r, r.span, false, g.clone()));
             }
             bodies.push((&m.body, g.clone()));
         }
@@ -1362,7 +1372,7 @@ impl<'a> Checker<'a> {
             }
         }
         let made = Ty::Cell(name.to_string());
-        Some(self.maybe_built(name, made))
+        Some(self.maybe_built(name, made, &HashMap::new()))
     }
 }
 

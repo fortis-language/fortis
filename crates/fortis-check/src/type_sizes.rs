@@ -443,15 +443,7 @@ impl Layout {
     ) -> Option<(Vec<Ty>, Ty)> {
         let info = self.types.get(name)?;
         let params = info.make.as_ref()?.clone();
-        let own =
-            info.generics.iter().map(|g| Ty::Var(g.clone())).collect();
-        let target = Ty::Data(name.to_string(), own);
-        let result = if info.make_leaves {
-            Ty::optional(target)
-        } else {
-            target
-        };
-        Some((params, result))
+        Some((params, info.make_type(name)))
     }
 
     /// Parameter and return types of a method (receiver comes first).

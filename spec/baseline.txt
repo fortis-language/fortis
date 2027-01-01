@@ -12622,7 +12622,7 @@ error: could not compile `probes/35_constructor_receiver_argument.ft` due to 1 p
 === check probes/35_constructor_result_required.ft
 вывод:
 сообщения:
-error[E4037]: the constructor of `Counter` gives `State` or `~State`
+error[E4037]: the constructor of `Counter` gives `State`, `~State`, or `State ~ Fault`
  --> probes/35_constructor_result_required.ft:6:27
   |
 6 |     make(start as int) as int {
@@ -12635,7 +12635,7 @@ error: could not compile `probes/35_constructor_result_required.ft` due to 1 pre
 === run probes/35_constructor_result_required.ft
 вывод:
 сообщения:
-error[E4037]: the constructor of `Counter` gives `State` or `~State`
+error[E4037]: the constructor of `Counter` gives `State`, `~State`, or `State ~ Fault`
  --> probes/35_constructor_result_required.ft:6:27
   |
 6 |     make(start as int) as int {
@@ -30110,6 +30110,687 @@ warning: `probes/faults/74_or_stop_why_mixed_unnamed.ft` compiled with 1 warning
 runtime trap[R1015]: ExpectationFailed: m 1 R1012 Rejected: return ~ — probes/faults/74_or_stop_why_mixed_unnamed.ft:13; received: probes/faults/74_or_stop_why_mixed_unnamed.ft:20 — probes/faults/74_or_stop_why_mixed_unnamed.ft:20
   absent because: R1012 Rejected: return ~ — probes/faults/74_or_stop_why_mixed_unnamed.ft:13; received: probes/faults/74_or_stop_why_mixed_unnamed.ft:20
 выход: 101
+=== check probes/faults/make_named_arm_missing_fail.ft
+вывод:
+сообщения:
+error[E7001]: the match is incomplete: `Neg` are not covered
+  --> probes/faults/make_named_arm_missing_fail.ft:23:5
+   |
+23 |     match create Account(-1) {
+   |     ^^^^^^^^^^^^^^^^^^^^^^^^^^
+   |
+   = note: add the missing arm, or cover the rest with `_ => ...`
+   = note: for more information, try `fortis --explain E7001`
+error: could not compile `probes/faults/make_named_arm_missing_fail.ft` due to 1 previous error
+выход: 1
+=== run probes/faults/make_named_arm_missing_fail.ft
+вывод:
+сообщения:
+error[E7001]: the match is incomplete: `Neg` are not covered
+  --> probes/faults/make_named_arm_missing_fail.ft:23:5
+   |
+23 |     match create Account(-1) {
+   |     ^^^^^^^^^^^^^^^^^^^^^^^^^^
+   |
+   = note: add the missing arm, or cover the rest with `_ => ...`
+   = note: for more information, try `fortis --explain E7001`
+error: could not compile `probes/faults/make_named_arm_missing_fail.ft` due to 1 previous error
+выход: 1
+=== check probes/faults/make_named_bare_absence_fail.ft
+вывод:
+сообщения:
+error[E4001]: `return ~;` names the unnamed fault, but `Account ~ Neg` has none
+  --> probes/faults/make_named_bare_absence_fail.ft:12:13
+   |
+12 |             return ~;
+   |             ^^^^^^^^ there is no `~` in the result
+   |
+   = help: name the fault: `return ~Card { ... };` or add `| ~`
+   = note: for more information, try `fortis --explain E4001`
+error: could not compile `probes/faults/make_named_bare_absence_fail.ft` due to 1 previous error
+выход: 1
+=== run probes/faults/make_named_bare_absence_fail.ft
+вывод:
+сообщения:
+error[E4001]: `return ~;` names the unnamed fault, but `Account ~ Neg` has none
+  --> probes/faults/make_named_bare_absence_fail.ft:12:13
+   |
+12 |             return ~;
+   |             ^^^^^^^^ there is no `~` in the result
+   |
+   = help: name the fault: `return ~Card { ... };` or add `| ~`
+   = note: for more information, try `fortis --explain E4001`
+error: could not compile `probes/faults/make_named_bare_absence_fail.ft` due to 1 previous error
+выход: 1
+=== check probes/faults/make_named_capture_fail.ft
+вывод:
+сообщения:
+error[E5010]: `Cell<Account> ~ Hook` holds a function that may capture
+  --> probes/faults/make_named_capture_fail.ft:10:23
+   |
+10 |     make(k as int) as State ~ Hook {
+   |                       ^^^^^^^^^^^^
+   |
+   = note: a cell can keep or receive a function with `(no_capture)`
+   = note: for more information, try `fortis --explain E5010`
+error: could not compile `probes/faults/make_named_capture_fail.ft` due to 1 previous error
+выход: 1
+=== run probes/faults/make_named_capture_fail.ft
+вывод:
+сообщения:
+error[E5010]: `Cell<Account> ~ Hook` holds a function that may capture
+  --> probes/faults/make_named_capture_fail.ft:10:23
+   |
+10 |     make(k as int) as State ~ Hook {
+   |                       ^^^^^^^^^^^^
+   |
+   = note: a cell can keep or receive a function with `(no_capture)`
+   = note: for more information, try `fortis --explain E5010`
+error: could not compile `probes/faults/make_named_capture_fail.ft` due to 1 previous error
+выход: 1
+=== check probes/faults/make_named_cell.ft
+вывод:
+ok
+сообщения:
+выход: 0
+=== run probes/faults/make_named_cell.ft
+вывод:
+negative: -1
+сообщения:
+выход: 0
+=== check probes/faults/make_named_cell_fault_fail.ft
+вывод:
+сообщения:
+error[E4001]: a fault is a `struct` or an `enum`, this is `Cell<Log>`
+  --> probes/faults/make_named_cell_fault_fail.ft:18:38
+   |
+18 |     make(k as int) as State ~ Busy | Log {
+   |                                      ^^^ this is not a fault type
+   |
+   = note: for more information, try `fortis --explain E4001`
+
+error[E5018]: cell owner `Cell<Log>` does not leave its block
+  --> probes/faults/make_named_cell_fault_fail.ft:12:12
+   |
+12 |     who as Cell<Log>;
+   |            ^^^^^^^^^
+   |
+   = note: a `Cell<C>` lives only in a local declaration; use `Addr<C>` (`&c`) in fields, containers, parameters and results
+   = note: for more information, try `fortis --explain E5018`
+
+error[E5018]: cell owner `Cell<Log>` does not leave its block
+  --> probes/faults/make_named_cell_fault_fail.ft:18:38
+   |
+18 |     make(k as int) as State ~ Busy | Log {
+   |                                      ^^^
+   |
+   = note: a `Cell<C>` lives only in a local declaration; use `Addr<C>` (`&c`) in fields, containers, parameters and results
+   = note: for more information, try `fortis --explain E5018`
+error: could not compile `probes/faults/make_named_cell_fault_fail.ft` due to 3 previous errors
+выход: 1
+=== run probes/faults/make_named_cell_fault_fail.ft
+вывод:
+сообщения:
+error[E4001]: a fault is a `struct` or an `enum`, this is `Cell<Log>`
+  --> probes/faults/make_named_cell_fault_fail.ft:18:38
+   |
+18 |     make(k as int) as State ~ Busy | Log {
+   |                                      ^^^ this is not a fault type
+   |
+   = note: for more information, try `fortis --explain E4001`
+
+error[E5018]: cell owner `Cell<Log>` does not leave its block
+  --> probes/faults/make_named_cell_fault_fail.ft:12:12
+   |
+12 |     who as Cell<Log>;
+   |            ^^^^^^^^^
+   |
+   = note: a `Cell<C>` lives only in a local declaration; use `Addr<C>` (`&c`) in fields, containers, parameters and results
+   = note: for more information, try `fortis --explain E5018`
+
+error[E5018]: cell owner `Cell<Log>` does not leave its block
+  --> probes/faults/make_named_cell_fault_fail.ft:18:38
+   |
+18 |     make(k as int) as State ~ Busy | Log {
+   |                                      ^^^
+   |
+   = note: a `Cell<C>` lives only in a local declaration; use `Addr<C>` (`&c`) in fields, containers, parameters and results
+   = note: for more information, try `fortis --explain E5018`
+error: could not compile `probes/faults/make_named_cell_fault_fail.ft` due to 3 previous errors
+выход: 1
+=== check probes/faults/make_named_cell_forms.ft
+вывод:
+ok
+сообщения:
+warning[W3001]: constant condition
+  --> probes/faults/make_named_cell_forms.ft:40:8
+   |
+40 |     if true {
+   |        ^^^^ always `true`
+   |
+   = help: remove the condition or make it depend on a value
+warning: `probes/faults/make_named_cell_forms.ft` compiled with 1 warning
+выход: 0
+=== run probes/faults/make_named_cell_forms.ft
+вывод:
+ok r0
+2 e0
+true
+bad new1
+20 e1
+false
+bad new2
+200 out
+false
+bad new3
+-1 out
+false
+сообщения:
+warning[W3001]: constant condition
+  --> probes/faults/make_named_cell_forms.ft:40:8
+   |
+40 |     if true {
+   |        ^^^^ always `true`
+   |
+   = help: remove the condition or make it depend on a value
+warning: `probes/faults/make_named_cell_forms.ft` compiled with 1 warning
+выход: 0
+=== check probes/faults/make_named_cell_freed.ft
+вывод:
+ok
+сообщения:
+выход: 0
+=== run probes/faults/make_named_cell_freed.ft
+вывод:
+bad b0
+b0
+b1
+bad b2
+b0
+b1
+b2
+b3
+ok a3
+xtrue
+xfalse
+any
+сообщения:
+выход: 0
+=== check probes/faults/make_named_cell_nested.ft
+вывод:
+ok
+сообщения:
+выход: 0
+=== run probes/faults/make_named_cell_nested.ft
+вывод:
+ok aa
+bad abab
+bad abcabc
+bad abcd
+сообщения:
+выход: 0
+=== check probes/faults/make_named_cell_unread.ft
+вывод:
+ok
+сообщения:
+warning[W1003]: field `name` of `Bad` is never read
+ --> probes/faults/make_named_cell_unread.ft:4:5
+  |
+4 |     name as string;
+  |     ^^^^
+  |
+  = note: it is written but never read, shown or compared
+
+warning[W1003]: field `seen` of `Bad` is never read
+ --> probes/faults/make_named_cell_unread.ft:5:5
+  |
+5 |     seen as List<string>;
+  |     ^^^^
+  |
+  = note: it is written but never read, shown or compared
+warning: `probes/faults/make_named_cell_unread.ft` compiled with 2 warnings
+выход: 0
+=== run probes/faults/make_named_cell_unread.ft
+вывод:
+other
+сообщения:
+warning[W1003]: field `name` of `Bad` is never read
+ --> probes/faults/make_named_cell_unread.ft:4:5
+  |
+4 |     name as string;
+  |     ^^^^
+  |
+  = note: it is written but never read, shown or compared
+
+warning[W1003]: field `seen` of `Bad` is never read
+ --> probes/faults/make_named_cell_unread.ft:5:5
+  |
+5 |     seen as List<string>;
+  |     ^^^^
+  |
+  = note: it is written but never read, shown or compared
+warning: `probes/faults/make_named_cell_unread.ft` compiled with 2 warnings
+выход: 0
+=== check probes/faults/make_named_generic.ft
+вывод:
+ok
+сообщения:
+выход: 0
+=== run probes/faults/make_named_generic.ft
+вывод:
+refused 1
+refused a
+b
+сообщения:
+выход: 0
+=== check probes/faults/make_named_in_atomic.ft
+вывод:
+ok
+сообщения:
+выход: 0
+=== run probes/faults/make_named_in_atomic.ft
+вывод:
+left 2
+short -1, sum 2
+left 0
+refused -3
+sum 4
+сообщения:
+выход: 0
+=== check probes/faults/make_named_module/bank.ft
+вывод:
+сообщения:
+error[E3007]: the program has no `main` function
+  = note: for more information, try `fortis --explain E3007`
+error: could not compile `probes/faults/make_named_module/bank.ft` due to 1 previous error
+выход: 1
+=== run probes/faults/make_named_module/bank.ft
+вывод:
+сообщения:
+error[E3007]: the program has no `main` function
+  = note: for more information, try `fortis --explain E3007`
+error: could not compile `probes/faults/make_named_module/bank.ft` due to 1 previous error
+выход: 1
+=== check probes/faults/make_named_module/main.ft
+вывод:
+ok
+сообщения:
+выход: 0
+=== run probes/faults/make_named_module/main.ft
+вывод:
+need 7
+have 12
+сообщения:
+выход: 0
+=== check probes/faults/make_named_or_stop.ft
+вывод:
+ok
+сообщения:
+warning[W1003]: field `got` of `Neg` is never read
+ --> probes/faults/make_named_or_stop.ft:6:5
+  |
+6 |     got as int;
+  |     ^^^
+  |
+  = note: it is written but never read, shown or compared
+warning: `probes/faults/make_named_or_stop.ft` compiled with 1 warning
+выход: 0
+=== run probes/faults/make_named_or_stop.ft
+вывод:
+4
+сообщения:
+warning[W1003]: field `got` of `Neg` is never read
+ --> probes/faults/make_named_or_stop.ft:6:5
+  |
+6 |     got as int;
+  |     ^^^
+  |
+  = note: it is written but never read, shown or compared
+warning: `probes/faults/make_named_or_stop.ft` compiled with 1 warning
+runtime trap[R1015]: ExpectationFailed: cell Neg — probes/faults/make_named_or_stop.ft:14 — probes/faults/make_named_or_stop.ft:27
+  absent because: Neg — probes/faults/make_named_or_stop.ft:14
+выход: 101
+=== check probes/faults/make_named_owned.ft
+вывод:
+ok
+сообщения:
+warning[W1003]: field `name` of `Shop` is never read
+  --> probes/faults/make_named_owned.ft:24:5
+   |
+24 |     name as string;
+   |     ^^^^
+   |
+   = note: it is written but never read, shown or compared
+warning: `probes/faults/make_named_owned.ft` compiled with 1 warning
+выход: 0
+=== run probes/faults/make_named_owned.ft
+вывод:
+empty
+why box
+no room
+bad q 2
+box q
+room q
+size 6
+box wert
+room wert
+long 6
+why box
+room qwerty
+size 4
+bad box zx 2
+bad room zx c
+held 4
+сообщения:
+warning[W1003]: field `name` of `Shop` is never read
+  --> probes/faults/make_named_owned.ft:24:5
+   |
+24 |     name as string;
+   |     ^^^^
+   |
+   = note: it is written but never read, shown or compared
+warning: `probes/faults/make_named_owned.ft` compiled with 1 warning
+выход: 0
+=== check probes/faults/make_named_private_fail.ft
+вывод:
+сообщения:
+error[E8009]: public signature of `Account.make` uses private type `Neg`
+  --> probes/faults/make_named_private_fail.ft:10:30
+   |
+10 |     public make(k as int) as State ~ Neg {
+   |                              ^^^^^^^^^^^
+   |
+   = note: make the type `public` or change the signature
+   = note: for more information, try `fortis --explain E8009`
+error: could not compile `probes/faults/make_named_private_fail.ft` due to 1 previous error
+выход: 1
+=== run probes/faults/make_named_private_fail.ft
+вывод:
+сообщения:
+error[E8009]: public signature of `Account.make` uses private type `Neg`
+  --> probes/faults/make_named_private_fail.ft:10:30
+   |
+10 |     public make(k as int) as State ~ Neg {
+   |                              ^^^^^^^^^^^
+   |
+   = note: make the type `public` or change the signature
+   = note: for more information, try `fortis --explain E8009`
+error: could not compile `probes/faults/make_named_private_fail.ft` due to 1 previous error
+выход: 1
+=== check probes/faults/make_named_rethrow.ft
+вывод:
+ok
+сообщения:
+выход: 0
+=== run probes/faults/make_named_rethrow.ft
+вывод:
+line 1:1 seen 1
+neg -2 seen 1
+line 2:2 seen 2
+сообщения:
+выход: 0
+=== check probes/faults/make_named_scalar_fail.ft
+вывод:
+сообщения:
+error[E4001]: a fault is a `struct` or an `enum`, this is `i64`
+  --> probes/faults/make_named_scalar_fail.ft:10:31
+   |
+10 |     make(k as int) as State ~ int {
+   |                               ^^^ this is not a fault type
+   |
+   = note: for more information, try `fortis --explain E4001`
+
+error[E4001]: `~Account` has no fault `Neg`
+  --> probes/faults/make_named_scalar_fail.ft:12:20
+   |
+12 |             return ~Neg { got = k };
+   |                    ^^^^^^^^^^^^^^^^ this fault is `Neg`
+   |
+   = help: add it: `Account ~ Neg | ~`
+   = note: for more information, try `fortis --explain E4001`
+
+error[E4035]: `~Cell<Account>` has no fault `Neg`
+  --> probes/faults/make_named_scalar_fail.ft:25:15
+   |
+25 |         ~e as Neg => print("negative: {e::got}"),
+   |               ^^^
+   |
+   = note: `~c as A` handles the fault `A`
+   = note: for more information, try `fortis --explain E4035`
+
+error[E7001]: the match is incomplete: `~` are not covered
+  --> probes/faults/make_named_scalar_fail.ft:23:5
+   |
+23 |     match create Account(-1) {
+   |     ^^^^^^^^^^^^^^^^^^^^^^^^^^
+   |
+   = note: add the missing arm, or cover the rest with `_ => ...`
+   = note: for more information, try `fortis --explain E7001`
+error: could not compile `probes/faults/make_named_scalar_fail.ft` due to 4 previous errors
+выход: 1
+=== run probes/faults/make_named_scalar_fail.ft
+вывод:
+сообщения:
+error[E4001]: a fault is a `struct` or an `enum`, this is `i64`
+  --> probes/faults/make_named_scalar_fail.ft:10:31
+   |
+10 |     make(k as int) as State ~ int {
+   |                               ^^^ this is not a fault type
+   |
+   = note: for more information, try `fortis --explain E4001`
+
+error[E4001]: `~Account` has no fault `Neg`
+  --> probes/faults/make_named_scalar_fail.ft:12:20
+   |
+12 |             return ~Neg { got = k };
+   |                    ^^^^^^^^^^^^^^^^ this fault is `Neg`
+   |
+   = help: add it: `Account ~ Neg | ~`
+   = note: for more information, try `fortis --explain E4001`
+
+error[E4035]: `~Cell<Account>` has no fault `Neg`
+  --> probes/faults/make_named_scalar_fail.ft:25:15
+   |
+25 |         ~e as Neg => print("negative: {e::got}"),
+   |               ^^^
+   |
+   = note: `~c as A` handles the fault `A`
+   = note: for more information, try `fortis --explain E4035`
+
+error[E7001]: the match is incomplete: `~` are not covered
+  --> probes/faults/make_named_scalar_fail.ft:23:5
+   |
+23 |     match create Account(-1) {
+   |     ^^^^^^^^^^^^^^^^^^^^^^^^^^
+   |
+   = note: add the missing arm, or cover the rest with `_ => ...`
+   = note: for more information, try `fortis --explain E7001`
+error: could not compile `probes/faults/make_named_scalar_fail.ft` due to 4 previous errors
+выход: 1
+=== check probes/faults/make_named_unknown_fail.ft
+вывод:
+сообщения:
+error[E4002]: unknown type `Nog`
+  --> probes/faults/make_named_unknown_fail.ft:10:31
+   |
+10 |     make(k as int) as State ~ Nog {
+   |                               ^^^
+   |
+   = note: for more information, try `fortis --explain E4002`
+
+error[E4001]: `~Account` has no fault `Neg`
+  --> probes/faults/make_named_unknown_fail.ft:12:20
+   |
+12 |             return ~Neg { got = k };
+   |                    ^^^^^^^^^^^^^^^^ this fault is `Neg`
+   |
+   = help: add it: `Account ~ Neg | ~`
+   = note: for more information, try `fortis --explain E4001`
+
+error[E4035]: `~Cell<Account>` has no fault `Neg`
+  --> probes/faults/make_named_unknown_fail.ft:25:15
+   |
+25 |         ~e as Neg => print("negative: {e::got}"),
+   |               ^^^
+   |
+   = note: `~c as A` handles the fault `A`
+   = note: for more information, try `fortis --explain E4035`
+
+error[E7001]: the match is incomplete: `~` are not covered
+  --> probes/faults/make_named_unknown_fail.ft:23:5
+   |
+23 |     match create Account(-1) {
+   |     ^^^^^^^^^^^^^^^^^^^^^^^^^^
+   |
+   = note: add the missing arm, or cover the rest with `_ => ...`
+   = note: for more information, try `fortis --explain E7001`
+error: could not compile `probes/faults/make_named_unknown_fail.ft` due to 4 previous errors
+выход: 1
+=== run probes/faults/make_named_unknown_fail.ft
+вывод:
+сообщения:
+error[E4002]: unknown type `Nog`
+  --> probes/faults/make_named_unknown_fail.ft:10:31
+   |
+10 |     make(k as int) as State ~ Nog {
+   |                               ^^^
+   |
+   = note: for more information, try `fortis --explain E4002`
+
+error[E4001]: `~Account` has no fault `Neg`
+  --> probes/faults/make_named_unknown_fail.ft:12:20
+   |
+12 |             return ~Neg { got = k };
+   |                    ^^^^^^^^^^^^^^^^ this fault is `Neg`
+   |
+   = help: add it: `Account ~ Neg | ~`
+   = note: for more information, try `fortis --explain E4001`
+
+error[E4035]: `~Cell<Account>` has no fault `Neg`
+  --> probes/faults/make_named_unknown_fail.ft:25:15
+   |
+25 |         ~e as Neg => print("negative: {e::got}"),
+   |               ^^^
+   |
+   = note: `~c as A` handles the fault `A`
+   = note: for more information, try `fortis --explain E4035`
+
+error[E7001]: the match is incomplete: `~` are not covered
+  --> probes/faults/make_named_unknown_fail.ft:23:5
+   |
+23 |     match create Account(-1) {
+   |     ^^^^^^^^^^^^^^^^^^^^^^^^^^
+   |
+   = note: add the missing arm, or cover the rest with `_ => ...`
+   = note: for more information, try `fortis --explain E7001`
+error: could not compile `probes/faults/make_named_unknown_fail.ft` due to 4 previous errors
+выход: 1
+=== check probes/faults/make_named_view.ft
+вывод:
+ok
+сообщения:
+выход: 0
+=== run probes/faults/make_named_view.ft
+вывод:
+seen []
+сообщения:
+выход: 0
+=== check probes/faults/make_named_view_cell_fail.ft
+вывод:
+сообщения:
+error[E5018]: a reference does not leave its block: `Cell<Name> ~ Seen` would keep it
+  --> probes/faults/make_named_view_cell_fail.ft:10:23
+   |
+10 |     make(k as int) as State ~ Seen {
+   |                       ^^^^^^^^^^^^
+   |
+   = note: a reference is written in a declaration or a parameter, and nowhere else
+   = note: for more information, try `fortis --explain E5018`
+error: could not compile `probes/faults/make_named_view_cell_fail.ft` due to 1 previous error
+выход: 1
+=== run probes/faults/make_named_view_cell_fail.ft
+вывод:
+сообщения:
+error[E5018]: a reference does not leave its block: `Cell<Name> ~ Seen` would keep it
+  --> probes/faults/make_named_view_cell_fail.ft:10:23
+   |
+10 |     make(k as int) as State ~ Seen {
+   |                       ^^^^^^^^^^^^
+   |
+   = note: a reference is written in a declaration or a parameter, and nowhere else
+   = note: for more information, try `fortis --explain E5018`
+error: could not compile `probes/faults/make_named_view_cell_fail.ft` due to 1 previous error
+выход: 1
+=== check probes/faults/make_named_view_changed_fail.ft
+вывод:
+сообщения:
+error[E5020]: `text` is lent to `got` for reading: it does not change while `got` lives
+  --> probes/faults/make_named_view_changed_fail.ft:22:5
+   |
+21 |     got as Name ~ Seen = Name(line);
+   |                          ---------- lent here
+   |
+22 |     text = "changed {1}";
+   |     ^^^^
+   |
+23 |     match got {
+   |           --- `got` is still used here
+   |
+   = note: a reference lives until its last use
+   = note: for more information, try `fortis --explain E5020`
+error: could not compile `probes/faults/make_named_view_changed_fail.ft` due to 1 previous error
+выход: 1
+=== run probes/faults/make_named_view_changed_fail.ft
+вывод:
+сообщения:
+error[E5020]: `text` is lent to `got` for reading: it does not change while `got` lives
+  --> probes/faults/make_named_view_changed_fail.ft:22:5
+   |
+21 |     got as Name ~ Seen = Name(line);
+   |                          ---------- lent here
+   |
+22 |     text = "changed {1}";
+   |     ^^^^
+   |
+23 |     match got {
+   |           --- `got` is still used here
+   |
+   = note: a reference lives until its last use
+   = note: for more information, try `fortis --explain E5020`
+error: could not compile `probes/faults/make_named_view_changed_fail.ft` due to 1 previous error
+выход: 1
+=== check probes/faults/make_named_view_local_fail.ft
+вывод:
+сообщения:
+error[E5030]: the fault carries a view of `own`, which ends with this function
+  --> probes/faults/make_named_view_local_fail.ft:14:13
+   |
+12 |         line as Ref<string> = own.ref();
+   |                               --------- the view starts here
+   |
+14 |             return ~Seen { at = line };
+   |             ^^^^^^ `Name ~ Seen` carries it out
+   |
+   = help: declare the field as an owned type and pass a copy
+   = note: for more information, try `fortis --explain E5030`
+error: could not compile `probes/faults/make_named_view_local_fail.ft` due to 1 previous error
+выход: 1
+=== run probes/faults/make_named_view_local_fail.ft
+вывод:
+сообщения:
+error[E5030]: the fault carries a view of `own`, which ends with this function
+  --> probes/faults/make_named_view_local_fail.ft:14:13
+   |
+12 |         line as Ref<string> = own.ref();
+   |                               --------- the view starts here
+   |
+14 |             return ~Seen { at = line };
+   |             ^^^^^^ `Name ~ Seen` carries it out
+   |
+   = help: declare the field as an owned type and pass a copy
+   = note: for more information, try `fortis --explain E5030`
+error: could not compile `probes/faults/make_named_view_local_fail.ft` due to 1 previous error
+выход: 1
 === check probes/faults/map_key_ring_through_wrapper_fail.ft
 вывод:
 сообщения:

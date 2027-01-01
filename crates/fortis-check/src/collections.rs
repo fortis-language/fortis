@@ -302,6 +302,9 @@ pub fn check_map_keys(
         }
         if let Some(m) = &d.make {
             written(&m.params, &m.body, &mut here);
+            if let Some(r) = &m.result {
+                here.push((r, r.span));
+            }
         }
         for m in &d.methods {
             written(&m.params, &m.body, &mut here);

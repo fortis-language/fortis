@@ -10,8 +10,9 @@ pub struct TypeInfo {
     pub(crate) fields: Vec<(String, Ty, bool)>,
     /// Constructor parameter types, or `None` if no `make` constructor is declared.
     pub(crate) make: Option<Vec<Ty>>,
-    /// True if the constructor contains `.or_return()`, making construction return `~C`.
-    pub(crate) make_leaves: bool,
+    /// Faults the constructor declares, as in `State ~ Neg`; `None` when it
+    /// always builds a value.
+    pub(crate) make_faults: Option<Faults>,
     /// Methods declared on this type, keyed by name.
     pub(crate) methods: HashMap<String, MethodSig>,
     /// Fields with default expressions, which may be omitted in struct literals.
@@ -19,6 +20,18 @@ pub struct TypeInfo {
     /// Fields whose types failed to resolve (already reported). Kept present so
     /// literals and field reads do not emit false unknown-field errors.
     pub(crate) refused: Vec<String>,
+}
+
+impl TypeInfo {
+    /// What the constructor of this type, declared as `name`, gives.
+    pub(crate) fn make_type(&self, name: &str) -> Ty {
+        let own = self.generics.iter().map(|g| Ty::Var(g.clone())).collect();
+        let built = Ty::Data(name.to_string(), own);
+        match &self.make_faults {
+            Some(faults) => Ty::Optional(Box::new(built), faults.clone()),
+            None => built,
+        }
+    }
 }
 
 /// Checker metadata for a method signature.
@@ -104,7 +117,7 @@ pub(crate) fn collect_types(
                     .collect(),
                 fields: Vec::new(),
                 make: None,
-                make_leaves: false,
+                make_faults: None,
                 methods: HashMap::new(),
                 defaults: Vec::new(),
                 refused: Vec::new(),
@@ -148,6 +161,16 @@ pub(crate) fn collect_types(
                 })
                 .collect()
         });
+
+        let make_faults = d
+            .make
+            .as_ref()
+            .and_then(|m| m.result.as_ref())
+            .filter(|r| r.optional_inner().is_some())
+            .map(|r| match resolve_in(r, enums, &known, &own, &[]) {
+                Some(Ty::Optional(_, faults)) => faults,
+                _ => Faults::unnamed(),
+            });
 
         let mut methods: HashMap<String, MethodSig> = HashMap::new();
         for m in &d.methods {
@@ -202,11 +225,7 @@ pub(crate) fn collect_types(
             info.fields = fields;
             info.refused = refused;
             info.make = make;
-            info.make_leaves = d
-                .make
-                .as_ref()
-                .and_then(|m| m.result.as_ref())
-                .is_some_and(|r| r.optional_inner().is_some());
+            info.make_faults = make_faults;
             info.methods = methods;
             info.defaults = d
                 .fields

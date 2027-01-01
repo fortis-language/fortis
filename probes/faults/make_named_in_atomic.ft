@@ -1,0 +1,52 @@
+//@ expect: run-pass
+//@ stdout: "left 2\nshort -1, sum 2\nleft 0\nrefused -3\nsum 4\n"
+struct Full {
+    had as int;
+}
+
+struct Left {
+    n as int;
+
+    make(n as int) as State ~ Full {
+        if n < 0 {
+            return ~Full { had = n };
+        }
+        return State { n = n };
+    }
+}
+
+cell Till {
+    sum as mut int;
+    last as mut Left;
+
+    make(n as int) as State ~ Full {
+        return State { sum = n, last = Left(n)? };
+    }
+
+    atomic mut state.take(n as int) as int ~ Full {
+        state::sum -= n;
+        ~{ state::sum += n; }
+        state::last = Left(state::sum)?;
+        return state::last::n;
+    }
+
+    state.have() as int {
+        return state::sum;
+    }
+}
+
+main() {
+    till as Cell<Till> = (create Till(5)).or_stop("no till");
+    for n in [3, 3, 2] {
+        match till.ask().take(n) {
+            k as int => print("left {k}"),
+            ~f as Full => print("short {f::had}, sum {till.ask().have()}"),
+        };
+    }
+    for n in [-3, 4] {
+        match create Till(n) {
+            t as Cell<Till> => print("sum {t.ask().have()}"),
+            ~f as Full => print("refused {f::had}"),
+        };
+    }
+}

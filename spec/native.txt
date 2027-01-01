@@ -1,7 +1,7 @@
-native: 808
-programs: 869
-faults: 61
-trapped: 61
+native: 819
+programs: 881
+faults: 62
+trapped: 62
 examples/aliases.ft
 examples/all_one.ft
 examples/answer_variants.ft
@@ -574,6 +574,18 @@ probes/faults/71_or_stop_inner_named_fault.ft
 probes/faults/72_ref_unnamed_arm_first.ft
 probes/faults/73_or_stop_why_named.ft
 probes/faults/74_or_stop_why_mixed_unnamed.ft
+probes/faults/make_named_cell.ft
+probes/faults/make_named_cell_forms.ft
+probes/faults/make_named_cell_freed.ft
+probes/faults/make_named_cell_nested.ft
+probes/faults/make_named_cell_unread.ft
+probes/faults/make_named_generic.ft
+probes/faults/make_named_in_atomic.ft
+probes/faults/make_named_module/main.ft
+probes/faults/make_named_or_stop.ft
+probes/faults/make_named_owned.ft
+probes/faults/make_named_rethrow.ft
+probes/faults/make_named_view.ft
 probes/faults/type_ring_behind_absence_in_wrappers.ft
 probes/find_mut_ref_writes.ft
 probes/for_pair.ft

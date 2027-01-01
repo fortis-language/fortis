@@ -1,0 +1,29 @@
+//@ expect: run-pass
+//@ stdout: "other\n"
+struct Bad {
+    name as string;
+    seen as List<string>;
+}
+
+cell Shop {
+    size as int;
+
+    make(size as int) as State ~ Bad {
+        if size == 1 {
+            return ~Bad { name = "n{size}", seen = ["a{size}"] };
+        }
+        return State { size = size };
+    }
+
+    state.total() as int {
+        return state::size;
+    }
+}
+
+main() {
+    r as Cell<Shop> ~ Bad = create Shop(1);
+    match r {
+        s as Cell<Shop> => print("x"),
+        _ => print("other"),
+    };
+}

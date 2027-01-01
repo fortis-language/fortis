@@ -350,8 +350,8 @@ pub fn types(ctx: &LintContext<'_>, writer: &mut LintWriter<'_>) {
             });
         }
         if let Some(m) = &t.make {
-            for p in &m.params {
-                p.ty.visit_names(&mut |w, _| {
+            for ty in m.params.iter().map(|p| &p.ty).chain(&m.result) {
+                ty.visit_names(&mut |w, _| {
                     words_in_t.insert(w);
                 });
             }

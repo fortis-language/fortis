@@ -1,0 +1,31 @@
+//@ expect: check-fail
+//@ stderr: contains "error[E5010]: `Cell<Account> ~ Hook` holds a function that may capture"
+struct Hook {
+    run as () as int;
+}
+
+cell Account {
+    n as int;
+
+    make(k as int) as State ~ Hook {
+        if k == 0 {
+            return ~Hook {
+                run = capture(k) () as int {
+                    return k;
+                },
+            };
+        }
+        return State { n = k };
+    }
+
+    state.get() as int {
+        return state::n;
+    }
+}
+
+main() {
+    match create Account(0) {
+        a as Cell<Account> => print("{a.ask().get()}"),
+        ~h as Hook => print("{(h::run)()}"),
+    };
+}
