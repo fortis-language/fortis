@@ -1,8 +1,21 @@
-//@ expect: check-pass
-struct N<T> {
-    next as ~N<List<T>>;
+//@ expect: run-pass
+//@ stdout: "1 2\n"
+struct Box<T> {
+    value as T;
 }
 
-f(x as N<int>) { }
+entity N<A, B> {
+    a as A;
+    swapped as ~N<B, A>;
+    settled as ~N<List<int>, Box<Box<int>>>;
+}
 
-main() { }
+main() {
+    inner as N<string, int> = N { a = "x", swapped~, settled~ };
+    x as N<int, string> = N { a = 1, swapped = inner, settled~ };
+    n as int = match x::swapped {
+        s as N<string, int> => s::a.len() + 1,
+        ~ => 0,
+    };
+    print("{x::a} {n}");
+}

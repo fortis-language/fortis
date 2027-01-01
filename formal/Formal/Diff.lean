@@ -1036,14 +1036,13 @@ private partial def parseMachineKind (tok : String) : Except String MachineKind 
 private def parseMachineShape (tok : String) : Except String MachineShape := do
   let parts := splitTopLevel '/' tok
   match parts with
-  | ["R", fieldsStr, boxedStr] =>
+  | ["R", fieldsStr] =>
     let fields ← if fieldsStr == "-" then pure [] else (splitTopLevel ',' fieldsStr).mapM parseMachineKind
-    let boxed ← if boxedStr == "-" then pure [] else (splitTopLevel ',' boxedStr).mapM flag
-    return { fields, boxed, variants := [], payloadBytes := 0 }
+    return { fields, variants := [], payloadBytes := 0 }
   | ["V", countStr, payloadStr] =>
     let count ← number countStr
     let payloadBytes ← number payloadStr
-    return { fields := [], boxed := [], variants := List.replicate count [], payloadBytes }
+    return { fields := [], variants := List.replicate count [], payloadBytes }
   | _ => throw s!"invalid machine shape: {tok}"
 
 private def parseMachineShapes (s : String) : Except String (List MachineShape) :=
@@ -1060,13 +1059,12 @@ private def machineLayoutReply (query : String) : Except String String := do
     let id ← number idStr
     let some shape := Formal.Layout.listAt? shapes id | throw s!"unknown shape id: {id}"
     return s!"{recordSize shapes shape} {csv (fieldOffsets shapes shape)}"
-  | ["ML", "WRITE", shapesStr, idStr, idxStr, valStr, boxStr] =>
+  | ["ML", "WRITE", shapesStr, idStr, idxStr, valStr] =>
     let shapes ← parseMachineShapes shapesStr
     let id ← number idStr
     let idx ← number idxStr
     let valKind ← parseMachineKind valStr
-    let didBox ← flag boxStr
-    let (off, slotB, valB, safe) := queryWrite shapes id idx valKind didBox
+    let (off, slotB, valB, safe) := queryWrite shapes id idx valKind
     return s!"{off} {slotB} {valB} {digit safe}"
   | _ => throw s!"invalid machine layout query: {query}"
 end

@@ -4,17 +4,16 @@ use std::process::{Command, Stdio};
 
 use fortis_llvm::layout::{Inner, Kind, Shape, VariantCase, kind_size, offsets};
 
-/// Checks physical slots, packed offsets, and boxed writes against Lean.
+/// Checks physical slots, packed offsets, and writes against Lean.
 #[test]
 fn machine_layout_geometry_matches_lean_model() {
     let int = Kind::Int { bits: 64, signed: true };
     let node_shape = Shape {
         name: "Node".into(),
-        fields: vec![int, Kind::Handle, int],
+        fields: vec![int, optional(Kind::Handle), int],
         field_names: vec!["val".into(), "next".into(), "tag".into()],
         variants: vec![],
         payload_bytes: 0,
-        boxed: vec![false, true, false],
     };
     let small_enum = Shape {
         name: "Small".into(),
@@ -25,19 +24,16 @@ fn machine_layout_geometry_matches_lean_model() {
                 name: "A".into(),
                 fields: vec![],
                 field_names: vec![],
-                boxed: vec![],
                 payload_size: 0,
             },
             VariantCase {
                 name: "B".into(),
                 fields: vec![],
                 field_names: vec![],
-                boxed: vec![],
                 payload_size: 0,
             },
         ],
         payload_bytes: 12,
-        boxed: vec![],
     };
     let wide_enum = Shape {
         name: "Wide".into(),
@@ -48,21 +44,19 @@ fn machine_layout_geometry_matches_lean_model() {
                 name: format!("V{i}"),
                 fields: vec![],
                 field_names: vec![],
-                boxed: vec![],
                 payload_size: 0,
             })
             .collect(),
         payload_bytes: 4,
-        boxed: vec![],
     };
     let shapes = [node_shape, small_enum, wide_enum];
-    let shapes_wire = "R/i64,opt(rec:0),i64/0,1,0;V/2/12;V/257/4";
+    let shapes_wire = "R/i64,opt(handle),i64;V/2/12;V/257/4";
 
     let packed_offsets = offsets(&shapes[0], &shapes)
         .expect("packed offsets");
     let rec_size = kind_size(Kind::Record(0), &shapes).unwrap();
-    assert_eq!(packed_offsets, vec![0, 8, 16]);
-    assert_eq!(rec_size, 24);
+    assert_eq!(packed_offsets, vec![0, 8, 17]);
+    assert_eq!(rec_size, 25);
 
     let mut queries: Vec<(String, String)> = Vec::new();
     let nested_opt = Inner::from_kind(Kind::Maybe(Inner::from_kind(int).unwrap()))
@@ -98,12 +92,11 @@ fn machine_layout_geometry_matches_lean_model() {
         format!("{rec_size} {off_csv}"),
     ));
 
-    for (field_idx, val_kind, val_wire, did_box) in [
-        (1usize, optional(Kind::Record(0)), "opt(rec:0)", false),
-        (1, optional(Kind::Record(0)), "opt(rec:0)", true),
-        (2, int, "i64", false),
-        (2, int, "i64", true),
-        (5, int, "i64", false),
+    for (field_idx, val_kind, val_wire) in [
+        (1usize, optional(Kind::Record(0)), "opt(rec:0)"),
+        (1, optional(Kind::Handle), "opt(handle)"),
+        (2, int, "i64"),
+        (5, int, "i64"),
     ] {
         let in_bounds = field_idx < shapes[0].fields.len();
         let off = if in_bounds { packed_offsets[field_idx] } else { 0 };
@@ -112,15 +105,10 @@ fn machine_layout_geometry_matches_lean_model() {
         } else {
             0
         };
-        let stored = if did_box { Kind::Handle } else { val_kind };
-        let val_b = kind_size(stored, &shapes).unwrap();
-        let is_boxed = shapes[0].boxed.get(field_idx).copied().unwrap_or(false);
-        let safe = in_bounds && (did_box == is_boxed) && val_b <= slot_b;
+        let val_b = kind_size(val_kind, &shapes).unwrap();
+        let safe = in_bounds && val_b <= slot_b;
         queries.push((
-            format!(
-                "ML WRITE {shapes_wire} 0 {field_idx} {val_wire} {}",
-                u8::from(did_box)
-            ),
+            format!("ML WRITE {shapes_wire} 0 {field_idx} {val_wire}"),
             format!("{off} {slot_b} {val_b} {}", u8::from(safe)),
         ));
     }

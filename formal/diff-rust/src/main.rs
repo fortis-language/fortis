@@ -2395,7 +2395,7 @@ fn machine_layout_cases(cases: &mut FrontEndCases) -> Result<(), Failure> {
         return Err(fortis_diagnostics::render_files(&[file], sink.diagnostics()).into());
     }
     let layout = Layout::new(&program);
-    let shapes = "R/bool,i16,dec/0,0,0;R/i64,i8,f64/0,0,0;R/rec:1,rec:0,opt(rec:0),handle/0,0,0,0;R/fallible:8,i8/0,0";
+    let shapes = "R/bool,i16,dec;R/i64,i8,f64;R/rec:1,rec:0,opt(rec:0),handle;R/fallible:8,i8";
     for (fortis_ty, ml_kind) in [
         ("bool", "bool"),
         ("i8", "i8"),

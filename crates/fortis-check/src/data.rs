@@ -238,8 +238,8 @@ pub(crate) fn collect_types(
     known
 }
 
-/// Rejects by-value self-containment cycles (such as `struct Node { next as Node; }`),
-/// which would have infinite size. Indirections (`~`, lists, maps, entities) break cycles.
+/// Rejects by-value self-containment cycles (such as `struct Node { next as ~Node; }`),
+/// which would have infinite size. Lists, maps and entities break cycles.
 pub(crate) fn refuse_value_rings(
     program: &Program,
     types: &HashMap<String, TypeInfo>,
@@ -254,7 +254,8 @@ pub(crate) fn refuse_value_rings(
                 t.fields.iter().find(|(n, _, _)| *n == f.name)?;
             Some((ty.clone(), f.ty.span))
         });
-        Some((&d.name, own.collect::<Vec<_>>()))
+        let help = "declare it as `entity`";
+        Some((&d.name, help, own.collect::<Vec<_>>()))
     });
     let variants = program.enums.iter().map(|e| {
         let own = e.variants.iter().flat_map(|v| {
@@ -264,14 +265,18 @@ pub(crate) fn refuse_value_rings(
                 Some((found?.1.clone(), f.ty.span))
             })
         });
-        (&e.name, own.collect::<Vec<_>>())
+        (&e.name, "put the nested part into an `entity`", own.collect::<Vec<_>>())
     });
-    for (name, fields) in records.chain(variants) {
+    for (name, help, fields) in records.chain(variants) {
         let mut walk = Walk::default();
         let back = fields.iter().find(|(ty, _)| {
             leads_back(ty, name, types, payloads, &mut walk)
         });
-        if let Some((_, at)) = back {
+        if let Some((ty, at)) = back {
+            let mut help = help.to_string();
+            if matches!(ty, Ty::Data(n, _) if n == name) {
+                help.push_str(&format!(" and make the field `~{name}`"));
+            }
             sink.push(
                 Diagnostic::error(
                     codes::E4036,
@@ -282,10 +287,89 @@ pub(crate) fn refuse_value_rings(
                     *at,
                 )
                 .with_label(format!("this field holds `{name}` again"))
-                .with_help(
-                    "keep the inner one apart from the value: behind \
-                     `~` or in a list",
-                ),
+                .with_note(
+                    "an `entity` is one owned block, so a field holds its \
+                     handle and not the whole value",
+                )
+                .with_help(help),
+            );
+        }
+    }
+}
+
+/// Rejects a generic type that holds itself with a growing type, such as
+/// `N<List<T>>` inside `N<T>`: it would need a new type at every step.
+///
+/// A parameter flows into the parameters of every type its owner names. The
+/// types are endless exactly when a parameter comes back to itself wrapped.
+pub(crate) fn refuse_growing_types(
+    program: &Program,
+    types: &HashMap<String, TypeInfo>,
+    sink: &mut Sink,
+) {
+    type Param<'a> = (&'a str, usize);
+    fn flows<'a>(
+        owner: &'a str,
+        own: &[String],
+        ty: &'a Ty,
+        at: Span,
+        out: &mut Vec<(Param<'a>, Param<'a>, bool, Span)>,
+    ) {
+        for (i, part) in parts(ty).into_iter().enumerate() {
+            if let Ty::Data(name, _) = ty {
+                for (from, g) in own.iter().enumerate() {
+                    if part.mentions_var(Some(g)) {
+                        let bare = matches!(part, Ty::Var(v) if v == g);
+                        out.push(((owner, from), (name, i), !bare, at));
+                    }
+                }
+            }
+            flows(owner, own, part, at, out);
+        }
+    }
+    let mut edges = Vec::new();
+    for d in &program.types {
+        let Some(info) = types.get(&d.name) else { continue };
+        for f in &d.fields {
+            if let Some((_, ty, _)) =
+                info.fields.iter().find(|(n, _, _)| *n == f.name)
+            {
+                flows(&d.name, &info.generics, ty, f.ty.span, &mut edges);
+            }
+        }
+    }
+    let mut refused = BTreeSet::new();
+    for &(from, to, grows, at) in &edges {
+        if !grows || refused.contains(from.0) {
+            continue;
+        }
+        let mut reached = vec![to];
+        let mut next = 0;
+        while let Some(&now) = reached.get(next) {
+            next += 1;
+            for &(a, b, _, _) in &edges {
+                if a == now && !reached.contains(&b) {
+                    reached.push(b);
+                }
+            }
+        }
+        if reached.contains(&from) {
+            refused.insert(from.0);
+            sink.push(
+                Diagnostic::error(
+                    codes::E4043,
+                    format!(
+                        "`{}` holds itself with a growing type: such a \
+                         type never ends",
+                        from.0
+                    ),
+                    at,
+                )
+                .with_note(
+                    "a generic gets a copy for every type it is used \
+                     with",
+                )
+                .with_help("hold the same type here"),
             );
         }
     }
@@ -392,9 +476,6 @@ pub(crate) fn leads_back(
     walk: &mut Walk,
 ) -> bool {
     if let Ty::Optional(inner, faults) = ty {
-        if faults.is_unnamed_only() {
-            return false;
-        }
         return leads_back(inner, name, types, payloads, walk)
             || faults
                 .types()

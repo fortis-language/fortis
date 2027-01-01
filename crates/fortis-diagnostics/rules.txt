@@ -642,7 +642,9 @@ related: E4017
     types, including optionals and structs, have no agreed order, so
     the comparison is refused. In generic code, `<T: ordered>` allows
     ordering and equality. `<T: equatable>` allows `==` and `!=`.
-    Functions cannot be compared for equality.
+    Functions cannot be compared for equality, and neither can
+    pointers to a type without size, such as a record with no fields:
+    two such places may share one address.
 
 E4020 condition_not_bool
 title: the condition is not `bool`
@@ -792,15 +794,17 @@ related: E4001 E7002
 
 E4036 type_holds_itself
 title: the type lies in itself by value
-example: struct Node { next as Node; }
-example: struct Node { next as Node ~ Missing; }
-related: E4002 E5016
+example: struct Node { next as ~Node; }
+example: enum Tree { leaf, node(left as ~Tree) }
+related: E4002 E4043
     A record keeps its fields and a variant keeps its data inside the
     value. A field of the type's own type, directly or through other
     records and variants, puts a whole value inside a value without
-    end, and such a value has no size. Keep the inner one apart from
-    the value: `next as ~Node` or a list of nodes. A named fault set
-    is stored by value too; only `~T` can be boxed through recursion.
+    end, and such a value has no size. `~T` and `T ~ E` keep the value
+    in the field too, so they do not help. Declare the record as
+    `entity`: it is one owned block, and a field holds its handle. For
+    an enum put the nested part into an `entity`. A list or a map of
+    the type is allowed as well: it keeps its elements apart.
 
 E4037 constructor_result
 title: the constructor gives its own type
@@ -879,7 +883,9 @@ related: E4004 E9005
     with, and a program keeps at most 256 copies. A generic that calls
     itself with a growing type, such as `List<T>` in place of `T`,
     makes a new copy at every step and never stops. Use one type, or
-    write the function without a type parameter.
+    write the function without a type parameter. A generic type that
+    holds itself with a growing type, `next as ~N<List<T>>` inside
+    `N<T>`, never ends either and is refused where it is declared.
 
 E5001 moved_value
 title: the moved value is needed again
@@ -1226,20 +1232,6 @@ related: E5001 E5015
     without copying would consume the entire map. Take a view with
     `m.ref()` first and read `view.get(k)`, which yields `~Ref<V>`.
 
-E5029 boxed_field_no_place
-title: a recursive heap-boxed field has no slot address
-example: r as MutRef<~Node> = head::next.mut_ref();
-related: E5015 E5019 E5020
-    A field whose type reaches its owner by value, `next as ~Node`
-    inside `Node`, is kept in a heap block: the record holds a handle,
-    not the field itself, so the field has no address on the record.
-    `.mut_ref()`, `&`/`&mut`, and `match` bindings through `Ref`/`MutRef`
-    ask for that address and are refused; an explicit `.ref()` returns a
-    view of the field value without a slot address. Take a `MutRef` to
-    the owner instead (`head.mut_ref()`) and write `r::next = ...`.
-    Writing the field directly is allowed, and so is `entity` or a
-    `std::pool` handle, which break the recursion.
-
 E5030 fault_view_escape
 title: a fault carries a view of a value that ends first
 example: book.push~(raw); line as Ref<string> = book[book.len() - 1].ref(); return port(line)?;
@@ -1264,9 +1256,8 @@ related: E6001
     A default that runs when an object is built cannot allocate memory:
     the value can be supplied where the object is made instead. Pass the
     value in the struct or entity literal, or give the field a default
-    such as `8080`, `true` or `"text"`. A value in a recursive field,
-    `next as ~Node` inside `Node`, is kept in a heap block, so it
-    allocates too. A `cell` is exempt because `create` builds its state.
+    such as `8080`, `true` or `"text"`. A `cell` is exempt because
+    `create` builds its state.
 
 E6001 effect_not_declared
 title: the effect is not declared
@@ -2014,3 +2005,8 @@ retired E2014 postfix_question
 retired E9006 const_name_case
 replaced-by: E3012
     the case of every declared name is checked together by E3012
+
+retired E5029 boxed_field_no_place
+replaced-by: E4036
+    a record or an enum no longer holds itself through `~T`, so no
+    field is kept in a hidden heap block

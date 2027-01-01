@@ -2,8 +2,8 @@ import Formal.Spec.MachineLayout
 
 /-!
 Constructive proofs for the machine layout specification
-`Formal.MachineLayout`, mirroring `fortis-codegen`'s packed layout and
-`write_through`/`replace` boxing behavior.
+`Formal.MachineLayout`, mirroring `fortis-codegen`'s packed layout and its
+`write_through`/`replace` writes.
 
 All proofs are total and constructive.
 -/
@@ -34,127 +34,12 @@ private theorem offsetsFrom_length (shapes : List MachineShape) (acc : Nat)
   | nil => rfl
   | cons k ks ih => simp only [offsetsFrom, List.length_cons, ih]
 
-private theorem slotFieldsGo_length (ks : List MachineKind) (bs : List Bool) :
-    (slotFieldsGo ks bs).length = ks.length := by
-  induction ks generalizing bs with
-  | nil => rfl
-  | cons k ks ih =>
-    cases bs <;> simp only [slotFieldsGo, List.length_cons, ih]
-
-private theorem slotFields_length (shape : MachineShape) :
-    (slotFields shape).length = shape.fields.length :=
-  slotFieldsGo_length shape.fields shape.boxed
-
-private def slotElem (bs : List Bool) (i : Nat) (k : MachineKind) : MachineKind :=
-  if listAt? bs i = some true then .handle else k
-
-private theorem slotElem_nil (i : Nat) (k : MachineKind) : slotElem [] i k = k := by
-  unfold slotElem
-  cases i <;> rfl
-
-private theorem slotElem_cons_zero_false (bs : List Bool) (k : MachineKind) :
-    slotElem (false :: bs) 0 k = k := by
-  unfold slotElem
-  rfl
-
-private theorem slotElem_cons_zero_true (bs : List Bool) (k : MachineKind) :
-    slotElem (true :: bs) 0 k = .handle := by
-  unfold slotElem
-  rfl
-
-private theorem slotElem_cons_succ (b : Bool) (bs : List Bool) (n : Nat) (k : MachineKind) :
-    slotElem (b :: bs) (n + 1) k = slotElem bs n k := by
-  unfold slotElem
-  rfl
-
-private theorem slotFieldsGo_listAt (ks : List MachineKind) (bs : List Bool)
-    (i : Nat) (hi : i < ks.length) :
-    listAt? (slotFieldsGo ks bs) i =
-      some (slotElem bs i (match listAt? ks i with
-                          | some k => k
-                          | none => MachineKind.other)) := by
-  induction ks generalizing bs i with
-  | nil => exact absurd hi (Nat.not_lt_zero i)
-  | cons k ks ih =>
-    cases bs with
-    | nil =>
-      cases i with
-      | zero => rfl
-      | succ n =>
-        have hn : n < ks.length := Nat.lt_of_succ_lt_succ hi
-        have h := ih [] n hn
-        rw [slotElem_nil] at h
-        rw [slotElem_nil]
-        exact h
-    | cons b bs =>
-      cases i with
-      | zero =>
-        cases b with
-        | false =>
-          rw [slotElem_cons_zero_false]
-          rfl
-        | true =>
-          rw [slotElem_cons_zero_true]
-          rfl
-      | succ n =>
-        have hn : n < ks.length := Nat.lt_of_succ_lt_succ hi
-        rw [slotElem_cons_succ]
-        exact ih bs n hn
-
-private theorem slotFields_listAt (shape : MachineShape) (i : Nat)
+private theorem fields_listAt (shape : MachineShape) (i : Nat)
     (hi : i < shape.fields.length) :
-    listAt? (slotFields shape) i = some (slotKind shape i) := by
-  have h := slotFieldsGo_listAt shape.fields shape.boxed i hi
+    listAt? shape.fields i = some (fieldKind shape i) := by
   obtain ⟨k, hk⟩ := listAt?_isSome_of_lt shape.fields i hi
-  unfold slotFields
-  rw [h]
+  unfold fieldKind
   rw [hk]
-  cases hb : listAt? shape.boxed i with
-  | none =>
-    have hsel : slotElem shape.boxed i k = k := by
-      unfold slotElem
-      rw [hb]
-      rw [ite_eq_right (by decide : ¬ ((none : Option Bool) = some true))]
-    have hbox : isBoxedAt shape i = false := by
-      unfold isBoxedAt
-      rw [hb]
-    have hs : slotKind shape i = k := by
-      unfold slotKind
-      rw [hbox]
-      simp only [Bool.false_eq_true, ite_false]
-      unfold fieldKind
-      rw [hk]
-    rw [hsel, hs]
-  | some b =>
-    cases b with
-    | false =>
-      have hsel : slotElem shape.boxed i k = k := by
-        unfold slotElem
-        rw [hb]
-        rw [ite_eq_right (by decide : ¬ ((some false : Option Bool) = some true))]
-      have hbox : isBoxedAt shape i = false := by
-        unfold isBoxedAt
-        rw [hb]
-      have hs : slotKind shape i = k := by
-        unfold slotKind
-        rw [hbox]
-        simp only [Bool.false_eq_true, ite_false]
-        unfold fieldKind
-        rw [hk]
-      rw [hsel, hs]
-    | true =>
-      have hsel : slotElem shape.boxed i k = .handle := by
-        unfold slotElem
-        rw [hb]
-        rw [ite_eq_left rfl]
-      have hbox : isBoxedAt shape i = true := by
-        unfold isBoxedAt
-        rw [hb]
-      have hs : slotKind shape i = .handle := by
-        unfold slotKind
-        rw [hbox]
-        simp only [ite_true]
-      rw [hsel, hs]
 
 /-! ## Basic kind sizes -/
 
@@ -208,7 +93,7 @@ theorem kindSize_missing_variant (shapes : List MachineShape) (id : Nat)
 theorem fieldOffsets_length (shapes : List MachineShape) (shape : MachineShape) :
     (fieldOffsets shapes shape).length = shape.fields.length := by
   unfold fieldOffsets
-  rw [offsetsFrom_length, slotFields_length]
+  rw [offsetsFrom_length]
 
 private def prefixSum (shapes : List MachineShape) (ks : List MachineKind) : Nat → Nat
   | 0 => 0
@@ -238,18 +123,16 @@ private theorem offsetsFrom_listAt (shapes : List MachineShape) (acc : Nat)
 private theorem fieldOffsets_listAt (shapes : List MachineShape) (shape : MachineShape)
     (i : Nat) (hi : i < shape.fields.length) :
     listAt? (fieldOffsets shapes shape) i =
-      some (prefixSum shapes (slotFields shape) i) := by
+      some (prefixSum shapes shape.fields i) := by
   unfold fieldOffsets
-  have hlen : i < (slotFields shape).length := by
-    rw [slotFields_length]
-    exact hi
-  have h := offsetsFrom_listAt shapes 0 (slotFields shape) i hlen
+  have hlen : i < shape.fields.length := hi
+  have h := offsetsFrom_listAt shapes 0 shape.fields i hlen
   rw [Nat.zero_add] at h
   exact h
 
 private theorem slotOffset_eq_prefixSum (shapes : List MachineShape) (shape : MachineShape)
     (i : Nat) (hi : i < shape.fields.length) :
-    slotOffset shapes shape i = prefixSum shapes (slotFields shape) i := by
+    slotOffset shapes shape i = prefixSum shapes shape.fields i := by
   unfold slotOffset
   rw [fieldOffsets_listAt shapes shape i hi]
 
@@ -273,15 +156,13 @@ private theorem prefixSum_succ (shapes : List MachineShape) (ks : List MachineKi
       rw [ih n hn]
       simp only [Nat.add_assoc]
 
-private theorem prefixSum_slotFields_succ (shapes : List MachineShape)
+private theorem prefixSum_fields_succ (shapes : List MachineShape)
     (shape : MachineShape) (i : Nat) (hi : i < shape.fields.length) :
-    prefixSum shapes (slotFields shape) (i + 1) =
-      prefixSum shapes (slotFields shape) i + slotSize shapes shape i := by
-  have hlen : i < (slotFields shape).length := by
-    rw [slotFields_length]
-    exact hi
-  rw [prefixSum_succ shapes (slotFields shape) i hlen]
-  have hget := slotFields_listAt shape i hi
+    prefixSum shapes shape.fields (i + 1) =
+      prefixSum shapes shape.fields i + slotSize shapes shape i := by
+  have hlen : i < shape.fields.length := hi
+  rw [prefixSum_succ shapes shape.fields i hlen]
+  have hget := fields_listAt shape i hi
   rw [hget]
   rfl
 
@@ -321,9 +202,9 @@ private theorem prefixSum_length_eq_sum (shapes : List MachineShape)
 /-- Total record size equals the sum of its slot sizes. -/
 theorem recordSize_eq_prefixSum_length (shapes : List MachineShape) (shape : MachineShape) :
     recordSize shapes shape =
-      prefixSum shapes (slotFields shape) (slotFields shape).length := by
+      prefixSum shapes shape.fields shape.fields.length := by
   unfold recordSize
-  exact (prefixSum_length_eq_sum shapes (slotFields shape)).symm
+  exact (prefixSum_length_eq_sum shapes shape.fields).symm
 
 /-- Adjacent/packed fields never overlap: for `i < j`, field `i` ends at or
     before field `j` begins. -/
@@ -334,13 +215,11 @@ theorem fieldOffsets_monotone (shapes : List MachineShape) (shape : MachineShape
   have hi : i < shape.fields.length := Nat.lt_trans hij hj
   have hoffi := slotOffset_eq_prefixSum shapes shape i hi
   have hoffj := slotOffset_eq_prefixSum shapes shape j hj
-  have hsucc := prefixSum_slotFields_succ shapes shape i hi
+  have hsucc := prefixSum_fields_succ shapes shape i hi
   rw [hoffi, hoffj, ← hsucc]
-  have hjlen : j ≤ (slotFields shape).length := by
-    rw [slotFields_length]
-    exact Nat.le_of_lt hj
+  have hjlen : j ≤ shape.fields.length := Nat.le_of_lt hj
   have hle_i : i + 1 ≤ j := Nat.succ_le_of_lt hij
-  exact prefixSum_le shapes (slotFields shape) (i + 1) j hle_i hjlen
+  exact prefixSum_le shapes shape.fields (i + 1) j hle_i hjlen
 
 theorem slots_disjoint (shapes : List MachineShape) (shape : MachineShape)
     (i j : Nat) (hij : i < j) (hj : j < shape.fields.length) :
@@ -366,7 +245,7 @@ theorem slotOffset_succ (shapes : List MachineShape) (shape : MachineShape)
   have hi0 : i < shape.fields.length := Nat.lt_of_succ_lt hi
   rw [slotOffset_eq_prefixSum shapes shape i hi0,
     slotOffset_eq_prefixSum shapes shape (i + 1) hi]
-  exact prefixSum_slotFields_succ shapes shape i hi0
+  exact prefixSum_fields_succ shapes shape i hi0
 
 /-- Every field's slot lies wholly inside the packed record. -/
 theorem slot_within_record (shapes : List MachineShape) (shape : MachineShape)
@@ -374,28 +253,13 @@ theorem slot_within_record (shapes : List MachineShape) (shape : MachineShape)
     slotOffset shapes shape i + slotSize shapes shape i ≤
       recordSize shapes shape := by
   rw [slotOffset_eq_prefixSum shapes shape i hi,
-    ← prefixSum_slotFields_succ shapes shape i hi,
+    ← prefixSum_fields_succ shapes shape i hi,
     recordSize_eq_prefixSum_length]
-  have hjlen : (slotFields shape).length ≤ (slotFields shape).length := Nat.le_refl _
-  have hi1 : i + 1 ≤ (slotFields shape).length := by
-    rw [slotFields_length]
-    exact Nat.succ_le_of_lt hi
-  exact prefixSum_le shapes (slotFields shape) (i + 1) (slotFields shape).length hi1 hjlen
+  have hjlen : shape.fields.length ≤ shape.fields.length := Nat.le_refl _
+  have hi1 : i + 1 ≤ shape.fields.length := Nat.succ_le_of_lt hi
+  exact prefixSum_le shapes shape.fields (i + 1) shape.fields.length hi1 hjlen
 
-/-- A boxed field always occupies an 8-byte `Handle` slot. -/
-theorem boxed_slot_is_eight (shapes : List MachineShape) (shape : MachineShape)
-    (i : Nat) (_hi : i < shape.fields.length)
-    (hb : isBoxedAt shape i = true) :
-    slotKind shape i = .handle ∧ slotSize shapes shape i = 8 := by
-  have hkind : slotKind shape i = .handle := by
-    unfold slotKind
-    simp only [hb, ite_true]
-  refine ⟨hkind, ?_⟩
-  unfold slotSize
-  rw [hkind]
-  dsimp only [kindSize, kindSizeFuel]
-
-/-! ## Writes and boxing -/
+/-! ## Writes -/
 
 theorem writeFitsSlot_iff (shapes : List MachineShape) (shape : MachineShape)
     (idx valBytes : Nat) :
@@ -420,91 +284,45 @@ theorem writeFitsSlot_preservesNeighbors (shapes : List MachineShape)
       Nat.le_trans (Nat.add_le_add_left hle (slotOffset shapes shape idx)) hdisj
     exact (Nat.not_le.mpr hov.2) hbound
 
-private theorem boxIfNeeded_eq_slotKind (shape : MachineShape) (idx : Nat) :
-    boxIfNeeded shape idx (fieldKind shape idx) = slotKind shape idx := by
-  unfold boxIfNeeded slotKind
-  rfl
-
-/-- Boxing-if-needed the declared field kind yields exactly the machine slot
-    kind, so the write fits the slot and preserves neighboring fields. -/
-theorem boxIfNeeded_write_safe (shapes : List MachineShape) (shape : MachineShape)
+/-- Writing a value of the declared field kind fits the slot and preserves
+    neighboring fields. -/
+theorem declared_write_safe (shapes : List MachineShape) (shape : MachineShape)
     (idx : Nat) (hidx : idx < shape.fields.length) :
-    let kind := boxIfNeeded shape idx (fieldKind shape idx)
-    writeFitsSlot shapes shape idx (kindSize shapes kind) = true ∧
-    writePreservesNeighbors shapes shape idx (kindSize shapes kind) := by
-  dsimp only
-  have hkind := boxIfNeeded_eq_slotKind shape idx
-  have hsize :
-      kindSize shapes (boxIfNeeded shape idx (fieldKind shape idx)) =
-        slotSize shapes shape idx := by
-    unfold slotSize
-    rw [hkind]
+    writeSafe shapes shape idx (fieldKind shape idx) = true ∧
+    writePreservesNeighbors shapes shape idx
+      (kindSize shapes (fieldKind shape idx)) := by
   have hfit :
       writeFitsSlot shapes shape idx
-        (kindSize shapes (boxIfNeeded shape idx (fieldKind shape idx))) = true := by
-    rw [writeFitsSlot_iff, hsize]
-    exact Nat.le_refl _
-  exact ⟨hfit, writeFitsSlot_preservesNeighbors shapes shape idx _ hidx hfit⟩
-
-private theorem storedKind_boxedEq (shape : MachineShape) (idx : Nat) :
-    storedKind (isBoxedAt shape idx) (fieldKind shape idx) = slotKind shape idx := by
-  unfold storedKind slotKind
-  cases isBoxedAt shape idx <;> rfl
-
-/-- With `didBox = shape.boxed[idx]` and the declared field kind, `writeSafe`
-    always succeeds. -/
-theorem writeSafe_boxIfNeeded (shapes : List MachineShape) (shape : MachineShape)
-    (idx : Nat) (hidx : idx < shape.fields.length) :
-    writeSafe shapes shape idx (fieldKind shape idx) (isBoxedAt shape idx) = true := by
-  have hstored := storedKind_boxedEq shape idx
-  have hsize :
-      kindSize shapes (storedKind (isBoxedAt shape idx) (fieldKind shape idx)) =
-        slotSize shapes shape idx := by
-    unfold slotSize
-    rw [hstored]
-  have hfit :
-      writeFitsSlot shapes shape idx
-        (kindSize shapes (storedKind (isBoxedAt shape idx) (fieldKind shape idx))) = true := by
-    rw [writeFitsSlot_iff, hsize]
-    exact Nat.le_refl _
-  have hlt : decide (idx < shape.fields.length) = true := decide_eq_true hidx
-  have hbeq : (isBoxedAt shape idx == isBoxedAt shape idx) = true := by
-    cases isBoxedAt shape idx <;> rfl
+        (kindSize shapes (fieldKind shape idx)) = true :=
+    (writeFitsSlot_iff shapes shape idx _).mpr (Nat.le_refl _)
+  refine ⟨?_, writeFitsSlot_preservesNeighbors shapes shape idx _ hidx hfit⟩
   unfold writeSafe
-  rw [hlt, hbeq, hfit]
+  rw [decide_eq_true hidx, hfit]
   rfl
 
-/-- An unboxed write overflowing a boxed slot also breaks the immediate next
-    field's slot. -/
-theorem unboxed_write_corrupts_neighbor (shapes : List MachineShape)
+/-- A write wider than its slot also breaks the immediate next field's
+    slot. -/
+theorem oversized_write_corrupts_neighbor (shapes : List MachineShape)
     (shape : MachineShape) (idx : Nat) (valKind : MachineKind)
-    (hidx : idx < shape.fields.length)
     (hidx1 : idx + 1 < shape.fields.length)
-    (hboxed : isBoxedAt shape idx = true)
+    (hpositive : 0 < slotSize shapes shape idx)
     (hbig : slotSize shapes shape idx < kindSize shapes valKind) :
     writeFitsSlot shapes shape idx (kindSize shapes valKind) = false ∧
-    writeSafe shapes shape idx valKind false = false ∧
+    writeSafe shapes shape idx valKind = false ∧
     intervalOverlap
       (slotOffset shapes shape idx)
       (slotOffset shapes shape idx + kindSize shapes valKind)
       (slotOffset shapes shape (idx + 1))
       (slotOffset shapes shape (idx + 1) + slotSize shapes shape (idx + 1)) := by
-  have hbox := boxed_slot_is_eight shapes shape idx hidx hboxed
-  have hpositive : 0 < slotSize shapes shape idx := by
-    rw [hbox.2]
-    decide
   have hnotle : ¬ kindSize shapes valKind ≤ slotSize shapes shape idx :=
     Nat.not_le.mpr hbig
   have hfitFalse :
       writeFitsSlot shapes shape idx (kindSize shapes valKind) = false := by
     unfold writeFitsSlot
     exact decide_eq_false hnotle
-  have hsafeFalse :
-      writeSafe shapes shape idx valKind false = false := by
+  have hsafeFalse : writeSafe shapes shape idx valKind = false := by
     unfold writeSafe
-    change (decide (idx < shape.fields.length) && ((false : Bool) == isBoxedAt shape idx) &&
-      writeFitsSlot shapes shape idx (kindSize shapes valKind)) = false
-    rw [hboxed, hfitFalse]
+    rw [hfitFalse]
     simp only [Bool.and_false]
   refine ⟨hfitFalse, hsafeFalse, ?_, ?_⟩
   · -- next field starts at or after the end of this slot
@@ -526,96 +344,56 @@ theorem unboxed_write_corrupts_neighbor (shapes : List MachineShape)
 
 private def posPackedShape : MachineShape :=
   { fields := [.int 64 true, .bool, .int 64 true]
-    boxed := [false, false, false]
-    variants := []
-    payloadBytes := 0 }
-
-private def posBoxedShape : MachineShape :=
-  { fields := [.int 64 true, .handle, .int 64 true]
-    boxed := [false, true, false]
     variants := []
     payloadBytes := 0 }
 
 private def posEnumShape : MachineShape :=
   { fields := []
-    boxed := []
     variants := [[], [.int 64 true]]
     payloadBytes := 8 }
 
-private def posShapes : List MachineShape :=
-  [posPackedShape, posBoxedShape, posEnumShape]
+/-- `entity Node { value as int; next as ~Node; tag as int; }` -/
+private def posNodeShape : MachineShape :=
+  { fields := [.int 64 true, .maybe .handle, .int 64 true]
+    variants := []
+    payloadBytes := 0 }
 
-/-- Positive witness: packed offsets `[0, 8, 9]`, total size 17; a boxed write
-    with `didBox = true` is safe; enum variant size is tag + payload. -/
+private def posShapes : List MachineShape :=
+  [posPackedShape, posEnumShape, posNodeShape]
+
+/-- Positive witness: packed offsets `[0, 8, 9]`, total size 17; the recursive
+    field of an entity takes 9 bytes in place; enum size is tag + payload. -/
 theorem machineLayout_positive_witness :
     fieldOffsets posShapes posPackedShape = [0, 8, 9] ∧
     recordSize posShapes posPackedShape = 17 ∧
-    slotKind posBoxedShape 1 = .handle ∧
-    slotSize posShapes posBoxedShape 1 = 8 ∧
-    writeSafe posShapes posBoxedShape 1 (.maybe (.record 0)) true = true ∧
-    boxIfNeeded posBoxedShape 1 (.maybe (.record 0)) = .handle ∧
-    writeSafe posShapes posPackedShape 0 (.int 64 true) false = true ∧
-    writeSafe posShapes posPackedShape 0 (.int 64 true) true = false ∧
-    boxIfNeeded posBoxedShape 1 (fieldKind posBoxedShape 1) = slotKind posBoxedShape 1 ∧
+    fieldOffsets posShapes posNodeShape = [0, 8, 17] ∧
+    recordSize posShapes posNodeShape = 25 ∧
+    writeSafe posShapes posNodeShape 1 (.maybe .handle) = true ∧
+    writeSafe posShapes posPackedShape 0 (.int 64 true) = true ∧
     kindSize posShapes .decimal = 20 ∧
     kindSize posShapes .range = 17 ∧
     kindSize posShapes .closure = 16 ∧
-    kindSize posShapes (.variant 2) = 9 := by
+    kindSize posShapes (.variant 1) = 9 := by
   decide
 
-/-- Negative witness: unboxed write into a boxed field, wrong boxing decisions,
-    and an out-of-range field are all rejected. -/
+/-- Negative witness: a write wider than the slot and an out-of-range field
+    are rejected. Storing a whole 17-byte record into the 9-byte field writes
+    `[8, 25)` and overlaps the next slot `[17, 25)`. -/
 theorem machineLayout_negative_witness :
-    writeSafe posShapes posBoxedShape 1 (.maybe (.record 0)) false = false ∧
-    writeSafe posShapes posPackedShape 0 (.int 64 true) true = false ∧
-    writeSafe posShapes posPackedShape 3 (.int 64 true) false = false ∧
-    fieldOffsets posShapes posPackedShape = [0, 8, 9] ∧
-    slotSize posShapes posPackedShape 1 = 1 := by
-  decide
-
-private def f1NodeShape : MachineShape :=
-  { fields := [.int 64 true, .handle]
-    boxed := [false, true]
-    variants := []
-    payloadBytes := 0 }
-
-private def f1FrameShape : MachineShape :=
-  { fields := [.int 64 true, .handle, .int 64 true]
-    boxed := [false, true, false]
-    variants := []
-    payloadBytes := 0 }
-
-private def f1Shapes : List MachineShape :=
-  [f1NodeShape, f1FrameShape]
-
-/-- F1 witness: `Node` has machine size 16 (`i64` + 8-byte boxed `next`
-    handle), so `Maybe(Node)` is 17 bytes. In the tagged frame layout
-    `[value: i64, next: boxed ~Node, tag: i64]` the `next` slot is at offset 8
-    with size 8 and `tag` is at offset 16. Storing the 17-byte `Maybe(Node)`
-    unboxed writes `[8, 25)`, strictly overlapping `tag`'s slot `[16, 24)`. -/
-theorem f1_unboxed_write_corrupts_neighbor_witness :
-    kindSize f1Shapes (.maybe (.record 0)) = 17 ∧
-    fieldOffsets f1Shapes f1FrameShape = [0, 8, 16] ∧
-    slotOffset f1Shapes f1FrameShape 1 = 8 ∧
-    slotSize f1Shapes f1FrameShape 1 = 8 ∧
-    slotOffset f1Shapes f1FrameShape 2 = 16 ∧
-    slotSize f1Shapes f1FrameShape 1 < kindSize f1Shapes (.maybe (.record 0)) ∧
-    writeFitsSlot f1Shapes f1FrameShape 1
-      (kindSize f1Shapes (.maybe (.record 0))) = false ∧
-    writeSafe f1Shapes f1FrameShape 1 (.maybe (.record 0)) false = false ∧
+    writeSafe posShapes posNodeShape 1 (.record 0) = false ∧
+    writeSafe posShapes posPackedShape 3 (.int 64 true) = false ∧
     intervalOverlap
-      (slotOffset f1Shapes f1FrameShape 1)
-      (slotOffset f1Shapes f1FrameShape 1 + kindSize f1Shapes (.maybe (.record 0)))
-      (slotOffset f1Shapes f1FrameShape 2)
-      (slotOffset f1Shapes f1FrameShape 2 + slotSize f1Shapes f1FrameShape 2) := by
+      (slotOffset posShapes posNodeShape 1)
+      (slotOffset posShapes posNodeShape 1 + kindSize posShapes (.record 0))
+      (slotOffset posShapes posNodeShape 2)
+      (slotOffset posShapes posNodeShape 2 + slotSize posShapes posNodeShape 2) := by
   decide
 
-/-- Query witness: the executable `queryWrite` reports offset 8, slot 8,
-    value 17, which does not fit the F1 unboxed slot; with `didBox = true` it
-    fits. -/
-theorem queryWrite_f1_witness :
-    queryWrite f1Shapes 1 1 (.maybe (.record 0)) false = (8, 8, 17, false) ∧
-    queryWrite f1Shapes 1 1 (.maybe (.record 0)) true = (8, 8, 8, true) := by
+/-- Query witness: `queryWrite` reports the offset, the slot and the value
+    size, and whether the value fits. -/
+theorem queryWrite_witness :
+    queryWrite posShapes 2 1 (.record 0) = (8, 9, 17, false) ∧
+    queryWrite posShapes 2 1 (.maybe .handle) = (8, 9, 9, true) := by
   decide
 
 end Formal.Proofs.MachineLayout

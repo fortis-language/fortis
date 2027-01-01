@@ -228,3 +228,29 @@ fn the_module_with_bodies_is_valid_ir_by_llvm_s_own_judgement() {
     );
     fortis_llvm::verify_ir(&text).unwrap_or_else(|e| panic!("{e}\n{text}"));
 }
+
+/// A function declared `no_alloc` never asks for memory: a part taken out of
+/// an unwrapped value is moved, not copied.
+#[test]
+fn a_taken_part_requests_no_memory() {
+    let source = include_str!("../../../probes/contracts/part_taken_no_alloc.ft");
+    let text = module(source);
+    let declared = source
+        .lines()
+        .filter(|l| l.contains("no_alloc") && l.ends_with('{'))
+        .map(|l| &l[..l.find('(').unwrap()])
+        .collect::<Vec<_>>();
+    assert!(declared.len() > 10);
+    for name in declared {
+        let about = text
+            .lines()
+            .find(|l| l.contains(&format!("DISubprogram(name: \"{name}\"")))
+            .unwrap();
+        let id = about.split(' ').next().unwrap();
+        let (_, body) = text.split_once(&format!(" !dbg {id} {{\n")).unwrap();
+        let body = body.split("\n}").next().unwrap();
+        for call in ["@fortis_alloc(", "@ft.text_copy(", "@ft.copy.", "@ft.list_new("] {
+            assert!(!body.contains(call), "{name} calls {call}\n{body}");
+        }
+    }
+}

@@ -1,7 +1,7 @@
 //@ expect: check-fail
 //@ stderr: contains "E6002"
 
-struct N {
+entity N {
     v as int;
     next as ~N = N { v = 7, next~ };
 }

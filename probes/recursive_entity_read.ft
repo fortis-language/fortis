@@ -1,7 +1,7 @@
 //@ expect: run-pass
 //@ stdout: contains "0"
 //@ stdout: contains "3"
-struct Node {
+entity Node {
     value as int;
     next as mut ~Node;
 }

@@ -1,0 +1,13 @@
+//@ expect: check-fail
+//@ stderr: contains "take a `Ref` instead of the pointer and look at the value through it"
+entity Node {
+    value as int;
+    next as ~Node;
+}
+
+after(p as *Node) as int {
+    return (*p)::next.then { |n| n::value }.or(0);
+}
+
+main() {
+}

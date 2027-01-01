@@ -1,0 +1,13 @@
+//@ expect: check-fail
+//@ stderr: contains "`A` lies in itself by value"
+//@ stderr: contains "`B` lies in itself by value"
+struct A {
+    b as mut ~B;
+}
+
+struct B {
+    a as mut ~A;
+}
+
+main() {
+}

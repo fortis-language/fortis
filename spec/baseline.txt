@@ -4718,7 +4718,8 @@ error[E4036]: `Node` lies in itself by value: such a value has no size
 4 |     next as Node;
   |             ^^^^ this field holds `Node` again
   |
-  = help: keep the inner one apart from the value: behind `~` or in a list
+  = help: declare it as `entity` and make the field `~Node`
+  = note: an `entity` is one owned block, so a field holds its handle and not the whole value
   = note: for more information, try `fortis --explain E4036`
 error: could not compile `examples/type_in_itself.ft` due to 1 previous error
 выход: 1
@@ -4731,7 +4732,8 @@ error[E4036]: `Node` lies in itself by value: such a value has no size
 4 |     next as Node;
   |             ^^^^ this field holds `Node` again
   |
-  = help: keep the inner one apart from the value: behind `~` or in a list
+  = help: declare it as `entity` and make the field `~Node`
+  = note: an `entity` is one owned block, so a field holds its handle and not the whole value
   = note: for more information, try `fortis --explain E4036`
 error: could not compile `examples/type_in_itself.ft` due to 1 previous error
 выход: 1
@@ -12796,31 +12798,79 @@ fib(5) = 5
 вывод:
 ok
 сообщения:
+warning[W1003]: field `e` of `Held` is never read
+ --> probes/36_recursive_enum_cell.ft:4:15
+  |
+4 | entity Held { e as E; }
+  |               ^
+  |
+  = note: it is written but never read, shown or compared
+warning: `probes/36_recursive_enum_cell.ft` compiled with 1 warning
 выход: 0
 === run probes/36_recursive_enum_cell.ft
 вывод:
 принято
 сообщения:
+warning[W1003]: field `e` of `Held` is never read
+ --> probes/36_recursive_enum_cell.ft:4:15
+  |
+4 | entity Held { e as E; }
+  |               ^
+  |
+  = note: it is written but never read, shown or compared
+warning: `probes/36_recursive_enum_cell.ft` compiled with 1 warning
 выход: 0
 === check probes/36_recursive_enum_two.ft
 вывод:
 ok
 сообщения:
+warning[W1003]: field `tree` of `Branch` is never read
+ --> probes/36_recursive_enum_two.ft:8:5
+  |
+8 |     tree as Tree;
+  |     ^^^^
+  |
+  = note: it is written but never read, shown or compared
+warning: `probes/36_recursive_enum_two.ft` compiled with 1 warning
 выход: 0
 === run probes/36_recursive_enum_two.ft
 вывод:
 1
 сообщения:
+warning[W1003]: field `tree` of `Branch` is never read
+ --> probes/36_recursive_enum_two.ft:8:5
+  |
+8 |     tree as Tree;
+  |     ^^^^
+  |
+  = note: it is written but never read, shown or compared
+warning: `probes/36_recursive_enum_two.ft` compiled with 1 warning
 выход: 0
 === check probes/36_recursive_enum_type.ft
 вывод:
 ok
 сообщения:
+warning[W1003]: field `e` of `Held` is never read
+ --> probes/36_recursive_enum_type.ft:7:5
+  |
+7 |     e as E;
+  |     ^
+  |
+  = note: it is written but never read, shown or compared
+warning: `probes/36_recursive_enum_type.ft` compiled with 1 warning
 выход: 0
 === run probes/36_recursive_enum_type.ft
 вывод:
 1
 сообщения:
+warning[W1003]: field `e` of `Held` is never read
+ --> probes/36_recursive_enum_type.ft:7:5
+  |
+7 |     e as E;
+  |     ^
+  |
+  = note: it is written but never read, shown or compared
+warning: `probes/36_recursive_enum_type.ft` compiled with 1 warning
 выход: 0
 === check probes/36_variant_dot_removed.ft
 вывод:
@@ -16547,38 +16597,16 @@ ok
 5
 сообщения:
 выход: 0
-=== check probes/55_generic_explicit_edit_fail.ft
+=== check probes/55_generic_explicit_edit.ft
 вывод:
+ok
 сообщения:
-error[E5029]: a recursive heap-boxed field has no slot address
-  --> probes/55_generic_explicit_edit_fail.ft:13:24
-   |
-13 |     _r as MutRef<~T> = link::next.mut_ref();
-   |                        ^^^^^^^^^^ `next` is kept in a heap block
-   |
-22 |     edit::<Node>(r);
-   |     --------------- when instantiated here
-   |
-   = note: take `MutRef` to the owner (`head.mut_ref()`) and write `r::next = ...`, write the field directly, or break the recursion with an `entity` or `std::pool` handle
-   = note: for more information, try `fortis --explain E5029`
-error: could not compile `probes/55_generic_explicit_edit_fail.ft` due to 1 previous error
-выход: 1
-=== run probes/55_generic_explicit_edit_fail.ft
+выход: 0
+=== run probes/55_generic_explicit_edit.ft
 вывод:
+9
 сообщения:
-error[E5029]: a recursive heap-boxed field has no slot address
-  --> probes/55_generic_explicit_edit_fail.ft:13:24
-   |
-13 |     _r as MutRef<~T> = link::next.mut_ref();
-   |                        ^^^^^^^^^^ `next` is kept in a heap block
-   |
-22 |     edit::<Node>(r);
-   |     --------------- when instantiated here
-   |
-   = note: take `MutRef` to the owner (`head.mut_ref()`) and write `r::next = ...`, write the field directly, or break the recursion with an `entity` or `std::pool` handle
-   = note: for more information, try `fortis --explain E5029`
-error: could not compile `probes/55_generic_explicit_edit_fail.ft` due to 1 previous error
-выход: 1
+выход: 0
 === check probes/55_generic_explicit_map_fail.ft
 вывод:
 сообщения:
@@ -17300,214 +17328,6 @@ ok
 3
 сообщения:
 выход: 0
-=== check probes/67_boxed_field_generic_fail.ft
-вывод:
-сообщения:
-error[E5029]: a recursive heap-boxed field has no slot address
-  --> probes/67_boxed_field_generic_fail.ft:13:24
-   |
-13 |     _r as MutRef<~T> = link::next.mut_ref();
-   |                        ^^^^^^^^^^ `next` is kept in a heap block
-   |
-22 |     edit(r);
-   |     ------- when instantiated here
-   |
-   = note: take `MutRef` to the owner (`head.mut_ref()`) and write `r::next = ...`, write the field directly, or break the recursion with an `entity` or `std::pool` handle
-   = note: for more information, try `fortis --explain E5029`
-error: could not compile `probes/67_boxed_field_generic_fail.ft` due to 1 previous error
-выход: 1
-=== run probes/67_boxed_field_generic_fail.ft
-вывод:
-сообщения:
-error[E5029]: a recursive heap-boxed field has no slot address
-  --> probes/67_boxed_field_generic_fail.ft:13:24
-   |
-13 |     _r as MutRef<~T> = link::next.mut_ref();
-   |                        ^^^^^^^^^^ `next` is kept in a heap block
-   |
-22 |     edit(r);
-   |     ------- when instantiated here
-   |
-   = note: take `MutRef` to the owner (`head.mut_ref()`) and write `r::next = ...`, write the field directly, or break the recursion with an `entity` or `std::pool` handle
-   = note: for more information, try `fortis --explain E5029`
-error: could not compile `probes/67_boxed_field_generic_fail.ft` due to 1 previous error
-выход: 1
-=== check probes/67_boxed_field_match_fail.ft
-вывод:
-сообщения:
-error[E5029]: a recursive heap-boxed field has no slot address
-  --> probes/67_boxed_field_match_fail.ft:12:21
-   |
-12 |         Chain::link(next) => 1,
-   |                     ^^^^ `next` is kept in a heap block
-   |
-   = note: take `MutRef` to the owner (`head.mut_ref()`) and write `r::next = ...`, write the field directly, or break the recursion with an `entity` or `std::pool` handle
-   = note: for more information, try `fortis --explain E5029`
-error: could not compile `probes/67_boxed_field_match_fail.ft` due to 1 previous error
-выход: 1
-=== run probes/67_boxed_field_match_fail.ft
-вывод:
-сообщения:
-error[E5029]: a recursive heap-boxed field has no slot address
-  --> probes/67_boxed_field_match_fail.ft:12:21
-   |
-12 |         Chain::link(next) => 1,
-   |                     ^^^^ `next` is kept in a heap block
-   |
-   = note: take `MutRef` to the owner (`head.mut_ref()`) and write `r::next = ...`, write the field directly, or break the recursion with an `entity` or `std::pool` handle
-   = note: for more information, try `fortis --explain E5029`
-error: could not compile `probes/67_boxed_field_match_fail.ft` due to 1 previous error
-выход: 1
-=== check probes/67_boxed_field_mutref_fail.ft
-вывод:
-сообщения:
-error[E5029]: a recursive heap-boxed field has no slot address
-  --> probes/67_boxed_field_mutref_fail.ft:10:26
-   |
-10 |     r as MutRef<~Node> = head::next.mut_ref();
-   |                          ^^^^^^^^^^ `next` is kept in a heap block
-   |
-   = note: take `MutRef` to the owner (`head.mut_ref()`) and write `r::next = ...`, write the field directly, or break the recursion with an `entity` or `std::pool` handle
-   = note: for more information, try `fortis --explain E5029`
-error: could not compile `probes/67_boxed_field_mutref_fail.ft` due to 1 previous error
-выход: 1
-=== run probes/67_boxed_field_mutref_fail.ft
-вывод:
-сообщения:
-error[E5029]: a recursive heap-boxed field has no slot address
-  --> probes/67_boxed_field_mutref_fail.ft:10:26
-   |
-10 |     r as MutRef<~Node> = head::next.mut_ref();
-   |                          ^^^^^^^^^^ `next` is kept in a heap block
-   |
-   = note: take `MutRef` to the owner (`head.mut_ref()`) and write `r::next = ...`, write the field directly, or break the recursion with an `entity` or `std::pool` handle
-   = note: for more information, try `fortis --explain E5029`
-error: could not compile `probes/67_boxed_field_mutref_fail.ft` due to 1 previous error
-выход: 1
-=== check probes/67_boxed_field_mutual_fail.ft
-вывод:
-сообщения:
-error[E5029]: a recursive heap-boxed field has no slot address
-  --> probes/67_boxed_field_mutual_fail.ft:12:23
-   |
-12 |     r as MutRef<~B> = a::b.mut_ref();
-   |                       ^^^^ `b` is kept in a heap block
-   |
-   = note: take `MutRef` to the owner (`head.mut_ref()`) and write `r::next = ...`, write the field directly, or break the recursion with an `entity` or `std::pool` handle
-   = note: for more information, try `fortis --explain E5029`
-error: could not compile `probes/67_boxed_field_mutual_fail.ft` due to 1 previous error
-выход: 1
-=== run probes/67_boxed_field_mutual_fail.ft
-вывод:
-сообщения:
-error[E5029]: a recursive heap-boxed field has no slot address
-  --> probes/67_boxed_field_mutual_fail.ft:12:23
-   |
-12 |     r as MutRef<~B> = a::b.mut_ref();
-   |                       ^^^^ `b` is kept in a heap block
-   |
-   = note: take `MutRef` to the owner (`head.mut_ref()`) and write `r::next = ...`, write the field directly, or break the recursion with an `entity` or `std::pool` handle
-   = note: for more information, try `fortis --explain E5029`
-error: could not compile `probes/67_boxed_field_mutual_fail.ft` due to 1 previous error
-выход: 1
-=== check probes/67_boxed_field_nested_match_fail.ft
-вывод:
-сообщения:
-error[E5029]: a recursive heap-boxed field has no slot address
-  --> probes/67_boxed_field_nested_match_fail.ft:18:32
-   |
-18 |         Outer::wrap(Tree::node(left)) => 1,
-   |                                ^^^^ `left` is kept in a heap block
-   |
-   = note: take `MutRef` to the owner (`head.mut_ref()`) and write `r::next = ...`, write the field directly, or break the recursion with an `entity` or `std::pool` handle
-   = note: for more information, try `fortis --explain E5029`
-error: could not compile `probes/67_boxed_field_nested_match_fail.ft` due to 1 previous error
-выход: 1
-=== run probes/67_boxed_field_nested_match_fail.ft
-вывод:
-сообщения:
-error[E5029]: a recursive heap-boxed field has no slot address
-  --> probes/67_boxed_field_nested_match_fail.ft:18:32
-   |
-18 |         Outer::wrap(Tree::node(left)) => 1,
-   |                                ^^^^ `left` is kept in a heap block
-   |
-   = note: take `MutRef` to the owner (`head.mut_ref()`) and write `r::next = ...`, write the field directly, or break the recursion with an `entity` or `std::pool` handle
-   = note: for more information, try `fortis --explain E5029`
-error: could not compile `probes/67_boxed_field_nested_match_fail.ft` due to 1 previous error
-выход: 1
-=== check probes/67_boxed_field_nested_read_ok.ft
-вывод:
-ok
-сообщения:
-выход: 0
-=== run probes/67_boxed_field_nested_read_ok.ft
-вывод:
-0
-0
-0
-0
-3
-3
-сообщения:
-выход: 0
-=== check probes/67_boxed_field_owner_ok.ft
-вывод:
-ok
-сообщения:
-выход: 0
-=== run probes/67_boxed_field_owner_ok.ft
-вывод:
-2
-5
-5
-5
-сообщения:
-выход: 0
-=== check probes/67_boxed_field_pointer_fail.ft
-вывод:
-сообщения:
-error[E5029]: a recursive heap-boxed field has no slot address
-  --> probes/67_boxed_field_pointer_fail.ft:10:19
-   |
-10 |     p as *~Node = &head::next;
-   |                   ^^^^^^^^^^^ `next` is kept in a heap block
-   |
-   = note: take `MutRef` to the owner (`head.mut_ref()`) and write `r::next = ...`, write the field directly, or break the recursion with an `entity` or `std::pool` handle
-   = note: for more information, try `fortis --explain E5029`
-
-error[E5029]: a recursive heap-boxed field has no slot address
-  --> probes/67_boxed_field_pointer_fail.ft:11:23
-   |
-11 |     q as *mut ~Node = &mut head::next;
-   |                       ^^^^^^^^^^^^^^^ `next` is kept in a heap block
-   |
-   = note: take `MutRef` to the owner (`head.mut_ref()`) and write `r::next = ...`, write the field directly, or break the recursion with an `entity` or `std::pool` handle
-   = note: for more information, try `fortis --explain E5029`
-error: could not compile `probes/67_boxed_field_pointer_fail.ft` due to 2 previous errors
-выход: 1
-=== run probes/67_boxed_field_pointer_fail.ft
-вывод:
-сообщения:
-error[E5029]: a recursive heap-boxed field has no slot address
-  --> probes/67_boxed_field_pointer_fail.ft:10:19
-   |
-10 |     p as *~Node = &head::next;
-   |                   ^^^^^^^^^^^ `next` is kept in a heap block
-   |
-   = note: take `MutRef` to the owner (`head.mut_ref()`) and write `r::next = ...`, write the field directly, or break the recursion with an `entity` or `std::pool` handle
-   = note: for more information, try `fortis --explain E5029`
-
-error[E5029]: a recursive heap-boxed field has no slot address
-  --> probes/67_boxed_field_pointer_fail.ft:11:23
-   |
-11 |     q as *mut ~Node = &mut head::next;
-   |                       ^^^^^^^^^^^^^^^ `next` is kept in a heap block
-   |
-   = note: take `MutRef` to the owner (`head.mut_ref()`) and write `r::next = ...`, write the field directly, or break the recursion with an `entity` or `std::pool` handle
-   = note: for more information, try `fortis --explain E5029`
-error: could not compile `probes/67_boxed_field_pointer_fail.ft` due to 2 previous errors
-выход: 1
 === check probes/67_boxed_field_pool_ok.ft
 вывод:
 ok
@@ -17516,16 +17336,6 @@ ok
 === run probes/67_boxed_field_pool_ok.ft
 вывод:
 true
-сообщения:
-выход: 0
-=== check probes/67_boxed_field_ref_ok.ft
-вывод:
-ok
-сообщения:
-выход: 0
-=== run probes/67_boxed_field_ref_ok.ft
-вывод:
-2
 сообщения:
 выход: 0
 === check probes/absence/01_one_layer.ft
@@ -17992,7 +17802,7 @@ warning[W1003]: field `value` of `Box` is never read
 warning[W1003]: field `v` of `A` is never read
  --> probes/absence/optional_ring_through_wrapper_mutual.ft:4:12
   |
-4 | struct A { v as int; b as ~Box<Box<B>>; }
+4 | entity A { v as int; b as ~Box<Box<B>>; }
   |            ^
   |
   = note: it is written but never read, shown or compared
@@ -18000,7 +17810,7 @@ warning[W1003]: field `v` of `A` is never read
 warning[W1003]: field `b` of `A` is never read
  --> probes/absence/optional_ring_through_wrapper_mutual.ft:4:22
   |
-4 | struct A { v as int; b as ~Box<Box<B>>; }
+4 | entity A { v as int; b as ~Box<Box<B>>; }
   |                      ^
   |
   = note: it is written but never read, shown or compared
@@ -18037,7 +17847,7 @@ warning[W1003]: field `value` of `Box` is never read
 warning[W1003]: field `v` of `A` is never read
  --> probes/absence/optional_ring_through_wrapper_mutual.ft:4:12
   |
-4 | struct A { v as int; b as ~Box<Box<B>>; }
+4 | entity A { v as int; b as ~Box<Box<B>>; }
   |            ^
   |
   = note: it is written but never read, shown or compared
@@ -18045,7 +17855,7 @@ warning[W1003]: field `v` of `A` is never read
 warning[W1003]: field `b` of `A` is never read
  --> probes/absence/optional_ring_through_wrapper_mutual.ft:4:22
   |
-4 | struct A { v as int; b as ~Box<Box<B>>; }
+4 | entity A { v as int; b as ~Box<Box<B>>; }
   |                      ^
   |
   = note: it is written but never read, shown or compared
@@ -21064,7 +20874,7 @@ error[E5015]: cannot move an owned value out of a pointer
 46 |     return (*p).find[x](true).then { |n| n };
    |                                          ^
    |
-   = help: a type parameter not declared `copyable` has no copy: leave it there and look at it through a reference, `view as Ref<T> = n.ref();`
+   = help: a type parameter not declared `copyable` has no copy: take a `Ref` instead of the pointer and look at the value through it
    = note: for more information, try `fortis --explain E5015`
 
 error[E5015]: a part of `state` stays with its owner
@@ -21155,7 +20965,7 @@ error[E5015]: cannot move an owned value out of a pointer
 46 |     return (*p).find[x](true).then { |n| n };
    |                                          ^
    |
-   = help: a type parameter not declared `copyable` has no copy: leave it there and look at it through a reference, `view as Ref<T> = n.ref();`
+   = help: a type parameter not declared `copyable` has no copy: take a `Ref` instead of the pointer and look at the value through it
    = note: for more information, try `fortis --explain E5015`
 
 error[E5015]: a part of `state` stays with its owner
@@ -21329,7 +21139,7 @@ error[E5015]: cannot move an owned value out of a pointer
 72 |     (*p)::xs.find[x](x.len() > 1).then { |s| (*p)::xs = []; print(s); }~;
    |     ^^^^^^^^
    |
-   = help: one word does not copy `List<string>`: leave it there and look at it through a reference, `view as Ref<List<string>> = (*p)::xs.ref();`
+   = help: one word does not copy `List<string>`: take a `Ref` instead of the pointer and look at the value through it
    = note: for more information, try `fortis --explain E5015`
 
 error[E5020]: `p::xs` is lent to `s` for reading: it does not change while `s` lives
@@ -21349,7 +21159,7 @@ error[E5015]: cannot move an owned value out of a pointer
 78 |     (*p)[0].find[x](x.len() > 1).then { |s| (*p)[0] = []; print(s); }~;
    |     ^^^^^^^
    |
-   = help: one word does not copy `List<string>`: leave it there and look at it through a reference, `view as Ref<List<string>> = (*p)[…].ref();`
+   = help: one word does not copy `List<string>`: take a `Ref` instead of the pointer and look at the value through it
    = note: for more information, try `fortis --explain E5015`
 
 error[E5020]: `p[0]` is lent to `s` for reading: it does not change while `s` lives
@@ -21519,7 +21329,7 @@ error[E5015]: cannot move an owned value out of a pointer
 72 |     (*p)::xs.find[x](x.len() > 1).then { |s| (*p)::xs = []; print(s); }~;
    |     ^^^^^^^^
    |
-   = help: one word does not copy `List<string>`: leave it there and look at it through a reference, `view as Ref<List<string>> = (*p)::xs.ref();`
+   = help: one word does not copy `List<string>`: take a `Ref` instead of the pointer and look at the value through it
    = note: for more information, try `fortis --explain E5015`
 
 error[E5020]: `p::xs` is lent to `s` for reading: it does not change while `s` lives
@@ -21539,7 +21349,7 @@ error[E5015]: cannot move an owned value out of a pointer
 78 |     (*p)[0].find[x](x.len() > 1).then { |s| (*p)[0] = []; print(s); }~;
    |     ^^^^^^^
    |
-   = help: one word does not copy `List<string>`: leave it there and look at it through a reference, `view as Ref<List<string>> = (*p)[…].ref();`
+   = help: one word does not copy `List<string>`: take a `Ref` instead of the pointer and look at the value through it
    = note: for more information, try `fortis --explain E5015`
 
 error[E5020]: `p[0]` is lent to `s` for reading: it does not change while `s` lives
@@ -22077,10 +21887,10 @@ error[E6001]: effect `alloc` is not declared
    = note: for more information, try `fortis --explain E6001`
 
 error[E6001]: effect `alloc` is not declared
-  --> probes/audit_p1_2_empty_contract.ft:13:26
+  --> probes/audit_p1_2_empty_contract.ft:13:12
    |
 13 |     return Node { v = 1, next = n };
-   |                          ^^^^
+   |            ^^^^^^^^^^^^^^^^^^^^^^^^
    |
    = note: declared: ()
    = note: for more information, try `fortis --explain E6001`
@@ -22126,10 +21936,10 @@ error[E6001]: effect `alloc` is not declared
    = note: for more information, try `fortis --explain E6001`
 
 error[E6001]: effect `alloc` is not declared
-  --> probes/audit_p1_2_empty_contract.ft:13:26
+  --> probes/audit_p1_2_empty_contract.ft:13:12
    |
 13 |     return Node { v = 1, next = n };
-   |                          ^^^^
+   |            ^^^^^^^^^^^^^^^^^^^^^^^^
    |
    = note: declared: ()
    = note: for more information, try `fortis --explain E6001`
@@ -22202,36 +22012,36 @@ error[E6002]: contract `no_alloc`: body allocates memory
    = note: for more information, try `fortis --explain E6002`
 
 error[E6002]: contract `no_alloc`: body allocates memory
-  --> probes/audit_p1_2_hidden_alloc.ft:17:26
+  --> probes/audit_p1_2_hidden_alloc.ft:17:12
    |
 17 |     return Node { v = 1, next = n };
-   |                          ^^^^
+   |            ^^^^^^^^^^^^^^^^^^^^^^^^
    |
    = note: here the body has effect `alloc`
    = note: for more information, try `fortis --explain E6002`
 
 error[E6002]: contract `no_alloc`: body allocates memory
-  --> probes/audit_p1_2_hidden_alloc.ft:22:5
+  --> probes/audit_p1_2_hidden_alloc.ft:21:24
    |
-22 |     node::next = n;
-   |     ^^^^
-   |
-   = note: here the body has effect `alloc`
-   = note: for more information, try `fortis --explain E6002`
-
-error[E6002]: contract `no_alloc`: body allocates memory
-  --> probes/audit_p1_2_hidden_alloc.ft:32:36
-   |
-32 |     return Chain::cons { head = 1, tail = Chain::nil };
-   |                                    ^^^^
+21 |     node as mut Node = Node { v = 1, next~ };
+   |                        ^^^^^^^^^^^^^^^^^^^^^
    |
    = note: here the body has effect `alloc`
    = note: for more information, try `fortis --explain E6002`
 
 error[E6002]: contract `no_alloc`: body allocates memory
-  --> probes/audit_p1_2_hidden_alloc.ft:41:5
+  --> probes/audit_p1_2_hidden_alloc.ft:36:43
    |
-41 |     c.post().add();
+36 |     return Chain::cons { head = 1, tail = Rest { chain = Chain::nil } };
+   |                                           ^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   |
+   = note: here the body has effect `alloc`
+   = note: for more information, try `fortis --explain E6002`
+
+error[E6002]: contract `no_alloc`: body allocates memory
+  --> probes/audit_p1_2_hidden_alloc.ft:45:5
+   |
+45 |     c.post().add();
    |     ^^^^^^^^^^^^^^
    |
    = note: here the body has effect `alloc`
@@ -22278,36 +22088,36 @@ error[E6002]: contract `no_alloc`: body allocates memory
    = note: for more information, try `fortis --explain E6002`
 
 error[E6002]: contract `no_alloc`: body allocates memory
-  --> probes/audit_p1_2_hidden_alloc.ft:17:26
+  --> probes/audit_p1_2_hidden_alloc.ft:17:12
    |
 17 |     return Node { v = 1, next = n };
-   |                          ^^^^
+   |            ^^^^^^^^^^^^^^^^^^^^^^^^
    |
    = note: here the body has effect `alloc`
    = note: for more information, try `fortis --explain E6002`
 
 error[E6002]: contract `no_alloc`: body allocates memory
-  --> probes/audit_p1_2_hidden_alloc.ft:22:5
+  --> probes/audit_p1_2_hidden_alloc.ft:21:24
    |
-22 |     node::next = n;
-   |     ^^^^
-   |
-   = note: here the body has effect `alloc`
-   = note: for more information, try `fortis --explain E6002`
-
-error[E6002]: contract `no_alloc`: body allocates memory
-  --> probes/audit_p1_2_hidden_alloc.ft:32:36
-   |
-32 |     return Chain::cons { head = 1, tail = Chain::nil };
-   |                                    ^^^^
+21 |     node as mut Node = Node { v = 1, next~ };
+   |                        ^^^^^^^^^^^^^^^^^^^^^
    |
    = note: here the body has effect `alloc`
    = note: for more information, try `fortis --explain E6002`
 
 error[E6002]: contract `no_alloc`: body allocates memory
-  --> probes/audit_p1_2_hidden_alloc.ft:41:5
+  --> probes/audit_p1_2_hidden_alloc.ft:36:43
    |
-41 |     c.post().add();
+36 |     return Chain::cons { head = 1, tail = Rest { chain = Chain::nil } };
+   |                                           ^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   |
+   = note: here the body has effect `alloc`
+   = note: for more information, try `fortis --explain E6002`
+
+error[E6002]: contract `no_alloc`: body allocates memory
+  --> probes/audit_p1_2_hidden_alloc.ft:45:5
+   |
+45 |     c.post().add();
    |     ^^^^^^^^^^^^^^
    |
    = note: here the body has effect `alloc`
@@ -24048,6 +23858,170 @@ ok
 2 3
 сообщения:
 выход: 0
+=== check probes/contracts/part_of_or_moves_spare_fail.ft
+вывод:
+сообщения:
+error[E5001]: value was moved; name still needed
+  --> probes/contracts/part_of_or_moves_spare_fail.ft:9:28
+   |
+ 9 |     a as string = found.or(other)::name;
+   |                            ^^^^^
+   |
+10 |     print(other::age);
+   |           ---------- and it is still needed here
+   |
+   = note: one word does not copy `Person`: look at it through a reference, `view as Ref<Person> = other.ref();`
+   = note: for more information, try `fortis --explain E5001`
+error: could not compile `probes/contracts/part_of_or_moves_spare_fail.ft` due to 1 previous error
+выход: 1
+=== run probes/contracts/part_of_or_moves_spare_fail.ft
+вывод:
+сообщения:
+error[E5001]: value was moved; name still needed
+  --> probes/contracts/part_of_or_moves_spare_fail.ft:9:28
+   |
+ 9 |     a as string = found.or(other)::name;
+   |                            ^^^^^
+   |
+10 |     print(other::age);
+   |           ---------- and it is still needed here
+   |
+   = note: one word does not copy `Person`: look at it through a reference, `view as Ref<Person> = other.ref();`
+   = note: for more information, try `fortis --explain E5001`
+error: could not compile `probes/contracts/part_of_or_moves_spare_fail.ft` due to 1 previous error
+выход: 1
+=== check probes/contracts/part_of_or_moves_value_fail.ft
+вывод:
+сообщения:
+error[E5001]: value was moved; name still needed
+  --> probes/contracts/part_of_or_moves_value_fail.ft:9:19
+   |
+ 9 |     a as string = found.or(other)::name;
+   |                   ^^^^^
+   |
+10 |     print(found.then { |p| p::age }.or(0));
+   |           ----- and it is still needed here
+   |
+   = note: one word does not copy `~Person`: look at it through a reference, `view as Ref<~Person> = found.ref();`
+   = note: for more information, try `fortis --explain E5001`
+error: could not compile `probes/contracts/part_of_or_moves_value_fail.ft` due to 1 previous error
+выход: 1
+=== run probes/contracts/part_of_or_moves_value_fail.ft
+вывод:
+сообщения:
+error[E5001]: value was moved; name still needed
+  --> probes/contracts/part_of_or_moves_value_fail.ft:9:19
+   |
+ 9 |     a as string = found.or(other)::name;
+   |                   ^^^^^
+   |
+10 |     print(found.then { |p| p::age }.or(0));
+   |           ----- and it is still needed here
+   |
+   = note: one word does not copy `~Person`: look at it through a reference, `view as Ref<~Person> = found.ref();`
+   = note: for more information, try `fortis --explain E5001`
+error: could not compile `probes/contracts/part_of_or_moves_value_fail.ft` due to 1 previous error
+выход: 1
+=== check probes/contracts/part_taken_no_alloc.ft
+вывод:
+ok
+сообщения:
+warning[W1003]: field `tag` of `Holder` is never read
+  --> probes/contracts/part_taken_no_alloc.ft:17:5
+   |
+17 |     tag as string;
+   |     ^^^
+   |
+   = note: it is written but never read, shown or compared
+
+warning[W1003]: field `pages` of `Book` is never read
+  --> probes/contracts/part_taken_no_alloc.ft:22:5
+   |
+22 |     pages as int;
+   |     ^^^^^
+   |
+   = note: it is written but never read, shown or compared
+
+warning[W1003]: enum `Kind` is never used
+  --> probes/contracts/part_taken_no_alloc.ft:25:6
+   |
+25 | enum Kind {
+   |      ^^^^
+   |
+   = note: it is named nowhere outside its own declaration
+
+warning[W1003]: field `why` of `Short` is never read
+  --> probes/contracts/part_taken_no_alloc.ft:53:5
+   |
+53 |     why as string;
+   |     ^^^
+   |
+   = note: it is written but never read, shown or compared
+warning: `probes/contracts/part_taken_no_alloc.ft` compiled with 4 warnings
+выход: 0
+=== run probes/contracts/part_taken_no_alloc.ft
+вывод:
+p1
+-
+l2
+s3
+-
+b4
+l5
+-
+p6
+-
+p3
+p7
+p8
+l7
+l8
+a7
+a8
+p9
+p10
+p11
+p12
+x1
+z1
+p14
+-
+p15
+3
+сообщения:
+warning[W1003]: field `tag` of `Holder` is never read
+  --> probes/contracts/part_taken_no_alloc.ft:17:5
+   |
+17 |     tag as string;
+   |     ^^^
+   |
+   = note: it is written but never read, shown or compared
+
+warning[W1003]: field `pages` of `Book` is never read
+  --> probes/contracts/part_taken_no_alloc.ft:22:5
+   |
+22 |     pages as int;
+   |     ^^^^^
+   |
+   = note: it is written but never read, shown or compared
+
+warning[W1003]: enum `Kind` is never used
+  --> probes/contracts/part_taken_no_alloc.ft:25:6
+   |
+25 | enum Kind {
+   |      ^^^^
+   |
+   = note: it is named nowhere outside its own declaration
+
+warning[W1003]: field `why` of `Short` is never read
+  --> probes/contracts/part_taken_no_alloc.ft:53:5
+   |
+53 |     why as string;
+   |     ^^^
+   |
+   = note: it is written but never read, shown or compared
+warning: `probes/contracts/part_taken_no_alloc.ft` compiled with 4 warnings
+выход: 0
 === check probes/control_flow_eq_chain.ft
 вывод:
 сообщения:
@@ -24559,6 +24533,32 @@ ok
 8080 true text 1
 сообщения:
 выход: 0
+=== check probes/defaults/f1_recursive_default_fail.ft
+вывод:
+сообщения:
+error[E5032]: the default of field `child` allocates
+ --> probes/defaults/f1_recursive_default_fail.ft:5:22
+  |
+5 |     child as ~Tree = Tree { child~ };
+  |                      ^^^^^^^^^^^^^^^
+  |
+  = help: pass the value where the object is made
+  = note: for more information, try `fortis --explain E5032`
+error: could not compile `probes/defaults/f1_recursive_default_fail.ft` due to 1 previous error
+выход: 1
+=== run probes/defaults/f1_recursive_default_fail.ft
+вывод:
+сообщения:
+error[E5032]: the default of field `child` allocates
+ --> probes/defaults/f1_recursive_default_fail.ft:5:22
+  |
+5 |     child as ~Tree = Tree { child~ };
+  |                      ^^^^^^^^^^^^^^^
+  |
+  = help: pass the value where the object is made
+  = note: for more information, try `fortis --explain E5032`
+error: could not compile `probes/defaults/f1_recursive_default_fail.ft` due to 1 previous error
+выход: 1
 === check probes/defaults/f1_struct_default_alloc_fail.ft
 вывод:
 сообщения:
@@ -24584,32 +24584,6 @@ error[E5032]: the default of field `xs` allocates
   = help: pass the value where the object is made
   = note: for more information, try `fortis --explain E5032`
 error: could not compile `probes/defaults/f1_struct_default_alloc_fail.ft` due to 1 previous error
-выход: 1
-=== check probes/defaults/f1_struct_default_boxed_fail.ft
-вывод:
-сообщения:
-error[E5032]: the default of field `child` allocates
- --> probes/defaults/f1_struct_default_boxed_fail.ft:5:22
-  |
-5 |     child as ~Tree = Tree { child~ };
-  |                      ^^^^^^^^^^^^^^^
-  |
-  = help: pass the value where the object is made
-  = note: for more information, try `fortis --explain E5032`
-error: could not compile `probes/defaults/f1_struct_default_boxed_fail.ft` due to 1 previous error
-выход: 1
-=== run probes/defaults/f1_struct_default_boxed_fail.ft
-вывод:
-сообщения:
-error[E5032]: the default of field `child` allocates
- --> probes/defaults/f1_struct_default_boxed_fail.ft:5:22
-  |
-5 |     child as ~Tree = Tree { child~ };
-  |                      ^^^^^^^^^^^^^^^
-  |
-  = help: pass the value where the object is made
-  = note: for more information, try `fortis --explain E5032`
-error: could not compile `probes/defaults/f1_struct_default_boxed_fail.ft` due to 1 previous error
 выход: 1
 === check probes/errors/06_or_default.ft
 вывод:
@@ -29713,7 +29687,8 @@ error[E4036]: `Node` lies in itself by value: such a value has no size
 4 | struct Node { next as Node ~ Node; }
   |                       ^^^^^^^^^^^ this field holds `Node` again
   |
-  = help: keep the inner one apart from the value: behind `~` or in a list
+  = help: declare it as `entity`
+  = note: an `entity` is one owned block, so a field holds its handle and not the whole value
   = note: for more information, try `fortis --explain E4036`
 error: could not compile `probes/faults/48_recursive_named_field_fail.ft` due to 1 previous error
 выход: 1
@@ -29726,7 +29701,8 @@ error[E4036]: `Node` lies in itself by value: such a value has no size
 4 | struct Node { next as Node ~ Node; }
   |                       ^^^^^^^^^^^ this field holds `Node` again
   |
-  = help: keep the inner one apart from the value: behind `~` or in a list
+  = help: declare it as `entity`
+  = note: an `entity` is one owned block, so a field holds its handle and not the whole value
   = note: for more information, try `fortis --explain E4036`
 error: could not compile `probes/faults/48_recursive_named_field_fail.ft` due to 1 previous error
 выход: 1
@@ -30264,58 +30240,43 @@ ok
 вывод:
 ok
 сообщения:
-warning[W1003]: field `next` of `N` is never read
- --> probes/faults/66_recursive_generic_type.ft:3:5
-  |
-3 |     next as ~N<List<T>>;
-  |     ^^^^
-  |
-  = note: it is written but never read, shown or compared
+warning[W1003]: field `value` of `Box` is never read
+  --> probes/faults/66_recursive_generic_type.ft:4:5
+   |
+ 4 |     value as T;
+   |     ^^^^^
+   |
+   = note: it is written but never read, shown or compared
 
-warning[W1003]: function `f` is never used
- --> probes/faults/66_recursive_generic_type.ft:6:1
-  |
-6 | f(x as N<int>) { }
-  | ^
-  |
-  = note: it is not reachable from `main`, a test, a method or a `public` function
-
-warning[W1001]: variable `x` is never used
- --> probes/faults/66_recursive_generic_type.ft:6:3
-  |
-6 | f(x as N<int>) { }
-  |   ^
-  |
-  = help: prefix the name with `_` if the binding is deliberate
-warning: `probes/faults/66_recursive_generic_type.ft` compiled with 3 warnings
+warning[W1003]: field `settled` of `N` is never read
+  --> probes/faults/66_recursive_generic_type.ft:10:5
+   |
+10 |     settled as ~N<List<int>, Box<Box<int>>>;
+   |     ^^^^^^^
+   |
+   = note: it is written but never read, shown or compared
+warning: `probes/faults/66_recursive_generic_type.ft` compiled with 2 warnings
 выход: 0
 === run probes/faults/66_recursive_generic_type.ft
 вывод:
+1 2
 сообщения:
-warning[W1003]: field `next` of `N` is never read
- --> probes/faults/66_recursive_generic_type.ft:3:5
-  |
-3 |     next as ~N<List<T>>;
-  |     ^^^^
-  |
-  = note: it is written but never read, shown or compared
+warning[W1003]: field `value` of `Box` is never read
+  --> probes/faults/66_recursive_generic_type.ft:4:5
+   |
+ 4 |     value as T;
+   |     ^^^^^
+   |
+   = note: it is written but never read, shown or compared
 
-warning[W1003]: function `f` is never used
- --> probes/faults/66_recursive_generic_type.ft:6:1
-  |
-6 | f(x as N<int>) { }
-  | ^
-  |
-  = note: it is not reachable from `main`, a test, a method or a `public` function
-
-warning[W1001]: variable `x` is never used
- --> probes/faults/66_recursive_generic_type.ft:6:3
-  |
-6 | f(x as N<int>) { }
-  |   ^
-  |
-  = help: prefix the name with `_` if the binding is deliberate
-warning: `probes/faults/66_recursive_generic_type.ft` compiled with 3 warnings
+warning[W1003]: field `settled` of `N` is never read
+  --> probes/faults/66_recursive_generic_type.ft:10:5
+   |
+10 |     settled as ~N<List<int>, Box<Box<int>>>;
+   |     ^^^^^^^
+   |
+   = note: it is written but never read, shown or compared
+warning: `probes/faults/66_recursive_generic_type.ft` compiled with 2 warnings
 выход: 0
 === check probes/faults/67_parser_recovery.ft
 вывод:
@@ -30537,6 +30498,74 @@ warning: `probes/faults/74_or_stop_why_mixed_unnamed.ft` compiled with 1 warning
 runtime trap[R1015]: ExpectationFailed: m 1 R1012 Rejected: return ~ — probes/faults/74_or_stop_why_mixed_unnamed.ft:13; received: probes/faults/74_or_stop_why_mixed_unnamed.ft:20 — probes/faults/74_or_stop_why_mixed_unnamed.ft:20
   absent because: R1012 Rejected: return ~ — probes/faults/74_or_stop_why_mixed_unnamed.ft:13; received: probes/faults/74_or_stop_why_mixed_unnamed.ft:20
 выход: 101
+=== check probes/faults/growing_type_fail.ft
+вывод:
+сообщения:
+error[E4043]: `N` holds itself with a growing type: such a type never ends
+  --> probes/faults/growing_type_fail.ft:6:13
+   |
+ 6 |     next as ~N<List<T>>;
+   |             ^^^^^^^^^^^
+   |
+   = help: hold the same type here
+   = note: a generic gets a copy for every type it is used with
+   = note: for more information, try `fortis --explain E4043`
+
+error[E4043]: `Left` holds itself with a growing type: such a type never ends
+  --> probes/faults/growing_type_fail.ft:10:14
+   |
+10 |     right as List<Right<List<T>>>;
+   |              ^^^^^^^^^^^^^^^^^^^^
+   |
+   = help: hold the same type here
+   = note: a generic gets a copy for every type it is used with
+   = note: for more information, try `fortis --explain E4043`
+
+error[E4043]: `Swap` holds itself with a growing type: such a type never ends
+  --> probes/faults/growing_type_fail.ft:18:13
+   |
+18 |     next as ~Swap<B, List<A>>;
+   |             ^^^^^^^^^^^^^^^^^
+   |
+   = help: hold the same type here
+   = note: a generic gets a copy for every type it is used with
+   = note: for more information, try `fortis --explain E4043`
+error: could not compile `probes/faults/growing_type_fail.ft` due to 3 previous errors
+выход: 1
+=== run probes/faults/growing_type_fail.ft
+вывод:
+сообщения:
+error[E4043]: `N` holds itself with a growing type: such a type never ends
+  --> probes/faults/growing_type_fail.ft:6:13
+   |
+ 6 |     next as ~N<List<T>>;
+   |             ^^^^^^^^^^^
+   |
+   = help: hold the same type here
+   = note: a generic gets a copy for every type it is used with
+   = note: for more information, try `fortis --explain E4043`
+
+error[E4043]: `Left` holds itself with a growing type: such a type never ends
+  --> probes/faults/growing_type_fail.ft:10:14
+   |
+10 |     right as List<Right<List<T>>>;
+   |              ^^^^^^^^^^^^^^^^^^^^
+   |
+   = help: hold the same type here
+   = note: a generic gets a copy for every type it is used with
+   = note: for more information, try `fortis --explain E4043`
+
+error[E4043]: `Swap` holds itself with a growing type: such a type never ends
+  --> probes/faults/growing_type_fail.ft:18:13
+   |
+18 |     next as ~Swap<B, List<A>>;
+   |             ^^^^^^^^^^^^^^^^^
+   |
+   = help: hold the same type here
+   = note: a generic gets a copy for every type it is used with
+   = note: for more information, try `fortis --explain E4043`
+error: could not compile `probes/faults/growing_type_fail.ft` due to 3 previous errors
+выход: 1
 === check probes/faults/make_named_arm_missing_fail.ft
 вывод:
 сообщения:
@@ -31221,6 +31250,36 @@ error: could not compile `probes/faults/make_named_view_local_fail.ft` due to 1 
 === check probes/faults/map_key_ring_through_wrapper_fail.ft
 вывод:
 сообщения:
+error[E4036]: `Node` lies in itself by value: such a value has no size
+  --> probes/faults/map_key_ring_through_wrapper_fail.ft:9:13
+   |
+ 9 |     next as Box<~Node>;
+   |             ^^^^^^^^^^ this field holds `Node` again
+   |
+   = help: declare it as `entity`
+   = note: an `entity` is one owned block, so a field holds its handle and not the whole value
+   = note: for more information, try `fortis --explain E4036`
+
+error[E4036]: `Grow` lies in itself by value: such a value has no size
+  --> probes/faults/map_key_ring_through_wrapper_fail.ft:14:13
+   |
+14 |     next as ~Grow<List<T>>;
+   |             ^^^^^^^^^^^^^^ this field holds `Grow` again
+   |
+   = help: declare it as `entity`
+   = note: an `entity` is one owned block, so a field holds its handle and not the whole value
+   = note: for more information, try `fortis --explain E4036`
+
+error[E4043]: `Grow` holds itself with a growing type: such a type never ends
+  --> probes/faults/map_key_ring_through_wrapper_fail.ft:14:13
+   |
+14 |     next as ~Grow<List<T>>;
+   |             ^^^^^^^^^^^^^^
+   |
+   = help: hold the same type here
+   = note: a generic gets a copy for every type it is used with
+   = note: for more information, try `fortis --explain E4043`
+
 error[E4005]: `Node` cannot be a map key
   --> probes/faults/map_key_ring_through_wrapper_fail.ft:18:10
    |
@@ -31238,11 +31297,41 @@ error[E4005]: `Grow` cannot be a map key
    |
    = note: a key is found by equality, and it must be exact; allowed: integers and decimals, strings, chars, `bool`, and lists, maps, `struct` and `entity` of them
    = note: for more information, try `fortis --explain E4005`
-error: could not compile `probes/faults/map_key_ring_through_wrapper_fail.ft` due to 2 previous errors
+error: could not compile `probes/faults/map_key_ring_through_wrapper_fail.ft` due to 5 previous errors
 выход: 1
 === run probes/faults/map_key_ring_through_wrapper_fail.ft
 вывод:
 сообщения:
+error[E4036]: `Node` lies in itself by value: such a value has no size
+  --> probes/faults/map_key_ring_through_wrapper_fail.ft:9:13
+   |
+ 9 |     next as Box<~Node>;
+   |             ^^^^^^^^^^ this field holds `Node` again
+   |
+   = help: declare it as `entity`
+   = note: an `entity` is one owned block, so a field holds its handle and not the whole value
+   = note: for more information, try `fortis --explain E4036`
+
+error[E4036]: `Grow` lies in itself by value: such a value has no size
+  --> probes/faults/map_key_ring_through_wrapper_fail.ft:14:13
+   |
+14 |     next as ~Grow<List<T>>;
+   |             ^^^^^^^^^^^^^^ this field holds `Grow` again
+   |
+   = help: declare it as `entity`
+   = note: an `entity` is one owned block, so a field holds its handle and not the whole value
+   = note: for more information, try `fortis --explain E4036`
+
+error[E4043]: `Grow` holds itself with a growing type: such a type never ends
+  --> probes/faults/map_key_ring_through_wrapper_fail.ft:14:13
+   |
+14 |     next as ~Grow<List<T>>;
+   |             ^^^^^^^^^^^^^^
+   |
+   = help: hold the same type here
+   = note: a generic gets a copy for every type it is used with
+   = note: for more information, try `fortis --explain E4043`
+
 error[E4005]: `Node` cannot be a map key
   --> probes/faults/map_key_ring_through_wrapper_fail.ft:18:10
    |
@@ -31260,7 +31349,7 @@ error[E4005]: `Grow` cannot be a map key
    |
    = note: a key is found by equality, and it must be exact; allowed: integers and decimals, strings, chars, `bool`, and lists, maps, `struct` and `entity` of them
    = note: for more information, try `fortis --explain E4005`
-error: could not compile `probes/faults/map_key_ring_through_wrapper_fail.ft` due to 2 previous errors
+error: could not compile `probes/faults/map_key_ring_through_wrapper_fail.ft` due to 5 previous errors
 выход: 1
 === check probes/faults/returned_view_type_mismatch_fail.ft
 вывод:
@@ -31309,7 +31398,8 @@ error[E4036]: `Node` lies in itself by value: such a value has no size
 8 |     next as Box<Box<Node>>;
   |             ^^^^^^^^^^^^^^ this field holds `Node` again
   |
-  = help: keep the inner one apart from the value: behind `~` or in a list
+  = help: declare it as `entity`
+  = note: an `entity` is one owned block, so a field holds its handle and not the whole value
   = note: for more information, try `fortis --explain E4036`
 error: could not compile `probes/faults/type_ring_through_two_wrappers_fail.ft` due to 1 previous error
 выход: 1
@@ -31322,7 +31412,8 @@ error[E4036]: `Node` lies in itself by value: such a value has no size
 8 |     next as Box<Box<Node>>;
   |             ^^^^^^^^^^^^^^ this field holds `Node` again
   |
-  = help: keep the inner one apart from the value: behind `~` or in a list
+  = help: declare it as `entity`
+  = note: an `entity` is one owned block, so a field holds its handle and not the whole value
   = note: for more information, try `fortis --explain E4036`
 error: could not compile `probes/faults/type_ring_through_two_wrappers_fail.ft` due to 1 previous error
 выход: 1
@@ -31335,7 +31426,8 @@ error[E4036]: `A` lies in itself by value: such a value has no size
 4 | struct A { b as Box<Box<B>>; }
   |                 ^^^^^^^^^^^ this field holds `A` again
   |
-  = help: keep the inner one apart from the value: behind `~` or in a list
+  = help: declare it as `entity`
+  = note: an `entity` is one owned block, so a field holds its handle and not the whole value
   = note: for more information, try `fortis --explain E4036`
 
 error[E4036]: `B` lies in itself by value: such a value has no size
@@ -31344,7 +31436,8 @@ error[E4036]: `B` lies in itself by value: such a value has no size
 5 | struct B { c as Box<Box<C>>; }
   |                 ^^^^^^^^^^^ this field holds `B` again
   |
-  = help: keep the inner one apart from the value: behind `~` or in a list
+  = help: declare it as `entity`
+  = note: an `entity` is one owned block, so a field holds its handle and not the whole value
   = note: for more information, try `fortis --explain E4036`
 
 error[E4036]: `C` lies in itself by value: such a value has no size
@@ -31353,7 +31446,8 @@ error[E4036]: `C` lies in itself by value: such a value has no size
 6 | struct C { a as Box<Box<A>>; }
   |                 ^^^^^^^^^^^ this field holds `C` again
   |
-  = help: keep the inner one apart from the value: behind `~` or in a list
+  = help: declare it as `entity`
+  = note: an `entity` is one owned block, so a field holds its handle and not the whole value
   = note: for more information, try `fortis --explain E4036`
 error: could not compile `probes/faults/type_ring_through_wrapper_mutual_fail.ft` due to 3 previous errors
 выход: 1
@@ -31366,7 +31460,8 @@ error[E4036]: `A` lies in itself by value: such a value has no size
 4 | struct A { b as Box<Box<B>>; }
   |                 ^^^^^^^^^^^ this field holds `A` again
   |
-  = help: keep the inner one apart from the value: behind `~` or in a list
+  = help: declare it as `entity`
+  = note: an `entity` is one owned block, so a field holds its handle and not the whole value
   = note: for more information, try `fortis --explain E4036`
 
 error[E4036]: `B` lies in itself by value: such a value has no size
@@ -31375,7 +31470,8 @@ error[E4036]: `B` lies in itself by value: such a value has no size
 5 | struct B { c as Box<Box<C>>; }
   |                 ^^^^^^^^^^^ this field holds `B` again
   |
-  = help: keep the inner one apart from the value: behind `~` or in a list
+  = help: declare it as `entity`
+  = note: an `entity` is one owned block, so a field holds its handle and not the whole value
   = note: for more information, try `fortis --explain E4036`
 
 error[E4036]: `C` lies in itself by value: such a value has no size
@@ -31384,7 +31480,8 @@ error[E4036]: `C` lies in itself by value: such a value has no size
 6 | struct C { a as Box<Box<A>>; }
   |                 ^^^^^^^^^^^ this field holds `C` again
   |
-  = help: keep the inner one apart from the value: behind `~` or in a list
+  = help: declare it as `entity`
+  = note: an `entity` is one owned block, so a field holds its handle and not the whole value
   = note: for more information, try `fortis --explain E4036`
 error: could not compile `probes/faults/type_ring_through_wrapper_mutual_fail.ft` due to 3 previous errors
 выход: 1
@@ -34523,6 +34620,122 @@ error[E4005]: `bool` cannot be a map key
   = note: for more information, try `fortis --explain E4005`
 error: could not compile `probes/patterns/variant_treemap_key_fail.ft` due to 1 previous error
 выход: 1
+=== check probes/pointer_to_empty_compared_fail.ft
+вывод:
+сообщения:
+error[E4019]: pointers to `Empty` cannot be compared
+  --> probes/pointer_to_empty_compared_fail.ft:13:11
+   |
+13 |     print(&t::a == &t::b);
+   |           ^^^^^^^^^^^^^^
+   |
+   = note: a value of this type takes no bytes, so two places may share one address
+   = note: for more information, try `fortis --explain E4019`
+error: could not compile `probes/pointer_to_empty_compared_fail.ft` due to 1 previous error
+выход: 1
+=== run probes/pointer_to_empty_compared_fail.ft
+вывод:
+сообщения:
+error[E4019]: pointers to `Empty` cannot be compared
+  --> probes/pointer_to_empty_compared_fail.ft:13:11
+   |
+13 |     print(&t::a == &t::b);
+   |           ^^^^^^^^^^^^^^
+   |
+   = note: a value of this type takes no bytes, so two places may share one address
+   = note: for more information, try `fortis --explain E4019`
+error: could not compile `probes/pointer_to_empty_compared_fail.ft` due to 1 previous error
+выход: 1
+=== check probes/pointer_to_empty_generic_fail.ft
+вывод:
+сообщения:
+error[E4019]: pointers to `Empty` cannot be compared
+  --> probes/pointer_to_empty_generic_fail.ft:15:11
+   |
+ 8 |     return p == q;
+   |            ------ this comparison uses `*Empty` here
+   |
+15 |     print(same(&a, &a));
+   |           ^^^^^^^^^^^^
+   |
+   = note: a value of this type takes no bytes, so two places may share one address
+   = note: for more information, try `fortis --explain E4019`
+error: could not compile `probes/pointer_to_empty_generic_fail.ft` due to 1 previous error
+выход: 1
+=== run probes/pointer_to_empty_generic_fail.ft
+вывод:
+сообщения:
+error[E4019]: pointers to `Empty` cannot be compared
+  --> probes/pointer_to_empty_generic_fail.ft:15:11
+   |
+ 8 |     return p == q;
+   |            ------ this comparison uses `*Empty` here
+   |
+15 |     print(same(&a, &a));
+   |           ^^^^^^^^^^^^
+   |
+   = note: a value of this type takes no bytes, so two places may share one address
+   = note: for more information, try `fortis --explain E4019`
+error: could not compile `probes/pointer_to_empty_generic_fail.ft` due to 1 previous error
+выход: 1
+=== check probes/pointer_to_empty_pattern_fail.ft
+вывод:
+сообщения:
+error[E4019]: pointers to `Empty` cannot be compared
+  --> probes/pointer_to_empty_pattern_fail.ft:25:11
+   |
+15 |         (q) => true,
+   |         --- this comparison uses `*Empty` here
+   |
+25 |     print(same(&pair::a, &pair::b));
+   |           ^^^^^^^^^^^^^^^^^^^^^^^^
+   |
+   = note: a value of this type takes no bytes, so two places may share one address
+   = note: for more information, try `fortis --explain E4019`
+error: could not compile `probes/pointer_to_empty_pattern_fail.ft` due to 1 previous error
+выход: 1
+=== run probes/pointer_to_empty_pattern_fail.ft
+вывод:
+сообщения:
+error[E4019]: pointers to `Empty` cannot be compared
+  --> probes/pointer_to_empty_pattern_fail.ft:25:11
+   |
+15 |         (q) => true,
+   |         --- this comparison uses `*Empty` here
+   |
+25 |     print(same(&pair::a, &pair::b));
+   |           ^^^^^^^^^^^^^^^^^^^^^^^^
+   |
+   = note: a value of this type takes no bytes, so two places may share one address
+   = note: for more information, try `fortis --explain E4019`
+error: could not compile `probes/pointer_to_empty_pattern_fail.ft` due to 1 previous error
+выход: 1
+=== check probes/pointer_to_entity_part_fail.ft
+вывод:
+сообщения:
+error[E5015]: cannot move an owned value out of a pointer
+ --> probes/pointer_to_entity_part_fail.ft:9:12
+  |
+9 |     return (*p)::next.then { |n| n::value }.or(0);
+  |            ^^^^^^^^^^
+  |
+  = help: an object has no copy: take a `Ref` instead of the pointer and look at the value through it
+  = note: for more information, try `fortis --explain E5015`
+error: could not compile `probes/pointer_to_entity_part_fail.ft` due to 1 previous error
+выход: 1
+=== run probes/pointer_to_entity_part_fail.ft
+вывод:
+сообщения:
+error[E5015]: cannot move an owned value out of a pointer
+ --> probes/pointer_to_entity_part_fail.ft:9:12
+  |
+9 |     return (*p)::next.then { |n| n::value }.or(0);
+  |            ^^^^^^^^^^
+  |
+  = help: an object has no copy: take a `Ref` instead of the pointer and look at the value through it
+  = note: for more information, try `fortis --explain E5015`
+error: could not compile `probes/pointer_to_entity_part_fail.ft` due to 1 previous error
+выход: 1
 === check probes/range_functions/01_half_open/main.ft
 вывод:
 ok
@@ -34808,6 +35021,222 @@ ok
 lazy first: 0
 сообщения:
 выход: 0
+=== check probes/recursive_entity_edit.ft
+вывод:
+ok
+сообщения:
+выход: 0
+=== run probes/recursive_entity_edit.ft
+вывод:
+7 0
+сообщения:
+выход: 0
+=== check probes/recursive_entity_nested_match.ft
+вывод:
+ok
+сообщения:
+warning[W1003]: field `tree` of `Branch` is never read
+ --> probes/recursive_entity_nested_match.ft:9:5
+  |
+9 |     tree as Tree;
+  |     ^^^^
+  |
+  = note: it is written but never read, shown or compared
+warning: `probes/recursive_entity_nested_match.ft` compiled with 1 warning
+выход: 0
+=== run probes/recursive_entity_nested_match.ft
+вывод:
+1
+сообщения:
+warning[W1003]: field `tree` of `Branch` is never read
+ --> probes/recursive_entity_nested_match.ft:9:5
+  |
+9 |     tree as Tree;
+  |     ^^^^
+  |
+  = note: it is written but never read, shown or compared
+warning: `probes/recursive_entity_nested_match.ft` compiled with 1 warning
+выход: 0
+=== check probes/recursive_entity_owner.ft
+вывод:
+ok
+сообщения:
+выход: 0
+=== run probes/recursive_entity_owner.ft
+вывод:
+2
+5
+5
+5
+сообщения:
+выход: 0
+=== check probes/recursive_entity_pointer.ft
+вывод:
+ok
+сообщения:
+выход: 0
+=== run probes/recursive_entity_pointer.ft
+вывод:
+1 true
+сообщения:
+выход: 0
+=== check probes/recursive_entity_read.ft
+вывод:
+ok
+сообщения:
+выход: 0
+=== run probes/recursive_entity_read.ft
+вывод:
+0
+0
+0
+0
+3
+3
+сообщения:
+выход: 0
+=== check probes/recursive_entity_ref.ft
+вывод:
+ok
+сообщения:
+выход: 0
+=== run probes/recursive_entity_ref.ft
+вывод:
+2
+сообщения:
+выход: 0
+=== check probes/recursive_enum_fail.ft
+вывод:
+сообщения:
+error[E4036]: `Chain` lies in itself by value: such a value has no size
+ --> probes/recursive_enum_fail.ft:6:18
+  |
+6 |     link(next as ~Chain),
+  |                  ^^^^^^ this field holds `Chain` again
+  |
+  = help: put the nested part into an `entity`
+  = note: an `entity` is one owned block, so a field holds its handle and not the whole value
+  = note: for more information, try `fortis --explain E4036`
+error: could not compile `probes/recursive_enum_fail.ft` due to 1 previous error
+выход: 1
+=== run probes/recursive_enum_fail.ft
+вывод:
+сообщения:
+error[E4036]: `Chain` lies in itself by value: such a value has no size
+ --> probes/recursive_enum_fail.ft:6:18
+  |
+6 |     link(next as ~Chain),
+  |                  ^^^^^^ this field holds `Chain` again
+  |
+  = help: put the nested part into an `entity`
+  = note: an `entity` is one owned block, so a field holds its handle and not the whole value
+  = note: for more information, try `fortis --explain E4036`
+error: could not compile `probes/recursive_enum_fail.ft` due to 1 previous error
+выход: 1
+=== check probes/recursive_mutual_fail.ft
+вывод:
+сообщения:
+error[E4036]: `A` lies in itself by value: such a value has no size
+ --> probes/recursive_mutual_fail.ft:5:14
+  |
+5 |     b as mut ~B;
+  |              ^^ this field holds `A` again
+  |
+  = help: declare it as `entity`
+  = note: an `entity` is one owned block, so a field holds its handle and not the whole value
+  = note: for more information, try `fortis --explain E4036`
+
+error[E4036]: `B` lies in itself by value: such a value has no size
+ --> probes/recursive_mutual_fail.ft:9:14
+  |
+9 |     a as mut ~A;
+  |              ^^ this field holds `B` again
+  |
+  = help: declare it as `entity`
+  = note: an `entity` is one owned block, so a field holds its handle and not the whole value
+  = note: for more information, try `fortis --explain E4036`
+error: could not compile `probes/recursive_mutual_fail.ft` due to 2 previous errors
+выход: 1
+=== run probes/recursive_mutual_fail.ft
+вывод:
+сообщения:
+error[E4036]: `A` lies in itself by value: such a value has no size
+ --> probes/recursive_mutual_fail.ft:5:14
+  |
+5 |     b as mut ~B;
+  |              ^^ this field holds `A` again
+  |
+  = help: declare it as `entity`
+  = note: an `entity` is one owned block, so a field holds its handle and not the whole value
+  = note: for more information, try `fortis --explain E4036`
+
+error[E4036]: `B` lies in itself by value: such a value has no size
+ --> probes/recursive_mutual_fail.ft:9:14
+  |
+9 |     a as mut ~A;
+  |              ^^ this field holds `B` again
+  |
+  = help: declare it as `entity`
+  = note: an `entity` is one owned block, so a field holds its handle and not the whole value
+  = note: for more information, try `fortis --explain E4036`
+error: could not compile `probes/recursive_mutual_fail.ft` due to 2 previous errors
+выход: 1
+=== check probes/recursive_struct_fail.ft
+вывод:
+сообщения:
+error[E4036]: `Node` lies in itself by value: such a value has no size
+ --> probes/recursive_struct_fail.ft:6:17
+  |
+6 |     next as mut ~Node;
+  |                 ^^^^^ this field holds `Node` again
+  |
+  = help: declare it as `entity`
+  = note: an `entity` is one owned block, so a field holds its handle and not the whole value
+  = note: for more information, try `fortis --explain E4036`
+error: could not compile `probes/recursive_struct_fail.ft` due to 1 previous error
+выход: 1
+=== run probes/recursive_struct_fail.ft
+вывод:
+сообщения:
+error[E4036]: `Node` lies in itself by value: such a value has no size
+ --> probes/recursive_struct_fail.ft:6:17
+  |
+6 |     next as mut ~Node;
+  |                 ^^^^^ this field holds `Node` again
+  |
+  = help: declare it as `entity`
+  = note: an `entity` is one owned block, so a field holds its handle and not the whole value
+  = note: for more information, try `fortis --explain E4036`
+error: could not compile `probes/recursive_struct_fail.ft` due to 1 previous error
+выход: 1
+=== check probes/recursive_through_generic_fail.ft
+вывод:
+сообщения:
+error[E4036]: `Node` lies in itself by value: such a value has no size
+ --> probes/recursive_through_generic_fail.ft:9:17
+  |
+9 |     link as mut Link<Node>;
+  |                 ^^^^^^^^^^ this field holds `Node` again
+  |
+  = help: declare it as `entity`
+  = note: an `entity` is one owned block, so a field holds its handle and not the whole value
+  = note: for more information, try `fortis --explain E4036`
+error: could not compile `probes/recursive_through_generic_fail.ft` due to 1 previous error
+выход: 1
+=== run probes/recursive_through_generic_fail.ft
+вывод:
+сообщения:
+error[E4036]: `Node` lies in itself by value: such a value has no size
+ --> probes/recursive_through_generic_fail.ft:9:17
+  |
+9 |     link as mut Link<Node>;
+  |                 ^^^^^^^^^^ this field holds `Node` again
+  |
+  = help: declare it as `entity`
+  = note: an `entity` is one owned block, so a field holds its handle and not the whole value
+  = note: for more information, try `fortis --explain E4036`
+error: could not compile `probes/recursive_through_generic_fail.ft` due to 1 previous error
+выход: 1
 === check probes/sort/01_stable.ft
 вывод:
 ok
@@ -39852,7 +40281,7 @@ error[E5015]: what is behind `r` stays with its owner
 21 |     return r::next?::value;
    |            ^^^^^^^
    |
-   = help: one word does not copy `~Node`: leave it there and look at it through a reference, `view as Ref<~Node> = r::next.ref();`
+   = help: an object has no copy: leave it there and look at it through a reference, `view as Ref<~Node> = r::next.ref();`
    = note: for more information, try `fortis --explain E5015`
 error: could not compile `probes/try/30_ref_owning_fail.ft` due to 2 previous errors
 выход: 1
@@ -39874,7 +40303,7 @@ error[E5015]: what is behind `r` stays with its owner
 21 |     return r::next?::value;
    |            ^^^^^^^
    |
-   = help: one word does not copy `~Node`: leave it there and look at it through a reference, `view as Ref<~Node> = r::next.ref();`
+   = help: an object has no copy: leave it there and look at it through a reference, `view as Ref<~Node> = r::next.ref();`
    = note: for more information, try `fortis --explain E5015`
 error: could not compile `probes/try/30_ref_owning_fail.ft` due to 2 previous errors
 выход: 1
@@ -39970,7 +40399,7 @@ error[E5001]: value was moved; name still needed
 25 |     b as int = h::next?::value;
    |                ------- and it is still needed here
    |
-   = note: one word does not copy `~Node`: look at it through a reference, `view as Ref<~Node> = h::next.ref();`
+   = note: an object has no copy: look at it through a reference, `view as Ref<~Node> = h::next.ref();`
    = note: for more information, try `fortis --explain E5001`
 error: could not compile `probes/try/32_second_use_fail.ft` due to 3 previous errors
 выход: 1
@@ -40010,7 +40439,7 @@ error[E5001]: value was moved; name still needed
 25 |     b as int = h::next?::value;
    |                ------- and it is still needed here
    |
-   = note: one word does not copy `~Node`: look at it through a reference, `view as Ref<~Node> = h::next.ref();`
+   = note: an object has no copy: look at it through a reference, `view as Ref<~Node> = h::next.ref();`
    = note: for more information, try `fortis --explain E5001`
 error: could not compile `probes/try/32_second_use_fail.ft` due to 3 previous errors
 выход: 1

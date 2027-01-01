@@ -1,0 +1,13 @@
+//@ expect: check-fail
+//@ stderr: contains "`Node` lies in itself by value"
+struct Link<T> {
+    next as mut ~T;
+}
+
+struct Node {
+    value as int;
+    link as mut Link<Node>;
+}
+
+main() {
+}

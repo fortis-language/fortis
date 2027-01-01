@@ -270,12 +270,12 @@ impl<'a> Body<'a, '_> {
         for id in order {
             for instr in &self.graph.blocks[id.0 as usize].instrs {
                 let Instr::Set { dest, op, .. } = instr else { continue };
-                let boxed = match op {
+                let constant = match op {
                     Op::BeforeRun { name } => self.cx.unit.constants.get(name).is_some_and(super::data::allocates),
                     _ => false,
                 };
                 let Some(ty) = self.reg_ty(*dest) else { continue };
-                if (boxed || is_fresh(self.graph, op)) && !matches!(ty, Ty::Ref(_) | Ty::MutRef(_)) && self.cx.types.owns(ty)? {
+                if (constant || is_fresh(self.graph, op)) && !matches!(ty, Ty::Ref(_) | Ty::MutRef(_)) && self.cx.types.owns(ty)? {
                     found.insert(*dest);
                 }
             }
@@ -530,13 +530,16 @@ impl<'a> Body<'a, '_> {
 
     /// Address the register was read from, when it names a place.
     pub fn place(&mut self, reg: Reg) -> Result<Option<Place>, Error> {
-        self.place_mode(reg, true)
+        self.place_mode(reg, false)
     }
 
-    fn place_mode(&mut self, reg: Reg, materialize: bool) -> Result<Option<Place>, Error> {
+    fn place_mode(&mut self, reg: Reg, moving: bool) -> Result<Option<Place>, Error> {
         let Some(op) = self.op_of(reg) else { return Ok(None) };
         Ok(match op {
             Op::Load { binding, .. } => {
+                if moving && let Some(value) = self.renamed(*binding) {
+                    return self.place_mode(value, moving);
+                }
                 let slot = &self.slots[binding];
                 let at = slot.at.clone();
                 if matches!(slot.ty, Ty::Ref(_) | Ty::MutRef(_)) {
@@ -555,13 +558,13 @@ impl<'a> Body<'a, '_> {
                 Some(Place { at, root })
             }
             Op::Field { base, name } => {
-                let Some(from) = self.owner_place(*base)? else { return Ok(None) };
+                let Some(from) = self.owner_place_mode(*base, moving)? else { return Ok(None) };
                 let ty = plain(&self.raw(*base)?.0).clone();
                 let (ty, from) = self.through_pointer(ty, from);
-                Some(self.field_place(&ty, from, name, materialize)?.1)
+                Some(self.field_place(&ty, from, name)?.1)
             }
             Op::Index { base, at } => {
-                let Some(from) = self.owner_place(*base)? else { return Ok(None) };
+                let Some(from) = self.owner_place_mode(*base, moving)? else { return Ok(None) };
                 let ty = plain(&self.raw(*base)?.0).clone();
                 Some(self.item_place(&ty, from, *at, None)?.1)
             }
@@ -580,7 +583,7 @@ impl<'a> Body<'a, '_> {
                 Some(Place { at, root: from.root.behind() })
             }
             Op::Inside(base) => {
-                let Some(from) = self.owner_place(*base)? else { return Ok(None) };
+                let Some(from) = self.owner_place_mode(*base, moving)? else { return Ok(None) };
                 let at = self.f.at(&from.at, 1);
                 Some(Place { at, root: from.root })
             }
@@ -605,9 +608,27 @@ impl<'a> Body<'a, '_> {
 
     /// Place of the value behind the references a register may hold.
     pub fn owner_place(&mut self, reg: Reg) -> Result<Option<Place>, Error> {
+        self.owner_place_mode(reg, false)
+    }
+
+    /// The load behind a hidden second name that is stored once: a part is
+    /// moved out of the owner, not out of the second name.
+    fn renamed(&self, binding: BindingId) -> Option<Reg> {
+        if !self.graph.is_minted(binding) || self.owned.bindings.contains(&binding) {
+            return None;
+        }
+        let mut stores = self.graph.blocks.iter().flat_map(|b| &b.instrs).filter_map(|i| match i {
+            Instr::Store { binding: to, value, .. } if *to == binding => Some(*value),
+            _ => None,
+        });
+        let value = stores.next().filter(|_| stores.next().is_none())?;
+        matches!(self.op_of(value), Some(Op::Load { .. })).then_some(value)
+    }
+
+    fn owner_place_mode(&mut self, reg: Reg, moving: bool) -> Result<Option<Place>, Error> {
         let (ty, val) = self.raw(reg)?;
         if !matches!(ty, Ty::Ref(_) | Ty::MutRef(_)) || matches!(self.op_of(reg), Some(Op::Load { .. })) {
-            return self.place(reg);
+            return self.place_mode(reg, moving);
         }
         let Val::One(at) = val else { return Ok(None) };
         Ok(Some(Place { at, root: Root::Alien }))
@@ -631,42 +652,14 @@ impl<'a> Body<'a, '_> {
         }
     }
 
-    /// Place of a field. A boxed absence is given a block so it has an address
-    /// when `materialize` is set; a move reads it from a stack room instead.
-    pub fn field_place(&mut self, ty: &Ty, from: Place, name: &str, materialize: bool) -> Result<(Ty, Place), Error> {
+    /// Place of a field.
+    pub fn field_place(&mut self, ty: &Ty, mut from: Place, name: &str) -> Result<(Ty, Place), Error> {
         let field = self.field_info(ty, name)?;
-        let mut from = from;
         if self.cx.types.handle(ty) {
             from = Place { at: self.f.load(LlvmTy::Ptr, &from.at), root: from.root.behind() };
         }
         let at = self.f.at(&from.at, field.offset);
-        if !field.boxed {
-            return Ok((field.ty, Place { at, root: from.root }));
-        }
-        let held = self.f.load(LlvmTy::Ptr, &at);
-        let bits = self.f.cast(Cast::Ptrtoint, &held, I64);
-        let low = self.f.bin(Binary::And, &bits, &i64v(1));
-        let tagged = self.f.icmp(IntPred::Ne, &low, &i64v(0));
-        let none = self.f.is_null(&held);
-        let absent = self.f.bin(Binary::Or, &tagged, &none);
-        let size = self.cx.types.size(&field.ty)?;
-        let room = self.f.slot(size);
-        if !materialize {
-            self.f.when(&absent, |f| {
-                self.cx.unbox(f, &field.ty, &at, &room)
-            })?;
-            let at = self.f.pick(&absent, &room, &held);
-            return Ok((field.ty, Place { at, root: from.root.behind() }));
-        }
-        self.f.when(&absent, |f| {
-            self.cx.unbox(f, &field.ty, &at, &room)?;
-            let block = f.call(LlvmTy::Ptr, "@fortis_alloc", &[i64v(i64::from(size))]);
-            f.copy(&block, &room, size);
-            f.store(&block, &at);
-            Ok::<_, Error>(())
-        })?;
-        let at = self.f.load(LlvmTy::Ptr, &at);
-        Ok((field.ty, Place { at, root: from.root.behind() }))
+        Ok((field.ty, Place { at, root: from.root }))
     }
 
     // ---- ownership ----
@@ -799,6 +792,23 @@ impl<'a> Body<'a, '_> {
                 self.f.w.block(done);
                 return self.read(&ty, &out);
             }
+            Some(op @ (Op::Field { base, .. } | Op::Index { base, .. })) if self.passes_on(*base)? => {
+                let (whole, _) = self.plain(*base)?;
+                let taken = self.consume(*base, &whole)?;
+                let at = self.mem(&taken, &whole)?;
+                let from = Place { at: at.clone(), root: Root::Own };
+                let place = match op {
+                    Op::Field { name, .. } => self.field_place(&whole, from, name)?.1,
+                    Op::Index { at, .. } => self.item_place(&whole, from, *at, None)?.1,
+                    _ => unreachable!(),
+                };
+                let part = self.read(&ty, &place.at)?;
+                let part = self.snapshot(&part, &ty)?;
+                let size = self.cx.types.size(&ty)?;
+                self.f.zero(&place.at, size);
+                self.cx.drop_at(&mut self.f, &whole, &at)?;
+                return Ok(part);
+            }
             Some(Op::Load { .. } | Op::Field { .. } | Op::Index { .. } | Op::Next { .. }) => {
                 return self.take_part(reg, &ty, &val);
             }
@@ -807,12 +817,30 @@ impl<'a> Body<'a, '_> {
         self.duplicate(&ty, &val)
     }
 
+    /// Whether `reg` is, or lies in, an answer of `.or` that is given away: it
+    /// has no place of its own, so a part of it is moved by taking the answer.
+    fn passes_on(&mut self, reg: Reg) -> Result<bool, Error> {
+        if self.graph.condition_calls.contains_key(&(self.here.0.0, self.here.1))
+            || matches!(self.raw(reg)?.0, Ty::Ref(_) | Ty::MutRef(_))
+        {
+            return Ok(false);
+        }
+        match self.op_of(reg) {
+            Some(Op::Field { base, .. } | Op::Index { base, .. }) => self.passes_on(*base),
+            Some(Op::MethodCall { base, name, .. }) if matches!(name.as_str(), "or" | "or_stop") => {
+                Ok(self.temps.contains_key(base) || self.passes_on(*base)?
+                    || self.place_mode(*base, true)?.is_some_and(|p| matches!(p.root, Root::Own | Root::Look(true))))
+            }
+            _ => Ok(false),
+        }
+    }
+
     /// Moves a part out of a place this function owns, or copies a borrowed one.
     /// A `requires` condition only looks: its arguments go to the call afterwards.
     fn take_part(&mut self, reg: Reg, ty: &Ty, val: &Val) -> Result<Val, Error> {
         let (block, at) = self.here;
         if !self.graph.condition_calls.contains_key(&(block.0, at))
-            && let Some(place) = self.place_mode(reg, false)?
+            && let Some(place) = self.place_mode(reg, true)?
             && matches!(place.root, Root::Own | Root::Look(true))
         {
             let val = self.read(ty, &place.at)?;

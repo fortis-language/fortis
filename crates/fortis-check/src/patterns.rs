@@ -2114,11 +2114,6 @@ impl<'a> Checker<'a> {
                 };
                 let ty = match through {
                     Some(src) => {
-                        if self.layout.is_boxed_field(src.behind(), subj) {
-                            let at = *span;
-                            self.boxed_field_refused(name, at);
-                            return Vec::new();
-                        }
                         let t = self.through(src, subj.clone());
                         self.name_ref(&t, *id);
                         t
@@ -2544,10 +2539,6 @@ impl<'a> Checker<'a> {
                     }
                     let final_ty = match through {
                         Some(src) => {
-                            if self.layout.is_boxed_field(&enum_ty, ty) {
-                                self.boxed_field_refused(name, *at);
-                                continue;
-                            }
                             let t = self.through(src, ty.clone());
                             self.name_ref(&t, *arg_id);
                             t

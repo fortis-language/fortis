@@ -50,7 +50,7 @@ fn b6a_default_box_and_b6b_emit_fail_no_alloc() {
     let cases = [
         (
             "default_box.ft",
-            "struct N {
+            "entity N {
                  v as int;
                  next as ~N = N { v = 7, next~ };
              }
@@ -306,7 +306,7 @@ fn audit_n2_find_no_copy_and_pointer_escape_rejected() {
 
 #[test]
 fn b6d_empty_next_does_not_allocate_and_does_not_leak() {
-    let src = r#"struct N {
+    let src = r#"entity N {
     v as int;
     next as ~N;
 }

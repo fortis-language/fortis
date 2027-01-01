@@ -707,19 +707,6 @@ mod tests {
     }
 
     #[test]
-    fn tagging_a_cause_for_a_boxed_optional_is_lossless() {
-        for code in [0u16, 1005, 0x7FFF] {
-            for site in [0u32, 1, 0xFF_FFFE, UNPLACED] {
-                for received in [0u32, 1, 0xFF_FFFF] {
-                    let bits = packed_cause(code, site, received);
-                    assert!(bits < 1u64 << 63, "bit 63 must stay clear: {bits:#x}");
-                    assert_eq!(((bits << 1) | 1) >> 1, bits);
-                }
-            }
-        }
-    }
-
-    #[test]
     fn received_at_respects_the_24_bit_boundary() {
         let cause = Cause::new(Reason::IndexOutOfBounds, 7).unwrap();
         let marked = cause.received_at(0xFF_FFFE);

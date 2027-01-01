@@ -253,7 +253,7 @@ main() {{
 fn a_recursive_record_closes_its_equality() {
     let text = format!(
         "{EQUATABLE}
-struct Node {{ n as int; next as ~Node; }}
+entity Node {{ n as int; next as ~Node; }}
 same_node<T: equatable>(a as T, b as T) as bool (pure) {{
     return a == b;
 }}
@@ -271,7 +271,7 @@ main() {{
 fn growing_equality_is_rejected_conservatively() {
     let text = format!(
         "{EQUATABLE}
-struct G<T> {{ n as T; next as ~G<G<T>>; }}
+entity G<T> {{ n as T; next as ~G<G<T>>; }}
 main() {{
     a as G<int> = G {{ n = 1, next~ }};
     b as G<int> = G {{ n = 1, next~ }};
@@ -747,7 +747,7 @@ main() {
     assert!(stdout.starts_with("true\n"), "{stdout}");
 
     let rec_enum = r#"
-enum Tree { leaf, node(next as ~Tree) }
+enum Tree { leaf, node(next as List<Tree>) }
 struct Wrap { tree as Tree; }
 need<T: equatable>() {}
 main() { need::<Wrap>(); }

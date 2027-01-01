@@ -44,15 +44,6 @@ pub(super) fn cause_code(f: &mut Fun, slot: &Value) -> Value {
     f.bin(Binary::Lshr, &cause, &i64v(48))
 }
 
-/// Whether a boxed `~T` field points at a block. Absence is `cause << 1 | 1`.
-fn boxed_live(f: &mut Fun, held: &Value) -> Value {
-    let bits = f.cast(Cast::Ptrtoint, held, I64);
-    let low = f.bin(Binary::And, &bits, &i64v(1));
-    let even = f.icmp(IntPred::Eq, &low, &i64v(0));
-    let some = f.icmp(IntPred::Ne, &bits, &i64v(0));
-    f.bin(Binary::And, &even, &some)
-}
-
 impl Cx<'_> {
     /// Codes and types of the named faults of an optional type.
     pub(super) fn named_codes(&mut self, ty: &Ty) -> Result<Vec<(u16, Ty)>, Error> {
@@ -340,79 +331,6 @@ impl Cx<'_> {
         Ok(())
     }
 
-    /// Copies a boxed `~T` field into plain bytes. The block keeps ownership.
-    pub fn unbox(&mut self, f: &mut Fun, ty: &Ty, field: &Value, to: &Value) -> Result<(), Error> {
-        let size = self.types.size(ty)?;
-        let held = f.load(LlvmTy::Ptr, field);
-        let bits = f.cast(Cast::Ptrtoint, &held, I64);
-        let cause = f.bin(Binary::Lshr, &bits, &i64v(1));
-        f.zero(to, size);
-        let at = f.at(to, 1);
-        f.store(&cause, &at);
-        let live = boxed_live(f, &held);
-        f.when(&live, |f| f.copy(to, &held, size));
-        Ok(())
-    }
-
-    /// Moves plain `~T` bytes into a boxed field.
-    pub fn enbox(&mut self, f: &mut Fun, ty: &Ty, field: &Value, from: &Value) -> Result<(), Error> {
-        let size = self.types.size(ty)?;
-        let at = f.at(from, 1);
-        let cause = f.load(I64, &at);
-        let twice = f.bin(Binary::Shl, &cause, &i64v(1));
-        let tagged = f.bin(Binary::Or, &twice, &i64v(1));
-        let absent = f.cast(Cast::Inttoptr, &tagged, LlvmTy::Ptr);
-        f.store(&absent, field);
-        let present = f.load(I1, from);
-        f.when(&present, |f| {
-            let block = f.call(LlvmTy::Ptr, "@fortis_alloc", &[i64v(i64::from(size))]);
-            f.copy(&block, from, size);
-            f.store(&block, field);
-        });
-        Ok(())
-    }
-
-    pub fn drop_field(&mut self, f: &mut Fun, field: &Field, at: &Value) -> Result<(), Error> {
-        if !field.boxed {
-            return self.drop_at(f, &field.ty, at);
-        }
-        let held = f.load(LlvmTy::Ptr, at);
-        let live = boxed_live(f, &held);
-        f.when(&live, |f| {
-            self.drop_at(f, &field.ty, &held)?;
-            f.call(LlvmTy::Void, "@fortis_free", std::slice::from_ref(&held));
-            Ok(())
-        })
-    }
-
-    fn copy_field(&mut self, f: &mut Fun, field: &Field, to: &Value, from: &Value) -> Result<(), Error> {
-        if !field.boxed {
-            return self.copy_at(f, &field.ty, to, from);
-        }
-        let size = self.types.size(&field.ty)?;
-        let held = f.load(LlvmTy::Ptr, from);
-        f.store(&held, to);
-        let live = boxed_live(f, &held);
-        f.when(&live, |f| {
-            let block = f.call(LlvmTy::Ptr, "@fortis_alloc", &[i64v(i64::from(size))]);
-            self.copy_at(f, &field.ty, &block, &held)?;
-            f.store(&block, to);
-            Ok(())
-        })
-    }
-
-    /// Address of plain bytes holding the field, unboxing it when necessary.
-    fn field_view(&mut self, f: &mut Fun, field: &Field, base: &Value) -> Result<Value, Error> {
-        let at = f.at(base, field.offset);
-        if !field.boxed {
-            return Ok(at);
-        }
-        let size = self.types.size(&field.ty)?;
-        let room = f.slot(size);
-        self.unbox(f, &field.ty, &at, &room)?;
-        Ok(room)
-    }
-
     /// Runs `each` once per variant with fields, selected by the tag at `at`.
     pub fn by_case(
         &mut self, f: &mut Fun, ty: &Ty, at: &Value, all: bool,
@@ -549,7 +467,7 @@ impl Cx<'_> {
                 let base = if handle { self.live_handle(f) } else { p };
                 for field in self.types.fields(ty)? {
                     let at = f.at(&base, field.offset);
-                    self.drop_field(f, &field, &at)?;
+                    self.drop_at(f, &field.ty, &at)?;
                 }
                 if handle {
                     f.call(LlvmTy::Void, "@fortis_free", &[base]);
@@ -558,7 +476,7 @@ impl Cx<'_> {
             Ty::Enum(_) => self.by_case(f, ty, &p, false, |cx, f, case| {
                 for field in &case.fields {
                     let at = f.at(&p, field.offset);
-                    cx.drop_field(f, field, &at)?;
+                    cx.drop_at(f, &field.ty, &at)?;
                 }
                 Ok(())
             })?,
@@ -705,7 +623,7 @@ impl Cx<'_> {
                 }
                 for field in self.types.fields(ty)? {
                     let (a, b) = (f.at(&into, field.offset), f.at(&from, field.offset));
-                    self.copy_field(f, &field, &a, &b)?;
+                    self.copy_at(f, &field.ty, &a, &b)?;
                 }
             }
             Ty::Enum(_) => {
@@ -714,7 +632,7 @@ impl Cx<'_> {
                 self.by_case(f, ty, &p, false, |cx, f, case| {
                     for field in &case.fields {
                         let (a, b) = (f.at(&to, field.offset), f.at(&p, field.offset));
-                        cx.copy_field(f, field, &a, &b)?;
+                        cx.copy_at(f, &field.ty, &a, &b)?;
                     }
                     Ok(())
                 })?;
@@ -728,7 +646,7 @@ impl Cx<'_> {
     pub fn object_size(&mut self, ty: &Ty) -> Result<u32, Error> {
         let fields = self.types.fields(ty)?;
         let end = match fields.last() {
-            Some(last) => last.offset as u32 + if last.boxed { 8 } else { self.types.size(&last.ty)? },
+            Some(last) => last.offset as u32 + self.types.size(&last.ty)?,
             None => 0,
         };
         Ok(end.max(8))
@@ -919,7 +837,7 @@ impl Cx<'_> {
         site: &Value,
         total: bool,
     ) -> Result<(), Error> {
-        let (x, y) = (self.field_view(f, field, a)?, self.field_view(f, field, b)?);
+        let (x, y) = (f.at(a, field.offset), f.at(b, field.offset));
         let same = self.eq_at_with(f, &field.ty, &x, &y, site, total)?;
         self.differ(f, &same);
         Ok(())
@@ -1132,7 +1050,7 @@ impl Cx<'_> {
                 let slot = f.slot(8);
                 f.store(state, &slot);
                 for field in self.types.fields(ty)? {
-                    let view = self.field_view(f, &field, &base)?;
+                    let view = f.at(&base, field.offset);
                     let now = f.load(I64, &slot);
                     let next = self.hash_at(f, &field.ty, &view, &now)?;
                     f.store(&next, &slot);
@@ -1202,7 +1120,7 @@ impl Cx<'_> {
         for (i, field) in fields.iter().enumerate() {
             let lead = if i > 0 { ", " } else { "" };
             self.put(f, &sink, &format!("{lead}{} = ", field.name));
-            let at = self.field_view(f, field, base)?;
+            let at = f.at(base, field.offset);
             self.show_at(f, &field.ty, &sink, &at, &yes())?;
         }
         self.put(f, &sink, " }");

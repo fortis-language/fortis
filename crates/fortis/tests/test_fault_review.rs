@@ -58,7 +58,7 @@ fn fallible_layout_keeps_later_records_aligned_three_ways() {
 struct Bag { n as int; }
 struct Has { r as int ~ Bag; }
 struct Pt { x as int; y as int; z as int; }
-struct Node { v as int; next as ~Node; }
+entity Node { v as int; next as ~Node; }
 show(a as Pt, b as Pt) as int { return a::x + b::y + b::z; }
 v_of(n as Node) as int { return n::v; }
 main() {
@@ -302,13 +302,14 @@ main() { f::<int, int>()~; }
 }
 
 #[test]
-fn recursive_generic_type_closes_without_growing() {
+fn a_type_growing_into_itself_is_refused() {
     for src in [
-        "struct N<T> { next as ~N<List<T>>; } f(x as N<int>) {} main() {}",
+        "entity N<T> { next as ~N<List<T>>; } f(x as N<int>) {} main() {}",
         "struct N<T> { next as List<N<List<T>>>; } f(x as N<int>) {} main() {}",
     ] {
         let out = check(src);
-        assert!(out.status.success(), "{:?}", text(&out));
+        assert!(!out.status.success(), "{src}");
+        assert!(text(&out).contains("error[E4043]"), "{:?}", text(&out));
     }
 }
 

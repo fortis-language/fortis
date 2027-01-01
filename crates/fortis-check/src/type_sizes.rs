@@ -138,6 +138,15 @@ impl Layout {
         }
     }
 
+    /// The type a pointer `ty` looks at, when its values have no size. Such
+    /// places may share an address, so the pointers do not tell them apart.
+    pub(crate) fn no_size_behind<'t>(&self, ty: &'t Ty) -> Option<&'t Ty> {
+        let (Ty::Ptr(inner) | Ty::MutPtr(inner)) = ty else {
+            return None;
+        };
+        (self.size_of(inner) == Size::Fixed(0)).then_some(&**inner)
+    }
+
     /// Minimum bytes occupied by any value of `ty`.
     ///
     /// Fixed sizes return themselves. Variable-sized optionals such as `~string`
@@ -541,64 +550,5 @@ impl Layout {
             }
             _ => false,
         }
-    }
-}
-
-impl Layout {
-    /// Reports whether `target` is reachable by value from `ty`.
-    ///
-    /// Walks record fields and variant payloads without crossing handles, since
-    /// handles break value-level cycles.
-    fn reaches_with(&self, ty: &Ty, target: &str, seen: &mut Walk) -> bool {
-        let fields = match ty {
-            Ty::Optional(inner, faults) => {
-                return self.reaches_with(inner, target, seen)
-                    || faults
-                        .types()
-                        .any(|t| self.reaches_with(t, target, seen));
-            }
-            Ty::Enum(name) | Ty::Data(name, _) if name == target => {
-                return true;
-            }
-            _ if self.handle(ty) || seen.finished(ty) || seen.repeats(ty) => {
-                return false;
-            }
-            Ty::Enum(name) => self
-                .enums
-                .get(name)
-                .into_iter()
-                .flatten()
-                .filter_map(|variant| self.variant_types(name, variant))
-                .flatten()
-                .collect(),
-            Ty::Data(..) => self.field_types(ty).unwrap_or_default(),
-            _ => return false,
-        };
-        seen.enter(ty);
-        let found = fields
-            .iter()
-            .any(|(_, field)| self.reaches_with(field, target, seen));
-        seen.leave();
-        found
-    }
-
-    /// Reports whether a field is heap-boxed: a `~T` holding the owning type or
-    /// a type that reaches it by value. Objects and handles store no fields inline.
-    ///
-    /// The tagged pointer has room for a cause alone, so a field with named
-    /// faults is never boxed.
-    pub fn is_boxed_field(&self, owner: &Ty, field: &Ty) -> bool {
-        let Ty::Optional(inner, faults) = field else {
-            return false;
-        };
-        if !faults.is_unnamed_only() || self.handle(owner) {
-            return false;
-        }
-        let target = match owner {
-            Ty::Data(name, _) => name,
-            Ty::Enum(name) => name,
-            _ => return false,
-        };
-        self.reaches_with(inner, target, &mut Walk::default())
     }
 }

@@ -119,41 +119,6 @@ theorem cause_pack_unpack (c : Cause)
         Nat.mod_eq_of_lt hsite]
     simp only [Cause.unpack, hpack, hupper, hrec', hcode', hsite']
 
-theorem cause_tag_lossless (c : Cause)
-    (hcode : c.code < 2^15) (hsite : c.site < 2^24)
-    (hrec : c.received < 2^24) :
-    Cause.pack c < 2^63 ∧ Cause.untag (Cause.tag c) = c := by
-  have h16 : c.code < 2^16 :=
-    Nat.lt_trans hcode (by decide : 2^15 < 2^16)
-  have hbound : c.pack < 2^63 := by
-    unfold Cause.pack
-    have hs : c.site % 2^24 ≤ 2^24 - 1 :=
-      Nat.le_sub_one_of_lt (Nat.mod_lt _ (by decide : 0 < 2^24))
-    have hr : c.received % 2^24 ≤ 2^24 - 1 :=
-      Nat.le_sub_one_of_lt (Nat.mod_lt _ (by decide : 0 < 2^24))
-    have hc : c.code * 2^24 ≤ (2^15 - 1) * 2^24 :=
-      Nat.mul_le_mul_right _ (Nat.le_sub_one_of_lt hcode)
-    have hsum : c.code * 2^24 + c.site % 2^24 ≤
-        (2^15 - 1) * 2^24 + (2^24 - 1) :=
-      Nat.add_le_add hc hs
-    have hupper : c.code * 2^24 + c.site % 2^24 ≤ 2^39 - 1 :=
-      Nat.le_trans hsum (by decide)
-    have hmul : 2^24 * (c.code * 2^24 + c.site % 2^24) ≤
-        2^24 * (2^39 - 1) :=
-      Nat.mul_le_mul_left _ hupper
-    have htotal : 2^24 * (c.code * 2^24 + c.site % 2^24) +
-        c.received % 2^24 ≤ 2^24 * (2^39 - 1) + (2^24 - 1) :=
-      Nat.add_le_add hmul hr
-    exact Nat.lt_of_le_of_lt htotal (by decide)
-  refine ⟨hbound, ?_⟩
-  have hdiv (n : Nat) : (n * 2 + 1) / 2 = n := by
-    rw [Nat.mul_comm n 2, Nat.add_comm,
-      Nat.add_mul_div_left _ _ (by decide : 0 < 2)]
-    rw [Nat.div_eq_of_lt (by decide : 1 < 2), Nat.zero_add]
-  unfold Cause.tag Cause.untag
-  rw [hdiv (Cause.pack c)]
-  exact cause_pack_unpack c h16 hsite hrec
-
 theorem cause_lifecycle_witness :
     Cause.new .R1015 42 = none ∧
     Cause.new .R1009 42 = none ∧

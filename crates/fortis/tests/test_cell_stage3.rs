@@ -141,7 +141,7 @@ main() {
 }
 
 #[test]
-fn snapshots_follow_recursive_entities_and_boxed_variants() {
+fn snapshots_follow_recursive_entities_and_variants() {
     let out = three_ways(
         concat!(
             r#"entity Node {
@@ -153,8 +153,11 @@ struct Item {
     price as decimal;
 }
 enum Chain {
-    link(item as Item, next as ~Chain),
+    link(item as Item, next as ~Rest),
     end
+}
+entity Rest {
+    chain as Chain;
 }
 cell Box {
     node as mut Node;
@@ -168,7 +171,7 @@ cell Box {
             node = Node { value = 1, next = tail },
             chain = Chain::link {
                 item = Item { name = "link", price = 2.50d },
-                next = Chain::end
+                next = Rest { chain = Chain::end }
             },
             info = item,
             nums = [3.75d]
@@ -179,7 +182,7 @@ cell Box {
         ~{
             state::chain = Chain::link {
                 item = Item { name = "link", price = 2.50d },
-                next = Chain::end
+                next = Rest { chain = Chain::end }
             };
         }
         if !keep {

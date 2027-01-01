@@ -684,12 +684,15 @@ main() {
     print(rest.then { |n| n::val }.or(0));
 }"#),
         ("ring", r#"enum Chain {
-    link(n as int, next as ~Chain),
+    link(n as int, next as ~Rest),
     end
 }
+entity Rest {
+    chain as Chain;
+}
 main() {
-    c as Chain = Chain::link { n = 1, next = Chain::end };
-    d as Chain = Chain::link { n = 2, next = c };
+    c as Chain = Chain::link { n = 1, next = Rest { chain = Chain::end } };
+    d as Chain = Chain::link { n = 2, next = Rest { chain = c } };
     _e as Chain = Chain::link { n = 3, next~ };
     k as int = match d {
         Chain::link(n, next) => next.then { |_r| n + 1 }.or(n),
@@ -701,22 +704,20 @@ main() {
     link(n as int, next as ~ChainB),
     end
 }
-enum ChainB {
-    step(chain as ChainA)
+entity ChainB {
+    chain as ChainA;
 }
 main() {
     a0 as ChainA = ChainA::end;
-    b0 as ChainB = ChainB::step { chain = a0 };
+    b0 as ChainB = ChainB { chain = a0 };
     a1 as ChainA = ChainA::link { n = 10, next = b0 };
-    b1 as ChainB = ChainB::step { chain = a1 };
+    b1 as ChainB = ChainB { chain = a1 };
     a2 as ChainA = ChainA::link { n = 20, next = b1 };
     k as int = match a2 {
         ChainA::link(_, next) => next.then { |b|
-            match b {
-                ChainB::step(chain) => match chain {
-                    ChainA::link(n, _) => n,
-                    ChainA::end => 0,
-                },
+            match b::chain {
+                ChainA::link(n, _) => n,
+                ChainA::end => 0,
             }
         }.or(0),
         ChainA::end => 0,

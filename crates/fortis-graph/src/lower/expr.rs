@@ -270,8 +270,9 @@ impl<'a> Lower<'a> {
                 }
             }
             ExprKind::Index { base, at } => {
+                let whole = self.part_access(e, base, access);
                 let got = self.operands_as(
-                    &[base, at], |i| if i == 0 { Access::Project } else { Access::Read }, true,
+                    &[base, at], |i| if i == 0 { whole } else { Access::Read }, true,
                 )?;
                 if let Some(&binding) =
                     self.index_values.get(&at.id.0)
@@ -313,7 +314,7 @@ impl<'a> Lower<'a> {
                 }
             }
             ExprKind::Member { base, name, .. } => Op::Field {
-                base: self.lowered_as(base, Access::Project)?,
+                base: self.lowered_as(base, self.part_access(e, base, access))?,
                 name: name.clone(),
             },
             ExprKind::VariantLit {
@@ -1275,6 +1276,19 @@ impl<'a> Lower<'a> {
             return Err(Untranslated(body.span));
         };
         self.lowered(e)
+    }
+
+    /// Access to `base` when its part `e` is used as `access`. A part given
+    /// away out of a computed value, as in `a.or(b)::name`, takes that value
+    /// along: nothing else names the rest of it.
+    fn part_access(&self, e: &Expr, base: &Expr, access: Access) -> Access {
+        let given = matches!(access, Access::Give | Access::ReturnCell | Access::Capture | Access::Letter | Access::Take);
+        let owned = |e: &Expr| self.meta.types.get(e.id).is_some_and(can_move);
+        if given && owned(e) && owned(base) && !source_place(base) {
+            Access::Give
+        } else {
+            Access::Project
+        }
     }
 }
 

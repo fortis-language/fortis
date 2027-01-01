@@ -11,16 +11,12 @@ pub(crate) fn check_field_defaults(
         if d.kind == TypeKind::Cell {
             continue;
         }
-        let args =
-            d.generics.iter().map(|(g, _)| Ty::Var(g.clone())).collect();
-        let owner = Ty::Data(d.name.clone(), args);
         for f in &d.fields {
             let Some(default) = &f.default else {
                 continue;
             };
             let allocates =
                 crate::cost::expr_requests_memory(default, cost)
-                    || cost.default_is_boxed(&owner, &f.name, default)
                     || default_calls_allocate(default, cost, reach);
             if allocates {
                 sink.push(

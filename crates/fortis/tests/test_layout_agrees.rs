@@ -162,7 +162,6 @@ fn the_model_and_the_machine_give_the_tag_one_width() {
             .map(|n| VariantCase {
                 name: format!("V{n}"),
                 field_names: Vec::new(),
-                boxed: Vec::new(),
                 payload_size: 0,
                 fields: Vec::new(),
             })

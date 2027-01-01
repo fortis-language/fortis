@@ -109,6 +109,8 @@ enum Hold {
     Receiver,
 }
 
+const OUT_OF_POINTER: &str = "cannot move an owned value out of a pointer";
+
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
 struct Held {
     place: Place,
@@ -1334,7 +1336,7 @@ impl GiveCheck<'_> {
             || value.loans.iter().any(|l| point.body.graph().binding_types.get(&l.place.root)
                 .is_some_and(|t| matches!(t, Ty::Ptr(_) | Ty::MutPtr(_))))
         {
-            Some("cannot move an owned value out of a pointer".to_string())
+            Some(OUT_OF_POINTER.to_string())
         } else if self.name_of(place.root) == "state" {
             Some(if projected { "a part of `state` stays with its owner" } else { "`state` stays with its owner" }.to_string())
         } else if let Some(loan) = value.loans.iter().find(|l| self.name_of(l.place.root) == "state") {
@@ -2287,6 +2289,10 @@ impl GiveCheck<'_> {
                 "{lacks}: a reference to a cell owner is not allowed; \
                  take a copyable address (`Addr<...>`)"
             ),
+            Some(lacks) if said == OUT_OF_POINTER => format!(
+                "{lacks}: take a `Ref` instead of the pointer and look at \
+                 the value through it"
+            ),
             Some(lacks) if leaving => format!(
                 "{lacks}, and a reference does not leave the cell: \
                  build a new value from its parts"
@@ -2913,7 +2919,7 @@ mod tests {
     #[test]
     fn an_enum_holding_itself_moves_and_has_no_word_copy() {
         const SELF_HOLDING: &str =
-            "enum E { x(n as ~E), y(k as int) }";
+            "enum E { x(n as List<E>), y(k as int) }";
         let codes = |body: &str| {
             diagnostics(&format!("{SELF_HOLDING} main() {{ {body} }}"))
                 .iter()
@@ -2923,8 +2929,8 @@ mod tests {
         let a = "a as E = E::y { k = 5 };";
         assert_eq!(
             codes(&format!(
-                "{a} b as E = E::x {{ n = a }};
-                 c as E = E::x {{ n = a }};"
+                "{a} b as E = E::x {{ n = [a] }};
+                 c as E = E::x {{ n = [a] }};"
             )),
             vec![codes::E5001]
         );

@@ -3,7 +3,7 @@
 struct P {
     s as string;
 }
-struct Node {
+entity Node {
     value as int;
     next as ~Node;
 }

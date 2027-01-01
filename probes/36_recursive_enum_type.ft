@@ -1,11 +1,15 @@
 //@ stdout: contains "1"
 enum E {
-    x(n as ~E)
+    x(n as ~Held)
+}
+
+entity Held {
+    e as E;
 }
 
 main() {
     first as E = E::x { n~ };
-    second as E = E::x { n = first };
+    second as E = E::x { n = Held { e = first } };
     reached as int = match second {
         E::x(n) => n.then { |held| 1 }.or(0),
     };

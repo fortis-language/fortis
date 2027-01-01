@@ -4,7 +4,7 @@ put_map(m as MutRef<Map<string, int>>) () {
     m["k"] = 1;
 }
 
-struct Node {
+entity Node {
     v as int;
     next as ~Node;
 }

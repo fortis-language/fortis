@@ -281,12 +281,12 @@ main() {
 }
 
 #[test]
-fn an_explicit_argument_reaches_a_boxed_place() {
+fn an_explicit_argument_reaches_a_recursive_field() {
     let src = r#"struct Link<T> {
     next as mut ~T;
 }
 
-struct Node {
+entity Node {
     value as int;
     link as mut Link<Node>;
 }
@@ -303,7 +303,8 @@ main() {
     r as MutRef<Link<Node>> = n::link.mut_ref();
     edit::<Node>(r);
 }"#;
-    fails("boxed", &[("main.ft", src)], "E5029");
+    let out = three_ways(src, 0);
+    assert_eq!(text(&out), "");
 }
 
 #[test]

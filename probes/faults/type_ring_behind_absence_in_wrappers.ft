@@ -4,7 +4,7 @@ struct Box<T> {
     value as T;
 }
 
-struct Node {
+entity Node {
     id as int;
     next as ~Box<Box<Node>>;
 }

@@ -1,48 +1,6 @@
 use super::*;
 
-pub(crate) fn boxed_field_diagnostic(
-    field: &str,
-    span: Span,
-) -> Diagnostic {
-    Diagnostic::error(
-        codes::E5029,
-        "a recursive heap-boxed field has no slot address",
-        span,
-    )
-    .with_label(format!("`{field}` is kept in a heap block"))
-    .with_note(
-        "take `MutRef` to the owner (`head.mut_ref()`) and write \
-         `r::next = ...`, write the field directly, or break the \
-         recursion with an `entity` or `std::pool` handle",
-    )
-}
-
 impl<'a> Checker<'a> {
-    /// Returns the field name if taking the address of a heap-boxed field.
-    /// Boxed fields store a handle rather than inline storage, so no field address exists.
-    pub(crate) fn boxed_field_of(&self, place: &Expr) -> Option<String> {
-        let ExprKind::Member {
-            base,
-            name,
-            path: false,
-            ..
-        } = &place.kind
-        else {
-            return None;
-        };
-        let owner = self.typed.get(base.id)?.behind();
-        let fields = self.layout.field_types(owner)?;
-        let (_, field_ty) = fields.iter().find(|(n, _)| n == name)?;
-        self.layout
-            .is_boxed_field(owner, field_ty)
-            .then_some(name.clone())
-    }
-
-    /// Reports an error when taking the address of a heap-boxed field.
-    pub(crate) fn boxed_field_refused(&mut self, field: &str, span: Span) {
-        self.sink.push(boxed_field_diagnostic(field, span));
-    }
-
     /// Checks a reference binding such as `view as Ref<T> = place.ref();`.
     /// Only places (variables, fields, elements) can be referenced; `MutRef`
     /// additionally requires write permission like an assignment.
@@ -60,15 +18,18 @@ impl<'a> Checker<'a> {
                      or an element",
                     span,
                 )
-                .with_note("a computed value has no place to look at"),
+                .with_note(
+                    if fortis_tree::as_place_or_deref(base).is_some() {
+                        "a pointer does not lend what it points to: take \
+                         a `Ref` instead of the pointer"
+                    } else {
+                        "a computed value has no place to look at"
+                    },
+                ),
             );
             return None;
         }
         let inner = self.expr(base, None)?.behind().clone();
-        if change && let Some(field) = self.boxed_field_of(base) {
-            self.boxed_field_refused(&field, base.span);
-            return None;
-        }
         if matches!(inner, Ty::Fn(_)) {
             self.sink.error(
                 codes::E5019,
@@ -1134,10 +1095,6 @@ impl<'a> Checker<'a> {
             return None;
         }
         let t = self.expr(value, None)?;
-        if let Some(field) = self.boxed_field_of(value) {
-            self.boxed_field_refused(&field, span);
-            return None;
-        }
         match (op, &t) {
             (UnOp::Addr, Ty::Cell(cell))
                 if fortis_tree::as_place(value).is_some() =>

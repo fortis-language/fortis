@@ -7,7 +7,7 @@
 //@ stdout: contains "R1022 LetGo: released: head::next — "
 //@ stdout: contains "R1021 FieldUnset: ended: next of Node — "
 //@ stdout: contains "; received: "
-struct Node {
+entity Node {
     v as int;
     next as mut ~Node;
 }

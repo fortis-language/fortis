@@ -9,7 +9,7 @@ struct Point {
     }
 }
 
-struct Node {
+entity Node {
     v as int;
     next as ~State;
 }

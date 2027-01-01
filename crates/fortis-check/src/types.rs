@@ -19,7 +19,7 @@ pub(crate) fn condition_span(block: &fortis_tree::InlineBlock) -> Span {
 }
 
 /// Types written directly inside `ty`.
-fn parts(ty: &Ty) -> Vec<&Ty> {
+pub(crate) fn parts(ty: &Ty) -> Vec<&Ty> {
     match ty {
         Ty::Data(_, args) => args.iter().collect(),
         Ty::Optional(t, faults) => {

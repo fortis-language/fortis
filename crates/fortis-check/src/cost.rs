@@ -464,56 +464,6 @@ impl<'a> Cost<'a> {
         self.add_at(e.span, kind, what, ty, size, out);
     }
 
-    /// Records the heap block for a recursive optional field holding a value.
-    pub(super) fn boxed(
-        &self,
-        owner: &Ty,
-        declared: Option<&Vec<(String, Ty)>>,
-        field: &str,
-        span: fortis_diagnostics::Span,
-        value: &Expr,
-        out: &mut Vec<Spend>,
-    ) {
-        let Some(ty) = declared.and_then(|fs| {
-            fs.iter().find(|(n, _)| n == field).map(|(_, t)| t)
-        }) else {
-            return;
-        };
-        if self.layout.is_boxed_field(owner, ty)
-            && !matches!(value.kind, ExprKind::Empty)
-        {
-            self.add_at(
-                span,
-                SpendKind::Allocation,
-                "box",
-                ty.clone(),
-                None,
-                out,
-            );
-        }
-    }
-
-    /// Whether filling a field with this default takes a heap block: a
-    /// recursive `~T` field keeps its value apart from the record.
-    pub(crate) fn default_is_boxed(
-        &self,
-        owner: &Ty,
-        field: &str,
-        default: &Expr,
-    ) -> bool {
-        let mut out = Vec::new();
-        let declared = self.layout.field_types(owner);
-        self.boxed(
-            owner,
-            declared.as_ref(),
-            field,
-            default.span,
-            default,
-            &mut out,
-        );
-        !out.is_empty()
-    }
-
     fn add_at(
         &self,
         span: fortis_diagnostics::Span,
@@ -607,8 +557,6 @@ impl<'a> Cost<'a> {
                 return;
             }
             let written = written.unwrap_or(&[]);
-            let owner = self.ty(e);
-            let declared = self.layout.field_types(&owner);
             for field in &d.fields {
                 if written.iter().any(|(n, _, _)| n == &field.name) {
                     continue;
@@ -620,14 +568,6 @@ impl<'a> Cost<'a> {
                     }
                     self.unfolding.borrow_mut().push(key);
                     let mut inner = Vec::new();
-                    self.boxed(
-                        &owner,
-                        declared.as_ref(),
-                        &field.name,
-                        e.span,
-                        def,
-                        &mut inner,
-                    );
                     spend_expr(def, self, &mut inner);
                     self.unfolding.borrow_mut().pop();
                     for mut hidden in inner {

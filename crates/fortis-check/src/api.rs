@@ -112,6 +112,7 @@ pub(crate) fn check_typed(
     let payloads = collect_payloads(program, &enums, &types, sink);
     let layout = Layout::new(program);
     refuse_value_rings(program, &types, &payloads, sink);
+    refuse_growing_types(program, &types, sink);
     refuse_default_rings(program, sink);
     check_ref_types(program, &enums, &types, &payloads, sink);
     check_cell_types(program, &enums, &types, sink);

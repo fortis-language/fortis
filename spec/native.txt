@@ -1,5 +1,5 @@
-native: 826
-programs: 888
+native: 831
+programs: 893
 faults: 62
 trapped: 62
 examples/aliases.ft
@@ -378,6 +378,7 @@ probes/55_generic_bounds_ok.ft
 probes/55_generic_effect_ok.ft
 probes/55_generic_effect_pool_ok.ft
 probes/55_generic_explicit_const_ok.ft
+probes/55_generic_explicit_edit.ft
 probes/55_generic_explicit_ok.ft
 probes/55_generic_make_state_ok.ft
 probes/55_generic_math_bounds_trap.ft
@@ -391,10 +392,7 @@ probes/62_ensures_or.ft
 probes/62_enum_name_shadowed_by_local.ft
 probes/62_return_tilde.ft
 probes/67_boxed_field_entity_ok.ft
-probes/67_boxed_field_nested_read_ok.ft
-probes/67_boxed_field_owner_ok.ft
 probes/67_boxed_field_pool_ok.ft
-probes/67_boxed_field_ref_ok.ft
 probes/absence/01_one_layer.ft
 probes/absence/07_then_one_layer.ft
 probes/absence/08_cause_shows_its_place.ft
@@ -497,6 +495,7 @@ probes/contracts/c5_function_value_hint_ok.ft
 probes/contracts/c7_flat_copy_no_alloc_ok.ft
 probes/contracts/effect_substitution_explicit_no_capture.ft
 probes/contracts/effect_substitution_words.ft
+probes/contracts/part_taken_no_alloc.ft
 probes/control_flow_short_circuit_guard.ft
 probes/control_flow_short_circuit_side_effect.ft
 probes/control_flow_short_circuit_when_needed.ft
@@ -722,6 +721,12 @@ probes/range_functions/10_inclusive_max/main.ft
 probes/range_functions/11_bound_order/main.ft
 probes/range_functions/12_expression_bounds/main.ft
 probes/range_functions/18_large_break_is_lazy/main.ft
+probes/recursive_entity_edit.ft
+probes/recursive_entity_nested_match.ft
+probes/recursive_entity_owner.ft
+probes/recursive_entity_pointer.ft
+probes/recursive_entity_read.ft
+probes/recursive_entity_ref.ft
 probes/sort/01_stable.ft
 probes/sort/02_thousand.ft
 probes/sort/03_keys.ft

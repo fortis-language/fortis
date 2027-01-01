@@ -112,12 +112,6 @@ def Cause.unpack (bits : Nat) : Cause :=
     received := bits % 2^24,
     site := upper % 2^24 }
 
-/-- A boxed `~T` stores its cause as `(cause << 1) | 1`. -/
-def Cause.tag (c : Cause) : Nat := Cause.pack c * 2 + 1
-
-/-- The runtime reads a tagged cause with a logical right shift by 1. -/
-def Cause.untag (bits : Nat) : Cause := Cause.unpack (bits / 2)
-
 def Cause.reason (c : Cause) : Option Reason := Reason.fromCode c.code
 
 end Formal.Trap

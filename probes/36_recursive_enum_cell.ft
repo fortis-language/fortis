@@ -1,5 +1,7 @@
 //@ stdout: contains "принято"
-enum E { x(n as ~E) }
+enum E { x(n as ~Held) }
+
+entity Held { e as E; }
 
 cell Keeper {
     taken as mut int = 0;

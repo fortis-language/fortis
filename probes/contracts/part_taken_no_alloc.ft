@@ -1,0 +1,161 @@
+//@ expect: run-pass
+//@ stdout: "p1\n-\nl2\ns3\n-\nb4\nl5\n-\np6\n-\np3\np7\np8\nl7\nl8\na7\na8\np9\np10\np11\np12\nx1\nz1\np14\n-\np15\n3\n"
+struct Deep {
+    names as List<string>;
+    label as string;
+    spare as ~string;
+}
+
+struct Person {
+    name as string;
+    deep as Deep;
+    age as int;
+}
+
+struct Holder {
+    inner as ~Person;
+    tag as string;
+}
+
+entity Book {
+    title as string;
+    pages as int;
+}
+
+enum Kind {
+    none,
+    one(name as string),
+}
+
+person(n as int) as Person {
+    return Person {
+        name = "p{n}",
+        deep = Deep { names = ["a{n}", "b{n}"], label = "l{n}", spare = "s{n}" },
+        age = n,
+    };
+}
+
+maybe(n as int) as ~Person {
+    if n < 0 {
+        return ~;
+    }
+    return person(n);
+}
+
+named(n as int) as Person ~ Short {
+    if n < 0 {
+        return ~Short { why = "short{n}" };
+    }
+    return person(n);
+}
+
+struct Short {
+    why as string;
+}
+
+q_field(x as ~Person) as ~string (no_alloc) {
+    return x?::name;
+}
+
+q_deep(x as ~Person) as ~string (no_alloc) {
+    return x?::deep::label;
+}
+
+q_twice(x as ~Holder) as ~string (no_alloc) {
+    return x?::inner?::deep::spare?;
+}
+
+q_index(x as ~Person) as ~string (no_alloc, panic) {
+    return x?::deep::names[1];
+}
+
+q_call(n as int) as ~string {
+    return maybe(n)?::deep::label;
+}
+
+q_named(n as int) as string ~ Short {
+    return named(n)?::name;
+}
+
+q_loop(count as int) as ~string {
+    last as mut string = "";
+    for i in 0..count {
+        last = maybe(i)?::name;
+    }
+    return last;
+}
+
+or_field(x as ~Person, y as Person) as string (no_alloc) {
+    return x.or(y)::name;
+}
+
+or_deep(x as ~Person, y as Person) as string (no_alloc) {
+    return x.or(y)::deep::label;
+}
+
+or_index(x as ~Person, y as Person) as string (no_alloc, panic) {
+    return x.or(y)::deep::names[0];
+}
+
+or_or(x as ~Person, y as ~Person, z as Person) as string (no_alloc) {
+    return x.or(y.or(z))::name;
+}
+
+or_stop_field(x as ~Person) as string (no_alloc, panic) {
+    return x.or_stop("none")::name;
+}
+
+or_book(x as ~Book, y as Book) as string (no_alloc) {
+    return x.or(y)::title;
+}
+
+q_book(x as ~Book) as ~string (no_alloc) {
+    return x?::title;
+}
+
+pop_field(xs as mut List<Person>) as ~string (no_alloc) {
+    return xs.pop()?::name;
+}
+
+find_field(xs as List<Person>) as ~string (no_alloc) {
+    return xs.find[p](p::age > 1)?::name;
+}
+
+scalar(x as ~Person, y as Person) as int (no_alloc) {
+    a as int = x.or(y)::age;
+    return a + y::age;
+}
+
+none() as ~Person {
+    return ~;
+}
+
+main() {
+    print(q_field(person(1)).or("-"));
+    print(q_field(none()).or("-"));
+    print(q_deep(person(2)).or("-"));
+    print(q_twice(Holder { inner = person(3), tag = "t{3}" }).or("-"));
+    print(q_twice(Holder { inner~, tag = "t{3}" }).or("-"));
+    print(q_index(person(4)).or("-"));
+    print(q_call(5).or("-"));
+    print(q_call(-5).or("-"));
+    print(q_named(6).or("-"));
+    print(q_named(-6).or("-"));
+    print(q_loop(4).or("-"));
+    print(or_field(person(7), person(8)));
+    print(or_field(none(), person(8)));
+    print(or_deep(person(7), person(8)));
+    print(or_deep(none(), person(8)));
+    print(or_index(person(7), person(8)));
+    print(or_index(none(), person(8)));
+    print(or_or(none(), none(), person(9)));
+    print(or_or(none(), person(10), person(9)));
+    print(or_or(person(11), person(10), person(9)));
+    print(or_stop_field(person(12)));
+    print(or_book(Book { title = "x{1}", pages = 1 }, Book { title = "y{1}", pages = 1 }));
+    print(q_book(Book { title = "z{1}", pages = 1 }).or("-"));
+    print(pop_field([person(13), person(14)]).or("-"));
+    print(pop_field([]).or("-"));
+    print(find_field([person(1), person(15), person(16)]).or("-"));
+    print(scalar(person(1), person(2)));
+}

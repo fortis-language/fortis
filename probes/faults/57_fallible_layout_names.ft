@@ -14,7 +14,7 @@ struct Pt {
     z as int;
 }
 
-struct Node {
+entity Node {
     v as int;
     next as ~Node;
 }

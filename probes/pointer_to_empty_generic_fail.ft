@@ -1,0 +1,16 @@
+//@ expect: check-fail
+//@ stderr: contains "pointers to `Empty` cannot be compared"
+//@ stderr: contains "this comparison uses `*Empty` here"
+struct Empty {
+}
+
+same<T>(p as *T, q as *T) as bool {
+    return p == q;
+}
+
+main() {
+    n as int = 1;
+    print(same(&n, &n));
+    a as Empty = Empty {};
+    print(same(&a, &a));
+}

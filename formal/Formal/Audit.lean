@@ -50,7 +50,7 @@ private def trapTheorems : List Name := [
   `trap_only_never_cause, `cause_new_reason_roundtrip, `receivedAt_sets_first,
   `receivedAt_preserves_first, `receivedAt_chain_keeps_first, `receivedAt_oob_noop,
   `receivedAt_preserves_code_and_site, `cause_pack_unpack,
-  `cause_tag_lossless, `cause_lifecycle_witness
+  `cause_lifecycle_witness
 ]
 
 private def layoutTheorems : List Name := [
@@ -251,12 +251,11 @@ private def machineLayoutTheorems : List Name := [
   `kindSize_range, `kindSize_missing_record, `kindSize_missing_variant,
   `fieldOffsets_length, `recordSize_eq_prefixSum_length,
   `fieldOffsets_monotone, `slots_disjoint, `slotRanges_disjoint,
-  `slotOffset_succ, `slot_within_record, `boxed_slot_is_eight,
+  `slotOffset_succ, `slot_within_record,
   `writeFitsSlot_iff, `writeFitsSlot_preservesNeighbors,
-  `boxIfNeeded_write_safe, `writeSafe_boxIfNeeded,
-  `unboxed_write_corrupts_neighbor, `machineLayout_positive_witness,
-  `machineLayout_negative_witness,
-  `f1_unboxed_write_corrupts_neighbor_witness, `queryWrite_f1_witness
+  `declared_write_safe, `oversized_write_corrupts_neighbor,
+  `machineLayout_positive_witness, `machineLayout_negative_witness,
+  `queryWrite_witness
 ]
 
 private def matchTheorems : List Name := [
@@ -381,7 +380,7 @@ private def trapOperations : List Name := [
   `Reason.fromCode, `Reason.code, `Reason.id, `Reason.name, `Reason.channel,
   `unplaced, `maxSites, `codeShift, `siteShift, `fieldMask,
   `Cause.new, `Cause.received?, `Cause.receivedAt, `Cause.pack,
-  `Cause.unpack, `Cause.tag, `Cause.untag, `Cause.reason
+  `Cause.unpack, `Cause.reason
 ]
 
 private def layoutOperations : List Name := [
@@ -482,10 +481,9 @@ private def userContractsOperations : List Name := [
 ]
 
 private def machineLayoutOperations : List Name := [
-  `isBoxedAt, `fieldKind, `slotKind, `slotFieldsGo, `slotFields,
-  `kindSizeFuel, `kindSize, `offsetsFrom, `fieldOffsets, `recordSize,
+  `fieldKind, `kindSizeFuel, `kindSize, `offsetsFrom, `fieldOffsets, `recordSize,
   `slotOffset, `slotSize, `slotRange, `intervalOverlap,
-  `writeFitsSlot, `writePreservesNeighbors, `storedKind, `boxIfNeeded,
+  `writeFitsSlot, `writePreservesNeighbors,
   `writeSafe, `queryWrite
 ]
 

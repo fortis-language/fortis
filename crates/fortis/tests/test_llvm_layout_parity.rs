@@ -14,10 +14,13 @@ enum Small {{
 enum Wide {{
     {variants}
 }}
-struct Node {{
+struct Link {{
     val as int;
     next as ~Node;
     tag as int;
+}}
+entity Node {{
+    link as Link;
 }}
 struct Scalars {{
     b as bool;
@@ -39,7 +42,7 @@ struct Scalars {{
     nested as ~(~int);
 }}
 struct Probe {{
-    node as Node;
+    link as Link;
     small as Small;
     wide as Wide;
     vals as Scalars;
@@ -55,18 +58,17 @@ main() {{}}
     assert!(!sink.has_errors(), "{:?}", sink.diagnostics());
 
     let checked = Layout::new(&program);
-    let types = ["Node", "Small", "Wide", "Scalars", "Probe"].map(|name| checked.resolve(name).unwrap());
+    let types = ["Link", "Small", "Wide", "Scalars", "Probe"].map(|name| checked.resolve(name).unwrap());
     let (kinds, shapes) = layout::layouts(&program, &types).unwrap();
-    let node = shapes.iter().find(|shape| shape.name == "Node").unwrap();
-    assert_eq!(node.boxed, [false, true, false]);
-    assert_eq!(node.fields[1], Kind::Handle);
-    assert_eq!(layout::offsets(node, &shapes).unwrap(), [0, 8, 16]);
+    let link = shapes.iter().find(|shape| shape.name == "Link").unwrap();
+    assert_eq!(link.fields[1], Kind::Maybe(layout::Inner::from_kind(Kind::Handle).unwrap()));
+    assert_eq!(layout::offsets(link, &shapes).unwrap(), [0, 8, 17]);
     assert_eq!(layout::tag_bytes(&shapes[1]), 1);
     assert_eq!(layout::tag_bytes(&shapes[2]), 2);
     assert_eq!(layout::kind_size(kinds[1], &shapes).unwrap(), 21);
     assert_eq!(layout::kind_size(kinds[2], &shapes).unwrap(), 6);
 
-    for i in [1, 2, 3] {
+    for i in [0, 1, 2, 3] {
         assert_eq!(
             checked.size_of(&types[i]),
             Size::Fixed(u64::from(layout::kind_size(kinds[i], &shapes).unwrap())),
@@ -77,9 +79,9 @@ main() {{}}
 
 #[test]
 fn invalid_layout_geometry_returns_errors() {
-    let unboxed = Shape::record("cycle", vec![Kind::Record(0)]);
-    let err = layout::kind_size(Kind::Record(0), &[unboxed]).unwrap_err();
-    assert!(err.to_string().contains("unboxed recursion"));
+    let cycle = Shape::record("cycle", vec![Kind::Record(0)]);
+    let err = layout::kind_size(Kind::Record(0), &[cycle]).unwrap_err();
+    assert!(err.to_string().contains("value recursion"));
 
     let too_large = Shape::record("oversized", vec![Kind::Maybe(layout::Inner { leaf: Leaf::Bool, depth: u32::MAX })]);
     let err = layout::offsets(&too_large, &[]).unwrap_err();

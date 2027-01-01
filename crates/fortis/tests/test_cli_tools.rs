@@ -715,7 +715,7 @@ main() {
 
 #[test]
 fn a_step_through_a_recursive_field_leaves_it_to_its_owner() {
-    let source = "struct Node {
+    let source = "entity Node {
              v as int;
              next as ~Node;
          }
@@ -760,7 +760,7 @@ fn a_step_through_a_recursive_field_leaves_it_to_its_owner() {
 #[test]
 fn a_record_ring_through_maybe_runs_in_machine_code() {
     let chain = (
-        "struct Node {
+        "entity Node {
              v as int;
              next as mut ~Node;
          }
@@ -795,7 +795,7 @@ fn a_record_ring_through_maybe_runs_in_machine_code() {
              n as int;
              b as ~B;
          }
-         struct B {
+         entity B {
              a as A;
          }
          main() {

@@ -1,6 +1,6 @@
 //@ expect: check-fail
 //@ stderr: contains "E5032"
-struct Tree {
+entity Tree {
     leaf as int = 0;
     child as ~Tree = Tree { child~ };
 }

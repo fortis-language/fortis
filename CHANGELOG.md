@@ -13,6 +13,19 @@
   a view of a local or by-value value, a carrier stored in a wider scope,
   a rollback or `~{ ... }` change that destroys a viewed place, or a view
   with no known source.
+- feat(types): only an `entity` may hold itself. A `struct` or `enum` that
+  reaches itself through `~T`, `T ~ E`, another type, or a generic argument
+  is `E4036`; before, the compiler kept such a field in a heap block that
+  the source did not show. Declare the type as `entity`, or put the nested
+  part into one: its only allocation is the visible construction. `E5029`
+  is retired, and editing the parts of such a value through `MutRef` or
+  `match` now works.
+- feat(types): a generic type that holds itself with a growing argument, as
+  in `entity N<T> { next as ~N<List<T>>; }`, is `E4043`. It used to pass
+  `check` and hang the native build.
+- feat(pointers): pointers to a type without size cannot be compared
+  (`E4019`), also through a type parameter: different values of such a type
+  may share one address.
 - feat(faults): a constructor of a `struct`, `entity`, or `cell` may name
   its faults, `make(...) as State ~ Fault`. The caller of `Name(...)` or
   `create Name(...)` handles them as the faults of a function; before, the
@@ -46,6 +59,10 @@
 - fix(cells): a cell owner written as `(~Cell<C>)` closes its cell.
 - fix(assign): `break`, `continue`, `return`, or a fault inside an assigned
   value leaves the old value of the target untouched.
+- fix(ownership): a part taken out of an unwrapped value is moved, as in
+  `x?::name` and `x.or(y)::name`. Machine code used to copy it, also in a
+  `no_alloc` function. After `x.or(y)::name` gives an owning part away, `x`
+  and `y` are no longer available (`E5001`).
 - fix(codegen): the program stack holds all 120 permitted calls whatever
   their frame size, on Windows and Linux.
 - fix(codegen): `sort` in a generic function, a tail after `~?`, `&&`/`||`

@@ -1,0 +1,14 @@
+//@ expect: check-fail
+//@ stderr: contains "pointers to `Empty` cannot be compared"
+struct Empty {
+}
+
+struct Two {
+    a as Empty;
+    b as Empty;
+}
+
+main() {
+    t as Two = Two { a = Empty {}, b = Empty {} };
+    print(&t::a == &t::b);
+}

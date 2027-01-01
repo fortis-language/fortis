@@ -1114,6 +1114,10 @@ impl<'a> Checker<'a> {
         let tables = self.tables();
         let env = cap_env(&self.caps);
         let cap = Capability::Equatable;
+        if let Some(inner) = self.layout.no_size_behind(ty) {
+            self.sink.push(no_size_compared(inner, at));
+            return None;
+        }
         if capabilities::has_capability(ty, cap, &env, &tables) {
             return Some(());
         }
@@ -3630,4 +3634,17 @@ impl<'a> Checker<'a> {
         }
         Some(inner)
     }
+}
+
+/// Refuses `==` on pointers to a type without size.
+pub(crate) fn no_size_compared(ty: &Ty, at: Span) -> Diagnostic {
+    Diagnostic::error(
+        codes::E4019,
+        format!("pointers to `{}` cannot be compared", ty.name()),
+        at,
+    )
+    .with_note(
+        "a value of this type takes no bytes, so two places may share one \
+         address",
+    )
 }

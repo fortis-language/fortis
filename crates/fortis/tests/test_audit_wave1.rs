@@ -614,8 +614,8 @@ fn nested_and_optional_views_compare_cleanly() {
 }
 
 #[test]
-fn boxed_field_writes_through_pointer_and_lists_are_clean() {
-    let text = r#"struct Node { next as mut ~Node; adjacent as int; }
+fn recursive_field_writes_through_pointer_and_lists_are_clean() {
+    let text = r#"entity Node { next as mut ~Node; adjacent as int; }
     empty_node() as ~Node { return ~; }
     struct Branch { node as mut Node; }
     struct Root { branch as mut Branch; items as mut List<List<Node>>;

@@ -29,8 +29,6 @@ pub(super) struct Field {
     pub name: String,
     pub ty: Ty,
     pub offset: u64,
-    /// Recursive `~T` stored behind a pointer.
-    pub boxed: bool,
 }
 
 #[derive(Clone, Debug)]
@@ -88,13 +86,10 @@ impl<'a> Types<'a> {
         !matches!(ty, Ty::Resource | Ty::Cell(_)) && self.builder.layout.handle(ty)
     }
 
-    fn placed(&self, owner: &Ty, declared: Vec<(String, Ty)>, case: &VariantCase) -> Result<Vec<Field>, Error> {
+    fn placed(&self, declared: Vec<(String, Ty)>, case: &VariantCase) -> Result<Vec<Field>, Error> {
         let shape = Shape::record(&case.name, case.fields.clone());
         let offsets = layout::offsets(&shape, &self.builder.shapes)?;
-        Ok(declared.into_iter().zip(offsets).map(|((name, ty), offset)| {
-            let boxed = self.builder.layout.is_boxed_field(owner, &ty);
-            Field { name, ty, offset, boxed }
-        }).collect())
+        Ok(declared.into_iter().zip(offsets).map(|((name, ty), offset)| Field { name, ty, offset }).collect())
     }
 
     /// Fields of a record in declaration order.
@@ -102,11 +97,9 @@ impl<'a> Types<'a> {
         self.size(ty)?;
         let fields = self.builder.layout.field_types(ty)
             .ok_or_else(|| Error::new(format!("no fields in {}", ty.name())))?;
-        let kinds = fields.iter().map(|(_, f)| {
-            if self.builder.layout.is_boxed_field(ty, f) { Ok(layout::Kind::Handle) } else { self.builder.kind(f) }
-        }).collect::<Result<Vec<_>, _>>()?;
+        let kinds = fields.iter().map(|(_, f)| self.builder.kind(f)).collect::<Result<Vec<_>, _>>()?;
         let case = VariantCase { name: ty.name(), fields: kinds, ..Default::default() };
-        self.placed(ty, fields, &case)
+        self.placed(fields, &case)
     }
 
     pub fn field(&mut self, ty: &Ty, name: &str) -> Result<Field, Error> {
@@ -128,7 +121,7 @@ impl<'a> Types<'a> {
         shape.variants.iter().map(|case| {
             let declared = self.builder.layout.variant_types(name, &case.name)
                 .ok_or_else(|| Error::new(format!("no variant {name}::{}", case.name)))?;
-            let mut fields = self.placed(ty, declared, case)?;
+            let mut fields = self.placed(declared, case)?;
             fields.iter_mut().for_each(|f| f.offset += tag);
             Ok(Case { name: case.name.clone(), fields })
         }).collect()
@@ -169,7 +162,7 @@ impl<'a> Types<'a> {
                 };
                 let mut found = false;
                 for field in fields {
-                    found |= field.boxed || self.owns(&field.ty)?;
+                    found |= self.owns(&field.ty)?;
                 }
                 self.owning.insert(key, found);
                 found

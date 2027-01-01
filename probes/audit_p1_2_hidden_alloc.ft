@@ -8,7 +8,7 @@ put_tree(m as MutRef<TreeMap<int, int>>) (no_alloc) {
     m[1] = 2;
 }
 
-struct Node {
+entity Node {
     v as int;
     next as ~Node;
 }
@@ -25,11 +25,15 @@ box_assign(n as Node) (no_alloc) {
 
 enum Chain {
     nil,
-    cons(head as int, tail as ~Chain),
+    cons(head as int, tail as ~Rest),
+}
+
+entity Rest {
+    chain as Chain;
 }
 
 mk_chain() as Chain (no_alloc) {
-    return Chain::cons { head = 1, tail = Chain::nil };
+    return Chain::cons { head = 1, tail = Rest { chain = Chain::nil } };
 }
 
 cell Counter {

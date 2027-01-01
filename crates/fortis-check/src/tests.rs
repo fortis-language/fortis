@@ -2673,7 +2673,8 @@ mod data_tests {
              main() { }",
             ring,
         );
-        ok("struct Node { next as ~Node; } main() { }");
+        fails_with("struct Node { next as ~Node; } main() { }", ring);
+        ok("entity Node { next as ~Node; } main() { }");
         ok("struct Tree { kids as List<Tree>; } main() { }");
         ok("entity Item { next as ~Item; }
             struct Link { to as Item; } main() { }");
@@ -2683,29 +2684,29 @@ mod data_tests {
     fn a_field_default_does_not_build_itself() {
         let ring = "builds itself again";
         fails_with(
-            "struct Node { next as ~Node = Node {}; } main() { }",
+            "entity Node { next as ~Node = Node {}; } main() { }",
             ring,
         );
         fails_with(
-            "struct A { next as ~B = B {}; }
-             struct B { next as ~A = A {}; } main() { }",
+            "entity A { next as ~B = B {}; }
+             entity B { next as ~A = A {}; } main() { }",
             ring,
         );
         fails_with(
-            "struct Node { next as ~Node = match false {
+            "entity Node { next as ~Node = match false {
                  true => Node {}, false => Node { next~ } }; }
              main() { }",
             ring,
         );
-        // A recursive `~T` field keeps its value in a heap block.
+        // Building an `entity` takes a heap block.
         fails_with(
-            "struct Node { next as ~Node = Node { next~ };
+            "entity Node { next as ~Node = Node { next~ };
                 tag as string = \"x\"; }
              main() { n as Node = Node {}; print(n::tag); }",
             "the default of field `next` allocates",
         );
         fails_with(
-            "struct Node<T> { value as ~T; next as ~Node<T> =
+            "entity Node<T> { value as ~T; next as ~Node<T> =
                 Node { value~, next~ }; }
              main() { }",
             "the default of field `next` allocates",
@@ -3025,11 +3026,11 @@ mod method_tests {
 
     #[test]
     fn a_ring_is_not_copied_even_by_parts() {
-        const NODE: &str = "struct Node { n as int; next as ~Node; }
-            enum Chain { end, link(n as int, next as ~Chain) }";
+        const NODE: &str = "struct Node { n as int; next as List<Node>; }
+            enum Chain { end, link(n as int, next as List<Chain>) }";
         for (body, said) in [
             (
-                "a as Node = Node { n = 1, next~ };
+                "a as Node = Node { n = 1, next = [] };
                  b as Node = a.copy();",
                 "`Node` holds a `Node` inside",
             ),
@@ -3055,9 +3056,9 @@ mod method_tests {
         }
         ok(&format!(
             "{NODE} main() {{
-                 a as Node = Node {{ n = 1, next~ }};
+                 a as Node = Node {{ n = 1, next = [] }};
                  view as Ref<Node> = a.ref();
-                 b as Node = Node {{ n = view::n, next~ }};
+                 b as Node = Node {{ n = view::n, next = [] }};
                  print(\"{{b::n}}\");
              }}"
         ));
@@ -3349,10 +3350,10 @@ mod method_tests {
     #[test]
     fn a_ring_is_not_copied_by_one_word() {
         for ring in [
-            "struct Node { v as int; next as ~Node; }
-             main() { a as Node = Node { v = 1, next~ };
+            "struct Node { v as int; next as List<Node>; }
+             main() { a as Node = Node { v = 1, next = [] };
                       b as Node = a.copy(); }",
-            "enum E { x(n as ~E), y }
+            "enum E { x(n as List<E>), y }
              main() { a as E = E::y; b as E = a.copy(); }",
         ] {
             fails_with(ring, "one word would copy every link");
@@ -3481,7 +3482,8 @@ mod variant_tests {
             "enum E { x(s as S), y } struct S { e as E; } main() { }",
             ring,
         );
-        ok("enum E { x(n as ~E), y } main() { }");
+        fails_with("enum E { x(n as ~E), y } main() { }", ring);
+        ok("enum E { x(n as List<E>), y } main() { }");
     }
 }
 
@@ -6859,7 +6861,7 @@ mod escape_tests {
 
     #[test]
     fn a_ring_in_a_type_answers_instead_of_falling() {
-        ok("enum E { x(n as ~E) }
+        ok("enum E { x(n as List<E>) }
 
             cell C {
                 n as mut int = 0;
@@ -8539,7 +8541,7 @@ mod named_fault_rules {
         for &(src, code) in cases {
             assert!(has_code(src, code), "{code} not found for:\n{src}\n{:?}", diagnostics(src));
         }
-        ok(r#"struct Node { next as ~Node; } main() { }"#);
+        ok(r#"entity Node { next as ~Node; } main() { }"#);
         ok(r#"struct Short { missing as int; }
               main() { x as mut int ~ Short = 1; x~; }"#);
     }
@@ -8662,12 +8664,13 @@ mod named_fault_rules {
 
     #[test]
     fn recursive_generic_types_do_not_unfold_forever() {
-        ok("struct N<T> { next as ~N<List<T>>; }
+        let endless = "holds itself with a growing type";
+        fails_with("entity N<T> { next as ~N<List<T>>; }
             f(x as N<int>) { }
-            main() { }");
-        ok("struct N<T> { next as List<N<List<T>>>; }
+            main() { }", endless);
+        fails_with("struct N<T> { next as List<N<List<T>>>; }
             f(x as N<int>) { }
-            main() { }");
+            main() { }", endless);
     }
 
     #[test]

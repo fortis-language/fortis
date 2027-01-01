@@ -606,7 +606,7 @@ fn type_used_only_in_signature_is_not_named() {
 #[test]
 fn type_with_only_self_reference_is_named() {
     let sink = lint(
-        "struct Node { next as ~Node; }
+        "entity Node { next as ~Node; }
          main() { print(\"x\"); }",
     );
     let dead: Vec<_> = found(&sink)

@@ -172,10 +172,6 @@ impl<'a> Body<'a, '_> {
     /// Stores an owned value into a field of raw bytes.
     fn fill(&mut self, field: &Field, base: &Value, val: &Val) -> Result<(), Error> {
         let at = self.f.at(base, field.offset);
-        if field.boxed {
-            let from = self.mem(val, &field.ty)?;
-            return self.cx.enbox(&mut self.f, &field.ty, &at, &from);
-        }
         self.write(val, &field.ty, &at)
     }
 
@@ -279,14 +275,8 @@ impl<'a> Body<'a, '_> {
             _ => self.mem(&val, &ty)?,
         };
         let at = self.f.at(&from, field.offset);
-        if !field.boxed {
-            let val = self.read(&field.ty, &at)?;
-            return Ok((field.ty, val));
-        }
-        let size = self.cx.types.size(&field.ty)?;
-        let room = self.f.slot(size);
-        self.cx.unbox(&mut self.f, &field.ty, &at, &room)?;
-        Ok((field.ty, Val::Mem(room)))
+        let val = self.read(&field.ty, &at)?;
+        Ok((field.ty, val))
     }
 
     // ---- writes along a path ----
@@ -319,7 +309,7 @@ impl<'a> Body<'a, '_> {
             }
             (ty, place) = self.through_pointer(ty, place);
             (ty, place) = match part {
-                Part::Field(name) => self.field_place(&ty, place, name, true)?,
+                Part::Field(name) => self.field_place(&ty, place, name)?,
                 Part::Index(at) if i + 1 == path.len() && matches!(ty, Ty::Map(..)) => {
                     let Ty::Map(key, _, _) = &ty else { unreachable!("matched above") };
                     let head = self.f.load(LlvmTy::Ptr, &place.at);

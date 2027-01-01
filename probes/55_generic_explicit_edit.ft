@@ -1,0 +1,29 @@
+//@ expect: run-pass
+//@ stdout: "9\n"
+struct Link<T> {
+    next as mut ~T;
+}
+
+entity Node {
+    value as int;
+    link as mut Link<Node>;
+}
+
+edit<T>(link as MutRef<Link<T>>) {
+    r as MutRef<~T> = link::next.mut_ref();
+    r~;
+}
+
+main() {
+    n as mut Node = Node {
+        value = 1,
+        link = Link { next = Node { value = 2, link = Link { next~ } } },
+    };
+    r as MutRef<Link<Node>> = n::link.mut_ref();
+    edit::<Node>(r);
+    left as int = match n::link::next {
+        x as Node => x::value,
+        ~ => 9,
+    };
+    print("{left}");
+}
