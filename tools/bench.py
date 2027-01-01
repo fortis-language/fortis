@@ -10,11 +10,11 @@ compile to native machine code, so this measures the gap to native execution.
 
 `--paths` measures programs under `bench` across VM execution, native compilation,
 and standalone execution. Outputs are checked
-for agreement before timing; a mismatch aborts timing for that program. The
-summary is written to `spec/bench.txt`.
+for agreement before timing; a mismatch aborts timing for that program.
 
-Results are appended to CSV files (never overwritten). Because noise only
-slows runs down, the best time across repeated runs is reported.
+Results are appended to CSV files in `build/bench/results`, which git ignores:
+timings describe one computer and are not part of the repository. Because noise
+only slows runs down, the best time across repeated runs is reported.
 
 Memory is the process peak working set in KiB. For native executables this
 reflects the program itself; for `run` it includes the interpreter.
@@ -35,9 +35,8 @@ import time
 
 NL = chr(10)
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-# CSV results are tracked in `bench/results`, compiled executables go to `build/bench`.
-OUT = os.path.join(ROOT, "bench", "results")
 WORK = os.path.join(ROOT, "build", "bench")
+OUT = os.path.join(WORK, "results")
 LANG_EXE = os.path.join(ROOT, "target", "release", "fortis.exe" if os.name == "nt" else "fortis")
 
 # Competitor toolchains: language name, source extension, and release build
@@ -126,21 +125,6 @@ def reap(process):
     if sys.platform == "darwin":
         peak //= 1024
     return process.returncode, peak
-
-
-def cpu_name():
-    name = platform.processor().strip()
-    if not name:
-        try:
-            with io.open("/proc/cpuinfo", encoding="utf-8", errors="replace") as f:
-                for line in f:
-                    key, sep, value = line.partition(":")
-                    if sep and key.strip() in ("model name", "Processor", "Hardware"):
-                        name = value.strip()
-                        break
-        except OSError:
-            pass
-    return name or platform.machine() or "не названа"
 
 
 def answer(cmd, cwd=None):
@@ -380,44 +364,7 @@ def bench_paths(runs):
     for name in names:
         print("%12s" % name, end="")
     print()
-    snapshot = write_bench_txt(rows, runs)
-    return 1 if bad or not snapshot else 0
-
-
-def write_bench_txt(rows, runs):
-    """Write the summary snapshot to `spec/bench.txt`."""
-    if any(not isinstance(r["память_КиБ"], int) for r in rows):
-        print("память недоступна: %s не перезаписан"
-              % os.path.relpath(os.path.join(ROOT, "spec", "bench.txt"), ROOT)
-              .replace(os.sep, "/"), file=sys.stderr)
-        return False
-    cpu = cpu_name()
-    by = {(r["задача"], r["язык"]): r for r in rows}
-    names = ["run", "build", "exe"]
-    tasks = sorted({r["задача"] for r in rows})
-    lines = [
-        "пути: " + ", ".join(names),
-        "машина: %s, %d ядер" % (cpu, os.cpu_count() or 0),
-        "дата: %s" % today(),
-        "повторов на замер: %d, лучшее" % runs,
-        "память: пик рабочего набора, КиБ",
-        "",
-    ]
-    for task in tasks:
-        lines.append("%s:" % task)
-        for name in names:
-            r = by.get((task, name))
-            if r:
-                lines.append(
-                    "  %s: %s мс, %s КиБ"
-                    % (name, r["лучшее_мс"], r["память_КиБ"])
-                )
-        lines.append("")
-    target = os.path.join(ROOT, "spec", "bench.txt")
-    with io.open(target, "w", encoding="utf-8", newline="\n") as f:
-        f.write(NL.join(lines) + NL)
-    print("снимок записан в %s" % os.path.relpath(target, ROOT))
-    return True
+    return 1 if bad else 0
 
 
 def bench_compare(runs):
@@ -602,7 +549,6 @@ def main():
 
 
 def self_check():
-    assert cpu_name() != "не названа"
     p = subprocess.Popen(
         [sys.executable, "-c", "pass"],
         stdout=subprocess.DEVNULL,
