@@ -22,7 +22,7 @@ pub fn explain(code: Code) -> Option<String> {
     let _ = writeln!(out);
     let _ = writeln!(out, "Example:");
     for line in &rule.example {
-        let _ = writeln!(out, "    {line}");
+        let _ = writeln!(out, "{}", format!("    {line}").trim_end());
     }
     if !rule.related.is_empty() {
         let _ = writeln!(out);

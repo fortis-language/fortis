@@ -1,0 +1,6 @@
+public print() (pure) {
+}
+
+public ok() as int (pure) {
+    return 1;
+}

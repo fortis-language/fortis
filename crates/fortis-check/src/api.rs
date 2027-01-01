@@ -138,19 +138,18 @@ pub(crate) fn check_typed(
             );
             continue;
         }
-        if builtins.contains_key(f.name.as_str()) {
+        let bare = f.name.rsplit("::").next().unwrap_or(&f.name);
+        if builtins.contains_key(bare) && !f.name.starts_with("std::") {
             sink.error(
                 codes::E3006,
                 format!(
-                    "`{}` is a builtin function and cannot be \
-                         redeclared",
-                    f.name
+                    "`{bare}` is a builtin function and cannot be \
+                         redeclared"
                 ),
                 f.name_span,
             );
             continue;
         }
-        let bare = f.name.rsplit("::").next().unwrap_or(&f.name);
         if bare.starts_with("fortis_") {
             sink.push(
                 Diagnostic::error(

@@ -82,6 +82,7 @@
 04_boundary_import_conflict/main.ft
 04_boundary_scope.ft
 04_module_ambiguous_call_fail/main.ft
+04_module_builtin_name_fail/main.ft
 04_module_cycle_fail/main.ft
 04_module_diamond_const_ok/main.ft
 04_module_duplicate_name_fail/main.ft

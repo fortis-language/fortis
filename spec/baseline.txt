@@ -6686,6 +6686,60 @@ error[E8017]: `parse` belongs to multiple modules
   = note: for more information, try `fortis --explain E8017`
 error: could not compile `probes/04_module_ambiguous_call_fail/main.ft` due to 1 previous error
 выход: 1
+=== check probes/04_module_builtin_name_fail/main.ft
+вывод:
+сообщения:
+error[E3006]: `print` is a builtin function and cannot be redeclared
+ --> probes/04_module_builtin_name_fail/shop.ft:1:8
+  |
+1 | public print() (pure) {
+  |        ^^^^^
+  |
+  = note: for more information, try `fortis --explain E3006`
+error: could not compile `probes/04_module_builtin_name_fail/main.ft` due to 1 previous error
+выход: 1
+=== run probes/04_module_builtin_name_fail/main.ft
+вывод:
+сообщения:
+error[E3006]: `print` is a builtin function and cannot be redeclared
+ --> probes/04_module_builtin_name_fail/shop.ft:1:8
+  |
+1 | public print() (pure) {
+  |        ^^^^^
+  |
+  = note: for more information, try `fortis --explain E3006`
+error: could not compile `probes/04_module_builtin_name_fail/main.ft` due to 1 previous error
+выход: 1
+=== check probes/04_module_builtin_name_fail/shop.ft
+вывод:
+сообщения:
+error[E3006]: `print` is a builtin function and cannot be redeclared
+ --> probes/04_module_builtin_name_fail/shop.ft:1:8
+  |
+1 | public print() (pure) {
+  |        ^^^^^
+  |
+  = note: for more information, try `fortis --explain E3006`
+
+error[E3007]: the program has no `main` function
+  = note: for more information, try `fortis --explain E3007`
+error: could not compile `probes/04_module_builtin_name_fail/shop.ft` due to 2 previous errors
+выход: 1
+=== run probes/04_module_builtin_name_fail/shop.ft
+вывод:
+сообщения:
+error[E3006]: `print` is a builtin function and cannot be redeclared
+ --> probes/04_module_builtin_name_fail/shop.ft:1:8
+  |
+1 | public print() (pure) {
+  |        ^^^^^
+  |
+  = note: for more information, try `fortis --explain E3006`
+
+error[E3007]: the program has no `main` function
+  = note: for more information, try `fortis --explain E3007`
+error: could not compile `probes/04_module_builtin_name_fail/shop.ft` due to 2 previous errors
+выход: 1
 === check probes/04_module_cycle_fail/a.ft
 вывод:
 сообщения:

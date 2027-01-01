@@ -165,9 +165,15 @@
   none. Parts are compared from left to right, so an earlier difference is
   found however deep the rest is. Such values used to overflow the stack and
   end the program without a message.
+- fix(check): a function of a used module that takes the name of a builtin,
+  such as `public print()`, is refused with `E3006`. It used to be dropped
+  without a message.
 
 #### Tools
 
+- fix(explain): every example that `fortis --explain` prints is a complete
+  program that gives its code, and texts that differed from the compiler are
+  corrected.
 - fix(cli): a relative input path under `std` is read from disk, and module
   names must match file names exactly on every system.
 - fix(cli): `build` and `object` refuse an output path that is an input,

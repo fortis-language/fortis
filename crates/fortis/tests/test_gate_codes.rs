@@ -5,7 +5,7 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
-use fortis_diagnostics::{Code, codes, rule, rules};
+use fortis_diagnostics::{Code, rule, rules};
 
 struct Case(PathBuf);
 
@@ -53,41 +53,6 @@ impl Case {
 impl Drop for Case {
     fn drop(&mut self) {
         fs::remove_dir_all(&self.0).unwrap();
-    }
-}
-
-/// The listed `--explain` examples are whole programs: each one is refused
-/// with its own code and no other.
-#[test]
-fn explained_examples_raise_their_own_code() {
-    for code in [
-        codes::E4033,
-        codes::E5003,
-        codes::E5004,
-        codes::E5008,
-        codes::E5009,
-        codes::E5011,
-        codes::E5032,
-        codes::E6003,
-        codes::E6006,
-        codes::E6007,
-        codes::E6030,
-    ] {
-        let source = rule(code).unwrap().example.join("\n");
-        let got = Case::new(&source).run(&["check", "main.ft"]);
-        assert_eq!(got.code, Some(1), "{code}: {got:?}");
-        let heads: Vec<&str> = got
-            .err
-            .lines()
-            .filter(|line| line.starts_with("error["))
-            .collect();
-        let own = format!("error[{code}]");
-        assert!(
-            !heads.is_empty()
-                && heads.iter().all(|line| line.starts_with(&own)),
-            "{code}: {}",
-            got.err
-        );
     }
 }
 
@@ -576,18 +541,10 @@ fn e0001_snapshot() {
     );
 }
 
-/// Examples that need a command line, other files, preconditions, or a larger
-/// fragment of surrounding declarations instead of a standalone file.
-const EXTERNAL: &[&str] = &[
-    "E0001", "E0002", "E0003", "E0004", "E0005", "E0006", "E2013", "E2017",
-    "E3010", "E4004", "E4006", "E4008", "E4009", "E4010", "E4011", "E4013",
-    "E4014", "E4016", "E4019", "E4020", "E4025", "E4032", "E4034", "E4035",
-    "E4039", "E4041", "E4042", "E5007", "E5010", "E5013", "E5014", "E5015",
-    "E5017", "E5018", "E5020", "E5021", "E5022", "E5024", "E5025", "E5027",
-    "E5030", "E6005", "E6010", "E6012", "E6016", "E6021", "E7001",
-    "E7002", "E7006", "E8002", "E8003", "E8011", "E8012", "E8014", "E8016",
-    "E8017", "E9001", "E9005", "E9009", "E9010", "E9014", "I1001", "I1002",
-    "I1003", "I1004", "W1002", "W3002",
+/// Codes whose example is a command or advice: no short program gives them.
+const NO_PROGRAM: &[&str] = &[
+    "E0001", "E0002", "E0003", "E0004", "E0005", "E0006", "E2013", "E5021",
+    "E8002", "E9005", "E9010", "E9014", "I1001", "I1002", "I1003", "I1004",
 ];
 
 struct Slot {
@@ -608,7 +565,9 @@ impl Slot {
 
     fn writes(&self, files: &[(&str, &str)]) {
         for (name, text) in files {
-            fs::write(self.root.join(name), text).unwrap();
+            let path = self.root.join(name);
+            fs::create_dir_all(path.parent().unwrap()).unwrap();
+            fs::write(path, text).unwrap();
         }
     }
 
@@ -637,102 +596,46 @@ fn has_code(text: &str, code: Code) -> bool {
     text.contains(&marker)
 }
 
-fn candidates(lines: &[&str]) -> Vec<String> {
-    let joined = lines.join("\n");
-    let wrap = |body: &str| {
-        format!(
-            "main() {{\n{}\n}}\n",
-            body.lines()
-                .map(|line| format!("    {line}"))
-                .collect::<Vec<_>>()
-                .join("\n")
-        )
-    };
-    let mut out = vec![format!("{joined}\n"), wrap(&joined)];
+/// Files of an example: a `// path.ft` line starts the next one.
+fn files(lines: &[&str]) -> Vec<(String, String)> {
+    let mut out = vec![("main.ft".to_string(), String::new())];
     for line in lines {
-        out.push(format!("{line}\n"));
-        out.push(wrap(line));
+        match line.strip_prefix("// ").filter(|n| n.ends_with(".ft")) {
+            Some(name) => out.push((name.to_string(), String::new())),
+            None => {
+                let text = &mut out.last_mut().unwrap().1;
+                text.push_str(line);
+                text.push('\n');
+            }
+        }
     }
+    out.retain(|(_, text)| !text.is_empty());
     out
 }
 
-fn examples_match_their_codes() {
+/// Every `--explain` example is a whole program that gives its own code.
+#[test]
+fn every_example_matches_its_rule() {
     let mut bad = Vec::new();
     for rule in rules() {
-        let name = rule.code.text();
-        if EXTERNAL.contains(&name) {
+        if NO_PROGRAM.contains(&rule.code.text()) {
             continue;
         }
         let slot = Slot::new();
-        let mut matched = false;
-        for source in candidates(&rule.example) {
-            slot.writes(&[("main.ft", &source)]);
-            let (_, _, err) = slot.check(&["check", "main.ft"]);
-            if has_code(&err, rule.code) {
-                matched = true;
-                break;
-            }
-        }
-        if !matched {
-            bad.push(format!("{}: {:?}", name, rule.example));
+        let files = files(&rule.example);
+        let files: Vec<(&str, &str)> =
+            files.iter().map(|(n, t)| (n.as_str(), t.as_str())).collect();
+        slot.writes(&files);
+        let (_, _, err) = slot.check(&["check", "main.ft"]);
+        if !has_code(&err, rule.code) {
+            bad.push(format!("{}: {err}", rule.code));
         }
     }
     assert!(bad.is_empty(), "stale examples:\n{}", bad.join("\n"));
 }
 
 #[test]
-fn every_example_matches_its_rule() {
-    examples_match_their_codes();
-}
-
-#[test]
-fn stale_examples_that_need_context_now_work() {
-    let e4016 = rule(fortis_diagnostics::codes::E4016).unwrap();
-    let snippet = e4016
-        .example
-        .join("\n")
-        .replace("...", "0");
-    let slot = Slot::new();
-    slot.writes(&[
-        (
-            "main.ft",
-            &format!(
-                "enum Answer {{ later(days as int) }}\n\
-                 main() {{ a as Answer = Answer::later {{ days = 1 }}; \
-                 print({snippet}); }}\n"
-            ),
-        ),
-    ]);
-    let (_, _, err) = slot.check(&["check", "main.ft"]);
-    assert!(has_code(&err, fortis_diagnostics::codes::E4016), "{err}");
-
-    let e6010 = rule(fortis_diagnostics::codes::E6010).unwrap();
-    let call = e6010.example[0].split("//").next().unwrap().trim();
-    let slot = Slot::new();
-    slot.writes(&[(
-        "main.ft",
-        &format!(
-            "cell C {{ state.value() as int {{ return 1; }} }}\n\
-             main() {{ c as Cell<C> = create C(); {call} }}\n"
-        ),
-    )]);
-    let (_, _, err) = slot.check(&["check", "main.ft"]);
-    assert!(has_code(&err, fortis_diagnostics::codes::E6010), "{err}");
-
-    let e8003 = rule(fortis_diagnostics::codes::E8003).unwrap();
-    assert!(
-        e8003.example.iter().any(|line| line.contains("lib::helper")),
-        "{:?}",
-        e8003.example
-    );
-    let slot = Slot::new();
-    slot.writes(&[
-        ("lib.ft", "private helper() {}\n"),
-        ("main.ft", "use lib;\nmain() { lib::helper(); }\n"),
-    ]);
-    let (_, _, err) = slot.check(&["check", "main.ft"]);
-    assert!(has_code(&err, fortis_diagnostics::codes::E8003), "{err}");
-
+fn the_command_line_example_gives_its_code() {
     let e0004 = rule(fortis_diagnostics::codes::E0004).unwrap();
     let args: Vec<&str> = e0004.example[0]
         .strip_prefix("fortis ")
@@ -743,24 +646,4 @@ fn stale_examples_that_need_context_now_work() {
     let (code, _, err) = slot.check(&args);
     assert_eq!(code, Some(2), "{err}");
     assert!(has_code(&err, fortis_diagnostics::codes::E0004), "{err}");
-
-    for code in [
-        fortis_diagnostics::codes::E4024,
-        fortis_diagnostics::codes::E4027,
-        fortis_diagnostics::codes::E4043,
-        fortis_diagnostics::codes::E9002,
-    ] {
-        let rule = rule(code).unwrap();
-        let slot = Slot::new();
-        let mut ok = false;
-        for source in candidates(&rule.example) {
-            slot.writes(&[("main.ft", &source)]);
-            let (_, _, err) = slot.check(&["check", "main.ft"]);
-            if has_code(&err, code) {
-                ok = true;
-                break;
-            }
-        }
-        assert!(ok, "{} does not produce its code", code);
-    }
 }
