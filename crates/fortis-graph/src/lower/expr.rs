@@ -119,7 +119,7 @@ impl<'a> Lower<'a> {
                             dest,
                             op: Op::MethodCall {
                                 base: value,
-                                name: "copy".to_string(),
+                                name: copy_name(self.meta.types.get(c.id)).to_string(),
                                 args: Vec::new(),
                             },
                             span: c.span,
@@ -221,7 +221,13 @@ impl<'a> Lower<'a> {
                 let given = matches!(access, Access::Give | Access::ReturnCell | Access::Capture | Access::Letter | Access::Take);
                 let test = self.meta.types.get(e.id).cloned();
                 let takes = matches!((behind, name.as_str()), (Some(Ty::Map(..)), "remove"));
-                let mir_name = if takes { "take~" } else { name.as_str() };
+                let mir_name = if takes {
+                    "take~"
+                } else if name == "copy" {
+                    copy_name(receiver)
+                } else {
+                    name.as_str()
+                };
                 let base_mode = match (behind, name.as_str()) {
                     (_, "mut_ref") => Access::Write,
                     (Some(Ty::List(_) | Ty::Map(..)), "pop" | "remove") => Access::Pop,
@@ -1270,4 +1276,14 @@ impl<'a> Lower<'a> {
         };
         self.lowered(e)
     }
+}
+
+/// A copy of a value whose type is a parameter is always the flat copy that
+/// `copyable` promises, even if the substituted type has a method `copy`.
+fn copy_name(ty: Option<&Ty>) -> &'static str {
+    let ty = match ty.map(Ty::behind) {
+        Some(Ty::Optional(inner, _)) => Some(inner.as_ref()),
+        ty => ty,
+    };
+    if matches!(ty, Some(Ty::Var(_))) { "copy~" } else { "copy" }
 }

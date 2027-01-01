@@ -1,0 +1,101 @@
+//@ expect: run-pass
+//@ stdout: "5 5\n-128 -128\n18446744073709551615 18446744073709551615\n1.5 1.5\n1.5 1.5\n1.25 1.25\ntrue true\nя я\nPoint { x = 1, y = -2 } Point { x = 1, y = -2 }\nShape::dot Shape::dot\nShape::line { from = Point { x = 1, y = 2 }, to = Point { x = 3, y = 4 } } Shape::line { from = Point { x = 1, y = 2 }, to = Point { x = 3, y = 4 } }\n9\n1\n5\n-1\nPoint { x = 4, y = 5 } Point { x = 4, y = 100 }\nPoint { x = 3, y = 3 } 3\n7\n2\n"
+struct Point {
+    x as int;
+    y as mut i8;
+}
+
+struct Box<T> {
+    value as T;
+    spare as ~T;
+}
+
+struct Seen {
+    n as int;
+}
+
+enum Shape {
+    dot,
+    line(from as Point, to as Point),
+}
+
+cell Counter {
+    n as mut int = 7;
+
+    state.get() as int {
+        return state::n;
+    }
+}
+
+twice<T: copyable + printable>(value as T) {
+    both as List<T> = [value.copy(), value];
+    print("{both[0]} {both[1]}");
+}
+
+pair<T: copyable>(value as T) as Box<T> (pure, no_alloc) {
+    return Box { value = value.copy(), spare = value };
+}
+
+maybe<T: copyable>(value as ~T) as ~T (pure, no_alloc) {
+    other as ~T = value.copy();
+    return match other {
+        _x as T => value,
+        ~ => value,
+    };
+}
+
+looked<T: copyable>(value as Ref<T>) as T (pure, no_alloc) {
+    return value.copy();
+}
+
+third<T: copyable>(items as Ref<List<T>>) as T (no_alloc) {
+    return items[2].copy();
+}
+
+inc(n as int) as int {
+    return n + 1;
+}
+
+nothing() as ~int {
+    return ~;
+}
+
+main() {
+    twice(5);
+    small as i8 = -128;
+    twice(small);
+    big as u64 = 18446744073709551615;
+    twice(big);
+    twice(1.5);
+    half as f32 = 1.5;
+    twice(half);
+    money as decimal = 1.25d;
+    twice(money);
+    twice(true);
+    twice('я');
+    twice(Point { x = 1, y = -2 });
+    twice(Shape::dot);
+    twice(Shape::line(Point { x = 1, y = 2 }, Point { x = 3, y = 4 }));
+    b as Box<Point> = pair(Point { x = 9, y = 8 });
+    print("{b::value::x}");
+    empty as ~int = nothing();
+    box as Box<int> = Box { value = 1, spare = empty };
+    deep as Box<Box<int>> = pair(box);
+    print("{deep::value::value}");
+    print("{maybe::<int>(5).or(0)}");
+    none as ~int = nothing();
+    print("{maybe(none).or(-1)}");
+    p as Point = Point { x = 4, y = 5 };
+    r as Ref<Point> = p.ref();
+    q as mut Point = looked(r);
+    q::y = 100;
+    print("{p} {q}");
+    points as List<Point> = [Point { x = 1, y = 1 }, Point { x = 2, y = 2 }, Point { x = 3, y = 3 }];
+    view as Ref<List<Point>> = points.ref();
+    print("{third(view)} {points.len()}");
+    c as Cell<Counter> = create Counter();
+    kept as Box<Addr<Counter>> = pair(&c);
+    print("{kept::value.ask().get()}");
+    f as Box<(int) as int (no_capture)> = pair(inc);
+    print("{(f::value)(1)}");
+}

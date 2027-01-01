@@ -1,0 +1,9 @@
+//@ expect: check-fail
+//@ stderr: contains "`copy()` without arguments"
+dup<T: copyable>(x as T) as T {
+    return x.copy(1);
+}
+
+main() {
+    print(dup(1));
+}

@@ -1811,7 +1811,7 @@ impl<'a> Checker<'a> {
     /// have value copies; new instances are created through constructors.
     pub(crate) fn has_copy(&self, owner: &Ty) -> bool {
         match owner {
-            Ty::Str | Ty::Fn(_) => true,
+            Ty::Str | Ty::Fn(_) | Ty::Var(_) => true,
             Ty::Data(name, _) => self.types.get(name).is_some_and(|t| {
                 t.kind == TypeKind::Struct
                     && !t.methods.contains_key("copy")
@@ -2026,13 +2026,20 @@ impl<'a> Checker<'a> {
             self.sink.push(
                 Diagnostic::error(
                     codes::E4012,
-                    format!("`{}` has no methods", owner.name()),
+                    if matches!(owner, Ty::Var(_)) {
+                        format!("`{}` has no such method", owner.name())
+                    } else {
+                        format!("`{}` has no methods", owner.name())
+                    },
                     span,
                 )
-                .with_note(
+                .with_note(if matches!(owner, Ty::Var(_)) {
+                    "a value of a type parameter has one method, \
+                     `copy()` without arguments, and it needs `copyable`"
+                } else {
                     "methods exist on lists, maps, `struct` and \
-`entity`",
-                ),
+`entity`"
+                }),
             );
             return None;
         };

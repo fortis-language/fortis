@@ -1,0 +1,19 @@
+//@ expect: check-fail
+//@ stderr: contains "error[E5018]"
+struct Seen {
+    at as Ref<string>;
+}
+
+keep<T: copyable>(x as T) as T {
+    return x.copy();
+}
+
+make_it() as Seen {
+    text as string = "one {1}";
+    line as Ref<string> = text.ref();
+    return keep(Seen { at = line });
+}
+
+main() {
+    print("{make_it()::at}");
+}

@@ -1,0 +1,17 @@
+//@ expect: run-pass
+//@ stdout: "Point { x = 5 } Point { x = 1 }\n"
+struct Point {
+    x as mut int;
+}
+
+keep<T: copyable>(x as MutRef<T>) as T {
+    return x.copy();
+}
+
+main() {
+    p as mut Point = Point { x = 1 };
+    r as MutRef<Point> = p.mut_ref();
+    q as Point = keep(r);
+    p::x = 5;
+    print("{p} {q}");
+}

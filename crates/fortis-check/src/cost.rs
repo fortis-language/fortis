@@ -4,7 +4,7 @@ use std::borrow::Cow;
 use std::cell::RefCell;
 use std::collections::HashMap;
 
-use crate::{ConstScalars, Layout, Size, Ty, Types, Walk};
+use crate::{capabilities, ConstScalars, Layout, Size, Ty, Types, Walk};
 
 #[path = "cost_walk.rs"]
 mod walk;
@@ -414,7 +414,9 @@ impl<'a> Cost<'a> {
     pub(super) fn requests_memory(&self, spend: &Spend) -> bool {
         match spend.kind {
             SpendKind::Allocation => true,
-            SpendKind::Copy => !self.inline(&spend.ty),
+            SpendKind::Copy => {
+                !self.inline(&capabilities::flattened(self.program, spend.span, &spend.ty))
+            },
             SpendKind::Indirection => false,
         }
     }

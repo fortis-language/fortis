@@ -1219,6 +1219,9 @@ impl<'a> Vm<'a> {
             "leave~" => {
                 return Ok(owner);
             }
+            "copy~" => {
+                return Ok(copy_whole(&owner));
+            }
             _ => {}
         }
 

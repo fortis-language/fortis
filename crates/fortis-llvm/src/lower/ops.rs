@@ -490,6 +490,10 @@ impl<'a> Body<'a, '_> {
             let at = self.absence(&ty, &val, &to)?;
             return Ok((to, Val::Mem(at)));
         }
+        if name == "copy~" {
+            let val = self.duplicate(&ty, &val)?;
+            return Ok((ty, val));
+        }
         if name == "cause~" {
             let at = self.mem(&val, &ty)?;
             let cause_at = self.f.at(&at, 1);

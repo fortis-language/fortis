@@ -1,0 +1,46 @@
+//@ expect: run-pass
+//@ stdout: "4\n20\n2\n[1, 2, 3, 3]\n0\n1\n2\n"
+struct Loud {
+    n as int;
+
+    state.copy() as State {
+        print("loud");
+        return State { n = -1 };
+    }
+}
+
+keep<T: copyable>(x as T) as T (pure, no_alloc) {
+    return x.copy();
+}
+
+pass<T: copyable>(x as T, f as (T) as int (no_capture)) as int {
+    return f(x.copy()) + f(x);
+}
+
+either<T: copyable>(x as T, y as T, first as bool) as T {
+    if first {
+        return x.copy();
+    }
+    return y.copy();
+}
+
+grow<T: copyable>(x as T, xs as mut List<T>) as List<T> {
+    xs.push(x.copy());
+    xs.push(x.copy());
+    return xs.copy();
+}
+
+read(l as Loud) as int {
+    return l::n;
+}
+
+main() {
+    a as Loud = keep(Loud { n = 4 });
+    print(a::n);
+    print(pass(Loud { n = 10 }, read));
+    print(either(1, 2, false));
+    print(grow(3, [1, 2]));
+    for i in 0..3 {
+        print(keep(keep(i)));
+    }
+}

@@ -1,0 +1,9 @@
+//@ expect: check-fail
+//@ stderr: contains "error[E5016]: `List<i64>`"
+dup<T: copyable>(x as T) as List<T> {
+    return [x.copy(), x];
+}
+
+main() {
+    print(dup([1]));
+}

@@ -1,5 +1,5 @@
-native: 819
-programs: 881
+native: 826
+programs: 888
 faults: 62
 trapped: 62
 examples/aliases.ft
@@ -475,6 +475,13 @@ probes/audit_p0_1_facts_index.ft
 probes/audit_p1_3_deref_reset.ft
 probes/audit_p2_1_negative_arena.ft
 probes/capabilities/concrete_values.ft
+probes/capabilities/copy_parameter_behind_reference.ft
+probes/capabilities/copy_parameter_calls.ft
+probes/capabilities/copy_parameter_nested.ft
+probes/capabilities/copy_parameter_not_own_method.ft
+probes/capabilities/copy_parameter_short.ft
+probes/capabilities/copy_parameter_through_list.ft
+probes/capabilities/copy_parameter_types.ft
 probes/capabilities/pattern_equality.ft
 probes/capabilities/pointer_equality.ft
 probes/cell_optional_grouped_type.ft

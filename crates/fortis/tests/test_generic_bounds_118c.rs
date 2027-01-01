@@ -381,14 +381,15 @@ main() {}
 }
 
 #[test]
-fn a_bare_parameter_still_has_no_copy() {
+fn a_bare_parameter_has_no_copy() {
     let text = r#"
 copy_one<T>(x as T) as T {
     return x.copy();
 }
 main() {}
 "#;
-    failed(text, "E4012");
+    let text = failed(text, "E5016");
+    assert!(text.contains("<T: copyable>"), "{text}");
 }
 
 const PRINTABLE: &str = r#"

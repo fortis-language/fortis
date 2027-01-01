@@ -9,7 +9,7 @@ use std::collections::HashMap;
 use fortis_diagnostics::{codes, Diagnostic, Sink, Span};
 use fortis_tree::{
     Block, Capability, Caps, Expr, ExprKind, GenericParam,
-    GenericParamKind, Pattern, Stmt, StrPart, TypeExpr, TypeKind,
+    GenericParamKind, Pattern, Program, Stmt, StrPart, TypeExpr, TypeKind,
 };
 
 use crate::{
@@ -35,6 +35,23 @@ pub(crate) fn caps_of(
         }
     }
     out
+}
+
+/// `ty` with every parameter declared `copyable` at `at` replaced by a flat
+/// type: only flat types are substituted for it.
+pub(crate) fn flattened(program: &Program, at: Span, ty: &Ty) -> Ty {
+    let bound = program
+        .functions
+        .iter()
+        .filter(|f| {
+            let body = f.body.span;
+            body.file == at.file && body.start <= at.start && at.end <= body.end
+        })
+        .flat_map(|f| caps_of(&f.generics))
+        .filter(|(_, caps)| caps.has(Capability::Copyable))
+        .map(|(name, _)| (name, Ty::Bool))
+        .collect();
+    crate::substituted(ty, &bound)
 }
 
 /// Checks whether `ty` has the requested capability before or after `<T>` substitution.

@@ -720,6 +720,7 @@ fn is_given_reg(
                                     | "get"
                                     | "keys"
                                     | "copy"
+                                    | "copy~"
                                     | "ref"
                                     | "mut_ref"
                                     | "find~"

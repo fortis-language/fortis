@@ -21064,7 +21064,7 @@ error[E5015]: cannot move an owned value out of a pointer
 46 |     return (*p).find[x](true).then { |n| n };
    |                                          ^
    |
-   = help: a value of a type parameter has no copy: leave it there and look at it through a reference, `view as Ref<T> = n.ref();`
+   = help: a type parameter not declared `copyable` has no copy: leave it there and look at it through a reference, `view as Ref<T> = n.ref();`
    = note: for more information, try `fortis --explain E5015`
 
 error[E5015]: a part of `state` stays with its owner
@@ -21073,7 +21073,7 @@ error[E5015]: a part of `state` stays with its owner
 52 |         return state::xs.find[x](true).then { |n| n };
    |                ^^^^^^^^^
    |
-   = help: a value of a type parameter has no copy: leave it there and look at it through a reference, `view as Ref<List<T>> = state::xs.ref();`
+   = help: a type parameter not declared `copyable` has no copy: leave it there and look at it through a reference, `view as Ref<List<T>> = state::xs.ref();`
    = note: for more information, try `fortis --explain E5015`
 
 error[E5015]: a part of `state` stays with its owner
@@ -21082,7 +21082,7 @@ error[E5015]: a part of `state` stays with its owner
 52 |         return state::xs.find[x](true).then { |n| n };
    |                                                   ^
    |
-   = help: a value of a type parameter has no copy: leave it there and look at it through a reference, `view as Ref<T> = n.ref();`
+   = help: a type parameter not declared `copyable` has no copy: leave it there and look at it through a reference, `view as Ref<T> = n.ref();`
    = note: for more information, try `fortis --explain E5015`
 error: could not compile `probes/audit_k1_generic_find.ft` due to 7 previous errors
 выход: 1
@@ -21155,7 +21155,7 @@ error[E5015]: cannot move an owned value out of a pointer
 46 |     return (*p).find[x](true).then { |n| n };
    |                                          ^
    |
-   = help: a value of a type parameter has no copy: leave it there and look at it through a reference, `view as Ref<T> = n.ref();`
+   = help: a type parameter not declared `copyable` has no copy: leave it there and look at it through a reference, `view as Ref<T> = n.ref();`
    = note: for more information, try `fortis --explain E5015`
 
 error[E5015]: a part of `state` stays with its owner
@@ -21164,7 +21164,7 @@ error[E5015]: a part of `state` stays with its owner
 52 |         return state::xs.find[x](true).then { |n| n };
    |                ^^^^^^^^^
    |
-   = help: a value of a type parameter has no copy: leave it there and look at it through a reference, `view as Ref<List<T>> = state::xs.ref();`
+   = help: a type parameter not declared `copyable` has no copy: leave it there and look at it through a reference, `view as Ref<List<T>> = state::xs.ref();`
    = note: for more information, try `fortis --explain E5015`
 
 error[E5015]: a part of `state` stays with its owner
@@ -21173,7 +21173,7 @@ error[E5015]: a part of `state` stays with its owner
 52 |         return state::xs.find[x](true).then { |n| n };
    |                                                   ^
    |
-   = help: a value of a type parameter has no copy: leave it there and look at it through a reference, `view as Ref<T> = n.ref();`
+   = help: a type parameter not declared `copyable` has no copy: leave it there and look at it through a reference, `view as Ref<T> = n.ref();`
    = note: for more information, try `fortis --explain E5015`
 error: could not compile `probes/audit_k1_generic_find.ft` due to 7 previous errors
 выход: 1
@@ -22610,6 +22610,433 @@ string
 read string
 сообщения:
 выход: 0
+=== check probes/capabilities/copy_parameter_after_move_fail.ft
+вывод:
+сообщения:
+error[E5001]: value was moved; name still needed
+ --> probes/capabilities/copy_parameter_after_move_fail.ft:4:13
+  |
+4 |     return [x, x.copy()];
+  |             ^  - and it is still needed here
+  |
+  = note: a copy must be asked for by name: `x.copy()`
+  = note: for more information, try `fortis --explain E5001`
+error: could not compile `probes/capabilities/copy_parameter_after_move_fail.ft` due to 1 previous error
+выход: 1
+=== run probes/capabilities/copy_parameter_after_move_fail.ft
+вывод:
+сообщения:
+error[E5001]: value was moved; name still needed
+ --> probes/capabilities/copy_parameter_after_move_fail.ft:4:13
+  |
+4 |     return [x, x.copy()];
+  |             ^  - and it is still needed here
+  |
+  = note: a copy must be asked for by name: `x.copy()`
+  = note: for more information, try `fortis --explain E5001`
+error: could not compile `probes/capabilities/copy_parameter_after_move_fail.ft` due to 1 previous error
+выход: 1
+=== check probes/capabilities/copy_parameter_arguments_fail.ft
+вывод:
+сообщения:
+error[E4012]: `T` has no such method
+ --> probes/capabilities/copy_parameter_arguments_fail.ft:4:14
+  |
+4 |     return x.copy(1);
+  |              ^^^^
+  |
+  = note: a value of a type parameter has one method, `copy()` without arguments, and it needs `copyable`
+  = note: for more information, try `fortis --explain E4012`
+error: could not compile `probes/capabilities/copy_parameter_arguments_fail.ft` due to 1 previous error
+выход: 1
+=== run probes/capabilities/copy_parameter_arguments_fail.ft
+вывод:
+сообщения:
+error[E4012]: `T` has no such method
+ --> probes/capabilities/copy_parameter_arguments_fail.ft:4:14
+  |
+4 |     return x.copy(1);
+  |              ^^^^
+  |
+  = note: a value of a type parameter has one method, `copy()` without arguments, and it needs `copyable`
+  = note: for more information, try `fortis --explain E4012`
+error: could not compile `probes/capabilities/copy_parameter_arguments_fail.ft` due to 1 previous error
+выход: 1
+=== check probes/capabilities/copy_parameter_behind_reference.ft
+вывод:
+ok
+сообщения:
+выход: 0
+=== run probes/capabilities/copy_parameter_behind_reference.ft
+вывод:
+Point { x = 5 } Point { x = 1 }
+сообщения:
+выход: 0
+=== check probes/capabilities/copy_parameter_calls.ft
+вывод:
+ok
+сообщения:
+выход: 0
+=== run probes/capabilities/copy_parameter_calls.ft
+вывод:
+4
+20
+2
+[1, 2, 3, 3]
+0
+1
+2
+сообщения:
+выход: 0
+=== check probes/capabilities/copy_parameter_cell_fail.ft
+вывод:
+сообщения:
+error[E5018]: cell owner `Cell<C>` does not go into `T`: pass `&c` as `Addr<...>` instead
+  --> probes/capabilities/copy_parameter_cell_fail.ft:13:15
+   |
+13 |     print(dup(c).len());
+   |               ^
+   |
+   = note: for more information, try `fortis --explain E5018`
+error: could not compile `probes/capabilities/copy_parameter_cell_fail.ft` due to 1 previous error
+выход: 1
+=== run probes/capabilities/copy_parameter_cell_fail.ft
+вывод:
+сообщения:
+error[E5018]: cell owner `Cell<C>` does not go into `T`: pass `&c` as `Addr<...>` instead
+  --> probes/capabilities/copy_parameter_cell_fail.ft:13:15
+   |
+13 |     print(dup(c).len());
+   |               ^
+   |
+   = note: for more information, try `fortis --explain E5018`
+error: could not compile `probes/capabilities/copy_parameter_cell_fail.ft` due to 1 previous error
+выход: 1
+=== check probes/capabilities/copy_parameter_closure_fail.ft
+вывод:
+сообщения:
+error[E5016]: `() as i64` may hold storage of its own, and `T` is declared `copyable`
+  --> probes/capabilities/copy_parameter_closure_fail.ft:12:15
+   |
+12 |     print(dup(f).len());
+   |               ^
+   |
+   = note: for more information, try `fortis --explain E5016`
+error: could not compile `probes/capabilities/copy_parameter_closure_fail.ft` due to 1 previous error
+выход: 1
+=== run probes/capabilities/copy_parameter_closure_fail.ft
+вывод:
+сообщения:
+error[E5016]: `() as i64` may hold storage of its own, and `T` is declared `copyable`
+  --> probes/capabilities/copy_parameter_closure_fail.ft:12:15
+   |
+12 |     print(dup(f).len());
+   |               ^
+   |
+   = note: for more information, try `fortis --explain E5016`
+error: could not compile `probes/capabilities/copy_parameter_closure_fail.ft` due to 1 previous error
+выход: 1
+=== check probes/capabilities/copy_parameter_entity_fail.ft
+вывод:
+сообщения:
+error[E5016]: `E` may hold storage of its own, and `T` is declared `copyable`
+  --> probes/capabilities/copy_parameter_entity_fail.ft:12:15
+   |
+12 |     print(dup(E { a = 1 }).len());
+   |               ^^^^^^^^^^^
+   |
+   = note: for more information, try `fortis --explain E5016`
+error: could not compile `probes/capabilities/copy_parameter_entity_fail.ft` due to 1 previous error
+выход: 1
+=== run probes/capabilities/copy_parameter_entity_fail.ft
+вывод:
+сообщения:
+error[E5016]: `E` may hold storage of its own, and `T` is declared `copyable`
+  --> probes/capabilities/copy_parameter_entity_fail.ft:12:15
+   |
+12 |     print(dup(E { a = 1 }).len());
+   |               ^^^^^^^^^^^
+   |
+   = note: for more information, try `fortis --explain E5016`
+error: could not compile `probes/capabilities/copy_parameter_entity_fail.ft` due to 1 previous error
+выход: 1
+=== check probes/capabilities/copy_parameter_list_fail.ft
+вывод:
+сообщения:
+error[E5016]: `List<i64>` may hold storage of its own, and `T` is declared `copyable`
+ --> probes/capabilities/copy_parameter_list_fail.ft:8:15
+  |
+8 |     print(dup([1]));
+  |               ^^^
+  |
+  = note: for more information, try `fortis --explain E5016`
+error: could not compile `probes/capabilities/copy_parameter_list_fail.ft` due to 1 previous error
+выход: 1
+=== run probes/capabilities/copy_parameter_list_fail.ft
+вывод:
+сообщения:
+error[E5016]: `List<i64>` may hold storage of its own, and `T` is declared `copyable`
+ --> probes/capabilities/copy_parameter_list_fail.ft:8:15
+  |
+8 |     print(dup([1]));
+  |               ^^^
+  |
+  = note: for more information, try `fortis --explain E5016`
+error: could not compile `probes/capabilities/copy_parameter_list_fail.ft` due to 1 previous error
+выход: 1
+=== check probes/capabilities/copy_parameter_nested.ft
+вывод:
+ok
+сообщения:
+выход: 0
+=== run probes/capabilities/copy_parameter_nested.ft
+вывод:
+[Point { x = 1 }, Point { x = 50 }, Point { x = 1 }]
+[Point { x = 2 }, Point { x = 2 }] [3, 3]
+Point { x = 1 }
+Point { x = 9 }
+2
+сообщения:
+выход: 0
+=== check probes/capabilities/copy_parameter_not_own_method.ft
+вывод:
+ok
+сообщения:
+выход: 0
+=== run probes/capabilities/copy_parameter_not_own_method.ft
+вывод:
+1 1
+2 2
+3
+4
+own copy
+777
+сообщения:
+выход: 0
+=== check probes/capabilities/copy_parameter_other_bound_fail.ft
+вывод:
+сообщения:
+error[E5016]: `T` is copied in one word, and `T` is not copyable
+ --> probes/capabilities/copy_parameter_other_bound_fail.ft:4:15
+  |
+4 |     return [x.copy(), x];
+  |               ^^^^
+  |
+  = note: declare the parameter as `<T: copyable>`
+  = note: for more information, try `fortis --explain E5016`
+error: could not compile `probes/capabilities/copy_parameter_other_bound_fail.ft` due to 1 previous error
+выход: 1
+=== run probes/capabilities/copy_parameter_other_bound_fail.ft
+вывод:
+сообщения:
+error[E5016]: `T` is copied in one word, and `T` is not copyable
+ --> probes/capabilities/copy_parameter_other_bound_fail.ft:4:15
+  |
+4 |     return [x.copy(), x];
+  |               ^^^^
+  |
+  = note: declare the parameter as `<T: copyable>`
+  = note: for more information, try `fortis --explain E5016`
+error: could not compile `probes/capabilities/copy_parameter_other_bound_fail.ft` due to 1 previous error
+выход: 1
+=== check probes/capabilities/copy_parameter_owning_struct_fail.ft
+вывод:
+сообщения:
+error[E5016]: `S` may hold storage of its own, and `T` is declared `copyable`
+  --> probes/capabilities/copy_parameter_owning_struct_fail.ft:12:15
+   |
+12 |     print(dup(S { a = "x" }));
+   |               ^^^^^^^^^^^^^
+   |
+   = note: for more information, try `fortis --explain E5016`
+error: could not compile `probes/capabilities/copy_parameter_owning_struct_fail.ft` due to 1 previous error
+выход: 1
+=== run probes/capabilities/copy_parameter_owning_struct_fail.ft
+вывод:
+сообщения:
+error[E5016]: `S` may hold storage of its own, and `T` is declared `copyable`
+  --> probes/capabilities/copy_parameter_owning_struct_fail.ft:12:15
+   |
+12 |     print(dup(S { a = "x" }));
+   |               ^^^^^^^^^^^^^
+   |
+   = note: for more information, try `fortis --explain E5016`
+error: could not compile `probes/capabilities/copy_parameter_owning_struct_fail.ft` due to 1 previous error
+выход: 1
+=== check probes/capabilities/copy_parameter_short.ft
+вывод:
+ok
+сообщения:
+выход: 0
+=== run probes/capabilities/copy_parameter_short.ft
+вывод:
+[Point { x = 1, y = 2 }, Point { x = 1, y = 2 }]
+[5, 5]
+сообщения:
+выход: 0
+=== check probes/capabilities/copy_parameter_string_fail.ft
+вывод:
+сообщения:
+error[E5016]: `string` may hold storage of its own, and `T` is declared `copyable`
+ --> probes/capabilities/copy_parameter_string_fail.ft:8:15
+  |
+8 |     print(dup("a"));
+  |               ^^^
+  |
+  = note: for more information, try `fortis --explain E5016`
+error: could not compile `probes/capabilities/copy_parameter_string_fail.ft` due to 1 previous error
+выход: 1
+=== run probes/capabilities/copy_parameter_string_fail.ft
+вывод:
+сообщения:
+error[E5016]: `string` may hold storage of its own, and `T` is declared `copyable`
+ --> probes/capabilities/copy_parameter_string_fail.ft:8:15
+  |
+8 |     print(dup("a"));
+  |               ^^^
+  |
+  = note: for more information, try `fortis --explain E5016`
+error: could not compile `probes/capabilities/copy_parameter_string_fail.ft` due to 1 previous error
+выход: 1
+=== check probes/capabilities/copy_parameter_through_list.ft
+вывод:
+ok
+сообщения:
+выход: 0
+=== run probes/capabilities/copy_parameter_through_list.ft
+вывод:
+[Point { x = 1, y = 2 }, Point { x = 1, y = 2 }]
+[5, 5]
+сообщения:
+выход: 0
+=== check probes/capabilities/copy_parameter_types.ft
+вывод:
+ok
+сообщения:
+warning[W1003]: field `spare` of `Box` is never read
+  --> probes/capabilities/copy_parameter_types.ft:10:5
+   |
+10 |     spare as ~T;
+   |     ^^^^^
+   |
+   = note: it is written but never read, shown or compared
+
+warning[W1003]: type `Seen` is never used
+  --> probes/capabilities/copy_parameter_types.ft:13:8
+   |
+13 | struct Seen {
+   |        ^^^^
+   |
+   = note: it is named nowhere outside its own declaration
+warning: `probes/capabilities/copy_parameter_types.ft` compiled with 2 warnings
+выход: 0
+=== run probes/capabilities/copy_parameter_types.ft
+вывод:
+5 5
+-128 -128
+18446744073709551615 18446744073709551615
+1.5 1.5
+1.5 1.5
+1.25 1.25
+true true
+я я
+Point { x = 1, y = -2 } Point { x = 1, y = -2 }
+Shape::dot Shape::dot
+Shape::line { from = Point { x = 1, y = 2 }, to = Point { x = 3, y = 4 } } Shape::line { from = Point { x = 1, y = 2 }, to = Point { x = 3, y = 4 } }
+9
+1
+5
+-1
+Point { x = 4, y = 5 } Point { x = 4, y = 100 }
+Point { x = 3, y = 3 } 3
+7
+2
+сообщения:
+warning[W1003]: field `spare` of `Box` is never read
+  --> probes/capabilities/copy_parameter_types.ft:10:5
+   |
+10 |     spare as ~T;
+   |     ^^^^^
+   |
+   = note: it is written but never read, shown or compared
+
+warning[W1003]: type `Seen` is never used
+  --> probes/capabilities/copy_parameter_types.ft:13:8
+   |
+13 | struct Seen {
+   |        ^^^^
+   |
+   = note: it is named nowhere outside its own declaration
+warning: `probes/capabilities/copy_parameter_types.ft` compiled with 2 warnings
+выход: 0
+=== check probes/capabilities/copy_parameter_unbounded_fail.ft
+вывод:
+сообщения:
+error[E5016]: `T` is copied in one word, and `T` is not copyable
+ --> probes/capabilities/copy_parameter_unbounded_fail.ft:4:15
+  |
+4 |     return [x.copy(), x];
+  |               ^^^^
+  |
+  = note: declare the parameter as `<T: copyable>`
+  = note: for more information, try `fortis --explain E5016`
+error: could not compile `probes/capabilities/copy_parameter_unbounded_fail.ft` due to 1 previous error
+выход: 1
+=== run probes/capabilities/copy_parameter_unbounded_fail.ft
+вывод:
+сообщения:
+error[E5016]: `T` is copied in one word, and `T` is not copyable
+ --> probes/capabilities/copy_parameter_unbounded_fail.ft:4:15
+  |
+4 |     return [x.copy(), x];
+  |               ^^^^
+  |
+  = note: declare the parameter as `<T: copyable>`
+  = note: for more information, try `fortis --explain E5016`
+error: could not compile `probes/capabilities/copy_parameter_unbounded_fail.ft` due to 1 previous error
+выход: 1
+=== check probes/capabilities/copy_parameter_view_leaves_fail.ft
+вывод:
+сообщения:
+error[E5018]: a reference does not leave its block: `Seen` would keep it
+  --> probes/capabilities/copy_parameter_view_leaves_fail.ft:11:14
+   |
+11 | make_it() as Seen {
+   |              ^^^^
+   |
+   = note: a reference is written in a declaration or a parameter, and nowhere else
+   = note: for more information, try `fortis --explain E5018`
+
+error[E5018]: a reference does not go into `T`: through it the reference could leave
+  --> probes/capabilities/copy_parameter_view_leaves_fail.ft:14:17
+   |
+14 |     return keep(Seen { at = line });
+   |                 ^^^^^^^^^^^^^^^^^^
+   |
+   = note: for more information, try `fortis --explain E5018`
+error: could not compile `probes/capabilities/copy_parameter_view_leaves_fail.ft` due to 2 previous errors
+выход: 1
+=== run probes/capabilities/copy_parameter_view_leaves_fail.ft
+вывод:
+сообщения:
+error[E5018]: a reference does not leave its block: `Seen` would keep it
+  --> probes/capabilities/copy_parameter_view_leaves_fail.ft:11:14
+   |
+11 | make_it() as Seen {
+   |              ^^^^
+   |
+   = note: a reference is written in a declaration or a parameter, and nowhere else
+   = note: for more information, try `fortis --explain E5018`
+
+error[E5018]: a reference does not go into `T`: through it the reference could leave
+  --> probes/capabilities/copy_parameter_view_leaves_fail.ft:14:17
+   |
+14 |     return keep(Seen { at = line });
+   |                 ^^^^^^^^^^^^^^^^^^
+   |
+   = note: for more information, try `fortis --explain E5018`
+error: could not compile `probes/capabilities/copy_parameter_view_leaves_fail.ft` due to 2 previous errors
+выход: 1
 === check probes/capabilities/pattern_equality.ft
 вывод:
 ok

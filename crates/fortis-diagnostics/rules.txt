@@ -1029,7 +1029,8 @@ related: E5001 E5017
     owner of the place. Giving it away would leave them without what
     they still hold. Copy a value by name: `state::start.copy()`,
     `view.copy()`. An object has no copy, and neither has a value of a
-    type parameter: leave it there and look at it through a reference.
+    type parameter that is not declared `copyable`: leave it there and
+    look at it through a reference.
     The parameter of `.when` and `.find` only looks at the value the
     step asks about: the value goes on into the answer of the step.
     A field of your own value may be given away on its own by static
@@ -1049,7 +1050,8 @@ related: E5015
     A value that holds its own type inside, `next as ~Node` or
     `kids as List<Tree>`, is refused too, and part by part as well:
     the copy of a part runs into the same ring. Look at it through a
-    reference, or build a new value from its parts.
+    reference, or build a new value from its parts. A value of a type
+    parameter is copied only when it is declared `<T: copyable>`.
     `keys()` copies every key, and keys with storage of their own are
     refused the same way: walk the map through a reference instead.
     `.or` with a new default over a value that stays with its owner,

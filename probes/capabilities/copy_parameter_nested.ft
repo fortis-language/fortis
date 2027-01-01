@@ -1,0 +1,45 @@
+//@ expect: run-pass
+//@ stdout: "[Point { x = 1 }, Point { x = 50 }, Point { x = 1 }]\n[Point { x = 2 }, Point { x = 2 }] [3, 3]\nPoint { x = 1 }\nPoint { x = 9 }\n2\n"
+struct Point {
+    x as mut int;
+}
+
+fill<T: copyable>(value as T, count as int) as List<T> {
+    out as mut List<T> = [];
+    for _i in 0..count {
+        out.push(value.copy());
+    }
+    return out;
+}
+
+inner<T: copyable>(value as T) as T (pure, no_alloc) {
+    return value.copy().copy();
+}
+
+outer<T: copyable>(value as T) as List<T> {
+    return [inner(value.copy()), inner(value)];
+}
+
+first_or<T: copyable>(items as Ref<List<T>>, other as T) as T {
+    return items.at(0).then { |x| x.copy() }.or(other);
+}
+
+nothing() as ~int {
+    return ~;
+}
+
+main() {
+    items as mut List<Point> = fill(Point { x = 1 }, 3);
+    items[1]::x = 50;
+    print("{items}");
+    two as Point = Point { x = 2 };
+    print("{outer(two)} {outer(3)}");
+    view as Ref<List<Point>> = items.ref();
+    nine as Point = Point { x = 9 };
+    print(first_or(view, nine.copy()));
+    empty as List<Point> = [];
+    blank as Ref<List<Point>> = empty.ref();
+    print(first_or(blank, nine));
+    none as ~int = nothing();
+    print(fill(none, 2).len());
+}

@@ -1,0 +1,13 @@
+//@ expect: check-fail
+//@ stderr: contains "error[E5016]: `S`"
+struct S {
+    a as string;
+}
+
+dup<T: copyable>(x as T) as List<T> {
+    return [x.copy(), x];
+}
+
+main() {
+    print(dup(S { a = "x" }));
+}

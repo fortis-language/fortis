@@ -1,0 +1,9 @@
+//@ expect: check-fail
+//@ stderr: contains "`x.copy()`"
+dup<T: copyable>(x as T) as List<T> {
+    return [x, x.copy()];
+}
+
+main() {
+    print(dup(1));
+}

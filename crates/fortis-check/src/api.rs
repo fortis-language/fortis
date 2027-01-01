@@ -423,6 +423,7 @@ printing by these names",
     if !sink.has_errors() {
         moves::check_armed_exits(&mir, sink);
         moves::check_given(
+            program,
             &mir,
             &resolution,
             &enums,

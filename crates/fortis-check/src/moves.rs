@@ -8,9 +8,9 @@ use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet, VecDeque};
 
 use fortis_diagnostics::{Diagnostic, Sink, Span, codes};
 use fortis_graph::{ARMED, Access, BlockId, Graph, Instr, Op, PARKED, Part, PlaceUse, Reg, StoreRole};
-use fortis_tree::{BinOp, BindingId, BindingKind, Resolution, TypeKind, UnOp};
+use fortis_tree::{BinOp, BindingId, BindingKind, Program, Resolution, TypeKind, UnOp};
 
-use crate::{Checker, Payloads, Tables, Ty, TypeInfo, Walk, carries_owned, is_fallible_view, is_view, mir::{MirBody, ProgramMir}, moves_whole, reaches, variant_fields};
+use crate::{capabilities, Checker, Payloads, Tables, Ty, TypeInfo, Walk, carries_owned, is_fallible_view, is_view, mir::{MirBody, ProgramMir}, moves_whole, reaches, variant_fields};
 
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
 enum Step {
@@ -234,6 +234,7 @@ enum Touch {
 }
 
 struct GiveCheck<'a> {
+    program: &'a Program,
     resolution: &'a Resolution,
     enums: &'a HashMap<String, Vec<String>>,
     types: &'a HashMap<String, TypeInfo>,
@@ -289,6 +290,7 @@ impl Facts {
 }
 
 pub(crate) fn check_given(
+    source: &Program,
     program: &ProgramMir,
     resolution: &Resolution,
     enums: &HashMap<String, Vec<String>>,
@@ -297,6 +299,7 @@ pub(crate) fn check_given(
     sink: &mut Sink,
 ) {
     let mut check = GiveCheck {
+        program: source,
         resolution, enums, types, payloads,
         span_typed: HashMap::new(),
         said: HashSet::new(),
@@ -2174,7 +2177,7 @@ impl GiveCheck<'_> {
                  function without captures, declared `{ty} \
                  (no_capture)`, copies"
             )
-        } else if let Some(lacks) = self.no_copy(gone, &ty) {
+        } else if let Some(lacks) = self.lacks_copy(gone, &ty) {
             if self.holds_cell(gone) {
                 format!(
                     "{lacks}: unwrap the cell owner and take a \
@@ -2275,7 +2278,7 @@ impl GiveCheck<'_> {
             || "T".to_string(),
             |t| t.behind().name(),
         );
-        let help = match self.no_copy(at, &ty) {
+        let help = match self.lacks_copy(at, &ty) {
             Some(lacks) if behind => format!(
                 "{lacks}: look inside with a step, \
                  `{name}.then {{ |v| ... }}`"
@@ -2299,6 +2302,22 @@ impl GiveCheck<'_> {
         );
     }
 
+    /// [`Self::no_copy`], except that a value made of parameters declared
+    /// `copyable` and flat types is copied in one word.
+    fn lacks_copy(&self, at: Span, ty: &str) -> Option<String> {
+        let typed = self.span_typed.get(&(at.file, at.start, at.end));
+        let flat = typed.is_some_and(|t| {
+            let t = capabilities::flattened(self.program, at, t);
+            !reaches(&t, self.types, self.payloads, &|x| {
+                matches!(x, Ty::Var(_))
+            }) && !self.storage_inside(&t)
+        });
+        if self.holds_var(at) && !self.holds_cell(at) && !self.holds_object(at) && flat {
+            return None;
+        }
+        self.no_copy(at, ty)
+    }
+
     /// Checks whether the value at `at` lacks `.copy()`, returning the diagnostic hint prefix or `None`.
     fn no_copy(&self, at: Span, ty: &str) -> Option<String> {
         if self.holds_cell(at) {
@@ -2306,7 +2325,10 @@ impl GiveCheck<'_> {
         } else if self.holds_object(at) {
             Some("an object has no copy".to_string())
         } else if self.holds_var(at) {
-            Some("a value of a type parameter has no copy".to_string())
+            Some(
+                "a type parameter not declared `copyable` has no copy"
+                    .to_string(),
+            )
         } else if self.copy_refused(at) {
             Some(format!("one word does not copy `{ty}`"))
         } else {
@@ -2327,9 +2349,10 @@ impl GiveCheck<'_> {
     /// Reports whether `.copy()` is rejected at `at` due to owned storage or a self-holding type.
     fn copy_refused(&self, at: Span) -> bool {
         let key = (at.file, at.start, at.end);
-        let Some(t) = self.span_typed.get(&key) else {
-            return false;
-        };
+        self.span_typed.get(&key).is_some_and(|t| self.storage_inside(t))
+    }
+
+    fn storage_inside(&self, t: &Ty) -> bool {
         let t = match t.behind() {
             Ty::Optional(inner, faults)
                 if faults.is_unnamed_only() && **inner == Ty::Str =>
@@ -2367,7 +2390,7 @@ impl GiveCheck<'_> {
         })
     }
 
-    /// Reports whether `at` holds a generic type parameter `T` (which exposes no methods or `.copy()`).
+    /// Reports whether `at` holds a generic type parameter `T` (copied only when declared `copyable`).
     fn holds_var(&self, at: Span) -> bool {
         let key = (at.file, at.start, at.end);
         self.span_typed.get(&key).is_some_and(|t| {
@@ -2450,6 +2473,7 @@ mod tests {
         assert!(sink.diagnostics().is_empty());
         let resolution = fortis_tree::Resolution::default();
         let check = GiveCheck {
+            program: &program,
             resolution: &resolution,
             enums: &enums,
             types: &types,
@@ -2597,6 +2621,7 @@ mod tests {
         };
         let mut sink = Sink::new();
         check_given(
+            &program,
             &mir,
             &resolution,
             &enums,

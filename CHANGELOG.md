@@ -17,6 +17,10 @@
   its faults, `make(...) as State ~ Fault`. The caller of `Name(...)` or
   `create Name(...)` handles them as the faults of a function; before, the
   constructor could only refuse with an unnamed `~State`.
+- feat(generics): a value of a type parameter declared `copyable` has
+  `copy()`, so `return [value.copy(), value];` needs no list in between.
+  The copy is always the flat one, even when the substituted type has its
+  own method `copy`. Without `copyable` the call is `E5016`.
 - feat(formal): extend the moves specification and proofs with carrier
   projection, rollback overlap, and fault-view root eligibility, and add
   differential checks for them.
