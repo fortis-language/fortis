@@ -640,40 +640,13 @@ private def isGeneratedImplementation (env : Environment) (name : Name) : Bool :
     | some (.defnInfo checked), some (.defnInfo compiled) =>
       (match checked.safety, compiled.safety with | .safe, .partial => true | _, _ => false) &&
         checked.type == compiled.type
+    | some (.opaqueInfo checked), some (.defnInfo compiled) =>
+      !checked.isUnsafe && (match compiled.safety with | .partial => true | _ => false) &&
+        checked.type == compiled.type
     | _, _ => false
   else if let .str parent "_impl" := name then
     Compiler.getImplementedBy? env parent == some name && isCompilerCtorIdxImpl env parent name
   else false
-
-private def hasGeneratedComponent (name : Name) : Bool :=
-  let rec go : Name → Bool
-    | .anonymous => false
-    | .num parent _ => go parent
-    | .str parent s =>
-      s.startsWith "_proof_" || s.startsWith "_simp_" || s.startsWith "match_" ||
-        s.startsWith "congr_eq_" || s == "eq_def" ||
-        (s.startsWith "eq_" && (s.drop 3).all Char.isDigit) ||
-        s.startsWith "_sparseCasesOn" || s == "_unsafe_rec" || s == "_sunfold" ||
-        s == "_f" || s == "splitter" || go parent
-  go name
-
-private def isNestedUnderInstance (name : Name) : Bool :=
-  let rec go : Name → Bool
-    | .anonymous => false
-    | .num parent _ => go parent
-    | .str parent _ =>
-      (match parent with
-       | .str _ p => p.startsWith "inst"
-       | _ => false) || go parent
-  go name
-
-/-- Compiler-generated proof/equation auxiliaries and nested derived-instance
-    bodies are checked through their authored parent declaration; they are not
-    separate model roots. -/
-private def isGeneratedAuxiliary (env : Environment) (name : Name) : Bool :=
-  isGeneratedImplementation env name ||
-    hasGeneratedComponent name ||
-    isNestedUnderInstance name
 
 def run (args : List String) : IO UInt32 := do
   let (root, targets) ←
@@ -754,7 +727,7 @@ def run (args : List String) : IO UInt32 := do
   for (name, expectTheorem) in targets.toArray ++ (modelDeclarations env root).map (·, false) do
     if audited.contains name then continue
     audited := audited.insert name
-    if isGeneratedAuxiliary env name then continue
+    if isGeneratedImplementation env name then continue
     count := count + 1
     for violation in ← violations env name expectTheorem (exemptions.contains name.toString) do
       failed := true

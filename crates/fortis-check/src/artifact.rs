@@ -183,5 +183,23 @@ pub struct Notes {
     /// Test hook lowering the named fault type limit of `E9014`.
     pub fault_limit: Option<usize>,
     /// Call sites inside protected `atomic` match blocks, keyed by handler key.
-    pub atomic_calls: HashMap<String, Vec<Span>>,
+    pub atomic_calls: BTreeMap<String, Vec<Span>>,
+    /// Writes to `state` that a fault of an `atomic` handler undoes, and the
+    /// compensation blocks of that handler, keyed by handler key.
+    pub atomic_undone: BTreeMap<String, Undone>,
+}
+
+/// Parts of an `atomic` handler whose writes need no further undo.
+#[derive(Debug, Clone, Default)]
+pub struct Undone {
+    /// Spans of the writes themselves.
+    pub writes: Vec<Span>,
+    /// Top-level `~{ ... }` blocks.
+    pub blocks: Vec<Block>,
+    /// First blocks of transactional `match` expressions.
+    pub matched: Vec<Span>,
+    /// Compensations inside those first blocks.
+    pub undos: Vec<Span>,
+    /// Writes to `state` already judged by the shape of the code.
+    pub judged: Vec<Span>,
 }

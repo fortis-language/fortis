@@ -2,7 +2,7 @@ public cell Safe {
     items as mut List<string> = ["a"];
 
     public atomic mut state.take(ok as bool) as ~int (alloc) {
-        state::items.push("b");
+        state::items.push~("b");
         if !ok {
             return ~;
         }

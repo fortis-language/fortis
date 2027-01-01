@@ -18,7 +18,8 @@ cell Vault {
         }
     }
     atomic mut state.drop_and_fail(k as int) as ~int {
-        _gone as ~int = state::items.remove(k);
+        gone as int = state::items.remove(k).or_return();
+        ~{ state::items.put(k, gone); }
         found as List<int> = [];
         return found.first();
     }

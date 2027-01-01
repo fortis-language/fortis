@@ -1,5 +1,5 @@
-native: 806
-programs: 867
+native: 808
+programs: 869
 faults: 61
 trapped: 61
 examples/aliases.ft
@@ -462,9 +462,10 @@ probes/atomic/t2_deep_payload.ft
 probes/atomic/t3_cost_shapes.ft
 probes/atomic/t4_unchanged_atomic.ft
 probes/atomic/t5_module_cell/main.ft
+probes/atomic/undo_forms.ft
 probes/atomic/undo_writes_in_both_branches.ft
 probes/atomic/undo_writes_in_every_arm.ft
-probes/atomic_snapshot_no_alloc_ok.ft
+probes/atomic_undo_no_alloc.ft
 probes/audit_b2_find_scalar_then.ft
 probes/audit_b2_find_when_len_ok.ft
 probes/audit_b6d_empty_next.ft
@@ -487,6 +488,7 @@ probes/contracts/c2_two_modules_ok/main.ft
 probes/contracts/c3_exempt_declarations_ok.ft
 probes/contracts/c5_function_value_hint_ok.ft
 probes/contracts/c7_flat_copy_no_alloc_ok.ft
+probes/contracts/effect_substitution_explicit_no_capture.ft
 probes/contracts/effect_substitution_words.ft
 probes/control_flow_short_circuit_guard.ft
 probes/control_flow_short_circuit_side_effect.ft

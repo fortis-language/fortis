@@ -14285,7 +14285,17 @@ error[E5001]: value was moved; name still needed
    |
    = note: an object has no copy: look at it through a reference, `view as Ref<Bag> = bag.ref();`
    = note: for more information, try `fortis --explain E5001`
-error: could not compile `probes/48_atomic_alias_topology.ft` due to 1 previous error
+
+error[E6007]: not allowed in a transaction: `state` changes here, and a later fault does not undo it
+  --> probes/48_atomic_alias_topology.ft:21:9
+   |
+21 |         state::a::items.push(2);
+   |         ^^^^^^^^^^^^^^^^^^^^^^^
+   |
+   = help: use `push~`/`put~`, follow the write with a `~{ ... }` that restores the same place, or change `state` after the last check that may fail
+   = note: a fault of an `atomic` handler undoes only what the handler says how to undo
+   = note: for more information, try `fortis --explain E6007`
+error: could not compile `probes/48_atomic_alias_topology.ft` due to 2 previous errors
 выход: 1
 === run probes/48_atomic_alias_topology.ft
 вывод:
@@ -14298,7 +14308,17 @@ error[E5001]: value was moved; name still needed
    |
    = note: an object has no copy: look at it through a reference, `view as Ref<Bag> = bag.ref();`
    = note: for more information, try `fortis --explain E5001`
-error: could not compile `probes/48_atomic_alias_topology.ft` due to 1 previous error
+
+error[E6007]: not allowed in a transaction: `state` changes here, and a later fault does not undo it
+  --> probes/48_atomic_alias_topology.ft:21:9
+   |
+21 |         state::a::items.push(2);
+   |         ^^^^^^^^^^^^^^^^^^^^^^^
+   |
+   = help: use `push~`/`put~`, follow the write with a `~{ ... }` that restores the same place, or change `state` after the last check that may fail
+   = note: a fault of an `atomic` handler undoes only what the handler says how to undo
+   = note: for more information, try `fortis --explain E6007`
+error: could not compile `probes/48_atomic_alias_topology.ft` due to 2 previous errors
 выход: 1
 === check probes/48_atomic_cycle.ft
 вывод:
@@ -14364,7 +14384,17 @@ error[E5015]: a part of `state` stays with its owner
    |
    = help: an object has no copy: leave it there and look at it through a reference, `view as Ref<N> = state::node.ref();`
    = note: for more information, try `fortis --explain E5015`
-error: could not compile `probes/48_atomic_cycle_rollback.ft` due to 2 previous errors
+
+error[E6007]: not allowed in a transaction: `state` changes here, and a later fault does not undo it
+  --> probes/48_atomic_cycle_rollback.ft:25:9
+   |
+25 |         state::node::n = 9;
+   |         ^^^^^
+   |
+   = help: use `push~`/`put~`, follow the write with a `~{ ... }` that restores the same place, or change `state` after the last check that may fail
+   = note: a fault of an `atomic` handler undoes only what the handler says how to undo
+   = note: for more information, try `fortis --explain E6007`
+error: could not compile `probes/48_atomic_cycle_rollback.ft` due to 3 previous errors
 выход: 1
 === run probes/48_atomic_cycle_rollback.ft
 вывод:
@@ -14386,7 +14416,17 @@ error[E5015]: a part of `state` stays with its owner
    |
    = help: an object has no copy: leave it there and look at it through a reference, `view as Ref<N> = state::node.ref();`
    = note: for more information, try `fortis --explain E5015`
-error: could not compile `probes/48_atomic_cycle_rollback.ft` due to 2 previous errors
+
+error[E6007]: not allowed in a transaction: `state` changes here, and a later fault does not undo it
+  --> probes/48_atomic_cycle_rollback.ft:25:9
+   |
+25 |         state::node::n = 9;
+   |         ^^^^^
+   |
+   = help: use `push~`/`put~`, follow the write with a `~{ ... }` that restores the same place, or change `state` after the last check that may fail
+   = note: a fault of an `atomic` handler undoes only what the handler says how to undo
+   = note: for more information, try `fortis --explain E6007`
+error: could not compile `probes/48_atomic_cycle_rollback.ft` due to 3 previous errors
 выход: 1
 === check probes/48_atomic_failure_no_emit.ft
 вывод:
@@ -14445,7 +14485,17 @@ error[E5001]: value was moved; name still needed
    |
    = note: an object has no copy: look at it through a reference, `view as Ref<Bag> = bag.ref();`
    = note: for more information, try `fortis --explain E5001`
-error: could not compile `probes/48_state_alias_refused.ft` due to 1 previous error
+
+error[E6007]: not allowed in a transaction: `state` changes here, and a later fault does not undo it
+  --> probes/48_state_alias_refused.ft:22:9
+   |
+22 |         state::a::items.push(2);
+   |         ^^^^^^^^^^^^^^^^^^^^^^^
+   |
+   = help: use `push~`/`put~`, follow the write with a `~{ ... }` that restores the same place, or change `state` after the last check that may fail
+   = note: a fault of an `atomic` handler undoes only what the handler says how to undo
+   = note: for more information, try `fortis --explain E6007`
+error: could not compile `probes/48_state_alias_refused.ft` due to 2 previous errors
 выход: 1
 === run probes/48_state_alias_refused.ft
 вывод:
@@ -14458,7 +14508,17 @@ error[E5001]: value was moved; name still needed
    |
    = note: an object has no copy: look at it through a reference, `view as Ref<Bag> = bag.ref();`
    = note: for more information, try `fortis --explain E5001`
-error: could not compile `probes/48_state_alias_refused.ft` due to 1 previous error
+
+error[E6007]: not allowed in a transaction: `state` changes here, and a later fault does not undo it
+  --> probes/48_state_alias_refused.ft:22:9
+   |
+22 |         state::a::items.push(2);
+   |         ^^^^^^^^^^^^^^^^^^^^^^^
+   |
+   = help: use `push~`/`put~`, follow the write with a `~{ ... }` that restores the same place, or change `state` after the last check that may fail
+   = note: a fault of an `atomic` handler undoes only what the handler says how to undo
+   = note: for more information, try `fortis --explain E6007`
+error: could not compile `probes/48_state_alias_refused.ft` due to 2 previous errors
 выход: 1
 === check probes/48_state_cycle_refused.ft
 вывод:
@@ -14524,7 +14584,17 @@ error[E5015]: a part of `state` stays with its owner
    |
    = help: an object has no copy: leave it there and look at it through a reference, `view as Ref<N> = state::node.ref();`
    = note: for more information, try `fortis --explain E5015`
-error: could not compile `probes/48_state_cycle_rollback_refused.ft` due to 2 previous errors
+
+error[E6007]: not allowed in a transaction: `state` changes here, and a later fault does not undo it
+  --> probes/48_state_cycle_rollback_refused.ft:26:9
+   |
+26 |         state::node::n = 9;
+   |         ^^^^^
+   |
+   = help: use `push~`/`put~`, follow the write with a `~{ ... }` that restores the same place, or change `state` after the last check that may fail
+   = note: a fault of an `atomic` handler undoes only what the handler says how to undo
+   = note: for more information, try `fortis --explain E6007`
+error: could not compile `probes/48_state_cycle_rollback_refused.ft` due to 3 previous errors
 выход: 1
 === run probes/48_state_cycle_rollback_refused.ft
 вывод:
@@ -14546,7 +14616,17 @@ error[E5015]: a part of `state` stays with its owner
    |
    = help: an object has no copy: leave it there and look at it through a reference, `view as Ref<N> = state::node.ref();`
    = note: for more information, try `fortis --explain E5015`
-error: could not compile `probes/48_state_cycle_rollback_refused.ft` due to 2 previous errors
+
+error[E6007]: not allowed in a transaction: `state` changes here, and a later fault does not undo it
+  --> probes/48_state_cycle_rollback_refused.ft:26:9
+   |
+26 |         state::node::n = 9;
+   |         ^^^^^
+   |
+   = help: use `push~`/`put~`, follow the write with a `~{ ... }` that restores the same place, or change `state` after the last check that may fail
+   = note: a fault of an `atomic` handler undoes only what the handler says how to undo
+   = note: for more information, try `fortis --explain E6007`
+error: could not compile `probes/48_state_cycle_rollback_refused.ft` due to 3 previous errors
 выход: 1
 === check probes/49_cell_addr_b1.ft
 вывод:
@@ -19428,6 +19508,146 @@ true
 [1]
 сообщения:
 выход: 0
+=== check probes/atomic/helper_write_fail.ft
+вывод:
+сообщения:
+error[E6007]: not allowed in a transaction: `Account.spend` may change `state` here, and a later fault does not undo it
+  --> probes/atomic/helper_write_fail.ft:12:9
+   |
+12 |         state.spend(n);
+   |         ^^^^^^^^^^^^^^
+   |
+   = help: use `push~`/`put~`, follow the write with a `~{ ... }` that restores the same place, or change `state` after the last check that may fail
+   = note: a fault of an `atomic` handler undoes only what the handler says how to undo
+   = note: for more information, try `fortis --explain E6007`
+error: could not compile `probes/atomic/helper_write_fail.ft` due to 1 previous error
+выход: 1
+=== run probes/atomic/helper_write_fail.ft
+вывод:
+сообщения:
+error[E6007]: not allowed in a transaction: `Account.spend` may change `state` here, and a later fault does not undo it
+  --> probes/atomic/helper_write_fail.ft:12:9
+   |
+12 |         state.spend(n);
+   |         ^^^^^^^^^^^^^^
+   |
+   = help: use `push~`/`put~`, follow the write with a `~{ ... }` that restores the same place, or change `state` after the last check that may fail
+   = note: a fault of an `atomic` handler undoes only what the handler says how to undo
+   = note: for more information, try `fortis --explain E6007`
+error: could not compile `probes/atomic/helper_write_fail.ft` due to 1 previous error
+выход: 1
+=== check probes/atomic/matched_find_fail.ft
+вывод:
+сообщения:
+error[E6007]: not allowed in a transaction: `state` changes inside a matched block
+  --> probes/atomic/matched_find_fail.ft:20:21
+   |
+20 |                     row::n = 9;
+   |                     ^^^
+   |
+   = help: use `push~`/`put~`, a paired write and `~{ ... }`, or call it after the `match`
+   = note: a fault caught by this `match` undoes only what its first block says how to undo
+   = note: for more information, try `fortis --explain E6007`
+error: could not compile `probes/atomic/matched_find_fail.ft` due to 1 previous error
+выход: 1
+=== run probes/atomic/matched_find_fail.ft
+вывод:
+сообщения:
+error[E6007]: not allowed in a transaction: `state` changes inside a matched block
+  --> probes/atomic/matched_find_fail.ft:20:21
+   |
+20 |                     row::n = 9;
+   |                     ^^^
+   |
+   = help: use `push~`/`put~`, a paired write and `~{ ... }`, or call it after the `match`
+   = note: a fault caught by this `match` undoes only what its first block says how to undo
+   = note: for more information, try `fortis --explain E6007`
+error: could not compile `probes/atomic/matched_find_fail.ft` due to 1 previous error
+выход: 1
+=== check probes/atomic/matched_reset_fail.ft
+вывод:
+сообщения:
+error[E6007]: not allowed in a transaction: unpaired write to `state::note` inside a matched block
+  --> probes/atomic/matched_reset_fail.ft:13:13
+   |
+13 |             state::note~;
+   |             ^^^^^
+   |
+   = help: follow the write with a `~{ ... }` that restores the same place, or use `push~`/`put~`
+   = note: a fault caught by this `match` undoes only what its first block says how to undo
+   = note: for more information, try `fortis --explain E6007`
+error: could not compile `probes/atomic/matched_reset_fail.ft` due to 1 previous error
+выход: 1
+=== run probes/atomic/matched_reset_fail.ft
+вывод:
+сообщения:
+error[E6007]: not allowed in a transaction: unpaired write to `state::note` inside a matched block
+  --> probes/atomic/matched_reset_fail.ft:13:13
+   |
+13 |             state::note~;
+   |             ^^^^^
+   |
+   = help: follow the write with a `~{ ... }` that restores the same place, or use `push~`/`put~`
+   = note: a fault caught by this `match` undoes only what its first block says how to undo
+   = note: for more information, try `fortis --explain E6007`
+error: could not compile `probes/atomic/matched_reset_fail.ft` due to 1 previous error
+выход: 1
+=== check probes/atomic/matched_sort_fail.ft
+вывод:
+сообщения:
+error[E6007]: not allowed in a transaction: unpaired write to `state::rows` inside a matched block
+  --> probes/atomic/matched_sort_fail.ft:13:24
+   |
+13 |             state::rows.sort[x](x);
+   |                        ^^^^^
+   |
+   = help: follow the write with a `~{ ... }` that restores the same place, or use `push~`/`put~`
+   = note: a fault caught by this `match` undoes only what its first block says how to undo
+   = note: for more information, try `fortis --explain E6007`
+error: could not compile `probes/atomic/matched_sort_fail.ft` due to 1 previous error
+выход: 1
+=== run probes/atomic/matched_sort_fail.ft
+вывод:
+сообщения:
+error[E6007]: not allowed in a transaction: unpaired write to `state::rows` inside a matched block
+  --> probes/atomic/matched_sort_fail.ft:13:24
+   |
+13 |             state::rows.sort[x](x);
+   |                        ^^^^^
+   |
+   = help: follow the write with a `~{ ... }` that restores the same place, or use `push~`/`put~`
+   = note: a fault caught by this `match` undoes only what its first block says how to undo
+   = note: for more information, try `fortis --explain E6007`
+error: could not compile `probes/atomic/matched_sort_fail.ft` due to 1 previous error
+выход: 1
+=== check probes/atomic/pop_in_loop_fail.ft
+вывод:
+сообщения:
+error[E6007]: not allowed in a transaction: `state` changes here, and a later fault does not undo it
+ --> probes/atomic/pop_in_loop_fail.ft:9:25
+  |
+9 |             sum = sum + state::items.pop()?;
+  |                         ^^^^^^^^^^^^^^^^^^
+  |
+  = help: use `push~`/`put~`, follow the write with a `~{ ... }` that restores the same place, or change `state` after the last check that may fail
+  = note: a fault of an `atomic` handler undoes only what the handler says how to undo
+  = note: for more information, try `fortis --explain E6007`
+error: could not compile `probes/atomic/pop_in_loop_fail.ft` due to 1 previous error
+выход: 1
+=== run probes/atomic/pop_in_loop_fail.ft
+вывод:
+сообщения:
+error[E6007]: not allowed in a transaction: `state` changes here, and a later fault does not undo it
+ --> probes/atomic/pop_in_loop_fail.ft:9:25
+  |
+9 |             sum = sum + state::items.pop()?;
+  |                         ^^^^^^^^^^^^^^^^^^
+  |
+  = help: use `push~`/`put~`, follow the write with a `~{ ... }` that restores the same place, or change `state` after the last check that may fail
+  = note: a fault of an `atomic` handler undoes only what the handler says how to undo
+  = note: for more information, try `fortis --explain E6007`
+error: could not compile `probes/atomic/pop_in_loop_fail.ft` due to 1 previous error
+выход: 1
 === check probes/atomic/t1_fault_list_detached.ft
 вывод:
 ok
@@ -19499,6 +19719,21 @@ ok
 2
 сообщения:
 выход: 0
+=== check probes/atomic/undo_forms.ft
+вывод:
+ok
+сообщения:
+выход: 0
+=== run probes/atomic/undo_forms.ft
+вывод:
+-1
+100 [3, 1, 2] [9, 8] [] Map { 7 = 70 }
+-1
+100 [3, 1, 2] [9, 8] [] Map { 7 = 70 }
+60
+60 [3, 1] [8, 9] [2] Map {}
+сообщения:
+выход: 0
 === check probes/atomic/undo_writes_in_both_branches.ft
 вывод:
 ok
@@ -19529,7 +19764,7 @@ error[E6007]: not allowed in a transaction: unpaired write to `state::n` inside 
    |             ^^^^^
    |
    = help: follow the write with a `~{ ... }` that restores the same place, or use `push~`/`put~`
-   = note: the atomic snapshot sees only the whole handler result, not a caught local rollback
+   = note: a fault caught by this `match` undoes only what its first block says how to undo
    = note: for more information, try `fortis --explain E6007`
 error: could not compile `probes/atomic/undo_writes_in_one_arm_fail.ft` due to 1 previous error
 выход: 1
@@ -19543,61 +19778,49 @@ error[E6007]: not allowed in a transaction: unpaired write to `state::n` inside 
    |             ^^^^^
    |
    = help: follow the write with a `~{ ... }` that restores the same place, or use `push~`/`put~`
-   = note: the atomic snapshot sees only the whole handler result, not a caught local rollback
+   = note: a fault caught by this `match` undoes only what its first block says how to undo
    = note: for more information, try `fortis --explain E6007`
 error: could not compile `probes/atomic/undo_writes_in_one_arm_fail.ft` due to 1 previous error
 выход: 1
-=== check probes/atomic_snapshot_alloc_fail.ft
+=== check probes/atomic/write_without_undo_fail.ft
 вывод:
 сообщения:
-error[E6002]: contract `no_alloc`: body allocates memory
- --> probes/atomic_snapshot_alloc_fail.ft:7:22
+error[E6007]: not allowed in a transaction: `state` changes here, and a later fault does not undo it
+ --> probes/atomic/write_without_undo_fail.ft:8:9
   |
-7 |     atomic mut state.try_set() as ~int (no_alloc) {
-  |                      ^^^^^^^
+8 |         state::money = state::money - n;
+  |         ^^^^^
   |
-  = note: here the body has effect `alloc`
-  = note: for more information, try `fortis --explain E6002`
-error: could not compile `probes/atomic_snapshot_alloc_fail.ft` due to 1 previous error
+  = help: use `push~`/`put~`, follow the write with a `~{ ... }` that restores the same place, or change `state` after the last check that may fail
+  = note: a fault of an `atomic` handler undoes only what the handler says how to undo
+  = note: for more information, try `fortis --explain E6007`
+error: could not compile `probes/atomic/write_without_undo_fail.ft` due to 1 previous error
 выход: 1
-=== run probes/atomic_snapshot_alloc_fail.ft
+=== run probes/atomic/write_without_undo_fail.ft
 вывод:
 сообщения:
-error[E6002]: contract `no_alloc`: body allocates memory
- --> probes/atomic_snapshot_alloc_fail.ft:7:22
+error[E6007]: not allowed in a transaction: `state` changes here, and a later fault does not undo it
+ --> probes/atomic/write_without_undo_fail.ft:8:9
   |
-7 |     atomic mut state.try_set() as ~int (no_alloc) {
-  |                      ^^^^^^^
+8 |         state::money = state::money - n;
+  |         ^^^^^
   |
-  = note: here the body has effect `alloc`
-  = note: for more information, try `fortis --explain E6002`
-error: could not compile `probes/atomic_snapshot_alloc_fail.ft` due to 1 previous error
+  = help: use `push~`/`put~`, follow the write with a `~{ ... }` that restores the same place, or change `state` after the last check that may fail
+  = note: a fault of an `atomic` handler undoes only what the handler says how to undo
+  = note: for more information, try `fortis --explain E6007`
+error: could not compile `probes/atomic/write_without_undo_fail.ft` due to 1 previous error
 выход: 1
-=== check probes/atomic_snapshot_no_alloc_ok.ft
+=== check probes/atomic_undo_no_alloc.ft
 вывод:
 ok
 сообщения:
-warning[W1003]: type `C` is never used
- --> probes/atomic_snapshot_no_alloc_ok.ft:3:6
-  |
-3 | cell C {
-  |      ^
-  |
-  = note: it is named nowhere outside its own declaration
-warning: `probes/atomic_snapshot_no_alloc_ok.ft` compiled with 1 warning
 выход: 0
-=== run probes/atomic_snapshot_no_alloc_ok.ft
+=== run probes/atomic_undo_no_alloc.ft
 вывод:
-ok
+-1
+0
+7
 сообщения:
-warning[W1003]: type `C` is never used
- --> probes/atomic_snapshot_no_alloc_ok.ft:3:6
-  |
-3 | cell C {
-  |      ^
-  |
-  = note: it is named nowhere outside its own declaration
-warning: `probes/atomic_snapshot_no_alloc_ok.ft` compiled with 1 warning
 выход: 0
 === check probes/audit_b1_index_interp.ft
 вывод:
@@ -23318,14 +23541,54 @@ error[E6002]: contract `no_alloc`: body allocates memory
   = note: for more information, try `fortis --explain E6002`
 error: could not compile `probes/contracts/c8_reason_interpolation_no_alloc_fail.ft` due to 1 previous error
 выход: 1
+=== check probes/contracts/effect_substitution_capture_fail.ft
+вывод:
+сообщения:
+error[E4001]: declared type `(i64) as i64 (no_capture, pure)`, but the value has type `(i64) as i64 (pure)`
+  --> probes/contracts/effect_substitution_capture_fail.ft:12:45
+   |
+12 |     cb as (int) as int (pure, no_capture) = attach(identity, 9);
+   |           -------------------------------   ^^^^^^^^^^^^^^^^^^^ this is `(i64) as i64 (pure)`
+   |           |
+   |           expected due to this: `(int) as int (pure, no_capture)` is `(i64) as i64 (no_capture, pure)`
+   |
+   = note: the language has no implicit conversions
+   = note: for more information, try `fortis --explain E4001`
+error: could not compile `probes/contracts/effect_substitution_capture_fail.ft` due to 1 previous error
+выход: 1
+=== run probes/contracts/effect_substitution_capture_fail.ft
+вывод:
+сообщения:
+error[E4001]: declared type `(i64) as i64 (no_capture, pure)`, but the value has type `(i64) as i64 (pure)`
+  --> probes/contracts/effect_substitution_capture_fail.ft:12:45
+   |
+12 |     cb as (int) as int (pure, no_capture) = attach(identity, 9);
+   |           -------------------------------   ^^^^^^^^^^^^^^^^^^^ this is `(i64) as i64 (pure)`
+   |           |
+   |           expected due to this: `(int) as int (pure, no_capture)` is `(i64) as i64 (no_capture, pure)`
+   |
+   = note: the language has no implicit conversions
+   = note: for more information, try `fortis --explain E4001`
+error: could not compile `probes/contracts/effect_substitution_capture_fail.ft` due to 1 previous error
+выход: 1
+=== check probes/contracts/effect_substitution_explicit_no_capture.ft
+вывод:
+ok
+сообщения:
+выход: 0
+=== run probes/contracts/effect_substitution_explicit_no_capture.ft
+вывод:
+2
+сообщения:
+выход: 0
 === check probes/contracts/effect_substitution_mixed_words_fail.ft
 вывод:
 сообщения:
-error[E4001]: declared type `(i64) as i64 (pure)`, but the value has type `(i64) as i64 (no_capture)`
+error[E4001]: declared type `(i64) as i64 (pure)`, but the value has type `(i64) as i64`
   --> probes/contracts/effect_substitution_mixed_words_fail.ft:15:33
    |
 15 |     cb as (int) as int (pure) = choose(identity, show, false);
-   |           -------------------   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ this is `(i64) as i64 (no_capture)`
+   |           -------------------   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ this is `(i64) as i64`
    |           |
    |           expected due to this: `(int) as int (pure)` is `(i64) as i64 (pure)`
    |
@@ -23336,11 +23599,11 @@ error: could not compile `probes/contracts/effect_substitution_mixed_words_fail.
 === run probes/contracts/effect_substitution_mixed_words_fail.ft
 вывод:
 сообщения:
-error[E4001]: declared type `(i64) as i64 (pure)`, but the value has type `(i64) as i64 (no_capture)`
+error[E4001]: declared type `(i64) as i64 (pure)`, but the value has type `(i64) as i64`
   --> probes/contracts/effect_substitution_mixed_words_fail.ft:15:33
    |
 15 |     cb as (int) as int (pure) = choose(identity, show, false);
-   |           -------------------   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ this is `(i64) as i64 (no_capture)`
+   |           -------------------   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ this is `(i64) as i64`
    |           |
    |           expected due to this: `(int) as int (pure)` is `(i64) as i64 (pure)`
    |
@@ -34975,7 +35238,7 @@ error[E6007]: not allowed in a transaction: unpaired write to `state::n` inside 
    |             ^^^^^
    |
    = help: follow the write with a `~{ ... }` that restores the same place, or use `push~`/`put~`
-   = note: the atomic snapshot sees only the whole handler result, not a caught local rollback
+   = note: a fault caught by this `match` undoes only what its first block says how to undo
    = note: for more information, try `fortis --explain E6007`
 error: could not compile `probes/transaction/16_atomic_unpaired_fail.ft` due to 1 previous error
 выход: 1
@@ -34989,7 +35252,7 @@ error[E6007]: not allowed in a transaction: unpaired write to `state::n` inside 
    |             ^^^^^
    |
    = help: follow the write with a `~{ ... }` that restores the same place, or use `push~`/`put~`
-   = note: the atomic snapshot sees only the whole handler result, not a caught local rollback
+   = note: a fault caught by this `match` undoes only what its first block says how to undo
    = note: for more information, try `fortis --explain E6007`
 error: could not compile `probes/transaction/16_atomic_unpaired_fail.ft` due to 1 previous error
 выход: 1
@@ -35003,7 +35266,7 @@ error[E6007]: not allowed in a transaction: `bump` may change `state` inside a m
    |             ^^^^^^^^^^
    |
    = help: use `push~`/`put~`, a paired write and `~{ ... }`, or call it after the `match`
-   = note: a local rollback inside the handler is invisible to the atomic snapshot
+   = note: a fault caught by this `match` undoes only what its first block says how to undo
    = note: for more information, try `fortis --explain E6007`
 error: could not compile `probes/transaction/17_atomic_call_fail.ft` due to 1 previous error
 выход: 1
@@ -35017,7 +35280,7 @@ error[E6007]: not allowed in a transaction: `bump` may change `state` inside a m
    |             ^^^^^^^^^^
    |
    = help: use `push~`/`put~`, a paired write and `~{ ... }`, or call it after the `match`
-   = note: a local rollback inside the handler is invisible to the atomic snapshot
+   = note: a fault caught by this `match` undoes only what its first block says how to undo
    = note: for more information, try `fortis --explain E6007`
 error: could not compile `probes/transaction/17_atomic_call_fail.ft` due to 1 previous error
 выход: 1
@@ -35031,7 +35294,7 @@ error[E6007]: not allowed in a transaction: `emit` inside a matched block
    |                  ^^^^^^^^^^^^^^^^^
    |
    = help: send it after the `match`
-   = note: the message would survive a local rollback that the snapshot cannot see
+   = note: the message would survive a fault caught by this `match`
    = note: for more information, try `fortis --explain E6007`
 error: could not compile `probes/transaction/18_atomic_emit_fail.ft` due to 1 previous error
 выход: 1
@@ -35045,7 +35308,7 @@ error[E6007]: not allowed in a transaction: `emit` inside a matched block
    |                  ^^^^^^^^^^^^^^^^^
    |
    = help: send it after the `match`
-   = note: the message would survive a local rollback that the snapshot cannot see
+   = note: the message would survive a fault caught by this `match`
    = note: for more information, try `fortis --explain E6007`
 error: could not compile `probes/transaction/18_atomic_emit_fail.ft` due to 1 previous error
 выход: 1
@@ -35059,7 +35322,7 @@ error[E6007]: not allowed in a transaction: `emit` inside a matched block
    |                      ^^^^^^^^^^^^^^^^^
    |
    = help: send it after the `match`
-   = note: the message would survive a local rollback that the snapshot cannot see
+   = note: the message would survive a fault caught by this `match`
    = note: for more information, try `fortis --explain E6007`
 error: could not compile `probes/transaction/19_atomic_emit_comp_fail.ft` due to 1 previous error
 выход: 1
@@ -35073,7 +35336,7 @@ error[E6007]: not allowed in a transaction: `emit` inside a matched block
    |                      ^^^^^^^^^^^^^^^^^
    |
    = help: send it after the `match`
-   = note: the message would survive a local rollback that the snapshot cannot see
+   = note: the message would survive a fault caught by this `match`
    = note: for more information, try `fortis --explain E6007`
 error: could not compile `probes/transaction/19_atomic_emit_comp_fail.ft` due to 1 previous error
 выход: 1
@@ -35793,7 +36056,7 @@ error[E6007]: not allowed in a transaction: unpaired write to `state::xs[]` insi
    |             ^^^^^
    |
    = help: follow the write with a `~{ ... }` that restores the same place, or use `push~`/`put~`
-   = note: the atomic snapshot sees only the whole handler result, not a caught local rollback
+   = note: a fault caught by this `match` undoes only what its first block says how to undo
    = note: for more information, try `fortis --explain E6007`
 
 error[E6007]: not allowed in a transaction: unpaired write to `state::ps[]::a` inside a matched block
@@ -35803,7 +36066,7 @@ error[E6007]: not allowed in a transaction: unpaired write to `state::ps[]::a` i
    |             ^^^^^
    |
    = help: follow the write with a `~{ ... }` that restores the same place, or use `push~`/`put~`
-   = note: the atomic snapshot sees only the whole handler result, not a caught local rollback
+   = note: a fault caught by this `match` undoes only what its first block says how to undo
    = note: for more information, try `fortis --explain E6007`
 
 error[E6007]: not allowed in a transaction: unpaired write to `state::rows[]` inside a matched block
@@ -35813,7 +36076,7 @@ error[E6007]: not allowed in a transaction: unpaired write to `state::rows[]` in
    |             ^^^^^^^^^^^^^^^^^^^^^^^^^^^
    |
    = help: follow the write with a `~{ ... }` that restores the same place, or use `push~`/`put~`
-   = note: the atomic snapshot sees only the whole handler result, not a caught local rollback
+   = note: a fault caught by this `match` undoes only what its first block says how to undo
    = note: for more information, try `fortis --explain E6007`
 
 error[E6007]: not allowed in a transaction: unpaired write to `state::ps[0]::a` inside a matched block
@@ -35823,7 +36086,7 @@ error[E6007]: not allowed in a transaction: unpaired write to `state::ps[0]::a` 
    |             ^
    |
    = help: follow the write with a `~{ ... }` that restores the same place, or use `push~`/`put~`
-   = note: the atomic snapshot sees only the whole handler result, not a caught local rollback
+   = note: a fault caught by this `match` undoes only what its first block says how to undo
    = note: for more information, try `fortis --explain E6007`
 
 error[E6007]: not allowed in a transaction: unpaired write to `state::xs` inside a matched block
@@ -35833,7 +36096,7 @@ error[E6007]: not allowed in a transaction: unpaired write to `state::xs` inside
    |             ^^^^^^^^^^
    |
    = help: follow the write with a `~{ ... }` that restores the same place, or use `push~`/`put~`
-   = note: the atomic snapshot sees only the whole handler result, not a caught local rollback
+   = note: a fault caught by this `match` undoes only what its first block says how to undo
    = note: for more information, try `fortis --explain E6007`
 
 error[E6007]: not allowed in a transaction: unpaired write to `state::xs[]` inside a matched block
@@ -35843,7 +36106,7 @@ error[E6007]: not allowed in a transaction: unpaired write to `state::xs[]` insi
    |             ^^^^^
    |
    = help: follow the write with a `~{ ... }` that restores the same place, or use `push~`/`put~`
-   = note: the atomic snapshot sees only the whole handler result, not a caught local rollback
+   = note: a fault caught by this `match` undoes only what its first block says how to undo
    = note: for more information, try `fortis --explain E6007`
 error: could not compile `probes/transaction/58_atomic_state_index_fail.ft` due to 6 previous errors
 выход: 1
@@ -35857,7 +36120,7 @@ error[E6007]: not allowed in a transaction: unpaired write to `state::xs[]` insi
    |             ^^^^^
    |
    = help: follow the write with a `~{ ... }` that restores the same place, or use `push~`/`put~`
-   = note: the atomic snapshot sees only the whole handler result, not a caught local rollback
+   = note: a fault caught by this `match` undoes only what its first block says how to undo
    = note: for more information, try `fortis --explain E6007`
 
 error[E6007]: not allowed in a transaction: unpaired write to `state::ps[]::a` inside a matched block
@@ -35867,7 +36130,7 @@ error[E6007]: not allowed in a transaction: unpaired write to `state::ps[]::a` i
    |             ^^^^^
    |
    = help: follow the write with a `~{ ... }` that restores the same place, or use `push~`/`put~`
-   = note: the atomic snapshot sees only the whole handler result, not a caught local rollback
+   = note: a fault caught by this `match` undoes only what its first block says how to undo
    = note: for more information, try `fortis --explain E6007`
 
 error[E6007]: not allowed in a transaction: unpaired write to `state::rows[]` inside a matched block
@@ -35877,7 +36140,7 @@ error[E6007]: not allowed in a transaction: unpaired write to `state::rows[]` in
    |             ^^^^^^^^^^^^^^^^^^^^^^^^^^^
    |
    = help: follow the write with a `~{ ... }` that restores the same place, or use `push~`/`put~`
-   = note: the atomic snapshot sees only the whole handler result, not a caught local rollback
+   = note: a fault caught by this `match` undoes only what its first block says how to undo
    = note: for more information, try `fortis --explain E6007`
 
 error[E6007]: not allowed in a transaction: unpaired write to `state::ps[0]::a` inside a matched block
@@ -35887,7 +36150,7 @@ error[E6007]: not allowed in a transaction: unpaired write to `state::ps[0]::a` 
    |             ^
    |
    = help: follow the write with a `~{ ... }` that restores the same place, or use `push~`/`put~`
-   = note: the atomic snapshot sees only the whole handler result, not a caught local rollback
+   = note: a fault caught by this `match` undoes only what its first block says how to undo
    = note: for more information, try `fortis --explain E6007`
 
 error[E6007]: not allowed in a transaction: unpaired write to `state::xs` inside a matched block
@@ -35897,7 +36160,7 @@ error[E6007]: not allowed in a transaction: unpaired write to `state::xs` inside
    |             ^^^^^^^^^^
    |
    = help: follow the write with a `~{ ... }` that restores the same place, or use `push~`/`put~`
-   = note: the atomic snapshot sees only the whole handler result, not a caught local rollback
+   = note: a fault caught by this `match` undoes only what its first block says how to undo
    = note: for more information, try `fortis --explain E6007`
 
 error[E6007]: not allowed in a transaction: unpaired write to `state::xs[]` inside a matched block
@@ -35907,7 +36170,7 @@ error[E6007]: not allowed in a transaction: unpaired write to `state::xs[]` insi
    |             ^^^^^
    |
    = help: follow the write with a `~{ ... }` that restores the same place, or use `push~`/`put~`
-   = note: the atomic snapshot sees only the whole handler result, not a caught local rollback
+   = note: a fault caught by this `match` undoes only what its first block says how to undo
    = note: for more information, try `fortis --explain E6007`
 error: could not compile `probes/transaction/58_atomic_state_index_fail.ft` due to 6 previous errors
 выход: 1
@@ -36201,7 +36464,7 @@ error[E6007]: not allowed in a transaction: unpaired write to `state::m` inside 
    |             ^^^^^^^^^^^^^^^^^^
    |
    = help: follow the write with a `~{ ... }` that restores the same place, or use `push~`/`put~`
-   = note: the atomic snapshot sees only the whole handler result, not a caught local rollback
+   = note: a fault caught by this `match` undoes only what its first block says how to undo
    = note: for more information, try `fortis --explain E6007`
 error: could not compile `probes/transaction/72_atomic_map_key_mismatch_fail.ft` due to 1 previous error
 выход: 1
@@ -36215,7 +36478,7 @@ error[E6007]: not allowed in a transaction: unpaired write to `state::m` inside 
    |             ^^^^^^^^^^^^^^^^^^
    |
    = help: follow the write with a `~{ ... }` that restores the same place, or use `push~`/`put~`
-   = note: the atomic snapshot sees only the whole handler result, not a caught local rollback
+   = note: a fault caught by this `match` undoes only what its first block says how to undo
    = note: for more information, try `fortis --explain E6007`
 error: could not compile `probes/transaction/72_atomic_map_key_mismatch_fail.ft` due to 1 previous error
 выход: 1
@@ -36336,7 +36599,7 @@ error[E6007]: not allowed in a transaction: unpaired write to `state::ps[]::a` i
    |                 ^
    |
    = help: follow the write with a `~{ ... }` that restores the same place, or use `push~`/`put~`
-   = note: the atomic snapshot sees only the whole handler result, not a caught local rollback
+   = note: a fault caught by this `match` undoes only what its first block says how to undo
    = note: for more information, try `fortis --explain E6007`
 
 error[E6007]: not allowed in a transaction: unpaired write to `state::s2::ys` inside a matched block
@@ -36346,7 +36609,7 @@ error[E6007]: not allowed in a transaction: unpaired write to `state::s2::ys` in
    |                     ^^^^^^^^^^^
    |
    = help: follow the write with a `~{ ... }` that restores the same place, or use `push~`/`put~`
-   = note: the atomic snapshot sees only the whole handler result, not a caught local rollback
+   = note: a fault caught by this `match` undoes only what its first block says how to undo
    = note: for more information, try `fortis --explain E6007`
 error: could not compile `probes/transaction/76_atomic_alias_loop_fail.ft` due to 2 previous errors
 выход: 1
@@ -36360,7 +36623,7 @@ error[E6007]: not allowed in a transaction: unpaired write to `state::ps[]::a` i
    |                 ^
    |
    = help: follow the write with a `~{ ... }` that restores the same place, or use `push~`/`put~`
-   = note: the atomic snapshot sees only the whole handler result, not a caught local rollback
+   = note: a fault caught by this `match` undoes only what its first block says how to undo
    = note: for more information, try `fortis --explain E6007`
 
 error[E6007]: not allowed in a transaction: unpaired write to `state::s2::ys` inside a matched block
@@ -36370,7 +36633,7 @@ error[E6007]: not allowed in a transaction: unpaired write to `state::s2::ys` in
    |                     ^^^^^^^^^^^
    |
    = help: follow the write with a `~{ ... }` that restores the same place, or use `push~`/`put~`
-   = note: the atomic snapshot sees only the whole handler result, not a caught local rollback
+   = note: a fault caught by this `match` undoes only what its first block says how to undo
    = note: for more information, try `fortis --explain E6007`
 error: could not compile `probes/transaction/76_atomic_alias_loop_fail.ft` due to 2 previous errors
 выход: 1
@@ -36583,7 +36846,7 @@ error[E6007]: not allowed in a transaction: unpaired write to `state::xs[0]` ins
    |             ^^^^^
    |
    = help: follow the write with a `~{ ... }` that restores the same place, or use `push~`/`put~`
-   = note: the atomic snapshot sees only the whole handler result, not a caught local rollback
+   = note: a fault caught by this `match` undoes only what its first block says how to undo
    = note: for more information, try `fortis --explain E6007`
 error: could not compile `probes/transaction/86_atomic_conditional_restore_fail.ft` due to 1 previous error
 выход: 1
@@ -36597,7 +36860,7 @@ error[E6007]: not allowed in a transaction: unpaired write to `state::xs[0]` ins
    |             ^^^^^
    |
    = help: follow the write with a `~{ ... }` that restores the same place, or use `push~`/`put~`
-   = note: the atomic snapshot sees only the whole handler result, not a caught local rollback
+   = note: a fault caught by this `match` undoes only what its first block says how to undo
    = note: for more information, try `fortis --explain E6007`
 error: could not compile `probes/transaction/86_atomic_conditional_restore_fail.ft` due to 1 previous error
 выход: 1
@@ -38050,8 +38313,8 @@ made c 20
 value 7
 plain c 10
 old continues
-absent R1012 Rejected: return ~ — probes/try/08_contract_and_migration.ft:74; received: probes/try/08_contract_and_migration.ft:131
-absent R1012 Rejected: return ~ — probes/try/08_contract_and_migration.ft:74; received: probes/try/08_contract_and_migration.ft:132
+absent R1012 Rejected: return ~ — probes/try/08_contract_and_migration.ft:74; received: probes/try/08_contract_and_migration.ft:133
+absent R1012 Rejected: return ~ — probes/try/08_contract_and_migration.ft:74; received: probes/try/08_contract_and_migration.ft:134
 old continues
 present 4
 early continues

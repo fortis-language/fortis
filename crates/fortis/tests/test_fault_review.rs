@@ -320,7 +320,9 @@ cell Counter {
     n as mut int = 0;
     make(start as int) as State { State { n = start } }
     atomic mut state.step() as int ~ Bomb {
+        old as int = state::n;
         state::n = 99;
+        ~{ state::n = old; }
         return ~Bomb { s = "boom {state::n}" };
     }
     state.get() as int { return state::n; }

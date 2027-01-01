@@ -8,7 +8,9 @@ cell Holder {
     nested as mut List<List<int>> = [[3, 1]];
 
     atomic mut state.work() as int ~ Failed {
-        xs as mut List<int> = state::nested.pop().or_stop("empty");
+        last as List<int> = state::nested.pop().or_stop("empty");
+        ~{ state::nested.push(last); }
+        xs as mut List<int> = last.copy();
         xs[0] = 8;
         return ~Failed { xs = xs };
     }

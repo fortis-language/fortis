@@ -11,8 +11,7 @@ use crate::cell_table::{CellAddr, CellTable, OwnerStack};
 use crate::fast_hash::FastMap;
 use crate::{
     CellState, ConstStop, ConstValues, Ended, Escape, Fault, Frozen, Internal, Letter,
-    MAX_CALL_DEPTH, Mailbox, Opt, Outcome, Output, Proof, Value, fault_of, put_back, retag,
-    snapshot,
+    MAX_CALL_DEPTH, Mailbox, Opt, Outcome, Output, Proof, Value, fault_of, retag,
 };
 
 mod lower;
@@ -550,41 +549,15 @@ impl<'a> Vm<'a> {
         body_idx: usize,
         args: Vec<Value>,
     ) -> Outcome<Value> {
-        let (_, addr) = crate::cell_handle(cell).expect("checker ensured cell");
-        let keep = self.unit.body(body_idx).atomic_snapshot;
-        let mut linked = Vec::new();
-        let before: Vec<(String, Value)> = if keep {
-            self.cells
-                .resolve(addr)
-                .expect("checker ensured live cell")
-                .fields
-                .iter()
-                .map(|(n, v)| (n.clone(), snapshot(v, &mut linked)))
-                .collect()
-        } else {
-            Vec::new()
-        };
         self.held_letters.push(Vec::new());
         let got = self.traced(caller, |vm| {
             vm.call_body(body_idx, args, Some(cell.clone()), Vec::new())
         });
         let mine = self.held_letters.pop().unwrap_or_default();
-        let mut got = got;
         if matches!(
             &got,
             Ok(Value::Opt(Opt::Empty(_) | Opt::Fault { .. }))
         ) {
-            if keep {
-                if let Ok(Value::Opt(Opt::Fault { value, .. })) =
-                    &mut got
-                {
-                    **value = crate::detach_fault(value);
-                }
-                if let Ok(state) = self.cells.resolve_mut(addr) {
-                    state.fields = before;
-                }
-                put_back(linked);
-            }
             return got;
         }
         if matches!(&got, Err(Escape::Fault(_) | Escape::Broken(_))) {

@@ -34,8 +34,11 @@ cell Store {
 
     atomic mut state.act(peer as Addr<Ledger>) as int ~ Payload {
         m as mut Map<string, int> = state::maps.pop().or_stop("m");
+        ~{ state::maps.push(Map()); }
         row as mut List<int> = state::rows.pop().or_stop("r");
+        ~{ state::rows.push([7, 8]); }
         item as mut Item = state::items.pop().or_stop("i");
+        ~{ state::items.push(Item { n = 5 }); }
         m.put("k", 99);
         row[0] = 99;
         item::n = 99;

@@ -1299,7 +1299,7 @@ example:     }
 example: }
 example: main() { }
 related: E6007 E6009
-    A transaction rolls its state back if it fails. An answer received
+    A transaction undoes its changes if it fails. An answer received
     with `ask` comes from another cell that has already acted, and that
     action cannot be rolled back. Use `emit` with a handler that
     returns no value, or move the question outside the transaction.
@@ -1335,12 +1335,18 @@ related: E6003 E6009
     Defer a message with `emit`, or move the action out of the
     transaction.
 
-    Inside the first block of a transactional `match { ... }` in an
-    `atomic` handler, the snapshot sees only the final handler result,
-    so a caught local rollback is invisible to it. Changing `state`
-    through `push~` or `put~` is allowed. A direct write to `state` is
-    allowed only when the next statement is `~{ ... }` with a write to
-    the same place; any other write to `state`, or any call that may
+    A handler that may answer a fault undoes only the changes that say
+    how: `push~`, `put~`, or a write whose place a `~{ ... }` restores.
+    That block follows the write at once or stands before it at the top
+    level of the handler. A change after which no fault can follow needs
+    no undo, so check first and write last. Any other change of `state`
+    reports E6007.
+
+    The first block of a transactional `match { ... }` in an `atomic`
+    handler undoes its own changes when the `match` catches a fault.
+    There `state` changes only through `push~` or `put~`, or by a write
+    that the next statement, a `~{ ... }` with a write to the same
+    place, undoes; any other write to `state`, or any call that may
     write it, reports E6007. `emit` inside that first block or its
     compensation block also reports E6007. Writes and `emit` in the
     branches of the `match` and writes inside `~{ ... }` (without

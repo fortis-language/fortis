@@ -378,7 +378,7 @@ impl ContractSpec {
     /// bound is already normalized so `WIDER` does not reintroduce forbidden bits.
     pub fn boundary(&self) -> EffectSet {
         let guarantees = CONTRACT_WORDS.iter().enumerate().fold(
-            u8::from(self.no_capture) << CONTRACT_WORDS.len(),
+            0,
             |bits, (i, (word, _))| bits | (u8::from(self.has(word)) << i),
         );
         match &self.trace {
@@ -422,9 +422,6 @@ impl ContractSpec {
             if bound.guarantees & (1 << i) != 0 && !out.has(word) {
                 out.add(word);
             }
-        }
-        if bound.guarantees & (1 << CONTRACT_WORDS.len()) != 0 {
-            out.no_capture = true;
         }
         bound.mask = bound.mask.without(out.mask);
         bound.settled = true;
@@ -716,7 +713,7 @@ mod tests {
     }
 
     #[test]
-    fn substituted_carries_contract_words_and_no_capture() {
+    fn substituted_carries_effect_contract_words() {
         let span = Span::new(0, 0, 0);
         let id = EffectParamId {
             file: 0,
@@ -738,7 +735,7 @@ mod tests {
         let applied = wrapper.substituted(&subst);
         assert!(applied.has("pure"));
         assert!(applied.has("no_alloc"));
-        assert!(applied.no_capture);
+        assert!(!applied.no_capture);
         assert!(applied.permits("panic"));
         assert!(!applied.permits("alloc"));
     }

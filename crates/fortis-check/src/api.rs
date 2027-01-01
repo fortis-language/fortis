@@ -442,30 +442,7 @@ printing by these names",
         &payloads,
         &notes.subst,
     );
-    for (key, spans) in &notes.atomic_calls {
-        for (at, callee) in
-            writes.cell_state_call_writes(key, spans)
-        {
-            sink.push(
-                Diagnostic::error(
-                    codes::E6007,
-                    format!(
-                        "not allowed in a transaction: `{callee}` may \
-                         change `state` inside a matched block"
-                    ),
-                    at,
-                )
-                .with_note(
-                    "a local rollback inside the handler is invisible \
-                     to the atomic snapshot",
-                )
-                .with_help(
-                    "use `push~`/`put~`, a paired write and \
-                     `~{ ... }`, or call it after the `match`",
-                ),
-            );
-        }
-    }
+    atomic_check::check_state_writes(&notes, &writes, sink);
     let reach = graph(program, &panics, &cost, &notes.subst);
     check_public_contracts(program, &reach, &writes, sink);
     for f in &program.functions {

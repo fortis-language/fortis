@@ -1,0 +1,26 @@
+//@ expect: check-fail
+//@ stderr: contains "error[E6007]"
+struct Denied {
+    code as int;
+}
+
+cell Shelf {
+    rows as mut List<int> = [3, 1, 2];
+    note as mut ~int = 5;
+
+    atomic mut state.go() as int {
+        return match {
+            state::note~;
+            if state::rows.len() > 0 {
+                ~Denied { code = 4 }?;
+            }
+            1
+        } {
+            n as int => n,
+            ~d as Denied => d::code,
+        };
+    }
+}
+
+main() {
+}

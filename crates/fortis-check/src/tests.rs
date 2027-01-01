@@ -4364,35 +4364,22 @@ mod cost_tests {
     }
 
     #[test]
-    fn an_atomic_snapshot_is_an_allocation_place() {
-        let snapshots = |src: &str| {
-            spent(src).iter().filter(|what| **what == "snapshot").count()
-        };
-        assert_eq!(
-            snapshots(
+    fn an_undone_write_of_an_atomic_handler_allocates_nothing() {
+        assert!(
+            spent(
                 "cell C {
                      n as mut int = 0;
                      atomic mut state.try_set() as ~int {
+                         old as int = state::n;
                          state::n = 7;
+                         ~{ state::n = old; }
                          return state::n.div(1);
                      }
                  }
                  main() {}"
-            ),
-            1
-        );
-        assert_eq!(
-            snapshots(
-                "cell C {
-                     n as mut int = 0;
-                     atomic state.read() as ~int {
-                         return state::n.div(1);
-                     }
-                     atomic mut state.set() { state::n = 7; }
-                 }
-                 main() {}"
-            ),
-            0
+            )
+            .iter()
+            .all(|what| *what == "indirection")
         );
     }
 
@@ -6152,24 +6139,41 @@ mod write_analysis_tests {
     }
 
     #[test]
-    fn atomic_snapshot_allocates_only_for_a_writing_handler_that_may_fail() {
+    fn an_atomic_handler_that_may_fail_undoes_its_writes() {
         fails_with(
             "cell C {
                  n as mut int = 0;
-                 atomic mut state.try_set() as ~int (no_alloc) {
+                 atomic mut state.try_set() as ~int {
                      state::n = 7;
                      return state::n.div(1);
                  }
              }
              main() {}",
-            "contract `no_alloc`: body allocates memory",
+            "`state` changes here, and a later fault does not undo it",
         );
         ok("cell C {
                 n as mut int = 0;
+                xs as mut List<int> = [];
                 atomic state.read() as ~int (no_alloc) {
                     return state::n.div(1);
                 }
                 atomic mut state.set() (no_alloc) { state::n = 7; }
+                atomic mut state.undo() as ~int (no_alloc) {
+                    old as int = state::n;
+                    state::n = 7;
+                    ~{ state::n = old; }
+                    return state::n.div(1);
+                }
+                atomic mut state.write_last(d as int) as ~int (no_alloc) {
+                    got as int = state::n.div(d)?;
+                    state::n = got;
+                    return got;
+                }
+                atomic mut state.take(d as int) as ~int {
+                    got as int = state::xs.pop()?;
+                    ~{ state::xs.push(got); }
+                    return got.div(d);
+                }
             }
             main() {}");
     }

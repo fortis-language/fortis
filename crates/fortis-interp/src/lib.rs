@@ -3593,114 +3593,6 @@ pub(crate) fn own_method(program: &Program, owner: &Value, name: &str) -> bool {
         .is_some_and(|d| d.methods.iter().any(|m| m.name == name))
 }
 
-/// Copies the mutable nodes of a fault payload so restoring the cell state
-/// after a failed handler cannot change the returned fault. Shared nodes stay
-/// shared, and cell and address handles keep pointing at the same cell.
-pub(crate) fn detach_fault(value: &Value) -> Value {
-    use std::collections::HashMap;
-
-    fn walk(value: &Value, seen: &mut HashMap<usize, Value>) -> Value {
-        match value {
-            Value::List(items, item_type) => {
-                let key = std::rc::Rc::as_ptr(items) as *const () as usize;
-                if let Some(done) = seen.get(&key) {
-                    return done.clone();
-                }
-                let fresh = Rc::new(RefCell::new(Vec::new()));
-                let holder =
-                    Value::List(Rc::clone(&fresh), item_type.clone());
-                seen.insert(key, holder.clone());
-                let copied = items
-                    .borrow()
-                    .iter()
-                    .map(|item| walk(item, seen))
-                    .collect();
-                *fresh.borrow_mut() = copied;
-                holder
-            }
-            Value::Map(pairs, types, sorted) => {
-                let key = std::rc::Rc::as_ptr(pairs) as *const () as usize;
-                if let Some(done) = seen.get(&key) {
-                    return done.clone();
-                }
-                let fresh = Rc::new(RefCell::new(Vec::new()));
-                let holder = Value::Map(
-                    Rc::clone(&fresh),
-                    types.clone(),
-                    *sorted,
-                );
-                seen.insert(key, holder.clone());
-                let copied = pairs
-                    .borrow()
-                    .iter()
-                    .map(|(k, v)| (walk(k, seen), walk(v, seen)))
-                    .collect();
-                *fresh.borrow_mut() = copied;
-                holder
-            }
-            Value::Entity { type_name, fields } => {
-                let key = std::rc::Rc::as_ptr(fields) as *const () as usize;
-                if let Some(done) = seen.get(&key) {
-                    return done.clone();
-                }
-                let fresh = Rc::new(RefCell::new(Vec::new()));
-                let holder = Value::Entity {
-                    type_name: type_name.clone(),
-                    fields: Rc::clone(&fresh),
-                };
-                seen.insert(key, holder.clone());
-                let copied = fields
-                    .borrow()
-                    .iter()
-                    .map(|(name, field)| {
-                        (name.clone(), walk(field, seen))
-                    })
-                    .collect();
-                *fresh.borrow_mut() = copied;
-                holder
-            }
-            Value::Struct { type_name, fields } => Value::Struct {
-                type_name: type_name.clone(),
-                fields: fields
-                    .iter()
-                    .map(|(name, field)| {
-                        (name.clone(), walk(field, seen))
-                    })
-                    .collect(),
-            },
-            Value::Variant {
-                enum_name,
-                variant,
-                fields,
-            } => Value::Variant {
-                enum_name: enum_name.clone(),
-                variant: variant.clone(),
-                fields: fields
-                    .iter()
-                    .map(|(name, field)| {
-                        (name.clone(), walk(field, seen))
-                    })
-                    .collect(),
-            },
-            Value::Opt(Opt::Some(inner)) => {
-                Value::Opt(Opt::Some(Box::new(walk(inner, seen))))
-            }
-            Value::Opt(Opt::Fault {
-                fault,
-                value: inner,
-                cause,
-            }) => Value::Opt(Opt::Fault {
-                fault: Rc::clone(fault),
-                value: Box::new(walk(inner, seen)),
-                cause: *cause,
-            }),
-            other => other.clone(),
-        }
-    }
-
-    walk(value, &mut HashMap::new())
-}
-
 /// Explicit deep value copy (`.copy()`).
 ///
 /// Copies inline structs, variants, and `~T` payloads. Lists and maps
@@ -5301,71 +5193,6 @@ mod deliver_tests {
         );
     }
 }
-pub(crate) enum Held {
-    Fields(Rc<RefCell<Fields>>, Fields),
-    Items(Rc<RefCell<Vec<Value>>>, Vec<Value>),
-    Pairs(Rc<RefCell<Vec<(Value, Value)>>>, Vec<(Value, Value)>),
-}
-
-pub(crate) type Linked = Vec<Held>;
-
-/// Struct or entity fields in declaration order.
-type Fields = Vec<(String, Value)>;
-
-/// Captures a deep snapshot of cell state for atomic rollback.
-///
-/// Saves inner collection and entity contents into `linked` while
-/// keeping original handles intact. Uses an explicit stack to handle
-/// deeply nested structures without overflowing the call stack.
-pub(crate) fn snapshot(value: &Value, linked: &mut Linked) -> Value {
-    let mut todo = vec![value.clone()];
-    while let Some(v) = todo.pop() {
-        match &v {
-            Value::List(items, _) => {
-                let taken = items.borrow().clone();
-                todo.extend(taken.iter().cloned());
-                linked.push(Held::Items(Rc::clone(items), taken));
-            }
-            Value::Map(pairs, _, _) => {
-                let taken = pairs.borrow().clone();
-                for (k, v) in &taken {
-                    todo.push(k.clone());
-                    todo.push(v.clone());
-                }
-                linked.push(Held::Pairs(Rc::clone(pairs), taken));
-            }
-            Value::Entity { fields, .. } => {
-                let taken = fields.borrow().clone();
-                todo.extend(taken.iter().map(|(_, v)| v.clone()));
-                linked.push(Held::Fields(Rc::clone(fields), taken));
-            }
-            Value::Struct { fields, .. }
-            | Value::Variant { fields, .. } => {
-                todo.extend(fields.iter().map(|(_, v)| v.clone()));
-            }
-            Value::Opt(Opt::Some(inner)) => {
-                todo.push((**inner).clone())
-            }
-            Value::Opt(Opt::Fault { value: inner, .. }) => {
-                todo.push((**inner).clone())
-            }
-            _ => {}
-        }
-    }
-    value.clone()
-}
-
-/// Restores all saved node contents back into their original handles.
-pub(crate) fn put_back(linked: Linked) {
-    for held in linked {
-        match held {
-            Held::Fields(node, was) => *node.borrow_mut() = was,
-            Held::Items(node, was) => *node.borrow_mut() = was,
-            Held::Pairs(node, was) => *node.borrow_mut() = was,
-        }
-    }
-}
-
 #[cfg(test)]
 mod atomic_tests {
     use super::tests::output;
@@ -5385,7 +5212,7 @@ mod atomic_tests {
             make(start as int, a as Addr<Audit>) as State {
                 State { money = start, log = [], book = a } }
             atomic mut state.take(n as int) as ~int {
-                state::log.push(n);
+                state::log.push~(n);
                 emit state::book.record(n);
                 if n > state::money { nothing as List<int> = []; return
                 nothing.first(); }
@@ -5458,7 +5285,9 @@ mod atomic_tests {
                      n as mut int = 0;
                      m as mut int = 0;
                      atomic mut state.inner() as ~int {
+                         old as int = state::m;
                          state::m = 5;
+                         ~{ state::m = old; }
                          nothing as List<int> = []; return
                          nothing.first();
                      }
@@ -5498,7 +5327,9 @@ mod atomic_tests {
                      make(x as Addr<Audit>) as State { State { a = x }
                      }
                      atomic mut state.inner() as ~int {
+                         old as int = state::m;
                          state::m = 5;
+                         ~{ state::m = old; }
                          emit state::a.record(1);
                          nothing as List<int> = []; return
                          nothing.first();

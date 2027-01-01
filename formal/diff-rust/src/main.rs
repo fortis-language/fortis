@@ -2756,7 +2756,9 @@ fn cells_cases(cases: &mut FrontEndCases) -> Result<(), Failure> {
             cell Counter {{
                 n as mut int = 0;
                 atomic mut state.turn(mail as Addr<Mail>, zero as int) as int ~ Denied | ~ {{
+                    old as int = state::n;
                     state::n = 1;
+                    ~{{ state::n = old; }}
                     emit mail.add(3);
                     {exit}
                 }}

@@ -27,8 +27,6 @@ pub struct MirBody {
     pub captures: Vec<BindingId>,
     pub(crate) receiver: Option<BindingId>,
     pub(crate) is_atomic: bool,
-    /// Whether a failed handler restores a deep snapshot of the cell state.
-    pub(crate) atomic_snapshot: bool,
     /// Span of the original `Stmt` for scenario steps (used for `broke_after`).
     pub(crate) step_span: Option<Span>,
     pub(crate) is_invariant: bool,
@@ -280,26 +278,6 @@ impl<'a> Builder<'a> {
                 &checked.contracts,
             )
         });
-        let atomic_snapshot = is_atomic && {
-            let owner = name.split_once('.').map(|(owner, _)| {
-                owner.split('<').next().unwrap_or(owner)
-            });
-            let method = name.split_once('.').map(|(_, method)| method);
-            owner
-                .zip(method)
-                .and_then(|(owner, method)| {
-                    self.program
-                        .types
-                        .iter()
-                        .find(|d| d.name == owner)
-                        .and_then(|d| {
-                            d.methods
-                                .iter()
-                                .find(|m| m.name == method)
-                        })
-                })
-                .is_some_and(fortis_check::is_atomic_snapshot)
-        };
         let idx = self.push_body(
             name.clone(),
             MirBody {
@@ -311,7 +289,6 @@ impl<'a> Builder<'a> {
                 captures,
                 receiver,
                 is_atomic,
-                atomic_snapshot,
                 step_span,
                 is_invariant,
                 method_targets,

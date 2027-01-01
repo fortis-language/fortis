@@ -1,48 +1,10 @@
 //! Emits runtime costs for every expression and statement form.
 use super::{Cost, Spend, SpendKind};
-use crate::effects::is_atomic_snapshot;
 use crate::{Size, Ty};
 use fortis_tree::{
-    AssignStmt, Expr, ExprKind, Method, SearchHead, SearchOp, Stmt,
-    Step, StrPart, TypeDecl,
+    AssignStmt, Expr, ExprKind, SearchHead, SearchOp, Stmt,
+    Step, StrPart,
 };
-
-/// An `atomic` handler that writes and may leave empty takes a deep snapshot
-/// of the cell state before entering, and codegen allocates it on the heap.
-pub(super) fn spend_atomic_snapshot(
-    decl: &TypeDecl,
-    method: &Method,
-    ctx: &Cost,
-    out: &mut Vec<Spend>,
-) {
-    if is_atomic_snapshot(method) {
-        let ty = Ty::Data(decl.name.clone(), Vec::new());
-        let size = match ctx.layout.field_types(&ty) {
-            Some(fields) => fields
-                .iter()
-                .try_fold(0u64, |sum, (_, field)| {
-                    if matches!(field, Ty::List(_) | Ty::Map(..) | Ty::Str) {
-                        return None;
-                    }
-                    match ctx.layout.size_of(field) {
-                        Size::Fixed(n) => sum.checked_add(n),
-                        _ => None,
-                    }
-                })
-                .map(Size::Fixed)
-                .unwrap_or(Size::Dynamic),
-            None => Size::Dynamic,
-        };
-        ctx.add_at(
-            method.name_span,
-            SpendKind::Allocation,
-            "snapshot",
-            ty,
-            Some(size),
-            out,
-        );
-    }
-}
 
 /// Type of the owner of the last assignment path step.
 fn path_owners(ctx: &Cost, root: &Ty, path: &[fortis_tree::Step]) -> Option<Ty> {

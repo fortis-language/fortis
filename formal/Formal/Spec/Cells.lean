@@ -247,9 +247,9 @@ inductive TurnOutcome (A F : Type) where
   | trap (code : Nat)
   deriving DecidableEq, Repr, BEq, Inhabited
 
-/-- Resolve an atomic turn. Returned failures restore the snapshot and discard
-    held letters. A trap stops the turn immediately, without restoring the snapshot
-    or delivering letters. -/
+/-- Resolve an atomic turn. A returned failure undoes every change of the state,
+    since the check accepts no change without an undo, and discards held letters.
+    A trap stops the turn at once: nothing is undone and no letter is sent. -/
 def resolveAtomicTurn {S M A F : Type} (before after : S) (held : List M)
     (outcome : TurnOutcome A F) : S × List M × TurnOutcome A F :=
   match outcome with

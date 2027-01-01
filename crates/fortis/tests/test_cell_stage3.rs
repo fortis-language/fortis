@@ -105,13 +105,15 @@ cell Catalog {
         state::names.push("first");
     }
     atomic mut state.change(log as Addr<Log>, keep as bool) as ~int {
-        state::items[1].rename();
-        state::items.put(2, Item { name = "added", n = 20 });
-        state::names.push("second");
+        state::names.push~("second");
         emit "#,
             r#"log.see("letter {keep}", [1, 2], Item { name = "letter", n = 1 }, "note");
-        result as int = 1;
-        return result.when { |x| keep };
+        if !keep {
+            return ~;
+        }
+        state::items[1].rename();
+        state::items.put(2, Item { name = "added", n = 20 });
+        return 1;
     }
     state.show() as string {
         return "{state::items[1]::name} {state::items[1]::n} "#,
@@ -173,10 +175,19 @@ cell Box {
         }
     }
     atomic mut state.change(keep as bool) as ~int {
-        state::node = Node { value = 9, next~ };
         state::chain = Chain::end;
+        ~{
+            state::chain = Chain::link {
+                item = Item { name = "link", price = 2.50d },
+                next = Chain::end
+            };
+        }
+        if !keep {
+            return ~;
+        }
+        state::node = Node { value = 9, next~ };
         state::info = Item { name = "last", price = 4.00d };
-        return state::node::value.when { |x| keep };
+        return state::node::value;
     }
     state.show() as string {
         link as Ref<Chain> = state::chain.ref();
@@ -214,7 +225,9 @@ fn self_letters_wait_in_fifo_and_direct_calls_have_separate_turns() {
     n as mut int = 0;
     mut state.mark(digit as int) { state::n = state::n * 10 + digit; }
     atomic mut state.inner(keep as bool) as ~int {
+        old as int = state::n;
         state::n = 5;
+        ~{ state::n = old; }
         return state::n.when { |x| keep };
     }
     atomic mut state.go(me as Addr<Counter>) as int {
@@ -275,7 +288,9 @@ fn rollback_preserves_the_absence_cause() {
         r#"cell Counter {
     n as mut int = 0;
     atomic mut state.go() as ~int {
+        old as int = state::n;
         state::n = 5;
+        ~{ state::n = old; }
         answer as ~int = state::n.div(0);
         return answer;
     }

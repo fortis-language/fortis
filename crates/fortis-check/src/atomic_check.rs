@@ -6,6 +6,93 @@ struct Protected {
     in_compensation: bool,
 }
 
+/// Whether the place is the same each time it is written: no computed index.
+fn provable(key: &PlaceKey) -> bool {
+    !key.steps.iter().any(|s| matches!(s, PlaceStep::DynIndex(_)))
+}
+
+/// `pop` and `remove`: an absent answer means that nothing has changed.
+fn takes_or_leaves(e: &Expr) -> bool {
+    matches!(&e.kind, ExprKind::MethodCall { name, .. }
+        if matches!(name.as_str(), "pop" | "remove"))
+}
+
+/// Whether evaluating the expression can neither fail nor write.
+fn literal(e: &Expr) -> bool {
+    match &e.kind {
+        ExprKind::Str(parts) => {
+            !parts.iter().any(|part| matches!(part, StrPart::Expr(_)))
+        }
+        ExprKind::Int(_)
+        | ExprKind::Dec(_)
+        | ExprKind::Float(_)
+        | ExprKind::Bool(_)
+        | ExprKind::Char(_)
+        | ExprKind::Name(_) => true,
+        _ => false,
+    }
+}
+
+/// Reports changes of `state` that a fault of an `atomic` handler, or one caught
+/// by a transactional `match` in it, would leave behind.
+pub(crate) fn check_state_writes(
+    notes: &Notes,
+    writes: &write_analysis::WriteAnalysis,
+    sink: &mut Sink,
+) {
+    let changes = |callee: Option<&str>| match callee {
+        Some("<value>") => "a function value may change `state`".to_string(),
+        Some(callee) => {
+            let name = callee.split('@').next().unwrap_or(callee);
+            format!("`{name}` may change `state`")
+        }
+        None => "`state` changes".to_string(),
+    };
+    let mut found: Vec<(Span, String, bool)> = Vec::new();
+    for (key, undone) in &notes.atomic_undone {
+        let calls = notes.atomic_calls.get(key).map_or(&[][..], Vec::as_slice);
+        let calls = writes.cell_state_call_writes(key, calls);
+        found.extend(calls.iter().map(|(at, callee)| (*at, changes(Some(callee)), true)));
+        let unseen = writes.unseen_state_writes(key, undone);
+        found.extend(unseen.into_iter().map(|at| (at, changes(None), true)));
+        for (at, callee) in writes.lasting_state_writes(key, undone) {
+            if !found.iter().any(|(seen, ..)| *seen == at) {
+                found.push((at, changes(callee), false));
+            }
+        }
+    }
+    found.sort_by_key(|(at, ..)| (at.file, at.start));
+    for (at, what, matched) in found {
+        let (place, note, help) = if matched {
+            (
+                "inside a matched block",
+                "a fault caught by this `match` undoes only what its first \
+                 block says how to undo",
+                "use `push~`/`put~`, a paired write and `~{ ... }`, or call \
+                 it after the `match`",
+            )
+        } else {
+            (
+                "here, and a later fault does not undo it",
+                "a fault of an `atomic` handler undoes only what the handler \
+                 says how to undo",
+                "use `push~`/`put~`, follow the write with a `~{ ... }` that \
+                 restores the same place, or change `state` after the last \
+                 check that may fail",
+            )
+        };
+        sink.push(
+            Diagnostic::error(
+                codes::E6007,
+                format!("not allowed in a transaction: {what} {place}"),
+                at,
+            )
+            .with_note(note)
+            .with_help(help),
+        );
+    }
+}
+
 impl<'a> Checker<'a> {
     /// Checks `atomic` protected first-block rules for one cell handler.
     pub(crate) fn check_atomic_protected(
@@ -13,8 +100,9 @@ impl<'a> Checker<'a> {
         body_key: &str,
         body: &[Stmt],
     ) {
+        self.notes.atomic_undone.insert(body_key.to_string(), Undone::default());
         let mut stack: Vec<Protected> = Vec::new();
-        self.protected_stmts(body, &mut stack, false, body_key);
+        self.protected_stmts(body, &mut stack, true, body_key);
     }
 
     fn protected_stmts(
@@ -36,7 +124,7 @@ impl<'a> Checker<'a> {
                 Stmt::Let(l) => self.protected_expr(
                     &l.value,
                     stack,
-                    None,
+                    pair_undo,
                     body_key,
                 ),
                 Stmt::Expr(e) => {
@@ -47,8 +135,27 @@ impl<'a> Checker<'a> {
                         body_key,
                     );
                 }
-                Stmt::Discard(e)
-                | Stmt::Assert(e)
+                Stmt::Discard(e) => {
+                    if self.notes.resets.get(e.id).is_some()
+                        && let Some(key) = self.state_expr_place(e)
+                        && let Some((_, _, at, _)) = fortis_tree::as_place_or_deref(e)
+                    {
+                        let label = self.place_label(&key);
+                        let provable = provable(&key);
+                        self.protected_write_with(
+                            provable.then_some(&key),
+                            &label,
+                            at,
+                            stack,
+                            top_of_frame && provable,
+                            pair_undo,
+                            None,
+                            body_key,
+                        );
+                    }
+                    self.protected_expr(e, stack, pair_undo, body_key)
+                }
+                Stmt::Assert(e)
                 | Stmt::Invariant(e) => {
                     self.protected_expr(e, stack, None, body_key)
                 }
@@ -81,8 +188,8 @@ impl<'a> Checker<'a> {
                                 e.span,
                             )
                             .with_note(
-                                "the message would survive a local \
-                                 rollback that the snapshot cannot see",
+                                "the message would survive a fault caught by \
+                                 this `match`",
                             )
                             .with_help(
                                 "send it after the `match`",
@@ -112,9 +219,7 @@ impl<'a> Checker<'a> {
                         && self.is_state_key(&key)
                     {
                         let label = self.place_label(&key);
-                        let provable = !key.steps.iter().any(|s| {
-                            matches!(s, PlaceStep::DynIndex(_))
-                        });
+                        let provable = provable(&key);
                         let target = if provable {
                             Some(&key)
                         } else {
@@ -128,6 +233,7 @@ impl<'a> Checker<'a> {
                             if provable { top_of_frame } else { false },
                             pair_undo,
                             None,
+                            body_key,
                         );
                     }
                     for step in &a.path {
@@ -207,9 +313,13 @@ impl<'a> Checker<'a> {
                     }
                 }
                 Stmt::Undo(b) => {
+                    if stack.is_empty() && top_of_frame {
+                        self.undone(body_key).blocks.push(b.clone());
+                    }
                     let owned = !stack.is_empty()
                         && top_of_frame;
                     if owned {
+                        self.undone(body_key).undos.push(b.span);
                         let last = stack.len() - 1;
                         stack[last].in_compensation = true;
                         self.protected_stmts(
@@ -245,6 +355,7 @@ impl<'a> Checker<'a> {
         match &e.kind {
             ExprKind::Match(m) => {
                 if let ExprKind::Block(b) = &m.scrutinee.kind {
+                    self.undone(body_key).matched.push(b.span);
                     stack.push(Protected {
                         in_compensation: false,
                     });
@@ -281,11 +392,29 @@ impl<'a> Checker<'a> {
                 }
                 return;
             }
+            ExprKind::SearchCall { base, op, op_span, .. }
+                if matches!(op, SearchOp::Sort | SearchOp::SortDescending) =>
+            {
+                if let Some(key) = self.state_expr_place(base) {
+                    let label = self.place_label(&key);
+                    let provable = provable(&key);
+                    self.protected_write_with(
+                        provable.then_some(&key),
+                        &label,
+                        *op_span,
+                        stack,
+                        pair_undo.is_some() && provable,
+                        pair_undo,
+                        None,
+                        body_key,
+                    );
+                }
+            }
             ExprKind::MethodCall {
                 base,
                 name,
+                name_span,
                 args,
-                ..
             } => {
                 let raw = name.strip_suffix('~').unwrap_or(name);
                 let mutating = self.mutating_method_expr(base, raw);
@@ -297,9 +426,7 @@ impl<'a> Checker<'a> {
                     && direct_state_write
                 {
                     let label = self.place_label(key);
-                    let provable = !key.steps.iter().any(|s| {
-                        matches!(s, PlaceStep::DynIndex(_))
-                    });
+                    let provable = provable(key);
                     let top_ok = pair_undo.is_some();
                     let map_key =
                         self.map_method_key(base, raw, args);
@@ -311,7 +438,19 @@ impl<'a> Checker<'a> {
                         top_ok && provable,
                         pair_undo,
                         map_key,
+                        body_key,
                     );
+                }
+                if matches!(name.as_str(), "push~" | "put~") {
+                    let own = stack.is_empty();
+                    let undone = self.undone(body_key);
+                    // `put~` is lowered at its name, `push~` as a whole.
+                    for at in [e.span, *name_span] {
+                        undone.judged.push(at);
+                        if own {
+                            undone.writes.push(at);
+                        }
+                    }
                 }
                 if !matches!(name.as_str(), "push~" | "put~")
                     && !direct_state_write
@@ -320,7 +459,16 @@ impl<'a> Checker<'a> {
                         e.span, stack, body_key,
                     );
                 }
-                self.protected_expr(base, stack, None, body_key);
+                // `.or("...")` and `.or_stop("...")` leave no way to fail
+                // between a write in the receiver and the undo after it.
+                let settled = matches!(raw, "or" | "or_stop")
+                    && args.iter().all(|a| literal(a));
+                self.protected_expr(
+                    base,
+                    stack,
+                    pair_undo.filter(|_| settled),
+                    body_key,
+                );
                 for arg in args {
                     self.protected_expr(
                         arg, stack, None, body_key,
@@ -338,6 +486,14 @@ impl<'a> Checker<'a> {
                     self.protected_expr(
                         arg, stack, None, body_key,
                     );
+                }
+                return;
+            }
+            // `?` leaves only when `pop` or `remove` has changed nothing.
+            ExprKind::Try { base, fault, .. } if takes_or_leaves(base) => {
+                self.protected_expr(base, stack, pair_undo, body_key);
+                if let Some(x) = fault {
+                    self.protected_expr(x, stack, None, body_key);
                 }
                 return;
             }
@@ -566,14 +722,29 @@ impl<'a> Checker<'a> {
         can_pair: bool,
         pair_undo: Option<&Block>,
         key: Option<&Expr>,
+        body_key: &str,
     ) {
+        self.undone(body_key).judged.push(span);
         if stack.is_empty() {
+            let undone = place.is_some_and(|place| {
+                // An earlier block runs once for any number of writes after it,
+                // so it has to set the place, not to take one step back.
+                let armed = &self.notes.atomic_undone[body_key].blocks;
+                pair_undo.is_some_and(|b| {
+                    self.undo_writes_place(b, place, key, false)
+                }) || armed
+                    .iter()
+                    .any(|b| self.undo_writes_place(b, place, key, true))
+            });
+            if undone {
+                self.undone(body_key).writes.push(span);
+            }
             return;
         }
         let paired = can_pair
             && place.is_some_and(|place| {
                 pair_undo.is_some_and(|b| {
-                    self.undo_writes_place(b, place, key)
+                    self.undo_writes_place(b, place, key, false)
                 })
             });
         let allowed = stack.iter().enumerate().all(|(idx, f)| {
@@ -585,6 +756,8 @@ impl<'a> Checker<'a> {
         if allowed {
             return;
         }
+        // Reported here, so the handler does not report it again.
+        self.undone(body_key).writes.push(span);
         self.sink.push(
             Diagnostic::error(
                 codes::E6007,
@@ -595,14 +768,18 @@ impl<'a> Checker<'a> {
                 span,
             )
             .with_note(
-                "the atomic snapshot sees only the whole handler \
-                 result, not a caught local rollback",
+                "a fault caught by this `match` undoes only what its \
+                 first block says how to undo",
             )
             .with_help(
                 "follow the write with a `~{ ... }` that restores \
                  the same place, or use `push~`/`put~`",
             ),
         );
+    }
+
+    fn undone(&mut self, body_key: &str) -> &mut Undone {
+        self.notes.atomic_undone.entry(body_key.to_string()).or_default()
     }
 
     /// Map key expression of a `put`/`remove` call, when the receiver is a map.
@@ -648,16 +825,23 @@ impl<'a> Checker<'a> {
         b: &Block,
         place: &PlaceKey,
         key: Option<&Expr>,
+        sets: bool,
     ) -> bool {
         fn stmts(
             checker: &Checker<'_>,
             statements: &[Stmt],
             place: &PlaceKey,
             key: Option<&Expr>,
+            sets: bool,
         ) -> bool {
             statements.iter().any(|s| match s {
                 Stmt::Let(l) => {
-                    expr(checker, &l.value, place, key)
+                    expr(checker, &l.value, place, key, sets)
+                }
+                Stmt::Discard(e)
+                    if checker.notes.resets.get(e.id).is_some() =>
+                {
+                    checker.place_key_expr(e).is_some_and(|key| &key == place)
                 }
                 Stmt::Expr(e)
                 | Stmt::Discard(e)
@@ -666,7 +850,7 @@ impl<'a> Checker<'a> {
                 | Stmt::Emit(e)
                 | Stmt::Assert(e)
                 | Stmt::Invariant(e) => {
-                    expr(checker, e, place, key)
+                    expr(checker, e, place, key, sets)
                 }
                 Stmt::Assign(a) => {
                     if checker.place_key_assign(a)
@@ -676,17 +860,17 @@ impl<'a> Checker<'a> {
                     }
                     a.path.iter().any(|step| match step {
                         Step::Index(x) => {
-                            expr(checker, x, place, key)
+                            expr(checker, x, place, key, sets)
                         }
                         _ => false,
-                    }) || expr(checker, &a.value, place, key)
+                    }) || expr(checker, &a.value, place, key, sets)
                 }
                 // Every branch must write; a loop body may not run at all.
                 Stmt::If(i) => {
-                    expr(checker, &i.cond, place, key)
+                    expr(checker, &i.cond, place, key, sets)
                         || i.else_block.as_ref().is_some_and(|other| {
                             [&i.then_block, other].iter().all(|b| {
-                                stmts(checker, &b.statements, place, key)
+                                stmts(checker, &b.statements, place, key, sets)
                             })
                         })
                 }
@@ -694,7 +878,7 @@ impl<'a> Checker<'a> {
                 Stmt::Return(r) => r
                     .value
                     .as_ref()
-                    .is_some_and(|e| expr(checker, e, place, key)),
+                    .is_some_and(|e| expr(checker, e, place, key, sets)),
                 Stmt::Undo(_) | Stmt::Fn(_) => false,
                 Stmt::Break(_) | Stmt::Continue(_) => false,
             })
@@ -705,6 +889,7 @@ impl<'a> Checker<'a> {
             e: &Expr,
             place: &PlaceKey,
             key: Option<&Expr>,
+            sets: bool,
         ) -> bool {
             match &e.kind {
                 ExprKind::MethodCall {
@@ -715,7 +900,8 @@ impl<'a> Checker<'a> {
                 } => {
                     let raw =
                         name.strip_suffix('~').unwrap_or(name);
-                    if checker.mutating_method_expr(base, raw)
+                    if (!sets || raw == "put")
+                        && checker.mutating_method_expr(base, raw)
                         && checker
                             .state_expr_place(base)
                             .is_some_and(|p| &p == place)
@@ -733,98 +919,99 @@ impl<'a> Checker<'a> {
                             return true;
                         }
                     }
-                    expr(checker, base, place, key)
+                    expr(checker, base, place, key, sets)
                         || args
                             .iter()
-                            .any(|a| expr(checker, a, place, key))
+                            .any(|a| expr(checker, a, place, key, sets))
                 }
                 ExprKind::Call { args, .. }
                 | ExprKind::Create { args, .. }
                 | ExprKind::ListLit(args) => {
-                    args.iter().any(|a| expr(checker, a, place, key))
+                    args.iter().any(|a| expr(checker, a, place, key, sets))
                 }
                 ExprKind::CallValue { callee, args } => {
-                    expr(checker, callee, place, key)
+                    expr(checker, callee, place, key, sets)
                         || args
                             .iter()
-                            .any(|a| expr(checker, a, place, key))
+                            .any(|a| expr(checker, a, place, key, sets))
                 }
                 ExprKind::Unary { value, .. }
                 | ExprKind::Ask(value)
                 | ExprKind::Fault(value)
                 | ExprKind::Member { base: value, .. } => {
-                    expr(checker, value, place, key)
+                    expr(checker, value, place, key, sets)
                 }
                 ExprKind::Binary { op, left, right } => {
-                    expr(checker, left, place, key)
+                    expr(checker, left, place, key, sets)
                         || !matches!(op, BinOp::And | BinOp::Or)
-                            && expr(checker, right, place, key)
+                            && expr(checker, right, place, key, sets)
                 }
                 ExprKind::Index { base, at } => {
-                    expr(checker, base, place, key)
-                        || expr(checker, at, place, key)
+                    expr(checker, base, place, key, sets)
+                        || expr(checker, at, place, key, sets)
                 }
                 ExprKind::Chain { first, rest } => {
-                    expr(checker, first, place, key)
+                    expr(checker, first, place, key, sets)
                         || rest.iter().any(|(_, x)| {
-                            expr(checker, x, place, key)
+                            expr(checker, x, place, key, sets)
                         })
                 }
                 ExprKind::Range { start, end } => {
-                    expr(checker, start, place, key)
+                    expr(checker, start, place, key, sets)
                         || end.as_deref().is_some_and(|x| {
-                            expr(checker, x, place, key)
+                            expr(checker, x, place, key, sets)
                         })
                 }
                 ExprKind::Try { base, fault, .. } => {
-                    expr(checker, base, place, key)
+                    expr(checker, base, place, key, sets)
                         || fault.as_deref().is_some_and(|f| {
-                            expr(checker, f, place, key)
+                            expr(checker, f, place, key, sets)
                         })
                 }
                 ExprKind::VariantLit { base, fields, .. } => {
-                    expr(checker, base, place, key)
+                    expr(checker, base, place, key, sets)
                         || fields.iter().any(|(_, _, x)| {
-                            expr(checker, x, place, key)
+                            expr(checker, x, place, key, sets)
                         })
                 }
                 ExprKind::StructLit { fields, .. } => {
                     fields.iter().any(|(_, _, x)| {
-                        expr(checker, x, place, key)
+                        expr(checker, x, place, key, sets)
                     })
                 }
                 ExprKind::Arena(a) => {
-                    expr(checker, &a.cap, place, key)
-                        || expr(checker, &a.site, place, key)
+                    expr(checker, &a.cap, place, key, sets)
+                        || expr(checker, &a.site, place, key, sets)
                         || stmts(
                             checker,
                             &a.body.statements,
                             place,
                             key,
+                            sets,
                         )
                 }
                 ExprKind::Block(b) => {
-                    stmts(checker, &b.statements, place, key)
+                    stmts(checker, &b.statements, place, key, sets)
                 }
                 // The block of a step and the condition of a search may not
                 // run at all.
                 ExprKind::ChainCall { base, .. } => {
-                    expr(checker, base, place, key)
+                    expr(checker, base, place, key, sets)
                 }
                 ExprKind::SearchCall { base, head, .. } => {
-                    expr(checker, base, place, key)
+                    expr(checker, base, place, key, sets)
                         || matches!(&**head, SearchHead::Arg(x)
-                            if expr(checker, x, place, key))
+                            if expr(checker, x, place, key, sets))
                 }
                 ExprKind::Match(m) => {
-                    expr(checker, &m.scrutinee, place, key)
+                    expr(checker, &m.scrutinee, place, key, sets)
                         || !m.arms.is_empty()
                             && m.arms.iter().all(|arm| {
-                                expr(checker, &arm.value, place, key)
+                                expr(checker, &arm.value, place, key, sets)
                             })
                 }
                 ExprKind::Str(parts) => parts.iter().any(|p| {
-                    matches!(p, StrPart::Expr(x) if expr(checker, x, place, key))
+                    matches!(p, StrPart::Expr(x) if expr(checker, x, place, key, sets))
                 }),
                 ExprKind::Fn(_)
                 | ExprKind::Int(_)
@@ -837,7 +1024,7 @@ impl<'a> Checker<'a> {
             }
         }
 
-        stmts(self, &b.statements, place, key)
+        stmts(self, &b.statements, place, key, sets)
     }
 
     fn state_expr_place(&self, e: &Expr) -> Option<PlaceKey> {

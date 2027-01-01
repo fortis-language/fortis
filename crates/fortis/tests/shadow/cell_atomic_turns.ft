@@ -2,7 +2,9 @@ cell Counter {
     n as mut int = 0;
     mut state.mark(digit as int) { state::n = state::n * 10 + digit; }
     atomic mut state.inner(keep as bool) as ~int {
+        old as int = state::n;
         state::n = 5;
+        ~{ state::n = old; }
         return state::n.when { |x| keep };
     }
     atomic mut state.go(me as Addr<Counter>) as int {

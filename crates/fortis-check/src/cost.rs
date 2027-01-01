@@ -114,7 +114,6 @@ pub fn spending_with_constants(
         }
         for m in &d.methods {
             spend_in(&m.body.statements, &ctx, &mut out);
-            walk::spend_atomic_snapshot(d, m, &ctx, &mut out);
         }
     }
     for t in &program.tests {

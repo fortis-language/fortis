@@ -43,6 +43,13 @@
 - fix(codegen): `sort` in a generic function, a tail after `~?`, `&&`/`||`
   with a fallible right side, and a recursive field behind two wrappers no
   longer break the native build.
+- fix(atomic): an `atomic` handler no longer copies the state of its cell
+  on entry. A fault undoes only what the handler says how to undo, so a
+  call costs what its body shows, and the `snapshot` place is gone from
+  `fortis cost`.
+- fix(atomic): `sort`, a write through `find`, and `state::x~;` in the first
+  block of a transactional `match` need an undo as every other write; a
+  caught fault used to leave them changed.
 - fix(rollback): what the argument of `push~` or `put~` commits is kept
   when that change is undone, and a compensation declared outside an arena
   runs outside it. A compensation may read the changed list or map through a
@@ -62,7 +69,8 @@
 - fix(check): literal types follow generic arguments, struct fields, range
   bounds, range subjects, and the expected type of `[...]` results.
 - fix(check): `pure`, `no_alloc`, and the other contract words of a passed
-  function are kept when `(E)` is substituted.
+  function are kept when `(E)` is substituted. `no_capture` is not one of
+  them: it is checked where the type is written.
 - fix(check): constant expressions accept the built-in `.or` of a `~T`, and
   functions that are never called no longer make a constant invalid.
 - fix(check): a private field cannot be read through a fault pattern, and a
@@ -127,6 +135,11 @@
    when a declaration carries no visibility word.
 7. An `enum` without variants and a variant with empty parentheses are
    refused.
+8. In an `atomic` handler that may answer a fault, a change of `state`
+   that a fault may still follow is `E6007` unless it is undone by `push~`,
+   `put~`, or a `~{ ... }` that writes the same place. Check first and
+   write last, or add the undo. A call that may write `state` is refused in
+   the same position.
 
 ## 2026/12/30 — 0.1.29
 

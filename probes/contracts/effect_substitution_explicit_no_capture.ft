@@ -1,0 +1,13 @@
+//@ expect: run-pass
+//@ stdout: "2\n"
+identity(x as int) as int (pure) {
+    return x;
+}
+keep<(E)>(cb as (int) as int (E, no_capture))
+as ((int) as int (E, no_capture)) {
+    return cb;
+}
+main() {
+    cb as (int) as int (pure, no_capture) = keep(identity);
+    print(cb(2));
+}

@@ -104,15 +104,11 @@ impl<'a> Cx<'a> {
         Ok(())
     }
 
-    /// Wraps an `atomic` handler: letters wait for the outcome, and an absent
-    /// answer puts the state back and discards them.
+    /// Wraps an `atomic` handler: letters wait for the outcome, and a fault
+    /// discards them. The handler itself undoes its changes.
     pub fn deal_code(&mut self, name: &str) -> Result<(), Error> {
         let (result, params) = self.signature(name)?;
         let answer = self.result(name)?;
-        let writes = self.deal(name).is_some_and(|m| m.writes);
-        let graph = self.routine(name)?.graph;
-        let (_, _, state_ty) = graph.params.last().ok_or_else(|| Error::new(format!("{name} has no state")))?;
-        let state = Value::new(LlvmTy::Ptr, format!("%arg{}", graph.params.len() - 1));
         let mut f = Fun::new(0);
 
         // `{ outer deal, head, tail }`, with the queue laid out as in a mailbox.
@@ -123,29 +119,9 @@ impl<'a> Cx<'a> {
         f.store(&turn, &global("deal"));
 
         let may_fail = matches!(answer, Ty::Optional(..));
-        let saved = if may_fail && writes {
-            let (place, saved) = (f.slot(8), f.slot(8));
-            f.store(&state, &place);
-            self.copy_at(&mut f, state_ty, &saved, &place)?;
-            Some(saved)
-        } else {
-            None
-        };
         let args = params.iter().map(|(n, ty)| Value::new(ty.clone(), n)).collect::<Vec<_>>();
         let got = f.call(result.clone(), &self.symbol(name), &args);
         let done = if may_fail { f.load(I1, &Value::new(LlvmTy::Ptr, "%out")) } else { yes() };
-        if let Some(saved) = saved {
-            let size = self.object_size(state_ty)?;
-            let spare = f.slot(size);
-            let copy = f.load(LlvmTy::Ptr, &saved);
-            let failed = f.not(&done);
-            f.when(&failed, |f| {
-                f.copy(&spare, &state, size);
-                f.copy(&state, &copy, size);
-                f.copy(&copy, &spare, size);
-            });
-            self.drop_at(&mut f, state_ty, &saved)?;
-        }
         f.store(&outer, &global("deal"));
         let head = f.at(&turn, 8);
         let head = f.load(LlvmTy::Ptr, &head);

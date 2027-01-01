@@ -1,0 +1,14 @@
+//@ expect: check-fail
+//@ stderr: contains "E4001"
+identity(x as int) as int (pure) {
+    return x;
+}
+attach<(E)>(_cb as (int) as int (E), value as int) as ((int) as int (E)) {
+    return capture(value) (_x as int) as int (E) {
+        return value;
+    };
+}
+main() {
+    cb as (int) as int (pure, no_capture) = attach(identity, 9);
+    print(cb(2));
+}

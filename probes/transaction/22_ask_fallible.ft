@@ -32,7 +32,9 @@ cell C {
     }
 
     atomic mut state.fail() as int ~ E {
+        old as int = state::n;
         state::n = 9;
+        ~{ state::n = old; }
         return ~E { n = 4 };
     }
 

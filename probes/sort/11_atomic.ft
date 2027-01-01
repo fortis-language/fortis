@@ -6,7 +6,9 @@ enum E { bad }
 cell C {
     xs as mut List<int> = [3, 1, 2];
     atomic mut state.run() as int ~ E {
+        old as List<int> = state::xs.copy();
         state::xs.sort[x](x);
+        ~{ state::xs = old; }
         return ~E::bad;
     }
     state.get() as string { return "{state::xs}"; }

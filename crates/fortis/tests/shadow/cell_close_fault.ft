@@ -18,7 +18,7 @@ cell Work {
     }
 
     atomic mut state.plan(me as Addr<Work>, log as Addr<Log>, keep as bool) as ~int {
-        state::notes.push("plan {keep}");
+        state::notes.push~("plan {keep}");
         emit log.put("plan {keep}");
         emit me.divide(5);
         emit me.divide(0);
