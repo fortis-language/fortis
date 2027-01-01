@@ -34976,6 +34976,167 @@ ok
 1 2 4
 сообщения:
 выход: 0
+=== check probes/nesting_compare_chain_fail.ft
+вывод:
+ok
+сообщения:
+выход: 0
+=== run probes/nesting_compare_chain_fail.ft
+вывод:
+start
+сообщения:
+runtime trap[R1003]: StackLimitExceeded: a == b — probes/nesting_compare_chain_fail.ft:18
+выход: 101
+=== check probes/nesting_compare_limit.ft
+вывод:
+ok
+сообщения:
+выход: 0
+=== run probes/nesting_compare_limit.ft
+вывод:
+true false
+true 1
+true
+сообщения:
+выход: 0
+=== check probes/nesting_compare_list_fail.ft
+вывод:
+ok
+сообщения:
+выход: 0
+=== run probes/nesting_compare_list_fail.ft
+вывод:
+start
+сообщения:
+runtime trap[R1003]: StackLimitExceeded: a != b — probes/nesting_compare_list_fail.ft:19
+выход: 101
+=== check probes/nesting_compare_map_fail.ft
+вывод:
+ok
+сообщения:
+выход: 0
+=== run probes/nesting_compare_map_fail.ft
+вывод:
+start
+сообщения:
+runtime trap[R1003]: StackLimitExceeded: a == b — probes/nesting_compare_map_fail.ft:21
+выход: 101
+=== check probes/nesting_compare_map_limit.ft
+вывод:
+ok
+сообщения:
+выход: 0
+=== run probes/nesting_compare_map_limit.ft
+вывод:
+true
+true
+сообщения:
+выход: 0
+=== check probes/nesting_compare_order.ft
+вывод:
+ok
+сообщения:
+выход: 0
+=== run probes/nesting_compare_order.ft
+вывод:
+false true
+false
+false
+false
+сообщения:
+выход: 0
+=== check probes/nesting_compare_order_fail.ft
+вывод:
+ok
+сообщения:
+выход: 0
+=== run probes/nesting_compare_order_fail.ft
+вывод:
+start
+сообщения:
+runtime trap[R1003]: StackLimitExceeded: a == b — probes/nesting_compare_order_fail.ft:23
+выход: 101
+=== check probes/nesting_print_fail.ft
+вывод:
+ok
+сообщения:
+выход: 0
+=== run probes/nesting_print_fail.ft
+вывод:
+start
+сообщения:
+runtime trap[R1003]: StackLimitExceeded: print(a) — probes/nesting_print_fail.ft:19
+выход: 101
+=== check probes/nesting_print_text_fail.ft
+вывод:
+ok
+сообщения:
+выход: 0
+=== run probes/nesting_print_text_fail.ft
+вывод:
+start
+сообщения:
+runtime trap[R1003]: StackLimitExceeded: "{b} {a}" — probes/nesting_print_text_fail.ft:19
+выход: 101
+=== check probes/nesting_search_fail.ft
+вывод:
+ok
+сообщения:
+warning[W1003]: field `next` of `Link` is never read
+ --> probes/nesting_search_fail.ft:5:5
+  |
+5 |     next as mut ~Link;
+  |     ^^^^
+  |
+  = note: it is written but never read, shown or compared
+warning: `probes/nesting_search_fail.ft` compiled with 1 warning
+выход: 0
+=== run probes/nesting_search_fail.ft
+вывод:
+start
+сообщения:
+warning[W1003]: field `next` of `Link` is never read
+ --> probes/nesting_search_fail.ft:5:5
+  |
+5 |     next as mut ~Link;
+  |     ^^^^
+  |
+  = note: it is written but never read, shown or compared
+warning: `probes/nesting_search_fail.ft` compiled with 1 warning
+runtime trap[R1003]: StackLimitExceeded: all.any(a) — probes/nesting_search_fail.ft:18
+выход: 101
+=== check probes/nesting_text_fail.ft
+вывод:
+ok
+сообщения:
+выход: 0
+=== run probes/nesting_text_fail.ft
+вывод:
+start
+сообщения:
+runtime trap[R1003]: StackLimitExceeded: "<{a}>" — probes/nesting_text_fail.ft:19
+выход: 101
+=== check probes/nesting_text_limit.ft
+вывод:
+ok
+сообщения:
+выход: 0
+=== run probes/nesting_text_limit.ft
+вывод:
+2400009 900000 1399992
+сообщения:
+выход: 0
+=== check probes/nesting_wide_types.ft
+вывод:
+ok
+сообщения:
+выход: 0
+=== run probes/nesting_wide_types.ft
+вывод:
+true
+true
+сообщения:
+выход: 0
 === check probes/numeric_methods/01_clamp/main.ft
 вывод:
 ok
@@ -36626,6 +36787,372 @@ error[E4036]: `B` lies in itself by value: such a value has no size
   = note: for more information, try `fortis --explain E4036`
 error: could not compile `probes/recursive_mutual_fail.ft` due to 2 previous errors
 выход: 1
+=== check probes/recursive_release_deep_captured.ft
+вывод:
+ok
+сообщения:
+выход: 0
+=== run probes/recursive_release_deep_captured.ft
+вывод:
+3
+0
+end
+сообщения:
+выход: 0
+=== check probes/recursive_release_deep_list.ft
+вывод:
+ok
+сообщения:
+warning[W1003]: field `left` of `Pair` is never read
+ --> probes/recursive_release_deep_list.ft:4:5
+  |
+4 |     left as ~T;
+  |     ^^^^
+  |
+  = note: it is written but never read, shown or compared
+
+warning[W1003]: field `right` of `Pair` is never read
+ --> probes/recursive_release_deep_list.ft:5:5
+  |
+5 |     right as ~T;
+  |     ^^^^^
+  |
+  = note: it is written but never read, shown or compared
+warning: `probes/recursive_release_deep_list.ft` compiled with 2 warnings
+выход: 0
+=== run probes/recursive_release_deep_list.ft
+вывод:
+built 1
+freed 0
+сообщения:
+warning[W1003]: field `left` of `Pair` is never read
+ --> probes/recursive_release_deep_list.ft:4:5
+  |
+4 |     left as ~T;
+  |     ^^^^
+  |
+  = note: it is written but never read, shown or compared
+
+warning[W1003]: field `right` of `Pair` is never read
+ --> probes/recursive_release_deep_list.ft:5:5
+  |
+5 |     right as ~T;
+  |     ^^^^^
+  |
+  = note: it is written but never read, shown or compared
+warning: `probes/recursive_release_deep_list.ft` compiled with 2 warnings
+выход: 0
+=== check probes/recursive_release_fault.ft
+вывод:
+ok
+сообщения:
+warning[W1003]: field `at` of `Cut` is never read
+  --> probes/recursive_release_fault.ft:8:5
+   |
+ 8 |     at as ~N;
+   |     ^^
+   |
+   = note: it is written but never read, shown or compared
+
+warning[W1003]: field `more` of `N` is never read
+  --> probes/recursive_release_fault.ft:14:5
+   |
+14 |     more as mut List<N ~ Held>;
+   |     ^^^^
+   |
+   = note: it is written but never read, shown or compared
+
+warning[W1003]: field `twin` of `N` is never read
+  --> probes/recursive_release_fault.ft:15:5
+   |
+15 |     twin as mut ~N;
+   |     ^^^^
+   |
+   = note: it is written but never read, shown or compared
+warning: `probes/recursive_release_fault.ft` compiled with 3 warnings
+выход: 0
+=== run probes/recursive_release_fault.ft
+вывод:
+3 h3 2
+9999
+0
+сообщения:
+warning[W1003]: field `at` of `Cut` is never read
+  --> probes/recursive_release_fault.ft:8:5
+   |
+ 8 |     at as ~N;
+   |     ^^
+   |
+   = note: it is written but never read, shown or compared
+
+warning[W1003]: field `more` of `N` is never read
+  --> probes/recursive_release_fault.ft:14:5
+   |
+14 |     more as mut List<N ~ Held>;
+   |     ^^^^
+   |
+   = note: it is written but never read, shown or compared
+
+warning[W1003]: field `twin` of `N` is never read
+  --> probes/recursive_release_fault.ft:15:5
+   |
+15 |     twin as mut ~N;
+   |     ^^^^
+   |
+   = note: it is written but never read, shown or compared
+warning: `probes/recursive_release_fault.ft` compiled with 3 warnings
+выход: 0
+=== check probes/recursive_release_mixed.ft
+вывод:
+ok
+сообщения:
+warning[W1003]: field `why` of `Lost` is never read
+  --> probes/recursive_release_mixed.ft:4:5
+   |
+ 4 |     why as string;
+   |     ^^^
+   |
+   = note: it is written but never read, shown or compared
+
+warning[W1003]: field `at` of `Lost` is never read
+  --> probes/recursive_release_mixed.ft:5:5
+   |
+ 5 |     at as M;
+   |     ^^
+   |
+   = note: it is written but never read, shown or compared
+
+warning[W1003]: field `s` of `In` is never read
+  --> probes/recursive_release_mixed.ft:13:5
+   |
+13 |     s as string;
+   |     ^
+   |
+   = note: it is written but never read, shown or compared
+
+warning[W1003]: field `m` of `In` is never read
+  --> probes/recursive_release_mixed.ft:14:5
+   |
+14 |     m as ~M;
+   |     ^
+   |
+   = note: it is written but never read, shown or compared
+
+warning[W1003]: field `side` of `In` is never read
+  --> probes/recursive_release_mixed.ft:15:5
+   |
+15 |     side as Side;
+   |     ^^^^
+   |
+   = note: it is written but never read, shown or compared
+
+warning[W1003]: field `id` of `M` is never read
+  --> probes/recursive_release_mixed.ft:18:5
+   |
+18 |     id as int;
+   |     ^^
+   |
+   = note: it is written but never read, shown or compared
+
+warning[W1003]: field `a` of `M` is never read
+  --> probes/recursive_release_mixed.ft:19:5
+   |
+19 |     a as ~M;
+   |     ^
+   |
+   = note: it is written but never read, shown or compared
+
+warning[W1003]: field `kids` of `M` is never read
+  --> probes/recursive_release_mixed.ft:20:5
+   |
+20 |     kids as mut List<~M>;
+   |     ^^^^
+   |
+   = note: it is written but never read, shown or compared
+
+warning[W1003]: field `inner` of `M` is never read
+  --> probes/recursive_release_mixed.ft:21:5
+   |
+21 |     inner as In;
+   |     ^^^^^
+   |
+   = note: it is written but never read, shown or compared
+
+warning[W1003]: field `f` of `M` is never read
+  --> probes/recursive_release_mixed.ft:22:5
+   |
+22 |     f as () as int;
+   |     ^
+   |
+   = note: it is written but never read, shown or compared
+
+warning[W1003]: field `names` of `M` is never read
+  --> probes/recursive_release_mixed.ft:23:5
+   |
+23 |     names as List<string>;
+   |     ^^^^^
+   |
+   = note: it is written but never read, shown or compared
+
+warning[W1003]: field `by` of `M` is never read
+  --> probes/recursive_release_mixed.ft:24:5
+   |
+24 |     by as mut Map<string, M>;
+   |     ^^
+   |
+   = note: it is written but never read, shown or compared
+
+warning[W1003]: field `sorted` of `M` is never read
+  --> probes/recursive_release_mixed.ft:25:5
+   |
+25 |     sorted as mut TreeMap<int, List<M>>;
+   |     ^^^^^^
+   |
+   = note: it is written but never read, shown or compared
+
+warning[W1003]: field `last` of `M` is never read
+  --> probes/recursive_release_mixed.ft:26:5
+   |
+26 |     last as int ~ Lost;
+   |     ^^^^
+   |
+   = note: it is written but never read, shown or compared
+
+warning[W1003]: field `b` of `M` is never read
+  --> probes/recursive_release_mixed.ft:27:5
+   |
+27 |     b as ~M;
+   |     ^
+   |
+   = note: it is written but never read, shown or compared
+warning: `probes/recursive_release_mixed.ft` compiled with 15 warnings
+выход: 0
+=== run probes/recursive_release_mixed.ft
+вывод:
+1 683620203
+0
+сообщения:
+warning[W1003]: field `why` of `Lost` is never read
+  --> probes/recursive_release_mixed.ft:4:5
+   |
+ 4 |     why as string;
+   |     ^^^
+   |
+   = note: it is written but never read, shown or compared
+
+warning[W1003]: field `at` of `Lost` is never read
+  --> probes/recursive_release_mixed.ft:5:5
+   |
+ 5 |     at as M;
+   |     ^^
+   |
+   = note: it is written but never read, shown or compared
+
+warning[W1003]: field `s` of `In` is never read
+  --> probes/recursive_release_mixed.ft:13:5
+   |
+13 |     s as string;
+   |     ^
+   |
+   = note: it is written but never read, shown or compared
+
+warning[W1003]: field `m` of `In` is never read
+  --> probes/recursive_release_mixed.ft:14:5
+   |
+14 |     m as ~M;
+   |     ^
+   |
+   = note: it is written but never read, shown or compared
+
+warning[W1003]: field `side` of `In` is never read
+  --> probes/recursive_release_mixed.ft:15:5
+   |
+15 |     side as Side;
+   |     ^^^^
+   |
+   = note: it is written but never read, shown or compared
+
+warning[W1003]: field `id` of `M` is never read
+  --> probes/recursive_release_mixed.ft:18:5
+   |
+18 |     id as int;
+   |     ^^
+   |
+   = note: it is written but never read, shown or compared
+
+warning[W1003]: field `a` of `M` is never read
+  --> probes/recursive_release_mixed.ft:19:5
+   |
+19 |     a as ~M;
+   |     ^
+   |
+   = note: it is written but never read, shown or compared
+
+warning[W1003]: field `kids` of `M` is never read
+  --> probes/recursive_release_mixed.ft:20:5
+   |
+20 |     kids as mut List<~M>;
+   |     ^^^^
+   |
+   = note: it is written but never read, shown or compared
+
+warning[W1003]: field `inner` of `M` is never read
+  --> probes/recursive_release_mixed.ft:21:5
+   |
+21 |     inner as In;
+   |     ^^^^^
+   |
+   = note: it is written but never read, shown or compared
+
+warning[W1003]: field `f` of `M` is never read
+  --> probes/recursive_release_mixed.ft:22:5
+   |
+22 |     f as () as int;
+   |     ^
+   |
+   = note: it is written but never read, shown or compared
+
+warning[W1003]: field `names` of `M` is never read
+  --> probes/recursive_release_mixed.ft:23:5
+   |
+23 |     names as List<string>;
+   |     ^^^^^
+   |
+   = note: it is written but never read, shown or compared
+
+warning[W1003]: field `by` of `M` is never read
+  --> probes/recursive_release_mixed.ft:24:5
+   |
+24 |     by as mut Map<string, M>;
+   |     ^^
+   |
+   = note: it is written but never read, shown or compared
+
+warning[W1003]: field `sorted` of `M` is never read
+  --> probes/recursive_release_mixed.ft:25:5
+   |
+25 |     sorted as mut TreeMap<int, List<M>>;
+   |     ^^^^^^
+   |
+   = note: it is written but never read, shown or compared
+
+warning[W1003]: field `last` of `M` is never read
+  --> probes/recursive_release_mixed.ft:26:5
+   |
+26 |     last as int ~ Lost;
+   |     ^^^^
+   |
+   = note: it is written but never read, shown or compared
+
+warning[W1003]: field `b` of `M` is never read
+  --> probes/recursive_release_mixed.ft:27:5
+   |
+27 |     b as ~M;
+   |     ^
+   |
+   = note: it is written but never read, shown or compared
+warning: `probes/recursive_release_mixed.ft` compiled with 15 warnings
+выход: 0
 === check probes/recursive_struct_fail.ft
 вывод:
 сообщения:

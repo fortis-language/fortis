@@ -1,0 +1,46 @@
+//@ expect: run-pass
+//@ stdout: "2400009 900000 1399992\n"
+// An entity, a list and a map are one level each, so `tree` and `book` add two
+// levels per step.
+enum Path {
+    end,
+    step(rest as List<Path>),
+}
+path(n as int) as Path {
+    cur as mut Path = Path::end;
+    for _ in 0..n {
+        cur = Path::step { rest = [cur] };
+    }
+    return cur;
+}
+entity Tree {
+    kids as mut List<Tree>;
+}
+tree(n as int) as Tree {
+    cur as mut Tree = Tree { kids = [] };
+    for _ in 1..n {
+        cur = Tree { kids = [cur] };
+    }
+    return cur;
+}
+entity Book {
+    by as mut Map<string, Book>;
+}
+book(n as int) as Book {
+    cur as mut Book = Book { by = Map() };
+    for _ in 1..n {
+        by as mut Map<string, Book> = Map();
+        by.put("k", cur);
+        cur = Book { by = by };
+    }
+    return cur;
+}
+main() {
+    a as Path = path(100_000);
+    paths as string = "{a}";
+    b as Tree = tree(50_000);
+    trees as string = "{b}";
+    c as Book = book(50_000);
+    books as string = "{c}";
+    print("{paths.len()} {trees.len()} {books.len()}");
+}

@@ -1,7 +1,7 @@
-native: 852
-programs: 919
-faults: 67
-trapped: 67
+native: 861
+programs: 936
+faults: 75
+trapped: 75
 examples/aliases.ft
 examples/all_one.ft
 examples/answer_variants.ft
@@ -686,6 +686,19 @@ probes/map_remove_twice.ft
 probes/map_with_seed.ft
 probes/methods/h1_combinations_ok.ft
 probes/names/n4_allowed_names.ft
+probes/nesting_compare_chain_fail.ft
+probes/nesting_compare_limit.ft
+probes/nesting_compare_list_fail.ft
+probes/nesting_compare_map_fail.ft
+probes/nesting_compare_map_limit.ft
+probes/nesting_compare_order.ft
+probes/nesting_compare_order_fail.ft
+probes/nesting_print_fail.ft
+probes/nesting_print_text_fail.ft
+probes/nesting_search_fail.ft
+probes/nesting_text_fail.ft
+probes/nesting_text_limit.ft
+probes/nesting_wide_types.ft
 probes/numeric_methods/01_clamp/main.ft
 probes/numeric_methods/02_is_zero/main.ft
 probes/numeric_methods/03_floor/main.ft
@@ -751,6 +764,10 @@ probes/recursive_entity_owner.ft
 probes/recursive_entity_pointer.ft
 probes/recursive_entity_read.ft
 probes/recursive_entity_ref.ft
+probes/recursive_release_deep_captured.ft
+probes/recursive_release_deep_list.ft
+probes/recursive_release_fault.ft
+probes/recursive_release_mixed.ft
 probes/slot_text_at_its_turn.ft
 probes/slot_text_no_alloc.ft
 probes/sort/01_stable.ft

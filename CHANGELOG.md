@@ -84,6 +84,12 @@
   the checker and the VM do. A second use used to find the variable empty,
   which gave a wrong answer or a crash. A variable declared `() as T` owns
   what its type may hold, also when its first value captures nothing.
+- fix(codegen,vm): a value is freed at any nesting depth. A long `entity`
+  chain, a deep tree of lists or maps, or a function that captures a
+  function used to overflow the stack and end the program without a
+  message: in machine code from several hundred thousand levels, and for
+  captured functions also in `run`. Freeing now uses the same small stack
+  for every depth and allocates nothing in machine code.
 
 #### Checks
 
@@ -145,6 +151,13 @@
   absent key stops it with `R1005` as in `fortis run`.
 - fix(trap): the place in a trap message keeps its opening bracket, as
   in `KeyNotFound: (*r)[4]`.
+- fix(codegen,vm): `==`, `!=`, a search by value, `print`, and interpolation
+  take a value nested up to 100 000 levels; one more stops the program with
+  `R1003` at the operation, in `run` and in machine code alike. A level is an
+  entity, a list, or a map that is entered; structs, enums, and optionals add
+  none. Parts are compared from left to right, so an earlier difference is
+  found however deep the rest is. Such values used to overflow the stack and
+  end the program without a message.
 
 #### Tools
 

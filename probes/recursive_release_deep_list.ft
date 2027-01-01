@@ -1,0 +1,28 @@
+//@ expect: run-pass
+//@ stdout: "built 1\nfreed 0\n"
+struct Pair {
+    left as ~T;
+    right as ~T;
+}
+entity T {
+    kids as List<Pair>;
+}
+
+leaf() as T {
+    return T { kids = [] };
+}
+
+build(n as int) as T {
+    node as mut T = leaf();
+    for _ in 0..n {
+        node = T { kids = [Pair { left = node, right~ }] };
+    }
+    return node;
+}
+
+main() {
+    root as mut T = build(320_000);
+    print("built {root::kids.len()}");
+    root = leaf();
+    print("freed {root::kids.len()}");
+}

@@ -130,6 +130,10 @@ pub const UNPLACED: u32 = 0x00FF_FFFF;
 /// `0..=UNPLACED - 1`, leaving `UNPLACED` as the sentinel.
 pub const MAX_SITES: usize = 0x00FF_FFFF;
 
+/// Levels of entities, lists, and maps inside each other that a value may have to
+/// be compared or printed. One more stops the program with `StackLimitExceeded`.
+pub const MAX_NESTING: u32 = 100_000;
+
 /// Packs `code`, `site`, and `received` into the 8-byte cause layout:
 /// `code` in bits 48–63, `site` in bits 24–47, `received` in bits 0–23.
 pub const fn packed_cause(code: u16, site: u32, received: u32) -> u64 {

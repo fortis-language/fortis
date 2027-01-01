@@ -1,0 +1,19 @@
+//@ expect: run-fail
+//@ stdout: "start\n"
+//@ stderr: contains "runtime trap[R1003]: StackLimitExceeded: a == b"
+entity Link {
+    next as mut ~Link;
+}
+chain(n as int) as Link {
+    cur as mut Link = Link { next~ };
+    for _ in 1..n {
+        cur = Link { next = cur };
+    }
+    return cur;
+}
+main() {
+    a as Link = chain(100_001);
+    b as Link = chain(100_001);
+    print("start");
+    print("{a == b}");
+}

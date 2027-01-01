@@ -945,6 +945,28 @@ mod static_program {
         assert!(said.contains("StackLimitExceeded"), "{said}");
     }
 
+    /// One hundred thousand lists inside each other, the most that is printed.
+    #[test]
+    fn a_value_at_the_nesting_limit_is_printed_whole() {
+        let ran = agrees_with_run(
+            "enum Path { end, step(rest as List<Path>) }
+             main() {
+                 cur as mut Path = Path::end;
+                 for _ in 0..100_000 {
+                     cur = Path::step { rest = [cur] };
+                 }
+                 print(cur);
+             }",
+        );
+        assert!(ran.status.success(), "{:?}", ran.status);
+        let expected = format!(
+            "{}Path::end{}\n",
+            "Path::step { rest = [".repeat(100_000),
+            "] }".repeat(100_000)
+        );
+        assert!(ran.stdout == expected.as_bytes(), "{} bytes", ran.stdout.len());
+    }
+
     /// Recursion with hundreds of strings per frame up to the language limit.
     fn deep_recursion() -> String {
         let mut wide = String::new();

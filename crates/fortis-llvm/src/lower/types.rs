@@ -181,6 +181,14 @@ pub(super) fn plain(ty: &Ty) -> &Ty {
     }
 }
 
+/// The type of what is printed for `ty`: references and pointers are followed.
+pub(super) fn pointed(ty: &Ty) -> &Ty {
+    match ty {
+        Ty::Ref(inner) | Ty::MutRef(inner) | Ty::Ptr(inner) | Ty::MutPtr(inner) => pointed(inner),
+        _ => ty,
+    }
+}
+
 /// Named fault atom of `ty` whose specialization key is `key`.
 pub(super) fn fault_atom(ty: &Ty, key: &str) -> Option<Ty> {
     let Ty::Optional(_, faults) = plain(ty) else {

@@ -1,6 +1,6 @@
 //! Per-type helpers: release, deep copy, equality, and printing.
 
-use fortis_graph::{MapKind, Ty};
+use fortis_graph::{Faults, MapKind, Ty};
 use fortis_trap::NAMED_FAULT;
 
 use super::Cx;
@@ -18,9 +18,11 @@ pub(super) enum Glue {
     Hash,
     Show,
     Cmp,
+    /// The loop that releases a ring of types; numbered apart from the types.
+    Ring,
 }
 
-fn ptr(name: &str) -> Value {
+pub(super) fn ptr(name: &str) -> Value {
     Value::new(LlvmTy::Ptr, name)
 }
 
@@ -69,13 +71,23 @@ impl Cx<'_> {
         format!("@ft.{}.{id}", match which {
             Glue::Drop => "drop", Glue::Copy => "copy", Glue::Eq => "eq",
             Glue::KeyEq => "keyeq", Glue::Hash => "hash", Glue::Show => "show",
-            Glue::Cmp => "cmp",
+            Glue::Cmp => "cmp", Glue::Ring => "free",
         })
     }
 
     /// Generates every helper requested so far, including those they request.
     pub fn generate(&mut self) -> Result<(), Error> {
+        self.generate_pending()?;
+        self.deep_loops()?;
+        self.generate_pending()
+    }
+
+    fn generate_pending(&mut self) -> Result<(), Error> {
         while let Some((which, id)) = self.pending.pop() {
+            if which == Glue::Ring {
+                self.ring_body(id)?;
+                continue;
+            }
             let ty = self.known[id].clone();
             let mut f = Fun::new(0);
             let (name, params, result) = match which {
@@ -107,6 +119,7 @@ impl Cx<'_> {
                     self.cmp_body(&mut f, &ty)?;
                     ("cmp", "ptr %p, ptr %q", "i32")
                 }
+                Glue::Ring => unreachable!("emitted above"),
             };
             match which {
                 Glue::Eq | Glue::KeyEq => f.w.ret(Some(&yes())),
@@ -149,7 +162,7 @@ impl Cx<'_> {
         Ok(())
     }
 
-    /// Structural equality. `site` is reported when decimal scales cannot align.
+    /// Structural equality. `site` is reported when the values are nested too deep.
     pub fn eq_at(&mut self, f: &mut Fun, ty: &Ty, a: &Value, b: &Value, site: &Value) -> Result<Value, Error> {
         self.eq_at_with(f, ty, a, b, site, false)
     }
@@ -186,6 +199,7 @@ impl Cx<'_> {
                 let (x, y) = (f.load(LlvmTy::Ptr, a), f.load(LlvmTy::Ptr, b));
                 self.eq_at_with(f, inner, &x, &y, site, total)?
             }
+            _ if !total && self.deep(ty)? => self.same_deep(f, ty, a, b, site),
             _ => {
                 let name = if total {
                     self.glue(Glue::KeyEq, ty)
@@ -201,6 +215,8 @@ impl Cx<'_> {
         })
     }
 
+    /// Prints the value at `at`. A value that may be nested to any depth has passed
+    /// `check_nesting` before.
     pub fn show_at(&mut self, f: &mut Fun, ty: &Ty, sink: &Value, at: &Value, inside: &Value) -> Result<(), Error> {
         match ty {
             Ty::Unit => {}
@@ -216,6 +232,7 @@ impl Cx<'_> {
             Ty::Decimal => {
                 f.call(LlvmTy::Void, "@ft.put_decimal", &[sink.clone(), at.clone()]);
             }
+            _ if self.deep(ty)? => self.show_deep(f, ty, sink, at),
             _ => {
                 let name = self.glue(Glue::Show, ty);
                 f.call(LlvmTy::Void, &name, &[sink.clone(), at.clone(), inside.clone()]);
@@ -369,6 +386,11 @@ impl Cx<'_> {
 
     fn drop_body(&mut self, f: &mut Fun, ty: &Ty) -> Result<(), Error> {
         let p = ptr("%p");
+        let ring = self.ring(ty)?;
+        if let Some(ring) = ring && self.types.handle(ty) {
+            let node = self.live_handle(f);
+            return self.free_value(f, ring, ty, &node);
+        }
         match ty {
             Ty::Str => self.drop_at(f, ty, &p)?,
             Ty::Map(_, _, MapKind::Tree) => {
@@ -424,6 +446,9 @@ impl Cx<'_> {
                 let none = f.is_null(&env);
                 let some = f.not(&none);
                 f.when(&some, |f| {
+                    if let Some(ring) = ring {
+                        return self.free_environment(f, ring, &env);
+                    }
                     let release = f.load(LlvmTy::Ptr, &env);
                     f.call(LlvmTy::Void, &release.name, std::slice::from_ref(&env));
                     f.call(LlvmTy::Void, "@fortis_free", &[env]);
@@ -653,7 +678,7 @@ impl Cx<'_> {
     }
 
     /// Returns `false` from the helper being built when `same` does not hold.
-    fn differ(&mut self, f: &mut Fun, same: &Value) {
+    pub(super) fn differ(&mut self, f: &mut Fun, same: &Value) {
         let differs = f.not(same);
         f.when(&differs, |f| {
             f.w.ret(Some(&no()));
@@ -720,20 +745,8 @@ impl Cx<'_> {
                     Ok::<_, Error>(())
                 })?;
                 let arms = self.named_codes(ty)?;
-                let unnamed = faults.has_unnamed();
                 f.when(&absent, |f| {
-                    let cx = cause_code(f, &p);
-                    let cy = cause_code(f, &q);
-                    let codes = f.icmp(IntPred::Eq, &cx, &cy);
-                    let same_absent = if unnamed {
-                        let ux = f.icmp(IntPred::Ult, &cx, &i64v(i64::from(NAMED_FAULT)));
-                        let uy = f.icmp(IntPred::Ult, &cy, &i64v(i64::from(NAMED_FAULT)));
-                        let both = f.bin(Binary::And, &ux, &uy);
-                        f.bin(Binary::Or, &codes, &both)
-                    } else {
-                        codes
-                    };
-                    self.differ(f, &same_absent);
+                    let cx = self.same_cause(f, faults, &p, &q);
                     if !arms.is_empty() {
                         let after = f.w.fresh_label();
                         let prepared: Vec<_> = arms.iter().map(|(code, atom)| {
@@ -826,6 +839,23 @@ impl Cx<'_> {
             _ => self.differ(f, &no()),
         }
         Ok(())
+    }
+
+    /// Compares the causes of two absent values and returns the code of the first.
+    /// All unnamed causes are equal.
+    pub(super) fn same_cause(&mut self, f: &mut Fun, faults: &Faults, p: &Value, q: &Value) -> Value {
+        let (x, y) = (cause_code(f, p), cause_code(f, q));
+        let codes = f.icmp(IntPred::Eq, &x, &y);
+        let same = if faults.has_unnamed() {
+            let ux = f.icmp(IntPred::Ult, &x, &i64v(i64::from(NAMED_FAULT)));
+            let uy = f.icmp(IntPred::Ult, &y, &i64v(i64::from(NAMED_FAULT)));
+            let both = f.bin(Binary::And, &ux, &uy);
+            f.bin(Binary::Or, &codes, &both)
+        } else {
+            codes
+        };
+        self.differ(f, &same);
+        x
     }
 
     fn eq_field_with(
@@ -1127,6 +1157,36 @@ impl Cx<'_> {
         Ok(())
     }
 
+    /// What is printed before the items of a list or a map.
+    pub(super) fn put_open(&mut self, f: &mut Fun, sink: &Value, ty: &Ty) {
+        self.put(f, sink, match ty {
+            Ty::List(_) => "[",
+            Ty::Map(_, _, MapKind::Tree) => "TreeMap {",
+            _ => "Map {",
+        });
+    }
+
+    /// What is printed before item `i`.
+    pub(super) fn put_lead(&mut self, f: &mut Fun, sink: &Value, ty: &Ty, i: &Value) {
+        let later = f.icmp(IntPred::Sgt, i, &i64v(0));
+        f.when(&later, |f| self.put(f, sink, ","));
+        if matches!(ty, Ty::List(_)) {
+            f.when(&later, |f| self.put(f, sink, " "));
+        } else {
+            self.put(f, sink, " ");
+        }
+    }
+
+    /// What is printed after all `count` items.
+    pub(super) fn put_close(&mut self, f: &mut Fun, sink: &Value, ty: &Ty, count: &Value) {
+        if matches!(ty, Ty::List(_)) {
+            return self.put(f, sink, "]");
+        }
+        let any = f.icmp(IntPred::Sgt, count, &i64v(0));
+        f.when(&any, |f| self.put(f, sink, " "));
+        self.put(f, sink, "}");
+    }
+
     fn show_body(&mut self, f: &mut Fun, ty: &Ty) -> Result<(), Error> {
         let (sink, p) = (ptr("%sink"), ptr("%p"));
         match ty {
@@ -1179,21 +1239,10 @@ impl Cx<'_> {
             Ty::List(_) | Ty::Map(_, _, _) => {
                 let head = f.load(LlvmTy::Ptr, &p);
                 let count = f.load(I64, &head);
-                let (open, close) = match ty {
-                    Ty::List(_) => ("[", "]"),
-                    Ty::Map(_, _, MapKind::Tree) => ("TreeMap {", "}"),
-                    _ => ("Map {", "}"),
-                };
-                self.put(f, &sink, open);
+                self.put_open(f, &sink, ty);
                 let parts = self.item_parts(ty)?;
                 f.each(&count, |f, i| {
-                    let later = f.icmp(IntPred::Sgt, i, &i64v(0));
-                    f.when(&later, |f| self.put(f, &sink, ","));
-                    if parts.len() == 1 {
-                        f.when(&later, |f| self.put(f, &sink, " "));
-                    } else {
-                        self.put(f, &sink, " ");
-                    }
+                    self.put_lead(f, &sink, ty, i);
                     let at = self.entry(f, ty, &head, i)?;
                     for (n, (t, off)) in parts.iter().enumerate() {
                         if n > 0 {
@@ -1204,11 +1253,7 @@ impl Cx<'_> {
                     }
                     Ok::<_, Error>(())
                 })?;
-                if parts.len() > 1 {
-                    let any = f.icmp(IntPred::Sgt, &count, &i64v(0));
-                    f.when(&any, |f| self.put(f, &sink, " "));
-                }
-                self.put(f, &sink, close);
+                self.put_close(f, &sink, ty, &count);
             }
             _ => return Err(Error::new(format!("cannot print {}", ty.name()))),
         }

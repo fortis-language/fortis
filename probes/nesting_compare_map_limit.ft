@@ -1,0 +1,36 @@
+//@ expect: run-pass
+//@ stdout: "true\ntrue\n"
+// An entity, a list and a map are one level each, so `tree` and `book` add two
+// levels per step.
+entity Book {
+    by as mut Map<string, Book>;
+}
+book(n as int) as Book {
+    cur as mut Book = Book { by = Map() };
+    for _ in 1..n {
+        by as mut Map<string, Book> = Map();
+        by.put("k", cur);
+        cur = Book { by = by };
+    }
+    return cur;
+}
+entity Shelf {
+    by as mut TreeMap<int, Shelf>;
+}
+shelf(n as int) as Shelf {
+    cur as mut Shelf = Shelf { by = TreeMap() };
+    for i in 1..n {
+        by as mut TreeMap<int, Shelf> = TreeMap();
+        by.put(i, cur);
+        cur = Shelf { by = by };
+    }
+    return cur;
+}
+main() {
+    a as Book = book(50_000);
+    b as Book = book(50_000);
+    print("{a == b}");
+    c as Shelf = shelf(50_000);
+    d as Shelf = shelf(50_000);
+    print("{c == d}");
+}

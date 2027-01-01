@@ -9,7 +9,7 @@ use super::{Cx, Part};
 use super::body::Body;
 use super::fun::{Fun, I1, I64, i64v, no, null};
 use super::glue::cause_code;
-use super::types::{Val, fault_atom, plain};
+use super::types::{Val, fault_atom, plain, pointed};
 use crate::Error;
 use crate::writer::{Binary, Cast, IntPred, LlvmTy, Value};
 
@@ -183,12 +183,14 @@ impl<'a> Body<'a, '_> {
             Op::Unary { op, value } => self.unary(*op, *value, span),
             Op::Binary { op, left, right } => self.binary(*op, *left, *right, span, safe),
             Op::Join(pieces) if self.printed(self.here.1) => {
+                self.check_pieces(pieces, span)?;
                 for piece in pieces {
                     self.piece(piece, &null())?;
                 }
                 Ok((Ty::Str, Val::One(null())))
             }
             Op::Join(pieces) => {
+                self.check_pieces(pieces, span)?;
                 let sink = self.f.slot(16);
                 self.f.zero(&sink, 16);
                 for piece in pieces {
@@ -301,6 +303,29 @@ impl<'a> Body<'a, '_> {
                 if callee == "print" && args[..] == [*dest])
     }
 
+    /// Checks the nesting of every value of a text before the first one is printed.
+    fn check_pieces(&mut self, pieces: &[Piece], span: Span) -> Result<(), Error> {
+        for piece in pieces {
+            if let Piece::Value(reg) = piece {
+                let (ty, _) = self.raw(*reg)?;
+                if self.cx.deep(pointed(&ty))? {
+                    let (ty, val) = self.plain(*reg)?;
+                    self.check_nesting(&ty, &val, span)?;
+                }
+            }
+        }
+        Ok(())
+    }
+
+    fn check_nesting(&mut self, ty: &Ty, val: &Val, span: Span) -> Result<(), Error> {
+        if self.cx.deep(pointed(ty))? {
+            let at = self.mem(val, ty)?;
+            let site = self.cx.nesting_site(span);
+            self.cx.check_nesting(&mut self.f, ty, &at, &site)?;
+        }
+        Ok(())
+    }
+
     fn piece(&mut self, piece: &Piece, sink: &Value) -> Result<(), Error> {
         let reg = match piece {
             Piece::Text(text) => {
@@ -346,6 +371,7 @@ impl<'a> Body<'a, '_> {
             "print" => {
                 if !self.here.1.checked_sub(1).is_some_and(|before| self.printed(before)) {
                     let (ty, val) = self.plain(args[0])?;
+                    self.check_nesting(&ty, &val, span)?;
                     self.show(&ty, &val, &null())?;
                 }
                 self.cx.put(&mut self.f, &null(), "\n");
@@ -618,12 +644,18 @@ impl Cx<'_> {
         }
         let (slots, size) = self.captured(name)?;
         let env = Value::new(LlvmTy::Ptr, "%env");
-        for (_, ty, offset) in &slots {
-            let at = f.at(&env, *offset);
-            self.drop_at(&mut f, ty, &at)?;
+        let kind = self.closure_kind(name)?;
+        if !kind.is_some_and(|k| k > 0) {
+            for (_, ty, offset) in &slots {
+                let at = f.at(&env, *offset);
+                self.drop_at(&mut f, ty, &at)?;
+            }
         }
-        f.w.ret(None);
-        self.out.push_str(&f.finish(&format!("void @ft.r{number}(ptr %env)")));
+        // In a ring of types the release reports what is left to the loop.
+        let left = kind.map(|k| Value::int(32, k));
+        f.w.ret(left.as_ref());
+        let result = left.map_or(LlvmTy::Void, |v| v.ty);
+        self.out.push_str(&f.finish(&format!("{result} @ft.r{number}(ptr %env)")));
         let mut f = Fun::new(0);
         let new = f.call(LlvmTy::Ptr, "@fortis_alloc", &[i64v(i64::from(size))]);
         f.copy(&new, &env, 16);

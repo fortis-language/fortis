@@ -224,7 +224,7 @@ impl<'a> Vm<'a> {
             ));
         }
         if callee == "print" {
-            self.out.line(&show_with_sites(&vals[0], &self.checked.sites, &self.cells));
+            self.out.line(&show_with_sites(&vals[0], &self.checked.sites, &self.cells)?);
             return Ok(Value::Unit);
         }
         if let Some(rest) = callee.strip_prefix("$inv_reg:") {
@@ -517,10 +517,10 @@ impl<'a> Vm<'a> {
                                 } else if let Value::Cause(c) = v {
                                     s.push_str(&sites.show(c));
                                 } else {
-                                    s.push_str(&show_with_sites(&v, sites, &self.cells));
+                                    s.push_str(&show_with_sites(&v, sites, &self.cells)?);
                                 }
                             } else {
-                                s.push_str(&show_with_sites(&v, sites, &self.cells));
+                                s.push_str(&show_with_sites(&v, sites, &self.cells)?);
                             }
                         }
                     }

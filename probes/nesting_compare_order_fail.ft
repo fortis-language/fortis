@@ -1,0 +1,24 @@
+//@ expect: run-fail
+//@ stdout: "start\n"
+//@ stderr: contains "runtime trap[R1003]: StackLimitExceeded: a == b"
+// The deep field comes before the one that differs.
+entity Tree {
+    kids as mut List<Tree>;
+}
+tree(n as int) as Tree {
+    cur as mut Tree = Tree { kids = [] };
+    for _ in 1..n {
+        cur = Tree { kids = [cur] };
+    }
+    return cur;
+}
+entity Tagged {
+    tree as Tree;
+    tag as int;
+}
+main() {
+    a as Tagged = Tagged { tree = tree(60_000), tag = 1 };
+    b as Tagged = Tagged { tree = tree(60_000), tag = 2 };
+    print("start");
+    print("{a == b}");
+}

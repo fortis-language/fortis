@@ -205,7 +205,11 @@ impl Body<'_, '_> {
             return Ok(no());
         }
         let (x, y) = (self.mem(a, ty)?, self.mem(b, ty)?);
-        let site = self.site_value(span, Reason::ArithmeticOverflow);
+        let site = if self.cx.deep(ty)? {
+            self.cx.nesting_site(span)
+        } else {
+            self.site_value(span, Reason::ArithmeticOverflow)
+        };
         let dbg = self.cx.dbg_location(span, &self.name);
         let saved = self.f.w.dbg;
         self.f.w.dbg = dbg;

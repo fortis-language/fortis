@@ -1,0 +1,55 @@
+//@ expect: run-pass
+//@ stdout: "3 h3 2\n9999\n0\n"
+struct Held {
+    rest as List<N>;
+    name as string;
+}
+struct Cut {
+    at as ~N;
+    name as string;
+}
+entity N {
+    v as int;
+    next as mut N ~ Held | Cut;
+    more as mut List<N ~ Held>;
+    twin as mut ~N;
+}
+leaf(v as int) as N {
+    return N { v = v, next = ~ Held { rest = [], name = "x{v}" }, more = [], twin~ };
+}
+cut(v as int) as N ~ Held | Cut {
+    return ~ Cut { at = leaf(v), name = "c{v}" };
+}
+held(v as int, old as N) as N ~ Held {
+    return ~ Held { rest = [leaf(v), old, leaf(v)], name = "h{v}" };
+}
+build(n as int) as N {
+    head as mut N = leaf(0);
+    for i in 0..n {
+        k as int = i % 5;
+        if k == 0 {
+            head = N { v = i, next = head, more = [], twin = leaf(i) };
+        } else if k == 1 {
+            head = N { v = i, next = cut(i), more = [held(i, head), leaf(i)], twin~ };
+        } else if k == 2 {
+            head = N { v = i, next = ~ Cut { at = head, name = "c{i}" }, more = [], twin = leaf(i) };
+        } else if k == 3 {
+            head = N { v = i, next = ~ Held { rest = [leaf(i), head], name = "h{i}" }, more = [leaf(i)], twin~ };
+        } else {
+            head = N { v = i, next = leaf(i), more = [], twin = head };
+        }
+    }
+    return head;
+}
+main() {
+    small as N = build(4);
+    match small::next {
+        m as N => print(m::v),
+        ~h as Held => print("{small::v} {h::name} {h::rest.len()}"),
+        ~c as Cut => print(c::name),
+    };
+    big as mut N = build(10_000);
+    print(big::v);
+    big = leaf(0);
+    print(big::v);
+}

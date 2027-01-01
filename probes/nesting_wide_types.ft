@@ -1,0 +1,103 @@
+//@ expect: run-pass
+//@ stdout: "true\ntrue\n"
+// A step goes through nested structs, a wide enum, maps in a map, an optional of
+// an optional, or the data of a fault. The values are compared 118 calls deep.
+struct Name {
+    first as string;
+    last as string;
+    rate as float;
+}
+struct Card {
+    name as Name;
+    other as Name;
+    age as ~int;
+}
+struct Inner {
+    card as Card;
+    kids as List<Node>;
+    back as Card;
+}
+struct Outer {
+    left as Card;
+    inner as Inner;
+    right as ~Card;
+}
+struct Lost {
+    why as string;
+    kept as List<Node>;
+}
+enum Way {
+    none,
+    box(o as Outer, n as int),
+    maps(m as Map<int, TreeMap<string, Node>>, c as Card),
+    twice(n as ~(~Node), c as Card, d as Card),
+    lost(n as Node ~ Lost | ~),
+    lists(l as List<List<~Node>>, s as string),
+}
+entity Node {
+    id as int;
+    before as Card;
+    way as Way;
+    after as Outer;
+}
+name(n as int) as Name {
+    return Name { first = "a{n}", last = "b", rate = 0.5 };
+}
+card(n as int) as Card {
+    return Card { name = name(n), other = name(7), age = n };
+}
+outer(n as int, kids as List<Node>) as Outer {
+    inner as Inner = Inner { card = card(n), kids = kids, back = card(1) };
+    return Outer { left = card(2), inner = inner, right = card(3) };
+}
+maps(n as Node) as Way {
+    low as mut TreeMap<string, Node> = TreeMap();
+    low.put("k", n);
+    top as mut Map<int, TreeMap<string, Node>> = Map();
+    top.put(1, TreeMap());
+    top.put(2, low);
+    return Way::maps { m = top, c = card(4) };
+}
+twice(n as Node) as Way {
+    once as ~Node = n;
+    return Way::twice { n = once, c = card(5), d = card(6) };
+}
+lost(n as Node) as Node ~ Lost | ~ {
+    return ~ Lost { why = "w", kept = [n] };
+}
+way(i as int, n as Node) as Way {
+    if i % 5 == 0 {
+        return Way::box { o = outer(i, [n]), n = i };
+    }
+    if i % 5 == 1 {
+        return maps(n);
+    }
+    if i % 5 == 2 {
+        return twice(n);
+    }
+    if i % 5 == 3 {
+        return Way::lost { n = lost(n) };
+    }
+    return Way::lists { l = [[], [n]], s = "s" };
+}
+build(n as int) as Node {
+    cur as mut Node = Node { id = 0, before = card(0), way = Way::none, after = outer(0, []) };
+    for i in 1..n {
+        cur = Node { id = i, before = card(i), way = way(i, cur), after = outer(i, []) };
+    }
+    return cur;
+}
+same(a as Ref<Node>, b as Ref<Node>, calls as int) as bool {
+    if calls > 0 {
+        return same(a, b, calls - 1);
+    }
+    return a == b;
+}
+main() {
+    a as Node = build(1_000);
+    b as Node = build(1_000);
+    left as Ref<Node> = a.ref();
+    right as Ref<Node> = b.ref();
+    print("{same(left, right, 0)}");
+    print("{same(left, right, 117)}");
+}
