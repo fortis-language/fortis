@@ -706,7 +706,7 @@ impl<'a> Body<'a, '_> {
             Some(Op::Widen { value }) => {
                 let (from_ty, _) = self.raw(*value)?;
                 let moved = self.consume(*value, &from_ty)?;
-                return self.widen(&from_ty, &moved, &ty);
+                return self.widened(&from_ty, moved, &ty);
             }
             Some(Op::Fault { value, cause, site }) => {
                 let (atom_ty, _) = self.plain(*value)?;
@@ -850,6 +850,17 @@ impl<'a> Body<'a, '_> {
             return Ok(val);
         }
         self.duplicate(ty, val)
+    }
+
+    /// The result of `Op::Widen`. With equal fault sets only the contract of a
+    /// function inside changes, and the value stays where it is.
+    pub fn widened(&mut self, from: &Ty, val: Val, want: &Ty) -> Result<Val, Error> {
+        if let (Ty::Optional(_, had), Ty::Optional(_, wanted)) = (from, want)
+            && had == wanted
+        {
+            return Ok(val);
+        }
+        self.widen(from, &val, want)
     }
 
     /// A widened optional occupying room for `want`, copied from `val`.

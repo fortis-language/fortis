@@ -1,7 +1,7 @@
-native: 844
-programs: 906
-faults: 62
-trapped: 62
+native: 852
+programs: 919
+faults: 67
+trapped: 67
 examples/aliases.ft
 examples/all_one.ft
 examples/answer_variants.ft
@@ -610,6 +610,10 @@ probes/for_pair.ft
 probes/for_pair_owned.ft
 probes/for_pair_wildcard.ft
 probes/for_wildcard_nested.ft
+probes/function_optional_contract.ft
+probes/function_optional_result.ft
+probes/function_place_changes_captures.ft
+probes/function_plain_reused.ft
 probes/generic_printable_interp.ft
 probes/has/m1_has_maps.ft
 probes/has/m2_has_proofs.ft
@@ -622,6 +626,8 @@ probes/inference/generic_fields.ft
 probes/inference/range_negative_bound.ft
 probes/inference/range_pattern_and_search.ft
 probes/int_to_float_exact.ft
+probes/key_path_in_brackets.ft
+probes/key_path_in_nested_brackets.ft
 probes/leetcode/0001_two_sum.ft
 probes/leetcode/0002_add_two_numbers.ft
 probes/leetcode/0003_longest_substring.ft
@@ -665,6 +671,9 @@ probes/logical_into_optional.ft
 probes/main.ft
 probes/map_decimal_key_no_overflow.ft
 probes/map_index_growth.ft
+probes/map_list_index_write.ft
+probes/map_list_index_write_no_key.ft
+probes/map_list_index_write_outside.ft
 probes/map_put_undo_nested.ft
 probes/map_remove_atomic.ft
 probes/map_remove_hit.ft
@@ -698,6 +707,7 @@ probes/numeric_methods/18_saturating_unary/main.ft
 probes/numeric_methods/19_wrapping_pow/main.ft
 probes/numeric_methods/20_saturating_pow/main.ft
 probes/numeric_methods/21_wrapping_shifts/main.ft
+probes/operand_apart_from_change.ft
 probes/operations_checked_add.ft
 probes/operations_compound_bitwise.ft
 probes/operations_compound_bitwise_equivalence.ft
@@ -711,6 +721,7 @@ probes/operations_remainder.ft
 probes/operations_width_in_expression.ft
 probes/operations_width_intermediate.ft
 probes/order/o1_forms_agree.ft
+probes/overflow_place_in_brackets.ft
 probes/paths/p1_forms/main.ft
 probes/paths/p3_origin/main.ft
 probes/paths/p4_variant/main.ft
@@ -740,6 +751,8 @@ probes/recursive_entity_owner.ft
 probes/recursive_entity_pointer.ft
 probes/recursive_entity_read.ft
 probes/recursive_entity_ref.ft
+probes/slot_text_at_its_turn.ft
+probes/slot_text_no_alloc.ft
 probes/sort/01_stable.ft
 probes/sort/02_thousand.ft
 probes/sort/03_keys.ft

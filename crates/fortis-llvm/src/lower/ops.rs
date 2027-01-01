@@ -152,7 +152,7 @@ impl<'a> Body<'a, '_> {
             Op::Widen { value } => {
                 let whole = typed()?.clone();
                 let (from_ty, val) = self.plain(*value)?;
-                let out = self.widen(&from_ty, &val, &whole)?;
+                let out = self.widened(&from_ty, val, &whole)?;
                 Ok((whole, out))
             }
             Op::Field { base, name } => match self.looked(dest, want)? {

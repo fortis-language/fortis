@@ -29,6 +29,7 @@ mod plan;
 mod stmt;
 mod undo;
 
+pub use expr::text_at_its_turn;
 pub use meta::{Access, CallValueMeta, Instances, LowerMeta, MirMeta, PlaceUse, RequiresClause, StoreRole};
 pub use nodes::{NodesBySpan, node_spans};
 
@@ -403,7 +404,7 @@ fn index_exprs(a: &AssignStmt) -> Vec<&Expr> {
 
 /// Returns the full span of a compound assignment from target to RHS end.
 fn compound_span(a: &AssignStmt) -> Span {
-    a.name_span.to(a.value.span)
+    a.whole_span()
 }
 
 /// Reports whether `e` is or contains a fork expression.

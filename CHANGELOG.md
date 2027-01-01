@@ -80,6 +80,10 @@
   runs outside it. A compensation may read the changed list or map through a
   local reference, and may restore `state` in every branch of `if` or
   `match`.
+- fix(codegen): a function with `(no_capture)` is copied in machine code, as
+  the checker and the VM do. A second use used to find the variable empty,
+  which gave a wrong answer or a crash. A variable declared `() as T` owns
+  what its type may hold, also when its first value captures nothing.
 
 #### Checks
 
@@ -108,6 +112,9 @@
 - fix(cost): `{~}` in a string is an allocation and a flat record copy is
   not. `cost` reports writes, pointer dereferences, nested functions, and
   one allocation per object made through `make`.
+- fix(check): a function returned, assigned, or kept as `~(() as T)` or
+  `(() as T) ~ E` takes the contract of that type, as does an optional of a
+  function with a stricter contract. It used to end in an internal error.
 
 #### Parser
 
@@ -129,6 +136,15 @@
 - fix(trap): call traces of machine code match the VM at every optimization
   level; an index trap shows the original `u64` or `i128` index; an `f32`
   literal is rounded once.
+- fix(print): each part of an interpolated string shows the value at its own
+  turn: `"{c} {c.pop().or(0)}"` prints the list before the `pop`. Such a
+  string allocates for the early text, so it is not allowed in a `no_alloc`
+  function. Where a list or map is an operand, as in
+  `c == [c.pop().or(0)]`, changing it later in the expression is `E5020`.
+- fix(codegen): a write behind a map key, as in `m[1][2] = 8`, builds, and an
+  absent key stops it with `R1005` as in `fortis run`.
+- fix(trap): the place in a trap message keeps its opening bracket, as
+  in `KeyNotFound: (*r)[4]`.
 
 #### Tools
 

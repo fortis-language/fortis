@@ -395,6 +395,12 @@ impl<'a> Checker<'a> {
                         self.notes
                             .sites
                             .note(prefix, Reason::KeyNotFound);
+                        // Only the last key may be new: the write looks the others up.
+                        if i + 1 < path.len() {
+                            self.notes
+                                .sites
+                                .note(root_span, Reason::KeyNotFound);
+                        }
                     }
                     continue;
                 }
@@ -1742,7 +1748,7 @@ impl<'a> Checker<'a> {
             return;
         }
         let closure = reaches(owner, self.types, self.payloads, &|t| {
-            matches!(t, Ty::Fn(sig) if !sig.has("no_capture"))
+            matches!(t, Ty::Fn(sig) if sig.may_capture())
         });
         self.sink.push(
             Diagnostic::error(
@@ -2251,7 +2257,7 @@ impl<'a> Checker<'a> {
     /// cells may only hold or receive `(no_capture)` functions.
     pub(crate) fn cell_callback_type(&mut self, ty: &Ty, span: Span) -> bool {
         if !reaches_with_growth(ty, self.types, self.payloads, false, false, &mut |t| {
-            matches!(t, Ty::Fn(sig) if !sig.has("no_capture"))
+            matches!(t, Ty::Fn(sig) if sig.may_capture())
         }) {
             return true;
         }

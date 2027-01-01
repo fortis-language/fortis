@@ -57,7 +57,7 @@ impl<'a> Lower<'a> {
                     .is_some_and(|e| {
                         e.variants.iter().any(|v| !v.fields.is_empty())
                     }),
-                Ty::Fn(sig) => !sig.has("no_capture"),
+                Ty::Fn(sig) => sig.may_capture(),
                 Ty::Str
                 | Ty::List(_)
                 | Ty::Map(_, _, _)

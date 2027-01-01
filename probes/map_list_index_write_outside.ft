@@ -1,0 +1,10 @@
+//@ expect: run-fail
+//@ stderr: contains "index 5, length 3"
+//@ stdout: "before\n"
+main() {
+    m as mut Map<int, List<int>> = Map();
+    m.put(1, [1, 2, 3]);
+    print("before");
+    m[1][5] += 8;
+    print("after");
+}

@@ -320,7 +320,7 @@ pub(crate) fn moves_whole(
             moves_whole(inner, types, payloads)
                 || faults.types().any(|t| moves_whole(t, types, payloads))
         }
-        Ty::Fn(sig) => !sig.has("no_capture"),
+        Ty::Fn(sig) => sig.may_capture(),
         Ty::Str | Ty::List(_) | Ty::Map(_, _, _) | Ty::Var(_)
         | Ty::Cell(_)
         | Ty::Ptr(_)

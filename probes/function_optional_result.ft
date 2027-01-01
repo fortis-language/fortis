@@ -1,0 +1,104 @@
+//@ expect: run-pass
+//@ stdout: "7\n8\n3\nno\n9 3\n1\nbad 4\n7\n3\n"
+struct Bad {
+    n as int;
+}
+
+struct Hold {
+    f as mut ~(() as int);
+}
+
+enum Choice {
+    none,
+    some(f as ~(() as int)),
+}
+
+seven() as int {
+    return 7;
+}
+
+show(f as ~(() as int)) {
+    match f {
+        g as () as int => {
+            print("{g()}");
+        },
+        ~ => {
+            print("no");
+        },
+    };
+}
+
+named() as ~(() as int) {
+    return seven;
+}
+
+written() as ~(() as int) {
+    return () as int { 8 };
+}
+
+holding(s as string) as ~(() as int) {
+    return capture(s) () as int { s.len() };
+}
+
+chosen(b as bool) as ~(() as int) {
+    return match b { true => () as int { 9 }, false => seven };
+}
+
+empty(b as bool) as ~(() as int) {
+    if b {
+        return ~;
+    }
+    return seven;
+}
+
+faulty(k as int) as (() as int) ~ Bad {
+    if k > 3 {
+        return ~Bad { n = k };
+    }
+    return () as int { 1 };
+}
+
+told(k as int) {
+    match faulty(k) {
+        g as () as int => {
+            print("{g()}");
+        },
+        ~Bad { n } => {
+            print("bad {n}");
+        },
+    };
+}
+
+both(s as string) as ~int {
+    first as () as int = chosen(true)?;
+    f as mut ~(() as int) = () as int { 1 };
+    for i in 0..2 {
+        t as string = "{s}c";
+        f = capture(t) () as int { t.len() };
+    }
+    second as () as int = f?;
+    print("{first()} {second()}");
+    return 0;
+}
+
+main() {
+    show(named());
+    show(written());
+    show(holding("abc"));
+    show(empty(true));
+    both("ab").or(1)~;
+    told(0);
+    told(4);
+    h as Hold = Hold { f = seven };
+    show(h::f);
+    s as string = "abc";
+    c as Choice = Choice::some(capture(s) () as int { s.len() });
+    match c {
+        Choice::some(f) => {
+            show(f);
+        },
+        Choice::none => {
+            print("none");
+        },
+    };
+}

@@ -122,6 +122,7 @@ impl<'a> Lower<'a> {
                     .ok_or(Untranslated(e.span))?;
                 let write = Stmt::Assign(fortis_tree::AssignStmt {
                     id: fortis_tree::NodeId::DUMMY,
+                    start: name_span,
                     root_id: if deref.is_none() && path.is_empty() {
                         e.id
                     } else {

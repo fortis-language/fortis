@@ -358,6 +358,21 @@ impl<'a> Lower<'a> {
                         StrPart::Text(_) | StrPart::Why(_) => None,
                     })
                     .collect();
+                let texts: Vec<Option<Expr>> = (0..inner.len())
+                    .map(|at| {
+                        let early = text_at_its_turn(&inner, at, self.resolution, self.meta.types);
+                        early.then(|| {
+                            let slot = inner[at].clone();
+                            let span = slot.span;
+                            Expr::new(ExprKind::Str(vec![StrPart::Expr(slot)]), span)
+                        })
+                    })
+                    .collect();
+                let inner: Vec<&Expr> = inner
+                    .iter()
+                    .zip(&texts)
+                    .map(|(slot, text)| text.as_ref().unwrap_or(slot))
+                    .collect();
                 let mut values = self
                     .operands_as(&inner, |_| Access::Read, true)?
                     .into_iter();
@@ -829,7 +844,12 @@ impl<'a> Lower<'a> {
                 self.use_with_type(value, *use_as, e.span, test.clone());
             }
             if retain && let Some(meta) = &mut self.mir_meta {
-                meta.operands.insert(value, access);
+                let changes = matches!(
+                    &receiver,
+                    Some((Access::Write | Access::Update | Access::Push | Access::Pop, _))
+                );
+                let held = if access == Access::Project && !changes { Access::FinishRead } else { access };
+                meta.operands.insert(value, held);
             }
             if later {
                 let id = self.minted();
@@ -1303,4 +1323,40 @@ fn copy_name(ty: Option<&Ty>) -> &'static str {
         ty => ty,
     };
     if matches!(ty, Some(Ty::Var(_))) { "copy~" } else { "copy" }
+}
+
+/// Whether slot `at` of a string names a place that a later slot changes with
+/// a method of a list or map. Such a slot becomes text at its own turn: the
+/// value is shown as it is then, and no copy of it is made.
+pub fn text_at_its_turn(slots: &[&Expr], at: usize, names: &Resolution, types: &fortis_tree::NodeTable<Ty>) -> bool {
+    let Some(place) = place_key(slots[at], names) else { return false };
+    let mut found = false;
+    for later in &slots[at + 1..] {
+        fortis_tree::walk::expression_with(later, &mut |e| {
+            let ExprKind::MethodCall { base, name, .. } = &e.kind else { return };
+            let changes = matches!(
+                (types.get(base.id).map(Ty::behind), name.trim_end_matches('~')),
+                (Some(Ty::List(_)), "push" | "pop") | (Some(Ty::Map(..)), "put" | "remove")
+            );
+            // A slot that names a part of the changed collection is refused.
+            found |= changes && place_key(base, names)
+                .is_some_and(|p| p.steps.len() >= place.steps.len() && p.overlaps(&place));
+        });
+    }
+    found
+}
+
+/// The place `e` names; a dereferenced pointer stands for what it points to.
+fn place_key(e: &Expr, names: &Resolution) -> Option<PlaceKey> {
+    let (base, step) = match &e.kind {
+        ExprKind::Name(_) => return names.use_at(e.span).map(PlaceKey::root),
+        ExprKind::Unary { op: UnOp::Deref, value } => return place_key(value, names),
+        ExprKind::Member { base, name, .. } => (base, PlaceStep::Field(name.clone())),
+        ExprKind::Index { base, at } => (base, match const_index_text(at) {
+            Some(text) => PlaceStep::ConstIndex(text),
+            None => PlaceStep::DynIndex(at.id.0),
+        }),
+        _ => return None,
+    };
+    Some(place_key(base, names)?.with_step(step))
 }

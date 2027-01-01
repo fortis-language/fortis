@@ -1,0 +1,12 @@
+//@ expect: check-fail
+//@ stderr: contains "E4001"
+held(s as string) as ~(() as int) {
+    return capture(s) () as int { s.len() };
+}
+
+narrower(s as string) as ~(() as int (no_capture)) {
+    return held(s);
+}
+
+main() {
+}

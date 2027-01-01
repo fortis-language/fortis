@@ -503,7 +503,7 @@ fn copyable(
         | Ty::MutRef(_)
         | Ty::Resource => true,
         Ty::Var(name) => env(name).has(Capability::Copyable),
-        Ty::Fn(sig) => sig.has("no_capture"),
+        Ty::Fn(sig) => !sig.may_capture(),
         Ty::Optional(inner, faults) => {
             !faults.has_var()
                 && copyable(inner, env, tables, seen)
@@ -994,7 +994,7 @@ fn has_capture(ty: &Ty, tables: &Tables) -> bool {
         tables.payloads,
         false,
         false,
-        &mut |t| matches!(t, Ty::Fn(sig) if !sig.has("no_capture")),
+        &mut |t| matches!(t, Ty::Fn(sig) if sig.may_capture()),
     )
 }
 

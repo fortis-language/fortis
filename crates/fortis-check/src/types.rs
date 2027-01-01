@@ -782,7 +782,7 @@ pub(crate) fn carries_parts(ty: &Ty, tables: &Tables) -> (Carries, bool) {
                 owned = true;
             }
             Ty::Fn(sig) => {
-                if !sig.has("no_capture") {
+                if sig.may_capture() {
                     answer = answer.max(Carries::Owned);
                     owned = true;
                 }

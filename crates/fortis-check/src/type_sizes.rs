@@ -394,7 +394,7 @@ impl Layout {
     /// copied explicitly piece by piece.
     pub(crate) fn inline(&self, ty: &Ty, seen: &mut Walk) -> bool {
         match ty {
-            Ty::Fn(sig) => sig.has("no_capture"),
+            Ty::Fn(sig) => !sig.may_capture(),
             Ty::Str | Ty::List(_) | Ty::Map(_, _, _) | Ty::Var(_) => false,
             Ty::Arena | Ty::Span(_) | Ty::MutSpan(_) | Ty::Cell(_) => {
                 false

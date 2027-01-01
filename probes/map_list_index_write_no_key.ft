@@ -1,0 +1,10 @@
+//@ expect: run-fail
+//@ stderr: contains "R1005"
+//@ stdout: "before\n"
+main() {
+    m as mut Map<int, List<int>> = Map();
+    m.put(1, [1, 2, 3]);
+    print("before");
+    m[2][0] = 8;
+    print("after");
+}

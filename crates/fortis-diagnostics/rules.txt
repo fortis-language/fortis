@@ -360,7 +360,8 @@ related: E3002
     parameter may appear once. Two members with the same name would
     make every use ambiguous. A fault set names each fault once:
     `Short | Short` is refused, while `Bad<T> | Bad<U>` is not a
-    repeat because the types differ.
+    repeat because the types differ. `_` is not a name and may repeat
+    as a parameter or a pattern field.
 
 E3004 shadow_required
 title: a name is reused without `shadow`
@@ -897,11 +898,11 @@ E4042 search_predicate_mismatch
 title: the search predicate does not fit the list element
 example: rows.find(take_row)
 related: E4001 E5015
-    A function passed to `find(pred)`, `any(pred)` or `count(pred)`
-    takes one element and returns `bool`. When the element owns memory
-    (such as `string` or `List<T>`), the predicate must look through a
-    reference `Ref<T>` so it does not consume the elements during the
-    search.
+    A function passed to `find(pred)`, `any(pred)`, `count(pred)` or
+    `keep(pred)` takes one element and returns `bool`. When the element
+    owns memory (such as `string` or `List<T>`), the predicate must look
+    through a reference `Ref<T>` so it does not consume the elements
+    during the search.
 
 E4043 too_many_specializations
 title: the program needs too many copies of a generic
@@ -1164,6 +1165,11 @@ related: E5001 E5017
     also hold their places for the lifetime of the binding. A fault
     with a `Ref<T>` field holds the places its views look into in the
     same way.
+
+    A list or a map used as an operand is held until the operation
+    runs: `c == [c.pop().or(0)]` is refused, because the left side
+    would be read after the change. Do the change in a separate
+    statement.
 
 E5021 unproven_lifetime
 title: the body has no graph, and its lifetimes are not proven

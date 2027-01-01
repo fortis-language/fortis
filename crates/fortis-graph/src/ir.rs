@@ -214,7 +214,8 @@ pub enum Op {
         value: Reg,
         fault: String,
     },
-    /// Moves `T ~ A` into `T ~ A | B`: same bytes, larger slot.
+    /// Moves `T ~ A` into `T ~ A | B`: same bytes, larger slot. With equal fault sets
+    /// it gives the function inside another contract: same bytes, same slot.
     Widen {
         value: Reg,
     },

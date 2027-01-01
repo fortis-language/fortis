@@ -5,7 +5,7 @@ use super::*;
 /// Used for trap sites and IR placement so diagnostics for `x += 1` highlight
 /// the full written assignment.
 pub(crate) fn compound_span(a: &AssignStmt) -> Span {
-    a.name_span.to(a.value.span)
+    a.whole_span()
 }
 
 /// Returns whether a binary operator can overflow or fail arithmetically.
@@ -2203,6 +2203,7 @@ impl<'a> Checker<'a> {
         self.notes.resets.insert(e.id, ());
         let write = AssignStmt {
             id: NodeId::DUMMY,
+            start: name_span,
             root_id: if deref.is_none() && path.is_empty() { e.id } else { NodeId::DUMMY },
             name,
             name_span,

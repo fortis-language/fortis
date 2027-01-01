@@ -3627,6 +3627,7 @@ impl<'a> Parser<'a> {
     fn assign_place(
         &mut self,
     ) -> Option<(PlaceRoot, Vec<Step>, Vec<Span>)> {
+        let start = self.peek().span;
         let (root, mut path, mut ends) =
             if self.eat(&TokenKind::LParen) {
                 self.deeper()?;
@@ -3659,7 +3660,7 @@ impl<'a> Parser<'a> {
             if self.eat(&TokenKind::ColonColon) {
                 let (field, at) = self.ident("field name")?;
                 path.push(Step::Field(field, at));
-                ends.push(at);
+                ends.push(start.to(at));
                 continue;
             }
             if self.at(&TokenKind::Dot) {
@@ -3676,14 +3677,14 @@ impl<'a> Parser<'a> {
                     .with_help(format!("write `::{field}`")),
                 );
                 path.push(Step::Field(field, at));
-                ends.push(at);
+                ends.push(start.to(at));
                 continue;
             }
             if self.at(&TokenKind::LBracket) {
                 self.bump();
                 path.push(Step::Index(self.expression()?));
                 let end = self.expect(&TokenKind::RBracket, "`]`")?;
-                ends.push(end);
+                ends.push(start.to(end));
                 continue;
             }
             break;
@@ -3699,6 +3700,7 @@ impl<'a> Parser<'a> {
     /// Compound operators are preserved in the AST so the left-hand place is
     /// evaluated only once.
     fn assignment(&mut self) -> Option<Stmt> {
+        let start = self.peek().span;
         let (root, path, ends) = self.assign_place()?;
         let op = compound_op(&self.peek().kind);
         if op.is_some() {
@@ -3715,6 +3717,7 @@ impl<'a> Parser<'a> {
             }
         };
         Some(Stmt::Assign(AssignStmt {
+            start,
             id: self.next_id(),
             root_id: self.next_id(),
             name,

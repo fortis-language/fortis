@@ -1,0 +1,11 @@
+//@ expect: run-fail
+//@ stderr: contains ": (*p)::n += 1 "
+struct Count {
+    n as mut i8;
+}
+
+main() {
+    c as mut Count = Count { n = 127 };
+    p as *mut Count = &mut c;
+    (*p)::n += 1;
+}

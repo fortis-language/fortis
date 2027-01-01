@@ -986,7 +986,7 @@ fn has_nested_step(block: &TreeBlock) -> bool {
 fn stmt_span(s: &Stmt) -> Span {
     match s {
         Stmt::Let(l) => l.name_span.to(l.value.span),
-        Stmt::Assign(a) => a.name_span.to(a.value.span),
+        Stmt::Assign(a) => a.whole_span(),
         Stmt::Expr(e)
         | Stmt::Discard(e)
         | Stmt::Post(e)

@@ -16,6 +16,8 @@ use crate::{capabilities, Checker, Payloads, Tables, Ty, TypeInfo, Walk, carries
 enum Step {
     Field(String),
     Number(i128),
+    /// A text literal as a map key.
+    Key(String),
     Index,
     /// Widen a projection that a traversal through recursive pointers can
     /// extend on each back edge. Any suffix may be reached.
@@ -78,6 +80,19 @@ impl Place {
         true
     }
 
+    /// Whether a change in place at `other` may be seen in the value here.
+    /// Different literal indices and keys name different elements.
+    fn shares(&self, other: &Self) -> bool {
+        self.root == other.root && self.path.iter().zip(&other.path).all(|(a, b)| {
+            match (a, b) {
+                (Step::Field(_), Step::Field(_))
+                | (Step::Number(_), Step::Number(_))
+                | (Step::Key(_), Step::Key(_)) => a == b,
+                _ => true,
+            }
+        })
+    }
+
     fn owned(&self) -> Self {
         let mut place = self.clone();
         let fields = place.path.iter().take_while(|s| matches!(s, Step::Field(_))).count();
@@ -107,6 +122,8 @@ enum Hold {
     Exclusive,
     Operand,
     Receiver,
+    /// A base that its call or index reads after the later operands.
+    Reader,
 }
 
 const OUT_OF_POINTER: &str = "cannot move an owned value out of a pointer";
@@ -669,6 +686,7 @@ impl<'a> Body<'a> {
 
     fn index(&self, reg: Reg) -> Step {
         match self.defs.get(&reg) {
+            Some((Op::Const(n), _)) if n.starts_with('"') => Step::Key(n.clone()),
             Some((Op::Const(n), _)) => n.replace('_', "").parse::<i128>()
                 .map_or(Step::Index, Step::Number),
             _ => Step::Index,
@@ -1264,10 +1282,14 @@ impl GiveCheck<'_> {
             made,
         }));
         if let Some(place) = &value.place
-            && matches!(access, Access::Read | Access::Project)
+            && matches!(access, Access::Read | Access::Project | Access::FinishRead)
             && body.ty(dest).is_some_and(|ty| self.whole(ty.behind()) || matches!(ty, Ty::Fn(_)))
         {
-            let kind = if access == Access::Project { Hold::Receiver } else { Hold::Operand };
+            let kind = match access {
+                Access::Project => Hold::Receiver,
+                Access::FinishRead => Hold::Reader,
+                _ => Hold::Operand,
+            };
             value.held.insert(Held { place: place.clone(), kind, made });
         }
     }
@@ -1401,7 +1423,7 @@ impl GiveCheck<'_> {
             });
             if let Some(value) = regs.get_mut(reg) {
                 value.taken = true;
-                value.held.retain(|held| held.kind != Hold::Receiver);
+                value.held.retain(|held| !matches!(held.kind, Hold::Receiver | Hold::Reader));
             }
         }
     }
@@ -1417,7 +1439,7 @@ impl GiveCheck<'_> {
                     text.push_str("::");
                     text.push_str(f);
                 }
-                Step::Number(_) | Step::Index | Step::Tail => text.push_str("[…]"),
+                Step::Number(_) | Step::Key(_) | Step::Index | Step::Tail => text.push_str("[…]"),
             }
         }
         text
@@ -1918,11 +1940,15 @@ impl GiveCheck<'_> {
             .chain(live.bindings.iter().filter_map(|id| state.bindings.get(id)))
             .flat_map(|v| &v.held)
             .find(|hold| {
-                !(finishing && matches!(hold.kind, Hold::Operand | Hold::Receiver))
+                !(finishing && !matches!(hold.kind, Hold::Exclusive | Hold::Shared))
                     && hold.made != at && hold.place.loan_conflicts(place) && match (hold.kind, touch) {
                     (Hold::Exclusive, _) => true,
-                    (Hold::Receiver, Touch::Give) => false,
-                    (Hold::Operand | Hold::Receiver, Touch::Update | Touch::Push | Touch::Pop) => place.path.len() < hold.place.path.len(),
+                    (Hold::Receiver | Hold::Reader, Touch::Give) => false,
+                    // A call that changes its receiver finds it after the arguments.
+                    (Hold::Receiver, Touch::Update | Touch::Push | Touch::Pop) => place.path.len() < hold.place.path.len(),
+                    (Hold::Operand | Hold::Reader, Touch::Update | Touch::Push | Touch::Pop) => {
+                        place.path.len() < hold.place.path.len() || hold.place.shares(place)
+                    }
                     (_, Touch::Read) => false,
                     _ => true,
                 }
@@ -1958,7 +1984,7 @@ impl GiveCheck<'_> {
                     root.push_str(&index.to_string());
                     root.push(']');
                 }
-                Step::Index | Step::Tail => root.push_str("[?]"),
+                Step::Key(_) | Step::Index | Step::Tail => root.push_str("[?]"),
             }
         }
         let said = if loan.change {
@@ -1994,7 +2020,7 @@ impl GiveCheck<'_> {
                     let (_, field, _) = info.fields.iter().find(|(n, _, _)| n == name)?;
                     Checker::substitute(field, &bound)
                 }
-                Step::Number(_) | Step::Index => match &ty {
+                Step::Number(_) | Step::Key(_) | Step::Index => match &ty {
                     Ty::List(item) => (**item).clone(),
                     Ty::Map(_, value, _) => (**value).clone(),
                     _ => return None,
@@ -2131,7 +2157,7 @@ impl GiveCheck<'_> {
             .into_iter()
             .find_map(|s| self.span_typed.get(&(s.file, s.start, s.end)))
             .is_some_and(|t| {
-                matches!(t, Ty::Fn(sig) if !sig.has("no_capture"))
+                matches!(t, Ty::Fn(sig) if sig.may_capture())
             });
         let cell_owner = [gone, at]
             .into_iter()
@@ -2228,7 +2254,7 @@ impl GiveCheck<'_> {
             .span_typed
             .get(&(at.file, at.start, at.end))
             .is_some_and(|t| {
-                matches!(t, Ty::Fn(sig) if !sig.has("no_capture"))
+                matches!(t, Ty::Fn(sig) if sig.may_capture())
             });
         let help = if function {
             "a closure with captures has no `.copy()`: copy the values \
@@ -2382,7 +2408,7 @@ impl GiveCheck<'_> {
                     | Ty::Arena
                     | Ty::Span(_)
                     | Ty::MutSpan(_)
-            ) || matches!(x, Ty::Fn(sig) if !sig.has("no_capture"))
+            ) || matches!(x, Ty::Fn(sig) if sig.may_capture())
         };
         inside.into_iter().any(|x| {
             reaches(x, self.types, self.payloads, &storage)

@@ -447,7 +447,7 @@ impl<'a> Checker<'a> {
             Ty::Optional(inner, _) => inner.as_ref(),
             other => other,
         };
-        if matches!(own, Ty::Fn(sig) if !sig.has("no_capture")) {
+        if matches!(own, Ty::Fn(sig) if sig.may_capture()) {
             self.sink.push(
                 Diagnostic::error(
                     codes::E5016,

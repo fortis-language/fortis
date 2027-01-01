@@ -39,7 +39,7 @@ pub use lower::{
     TypedContext, Untranslated, lower, lower_body, lower_body_for_analysis,
     lower_body_lifted, lower_body_typed, lower_body_with_refs, lower_stmt_typed,
     lower_stmt_for_analysis, RequiresClause,
-    node_spans,
+    node_spans, text_at_its_turn,
 };
 
 mod lifetimes;

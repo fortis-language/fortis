@@ -155,6 +155,24 @@ fn spend_search(
     }
 }
 
+/// Records the cost of the slots of a string. A slot that becomes text before
+/// the whole string does is a string of its own.
+fn spend_slots(parts: &[StrPart], ctx: &Cost, out: &mut Vec<Spend>) {
+    let slots: Vec<&Expr> = parts
+        .iter()
+        .filter_map(|p| match p {
+            StrPart::Expr(x) => Some(x),
+            StrPart::Text(_) | StrPart::Why(_) => None,
+        })
+        .collect();
+    for (at, slot) in slots.iter().enumerate() {
+        if fortis_graph::text_at_its_turn(&slots, at, &ctx.resolution, &ctx.typed) {
+            ctx.add(slot, SpendKind::Allocation, "string", Ty::Str, Some(Size::Dynamic), out);
+        }
+        spend_expr(slot, ctx, out);
+    }
+}
+
 /// Records the indirections of writing a place, matching how reading the
 /// same place is counted.
 fn spend_written_place(
@@ -247,11 +265,7 @@ pub(crate) fn spend_expr(e: &Expr, ctx: &Cost, out: &mut Vec<Spend>) {
                     out,
                 );
             }
-            for p in parts {
-                if let StrPart::Expr(x) = p {
-                    spend_expr(x, ctx, out);
-                }
-            }
+            spend_slots(parts, ctx, out);
         }
         ExprKind::MethodCall {
             base, name, args, ..
@@ -384,11 +398,7 @@ pub(crate) fn spend_expr(e: &Expr, ctx: &Cost, out: &mut Vec<Spend>) {
             }
             if callee == "print" && args.len() == 1 {
                 if let ExprKind::Str(parts) = &args[0].kind {
-                    for p in parts {
-                        if let StrPart::Expr(inner) = p {
-                            spend_expr(inner, ctx, out);
-                        }
-                    }
+                    spend_slots(parts, ctx, out);
                     return;
                 }
             }

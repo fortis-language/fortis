@@ -32580,6 +32580,220 @@ ok
 9
 сообщения:
 выход: 0
+=== check probes/function_may_capture_reused_fail.ft
+вывод:
+сообщения:
+error[E5001]: value was moved; name still needed
+ --> probes/function_may_capture_reused_fail.ft:9:18
+  |
+9 |     print("{take(f)} {take(f)}");
+  |                  ^         - and it is still needed here
+  |
+  = note: a function value is moved on use, not copied; only a function without captures, declared `() as i64 (no_capture)`, copies
+  = note: for more information, try `fortis --explain E5001`
+error: could not compile `probes/function_may_capture_reused_fail.ft` due to 1 previous error
+выход: 1
+=== run probes/function_may_capture_reused_fail.ft
+вывод:
+сообщения:
+error[E5001]: value was moved; name still needed
+ --> probes/function_may_capture_reused_fail.ft:9:18
+  |
+9 |     print("{take(f)} {take(f)}");
+  |                  ^         - and it is still needed here
+  |
+  = note: a function value is moved on use, not copied; only a function without captures, declared `() as i64 (no_capture)`, copies
+  = note: for more information, try `fortis --explain E5001`
+error: could not compile `probes/function_may_capture_reused_fail.ft` due to 1 previous error
+выход: 1
+=== check probes/function_optional_contract.ft
+вывод:
+ok
+сообщения:
+warning[W1003]: field `n` of `Bad` is never read
+  --> probes/function_optional_contract.ft:4:5
+   |
+ 4 |     n as int;
+   |     ^
+   |
+   = note: it is written but never read, shown or compared
+
+warning[W1003]: field `n` of `Other` is never read
+  --> probes/function_optional_contract.ft:8:5
+   |
+ 8 |     n as int;
+   |     ^
+   |
+   = note: it is written but never read, shown or compared
+
+warning[W1004]: `fs` is declared `mut` but never written
+  --> probes/function_optional_contract.ft:76:5
+   |
+76 |     fs as mut List<~(() as int)> = [plain()];
+   |     ^^
+   |
+   = help: remove `mut`
+warning: `probes/function_optional_contract.ft` compiled with 3 warnings
+выход: 0
+=== run probes/function_optional_contract.ft
+вывод:
+3
+3
+7
+no
+7
+3
+7 4
+сообщения:
+warning[W1003]: field `n` of `Bad` is never read
+  --> probes/function_optional_contract.ft:4:5
+   |
+ 4 |     n as int;
+   |     ^
+   |
+   = note: it is written but never read, shown or compared
+
+warning[W1003]: field `n` of `Other` is never read
+  --> probes/function_optional_contract.ft:8:5
+   |
+ 8 |     n as int;
+   |     ^
+   |
+   = note: it is written but never read, shown or compared
+
+warning[W1004]: `fs` is declared `mut` but never written
+  --> probes/function_optional_contract.ft:76:5
+   |
+76 |     fs as mut List<~(() as int)> = [plain()];
+   |     ^^
+   |
+   = help: remove `mut`
+warning: `probes/function_optional_contract.ft` compiled with 3 warnings
+выход: 0
+=== check probes/function_optional_contract_fail.ft
+вывод:
+сообщения:
+error[E4001]: declared result `~(() as i64 (no_capture))`, but `~(() as i64)` is returned
+ --> probes/function_optional_contract_fail.ft:8:12
+  |
+8 |     return held(s);
+  |            ^^^^^^^
+  |
+  = note: the language has no implicit conversions
+  = note: for more information, try `fortis --explain E4001`
+error: could not compile `probes/function_optional_contract_fail.ft` due to 1 previous error
+выход: 1
+=== run probes/function_optional_contract_fail.ft
+вывод:
+сообщения:
+error[E4001]: declared result `~(() as i64 (no_capture))`, but `~(() as i64)` is returned
+ --> probes/function_optional_contract_fail.ft:8:12
+  |
+8 |     return held(s);
+  |            ^^^^^^^
+  |
+  = note: the language has no implicit conversions
+  = note: for more information, try `fortis --explain E4001`
+error: could not compile `probes/function_optional_contract_fail.ft` due to 1 previous error
+выход: 1
+=== check probes/function_optional_result.ft
+вывод:
+ok
+сообщения:
+warning[W1001]: variable `i` is never used
+  --> probes/function_optional_result.ft:75:9
+   |
+75 |     for i in 0..2 {
+   |         ^
+   |
+   = help: prefix the name with `_` if the binding is deliberate
+warning: `probes/function_optional_result.ft` compiled with 1 warning
+выход: 0
+=== run probes/function_optional_result.ft
+вывод:
+7
+8
+3
+no
+9 3
+1
+bad 4
+7
+3
+сообщения:
+warning[W1001]: variable `i` is never used
+  --> probes/function_optional_result.ft:75:9
+   |
+75 |     for i in 0..2 {
+   |         ^
+   |
+   = help: prefix the name with `_` if the binding is deliberate
+warning: `probes/function_optional_result.ft` compiled with 1 warning
+выход: 0
+=== check probes/function_place_changes_captures.ft
+вывод:
+ok
+сообщения:
+выход: 0
+=== run probes/function_place_changes_captures.ft
+вывод:
+1 3
+7 3 7
+4 7
+7 7
+4 7
+3
+7
+4
+сообщения:
+выход: 0
+=== check probes/function_plain_reused.ft
+вывод:
+ok
+сообщения:
+выход: 0
+=== run probes/function_plain_reused.ft
+вывод:
+7 7 7
+7 7 7
+7 7 7
+7
+7
+7 7
+14 14
+8 14 7
+7 7 7
+7 7
+7 7 7
+7
+сообщения:
+выход: 0
+=== check probes/function_with_captures_reused_fail.ft
+вывод:
+сообщения:
+error[E5001]: value was moved; name still needed
+  --> probes/function_with_captures_reused_fail.ft:10:18
+   |
+10 |     print("{take(f)} {take(f)}");
+   |                  ^         - and it is still needed here
+   |
+   = note: a function value is moved on use, not copied; only a function without captures, declared `() as i64 (no_capture)`, copies
+   = note: for more information, try `fortis --explain E5001`
+error: could not compile `probes/function_with_captures_reused_fail.ft` due to 1 previous error
+выход: 1
+=== run probes/function_with_captures_reused_fail.ft
+вывод:
+сообщения:
+error[E5001]: value was moved; name still needed
+  --> probes/function_with_captures_reused_fail.ft:10:18
+   |
+10 |     print("{take(f)} {take(f)}");
+   |                  ^         - and it is still needed here
+   |
+   = note: a function value is moved on use, not copied; only a function without captures, declared `() as i64 (no_capture)`, copies
+   = note: for more information, try `fortis --explain E5001`
+error: could not compile `probes/function_with_captures_reused_fail.ft` due to 1 previous error
+выход: 1
 === check probes/generic_printable_interp.ft
 вывод:
 ok
@@ -32708,6 +32922,66 @@ ok
 231 1 2 3 4 5 6
 сообщения:
 выход: 0
+=== check probes/has_base_removed_later_fail.ft
+вывод:
+сообщения:
+error[E5020]: `m` is already borrowed for reading in this call: it cannot change at the same time
+ --> probes/has_base_removed_later_fail.ft:6:23
+  |
+6 |     x as bool = m.has(m.remove(1).or(4));
+  |                 -     ^
+  |                 |
+  |                 borrowed here
+  |
+  = note: one place cannot have an exclusive borrow alongside another access
+  = note: for more information, try `fortis --explain E5020`
+error: could not compile `probes/has_base_removed_later_fail.ft` due to 1 previous error
+выход: 1
+=== run probes/has_base_removed_later_fail.ft
+вывод:
+сообщения:
+error[E5020]: `m` is already borrowed for reading in this call: it cannot change at the same time
+ --> probes/has_base_removed_later_fail.ft:6:23
+  |
+6 |     x as bool = m.has(m.remove(1).or(4));
+  |                 -     ^
+  |                 |
+  |                 borrowed here
+  |
+  = note: one place cannot have an exclusive borrow alongside another access
+  = note: for more information, try `fortis --explain E5020`
+error: could not compile `probes/has_base_removed_later_fail.ft` due to 1 previous error
+выход: 1
+=== check probes/index_base_popped_later_fail.ft
+вывод:
+сообщения:
+error[E5020]: `c` is already borrowed for reading in this call: it cannot change at the same time
+ --> probes/index_base_popped_later_fail.ft:5:18
+  |
+5 |     x as int = c[c.pop().or(3) - 1];
+  |                - ^
+  |                |
+  |                borrowed here
+  |
+  = note: one place cannot have an exclusive borrow alongside another access
+  = note: for more information, try `fortis --explain E5020`
+error: could not compile `probes/index_base_popped_later_fail.ft` due to 1 previous error
+выход: 1
+=== run probes/index_base_popped_later_fail.ft
+вывод:
+сообщения:
+error[E5020]: `c` is already borrowed for reading in this call: it cannot change at the same time
+ --> probes/index_base_popped_later_fail.ft:5:18
+  |
+5 |     x as int = c[c.pop().or(3) - 1];
+  |                - ^
+  |                |
+  |                borrowed here
+  |
+  = note: one place cannot have an exclusive borrow alongside another access
+  = note: for more information, try `fortis --explain E5020`
+error: could not compile `probes/index_base_popped_later_fail.ft` due to 1 previous error
+выход: 1
 === check probes/inference/generic_argument_overflow.ft
 вывод:
 сообщения:
@@ -32953,6 +33227,26 @@ error[E5001]: value was moved; name still needed
   = note: for more information, try `fortis --explain E5001`
 error: could not compile `probes/invariant_reads_moved_fail.ft` due to 1 previous error
 выход: 1
+=== check probes/key_path_in_brackets.ft
+вывод:
+ok
+сообщения:
+выход: 0
+=== run probes/key_path_in_brackets.ft
+вывод:
+сообщения:
+runtime trap[R1005]: KeyNotFound: (*r)[4] — probes/key_path_in_brackets.ft:6
+выход: 101
+=== check probes/key_path_in_nested_brackets.ft
+вывод:
+ok
+сообщения:
+выход: 0
+=== run probes/key_path_in_nested_brackets.ft
+вывод:
+сообщения:
+runtime trap[R1005]: KeyNotFound: ((*r)::m)[4] — probes/key_path_in_nested_brackets.ft:10
+выход: 101
 === check probes/leetcode/0001_two_sum.ft
 вывод:
 ok
@@ -33575,6 +33869,43 @@ ok
 100 10
 сообщения:
 выход: 0
+=== check probes/map_list_index_write.ft
+вывод:
+ok
+сообщения:
+выход: 0
+=== run probes/map_list_index_write.ft
+вывод:
+Map { 1 = [3, 2, 8] }
+Map { 1 = Map { "a" = [6, 9] } }
+16 [3]
+[Map { "a" = 6 }]
+Map { 1 = [3, 2, 7] }
+Map { 1 = [8] }
+сообщения:
+выход: 0
+=== check probes/map_list_index_write_no_key.ft
+вывод:
+ok
+сообщения:
+выход: 0
+=== run probes/map_list_index_write_no_key.ft
+вывод:
+before
+сообщения:
+runtime trap[R1005]: KeyNotFound: m — probes/map_list_index_write_no_key.ft:8
+выход: 101
+=== check probes/map_list_index_write_outside.ft
+вывод:
+ok
+сообщения:
+выход: 0
+=== run probes/map_list_index_write_outside.ft
+вывод:
+before
+сообщения:
+runtime trap[R1004]: IndexOutOfBounds: index 5, length 3 — probes/map_list_index_write_outside.ft:8
+выход: 101
 === check probes/map_put_undo_nested.ft
 вывод:
 ok
@@ -34865,6 +35196,49 @@ wrapping_shl: 1 0
 wrapping_shr: 64 -64
 сообщения:
 выход: 0
+=== check probes/operand_apart_from_change.ft
+вывод:
+ok
+сообщения:
+выход: 0
+=== run probes/operand_apart_from_change.ft
+вывод:
+true [1]
+[1, 2] 3 [3]
+1 2
+[1, 2]
+сообщения:
+выход: 0
+=== check probes/operand_list_popped_later_fail.ft
+вывод:
+сообщения:
+error[E5020]: `c` is already borrowed for reading in this call: it cannot change at the same time
+ --> probes/operand_list_popped_later_fail.ft:5:26
+  |
+5 |     x as bool = c == [1, c.pop().or(7)];
+  |                 -        ^
+  |                 |
+  |                 borrowed here
+  |
+  = note: one place cannot have an exclusive borrow alongside another access
+  = note: for more information, try `fortis --explain E5020`
+error: could not compile `probes/operand_list_popped_later_fail.ft` due to 1 previous error
+выход: 1
+=== run probes/operand_list_popped_later_fail.ft
+вывод:
+сообщения:
+error[E5020]: `c` is already borrowed for reading in this call: it cannot change at the same time
+ --> probes/operand_list_popped_later_fail.ft:5:26
+  |
+5 |     x as bool = c == [1, c.pop().or(7)];
+  |                 -        ^
+  |                 |
+  |                 borrowed here
+  |
+  = note: one place cannot have an exclusive borrow alongside another access
+  = note: for more information, try `fortis --explain E5020`
+error: could not compile `probes/operand_list_popped_later_fail.ft` due to 1 previous error
+выход: 1
 === check probes/operations_checked_add.ft
 вывод:
 ok
@@ -35024,6 +35398,16 @@ bad bad
 3 3 0 0
 сообщения:
 выход: 0
+=== check probes/overflow_place_in_brackets.ft
+вывод:
+ok
+сообщения:
+выход: 0
+=== run probes/overflow_place_in_brackets.ft
+вывод:
+сообщения:
+runtime trap[R1001]: ArithmeticOverflow: (*p)::n += 1 — probes/overflow_place_in_brackets.ft:10
+выход: 101
 === check probes/paths/p1_forms/helper.ft
 вывод:
 сообщения:
@@ -36297,6 +36681,60 @@ error[E4036]: `Node` lies in itself by value: such a value has no size
   = note: an `entity` is one owned block, so a field holds its handle and not the whole value
   = note: for more information, try `fortis --explain E4036`
 error: could not compile `probes/recursive_through_generic_fail.ft` due to 1 previous error
+выход: 1
+=== check probes/slot_text_at_its_turn.ft
+вывод:
+ok
+сообщения:
+выход: 0
+=== run probes/slot_text_at_its_turn.ft
+вывод:
+[1, 2] 2 [1]
+Map { 1 = 1 } 1 Map {}
+[1] 1
+["a", "b"] b 1 ["a"]
+none
+[]
+[[1], [2, 3]] [2, 3]
+Map { "a" = 1, "b" = 2 } 2
+3: [5] 5
+сообщения:
+выход: 0
+=== check probes/slot_text_no_alloc.ft
+вывод:
+ok
+сообщения:
+выход: 0
+=== run probes/slot_text_no_alloc.ft
+вывод:
+2 [1]
+сообщения:
+выход: 0
+=== check probes/slot_text_no_alloc_fail.ft
+вывод:
+сообщения:
+error[E6002]: contract `no_alloc`: body allocates memory
+ --> probes/slot_text_no_alloc_fail.ft:4:13
+  |
+4 |     print("{c} {c.pop().or(0)}");
+  |             ^
+  |
+  = note: here the body has effect `alloc`
+  = note: for more information, try `fortis --explain E6002`
+error: could not compile `probes/slot_text_no_alloc_fail.ft` due to 1 previous error
+выход: 1
+=== run probes/slot_text_no_alloc_fail.ft
+вывод:
+сообщения:
+error[E6002]: contract `no_alloc`: body allocates memory
+ --> probes/slot_text_no_alloc_fail.ft:4:13
+  |
+4 |     print("{c} {c.pop().or(0)}");
+  |             ^
+  |
+  = note: here the body has effect `alloc`
+  = note: for more information, try `fortis --explain E6002`
+error: could not compile `probes/slot_text_no_alloc_fail.ft` due to 1 previous error
 выход: 1
 === check probes/sort/01_stable.ft
 вывод:

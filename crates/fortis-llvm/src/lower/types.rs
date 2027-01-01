@@ -139,7 +139,8 @@ impl<'a> Types<'a> {
     /// Whether dropping a value of this type releases memory.
     pub fn owns(&mut self, ty: &Ty) -> Result<bool, Error> {
         Ok(match ty {
-            Ty::Str | Ty::List(_) | Ty::Map(..) | Ty::Fn(_) => true,
+            Ty::Str | Ty::List(_) | Ty::Map(..) => true,
+            Ty::Fn(sig) => sig.may_capture(),
             Ty::Optional(inner, faults) => {
                 let mut found = self.owns(inner)?;
                 for ty in faults.types() {

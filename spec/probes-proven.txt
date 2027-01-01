@@ -961,6 +961,13 @@ for_pair_mutref_fail.ft
 for_pair_owned.ft
 for_pair_wildcard.ft
 for_wildcard_nested.ft
+function_may_capture_reused_fail.ft
+function_optional_contract.ft
+function_optional_contract_fail.ft
+function_optional_result.ft
+function_place_changes_captures.ft
+function_plain_reused.ft
+function_with_captures_reused_fail.ft
 generic_printable_interp.ft
 generic_printable_interp_neg.ft
 has/m1_has_maps.ft
@@ -970,6 +977,8 @@ has/m3_put_rollback_trap.ft
 has/m4_list_guards.ft
 has/m5_within_removed_fail.ft
 has/m6_action_names.ft
+has_base_removed_later_fail.ft
+index_base_popped_later_fail.ft
 inference/generic_argument_overflow.ft
 inference/generic_arguments.ft
 inference/generic_fields.ft
@@ -981,6 +990,8 @@ inference/range_pattern_width.ft
 inference/range_search_width.ft
 int_to_float_exact.ft
 invariant_reads_moved_fail.ft
+key_path_in_brackets.ft
+key_path_in_nested_brackets.ft
 leetcode/0001_two_sum.ft
 leetcode/0002_add_two_numbers.ft
 leetcode/0003_longest_substring.ft
@@ -1024,6 +1035,9 @@ logical_into_optional.ft
 main.ft
 map_decimal_key_no_overflow.ft
 map_index_growth.ft
+map_list_index_write.ft
+map_list_index_write_no_key.ft
+map_list_index_write_outside.ft
 map_put_undo_nested.ft
 map_remove_after_put_undo_fail.ft
 map_remove_atomic.ft
@@ -1085,6 +1099,8 @@ numeric_methods/18_saturating_unary/main.ft
 numeric_methods/19_wrapping_pow/main.ft
 numeric_methods/20_saturating_pow/main.ft
 numeric_methods/21_wrapping_shifts/main.ft
+operand_apart_from_change.ft
+operand_list_popped_later_fail.ft
 operations_checked_add.ft
 operations_compound_bitwise.ft
 operations_compound_bitwise_equivalence.ft
@@ -1099,6 +1115,7 @@ operations_remainder.ft
 operations_width_in_expression.ft
 operations_width_intermediate.ft
 order/o1_forms_agree.ft
+overflow_place_in_brackets.ft
 paths/p1_forms/main.ft
 paths/p2_field_dot_fail.ft
 paths/p3_origin/main.ft
@@ -1150,6 +1167,9 @@ recursive_enum_fail.ft
 recursive_mutual_fail.ft
 recursive_struct_fail.ft
 recursive_through_generic_fail.ft
+slot_text_at_its_turn.ft
+slot_text_no_alloc.ft
+slot_text_no_alloc_fail.ft
 sort/01_stable.ft
 sort/02_thousand.ft
 sort/03_keys.ft

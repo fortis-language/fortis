@@ -1,0 +1,10 @@
+//@ expect: check-fail
+//@ stderr: contains "(no_capture)"
+take(f as () as int) as int {
+    return f();
+}
+
+main() {
+    f as () as int = () as int { 7 };
+    print("{take(f)} {take(f)}");
+}

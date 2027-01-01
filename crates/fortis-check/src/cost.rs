@@ -186,7 +186,7 @@ pub(crate) fn expr_requests_memory(e: &Expr, ctx: &Cost) -> bool {
 pub(super) struct Cost<'a> {
     program: &'a Program,
     types: HashMap<&'a str, &'a TypeDecl>,
-    typed: Cow<'a, Types>,
+    pub(super) typed: Cow<'a, Types>,
     layout: Layout,
     constants: ConstScalars,
     pub(super) resolution: Cow<'a, Resolution>,

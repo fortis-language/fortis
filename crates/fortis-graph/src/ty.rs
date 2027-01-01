@@ -175,6 +175,13 @@ impl FnType {
         self.spec.has(word)
     }
 
+    /// Whether a value may hold captured state. Such a value has one owner and is
+    /// moved on use; a function without captured state is a plain code address and
+    /// is copied. The checker, the graph, and the code generator all decide by this.
+    pub fn may_capture(&self) -> bool {
+        !self.spec.no_capture
+    }
+
     pub fn permits(&self, effect: &str) -> bool {
         self.spec.permits(effect)
     }

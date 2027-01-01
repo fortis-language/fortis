@@ -1088,7 +1088,7 @@ impl Stmt {
             Stmt::Undo(b) => b.span,
             Stmt::For(f) => f.name_span.to(f.source.span),
             Stmt::Break(s) | Stmt::Continue(s) => *s,
-            Stmt::Assign(a) => a.name_span.to(a.value.span),
+            Stmt::Assign(a) => a.whole_span(),
             Stmt::Return(r) => r.span,
             Stmt::Discard(e)
             | Stmt::Post(e)
@@ -1692,6 +1692,9 @@ pub struct WhileStmt {
 #[derive(Debug, Clone)]
 pub struct AssignStmt {
     pub id: NodeId,
+    /// First symbol of the statement: the bracket of `(*p)::x = v`, otherwise
+    /// the start of `name_span`.
+    pub start: Span,
     pub root_id: NodeId,
     pub name: String,
     pub name_span: Span,
@@ -1705,8 +1708,8 @@ pub struct AssignStmt {
     /// Compound assignment operator (`+=`, `-=`, ...). `None` for
     /// plain `=`.
     pub op: Option<BinOp>,
-    /// End span of each step (field name or closing `]`), so trap
-    /// locations for places like `m["x"] += 1` cover the full place
+    /// The place up to and including each step, so trap locations for
+    /// places like `m["x"] += 1` and `(*p)[1] += 1` cover the full place
     /// including brackets.
     pub ends: Vec<Span>,
     pub value: Expr,
@@ -1727,6 +1730,11 @@ impl PartialEq for AssignStmt {
 impl Eq for AssignStmt {}
 
 impl AssignStmt {
+    /// Span of the statement from its first symbol through the assigned value.
+    pub fn whole_span(&self) -> Span {
+        self.start.to(self.value.span)
+    }
+
     /// Span covering the full assigned place from start through the
     /// last step (or just the variable name/`*p` when `path` is
     /// empty).
