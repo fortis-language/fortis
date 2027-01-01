@@ -1061,6 +1061,19 @@ pub(crate) fn retag(value: Value, ty: &TypeExpr, program: &Program) -> Value {
         (Value::Struct { type_name, fields }, _) => {
             let type_name = std::mem::take(type_name);
             let fields = std::mem::take(fields);
+            if let Some(decl) = plain_record(ty, program) {
+                let fields = fields
+                    .into_iter()
+                    .map(|(name, value)| {
+                        let value = match decl.fields.iter().find(|f| f.name == name) {
+                            Some(f) => retag(value, &f.ty, program),
+                            None => value,
+                        };
+                        (name, value)
+                    })
+                    .collect();
+                return Value::Struct { type_name, fields };
+            }
             let layout = fortis_check::Layout::new(program);
             let types = layout
                 .resolve_expr(ty)
@@ -1085,6 +1098,17 @@ pub(crate) fn retag(value: Value, ty: &TypeExpr, program: &Program) -> Value {
         }
         (Value::Entity { fields, .. }, _) => {
             let cells = Rc::clone(fields);
+            if let Some(decl) = plain_record(ty, program) {
+                for (name, slot) in cells.borrow_mut().iter_mut() {
+                    if matches!(slot, Value::Int(..) | Value::Float(..))
+                        && let Some(f) = decl.fields.iter().find(|f| f.name == *name)
+                    {
+                        let old = std::mem::replace(slot, Value::Unit);
+                        *slot = retag(old, &f.ty, program);
+                    }
+                }
+                return value;
+            }
             let layout = fortis_check::Layout::new(program);
             let types = layout
                 .resolve_expr(ty)
@@ -1111,6 +1135,19 @@ pub(crate) fn retag_spelling(value: Value, spelling: &str, program: &Program) ->
         Some(ty) => retag(value, &ty, program),
         None => value,
     }
+}
+
+/// The declaration `ty` names when it has no type parameters to substitute, so
+/// its field types can be used as written.
+fn plain_record<'a>(
+    ty: &TypeExpr,
+    program: &'a Program,
+) -> Option<&'a fortis_tree::TypeDecl> {
+    let name = ty.plain_name()?;
+    program
+        .types
+        .iter()
+        .find(|d| d.name == name && d.generics.is_empty())
 }
 
 fn concrete_type(ty: &TypeExpr, program: &Program) -> bool {

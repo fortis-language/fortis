@@ -1,4 +1,5 @@
 use super::*;
+use std::collections::HashSet;
 
 /// Call graph with local and transitive effect traces.
 ///
@@ -23,6 +24,10 @@ pub(crate) struct Graph {
     /// Effect parameter `(E)` substitutions indexed by call span (including calls
     /// in conditions and at module boundaries).
     pub(crate) substs: HashMap<(u32, u32, u32), EffectSubst>,
+    /// Vertices that can reach an effect-parameter carrier along calls.
+    reaches_var: HashSet<String>,
+    /// Vertices that can reach a call into another file along calls.
+    reaches_foreign: HashSet<String>,
 }
 
 /// Effects of a body, computed by [`Graph::reached`].
@@ -249,7 +254,9 @@ impl Graph {
                 if self.public(callee) {
                     out.push((callee, site, subst));
                 }
-            } else if seen.insert(callee) {
+            } else if self.reaches_foreign.contains(callee)
+                && seen.insert(callee)
+            {
                 todo.extend(
                     self.calls
                         .get(callee)
@@ -267,6 +274,32 @@ impl Graph {
         }
         out
     }
+}
+
+/// Returns the vertices that can reach a goal through `calls`, goals included.
+fn reaching<'a>(
+    calls: &'a HashMap<String, Vec<(String, Span, EffectSubst)>>,
+    goals: &'a HashSet<String>,
+) -> HashSet<String> {
+    let mut back: HashMap<&str, Vec<&str>> = HashMap::new();
+    for (from, edges) in calls {
+        for (to, _, _) in edges {
+            back.entry(to.as_str()).or_default().push(from.as_str());
+        }
+    }
+    let mut found: HashSet<&str> =
+        goals.iter().map(String::as_str).collect();
+    let mut queue: Vec<&str> = found.iter().copied().collect();
+    let mut cursor = 0;
+    while let Some(here) = queue.get(cursor).copied() {
+        cursor += 1;
+        for prev in back.get(here).into_iter().flatten() {
+            if found.insert(prev) {
+                queue.push(prev);
+            }
+        }
+    }
+    found.into_iter().map(str::to_string).collect()
 }
 
 fn every_effect(facts: impl Iterator<Item = &'static str>) -> bool {
@@ -594,6 +627,34 @@ pub(crate) fn graph(
             )
         })
         .collect();
+    let mut var_goals = HashSet::new();
+    for (name, effects) in &own {
+        if effects.iter().any(|(_, _, condition)| condition.is_some()) {
+            var_goals.insert(name.clone());
+        }
+    }
+    for (name, spec) in &decl_spec {
+        if spec
+            .trace
+            .as_ref()
+            .is_some_and(|trace| !trace.vars.is_empty())
+        {
+            var_goals.insert(name.clone());
+        }
+    }
+    let reaches_var = reaching(&calls, &var_goals);
+    let mut foreign_goals = HashSet::new();
+    for (from, edges) in &calls {
+        let here = where_is.get(from).map(|(file, _)| *file);
+        for (to, _, _) in edges {
+            let there = where_is.get(to).map(|(file, _)| *file);
+            if here.is_none() || there.is_none() || here != there {
+                foreign_goals.insert(from.clone());
+                break;
+            }
+        }
+    }
+    let reaches_foreign = reaching(&calls, &foreign_goals);
     let mut graph = Graph {
         own,
         calls,
@@ -603,6 +664,8 @@ pub(crate) fn graph(
         declared,
         decl_spec,
         substs: substs.clone(),
+        reaches_var,
+        reaches_foreign,
     };
 
     loop {
@@ -739,8 +802,11 @@ pub(crate) fn path_to_var_from(
     violates: impl Fn(&EffectSet) -> bool,
 ) -> Option<(Vec<String>, Span)> {
     type State = (String, EffectSubst);
+    if !g.reaches_var.contains(start) {
+        return None;
+    }
     let root = (start.to_string(), start_subst);
-    let mut seen: Vec<State> = vec![root];
+    let mut seen: Vec<State> = vec![root.clone()];
     let mut came: std::collections::BTreeMap<State, (State, Span)> =
         std::collections::BTreeMap::new();
     let mut cursor = 0;
@@ -791,8 +857,11 @@ pub(crate) fn path_to_var_from(
         for (callee, at, edge) in
             g.calls.get(vertex).into_iter().flatten()
         {
+            if !g.reaches_var.contains(callee) {
+                continue;
+            }
             let next = (callee.clone(), compose_for(subst, callee, edge));
-            if seen.contains(&next) {
+            if next == root || came.contains_key(&next) {
                 continue;
             }
             came.insert(next.clone(), (here.clone(), *at));

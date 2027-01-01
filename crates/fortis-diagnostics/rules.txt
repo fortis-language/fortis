@@ -1053,7 +1053,7 @@ related: E5015
     work as deep as the nesting behind one word; sharing it would give
     the inner storage a second owner. Neither is allowed: copy the
     inner strings, lists and maps by name, each with its own `.copy()`.
-    A value that holds its own type inside, `next as ~Node` or
+    A value that holds its own type inside, such as a field
     `kids as List<Tree>`, is refused too, and part by part as well:
     the copy of a part runs into the same ring. Look at it through a
     reference, or build a new value from its parts. A value of a type

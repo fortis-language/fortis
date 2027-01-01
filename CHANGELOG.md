@@ -86,6 +86,11 @@
 - fix(check): types shared by many fields, large numbers of enums, and long
   runs of `match` are checked in linear time instead of exponential or
   quadratic time.
+- fix(check): a `match` over an enum with hundreds of variants and a long
+  chain of functions with contracts are checked in linear time.
+- fix(codegen): long functions with many list actions build in a few
+  seconds instead of minutes, with the same code. `fortis run` builds
+  records without generic parameters several times faster.
 - fix(check): a struct that holds itself by value through generic wrappers
   is `E4036`, and such a struct as a map key is `E4005`, instead of an
   internal error, a stack overflow, or a hang.

@@ -964,6 +964,7 @@ impl<'a> Checker<'a> {
         let mut wildcard_at: Option<usize> = None;
         let mut seen: Vec<String> = Vec::new();
         let mut covered: Vec<String> = Vec::new();
+        let mut full: BTreeSet<String> = BTreeSet::new();
         let mut arm_scope: Option<Vec<(String, Ty, Span)>> = None;
         let mut arms_so_far: Vec<&Pattern> = Vec::new();
 
@@ -1203,13 +1204,16 @@ impl<'a> Checker<'a> {
             if let Some(Ty::Enum(name)) = &subject {
                 let variants =
                     self.enums.get(name).cloned().unwrap_or_default();
+                // An arm covers more, never less, and only the variants it names.
                 covered = variants
-                    .iter()
+                    .into_iter()
                     .filter(|v| {
-                        self.variant_covered(name, v, &arms_so_far)
+                        full.contains(v)
+                            || self.variant_row(&arm.pattern, name, v, self.payload(name, v).map_or(0, Vec::len)).is_some()
+                                && self.variant_covered(name, v, &arms_so_far)
                     })
-                    .cloned()
                     .collect();
+                full.extend(covered.iter().cloned());
             }
             let want = result.clone().or_else(|| expected.cloned());
             self.scopes.push(HashMap::new());

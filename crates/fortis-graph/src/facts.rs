@@ -7,6 +7,7 @@
 use std::cell::RefCell;
 use std::cmp::Ordering;
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
+use std::rc::Rc;
 
 use fortis_trap::Reason;
 use fortis_tree::{BinOp, BindingId, UnOp};
@@ -438,6 +439,9 @@ impl Known {
 
     /// Fires every rule whose premises are proved.
     pub(crate) fn saturate(&mut self) {
+        if self.rules.is_empty() {
+            return;
+        }
         while let Some(rule) = self
             .rules
             .iter()
@@ -558,10 +562,208 @@ impl Known {
 
 type Cases = [Option<Known>; 2];
 
+/// Value bindings kept sorted by id. Clones share the sorted list until a
+/// write changes it.
+#[derive(Clone, Debug, Default)]
+struct Bindings(Rc<Vec<(BindingId, Value)>>);
+
+impl PartialEq for Bindings {
+    fn eq(&self, other: &Self) -> bool {
+        Rc::ptr_eq(&self.0, &other.0) || self.0 == other.0
+    }
+}
+
+impl Eq for Bindings {}
+
+impl Bindings {
+    fn get(&self, binding: &BindingId) -> Option<&Value> {
+        let at = self.0.binary_search_by_key(binding, |(b, _)| *b).ok()?;
+        Some(&self.0[at].1)
+    }
+
+    fn insert(&mut self, binding: BindingId, value: Value) -> Option<Value> {
+        match self.0.binary_search_by_key(&binding, |(b, _)| *b) {
+            Ok(at) => {
+                let old = self.0[at].1;
+                if old != value {
+                    Rc::make_mut(&mut self.0)[at].1 = value;
+                }
+                Some(old)
+            }
+            Err(at) => {
+                Rc::make_mut(&mut self.0).insert(at, (binding, value));
+                None
+            }
+        }
+    }
+
+    fn remove(&mut self, binding: &BindingId) -> Option<Value> {
+        let at = self.0.binary_search_by_key(binding, |(b, _)| *b).ok()?;
+        Some(Rc::make_mut(&mut self.0).remove(at).1)
+    }
+
+    fn assign(&mut self, binding: BindingId, value: Option<Value>) {
+        let found = self.0.binary_search_by_key(&binding, |(b, _)| *b);
+        match (found, value) {
+            (Ok(at), Some(value)) => {
+                if self.0[at].1 != value {
+                    Rc::make_mut(&mut self.0)[at].1 = value;
+                }
+            }
+            (Ok(at), None) => {
+                Rc::make_mut(&mut self.0).remove(at);
+            }
+            (Err(at), Some(value)) => {
+                Rc::make_mut(&mut self.0).insert(at, (binding, value));
+            }
+            (Err(_), None) => {}
+        }
+    }
+
+    fn entry_or_insert(&mut self, binding: BindingId, value: Value) -> Value {
+        match self.0.binary_search_by_key(&binding, |(b, _)| *b) {
+            Ok(at) => self.0[at].1,
+            Err(at) => {
+                Rc::make_mut(&mut self.0).insert(at, (binding, value));
+                value
+            }
+        }
+    }
+
+    fn retain(&mut self, mut keep: impl FnMut(&BindingId, &Value) -> bool) {
+        if self.0.iter().all(|(b, v)| keep(b, v)) {
+            return;
+        }
+        Rc::make_mut(&mut self.0).retain(|(b, v)| keep(b, v));
+    }
+
+    fn intersect(&mut self, other: &Self) {
+        if Rc::ptr_eq(&self.0, &other.0) {
+            return;
+        }
+        let mut kept = 0;
+        let mut from = 0;
+        for item in self.0.iter() {
+            while from < other.0.len() && other.0[from].0 < item.0 {
+                from += 1;
+            }
+            if from < other.0.len()
+                && other.0[from].0 == item.0
+                && other.0[from].1 == item.1
+            {
+                kept += 1;
+            }
+        }
+        if kept == self.0.len() {
+            return;
+        }
+        let items = Rc::make_mut(&mut self.0);
+        let mut write = 0;
+        let mut from = 0;
+        for read in 0..items.len() {
+            let item = items[read];
+            while from < other.0.len() && other.0[from].0 < item.0 {
+                from += 1;
+            }
+            if from < other.0.len()
+                && other.0[from].0 == item.0
+                && other.0[from].1 == item.1
+            {
+                items[write] = item;
+                write += 1;
+            }
+        }
+        items.truncate(write);
+    }
+}
+
+/// Registers and bindings that a later read can still reach.
+struct Live {
+    regs: BTreeSet<Reg>,
+    bindings: BTreeSet<BindingId>,
+}
+
+impl Live {
+    fn value(&self, value: Value) -> bool {
+        match value {
+            Value::Reg(r) => self.regs.contains(&r),
+            Value::Entry(b) => self.bindings.contains(&b),
+            _ => true,
+        }
+    }
+
+    fn place(&self, place: &Place) -> bool {
+        match place.root {
+            Root::Bound(b) => self.bindings.contains(&b),
+            Root::Of(v) => self.value(v),
+        }
+    }
+
+    fn add(&mut self, value: Value) {
+        match value {
+            Value::Reg(r) => {
+                self.regs.insert(r);
+            }
+            Value::Entry(b) => {
+                self.bindings.insert(b);
+            }
+            _ => {}
+        }
+    }
+
+    fn add_place(&mut self, place: Place) {
+        match place.root {
+            Root::Bound(b) => {
+                self.bindings.insert(b);
+            }
+            Root::Of(v) => self.add(v),
+        }
+    }
+
+    /// A fact counts once any of its operands does. Literals do not decide.
+    fn fact(&self, fact: &Predicate) -> bool {
+        let literal =
+            |v: Value| matches!(v, Value::Int(_) | Value::Bool(_));
+        match *fact {
+            Predicate::Compare(_, a, b) | Predicate::More(a, b) => {
+                match (literal(a), literal(b)) {
+                    (true, _) => self.value(b),
+                    (_, true) => self.value(a),
+                    _ => self.value(a) || self.value(b),
+                }
+            }
+            Predicate::WithinList(v, p) | Predicate::WithinMap(v, p) => {
+                !literal(v) && self.value(v) || self.place(&p)
+            }
+            Predicate::Present(v)
+            | Predicate::NonZero(v)
+            | Predicate::Truth(v) => self.value(v),
+            Predicate::Is(p, _) => self.place(&p),
+        }
+    }
+
+    fn add_fact(&mut self, fact: &Predicate) {
+        match *fact {
+            Predicate::Compare(_, a, b) | Predicate::More(a, b) => {
+                self.add(a);
+                self.add(b);
+            }
+            Predicate::WithinList(v, p) | Predicate::WithinMap(v, p) => {
+                self.add(v);
+                self.add_place(p);
+            }
+            Predicate::Present(v)
+            | Predicate::NonZero(v)
+            | Predicate::Truth(v) => self.add(v),
+            Predicate::Is(p, _) => self.add_place(p),
+        }
+    }
+}
+
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub(crate) struct State {
     values: BTreeMap<Reg, Value>,
-    bindings: BTreeMap<BindingId, Value>,
+    bindings: Bindings,
     /// Where the aggregate in a register or a synthetic binding lives.
     places: BTreeMap<Reg, Place>,
     parked: BTreeMap<BindingId, Place>,
@@ -595,7 +797,7 @@ impl State {
         )
     }
 
-    fn meet(&mut self, other: &Self, graph: &Graph) {
+    fn meet(&mut self, other: &Self, graph: &Graph, live: &BTreeSet<BindingId>) {
         fn intersect<K: Ord, V: Eq>(
             into: &mut BTreeMap<K, V>,
             from: &BTreeMap<K, V>,
@@ -604,14 +806,13 @@ impl State {
         }
         // A short-circuit or chain join can lose an unconditional fact while
         // keeping it on every predecessor where its result is true or present.
-        let keys: BTreeSet<_> = self
-            .bindings
-            .keys()
-            .chain(self.joined.keys())
-            .copied()
-            .collect();
         let mut joined = BTreeMap::new();
-        for b in keys {
+        for b in live.iter().copied() {
+            if self.bindings.get(&b).is_none()
+                && !self.joined.contains_key(&b)
+            {
+                continue;
+            }
             let Some(ty @ (Ty::Bool | Ty::Optional(..))) =
                 graph.binding_types.get(&b)
             else {
@@ -652,7 +853,7 @@ impl State {
         }
         self.joined = joined;
         intersect(&mut self.values, &other.values);
-        intersect(&mut self.bindings, &other.bindings);
+        self.bindings.intersect(&other.bindings);
         intersect(&mut self.places, &other.places);
         intersect(&mut self.parked, &other.parked);
         intersect(&mut self.views, &other.views);
@@ -668,6 +869,75 @@ impl State {
             *v = (*v).min(src);
             true
         });
+    }
+
+    /// Drops what no later read can reach, directly or through other facts.
+    fn prune(
+        &mut self,
+        live_b: &BTreeSet<BindingId>,
+        live_r: &BTreeSet<Reg>,
+    ) {
+        let mut live = Live { regs: live_r.clone(), bindings: live_b.clone() };
+        loop {
+            let before = live.regs.len() + live.bindings.len();
+            for b in live.bindings.clone() {
+                if let Some(v) = self.bindings.get(&b) {
+                    live.add(*v);
+                }
+                if let Some(place) = self.parked.get(&b) {
+                    live.add_place(*place);
+                }
+                if let Some(behind) = self.views.get(&b) {
+                    live.bindings.insert(*behind);
+                }
+            }
+            for r in live.regs.clone() {
+                if let Some(v) = self.values.get(&r) {
+                    live.add(*v);
+                }
+                if let Some(place) = self.places.get(&r) {
+                    live.add_place(*place);
+                }
+            }
+            for (place, value) in &self.known.contents {
+                if live.place(place) {
+                    live.add(*value);
+                }
+            }
+            for (value, (from, to)) in &self.ranges {
+                if live.value(*value) {
+                    live.add(*from);
+                    live.add(*to);
+                }
+            }
+            for (value, (test, _)) in &self.tests {
+                if live.value(*value) {
+                    live.add_fact(test);
+                }
+            }
+            for rule in &self.known.rules {
+                for (fact, _) in rule.when.iter().chain([&rule.then]) {
+                    live.add_fact(fact);
+                }
+            }
+            // A bound can follow through values that are never read again.
+            for (fact, _) in &self.known.facts {
+                if live.fact(fact) {
+                    live.add_fact(fact);
+                }
+            }
+            if live.regs.len() + live.bindings.len() == before {
+                break;
+            }
+        }
+        self.values.retain(|r, _| live_r.contains(r));
+        self.places.retain(|r, _| live_r.contains(r));
+        self.tests.retain(|v, _| live.value(*v));
+        self.cases.retain(|v, _| live.value(*v));
+        self.ranges.retain(|v, _| live.value(*v));
+        self.known.contents.retain(|p, _| live.place(p));
+        self.owned.retain(|r| live.regs.contains(r));
+        self.known.facts.retain(|(p, _)| live.fact(p));
     }
 
     // An SSA instruction in a loop defines a new dynamic value each time it runs.
@@ -1319,16 +1589,14 @@ impl<'a> Analysis<'a> {
         {
             s.owned.remove(&r);
         }
-        s.bindings.remove(&binding);
         s.joined.remove(&binding);
         // Re-read an iteration counter under one symbolic name each time
         // the header executes, including the first trip with counter zero.
-        if !self.meta.for_counters.contains(&binding)
+        let saved = (!self.meta.for_counters.contains(&binding)
             && bty == ty
-            && valued(ty)
-        {
-            s.bindings.insert(binding, stored);
-        }
+            && valued(ty))
+        .then_some(stored);
+        s.bindings.assign(binding, saved);
     }
 
     fn define(&self, s: &mut State, dest: Reg, op: &Op) {
@@ -1379,10 +1647,7 @@ impl<'a> Analysis<'a> {
             Op::Load { binding, .. } => {
                 if valued(ty) {
                     if self.graph.binding_types.get(binding) == ty {
-                        let v = *s
-                            .bindings
-                            .entry(*binding)
-                            .or_insert(result);
+                        let v = s.bindings.entry_or_insert(*binding, result);
                         s.values.insert(dest, v);
                         if let Some(cases) = s.joined.get(binding) {
                             s.cases.insert(v, cases.clone());
@@ -2016,6 +2281,8 @@ impl<'a> Analysis<'a> {
                 }
             }
         }
+        let live = crate::liveness::reachable(graph).into;
+        let live_regs = crate::liveness::reachable_regs(graph);
         let mut queued = vec![false; graph.blocks.len()];
         let mut work = VecDeque::from([graph.entry()]);
         let mut budget = graph.blocks.len().saturating_mul(64);
@@ -2039,10 +2306,16 @@ impl<'a> Analysis<'a> {
                     .filter(|(target, _)| *target == to)
                 {
                     if let Some(state) = &mut input {
-                        state.meet(edge, graph);
+                        state.meet(edge, graph, &live[t]);
                     } else {
                         input = Some(edge.clone());
                     }
+                }
+                // The saved cases of a binding answer only when it is read. Each
+                // holds a copy of every fact, so a dead one is dropped here.
+                if let Some(state) = &mut input {
+                    state.joined.retain(|b, _| live[t].contains(b));
+                    state.prune(&live[t], &live_regs[t]);
                 }
                 if input != entries[t] {
                     entries[t] = input;

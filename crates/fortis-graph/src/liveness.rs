@@ -168,6 +168,72 @@ pub fn reachable(graph: &Graph) -> Reach {
     reachable_on(graph, |block| graph.after(block))
 }
 
+/// Registers read before being defined on some path from each block entry.
+pub fn reachable_regs(graph: &Graph) -> Vec<BTreeSet<Reg>> {
+    let facts: Vec<(BTreeSet<Reg>, BTreeSet<Reg>)> = graph
+        .blocks
+        .iter()
+        .map(|block| {
+            let mut reads = BTreeSet::new();
+            let mut writes = BTreeSet::new();
+            for i in &block.instrs {
+                match i {
+                    Instr::Set { dest, op, .. } => {
+                        for reg in op.operands() {
+                            if !writes.contains(&reg) {
+                                reads.insert(reg);
+                            }
+                        }
+                        writes.insert(*dest);
+                    }
+                    Instr::Store { value, .. } => {
+                        if !writes.contains(value) {
+                            reads.insert(*value);
+                        }
+                    }
+                    Instr::Drop { .. } => {}
+                }
+            }
+            let end_reg = match &block.end {
+                End::Branch { cond, .. } => Some(*cond),
+                End::Return(Some(value)) => Some(*value),
+                _ => None,
+            };
+            if let Some(reg) = end_reg
+                && !writes.contains(&reg)
+            {
+                reads.insert(reg);
+            }
+            (reads, writes)
+        })
+        .collect();
+    let n = graph.blocks.len();
+    let mut into: Vec<BTreeSet<Reg>> = vec![BTreeSet::new(); n];
+    let mut out: Vec<BTreeSet<Reg>> = vec![BTreeSet::new(); n];
+    loop {
+        let mut changed = false;
+        for no in (0..n).rev() {
+            let mut after = BTreeSet::new();
+            for to in graph.after(BlockId(no as u32)) {
+                after.extend(into[to.0 as usize].iter().cloned());
+            }
+            let (reads, writes) = &facts[no];
+            let mut before = reads.clone();
+            before.extend(
+                after.iter().filter(|x| !writes.contains(*x)).cloned(),
+            );
+            if after != out[no] || before != into[no] {
+                changed = true;
+                out[no] = after;
+                into[no] = before;
+            }
+        }
+        if !changed {
+            return into;
+        }
+    }
+}
+
 /// Computes binding liveness with the successor edges selected by an analysis.
 pub fn reachable_on(
     graph: &Graph,

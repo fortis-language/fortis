@@ -224,6 +224,32 @@ fn a_growing_recursion_stops_at_the_limit() {
     std::fs::remove_dir_all(path.parent().unwrap()).ok();
 }
 
+/// Facts saved for variables that are never read again used to pile up, and
+/// the time grew with the cube of the function length.
+#[test]
+fn a_long_function_with_list_walks_is_analyzed_quickly() {
+    let steps: String = (0..8)
+        .map(|i| {
+            format!(
+                "    xs{i} as mut List<int> = [4, 1];
+    xs{i}.sort[x](x);
+    f{i} as int = xs{i}.find[x](x > 3).or(-1);
+    a{i} as bool = xs{i}.any[x](x < 0);
+    k{i} as List<int> = xs{i}.keep[x](x >= 0);
+    print(\"{{k{i}}} {{a{i}}} {{f{i}}}\");
+"
+            )
+        })
+        .collect();
+    let path = source(&format!("main() {{\n{steps}}}\n"));
+    let started = Instant::now();
+    let out = lang("graph", &path);
+    let took = started.elapsed();
+    assert!(out.status.success(), "{}", shown(&out));
+    assert!(took < Duration::from_secs(12), "{took:?}");
+    std::fs::remove_dir_all(path.parent().unwrap()).ok();
+}
+
 const DEPTH_SAME: &str = r#"depth_same<T>(x as T, steps as int) as int
                             {
     if steps == 0 { return 0; }
