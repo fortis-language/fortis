@@ -240,19 +240,35 @@ pub trait Output {
 /// Output sink writing directly to standard output.
 pub struct Stdout;
 
+impl Stdout {
+    /// Flushes program output and stops with `I1003` if it cannot be written.
+    pub fn finish() {
+        if fortis_trap::flush_stdout().is_err()
+            || fortis_trap::flush_stderr().is_err()
+        {
+            fortis_trap::halt_bytes("print failed", 0);
+        }
+    }
+}
+
+fn put_stdout(bytes: &[u8]) {
+    if fortis_trap::write_stdout(bytes).is_err() {
+        fortis_trap::halt_bytes("print failed", bytes.len());
+    }
+}
+
 impl Output for Stdout {
     fn line(&mut self, text: &str) {
-        println!("{text}");
+        put_stdout(text.as_bytes());
+        put_stdout(b"\n");
     }
     fn text(&mut self, text: &str) {
-        use std::io::Write;
-        let mut out = std::io::stdout().lock();
-        let _ = out.write_all(text.as_bytes());
+        put_stdout(text.as_bytes());
     }
     fn err(&mut self, text: &str) {
-        use std::io::Write;
-        let mut out = std::io::stderr().lock();
-        let _ = out.write_all(text.as_bytes());
+        if fortis_trap::write_stderr(text.as_bytes()).is_err() {
+            fortis_trap::halt_bytes("print failed", text.len());
+        }
     }
 }
 
@@ -435,6 +451,9 @@ pub(crate) fn read_stdin_line(limit: u64) -> Result<String, Reason> {
     INPUT.with(|given| match &mut *given.borrow_mut() {
         Some(text) => fortis_trap::read_line_from(text, limit),
         None => {
+            if fortis_trap::stdin_unreadable() {
+                fortis_trap::halt("read failed");
+            }
             let mut input = std::io::stdin().lock();
             fortis_trap::read_line_from(&mut input, limit)
         }
@@ -445,6 +464,9 @@ pub(crate) fn read_stdin_byte() -> Result<u8, Reason> {
     INPUT.with(|given| match &mut *given.borrow_mut() {
         Some(text) => fortis_trap::read_byte_from(text),
         None => {
+            if fortis_trap::stdin_unreadable() {
+                fortis_trap::halt("read failed");
+            }
             let mut input = std::io::stdin().lock();
             fortis_trap::read_byte_from(&mut input)
         }
@@ -455,6 +477,9 @@ pub(crate) fn read_stdin_char() -> Result<char, Reason> {
     INPUT.with(|given| match &mut *given.borrow_mut() {
         Some(text) => fortis_trap::read_char_from(text),
         None => {
+            if fortis_trap::stdin_unreadable() {
+                fortis_trap::halt("read failed");
+            }
             let mut input = std::io::stdin().lock();
             fortis_trap::read_char_from(&mut input)
         }
@@ -651,43 +676,57 @@ pub(crate) fn call_primitive_with_sites(
     }
 }
 pub(crate) fn show(v: &Value) -> String {
-    show_with_depth_and_sites(v, Depth::Top, None)
+    show_with_depth(v, Depth::Top)
 }
 
 pub(crate) fn show_with_sites(
     v: &Value,
     sites: &fortis_check::SiteTable,
-) -> String {
-    show_with_depth_and_sites(v, Depth::Top, Some(sites))
+    cells: &CellTable<CellState, Letter>,
+) -> Outcome<String> {
+    show_from(v, Depth::Top, Some(sites), Some(cells))
 }
+/// Text of a constant. The type of a constant never contains itself, so the limit
+/// of nesting is out of reach.
 pub(crate) fn show_with_depth(v: &Value, depth: Depth) -> String {
-    show_with_depth_and_sites(v, depth, None)
+    show_from(v, depth, None, None).expect("a constant is not nested too deep")
 }
 
-fn show_with_depth_and_sites(
+/// Level of a block held by a value of `level` blocks: an entity, a list, or a
+/// map that is entered. Fields laid out in place stay on the level of their value.
+fn entered(level: u32) -> Outcome<u32> {
+    if level >= fortis_trap::MAX_NESTING {
+        return Err(Fault::StackLimitExceeded.into());
+    }
+    Ok(level + 1)
+}
+
+fn show_from(
     v: &Value,
     depth: Depth,
     sites: Option<&fortis_check::SiteTable>,
-) -> String {
+    cells: Option<&CellTable<CellState, Letter>>,
+) -> Outcome<String> {
     let mut out = String::new();
-    let mut todo = vec![Shown::Value(v.clone(), depth)];
+    let mut todo = vec![Shown::Value(v.clone(), depth, 0)];
     while let Some(step) = todo.pop() {
         match step {
             Shown::Text(t) => out.push_str(&t),
-            Shown::Value(v, depth) => {
-                show_one(&v, depth, &mut out, &mut todo, sites)
+            Shown::Value(v, depth, level) => {
+                show_one(&v, depth, level, &mut out, &mut todo, sites, cells)?
             }
         }
     }
-    out
+    Ok(out)
 }
 
-/// Work item for iterative formatting: a value or a preformatted fragment.
+/// Work item for iterative formatting: a preformatted fragment, or a value with
+/// the number of blocks it is inside of.
 ///
 /// Items are pushed in reverse order onto a LIFO stack so output appears
 /// in natural left-to-right order.
 enum Shown {
-    Value(Value, Depth),
+    Value(Value, Depth, u32),
     Text(String),
 }
 
@@ -698,10 +737,12 @@ enum Shown {
 fn show_one(
     v: &Value,
     depth: Depth,
+    level: u32,
     out: &mut String,
     todo: &mut Vec<Shown>,
     sites: Option<&fortis_check::SiteTable>,
-) {
+    cells: Option<&CellTable<CellState, Letter>>,
+) -> Outcome<()> {
     match v {
         Value::Bool(b) => out.push_str(&b.to_string()),
         Value::Int(v, _) => out.push_str(&v.to_string()),
@@ -748,7 +789,7 @@ fn show_one(
         } => {
             out.push_str(&format!("{enum_name}::{variant} {{ "));
             todo.push(Shown::Text(" }".to_string()));
-            show_fields(fields, todo);
+            show_fields(fields, level, todo);
         }
         Value::Opt(Opt::Empty(_) | Opt::Fault { .. }) => {
             out.push_str("empty")
@@ -758,9 +799,10 @@ fn show_one(
             None => out.push_str(&fortis_check::SiteTable::default().show(*cause)),
         },
         Value::Opt(Opt::Some(v)) => {
-            todo.push(Shown::Value((**v).clone(), depth));
+            todo.push(Shown::Value((**v).clone(), depth, level));
         }
         Value::Map(pairs, _, sorted) => {
+            let level = entered(level)?;
             let name = if *sorted { "TreeMap" } else { "Map" };
             let taken = pairs.borrow().clone();
             if taken.is_empty() {
@@ -770,20 +812,21 @@ fn show_one(
                 todo.push(Shown::Text(" }".to_string()));
             }
             for (i, (k, v)) in taken.into_iter().enumerate().rev() {
-                todo.push(Shown::Value(v, Depth::Inside));
+                todo.push(Shown::Value(v, Depth::Inside, level));
                 todo.push(Shown::Text(" = ".to_string()));
-                todo.push(Shown::Value(k, Depth::Inside));
+                todo.push(Shown::Value(k, Depth::Inside, level));
                 if i > 0 {
                     todo.push(Shown::Text(", ".to_string()));
                 }
             }
         }
         Value::List(items, _) => {
+            let level = entered(level)?;
             let taken = items.borrow().clone();
             out.push('[');
             todo.push(Shown::Text("]".to_string()));
             for (i, x) in taken.into_iter().enumerate().rev() {
-                todo.push(Shown::Value(x, Depth::Inside));
+                todo.push(Shown::Value(x, Depth::Inside, level));
                 if i > 0 {
                     todo.push(Shown::Text(", ".to_string()));
                 }
@@ -792,33 +835,35 @@ fn show_one(
         Value::Struct { type_name, fields } => {
             out.push_str(&format!("{type_name} {{ "));
             todo.push(Shown::Text(" }".to_string()));
-            show_fields(fields, todo);
+            show_fields(fields, level, todo);
         }
         Value::Entity { type_name, fields } => {
+            let level = entered(level)?;
             let taken = fields.borrow().clone();
             out.push_str(&format!("{type_name} {{ "));
             todo.push(Shown::Text(" }".to_string()));
-            show_fields(&taken, todo);
+            show_fields(&taken, level, todo);
         }
         Value::Function { .. } => {
             out.push_str("<function>")
         }
         Value::Unit => {}
         Value::Pinned(_) | Value::Ref(..) => {
-            let shown = behind_with_cells(v, None).unwrap_or(Value::Unit);
-            todo.push(Shown::Value(shown, depth))
+            let shown = behind_with_cells(v, cells).unwrap_or(Value::Unit);
+            todo.push(Shown::Value(shown, depth, level))
         }
         Value::Ptr { .. } => {
-            let shown = pointed_with_cells(v, None).unwrap_or(Value::Unit);
-            todo.push(Shown::Value(shown, depth))
+            let shown = pointed_with_cells(v, cells).unwrap_or(Value::Unit);
+            todo.push(Shown::Value(shown, depth, level))
         }
     }
+    Ok(())
 }
 
 /// Pushes comma-separated fields (`x = 1, y = 2`) onto the worklist.
-fn show_fields(fields: &[(String, Value)], todo: &mut Vec<Shown>) {
+fn show_fields(fields: &[(String, Value)], level: u32, todo: &mut Vec<Shown>) {
     for (i, (name, value)) in fields.iter().enumerate().rev() {
-        todo.push(Shown::Value(value.clone(), Depth::Inside));
+        todo.push(Shown::Value(value.clone(), Depth::Inside, level));
         let sep = if i > 0 { ", " } else { "" };
         todo.push(Shown::Text(format!("{sep}{name} = ")));
     }
@@ -1033,6 +1078,19 @@ pub(crate) fn retag(value: Value, ty: &TypeExpr, program: &Program) -> Value {
         (Value::Struct { type_name, fields }, _) => {
             let type_name = std::mem::take(type_name);
             let fields = std::mem::take(fields);
+            if let Some(decl) = plain_record(ty, program) {
+                let fields = fields
+                    .into_iter()
+                    .map(|(name, value)| {
+                        let value = match decl.fields.iter().find(|f| f.name == name) {
+                            Some(f) => retag(value, &f.ty, program),
+                            None => value,
+                        };
+                        (name, value)
+                    })
+                    .collect();
+                return Value::Struct { type_name, fields };
+            }
             let layout = fortis_check::Layout::new(program);
             let types = layout
                 .resolve_expr(ty)
@@ -1057,6 +1115,17 @@ pub(crate) fn retag(value: Value, ty: &TypeExpr, program: &Program) -> Value {
         }
         (Value::Entity { fields, .. }, _) => {
             let cells = Rc::clone(fields);
+            if let Some(decl) = plain_record(ty, program) {
+                for (name, slot) in cells.borrow_mut().iter_mut() {
+                    if matches!(slot, Value::Int(..) | Value::Float(..))
+                        && let Some(f) = decl.fields.iter().find(|f| f.name == *name)
+                    {
+                        let old = std::mem::replace(slot, Value::Unit);
+                        *slot = retag(old, &f.ty, program);
+                    }
+                }
+                return value;
+            }
             let layout = fortis_check::Layout::new(program);
             let types = layout
                 .resolve_expr(ty)
@@ -1083,6 +1152,19 @@ pub(crate) fn retag_spelling(value: Value, spelling: &str, program: &Program) ->
         Some(ty) => retag(value, &ty, program),
         None => value,
     }
+}
+
+/// The declaration `ty` names when it has no type parameters to substitute, so
+/// its field types can be used as written.
+fn plain_record<'a>(
+    ty: &TypeExpr,
+    program: &'a Program,
+) -> Option<&'a fortis_tree::TypeDecl> {
+    let name = ty.plain_name()?;
+    program
+        .types
+        .iter()
+        .find(|d| d.name == name && d.generics.is_empty())
 }
 
 fn concrete_type(ty: &TypeExpr, program: &Program) -> bool {
@@ -1700,10 +1782,12 @@ pub fn same(left: &Value, right: &Value) -> bool {
     checked_same(left, right).unwrap_or(false)
 }
 
-/// Equality that preserves decimal rescaling errors.
+/// Equality of whole values, which stops at the first difference.
 ///
-/// Uses an explicit stack instead of recursion to handle deeply nested
-/// linked structures safely, short-circuiting on the first mismatch.
+/// Parts are compared depth first, from left to right; lengths, variants, and
+/// absence come before what they hold, and the entries of a map go in the order
+/// of the left one. A value nested deeper than the limit is a fault, and only if
+/// the comparison gets that far. The explicit stack keeps the machine stack small.
 pub fn checked_same(left: &Value, right: &Value) -> Outcome<bool> {
     checked_same_with(left, right, false)
 }
@@ -1719,13 +1803,52 @@ fn checked_same_with(
     right: &Value,
     keys: bool,
 ) -> Outcome<bool> {
-    let mut todo = vec![(left.clone(), right.clone(), keys)];
-    while let Some((a, b, keys)) = todo.pop() {
-        if !same_one(&a, &b, &mut todo, keys)? {
+    let mut todo = vec![Pair::Values(left.clone(), right.clone(), 0)];
+    while let Some(pair) = todo.pop() {
+        let same = match pair {
+            Pair::Values(a, b, level) => same_one(&a, &b, level, &mut todo, keys)?,
+            Pair::Entries(entries) => entries.next(&mut todo)?,
+        };
+        if !same {
             return Ok(false);
         }
     }
     Ok(true)
+}
+
+/// Work item of a comparison: two values with the number of blocks they are
+/// inside of, or the entries of two maps that are still to be compared.
+enum Pair {
+    Values(Value, Value, u32),
+    Entries(Entries),
+}
+
+struct Entries {
+    left: std::iter::Enumerate<std::vec::IntoIter<(Value, Value)>>,
+    right: Vec<(Value, Value)>,
+    sorted: bool,
+    level: u32,
+}
+
+impl Entries {
+    /// Finds the pair of the next entry, and queues its value before the rest.
+    fn next(mut self, todo: &mut Vec<Pair>) -> Outcome<bool> {
+        let Some((i, (key, value))) = self.left.next() else {
+            return Ok(true);
+        };
+        let found = if self.sorted {
+            key_same(&key, &self.right[i].0)?.then_some(i)
+        } else {
+            pair_index(&self.right, &key)?
+        };
+        let Some(found) = found else {
+            return Ok(false);
+        };
+        let pair = Pair::Values(value, self.right[found].1.clone(), self.level);
+        todo.push(Pair::Entries(self));
+        todo.push(pair);
+        Ok(true)
+    }
 }
 
 fn decimal_same(a: Decimal, b: Decimal, _keys: bool) -> Outcome<bool> {
@@ -1738,7 +1861,8 @@ fn decimal_same(a: Decimal, b: Decimal, _keys: bool) -> Outcome<bool> {
 fn same_one(
     left: &Value,
     right: &Value,
-    todo: &mut Vec<(Value, Value, bool)>,
+    level: u32,
+    todo: &mut Vec<Pair>,
     keys: bool,
 ) -> Outcome<bool> {
     Ok(match (left, right) {
@@ -1752,56 +1876,28 @@ fn same_one(
             int_to_float(*a, *bits) == *b
         }
         (Value::List(a, _), Value::List(b, _)) => {
+            let level = entered(level)?;
             let (x, y) = (a.borrow().clone(), b.borrow().clone());
             if x.len() != y.len() {
                 return Ok(false);
             }
             for (x, y) in x.into_iter().zip(y).rev() {
-                todo.push((x, y, keys));
+                todo.push(Pair::Values(x, y, level));
             }
             true
         }
         (Value::Map(a, _, sa), Value::Map(b, _, sb)) => {
+            let level = entered(level)?;
             let (x, y) = (a.borrow().clone(), b.borrow().clone());
             if x.len() != y.len() {
                 return Ok(false);
             }
-            if *sa && *sb {
-                for ((k, v), (k2, v2)) in x.into_iter().zip(y) {
-                    if !key_same(&k, &k2)? {
-                        return Ok(false);
-                    }
-                    let mark = todo.len();
-                    todo.push((v, v2, keys));
-                    while todo.len() > mark {
-                        let (a, b, inner) = todo.pop().expect("pushed a pair");
-                        if !same_one(&a, &b, todo, inner)? {
-                            return Ok(false);
-                        }
-                    }
-                }
-                return Ok(true);
-            }
-            for (k, v) in x {
-                let mut found = None;
-                for (k2, v2) in &y {
-                    if key_same(&k, k2)? {
-                        found = Some(v2.clone());
-                        break;
-                    }
-                }
-                let Some(v2) = found else {
-                    return Ok(false);
-                };
-                let mark = todo.len();
-                todo.push((v, v2, keys));
-                while todo.len() > mark {
-                    let (a, b, inner) = todo.pop().expect("pushed a pair");
-                    if !same_one(&a, &b, todo, inner)? {
-                        return Ok(false);
-                    }
-                }
-            }
+            todo.push(Pair::Entries(Entries {
+                left: x.into_iter().enumerate(),
+                right: y,
+                sorted: *sa && *sb,
+                level,
+            }));
             true
         }
         (
@@ -1814,11 +1910,12 @@ fn same_one(
                 fields: bf,
             },
         ) => {
+            let level = entered(level)?;
             if an != bn {
                 return Ok(false);
             }
             let (x, y) = (af.borrow().clone(), bf.borrow().clone());
-            same_fields(&x, &y, todo, keys)
+            same_fields(&x, &y, level, todo)
         }
         (
             Value::Cell { addr: a, .. },
@@ -1841,7 +1938,7 @@ fn same_one(
                 type_name: bn,
                 fields: bf,
             },
-        ) => an == bn && same_fields(af, bf, todo, keys),
+        ) => an == bn && same_fields(af, bf, level, todo),
         (
             Value::Variant {
                 enum_name: ae,
@@ -1853,9 +1950,9 @@ fn same_one(
                 variant: bv,
                 fields: bf,
             },
-        ) => ae == be && av == bv && same_fields(af, bf, todo, keys),
+        ) => ae == be && av == bv && same_fields(af, bf, level, todo),
         (Value::Opt(Opt::Some(a)), Value::Opt(Opt::Some(b))) => {
-            todo.push(((**a).clone(), (**b).clone(), keys));
+            todo.push(Pair::Values((**a).clone(), (**b).clone(), level));
             true
         }
         (Value::Opt(Opt::Empty(_)), Value::Opt(Opt::Empty(_))) => true,
@@ -1874,7 +1971,7 @@ fn same_one(
             if af != bf {
                 return Ok(false);
             }
-            todo.push(((**av).clone(), (**bv).clone(), keys));
+            todo.push(Pair::Values((**av).clone(), (**bv).clone(), level));
             true
         }
         (Value::Opt(_), Value::Opt(_)) => false,
@@ -1952,8 +2049,8 @@ fn same_one(
 fn same_fields(
     a: &[(String, Value)],
     b: &[(String, Value)],
-    todo: &mut Vec<(Value, Value, bool)>,
-    keys: bool,
+    level: u32,
+    todo: &mut Vec<Pair>,
 ) -> bool {
     if a.len() != b.len()
         || a.iter().zip(b).any(|((an, _), (bn, _))| an != bn)
@@ -1961,7 +2058,7 @@ fn same_fields(
         return false;
     }
     for ((_, av), (_, bv)) in a.iter().zip(b).rev() {
-        todo.push((av.clone(), bv.clone(), keys));
+        todo.push(Pair::Values(av.clone(), bv.clone(), level));
     }
     true
 }
@@ -3474,6 +3571,14 @@ impl Value {
                     }
                 }
             }
+            Value::Function { environment: Some(captured), .. } => {
+                if let Some(own) = Rc::get_mut(captured) {
+                    rest.extend(
+                        own.iter_mut()
+                            .map(|v| std::mem::replace(v, Value::Unit)),
+                    );
+                }
+            }
             _ => {}
         }
     }
@@ -3495,6 +3600,27 @@ mod deep_tests {
             });
         }
         drop(value);
+    }
+
+    #[test]
+    fn a_long_chain_of_captured_functions_is_freed() {
+        assert_eq!(
+            output(
+                "wrap(f as () as int, n as int) as (() as int) {
+                     return capture(f, n) () as int { n };
+                 }
+                 main() {
+                     f as mut () as int = () as int { 0 };
+                     for _ in 0..100_000 {
+                         f = wrap(f, 7);
+                     }
+                     print(\"{f()}\");
+                     f = () as int { 1 };
+                     print(\"{f()}\");
+                 }"
+            ),
+            ["7", "1"]
+        );
     }
 
     /// Generates a linked-entity chain of length `n` to exercise iterative
@@ -3563,114 +3689,6 @@ pub(crate) fn own_method(program: &Program, owner: &Value, name: &str) -> bool {
         .iter()
         .find(|d| d.name == *type_name)
         .is_some_and(|d| d.methods.iter().any(|m| m.name == name))
-}
-
-/// Copies the mutable nodes of a fault payload so restoring the cell state
-/// after a failed handler cannot change the returned fault. Shared nodes stay
-/// shared, and cell and address handles keep pointing at the same cell.
-pub(crate) fn detach_fault(value: &Value) -> Value {
-    use std::collections::HashMap;
-
-    fn walk(value: &Value, seen: &mut HashMap<usize, Value>) -> Value {
-        match value {
-            Value::List(items, item_type) => {
-                let key = std::rc::Rc::as_ptr(items) as *const () as usize;
-                if let Some(done) = seen.get(&key) {
-                    return done.clone();
-                }
-                let fresh = Rc::new(RefCell::new(Vec::new()));
-                let holder =
-                    Value::List(Rc::clone(&fresh), item_type.clone());
-                seen.insert(key, holder.clone());
-                let copied = items
-                    .borrow()
-                    .iter()
-                    .map(|item| walk(item, seen))
-                    .collect();
-                *fresh.borrow_mut() = copied;
-                holder
-            }
-            Value::Map(pairs, types, sorted) => {
-                let key = std::rc::Rc::as_ptr(pairs) as *const () as usize;
-                if let Some(done) = seen.get(&key) {
-                    return done.clone();
-                }
-                let fresh = Rc::new(RefCell::new(Vec::new()));
-                let holder = Value::Map(
-                    Rc::clone(&fresh),
-                    types.clone(),
-                    *sorted,
-                );
-                seen.insert(key, holder.clone());
-                let copied = pairs
-                    .borrow()
-                    .iter()
-                    .map(|(k, v)| (walk(k, seen), walk(v, seen)))
-                    .collect();
-                *fresh.borrow_mut() = copied;
-                holder
-            }
-            Value::Entity { type_name, fields } => {
-                let key = std::rc::Rc::as_ptr(fields) as *const () as usize;
-                if let Some(done) = seen.get(&key) {
-                    return done.clone();
-                }
-                let fresh = Rc::new(RefCell::new(Vec::new()));
-                let holder = Value::Entity {
-                    type_name: type_name.clone(),
-                    fields: Rc::clone(&fresh),
-                };
-                seen.insert(key, holder.clone());
-                let copied = fields
-                    .borrow()
-                    .iter()
-                    .map(|(name, field)| {
-                        (name.clone(), walk(field, seen))
-                    })
-                    .collect();
-                *fresh.borrow_mut() = copied;
-                holder
-            }
-            Value::Struct { type_name, fields } => Value::Struct {
-                type_name: type_name.clone(),
-                fields: fields
-                    .iter()
-                    .map(|(name, field)| {
-                        (name.clone(), walk(field, seen))
-                    })
-                    .collect(),
-            },
-            Value::Variant {
-                enum_name,
-                variant,
-                fields,
-            } => Value::Variant {
-                enum_name: enum_name.clone(),
-                variant: variant.clone(),
-                fields: fields
-                    .iter()
-                    .map(|(name, field)| {
-                        (name.clone(), walk(field, seen))
-                    })
-                    .collect(),
-            },
-            Value::Opt(Opt::Some(inner)) => {
-                Value::Opt(Opt::Some(Box::new(walk(inner, seen))))
-            }
-            Value::Opt(Opt::Fault {
-                fault,
-                value: inner,
-                cause,
-            }) => Value::Opt(Opt::Fault {
-                fault: Rc::clone(fault),
-                value: Box::new(walk(inner, seen)),
-                cause: *cause,
-            }),
-            other => other.clone(),
-        }
-    }
-
-    walk(value, &mut HashMap::new())
 }
 
 /// Explicit deep value copy (`.copy()`).
@@ -4081,20 +4099,13 @@ mod list_tests {
     #[test]
     fn a_growing_list_names_its_fault() {
         let program = build(
-            "main() { a as mut List<int> = [1, 2];
-                      for n in a { a.push(n); } }",
-        );
-        let mut lines: Vec<String> = Vec::new();
-        assert_eq!(
-            run(&program, &mut lines).expect_err("ожидалась авария"),
-            Escape::Fault(Fault::CollectionModifiedDuringIteration)
-        );
-        let program = build(
-            "f(xs as mut List<int>) as int {
-                 for x in xs { xs.push(2); return 1; }
-                 return 0;
+            "grow(xs as MutRef<List<int>>) as bool {
+                 xs.push(3);
+                 return true;
              }
-             main() { xs as mut List<int> = [1]; print(f(xs)); }",
+             main() { a as mut List<int> = [1, 2];
+                      v as MutRef<List<int>> = a.mut_ref();
+                      print(v.count[x](grow(v) && x > 0)); }",
         );
         let mut lines: Vec<String> = Vec::new();
         assert_eq!(
@@ -4785,15 +4796,12 @@ fn arena_call(
                 return Err(Fault::ArenaExhausted.into());
             }
             let from = s.slots.len();
-            s.slots
-                .try_reserve(1)
-                .map_err(|_| Fault::ArenaExhausted)?;
-            s.costs
-                .try_reserve(1)
-                .map_err(|_| Fault::ArenaExhausted)?;
-            s.types
-                .try_reserve(1)
-                .map_err(|_| Fault::ArenaExhausted)?;
+            if s.slots.try_reserve(1).is_err()
+                || s.costs.try_reserve(1).is_err()
+                || s.types.try_reserve(1).is_err()
+            {
+                fortis_trap::halt("out of memory");
+            }
             s.left -= cost;
             s.slots.push(value);
             s.costs.push(cost);
@@ -4823,16 +4831,13 @@ fn arena_call(
                 return Err(Fault::ArenaExhausted.into());
             }
             let from = s.slots.len();
-            from.checked_add(count).ok_or(Fault::ArenaExhausted)?;
-            s.slots
-                .try_reserve(count)
-                .map_err(|_| Fault::ArenaExhausted)?;
-            s.costs
-                .try_reserve(count)
-                .map_err(|_| Fault::ArenaExhausted)?;
-            s.types
-                .try_reserve(count)
-                .map_err(|_| Fault::ArenaExhausted)?;
+            if from.checked_add(count).is_none()
+                || s.slots.try_reserve(count).is_err()
+                || s.costs.try_reserve(count).is_err()
+                || s.types.try_reserve(count).is_err()
+            {
+                fortis_trap::halt("out of memory");
+            }
             s.left -= cost;
             s.slots.extend(std::iter::repeat_n(zero, count));
             s.costs.extend(std::iter::repeat_n(unit, count));
@@ -5286,71 +5291,6 @@ mod deliver_tests {
         );
     }
 }
-pub(crate) enum Held {
-    Fields(Rc<RefCell<Fields>>, Fields),
-    Items(Rc<RefCell<Vec<Value>>>, Vec<Value>),
-    Pairs(Rc<RefCell<Vec<(Value, Value)>>>, Vec<(Value, Value)>),
-}
-
-pub(crate) type Linked = Vec<Held>;
-
-/// Struct or entity fields in declaration order.
-type Fields = Vec<(String, Value)>;
-
-/// Captures a deep snapshot of cell state for atomic rollback.
-///
-/// Saves inner collection and entity contents into `linked` while
-/// keeping original handles intact. Uses an explicit stack to handle
-/// deeply nested structures without overflowing the call stack.
-pub(crate) fn snapshot(value: &Value, linked: &mut Linked) -> Value {
-    let mut todo = vec![value.clone()];
-    while let Some(v) = todo.pop() {
-        match &v {
-            Value::List(items, _) => {
-                let taken = items.borrow().clone();
-                todo.extend(taken.iter().cloned());
-                linked.push(Held::Items(Rc::clone(items), taken));
-            }
-            Value::Map(pairs, _, _) => {
-                let taken = pairs.borrow().clone();
-                for (k, v) in &taken {
-                    todo.push(k.clone());
-                    todo.push(v.clone());
-                }
-                linked.push(Held::Pairs(Rc::clone(pairs), taken));
-            }
-            Value::Entity { fields, .. } => {
-                let taken = fields.borrow().clone();
-                todo.extend(taken.iter().map(|(_, v)| v.clone()));
-                linked.push(Held::Fields(Rc::clone(fields), taken));
-            }
-            Value::Struct { fields, .. }
-            | Value::Variant { fields, .. } => {
-                todo.extend(fields.iter().map(|(_, v)| v.clone()));
-            }
-            Value::Opt(Opt::Some(inner)) => {
-                todo.push((**inner).clone())
-            }
-            Value::Opt(Opt::Fault { value: inner, .. }) => {
-                todo.push((**inner).clone())
-            }
-            _ => {}
-        }
-    }
-    value.clone()
-}
-
-/// Restores all saved node contents back into their original handles.
-pub(crate) fn put_back(linked: Linked) {
-    for held in linked {
-        match held {
-            Held::Fields(node, was) => *node.borrow_mut() = was,
-            Held::Items(node, was) => *node.borrow_mut() = was,
-            Held::Pairs(node, was) => *node.borrow_mut() = was,
-        }
-    }
-}
-
 #[cfg(test)]
 mod atomic_tests {
     use super::tests::output;
@@ -5370,7 +5310,7 @@ mod atomic_tests {
             make(start as int, a as Addr<Audit>) as State {
                 State { money = start, log = [], book = a } }
             atomic mut state.take(n as int) as ~int {
-                state::log.push(n);
+                state::log.push~(n);
                 emit state::book.record(n);
                 if n > state::money { nothing as List<int> = []; return
                 nothing.first(); }
@@ -5443,7 +5383,9 @@ mod atomic_tests {
                      n as mut int = 0;
                      m as mut int = 0;
                      atomic mut state.inner() as ~int {
+                         old as int = state::m;
                          state::m = 5;
+                         ~{ state::m = old; }
                          nothing as List<int> = []; return
                          nothing.first();
                      }
@@ -5483,7 +5425,9 @@ mod atomic_tests {
                      make(x as Addr<Audit>) as State { State { a = x }
                      }
                      atomic mut state.inner() as ~int {
+                         old as int = state::m;
                          state::m = 5;
+                         ~{ state::m = old; }
                          emit state::a.record(1);
                          nothing as List<int> = []; return
                          nothing.first();

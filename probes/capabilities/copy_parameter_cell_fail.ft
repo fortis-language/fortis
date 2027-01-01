@@ -1,0 +1,14 @@
+//@ expect: check-fail
+//@ stderr: contains "error[E5018]: cell owner"
+cell C {
+    n as int = 1;
+}
+
+dup<T: copyable>(x as T) as List<T> {
+    return [x.copy(), x];
+}
+
+main() {
+    c as Cell<C> = create C();
+    print(dup(c).len());
+}

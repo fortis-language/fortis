@@ -1,0 +1,7 @@
+//@ expect: check-fail
+//@ stderr: contains "E5020"
+main() {
+    c as mut List<int> = [1, 2];
+    x as int = c[c.pop().or(3) - 1];
+    print("{x}");
+}

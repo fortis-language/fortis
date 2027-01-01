@@ -1,0 +1,12 @@
+//@ expect: check-fail
+//@ stderr: contains "<T: equatable>"
+same<T>(a as T, b as T) as bool {
+    return match a {
+        b => true,
+        _ => false,
+    };
+}
+
+main() {
+    print(same(1, 2));
+}

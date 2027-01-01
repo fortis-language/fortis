@@ -1,0 +1,45 @@
+//@ expect: run-pass
+//@ stdout: "1 3\n7 3 7\n4 7\n7 7\n4 7\n3\n7\n4\n"
+struct Hold {
+    f as mut () as int;
+}
+
+seven() as int {
+    return 7;
+}
+
+size(s as string) as (() as int) {
+    return capture(s) () as int { s.len() };
+}
+
+pick(n as int, f as () as int (no_capture), s as string) as (() as int) {
+    return match n { 1 => f, _ => capture(s) () as int { s.len() } };
+}
+
+main() {
+    f as () as int (no_capture) = seven;
+
+    g as mut () as int = () as int { 1 };
+    first as int = g();
+    g = size("abc");
+    print("{first} {g()}");
+
+    h as mut Hold = Hold { f = f };
+    before as int = (h::f)();
+    h::f = size("abc");
+    between as int = (h::f)();
+    h::f = f;
+    print("{before} {between} {(h::f)()}");
+
+    for i in 0..3 {
+        k as () as int = pick(i, f, "abcd");
+        print("{k()} {f()}");
+    }
+
+    fs as mut List<() as int> = [() as int { 1 }, f];
+    fs[0] = size("abc");
+    fs.push(size("abcd"));
+    for k in fs {
+        print("{k()}");
+    }
+}

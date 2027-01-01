@@ -1,0 +1,21 @@
+//@ expect: check-pass
+//@ expect: run-pass
+//@ stdout: "restored: 1\n[1]\n"
+main() {
+    late as bool = true;
+    xs as mut List<int> = [1];
+    match {
+        edit as MutRef<List<int>> = xs.mut_ref();
+        ~{
+            print("restored: {edit.len()}");
+        }
+        edit.push~(2);
+        if late {
+            ~?;
+        }
+    } {
+        () => {},
+        ~ => {},
+    };
+    print(xs);
+}

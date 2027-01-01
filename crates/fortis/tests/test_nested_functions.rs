@@ -52,7 +52,7 @@ fn shown(output: Output) -> String {
         .replace("\r\n", "\n")
 }
 
-#[cfg(all(windows, target_env = "msvc"))]
+#[cfg(any(target_os = "linux", all(windows, target_env = "msvc")))]
 fn exe(source: &Source) -> Output {
     let built = source.compiler("build");
     assert!(built.status.success(), "{built:?}");
@@ -65,7 +65,7 @@ fn paths(source: &Source, expected: &str) {
     let run = shown(source.compiler("run"));
     assert_eq!(run, expected);
     assert_eq!(shown(source.compiler("native")), run);
-    #[cfg(all(windows, target_env = "msvc"))]
+    #[cfg(any(target_os = "linux", all(windows, target_env = "msvc")))]
     assert_eq!(shown(exe(source)), run);
 }
 
@@ -166,7 +166,7 @@ main() { print("{fact(6)}"); }"#,
     }
     assert_eq!(native.status.code(), run.status.code(), "{native:?} \
                                                       {run:?}");
-    #[cfg(all(windows, target_env = "msvc"))]
+    #[cfg(any(target_os = "linux", all(windows, target_env = "msvc")))]
     {
         let native = exe(&deep);
         assert_eq!(native.status.code(), run.status.code());
@@ -399,7 +399,7 @@ cell Account {
 }
 main() { }"#,
     );
-    let text = source.failed("not allowed in a deal: a call leaves a \
+    let text = source.failed("not allowed in a transaction: a call leaves a \
                               trace");
     assert!(text.contains("E6007"), "{text}");
     assert!(text.contains("path: Account.take → noisy"), "{text}");
@@ -421,7 +421,7 @@ cell Ledger {
 }
 main() { }"#,
     );
-    let text = deeper.failed("not allowed in a deal: a call leaves a \
+    let text = deeper.failed("not allowed in a transaction: a call leaves a \
                               trace");
     assert!(text.contains("E6007"), "{text}");
     assert!(text.contains("path: Ledger.sink → outer → \

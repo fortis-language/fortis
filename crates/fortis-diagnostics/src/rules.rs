@@ -16,7 +16,8 @@ use crate::codes::{ALL, Code};
 ///
 /// - `title`: short line shown in the diagnostic header.
 /// - `explanation`: what the rule means and how to satisfy it.
-/// - `example`: snippet or command demonstrating the rule.
+/// - `example`: lines of a program that gives the code, or a command. A
+///   program of several files names each one in a `// path.ft` line.
 pub struct Rule {
     pub code: Code,
     pub name: &'static str,
@@ -115,11 +116,11 @@ fn parsed(text: &'static str) -> Result<Registry, String> {
 }
 
 /// Returns whether a line continues the current entry (blank, indented,
-/// or a field). The next entry's header is unindented and has no colon.
+/// a program line `| ...`, or a field). The next entry's header is unindented and has no colon.
 fn inside(line: &str) -> bool {
     !line.starts_with('#')
         && (line.is_empty()
-            || line.starts_with(' ')
+            || line.starts_with([' ', '|'])
             || line.contains(": "))
 }
 
@@ -143,6 +144,10 @@ impl Fields {
         }
         if let Some(words) = line.strip_prefix("    ") {
             self.text.push(words.trim());
+            return Ok(());
+        }
+        if let Some(code) = line.strip_prefix('|') {
+            self.example.push(code.strip_prefix(' ').unwrap_or(code));
             return Ok(());
         }
         let (key, value) = line

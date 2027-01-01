@@ -1,4 +1,5 @@
 //@ отвергается: unknown type `Foo`
+//@ отвергается: declared type `i64`, but the value has type `string`
 main() {
     x as Foo = 1;
     print("{x}");

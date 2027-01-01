@@ -6,18 +6,19 @@ static COUNTER: std::sync::atomic::AtomicUsize =
     std::sync::atomic::AtomicUsize::new(0);
 
 fn module(src: &str) -> String {
-    let dir = std::env::temp_dir().join("lang-bodies");
-    std::fs::create_dir_all(&dir).unwrap();
     let id = COUNTER.fetch_add(
         1,
         std::sync::atomic::Ordering::Relaxed,
     );
-    let path = dir.join(
-        format!("p{}_{}.ft", std::process::id(), id),
-    );
+    let dir = std::env::temp_dir().join(format!(
+        "lang-bodies-{}-{id}",
+        std::process::id(),
+    ));
+    std::fs::create_dir_all(&dir).unwrap();
+    let path = dir.join("probe.ft");
     std::fs::write(&path, src).unwrap();
     let out = native::cli("llvm", &path, b"", "");
-    std::fs::remove_file(&path).unwrap();
+    std::fs::remove_dir_all(&dir).unwrap();
     assert!(out.status.success(), "{out:?}");
     String::from_utf8(out.stdout).unwrap()
 }
@@ -164,7 +165,10 @@ fn a_wide_division_stays_in_the_module() {
         "div(n as i128, d as i128) as i128 { return n / d; }
          main() { div(8, 4)~; }",
     );
+    #[cfg(all(windows, target_env = "msvc"))]
     assert!(text.contains("@ft.sdivrem"), "{text}");
+    #[cfg(not(all(windows, target_env = "msvc")))]
+    assert!(text.contains("sdiv i128"), "{text}");
     assert!(!text.contains("__divti3"), "{text}");
 }
 
@@ -223,4 +227,30 @@ fn the_module_with_bodies_is_valid_ir_by_llvm_s_own_judgement() {
          main() { sum_to(3)~; }",
     );
     fortis_llvm::verify_ir(&text).unwrap_or_else(|e| panic!("{e}\n{text}"));
+}
+
+/// A function declared `no_alloc` never asks for memory: a part taken out of
+/// an unwrapped value is moved, not copied.
+#[test]
+fn a_taken_part_requests_no_memory() {
+    let source = include_str!("../../../probes/contracts/part_taken_no_alloc.ft");
+    let text = module(source);
+    let declared = source
+        .lines()
+        .filter(|l| l.contains("no_alloc") && l.ends_with('{'))
+        .map(|l| &l[..l.find('(').unwrap()])
+        .collect::<Vec<_>>();
+    assert!(declared.len() > 10);
+    for name in declared {
+        let about = text
+            .lines()
+            .find(|l| l.contains(&format!("DISubprogram(name: \"{name}\"")))
+            .unwrap();
+        let id = about.split(' ').next().unwrap();
+        let (_, body) = text.split_once(&format!(" !dbg {id} {{\n")).unwrap();
+        let body = body.split("\n}").next().unwrap();
+        for call in ["@fortis_alloc(", "@ft.text_copy(", "@ft.copy.", "@ft.list_new("] {
+            assert!(!body.contains(call), "{name} calls {call}\n{body}");
+        }
+    }
 }

@@ -868,7 +868,7 @@ mod scope_tests {
             .expect("E4006 сказан");
         assert!(
             d.help.iter().any(|h| h.contains(".or(...)")
-                && h.contains(".then { |v| ... }")
+                && !h.contains(".then")
                 && h.contains(".or_return()")),
             "{:?}",
             d.help
@@ -879,6 +879,39 @@ mod scope_tests {
             "{:?}",
             d.secondary
         );
+        ok("main() {
+                x as ~int = 5;
+                y as int = x.or(0);
+                print(\"{y}\");
+            }");
+        ok("take(x as ~int) as ~int {
+                y as int = x.or_return();
+                return y;
+            }
+            main() { print(\"{take(5).or(0)}\"); }");
+        let said = diagnostics(
+            "main() {
+                 x as ~int = 5;
+                 n as int = 2;
+                 m as ~int = x.then { |v| v } + n;
+                 print(\"{m.or(0)}\");
+             }",
+        );
+        let d = said
+            .iter()
+            .find(|d| d.code == fortis_diagnostics::codes::E4018)
+            .expect("E4018");
+        assert!(
+            d.notes.iter().any(|n| n.contains(".or(...)")
+                && !n.contains(".then")),
+            "{:?}",
+            d.notes
+        );
+        ok("main() {
+                x as ~int = 5;
+                n as int = 2;
+                print(\"{x.or(0) + n}\");
+            }");
     }
 
     #[test]
@@ -1517,7 +1550,7 @@ mod function_tests {
              }
 
              main() { d as D = D(); print(\"{d::n}\"); }",
-            "the constructor of `D` gives `State` or `~State`",
+            "the constructor of `D` gives `State`, `~State`, or `State ~ Fault`",
         );
     }
 }
@@ -2640,7 +2673,8 @@ mod data_tests {
              main() { }",
             ring,
         );
-        ok("struct Node { next as ~Node; } main() { }");
+        fails_with("struct Node { next as ~Node; } main() { }", ring);
+        ok("entity Node { next as ~Node; } main() { }");
         ok("struct Tree { kids as List<Tree>; } main() { }");
         ok("entity Item { next as ~Item; }
             struct Link { to as Item; } main() { }");
@@ -2650,29 +2684,29 @@ mod data_tests {
     fn a_field_default_does_not_build_itself() {
         let ring = "builds itself again";
         fails_with(
-            "struct Node { next as ~Node = Node {}; } main() { }",
+            "entity Node { next as ~Node = Node {}; } main() { }",
             ring,
         );
         fails_with(
-            "struct A { next as ~B = B {}; }
-             struct B { next as ~A = A {}; } main() { }",
+            "entity A { next as ~B = B {}; }
+             entity B { next as ~A = A {}; } main() { }",
             ring,
         );
         fails_with(
-            "struct Node { next as ~Node = match false {
+            "entity Node { next as ~Node = match false {
                  true => Node {}, false => Node { next~ } }; }
              main() { }",
             ring,
         );
-        // A recursive `~T` field keeps its value in a heap block.
+        // Building an `entity` takes a heap block.
         fails_with(
-            "struct Node { next as ~Node = Node { next~ };
+            "entity Node { next as ~Node = Node { next~ };
                 tag as string = \"x\"; }
              main() { n as Node = Node {}; print(n::tag); }",
             "the default of field `next` allocates",
         );
         fails_with(
-            "struct Node<T> { value as ~T; next as ~Node<T> =
+            "entity Node<T> { value as ~T; next as ~Node<T> =
                 Node { value~, next~ }; }
              main() { }",
             "the default of field `next` allocates",
@@ -2992,11 +3026,11 @@ mod method_tests {
 
     #[test]
     fn a_ring_is_not_copied_even_by_parts() {
-        const NODE: &str = "struct Node { n as int; next as ~Node; }
-            enum Chain { end, link(n as int, next as ~Chain) }";
+        const NODE: &str = "struct Node { n as int; next as List<Node>; }
+            enum Chain { end, link(n as int, next as List<Chain>) }";
         for (body, said) in [
             (
-                "a as Node = Node { n = 1, next~ };
+                "a as Node = Node { n = 1, next = [] };
                  b as Node = a.copy();",
                 "`Node` holds a `Node` inside",
             ),
@@ -3022,9 +3056,9 @@ mod method_tests {
         }
         ok(&format!(
             "{NODE} main() {{
-                 a as Node = Node {{ n = 1, next~ }};
+                 a as Node = Node {{ n = 1, next = [] }};
                  view as Ref<Node> = a.ref();
-                 b as Node = Node {{ n = view::n, next~ }};
+                 b as Node = Node {{ n = view::n, next = [] }};
                  print(\"{{b::n}}\");
              }}"
         ));
@@ -3316,10 +3350,10 @@ mod method_tests {
     #[test]
     fn a_ring_is_not_copied_by_one_word() {
         for ring in [
-            "struct Node { v as int; next as ~Node; }
-             main() { a as Node = Node { v = 1, next~ };
+            "struct Node { v as int; next as List<Node>; }
+             main() { a as Node = Node { v = 1, next = [] };
                       b as Node = a.copy(); }",
-            "enum E { x(n as ~E), y }
+            "enum E { x(n as List<E>), y }
              main() { a as E = E::y; b as E = a.copy(); }",
         ] {
             fails_with(ring, "one word would copy every link");
@@ -3448,7 +3482,8 @@ mod variant_tests {
             "enum E { x(s as S), y } struct S { e as E; } main() { }",
             ring,
         );
-        ok("enum E { x(n as ~E), y } main() { }");
+        fails_with("enum E { x(n as ~E), y } main() { }", ring);
+        ok("enum E { x(n as List<E>), y } main() { }");
     }
 }
 
@@ -3585,7 +3620,7 @@ mod list_tests {
 }
 
 mod ref_tests {
-    use super::{fails_with, ok};
+    use super::{diagnostics, fails_with, ok};
 
     const RECT: &str = "struct Rect {
             width as mut int;
@@ -3623,6 +3658,30 @@ mod ref_tests {
             ),
             "a reference is made only in a declaration",
         );
+        let said = diagnostics(
+            "main() {
+                 m as mut Map<int, int> = Map();
+                 print(f(m.mut_ref()));
+             }
+             f(v as MutRef<Map<int, int>>) as int { return v.len(); }",
+        );
+        let d = said
+            .iter()
+            .find(|d| d.code == fortis_diagnostics::codes::E5017)
+            .expect("E5017");
+        assert!(
+            d.help.iter().any(|h| {
+                h.contains("view as MutRef<T> = place.mut_ref();")
+            }),
+            "{:?}",
+            d.help
+        );
+        ok("main() {
+                m as mut Map<int, int> = Map();
+                view as MutRef<Map<int, int>> = m.mut_ref();
+                print(f(view));
+            }
+            f(v as MutRef<Map<int, int>>) as int { return v.len(); }");
     }
 
     #[test]
@@ -4086,7 +4145,7 @@ mod generic_tests {
                 if items.len() == 0 { return fallback; }
                 return items[0]; }
             main() { s as string = first_of([1, 2], \"x\"); print(\"{s}\"); }",
-            "`T` is already inferred as `i64`, but here it is `string`",
+            "list holds `string`, but this is `i64`",
         );
     }
 
@@ -4307,35 +4366,22 @@ mod cost_tests {
     }
 
     #[test]
-    fn an_atomic_snapshot_is_an_allocation_place() {
-        let snapshots = |src: &str| {
-            spent(src).iter().filter(|what| **what == "snapshot").count()
-        };
-        assert_eq!(
-            snapshots(
+    fn an_undone_write_of_an_atomic_handler_allocates_nothing() {
+        assert!(
+            spent(
                 "cell C {
                      n as mut int = 0;
                      atomic mut state.try_set() as ~int {
+                         old as int = state::n;
                          state::n = 7;
+                         ~{ state::n = old; }
                          return state::n.div(1);
                      }
                  }
                  main() {}"
-            ),
-            1
-        );
-        assert_eq!(
-            snapshots(
-                "cell C {
-                     n as mut int = 0;
-                     atomic state.read() as ~int {
-                         return state::n.div(1);
-                     }
-                     atomic mut state.set() { state::n = 7; }
-                 }
-                 main() {}"
-            ),
-            0
+            )
+            .iter()
+            .all(|what| *what == "indirection")
         );
     }
 
@@ -6095,24 +6141,41 @@ mod write_analysis_tests {
     }
 
     #[test]
-    fn atomic_snapshot_allocates_only_for_a_writing_handler_that_may_fail() {
+    fn an_atomic_handler_that_may_fail_undoes_its_writes() {
         fails_with(
             "cell C {
                  n as mut int = 0;
-                 atomic mut state.try_set() as ~int (no_alloc) {
+                 atomic mut state.try_set() as ~int {
                      state::n = 7;
                      return state::n.div(1);
                  }
              }
              main() {}",
-            "contract `no_alloc`: body allocates memory",
+            "`state` changes here, and a later fault does not undo it",
         );
         ok("cell C {
                 n as mut int = 0;
+                xs as mut List<int> = [];
                 atomic state.read() as ~int (no_alloc) {
                     return state::n.div(1);
                 }
                 atomic mut state.set() (no_alloc) { state::n = 7; }
+                atomic mut state.undo() as ~int (no_alloc) {
+                    old as int = state::n;
+                    state::n = 7;
+                    ~{ state::n = old; }
+                    return state::n.div(1);
+                }
+                atomic mut state.write_last(d as int) as ~int (no_alloc) {
+                    got as int = state::n.div(d)?;
+                    state::n = got;
+                    return got;
+                }
+                atomic mut state.take(d as int) as ~int {
+                    got as int = state::xs.pop()?;
+                    ~{ state::xs.push(got); }
+                    return got.div(d);
+                }
             }
             main() {}");
     }
@@ -6645,7 +6708,7 @@ mod escape_tests {
     #[test]
     fn a_view_hidden_in_a_wrapper_does_not_either() {
         let none = HashMap::new();
-        let nothing = HashMap::new();
+        let nothing = crate::Payloads::new();
         let empty = HashMap::new();
         let tables = Tables {
             enums: &empty,
@@ -6798,7 +6861,7 @@ mod escape_tests {
 
     #[test]
     fn a_ring_in_a_type_answers_instead_of_falling() {
-        ok("enum E { x(n as ~E) }
+        ok("enum E { x(n as List<E>) }
 
             cell C {
                 n as mut int = 0;
@@ -7123,7 +7186,7 @@ mod atomic_tests {
         state.ready() as bool { return true; }
     }";
 
-    fn in_deal(body: &str) -> String {
+    fn in_transaction(body: &str) -> String {
         format!(
             "{LOG}
              cell Worker {{
@@ -7154,7 +7217,7 @@ mod atomic_tests {
     }
 
     #[test]
-    fn immediate_messages_in_a_deal_are_rejected_at_any_depth() {
+    fn immediate_messages_in_a_transaction_are_rejected_at_any_depth() {
         for (statement, effect) in [
             ("log.post().tick();", "`post`"),
             ("log.drain();", "`drain`"),
@@ -7164,9 +7227,9 @@ mod atomic_tests {
                 .into_iter()
                 .chain([format!("~{{ {statement} }}")])
             {
-                let said = diagnostics(&in_deal(&body));
+                let said = diagnostics(&in_transaction(&body));
                 let code = if effect == "`ask`" { E6003 } else { E6007 };
-                let message = format!("not allowed in a deal: \
+                let message = format!("not allowed in a transaction: \
                                        {effect}");
                 let count = said
                     .iter()
@@ -7238,16 +7301,16 @@ mod atomic_tests {
     #[test]
     fn deferred_handler_effects_are_allowed_at_any_depth() {
         for body in message_bodies("emit log.hit(1);") {
-            ok(&in_deal(&body));
+            ok(&in_transaction(&body));
         }
     }
 
     #[test]
-    fn deferred_arguments_are_checked_inside_the_deal() {
+    fn deferred_arguments_are_checked_inside_the_transaction() {
         let body = in_match("emit log.hit(next());");
         let said = diagnostics(&format!(
             "{} next() as int {{ print(1); return 1; }}",
-            in_deal(&body)
+            in_transaction(&body)
         ));
         assert_eq!(said.len(), 1, "{said:?}");
         assert_eq!(said[0].code, E6007);
@@ -7261,7 +7324,7 @@ mod atomic_tests {
              _unused as (Addr<Log>) as () =
                  (log as Addr<Log>) { log.post().tick(); };";
         for body in [statements.to_string(), in_match(statements)] {
-            ok(&in_deal(&body));
+            ok(&in_transaction(&body));
             ok(&format!("{LOG} run() () {{ {body} }} main() {{}}"));
         }
     }
@@ -7288,7 +7351,7 @@ mod atomic_tests {
                      main() {{ c as Cell<C> = create C();
                                c.post().go(&c); }}"
                 ),
-                &format!("not allowed in a deal: {why}"),
+                &format!("not allowed in a transaction: {why}"),
             );
         }
     }
@@ -7301,7 +7364,7 @@ mod atomic_tests {
                       mut state.bump() { state::n = 1; }
                       mut state.go(me as Addr<C>) { emit me.bump(); } }
              main() { c as Cell<C> = create C(); c.post().go(&c); }",
-            "`emit` exists only inside a deal",
+            "`emit` exists only inside a transaction",
         );
         ok("cell C { n as mut int = 0;
                     make() as State { State { } }
@@ -7311,7 +7374,7 @@ mod atomic_tests {
     }
 
     #[test]
-    fn only_a_cell_makes_a_deal() {
+    fn only_a_cell_makes_a_transaction() {
         for kind in ["entity", "struct"] {
             fails_with(
                 &format!(
@@ -7320,7 +7383,7 @@ mod atomic_tests {
                                      {{ state::n = 1; }} }}
                      main() {{ }}"
                 ),
-                "a deal belongs to a cell, but `T` is",
+                "a transaction belongs to a cell, but `T` is",
             );
         }
     }
@@ -7332,7 +7395,7 @@ mod atomic_tests {
                         atomic state.tick() as int { return hidden(); } }
              hidden() as int { print(\"тут\"); return 1; }
              main() { b as Cell<Box> = create Box(); }",
-            "not allowed in a deal: a call leaves a trace",
+            "not allowed in a transaction: a call leaves a trace",
         );
         ok("cell Log { make() as State { State { } } mut state.add() {
             print(\"запись\"); } }
@@ -7343,6 +7406,42 @@ mod atomic_tests {
                                        return 1; }
             }
             main() { l as Cell<Log> = create Log(); }");
+    }
+
+    #[test]
+    fn an_ask_statement_is_an_action() {
+        fails_with(
+            "cell Counter {
+                 n as mut int = 0;
+                 mut state.bump() { state::n += 1; }
+                 state.get() as int { return state::n; }
+             }
+             main() {
+                 c as Cell<Counter> = create Counter();
+                 c.ask().bump();
+             }",
+            "handler `Counter.bump` gives no answer, but `ask` expects one",
+        );
+        ok("cell Counter {
+                n as mut int = 0;
+                mut state.bump() { state::n += 1; }
+                state.get() as int { return state::n; }
+            }
+            main() {
+                c as Cell<Counter> = create Counter();
+                c.ask().get();
+            }");
+        fails_with(
+            "enum Closed { now }
+             cell Counter {
+                 state.take() as () ~ Closed { return ~Closed::now; }
+             }
+             main() {
+                 c as Cell<Counter> = create Counter();
+                 c.ask().take();
+             }",
+            "the absence is thrown away",
+        );
     }
 
     #[test]
@@ -7357,7 +7456,7 @@ mod atomic_tests {
                       } }
              main() { }",
         );
-        assert_eq!(said, ["not allowed in a deal: `ask`"]);
+        assert_eq!(said, ["not allowed in a transaction: `ask`"]);
     }
 }
 
@@ -8099,8 +8198,13 @@ fn type_walks_enter_named_faults() {
     assert!(!has("int ~ Bad<T>", Capability::Equatable));
     assert!(!has("int ~ Bad<T>", Capability::Copyable));
 
-    assert_eq!(type_complexity(&ty("~int")), 2);
-    assert_eq!(type_complexity(&ty("int ~ Bad<int> | ~")), 4);
+    let grown = |prev: &str, now: &str| grown(&ty(prev), &ty(now));
+    assert!(grown("Bad<int>", "Bad<int>"));
+    assert!(grown("Bad<int>", "Bad<Bad<int>>"));
+    assert!(grown("Bad<~int>", "Bad<List<~List<int>>>"));
+    assert!(!grown("Bad<int>", "Bad<string>"));
+    assert!(!grown("Bad<int>", "Bad<Bad<string>>"));
+    assert!(!grown("Bad<Bad<int>>", "Bad<int>"));
 }
 
 /// Inference pairs a generic fault with the only actual fault of its name.
@@ -8437,7 +8541,7 @@ mod named_fault_rules {
         for &(src, code) in cases {
             assert!(has_code(src, code), "{code} not found for:\n{src}\n{:?}", diagnostics(src));
         }
-        ok(r#"struct Node { next as ~Node; } main() { }"#);
+        ok(r#"entity Node { next as ~Node; } main() { }"#);
         ok(r#"struct Short { missing as int; }
               main() { x as mut int ~ Short = 1; x~; }"#);
     }
@@ -8560,12 +8664,13 @@ mod named_fault_rules {
 
     #[test]
     fn recursive_generic_types_do_not_unfold_forever() {
-        ok("struct N<T> { next as ~N<List<T>>; }
+        let endless = "holds itself with a growing type";
+        fails_with("entity N<T> { next as ~N<List<T>>; }
             f(x as N<int>) { }
-            main() { }");
-        ok("struct N<T> { next as List<N<List<T>>>; }
+            main() { }", endless);
+        fails_with("struct N<T> { next as List<N<List<T>>>; }
             f(x as N<int>) { }
-            main() { }");
+            main() { }", endless);
     }
 
     #[test]

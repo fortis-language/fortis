@@ -17,7 +17,7 @@ cell Box {
     }
 
     atomic mut state.bump(v as int) as ~int {
-        state::items.push(v);
+        state::items.push~(v);
         state::tally = state::tally + check(v).or_return();
         return state::tally;
     }

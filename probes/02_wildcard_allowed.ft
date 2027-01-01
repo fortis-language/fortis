@@ -1,0 +1,22 @@
+//@ expect: run-pass
+//@ stdout: "1 2 5 4 any\n"
+f(_ as int, _ as int) as int { return 1; }
+g(_ as string) as int { return 2; }
+
+main() {
+    a as ~int = 1;
+    b as ~int = 2;
+    n as mut int = 0;
+    for _ in 0..2 {
+        n += 1;
+    }
+    pairs as List<int> = [1, 2];
+    for _ in pairs {
+        n += 1;
+    }
+    step as int = a.then { |_| b.then { |_| 5 }.or(0) }.or(1);
+    any as string = match 1 { (_) => "any", };
+    fv as int = f(1, 2);
+    gv as int = g("x");
+    print("{fv} {gv} {step} {n} {any}");
+}

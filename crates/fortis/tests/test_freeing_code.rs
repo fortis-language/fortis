@@ -7,13 +7,15 @@ use fortis_diagnostics::Sink;
 fn written(
     src: &str,
 ) -> (String, fortis_tree::Program, fortis_check::CheckArtifact) {
-    let dir = std::env::temp_dir().join("lang-freeing");
-    std::fs::create_dir_all(&dir).unwrap();
     static NEXT: std::sync::atomic::AtomicU32 =
         std::sync::atomic::AtomicU32::new(0);
     let turn = NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-    let path =
-        dir.join(format!("p{}-{turn:03}.ft", std::process::id()));
+    let dir = std::env::temp_dir().join(format!(
+        "lang-freeing-write-{}-{turn:03}",
+        std::process::id()
+    ));
+    std::fs::create_dir_all(&dir).unwrap();
+    let path = dir.join("probe.ft");
     std::fs::write(&path, src).unwrap();
     let shown = path.to_string_lossy().to_string();
     let mut sink = Sink::new();
@@ -29,25 +31,28 @@ fn written(
         &files,
     )
     .expect("модуль складывается");
-    std::fs::remove_file(&path).ok();
+    std::fs::remove_dir_all(&dir).unwrap();
     (text, program, prepared.checked)
 }
 
 
 
 fn runs(src: &str, expected: &[u8]) {
-    let dir = std::env::temp_dir().join("lang-freeing");
-    std::fs::create_dir_all(&dir).unwrap();
     static NEXT: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
     let id = NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-    let path = dir.join(format!("run-{}-{id}.ft", std::process::id()));
+    let dir = std::env::temp_dir().join(format!(
+        "lang-freeing-run-{}-{id}",
+        std::process::id()
+    ));
+    std::fs::create_dir_all(&dir).unwrap();
+    let path = dir.join("probe.ft");
     std::fs::write(&path, src).unwrap();
     for level in ["0", "3"] {
         let ran = native::cli("native", &path, b"", level);
         assert!(ran.status.success(), "{ran:?}");
         assert_eq!(ran.stdout, expected, "{ran:?}");
     }
-    std::fs::remove_file(path).unwrap();
+    std::fs::remove_dir_all(dir).unwrap();
 }
 
 const BRANCHES: &str = "build() as List<int> { return [1, 2, 3]; }

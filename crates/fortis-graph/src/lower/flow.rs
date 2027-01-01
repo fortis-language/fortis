@@ -15,9 +15,15 @@ pub(super) fn finds(e: &Expr) -> bool {
 
 enum SearchRule {
     Value(Reg),
-    Range { start: Reg, end: Option<Reg> },
+    Range { start: Option<Reg>, end: Option<Reg> },
+    RangeValue { range: Reg },
     Predicate {
         callee: String,
+        takes_ref: bool,
+        arg_span: Span,
+    },
+    PredicateValue {
+        callee: Reg,
         takes_ref: bool,
         arg_span: Span,
     },
@@ -32,6 +38,7 @@ struct SearchAction<'a> {
     whole: Span,
     value_in: Option<Ty>,
     item_out: Option<Ty>,
+    item: Ty,
 }
 
 impl<'a> Lower<'a> {
@@ -50,7 +57,7 @@ impl<'a> Lower<'a> {
                     .is_some_and(|e| {
                         e.variants.iter().any(|v| !v.fields.is_empty())
                     }),
-                Ty::Fn(sig) => !sig.has("no_capture"),
+                Ty::Fn(sig) => sig.may_capture(),
                 Ty::Str
                 | Ty::List(_)
                 | Ty::Map(_, _, _)
@@ -117,30 +124,54 @@ impl<'a> Lower<'a> {
     fn search_rule(
         &mut self,
         head: &SearchHead,
+        item: Option<&Ty>,
     ) -> Result<SearchRule, Untranslated> {
+        let item = item.map(Ty::behind);
         Ok(match head {
-            SearchHead::Arg(arg) => match &arg.kind {
-                ExprKind::Range { start, end } => {
-                    let start = self.lowered(start)?;
+            SearchHead::Arg(arg) => {
+                if let Some(takes_ref) =
+                    self.meta.predicate_at(arg.id)
+                {
+                    if let ExprKind::Name(callee) = &arg.kind
+                        && self.resolution.use_at(arg.span).is_none()
+                    {
+                        return Ok(SearchRule::Predicate {
+                            callee: callee.clone(),
+                            takes_ref,
+                            arg_span: arg.span,
+                        });
+                    }
+                    let callee = self.lowered(arg)?;
+                    return Ok(SearchRule::PredicateValue {
+                        callee,
+                        takes_ref,
+                        arg_span: arg.span,
+                    });
+                }
+                if let ExprKind::Range { start, end } = &arg.kind
+                    && matches!(item, Some(Ty::Int(_)))
+                {
+                    let start = match start {
+                        Some(start) => Some(self.lowered(start)?),
+                        None => None,
+                    };
                     let end = match end {
                         Some(end) => Some(self.lowered(end)?),
                         None => None,
                     };
                     SearchRule::Range { start, end }
-                }
-                ExprKind::Name(callee)
-                    if self.meta.predicate_at(arg.id).is_some() =>
+                } else if matches!(item, Some(Ty::Int(_)))
+                    && matches!(
+                        self.expr_type(arg).as_ref().map(Ty::behind),
+                        Some(Ty::Range(_))
+                    )
                 {
-                    let takes_ref =
-                        self.meta.predicate_at(arg.id).unwrap_or(false);
-                    SearchRule::Predicate {
-                        callee: callee.clone(),
-                        takes_ref,
-                        arg_span: arg.span,
-                    }
+                    let range = self.lowered(arg)?;
+                    SearchRule::RangeValue { range }
+                } else {
+                    SearchRule::Value(self.lowered(arg)?)
                 }
-                _ => SearchRule::Value(self.lowered(arg)?),
-            },
+            }
             SearchHead::Pattern { .. } => SearchRule::Pattern,
             SearchHead::Bind { .. } => SearchRule::Cond,
         })
@@ -348,16 +379,20 @@ impl<'a> Lower<'a> {
                 let elem =
                     self.read_minted(owner, "walk", arg.span);
                 self.set_reg_ty(elem, item_ty.clone());
-                let lower = self.fresh();
-                self.lay(Instr::Set {
-                    dest: lower,
-                    op: Op::Binary {
-                        op: BinOp::Ge,
-                        left: elem,
-                        right: *start,
-                    },
-                    span: whole,
-                });
+                let mut lower = None;
+                if let Some(start) = start {
+                    let lo = self.fresh();
+                    self.lay(Instr::Set {
+                        dest: lo,
+                        op: Op::Binary {
+                            op: BinOp::Ge,
+                            left: elem,
+                            right: *start,
+                        },
+                        span: whole,
+                    });
+                    lower = Some(lo);
+                }
                 if let Some(end) = end {
                     let up = self.fresh();
                     self.lay(Instr::Set {
@@ -369,20 +404,98 @@ impl<'a> Lower<'a> {
                         },
                         span: whole,
                     });
-                    let both = self.fresh();
-                    self.lay(Instr::Set {
-                        dest: both,
-                        op: Op::Binary {
-                            op: BinOp::And,
-                            left: lower,
-                            right: up,
-                        },
-                        span: whole,
-                    });
-                    Some(both)
+                    match lower {
+                        Some(lower) => {
+                            let both = self.fresh();
+                            self.lay(Instr::Set {
+                                dest: both,
+                                op: Op::Binary {
+                                    op: BinOp::And,
+                                    left: lower,
+                                    right: up,
+                                },
+                                span: whole,
+                            });
+                            Some(both)
+                        }
+                        None => Some(up),
+                    }
                 } else {
-                    Some(lower)
+                    lower
                 }
+            }
+            (
+                SearchHead::Arg(arg),
+                SearchRule::RangeValue { range },
+            ) => {
+                let elem =
+                    self.read_minted(owner, "walk", arg.span);
+                self.set_reg_ty(elem, item_ty.clone());
+                let inside = self.fresh();
+                self.lay(Instr::Set {
+                    dest: inside,
+                    op: Op::Within {
+                        at: elem,
+                        list: *range,
+                    },
+                    span: whole,
+                });
+                self.set_reg_ty(inside, Ty::Bool);
+                Some(inside)
+            }
+            (
+                SearchHead::Arg(arg),
+                SearchRule::PredicateValue {
+                    callee,
+                    takes_ref,
+                    arg_span,
+                },
+            ) => {
+                let elem =
+                    self.read_minted(owner, "walk", arg.span);
+                self.set_reg_ty(elem, item_ty.clone());
+                let passed = if *takes_ref {
+                    let ref_span = Span::new(
+                        arg_span.file,
+                        arg_span.end,
+                        arg_span.end,
+                    );
+                    let r = self.fresh();
+                    self.lay(Instr::Set {
+                        dest: r,
+                        op: Op::MethodCall {
+                            base: elem,
+                            name: "ref".to_string(),
+                            args: Vec::new(),
+                        },
+                        span: ref_span,
+                    });
+                    r
+                } else {
+                    elem
+                };
+                let matched = self.fresh();
+                if self.mir_meta.is_some() {
+                    let sig = match self.meta.types.get(arg.id) {
+                        Some(Ty::Fn(sig)) => Some(sig.clone()),
+                        _ => None,
+                    };
+                    let binding = self.resolution.use_at(arg.span);
+                    self.pending_call_value = Some(CallValueMeta {
+                        binding,
+                        sig,
+                    });
+                }
+                self.lay(Instr::Set {
+                    dest: matched,
+                    op: Op::CallValue {
+                        callee: *callee,
+                        args: vec![passed],
+                    },
+                    span: op_span,
+                });
+                self.set_reg_ty(matched, Ty::Bool);
+                Some(matched)
             }
             (
                 SearchHead::Arg(arg),
@@ -1100,10 +1213,7 @@ impl<'a> Lower<'a> {
             return Err(Untranslated(whole));
         };
         let item_ty = self
-            .meta
-            .types
-            .get(*id)
-            .cloned()
+            .node_type(*id)
             .unwrap_or_else(|| (*raw_item).clone());
         let key_ty = self
             .expr_type(cond)
@@ -1386,6 +1496,7 @@ impl<'a> Lower<'a> {
                 whole: *s_whole,
                 value_in: if i == 0 { value_ty.clone() } else { None },
                 item_out: out.clone(),
+                item: cur_item.clone(),
             });
             if let Some(out) = out {
                 cur_item = out;
@@ -1459,9 +1570,12 @@ impl<'a> Lower<'a> {
 
         let mut inner_rules = Vec::with_capacity(actions.len());
         for action in &actions {
-            inner_rules.push(self.search_rule(action.head)?);
+            inner_rules.push(
+                self.search_rule(action.head, Some(&action.item))?,
+            );
         }
-        let final_rule = self.search_rule(head)?;
+        let final_rule =
+            self.search_rule(head, Some(&cur_item))?;
 
         let mut result_list = None;
         let mut sum_acc = None;
@@ -1594,7 +1708,9 @@ impl<'a> Lower<'a> {
             SearchHead::Bind { pattern_span, .. } => *pattern_span,
             SearchHead::Pattern { span, .. } => *span,
             SearchHead::Arg(arg) => match &arg.kind {
-                ExprKind::Range { start, .. } => start.span,
+                ExprKind::Range { start: Some(start), .. } => {
+                    start.span
+                }
                 _ => arg.span,
             },
         };

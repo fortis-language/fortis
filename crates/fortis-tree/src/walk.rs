@@ -180,7 +180,9 @@ fn expression<'a>(e: &'a Expr, visit: &mut impl FnMut(&'a Block)) {
             }
         }
         ExprKind::Range { start, end } => {
-            expression(start, visit);
+            if let Some(start) = start {
+                expression(start, visit);
+            }
             if let Some(end) = end {
                 expression(end, visit);
             }
@@ -346,7 +348,9 @@ pub fn expression_with<'a>(
             }
         }
         ExprKind::Range { start, end } => {
-            expression_with(start, visit);
+            if let Some(start) = start {
+                expression_with(start, visit);
+            }
             if let Some(end) = end {
                 expression_with(end, visit);
             }

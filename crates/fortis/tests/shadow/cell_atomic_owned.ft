@@ -22,12 +22,14 @@ cell Catalog {
         state::names.push("first");
     }
     atomic mut state.change(log as Addr<Log>, keep as bool) as ~int {
+        state::names.push~("second");
+        emit log.see("letter {keep}", [1, 2], Item { name = "letter", n = 1 }, "note");
+        if !keep {
+            return ~;
+        }
         state::items[1].rename();
         state::items.put(2, Item { name = "added", n = 20 });
-        state::names.push("second");
-        emit log.see("letter {keep}", [1, 2], Item { name = "letter", n = 1 }, "note");
-        result as int = 1;
-        return result.when { |x| keep };
+        return 1;
     }
     state.show() as string {
         return "{state::items[1]::name} {state::items[1]::n} {state::items.len()} {state::names}";

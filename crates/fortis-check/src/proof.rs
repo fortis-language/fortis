@@ -33,7 +33,7 @@ pub(crate) fn check_proofs(
     builtins: &HashMap<&'static str, Builtin>,
     enums: &HashMap<String, Vec<String>>,
     types: &HashMap<String, TypeInfo>,
-    payloads: &HashMap<String, Vec<(String, Ty)>>,
+    payloads: &Payloads,
     panics: &mut Vec<Span>,
     question_panics: &mut Vec<Span>,
     sink: &mut Sink,
@@ -102,7 +102,7 @@ pub(crate) fn check_proofs(
             answering: false,
             in_atomic: false,
             in_arena: 0,
-            arena_level: 0,
+            arena_body: None,
                 floors: Vec::new(),
                 undo_frames: Vec::new(),
         };

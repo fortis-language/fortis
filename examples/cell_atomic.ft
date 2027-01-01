@@ -28,7 +28,7 @@ cell Account {
     }
 
     atomic mut state.take(n as int) as ~int {
-        state::log.push(n);
+        state::log.push~(n);
         emit state::book.record(n);
         state::money.when { |m| m >= n }.or_return()~;
         state::money = state::money - n;

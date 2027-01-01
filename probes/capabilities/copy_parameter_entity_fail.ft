@@ -1,0 +1,13 @@
+//@ expect: check-fail
+//@ stderr: contains "error[E5016]: `E`"
+entity E {
+    a as int;
+}
+
+dup<T: copyable>(x as T) as List<T> {
+    return [x.copy(), x];
+}
+
+main() {
+    print(dup(E { a = 1 }).len());
+}

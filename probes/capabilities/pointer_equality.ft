@@ -1,0 +1,10 @@
+//@ expect: run-pass
+//@ stdout: "true false true\n"
+main() {
+    n as int = 1;
+    m as int = 1;
+    p as *int = &n;
+    q as *int = &n;
+    r as *int = &m;
+    print("{p == q} {p == r} {p != r}");
+}

@@ -7,7 +7,7 @@ struct H {
     x as int ~ Box;
     k as int;
 }
-struct Node {
+entity Node {
     value as int;
     next as mut ~Node;
 }

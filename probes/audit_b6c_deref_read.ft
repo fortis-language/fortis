@@ -1,5 +1,5 @@
-//@ expect: run-fail
-//@ stderr: contains "R1010"
+//@ expect: check-fail
+//@ stderr: contains "E5020"
 
 main() {
     xs as mut List<List<int>> = [[1, 2, 3]];

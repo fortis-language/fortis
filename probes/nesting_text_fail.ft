@@ -1,0 +1,21 @@
+//@ expect: run-fail
+//@ stdout: "start\n"
+//@ stderr: contains "runtime trap[R1003]: StackLimitExceeded: \"<{a}>\""
+entity Book {
+    by as mut Map<string, Book>;
+}
+book(n as int) as Book {
+    cur as mut Book = Book { by = Map() };
+    for _ in 1..n {
+        by as mut Map<string, Book> = Map();
+        by.put("k", cur);
+        cur = Book { by = by };
+    }
+    return cur;
+}
+main() {
+    a as List<Book> = [book(50_000)];
+    print("start");
+    text as string = "<{a}>";
+    print(text.len());
+}

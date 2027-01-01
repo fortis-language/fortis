@@ -12,12 +12,14 @@ mod convert;
 mod data;
 mod debug;
 mod decimal;
+mod deep;
 mod fun;
 mod glue;
 mod ops;
 mod owned;
 mod prelude;
 mod prims;
+mod release;
 mod scalar;
 mod types;
 
@@ -70,6 +72,10 @@ pub fn lower(unit: &Unit<'_>, target: Target) -> Result<String, Error> {
         queue: vec![(Part::Body, "main".into())], causes: false,
         faults: BTreeMap::new(),
         captured_as: captured_types(unit),
+        closures: closure_types(unit),
+        rings: release::Rings::default(),
+        deep: deep::Deep::default(),
+        sites: unit.sites.clone(),
         numbers: unit.routines.keys().enumerate().map(|(i, name)| (name.as_str(), i)).collect(),
         debug: debug::DebugInfo::new(unit, unit.program, target),
     };
@@ -105,6 +111,22 @@ fn captured_types<'a>(unit: &'a Unit<'a>) -> BTreeMap<&'a str, Vec<Ty>> {
     out
 }
 
+/// Function types of the closures that capture something.
+fn closure_types<'a>(unit: &'a Unit<'a>) -> BTreeMap<&'a str, Ty> {
+    let mut out = BTreeMap::new();
+    for graph in unit.routines.values().map(|r| r.graph) {
+        for instr in graph.blocks.iter().flat_map(|b| &b.instrs) {
+            if let Instr::Set { dest, op: Op::FnValue { name, captured }, .. } = instr
+                && !captured.is_empty()
+                && let Some(Some(ty)) = graph.reg_types.get(dest.0 as usize)
+            {
+                out.insert(name.as_str(), ty.clone());
+            }
+        }
+    }
+    out
+}
+
 /// What the module needs of a language function.
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 enum Part {
@@ -131,6 +153,11 @@ struct Cx<'a> {
     numbers: BTreeMap<&'a str, usize>,
     /// Types of captured values by closure, taken where the closure is created.
     captured_as: BTreeMap<&'a str, Vec<Ty>>,
+    closures: BTreeMap<&'a str, Ty>,
+    rings: release::Rings,
+    deep: deep::Deep,
+    /// Places of the checker and those that only the machine code needs.
+    sites: SiteTable,
     causes: bool,
     /// Cause codes of named fault types, starting at `NAMED_FAULT`.
     faults: BTreeMap<String, u16>,
@@ -183,7 +210,7 @@ impl<'a> Cx<'a> {
         let causes = if self.causes { self.cause_tables()? } else { String::new() };
         let mut writer = LlvmWriter::module(self.target);
         abi::declare(&mut writer);
-        sites::emit(&mut writer, self.unit.sites, self.unit.files)?;
+        sites::emit(&mut writer, &self.sites, self.unit.files)?;
         for (text, i) in &self.texts {
             let n = u32::try_from(text.len()).map_err(|_| Error::new("text literal exceeds LLVM array size"))?;
             writer.line(format_args!(
@@ -221,12 +248,12 @@ impl<'a> Cx<'a> {
     fn cause_tables(&mut self) -> Result<String, Error> {
         let mut lines = Vec::new();
         let mut received = Vec::new();
-        for site in self.unit.sites.entries() {
+        for site in self.sites.entries().to_vec() {
             let (id, start, _) = site.at;
             let file = self.unit.files.iter().find(|f| f.id == id);
             let name = file.map_or("", |f| f.name.as_str());
             let line = file.map_or(0, |f| f.line_col(start).0);
-            let subject = sites::operation(site, self.unit.files);
+            let subject = sites::operation(&site, self.unit.files);
             let shown = match site.reason {
                 Some(reason) if name.is_empty() => {
                     format!("{} at an unknown place", reason.label())

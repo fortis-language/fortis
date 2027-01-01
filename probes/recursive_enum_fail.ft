@@ -1,0 +1,10 @@
+//@ expect: check-fail
+//@ stderr: contains "E4036"
+//@ stderr: contains "put the nested part into an `entity`"
+enum Chain {
+    nil,
+    link(next as ~Chain),
+}
+
+main() {
+}

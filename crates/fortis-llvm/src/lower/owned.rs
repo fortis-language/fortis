@@ -2,6 +2,7 @@
 
 use std::collections::{BTreeMap, BTreeSet, HashSet};
 
+use fortis_check::Walk;
 use fortis_graph::{BlockId, End, Graph, Instr, Op, Part, Piece, Reg, Ty};
 use fortis_tree::{BindingId, UnOp};
 
@@ -170,9 +171,15 @@ impl Owned {
             Instr::Store { binding, .. } => Some(*binding),
             _ => None,
         }).collect::<BTreeSet<_>>();
+        // The unnamed owner of a cell only closes it: a refusal stays with the
+        // value it came in.
+        let closing = graph.blocks.iter().flat_map(|b| &b.instrs).filter_map(|i| match i {
+            Instr::Store { binding, name, .. } if name == "$cell" => Some(*binding),
+            _ => None,
+        }).collect::<BTreeSet<_>>();
         let mut bindings = BTreeSet::new();
         for (id, ty) in &graph.binding_types {
-            let borrowed = looking.contains(id) || routine.captures.contains(id) && !stored.contains(id);
+            let borrowed = looking.contains(id) || closing.contains(id) || routine.captures.contains(id) && !stored.contains(id);
             if !borrowed && cx.types.owns(ty)? {
                 bindings.insert(*id);
             }
@@ -219,7 +226,7 @@ pub(super) fn is_fresh(graph: &Graph, op: &Op) -> bool {
     match op {
         Op::Call { callee, .. } => callee != "print",
         Op::CallValue { .. } | Op::FnValue { .. } | Op::Join(_) | Op::Record { .. } | Op::Variant { .. }
-        | Op::List(_) | Op::Binary { .. } | Op::Message { .. } => true,
+        | Op::List(_) | Op::Binary { .. } | Op::Message { .. } | Op::Create { .. } => true,
         Op::MethodCall { base, name, .. } => {
             let own = graph.reg_types.get(base.0 as usize).and_then(Option::as_ref)
                 .is_some_and(|t| matches!(plain(t), Ty::Data(..)));
@@ -233,63 +240,34 @@ pub(super) fn is_fresh(graph: &Graph, op: &Op) -> bool {
     }
 }
 
+/// Whether a value of this type can hold a reference, a view or a closure.
 fn points(ty: &Ty, types: &mut Types<'_>) -> Result<bool, Error> {
-    let mut seen = Vec::new();
-    points_in(ty, types, &mut seen)
+    points_in(ty, types, &mut Walk::default())
 }
 
-fn points_in(ty: &Ty, types: &mut Types<'_>, seen: &mut Vec<String>) -> Result<bool, Error> {
-    match ty {
+fn points_in(ty: &Ty, types: &mut Types<'_>, seen: &mut Walk) -> Result<bool, Error> {
+    let parts: Vec<Ty> = match ty {
         Ty::Ref(_) | Ty::MutRef(_) | Ty::Ptr(_) | Ty::MutPtr(_)
-        | Ty::Span(_) | Ty::MutSpan(_) | Ty::Fn(_) => Ok(true),
-        Ty::Optional(inner, faults) => {
-            if points_in(inner, types, seen)? {
-                return Ok(true);
-            }
-            for atom in faults.types() {
-                if points_in(atom, types, seen)? {
-                    return Ok(true);
-                }
-            }
-            Ok(false)
+        | Ty::Span(_) | Ty::MutSpan(_) | Ty::Fn(_) => return Ok(true),
+        Ty::Optional(inner, faults) => std::iter::once(&**inner).chain(faults.types()).cloned().collect(),
+        Ty::List(inner) => return points_in(inner, types, seen),
+        Ty::Map(key, value, _) => vec![(**key).clone(), (**value).clone()],
+        Ty::Data(..) | Ty::Enum(_) if seen.met(ty) => return Ok(false),
+        // A growing recursive type adds nothing but its arguments.
+        Ty::Data(_, args) if seen.repeats(ty) => args.clone(),
+        Ty::Data(..) => types.fields(ty)?.into_iter().map(|f| f.ty).collect(),
+        Ty::Enum(_) => types.cases(ty)?.into_iter()
+            .flat_map(|case| case.fields).map(|f| f.ty).collect(),
+        _ => return Ok(false),
+    };
+    seen.enter(ty);
+    for part in &parts {
+        if points_in(part, types, seen)? {
+            return Ok(true);
         }
-        Ty::List(inner) => points_in(inner, types, seen),
-        Ty::Data(name, _) => {
-            if seen.contains(name) {
-                return Ok(false);
-            }
-            seen.push(name.clone());
-            let fields: Vec<Ty> = types.fields(ty)?.into_iter().map(|f| f.ty).collect();
-            let mut found = false;
-            for field in fields {
-                if points_in(&field, types, seen)? {
-                    found = true;
-                    break;
-                }
-            }
-            seen.pop();
-            Ok(found)
-        }
-        Ty::Enum(name) => {
-            if seen.contains(name) {
-                return Ok(false);
-            }
-            seen.push(name.clone());
-            let fields: Vec<Ty> = types.cases(ty)?.into_iter()
-                .flat_map(|case| case.fields.into_iter().map(|f| f.ty))
-                .collect();
-            let mut found = false;
-            for field in fields {
-                if points_in(&field, types, seen)? {
-                    found = true;
-                    break;
-                }
-            }
-            seen.pop();
-            Ok(found)
-        }
-        _ => Ok(false),
     }
+    seen.leave();
+    Ok(false)
 }
 
 /// Whether the result may look into memory owned by an operand.

@@ -14,8 +14,10 @@ fn workshop() -> PathBuf {
         .duration_since(std::time::UNIX_EPOCH)
         .expect("часы идут вперёд")
         .as_nanos();
-    let dir = std::env::temp_dir()
-        .join(format!("lang-partial-13-{no}-{turn}"));
+    let dir = std::env::temp_dir().join(format!(
+        "lang-partial-13-{}-{no}-{turn}",
+        std::process::id()
+    ));
     std::fs::create_dir_all(&dir).unwrap();
     dir
 }

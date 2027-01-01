@@ -1,0 +1,83 @@
+//@ expect: run-pass
+//@ stdout: "3\n3\n7\nno\n7\n3\n7 4\n"
+struct Bad {
+    n as int;
+}
+
+struct Other {
+    n as int;
+}
+
+seven() as int {
+    return 7;
+}
+
+plain() as ~(() as int (no_capture)) {
+    return () as int { 3 };
+}
+
+wider() as ~(() as int) {
+    return plain();
+}
+
+deeper() as ~(~(() as int)) {
+    return plain();
+}
+
+unfold() as ~(() as int) {
+    return deeper()?;
+}
+
+maybe(b as bool) as ~(() as int (no_capture)) {
+    if b {
+        return ~;
+    }
+    return seven;
+}
+
+kept(b as bool) as ~(() as int) {
+    return maybe(b);
+}
+
+one() as (() as int (no_capture)) ~ Bad {
+    return seven;
+}
+
+two() as (() as int) ~ Bad | Other {
+    return one();
+}
+
+either(b as bool, s as string) as (() as int) ~ Bad {
+    f as mut (() as int) ~ Bad = one();
+    if b {
+        f = capture(s) () as int { s.len() };
+    }
+    return f;
+}
+
+show(f as ~(() as int)) {
+    match f {
+        g as () as int => {
+            print("{g()}");
+        },
+        ~ => {
+            print("no");
+        },
+    };
+}
+
+main() {
+    show(wider());
+    show(unfold().or(seven));
+    show(kept(false));
+    show(kept(true));
+    f as () as int = two().or(() as int { 0 });
+    print("{f()}");
+    fs as mut List<~(() as int)> = [plain()];
+    for g in fs {
+        show(g);
+    }
+    a as () as int = either(false, "abcd").or(seven);
+    b as () as int = either(true, "abcd").or(seven);
+    print("{a()} {b()}");
+}

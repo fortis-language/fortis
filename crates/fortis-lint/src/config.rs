@@ -108,12 +108,13 @@ impl Settings {
         let Some(code) = code_for(name) else {
             return Err(format!("unknown lint rule `{name}`"));
         };
-        if self.level(code) == Level::Forbid
-            && matches!(level, Level::Allow | Level::Warn)
-        {
-            return Err(format!(
-                "rule `{name}` is forbidden and cannot be lowered"
-            ));
+        if self.level(code) == Level::Forbid {
+            if matches!(level, Level::Allow | Level::Warn) {
+                return Err(format!(
+                    "rule `{name}` is forbidden and cannot be lowered"
+                ));
+            }
+            return Ok(());
         }
         self.levels.insert(code, level);
         Ok(())
@@ -166,16 +167,17 @@ pub fn settings(
 }
 
 pub fn find(input: &Path) -> Option<PathBuf> {
-    let mut dir = match input.parent() {
-        Some(parent) if !parent.as_os_str().is_empty() => parent,
-        _ => Path::new("."),
+    let dir = match input.parent() {
+        Some(parent) if !parent.as_os_str().is_empty() => parent.to_path_buf(),
+        _ => PathBuf::from("."),
     };
+    let mut dir = std::path::absolute(&dir).unwrap_or(dir);
     loop {
         let candidate = dir.join("fortis.lint");
         if candidate.is_file() {
             return Some(candidate);
         }
-        dir = dir.parent()?;
+        dir = dir.parent()?.to_path_buf();
     }
 }
 
@@ -317,6 +319,26 @@ mod tests {
             .apply("unused_variable", Level::Warn)
             .expect_err("понижение запрещено");
         assert!(why.contains("cannot be lowered"), "{why}");
+    }
+
+    #[test]
+    fn forbid_survives_deny_and_still_refuses_allow() {
+        let mut settings = applied(&["unused_variable = forbid"]);
+        settings
+            .apply("unused_variable", Level::Deny)
+            .expect("deny accepted");
+        assert_eq!(
+            settings.level(fortis_diagnostics::codes::W1001),
+            Level::Forbid
+        );
+        let why = settings
+            .apply("unused_variable", Level::Allow)
+            .expect_err("понижение запрещено");
+        assert!(why.contains("cannot be lowered"), "{why}");
+        assert_eq!(
+            settings.level(fortis_diagnostics::codes::W1001),
+            Level::Forbid
+        );
     }
 
     #[test]

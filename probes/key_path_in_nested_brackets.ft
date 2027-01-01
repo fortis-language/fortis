@@ -1,0 +1,11 @@
+//@ expect: run-fail
+//@ stderr: contains "KeyNotFound: ((*r)::m)[4] "
+struct P {
+    m as mut Map<int, List<int>>;
+}
+
+main() {
+    p as mut P = P { m = Map() };
+    r as *mut P = &mut p;
+    ((*r)::m)[4][0] += 1;
+}

@@ -1,0 +1,29 @@
+//@ expect: run-pass
+//@ stdout: "3\n0\nend\n"
+entity Held {
+    f as () as int;
+}
+
+empty() as Held {
+    return Held { f = () as int { 0 } };
+}
+
+wrap(h as Held, name as string) as (() as int) {
+    return capture(name, h) () as int { name.len() };
+}
+
+build(n as int) as Held {
+    cur as mut Held = empty();
+    for i in 0..n {
+        cur = Held { f = wrap(cur, "h{i % 10}c") };
+    }
+    return cur;
+}
+
+main() {
+    h as mut Held = build(200_000);
+    print("{(h::f)()}");
+    h = empty();
+    print("{(h::f)()}");
+    print("end");
+}

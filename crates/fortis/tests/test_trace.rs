@@ -96,7 +96,7 @@ fn check(source: &Path, expected: &[&str], trap: &str) {
     assert!(String::from_utf8_lossy(&vm_plain.stderr).contains(trap));
 
     let mut traces = Vec::new();
-    for level in ["0", "3"] {
+    for level in ["0", "2", "3"] {
         let exe = build(source, level);
         let plain = run_exe(&exe, false);
         assert_eq!(plain.status.code(), Some(101), "-O{level}: {plain:?}");
@@ -238,6 +238,60 @@ fn a_requires_trap_trace_matches_the_vm_at_both_levels() {
         "half(n as int) as int requires n % 2 == 0 {\n    return n / 2;\n}\nmid(n as int) as int {\n    return half(n);\n}\nmain() {\n    print(\"{mid(7)}\");\n}\n",
     );
     check(&source, &["main"], "R1020");
+}
+
+#[test]
+fn a_default_field_value_keeps_the_trace() {
+    let case = Case::new();
+    let source = case.write(
+        "main.ft",
+        "struct Box {\n    n as int = 7;\n}\npick(xs as List<int>, i as int) as int {\n    return xs[i];\n}\nmain() {\n    b as Box = Box { };\n    print(pick([1, 2], b::n));\n}\n",
+    );
+    check(&source, &["main"], "R1004");
+}
+
+#[test]
+fn a_trace_names_only_the_call_that_executed() {
+    let case = Case::new();
+    let source = case.write(
+        "main.ft",
+        "low(x as int) as int {\n    return 10 / x;\n}\nmain() {\n    xs as List<int> = [1, 2, 0];\n    print(low(xs[2]));\n    print(low(xs[0]));\n}\n",
+    );
+    check(&source, &["main"], "R1002");
+}
+
+#[test]
+fn a_depth_trap_trace_matches_the_vm() {
+    let case = Case::new();
+    let source = case.write(
+        "main.ft",
+        "down(n as int) as int {\n    if n < 0 {\n        return 0;\n    }\n    return down(n + 1);\n}\nmain() {\n    print(down(0));\n}\n",
+    );
+    let mut expected = vec!["down"; 118];
+    expected.push("main");
+    check(&source, &expected, "R1003");
+}
+
+#[test]
+fn a_multiline_assertion_trap_stays_on_one_line() {
+    let case = Case::new();
+    let source = case.write(
+        "main.ft",
+        "main() {\n    a as int = 1;\n    assert a\n        == 2;\n}\n",
+    );
+    let vm = run_vm(&source, false);
+    assert_eq!(vm.status.code(), Some(101), "{vm:?}");
+    let vm_stderr = vm.stderr;
+    let said = String::from_utf8_lossy(&vm_stderr).replace("\r\n", "\n");
+    assert_eq!(said.lines().count(), 1, "{said}");
+    assert!(said.contains("R1016"), "{said}");
+    for level in ["0", "2", "3"] {
+        let exe = build(&source, level);
+        let plain = run_exe(&exe, false);
+        assert_eq!(plain.status.code(), Some(101), "-O{level}: {plain:?}");
+        let stderr = String::from_utf8_lossy(&plain.stderr).replace("\r\n", "\n");
+        assert_eq!(stderr, said, "-O{level}");
+    }
 }
 
 #[test]

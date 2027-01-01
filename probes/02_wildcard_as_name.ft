@@ -1,0 +1,7 @@
+//@ expect: check-fail
+//@ stderr: contains "E2004"
+//@ stderr: contains "f()~;"
+main() {
+    _ as int = 1;
+    print("1");
+}

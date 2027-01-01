@@ -4,11 +4,11 @@ mod native;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
 
-#[cfg(all(windows, target_env = "msvc"))]
+#[cfg(any(target_os = "linux", all(windows, target_env = "msvc")))]
 use fortis_diagnostics::Sink;
 
 /// All four symbol names that conflicted with system libraries during linking.
-#[cfg(all(windows, target_env = "msvc"))]
+#[cfg(any(target_os = "linux", all(windows, target_env = "msvc")))]
 const NAMES: &str = r#"connect(good as bool) as ~int {
     good.when { |g| g }.or_return()~;
     return 7;
@@ -52,7 +52,7 @@ fn compiler(command: &str, source: &Path) -> Output {
     native::cli(command, source, b"", "")
 }
 
-#[cfg(all(windows, target_env = "msvc"))]
+#[cfg(any(target_os = "linux", all(windows, target_env = "msvc")))]
 fn built(source: &Path) -> PathBuf {
     let said = compiler("build", source);
     assert!(
@@ -64,7 +64,7 @@ fn built(source: &Path) -> PathBuf {
 }
 
 /// Run the executable standalone with empty `PATH` and no adjacent runtime.
-#[cfg(all(windows, target_env = "msvc"))]
+#[cfg(any(target_os = "linux", all(windows, target_env = "msvc")))]
 fn alone(exe: &Path) -> Output {
     Command::new(exe)
         .current_dir(exe.parent().unwrap())
@@ -74,7 +74,7 @@ fn alone(exe: &Path) -> Output {
 }
 
 /// `run`, `native`, and the linked executable produce the same output.
-#[cfg(all(windows, target_env = "msvc"))]
+#[cfg(any(target_os = "linux", all(windows, target_env = "msvc")))]
 fn agrees(name: &str, text: &str) -> Vec<u8> {
     let dir = workshop(name);
     let source = dir.join("probe.ft");
@@ -97,7 +97,7 @@ fn agrees(name: &str, text: &str) -> Vec<u8> {
     ran.stdout
 }
 
-#[cfg(all(windows, target_env = "msvc"))]
+#[cfg(any(target_os = "linux", all(windows, target_env = "msvc")))]
 fn probe(rel: &str) -> String {
     let path = Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("..")
@@ -128,8 +128,8 @@ fn the_runtime_prefix_stays_out_of_user_names() {
 }
 
 #[test]
-#[cfg(all(windows, target_env = "msvc"))]
-fn user_names_do_not_collide_with_windows_libraries() {
+#[cfg(any(target_os = "linux", all(windows, target_env = "msvc")))]
+fn user_names_do_not_collide_with_system_libraries() {
     let dir = workshop("ledger");
     let source = dir.join("names.ft");
     std::fs::write(&source, NAMES).unwrap();

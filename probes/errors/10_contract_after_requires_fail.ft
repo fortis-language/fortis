@@ -1,0 +1,5 @@
+//@ expect: check-fail
+//@ stderr: contains "the contract list stands before `requires`"
+f(x as bool) requires x (pure) { }
+
+main() { }

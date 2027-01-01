@@ -5,7 +5,7 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
-use fortis_diagnostics::{codes, rule};
+use fortis_diagnostics::{Code, rule, rules};
 
 struct Case(PathBuf);
 
@@ -56,43 +56,29 @@ impl Drop for Case {
     }
 }
 
-/// The listed `--explain` examples are whole programs: each one is refused
-/// with its own code and no other.
+/// Every usage, read, and compile error carries a code and every trap names
+/// its reason (`I1003` and `I1004` are tested separately).
 #[test]
-fn explained_examples_raise_their_own_code() {
-    for code in [
-        codes::E4033,
-        codes::E5003,
-        codes::E5004,
-        codes::E5008,
-        codes::E5009,
-        codes::E5011,
-        codes::E5032,
-        codes::E6003,
-        codes::E6006,
-        codes::E6007,
-        codes::E6030,
+fn usage_errors_honor_json_format() {
+    let case = Case::new("main() {}\n");
+    for args in [
+        &["--format", "json", "check", "main.ft", "--unknown"][..],
+        &["--format", "json", "unknown", "main.ft"][..],
+        &["--format", "json", "--explain", "E9999"][..],
     ] {
-        let source = rule(code).unwrap().example.join("\n");
-        let got = Case::new(&source).run(&["check", "main.ft"]);
-        assert_eq!(got.code, Some(1), "{code}: {got:?}");
-        let heads: Vec<&str> = got
-            .err
-            .lines()
-            .filter(|line| line.starts_with("error["))
-            .collect();
-        let own = format!("error[{code}]");
+        let got = case.run(args);
+        assert_eq!(got.code, Some(2), "{args:?}: {got:?}");
+        let line = got.err.lines().next().unwrap_or("");
+        assert!(line.starts_with('{'), "{args:?}: {}", got.err);
+        assert!(line.contains("\"code\":\"E0004\""), "{args:?}: {}", got.err);
         assert!(
-            !heads.is_empty()
-                && heads.iter().all(|line| line.starts_with(&own)),
-            "{code}: {}",
+            line.contains("\"severity\":\"error\""),
+            "{args:?}: {}",
             got.err
         );
     }
 }
 
-/// Every usage, read, and compile error carries a code and every trap names
-/// its reason (`I1003` and `I1004` are tested separately).
 #[test]
 fn every_cli_failure_has_code() {
     let rows: &[(&str, &str, &[&str], i32, &str)] = &[
@@ -465,8 +451,8 @@ fn e4006_snapshot() {
             "  |                                  ",
             "expected due to this: `int` is `i64`\n",
             "  |\n",
-            "  = help: reach the value first: `.or(...)`, ",
-            "`.then { |v| ... }` or `.or_return()`\n",
+            "  = help: reach the value first: `.or(...)` or ",
+            "`.or_return()`\n",
             "  = note: for more information, ",
             "try `fortis --explain E4006`\n",
             "error: could not compile `main.ft` ",
@@ -553,4 +539,111 @@ fn e0001_snapshot() {
         )),
         "{text}"
     );
+}
+
+/// Codes whose example is a command or advice: no short program gives them.
+const NO_PROGRAM: &[&str] = &[
+    "E0001", "E0002", "E0003", "E0004", "E0005", "E0006", "E2013", "E5021",
+    "E8002", "E9005", "E9010", "E9014", "I1001", "I1002", "I1003", "I1004",
+];
+
+struct Slot {
+    root: PathBuf,
+}
+
+impl Slot {
+    fn new() -> Slot {
+        static NEXT: AtomicUsize = AtomicUsize::new(0);
+        let root = std::env::temp_dir().join(format!(
+            "lang-explain-{}-{}",
+            std::process::id(),
+            NEXT.fetch_add(1, Ordering::Relaxed),
+        ));
+        fs::create_dir_all(&root).unwrap();
+        Slot { root }
+    }
+
+    fn writes(&self, files: &[(&str, &str)]) {
+        for (name, text) in files {
+            let path = self.root.join(name);
+            fs::create_dir_all(path.parent().unwrap()).unwrap();
+            fs::write(path, text).unwrap();
+        }
+    }
+
+    fn check(&self, args: &[&str]) -> (Option<i32>, String, String) {
+        let out = Command::new(env!("CARGO_BIN_EXE_fortis"))
+            .current_dir(&self.root)
+            .args(args)
+            .output()
+            .unwrap();
+        (
+            out.status.code(),
+            String::from_utf8_lossy(&out.stdout).into_owned(),
+            String::from_utf8_lossy(&out.stderr).into_owned(),
+        )
+    }
+}
+
+impl Drop for Slot {
+    fn drop(&mut self) {
+        let _ = fs::remove_dir_all(&self.root);
+    }
+}
+
+fn has_code(text: &str, code: Code) -> bool {
+    let marker = format!("[{code}]");
+    text.contains(&marker)
+}
+
+/// Files of an example: a `// path.ft` line starts the next one.
+fn files(lines: &[&str]) -> Vec<(String, String)> {
+    let mut out = vec![("main.ft".to_string(), String::new())];
+    for line in lines {
+        match line.strip_prefix("// ").filter(|n| n.ends_with(".ft")) {
+            Some(name) => out.push((name.to_string(), String::new())),
+            None => {
+                let text = &mut out.last_mut().unwrap().1;
+                text.push_str(line);
+                text.push('\n');
+            }
+        }
+    }
+    out.retain(|(_, text)| !text.is_empty());
+    out
+}
+
+/// Every `--explain` example is a whole program that gives its own code.
+#[test]
+fn every_example_matches_its_rule() {
+    let mut bad = Vec::new();
+    for rule in rules() {
+        if NO_PROGRAM.contains(&rule.code.text()) {
+            continue;
+        }
+        let slot = Slot::new();
+        let files = files(&rule.example);
+        let files: Vec<(&str, &str)> =
+            files.iter().map(|(n, t)| (n.as_str(), t.as_str())).collect();
+        slot.writes(&files);
+        let (_, _, err) = slot.check(&["check", "main.ft"]);
+        if !has_code(&err, rule.code) {
+            bad.push(format!("{}: {err}", rule.code));
+        }
+    }
+    assert!(bad.is_empty(), "stale examples:\n{}", bad.join("\n"));
+}
+
+#[test]
+fn the_command_line_example_gives_its_code() {
+    let e0004 = rule(fortis_diagnostics::codes::E0004).unwrap();
+    let args: Vec<&str> = e0004.example[0]
+        .strip_prefix("fortis ")
+        .unwrap()
+        .split_whitespace()
+        .collect();
+    let slot = Slot::new();
+    let (code, _, err) = slot.check(&args);
+    assert_eq!(code, Some(2), "{err}");
+    assert!(has_code(&err, fortis_diagnostics::codes::E0004), "{err}");
 }

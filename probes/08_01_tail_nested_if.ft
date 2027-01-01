@@ -1,9 +1,9 @@
-//@ expect: check-fail
-//@ stderr: contains "expected `;`, found `}`"
+//@ expect: run-pass
+//@ stdout: "плюс\n1\n"
 g(xs as List<int>) as int {
     n as int = xs.first().then { |v|
         if v > 0 {
-            print("плюс")
+            print("плюс");
         }
         v
     }.or(0);

@@ -5,7 +5,7 @@ use super::*;
 /// Used for trap sites and IR placement so diagnostics for `x += 1` highlight
 /// the full written assignment.
 pub(crate) fn compound_span(a: &AssignStmt) -> Span {
-    a.name_span.to(a.value.span)
+    a.whole_span()
 }
 
 /// Returns whether a binary operator can overflow or fail arithmetically.
@@ -70,7 +70,7 @@ pub(crate) struct Checker<'a> {
     /// Declared field-bearing types: name mapped to fields and constructor info.
     pub(crate) types: &'a HashMap<String, TypeInfo>,
     /// Variant payloads: `Enum.Variant` mapped to payload fields.
-    pub(crate) payloads: &'a HashMap<String, Vec<(String, Ty)>>,
+    pub(crate) payloads: &'a Payloads,
     /// Type layouts matching the backend representation.
     pub(crate) layout: &'a Layout,
     /// Sites that may trap after type checking.
@@ -126,12 +126,9 @@ pub(crate) struct Checker<'a> {
     pub(crate) in_atomic: bool,
     /// Nesting depth of enclosing arenas. Zero means not inside an arena.
     pub(crate) in_arena: u32,
-    /// Scope stack depth of the enclosing arena body.
-    ///
-    /// Arena escape is checked on writes: a view may be stored only in a place
-    /// declared inside the arena body. Comparing scope levels suffices to tell
-    /// inside from outside.
-    pub(crate) arena_level: usize,
+    /// Body of the innermost enclosing arena. A view may be stored only in a
+    /// place declared inside it.
+    pub(crate) arena_body: Option<Span>,
     /// Stack of lexical scopes. Each block pushes a map on entry and pops it on
     /// exit; lookup searches from top to bottom so inner bindings shadow outer ones.
     pub(crate) scopes: Vec<HashMap<String, Binding>>,
@@ -157,6 +154,9 @@ pub(crate) struct UndoFrame {
     pub(crate) loop_scopes_len: usize,
     /// Fault expressions whose types become the subject type after the block.
     pub(crate) fault_exprs: Vec<NodeId>,
+    /// `in_arena` at block entry: a fault of a block opened inside the arena
+    /// stays inside.
+    pub(crate) arenas: u32,
 }
 
 impl<'a> Checker<'a> {
@@ -179,8 +179,7 @@ impl<'a> Checker<'a> {
         };
         let note = match ty {
             Ty::Optional(..) => {
-                "decide whether there is a value first: `.or(...)` \
-                 or `.then { |v| ... }`"
+                "decide whether there is a value first: `.or(...)`"
             }
             Ty::Var(_) => {
                 "a type parameter may stand for `~T`: show a value \
@@ -191,6 +190,30 @@ impl<'a> Checker<'a> {
         self.sink.push(
             Diagnostic::error(codes::E4006, says, at).with_note(note),
         );
+    }
+
+    pub(crate) fn check_printable(&mut self, ty: &Ty, at: Span, shows: &str) {
+        if holds_optional(ty, self.types, self.payloads) {
+            self.refuse_show(ty, at, shows);
+            return;
+        }
+        let tables = self.tables();
+        let env = cap_env(&self.caps);
+        let cap = Capability::Printable;
+        if capabilities::has_capability(ty, cap, &env, &tables) {
+            return;
+        }
+        let mut said = Diagnostic::error(
+            codes::E4006,
+            format!("`{}` has no printed form", ty.name()),
+            at,
+        );
+        if let Some(name) = capabilities::missing(ty, cap, &env, &tables) {
+            said = said.with_note(format!(
+                "declare the parameter as `<{name}: printable>`"
+            ));
+        }
+        self.sink.push(said);
     }
 
     /// Type-checks an expression. Returns `None` if an error was already reported.
@@ -243,62 +266,37 @@ impl<'a> Checker<'a> {
                             )
                             .with_note("print what you read from it"),
                         );
-                    }
-                    if holds_optional(
-                        &t,
-                        self.types,
-                        self.payloads,
-                    ) {
-                        self.refuse_show(
-                            &t,
-                            x.span,
-                            "a string shows",
-                        );
                     } else {
-                        let tables = self.tables();
-                        if let Some(name) = capabilities::missing(
-                            &t,
-                            Capability::Printable,
-                            &cap_env(&self.caps),
-                            &tables,
-                        ) {
-                            self.sink.push(
-                                Diagnostic::error(
-                                    codes::E4006,
-                                    format!(
-                                        "`{name}` has no printed form"
-                                    ),
-                                    x.span,
-                                )
-                                .with_note(format!(
-                                    "declare the parameter as \
-                                     `<{name}: printable>`"
-                                )),
-                            );
-                        }
+                        self.check_printable(&t, x.span, "a string shows");
                     }
                 }
                 Some(Ty::Str)
             }
-            ExprKind::Name(name) => match self.lookup(name) {
-                Some(b) if b.kind == BindKind::Refused => None,
-                Some(b) if b.kind == BindKind::ReturnName => {
-                    self.return_name_used(name, e.span);
-                    None
+            ExprKind::Name(name) => {
+                if name == "_" {
+                    self.wildcard_read(e.span);
+                    return None;
                 }
-                Some(b) => Some(b.ty.clone()),
-                None if self.functions.contains_key(name.as_str()) => {
-                    self.function_value(name, e.span)
-                }
-                None => {
-                    if self.hidden_outer(name) {
-                        self.hidden_name(name, e.span);
-                    } else {
-                        self.undeclared(name, e.span);
+                match self.lookup(name) {
+                    Some(b) if b.kind == BindKind::Refused => None,
+                    Some(b) if b.kind == BindKind::ReturnName => {
+                        self.return_name_used(name, e.span);
+                        None
                     }
-                    None
+                    Some(b) => Some(b.ty.clone()),
+                    None if self.functions.contains_key(name.as_str()) => {
+                        self.function_value(name, e.span)
+                    }
+                    None => {
+                        if self.hidden_outer(name) {
+                            self.hidden_name(name, e.span);
+                        } else {
+                            self.undeclared(name, e.span);
+                        }
+                        None
+                    }
                 }
-            },
+            }
             ExprKind::Unary { op, value } => {
                 let expected = payload(expected);
                 let unsigned_expected = matches!(expected,
@@ -378,7 +376,9 @@ impl<'a> Checker<'a> {
                 op,
                 op_span,
                 head,
-            } => self.search_call(e.id, base, *op, *op_span, e.span, head),
+            } => self.search_call(
+                e.id, base, *op, *op_span, e.span, head, payload(expected),
+            ),
             ExprKind::Chain { first, rest } => {
                 let mut prev =
                     self.expr(first, None).map(|t| t.behind().clone());
@@ -471,7 +471,7 @@ impl<'a> Checker<'a> {
                 self.list_lit(items, e.span, payload(expected))
             }
             ExprKind::Range { start, end } => self.range_value(
-                start,
+                start.as_deref(),
                 end.as_deref(),
                 payload(expected),
                 e.span,
@@ -490,6 +490,10 @@ impl<'a> Checker<'a> {
                 name_span,
                 path,
             } => {
+                if matches!(&base.kind, ExprKind::Name(n) if n == "_") {
+                    self.wildcard_read(e.span);
+                    return None;
+                }
                 self.variant_path(base, name, e.span, *path)?;
                 self.member(base, name, *name_span, *path)
             }
@@ -1105,39 +1109,7 @@ impl<'a> Checker<'a> {
                 Some(Ty::Bool)
             }
             BinOp::Eq | BinOp::Ne => {
-                let tables = self.tables();
-                if let Some(name) = capabilities::missing(
-                    &t,
-                    Capability::Equatable,
-                    &cap_env(&self.caps),
-                    &tables,
-                ) {
-                    self.sink.push(
-                        Diagnostic::error(
-                            codes::E4019,
-                            format!("`{name}` cannot be compared"),
-                            span,
-                        )
-                        .with_note(format!(
-                            "declare the parameter as \
-                             `<{name}: equatable>`; `ordered` gives \
-                             equality too"
-                        )),
-                    );
-                    return None;
-                }
-                if capabilities::grows_in(&t, &tables) {
-                    self.sink.error(
-                        codes::E4019,
-                        format!(
-                            "`{}` cannot be compared: recursive type \
-                             grows without bound",
-                            t.name()
-                        ),
-                        span,
-                    );
-                    return None;
-                }
+                self.require_equatable(&t, span)?;
                 Some(Ty::Bool)
             }
             _ => {
@@ -1145,6 +1117,39 @@ impl<'a> Checker<'a> {
                 Some(Ty::Bool)
             }
         }
+    }
+
+    /// Checks value equality for operators, patterns and list searches.
+    pub(crate) fn require_equatable(&mut self, ty: &Ty, at: Span) -> Option<()> {
+        let tables = self.tables();
+        let env = cap_env(&self.caps);
+        let cap = Capability::Equatable;
+        if let Some(inner) = self.layout.no_size_behind(ty) {
+            self.sink.push(no_size_compared(inner, at));
+            return None;
+        }
+        if capabilities::has_capability(ty, cap, &env, &tables) {
+            return Some(());
+        }
+        let said = if capabilities::holds_fn(ty, &tables) {
+            Diagnostic::error(codes::E4019, "function values cannot be compared", at)
+        } else if let Some(name) = capabilities::missing(ty, cap, &env, &tables) {
+            Diagnostic::error(codes::E4019, format!("`{name}` cannot be compared"), at)
+                .with_note(format!(
+                    "declare the parameter as `<{name}: equatable>`; \
+                     `ordered` gives equality too"
+                ))
+        } else if capabilities::grows_in(ty, &tables) {
+            Diagnostic::error(
+                codes::E4019,
+                format!("`{}` cannot be compared: recursive type grows without bound", ty.name()),
+                at,
+            )
+        } else {
+            Diagnostic::error(codes::E4019, format!("`{}` cannot be compared", ty.name()), at)
+        };
+        self.sink.push(said);
+        None
     }
 
     /// Checks that `ty` supports ordering comparisons and reports an error otherwise.
@@ -1478,8 +1483,7 @@ impl<'a> Checker<'a> {
         )
         .with_label(format!("this is `{}`", actual.name()))
         .with_help(
-            "reach the value first: `.or(...)`, \
-             `.then { |v| ... }` or `.or_return()`",
+            "reach the value first: `.or(...)` or `.or_return()`",
         );
         if let Some(written) = declared {
             said = said
@@ -1527,7 +1531,7 @@ impl<'a> Checker<'a> {
         };
         if narrows(a, b) || narrows(b, a) {
             return "the value may be missing: reach it with \
-                    `.then { |v| ... }` or `.or(...)`"
+                    `.or(...)` or `.or_return()`"
                 .into();
         }
         let (Some(x), Some(y)) = (Self::numeric(a), Self::numeric(b))
@@ -2199,6 +2203,7 @@ impl<'a> Checker<'a> {
         self.notes.resets.insert(e.id, ());
         let write = AssignStmt {
             id: NodeId::DUMMY,
+            start: name_span,
             root_id: if deref.is_none() && path.is_empty() { e.id } else { NodeId::DUMMY },
             name,
             name_span,
@@ -2310,7 +2315,11 @@ impl<'a> Checker<'a> {
                     ),
                 );
             }
-            self.escapes_arena(&actual, "*", a.value.span);
+            self.escapes_arena(
+                &actual,
+                self.place_root_binding(ptr),
+                a.value.span,
+            );
         }
         for step in &a.path {
             if let Step::Index(_) = step {
@@ -2371,14 +2380,14 @@ impl<'a> Checker<'a> {
     }
 
     pub(crate) fn assignment(&mut self, a: &AssignStmt) {
-        if let Some(ptr) = &a.deref {
-            self.deref_assignment(a, ptr);
-            return;
-        }
         if !self.undoable.is_empty()
             && let Some(place) = self.place_key_assign(a)
         {
             self.changed_after_undoable(&place, a.name_span);
+        }
+        if let Some(ptr) = &a.deref {
+            self.deref_assignment(a, ptr);
+            return;
         }
         if a.name == "state" && a.path.is_empty() {
             self.sink.push(
@@ -2583,7 +2592,11 @@ impl<'a> Checker<'a> {
                     ),
                 );
             }
-            self.escapes_arena(&actual, &a.name, a.value.span);
+            self.escapes_arena(
+                &actual,
+                self.resolution.use_at(a.name_span),
+                a.value.span,
+            );
         }
         for step in &a.path {
             if let Step::Index(_) = step {
@@ -2847,7 +2860,7 @@ impl<'a> Checker<'a> {
     /// expected width to literal bounds (making `0..n` with `n as u8` use `u8`).
     pub(crate) fn range_value(
         &mut self,
-        start: &Expr,
+        start: Option<&Expr>,
         end: Option<&Expr>,
         expected: Option<&Ty>,
         span: Span,
@@ -2856,26 +2869,57 @@ impl<'a> Checker<'a> {
             Some(Ty::Range(w)) => Some(Ty::Int(*w)),
             _ => None,
         };
-        let literal = |e: &Expr| matches!(e.kind, ExprKind::Int(_));
-        let (a, b) = match end {
-            None => (self.expr(start, want.as_ref())?, None),
-            Some(end) if literal(start) && !literal(end) => {
+        let (a, b) = match (start, end) {
+            (None, Some(end)) => {
                 let b = self.expr(end, want.as_ref())?;
-                (self.expr(start, Some(&b))?, Some(b))
+                (None, Some(b))
             }
-            Some(end) => {
+            (None, None) => {
+                self.sink.push(
+                    Diagnostic::error(
+                        codes::E2001,
+                        "a range needs an end",
+                        span,
+                    )
+                    .with_note("write `a..b`, `a..` or `..b`"),
+                );
+                return None;
+            }
+            (Some(start), None) => {
+                (Some(self.expr(start, want.as_ref())?), None)
+            }
+            (Some(start), Some(end))
+                if Self::leans_on_place(start) == 1
+                    && Self::leans_on_place(end) == 0 =>
+            {
+                let b = self.expr(end, want.as_ref())?;
+                (Some(self.expr(start, Some(&b))?), Some(b))
+            }
+            (Some(start), Some(end)) => {
                 let a = self.expr(start, want.as_ref())?;
                 let b = self.expr(end, Some(&a))?;
-                (a, Some(b))
+                (Some(a), Some(b))
             }
         };
-        let Ty::Int(wa) = a else {
-            let other = b.as_ref().unwrap_or(&a);
-            self.range_refused(&a, other, span);
+        let bound = a.as_ref().or(b.as_ref())
+            .expect("a range has at least one bound");
+        let Ty::Int(wa) = bound else {
+            let other = if a.is_some() {
+                b.as_ref().unwrap_or(bound)
+            } else {
+                bound
+            };
+            self.range_refused(bound, other, span);
             None?
         };
-        if let Some(b) = b.filter(|b| *b != Ty::Int(wa)) {
-            self.range_refused(&a, &b, span);
+        let wa = *wa;
+        if let Some(other) = a
+            .as_ref()
+            .into_iter()
+            .chain(b.as_ref())
+            .find(|t| **t != Ty::Int(wa))
+        {
+            self.range_refused(&Ty::Int(wa), other, span);
         }
         Some(Ty::Range(wa))
     }
@@ -2972,6 +3016,7 @@ fn acts(e: &Expr) -> bool {
         | ExprKind::Try { .. }
         | ExprKind::ChainCall { .. }
         | ExprKind::Fault(_)
+        | ExprKind::Ask(_)
         | ExprKind::SearchCall { .. } => true,
         _ => false,
     }
@@ -3338,6 +3383,7 @@ impl<'a> Checker<'a> {
             frame.faults = frame.faults.union(&added);
             frame.fault_exprs.push(e.id);
         }
+        self.fault_leaves_arena(&actual, e.span);
         self.typed.insert(
             e.id,
             Ty::Optional(Box::new(Ty::Unit), added),
@@ -3479,6 +3525,11 @@ impl<'a> Checker<'a> {
         };
         let inner = (**inner).clone();
         let from = from.clone();
+        if fault.is_none() {
+            for atom in from.types() {
+                self.fault_leaves_arena(atom, span);
+            }
+        }
         let local = !self.undo_frames.is_empty();
         if let Some(replacement) = fault {
             if local {
@@ -3534,6 +3585,11 @@ impl<'a> Checker<'a> {
             self.fresh_fault = was_fresh;
             self.frames.pop();
             got?;
+            if let ExprKind::Fault(value) = &replacement.kind
+                && let Some(atom) = self.typed.get(value.id).cloned()
+            {
+                self.fault_leaves_arena(&atom, replacement.span);
+            }
             return Some(inner);
         }
         if local {
@@ -3620,4 +3676,17 @@ impl<'a> Checker<'a> {
         }
         Some(inner)
     }
+}
+
+/// Refuses `==` on pointers to a type without size.
+pub(crate) fn no_size_compared(ty: &Ty, at: Span) -> Diagnostic {
+    Diagnostic::error(
+        codes::E4019,
+        format!("pointers to `{}` cannot be compared", ty.name()),
+        at,
+    )
+    .with_note(
+        "a value of this type takes no bytes, so two places may share one \
+         address",
+    )
 }

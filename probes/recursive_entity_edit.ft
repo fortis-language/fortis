@@ -1,0 +1,32 @@
+//@ expect: run-pass
+//@ stdout: "7 0\n"
+entity Node {
+    value as int;
+    next as mut ~Node;
+}
+
+link(slot as MutRef<~Node>) {
+    slot = Node { value = 7, next~ };
+}
+
+cut(slot as MutRef<~Node>) {
+    slot~;
+}
+
+after(head as Ref<Node>) as int {
+    next as Ref<~Node> = head::next.ref();
+    return next.then { |n| n::value }.or(0);
+}
+
+main() {
+    head as mut Node = Node { value = 1, next~ };
+    first as MutRef<~Node> = head::next.mut_ref();
+    link(first);
+    linked as Ref<Node> = head.ref();
+    a as int = after(linked);
+    second as MutRef<~Node> = head::next.mut_ref();
+    cut(second);
+    ended as Ref<Node> = head.ref();
+    b as int = after(ended);
+    print("{a} {b}");
+}

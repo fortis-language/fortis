@@ -1,7 +1,7 @@
 //@ expect: run-pass
 //@ stdout: contains "-1"
 
-struct N {
+entity N {
     v as int;
     next as ~N;
 }

@@ -1,0 +1,16 @@
+//@ expect: run-pass
+//@ stdout: contains "Item { name = \"a\" } true\n"
+//@ stdout: contains "string\nread string\n"
+struct Item {
+    name as string;
+}
+
+main() {
+    a as Item = Item { name = "a" };
+    b as Item = Item { name = "a" };
+    print("{a} {a == b}");
+    name as mut string = "string";
+    view as MutRef<string> = name.mut_ref();
+    print(view);
+    print("read {view}");
+}

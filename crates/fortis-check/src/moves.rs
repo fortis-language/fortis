@@ -7,15 +7,17 @@
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet, VecDeque};
 
 use fortis_diagnostics::{Diagnostic, Sink, Span, codes};
-use fortis_graph::{ARMED, Access, BlockId, Graph, Instr, Op, Part, PlaceUse, Reg, StoreRole};
-use fortis_tree::{BinOp, BindingId, BindingKind, Resolution, TypeKind, UnOp};
+use fortis_graph::{ARMED, Access, BlockId, Graph, Instr, Op, PARKED, Part, PlaceUse, Reg, StoreRole};
+use fortis_tree::{BinOp, BindingId, BindingKind, Program, Resolution, TypeKind, UnOp};
 
-use crate::{Checker, Tables, Ty, TypeInfo, carries_owned, is_fallible_view, is_view, mir::{MirBody, ProgramMir}, moves_whole, reaches};
+use crate::{capabilities, Checker, Payloads, Tables, Ty, TypeInfo, Walk, carries_owned, is_fallible_view, is_view, mir::{MirBody, ProgramMir}, moves_whole, reaches, variant_fields};
 
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
 enum Step {
     Field(String),
     Number(i128),
+    /// A text literal as a map key.
+    Key(String),
     Index,
     /// Widen a projection that a traversal through recursive pointers can
     /// extend on each back edge. Any suffix may be reached.
@@ -78,6 +80,19 @@ impl Place {
         true
     }
 
+    /// Whether a change in place at `other` may be seen in the value here.
+    /// Different literal indices and keys name different elements.
+    fn shares(&self, other: &Self) -> bool {
+        self.root == other.root && self.path.iter().zip(&other.path).all(|(a, b)| {
+            match (a, b) {
+                (Step::Field(_), Step::Field(_))
+                | (Step::Number(_), Step::Number(_))
+                | (Step::Key(_), Step::Key(_)) => a == b,
+                _ => true,
+            }
+        })
+    }
+
     fn owned(&self) -> Self {
         let mut place = self.clone();
         let fields = place.path.iter().take_while(|s| matches!(s, Step::Field(_))).count();
@@ -107,7 +122,11 @@ enum Hold {
     Exclusive,
     Operand,
     Receiver,
+    /// A base that its call or index reads after the later operands.
+    Reader,
 }
+
+const OUT_OF_POINTER: &str = "cannot move an owned value out of a pointer";
 
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
 struct Held {
@@ -227,19 +246,23 @@ enum Touch {
     Read,
     Write,
     Update,
+    Push,
     Pop,
     Replace,
     Give,
 }
 
 struct GiveCheck<'a> {
+    program: &'a Program,
     resolution: &'a Resolution,
     enums: &'a HashMap<String, Vec<String>>,
     types: &'a HashMap<String, TypeInfo>,
-    payloads: &'a HashMap<String, Vec<(String, Ty)>>,
+    payloads: &'a Payloads,
     span_typed: HashMap<(u32, u32, u32), Ty>,
     said: HashSet<(u32, u32, u32)>,
     lent_said: HashSet<Span>,
+    /// Calls whose fault may look into more than one argument.
+    several_sources: HashSet<Span>,
     view_said: HashSet<Span>,
 }
 
@@ -286,18 +309,21 @@ impl Facts {
 }
 
 pub(crate) fn check_given(
+    source: &Program,
     program: &ProgramMir,
     resolution: &Resolution,
     enums: &HashMap<String, Vec<String>>,
     types: &HashMap<String, TypeInfo>,
-    payloads: &HashMap<String, Vec<(String, Ty)>>,
+    payloads: &Payloads,
     sink: &mut Sink,
 ) {
     let mut check = GiveCheck {
+        program: source,
         resolution, enums, types, payloads,
         span_typed: HashMap::new(),
         said: HashSet::new(),
         lent_said: HashSet::new(),
+        several_sources: HashSet::new(),
         view_said: HashSet::new(),
     };
     let mut bodies: Vec<_> = program.bodies.values()
@@ -413,6 +439,32 @@ pub(crate) fn check_armed_exits(program: &ProgramMir, sink: &mut Sink) {
     }
 }
 
+/// Registers read in a block other than the one that sets them.
+fn shared_registers(graph: &Graph) -> BTreeSet<Reg> {
+    let mut shared = BTreeSet::new();
+    for block in &graph.blocks {
+        let mut own = BTreeSet::new();
+        for instr in &block.instrs {
+            match instr {
+                Instr::Set { dest, op, .. } => {
+                    shared.extend(op.operands().into_iter().filter(|r| !own.contains(r)));
+                    own.insert(*dest);
+                }
+                Instr::Store { value, .. } if !own.contains(value) => {
+                    shared.insert(*value);
+                }
+                _ => {}
+            }
+        }
+        if let fortis_graph::End::Branch { cond, .. } = &block.end
+            && !own.contains(cond)
+        {
+            shared.insert(*cond);
+        }
+    }
+    shared
+}
+
 impl<'a> Body<'a> {
     fn new(mir: &'a MirBody) -> Self {
         let graph = &mir.graph;
@@ -498,6 +550,8 @@ impl<'a> Body<'a> {
 
     fn reachable_edges(&self) -> Vec<Vec<BlockId>> {
         let graph = self.graph();
+        let live = fortis_graph::reachable_on(graph, |block| graph.after(block)).out;
+        let shared = shared_registers(graph);
         let mut incoming = vec![None; graph.blocks.len()];
         let mut edges = vec![Vec::new(); graph.blocks.len()];
         incoming[0] = Some(Facts::default());
@@ -544,6 +598,9 @@ impl<'a> Body<'a> {
                 },
                 _ => graph.after(block),
             };
+            // Facts nobody reads later would be copied through every block.
+            facts.bindings.retain(|id, _| live[no].contains(id));
+            facts.registers.retain(|reg, _| shared.contains(reg));
             for &to in &edges[no] {
                 let target = &mut incoming[to.0 as usize];
                 let change = match target {
@@ -629,6 +686,7 @@ impl<'a> Body<'a> {
 
     fn index(&self, reg: Reg) -> Step {
         match self.defs.get(&reg) {
+            Some((Op::Const(n), _)) if n.starts_with('"') => Step::Key(n.clone()),
             Some((Op::Const(n), _)) => n.replace('_', "").parse::<i128>()
                 .map_or(Step::Index, Step::Number),
             _ => Step::Index,
@@ -742,14 +800,9 @@ impl GiveCheck<'_> {
                 }
             }
             Ty::Enum(name) => {
-                let head = format!("{name}.");
-                for (case, fields) in self.payloads {
-                    if case.starts_with(&head) {
-                        for (_, field) in fields {
-                            if let Ty::Ref(v) = field {
-                                out.push((**v).clone());
-                            }
-                        }
+                for (_, field) in variant_fields(self.payloads, name) {
+                    if let Ty::Ref(v) = field {
+                        out.push((**v).clone());
                     }
                 }
             }
@@ -912,7 +965,7 @@ impl GiveCheck<'_> {
                     }
                     regs.insert(*dest, value);
                 }
-                Some(Instr::Store { binding, value, span, .. }) => {
+                Some(Instr::Store { binding, name, value, span }) => {
                     let v = regs.get(value).cloned().unwrap_or_default();
                     let role = body.mir.meta.stores.get(&(block.0, at)).copied();
                     let replace = matches!(body.defs.get(value), Some((Op::Replace { .. }, _)));
@@ -921,7 +974,9 @@ impl GiveCheck<'_> {
                             let place = Place::local(*binding);
                             self.conflicts(&point, state, &regs, &place, *span, Touch::Replace, None, sink);
                         }
+                        // A parked operand only waits for its call: the call is the access.
                         if !matches!(role, Some(StoreRole::Assign))
+                            && name != PARKED
                             && mutable_handle(body.graph().binding_types.get(binding))
                             && let Some(sink) = sink.as_deref_mut()
                             && let Some(place) = v.place.as_ref()
@@ -1227,10 +1282,14 @@ impl GiveCheck<'_> {
             made,
         }));
         if let Some(place) = &value.place
-            && matches!(access, Access::Read | Access::Project)
+            && matches!(access, Access::Read | Access::Project | Access::FinishRead)
             && body.ty(dest).is_some_and(|ty| self.whole(ty.behind()) || matches!(ty, Ty::Fn(_)))
         {
-            let kind = if access == Access::Project { Hold::Receiver } else { Hold::Operand };
+            let kind = match access {
+                Access::Project => Hold::Receiver,
+                Access::FinishRead => Hold::Reader,
+                _ => Hold::Operand,
+            };
             value.held.insert(Held { place: place.clone(), kind, made });
         }
     }
@@ -1277,6 +1336,7 @@ impl GiveCheck<'_> {
             match access {
                 Access::Write | Access::MutBorrow | Access::FinishWrite => Touch::Write,
                 Access::Update => Touch::Update,
+                Access::Push => Touch::Push,
                 Access::Pop => Touch::Pop,
                 _ if gives => Touch::Give,
                 _ => Touch::Read,
@@ -1298,7 +1358,7 @@ impl GiveCheck<'_> {
             || value.loans.iter().any(|l| point.body.graph().binding_types.get(&l.place.root)
                 .is_some_and(|t| matches!(t, Ty::Ptr(_) | Ty::MutPtr(_))))
         {
-            Some("cannot move an owned value out of a pointer".to_string())
+            Some(OUT_OF_POINTER.to_string())
         } else if self.name_of(place.root) == "state" {
             Some(if projected { "a part of `state` stays with its owner" } else { "`state` stays with its owner" }.to_string())
         } else if let Some(loan) = value.loans.iter().find(|l| self.name_of(l.place.root) == "state") {
@@ -1313,7 +1373,7 @@ impl GiveCheck<'_> {
         let capture = gives && self.captured(place.root);
         if let Some(sink) = sink {
             let at = match access {
-                Access::Write | Access::Update | Access::Pop if !value.deref => value.root_span.unwrap_or(*span),
+                Access::Write | Access::Update | Access::Push | Access::Pop if !value.deref => value.root_span.unwrap_or(*span),
                 _ if projected && gives => value.root_span.unwrap_or(*span),
                 _ => *span,
             };
@@ -1363,7 +1423,7 @@ impl GiveCheck<'_> {
             });
             if let Some(value) = regs.get_mut(reg) {
                 value.taken = true;
-                value.held.retain(|held| held.kind != Hold::Receiver);
+                value.held.retain(|held| !matches!(held.kind, Hold::Receiver | Hold::Reader));
             }
         }
     }
@@ -1379,7 +1439,7 @@ impl GiveCheck<'_> {
                     text.push_str("::");
                     text.push_str(f);
                 }
-                Step::Number(_) | Step::Index | Step::Tail => text.push_str("[…]"),
+                Step::Number(_) | Step::Key(_) | Step::Index | Step::Tail => text.push_str("[…]"),
             }
         }
         text
@@ -1461,7 +1521,11 @@ impl GiveCheck<'_> {
         if point.body.ty(dest).is_some_and(|t| self.carrier(t))
             && !passes_through(op)
         {
-            for input in self.inputs(point.body, op, dest) {
+            let inputs = self.inputs(point.body, op, dest);
+            if inputs.len() > 1 && matches!(op, Op::Call { .. } | Op::MethodCall { .. }) {
+                self.several_sources.insert(span);
+            }
+            for input in inputs {
                 let Some(ty) = point.body.ty(input) else { continue };
                 if !matches!(ty, Ty::Ref(_) | Ty::MutRef(_)) {
                     continue;
@@ -1714,6 +1778,14 @@ impl GiveCheck<'_> {
         sink: &mut Sink,
     ) {
         let live = point.live();
+        // The collection itself outlives the rollback, its elements may not. A
+        // fault leaves the block and must not look at it either.
+        let lost = |loan: &Loan, ty: &Ty| {
+            loan.place.loan_conflicts(place)
+                && (self.carrier(ty.behind())
+                    || loan.place.path.len() > place.path.len()
+                    || loan.place.path.ends_with(&[Step::Tail]))
+        };
         let mut found: Option<(Loan, Ty, Span)> = None;
         for id in &live.bindings {
             let Some(ty) = point.body.graph().binding_types.get(id) else { continue };
@@ -1721,7 +1793,7 @@ impl GiveCheck<'_> {
                 continue;
             }
             let Some(value) = state.bindings.get(id) else { continue };
-            if let Some(loan) = value.loans.iter().find(|l| l.place.loan_conflicts(place)) {
+            if let Some(loan) = value.loans.iter().find(|l| lost(l, ty)) {
                 found = Some((loan.clone(), ty.clone(), value.span.unwrap_or(span)));
                 break;
             }
@@ -1733,7 +1805,7 @@ impl GiveCheck<'_> {
                     continue;
                 }
                 let Some(value) = regs.get(reg) else { continue };
-                if let Some(loan) = value.loans.iter().find(|l| l.place.loan_conflicts(place)) {
+                if let Some(loan) = value.loans.iter().find(|l| lost(l, ty)) {
                     found = Some((loan.clone(), ty.clone(), value.span.unwrap_or(span)));
                     break;
                 }
@@ -1868,11 +1940,15 @@ impl GiveCheck<'_> {
             .chain(live.bindings.iter().filter_map(|id| state.bindings.get(id)))
             .flat_map(|v| &v.held)
             .find(|hold| {
-                !(finishing && matches!(hold.kind, Hold::Operand | Hold::Receiver))
+                !(finishing && !matches!(hold.kind, Hold::Exclusive | Hold::Shared))
                     && hold.made != at && hold.place.loan_conflicts(place) && match (hold.kind, touch) {
                     (Hold::Exclusive, _) => true,
-                    (Hold::Receiver, Touch::Give) => false,
-                    (Hold::Operand | Hold::Receiver, Touch::Update | Touch::Pop) => place.path.len() < hold.place.path.len(),
+                    (Hold::Receiver | Hold::Reader, Touch::Give) => false,
+                    // A call that changes its receiver finds it after the arguments.
+                    (Hold::Receiver, Touch::Update | Touch::Push | Touch::Pop) => place.path.len() < hold.place.path.len(),
+                    (Hold::Operand | Hold::Reader, Touch::Update | Touch::Push | Touch::Pop) => {
+                        place.path.len() < hold.place.path.len() || hold.place.shares(place)
+                    }
                     (_, Touch::Read) => false,
                     _ => true,
                 }
@@ -1908,7 +1984,7 @@ impl GiveCheck<'_> {
                     root.push_str(&index.to_string());
                     root.push(']');
                 }
-                Step::Index | Step::Tail => root.push_str("[?]"),
+                Step::Key(_) | Step::Index | Step::Tail => root.push_str("[?]"),
             }
         }
         let said = if loan.change {
@@ -1916,10 +1992,17 @@ impl GiveCheck<'_> {
         } else {
             format!("`{root}` is lent to `{by}` for reading: it does not change while `{by}` lives")
         };
-        sink.push(Diagnostic::error(codes::E5020, said, at)
+        let mut said = Diagnostic::error(codes::E5020, said, at)
             .with_place(loan.made, "lent here")
             .with_place(last, format!("`{by}` is still used here"))
-            .with_note("a reference lives until its last use"));
+            .with_note("a reference lives until its last use");
+        if self.several_sources.contains(&loan.made) {
+            said = said.with_note(
+                "the fault of a call may look into every argument its types allow: \
+                 the declaration decides, not the body",
+            );
+        }
+        sink.push(said);
     }
 
     /// Type of a place, stepping from its root binding along its path.
@@ -1937,7 +2020,7 @@ impl GiveCheck<'_> {
                     let (_, field, _) = info.fields.iter().find(|(n, _, _)| n == name)?;
                     Checker::substitute(field, &bound)
                 }
-                Step::Number(_) | Step::Index => match &ty {
+                Step::Number(_) | Step::Key(_) | Step::Index => match &ty {
                     Ty::List(item) => (**item).clone(),
                     Ty::Map(_, value, _) => (**value).clone(),
                     _ => return None,
@@ -2004,12 +2087,12 @@ impl GiveCheck<'_> {
                 .any(|p| matches!(self.place_ty(point.body, p), Some(Ty::Map(..))));
             let triggered = if walk.search {
                 frozen
-                    || (same && matches!(touch, Touch::Give | Touch::Pop))
+                    || (same && matches!(touch, Touch::Give | Touch::Push | Touch::Pop))
                     || (touch == Touch::Replace && helds.iter().any(|held| place.replaces(held)))
                     || strictly_above
             } else {
                 frozen
-                    || (matches!(touch, Touch::Write | Touch::Replace | Touch::Give | Touch::Pop)
+                    || (matches!(touch, Touch::Write | Touch::Replace | Touch::Give | Touch::Push | Touch::Pop)
                         && replaces)
                     || (touch == Touch::Update && strictly_above && map_owner)
             };
@@ -2019,7 +2102,7 @@ impl GiveCheck<'_> {
             let (said, note) = if frozen {
                 (format!("`{root}` is walked: it is not changed until the walk ends"),
                     "a walk holds its place to the end of the loop")
-            } else if touch == Touch::Pop {
+            } else if matches!(touch, Touch::Push | Touch::Pop) {
                 (format!("`{root}` is walked: its length does not change until the walk ends"),
                     "a walk visits every element it started with")
             } else if touch == Touch::Update {
@@ -2074,7 +2157,7 @@ impl GiveCheck<'_> {
             .into_iter()
             .find_map(|s| self.span_typed.get(&(s.file, s.start, s.end)))
             .is_some_and(|t| {
-                matches!(t, Ty::Fn(sig) if !sig.has("no_capture"))
+                matches!(t, Ty::Fn(sig) if sig.may_capture())
             });
         let cell_owner = [gone, at]
             .into_iter()
@@ -2122,7 +2205,7 @@ impl GiveCheck<'_> {
                  function without captures, declared `{ty} \
                  (no_capture)`, copies"
             )
-        } else if let Some(lacks) = self.no_copy(gone, &ty) {
+        } else if let Some(lacks) = self.lacks_copy(gone, &ty) {
             if self.holds_cell(gone) {
                 format!(
                     "{lacks}: unwrap the cell owner and take a \
@@ -2171,7 +2254,7 @@ impl GiveCheck<'_> {
             .span_typed
             .get(&(at.file, at.start, at.end))
             .is_some_and(|t| {
-                matches!(t, Ty::Fn(sig) if !sig.has("no_capture"))
+                matches!(t, Ty::Fn(sig) if sig.may_capture())
             });
         let help = if function {
             "a closure with captures has no `.copy()`: copy the values \
@@ -2223,7 +2306,7 @@ impl GiveCheck<'_> {
             || "T".to_string(),
             |t| t.behind().name(),
         );
-        let help = match self.no_copy(at, &ty) {
+        let help = match self.lacks_copy(at, &ty) {
             Some(lacks) if behind => format!(
                 "{lacks}: look inside with a step, \
                  `{name}.then {{ |v| ... }}`"
@@ -2231,6 +2314,10 @@ impl GiveCheck<'_> {
             Some(lacks) if self.holds_cell(at) => format!(
                 "{lacks}: a reference to a cell owner is not allowed; \
                  take a copyable address (`Addr<...>`)"
+            ),
+            Some(lacks) if said == OUT_OF_POINTER => format!(
+                "{lacks}: take a `Ref` instead of the pointer and look at \
+                 the value through it"
             ),
             Some(lacks) if leaving => format!(
                 "{lacks}, and a reference does not leave the cell: \
@@ -2247,6 +2334,22 @@ impl GiveCheck<'_> {
         );
     }
 
+    /// [`Self::no_copy`], except that a value made of parameters declared
+    /// `copyable` and flat types is copied in one word.
+    fn lacks_copy(&self, at: Span, ty: &str) -> Option<String> {
+        let typed = self.span_typed.get(&(at.file, at.start, at.end));
+        let flat = typed.is_some_and(|t| {
+            let t = capabilities::flattened(self.program, at, t);
+            !reaches(&t, self.types, self.payloads, &|x| {
+                matches!(x, Ty::Var(_))
+            }) && !self.storage_inside(&t)
+        });
+        if self.holds_var(at) && !self.holds_cell(at) && !self.holds_object(at) && flat {
+            return None;
+        }
+        self.no_copy(at, ty)
+    }
+
     /// Checks whether the value at `at` lacks `.copy()`, returning the diagnostic hint prefix or `None`.
     fn no_copy(&self, at: Span, ty: &str) -> Option<String> {
         if self.holds_cell(at) {
@@ -2254,7 +2357,10 @@ impl GiveCheck<'_> {
         } else if self.holds_object(at) {
             Some("an object has no copy".to_string())
         } else if self.holds_var(at) {
-            Some("a value of a type parameter has no copy".to_string())
+            Some(
+                "a type parameter not declared `copyable` has no copy"
+                    .to_string(),
+            )
         } else if self.copy_refused(at) {
             Some(format!("one word does not copy `{ty}`"))
         } else {
@@ -2275,9 +2381,10 @@ impl GiveCheck<'_> {
     /// Reports whether `.copy()` is rejected at `at` due to owned storage or a self-holding type.
     fn copy_refused(&self, at: Span) -> bool {
         let key = (at.file, at.start, at.end);
-        let Some(t) = self.span_typed.get(&key) else {
-            return false;
-        };
+        self.span_typed.get(&key).is_some_and(|t| self.storage_inside(t))
+    }
+
+    fn storage_inside(&self, t: &Ty) -> bool {
         let t = match t.behind() {
             Ty::Optional(inner, faults)
                 if faults.is_unnamed_only() && **inner == Ty::Str =>
@@ -2301,7 +2408,7 @@ impl GiveCheck<'_> {
                     | Ty::Arena
                     | Ty::Span(_)
                     | Ty::MutSpan(_)
-            ) || matches!(x, Ty::Fn(sig) if !sig.has("no_capture"))
+            ) || matches!(x, Ty::Fn(sig) if sig.may_capture())
         };
         inside.into_iter().any(|x| {
             reaches(x, self.types, self.payloads, &storage)
@@ -2309,13 +2416,13 @@ impl GiveCheck<'_> {
                     x,
                     self.types,
                     self.payloads,
-                    &mut Vec::new(),
+                    &mut Walk::default(),
                 )
                 .is_some()
         })
     }
 
-    /// Reports whether `at` holds a generic type parameter `T` (which exposes no methods or `.copy()`).
+    /// Reports whether `at` holds a generic type parameter `T` (copied only when declared `copyable`).
     fn holds_var(&self, at: Span) -> bool {
         let key = (at.file, at.start, at.end);
         self.span_typed.get(&key).is_some_and(|t| {
@@ -2398,6 +2505,7 @@ mod tests {
         assert!(sink.diagnostics().is_empty());
         let resolution = fortis_tree::Resolution::default();
         let check = GiveCheck {
+            program: &program,
             resolution: &resolution,
             enums: &enums,
             types: &types,
@@ -2405,6 +2513,7 @@ mod tests {
             span_typed: HashMap::new(),
             said: HashSet::new(),
             lent_said: HashSet::new(),
+            several_sources: HashSet::new(),
             view_said: HashSet::new(),
         };
         let generics = ["T".to_string()];
@@ -2544,6 +2653,7 @@ mod tests {
         };
         let mut sink = Sink::new();
         check_given(
+            &program,
             &mir,
             &resolution,
             &enums,
@@ -2835,7 +2945,7 @@ mod tests {
     #[test]
     fn an_enum_holding_itself_moves_and_has_no_word_copy() {
         const SELF_HOLDING: &str =
-            "enum E { x(n as ~E), y(k as int) }";
+            "enum E { x(n as List<E>), y(k as int) }";
         let codes = |body: &str| {
             diagnostics(&format!("{SELF_HOLDING} main() {{ {body} }}"))
                 .iter()
@@ -2845,8 +2955,8 @@ mod tests {
         let a = "a as E = E::y { k = 5 };";
         assert_eq!(
             codes(&format!(
-                "{a} b as E = E::x {{ n = a }};
-                 c as E = E::x {{ n = a }};"
+                "{a} b as E = E::x {{ n = [a] }};
+                 c as E = E::x {{ n = [a] }};"
             )),
             vec![codes::E5001]
         );
@@ -3527,7 +3637,8 @@ mod tests {
             main() {
                 xs as mut List<Word> = [Word { text = "1", tag = 0 }];
                 v as MutRef<List<Word>> = xs.mut_ref();
-                hit as bool = v.any(Word { text = "{query(v)}", .. });
+                hit as bool = v.any[Word { text, .. }](
+                    text.len() > 0 && query(v) >= 0);
                 print(hit);
             }"#,
         );

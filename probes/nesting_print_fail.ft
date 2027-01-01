@@ -1,0 +1,20 @@
+//@ expect: run-fail
+//@ stdout: "start\n"
+//@ stderr: contains "runtime trap[R1003]: StackLimitExceeded: print(a)"
+// Nothing of the value is printed.
+enum Path {
+    end,
+    step(rest as List<Path>),
+}
+path(n as int) as Path {
+    cur as mut Path = Path::end;
+    for _ in 0..n {
+        cur = Path::step { rest = [cur] };
+    }
+    return cur;
+}
+main() {
+    a as Path = path(100_001);
+    print("start");
+    print(a);
+}

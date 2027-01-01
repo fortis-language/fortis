@@ -1,0 +1,7 @@
+//@ expect: check-fail
+//@ stderr: contains "E5018"
+main() {
+    xs as List<string> = ["b", "a"];
+    view as Ref<List<string>> = xs.ref();
+    print(view.keep[x](true).keep("a"));
+}

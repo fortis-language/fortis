@@ -9,13 +9,13 @@ use std::collections::HashMap;
 use fortis_diagnostics::{codes, Diagnostic, Sink, Span};
 use fortis_tree::{
     Block, Capability, Caps, Expr, ExprKind, GenericParam,
-    GenericParamKind, Pattern, Stmt, StrPart, TypeExpr, TypeKind,
+    GenericParamKind, Pattern, Program, Stmt, StrPart, TypeExpr, TypeKind,
 };
 
 use crate::{
-    bind_of, carried, holds_cell, holds_ptr, holds_ref, moves_whole,
-    reaches_with_growth, resolve_in, substituted, type_complexity, Carries,
-    Tables, Ty, Types,
+    bind_of, carried, grown, holds_cell, holds_ptr, holds_ref, moves_whole,
+    reaches_with_growth, resolve_in, substituted, variant_fields,
+    Carries, Tables, Ty, Types, Walk,
 };
 
 /// Returns the capabilities declared on a declaration's type parameters.
@@ -37,6 +37,23 @@ pub(crate) fn caps_of(
     out
 }
 
+/// `ty` with every parameter declared `copyable` at `at` replaced by a flat
+/// type: only flat types are substituted for it.
+pub(crate) fn flattened(program: &Program, at: Span, ty: &Ty) -> Ty {
+    let bound = program
+        .functions
+        .iter()
+        .filter(|f| {
+            let body = f.body.span;
+            body.file == at.file && body.start <= at.start && at.end <= body.end
+        })
+        .flat_map(|f| caps_of(&f.generics))
+        .filter(|(_, caps)| caps.has(Capability::Copyable))
+        .map(|(name, _)| (name, Ty::Bool))
+        .collect();
+    crate::substituted(ty, &bound)
+}
+
 /// Checks whether `ty` has the requested capability before or after `<T>` substitution.
 ///
 /// `ordered` and `equatable` govern value comparison, `copyable` governs
@@ -55,13 +72,13 @@ pub(crate) fn has_capability(
             other => other.is_ordered(),
         },
         Capability::Equatable => {
-            equatable(ty, env, tables, &mut Vec::new())
+            equatable(ty, env, tables, &mut Walk::default())
         }
         Capability::Copyable => {
-            copyable(ty, env, tables, &mut Vec::new())
+            copyable(ty, env, tables, &mut Walk::default())
         }
         Capability::Printable => {
-            printable(ty, env, tables, &mut Vec::new())
+            printable(ty, env, tables, &mut Walk::default())
         }
     }
 }
@@ -96,9 +113,7 @@ pub(crate) fn check_bound(
             ordered_failed = true;
         }
         let word = capability.word();
-        let hint = format!("declare the parameter as `<{name}: \
-                            {word}>`");
-        let said = match capability {
+        let mut said = match capability {
             Capability::Ordered => Diagnostic::error(
                 codes::E4019,
                 format!(
@@ -108,20 +123,18 @@ pub(crate) fn check_bound(
                 ),
                 at,
             )
-            .with_note(hint)
             .with_note("order compares numbers, chars and strings"),
             Capability::Equatable => {
-                let says = if holds_fn(ty, tables) {
-                    "function values cannot be compared".to_string()
+                let what = if holds_fn(ty, tables) {
+                    "function values".to_string()
                 } else {
-                    format!(
-                        "`{}` cannot be compared, and `{name}` is \
-                         declared `{word}`",
-                        ty.name()
-                    )
+                    format!("`{}`", ty.name())
                 };
+                let says = format!(
+                    "{what} cannot be compared, and `{name}` is \
+                     declared `{word}`"
+                );
                 Diagnostic::error(codes::E4019, says, at)
-                    .with_note(hint)
                     .with_note(
                         "equality needs a machine comparison for every \
                          part",
@@ -130,13 +143,12 @@ pub(crate) fn check_bound(
             Capability::Copyable => Diagnostic::error(
                 codes::E5016,
                 format!(
-                    "`{}` is not copied in one word, and `{name}` is \
+                    "`{}` may hold storage of its own, and `{name}` is \
                      declared `{word}`",
                     ty.name()
                 ),
                 at,
-            )
-            .with_note(hint),
+            ),
             Capability::Printable => Diagnostic::error(
                 codes::E4006,
                 format!(
@@ -145,9 +157,13 @@ pub(crate) fn check_bound(
                     ty.name()
                 ),
                 at,
-            )
-            .with_note(hint),
+            ),
         };
+        if let Some(own) = missing(ty, capability, env, tables) {
+            said = said.with_note(format!(
+                "declare the parameter as `<{own}: {word}>`"
+            ));
+        }
         sink.push(said);
     }
 }
@@ -164,7 +180,7 @@ pub(crate) fn missing(
     env: &dyn Fn(&str) -> Caps,
     tables: &Tables,
 ) -> Option<String> {
-    missing_in(ty, capability, env, tables, &mut Vec::new())
+    missing_in(ty, capability, env, tables, &mut Walk::default())
 }
 
 fn missing_in(
@@ -172,7 +188,7 @@ fn missing_in(
     capability: Capability,
     env: &dyn Fn(&str) -> Caps,
     tables: &Tables,
-    seen: &mut Vec<Ty>,
+    seen: &mut Walk,
 ) -> Option<String> {
     match ty {
         Ty::Var(name) => {
@@ -216,18 +232,18 @@ fn missing_in(
         }
         Ty::Data(name, args) => {
             if matches!(capability, Capability::Ordered)
-                || seen.contains(ty)
+                || seen.met(ty)
                 || grows(ty, seen, tables)
             {
                 return None;
             }
-            seen.push(ty.clone());
+            seen.enter(ty);
             let mut found = None;
             data_fields(name, args, tables, |field| {
                 found = missing_in(field, capability, env, tables, seen);
                 found.is_none()
             });
-            seen.pop();
+            seen.leave();
             found
         }
         _ => None,
@@ -238,7 +254,7 @@ fn equatable(
     ty: &Ty,
     env: &dyn Fn(&str) -> Caps,
     tables: &Tables,
-    seen: &mut Vec<Ty>,
+    seen: &mut Walk,
 ) -> bool {
     match ty {
         Ty::Bool
@@ -262,6 +278,8 @@ fn equatable(
                 && equatable(value, env, tables, seen)
         }
         Ty::Span(_) | Ty::MutSpan(_) => true,
+        // Two pointers are equal when they point to the same place.
+        Ty::Ptr(_) | Ty::MutPtr(_) => true,
         Ty::Enum(name) => enum_parts(
             name,
             tables,
@@ -273,18 +291,18 @@ fn equatable(
             if tables.types.get(name).is_none() {
                 return false;
             }
-            if seen.contains(ty) {
+            if seen.met(ty) {
                 return true;
             }
             if grows(ty, seen, tables) {
                 return false;
             }
-            seen.push(ty.clone());
+            seen.enter(ty);
             let all = data_fields(name, args, tables, |field| {
                 equatable(field, env, tables, seen)
             })
             .unwrap_or(false);
-            seen.pop();
+            seen.leave();
             all
         }
         _ => false,
@@ -294,10 +312,10 @@ fn equatable(
 /// Reports whether `ty` contains growing recursion that cannot terminate in
 /// a finite comparison.
 pub(crate) fn grows_in(ty: &Ty, tables: &Tables) -> bool {
-    grows_walk(ty, tables, &mut Vec::new())
+    grows_walk(ty, tables, &mut Walk::default())
 }
 
-fn grows_walk(ty: &Ty, tables: &Tables, seen: &mut Vec<Ty>) -> bool {
+fn grows_walk(ty: &Ty, tables: &Tables, seen: &mut Walk) -> bool {
     match ty {
         Ty::Optional(inner, faults) => {
             grows_walk(inner, tables, seen)
@@ -315,7 +333,7 @@ fn grows_walk(ty: &Ty, tables: &Tables, seen: &mut Vec<Ty>) -> bool {
             &mut |field, seen| !grows_walk(field, tables, seen),
         ),
         Ty::Data(name, args) => {
-            if seen.contains(ty) {
+            if seen.met(ty) {
                 return false;
             }
             if grows(ty, seen, tables) {
@@ -324,12 +342,12 @@ fn grows_walk(ty: &Ty, tables: &Tables, seen: &mut Vec<Ty>) -> bool {
             let Some(info) = tables.types.get(name) else {
                 return false;
             };
-            seen.push(ty.clone());
+            seen.enter(ty);
             let bound = bind_of(&info.generics, args);
             let bad = info.fields.iter().any(|(_, field, _)| {
                 grows_walk(&substituted(field, &bound), tables, seen)
             });
-            seen.pop();
+            seen.leave();
             bad
         }
         _ => false,
@@ -456,28 +474,22 @@ fn collect_data_names<'a>(
 }
 
 /// Reports whether a recursive type name recurs with a growing number of nodes.
-fn grows(ty: &Ty, seen: &[Ty], tables: &Tables) -> bool {
+fn grows(ty: &Ty, seen: &Walk, tables: &Tables) -> bool {
     let Ty::Data(name, _) = ty else {
         return false;
     };
     if !is_recursive_type(name, tables) {
         return false;
     }
-    let size = type_complexity(ty);
-    seen.iter()
-        .filter(|prev| {
-            matches!(prev, Ty::Data(n, _) if n == name)
-                && size > type_complexity(prev)
-        })
-        .count()
-        >= 2
+    let earlier = seen.path.iter();
+    earlier.filter(|prev| *prev != ty && grown(prev, ty)).count() >= 2
 }
 
 fn copyable(
     ty: &Ty,
     env: &dyn Fn(&str) -> Caps,
     tables: &Tables,
-    seen: &mut Vec<Ty>,
+    seen: &mut Walk,
 ) -> bool {
     match ty {
         Ty::Bool
@@ -491,7 +503,7 @@ fn copyable(
         | Ty::MutRef(_)
         | Ty::Resource => true,
         Ty::Var(name) => env(name).has(Capability::Copyable),
-        Ty::Fn(sig) => sig.has("no_capture"),
+        Ty::Fn(sig) => !sig.may_capture(),
         Ty::Optional(inner, faults) => {
             !faults.has_var()
                 && copyable(inner, env, tables, seen)
@@ -508,18 +520,21 @@ fn copyable(
             let Some(info) = tables.types.get(name) else {
                 return false;
             };
+            if seen.finished(ty) {
+                return true;
+            }
             if info.kind != TypeKind::Struct
-                || seen.contains(ty)
+                || seen.path.contains(ty)
                 || grows(ty, seen, tables)
             {
                 return false;
             }
-            seen.push(ty.clone());
+            seen.enter(ty);
             let all = data_fields(name, args, tables, |field| {
                 copyable(field, env, tables, seen)
             })
             .unwrap_or(false);
-            seen.pop();
+            seen.leave();
             all
         }
         _ => false,
@@ -530,7 +545,7 @@ fn printable(
     ty: &Ty,
     env: &dyn Fn(&str) -> Caps,
     tables: &Tables,
-    seen: &mut Vec<Ty>,
+    seen: &mut Walk,
 ) -> bool {
     match ty {
         Ty::Bool
@@ -550,12 +565,8 @@ fn printable(
             printable(key, env, tables, seen)
                 && printable(value, env, tables, seen)
         }
-        Ty::Ref(inner) => printable(inner, env, tables, seen),
-        Ty::MutRef(inner) => {
-            matches!(
-                &**inner,
-                Ty::Data(..) | Ty::Enum(_) | Ty::List(_) | Ty::Map(_, _, _)
-            ) && printable(inner, env, tables, seen)
+        Ty::Ref(inner) | Ty::MutRef(inner) => {
+            printable(inner, env, tables, seen)
         }
         Ty::Enum(name) => enum_parts(
             name,
@@ -568,18 +579,18 @@ fn printable(
             if tables.types.get(name).is_none() {
                 return false;
             }
-            if seen.contains(ty) {
+            if seen.met(ty) {
                 return true;
             }
             if grows(ty, seen, tables) {
                 return false;
             }
-            seen.push(ty.clone());
+            seen.enter(ty);
             let all = data_fields(name, args, tables, |field| {
                 printable(field, env, tables, seen)
             })
             .unwrap_or(false);
-            seen.pop();
+            seen.leave();
             all
         }
         _ => false,
@@ -592,32 +603,21 @@ fn printable(
 fn enum_parts(
     name: &str,
     tables: &Tables,
-    seen: &mut Vec<Ty>,
+    seen: &mut Walk,
     closed: bool,
-    field: &mut dyn FnMut(&Ty, &mut Vec<Ty>) -> bool,
+    field: &mut dyn FnMut(&Ty, &mut Walk) -> bool,
 ) -> bool {
     let whole = Ty::Enum(name.to_string());
-    if seen.contains(&whole) {
+    if seen.finished(&whole) {
+        return true;
+    }
+    if seen.path.contains(&whole) {
         return closed;
     }
-    seen.push(whole);
-    let head = format!("{name}.");
-    let mut all = true;
-    for (variant, fields) in tables.payloads {
-        if !variant.starts_with(&head) {
-            continue;
-        }
-        for (_, ty) in fields {
-            if !field(ty, seen) {
-                all = false;
-                break;
-            }
-        }
-        if !all {
-            break;
-        }
-    }
-    seen.pop();
+    seen.enter(&whole);
+    let all = variant_fields(tables.payloads, name)
+        .all(|(_, ty)| field(ty, seen));
+    seen.leave();
     all
 }
 
@@ -647,7 +647,7 @@ fn data_fields(
 /// comparison inspects only the offset and length, so the walk does not enter
 /// the element type.
 pub(crate) fn holds_fn(ty: &Ty, tables: &Tables) -> bool {
-    fn visit(ty: &Ty, tables: &Tables, seen: &mut Vec<Ty>) -> bool {
+    fn visit(ty: &Ty, tables: &Tables, seen: &mut Walk) -> bool {
         match ty {
             Ty::Fn(_) => true,
             Ty::Span(_) | Ty::MutSpan(_) => false,
@@ -664,21 +664,18 @@ pub(crate) fn holds_fn(ty: &Ty, tables: &Tables) -> bool {
                 visit(k, tables, seen) || visit(v, tables, seen)
             }
             Ty::Data(name, args) => {
-                if seen.contains(ty) {
+                if seen.met(ty) {
                     return false;
                 }
-                if seen.iter().any(|prev| {
-                    matches!(prev, Ty::Data(n, _) if n == name)
-                        && type_complexity(ty) >= type_complexity(prev)
-                }) {
+                if seen.repeats(ty) {
                     return args.iter().any(|arg| visit(arg, tables, seen));
                 }
-                seen.push(ty.clone());
+                seen.enter(ty);
                 let found = data_fields(name, args, tables, |field| {
                     !visit(field, tables, seen)
                 })
                 .is_some_and(|all| !all);
-                seen.pop();
+                seen.leave();
                 found
             }
             Ty::Enum(name) => !enum_parts(
@@ -691,7 +688,7 @@ pub(crate) fn holds_fn(ty: &Ty, tables: &Tables) -> bool {
             _ => false,
         }
     }
-    visit(ty, tables, &mut Vec::new())
+    visit(ty, tables, &mut Walk::default())
 }
 
 /// Reason why `Ref<T>` or `MutRef<T>` is rejected.
@@ -997,7 +994,7 @@ fn has_capture(ty: &Ty, tables: &Tables) -> bool {
         tables.payloads,
         false,
         false,
-        &mut |t| matches!(t, Ty::Fn(sig) if !sig.has("no_capture")),
+        &mut |t| matches!(t, Ty::Fn(sig) if sig.may_capture()),
     )
 }
 
@@ -1140,7 +1137,9 @@ pub(crate) fn written_expr<'a>(
             }
         }
         ExprKind::Range { start, end } => {
-            written_expr(start, out);
+            if let Some(start) = start {
+                written_expr(start, out);
+            }
             if let Some(end) = end {
                 written_expr(end, out);
             }

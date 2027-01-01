@@ -119,7 +119,7 @@ impl<'a> Lower<'a> {
                             dest,
                             op: Op::MethodCall {
                                 base: value,
-                                name: "copy".to_string(),
+                                name: copy_name(self.meta.types.get(c.id)).to_string(),
                                 args: Vec::new(),
                             },
                             span: c.span,
@@ -221,11 +221,18 @@ impl<'a> Lower<'a> {
                 let given = matches!(access, Access::Give | Access::ReturnCell | Access::Capture | Access::Letter | Access::Take);
                 let test = self.meta.types.get(e.id).cloned();
                 let takes = matches!((behind, name.as_str()), (Some(Ty::Map(..)), "remove"));
-                let mir_name = if takes { "take~" } else { name.as_str() };
+                let mir_name = if takes {
+                    "take~"
+                } else if name == "copy" {
+                    copy_name(receiver)
+                } else {
+                    name.as_str()
+                };
                 let base_mode = match (behind, name.as_str()) {
                     (_, "mut_ref") => Access::Write,
                     (Some(Ty::List(_) | Ty::Map(..)), "pop" | "remove") => Access::Pop,
-                    (Some(Ty::List(_)), "push") | (Some(Ty::Map(..)), "put") => Access::Update,
+                    (Some(Ty::List(_)), "push") => Access::Push,
+                    (Some(Ty::Map(..)), "put") => Access::Update,
                     (Some(Ty::Data(t, _)), method) if self.mutating_method(t, method) => Access::Write,
                     _ if given && query && test.as_ref().is_some_and(can_move) => Access::Take,
                     _ => Access::Read,
@@ -250,7 +257,7 @@ impl<'a> Lower<'a> {
                 let base_reg = got.remove(0);
                 if !matches!(base_mode, Access::Take) && !args.is_empty() {
                     let finish = match base_mode {
-                        Access::Write | Access::Update | Access::Pop => Access::FinishWrite,
+                        Access::Write | Access::Update | Access::Push | Access::Pop => Access::FinishWrite,
                         _ => Access::FinishRead,
                     };
                     self.place_use(base_reg, finish, base.span);
@@ -263,8 +270,9 @@ impl<'a> Lower<'a> {
                 }
             }
             ExprKind::Index { base, at } => {
+                let whole = self.part_access(e, base, access);
                 let got = self.operands_as(
-                    &[base, at], |i| if i == 0 { Access::Project } else { Access::Read }, true,
+                    &[base, at], |i| if i == 0 { whole } else { Access::Read }, true,
                 )?;
                 if let Some(&binding) =
                     self.index_values.get(&at.id.0)
@@ -288,6 +296,9 @@ impl<'a> Lower<'a> {
             },
             ExprKind::Ask(inner) => self.letter(Letter::Ask, inner)?,
             ExprKind::Range { start, end } => {
+                let Some(start) = start.as_deref() else {
+                    return Err(Untranslated(e.span));
+                };
                 let mut all: Vec<&Expr> = vec![start];
                 all.extend(end.as_deref());
                 let got = self.operands(&all)?;
@@ -306,7 +317,7 @@ impl<'a> Lower<'a> {
                 }
             }
             ExprKind::Member { base, name, .. } => Op::Field {
-                base: self.lowered_as(base, Access::Project)?,
+                base: self.lowered_as(base, self.part_access(e, base, access))?,
                 name: name.clone(),
             },
             ExprKind::VariantLit {
@@ -346,6 +357,21 @@ impl<'a> Lower<'a> {
                         StrPart::Expr(x) => Some(x),
                         StrPart::Text(_) | StrPart::Why(_) => None,
                     })
+                    .collect();
+                let texts: Vec<Option<Expr>> = (0..inner.len())
+                    .map(|at| {
+                        let early = text_at_its_turn(&inner, at, self.resolution, self.meta.types);
+                        early.then(|| {
+                            let slot = inner[at].clone();
+                            let span = slot.span;
+                            Expr::new(ExprKind::Str(vec![StrPart::Expr(slot)]), span)
+                        })
+                    })
+                    .collect();
+                let inner: Vec<&Expr> = inner
+                    .iter()
+                    .zip(&texts)
+                    .map(|(slot, text)| text.as_ref().unwrap_or(slot))
                     .collect();
                 let mut values = self
                     .operands_as(&inner, |_| Access::Read, true)?
@@ -701,41 +727,38 @@ impl<'a> Lower<'a> {
 
     /// Lowers `list.push(args...)` on a receiver already evaluated through a
     /// prepared place, keeping the operand metadata of a plain method call.
+    /// `arm` runs between the arguments and the push and may branch.
     pub(super) fn push_prepared(
         &mut self,
         base: &Expr,
         list: Reg,
         args: &[Expr],
         at: Span,
+        arm: impl FnOnce(&mut Self) -> Result<(), Untranslated>,
     ) -> Result<Reg, Untranslated> {
-        self.use_with_type(list, Access::Update, base.span, None);
+        self.use_with_type(list, Access::Push, base.span, None);
         if let Some(meta) = &mut self.mir_meta {
             meta.operands.insert(list, Access::Project);
         }
-        let forks_after = args.iter().any(|a| forks(a, &self.meta));
-        let parked = if forks_after {
-            let id = self.minted();
-            self.lay(Instr::Store {
-                binding: id,
-                name: PARKED.to_string(),
-                value: list,
-                span: base.span,
-            });
-            Some(id)
-        } else {
-            None
+        let park = |low: &mut Self, value, span| {
+            let id = low.minted();
+            low.lay(Instr::Store { binding: id, name: PARKED.to_string(), value, span });
+            id
         };
+        let parked = park(self, list, base.span);
         let exprs: Vec<&Expr> = args.iter().collect();
-        let arg_regs = self.operands_with_receiver(
-            &exprs,
-            |_| Access::Give,
-            true,
-            None,
-        )?;
-        let list = match parked {
-            Some(id) => self.read_minted(id, PARKED, base.span),
-            None => list,
-        };
+        let given: Vec<_> = self
+            .operands_with_receiver(&exprs, |_| Access::Give, true, None)?
+            .into_iter()
+            .zip(args)
+            .map(|(value, arg)| (park(self, value, arg.span), arg.span))
+            .collect();
+        arm(self)?;
+        let arg_regs = given
+            .into_iter()
+            .map(|(id, span)| self.read_minted(id, PARKED, span))
+            .collect();
+        let list = self.read_minted(parked, PARKED, base.span);
         if !args.is_empty() {
             self.place_use(list, Access::FinishWrite, base.span);
         }
@@ -821,7 +844,12 @@ impl<'a> Lower<'a> {
                 self.use_with_type(value, *use_as, e.span, test.clone());
             }
             if retain && let Some(meta) = &mut self.mir_meta {
-                meta.operands.insert(value, access);
+                let changes = matches!(
+                    &receiver,
+                    Some((Access::Write | Access::Update | Access::Push | Access::Pop, _))
+                );
+                let held = if access == Access::Project && !changes { Access::FinishRead } else { access };
+                meta.operands.insert(value, held);
             }
             if later {
                 let id = self.minted();
@@ -909,7 +937,8 @@ impl<'a> Lower<'a> {
     /// Because registers cannot cross block boundaries, merging paths always write to
     /// a binding. A self-referential fork such as `best = c.or_else { best }` merges
     /// into a temporary first so the second branch still reads the prior value of
-    /// `best`.
+    /// `best`. So does any fork assigned to an existing binding: `break`, `return`,
+    /// or a fault inside it leaves the assignment undone.
     pub(super) fn lower_into(
         &mut self,
         binding: BindingId,
@@ -925,8 +954,10 @@ impl<'a> Lower<'a> {
     ) -> Result<(), Untranslated> {
         let giving = matches!(access, Access::Give | Access::ReturnCell | Access::Take | Access::Capture | Access::Letter);
         let test = self.meta.types.get(e.id).filter(|t| giving && can_move(t)).cloned();
-        let reads = self.resolution.reads_within(e.span, binding);
-        if is_fork(e, &self.meta) && reads {
+        let assigned = matches!(self.store_target, Some((id, StoreRole::Assign)) if id == binding);
+        if is_fork(e, &self.meta)
+            && (assigned || self.resolution.reads_within(e.span, binding))
+        {
             let own = fork_name(e);
             let id = self.minted();
             self.lower_into_as(id, own, e.span, e, access)?;
@@ -1014,6 +1045,22 @@ impl<'a> Lower<'a> {
                 left,
                 right,
             } => {
+                let target = self.binding_types.get(&binding).cloned()
+                    .or_else(|| self.effective_at(span));
+                if matches!(target, Some(Ty::Optional(..))) {
+                    let id = self.minted();
+                    self.set_binding_ty(id, Ty::Bool);
+                    self.lower_into(id, fork_name(e), e.span, e)?;
+                    let got = self.read_minted(id, fork_name(e), e.span);
+                    let got = self.wrap_for_binding(got, binding, span);
+                    self.lay(Instr::Store {
+                        binding,
+                        name: name.to_string(),
+                        value: got,
+                        span,
+                    });
+                    return Ok(());
+                }
                 self.lower_into(binding, name, span, left)?;
                 let got = self.fresh();
                 self.lay(Instr::Set {
@@ -1086,8 +1133,25 @@ impl<'a> Lower<'a> {
     ) -> Result<(), Untranslated> {
         let after = self.opened();
         let mut left = self.lowered(first)?;
+        let mut at = first.span;
         for (i, (op, next)) in rest.iter().enumerate() {
+            if let Some(meta) = &mut self.mir_meta {
+                meta.operands.insert(left, Access::Read);
+            }
+            let parked = forks(next, &self.meta).then(|| {
+                let id = self.minted();
+                self.lay(Instr::Store {
+                    binding: id,
+                    name: PARKED.to_string(),
+                    value: left,
+                    span: at,
+                });
+                id
+            });
             let right = self.lowered(next)?;
+            if let Some(id) = parked {
+                left = self.read_minted(id, PARKED, at);
+            }
             let more = i + 1 < rest.len();
             let kept = if more && !self.is_place(next) {
                 let id = self.minted();
@@ -1131,6 +1195,7 @@ impl<'a> Lower<'a> {
                 Some(id) => self.read_minted(id, PARKED, next.span),
                 None => self.lowered(next)?,
             };
+            at = next.span;
         }
         self.seal_with(End::Goto(after));
         self.switch_to(after);
@@ -1235,4 +1300,63 @@ impl<'a> Lower<'a> {
         };
         self.lowered(e)
     }
+
+    /// Access to `base` when its part `e` is used as `access`. A part given
+    /// away out of a computed value, as in `a.or(b)::name`, takes that value
+    /// along: nothing else names the rest of it.
+    fn part_access(&self, e: &Expr, base: &Expr, access: Access) -> Access {
+        let given = matches!(access, Access::Give | Access::ReturnCell | Access::Capture | Access::Letter | Access::Take);
+        let owned = |e: &Expr| self.meta.types.get(e.id).is_some_and(can_move);
+        if given && owned(e) && owned(base) && !source_place(base) {
+            Access::Give
+        } else {
+            Access::Project
+        }
+    }
+}
+
+/// A copy of a value whose type is a parameter is always the flat copy that
+/// `copyable` promises, even if the substituted type has a method `copy`.
+fn copy_name(ty: Option<&Ty>) -> &'static str {
+    let ty = match ty.map(Ty::behind) {
+        Some(Ty::Optional(inner, _)) => Some(inner.as_ref()),
+        ty => ty,
+    };
+    if matches!(ty, Some(Ty::Var(_))) { "copy~" } else { "copy" }
+}
+
+/// Whether slot `at` of a string names a place that a later slot changes with
+/// a method of a list or map. Such a slot becomes text at its own turn: the
+/// value is shown as it is then, and no copy of it is made.
+pub fn text_at_its_turn(slots: &[&Expr], at: usize, names: &Resolution, types: &fortis_tree::NodeTable<Ty>) -> bool {
+    let Some(place) = place_key(slots[at], names) else { return false };
+    let mut found = false;
+    for later in &slots[at + 1..] {
+        fortis_tree::walk::expression_with(later, &mut |e| {
+            let ExprKind::MethodCall { base, name, .. } = &e.kind else { return };
+            let changes = matches!(
+                (types.get(base.id).map(Ty::behind), name.trim_end_matches('~')),
+                (Some(Ty::List(_)), "push" | "pop") | (Some(Ty::Map(..)), "put" | "remove")
+            );
+            // A slot that names a part of the changed collection is refused.
+            found |= changes && place_key(base, names)
+                .is_some_and(|p| p.steps.len() >= place.steps.len() && p.overlaps(&place));
+        });
+    }
+    found
+}
+
+/// The place `e` names; a dereferenced pointer stands for what it points to.
+fn place_key(e: &Expr, names: &Resolution) -> Option<PlaceKey> {
+    let (base, step) = match &e.kind {
+        ExprKind::Name(_) => return names.use_at(e.span).map(PlaceKey::root),
+        ExprKind::Unary { op: UnOp::Deref, value } => return place_key(value, names),
+        ExprKind::Member { base, name, .. } => (base, PlaceStep::Field(name.clone())),
+        ExprKind::Index { base, at } => (base, match const_index_text(at) {
+            Some(text) => PlaceStep::ConstIndex(text),
+            None => PlaceStep::DynIndex(at.id.0),
+        }),
+        _ => return None,
+    };
+    Some(place_key(base, names)?.with_step(step))
 }

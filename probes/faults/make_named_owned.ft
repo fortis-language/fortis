@@ -1,0 +1,110 @@
+//@ expect: run-pass
+//@ stdout: "empty\nwhy box\nno room\nbad q 2\nbox q\nroom q\nsize 6\nbox wert\nroom wert\nlong 6\nwhy box\nroom qwerty\nsize 4\nbad box zx 2\nbad room zx c\nheld 4\n"
+struct Bad {
+    name as string;
+    seen as List<string>;
+}
+
+enum Why {
+    empty,
+    long(size as int),
+}
+
+limit(name as string) as int ~ Why {
+    if name.len() == 0 {
+        return ~Why::empty;
+    }
+    if name.len() > 5 {
+        return ~(Why::long(name.len()));
+    }
+    return name.len();
+}
+
+cell Shop {
+    name as string;
+    size as int;
+    items as mut List<string>;
+
+    make(name as string, seen as List<string>) as State ~ Bad | Why {
+        size as int = limit(name.copy())?;
+        if size == 1 {
+            return ~Bad { name = name, seen = seen };
+        }
+        return State { name = name, size = size, items = seen };
+    }
+
+    state.total() as int {
+        return state::size + state::items.len();
+    }
+}
+
+struct Box {
+    name as string;
+
+    make(name as string) as State ~ Bad | Why {
+        size as int = limit(name.copy())?;
+        if size == 2 {
+            return ~Bad { name = name, seen = ["a{size}", "b"] };
+        }
+        return State { name = name };
+    }
+}
+
+entity Room {
+    name as string;
+
+    make(name as string) as State ~ Bad | ~ {
+        if name.len() == 0 {
+            return ~;
+        }
+        if name.len() == 2 {
+            return ~Bad { name = name, seen = ["c"] };
+        }
+        return State { name = name };
+    }
+}
+
+open(name as string) as int ~ Bad | Why {
+    shop as Cell<Shop> = (create Shop(name, ["x", "y"]))?;
+    return shop.ask().total();
+}
+
+show(name as string) {
+    match open(name) {
+        n as int => print("size {n}"),
+        ~b as Bad => print("bad {b::name} {b::seen.len()}"),
+        ~Why::empty => print("empty"),
+        ~Why::long(size) => print("long {size}"),
+    };
+}
+
+boxed(name as string) {
+    match Box(name) {
+        b as Box => print("box {b::name}"),
+        ~b as Bad => print("bad box {b::name} {b::seen.len()}"),
+        ~w as Why => print("why box"),
+    };
+}
+
+room(name as string) {
+    match Room(name) {
+        r as Room => print("room {r::name}"),
+        ~b as Bad => print("bad room {b::name} {b::seen[0]}"),
+        ~ => print("no room"),
+    };
+}
+
+main() {
+    names as List<string> = ["", "q", "wert", "qwerty", "zx"];
+    for name in names {
+        show(name.copy());
+        boxed(name.copy());
+        room(name.copy());
+    }
+    held as Cell<Shop> ~ Bad | Why = create Shop("abc", ["z"]);
+    match held {
+        s as Cell<Shop> => print("held {s.ask().total()}"),
+        ~b as Bad => print("no"),
+        ~w as Why => print("no"),
+    };
+}

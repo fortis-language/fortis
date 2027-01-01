@@ -1,5 +1,7 @@
 #![cfg(any(target_os = "linux", all(windows, target_env = "msvc")))]
 
+#[path = "support/cells.rs"]
+mod cells;
 #[path = "support/native.rs"]
 mod native;
 
@@ -14,7 +16,10 @@ fn workshop() -> PathBuf {
         .duration_since(std::time::UNIX_EPOCH)
         .expect("часы идут вперёд")
         .as_nanos();
-    let dir = std::env::temp_dir().join(format!("lang-io-{no}-{turn}"));
+    let dir = std::env::temp_dir().join(format!(
+        "lang-io-{}-{no}-{turn}",
+        std::process::id()
+    ));
     std::fs::create_dir_all(&dir).unwrap();
     dir
 }
@@ -186,4 +191,40 @@ fn to_end_nested_then_agrees_three_ways() {
     let one = three_ways(TO_END_NESTED, b"A");
     assert!(one.status.success(), "{one:?}");
     assert_eq!(String::from_utf8_lossy(&one.stdout), "to end: 1 65\n");
+}
+
+/// `print` writes the pieces of a text and the parts of a value to the stream.
+#[test]
+fn print_builds_no_string() {
+    let source = r#"
+show(n as int, f as float, xs as Ref<List<string>>) (no_alloc) {
+    print("n = {n}, f = {f}, xs = {xs}");
+    print(f);
+    print(xs);
+}
+
+main() {
+    long as mut string = "\"0123456789\"\\";
+    for _i in 0..5 {
+        long = "{long}{long}";
+    }
+    xs as List<string> = ["a", long, ""];
+    view as Ref<List<string>> = xs.ref();
+    show(1, 0.5, view);
+}
+"#;
+    cells::three_ways(source, 0);
+    let llvm = cells::run_compiler("llvm", source);
+    let llvm = String::from_utf8(llvm.stdout).unwrap();
+    for name in ["@ft.f1(", "@ft.put_quoted(", "@ft.put_float("] {
+        let body = llvm
+            .split("\ndefine ")
+            .find(|part| part.lines().next().unwrap().contains(name))
+            .unwrap_or_else(|| panic!("no {name} in\n{llvm}"));
+        let body = body.split("\n}").next().unwrap();
+        assert!(
+            !body.contains("@fortis_alloc") && !body.contains("@ft.text_new"),
+            "{body}"
+        );
+    }
 }

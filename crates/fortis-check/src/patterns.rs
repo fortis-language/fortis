@@ -52,14 +52,14 @@ impl<'a> Checker<'a> {
         let mut result: Option<Ty> = None;
         let subject_place = self.place_key_expr(&m.scrutinee);
         for arm in &m.arms {
-            let (cases, bound): (Vec<usize>, Option<(String, Ty)>) =
+            let (cases, bound): (Vec<usize>, Option<(String, Ty, Span)>) =
                 match &arm.pattern {
                     Pattern::Wildcard => ((0..=layers).collect(), None),
                     Pattern::Absent(_) => (vec![0], None),
                     Pattern::Typed {
                         id,
                         name,
-                        name_span: _,
+                        name_span,
                         ty,
                     } => {
                         let ty_span = ty.span;
@@ -113,7 +113,7 @@ impl<'a> Checker<'a> {
                             None => want.clone(),
                         };
                         self.typed.insert(*id, bound.clone());
-                        ((peel..=layers).collect(), Some((name.clone(), bound)))
+                        ((peel..=layers).collect(), Some((name.clone(), bound, *name_span)))
                     }
                     Pattern::Literal(_)
                     | Pattern::Range { .. }
@@ -164,9 +164,14 @@ impl<'a> Checker<'a> {
             }
             let want = result.clone().or_else(|| expected.cloned());
             self.scopes.push(HashMap::new());
-            if let Some((n, t)) = bound {
-                self.takes_return_name(&n, arm.span);
-                self.bind_here(&n, t, BindKind::Other);
+            if let Some((name, ty, at)) = bound {
+                if self.takes_return_name(&name, at) {
+                    self.bind_here(&name, ty, BindKind::Other);
+                } else {
+                    self.bind_pattern_scope(
+                        vec![(name, ty, at)], BindKind::Other,
+                    );
+                }
             }
             self.frames.push(if empty_here {
                 Ok((arm.id, arm.span))
@@ -579,8 +584,8 @@ impl<'a> Checker<'a> {
                 Pattern::Typed {
                     id,
                     name,
+                    name_span,
                     ty,
-                    ..
                 } => {
                     let ty_span = ty.span;
                     let Some(want) = resolve_in(
@@ -650,7 +655,7 @@ impl<'a> Checker<'a> {
                         covered[c] = true;
                     }
                     arm_scope =
-                        Some(vec![(name.clone(), bound, arm.span)]);
+                        Some(vec![(name.clone(), bound, *name_span)]);
                     frame_ok = empty_here;
                 }
                 Pattern::Literal(_)
@@ -692,19 +697,20 @@ impl<'a> Checker<'a> {
                 result.clone().or_else(|| expected.cloned());
             self.scopes.push(HashMap::new());
             if let Some((name, at, ty)) = caught {
-                self.takes_return_name(&name, at);
-                self.scopes
-                    .last_mut()
-                    .expect("scope exists")
-                    .insert(
-                        name,
-                        Binding {
-                            ty,
-                            is_mut: false,
-                            kind: BindKind::Other,
-                            fault_arm: Some(arm.id),
-                        },
+                if self.takes_return_name(&name, at) {
+                    self.bind_here(&name, ty, BindKind::Other);
+                } else {
+                    self.bind_pattern_scope(
+                        vec![(name.clone(), ty, at)], BindKind::Other,
                     );
+                }
+                if let Some(binding) = self
+                    .scopes
+                    .last_mut()
+                    .and_then(|scope| scope.get_mut(&name))
+                {
+                    binding.fault_arm = Some(arm.id);
+                }
             } else if let Some(bound) = arm_scope.take() {
                 self.bind_pattern_scope(bound, BindKind::Other);
             }
@@ -827,6 +833,7 @@ impl<'a> Checker<'a> {
             loops,
             loop_scopes_len: self.loop_scopes.len(),
             fault_exprs: Vec::new(),
+            arenas: self.in_arena,
         });
         self.scopes.push(HashMap::new());
         let (rest, tail) = match b.statements.split_last() {
@@ -957,6 +964,7 @@ impl<'a> Checker<'a> {
         let mut wildcard_at: Option<usize> = None;
         let mut seen: Vec<String> = Vec::new();
         let mut covered: Vec<String> = Vec::new();
+        let mut full: BTreeSet<String> = BTreeSet::new();
         let mut arm_scope: Option<Vec<(String, Ty, Span)>> = None;
         let mut arms_so_far: Vec<&Pattern> = Vec::new();
 
@@ -1009,6 +1017,20 @@ impl<'a> Checker<'a> {
                 );
             }
             let dead = dead || every;
+            let numeric = match subject.as_ref() {
+                Some(Ty::Int(width)) => {
+                    int_interval(pat_cell(&arm.pattern), *width).is_some()
+                }
+                _ => false,
+            };
+            if numeric && !dead && let Some(ty) = &subject
+                && !self.pattern_useful(ty, &arm.pattern, &arms_so_far)
+            {
+                self.sink.push(
+                    Diagnostic::error(codes::E7002, "this arm never runs", arm.span)
+                        .with_note("the arms above take every such case"),
+                );
+            }
             match &arm.pattern {
                 Pattern::Wildcard => wildcard_at = Some(i),
                 Pattern::Absent(_)
@@ -1095,24 +1117,26 @@ impl<'a> Checker<'a> {
                     }
                 }
                 Pattern::Range { start, end, .. } => {
-                    let text = format!(
-                        "{}..{}",
-                        pattern_text(start),
-                        end.as_deref().map_or(String::new(), pattern_text)
-                    );
-                    if seen.contains(&text) {
-                        self.sink.push(
-                            Diagnostic::error(
-                                codes::E7002,
-                                "this arm never runs",
-                                arm.span,
-                            )
-                            .with_note(
-                                "this pattern already appeared above",
-                            ),
+                    if !numeric {
+                        let text = format!(
+                            "{}..{}",
+                            pattern_text(start),
+                            end.as_deref().map_or(String::new(), pattern_text)
                         );
-                    } else {
-                        seen.push(text);
+                        if seen.contains(&text) {
+                            self.sink.push(
+                                Diagnostic::error(
+                                    codes::E7002,
+                                    "this arm never runs",
+                                    arm.span,
+                                )
+                                .with_note(
+                                    "this pattern already appeared above",
+                                ),
+                            );
+                        } else {
+                            seen.push(text);
+                        }
                     }
                     self.check_pattern(
                         &arm.pattern,
@@ -1150,7 +1174,7 @@ impl<'a> Checker<'a> {
                             }
                         }
                     }
-                    if !enum_variant {
+                    if !enum_variant && !numeric {
                         let text = pattern_text(v);
                         if seen.contains(&text) {
                             self.sink.push(
@@ -1180,13 +1204,16 @@ impl<'a> Checker<'a> {
             if let Some(Ty::Enum(name)) = &subject {
                 let variants =
                     self.enums.get(name).cloned().unwrap_or_default();
+                // An arm covers more, never less, and only the variants it names.
                 covered = variants
-                    .iter()
+                    .into_iter()
                     .filter(|v| {
-                        self.variant_covered(name, v, &arms_so_far)
+                        full.contains(v)
+                            || self.variant_row(&arm.pattern, name, v, self.payload(name, v).map_or(0, Vec::len)).is_some()
+                                && self.variant_covered(name, v, &arms_so_far)
                     })
-                    .cloned()
                     .collect();
+                full.extend(covered.iter().cloned());
             }
             let want = result.clone().or_else(|| expected.cloned());
             self.scopes.push(HashMap::new());
@@ -1375,6 +1402,41 @@ pub(crate) fn cell_text(p: &Pattern) -> String {
     }
 }
 
+fn literal_int(e: &Expr) -> Option<i128> {
+    match &e.kind {
+        ExprKind::Int(text) => text.parse().ok(),
+        ExprKind::Unary { op: UnOp::Neg, value } => {
+            let ExprKind::Int(text) = &value.kind else { return None };
+            format!("-{text}").parse().ok()
+        }
+        _ => None,
+    }
+}
+
+fn int_interval(cell: PatCell<'_>, width: IntWidth) -> Option<(i128, i128)> {
+    match cell {
+        PatCell::Pat(Pattern::Literal(e)) => {
+            let n = literal_int(e)?;
+            width.holds(n).then_some((n, n))
+        }
+        PatCell::Pat(Pattern::Range { start, end, .. }) => {
+            let first = literal_int(start)?;
+            let last = match end {
+                None => width.max(),
+                Some(end) => {
+                    let end = literal_int(end)?;
+                    if !width.holds(end) {
+                        return None;
+                    }
+                    end.checked_sub(1)?
+                }
+            };
+            (width.holds(first) && first <= last).then_some((first, last))
+        }
+        _ => None,
+    }
+}
+
 pub(crate) fn variant_arg_cells<'p>(
     args: &'p [Pattern],
     count: usize,
@@ -1426,6 +1488,32 @@ impl<'a> Checker<'a> {
         let rest_types = &types[1..];
         let c_rest = &candidate[1..];
         match ty {
+            Ty::Int(width) if let Some((first, last)) = int_interval(c0, *width) => {
+                // The set of matching rows changes only at interval boundaries.
+                let mut boundaries = vec![first];
+                let rows: Vec<_> = prev.iter().filter_map(|row| {
+                    let (lo, hi) = match row[0] {
+                        PatCell::Wild => (first, last),
+                        cell => int_interval(cell, *width)?,
+                    };
+                    if first < lo && lo <= last {
+                        boundaries.push(lo);
+                    }
+                    if first <= hi && hi < last {
+                        boundaries.push(hi + 1);
+                    }
+                    Some((lo, hi, &row[1..]))
+                }).collect();
+                boundaries.sort_unstable();
+                boundaries.dedup();
+                boundaries.into_iter().all(|at| {
+                    let here: Vec<_> = rows.iter()
+                        .filter(|&&(lo, hi, _)| lo <= at && at <= hi)
+                        .map(|&(_, _, tail)| tail.to_vec())
+                        .collect();
+                    self.cells_cover(rest_types, c_rest, &here)
+                })
+            }
             Ty::Bool => {
                 let branches: Vec<bool> = match c0 {
                     PatCell::Wild => vec![true, false],
@@ -1972,6 +2060,9 @@ impl<'a> Checker<'a> {
     ) {
         let mut seen: Vec<String> = Vec::new();
         for (name, ty, at) in bound {
+            if name == "_" {
+                continue;
+            }
             if seen.contains(&name) {
                 self.sink.push(
                     Diagnostic::error(
@@ -2022,7 +2113,7 @@ impl<'a> Checker<'a> {
             | Pattern::Unit(_)
             | Pattern::Fault { .. } => Vec::new(),
             Pattern::Bind { id, name, span } => {
-                if !bind_allowed {
+                if !bind_allowed || name == "_" {
                     return Vec::new();
                 }
                 let Some(subj) = subject else {
@@ -2030,11 +2121,6 @@ impl<'a> Checker<'a> {
                 };
                 let ty = match through {
                     Some(src) => {
-                        if self.layout.is_boxed_field(src.behind(), subj) {
-                            let at = *span;
-                            self.boxed_field_refused(name, at);
-                            return Vec::new();
-                        }
                         let t = self.through(src, subj.clone());
                         self.name_ref(&t, *id);
                         t
@@ -2045,10 +2131,14 @@ impl<'a> Checker<'a> {
                 vec![(name.clone(), ty, *span)]
             }
             Pattern::Range { id, start, end, span } => {
+                let place = match subject {
+                    Some(Ty::Int(w)) => Some(Ty::Range(*w)),
+                    _ => None,
+                };
                 let r = self.range_value(
-                    start,
+                    Some(start),
                     end.as_deref(),
-                    None,
+                    place.as_ref(),
                     *span,
                 );
                 if let Some(Ty::Range(w)) = r {
@@ -2144,23 +2234,28 @@ impl<'a> Checker<'a> {
                     self.sink.push(diag);
                 } else if let Some(t) = self.expr(v, subject)
                     && let Some(want) = subject
-                    && t != *want
                 {
-                    self.sink.push(
-                        Diagnostic::error(
-                            codes::E4035,
-                            format!(
-                                "pattern of type `{}`, but the \
-                                 subject is `{}`",
-                                t.name(),
-                                want.name()
+                    if t != *want {
+                        self.sink.push(
+                            Diagnostic::error(
+                                codes::E4035,
+                                format!(
+                                    "pattern of type `{}`, but the \
+                                     subject is `{}`",
+                                    t.name(),
+                                    want.name()
+                                ),
+                                v.span,
+                            )
+                            .with_note(
+                                "the language has no implicit conversions",
                             ),
-                            v.span,
-                        )
-                        .with_note(
-                            "the language has no implicit conversions",
-                        ),
-                    );
+                        );
+                    } else if !matches!(&v.kind, ExprKind::Member { base, .. }
+                        if matches!(t, Ty::Enum(_)) && self.resolution.use_at(base.span).is_none())
+                    {
+                        self.require_equatable(&t, v.span);
+                    }
                 }
                 Vec::new()
             }
@@ -2451,10 +2546,6 @@ impl<'a> Checker<'a> {
                     }
                     let final_ty = match through {
                         Some(src) => {
-                            if self.layout.is_boxed_field(&enum_ty, ty) {
-                                self.boxed_field_refused(name, *at);
-                                continue;
-                            }
                             let t = self.through(src, ty.clone());
                             self.name_ref(&t, *arg_id);
                             t

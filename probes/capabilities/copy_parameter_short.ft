@@ -1,0 +1,15 @@
+//@ expect: run-pass
+//@ stdout: "[Point { x = 1, y = 2 }, Point { x = 1, y = 2 }]\n[5, 5]\n"
+struct Point {
+    x as int;
+    y as int;
+}
+
+twice<T: copyable>(value as T) as List<T> {
+    return [value.copy(), value];
+}
+
+main() {
+    print(twice(Point { x = 1, y = 2 }));
+    print(twice(5));
+}

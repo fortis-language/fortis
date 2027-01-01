@@ -97,7 +97,7 @@ main() {{
     );
     let text = failed(&text, "E4019");
     assert!(text.contains("`Point` is not ordered"), "{text}");
-    assert!(text.contains("<T: ordered>"), "{text}");
+    assert!(text.contains("`T` is declared `ordered`"), "{text}");
 }
 
 #[test]
@@ -210,7 +210,7 @@ main() {{
 "
     );
     let text = failed(&text, "E4019");
-    assert!(text.contains("<T: equatable>"), "{text}");
+    assert!(text.contains("`T` is declared `equatable`"), "{text}");
 }
 
 #[test]
@@ -253,7 +253,7 @@ main() {{
 fn a_recursive_record_closes_its_equality() {
     let text = format!(
         "{EQUATABLE}
-struct Node {{ n as int; next as ~Node; }}
+entity Node {{ n as int; next as ~Node; }}
 same_node<T: equatable>(a as T, b as T) as bool (pure) {{
     return a == b;
 }}
@@ -271,7 +271,7 @@ main() {{
 fn growing_equality_is_rejected_conservatively() {
     let text = format!(
         "{EQUATABLE}
-struct G<T> {{ n as T; next as ~G<G<T>>; }}
+entity G<T> {{ n as T; next as ~G<G<T>>; }}
 main() {{
     a as G<int> = G {{ n = 1, next~ }};
     b as G<int> = G {{ n = 1, next~ }};
@@ -365,7 +365,7 @@ main() {{
 "
     );
     let text = failed(&text, "E5016");
-    assert!(text.contains("<T: copyable>"), "{text}");
+    assert!(text.contains("`T` is declared `copyable`"), "{text}");
 }
 
 #[test]
@@ -381,14 +381,15 @@ main() {}
 }
 
 #[test]
-fn a_bare_parameter_still_has_no_copy() {
+fn a_bare_parameter_has_no_copy() {
     let text = r#"
 copy_one<T>(x as T) as T {
     return x.copy();
 }
 main() {}
 "#;
-    failed(text, "E4012");
+    let text = failed(text, "E5016");
+    assert!(text.contains("<T: copyable>"), "{text}");
 }
 
 const PRINTABLE: &str = r#"
@@ -443,7 +444,7 @@ main() {{ {case} }}
 "
         );
         let text = failed(&text, "E4006");
-        assert!(text.contains("<T: printable>"), "{text}");
+        assert!(text.contains("`T` is declared `printable`"), "{text}");
     }
 }
 
@@ -746,7 +747,7 @@ main() {
     assert!(stdout.starts_with("true\n"), "{stdout}");
 
     let rec_enum = r#"
-enum Tree { leaf, node(next as ~Tree) }
+enum Tree { leaf, node(next as List<Tree>) }
 struct Wrap { tree as Tree; }
 need<T: equatable>() {}
 main() { need::<Wrap>(); }

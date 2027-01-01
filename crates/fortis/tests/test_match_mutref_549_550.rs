@@ -3,7 +3,7 @@
 #[path = "support/cells.rs"]
 mod cells;
 
-use cells::{run_compiler, three_ways};
+use cells::three_ways;
 
 fn said(out: &std::process::Output) -> String {
     String::from_utf8_lossy(&out.stdout).replace("\r\n", "\n")
@@ -169,9 +169,13 @@ const SAME_FIELD_VARIANTS: &str = r#"enum Shared {
 }
 
 enum MixedBox {
-    link(xs as ~MixedBox),
+    link(xs as ~Tail),
     flat(xs as List<int>),
     nil,
+}
+
+entity Tail {
+    rest as MixedBox;
 }
 
 main() {
@@ -217,7 +221,7 @@ fn duplicate_variant_field_names_select_the_matched_case() {
     assert_eq!(said(&out), "42 99 104 9\n");
 }
 
-const BOXED_RECORD: &str = r#"struct Node {
+const RECURSIVE_RECORD: &str = r#"entity Node {
     value as int;
     next as mut ~Node;
 }
@@ -239,9 +243,13 @@ main() {
 }
 "#;
 
-const BOXED_ENUM: &str = r#"enum Tree {
+const RECURSIVE_ENUM: &str = r#"enum Tree {
     nil,
-    node(left as ~Tree),
+    node(left as ~Branch),
+}
+
+entity Branch {
+    tree as Tree;
 }
 
 enum Outer {
@@ -250,7 +258,7 @@ enum Outer {
 
 main() {
     t as mut Outer = Outer::wrap {
-        tree = Tree::node { left = Tree::nil },
+        tree = Tree::node { left = Branch { tree = Tree::nil } },
     };
     r as MutRef<Outer> = t.mut_ref();
     n as int = match r {
@@ -262,11 +270,8 @@ main() {
 "#;
 
 #[test]
-fn boxed_fields_in_nested_patterns_are_refused() {
-    for source in [BOXED_RECORD, BOXED_ENUM] {
-        let out = run_compiler("check", source);
-        assert!(!out.status.success(), "{source}");
-        let err = String::from_utf8_lossy(&out.stderr);
-        assert!(err.contains("E5029"), "{err}");
+fn recursive_fields_bind_in_nested_patterns() {
+    for (source, output) in [(RECURSIVE_RECORD, "2\n"), (RECURSIVE_ENUM, "1\n")] {
+        assert_eq!(said(&three_ways(source, 0)), output);
     }
 }

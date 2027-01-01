@@ -1,8 +1,8 @@
 /-! A pure contract fragment and the verification condition for a function call. -/
 
-namespace Formal.UserContracts
-
 set_option backward.match.sparseCases false
+
+namespace Formal.UserContracts
 
 inductive Val where
   | int (n : Int)
@@ -325,13 +325,18 @@ the caller share: a field, the length of a list, or whether a key is in a map.
 `present (val v)`, and `~(~T)` also has `present empty`. -/
 inductive Layered where
   | val (v : Val)
+  | unit
   | empty
+  | fault (tag : Nat) (fields : List Val)
   | present (inner : Layered)
 
 /-- Patterns of `match out`: `x as T` under `layers` present layers, `~`, and `_`. -/
 inductive Pat where
   | typed (layers : Nat) (x : VarId)
+  | unit
   | absent
+  | fault (tag : Nat) (bindings : List (Nat × VarId))
+  | anyFault
   | any
 
 /-- One `ensures` clause: the first arm that takes the result gives the answer.
@@ -342,7 +347,20 @@ def peel : Nat → Layered → Option Layered
   | 0, r => some r
   | n + 1, .present r => peel n r
   | _ + 1, .val _ => none
+  | _ + 1, .unit => none
   | _ + 1, .empty => none
+  | _ + 1, .fault _ _ => none
+
+def valAt? : List Val → Nat → Option Val
+  | [], _ => none
+  | v :: _, 0 => some v
+  | _ :: vs, n + 1 => valAt? vs n
+
+def bindFaultFields (fields : List Val) (env : Env) : List (Nat × VarId) → Option Env
+  | [] => some env
+  | (idx, x) :: rest => do
+    let v ← valAt? fields idx
+    bindFaultFields fields (envBind env x v) rest
 
 /-- The environment of an arm, if the arm takes the result. Only a scalar gives the
 name of the arm a value. -/
@@ -350,10 +368,22 @@ def armEnv (env : Env) (r : Layered) : Pat → Option Env
   | .any => some env
   | .absent => match r with
       | .empty => some env
-      | .val _ | .present _ => none
+      | .val _ | .unit | .fault _ _ | .present _ => none
+  | .unit => match r with
+      | .present inner => match inner with
+          | .unit => some env
+          | .val _ | .empty | .fault _ _ | .present _ => none
+      | .val _ | .unit | .empty | .fault _ _ => none
+  | .anyFault => match r with
+      | .empty | .fault _ _ => some env
+      | .val _ | .unit | .present _ => none
+  | .fault tag binds => match r with
+      | .fault actual fields =>
+          if decide (actual = tag) then bindFaultFields fields env binds else none
+      | .val _ | .unit | .empty | .present _ => none
   | .typed n x => (peel n r).map fun
       | .val v => envBind env x v
-      | .empty | .present _ => env
+      | .unit | .empty | .fault _ _ | .present _ => env
 
 def postResult (env : Env) (r : Layered) : Post → EvalResult
   | [] => .fault
@@ -368,12 +398,16 @@ def postsHold (env : Env) (r : Layered) (posts : List Post) : Prop :=
 /-- What a body gives at an exit. -/
 inductive ResultExpr where
   | val (e : PureExpr)
+  | unit
   | empty
+  | fault (tag : Nat) (fields : List PureExpr)
   | present (inner : ResultExpr)
 
 def evalLayered (env : Env) : ResultExpr → Option Layered
   | .val e => (eval env e).map .val
+  | .unit => some .unit
   | .empty => some .empty
+  | .fault tag fields => (fields.mapM (eval env)).map (.fault tag)
   | .present r => (evalLayered env r).map .present
 
 /-- Writes in order. Each value is read from the state left by the earlier ones. -/
@@ -397,11 +431,11 @@ inductive CallOutcome where
   | fault
   | returned (r : Layered) (post : Env)
 
-/-- The armed rollbacks run when the outer layer of the result is empty. -/
+/-- The armed rollbacks run when the outer layer returns a failure. -/
 def rolledBack (undo : List (VarId × PureExpr)) (r : Layered) (env : Env) : Option Env :=
   match r with
-  | .empty => runWrites env undo
-  | .val _ | .present _ => some env
+  | .empty | .fault .. => runWrites env undo
+  | .val _ | .unit | .present _ => some env
 
 def leave (env : Env) (x : Exit) : CallOutcome :=
   match runWrites env x.writes with

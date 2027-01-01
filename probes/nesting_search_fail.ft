@@ -1,0 +1,19 @@
+//@ expect: run-fail
+//@ stdout: "start\n"
+//@ stderr: contains "runtime trap[R1003]: StackLimitExceeded: all.any(a)"
+entity Link {
+    next as mut ~Link;
+}
+chain(n as int) as Link {
+    cur as mut Link = Link { next~ };
+    for _ in 1..n {
+        cur = Link { next = cur };
+    }
+    return cur;
+}
+main() {
+    a as Link = chain(100_001);
+    all as List<Link> = [chain(1), chain(100_001)];
+    print("start");
+    print("{all.any(a)}");
+}

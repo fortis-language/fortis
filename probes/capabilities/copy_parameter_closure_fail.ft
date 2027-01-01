@@ -1,0 +1,13 @@
+//@ expect: check-fail
+//@ stderr: contains "error[E5016]"
+dup<T: copyable>(x as T) as List<T> {
+    return [x.copy(), x];
+}
+
+main() {
+    k as int = 3;
+    f as () as int = capture(k) () as int {
+        return k;
+    };
+    print(dup(f).len());
+}

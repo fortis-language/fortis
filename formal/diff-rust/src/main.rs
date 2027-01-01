@@ -11,7 +11,7 @@ use std::time::Instant;
 
 use fortis_check::{
     CONTRACT_WORDS, ContractSpec, Decimal, EffectMask, EffectParamId, EffectScope, EffectSet,
-    EffectSubst, Layout, OBSERVABLE, Size, Ty, WRITE, effect_scope, tag_bytes,
+    EffectSubst, Layout, OBSERVABLE, Size, Ty, WRITE, effect_scope, grown, tag_bytes,
 };
 use fortis_diagnostics::{Code, Diagnostic, Severity, Sink, SourceFile, Span, codes};
 use fortis_graph::{
@@ -146,7 +146,7 @@ fn contract_reply(query: &str, scope: &EffectScope, bits: &[EffectMask]) -> Stri
                         .filter(|(i, _)| mask & (1 << i) != 0)
                         .fold(EffectMask::EMPTY, |mask, (_, bit)| mask.union(*bit));
                     let vars = list(vars, ',').map(parse_param).collect();
-                    let set = EffectSet { mask, vars, settled: flag(settled) };
+                    let set = EffectSet { mask, vars, settled: flag(settled), guarantees: 0 };
                     (parse_param(index), set)
                 })
                 .collect();
@@ -696,16 +696,12 @@ fn show_rec_size(size: Size) -> String {
 }
 
 fn layout_desc(
-    program: &Program, layout: &Layout, ty: &Ty, active: &mut Vec<(Ty, String)>,
+    program: &Program, layout: &Layout, ty: &Ty, active: &mut Vec<Ty>,
 ) -> String {
-    let key = ty.layout_key();
-    if active.iter().any(|(previous, previous_key)| {
-        previous_key == &key || matches!((previous, ty), (Ty::Data(a, _), Ty::Data(b, _))
-            if a == b && key.len() >= previous_key.len())
-    }) {
+    if active.iter().any(|previous| grown(previous, ty)) {
         return "X".into();
     }
-    active.push((ty.clone(), key));
+    active.push(ty.clone());
     let mut fields = |fields: Vec<(String, Ty)>| {
         let mut wire = fields.len().to_string();
         for (_, field) in fields {
@@ -1016,6 +1012,39 @@ fn capability_cases(cases: &mut FrontEndCases) -> Result<(), Failure> {
     ];
     let caps = ["ordered", "equatable", "copyable", "printable"];
     let cap_errors = [codes::E4019, codes::E5016, codes::E4006];
+    for (record, field, wire) in [
+        ("Good", "int", "fallible:1:int:record:1:int"),
+        ("Bad", "(int) as int", "fallible:1:int:record:1:fn:0:1:int:int"),
+    ] {
+        cases.acceptance(format!("CAP PRED equatable {wire} -"), &format!("
+            struct {record} {{ value as {field}; }}
+            same(x as int ~ {record}, y as int ~ {record}) as bool (pure) {{ return x == y; }}
+            main() {{}}
+        "), &cap_errors)?;
+        cases.acceptance(format!("CAP HAS copyable {wire} -"), &format!("
+            struct {record} {{ value as {field}; }}
+            need<T: copyable>(x as T) {{}}
+            probe(x as int ~ {record}) {{ need(x); }}
+            main() {{}}
+        "), &cap_errors)?;
+    }
+    cases.snippet("CAP REF opt:fn:0:1:int:int".into(), "
+        probe(x as Ref<~((int) as int)>) {}
+        main() {}
+    ", &[codes::E5019], |_, errors| {
+        Ok(if errors.iter().any(|error| error.message.contains("reference to a function value")) {
+            "function"
+        } else { "none" }.into())
+    })?;
+    cases.snippet("CAP REF list:fn:0:1:cell:int".into(), "
+        cell Worker { n as int = 0; }
+        probe(x as Ref<List<(Cell<Worker>) as int>>) {}
+        main() {}
+    ", &[codes::E5019], |_, errors| {
+        Ok(if errors.iter().any(|error| error.message.contains("reference to cell owner")) {
+            "cell"
+        } else { "none" }.into())
+    })?;
     for cap in caps {
         let bound = format!("need<T: {cap}>(x as T) {{}}");
         for (wire, spelling) in atoms.into_iter().chain(structural) {
@@ -1394,7 +1423,7 @@ fn layout_rec_cases(cases: &mut FrontEndCases) -> Result<(), Failure> {
 fn write_proof_cases(cases: &mut FrontEndCases) -> Result<(), Failure> {
     let writes = &[codes::E6002];
     let short = &[codes::E5004];
-    cases.acceptance("WP WRITE 0 0 -;1:-:p.0 -;2:-:p.0 p.0".into(), "
+    cases.acceptance("WP WRITE 0 -;1:-:p.0 -;2:-:p.0 p.0".into(), "
         struct Box { n as mut int; }
         top(b as MutRef<Box>) (pure) { mid(b); }
         mid(b as MutRef<Box>) { leaf(b); }
@@ -1402,7 +1431,7 @@ fn write_proof_cases(cases: &mut FrontEndCases) -> Result<(), Failure> {
         main() {}
     ", writes)?;
     for (direct, statement) in [("-", ""), ("p.0", "b::n = 1;")] {
-        cases.acceptance(format!("WP WRITE 0 0 -;1:-:p.0,o.0 {direct};0:-:p.0,o.0"),
+        cases.acceptance(format!("WP WRITE 0 -;1:-:p.0,o.0 {direct};0:-:p.0,o.0"),
             &format!("
                 struct Box {{ n as mut int; }}
                 first(b as MutRef<Box>, n as int) (pure) {{
@@ -1415,7 +1444,7 @@ fn write_proof_cases(cases: &mut FrontEndCases) -> Result<(), Failure> {
                 main() {{}}
             "), writes)?;
     }
-    cases.acceptance("WP WRITE 0 0 o.0;1:-:o.0 p.0".into(), "
+    cases.acceptance("WP WRITE 0 o.0;1:-:o.0 p.0".into(), "
         struct Box { n as mut int; }
         leaf(b as MutRef<Box>) { b::n = b::n + 1; }
         local(ext as MutRef<Box>) (pure) {
@@ -1426,10 +1455,16 @@ fn write_proof_cases(cases: &mut FrontEndCases) -> Result<(), Failure> {
         }
         main() {}
     ", writes)?;
-    cases.acceptance("WP WRITE 0 0 -;1:p.0:- r".into(), "
+    cases.acceptance("WP WRITE 0 -;1:p.0:- r".into(), "
         take_last(xs as MutRef<List<int>>) as ~int (pure) { return xs.pop(); }
         main() {}
     ", writes)?;
+    for (ty, write) in [("*mut int", "*p = 1;"), ("MutSpan<int>", "p.set(0, 1)~;")] {
+        cases.acceptance("WP WRITE 0 p.0".into(), &format!("
+            change(p as {ty}) (pure) {{ {write} }}
+            main() {{}}
+        "), writes)?;
+    }
     write_boundary_cases(cases)?;
     cases.acceptance("WP INV 1 -,0,1 s:2".into(), "
         scenario inner {
@@ -1446,7 +1481,7 @@ fn write_proof_cases(cases: &mut FrontEndCases) -> Result<(), Failure> {
         }
     ", short)?;
     cases.acceptance("WP INV 1 -,0 g".into(), "
-        const LIMIT as int = 1;
+        public const LIMIT as int = 1;
         scenario global { invariant LIMIT == 1; }
     ", short)?;
     cases.acceptance("WP INV 1 -,0,1 s:1,t".into(), "
@@ -1460,14 +1495,14 @@ fn write_proof_cases(cases: &mut FrontEndCases) -> Result<(), Failure> {
         let body = format!("x as int = 1; {invariant}");
         let body = if condition { format!("if true {{ {body} }}") } else { body };
         cases.acceptance(format!("WP INV 1 -,0,1 s:{scope}"), &format!("
-            accepts(f as (int) as bool) as bool (pure) {{ return true; }}
+            public accepts(f as (int) as bool) as bool (pure) {{ return true; }}
             scenario captured {{ {body} }}
         "), short)?;
     }
     Ok(())
 }
 
-/// `WP CALL place params signature subst call body`: one call from a `(pure)`
+/// `WP CALL place signature subst call body`: one call from a `(pure)`
 /// client. The model gets both the declared signature and the callee's body.
 fn write_boundary_cases(cases: &mut FrontEndCases) -> Result<(), Failure> {
     const WRITE: u32 = 1 << 20;
@@ -1497,14 +1532,14 @@ fn write_boundary_cases(cases: &mut FrontEndCases) -> Result<(), Failure> {
                 (&given, &own, "-;0;0;0", "o.0"),
             ] {
                 cases.snippet_with_module(
-                    format!("WP CALL foreign 0 {signature} 0={mask} 0:-:{origin} {direct}"),
+                    format!("WP CALL foreign {signature} 0={mask} 0:-:{origin} {direct}"),
                     client, Some(&format!("{node} {module}")), writes,
                     |_, errors| Ok(digit(errors.is_empty())),
                 )?;
             }
         }
         // The same call inside one module is judged by the body.
-        cases.acceptance(format!("WP CALL local 0 0;0;0;0 0=0 0:-:p.0 {direct}"), &format!("
+        cases.acceptance(format!("WP CALL local 0;0;0;0 0=0 0:-:p.0 {direct}"), &format!("
             {node} {edit}
             read(v as MutRef<Node>) as int (pure) {{ return v::n; }}
             f(v as MutRef<Node>) (pure) {{ edit(v, read)~; }}
@@ -1512,7 +1547,7 @@ fn write_boundary_cases(cases: &mut FrontEndCases) -> Result<(), Failure> {
         "), writes)?;
     }
     // Without a signature there is nothing to call: the client is refused.
-    cases.acceptance("WP CALL foreign 0 - - 0:-:p.0 -".into(), "
+    cases.acceptance("WP CALL foreign - - 0:-:p.0 -".into(), "
         struct Node { n as mut int; }
         f(v as MutRef<Node>) (pure) { lost(v); }
         main() {}
@@ -1528,9 +1563,9 @@ fn write_boundary_cases(cases: &mut FrontEndCases) -> Result<(), Failure> {
         ("Hold", true), ("Deep", true), ("Slot", true), ("Ref<List<Hold>>", true),
         ("int", false), ("~(~int)", false), ("Ref<List<int>>", false),
     ] {
-        let (params, signature) = if written { ("0", "0;0;0;-") } else { ("-", "-;0;0;-") };
+        let signature = if written { "0;0;0;-" } else { "-;0;0;-" };
         cases.snippet_with_module(
-            format!("WP CALL foreign {params} {signature} - 0:-:p.0 -"),
+            format!("WP CALL foreign {signature} - 0:-:p.0 -"),
             &format!("f(x as {ty}) as int (pure) {{ return look(x); }} main() {{}}"),
             Some(&format!("{types} public look(x as {ty}) as int (pure) {{ return 1; }}")),
             writes,
@@ -1929,6 +1964,30 @@ const MAYBE: &str = "five as ~int = 5; k as ~int = five.when { |_v| has };";
 
 const ENSURES: &[EnsuresCase] = &[
     EnsuresCase {
+        function: "struct Short { missing as int; }
+f(n as int) out as () ~ Short | ~
+    @
+{
+    if n == 0 { return; }
+    if n == 1 { return ~; }
+    ~{ }
+    return ~Short { missing = 2 };
+}
+show(n as int) {",
+        before: "out as () ~ Short | ~ = f(n);",
+        result: r#"print(match f(n) {
+            () => "some unit",
+            ~Short { missing, .. } => "named 0 int {missing}",
+            ~ => "empty",
+        });"#,
+        places: "int {n}",
+        requires: "-",
+        exits: "G OP eq V 0 I 0 R SOME UNIT ; G OP eq V 0 I 1 R EMPTY ; G B 1 R FAULT 0 1 I 2",
+        clauses: &[("match out { () => true, ~Short { missing, .. } => missing > 0, ~_ => true }",
+            "UNIT B 1 FAULT 0 0=9 OP gt V 9 I 0 ANYFAULT B 1", true)],
+        inputs: &[("0", "0=0"), ("1", "0=1"), ("2", "0=2")],
+    },
+    EnsuresCase {
         function: "f(k as int, d as int) out as ~int requires k > 0
     @
 {
@@ -2325,6 +2384,8 @@ fn machine_layout_cases(cases: &mut FrontEndCases) -> Result<(), Failure> {
         struct Inner { flag as bool; n as i16; d as decimal; }
         struct Pair { a as i64; b as i8; c as f64; }
         struct Nested { p as Pair; inner as Inner; opt as ~Inner; ptr as List<int>; }
+        enum Denied { bad }
+        struct Answer { result as int ~ Denied; tail as i8; }
         main() {}
     ";
     let file = SourceFile::new(0, "<machine layout>", src);
@@ -2334,7 +2395,7 @@ fn machine_layout_cases(cases: &mut FrontEndCases) -> Result<(), Failure> {
         return Err(fortis_diagnostics::render_files(&[file], sink.diagnostics()).into());
     }
     let layout = Layout::new(&program);
-    let shapes = "R/bool,i16,dec/0,0,0;R/i64,i8,f64/0,0,0;R/rec:1,rec:0,opt(rec:0),handle/0,0,0,0";
+    let shapes = "R/bool,i16,dec;R/i64,i8,f64;R/rec:1,rec:0,opt(rec:0),handle;R/fallible:8,i8";
     for (fortis_ty, ml_kind) in [
         ("bool", "bool"),
         ("i8", "i8"),
@@ -2364,7 +2425,7 @@ fn machine_layout_cases(cases: &mut FrontEndCases) -> Result<(), Failure> {
             format!("Layout vs MachineLayout size {fortis_ty}"),
         ));
     }
-    for (name, id) in [("Inner", 0usize), ("Pair", 1), ("Nested", 2)] {
+    for (name, id) in [("Inner", 0usize), ("Pair", 1), ("Nested", 2), ("Answer", 3)] {
         let ty = layout.resolve(name).ok_or_else(|| format!("missing {name}"))?;
         let Size::Fixed(total) = layout.size_of(&ty) else {
             return Err(format!("expected fixed size for {name}").into());
@@ -2410,6 +2471,33 @@ fn match_result(program: &Program, errors: &[&Diagnostic]) -> Result<String, Fai
 
 fn match_cases(cases: &mut FrontEndCases) -> Result<(), Failure> {
     let match_codes = &[codes::E7001, codes::E7002];
+
+    for (arms_wire, arms_src) in [
+        ("unit 0=rec(_) empty", "() => 1, ~Short { missing, .. } => missing, ~ => 0"),
+        ("unit 0=rec(_)", "() => 1, ~Short { missing, .. } => missing"),
+        ("unit fault empty", "() => 1, ~_ => 2, ~ => 0"),
+        ("unit 0=rec(i:1) 0=rec(i:1) fault", "() => 1, ~Short { missing = 1 } => 2, ~Short { missing = 1 } => 3, ~_ => 0"),
+    ] {
+        let src = format!("
+            struct Short {{ missing as int; }}
+            probe(r as () ~ Short | ~) as int {{ return match r {{ {arms_src} }}; }}
+            main() {{}}
+        ");
+        cases.snippet(format!("MC FALLIBLE 1 1 rec(inf);- {arms_wire}"),
+            &src, match_codes, match_result)?;
+    }
+    for n in [2, 3, 4] {
+        let src = format!("
+            const THREE as int = 1 + 2;
+            probe(n as int) as int {{ return match n {{ THREE => 1, _ => 0 }}; }}
+            main() {{ print(probe({n})); }}
+        ");
+        let (lines, ended) = program_lines(&src)?;
+        if ended.is_err() || lines.len() != 1 {
+            return Err(format!("constant pattern: {ended:?} {lines:?}").into());
+        }
+        cases.cases.push((format!("MC VALUE {n} 3"), lines.join(""), src));
+    }
 
     for (arms_wire, arms_src) in [
         ("true false", "true => 1, false => 2"),
@@ -2651,6 +2739,54 @@ fn cells_cases(cases: &mut FrontEndCases) -> Result<(), Failure> {
         ),
     ] {
         cases.snippet(query.into(), &src, cell_codes, unique_checker_codes)?;
+    }
+    for (tag, payload, exit) in [
+        ("commit", "4", "return 4;"),
+        ("empty", "-", "return ~;"),
+        ("fault", "7", "return ~Denied { code = 7 };"),
+        ("trap", "1002", "return 1 / zero;"),
+    ] {
+        let src = format!("
+            struct Denied {{ code as int; }}
+            cell Mail {{
+                n as mut int = 0;
+                mut state.add(x as int) {{ state::n = state::n + x; }}
+                state.read() as int {{ return state::n; }}
+            }}
+            cell Counter {{
+                n as mut int = 0;
+                atomic mut state.turn(mail as Addr<Mail>, zero as int) as int ~ Denied | ~ {{
+                    old as int = state::n;
+                    state::n = 1;
+                    ~{{ state::n = old; }}
+                    emit mail.add(3);
+                    {exit}
+                }}
+                state.read() as int {{ return state::n; }}
+            }}
+            main() {{
+                mail as Cell<Mail> = create Mail();
+                counter as Cell<Counter> = create Counter();
+                result as int ~ Denied | ~ = counter.ask().turn(&mail, 0);
+                print(match result {{
+                    x as int => \"commit {{x}}\",
+                    ~e as Denied => \"fault {{e::code}}\",
+                    ~ => \"empty\",
+                }});
+                print(counter.ask().read());
+                print(mail.ask().read());
+            }}
+        ");
+        let (lines, ended) = program_lines(&src)?;
+        let answer = match ended {
+            Ok(_) => lines.join(" "),
+            Err(fortis_interp::Escape::Fault(fault)) if lines.is_empty() => {
+                let reason = fault.reason().ok_or("atomic turn stopped without a trap code")?;
+                format!("trap {}", reason.code())
+            }
+            _ => return Err(format!("atomic turn: {ended:?} {lines:?}").into()),
+        };
+        cases.cases.push((format!("CELL TURN 0 1 3 {tag} {payload}"), answer, src));
     }
     Ok(())
 }
@@ -2927,6 +3063,32 @@ e(x as int) as int (io, panic) {
 /// Runs chains of list actions whose conditions write lines and may stop the
 /// program, and records the lines with the result or the stop code.
 fn action_cases(cases: &mut FrontEndCases) -> Result<(), Failure> {
+    let src = "
+        mark(seen as MutRef<List<int>>, x as int) as int {
+            seen.push(x);
+            return x * 10;
+        }
+        main() {
+            xs as List<int> = [1, 2];
+            first as mut List<int> = [];
+            first_view as MutRef<List<int>> = first.mut_ref();
+            fused as List<int> = xs.map[x](mark(first_view, x)).map[x](x + first_view.len());
+            print(fused);
+            second as mut List<int> = [];
+            second_view as MutRef<List<int>> = second.mut_ref();
+            stage as List<int> = xs.map[x](mark(second_view, x));
+            staged as List<int> = stage.map[x](x + second_view.len());
+            print(staged);
+        }
+    ";
+    let (lines, ended) = program_lines(src)?;
+    if ended.is_err() || lines.len() != 2 {
+        return Err(format!("stateful actions: {ended:?} {lines:?}").into());
+    }
+    let answer = lines.iter().map(|line| line.trim_matches(['[', ']']).replace(' ', ""))
+        .collect::<Vec<_>>().join(" ");
+    cases.cases.push(("AC STATE 1,2".into(), answer, src.into()));
+
     let mut chains = vec![String::new()];
     for first in ['a', 'b', 'c', 'd'] {
         chains.push(first.into());
@@ -3090,6 +3252,75 @@ fn rb_case(
 
 fn rollback_frames_cases(cases: &mut FrontEndCases) -> Result<usize, Failure> {
     let before = cases.cases.len();
+    for (aborted, exit) in [(false, "return 1;"), (true, "return ~;")] {
+        let src = format!("
+            run(xs as MutRef<List<int>>, m as MutRef<Map<int, int>>) as ~int {{
+                xs.push~(1);
+                m.put~(1, 10);
+                xs.push~(2);
+                m.put~(1, 11);
+                m.put~(2, 20);
+                {exit}
+            }}
+            main() {{
+                xs as mut List<int> = [0];
+                m as mut Map<int, int> = Map();
+                m.put(1, 5);
+                xv as MutRef<List<int>> = xs.mut_ref();
+                mv as MutRef<Map<int, int>> = m.mut_ref();
+                _result as ~int = run(xv, mv);
+                print(xs);
+                print(m.get(1).or(-999));
+                print(m.get(2).or(-999));
+            }}
+        ");
+        let lines = rollback_lines(&src)?;
+        let [xs, first, second] = lines.as_slice() else {
+            return Err(format!("unexpected rollback output: {lines:?}\n{src}").into());
+        };
+        let value = |v: &str| if v == "-999" { "-".to_string() } else { v.to_string() };
+        let expected = format!("{} | {},{}", xs.trim_matches(['[', ']']).replace(' ', ""),
+            value(first), value(second));
+        cases.cases.push((format!(
+            "RB RUN {} L:0=0;M:1:1=5 0 1:1,1:2 push:0:1 put:1:1:10 push:0:2 put:1:1:11 put:1:2:20",
+            digit(aborted)
+        ), expected, src));
+    }
+    let mixed_epochs = "
+struct E { n as int; }
+probe(xs as MutRef<List<int>>, m as MutRef<Map<int, int>>) as int ~ E {
+    xs.push~(1);
+    ~{ print(\"OBS {xs.len()}\"); }
+    r as int = match {
+        xs.push~(2);
+        m.put~(1, 20);
+        ~{ print(\"OBS {xs.len()}\"); }
+        xs.push~(3);
+        m.put~(2, 30);
+        ~E { n = 1 }?;
+    } {
+        ~e as E => e::n,
+    };
+    xs.push~(4);
+    m.put~(1, 40);
+    return ~E { n = r };
+}
+main() {
+    xs as mut List<int> = [0];
+    m as mut Map<int, int> = Map();
+    m.put(1, 5);
+    xv as MutRef<List<int>> = xs.mut_ref();
+    mv as MutRef<Map<int, int>> = m.mut_ref();
+    _result as int ~ E = probe(xv, mv);
+    print(\"LEN 0 {xs.len()}\");
+    print(\"MVAL 1 1 {m.get(1).or(-999)}\");
+    if m.has(2) { print(\"MVAL 1 2 {m.get(2).or(-999)}\"); }
+    else { print(\"MVAL 1 2 -\"); }
+}
+";
+    rb_case(cases,
+        "E:0,P:0:1,O:0,E:0,P:0:2,M:1:1:20,O:0,P:0:3,M:1:2:30,X,P:0:4,M:1:1:40,F",
+        "L:0=0;M:1:1=5", "0", "1:1,1:2", mixed_epochs)?;
     let root_list = "
 struct E { n as int; }
 probe(xs as MutRef<List<int>>) as int ~ E {
@@ -3687,6 +3918,14 @@ main() {
     Ok(cases.cases.len() - before)
 }
 
+fn synthetic_status(lean: bool, total: usize) -> (&'static str, usize) {
+    if lean {
+        ("ok", total)
+    } else {
+        ("Rust self-check", 0)
+    }
+}
+
 fn synthetic(lean: Option<LeanCommand<'_>>) -> Result<(), Failure> {
     let scope = [("E0".into(), param(0)), ("E1".into(), param(1))];
     let bits = mask_bits(&scope);
@@ -3781,6 +4020,7 @@ fn synthetic(lean: Option<LeanCommand<'_>>) -> Result<(), Failure> {
     }
     let rb_count = rollback_frames_cases(&mut front_end)?;
     if let Some(lean) = lean {
+        check_generated_certificate(lean)?;
         with_lean(lean, |reply| {
             for (i, (query, expected)) in cases.iter().enumerate() {
                 let actual = reply(query).map_err(|err| format!("case {}: {query}: {err}", i + 1))?;
@@ -3804,10 +4044,11 @@ fn synthetic(lean: Option<LeanCommand<'_>>) -> Result<(), Failure> {
             Ok(())
         })?;
     }
+    let (status, compared) = synthetic_status(lean.is_some(), cases.len() + front_end.cases.len());
     println!(
-        "ok: {contract_count} contract cases, {graph_count} graph cases, {freeing_count} freeing cases, \
+        "{status}: {contract_count} contract cases, {graph_count} graph cases, {freeing_count} freeing cases, \
          {decimal_count} decimal cases, {trap_count} trap cases, \
-         {layout_count} layout cases ({} total)",
+         {layout_count} layout cases ({} total, {compared} compared with Lean)",
         cases.len(),
     );
     println!("CAP={} M={} LC={} A={} CS={} LR={} WP={} FV={} FR={} UC={} ML={} MC={} CELL={} SO={} AC={} RB={} ({} extended cases, {} total)",
@@ -4585,14 +4826,35 @@ fn write_certificate_graph(
     let no_escapes = leaves(graph, &reachable(graph)).is_empty();
     if no_escapes {
         writeln!(out, "theorem {name}_no_escapes\n    (storeBlk : BlockId) (hs : storeBlk < {name}.blocks.size)")?;
-        writeln!(out, "    (b : BindingId) (hstore : .store b ∈ {name}.blocks[storeBlk].instrs)")?;
+        writeln!(out, "    (atIdx : Nat) (hat : atIdx < {name}.blocks[storeBlk].instrs.length)")?;
+        writeln!(out, "    (b : BindingId) (hstore : {name}.blocks[storeBlk].instrs[atIdx] = SimpleInstr.store b)")?;
         writeln!(out, "    (useBlk : BlockId) (hu : useBlk < {name}.blocks.size)")?;
-        writeln!(out, "    (hneed : blockNeeds (reachable {name}) {name} useBlk b = true) :")?;
+        writeln!(out, "    (hneed : storeReaches {name} (reachable {name}) storeBlk atIdx b useBlk = true) :")?;
         writeln!(out, "    outlives {name} {name}.blocks[storeBlk].region {name}.blocks[useBlk].region = true :=")?;
         writeln!(out, "  Formal.Graph.leaves_empty_sound {name} (reachable {name}) (by decide +kernel)")?;
-        writeln!(out, "    storeBlk hs (.store b) hstore b rfl useBlk hu hneed\n")?;
+        writeln!(out, "    storeBlk hs atIdx hat b hstore useBlk hu hneed\n")?;
     }
     Ok(no_escapes)
+}
+
+fn check_generated_certificate((exe, args): LeanCommand<'_>) -> Result<(), Failure> {
+    let [prefix @ .., run, script] = args else { return Ok(()); };
+    if run != "--run" || Path::new(script).file_name() != Some(OsStr::new("Diff.lean")) {
+        return Ok(());
+    }
+    let (graph, _) = parse_graph("2 - | 0:1:S0 | 0:-:L0");
+    let successors = [vec![BlockId(1)], vec![]];
+    let mut certificate = CERTIFICATE_HEADER.to_string();
+    if !write_certificate_graph(&mut certificate, 0, &graph, &successors)? {
+        return Err("certificate regression graph must have no escaping stores".into());
+    }
+    let mut lean = Command::new(exe).args(prefix).arg("--stdin")
+        .stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped()).spawn()?;
+    lean.stdin.take().unwrap().write_all(certificate.as_bytes())?;
+    let output = lean.wait_with_output()?;
+    if output.status.success() { return Ok(()); }
+    Err(format!("generated certificate did not typecheck\n{}{}",
+        String::from_utf8_lossy(&output.stdout), String::from_utf8_lossy(&output.stderr)).into())
 }
 
 fn write_certificate_freeing(
@@ -6113,7 +6375,9 @@ impl VcEmitter<'_> {
                 mutated |= self.walk_expr(at, vars, assumptions, has_alias)?;
             }
             ExprKind::Range { start, end } => {
-                mutated |= self.walk_expr(start, vars, assumptions, has_alias)?;
+                if let Some(start) = start {
+                    mutated |= self.walk_expr(start, vars, assumptions, has_alias)?;
+                }
                 if let Some(end) = end {
                     mutated |= self.walk_expr(end, vars, assumptions, has_alias)?;
                 }
@@ -6549,5 +6813,16 @@ fn main() -> std::process::ExitCode {
             eprintln!("diff-rust: {err}");
             std::process::ExitCode::FAILURE
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::synthetic_status;
+
+    #[test]
+    fn synthetic_status_separates_self_check_from_lean_comparison() {
+        assert_eq!(synthetic_status(true, 5), ("ok", 5));
+        assert_eq!(synthetic_status(false, 5), ("Rust self-check", 0));
     }
 }

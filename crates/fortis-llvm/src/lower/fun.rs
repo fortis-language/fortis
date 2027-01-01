@@ -9,6 +9,7 @@ pub(super) struct Fun {
     pub w: LlvmWriter,
     slots: Vec<u32>,
     flags: Vec<usize>,
+    pair: Option<Value>,
     start: Label,
 }
 
@@ -19,7 +20,7 @@ impl Fun {
         w.reserve_labels(reserved);
         let start = w.fresh_label();
         w.block(start);
-        Self { w, slots: Vec::new(), flags: Vec::new(), start }
+        Self { w, slots: Vec::new(), flags: Vec::new(), pair: None, start }
     }
 
     pub fn finish(self, head: &str) -> String {
@@ -154,6 +155,14 @@ impl Fun {
     /// Stops at `site` without a source location.
     pub fn trap_when(&mut self, bad: &Value, site: &Value, a: &Value, b: &Value) {
         self.trap_when_at(bad, site, a, b, None);
+    }
+
+    /// Slot for the index and the length of a failed access, one per function.
+    pub fn index_pair(&mut self) -> Value {
+        if self.pair.is_none() {
+            self.pair = Some(self.slot(32));
+        }
+        self.pair.clone().expect("set above")
     }
 
     /// Emits a call with an optional debug location attached.

@@ -1,0 +1,12 @@
+//@ expect: run-pass
+//@ stdout: "6 5 7 5\n-- inside string\n"
+main() {
+    i as mut int = 5;
+    j as int = - -i;
+    k as int = 5 - -2;
+    l as int = -(-i);
+    i -= -1;
+    print("{i} {j} {k} {l}");
+    // -- inside comment
+    print("-- inside string");
+}

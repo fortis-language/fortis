@@ -1,0 +1,8 @@
+//@ expect: check-fail
+//@ stderr: contains "no `;` is written after a `while` block"
+main() {
+    i as mut int = 0;
+    while i < 2 {
+        i += 1;
+    };
+}

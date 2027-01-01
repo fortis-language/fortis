@@ -8,8 +8,12 @@ cell Shelf {
         state::items.put("a", "one");
     }
     atomic mut state.take_and_fail(k as string, keep as bool) as ~string {
-        gone as ~string = state::items.remove(k);
-        return gone.when { |_v| keep };
+        gone as string = state::items.remove(k).or_return();
+        ~{ state::items.put(k, gone); }
+        if !keep {
+            return ~;
+        }
+        return gone;
     }
     state.summary() as string {
         view as Ref<TreeMap<string, string>> = state::items.ref();

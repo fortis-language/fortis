@@ -59,7 +59,14 @@ impl<'a> Body<'a, '_> {
             _ => Ty::Int(fortis_graph::IntWidth::signed(64)),
         };
         let val = match &ty {
-            Ty::Float(bits) => Val::One(float(text.parse().map_err(|_| invalid())?, *bits)),
+            Ty::Float(bits) => {
+                let n = if *bits == 32 {
+                    f64::from(text.parse::<f32>().map_err(|_| invalid())?)
+                } else {
+                    text.parse().map_err(|_| invalid())?
+                };
+                Val::One(float(n, *bits))
+            }
             Ty::Decimal => Val::Mem(self.decimal_literal(text)?),
             Ty::Int(w) => Val::One(Value::int(w.bits, text.parse::<i128>().map_err(|_| invalid())?)),
             _ => return Err(invalid()),
@@ -165,10 +172,6 @@ impl<'a> Body<'a, '_> {
     /// Stores an owned value into a field of raw bytes.
     fn fill(&mut self, field: &Field, base: &Value, val: &Val) -> Result<(), Error> {
         let at = self.f.at(base, field.offset);
-        if field.boxed {
-            let from = self.mem(val, &field.ty)?;
-            return self.cx.enbox(&mut self.f, &field.ty, &at, &from);
-        }
         self.write(val, &field.ty, &at)
     }
 
@@ -179,7 +182,7 @@ impl<'a> Body<'a, '_> {
         Ok(self.cx.types.cases(ty)?.swap_remove(case).fields)
     }
 
-    fn default(&mut self, owners: &[&str], field: &Field) -> Result<Val, Error> {
+    fn default(&mut self, owners: &[&str], field: &Field, span: Span) -> Result<Val, Error> {
         let Some(name) = owners.iter().find_map(|o| self.cx.unit.defaults.get(&format!("{o}.{}", field.name))) else {
             if matches!(field.ty, Ty::Optional(..)) {
                 return self.empty(&field.ty, &packed(Reason::FieldUnset, UNPLACED));
@@ -187,12 +190,12 @@ impl<'a> Body<'a, '_> {
             return Err(Error::new(format!("no default for {}.{}", owners[0], field.name)));
         };
         let name = name.clone();
-        let (ty, val) = self.call_body(&name, &[], None)?;
+        let (ty, val) = self.call_body(&name, &[], Some(span))?;
         self.coerce(&ty, val, &field.ty)
     }
 
     /// Fields given by name, the rest from their declared defaults.
-    pub fn record(&mut self, name: &str, given: &[(String, Reg)], ty: &Ty) -> Result<Val, Error> {
+    pub fn record(&mut self, name: &str, given: &[(String, Reg)], ty: &Ty, span: Span) -> Result<Val, Error> {
         let fields = self.cx.types.fields(ty)?;
         let mut vals = Vec::new();
         for (name, reg) in given {
@@ -206,14 +209,14 @@ impl<'a> Body<'a, '_> {
         for field in &fields {
             let val = match vals.iter().find(|(n, _)| **n == field.name) {
                 Some((_, val)) => val.clone(),
-                None => self.default(&[target, name], field)?,
+                None => self.default(&[target, name], field, span)?,
             };
             self.fill(field, &base, &val)?;
         }
         Ok(whole)
     }
 
-    pub fn variant(&mut self, name: &str, given: &[(String, Reg)], ty: &Ty) -> Result<Val, Error> {
+    pub fn variant(&mut self, name: &str, given: &[(String, Reg)], ty: &Ty, span: Span) -> Result<Val, Error> {
         let Ty::Enum(owner) = ty else { return Err(Error::new(format!("{} is not an enum", ty.name()))) };
         let case = self.case_index(ty, name)?;
         let mut vals = Vec::new();
@@ -230,7 +233,7 @@ impl<'a> Body<'a, '_> {
         for field in &fields {
             let val = match vals.iter().find(|(n, _)| **n == field.name) {
                 Some((_, val)) => val.clone(),
-                None => self.default(&[&owner], field)?,
+                None => self.default(&[&owner], field, span)?,
             };
             self.fill(field, &at, &val)?;
         }
@@ -272,14 +275,8 @@ impl<'a> Body<'a, '_> {
             _ => self.mem(&val, &ty)?,
         };
         let at = self.f.at(&from, field.offset);
-        if !field.boxed {
-            let val = self.read(&field.ty, &at)?;
-            return Ok((field.ty, val));
-        }
-        let size = self.cx.types.size(&field.ty)?;
-        let room = self.f.slot(size);
-        self.cx.unbox(&mut self.f, &field.ty, &at, &room)?;
-        Ok((field.ty, Val::Mem(room)))
+        let val = self.read(&field.ty, &at)?;
+        Ok((field.ty, val))
     }
 
     // ---- writes along a path ----
@@ -312,7 +309,7 @@ impl<'a> Body<'a, '_> {
             }
             (ty, place) = self.through_pointer(ty, place);
             (ty, place) = match part {
-                Part::Field(name) => self.field_place(&ty, place, name, true)?,
+                Part::Field(name) => self.field_place(&ty, place, name)?,
                 Part::Index(at) if i + 1 == path.len() && matches!(ty, Ty::Map(..)) => {
                     let Ty::Map(key, _, _) = &ty else { unreachable!("matched above") };
                     let head = self.f.load(LlvmTy::Ptr, &place.at);
@@ -352,7 +349,7 @@ impl<'a> Body<'a, '_> {
         let i = self.index(at)?;
         if let Some(span) = check {
             let bad = self.f.icmp(IntPred::Uge, &i, &count);
-            self.guard_with(&bad, span, Reason::IndexOutOfBounds, &i, &count)?;
+            self.guard_index(&bad, span, at, &count)?;
         }
         Ok(((**inner).clone(), item(&mut self.f, &items, &i, stride)))
     }

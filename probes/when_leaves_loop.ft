@@ -1,0 +1,24 @@
+//@ expect: run-pass
+//@ stdout: "2\n0 1\n2 1\n9\n"
+// The condition block of `when` may leave the enclosing loop.
+main() {
+    x as ~int = 1;
+    y as mut ~int = 2;
+    for _i in 0..1 {
+        y = x.when { |_v|
+            break;
+            true
+        };
+    }
+    print(y.or(9));
+    for i in 0..3 {
+        z as ~int = x.when { |v|
+            if i == v {
+                continue;
+            }
+            true
+        };
+        print("{i} {z.or(9)}");
+    }
+    print(x.when { |v| v > 1 }.or(9));
+}

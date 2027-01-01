@@ -1,0 +1,73 @@
+//@ expect: run-pass
+//@ stdout: "start\n6441\n"
+// Every permitted call fits in the stack, however large its frame.
+struct A {
+    f0 as mut int;
+    f1 as mut int;
+    f2 as mut int;
+    f3 as mut int;
+    f4 as mut int;
+    f5 as mut int;
+    f6 as mut int;
+    f7 as mut int;
+}
+
+struct B {
+    f0 as mut A;
+    f1 as mut A;
+    f2 as mut A;
+    f3 as mut A;
+    f4 as mut A;
+    f5 as mut A;
+    f6 as mut A;
+    f7 as mut A;
+}
+
+struct C {
+    f0 as mut B;
+    f1 as mut B;
+    f2 as mut B;
+    f3 as mut B;
+    f4 as mut B;
+    f5 as mut B;
+    f6 as mut B;
+    f7 as mut B;
+}
+
+struct D {
+    f0 as mut C;
+    f1 as mut C;
+    f2 as mut C;
+    f3 as mut C;
+    f4 as mut C;
+    f5 as mut C;
+    f6 as mut C;
+    f7 as mut C;
+}
+
+mk_a(n as int) as A {
+    return A { f0 = n, f1 = n, f2 = n, f3 = n, f4 = n, f5 = n, f6 = n, f7 = n };
+}
+mk_b(n as int) as B {
+    return B { f0 = mk_a(n), f1 = mk_a(n), f2 = mk_a(n), f3 = mk_a(n), f4 = mk_a(n), f5 = mk_a(n), f6 = mk_a(n), f7 = mk_a(n) };
+}
+mk_c(n as int) as C {
+    return C { f0 = mk_b(n), f1 = mk_b(n), f2 = mk_b(n), f3 = mk_b(n), f4 = mk_b(n), f5 = mk_b(n), f6 = mk_b(n), f7 = mk_b(n) };
+}
+mk_d(n as int) as D {
+    return D { f0 = mk_c(n), f1 = mk_c(n), f2 = mk_c(n), f3 = mk_c(n), f4 = mk_c(n), f5 = mk_c(n), f6 = mk_c(n), f7 = mk_c(n) };
+}
+deep(n as int, held as D) as int {
+    mine as mut D = held.copy();
+    mine::f7::f7::f7::f7 = n;
+    if n == 0 {
+        return mine::f0::f0::f0::f0;
+    }
+    below as int = deep(n - 1, held);
+    return below + mine::f3::f3::f3::f3 + mine::f7::f7::f7::f7;
+}
+
+main() {
+    print("start");
+    print(deep(112, mk_d(1)));
+}

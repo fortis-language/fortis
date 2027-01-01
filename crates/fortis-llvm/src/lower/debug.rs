@@ -104,7 +104,7 @@ impl DebugInfo {
             "!DIFile(filename: \"<fortis-entry>\", directory: \"\")".into(),
         );
         let entry_scope = push(&mut nodes, format!(
-            "distinct !DISubprogram(name: \"main\", linkageName: \"main\", scope: !{entry_file}, \
+            "distinct !DISubprogram(name: \"main\", linkageName: \"fortis_program\", scope: !{entry_file}, \
              file: !{entry_file}, line: 1, type: !{subroutine}, scopeLine: 1, \
              spFlags: DISPFlagDefinition, unit: !{cu})"
         ));

@@ -1,0 +1,8 @@
+//@ expect: check-fail
+//@ stderr: contains "E3001"
+//@ stderr: contains "`_` holds no value"
+f(n as int) { }
+
+main() {
+    f(_);
+}

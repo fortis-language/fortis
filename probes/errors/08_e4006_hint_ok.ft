@@ -1,0 +1,7 @@
+//@ expect: run-pass
+//@ stdout: contains "5"
+main() {
+    x as ~int = 5;
+    y as int = x.or(0);
+    print("{y}");
+}

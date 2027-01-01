@@ -1,16 +1,20 @@
 //@ stdout: contains "1"
 enum Tree {
     leaf(n as int),
-    node(left as ~Tree, right as ~Tree)
+    node(left as ~Branch, right as ~Branch)
+}
+
+entity Branch {
+    tree as Tree;
 }
 
 main() {
     t as Tree = Tree::node {
-        left = Tree::leaf { n = 1 },
+        left = Branch { tree = Tree::leaf { n = 1 } },
         right~
     };
     reached as int = match t {
-        Tree::node(left, right) => left.then { |leaf| 1 }.or(0),
+        Tree::node(left, right) => left.then { |branch| 1 }.or(0),
         Tree::leaf(n) => n,
     };
     print("{reached}");

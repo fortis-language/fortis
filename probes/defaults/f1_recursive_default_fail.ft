@@ -1,0 +1,7 @@
+//@ expect: check-fail
+//@ stderr: contains "E5032"
+entity Tree {
+    leaf as int = 0;
+    child as ~Tree = Tree { child~ };
+}
+main() {}

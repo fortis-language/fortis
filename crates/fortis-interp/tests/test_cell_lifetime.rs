@@ -12,14 +12,14 @@ use fortis_lexer::Lexer;
 use fortis_tree::Program;
 
 const COUNTER: &str = r#"
-cell Counter {
+public cell Counter {
     n as mut int = 0;
 
-    make() as State {
+    public make() as State {
         State { n = 0 }
     }
 
-    mut state.bump() {
+    public mut state.bump() (panic) {
         state::n += 1;
     }
 
@@ -28,7 +28,7 @@ cell Counter {
         print("bump {state::n}");
     }
 
-    state.get() as int {
+    public state.get() as int (pure) {
         return state::n;
     }
 }
@@ -402,7 +402,7 @@ fn c5_a_mutable_address_and_a_copy_are_rejected() {
 cell C {
     n as mut int = 0;
 
-    make() as State {
+    public make() as State {
         State { n = 0 }
     }
 }
@@ -423,7 +423,7 @@ fn c3_an_owner_does_not_cross_the_block() {
 cell C {
     n as mut int = 0;
 
-    make() as State {
+    public make() as State {
         State { n = 0 }
     }
 }
@@ -509,7 +509,7 @@ fn e4_a_message_sent_to_a_busy_cell_waits_its_turn() {
 cell Talker {
     n as mut int = 0;
 
-    make() as State {
+    public make() as State {
         State { n = 0 }
     }
 
@@ -650,7 +650,7 @@ fn e8_a_fault_stays_primary_and_discards_the_queue() {
 cell Boom {
     n as mut int = 0;
 
-    make() as State {
+    public make() as State {
         State { n = 0 }
     }
 
@@ -681,7 +681,7 @@ fn e8_a_closing_fault_is_reported_after_the_block() {
 cell Bad {
     n as mut int = 0;
 
-    make() as State {
+    public make() as State {
         State { n = 0 }
     }
 

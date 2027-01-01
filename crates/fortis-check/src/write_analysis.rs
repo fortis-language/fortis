@@ -31,17 +31,17 @@
 use std::collections::{BTreeMap, BTreeSet, HashMap, VecDeque};
 
 use fortis_diagnostics::Span;
-use fortis_graph::{Instr, Layer, Op, Reg, StoreRole, reachable_blocks};
+use fortis_graph::{BlockId, End, Graph, Instr, Layer, Op, Reg, StoreRole, reachable_blocks};
 use fortis_tree::{
     BindingId, BindingKind, Capability, Caps, Expr, Function, InlineBlock, Program, Resolution,
     TypeKind, UnOp,
 };
 
 use crate::{
-    ContractSpec, EffectParamId, EffectSubst, Signature, Ty, TypeInfo, capabilities, cost,
+    ContractSpec, EffectParamId, EffectSubst, Signature, Ty, TypeInfo, Undone, capabilities, cost,
     mir::{MirBody, ProgramMir},
     reaches, requires_control_flow,
-    types::reaches_with_growth,
+    types::{reaches_with_growth, Payloads},
 };
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -61,6 +61,14 @@ enum Origin {
 impl Origin {
     fn is_external(self) -> bool {
         !matches!(self, Origin::Owned(_))
+    }
+
+    /// Whether a write here may land in the state of the handler's cell.
+    fn is_state(self) -> bool {
+        matches!(
+            self,
+            Origin::BorrowedReceiver(ReceiverKind::CellState) | Origin::UnknownExternal
+        )
     }
 
     fn as_demand(self) -> Option<Demand> {
@@ -178,6 +186,8 @@ struct BodyResult {
     /// from the write trace.
     targets: BTreeSet<String>,
     bindings: HashMap<BindingId, Reach>,
+    /// Direct writes that may land in the state of a cell.
+    state_writes: Vec<Span>,
 }
 
 /// Result of write analysis across all bodies in the program.
@@ -187,6 +197,7 @@ pub struct WriteAnalysis {
     direct_demands: HashMap<String, BTreeSet<Demand>>,
     call_edges: HashMap<String, Vec<CallEdge>>,
     body_bindings: HashMap<String, HashMap<BindingId, Reach>>,
+    state_writes: HashMap<String, Vec<Span>>,
     specs: HashMap<String, BodySpec>,
     interfaces: Interfaces,
     payloads: Payloads,
@@ -198,8 +209,6 @@ pub struct WriteAnalysis {
 /// Write summary of every body as its signature declares it, with the file of
 /// the module that owns the body.
 type Interfaces = HashMap<String, (u32, WriteSummary)>;
-
-type Payloads = HashMap<String, Vec<(String, Ty)>>;
 
 #[derive(Default)]
 struct BodySpec {
@@ -275,6 +284,7 @@ impl WriteAnalysis {
         let mut direct_demands = HashMap::new();
         let mut call_edges = HashMap::new();
         let mut body_bindings = HashMap::new();
+        let mut state_writes = HashMap::new();
         for spec in &bodies {
             let res = eval_body(&ctx, spec, &summaries);
             if let Some(at) = res.own_external_write {
@@ -283,6 +293,7 @@ impl WriteAnalysis {
             direct_demands.insert(spec.key.clone(), res.direct_demands);
             call_edges.insert(spec.key.clone(), res.call_edges);
             body_bindings.insert(spec.key.clone(), res.bindings);
+            state_writes.insert(spec.key.clone(), res.state_writes);
         }
 
         Self {
@@ -291,6 +302,7 @@ impl WriteAnalysis {
             direct_demands,
             call_edges,
             body_bindings,
+            state_writes,
             specs: bodies.into_iter().map(|spec| (spec.key.clone(), spec)).collect(),
             interfaces,
             payloads: payloads.clone(),
@@ -317,14 +329,7 @@ impl WriteAnalysis {
             if !candidates.contains(&edge.at) {
                 continue;
             }
-            let touches = edge.caller_origins.iter().any(|o| {
-                matches!(
-                    o,
-                    Origin::BorrowedReceiver(ReceiverKind::CellState)
-                        | Origin::UnknownExternal
-                )
-            });
-            if !touches {
+            if !edge.caller_origins.iter().any(|o| o.is_state()) {
                 continue;
             }
             if out.iter().any(|(at, _)| *at == edge.at) {
@@ -333,6 +338,83 @@ impl WriteAnalysis {
             out.push((edge.at, edge.callee.clone()));
         }
         out
+    }
+
+    /// Writes to `state` that would survive a fault of the handler: the call or
+    /// the write is not in `undone`, and the handler may still answer a fault
+    /// after it. A call comes with the name of the function it enters.
+    pub(crate) fn lasting_state_writes(
+        &self,
+        body_key: &str,
+        undone: &Undone,
+    ) -> Vec<(Span, Option<&str>)> {
+        let Some(body) = self.mir.bodies.get(body_key) else {
+            return Vec::new();
+        };
+        let graph = &body.graph;
+        let failing = faults_ahead(graph, None);
+        let lasts = |at: Span| {
+            let covered = undone.writes.contains(&at)
+                || undone.blocks.iter().any(|b| {
+                    b.span.file == at.file && b.span.start <= at.start && at.end <= b.span.end
+                });
+            !covered
+                && graph.blocks.iter().enumerate().any(|(i, block)| {
+                    failing[i]
+                        && block.instrs.iter().enumerate().any(|(j, instr)| match instr {
+                            Instr::Set { dest, op, span } if *span == at => match op {
+                                // An absent answer of `pop` and `remove` means that
+                                // this very call has changed nothing.
+                                Op::MethodCall { name, .. }
+                                    if matches!(name.as_str(), "pop" | "take~") =>
+                                {
+                                    repeats(graph, i) || faults_ahead(graph, Some(*dest))[i]
+                                }
+                                // The way out with a fault shares the span of its value.
+                                Op::MethodCall { name, .. } => name != "leave~",
+                                Op::Load { .. } | Op::Present(_) | Op::Inside(_) => false,
+                                _ => true,
+                            },
+                            Instr::Store { span, .. } if *span == at => {
+                                let role = body.meta.stores.get(&(i as u32, j));
+                                matches!(role, Some(StoreRole::Assign))
+                            }
+                            _ => false,
+                        })
+                })
+        };
+        let own = self.state_writes[body_key].iter().map(|at| (*at, None));
+        let calls = self.call_edges[body_key]
+            .iter()
+            .filter(|edge| edge.caller_origins.iter().any(|o| o.is_state()))
+            .map(|edge| (edge.at, Some(edge.callee.as_str())));
+        let mut out: Vec<(Span, Option<&str>)> = Vec::new();
+        for (at, callee) in own.chain(calls) {
+            if lasts(at) && !out.iter().any(|(seen, _)| *seen == at) {
+                out.push((at, callee));
+            }
+        }
+        out
+    }
+
+    /// Direct writes to `state` in the first block of a transactional `match`
+    /// that the shape of the code did not show, such as one through a view
+    /// answered by `find`.
+    pub(crate) fn unseen_state_writes(&self, body_key: &str, undone: &Undone) -> Vec<Span> {
+        let within = |spans: &[Span], at: Span| {
+            spans.iter().any(|s| s.file == at.file && s.start <= at.start && at.end <= s.end)
+        };
+        self.state_writes
+            .get(body_key)
+            .into_iter()
+            .flatten()
+            .copied()
+            .filter(|at| {
+                within(&undone.matched, *at)
+                    && !within(&undone.undos, *at)
+                    && !undone.judged.contains(at)
+            })
+            .collect()
     }
 
     /// Returns the shortest call path `[start, ..., writer]` to a body with its
@@ -597,6 +679,92 @@ fn eval_body(
     walker.finish()
 }
 
+/// Whether control may come back to the block after leaving it.
+fn repeats(graph: &Graph, block: usize) -> bool {
+    let mut seen = vec![false; graph.blocks.len()];
+    let mut todo = vec![block];
+    while let Some(from) = todo.pop() {
+        for next in graph.after(BlockId(from as u32)) {
+            let next = next.0 as usize;
+            if next == block {
+                return true;
+            }
+            if !std::mem::replace(&mut seen[next], true) {
+                todo.push(next);
+            }
+        }
+    }
+    false
+}
+
+/// For each block, whether the body may still answer a fault once the block has
+/// run. A branch on the presence of a value known to be there, or known to be a
+/// fault, has one way out; `sure` is a value the caller knows to be there.
+fn faults_ahead(graph: &Graph, sure: Option<Reg>) -> Vec<bool> {
+    let mut made: BTreeMap<Reg, &Op> = BTreeMap::new();
+    let mut stores: BTreeMap<BindingId, Vec<Reg>> = BTreeMap::new();
+    for instr in graph.blocks.iter().flat_map(|b| &b.instrs) {
+        match instr {
+            Instr::Set { dest, op, .. } => {
+                made.insert(*dest, op);
+            }
+            Instr::Store { binding, value, .. } => {
+                stores.entry(*binding).or_default().push(*value);
+            }
+            Instr::Drop { .. } => {}
+        }
+    }
+    // Whether the value may be present and whether it may be a fault.
+    let outcomes = |reg: Reg| {
+        let (mut present, mut fault) = (false, false);
+        let mut seen = BTreeSet::new();
+        let mut todo = vec![reg];
+        while let Some(reg) = todo.pop() {
+            if !seen.insert(reg) {
+                continue;
+            }
+            match made.get(&reg) {
+                _ if sure == Some(reg) => present = true,
+                Some(Op::WrapMaybe { .. }) => present = true,
+                Some(Op::EmptyMaybe { .. } | Op::Fault { .. }) => fault = true,
+                Some(Op::Widen { value }) => todo.push(*value),
+                Some(Op::Load { binding, .. }) if stores.contains_key(binding) => {
+                    todo.extend(&stores[binding]);
+                }
+                _ => return (true, true),
+            }
+        }
+        (present, fault)
+    };
+    let optional = matches!(graph.result, Some(Ty::Optional(..)));
+    let mut ahead = vec![false; graph.blocks.len()];
+    loop {
+        let mut changed = false;
+        for (i, block) in graph.blocks.iter().enumerate().rev() {
+            let at = |b: &BlockId| ahead[b.0 as usize];
+            let next = match &block.end {
+                End::Goto(b) => at(b),
+                End::Branch { cond, then, other } => {
+                    let (present, fault) = match made.get(cond) {
+                        Some(Op::Present(value)) => outcomes(*value),
+                        _ => (true, true),
+                    };
+                    present && at(then) || fault && at(other)
+                }
+                End::Return(Some(value)) => optional && outcomes(*value).1,
+                End::Return(None) | End::Stop => false,
+            };
+            if next && !ahead[i] {
+                ahead[i] = true;
+                changed = true;
+            }
+        }
+        if !changed {
+            return ahead;
+        }
+    }
+}
+
 /// Whether a value of `ty` can reach a mutable view: directly, behind `~`, in a
 /// collection, in a record field, or in an enum payload.
 ///
@@ -728,6 +896,7 @@ struct MirWalker<'a> {
     /// inside a field default.
     file: u32,
     bindings: HashMap<BindingId, Reach>,
+    state_writes: Vec<Span>,
     local_ids: Option<BTreeSet<BindingId>>,
     own_external_write: Option<Span>,
     direct_demands: BTreeSet<Demand>,
@@ -753,6 +922,7 @@ impl<'a> MirWalker<'a> {
             spec,
             file: spec.file,
             bindings,
+            state_writes: Vec::new(),
             local_ids,
             own_external_write: None,
             direct_demands: BTreeSet::new(),
@@ -1228,6 +1398,7 @@ impl<'a> MirWalker<'a> {
             call_edges: self.call_edges,
             targets: self.call_targets,
             bindings: self.bindings,
+            state_writes: self.state_writes,
         }
     }
 
@@ -1309,6 +1480,9 @@ impl<'a> MirWalker<'a> {
     }
 
     fn record_direct_write(&mut self, targets: &Origins, at: Span) {
+        if targets.iter().any(|o| o.is_state()) && !self.state_writes.contains(&at) {
+            self.state_writes.push(at);
+        }
         self.direct_demands.extend(targets.iter().filter_map(|o| o.as_demand()));
         if self.record_origins(targets) && self.own_external_write.is_none() {
             self.own_external_write = Some(at);
@@ -1779,7 +1953,7 @@ mod tests {
             resolution: &resolution,
             functions: &functions,
             types: &types,
-            payloads: &HashMap::new(),
+            payloads: &Payloads::new(),
             interfaces: &HashMap::new(),
             substs: &substs,
         };

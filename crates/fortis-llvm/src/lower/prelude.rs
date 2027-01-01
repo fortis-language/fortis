@@ -373,9 +373,9 @@ sign:
 }
 
 define internal void @ft.put_float(ptr %sink, double %v) {
-  %text = call ptr @fortis_float_text(double %v)
+  %text = alloca [520 x i8], align 8
+  call void @fortis_float_text(double %v, ptr %text)
   call void @ft.put(ptr %sink, ptr %text)
-  call void @fortis_free(ptr %text)
   ret void
 }
 
@@ -430,20 +430,27 @@ define internal void @ft.put_quoted_char(ptr %sink, i32 %c) {
 
 define internal void @ft.put_quoted(ptr %sink, ptr %text, i8 %quote) {
 entry:
+  %out = alloca [264 x i8], align 8
   %raw = call ptr @ft.raw(ptr %text)
   %n = load i64, ptr %raw, align 8
-  %twice = shl i64 %n, 1
-  %room = add i64 %twice, 2
-  %out = call ptr @ft.text_new(i64 %room)
   %open = getelementptr i8, ptr %out, i64 8
   store i8 %quote, ptr %open, align 1
   br label %ask
 ask:
   %i = phi i64 [ 0, %entry ], [ %inext, %store ]
-  %o = phi i64 [ 9, %entry ], [ %onext, %store ]
+  %had = phi i64 [ 9, %entry ], [ %onext, %store ]
   %more = icmp ult i64 %i, %n
-  br i1 %more, label %step, label %close
+  br i1 %more, label %room, label %close
+room:
+  %full = icmp ugt i64 %had, 260
+  br i1 %full, label %flush, label %step
+flush:
+  %held = sub i64 %had, 8
+  store i64 %held, ptr %out, align 8
+  call void @ft.put(ptr %sink, ptr %out)
+  br label %step
 step:
+  %o = phi i64 [ %had, %room ], [ 8, %flush ]
   %from = add i64 %i, 8
   %p = getelementptr i8, ptr %raw, i64 %from
   %b = load i8, ptr %p, align 1
@@ -486,12 +493,11 @@ store:
   %inext = add i64 %i, 1
   br label %ask
 close:
-  %end = getelementptr i8, ptr %out, i64 %o
+  %end = getelementptr i8, ptr %out, i64 %had
   store i8 %quote, ptr %end, align 1
-  %len = sub i64 %o, 7
+  %len = sub i64 %had, 7
   store i64 %len, ptr %out, align 8
   call void @ft.put(ptr %sink, ptr %out)
-  call void @fortis_free(ptr %out)
   ret void
 }
 

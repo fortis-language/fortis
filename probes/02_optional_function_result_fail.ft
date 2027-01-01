@@ -1,0 +1,10 @@
+//@ expect: check-fail
+//@ stderr: contains "E2001"
+//@ stderr: contains "parentheses"
+make() as ~() as int {
+    return ~;
+}
+
+main() {
+    print(make().then { |g| g() }.or(0));
+}

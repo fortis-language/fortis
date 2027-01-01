@@ -1,0 +1,25 @@
+//@ expect: check-fail
+//@ stderr: contains "error[E5018]: a reference does not leave its block"
+struct Seen {
+    at as Ref<string>;
+}
+
+cell Name {
+    n as int;
+
+    make(k as int) as State ~ Seen {
+        own as string = "x{k}";
+        line as Ref<string> = own.ref();
+        if k == 0 {
+            return ~Seen { at = line };
+        }
+        return State { n = k };
+    }
+}
+
+main() {
+    match create Name(0) {
+        n as Cell<Name> => print("cell"),
+        ~e as Seen => print("seen [{e::at}]"),
+    };
+}

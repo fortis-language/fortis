@@ -25,9 +25,13 @@ whenever a tracked file changes.
 
 ## Trusted Computing Base
 
-`Formal/Audit.lean` audits transitive dependencies of the specification and
-proof modules. `Formal/AuditTrap.lean` verifies that the auditor rejects
-forbidden declarations. `sorry`, `admit`, `axiom`, `unsafe`, `partial`,
-`extern`, `implemented_by`, and `native_decide` are prohibited in models and
-proofs, and `Formal/Spec/` and new proofs require zero `Classical.choice`
-dependencies.
+`Formal/Audit.lean` audits declarations in `Formal.Spec` and `Formal.Proofs`,
+including private declarations and generated proof and equation lemmas. It
+follows their transitive dependencies. `Formal/AuditTrap.lean` tests rejection
+of forbidden declarations.
+Models and proofs prohibit `sorry`, `admit`, `axiom`, `unsafe`, `partial`,
+`extern`, `implemented_by`, and `native_decide`. Lean's executable recursion
+and constructor-index helpers have kernel-checked counterparts. Existing
+declarations that depend on `Classical.choice` are listed by full name with a
+reason in `Formal/choice-allowlist.txt`. New declarations require zero
+`Classical.choice` dependencies.

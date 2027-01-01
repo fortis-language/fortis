@@ -1,0 +1,25 @@
+//@ expect: run-pass
+//@ stdout: "seen []\n"
+struct Seen {
+    at as Ref<string>;
+}
+
+struct Name {
+    n as int;
+
+    make(s as Ref<string>) as State ~ Seen {
+        if s.len() == 0 {
+            return ~Seen { at = s };
+        }
+        return State { n = s.len() };
+    }
+}
+
+main() {
+    text as string = "";
+    line as Ref<string> = text.ref();
+    match Name(line) {
+        n as Name => print("{n::n}"),
+        ~e as Seen => print("seen [{e::at}]"),
+    };
+}

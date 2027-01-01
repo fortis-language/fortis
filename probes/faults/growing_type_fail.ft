@@ -1,0 +1,22 @@
+//@ expect: check-fail
+//@ stderr: contains "`N` holds itself with a growing type"
+//@ stderr: contains "`Left` holds itself with a growing type"
+//@ stderr: contains "`Swap` holds itself with a growing type"
+entity N<T> {
+    next as ~N<List<T>>;
+}
+
+entity Left<T> {
+    right as List<Right<List<T>>>;
+}
+
+entity Right<T> {
+    left as ~Left<T>;
+}
+
+entity Swap<A, B> {
+    next as ~Swap<B, List<A>>;
+}
+
+main() {
+}

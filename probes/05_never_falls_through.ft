@@ -1,10 +1,11 @@
 //@ expect: check-fail
-//@ stderr: contains "unknown type `never`"
-falls_through() as never {
+//@ stderr: contains "error[E4028]"
+//@ stderr: contains "does not return a value on every path"
+falls_through() as int {
     print("oops");
 }
 
-breaks_out() as never {
+breaks_out() as int {
     while true {
         break;
     }

@@ -1,0 +1,24 @@
+//@ expect: run-pass
+//@ stdout: "total after 5 posts = 5\n"
+cell Sink {
+    total as mut int = 0;
+
+    mut state.absorb(amount as int) {
+        state::total = state::total + amount;
+    }
+
+    state.current() as int {
+        return state::total;
+    }
+}
+
+main() {
+    s as Cell<Sink> = create Sink();
+    s.post().absorb(1);
+    s.post().absorb(1);
+    s.post().absorb(1);
+    s.post().absorb(1);
+    s.post().absorb(1);
+    v as int = s.ask().current();
+    print("total after 5 posts = {v}");
+}

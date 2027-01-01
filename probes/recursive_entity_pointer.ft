@@ -1,0 +1,21 @@
+//@ expect: run-pass
+//@ stdout: "1 true\n"
+entity Node {
+    value as mut int;
+    next as mut ~Node;
+}
+
+cut(at as *mut ~Node) {
+    (*at)~;
+}
+
+main() {
+    tail as Node = Node { value = 2, next~ };
+    head as mut Node = Node { value = 1, next = tail };
+    cut(&mut head::next);
+    ended as bool = match head::next {
+        n as Node => false,
+        ~ => true,
+    };
+    print("{head::value} {ended}");
+}

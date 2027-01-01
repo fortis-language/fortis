@@ -104,15 +104,11 @@ impl<'a> Cx<'a> {
         Ok(())
     }
 
-    /// Wraps an `atomic` handler: letters wait for the outcome, and an absent
-    /// answer puts the state back and discards them.
+    /// Wraps an `atomic` handler: letters wait for the outcome, and a fault
+    /// discards them. The handler itself undoes its changes.
     pub fn deal_code(&mut self, name: &str) -> Result<(), Error> {
         let (result, params) = self.signature(name)?;
         let answer = self.result(name)?;
-        let writes = self.deal(name).is_some_and(|m| m.writes);
-        let graph = self.routine(name)?.graph;
-        let (_, _, state_ty) = graph.params.last().ok_or_else(|| Error::new(format!("{name} has no state")))?;
-        let state = Value::new(LlvmTy::Ptr, format!("%arg{}", graph.params.len() - 1));
         let mut f = Fun::new(0);
 
         // `{ outer deal, head, tail }`, with the queue laid out as in a mailbox.
@@ -123,29 +119,9 @@ impl<'a> Cx<'a> {
         f.store(&turn, &global("deal"));
 
         let may_fail = matches!(answer, Ty::Optional(..));
-        let saved = if may_fail && writes {
-            let (place, saved) = (f.slot(8), f.slot(8));
-            f.store(&state, &place);
-            self.copy_at(&mut f, state_ty, &saved, &place)?;
-            Some(saved)
-        } else {
-            None
-        };
         let args = params.iter().map(|(n, ty)| Value::new(ty.clone(), n)).collect::<Vec<_>>();
         let got = f.call(result.clone(), &self.symbol(name), &args);
         let done = if may_fail { f.load(I1, &Value::new(LlvmTy::Ptr, "%out")) } else { yes() };
-        if let Some(saved) = saved {
-            let size = self.object_size(state_ty)?;
-            let spare = f.slot(size);
-            let copy = f.load(LlvmTy::Ptr, &saved);
-            let failed = f.not(&done);
-            f.when(&failed, |f| {
-                f.copy(&spare, &state, size);
-                f.copy(&state, &copy, size);
-                f.copy(&copy, &spare, size);
-            });
-            self.drop_at(&mut f, state_ty, &saved)?;
-        }
         f.store(&outer, &global("deal"));
         let head = f.at(&turn, 8);
         let head = f.load(LlvmTy::Ptr, &head);
@@ -165,23 +141,29 @@ impl Body<'_, '_> {
             self.call_body(name, &vals, Some(span))?
         } else {
             let ty = state_of(name);
-            let state = self.record(name, &[], &ty)?;
+            let state = self.record(name, &[], &ty, span)?;
             (ty, state)
         };
         let cell = Ty::Cell(name.to_string());
         let open = |body: &mut Self, state: Value| body.f.call(I64, "@ft.cell_open", &[state]);
         match (&made, state) {
-            (Ty::Optional(..), Val::Mem(at)) => {
+            (Ty::Optional(_, faults), Val::Mem(at)) => {
+                // A state pointer and a cell address have one size, so a
+                // refusal keeps its bytes.
+                let ty = Ty::Optional(Box::new(cell), faults.clone());
+                let val = self.widen(&made, &Val::Mem(at.clone()), &ty)?;
+                let out = self.mem(&val, &ty)?;
                 let present = self.f.load(I1, &at);
+                let (some, done) = (self.f.w.fresh_label(), self.f.w.fresh_label());
+                self.f.w.branch(&present, some, done);
+                self.f.w.block(some);
                 let payload = self.f.at(&at, 1);
-                let cause = self.f.load(I64, &payload);
-                let ty = Ty::optional(cell);
-                let val = self.maybe(&ty, &present, &cause, |body, out| {
-                    let state = body.f.load(LlvmTy::Ptr, &payload);
-                    let addr = open(body, state);
-                    body.f.store(&addr, out);
-                    Ok(())
-                })?;
+                let state = self.f.load(LlvmTy::Ptr, &payload);
+                let addr = open(self, state);
+                let place = self.f.at(&out, 1);
+                self.f.store(&addr, &place);
+                self.f.w.br(done);
+                self.f.w.block(done);
                 Ok((ty, val))
             }
             (_, Val::One(state)) => {

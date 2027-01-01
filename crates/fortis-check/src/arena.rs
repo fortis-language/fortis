@@ -1,63 +1,70 @@
 use super::*;
 
 impl<'a> Checker<'a> {
+    /// Whether `ty` holds a kind of view that is made only by an arena or by hand.
+    fn holds_arena_view(&self, ty: &Ty) -> bool {
+        reaches(ty, self.types, self.payloads, &|t| {
+            matches!(
+                t,
+                Ty::Span(_)
+                    | Ty::MutSpan(_)
+                    | Ty::Arena
+                    | Ty::Ptr(_)
+                    | Ty::MutPtr(_)
+            )
+        })
+    }
+
     /// Views that die with the arena. A fault's `Ref` is followed to its owner instead.
     fn arena_bound(&self, ty: &Ty) -> bool {
         carried(ty, &self.tables()) == Carries::View
-            && !(is_fallible_view(ty, &self.tables())
-                && !reaches(ty, self.types, self.payloads, &|t| {
-                    matches!(
-                        t,
-                        Ty::Span(_)
-                            | Ty::MutSpan(_)
-                            | Ty::Arena
-                            | Ty::Ptr(_)
-                            | Ty::MutPtr(_)
-                    )
-                }))
+            && (!is_fallible_view(ty, &self.tables())
+                || self.holds_arena_view(ty))
     }
 
-    /// Checks arena expressions, their bindings, and body scope rules.
-
-    /// Extracts the root binding name of a place expression (for example, `s` in `s.inner.v`).
-    /// Arena escape checks apply to the scope level of this root binding.
-    pub(crate) fn place_root(expr: &Expr) -> Option<String> {
-        match &expr.kind {
-            ExprKind::Name(name) => Some(name.clone()),
-            ExprKind::Member { base, .. } => Self::place_root(base),
-            ExprKind::Index { base, .. } => Self::place_root(base),
-            _ => None,
+    /// Name of the place that `root` leads to, if it outlives the current arena
+    /// body. A reference is judged by the place it was made from; an unknown one
+    /// counts as outside.
+    fn outside_arena(&self, mut root: BindingId) -> Option<&str> {
+        loop {
+            let binding = self.resolution.binding(root)?;
+            let handle = self.lookup(&binding.name).is_none_or(|b| {
+                matches!(
+                    b.ty,
+                    Ty::Ref(_) | Ty::MutRef(_) | Ty::Ptr(_) | Ty::MutPtr(_)
+                )
+            });
+            if !handle {
+                let inside = self.arena_body.is_some_and(|body| {
+                    body.file == binding.span.file
+                        && body.start <= binding.span.start
+                        && binding.span.end <= body.end
+                });
+                return (!inside).then_some(&binding.name);
+            }
+            match self.mut_aliases.get(&root) {
+                Some(target) if target.root != root => root = target.root,
+                _ => return Some(&binding.name),
+            }
         }
     }
 
-    /// Returns the scope stack depth at which `name` was declared.
-    pub(crate) fn level_of(&self, name: &str) -> Option<usize> {
-        self.scopes
-            .iter()
-            .rposition(|scope| scope.contains_key(name))
-    }
-
-    /// Checks whether storing a view into `target` escapes the current arena.
-    /// Shared by assignments and method calls; storing into places declared inside
-    /// the arena body is permitted because those places die with the arena.
+    /// Checks whether storing a view into the place rooted at `root` takes it out
+    /// of the current arena. Shared by assignments and method calls; a place
+    /// declared inside the arena body dies with the arena.
     pub(crate) fn escapes_arena(
         &mut self,
         value: &Ty,
-        place: &str,
+        root: Option<BindingId>,
         span: Span,
-    ) -> bool {
-        if self.in_arena == 0 {
-            return false;
+    ) {
+        if self.in_arena == 0 || !self.arena_bound(value) {
+            return;
         }
-        if !self.arena_bound(value) {
-            return false;
-        }
-        let inside = self
-            .level_of(place)
-            .is_some_and(|l| l >= self.arena_level);
-        if inside {
-            return false;
-        }
+        let Some(place) = root.map_or(Some("state"), |r| self.outside_arena(r))
+        else {
+            return;
+        };
         self.sink.push(
             Diagnostic::error(
                 codes::E5003,
@@ -73,23 +80,18 @@ impl<'a> Checker<'a> {
                  the arena",
             ),
         );
-        true
     }
 
-    /// Rejects returning an arena view via `return` from inside an arena body,
-    /// since the function's return location outlives the arena.
-    pub(crate) fn return_from_arena(&mut self, value: &Ty, span: Span) {
-        if self.in_arena == 0 {
-            return;
-        }
-        if !self.arena_bound(value) {
+    /// Rejects `return` or `?` that takes an arena view out of the arena body.
+    pub(crate) fn leaves_arena(&mut self, value: &Ty, by: &str, span: Span) {
+        if self.in_arena == 0 || !self.arena_bound(value) {
             return;
         }
         self.sink.push(
             Diagnostic::error(
                 codes::E5003,
                 format!(
-                    "`{}` does not outlive the arena: `return` takes \
+                    "`{}` does not outlive the arena: `{by}` takes \
                      it outside",
                     value.name()
                 ),
@@ -97,6 +99,18 @@ impl<'a> Checker<'a> {
             )
             .with_note("a copy can be taken out: `a.copy_out(s)`"),
         );
+    }
+
+    /// Applies `leaves_arena` to a fault, unless a `match` block opened inside
+    /// the arena receives it. A `Ref` in a fault is followed to its owner instead.
+    pub(crate) fn fault_leaves_arena(&mut self, fault: &Ty, span: Span) {
+        let stays = self
+            .undo_frames
+            .last()
+            .is_some_and(|frame| frame.arenas == self.in_arena);
+        if !stays && self.holds_arena_view(fault) {
+            self.leaves_arena(fault, "?", span);
+        }
     }
 
     /// Checks a block match arm in its own scope, using its trailing expression as
@@ -188,8 +202,7 @@ impl<'a> Checker<'a> {
         self.scopes.push(HashMap::new());
         self.bind_here(&a.binding, Ty::Arena, BindKind::Other);
         self.in_arena += 1;
-        let kept_level = self.arena_level;
-        self.arena_level = self.scopes.len() - 1;
+        let kept_body = self.arena_body.replace(a.body.span);
         let (rest, tail) = match a.body.statements.split_last() {
             Some((Stmt::Expr(e), rest)) if a.body.tail => {
                 (rest, Some(e))
@@ -204,7 +217,7 @@ impl<'a> Checker<'a> {
             None => Ty::Unit,
         };
         self.in_arena -= 1;
-        self.arena_level = kept_level;
+        self.arena_body = kept_body;
         self.scopes.pop();
         if self.arena_bound(&value) {
             let span = tail.map(|e| e.span).unwrap_or(a.binding_span);

@@ -1,0 +1,11 @@
+//@ expect: check-fail
+//@ stderr: contains "E2020"
+enum Shape {
+    dot,
+    circle(r as int),
+}
+
+main() {
+    xs as List<Shape> = [Shape::dot];
+    print(xs.any(Shape::circle(_)));
+}

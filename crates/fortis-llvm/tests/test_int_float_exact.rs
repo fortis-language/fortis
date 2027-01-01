@@ -51,7 +51,7 @@ impl Temp {
     fn run(&self, ll: &str, level: OptLevel) -> Output {
         let obj = self.0.join("fortis.obj");
         let exe = self.0.join(format!("fortis{}", std::env::consts::EXE_SUFFIX));
-        compile_to_object(ll, level, &obj, false).unwrap_or_else(|e| panic!("{e}\n{ll}"));
+        let stack = compile_to_object(ll, level, &obj, false).unwrap_or_else(|e| panic!("{e}\n{ll}"));
         static ARCHIVE: OnceLock<PathBuf> = OnceLock::new();
         let archive = ARCHIVE.get_or_init(|| {
             let mut cargo = Command::new(env!("CARGO"));
@@ -65,7 +65,7 @@ impl Temp {
             assert!(output.status.success(), "{output:?}");
             runtime_archive().unwrap()
         });
-        link_executable(&obj, archive, &exe).unwrap();
+        link_executable(&obj, archive, &exe, stack).unwrap();
         Command::new(exe)
             .env("FORTIS_CHECK_LEAKS", "1")
             .output()
@@ -373,6 +373,41 @@ fn piped(tool: &Path, args: &[&str], input: &[u8]) -> Output {
     assert!(out.status.success(), "{}: {}", tool.display(), String::from_utf8_lossy(&out.stderr));
     written.unwrap();
     out
+}
+
+#[test]
+fn f32_literals_round_once_in_vm_and_native() {
+    let source = r#"
+const X as f32 = 1.0000000596046448;
+main() {
+    a as f32 = 1.0000000596046448;
+    b as f32 = 16777217.0000000001;
+    c as f32 = 1.0000001788139343;
+    d as f32 = 0.5000000298023224;
+    print("{a} {X} {b} {c} {d}");
+}
+"#;
+    let lit = |text: &str| f64::from(text.parse::<f32>().unwrap()).to_string();
+    let expected = format!(
+        "{} {} {} {} {}\n",
+        lit("1.0000000596046448"),
+        lit("1.0000000596046448"),
+        lit("16777217.0000000001"),
+        lit("1.0000001788139343"),
+        lit("0.5000000298023224"),
+    );
+    let loaded = Loaded::new(source);
+    assert_eq!(loaded.vm(), expected, "MIR-VM output");
+    let ll = loaded.lower(Target::host().unwrap());
+    verify_ir(&ll).unwrap_or_else(|e| panic!("{e}\n{ll}"));
+    let work = Temp::new();
+    for level in [OptLevel::O0, OptLevel::O2, OptLevel::O3] {
+        let out = work.run(&ll, level);
+        assert_eq!(out.status.code(), Some(0), "{level:?}: {out:?}");
+        assert!(out.stderr.is_empty(), "{level:?}: {}", String::from_utf8_lossy(&out.stderr));
+        let got = String::from_utf8(out.stdout).unwrap().replace("\r\n", "\n");
+        assert_eq!(got, expected, "{level:?}");
+    }
 }
 
 #[test]

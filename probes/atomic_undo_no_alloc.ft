@@ -1,0 +1,28 @@
+//@ expect: run-pass
+//@ stdout: "-1\n0\n7\n"
+cell C {
+    n as mut int = 0;
+
+    atomic state.read() as ~int (no_alloc) {
+        return state::n.div(1);
+    }
+
+    atomic mut state.set() (no_alloc) {
+        state::n = 7;
+    }
+
+    atomic mut state.try_set(d as int) as ~int (no_alloc) {
+        old as int = state::n;
+        state::n = 7;
+        ~{ state::n = old; }
+        return state::n.div(d);
+    }
+}
+
+main() {
+    c as Cell<C> = create C();
+    print(c.ask().try_set(0).or(-1));
+    print(c.ask().read().or(-1));
+    print(c.ask().try_set(1).or(-1));
+    c.post().set();
+}

@@ -1,0 +1,48 @@
+//@ expect: run-pass
+//@ stdout: "line 1:1 seen 1\nneg -2 seen 1\nline 2:2 seen 2\n"
+struct Neg {
+    got as int;
+}
+
+struct Port {
+    n as int;
+
+    make(n as int) as State ~ Neg (no_alloc) {
+        if n < 0 {
+            return ~Neg { got = n };
+        }
+        return State { n = n };
+    }
+}
+
+cell Line {
+    port as Port;
+    name as string;
+
+    make(n as int, name as string) as State ~ Neg {
+        port as Port = Port(n)?;
+        return State { port = port, name = name };
+    }
+
+    state.about() as string {
+        return "{state::name}:{state::port::n}";
+    }
+}
+
+link(seen as MutRef<List<string>>, n as int) as string ~ Neg {
+    seen.push~("try {n}");
+    line as Cell<Line> = (create Line(n, "line {n}"))? ~Neg { got = n - 1 };
+    return line.ask().about();
+}
+
+main() {
+    seen as mut List<string> = [];
+    view as MutRef<List<string>> = seen.mut_ref();
+    for n in [1, -1, 2] {
+        text as string = match link(view, n) {
+            s as string => s,
+            ~Neg { got } => "neg {got}",
+        };
+        print("{text} seen {view.len()}");
+    }
+}

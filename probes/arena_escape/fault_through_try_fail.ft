@@ -1,0 +1,23 @@
+//@ expect: check-fail
+//@ stderr: contains "error[E5003]"
+//@ stderr: contains "`?` takes it outside"
+struct Kept {
+    view as Span<int>;
+}
+
+main() {
+    late as bool = true;
+    r as int = match {
+        arena(bytes(64), "x") { |a|
+            s as Span<int> = a.alloc(7);
+            if late {
+                ~Kept { view = s }?;
+            }
+            1
+        }
+    } {
+        n as int => n,
+        ~Kept { view } => view.get(0).or(-1),
+    };
+    print(r);
+}

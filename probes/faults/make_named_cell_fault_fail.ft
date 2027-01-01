@@ -1,0 +1,25 @@
+//@ expect: check-fail
+//@ stderr: contains "error[E4001]: a fault is a `struct` or an `enum`, this is `Cell<Log>`"
+cell Log {
+    n as int;
+
+    state.get() as int {
+        return state::n;
+    }
+}
+
+struct Busy {
+    who as Cell<Log>;
+}
+
+cell Account {
+    n as int;
+
+    make(k as int) as State ~ Busy | Log {
+        return State { n = k };
+    }
+}
+
+main() {
+    a as Cell<Account> = (create Account(1)).or_stop("no");
+}

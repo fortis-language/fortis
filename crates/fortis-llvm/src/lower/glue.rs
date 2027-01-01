@@ -1,6 +1,6 @@
 //! Per-type helpers: release, deep copy, equality, and printing.
 
-use fortis_graph::{MapKind, Ty};
+use fortis_graph::{Faults, MapKind, Ty};
 use fortis_trap::NAMED_FAULT;
 
 use super::Cx;
@@ -18,9 +18,11 @@ pub(super) enum Glue {
     Hash,
     Show,
     Cmp,
+    /// The loop that releases a ring of types; numbered apart from the types.
+    Ring,
 }
 
-fn ptr(name: &str) -> Value {
+pub(super) fn ptr(name: &str) -> Value {
     Value::new(LlvmTy::Ptr, name)
 }
 
@@ -42,15 +44,6 @@ pub(super) fn cause_code(f: &mut Fun, slot: &Value) -> Value {
     let at = f.at(slot, 1);
     let cause = f.load(I64, &at);
     f.bin(Binary::Lshr, &cause, &i64v(48))
-}
-
-/// Whether a boxed `~T` field points at a block. Absence is `cause << 1 | 1`.
-fn boxed_live(f: &mut Fun, held: &Value) -> Value {
-    let bits = f.cast(Cast::Ptrtoint, held, I64);
-    let low = f.bin(Binary::And, &bits, &i64v(1));
-    let even = f.icmp(IntPred::Eq, &low, &i64v(0));
-    let some = f.icmp(IntPred::Ne, &bits, &i64v(0));
-    f.bin(Binary::And, &even, &some)
 }
 
 impl Cx<'_> {
@@ -78,13 +71,23 @@ impl Cx<'_> {
         format!("@ft.{}.{id}", match which {
             Glue::Drop => "drop", Glue::Copy => "copy", Glue::Eq => "eq",
             Glue::KeyEq => "keyeq", Glue::Hash => "hash", Glue::Show => "show",
-            Glue::Cmp => "cmp",
+            Glue::Cmp => "cmp", Glue::Ring => "free",
         })
     }
 
     /// Generates every helper requested so far, including those they request.
     pub fn generate(&mut self) -> Result<(), Error> {
+        self.generate_pending()?;
+        self.deep_loops()?;
+        self.generate_pending()
+    }
+
+    fn generate_pending(&mut self) -> Result<(), Error> {
         while let Some((which, id)) = self.pending.pop() {
+            if which == Glue::Ring {
+                self.ring_body(id)?;
+                continue;
+            }
             let ty = self.known[id].clone();
             let mut f = Fun::new(0);
             let (name, params, result) = match which {
@@ -116,6 +119,7 @@ impl Cx<'_> {
                     self.cmp_body(&mut f, &ty)?;
                     ("cmp", "ptr %p, ptr %q", "i32")
                 }
+                Glue::Ring => unreachable!("emitted above"),
             };
             match which {
                 Glue::Eq | Glue::KeyEq => f.w.ret(Some(&yes())),
@@ -158,7 +162,7 @@ impl Cx<'_> {
         Ok(())
     }
 
-    /// Structural equality. `site` is reported when decimal scales cannot align.
+    /// Structural equality. `site` is reported when the values are nested too deep.
     pub fn eq_at(&mut self, f: &mut Fun, ty: &Ty, a: &Value, b: &Value, site: &Value) -> Result<Value, Error> {
         self.eq_at_with(f, ty, a, b, site, false)
     }
@@ -195,6 +199,7 @@ impl Cx<'_> {
                 let (x, y) = (f.load(LlvmTy::Ptr, a), f.load(LlvmTy::Ptr, b));
                 self.eq_at_with(f, inner, &x, &y, site, total)?
             }
+            _ if !total && self.deep(ty)? => self.same_deep(f, ty, a, b, site),
             _ => {
                 let name = if total {
                     self.glue(Glue::KeyEq, ty)
@@ -210,6 +215,8 @@ impl Cx<'_> {
         })
     }
 
+    /// Prints the value at `at`. A value that may be nested to any depth has passed
+    /// `check_nesting` before.
     pub fn show_at(&mut self, f: &mut Fun, ty: &Ty, sink: &Value, at: &Value, inside: &Value) -> Result<(), Error> {
         match ty {
             Ty::Unit => {}
@@ -225,6 +232,7 @@ impl Cx<'_> {
             Ty::Decimal => {
                 f.call(LlvmTy::Void, "@ft.put_decimal", &[sink.clone(), at.clone()]);
             }
+            _ if self.deep(ty)? => self.show_deep(f, ty, sink, at),
             _ => {
                 let name = self.glue(Glue::Show, ty);
                 f.call(LlvmTy::Void, &name, &[sink.clone(), at.clone(), inside.clone()]);
@@ -340,79 +348,6 @@ impl Cx<'_> {
         Ok(())
     }
 
-    /// Copies a boxed `~T` field into plain bytes. The block keeps ownership.
-    pub fn unbox(&mut self, f: &mut Fun, ty: &Ty, field: &Value, to: &Value) -> Result<(), Error> {
-        let size = self.types.size(ty)?;
-        let held = f.load(LlvmTy::Ptr, field);
-        let bits = f.cast(Cast::Ptrtoint, &held, I64);
-        let cause = f.bin(Binary::Lshr, &bits, &i64v(1));
-        f.zero(to, size);
-        let at = f.at(to, 1);
-        f.store(&cause, &at);
-        let live = boxed_live(f, &held);
-        f.when(&live, |f| f.copy(to, &held, size));
-        Ok(())
-    }
-
-    /// Moves plain `~T` bytes into a boxed field.
-    pub fn enbox(&mut self, f: &mut Fun, ty: &Ty, field: &Value, from: &Value) -> Result<(), Error> {
-        let size = self.types.size(ty)?;
-        let at = f.at(from, 1);
-        let cause = f.load(I64, &at);
-        let twice = f.bin(Binary::Shl, &cause, &i64v(1));
-        let tagged = f.bin(Binary::Or, &twice, &i64v(1));
-        let absent = f.cast(Cast::Inttoptr, &tagged, LlvmTy::Ptr);
-        f.store(&absent, field);
-        let present = f.load(I1, from);
-        f.when(&present, |f| {
-            let block = f.call(LlvmTy::Ptr, "@fortis_alloc", &[i64v(i64::from(size))]);
-            f.copy(&block, from, size);
-            f.store(&block, field);
-        });
-        Ok(())
-    }
-
-    pub fn drop_field(&mut self, f: &mut Fun, field: &Field, at: &Value) -> Result<(), Error> {
-        if !field.boxed {
-            return self.drop_at(f, &field.ty, at);
-        }
-        let held = f.load(LlvmTy::Ptr, at);
-        let live = boxed_live(f, &held);
-        f.when(&live, |f| {
-            self.drop_at(f, &field.ty, &held)?;
-            f.call(LlvmTy::Void, "@fortis_free", std::slice::from_ref(&held));
-            Ok(())
-        })
-    }
-
-    fn copy_field(&mut self, f: &mut Fun, field: &Field, to: &Value, from: &Value) -> Result<(), Error> {
-        if !field.boxed {
-            return self.copy_at(f, &field.ty, to, from);
-        }
-        let size = self.types.size(&field.ty)?;
-        let held = f.load(LlvmTy::Ptr, from);
-        f.store(&held, to);
-        let live = boxed_live(f, &held);
-        f.when(&live, |f| {
-            let block = f.call(LlvmTy::Ptr, "@fortis_alloc", &[i64v(i64::from(size))]);
-            self.copy_at(f, &field.ty, &block, &held)?;
-            f.store(&block, to);
-            Ok(())
-        })
-    }
-
-    /// Address of plain bytes holding the field, unboxing it when necessary.
-    fn field_view(&mut self, f: &mut Fun, field: &Field, base: &Value) -> Result<Value, Error> {
-        let at = f.at(base, field.offset);
-        if !field.boxed {
-            return Ok(at);
-        }
-        let size = self.types.size(&field.ty)?;
-        let room = f.slot(size);
-        self.unbox(f, &field.ty, &at, &room)?;
-        Ok(room)
-    }
-
     /// Runs `each` once per variant with fields, selected by the tag at `at`.
     pub fn by_case(
         &mut self, f: &mut Fun, ty: &Ty, at: &Value, all: bool,
@@ -451,6 +386,11 @@ impl Cx<'_> {
 
     fn drop_body(&mut self, f: &mut Fun, ty: &Ty) -> Result<(), Error> {
         let p = ptr("%p");
+        let ring = self.ring(ty)?;
+        if let Some(ring) = ring && self.types.handle(ty) {
+            let node = self.live_handle(f);
+            return self.free_value(f, ring, ty, &node);
+        }
         match ty {
             Ty::Str => self.drop_at(f, ty, &p)?,
             Ty::Map(_, _, MapKind::Tree) => {
@@ -506,6 +446,9 @@ impl Cx<'_> {
                 let none = f.is_null(&env);
                 let some = f.not(&none);
                 f.when(&some, |f| {
+                    if let Some(ring) = ring {
+                        return self.free_environment(f, ring, &env);
+                    }
                     let release = f.load(LlvmTy::Ptr, &env);
                     f.call(LlvmTy::Void, &release.name, std::slice::from_ref(&env));
                     f.call(LlvmTy::Void, "@fortis_free", &[env]);
@@ -549,7 +492,7 @@ impl Cx<'_> {
                 let base = if handle { self.live_handle(f) } else { p };
                 for field in self.types.fields(ty)? {
                     let at = f.at(&base, field.offset);
-                    self.drop_field(f, &field, &at)?;
+                    self.drop_at(f, &field.ty, &at)?;
                 }
                 if handle {
                     f.call(LlvmTy::Void, "@fortis_free", &[base]);
@@ -558,7 +501,7 @@ impl Cx<'_> {
             Ty::Enum(_) => self.by_case(f, ty, &p, false, |cx, f, case| {
                 for field in &case.fields {
                     let at = f.at(&p, field.offset);
-                    cx.drop_field(f, field, &at)?;
+                    cx.drop_at(f, &field.ty, &at)?;
                 }
                 Ok(())
             })?,
@@ -705,7 +648,7 @@ impl Cx<'_> {
                 }
                 for field in self.types.fields(ty)? {
                     let (a, b) = (f.at(&into, field.offset), f.at(&from, field.offset));
-                    self.copy_field(f, &field, &a, &b)?;
+                    self.copy_at(f, &field.ty, &a, &b)?;
                 }
             }
             Ty::Enum(_) => {
@@ -714,7 +657,7 @@ impl Cx<'_> {
                 self.by_case(f, ty, &p, false, |cx, f, case| {
                     for field in &case.fields {
                         let (a, b) = (f.at(&to, field.offset), f.at(&p, field.offset));
-                        cx.copy_field(f, field, &a, &b)?;
+                        cx.copy_at(f, &field.ty, &a, &b)?;
                     }
                     Ok(())
                 })?;
@@ -728,14 +671,14 @@ impl Cx<'_> {
     pub fn object_size(&mut self, ty: &Ty) -> Result<u32, Error> {
         let fields = self.types.fields(ty)?;
         let end = match fields.last() {
-            Some(last) => last.offset as u32 + if last.boxed { 8 } else { self.types.size(&last.ty)? },
+            Some(last) => last.offset as u32 + self.types.size(&last.ty)?,
             None => 0,
         };
         Ok(end.max(8))
     }
 
     /// Returns `false` from the helper being built when `same` does not hold.
-    fn differ(&mut self, f: &mut Fun, same: &Value) {
+    pub(super) fn differ(&mut self, f: &mut Fun, same: &Value) {
         let differs = f.not(same);
         f.when(&differs, |f| {
             f.w.ret(Some(&no()));
@@ -802,20 +745,8 @@ impl Cx<'_> {
                     Ok::<_, Error>(())
                 })?;
                 let arms = self.named_codes(ty)?;
-                let unnamed = faults.has_unnamed();
                 f.when(&absent, |f| {
-                    let cx = cause_code(f, &p);
-                    let cy = cause_code(f, &q);
-                    let codes = f.icmp(IntPred::Eq, &cx, &cy);
-                    let same_absent = if unnamed {
-                        let ux = f.icmp(IntPred::Ult, &cx, &i64v(i64::from(NAMED_FAULT)));
-                        let uy = f.icmp(IntPred::Ult, &cy, &i64v(i64::from(NAMED_FAULT)));
-                        let both = f.bin(Binary::And, &ux, &uy);
-                        f.bin(Binary::Or, &codes, &both)
-                    } else {
-                        codes
-                    };
-                    self.differ(f, &same_absent);
+                    let cx = self.same_cause(f, faults, &p, &q);
                     if !arms.is_empty() {
                         let after = f.w.fresh_label();
                         let prepared: Vec<_> = arms.iter().map(|(code, atom)| {
@@ -910,6 +841,23 @@ impl Cx<'_> {
         Ok(())
     }
 
+    /// Compares the causes of two absent values and returns the code of the first.
+    /// All unnamed causes are equal.
+    pub(super) fn same_cause(&mut self, f: &mut Fun, faults: &Faults, p: &Value, q: &Value) -> Value {
+        let (x, y) = (cause_code(f, p), cause_code(f, q));
+        let codes = f.icmp(IntPred::Eq, &x, &y);
+        let same = if faults.has_unnamed() {
+            let ux = f.icmp(IntPred::Ult, &x, &i64v(i64::from(NAMED_FAULT)));
+            let uy = f.icmp(IntPred::Ult, &y, &i64v(i64::from(NAMED_FAULT)));
+            let both = f.bin(Binary::And, &ux, &uy);
+            f.bin(Binary::Or, &codes, &both)
+        } else {
+            codes
+        };
+        self.differ(f, &same);
+        x
+    }
+
     fn eq_field_with(
         &mut self,
         f: &mut Fun,
@@ -919,7 +867,7 @@ impl Cx<'_> {
         site: &Value,
         total: bool,
     ) -> Result<(), Error> {
-        let (x, y) = (self.field_view(f, field, a)?, self.field_view(f, field, b)?);
+        let (x, y) = (f.at(a, field.offset), f.at(b, field.offset));
         let same = self.eq_at_with(f, &field.ty, &x, &y, site, total)?;
         self.differ(f, &same);
         Ok(())
@@ -1132,7 +1080,7 @@ impl Cx<'_> {
                 let slot = f.slot(8);
                 f.store(state, &slot);
                 for field in self.types.fields(ty)? {
-                    let view = self.field_view(f, &field, &base)?;
+                    let view = f.at(&base, field.offset);
                     let now = f.load(I64, &slot);
                     let next = self.hash_at(f, &field.ty, &view, &now)?;
                     f.store(&next, &slot);
@@ -1202,11 +1150,41 @@ impl Cx<'_> {
         for (i, field) in fields.iter().enumerate() {
             let lead = if i > 0 { ", " } else { "" };
             self.put(f, &sink, &format!("{lead}{} = ", field.name));
-            let at = self.field_view(f, field, base)?;
+            let at = f.at(base, field.offset);
             self.show_at(f, &field.ty, &sink, &at, &yes())?;
         }
         self.put(f, &sink, " }");
         Ok(())
+    }
+
+    /// What is printed before the items of a list or a map.
+    pub(super) fn put_open(&mut self, f: &mut Fun, sink: &Value, ty: &Ty) {
+        self.put(f, sink, match ty {
+            Ty::List(_) => "[",
+            Ty::Map(_, _, MapKind::Tree) => "TreeMap {",
+            _ => "Map {",
+        });
+    }
+
+    /// What is printed before item `i`.
+    pub(super) fn put_lead(&mut self, f: &mut Fun, sink: &Value, ty: &Ty, i: &Value) {
+        let later = f.icmp(IntPred::Sgt, i, &i64v(0));
+        f.when(&later, |f| self.put(f, sink, ","));
+        if matches!(ty, Ty::List(_)) {
+            f.when(&later, |f| self.put(f, sink, " "));
+        } else {
+            self.put(f, sink, " ");
+        }
+    }
+
+    /// What is printed after all `count` items.
+    pub(super) fn put_close(&mut self, f: &mut Fun, sink: &Value, ty: &Ty, count: &Value) {
+        if matches!(ty, Ty::List(_)) {
+            return self.put(f, sink, "]");
+        }
+        let any = f.icmp(IntPred::Sgt, count, &i64v(0));
+        f.when(&any, |f| self.put(f, sink, " "));
+        self.put(f, sink, "}");
     }
 
     fn show_body(&mut self, f: &mut Fun, ty: &Ty) -> Result<(), Error> {
@@ -1261,21 +1239,10 @@ impl Cx<'_> {
             Ty::List(_) | Ty::Map(_, _, _) => {
                 let head = f.load(LlvmTy::Ptr, &p);
                 let count = f.load(I64, &head);
-                let (open, close) = match ty {
-                    Ty::List(_) => ("[", "]"),
-                    Ty::Map(_, _, MapKind::Tree) => ("TreeMap {", "}"),
-                    _ => ("Map {", "}"),
-                };
-                self.put(f, &sink, open);
+                self.put_open(f, &sink, ty);
                 let parts = self.item_parts(ty)?;
                 f.each(&count, |f, i| {
-                    let later = f.icmp(IntPred::Sgt, i, &i64v(0));
-                    f.when(&later, |f| self.put(f, &sink, ","));
-                    if parts.len() == 1 {
-                        f.when(&later, |f| self.put(f, &sink, " "));
-                    } else {
-                        self.put(f, &sink, " ");
-                    }
+                    self.put_lead(f, &sink, ty, i);
                     let at = self.entry(f, ty, &head, i)?;
                     for (n, (t, off)) in parts.iter().enumerate() {
                         if n > 0 {
@@ -1286,11 +1253,7 @@ impl Cx<'_> {
                     }
                     Ok::<_, Error>(())
                 })?;
-                if parts.len() > 1 {
-                    let any = f.icmp(IntPred::Sgt, &count, &i64v(0));
-                    f.when(&any, |f| self.put(f, &sink, " "));
-                }
-                self.put(f, &sink, close);
+                self.put_close(f, &sink, ty, &count);
             }
             _ => return Err(Error::new(format!("cannot print {}", ty.name()))),
         }

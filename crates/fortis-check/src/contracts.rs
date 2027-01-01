@@ -56,6 +56,9 @@ pub(crate) fn check_program(program: &Program, sink: &mut Sink) {
         }
         if let Some(m) = &d.make {
             params(&m.params, &[], sink);
+            if let Some(r) = &m.result {
+                check_type(r, &[], sink);
+            }
             check_block(&m.body, &[], sink);
         }
         for m in &d.methods {
@@ -255,7 +258,9 @@ fn check_expr(e: &Expr, scope: &EffectScope, sink: &mut Sink) {
             }
         }
         ExprKind::Range { start, end } => {
-            check_expr(start, scope, sink);
+            if let Some(start) = start {
+                check_expr(start, scope, sink);
+            }
             if let Some(end) = end {
                 check_expr(end, scope, sink);
             }

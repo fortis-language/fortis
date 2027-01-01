@@ -1,10 +1,13 @@
 //@ expect: run-pass
-//@ stdout: contains "eof"
+//@ stdin: "AЖ"
+//@ stdout: "byte: 65\nbyte: 208\nbyte: 150\neof\n"
 main() {
-    result as ~u8 = std::io::byte();
-    result.then { |byte|
-        print("byte: {byte}");
-    }.or_else {
-        print("eof");
-    };
+    first as ~u8 = std::io::byte();
+    first.then { |b| print("byte: {b}"); }.or_else { print("eof"); };
+    second as ~u8 = std::io::byte();
+    second.then { |b| print("byte: {b}"); }.or_else { print("eof"); };
+    third as ~u8 = std::io::byte();
+    third.then { |b| print("byte: {b}"); }.or_else { print("eof"); };
+    fourth as ~u8 = std::io::byte();
+    fourth.then { |b| print("byte: {b}"); }.or_else { print("eof"); };
 }

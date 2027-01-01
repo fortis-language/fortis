@@ -9,6 +9,7 @@
 //! runtime shipped alongside compiled programs.
 
 use std::mem::size_of;
+use std::sync::OnceLock;
 
 /// How a reason propagates through a program.
 ///
@@ -128,6 +129,10 @@ pub const UNPLACED: u32 = 0x00FF_FFFF;
 /// Maximum number of sites in one program (`2^24 - 1`). Site indices run
 /// `0..=UNPLACED - 1`, leaving `UNPLACED` as the sentinel.
 pub const MAX_SITES: usize = 0x00FF_FFFF;
+
+/// Levels of entities, lists, and maps inside each other that a value may have to
+/// be compared or printed. One more stops the program with `StackLimitExceeded`.
+pub const MAX_NESTING: u32 = 100_000;
 
 /// Packs `code`, `site`, and `received` into the 8-byte cause layout:
 /// `code` in bits 48–63, `site` in bits 24–47, `received` in bits 0–23.
@@ -272,8 +277,24 @@ pub fn cause_line(
     format!(
         "{}: {} — {file}:{line}",
         reason.label(),
-        subject
+        one_line(subject)
     )
+}
+
+/// Escapes line breaks so a subject taken from source text stays on one line.
+fn one_line(text: &str) -> String {
+    if !text.contains(['\n', '\r']) {
+        return text.to_string();
+    }
+    let mut out = String::with_capacity(text.len());
+    for c in text.chars() {
+        match c {
+            '\n' => out.push_str("\\n"),
+            '\r' => out.push_str("\\r"),
+            _ => out.push(c),
+        }
+    }
+    out
 }
 
 /// Formats the trailing received-site suffix appended to a cause line
@@ -299,9 +320,10 @@ pub fn trap_line(
     line: u32,
 ) -> String {
     format!(
-        "runtime trap[{}]: {}: {subject} — {file}:{line}",
+        "runtime trap[{}]: {}: {} — {file}:{line}",
         reason.id(),
-        reason.name()
+        reason.name(),
+        one_line(subject)
     )
 }
 
@@ -316,6 +338,216 @@ pub const HALT_CODE: &str = "I1003";
 /// Code reported when the site table is corrupted. Valid programs
 /// never trigger this path.
 pub const BAD_SITE_CODE: &str = "I1002";
+
+#[derive(Clone, Copy)]
+enum Stream {
+    Out,
+    Err,
+}
+
+#[cfg(unix)]
+mod os {
+    use super::Stream;
+    use std::sync::atomic::{AtomicU8, Ordering};
+
+    unsafe extern "C" {
+        fn fcntl(fd: i32, cmd: i32, ...) -> i32;
+    }
+
+    const F_GETFL: i32 = 3;
+    const O_ACCMODE: i32 = 3;
+    const O_WRONLY: i32 = 1;
+    const EBADF: i32 = 9;
+
+    static CLOSED: AtomicU8 = AtomicU8::new(0);
+
+    // Runs before the Rust runtime replaces closed standard descriptors with
+    // /dev/null, so a closed stream is still recognized later.
+    extern "C" fn note_closed() {
+        let mut closed = 0u8;
+        for fd in 0..3 {
+            if unsafe { fcntl(fd, F_GETFL, 0) } < 0 {
+                closed |= 1 << fd;
+            }
+        }
+        CLOSED.store(closed, Ordering::Relaxed);
+    }
+
+    #[used]
+    #[cfg_attr(
+        not(target_vendor = "apple"),
+        unsafe(link_section = ".init_array")
+    )]
+    #[cfg_attr(
+        target_vendor = "apple",
+        unsafe(link_section = "__DATA,__mod_init_func")
+    )]
+    static INIT: extern "C" fn() = note_closed;
+
+    pub fn missing(stream: Stream) -> Option<i32> {
+        let fd = match stream {
+            Stream::Out => 1,
+            Stream::Err => 2,
+        };
+        if CLOSED.load(Ordering::Relaxed) & (1 << fd) != 0 {
+            return Some(EBADF);
+        }
+        let flags = unsafe { fcntl(fd, F_GETFL, 0) };
+        (flags < 0 || flags & O_ACCMODE == 0).then_some(EBADF)
+    }
+
+    pub fn stdin_unreadable() -> bool {
+        if CLOSED.load(Ordering::Relaxed) & 1 != 0 {
+            return true;
+        }
+        let flags = unsafe { fcntl(0, F_GETFL, 0) };
+        flags < 0 || flags & O_ACCMODE == O_WRONLY
+    }
+}
+
+#[cfg(windows)]
+mod os {
+    use super::Stream;
+    use std::ffi::c_void;
+
+    #[link(name = "kernel32")]
+    unsafe extern "system" {
+        fn GetStdHandle(std_handle: u32) -> *mut c_void;
+    }
+
+    pub fn missing(stream: Stream) -> Option<i32> {
+        let id = match stream {
+            Stream::Out => (-11i32) as u32,
+            Stream::Err => (-12i32) as u32,
+        };
+        let handle = unsafe { GetStdHandle(id) };
+        if handle.is_null() || handle as isize == -1 {
+            Some(6)
+        } else {
+            None
+        }
+    }
+
+    pub fn stdin_unreadable() -> bool {
+        let handle = unsafe { GetStdHandle((-10i32) as u32) };
+        handle.is_null() || handle as isize == -1
+    }
+}
+
+fn ignore_sigpipe() {
+    #[cfg(unix)]
+    {
+        use std::sync::Once;
+        unsafe extern "C" {
+            fn signal(sig: i32, handler: *mut std::ffi::c_void) -> *mut std::ffi::c_void;
+        }
+        static ONCE: Once = Once::new();
+        ONCE.call_once(|| {
+            unsafe { signal(13, 1 as *mut std::ffi::c_void) };
+        });
+    }
+}
+
+fn missing_stream(stream: Stream) -> Option<std::io::Error> {
+    static OUT: OnceLock<Option<i32>> = OnceLock::new();
+    static ERR: OnceLock<Option<i32>> = OnceLock::new();
+    let slot = match stream {
+        Stream::Out => &OUT,
+        Stream::Err => &ERR,
+    };
+    slot.get_or_init(|| os::missing(stream))
+        .map(std::io::Error::from_raw_os_error)
+}
+
+/// Reports whether standard input is closed or not open for reading.
+pub fn stdin_unreadable() -> bool {
+    static IN: OnceLock<bool> = OnceLock::new();
+    *IN.get_or_init(os::stdin_unreadable)
+}
+
+/// Writes bytes to standard output, reporting a closed stream as an error.
+pub fn write_stdout(bytes: &[u8]) -> std::io::Result<()> {
+    use std::io::Write;
+    if bytes.is_empty() {
+        return Ok(());
+    }
+    ignore_sigpipe();
+    if let Some(error) = missing_stream(Stream::Out) {
+        return Err(error);
+    }
+    std::io::stdout().lock().write_all(bytes)
+}
+
+/// Writes bytes to standard error, reporting a closed stream as an error.
+pub fn write_stderr(bytes: &[u8]) -> std::io::Result<()> {
+    use std::io::Write;
+    if bytes.is_empty() {
+        return Ok(());
+    }
+    ignore_sigpipe();
+    if let Some(error) = missing_stream(Stream::Err) {
+        return Err(error);
+    }
+    std::io::stderr().lock().write_all(bytes)
+}
+
+/// Flushes buffered standard output.
+pub fn flush_stdout() -> std::io::Result<()> {
+    use std::io::Write;
+    ignore_sigpipe();
+    std::io::stdout().lock().flush()
+}
+
+/// Flushes buffered standard error.
+pub fn flush_stderr() -> std::io::Result<()> {
+    use std::io::Write;
+    ignore_sigpipe();
+    std::io::stderr().lock().flush()
+}
+
+fn halt_line(cause: &str, bytes: Option<usize>) -> ! {
+    ignore_sigpipe();
+    let mut line = [0u8; 160];
+    let mut len = 0usize;
+    let mut push = |part: &[u8]| {
+        let end = (len + part.len()).min(line.len());
+        let take = end - len;
+        line[len..end].copy_from_slice(&part[..take]);
+        len = end;
+    };
+    push(b"error[");
+    push(HALT_CODE.as_bytes());
+    push(b"]: internal runtime error: ");
+    push(cause.as_bytes());
+    if let Some(mut value) = bytes {
+        push(b", ");
+        let mut digits = [0u8; 20];
+        let mut at = digits.len();
+        loop {
+            at -= 1;
+            digits[at] = b'0' + (value % 10) as u8;
+            value /= 10;
+            if value == 0 {
+                break;
+            }
+        }
+        push(&digits[at..]);
+        push(b" bytes");
+    }
+    push(b"\n");
+    let _ = write_stderr(&line[..len]);
+    std::process::exit(101)
+}
+
+/// Stops the process after an environment failure without an `R` reason.
+pub fn halt(cause: &str) -> ! {
+    halt_line(cause, None)
+}
+
+/// Stops the process after an environment failure, naming the byte count.
+pub fn halt_bytes(cause: &str, bytes: usize) -> ! {
+    halt_line(cause, Some(bytes))
+}
 
 /// Formats index and length details for a bounds trap.
 ///
@@ -479,19 +711,6 @@ mod tests {
     }
 
     #[test]
-    fn tagging_a_cause_for_a_boxed_optional_is_lossless() {
-        for code in [0u16, 1005, 0x7FFF] {
-            for site in [0u32, 1, 0xFF_FFFE, UNPLACED] {
-                for received in [0u32, 1, 0xFF_FFFF] {
-                    let bits = packed_cause(code, site, received);
-                    assert!(bits < 1u64 << 63, "bit 63 must stay clear: {bits:#x}");
-                    assert_eq!(((bits << 1) | 1) >> 1, bits);
-                }
-            }
-        }
-    }
-
-    #[test]
     fn received_at_respects_the_24_bit_boundary() {
         let cause = Cause::new(Reason::IndexOutOfBounds, 7).unwrap();
         let marked = cause.received_at(0xFF_FFFE);
@@ -589,6 +808,18 @@ mod tests {
              positive — shop.ft:9"
         );
     }
+
+    #[test]
+    fn line_breaks_in_a_subject_are_escaped() {
+        assert_eq!(
+            trap_line(Reason::AssertionFailed, "a\n    == 2", "shop.ft", 3),
+            "runtime trap[R1016]: AssertionFailed: a\\n    == 2 — shop.ft:3"
+        );
+        assert_eq!(
+            cause_line(Reason::Rejected, "a\r\nb", "shop.ft", 3),
+            "R1012 Rejected: a\\r\\nb — shop.ft:3"
+        );
+    }
 }
 
 /// Site table magic constant in the layout read by the runtime.
@@ -601,7 +832,7 @@ pub const VERSION: u16 = 1;
 pub mod detail {
     /// No extra details; prints only the operation.
     pub const NONE: u8 = 0;
-    /// Two integers: index and length.
+    /// Address of two `i128`: index and length.
     pub const PAIR: u8 = 1;
     /// Static detail string stored in the table.
     pub const STATIC: u8 = 2;
@@ -725,20 +956,25 @@ pub fn read_line_from(
     let mut any = false;
     let mut ended = false;
     while !ended {
-        let Ok(chunk) = input.fill_buf() else {
-            return Err(Reason::EndOfInput);
-        };
-        if chunk.is_empty() {
+        let used = with_chunk(input, |chunk| {
+            if chunk.is_empty() {
+                return None;
+            }
+            any = true;
+            let cut = chunk.iter().position(|b| *b == b'\n');
+            let part = &chunk[..cut.unwrap_or(chunk.len())];
+            if line.len() as u64 <= limit.saturating_add(1) {
+                if line.try_reserve(part.len()).is_err() {
+                    halt("out of memory");
+                }
+                line.extend_from_slice(part);
+            }
+            ended = cut.is_some();
+            Some(part.len() + usize::from(ended))
+        });
+        let Some(used) = used else {
             break;
-        }
-        any = true;
-        let cut = chunk.iter().position(|b| *b == b'\n');
-        let part = &chunk[..cut.unwrap_or(chunk.len())];
-        if line.len() as u64 <= limit.saturating_add(1) {
-            line.extend_from_slice(part);
-        }
-        ended = cut.is_some();
-        let used = part.len() + usize::from(ended);
+        };
         input.consume(used);
     }
     if !any {
@@ -753,14 +989,33 @@ pub fn read_line_from(
     String::from_utf8(line).map_err(|_| Reason::NotUtf8)
 }
 
+/// Runs `take` on the next available chunk, retrying an interrupted read.
+///
+/// A real read error stops the program with `I1003`; it is not the end of
+/// input.
+fn with_chunk<T>(
+    input: &mut impl std::io::BufRead,
+    mut take: impl FnMut(&[u8]) -> T,
+) -> T {
+    loop {
+        match input.fill_buf() {
+            Ok(chunk) => return take(chunk),
+            Err(error)
+                if error.kind() == std::io::ErrorKind::Interrupted =>
+            {
+                continue;
+            }
+            Err(_) => halt("read failed"),
+        }
+    }
+}
+
 /// Reads a single byte from `input`, returning `EndOfInput` at EOF.
 pub fn read_byte_from(
     input: &mut impl std::io::BufRead,
 ) -> Result<u8, Reason> {
-    let Ok(chunk) = input.fill_buf() else {
-        return Err(Reason::EndOfInput);
-    };
-    let Some(&byte) = chunk.first() else {
+    let found = with_chunk(input, |chunk| chunk.first().copied());
+    let Some(byte) = found else {
         return Err(Reason::EndOfInput);
     };
     input.consume(1);
@@ -805,10 +1060,8 @@ pub fn read_char_from(
 
 /// Peeks the next byte without consuming it; returns an error at EOF.
 fn peek_byte(input: &mut impl std::io::BufRead) -> Result<u8, Reason> {
-    let Ok(chunk) = input.fill_buf() else {
-        return Err(Reason::NotUtf8);
-    };
-    chunk.first().copied().ok_or(Reason::NotUtf8)
+    with_chunk(input, |chunk| chunk.first().copied())
+        .ok_or(Reason::NotUtf8)
 }
 
 /// Returns whether `second` is a valid continuation byte after
@@ -1157,6 +1410,58 @@ mod io_tests {
         let mut input = reader(&[0xED, 0xA0, 0x80]);
         assert_eq!(read_char_from(&mut input), Err(Reason::NotUtf8));
         assert_eq!(read_byte_from(&mut input), Ok(0xA0));
+    }
+
+    struct InterruptedOnce {
+        bytes: &'static [u8],
+        at: usize,
+        first: bool,
+    }
+
+    impl std::io::Read for InterruptedOnce {
+        fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
+            if !self.first {
+                self.first = true;
+                return Err(std::io::Error::from(
+                    std::io::ErrorKind::Interrupted,
+                ));
+            }
+            let take = buf.len().min(self.bytes.len() - self.at);
+            buf[..take]
+                .copy_from_slice(&self.bytes[self.at..self.at + take]);
+            self.at += take;
+            Ok(take)
+        }
+    }
+
+    impl std::io::BufRead for InterruptedOnce {
+        fn fill_buf(&mut self) -> std::io::Result<&[u8]> {
+            if !self.first {
+                self.first = true;
+                return Err(std::io::Error::from(
+                    std::io::ErrorKind::Interrupted,
+                ));
+            }
+            Ok(&self.bytes[self.at..])
+        }
+
+        fn consume(&mut self, amount: usize) {
+            self.at += amount;
+        }
+    }
+
+    #[test]
+    fn an_interrupted_read_is_retried() {
+        let mut input = InterruptedOnce {
+            bytes: b"line\nA",
+            at: 0,
+            first: false,
+        };
+        assert_eq!(
+            read_line_from(&mut input, 8),
+            Ok("line".to_string())
+        );
+        assert_eq!(read_byte_from(&mut input), Ok(b'A'));
     }
 }
 

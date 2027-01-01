@@ -1,0 +1,41 @@
+//@ expect: check-fail
+//@ stderr: contains "error[E5001]"
+//@ stderr: contains "value was moved"
+entity Bag {
+    items as mut List<int>;
+
+    make() as State {
+        State { items = [1] }
+    }
+}
+
+cell Pair {
+    a as mut Bag;
+    b as mut Bag;
+
+    make() as State {
+        bag as Bag = Bag();
+        State { a = bag, b = bag }
+    }
+
+    atomic mut state.bad() as ~int {
+        state::a::items.push(2);
+        found as List<int> = [];
+        return found.first();
+    }
+
+    mut state.add() {
+        state::a::items.push(3);
+    }
+
+    state.shown() {
+        print("{state::a::items} {state::b::items}");
+    }
+}
+
+main() {
+    c as Cell<Pair> = create Pair();
+    c.ask().bad().or(1)~;
+    c.post().add();
+    c.post().shown();
+}

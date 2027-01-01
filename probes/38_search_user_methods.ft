@@ -1,0 +1,14 @@
+//@ expect: run-pass
+//@ stdout: "3 4 5 6\n"
+struct Q {
+    n as int;
+    state.find(a as int, b as int) as int { return a + b; }
+    state.any() as int { return 4; }
+    state.count(a as int) as int { return a + 4; }
+    state.keep(a as int, b as int) as int { return a + b + 1; }
+}
+
+main() {
+    q as Q = Q { n = 1 };
+    print("{q.find(1, 2)} {q.any()} {q.count(1)} {q.keep(2, 3)}");
+}

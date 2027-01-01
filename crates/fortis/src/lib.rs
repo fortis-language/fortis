@@ -26,7 +26,9 @@ pub use prepare::{Prepared, prepare};
 mod routines;
 pub use routines::{Routine, proven, routines};
 mod source;
-pub use source::{ReadError, ReadProblem, read_module, read_source};
+pub use source::{
+    ReadError, ReadProblem, read_embedded, read_source, shown_path,
+};
 
 /// Failure kind when loading a program fails.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -61,8 +63,8 @@ pub fn load_path(
 
     let mut files: Vec<SourceFile> = Vec::new();
     let mut program = fortis_tree::Program::default();
-    let mut queue: Vec<(std::path::PathBuf, Option<UseDecl>, bool)> =
-        vec![(entry.to_path_buf(), None, true)];
+    let mut queue: Vec<(std::path::PathBuf, Option<UseDecl>, bool, bool)> =
+        vec![(entry.to_path_buf(), None, true, false)];
     let mut modules = link::Modules {
         paths: Vec::new(),
         links: Vec::new(),
@@ -70,7 +72,7 @@ pub fn load_path(
     let mut seen: Vec<std::path::PathBuf> = Vec::new();
 
     while !queue.is_empty() {
-        let (path, named, written) = queue.remove(0);
+        let (path, named, written, embedded) = queue.remove(0);
         let from = named.as_ref().map(|u| u.span);
         let itself = std::fs::canonicalize(&path)
             .unwrap_or_else(|_| path.clone());
@@ -103,8 +105,25 @@ pub fn load_path(
         }
         seen.push(itself);
 
-        let shown = path.display().to_string().replace('\\', "/");
-        let src = match read_module(&path) {
+        let shown = shown_path(&path);
+        if !embedded {
+            if let Some(u) = &named {
+                if let Some(found) = source::case_mismatch(&root, &u.path) {
+                    let found = shown_path(&found);
+                    let message = format!(
+                        "module file {shown} was not found; \
+                         found {found} with different case"
+                    );
+                    sink.error(codes::E8001, message, from);
+                    return (files, Err(Stopped::Module));
+                }
+            }
+        }
+        let src = match if embedded {
+            read_embedded(&path)
+        } else {
+            read_source(&path)
+        } {
             Ok(src) => src,
             Err(error) => {
                 let (code, stopped) = match (&from, error.problem) {
@@ -146,15 +165,15 @@ pub fn load_path(
         let uses = part.uses.iter().map(|u| (u.clone(), true));
         let calls = called.into_iter().map(|u| (u, false));
         for (u, written) in uses.chain(calls) {
-            let mut next = match u.path.first() {
-                Some(first) if first == "std" => Default::default(),
-                _ => root.clone(),
-            };
+            let embedded =
+                u.path.first().is_some_and(|first| first == "std");
+            let mut next =
+                if embedded { Default::default() } else { root.clone() };
             for step in &u.path {
                 next.push(step);
             }
             next.set_extension("ft");
-            queue.push((next, Some(u), written));
+            queue.push((next, Some(u), written, embedded));
         }
         program.functions.append(&mut part.functions);
         program.enums.append(&mut part.enums);
@@ -177,7 +196,7 @@ pub fn load_path(
         .enumerate()
         .filter_map(|(id, path)| path.as_ref().map(|_| id as u32))
         .collect();
-    link::link(&mut program, &modules, sink);
+    link::link(&mut program, &modules, &files, sink);
     (files, Ok(program))
 }
 
@@ -362,38 +381,34 @@ fn scan_str_paths(
 mod tests {
     use super::*;
 
-    /// Two casings naming the same file must be loaded only once.
-    ///
-    /// On case-insensitive filesystems, `Common::say` and `common::say` refer
-    /// to one file; loading it twice would duplicate its declarations.
-    #[cfg(any(windows, target_os = "macos"))]
+    /// A module path matches the names on disk exactly, including case,
+    /// on every system.
     #[test]
-    fn a_module_named_two_ways_is_read_once() {
+    fn a_module_name_with_other_case_is_refused() {
         let root = std::env::temp_dir()
-            .join(format!("lang-alias-{}", std::process::id()));
+            .join(format!("lang-case-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&root);
-        std::fs::create_dir_all(root.join("Common")).unwrap();
-
-        let module = "say_hi() { print(\"hi\"); }";
-        let entry = [
-            "use Common::say;",
-            "use common::say;",
-            "",
-            "main() { print(\"go\"); }",
-        ]
-        .join("\n");
-        std::fs::write(root.join("Common").join("say.ft"), module)
-            .unwrap();
-        std::fs::write(root.join("main.ft"), entry).unwrap();
+        std::fs::create_dir_all(root.join("Shop")).unwrap();
+        std::fs::write(
+            root.join("Shop").join("cart.ft"),
+            "public n() as int (pure) { return 5; }",
+        )
+        .unwrap();
+        std::fs::write(
+            root.join("main.ft"),
+            "use shop::cart;\n\nmain() { print(cart::n()); }\n",
+        )
+        .unwrap();
 
         let mut sink = Sink::new();
         let path = root.join("main.ft").display().to_string();
-        let read = load(&path, &mut sink);
+        let (_, program) = load(&path, &mut sink);
         let _ = std::fs::remove_dir_all(&root);
 
-        let (files, program) = read;
-        program.expect("программа собирается");
-        assert_eq!(files.len(), 2, "файл прочитан дважды");
+        assert_eq!(program, Err(Stopped::Module));
+        assert_eq!(codes(&sink), ["E8001"]);
+        let said = &sink.diagnostics()[0].message;
+        assert!(said.contains("Shop/cart.ft"), "{said}");
     }
 
     /// Load a temporary multi-file program rooted at `main`.

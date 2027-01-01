@@ -1,0 +1,61 @@
+//@ expect: run-pass
+//@ stdout: "Map { 1 = [3, 2, 8] }\nMap { 1 = Map { \"a\" = [6, 9] } }\n16 [3]\n[Map { \"a\" = 6 }]\nMap { 1 = [3, 2, 7] }\nMap { 1 = [8] }\n"
+struct P {
+    v as mut int;
+    l as mut List<int>;
+}
+
+entity N {
+    m as mut Map<int, List<int>>;
+    make() as State {
+        State { m = Map() }
+    }
+    mut state.put(k as int) {
+        state::m[k] = [k];
+    }
+    mut state.set(k as int, i as int) {
+        state::m[k][i] = 5;
+        state::m[k][i] += 3;
+    }
+}
+
+set(r as MutRef<Map<int, List<int>>>) {
+    r[1][2] = 6;
+    r[1][2] += 1;
+}
+
+main() {
+    m as mut Map<int, List<int>> = Map();
+    m.put(1, [1, 2, 3]);
+    m[1][2] = 8;
+    m[1][0] += 2;
+    print("{m}");
+
+    d as mut Map<int, Map<string, List<int>>> = Map();
+    d.put(1, Map());
+    d[1].put("a", [4, 5]);
+    d[1]["a"][1] = 9;
+    d[1]["a"][0] += 2;
+    print("{d}");
+
+    p as mut Map<int, P> = Map();
+    p.put(1, P { v = 1, l = [1] });
+    p[1]::v = 8;
+    p[1]::v += 8;
+    p[1]::l[0] = 3;
+    print("{p[1]::v} {p[1]::l}");
+
+    q as mut List<Map<string, int>> = [Map()];
+    q[0]["a"] = 1;
+    q[0]["a"] += 5;
+    print("{q}");
+
+    r as MutRef<Map<int, List<int>>> = m.mut_ref();
+    set(r);
+    print("{m}");
+
+    n as mut N = N();
+    n.put(1);
+    n.set(1, 0);
+    print("{n::m}");
+}

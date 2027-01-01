@@ -1,0 +1,10 @@
+//@ expect: check-fail
+//@ stderr: contains "E4024"
+struct Pair<T> {
+    first as List<T>;
+    second as List<T>;
+}
+
+main() {
+    print(Pair { first = [], second = [] });
+}

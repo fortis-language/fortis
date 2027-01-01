@@ -1,0 +1,17 @@
+//@ expect: check-fail
+//@ stderr: contains "error[E5001]"
+struct Person {
+    name as string;
+    age as int;
+}
+
+go(found as ~Person, other as Person) as ~int {
+    a as string = found.or(other)::name;
+    print(other::age);
+    print(a);
+    return 1;
+}
+
+main() {
+    print(go(Person { name = "a {1}", age = 1 }, Person { name = "b {1}", age = 2 }).or(0));
+}

@@ -50,7 +50,7 @@ fn b6a_default_box_and_b6b_emit_fail_no_alloc() {
     let cases = [
         (
             "default_box.ft",
-            "struct N {
+            "entity N {
                  v as int;
                  next as ~N = N { v = 7, next~ };
              }
@@ -84,7 +84,7 @@ fn b6a_default_box_and_b6b_emit_fail_no_alloc() {
 }
 
 #[test]
-fn b6c_deref_reads_do_not_copy_and_trap_r1010() {
+fn b6c_deref_reads_do_not_copy_and_refuse_growth() {
     let src = r#"struct Box { xs as List<int>; }
 struct TBox { xs as List<string>; }
 
@@ -203,8 +203,8 @@ main() {
     for (name, source) in probes {
         let probe = write(&dir, name, source);
         let run = native::cli("run", &probe, b"", "");
-        assert_eq!(run.status.code(), Some(101), "{name}: {run:?}");
-        assert!(String::from_utf8_lossy(&run.stderr).contains("R1010"));
+        assert_eq!(run.status.code(), Some(1), "{name}: {run:?}");
+        assert!(String::from_utf8_lossy(&run.stderr).contains("E5020"));
         for level in ["0", "3"] {
             let built = native::cli("native", &probe, b"", level);
             assert_eq!(built.status.code(), run.status.code(), "{name}: {built:?}");
@@ -248,7 +248,8 @@ fn audit_n2_find_no_copy_and_pointer_escape_rejected() {
         v as string = find_field(h).or("no");
         print("{v}");
     }"#;
-    let (ir, _) = module(good);
+    let (ir, module_dir) = module(good);
+    std::fs::remove_dir_all(&module_dir).ok();
     assert!(!ir.contains("@ft.copy"), "hidden copy in IR:\n{ir}");
     assert!(
         !ir.contains("@ft.text_copy"),
@@ -305,7 +306,7 @@ fn audit_n2_find_no_copy_and_pointer_escape_rejected() {
 
 #[test]
 fn b6d_empty_next_does_not_allocate_and_does_not_leak() {
-    let src = r#"struct N {
+    let src = r#"entity N {
     v as int;
     next as ~N;
 }

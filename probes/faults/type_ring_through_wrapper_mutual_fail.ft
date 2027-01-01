@@ -1,0 +1,10 @@
+//@ expect: check-fail
+//@ stderr: contains "E4036"
+struct Box<T> { value as T; }
+struct A { b as Box<Box<B>>; }
+struct B { c as Box<Box<C>>; }
+struct C { a as Box<Box<A>>; }
+main() {
+    xs as List<A> = [];
+    print(xs.len());
+}

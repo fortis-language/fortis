@@ -1,0 +1,21 @@
+//@ expect: check-fail
+//@ stderr: contains "error[E5020]"
+//@ stderr: contains "the key of `.sort` reads the list being sorted"
+cell C {
+    xs as mut List<int> = [3, 1, 2];
+
+    state.first() as int {
+        return state::xs[0];
+    }
+
+    mut state.order() as List<int> {
+        state::xs.sort[x](x * (state.first() - 2));
+        return state::xs.copy();
+    }
+}
+
+main() {
+    c as Cell<C> = create C();
+    print(c.ask().order());
+    c.drain();
+}

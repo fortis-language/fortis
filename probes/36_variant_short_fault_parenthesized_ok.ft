@@ -1,0 +1,13 @@
+//@ expect: run-pass
+//@ stdout: "6\n"
+enum Refusal {
+    too_long(size as int),
+}
+
+g() as int ~ Refusal {
+    return ~(Refusal::too_long(6));
+}
+
+main() {
+    print(match g() { v as int => v, ~Refusal::too_long(size) => size, });
+}

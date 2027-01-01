@@ -179,11 +179,12 @@ pub struct Lexer<'a> {
     file: &'a SourceFile,
     sink: &'a mut Sink,
     pos: usize,
+    after_value: bool,
 }
 
 impl<'a> Lexer<'a> {
     pub fn new(file: &'a SourceFile, sink: &'a mut Sink) -> Lexer<'a> {
-        Lexer { file, sink, pos: 0 }
+        Lexer { file, sink, pos: 0, after_value: false }
     }
 
     /// Scans the entire file into a vector of tokens.
@@ -193,12 +194,11 @@ impl<'a> Lexer<'a> {
     pub fn tokenize(mut self) -> Vec<Token> {
         let mut tokens = Vec::new();
         loop {
-            self.skip_trivia();
-            let start = self.pos;
-            let kind = self.next_token();
+            let (start, kind) = self.next_token();
             let span =
                 Span::new(self.file.id, start as u32, self.pos as u32);
             let done = kind == TokenKind::Eof;
+            self.after_value = token_ends_value(&kind);
             tokens.push(Token { kind, span });
             if done {
                 return tokens;
@@ -206,16 +206,18 @@ impl<'a> Lexer<'a> {
         }
     }
 
-    /// Scans the next token, looping past any unknown characters.
+    /// Scans the next token, skipping trivia and looping past any unknown
+    /// characters.
     ///
     /// Uses a loop instead of recursion so long runs of invalid input
-    /// cannot overflow the stack.
-    fn next_token(&mut self) -> TokenKind {
+    /// cannot overflow the stack. Returns the token's own start offset.
+    fn next_token(&mut self) -> (usize, TokenKind) {
         loop {
-            if let Some(kind) = self.one_token() {
-                return kind;
-            }
             self.skip_trivia();
+            let start = self.pos;
+            if let Some(kind) = self.one_token() {
+                return (start, kind);
+            }
         }
     }
 
@@ -223,6 +225,11 @@ impl<'a> Lexer<'a> {
         let Some(b) = self.peek() else {
             return Some(TokenKind::Eof);
         };
+        if (b == b'-' && self.peek_at(1) == Some(b'-'))
+            || (b == b'+' && self.peek_at(1) == Some(b'+'))
+        {
+            return self.double_sign(b);
+        }
         if let Some(kind) = self.two_char() {
             return Some(kind);
         }
@@ -467,6 +474,78 @@ impl<'a> Lexer<'a> {
         kind
     }
 
+    /// Reports `--` or `++` written as two adjacent signs.
+    fn double_sign(&mut self, b: u8) -> Option<TokenKind> {
+        let start = self.pos;
+        self.bump_char();
+        self.bump_char();
+        let span = Span::new(
+            self.file.id,
+            start as u32,
+            self.pos as u32,
+        );
+        let next_expr = self.next_starts_expression();
+        if b == b'-' {
+            self.sink.push(
+                Diagnostic::error(
+                    codes::E2015,
+                    "`--` is not an operator",
+                    span,
+                )
+                .with_label("a decrement is written `-= 1`")
+                .with_help(
+                    "write `i -= 1;`; a double minus is written `- -x`",
+                ),
+            );
+            next_expr.then_some(TokenKind::Minus)
+        } else {
+            self.sink.push(
+                Diagnostic::error(
+                    codes::E2015,
+                    "`++` is not an operator",
+                    span,
+                )
+                .with_label("an increment is written `+= 1`")
+                .with_help("write `i += 1;`"),
+            );
+            (self.after_value && next_expr).then_some(TokenKind::Plus)
+        }
+    }
+
+    fn next_starts_expression(&self) -> bool {
+        let mut at = self.pos;
+        while let Some(b) = self.file.src.as_bytes().get(at).copied() {
+            if b.is_ascii_whitespace() {
+                at += 1;
+                continue;
+            }
+            if b == b'/' {
+                match self.file.src.as_bytes().get(at + 1).copied() {
+                    Some(b'/') => return false,
+                    Some(b'*') => return true,
+                    _ => return true,
+                }
+            }
+            return matches!(
+                b,
+                b'a'..=b'z'
+                    | b'A'..=b'Z'
+                    | b'_'
+                    | b'0'..=b'9'
+                    | b'('
+                    | b'['
+                    | b'"'
+                    | b'\''
+                    | b'~'
+                    | b'-'
+                    | b'!'
+                    | b'*'
+                    | b'&'
+            );
+        }
+        false
+    }
+
     fn peek(&self) -> Option<u8> {
         self.file.src.as_bytes().get(self.pos).copied()
     }
@@ -487,6 +566,23 @@ impl<'a> Lexer<'a> {
             self.pos += c.len_utf8();
         }
     }
+}
+
+/// Returns whether a token can end a value expression.
+fn token_ends_value(kind: &TokenKind) -> bool {
+    matches!(
+        kind,
+        TokenKind::Ident(_)
+            | TokenKind::Int(_)
+            | TokenKind::Dec(_)
+            | TokenKind::Float(_)
+            | TokenKind::Char(_)
+            | TokenKind::Str(_)
+            | TokenKind::Keyword(Keyword::True | Keyword::False)
+            | TokenKind::RParen
+            | TokenKind::RBracket
+            | TokenKind::RBrace
+    )
 }
 
 /// Returns whether `c` may start an identifier (an ASCII letter or
@@ -741,6 +837,28 @@ mod tests {
         assert_eq!((tokens[0].span.start, tokens[0].span.end), (0, 4));
         assert_eq!((tokens[1].span.start, tokens[1].span.end), (4, 5));
     }
+
+    #[test]
+    fn a_token_after_an_invalid_symbol_has_its_own_span() {
+        for (src, wanted) in [
+            ("main() {\n    @ +\n}", TokenKind::Plus),
+            ("main() {\n    @ )\n}", TokenKind::RParen),
+        ] {
+            let file = SourceFile::new(0, "проба", src);
+            let mut sink = Sink::new();
+            let tokens = Lexer::new(&file, &mut sink).tokenize();
+            let at = src.rfind(|c| c == '+' || c == ')').unwrap();
+            let token = tokens
+                .iter()
+                .rev()
+                .find(|t| t.kind == wanted)
+                .expect("token");
+            assert_eq!(
+                (token.span.start, token.span.end),
+                (at as u32, at as u32 + 1)
+            );
+        }
+    }
 }
 
 impl<'a> Lexer<'a> {
@@ -768,8 +886,35 @@ impl<'a> Lexer<'a> {
                 self.bump_char();
             }
         }
-        let digits: String =
-            self.file.src[start..self.pos].replace('_', "");
+        let end = self.pos;
+        let raw = &self.file.src[start..end];
+        let bytes = raw.as_bytes();
+        let bad = bytes.iter().enumerate().any(|(i, &b)| {
+            b == b'_'
+                && !(i > 0
+                    && bytes[i - 1].is_ascii_digit()
+                    && i + 1 < bytes.len()
+                    && bytes[i + 1].is_ascii_digit())
+        });
+        if bad {
+            let span = Span::new(
+                self.file.id,
+                start as u32,
+                end as u32,
+            );
+            self.sink.push(
+                Diagnostic::error(
+                    codes::E1009,
+                    "an underscore in a number must stand between two digits",
+                    span,
+                )
+                .with_label("this underscore separates no digits")
+                .with_note(
+                    "write `1_000_000`; a lone underscore is not a number",
+                ),
+            );
+        }
+        let digits: String = raw.replace('_', "");
         if self.peek() == Some(b'd') {
             self.bump_char();
             return TokenKind::Dec(digits);
@@ -1086,12 +1231,11 @@ impl<'a> Lexer<'a> {
         );
     }
 
-    /// Returns whether a string or char literal closes before the end
-    /// of the line.
+    /// Returns whether a char literal closes before the end of the line.
     ///
     /// Checked before skipping over it so an unclosed quote inside a
     /// substitution is reported as a typo. Backslash escapes the next
-    /// character so `\"` does not close the literal prematurely.
+    /// character so `\'` does not close the literal prematurely.
     fn closes(&self, quote: u8) -> bool {
         let mut at = 1;
         while let Some(c) = self.peek_at(at) {
@@ -1106,60 +1250,180 @@ impl<'a> Lexer<'a> {
         false
     }
 
+    fn skip_closed_literal(&mut self, quote: u8) {
+        self.bump_char();
+        while let Some(c) = self.peek() {
+            if c == b'\n' {
+                break;
+            }
+            self.bump_char();
+            if c == quote {
+                break;
+            }
+            if c == b'\\' && self.peek() != Some(b'\n') {
+                self.bump_char();
+            }
+        }
+    }
+
+    fn skip_line_comment(&mut self) {
+        while !matches!(self.peek(), None | Some(b'\n')) {
+            self.bump_char();
+        }
+    }
+
+    fn skip_block_comment_in_line(&mut self) {
+        self.bump_char();
+        self.bump_char();
+        let mut deep = 1usize;
+        while deep > 0 {
+            match (self.peek(), self.peek_at(1)) {
+                (Some(b'/'), Some(b'*')) => {
+                    deep += 1;
+                    self.bump_char();
+                    self.bump_char();
+                }
+                (Some(b'*'), Some(b'/')) => {
+                    deep -= 1;
+                    self.bump_char();
+                    self.bump_char();
+                }
+                (Some(b'\n'), _) | (None, _) => break,
+                (Some(_), _) => self.bump_char(),
+            }
+        }
+    }
+
+    fn skip_string_indent(&mut self) {
+        while matches!(self.peek(), Some(b' ') | Some(b'\t')) {
+            self.bump_char();
+        }
+    }
+
+    fn skip_string_escape(&mut self) {
+        self.bump_char();
+        match self.peek() {
+            Some(b'u') => {
+                self.bump_char();
+                if self.peek() == Some(b'{') {
+                    self.bump_char();
+                    while matches!(
+                        self.peek(),
+                        Some(c) if c.is_ascii_hexdigit()
+                    ) {
+                        self.bump_char();
+                    }
+                    if self.peek() == Some(b'}') {
+                        self.bump_char();
+                    }
+                }
+            }
+            Some(b'\r') => {
+                self.bump_char();
+                if self.peek() == Some(b'\n') {
+                    self.bump_char();
+                }
+                self.skip_string_indent();
+            }
+            Some(b'\n') => {
+                self.bump_char();
+                self.skip_string_indent();
+            }
+            Some(_) => {
+                self.bump_char();
+            }
+            None => {}
+        }
+    }
+
+    /// Skips a double-quoted literal starting at `self.pos`, including any
+    /// substitutions inside it. Restores the cursor and returns false when
+    /// the literal does not close before the end of the line.
+    fn skip_nested_string(&mut self) -> bool {
+        let start = self.pos;
+        self.bump_char();
+        let mut frames = vec![0usize];
+        while let Some(&state) = frames.last() {
+            if state == 0 {
+                match self.peek() {
+                    Some(b'"') => {
+                        self.bump_char();
+                        frames.pop();
+                    }
+                    Some(b'{') => {
+                        self.bump_char();
+                        frames.push(1);
+                    }
+                    Some(b'\\') => self.skip_string_escape(),
+                    Some(b'\n') | None => break,
+                    Some(_) => {
+                        self.bump_char();
+                    }
+                }
+            } else {
+                match self.peek() {
+                    Some(b'"') => {
+                        self.bump_char();
+                        frames.push(0);
+                    }
+                    Some(b'\'') => {
+                        if self.closes(b'\'') {
+                            self.skip_closed_literal(b'\'');
+                        } else {
+                            self.bump_char();
+                        }
+                    }
+                    Some(b'/') if self.peek_at(1) == Some(b'*') => {
+                        self.skip_block_comment_in_line();
+                    }
+                    Some(b'/') if self.peek_at(1) == Some(b'/') => {
+                        self.skip_line_comment();
+                    }
+                    Some(b'{') => {
+                        self.bump_char();
+                        *frames.last_mut().unwrap() = state + 1;
+                    }
+                    Some(b'}') => {
+                        self.bump_char();
+                        if state == 1 {
+                            frames.pop();
+                        } else {
+                            *frames.last_mut().unwrap() = state - 1;
+                        }
+                    }
+                    Some(b'\n') | None => break,
+                    Some(_) => {
+                        self.bump_char();
+                    }
+                }
+            }
+        }
+        if frames.is_empty() {
+            true
+        } else {
+            self.pos = start;
+            false
+        }
+    }
+
     /// Skips a construct whose braces do not count toward substitution
     /// nesting (such as a nested literal or comment). Returns whether
     /// the cursor advanced, positioned immediately after the construct.
     fn skipped_aside(&mut self) -> bool {
         match (self.peek(), self.peek_at(1)) {
             (Some(b'/'), Some(b'*')) => {
-                self.bump_char();
-                self.bump_char();
-                let mut deep = 1usize;
-                while deep > 0 {
-                    match (self.peek(), self.peek_at(1)) {
-                        (Some(b'/'), Some(b'*')) => {
-                            deep += 1;
-                            self.bump_char();
-                            self.bump_char();
-                        }
-                        (Some(b'*'), Some(b'/')) => {
-                            deep -= 1;
-                            self.bump_char();
-                            self.bump_char();
-                        }
-                        (Some(b'\n'), _) | (None, _) => break,
-                        (Some(_), _) => self.bump_char(),
-                    }
-                }
+                self.skip_block_comment_in_line();
                 true
             }
             (Some(b'/'), Some(b'/')) => {
-                while let Some(c) = self.peek() {
-                    if c == b'\n' {
-                        break;
-                    }
-                    self.bump_char();
-                }
+                self.skip_line_comment();
                 true
             }
-            (Some(q), _)
-                if (q == b'\'' || q == b'"') && self.closes(q) =>
-            {
-                self.bump_char();
-                while let Some(c) = self.peek() {
-                    if c == b'\n' {
-                        break;
-                    }
-                    self.bump_char();
-                    if c == q {
-                        break;
-                    }
-                    if c == b'\\' && self.peek() != Some(b'\n') {
-                        self.bump_char();
-                    }
-                }
+            (Some(b'\''), _) if self.closes(b'\'') => {
+                self.skip_closed_literal(b'\'');
                 true
             }
+            (Some(b'"'), _) => self.skip_nested_string(),
             _ => false,
         }
     }
@@ -1262,6 +1526,14 @@ mod literal_tests {
     fn an_escaped_quote_inside_a_substitution_stays_inside() {
         let found = kinds("\"{f(\"a\\\"b\")}\"");
         assert_eq!(errors("\"{f(\"a\\\"b\")}\""), 0, "{found:?}");
+    }
+
+    #[test]
+    fn a_quoted_brace_in_a_nested_substitution_stays_inside() {
+        let src = r#""{ "{s == "}"}" }""#;
+        assert_eq!(errors(src), 0, "{:?}", kinds(src));
+        let src = r#""{ "{s == "\{"}" }""#;
+        assert_eq!(errors(src), 0, "{:?}", kinds(src));
     }
 
     #[test]

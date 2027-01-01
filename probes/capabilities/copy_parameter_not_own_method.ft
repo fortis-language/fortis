@@ -1,0 +1,54 @@
+//@ expect: run-pass
+//@ stdout: "1 1\n2 2\n3\n4\nown copy\n777\n"
+struct Tag {
+    n as int;
+
+    state.copy() as int {
+        print("own copy");
+        return 777;
+    }
+}
+
+struct Loud {
+    n as int;
+
+    state.copy() as State {
+        print("loud copy");
+        return State { n = state::n + 1000 };
+    }
+}
+
+struct Pair<T> {
+    a as T;
+    b as T;
+}
+
+both<T: copyable>(value as T) as Pair<T> (pure, no_alloc) {
+    return Pair { a = value.copy(), b = value };
+}
+
+maybe<T: copyable>(value as ~T) as ~T (pure, no_alloc) {
+    return value.copy();
+}
+
+later<T: copyable>(value as T) as T {
+    f as () as T = capture(value.copy()) () as T {
+        return value.copy();
+    };
+    return f();
+}
+
+main() {
+    t as Pair<Tag> = both(Tag { n = 1 });
+    print("{t::a::n} {t::b::n}");
+    l as Pair<Loud> = both(Loud { n = 2 });
+    print("{l::a::n} {l::b::n}");
+    m as ~Loud = maybe::<Loud>(Loud { n = 3 });
+    got as int = m.then { |x| x::n }.or(0);
+    print(got);
+    four as Loud = Loud { n = 4 };
+    kept as Loud = later(four);
+    print(kept::n);
+    five as Tag = Tag { n = 5 };
+    print(five.copy());
+}

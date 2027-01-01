@@ -7,14 +7,26 @@ Proofs for `Formal.Actions`.
   first `after` (`drive_eq`, `loop_append`).
 - Alone, each action gives the result its name says (`find_result`,
   `any_result`, `count_result`, `keep_result`, `map_result`, `sum_result`).
-- A chain in one loop gives the result of the chain written action by action,
-  whenever no condition stops the program (`run_of_staged`). An action that looks
-  at every item stops only when the written chain stops (`staged_of_run`).
+- In `Except`, each invocation depends only on its arguments. A successful
+  staged evaluation gives the same result in one loop (`run_of_staged`). For
+  actions that visit every item, `staged_of_run` gives the converse. State shared
+  between invocations can change the result (`shared_state_changes_results`).
 -/
 
 namespace Formal.Proofs.Actions
 
 open Formal.Actions
+
+/-- The first mapping increments a counter. The second mapping reads it. -/
+def sharedStateMaps (xs : List Int) : List Int × List Int :=
+  let mark (x : Int) : StateM Nat Int := fun n => (x * 10, n + 1)
+  let readCount (x : Int) : StateM Nat Int := fun n => (x + Int.ofNat n, n)
+  let stages : Stages (StateM Nat) Int Int := .map mark .done
+  let last : Final (StateM Nat) Int (List Int) := .map readCount
+  ((run stages last xs 0).1, (staged stages last xs 0).1)
+
+theorem shared_state_changes_results :
+    sharedStateMaps [1, 2] = ([11, 22], [12, 22]) := by decide +kernel
 
 section Loop
 variable {m : Type → Type} [Monad m] {α β ρ : Type}

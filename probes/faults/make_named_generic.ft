@@ -1,0 +1,38 @@
+//@ expect: run-pass
+//@ stdout: "refused 1\nrefused a\nb\n"
+struct Refused<T> {
+    value as T;
+}
+
+struct Pair<T> {
+    a as T;
+    b as T;
+
+    make(a as T, b as T, ok as bool) as State ~ Refused<T> {
+        if !ok {
+            return ~Refused { value = a };
+        }
+        return State { a = a, b = b };
+    }
+}
+
+wrap<T>(a as T, b as T, ok as bool) as Pair<T> ~ Refused<T> {
+    return Pair(a, b, ok)?;
+}
+
+main() {
+    match Pair(1, 2, false) {
+        p as Pair<int> => print("{p::a}"),
+        ~r as Refused<int> => print("refused {r::value}"),
+    };
+    match wrap("a", "b", false) {
+        p as Pair<string> => print("{p::a}"),
+        ~r as Refused<string> => print("refused {r::value}"),
+    };
+    first as List<string> = ["a"];
+    second as List<string> = ["b"];
+    match wrap(first, second, true) {
+        p as Pair<List<string>> => print("{p::b[0]}"),
+        ~r as Refused<List<string>> => print("refused {r::value.len()}"),
+    };
+}

@@ -4,11 +4,11 @@ import Formal.Spec.Layout
 Machine layout specification mirroring:
 - `crates/fortis-codegen/src/lib.rs` (`Kind`, `Inner`, `Shape`, `kind_size`,
   `tag_bytes`, `shape_of`)
-- `crates/fortis-codegen/src/body.rs` (`write_through`, `replace`, `boxed`)
+- `crates/fortis-codegen/src/body.rs` (`write_through`, `replace`)
 
 Packed struct layout (LLVM `struct_type(..., true)`): field offsets are the
-running sum of slot sizes, with no alignment padding. A field marked `boxed`
-occupies an 8-byte `Handle` slot.
+running sum of slot sizes, with no alignment padding. Every field is stored
+in place; an `entity` field is an 8-byte `handle`.
 
 Pure, total, constructive definitions only.
 -/
@@ -30,6 +30,7 @@ inductive MachineKind where
   | closure
   | text
   | maybe (inner : MachineKind)
+  | fallible (payloadBytes : Nat)
   | range
   | record (id : Nat)
   | variant (id : Nat)
@@ -39,21 +40,13 @@ inductive MachineKind where
   deriving DecidableEq, Repr, BEq, Inhabited
 
 /-- Packed layout entry mirroring the geometry-relevant fields of
-    `fortis_codegen::Shape`: record `fields`, per-field `boxed` flags, enum
-    `variants` (one field-kind list per variant), and the cached widest
-    variant payload `payloadBytes`. -/
+    `fortis_codegen::Shape`: record `fields`, enum `variants` (one field-kind
+    list per variant), and the cached widest variant payload `payloadBytes`. -/
 structure MachineShape where
   fields : List MachineKind
-  boxed : List Bool
   variants : List (List MachineKind)
   payloadBytes : Nat
   deriving DecidableEq, Repr, BEq, Inhabited
-
-/-- Is field `idx` of `shape` boxed (`shape.boxed[idx]`, default false)? -/
-def isBoxedAt (shape : MachineShape) (idx : Nat) : Bool :=
-  match listAt? shape.boxed idx with
-  | some b => b
-  | none => false
 
 /-- Declared machine field kind at `idx` (default `other`). -/
 def fieldKind (shape : MachineShape) (idx : Nat) : MachineKind :=
@@ -61,25 +54,10 @@ def fieldKind (shape : MachineShape) (idx : Nat) : MachineKind :=
   | some k => k
   | none => .other
 
-/-- The machine slot kind stored for field `idx`: a boxed field always stores
-    an 8-byte `Handle`, regardless of its source value kind. -/
-def slotKind (shape : MachineShape) (idx : Nat) : MachineKind :=
-  if isBoxedAt shape idx then .handle else fieldKind shape idx
-
-/-- Map record fields to their machine slot kinds, pairing each field with
-    its `boxed` flag (missing flags default to false). -/
-def slotFieldsGo : List MachineKind → List Bool → List MachineKind
-  | [], _ => []
-  | k :: ks, [] => k :: slotFieldsGo ks []
-  | k :: ks, b :: bs => (if b then .handle else k) :: slotFieldsGo ks bs
-
-/-- Machine slot kinds of a record shape. -/
-def slotFields (shape : MachineShape) : List MachineKind :=
-  slotFieldsGo shape.fields shape.boxed
-
 /-- Byte width of a machine kind, mirroring `fortis_codegen::kind_size`.
     `fuel` bounds recursive descent into the shape table; valid codegen shape
-    tables are acyclic because recursive fields are boxed as handles. -/
+    tables are acyclic because the checker refuses a record or an enum that
+    holds itself, and an `entity` field is a handle. -/
 def kindSizeFuel (shapes : List MachineShape) : Nat → MachineKind → Nat
   | 0, _ => 0
   | _ + 1, .int bits _ => (bits + 7) / 8
@@ -90,10 +68,11 @@ def kindSizeFuel (shapes : List MachineShape) : Nat → MachineKind → Nat
   | _ + 1, .closure => 16
   | _ + 1, .text => 8
   | fuel + 1, .maybe inner => 1 + Nat.max (kindSizeFuel shapes fuel inner) 8
+  | _ + 1, .fallible payloadBytes => 1 + payloadBytes
   | _ + 1, .range => 17
   | fuel + 1, .record id =>
       match listAt? shapes id with
-      | some s => ((slotFields s).map (kindSizeFuel shapes fuel)).sum
+      | some s => (s.fields.map (kindSizeFuel shapes fuel)).sum
       | none => 0
   | _ + 1, .variant id =>
       match listAt? shapes id with
@@ -114,11 +93,11 @@ def offsetsFrom (shapes : List MachineShape) (acc : Nat) : List MachineKind → 
 
 /-- Packed field offsets of a record shape, starting at byte 0. -/
 def fieldOffsets (shapes : List MachineShape) (shape : MachineShape) : List Nat :=
-  offsetsFrom shapes 0 (slotFields shape)
+  offsetsFrom shapes 0 shape.fields
 
 /-- Total packed size of a record shape. -/
 def recordSize (shapes : List MachineShape) (shape : MachineShape) : Nat :=
-  ((slotFields shape).map (kindSize shapes)).sum
+  (shape.fields.map (kindSize shapes)).sum
 
 /-- Byte offset of field `idx` (0 if out of range). -/
 def slotOffset (shapes : List MachineShape) (shape : MachineShape) (idx : Nat) : Nat :=
@@ -128,7 +107,7 @@ def slotOffset (shapes : List MachineShape) (shape : MachineShape) (idx : Nat) :
 
 /-- Machine slot size in bytes of field `idx`. -/
 def slotSize (shapes : List MachineShape) (shape : MachineShape) (idx : Nat) : Nat :=
-  kindSize shapes (slotKind shape idx)
+  kindSize shapes (fieldKind shape idx)
 
 /-- `[offset, offset + slotSize)` byte range of field `idx`. -/
 def slotRange (shapes : List MachineShape) (shape : MachineShape) (idx : Nat) : Nat × Nat :=
@@ -153,35 +132,25 @@ def writePreservesNeighbors (shapes : List MachineShape) (shape : MachineShape)
         (slotOffset shapes shape j)
         (slotOffset shapes shape j + slotSize shapes shape j)
 
-/-- Machine kind stored for a write: boxing turns the value into a handle. -/
-def storedKind (didBox : Bool) (valKind : MachineKind) : MachineKind :=
-  if didBox then .handle else valKind
-
-/-- Box a value before storing if field `idx` is boxed. -/
-def boxIfNeeded (shape : MachineShape) (idx : Nat) (valKind : MachineKind) : MachineKind :=
-  if isBoxedAt shape idx then .handle else valKind
-
-/-- A write `(fieldIdx, valKind, didBox)` is safe when the index exists, the
-    boxing decision matches the field's `boxed` flag, and stored bytes fit the
-    machine slot. -/
+/-- A write `(fieldIdx, valKind)` is safe when the index exists and the stored
+    bytes fit the machine slot. -/
 def writeSafe (shapes : List MachineShape) (shape : MachineShape)
-    (idx : Nat) (valKind : MachineKind) (didBox : Bool) : Bool :=
+    (idx : Nat) (valKind : MachineKind) : Bool :=
   decide (idx < shape.fields.length) &&
-    (didBox == isBoxedAt shape idx) &&
-    writeFitsSlot shapes shape idx (kindSize shapes (storedKind didBox valKind))
+    writeFitsSlot shapes shape idx (kindSize shapes valKind)
 
 /-- Executable differential query for a table of shapes and a write
-    `(shapeId, fieldIdx, valKind, didBox)`. Returns
+    `(shapeId, fieldIdx, valKind)`. Returns
     `(slotOffset, slotBytes, valBytes, safe)`. -/
 def queryWrite (shapes : List MachineShape) (shapeId fieldIdx : Nat)
-    (valKind : MachineKind) (didBox : Bool) : Nat × Nat × Nat × Bool :=
+    (valKind : MachineKind) : Nat × Nat × Nat × Bool :=
   match listAt? shapes shapeId with
   | none => (0, 0, 0, false)
   | some shape =>
       let offset := slotOffset shapes shape fieldIdx
       let slotBytes := slotSize shapes shape fieldIdx
-      let valBytes := kindSize shapes (storedKind didBox valKind)
-      let safe := writeSafe shapes shape fieldIdx valKind didBox
+      let valBytes := kindSize shapes valKind
+      let safe := writeSafe shapes shape fieldIdx valKind
       (offset, slotBytes, valBytes, safe)
 
 end Formal.MachineLayout

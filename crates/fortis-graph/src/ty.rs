@@ -175,6 +175,13 @@ impl FnType {
         self.spec.has(word)
     }
 
+    /// Whether a value may hold captured state. Such a value has one owner and is
+    /// moved on use; a function without captured state is a plain code address and
+    /// is copied. The checker, the graph, and the code generator all decide by this.
+    pub fn may_capture(&self) -> bool {
+        !self.spec.no_capture
+    }
+
     pub fn permits(&self, effect: &str) -> bool {
         self.spec.permits(effect)
     }
@@ -292,14 +299,6 @@ impl Ty {
     /// Builds `~T`: a value or the unnamed fault.
     pub fn optional(inner: impl Into<Box<Ty>>) -> Ty {
         Ty::Optional(inner.into(), Faults::unnamed())
-    }
-
-    /// Debug text that serves as an identity and growth measure of layouts.
-    ///
-    /// Growth compares lengths, so a plain `~T` keeps the text it had before
-    /// fault sets: the extra field must not move the recursion threshold.
-    pub fn layout_key(&self) -> String {
-        format!("{self:?}").replace(", Faults([Unnamed])", "")
     }
 
     /// Total structural order matching [`PartialEq`] field for field, used as a

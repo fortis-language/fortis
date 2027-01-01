@@ -1,0 +1,115 @@
+//@ expect: run-pass
+//@ stdout: "1 683620203\n0\n"
+struct Lost {
+    why as string;
+    at as M;
+}
+enum Side {
+    none,
+    one(m as M),
+    pair(a as ~M, s as string, b as M),
+}
+struct In {
+    s as string;
+    m as ~M;
+    side as Side;
+}
+entity M {
+    id as int;
+    a as ~M;
+    kids as mut List<~M>;
+    inner as In;
+    f as () as int;
+    names as List<string>;
+    by as mut Map<string, M>;
+    sorted as mut TreeMap<int, List<M>>;
+    last as int ~ Lost;
+    b as ~M;
+}
+entity Pool {
+    xs as mut List<M>;
+    seed as mut int = 1;
+    mut state.roll(n as int) as int {
+        state::seed = (state::seed * 48271) % 2147483647;
+        return state::seed % n;
+    }
+    mut state.take(p as int) as ~M {
+        if state.roll(100) < p {
+            return state::xs.pop();
+        }
+        return ~;
+    }
+    mut state.sure() as M {
+        return match state::xs.pop() {
+            m as M => m,
+            ~ => leaf(0),
+        };
+    }
+}
+leaf(i as int) as M {
+    return M { id = i, a~, kids = [], inner = In { s = "l{i}", m~, side = Side::none }, f = () as int { 0 }, names = [], by = Map(), sorted = TreeMap(), last = i, b~ };
+}
+hold(m as M, s as string) as (() as int) {
+    return capture(s, m) () as int { s.len() };
+}
+lost(m as M) as int ~ Lost {
+    return ~ Lost { why = "w{1}", at = m };
+}
+side(p as MutRef<Pool>, k as int) as Side {
+    if k == 0 {
+        return Side::one(p.sure());
+    }
+    if k == 1 {
+        return Side::pair { a = p.take(50), s = "p{k}", b = p.sure() };
+    }
+    return Side::none;
+}
+fun(p as MutRef<Pool>, k as int) as (() as int) {
+    if k == 0 {
+        return hold(p.sure(), "h{k}");
+    }
+    t as string = "t{k}";
+    return capture(t) () as int { t.len() };
+}
+tail(p as MutRef<Pool>, k as int) as int ~ Lost {
+    if k == 0 {
+        return lost(p.sure());
+    }
+    return k;
+}
+node(p as MutRef<Pool>, i as int) as M {
+    a as ~M = p.take(20);
+    kids as mut List<~M> = [];
+    for _ in 0..p.roll(4) {
+        kids.push(p.take(40));
+    }
+    s1 as Side = side(p, p.roll(8));
+    inner as In = In { s = "n{i}", m = p.take(15), side = s1 };
+    f as () as int = fun(p, p.roll(6));
+    by as mut Map<string, M> = Map();
+    for j in 0..p.roll(3) {
+        by.put("k{j}", p.sure());
+    }
+    sorted as mut TreeMap<int, List<M>> = TreeMap();
+    for j in 0..p.roll(3) {
+        sorted.put(-j, [p.sure(), leaf(j)]);
+    }
+    last as int ~ Lost = tail(p, p.roll(7));
+    return M { id = i, a = a, kids = kids, inner = inner, f = f, names = ["q{i}"], by = by, sorted = sorted, last = last, b = p.take(25) };
+}
+build(n as int) as Pool {
+    p as mut Pool = Pool { xs = [] };
+    r as MutRef<Pool> = p.mut_ref();
+    for i in 0..n {
+        m as M = node(r, i);
+        r::xs.push(m);
+    }
+    return p;
+}
+main() {
+    p as mut Pool = build(400);
+    print("{p::xs.len()} {p::seed}");
+    p::xs.pop()~;
+    p::xs = [];
+    print("{p::xs.len()}");
+}

@@ -1,48 +1,6 @@
 use super::*;
 
-pub(crate) fn boxed_field_diagnostic(
-    field: &str,
-    span: Span,
-) -> Diagnostic {
-    Diagnostic::error(
-        codes::E5029,
-        "a recursive heap-boxed field has no slot address",
-        span,
-    )
-    .with_label(format!("`{field}` is kept in a heap block"))
-    .with_note(
-        "take `MutRef` to the owner (`head.mut_ref()`) and write \
-         `r::next = ...`, write the field directly, or break the \
-         recursion with an `entity` or `std::pool` handle",
-    )
-}
-
 impl<'a> Checker<'a> {
-    /// Returns the field name if taking the address of a heap-boxed field.
-    /// Boxed fields store a handle rather than inline storage, so no field address exists.
-    pub(crate) fn boxed_field_of(&self, place: &Expr) -> Option<String> {
-        let ExprKind::Member {
-            base,
-            name,
-            path: false,
-            ..
-        } = &place.kind
-        else {
-            return None;
-        };
-        let owner = self.typed.get(base.id)?.behind();
-        let fields = self.layout.field_types(owner)?;
-        let (_, field_ty) = fields.iter().find(|(n, _)| n == name)?;
-        self.layout
-            .is_boxed_field(owner, field_ty)
-            .then_some(name.clone())
-    }
-
-    /// Reports an error when taking the address of a heap-boxed field.
-    pub(crate) fn boxed_field_refused(&mut self, field: &str, span: Span) {
-        self.sink.push(boxed_field_diagnostic(field, span));
-    }
-
     /// Checks a reference binding such as `view as Ref<T> = place.ref();`.
     /// Only places (variables, fields, elements) can be referenced; `MutRef`
     /// additionally requires write permission like an assignment.
@@ -60,15 +18,18 @@ impl<'a> Checker<'a> {
                      or an element",
                     span,
                 )
-                .with_note("a computed value has no place to look at"),
+                .with_note(
+                    if fortis_tree::as_place_or_deref(base).is_some() {
+                        "a pointer does not lend what it points to: take \
+                         a `Ref` instead of the pointer"
+                    } else {
+                        "a computed value has no place to look at"
+                    },
+                ),
             );
             return None;
         }
         let inner = self.expr(base, None)?.behind().clone();
-        if change && let Some(field) = self.boxed_field_of(base) {
-            self.boxed_field_refused(&field, base.span);
-            return None;
-        }
         if matches!(inner, Ty::Fn(_)) {
             self.sink.error(
                 codes::E5019,
@@ -140,7 +101,7 @@ impl<'a> Checker<'a> {
         };
         let copies = self.has_copy(inner)
             && (**value == Ty::Str
-                || self.inline(inner, &mut Vec::new()));
+                || self.inline(inner, &mut Walk::default()));
         let help = if copies {
             format!("copy it: `{name}.copy()`")
         } else {
@@ -166,6 +127,7 @@ impl<'a> Checker<'a> {
     /// Rejects `.ref()` outside a binding declaration so borrow checking can track
     /// the reference's lifetime by its variable name.
     pub(crate) fn ref_outside(&mut self, word: &str, span: Span) {
+        let kind = if word == "mut_ref" { "MutRef" } else { "Ref" };
         self.sink.push(
             Diagnostic::error(
                 codes::E5017,
@@ -173,7 +135,7 @@ impl<'a> Checker<'a> {
                 span,
             )
             .with_help(format!(
-                "name it first: `view as Ref<T> = place.{word}();`"
+                "name it first: `view as {kind}<T> = place.{word}();`"
             )),
         );
     }
@@ -347,23 +309,18 @@ impl<'a> Checker<'a> {
 pub(crate) fn moves_whole(
     ty: &Ty,
     types: &HashMap<String, TypeInfo>,
-    payloads: &HashMap<String, Vec<(String, Ty)>>,
+    payloads: &Payloads,
 ) -> bool {
     match ty {
         Ty::Data(name, _) => types
             .get(name)
             .is_none_or(|t| t.kind != TypeKind::Cell),
-        Ty::Enum(name) => {
-            let head = format!("{name}.");
-            payloads
-                .iter()
-                .any(|(k, v)| k.starts_with(&head) && !v.is_empty())
-        }
+        Ty::Enum(name) => variant_fields(payloads, name).next().is_some(),
         Ty::Optional(inner, faults) => {
             moves_whole(inner, types, payloads)
                 || faults.types().any(|t| moves_whole(t, types, payloads))
         }
-        Ty::Fn(sig) => !sig.has("no_capture"),
+        Ty::Fn(sig) => sig.may_capture(),
         Ty::Str | Ty::List(_) | Ty::Map(_, _, _) | Ty::Var(_)
         | Ty::Cell(_)
         | Ty::Ptr(_)
@@ -394,10 +351,8 @@ pub(crate) fn holds_ref(ty: &Ty, tables: &Tables) -> bool {
                     })
                 })
         }
-        Ty::Enum(name) => tables.payloads.iter().any(|(case, fields)| {
-            case.strip_prefix(name.as_str()).is_some_and(|rest| rest.starts_with('.'))
-                && fields.iter().any(|(_, t)| matches!(t, Ty::Ref(_) | Ty::MutRef(_)))
-        }),
+        Ty::Enum(name) => variant_fields(tables.payloads, name)
+            .any(|(_, t)| matches!(t, Ty::Ref(_) | Ty::MutRef(_))),
         Ty::Fn(sig) => fn_answer(sig, &|t| holds_ref(t, tables)),
         _ => false,
     }
@@ -487,7 +442,7 @@ pub(crate) fn check_ref_types(
     program: &Program,
     enums: &HashMap<String, Vec<String>>,
     types: &HashMap<String, TypeInfo>,
-    payloads: &HashMap<String, Vec<(String, Ty)>>,
+    payloads: &Payloads,
     sink: &mut Sink,
 ) {
     let mut written: Vec<(&TypeExpr, Span, RefPosition, Vec<String>)> = Vec::new();
@@ -533,6 +488,10 @@ pub(crate) fn check_ref_types(
                 if !open {
                     letters.push(p.ty.span);
                 }
+            }
+            if let Some(r) = m.named_faults() {
+                let pos = if open { RefPosition::Result } else { RefPosition::Closed };
+                written.push((r, r.span, pos, g.clone()));
             }
             bodies.push((&m.body, g.clone()));
         }
@@ -644,7 +603,7 @@ fn check_fault_atoms(
     text: &TypeExpr,
     enums: &HashMap<String, Vec<String>>,
     types: &HashMap<String, TypeInfo>,
-    payloads: &HashMap<String, Vec<(String, Ty)>>,
+    payloads: &Payloads,
     generics: &[String],
     sink: &mut Sink,
 ) {
@@ -796,6 +755,9 @@ pub(crate) fn check_cell_types(
             for p in &m.params {
                 written.push((&p.ty, p.ty.span, false, g.clone()));
             }
+            for r in m.faults() {
+                written.push((r, r.span, false, g.clone()));
+            }
             bodies.push((&m.body, g.clone()));
         }
         for m in &d.methods {
@@ -872,7 +834,7 @@ pub(crate) fn check_ptr_types(
     program: &Program,
     enums: &HashMap<String, Vec<String>>,
     types: &HashMap<String, TypeInfo>,
-    payloads: &HashMap<String, Vec<(String, Ty)>>,
+    payloads: &Payloads,
     sink: &mut Sink,
 ) {
     let tables = Tables { enums, types, payloads };
@@ -916,6 +878,9 @@ pub(crate) fn check_ptr_types(
                 if !open {
                     letters.push(p.ty.span);
                 }
+            }
+            for r in m.faults() {
+                written.push((r, r.span, false, g.clone()));
             }
             bodies.push((&m.body, g.clone()));
         }
@@ -1130,10 +1095,6 @@ impl<'a> Checker<'a> {
             return None;
         }
         let t = self.expr(value, None)?;
-        if let Some(field) = self.boxed_field_of(value) {
-            self.boxed_field_refused(&field, span);
-            return None;
-        }
         match (op, &t) {
             (UnOp::Addr, Ty::Cell(cell))
                 if fortis_tree::as_place(value).is_some() =>
@@ -1368,7 +1329,7 @@ impl<'a> Checker<'a> {
             }
         }
         let made = Ty::Cell(name.to_string());
-        Some(self.maybe_built(name, made))
+        Some(self.maybe_built(name, made, &HashMap::new()))
     }
 }
 
@@ -1555,7 +1516,7 @@ impl<'a> Checker<'a> {
                     self.sink.push(
                         Diagnostic::error(
                             codes::E6003,
-                            "not allowed in a deal: `ask`",
+                            "not allowed in a transaction: `ask`",
                             e.span,
                         )
                         .with_note(
@@ -1584,13 +1545,13 @@ impl<'a> Checker<'a> {
             self.sink.push(
                 Diagnostic::error(
                     codes::E6007,
-                    format!("not allowed in a deal: {what}"),
+                    format!("not allowed in a transaction: {what}"),
                     span,
                 )
                 .with_note(
                     "there is nothing to roll this back with; a \
-                     message can be deferred to the end of the deal \
-                     with `emit`",
+                     message can be deferred to the end of the \
+                     transaction with `emit`",
                 ),
             );
             None
@@ -1610,12 +1571,12 @@ impl<'a> Checker<'a> {
             self.sink.push(
                 Diagnostic::error(
                     codes::E6009,
-                    "`emit` exists only inside a deal",
+                    "`emit` exists only inside a transaction",
                     e.span,
                 )
                 .with_note(
-                    "outside a deal there is nothing to defer to: \
-                     write `post`",
+                    "outside a transaction there is nothing to defer \
+                     to: write `post`",
                 ),
             );
         } else if let Some((cell, handler)) = self.message(message, "emit") {
@@ -1635,8 +1596,8 @@ impl<'a> Checker<'a> {
                         e.span,
                     )
                     .with_note(
-                        "no one can wait for an answer: the deal \
-                        is still running",
+                        "no one can wait for an answer: the \
+                        transaction is still running",
                     )
                     .with_note(
                         "an asynchronous message cannot pass a fault \

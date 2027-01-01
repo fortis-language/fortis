@@ -10,6 +10,7 @@ use fortis_tree::{
     BindingKind, BinOp, Block, Expr, ExprKind, Function, Step, Stmt,
 };
 
+use crate::flow;
 use crate::walk;
 use crate::{LintContext, LintWriter};
 
@@ -123,8 +124,9 @@ fn statement(
         | Stmt::Drain(e)
         | Stmt::Emit(e)
         | Stmt::Post(e)
-        | Stmt::Assert(e)
         | Stmt::Invariant(e) => evaluated(e),
+        Stmt::Assert(_) if flow::always_exits(s) => Fate::Exits,
+        Stmt::Assert(e) => evaluated(e),
         Stmt::Assign(a) => {
             if let Some(ptr) = &a.deref {
                 if leaves(ptr) {
@@ -166,6 +168,18 @@ fn statement(
             if let Some(at) = call_in(&i.cond, f, ctx) {
                 return Fate::Calls(at);
             }
+            match &i.cond.kind {
+                ExprKind::Bool(true) => {
+                    return block(&i.then_block, f, ctx);
+                }
+                ExprKind::Bool(false) => {
+                    return match &i.else_block {
+                        Some(other) => block(other, f, ctx),
+                        None => Fate::Through,
+                    };
+                }
+                _ => {}
+            }
             let Some(other) = &i.else_block else {
                 return match block(&i.then_block, f, ctx) {
                     Fate::Through => Fate::Through,
@@ -184,6 +198,12 @@ fn statement(
         Stmt::While(w) if leaves(&w.cond) => Fate::Exits,
         Stmt::While(w) => match call_in(&w.cond, f, ctx) {
             Some(at) => Fate::Calls(at),
+            None if matches!(&w.cond.kind, ExprKind::Bool(true)) => {
+                match block(&w.body, f, ctx) {
+                    Fate::Calls(at) => Fate::Calls(at),
+                    _ => Fate::Exits,
+                }
+            }
             None => match block(&w.body, f, ctx) {
                 Fate::Through => Fate::Through,
                 _ => Fate::Exits,
@@ -250,13 +270,25 @@ fn call_in(
         ExprKind::Member { base, .. } => call_in(base, f, ctx),
         ExprKind::ListLit(items) => first(items, f, ctx),
         ExprKind::Range { start, end } => {
-            first(std::iter::once(&**start).chain(end.as_deref()), f, ctx)
+            first(start.iter().map(|e| &**e).chain(end.iter().map(|e| &**e)), f, ctx)
         }
         ExprKind::StructLit { fields, .. } => {
             first(fields.iter().map(|(_, _, e)| e), f, ctx)
         }
         ExprKind::Create { args, .. } => first(args, f, ctx),
-        ExprKind::Match(m) => call_in(&m.scrutinee, f, ctx),
+        ExprKind::Match(m) => {
+            if let Some(at) = call_in(&m.scrutinee, f, ctx) {
+                return Some(at);
+            }
+            let mut found = None;
+            for arm in &m.arms {
+                let at = call_in(&arm.value, f, ctx)?;
+                if found.is_none() {
+                    found = Some(at);
+                }
+            }
+            found
+        }
         _ => None,
     }
 }

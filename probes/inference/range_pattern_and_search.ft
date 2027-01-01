@@ -1,0 +1,11 @@
+//@ expect: run-pass
+//@ stdout: contains "range true false\n"
+main() {
+    n as u8 = 2;
+    word as string = match n {
+        1..10 => "range",
+        _ => "other",
+    };
+    xs as List<i8> = [-1, 0, 2];
+    print("{word} {xs.any(-2..1)} {xs.any(3..)}");
+}

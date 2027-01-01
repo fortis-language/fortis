@@ -9,6 +9,7 @@ impl<'a> Lower<'a> {
         from: usize,
         leaving: Option<(BindingId, Span)>,
     ) -> Result<(), Untranslated> {
+        let inside = self.region;
         let actions: Vec<Armed> =
             self.armed[from..self.armed.len()].to_vec();
         for (offset, undo) in actions.iter().enumerate().rev() {
@@ -18,8 +19,15 @@ impl<'a> Lower<'a> {
             }
             match undo {
                 Armed::Undo { block, span } => {
-                    if !self.active_undo.contains(&index) {
+                    let Some(&region) = self.active_undo.get(&index) else {
                         continue;
+                    };
+                    if region != self.region {
+                        // The exit leaves the arena; the block runs outside it.
+                        self.region = region;
+                        let outside = self.opened();
+                        self.seal_with(End::Goto(outside));
+                        self.switch_to(outside);
                     }
                     let _ = span;
                     let opened = match leaving {
@@ -98,6 +106,7 @@ impl<'a> Lower<'a> {
                 }
             }
         }
+        self.region = inside;
         Ok(())
     }
 
@@ -296,166 +305,23 @@ impl<'a> Lower<'a> {
             }
             let (_, mut saved) =
                 self.cut_base(slot.action_index, at)?;
-            let (already, save) = self.undo_branches(
-                slot.flag,
-                Some(slot.mark),
-                at,
-            );
-            self.switch_to(save);
-            let list = self.lower_place_prepared(
-                base,
-                &mut saved,
-                false,
-                Access::Read,
-            )?;
-            self.store_action_saved(slot.action_index, saved);
-            let n = self.method_op(list, "len", vec![], at);
-            self.lay(Instr::Store {
-                binding: slot.len,
-                name: "len".to_string(),
-                value: n,
-                span: at,
-            });
-            let mark = self.lay_i64(&slot.mark.to_string(), at);
-            self.lay(Instr::Store {
-                binding: slot.flag,
-                name: ARMED.to_string(),
-                value: mark,
-                span: at,
-            });
-            if let Some(frame) = self.frames.last()
-                && frame.local
-                && let Some(key) = frame.key
-            {
-                let here = self.here();
-                self.record_arming(here, key, e.span);
+            if !saved.is_empty() {
+                let (already, first) = self.undo_branches(
+                    slot.flag,
+                    Some(slot.mark),
+                    at,
+                );
+                self.switch_to(first);
+                self.lower_place_prepared(
+                    base,
+                    &mut saved,
+                    false,
+                    Access::Project,
+                )?;
+                self.store_action_saved(slot.action_index, saved);
+                self.seal_with(End::Goto(already));
+                self.switch_to(already);
             }
-            let place = self.meta.place_at(e.id).cloned();
-            let mut outer = Vec::new();
-            if let Some(place) = place {
-                let current = self.frames.len().saturating_sub(1);
-                for frame in self.frames.iter().take(current) {
-                    for (ep, seg, tracked, slot) in &frame.slots {
-                        if *ep != frame.epoch
-                            || *seg != frame.segment
-                            || !tracked.overlaps(&place)
-                        {
-                            continue;
-                        }
-                        let mut earlier: Vec<(usize, usize, CutSlot)> =
-                            frame
-                                .slots
-                                .iter()
-                                .filter(|(other_ep, _, p, _)| {
-                                    *p == *tracked
-                                        && *other_ep < frame.epoch
-                                })
-                                .map(
-                                    |(other_ep, other_seg, _, s)| {
-                                        (
-                                            *other_ep,
-                                            *other_seg,
-                                            s.clone(),
-                                        )
-                                    },
-                                )
-                                .collect();
-                        earlier.sort_by_key(|(ep, seg, _)| (*ep, *seg));
-                        let earlier: Vec<CutSlot> = earlier
-                            .into_iter()
-                            .map(|(_, _, s)| s)
-                            .collect();
-                        outer.push((
-                            frame.key,
-                            frame.local,
-                            slot.clone(),
-                            earlier,
-                        ));
-                    }
-                }
-            }
-            for (key, local, slot, earlier) in outer {
-                if earlier.is_empty() {
-                    continue;
-                }
-                let current_armed = self.slot_armed_flag(&slot, at);
-                let skip = self.opened();
-                let first_check = self.opened();
-                self.seal_with(End::Branch {
-                    cond: current_armed,
-                    then: skip,
-                    other: first_check,
-                });
-                self.switch_to(first_check);
-                for prev in earlier.iter().rev() {
-                    let arm = self.opened();
-                    let next = self.opened();
-                    let cond = self.slot_armed_flag(prev, at);
-                    self.seal_with(End::Branch {
-                        cond,
-                        then: arm,
-                        other: next,
-                    });
-                    self.switch_to(arm);
-                    let (base_outer, saved_prev) =
-                        self.cut_base(prev.action_index, at)?;
-                    let (_, mut cur_saved) =
-                        self.cut_base(slot.action_index, at)?;
-                    for (node, cur_binding) in &cur_saved {
-                        if let Some(prev_binding) =
-                            saved_prev.get(node)
-                        {
-                            let v = self.read_minted(
-                                *prev_binding,
-                                "index",
-                                at,
-                            );
-                            self.lay(Instr::Store {
-                                binding: *cur_binding,
-                                name: "index".to_string(),
-                                value: v,
-                                span: at,
-                            });
-                        }
-                    }
-                    let list_outer = self.lower_place_prepared(
-                        &base_outer,
-                        &mut cur_saved,
-                        true,
-                        Access::Rollback,
-                    )?;
-                    let outer_len = self.method_op(
-                        list_outer,
-                        "len",
-                        Vec::new(),
-                        at,
-                    );
-                    self.lay(Instr::Store {
-                        binding: slot.len,
-                        name: "len".to_string(),
-                        value: outer_len,
-                        span: at,
-                    });
-                    let mark = self
-                        .lay_i64(&slot.mark.to_string(), at);
-                    self.lay(Instr::Store {
-                        binding: slot.flag,
-                        name: ARMED.to_string(),
-                        value: mark,
-                        span: at,
-                    });
-                    if local && let Some(key) = key {
-                        let here = self.here();
-                        self.record_arming(here, key, e.span);
-                    }
-                    self.seal_with(End::Goto(skip));
-                    self.switch_to(next);
-                }
-                self.seal_with(End::Goto(skip));
-                self.switch_to(skip);
-            }
-            self.seal_with(End::Goto(already));
-            self.switch_to(already);
             let (_, mut replay_saved) =
                 self.cut_base(slot.action_index, at)?;
             let list = self.lower_place_prepared(
@@ -464,7 +330,9 @@ impl<'a> Lower<'a> {
                 true,
                 Access::Project,
             )?;
-            return self.push_prepared(base, list, args, e.span);
+            return self.push_prepared(base, list, args, e.span, |low| {
+                low.arm_cut(e, at, base, &slot)
+            });
         }
         let slot = self
             .put_plan
@@ -535,5 +403,181 @@ impl<'a> Lower<'a> {
         }
         self.store_action_saved(slot.action_index, saved);
         Ok(i)
+    }
+
+    /// Saves the list length and arms the rollback of `push~`, unless an
+    /// earlier push of the same slot already did.
+    ///
+    /// Runs after the arguments are evaluated: what they commit to the list
+    /// is not part of this push.
+    fn arm_cut(
+        &mut self,
+        e: &Expr,
+        at: Span,
+        base: &Expr,
+        slot: &CutSlot,
+    ) -> Result<(), Untranslated> {
+        let (_, mut saved) =
+            self.cut_base(slot.action_index, at)?;
+        let (already, save) = self.undo_branches(
+            slot.flag,
+            Some(slot.mark),
+            at,
+        );
+        self.switch_to(save);
+        let list = self.lower_place_prepared(
+            base,
+            &mut saved,
+            true,
+            Access::Read,
+        )?;
+        let n = self.method_op(list, "len", vec![], at);
+        self.lay(Instr::Store {
+            binding: slot.len,
+            name: "len".to_string(),
+            value: n,
+            span: at,
+        });
+        let mark = self.lay_i64(&slot.mark.to_string(), at);
+        self.lay(Instr::Store {
+            binding: slot.flag,
+            name: ARMED.to_string(),
+            value: mark,
+            span: at,
+        });
+        if let Some(frame) = self.frames.last()
+            && frame.local
+            && let Some(key) = frame.key
+        {
+            let here = self.here();
+            self.record_arming(here, key, e.span);
+        }
+        let place = self.meta.place_at(e.id).cloned();
+        let mut outer = Vec::new();
+        if let Some(place) = place {
+            let current = self.frames.len().saturating_sub(1);
+            for frame in self.frames.iter().take(current) {
+                for (ep, seg, tracked, slot) in &frame.slots {
+                    if *ep != frame.epoch
+                        || *seg != frame.segment
+                        || !tracked.overlaps(&place)
+                    {
+                        continue;
+                    }
+                    let mut earlier: Vec<(usize, usize, CutSlot)> =
+                        frame
+                            .slots
+                            .iter()
+                            .filter(|(other_ep, _, p, _)| {
+                                *p == *tracked
+                                    && *other_ep < frame.epoch
+                            })
+                            .map(
+                                |(other_ep, other_seg, _, s)| {
+                                    (
+                                        *other_ep,
+                                        *other_seg,
+                                        s.clone(),
+                                    )
+                                },
+                            )
+                            .collect();
+                    earlier.sort_by_key(|(ep, seg, _)| (*ep, *seg));
+                    let earlier: Vec<CutSlot> = earlier
+                        .into_iter()
+                        .map(|(_, _, s)| s)
+                        .collect();
+                    outer.push((
+                        frame.key,
+                        frame.local,
+                        slot.clone(),
+                        earlier,
+                    ));
+                }
+            }
+        }
+        for (key, local, slot, earlier) in outer {
+            if earlier.is_empty() {
+                continue;
+            }
+            let current_armed = self.slot_armed_flag(&slot, at);
+            let skip = self.opened();
+            let first_check = self.opened();
+            self.seal_with(End::Branch {
+                cond: current_armed,
+                then: skip,
+                other: first_check,
+            });
+            self.switch_to(first_check);
+            for prev in earlier.iter().rev() {
+                let arm = self.opened();
+                let next = self.opened();
+                let cond = self.slot_armed_flag(prev, at);
+                self.seal_with(End::Branch {
+                    cond,
+                    then: arm,
+                    other: next,
+                });
+                self.switch_to(arm);
+                let (base_outer, saved_prev) =
+                    self.cut_base(prev.action_index, at)?;
+                let (_, mut cur_saved) =
+                    self.cut_base(slot.action_index, at)?;
+                for (node, cur_binding) in &cur_saved {
+                    if let Some(prev_binding) =
+                        saved_prev.get(node)
+                    {
+                        let v = self.read_minted(
+                            *prev_binding,
+                            "index",
+                            at,
+                        );
+                        self.lay(Instr::Store {
+                            binding: *cur_binding,
+                            name: "index".to_string(),
+                            value: v,
+                            span: at,
+                        });
+                    }
+                }
+                let list_outer = self.lower_place_prepared(
+                    &base_outer,
+                    &mut cur_saved,
+                    true,
+                    Access::Rollback,
+                )?;
+                let outer_len = self.method_op(
+                    list_outer,
+                    "len",
+                    Vec::new(),
+                    at,
+                );
+                self.lay(Instr::Store {
+                    binding: slot.len,
+                    name: "len".to_string(),
+                    value: outer_len,
+                    span: at,
+                });
+                let mark = self
+                    .lay_i64(&slot.mark.to_string(), at);
+                self.lay(Instr::Store {
+                    binding: slot.flag,
+                    name: ARMED.to_string(),
+                    value: mark,
+                    span: at,
+                });
+                if local && let Some(key) = key {
+                    let here = self.here();
+                    self.record_arming(here, key, e.span);
+                }
+                self.seal_with(End::Goto(skip));
+                self.switch_to(next);
+            }
+            self.seal_with(End::Goto(skip));
+            self.switch_to(skip);
+        }
+        self.seal_with(End::Goto(already));
+        self.switch_to(already);
+        Ok(())
     }
 }

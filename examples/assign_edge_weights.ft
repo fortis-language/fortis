@@ -1,16 +1,13 @@
-//@ отвергается: expected `;`, found `{`
-
-enum InputError {
-    invalid_edge,
-    NotTree,
-    InvalidQuery
-}
+//@ печатает: [0, 1]
+//@ печатает: [2, 1, 4]
+//@ печатает: [128, 8, 0, 32, 4]
+//@ печатает: неверный запрос
 
 answer_for(
     query as List<int>,
-    depth as List<int>,
-    up as List<List<int>>,
-    powers as List<int>
+    depth as Ref<List<int>>,
+    up as Ref<List<List<int>>>,
+    powers as Ref<List<int>>
 ) as int {
     start as int = query[0];
     finish as int = query[1];
@@ -60,9 +57,7 @@ assign_edge_weights(edges as List<List<int>>, queries as List<List<int>>) as ~Li
     n as int = edges.len() + 1;
     modulus as int = 1_000_000_007;
 
-    neighbors as mut List<List<int>> = (0..n + 1).map(node) {
-        []
-    }.list();
+    neighbors as mut List<List<int>> = (0..n + 1).map[node]([]);
 
     for edge in edges {
         pair as List<int> = edge.when { |e|
@@ -74,17 +69,11 @@ assign_edge_weights(edges as List<List<int>>, queries as List<List<int>>) as ~Li
         neighbors[v].push(u);
     }
 
-    parent as mut List<int> = (0..n + 1).map(node) {
-        0
-    }.list();
+    parent as mut List<int> = (0..n + 1).map[node](0);
 
-    depth as mut List<int> = (0..n + 1).map(node) {
-        0
-    }.list();
+    depth as mut List<int> = (0..n + 1).map[node](0);
 
-    seen as mut List<bool> = (0..n + 1).map(node) {
-        false
-    }.list();
+    seen as mut List<bool> = (0..n + 1).map[node](false);
     seen[1] = true;
     visited as mut int = 1;
     depth[0] = 0 - 1;
@@ -106,10 +95,12 @@ assign_edge_weights(edges as List<List<int>>, queries as List<List<int>>) as ~Li
     }
     visited.when { |c| c == n }.or_return()~;
 
-    for query in queries {
-        query.ref().when { |q|
-            q.len() == 2 && q[0] >= 1 && q[0] <= n && q[1] >= 1 && q[1] <= n
-        }.or_return()~;
+    query_view as Ref<List<List<int>>> = queries.ref();
+    for query in query_view {
+        if !(query.len() == 2 && query[0] >= 1 && query[0] <= n
+            && query[1] >= 1 && query[1] <= n) {
+            return ~;
+        }
     }
 
     levels as mut int = 1;
@@ -121,11 +112,9 @@ assign_edge_weights(edges as List<List<int>>, queries as List<List<int>>) as ~Li
     up as mut List<List<int>> = [parent];
 
     for level in 1..levels {
-        previous as List<int> = up[level - 1];
+        previous as List<int> = up[level - 1].copy();
 
-        row as List<int> = (0..n + 1).map(vertex) {
-            previous[previous[vertex]]
-        }.list();
+        row as List<int> = (0..n + 1).map[vertex](previous[previous[vertex]]);
 
         up.push(row);
     }
@@ -135,9 +124,12 @@ assign_edge_weights(edges as List<List<int>>, queries as List<List<int>>) as ~Li
         powers.push((powers[distance - 1] * 2) % modulus);
     }
 
-    return queries.copy().map(query) {
-        answer_for(query, depth, up, powers)
-    }.list();
+    depth_view as Ref<List<int>> = depth.ref();
+    up_view as Ref<List<List<int>>> = up.ref();
+    powers_view as Ref<List<int>> = powers.ref();
+    return queries.map[query](
+        answer_for(query, depth_view, up_view, powers_view)
+    );
 }
 
 main() {

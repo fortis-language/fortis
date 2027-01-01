@@ -16,8 +16,11 @@
 //!   fortis llvm    <file>  print LLVM IR module
 //!   fortis object  <file>  emit object file
 //!   fortis build   <file>  link standalone executable
+//!   fortis update  [X.Y.Z] replace the installed compiler
 //! ```
 
+use std::alloc::{GlobalAlloc, Layout, System};
+use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 use std::sync::OnceLock;
@@ -27,13 +30,114 @@ use fortis_diagnostics::{
     render_outcome,
 };
 use fortis_lint::{Level, Settings};
+
+struct RuntimeAllocator;
+
+unsafe impl GlobalAlloc for RuntimeAllocator {
+    unsafe fn alloc(&self, layout: Layout) -> *mut u8 {
+        let pointer = unsafe { System.alloc(layout) };
+        if pointer.is_null() {
+            fortis_trap::halt("out of memory");
+        }
+        pointer
+    }
+
+    unsafe fn dealloc(&self, pointer: *mut u8, layout: Layout) {
+        unsafe { System.dealloc(pointer, layout) };
+    }
+
+    unsafe fn alloc_zeroed(&self, layout: Layout) -> *mut u8 {
+        let pointer = unsafe { System.alloc_zeroed(layout) };
+        if pointer.is_null() {
+            fortis_trap::halt("out of memory");
+        }
+        pointer
+    }
+
+    unsafe fn realloc(
+        &self,
+        pointer: *mut u8,
+        layout: Layout,
+        new_size: usize,
+    ) -> *mut u8 {
+        let pointer = unsafe { System.realloc(pointer, layout, new_size) };
+        if pointer.is_null() {
+            fortis_trap::halt("out of memory");
+        }
+        pointer
+    }
+}
+
+#[global_allocator]
+static ALLOCATOR: RuntimeAllocator = RuntimeAllocator;
+
+fn output_failed(stream: &str, error: &std::io::Error) -> ! {
+    let message = format!("{stream}: {error}");
+    let diagnostic =
+        Diagnostic::error(codes::E9010, message, None);
+    let text = render_in(format(), &[], std::slice::from_ref(&diagnostic));
+    let _ = fortis_trap::write_stderr(text.as_bytes());
+    let _ = fortis_trap::flush_stderr();
+    std::process::exit(1)
+}
+
+fn emit(text: &str) {
+    match fortis_trap::write_stdout(text.as_bytes())
+        .and_then(|()| fortis_trap::flush_stdout())
+    {
+        // A reader that left early does not change the outcome of the command.
+        Err(error) if error.kind() != std::io::ErrorKind::BrokenPipe => {
+            output_failed("stdout", &error)
+        }
+        _ => {}
+    }
+}
+
+pub(crate) fn out(args: std::fmt::Arguments) {
+    emit(&format!("{args}"));
+}
+
+pub(crate) fn outln(args: std::fmt::Arguments) {
+    let mut text = format!("{args}");
+    text.push('\n');
+    emit(&text);
+}
+
+pub(crate) fn err(args: std::fmt::Arguments) {
+    let _ = fortis_trap::write_stderr(format!("{args}").as_bytes());
+}
+
+pub(crate) fn errln(args: std::fmt::Arguments) {
+    let mut text = format!("{args}");
+    text.push('\n');
+    let _ = fortis_trap::write_stderr(text.as_bytes());
+}
+
+macro_rules! say {
+    ($($arg:tt)*) => { crate::out(format_args!($($arg)*)) };
+}
+
+macro_rules! sayln {
+    ($($arg:tt)*) => { crate::outln(format_args!($($arg)*)) };
+}
+
+macro_rules! tell {
+    ($($arg:tt)*) => { crate::err(format_args!($($arg)*)) };
+}
+
+macro_rules! tellln {
+    ($($arg:tt)*) => { crate::errln(format_args!($($arg)*)) };
+}
+
 mod lex;
+mod update;
 
 /// Opening `usage` header for `fortis --help` and invalid invocations.
 /// Commands and flags are appended from `COMMANDS` and `FLAGS` to avoid
 /// duplicating the command list.
 const USAGE: &str = "\
 usage: fortis <command> <file.ft> [flags]
+       fortis update [X.Y.Z]
        fortis --explain <CODE>
        fortis --version
 ";
@@ -76,28 +180,57 @@ const COMMANDS: &[(&str, &str)] = &[
     ("llvm", "print the LLVM module"),
     ("object", "write the object file"),
     ("build", "build the executable file"),
+    ("update", "install the latest release or an optional version X.Y.Z"),
 ];
 
 enum Start {
     Help,
     Version,
     Explain(String),
+    Update(Option<String>),
     Run(Invocation),
 }
 
 struct Invocation {
     cmd: String,
-    path: String,
+    path: PathBuf,
     config: Option<PathBuf>,
     lint: Vec<LintFlag>,
-    format: Format,
 }
 
-/// Process-wide diagnostic format, set once during argument parsing.
+/// Process-wide diagnostic format, set once from the command line before
+/// argument validation so usage errors honor `--format`.
 static FORMAT: OnceLock<Format> = OnceLock::new();
 
 fn format() -> Format {
     FORMAT.get().copied().unwrap_or(Format::Human)
+}
+
+/// Finds the requested diagnostic format without validating the rest of
+/// the command line.
+fn chosen_format(args: &[OsString]) -> Format {
+    let mut chosen = Format::Human;
+    let mut rest = args.iter().skip(1);
+    while let Some(arg) = rest.next() {
+        match arg.to_str() {
+            Some("--format") => {
+                if let Some(name) =
+                    rest.next().and_then(|raw| raw.to_str())
+                    && let Some(parsed) = Format::parse(name)
+                {
+                    chosen = parsed;
+                }
+            }
+            Some(
+                "--allow" | "--warn" | "--deny" | "--forbid" | "--config"
+                | "--explain",
+            ) => {
+                rest.next();
+            }
+            _ => {}
+        }
+    }
+    chosen
 }
 
 enum LintFlag {
@@ -110,33 +243,58 @@ enum LintFlag {
 /// Flags may appear before, between, or after positional arguments.
 /// `--config` takes effect before level flags regardless of position;
 /// `--help` and `--version` respond immediately.
-fn parse_args(args: &[String]) -> Result<Start, String> {
+fn parse_args(args: &[OsString]) -> Result<Start, String> {
     let asked = |names: &[&str]| {
-        args.iter().skip(1).any(|arg| names.contains(&arg.as_str()))
+        args.iter().skip(1).any(|arg| {
+            arg.to_str().is_some_and(|text| names.contains(&text))
+        })
     };
     if asked(&["--help", "-h"]) {
         return Ok(Start::Help);
     }
     if asked(&["--version", "-V"]) {
+        if args.get(1).and_then(|arg| arg.to_str()) == Some("update") {
+            return Err("`update` takes no flags except `--help`".to_string());
+        }
         return Ok(Start::Version);
     }
     let mut rest = args[1..].iter();
-    let mut words = Vec::new();
+    let mut words: Vec<OsString> = Vec::new();
     let mut config = None;
     let mut lint = Vec::new();
-    let mut format = None;
     let mut explain = None;
+    let mut saw_flag = false;
     while let Some(arg) = rest.next() {
+        let Some(text) = arg.to_str() else {
+            if arg.to_string_lossy().starts_with('-') {
+                return Err(format!(
+                    "unknown flag `{}`",
+                    arg.to_string_lossy()
+                ));
+            }
+            words.push(arg.clone());
+            continue;
+        };
         let mut value = |flag: &str| {
             rest.next()
                 .cloned()
                 .ok_or_else(|| format!("flag `{flag}` needs a value"))
         };
-        match arg.as_str() {
-            "--deny-warnings" => lint.push(LintFlag::DenyWarnings),
+        let text_value = |flag: &str, raw: &OsString| {
+            raw.to_str()
+                .map(str::to_string)
+                .ok_or_else(|| format!("value of `{flag}` is not valid UTF-8"))
+        };
+        match text {
+            "--deny-warnings" => {
+                saw_flag = true;
+                lint.push(LintFlag::DenyWarnings);
+            }
             "--allow" | "--warn" | "--deny" | "--forbid" => {
-                let name = value(arg)?;
-                let level = match arg.as_str() {
+                saw_flag = true;
+                let raw = value(text)?;
+                let name = text_value(text, &raw)?;
+                let level = match text {
                     "--allow" => Level::Allow,
                     "--warn" => Level::Warn,
                     "--deny" => Level::Deny,
@@ -144,19 +302,27 @@ fn parse_args(args: &[String]) -> Result<Start, String> {
                 };
                 lint.push(LintFlag::Level(name, level));
             }
-            "--config" => config = Some(PathBuf::from(value(arg)?)),
+            "--config" => {
+                saw_flag = true;
+                config = Some(PathBuf::from(value(text)?));
+            }
             "--format" => {
-                let name = value(arg)?;
-                let Some(chosen) = Format::parse(&name) else {
+                saw_flag = true;
+                let raw = value(text)?;
+                let name = text_value(text, &raw)?;
+                if Format::parse(&name).is_none() {
                     return Err(format!(
                         "unknown format `{name}`: human, short or json"
                     ));
-                };
-                format = Some(chosen);
+                }
             }
-            "--explain" => explain = Some(value(arg)?),
-            _ if arg.starts_with('-') => {
-                return Err(format!("unknown flag `{arg}`"));
+            "--explain" => {
+                saw_flag = true;
+                let raw = value(text)?;
+                explain = Some(text_value(text, &raw)?);
+            }
+            _ if text.starts_with('-') => {
+                return Err(format!("unknown flag `{text}`"));
             }
             _ => words.push(arg.clone()),
         }
@@ -173,21 +339,52 @@ fn parse_args(args: &[String]) -> Result<Start, String> {
     let Some(cmd) = words.next() else {
         return Err(help_text());
     };
+    let Some(cmd) = cmd.to_str().map(str::to_string) else {
+        return Err("the command name is not valid UTF-8".to_string());
+    };
     if !COMMANDS.iter().any(|(name, _)| *name == cmd) {
         return Err(format!("unknown command `{cmd}`"));
+    }
+    if cmd == "update" {
+        if saw_flag {
+            return Err("`update` takes no flags except `--help`".to_string());
+        }
+        let version = match words.next() {
+            None => None,
+            Some(raw) => {
+                let text = raw
+                    .to_str()
+                    .ok_or_else(|| "the version is not valid UTF-8".to_string())?;
+                if !update::valid_version(text) {
+                    return Err(format!(
+                        "`{text}` is not a version: write X.Y.Z with digits only"
+                    ));
+                }
+                Some(text.to_string())
+            }
+        };
+        if let Some(extra) = words.next() {
+            return Err(format!(
+                "unexpected argument `{}`",
+                extra.to_string_lossy()
+            ));
+        }
+        return Ok(Start::Update(version));
     }
     let Some(path) = words.next() else {
         return Err(help_text());
     };
     if let Some(extra) = words.next() {
-        return Err(format!("unexpected argument `{extra}`"));
+        return Err(format!(
+            "unexpected argument `{}`",
+            extra.to_string_lossy()
+        ));
     }
     Ok(Start::Run(Invocation {
         cmd,
-        path,
+        path: PathBuf::from(path),
         config,
         lint,
-        format: format.unwrap_or(Format::Human),
     }))
 }
 
@@ -208,17 +405,19 @@ fn with_room(job: fn() -> ExitCode) -> ExitCode {
 }
 
 fn work() -> ExitCode {
-    let args: Vec<String> = std::env::args().collect();
+    let args: Vec<OsString> = std::env::args_os().collect();
+    let _ = FORMAT.set(chosen_format(&args));
     let invocation = match parse_args(&args) {
         Ok(Start::Help) => {
-            print!("{}", help_text());
+            say!("{}", help_text());
             return ExitCode::SUCCESS;
         }
         Ok(Start::Version) => {
-            println!("fortis {}", env!("CARGO_PKG_VERSION"));
+            sayln!("fortis {}", env!("CARGO_PKG_VERSION"));
             return ExitCode::SUCCESS;
         }
         Ok(Start::Explain(code)) => return explained(&code),
+        Ok(Start::Update(version)) => return update::run(version.as_deref()),
         Ok(Start::Run(invocation)) => invocation,
         Err(said) => return usage(&said),
     };
@@ -227,9 +426,7 @@ fn work() -> ExitCode {
         path,
         config,
         lint,
-        format,
     } = invocation;
-    let _ = FORMAT.set(format);
 
     if matches!(cmd.as_str(), "lex" | "parse")
         && (!lint.is_empty() || config.is_some())
@@ -244,7 +441,7 @@ fn work() -> ExitCode {
     let mut settings = if cmd == "parse" {
         Settings::default()
     } else {
-        match fortis_lint::settings(Path::new(&path), config.as_deref())
+        match fortis_lint::settings(&path, config.as_deref())
         {
             Ok(settings) => settings,
             Err(why) => return lint_config(&why),
@@ -266,12 +463,12 @@ fn work() -> ExitCode {
     }
 
     let mut sink = Sink::new();
-    let shown = path.replace('\\', "/");
-    let (files, program) = fortis::load(&path, &mut sink);
+    let shown = fortis::shown_path(&path);
+    let (files, program) = fortis::load_path(&path, &mut sink);
     let program = match program {
         Ok(program) => program,
         Err(stopped) => {
-            eprint!("{}", report(&shown, &files, &sink));
+            tell!("{}", report(&shown, &files, &sink));
             return match stopped {
                 fortis::Stopped::Input => ExitCode::from(2),
                 fortis::Stopped::Module => ExitCode::from(1),
@@ -281,7 +478,7 @@ fn work() -> ExitCode {
 
     if cmd == "parse" {
         return finish(&files, &sink, || {
-            print!("{}", fortis_tree::print_tree(&program))
+            say!("{}", fortis_tree::print_tree(&program))
         });
     }
 
@@ -306,7 +503,7 @@ fn work() -> ExitCode {
         return finish(&files, &sink, || {});
     }
     if cmd == "check" {
-        return finish(&files, &sink, || println!("ok"));
+        return finish(&files, &sink, || sayln!("ok"));
     }
 
     if cmd == "cost" {
@@ -360,8 +557,30 @@ fn work() -> ExitCode {
         if !has_main(&program) {
             return no_main(&files, &mut sink);
         }
+        let level = if cmd == "llvm" {
+            fortis_llvm::OptLevel::O2
+        } else {
+            match opt_level() {
+                Ok(level) => level,
+                Err(why) => return usage(&why),
+            }
+        };
+        if cmd != "llvm" {
+            let output = output_path(&cmd, &path);
+            if same_file(&output, &path)
+                || files
+                    .iter()
+                    .skip(1)
+                    .any(|file| same_file(&output, Path::new(&file.name)))
+            {
+                let output = fortis::shown_path(&output);
+                return usage(&format!(
+                    "output `{output}` is an input file"
+                ));
+            }
+        }
         let result = fortis::llvm_bridge::module(&program, checked, &prepared.constants, &files)
-            .and_then(|ll| emit_native(&cmd, &files[0].name, &ll));
+            .and_then(|ll| emit_native(&cmd, &path, level, &ll));
         if let Err(error) = result {
             report_native_error(&mut sink, &program, error);
         }
@@ -380,10 +599,12 @@ fn work() -> ExitCode {
             &prepared.constants,
         ) {
             Err(report) => {
-                eprintln!("{report}");
+                tellln!("{report}");
                 faulted = true;
             }
-            Ok(fortis_interp::Ended::Fine) => {}
+            Ok(fortis_interp::Ended::Fine) => {
+                fortis_interp::Stdout::finish();
+            }
         }
     });
     if faulted {
@@ -439,7 +660,7 @@ fn finish(
         .map(|file| file.name.as_str())
         .unwrap_or("fortis");
     if sink.has_errors() {
-        eprint!("{}", report(name, files, sink));
+        tell!("{}", report(name, files, sink));
         let internal = sink
             .diagnostics()
             .iter()
@@ -448,7 +669,7 @@ fn finish(
     }
     let shown = report(name, files, sink);
     if !shown.is_empty() {
-        eprint!("{shown}");
+        tell!("{shown}");
     }
     on_ok();
     ExitCode::SUCCESS
@@ -473,7 +694,7 @@ pub(crate) fn report(
 fn usage(said: &str) -> ExitCode {
     let mut sink = Sink::new();
     sink.error(codes::E0004, said.to_string(), None);
-    eprint!("{}", render_in(format(), &[], sink.diagnostics()));
+    tell!("{}", render_in(format(), &[], sink.diagnostics()));
     ExitCode::from(2)
 }
 
@@ -482,7 +703,7 @@ fn usage(said: &str) -> ExitCode {
 fn lint_config(why: &fortis_lint::ConfigError) -> ExitCode {
     let mut sink = Sink::new();
     sink.error(codes::E0005, why.to_string(), None);
-    eprint!("{}", render_in(format(), &[], sink.diagnostics()));
+    tell!("{}", render_in(format(), &[], sink.diagnostics()));
     ExitCode::from(2)
 }
 
@@ -492,7 +713,7 @@ fn lint_config(why: &fortis_lint::ConfigError) -> ExitCode {
 fn explained(code: &str) -> ExitCode {
     match fortis_diagnostics::explain_text(code) {
         Some(text) => {
-            print!("{text}");
+            say!("{text}");
             ExitCode::SUCCESS
         }
         None => usage(&format!("unknown code `{code}`")),
@@ -517,11 +738,11 @@ fn quiet_panics() {
             .location()
             .map(|at| format!(" ({}:{})", at.file(), at.line()))
             .unwrap_or_default();
-        eprintln!(
+        tellln!(
             "error[{}]: internal compiler error: {what}{place}",
             codes::I1004
         );
-        eprintln!(
+        tellln!(
             "  = note: this is a defect of the compiler, not of the \
              program"
         );
@@ -726,23 +947,23 @@ fn show_cost(
                 fortis_check::Size::Dynamic => "by value".into(),
                 fortis_check::Size::Unknown => "unknown".into(),
             };
-            println!("{}:{line}:{col}  {}", here.name, s.what);
-            println!("  {kind}; {}; size: {size}", s.ty.name());
+            sayln!("{}:{line}:{col}  {}", here.name, s.what);
+            sayln!("  {kind}; {}; size: {size}", s.ty.name());
             let declared = s.declared.and_then(|(word, at)| {
                 let file = files.iter().find(|f| f.id == at.file)?;
                 Some((word, file, file.line_col(at.start)))
             });
             if let Some((word, file, (l, c))) = declared {
                 let (word, name) = (word.word(), &file.name);
-                println!("  declared: {word} at {name}:{l}:{c}");
+                sayln!("  declared: {word} at {name}:{l}:{c}");
             }
         }
-        println!("cost places: {}", spending.len());
+        sayln!("cost places: {}", spending.len());
         let requests = spending
             .iter()
             .filter(|s| s.kind.requests_memory())
             .count();
-        println!("allocation or copy places: {requests}");
+        sayln!("allocation or copy places: {requests}");
         for w in fortis_check::search_walks(program) {
             let Some(here) = files.iter().find(|f| f.id == w.span.file)
             else {
@@ -763,7 +984,7 @@ fn show_cost(
                      elements move O(n log\u{00b2} n)"
                 }
             };
-            println!(
+            sayln!(
                 "{}:{line}:{col}  search {}; walk: {form}",
                 here.name,
                 w.op.name()
@@ -789,10 +1010,11 @@ fn run_proofs(
         let done = fortis_interp::run_proofs_prepared(
             program, checked, constants, &mut out,
         );
+        fortis_interp::Stdout::finish();
         for (name, got) in &done {
             match got {
                 fortis_interp::Proof::Passed => {
-                    println!("{name}: ok")
+                    sayln!("{name}: ok")
                 }
                 fortis_interp::Proof::Broke(at, after) => {
                     broke += 1;
@@ -805,24 +1027,24 @@ fn run_proofs(
                         format!("{}:{line}:{col}", here.name)
                     };
                     match after {
-                        Some(step) => println!(
+                        Some(step) => sayln!(
                             "{name}: mismatch — {}, broken after {}",
                             place(at),
                             place(step)
                         ),
                         None => {
                             let at = place(at);
-                            println!("{name}: mismatch — {at}")
+                            sayln!("{name}: mismatch — {at}")
                         }
                     }
                 }
                 fortis_interp::Proof::Fell(why) => {
                     broke += 1;
-                    println!("{name}: {}", trap_report(files, why));
+                    sayln!("{name}: {}", trap_report(files, why));
                 }
             }
         }
-        println!("checks: {}, mismatched: {}", done.len(), broke);
+        sayln!("checks: {}, mismatched: {}", done.len(), broke);
     });
     if broke > 0 {
         return ExitCode::from(1);
@@ -841,7 +1063,7 @@ fn show_graph(
 ) -> ExitCode {
     finish(files, sink, || {
         for graph in fortis::checked_graphs(program, checked, constants) {
-            print!("{graph}");
+            say!("{graph}");
         }
     })
 }
@@ -850,15 +1072,20 @@ fn show_graph(
 /// by the checker).
 fn graphs<'p>(
     program: &'p fortis_tree::Program,
-    checked: &fortis_check::CheckArtifact,
+    checked: &'p fortis_check::CheckArtifact,
 ) -> Vec<(fortis::Routine<'p>, fortis_graph::Graph)> {
-    fortis::routines(program)
+    fortis::routines(program, checked)
         .into_iter()
         .filter_map(|r| {
-            let graph = fortis_graph::lower_body(
-                r.kind, &r.name, r.body, checked.lower_meta(),
+            let graph = fortis_graph::lower_body_lifted(
+                r.kind,
+                &r.name,
+                r.body,
+                checked.lower_meta(),
+                &|_| false,
+                r.binding,
             );
-            graph.ok().map(|g| (r, g))
+            graph.ok().map(|(g, _)| (r, g))
         })
         .collect()
 }
@@ -886,10 +1113,10 @@ fn show_consts(
                 .written(name, ty, program, &why)
                 .unwrap_or_default();
             let ty = ty.map(ToString::to_string).unwrap_or_default();
-            println!("{name} as {ty} = {value}   steps {steps}");
+            sayln!("{name} as {ty} = {value}   steps {steps}");
             all += u64::from(*steps);
         }
-        println!("constants: {}, steps in total {all}", counted.len());
+        sayln!("constants: {}, steps in total {all}", counted.len());
     })
 }
 
@@ -903,7 +1130,7 @@ fn show_live(
     finish(files, sink, || {
         for (_, graph) in graphs(program, checked) {
             let reach = fortis_graph::reachable(&graph);
-            print!("{}", fortis_graph::print_reach(&graph, &reach));
+            say!("{}", fortis_graph::print_reach(&graph, &reach));
         }
     })
 }
@@ -921,8 +1148,8 @@ fn show_regions(
     finish(files, sink, || {
         for (_, graph) in graphs(program, checked) {
             let reach = fortis_graph::reachable(&graph);
-            println!("{} {}", graph.kind, graph.name);
-            print!("{}", fortis_graph::print_leaves(&graph, &reach));
+            sayln!("{} {}", graph.kind, graph.name);
+            say!("{}", fortis_graph::print_leaves(&graph, &reach));
         }
     })
 }
@@ -963,8 +1190,8 @@ fn show_free(
             );
             let placed =
                 fortis::placed_frees(&r, &graph, resolution, all);
-            println!("{} {}", graph.kind, graph.name);
-            print!("{}", fortis_graph::print_freed(&graph, &placed));
+            sayln!("{} {}", graph.kind, graph.name);
+            say!("{}", fortis_graph::print_freed(&graph, &placed));
         }
     })
 }
@@ -979,33 +1206,28 @@ fn show_layout(
     let layout = fortis_check::Layout::new(program);
     finish(files, sink, || {
         for d in &program.types {
-            let Some(ty) = layout.resolve(&d.name) else {
-                continue;
-            };
-            println!("{} {}", d.kind.word(), d.name);
-            let Some(places) = layout.offsets(&ty) else {
-                continue;
-            };
+            sayln!("{} {}", d.kind.word(), d.name);
+            let places = layout.declared_offsets(&d.name).unwrap_or_default();
             for p in &places {
-                println!(
+                sayln!(
                     "  {} at {}: {}",
                     p.field,
                     p.at,
                     shown_size(p.size)
                 );
             }
-            let fields = layout.field_types(&ty).unwrap_or_default();
+            let fields = layout.declared_fields(&d.name).unwrap_or_default();
             for (field, field_ty) in fields.iter().skip(places.len()) {
                 let size = shown_size(layout.size_of(field_ty));
-                println!("  {field} at ?: {size}");
+                sayln!("  {field} at ?: {size}");
             }
         }
         for e in &program.enums {
-            let Some(ty) = layout.resolve(&e.name) else {
-                continue;
-            };
-            let size = shown_size(layout.size_of(&ty));
-            println!("enum {}: {size}", e.name);
+            let size = layout
+                .resolve(&e.name)
+                .map(|ty| shown_size(layout.size_of(&ty)))
+                .unwrap_or_else(|| "unknown".to_string());
+            sayln!("enum {}: {size}", e.name);
         }
     })
 }
@@ -1019,26 +1241,59 @@ fn shown_size(size: fortis_check::Size) -> String {
     }
 }
 
-/// Emits the same module for all three native commands.
-fn emit_native(command: &str, source: &str, ll: &str) -> Result<(), fortis_llvm::Error> {
-    if command == "llvm" {
-        use std::io::Write;
-        return std::io::stdout().lock().write_all(ll.as_bytes())
-            .map_err(|e| fortis_llvm::Error::Output(format!("stdout: {e}")));
-    }
-    let level = match std::env::var("FORTIS_OPT").as_deref() {
-        Ok("0") => fortis_llvm::OptLevel::O0,
-        Ok("1") => fortis_llvm::OptLevel::O1,
-        Ok("3") => fortis_llvm::OptLevel::O3,
-        _ => fortis_llvm::OptLevel::O2,
+/// Reads the selected optimization level from `FORTIS_OPT`.
+fn opt_level() -> Result<fortis_llvm::OptLevel, String> {
+    use fortis_llvm::OptLevel;
+    let Some(value) = std::env::var_os("FORTIS_OPT") else {
+        return Ok(OptLevel::O2);
     };
-    let path = Path::new(source).with_extension(if command == "object" { "o" } else { "exe" });
+    let Some(text) = value.to_str() else {
+        return Err("FORTIS_OPT is not valid UTF-8".to_string());
+    };
+    match text {
+        "" => Ok(OptLevel::O2),
+        "0" => Ok(OptLevel::O0),
+        "1" => Ok(OptLevel::O1),
+        "2" => Ok(OptLevel::O2),
+        "3" => Ok(OptLevel::O3),
+        other => Err(format!(
+            "FORTIS_OPT=`{other}` is not an optimization level: \
+             expected 0, 1, 2 or 3"
+        )),
+    }
+}
+
+/// Path of the object or executable written beside the source.
+fn output_path(command: &str, source: &Path) -> PathBuf {
+    source.with_extension(if command == "object" { "o" } else { "exe" })
+}
+
+/// Whether two paths name the same existing filesystem entry.
+fn same_file(left: &Path, right: &Path) -> bool {
+    match (std::fs::canonicalize(left), std::fs::canonicalize(right)) {
+        (Ok(left), Ok(right)) => left == right,
+        _ => false,
+    }
+}
+
+/// Emits the same module for all three native commands.
+fn emit_native(
+    command: &str,
+    source: &Path,
+    level: fortis_llvm::OptLevel,
+    ll: &str,
+) -> Result<(), fortis_llvm::Error> {
+    if command == "llvm" {
+        emit(ll);
+        return Ok(());
+    }
+    let path = output_path(command, source);
     if command == "object" {
         fortis_llvm::compile_to_object(ll, level, &path, false)?;
     } else {
         fortis::llvm_bridge::link(ll, level, &path)?;
     }
-    println!("written {}", path.display());
+    sayln!("written {}", path.display());
     Ok(())
 }
 

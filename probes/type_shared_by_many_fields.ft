@@ -1,0 +1,159 @@
+//@ expect: run-pass
+//@ stdout: "0 3\n"
+// Each level names the previous one three times: the check stays linear.
+struct T0 {
+    v as int;
+}
+
+struct T1 {
+    a as List<T0>;
+    b as List<T0>;
+    c as ~T0;
+}
+
+struct T2 {
+    a as List<T1>;
+    b as List<T1>;
+    c as ~T1;
+}
+
+struct T3 {
+    a as List<T2>;
+    b as List<T2>;
+    c as ~T2;
+}
+
+struct T4 {
+    a as List<T3>;
+    b as List<T3>;
+    c as ~T3;
+}
+
+struct T5 {
+    a as List<T4>;
+    b as List<T4>;
+    c as ~T4;
+}
+
+struct T6 {
+    a as List<T5>;
+    b as List<T5>;
+    c as ~T5;
+}
+
+struct T7 {
+    a as List<T6>;
+    b as List<T6>;
+    c as ~T6;
+}
+
+struct T8 {
+    a as List<T7>;
+    b as List<T7>;
+    c as ~T7;
+}
+
+struct T9 {
+    a as List<T8>;
+    b as List<T8>;
+    c as ~T8;
+}
+
+struct T10 {
+    a as List<T9>;
+    b as List<T9>;
+    c as ~T9;
+}
+
+struct T11 {
+    a as List<T10>;
+    b as List<T10>;
+    c as ~T10;
+}
+
+struct T12 {
+    a as List<T11>;
+    b as List<T11>;
+    c as ~T11;
+}
+
+struct T13 {
+    a as List<T12>;
+    b as List<T12>;
+    c as ~T12;
+}
+
+struct T14 {
+    a as List<T13>;
+    b as List<T13>;
+    c as ~T13;
+}
+
+struct T15 {
+    a as List<T14>;
+    b as List<T14>;
+    c as ~T14;
+}
+
+struct T16 {
+    a as List<T15>;
+    b as List<T15>;
+    c as ~T15;
+}
+
+struct T17 {
+    a as List<T16>;
+    b as List<T16>;
+    c as ~T16;
+}
+
+struct T18 {
+    a as List<T17>;
+    b as List<T17>;
+    c as ~T17;
+}
+
+struct T19 {
+    a as List<T18>;
+    b as List<T18>;
+    c as ~T18;
+}
+
+struct T20 {
+    a as List<T19>;
+    b as List<T19>;
+    c as ~T19;
+}
+
+struct T21 {
+    a as List<T20>;
+    b as List<T20>;
+    c as ~T20;
+}
+
+struct T22 {
+    a as List<T21>;
+    b as List<T21>;
+    c as ~T21;
+}
+
+struct T23 {
+    a as List<T22>;
+    b as List<T22>;
+    c as ~T22;
+}
+
+struct W<T> {
+    v as T;
+}
+
+depth(xs as Ref<List<W<W<W<W<W<W<W<W<W<W<W<W<W<W<W<W<W<W<W<W<W<W<W<W<int>>>>>>>>>>>>>>>>>>>>>>>>>>) as int {
+    return xs.len() + 3;
+}
+
+main() {
+    x as T23 = T23 { a = [], b = [], c~ };
+    ws as List<W<W<W<W<W<W<W<W<W<W<W<W<W<W<W<W<W<W<W<W<W<W<W<W<int>>>>>>>>>>>>>>>>>>>>>>>>> = [];
+    r as Ref<List<W<W<W<W<W<W<W<W<W<W<W<W<W<W<W<W<W<W<W<W<W<W<W<W<int>>>>>>>>>>>>>>>>>>>>>>>>>> = ws.ref();
+    print("{x::a.len()} {depth(r)}");
+}

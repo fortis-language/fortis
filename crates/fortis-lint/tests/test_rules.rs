@@ -342,6 +342,52 @@ fn recursion_with_a_way_out_is_quiet() {
 }
 
 #[test]
+fn recursion_through_match_arms_and_endless_loops_is_named() {
+    let sink = lint(
+        "spin_match(n as int) as int {
+             return match n {
+                 0 => spin_match(1),
+                 _ => spin_match(n + 1),
+             };
+         }
+         spin_loop() {
+             while true {
+                 spin_match(0)~;
+                 spin_loop();
+             }
+         }
+         main() { spin_loop(); }",
+    );
+    let said: Vec<_> = found(&sink)
+        .into_iter()
+        .filter(|(code, _)| *code == "W2002")
+        .collect();
+    assert_eq!(said.len(), 2, "{said:?}");
+    assert!(said.iter().any(|(_, m)| m.contains("`spin_match`")), "{said:?}");
+    assert!(said.iter().any(|(_, m)| m.contains("`spin_loop`")), "{said:?}");
+}
+
+#[test]
+fn a_false_assert_stops_before_the_self_call() {
+    let sink = lint(
+        "spin() as int {
+             assert false;
+             return spin();
+         }
+         main() { print(spin()); }",
+    );
+    let said = found(&sink);
+    assert!(
+        said.iter().all(|(code, _)| *code != "W2002"),
+        "{said:?}"
+    );
+    assert!(
+        said.iter().any(|(code, _)| *code == "W2001"),
+        "{said:?}"
+    );
+}
+
+#[test]
 fn a_shadowing_parameter_is_not_a_self_call() {
     let sink = lint(
         "bounce(bounce as () as int (pure)) {
@@ -443,6 +489,26 @@ fn a_zero_divisor_that_never_runs_is_not_judged() {
 }
 
 #[test]
+fn a_zero_divisor_after_return_or_false_assert_is_not_judged() {
+    let sink = lint(
+        "main() {
+             return;
+             print(6 / 0);
+         }
+         stop() {
+             assert false;
+             print(6 / 0);
+         }
+         main2() { stop(); }",
+    );
+    let said = found(&sink);
+    assert!(
+        said.iter().all(|(code, _)| *code != "W3004"),
+        "{said:?}"
+    );
+}
+
+#[test]
 fn a_mut_name_without_a_write_is_named() {
     let sink = lint(
         "grow(items as mut List<int>) { items.push(1); }
@@ -540,7 +606,7 @@ fn type_used_only_in_signature_is_not_named() {
 #[test]
 fn type_with_only_self_reference_is_named() {
     let sink = lint(
-        "struct Node { next as ~Node; }
+        "entity Node { next as ~Node; }
          main() { print(\"x\"); }",
     );
     let dead: Vec<_> = found(&sink)

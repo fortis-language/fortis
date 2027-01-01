@@ -4,7 +4,9 @@ cell Account {
     balance as mut int = 0;
 
     atomic mut state.bump_then_fail(amount as int) as ~int {
+        old as int = state::balance;
         state::balance = state::balance + amount;
+        ~{ state::balance = old; }
         found as List<int> = [];
         return found.first();
     }

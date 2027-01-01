@@ -11,6 +11,7 @@
 use fortis_diagnostics::{Diagnostic, Span, codes};
 use fortis_tree::{BinOp, Expr, ExprKind, Stmt, UnOp};
 
+use crate::flow;
 use crate::walk;
 use crate::{LintContext, LintWriter};
 
@@ -59,7 +60,12 @@ pub fn unconditional(
 fn dead_parts(ctx: &LintContext<'_>) -> Vec<Span> {
     let mut dead = Vec::new();
     walk::blocks(ctx.program, &mut |block| {
+        let mut after_exit = false;
         for stmt in &block.statements {
+            if after_exit {
+                dead_statement(stmt, &mut dead);
+            }
+            after_exit |= flow::always_exits(stmt);
             match stmt {
                 Stmt::If(i) => match &i.cond.kind {
                     ExprKind::Bool(false) => {
@@ -95,6 +101,30 @@ fn dead_parts(ctx: &LintContext<'_>) -> Vec<Span> {
         }
     });
     dead
+}
+
+/// Marks every span covered by a statement that can never execute.
+fn dead_statement(stmt: &Stmt, dead: &mut Vec<Span>) {
+    match stmt {
+        Stmt::If(i) => {
+            dead.push(i.cond.span);
+            dead.push(i.then_block.span);
+            if let Some(other) = &i.else_block {
+                dead.push(other.span);
+            }
+        }
+        Stmt::While(w) => {
+            dead.push(w.cond.span);
+            dead.push(w.body.span);
+        }
+        Stmt::For(f) => {
+            dead.push(f.name_span.to(f.source.span));
+            dead.push(f.body.span);
+        }
+        Stmt::Undo(b) => dead.push(b.span),
+        Stmt::Fn(f) => dead.push(f.name_span.to(f.body.span)),
+        other => dead.push(other.span()),
+    }
 }
 
 /// Returns whether `part` lies completely within `whole`.

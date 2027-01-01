@@ -1,0 +1,55 @@
+//@ expect: run-pass
+//@ stdout: "-1\n100 [3, 1, 2] [9, 8] [] Map { 7 = 70 }\n-1\n100 [3, 1, 2] [9, 8] [] Map { 7 = 70 }\n60\n60 [3, 1] [8, 9] [2] Map {}\n"
+cell Store {
+    money as mut int = 100;
+    rows as mut List<int> = [3, 1, 2];
+    marks as mut List<int> = [9, 8];
+    log as mut List<int> = [];
+    prices as mut Map<int, int> = Map();
+
+    mut state.fill() {
+        state::prices.put(7, 70);
+    }
+
+    // Every change that a fault may follow says how it is undone.
+    atomic mut state.undone(limit as int) as ~int {
+        old_money as int = state::money;
+        ~{ state::money = old_money; }
+        state::money = state::money - 30;
+        state::money = state::money - 10;
+
+        last as int = state::rows.pop()?;
+        ~{ state::rows.push(last); }
+
+        old_marks as List<int> = state::marks.copy();
+        state::marks.sort[x](x);
+        ~{ state::marks = old_marks; }
+        state::log.push~(last);
+
+        price as int = state::prices.remove(7).or_return();
+        ~{ state::prices.put(7, price); }
+        return state::money.when { |m| m >= limit };
+    }
+
+    // No fault can follow the change, so nothing has to be undone.
+    atomic mut state.checked(n as int) as ~int {
+        left as int = (state::money - n).when { |m| m >= 0 }?;
+        state::money = left;
+        return left;
+    }
+
+    state.show() as string {
+        return "{state::money} {state::rows} {state::marks} {state::log} {state::prices}";
+    }
+}
+
+main() {
+    s as Cell<Store> = create Store();
+    s.post().fill();
+    print(s.ask().undone(90).or(-1));
+    print(s.ask().show());
+    print(s.ask().checked(500).or(-1));
+    print(s.ask().show());
+    print(s.ask().undone(0).or(-1));
+    print(s.ask().show());
+}

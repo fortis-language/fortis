@@ -1,0 +1,7 @@
+//@ expect: run-fail
+//@ stderr: contains "KeyNotFound: (*r)[4] "
+main() {
+    d as mut Map<int, List<int>> = Map();
+    r as *mut Map<int, List<int>> = &mut d;
+    (*r)[4][0] += 1;
+}

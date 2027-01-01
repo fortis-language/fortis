@@ -284,8 +284,10 @@ fn workshop() -> PathBuf {
         .duration_since(std::time::UNIX_EPOCH)
         .expect("часы идут вперёд")
         .as_nanos();
-    let dir =
-        std::env::temp_dir().join(format!("fortis-exe-{no}-{turn}"));
+    let dir = std::env::temp_dir().join(format!(
+        "fortis-exe-{}-{no}-{turn}",
+        std::process::id()
+    ));
     std::fs::create_dir_all(&dir).unwrap();
     dir
 }
@@ -682,12 +684,15 @@ main() {
     print(rest.then { |n| n::val }.or(0));
 }"#),
         ("ring", r#"enum Chain {
-    link(n as int, next as ~Chain),
+    link(n as int, next as ~Rest),
     end
 }
+entity Rest {
+    chain as Chain;
+}
 main() {
-    c as Chain = Chain::link { n = 1, next = Chain::end };
-    d as Chain = Chain::link { n = 2, next = c };
+    c as Chain = Chain::link { n = 1, next = Rest { chain = Chain::end } };
+    d as Chain = Chain::link { n = 2, next = Rest { chain = c } };
     _e as Chain = Chain::link { n = 3, next~ };
     k as int = match d {
         Chain::link(n, next) => next.then { |_r| n + 1 }.or(n),
@@ -699,22 +704,20 @@ main() {
     link(n as int, next as ~ChainB),
     end
 }
-enum ChainB {
-    step(chain as ChainA)
+entity ChainB {
+    chain as ChainA;
 }
 main() {
     a0 as ChainA = ChainA::end;
-    b0 as ChainB = ChainB::step { chain = a0 };
+    b0 as ChainB = ChainB { chain = a0 };
     a1 as ChainA = ChainA::link { n = 10, next = b0 };
-    b1 as ChainB = ChainB::step { chain = a1 };
+    b1 as ChainB = ChainB { chain = a1 };
     a2 as ChainA = ChainA::link { n = 20, next = b1 };
     k as int = match a2 {
         ChainA::link(_, next) => next.then { |b|
-            match b {
-                ChainB::step(chain) => match chain {
-                    ChainA::link(n, _) => n,
-                    ChainA::end => 0,
-                },
+            match b::chain {
+                ChainA::link(n, _) => n,
+                ChainA::end => 0,
             }
         }.or(0),
         ChainA::end => 0,
@@ -763,7 +766,7 @@ main() {
     }
 }
 
-#[cfg(all(windows, target_env = "msvc"))]
+#[cfg(any(target_os = "linux", all(windows, target_env = "msvc")))]
 mod static_program {
     use super::*;
     use std::process::Output;
@@ -789,9 +792,7 @@ mod static_program {
         let said = compiler("build", source);
         assert!(
             said.status.success(),
-            "программа не собрана. На этой цели сам cargo компонует \
-             через link.exe, так что его нехватка значит неисправную \
-             установку Visual Studio или Windows SDK: {}",
+            "программа не собрана: {}",
             String::from_utf8_lossy(&said.stderr)
         );
         source.with_extension("exe")
@@ -846,7 +847,18 @@ mod static_program {
             .map(|e| e.unwrap().file_name().into_string().unwrap())
             .collect();
         left.sort();
-        assert_eq!(left, ["probe.exe", "probe.ft", "probe.pdb"]);
+        #[cfg(all(windows, target_env = "msvc"))]
+        {
+            assert_eq!(left, ["probe.exe", "probe.ft", "probe.pdb"]);
+            let folder = dir.file_name().unwrap().to_string_lossy().into_owned();
+            let bytes = std::fs::read(&exe).unwrap();
+            assert!(
+                !bytes.windows(folder.len()).any(|part| part == folder.as_bytes()),
+                "the program stores the folder it was built in"
+            );
+        }
+        #[cfg(target_os = "linux")]
+        assert_eq!(left, ["probe.exe", "probe.ft"]);
 
         let ran = alone(&exe);
         assert!(ran.status.success(), "код {:?}", ran.status.code());
@@ -855,7 +867,12 @@ mod static_program {
         assert_eq!(printed, said, "машина напечатала не то же");
 
         let image = std::fs::read(&exe).unwrap();
-        for name in ["fortis_runtime.dll", "VCRUNTIME140", "ucrtbase"] {
+        let forbidden: &[&str] = if cfg!(windows) {
+            &["fortis_runtime.dll", "VCRUNTIME140", "ucrtbase"]
+        } else {
+            &["libfortis_runtime.so"]
+        };
+        for name in forbidden {
             let name = name.as_bytes();
             assert!(
                 !image.windows(name.len()).any(|at| at == name),
@@ -934,6 +951,28 @@ mod static_program {
         assert_eq!(ran.status.code(), Some(101));
         let said = String::from_utf8_lossy(&ran.stderr);
         assert!(said.contains("StackLimitExceeded"), "{said}");
+    }
+
+    /// One hundred thousand lists inside each other, the most that is printed.
+    #[test]
+    fn a_value_at_the_nesting_limit_is_printed_whole() {
+        let ran = agrees_with_run(
+            "enum Path { end, step(rest as List<Path>) }
+             main() {
+                 cur as mut Path = Path::end;
+                 for _ in 0..100_000 {
+                     cur = Path::step { rest = [cur] };
+                 }
+                 print(cur);
+             }",
+        );
+        assert!(ran.status.success(), "{:?}", ran.status);
+        let expected = format!(
+            "{}Path::end{}\n",
+            "Path::step { rest = [".repeat(100_000),
+            "] }".repeat(100_000)
+        );
+        assert!(ran.stdout == expected.as_bytes(), "{} bytes", ran.stdout.len());
     }
 
     /// Recursion with hundreds of strings per frame up to the language limit.

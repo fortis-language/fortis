@@ -4,8 +4,8 @@ Specification of the list actions `find`, `any`, `count`, `keep`, `map` and
 
 A chain such as `list.keep[x](c).map[x](e).find[x](d)` is one loop: an item goes
 through every stage before the next item is taken. `drive` is that loop with its
-place in the list. `staged` is the chain as it is written, each action over the
-whole result of the one before it. The proofs compare the two.
+place in the list. `staged` runs each action over the whole result of the one
+before it, as with separate expressions and an intermediate binding.
 
 `m` stands for what a condition or an expression may do besides giving a value,
 such as stop the program or write a line. An item of a `map` source is a pair.

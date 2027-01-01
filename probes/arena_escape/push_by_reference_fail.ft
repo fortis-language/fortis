@@ -1,0 +1,11 @@
+//@ expect: check-fail
+//@ stderr: contains "error[E5003]"
+//@ stderr: contains "place `xs` is declared outside"
+main() {
+    xs as mut List<Span<int>> = [];
+    arena(bytes(64), "x") { |a|
+        edit as MutRef<List<Span<int>>> = xs.mut_ref();
+        edit.push(a.alloc(7));
+    };
+    print(xs[0].get(0).or(-1));
+}

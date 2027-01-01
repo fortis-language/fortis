@@ -1,4 +1,5 @@
 use super::*;
+use crate::verify::recontracts;
 
 impl<'a> Lower<'a> {
     pub(super) fn new(
@@ -61,7 +62,7 @@ impl<'a> Lower<'a> {
             undo_plan: HashMap::new(),
             in_compensation: 0,
             executing: Vec::new(),
-            active_undo: std::collections::BTreeSet::new(),
+            active_undo: BTreeMap::new(),
             index_values: HashMap::new(),
             index_ready: false,
         }
@@ -549,7 +550,12 @@ impl<'a> Lower<'a> {
     }
 
     pub(super) fn expr_type(&self, e: &Expr) -> Option<Ty> {
-        let typed = self.meta.types.get(e.id)?;
+        self.node_type(e.id)
+    }
+
+    /// Checked type of a node with the active generic arguments applied.
+    pub(super) fn node_type(&self, id: NodeId) -> Option<Ty> {
+        let typed = self.meta.types.get(id)?;
         let ty = match self.active_bound() {
             Some(bound) => substituted(typed, bound),
             None => typed.clone(),
@@ -738,10 +744,14 @@ impl<'a> Lower<'a> {
             Ty::Optional(got, from),
             Ty::Optional(want_inner, to),
         ) = (&have, &want)
-            && from != to
-            && from.is_subset_of(to)
-            && fits_shape(got, want_inner)
+            && ((from != to && from.is_subset_of(to) && fits_shape(got, want_inner))
+                || recontracts(&have, &want))
         {
+            let reg = if from == to {
+                reg
+            } else {
+                self.with_contract(reg, &Ty::Optional(want_inner.clone(), from.clone()), span)
+            };
             let widened = self.fresh();
             self.lay(Instr::Set {
                 dest: widened,
@@ -754,6 +764,12 @@ impl<'a> Lower<'a> {
         if let Ty::Optional(inner, faults) = &want
             && fits_shape(&have, inner)
         {
+            let reg = self.with_contract(reg, inner, span);
+            let have = if recontracts(&have, inner) {
+                inner.as_ref().clone()
+            } else {
+                have
+            };
             let wrapped = self.fresh();
             self.lay(Instr::Set {
                 dest: wrapped,
@@ -765,6 +781,47 @@ impl<'a> Lower<'a> {
             return Some(wrapped);
         }
         None
+    }
+
+    /// Gives a function, or an optional of one, the contract written in `want`.
+    /// The type of an optional includes the contract of its payload, so the payload
+    /// takes the wanted contract before it is wrapped.
+    fn with_contract(&mut self, reg: Reg, want: &Ty, span: Span) -> Reg {
+        let have = self.reg_types.get(reg.0 as usize).and_then(Option::as_ref);
+        if !have.is_some_and(|have| recontracts(have, want)) {
+            return reg;
+        }
+        if let Ty::Optional(..) = want {
+            let widened = self.fresh();
+            self.lay(Instr::Set {
+                dest: widened,
+                op: Op::Widen { value: reg },
+                span,
+            });
+            self.set_reg_ty(widened, want.clone());
+            return widened;
+        }
+        // A read has the type of the place it reads: by that type the place is
+        // emptied or left as it is.
+        if !matches!(
+            self.def_op(reg),
+            Some(
+                Op::Load { .. } | Op::Field { .. } | Op::Index { .. } | Op::Next { .. }
+                    | Op::Inside(_) | Op::FaultPart { .. } | Op::Unary { .. }
+            )
+        ) {
+            self.set_reg_ty(reg, want.clone());
+            return reg;
+        }
+        let kept = self.minted();
+        self.set_binding_ty(kept, want.clone());
+        self.lay(Instr::Store {
+            binding: kept,
+            name: "function".to_string(),
+            value: reg,
+            span,
+        });
+        self.read_minted(kept, "function", span)
     }
 
     fn def_op(&self, reg: Reg) -> Option<&Op> {
@@ -799,6 +856,10 @@ impl<'a> Lower<'a> {
         layers.reverse();
         while layers.len() < count {
             layers.push(target.clone());
+        }
+        if let Some(Ty::Optional(inner, _)) = layers.first() {
+            let inner = inner.erased_effects();
+            reg = self.with_contract(reg, &inner, span);
         }
         let mut current = self
             .reg_types
@@ -922,8 +983,14 @@ impl<'a> Lower<'a> {
                         .reg_types
                         .get(value.0 as usize)
                         .and_then(Option::as_ref)
-                        .cloned()
-                        .or_else(|| self.effective_at(*span));
+                        .cloned();
+                    // A variable of function type owns what its declared type may
+                    // hold, which can be more than its first value holds.
+                    let written = self.effective_at(*span).map(|ty| ty.erased_effects());
+                    let ty = match (ty, written) {
+                        (Some(ty @ Ty::Fn(_)), Some(wider)) if recontracts(&ty, &wider) => Some(wider),
+                        (ty, written) => ty.or(written),
+                    };
                     if let Some(ty) = ty {
                         self.binding_types.insert(*binding, ty.erased_effects());
                     }

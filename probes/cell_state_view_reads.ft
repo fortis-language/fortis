@@ -1,0 +1,29 @@
+//@ expect: run-pass
+//@ stdout: "a\n1\n97\n1\n"
+// A view of cell state is read by `print`, the standard functions, and a map.
+use std::text;
+
+cell A {
+    seen as mut string = "a";
+    known as mut Map<string, int> = Map();
+    make() as ~State {
+        m as mut Map<string, int> = Map();
+        m.put("a", 1);
+        State { known = m }
+    }
+    state.show() {
+        v as Ref<string> = state::seen.ref();
+        print(v);
+        print(text::byte_len(v));
+        print(text::byte_at(v, 0).or(0));
+        print(state::known.get(v).or(0));
+    }
+}
+
+main() {
+    c as ~Cell<A> = create A();
+    c.then { |o|
+        a as Addr<A> = &o;
+        a.post().show();
+    }~;
+}

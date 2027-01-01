@@ -1,0 +1,21 @@
+//@ expect: check-fail
+//@ stderr: contains "E4005"
+struct Box<T> {
+    value as T;
+}
+
+struct Node {
+    id as int;
+    next as Box<~Node>;
+}
+
+struct Grow<T> {
+    v as T;
+    next as ~Grow<List<T>>;
+}
+
+main() {
+    m as Map<Node, int> = Map();
+    g as Map<Grow<int>, int> = Map();
+    print(m.len() + g.len());
+}

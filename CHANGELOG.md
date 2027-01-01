@@ -1,9 +1,16 @@
 # Changelog
 
-## 2026/12/31 — 0.1.30
+## 2027/01/02 — 0.1.30
 
 ### Added / Changed
 
+- feat(install): install and update Fortis from released archives with
+  `install/install.sh` (Linux x86-64) and `install/install.ps1` (Windows
+  x86-64), and add `fortis update [X.Y.Z]`. The scripts place the
+  compiler, runtime archive and LLVM tools in `~/.fortis`, verify the
+  SHA-256 checksum, replace files with rollback, and add
+  `~/.fortis/bin` to `PATH`; `fortis update` runs the current install
+  script and accepts an optional exact version.
 - feat(faults): allow `struct` and `enum` fields of type `Ref<T>`; such
   types may be named faults in function and method results, local
   declarations, and fault arms. A view stored in a fault tracks the
@@ -13,6 +20,27 @@
   a view of a local or by-value value, a carrier stored in a wider scope,
   a rollback or `~{ ... }` change that destroys a viewed place, or a view
   with no known source.
+- feat(types): only an `entity` may hold itself. A `struct` or `enum` that
+  reaches itself through `~T`, `T ~ E`, another type, or a generic argument
+  is `E4036`; before, the compiler kept such a field in a heap block that
+  the source did not show. Declare the type as `entity`, or put the nested
+  part into one: its only allocation is the visible construction. `E5029`
+  is retired, and editing the parts of such a value through `MutRef` or
+  `match` now works.
+- feat(types): a generic type that holds itself with a growing argument, as
+  in `entity N<T> { next as ~N<List<T>>; }`, is `E4043`. It used to pass
+  `check` and hang the native build.
+- feat(pointers): pointers to a type without size cannot be compared
+  (`E4019`), also through a type parameter: different values of such a type
+  may share one address.
+- feat(faults): a constructor of a `struct`, `entity`, or `cell` may name
+  its faults, `make(...) as State ~ Fault`. The caller of `Name(...)` or
+  `create Name(...)` handles them as the faults of a function; before, the
+  constructor could only refuse with an unnamed `~State`.
+- feat(generics): a value of a type parameter declared `copyable` has
+  `copy()`, so `return [value.copy(), value];` needs no list in between.
+  The copy is always the flat one, even when the substituted type has its
+  own method `copy`. Without `copyable` the call is `E5016`.
 - feat(formal): extend the moves specification and proofs with carrier
   projection, rollback overlap, and fault-view root eligibility, and add
   differential checks for them.
@@ -28,6 +56,162 @@
   again before `push~`/`put~` is no longer rejected with `E5001`. The
   exit precedes the rollback, so nothing on it needs the old value.
   Regression in 0.1.29 (#40).
+
+#### Memory and rollback
+
+- fix(vm): `find` on a `MutRef<List<T>>` returns the element itself. Writes
+  through it used to be lost or stopped the VM.
+- fix(codegen): `arena.alloc` copies a `string` or `~string`; machine code
+  used to take it from its owner.
+- fix(cells): a cell owner written as `(~Cell<C>)` closes its cell.
+- fix(assign): `break`, `continue`, `return`, or a fault inside an assigned
+  value leaves the old value of the target untouched.
+- fix(ownership): a part taken out of an unwrapped value is moved, as in
+  `x?::name` and `x.or(y)::name`. Machine code used to copy it, also in a
+  `no_alloc` function. After `x.or(y)::name` gives an owning part away, `x`
+  and `y` are no longer available (`E5001`).
+- fix(codegen): the program stack holds all 120 permitted calls whatever
+  their frame size, on Windows and Linux.
+- fix(codegen): `sort` in a generic function, a tail after `~?`, `&&`/`||`
+  with a fallible right side, and a recursive field behind two wrappers no
+  longer break the native build.
+- fix(atomic): an `atomic` handler no longer copies the state of its cell
+  on entry. A fault undoes only what the handler says how to undo, so a
+  call costs what its body shows, and the `snapshot` place is gone from
+  `fortis cost`.
+- fix(atomic): `sort`, a write through `find`, and `state::x~;` in the first
+  block of a transactional `match` need an undo as every other write; a
+  caught fault used to leave them changed.
+- fix(rollback): what the argument of `push~` or `put~` commits is kept
+  when that change is undone, and a compensation declared outside an arena
+  runs outside it. A compensation may read the changed list or map through a
+  local reference, and may restore `state` in every branch of `if` or
+  `match`.
+- fix(codegen): a function with `(no_capture)` is copied in machine code, as
+  the checker and the VM do. A second use used to find the variable empty,
+  which gave a wrong answer or a crash. A variable declared `() as T` owns
+  what its type may hold, also when its first value captures nothing.
+- fix(codegen,vm): a value is freed at any nesting depth. A long `entity`
+  chain, a deep tree of lists or maps, or a function that captures a
+  function used to overflow the stack and end the program without a
+  message: in machine code from several hundred thousand levels, and for
+  captured functions also in `run`. Freeing now uses the same small stack
+  for every depth and allocates nothing in machine code.
+
+#### Checks
+
+- fix(check): types shared by many fields, large numbers of enums, and long
+  runs of `match` are checked in linear time instead of exponential or
+  quadratic time.
+- fix(check): a `match` over an enum with hundreds of variants and a long
+  chain of functions with contracts are checked in linear time.
+- fix(codegen): long functions with many list actions build in a few
+  seconds instead of minutes, with the same code. `fortis run` builds
+  records without generic parameters several times faster.
+- fix(check): a struct that holds itself by value through generic wrappers
+  is `E4036`, and such a struct as a map key is `E4005`, instead of an
+  internal error, a stack overflow, or a hang.
+- fix(check): capabilities apply to concrete types as well as to type
+  parameters, in `print`, `==`, patterns, and value searches.
+- fix(check): literal types follow generic arguments, struct fields, range
+  bounds, range subjects, and the expected type of `[...]` results.
+- fix(check): `pure`, `no_alloc`, and the other contract words of a passed
+  function are kept when `(E)` is substituted. `no_capture` is not one of
+  them: it is checked where the type is written.
+- fix(check): constant expressions accept the built-in `.or` of a `~T`, and
+  functions that are never called no longer make a constant invalid.
+- fix(check): a private field cannot be read through a fault pattern, and a
+  private name is refused in a scenario by default.
+- fix(cost): `{~}` in a string is an allocation and a flat record copy is
+  not. `cost` reports writes, pointer dereferences, nested functions, and
+  one allocation per object made through `make`.
+- fix(check): a function returned, assigned, or kept as `~(() as T)` or
+  `(() as T) ~ E` takes the contract of that type, as does an optional of a
+  function with a stricter contract. It used to end in an internal error.
+
+#### Parser
+
+- fix(parser): deeply nested patterns are `E2013` instead of a compiler
+  stack overflow.
+- fix(lexer): a quoted brace inside a nested string no longer closes the
+  outer `{...}` substitution, and a token after an invalid symbol is
+  reported at its own place.
+- fix(parser): struct literals and blocks are allowed inside `match` arms
+  within an `if`, `while`, or `for` header.
+
+#### Input, output, and traps
+
+- fix(runtime): write, read, out-of-memory, and closed-stream failures are
+  `I1003` with exit code 101 in the VM and in machine code, and the bytes
+  are the same on Windows and Linux.
+- fix(runtime): `print` with substitutions, `print` of a float, and printing
+  a list of strings no longer allocate memory.
+- fix(trap): call traces of machine code match the VM at every optimization
+  level; an index trap shows the original `u64` or `i128` index; an `f32`
+  literal is rounded once.
+- fix(print): each part of an interpolated string shows the value at its own
+  turn: `"{c} {c.pop().or(0)}"` prints the list before the `pop`. Such a
+  string allocates for the early text, so it is not allowed in a `no_alloc`
+  function. Where a list or map is an operand, as in
+  `c == [c.pop().or(0)]`, changing it later in the expression is `E5020`.
+- fix(codegen): a write behind a map key, as in `m[1][2] = 8`, builds, and an
+  absent key stops it with `R1005` as in `fortis run`.
+- fix(trap): the place in a trap message keeps its opening bracket, as
+  in `KeyNotFound: (*r)[4]`.
+- fix(codegen,vm): `==`, `!=`, a search by value, `print`, and interpolation
+  take a value nested up to 100 000 levels; one more stops the program with
+  `R1003` at the operation, in `run` and in machine code alike. A level is an
+  entity, a list, or a map that is entered; structs, enums, and optionals add
+  none. Parts are compared from left to right, so an earlier difference is
+  found however deep the rest is. Such values used to overflow the stack and
+  end the program without a message.
+- fix(check): a function of a used module that takes the name of a builtin,
+  such as `public print()`, is refused with `E3006`. It used to be dropped
+  without a message.
+
+#### Tools
+
+- fix(explain): every example that `fortis --explain` prints is a complete
+  program that gives its code, and texts that differed from the compiler are
+  corrected.
+- fix(cli): a relative input path under `std` is read from disk, and module
+  names must match file names exactly on every system.
+- fix(cli): `build` and `object` refuse an output path that is an input,
+  replace the output atomically, remove temporary directories on
+  interruption, and refuse unknown `FORTIS_OPT` values.
+- fix(llvm): all LLVM tools come from one directory and must be 21.1
+  (`E0006`); `FORTIS_LLVM_BIN` is exclusive. `opt` no longer verifies the
+  module after every pass.
+- fix(lint): `forbid` cannot be lowered later; `W1002`, `W1003`, `W2002`,
+  and `W3004` no longer report used or unreachable code.
+- fix(cli): `graph`, `live`, `free`, and `regions` cover nested and anonymous
+  functions; `layout` shows generic declarations and cell fields; usage
+  errors honor `--format json`.
+- feat(formal): the models cover named faults, fallible layout, `atomic`
+  outcomes, ordered rollback, action chains, constant patterns, and writes
+  through `*mut` and `MutSpan`.
+
+### Breaking changes
+
+1. `push` into the list a `for` loop walks is `E5020`, as `pop`
+   and `sort` already were. The program always stopped with `R1010` before.
+2. Changing a place read by a chained comparison inside that comparison, and
+   reading the sorted list in its own sort key, are `E5020`.
+3. A name in an `invariant` cannot be moved later in the scenario (`E5001`).
+4. A view that leaves an arena through `?`, a reference, or a pointer is
+   `E5003`.
+5. A typed pattern that hides an outer name needs `shadow`; a `match` arm
+   covered by an earlier range is unreachable; the key type of a `Map` in an
+   enum payload is checked.
+6. A `scenario` sees only `public` names of its own file (`E8003`), also
+   when a declaration carries no visibility word.
+7. An `enum` without variants and a variant with empty parentheses are
+   refused.
+8. In an `atomic` handler that may answer a fault, a change of `state`
+   that a fault may still follow is `E6007` unless it is undone by `push~`,
+   `put~`, or a `~{ ... }` that writes the same place. Check first and
+   write last, or add the undo. A call that may write `state` is refused in
+   the same position.
 
 ## 2026/12/30 — 0.1.29
 

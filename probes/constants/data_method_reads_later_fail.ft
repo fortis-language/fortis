@@ -1,0 +1,17 @@
+//@ expect: check-fail
+//@ stderr: contains "E9007"
+struct Point {
+    x as int;
+    state.or(v as Point) as int {
+        return v::x + LATE;
+    }
+}
+const A as int = get();
+const LATE as int = 7;
+get() as int (pure) {
+    p as Point = Point { x = 1 };
+    return p.or(Point { x = 0 });
+}
+main() {
+    print(A);
+}

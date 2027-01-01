@@ -1,0 +1,7 @@
+//@ expect: run-pass
+//@ stdout: "1000000\n1000.00\n7\n"
+main() {
+    print(1_000_000);
+    print(1_000d);
+    print(007);
+}

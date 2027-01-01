@@ -1,0 +1,8 @@
+//@ expect: check-fail
+//@ stderr: contains "E5020"
+main() {
+    m as mut Map<int, int> = Map();
+    m.put(1, 1);
+    x as bool = m.has(m.remove(1).or(4));
+    print("{x}");
+}

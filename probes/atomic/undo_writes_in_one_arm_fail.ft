@@ -1,0 +1,49 @@
+//@ expect: check-fail
+//@ stderr: contains "error[E6007]"
+//@ stderr: contains "unpaired write to `state::n`"
+struct E { n as int; }
+
+cell C {
+    n as mut int = 0;
+
+    make() as State {
+        State { n = 0 }
+    }
+
+    atomic mut state.trial(flag as bool) as int ~ E {
+        v as int = match {
+            state::n = 9;
+            ~{
+                match flag {
+                    true => {
+                        state::n = 1;
+                    },
+                    false => {},
+                };
+            }
+            if flag {
+                ~E { n = 1 }?;
+            }
+            5
+        } {
+            x as int => x,
+            ~e as E => e::n,
+        };
+        return v;
+    }
+
+    state.get() as int {
+        return state::n;
+    }
+}
+
+main() {
+    c as Cell<C> = create C();
+    r as int ~ E = c.ask().trial(true);
+    n as int = match r {
+        x as int => x,
+        ~e as E => e::n,
+    };
+    print("{n} {c.ask().get()}");
+    c.drain();
+}

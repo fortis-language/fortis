@@ -1,0 +1,10 @@
+//@ expect: check-fail
+//@ stderr: contains "E4010"
+enum E {
+    a(x as int),
+}
+
+main() {
+    q as int = 2;
+    print(match E::a(2) { E::a(q) => 1, _ => 0, });
+}

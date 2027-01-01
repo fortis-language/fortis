@@ -1,0 +1,53 @@
+//@ expect: run-pass
+//@ stdout: "false true\nfalse\nfalse\nfalse\n"
+// Parts are compared from left to right, lengths and keys before what they hold.
+// A difference that comes first is found, however deep the rest is.
+entity Tree {
+    kids as mut List<Tree>;
+}
+tree(n as int) as Tree {
+    cur as mut Tree = Tree { kids = [] };
+    for _ in 1..n {
+        cur = Tree { kids = [cur] };
+    }
+    return cur;
+}
+entity Book {
+    by as mut Map<string, Book>;
+}
+book(n as int) as Book {
+    cur as mut Book = Book { by = Map() };
+    for _ in 1..n {
+        by as mut Map<string, Book> = Map();
+        by.put("k", cur);
+        cur = Book { by = by };
+    }
+    return cur;
+}
+entity Tagged {
+    tag as int;
+    tree as Tree;
+}
+tagged(tag as int) as Tagged {
+    return Tagged { tag = tag, tree = tree(60_000) };
+}
+pair(a as string, x as Book, b as string, y as Book) as Map<string, Book> {
+    by as mut Map<string, Book> = Map();
+    by.put(a, x);
+    by.put(b, y);
+    return by;
+}
+main() {
+    a as Tagged = tagged(1);
+    b as Tagged = tagged(2);
+    print("{a == b} {a != b}");
+    longer as List<Tree> = [tree(60_000), tree(1)];
+    short as List<Tree> = [tree(60_000)];
+    print("{longer == short}");
+    left as List<Tree> = [tree(1), tree(60_000)];
+    right as List<Tree> = [tree(2), tree(60_000)];
+    print("{left == right}");
+    near as Map<string, Book> = pair("near", book(1), "deep", book(60_000));
+    deep as Map<string, Book> = pair("deep", book(60_000), "near", book(2));
+    print("{near == deep}");
+}

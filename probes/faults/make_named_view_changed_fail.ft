@@ -1,0 +1,27 @@
+//@ expect: check-fail
+//@ stderr: contains "error[E5020]: `text` is lent to `got`"
+struct Seen {
+    at as Ref<string>;
+}
+
+struct Name {
+    n as int;
+
+    make(s as Ref<string>) as State ~ Seen {
+        if s.len() == 0 {
+            return ~Seen { at = s };
+        }
+        return State { n = s.len() };
+    }
+}
+
+main() {
+    text as mut string = "";
+    line as Ref<string> = text.ref();
+    got as Name ~ Seen = Name(line);
+    text = "changed {1}";
+    match got {
+        n as Name => print("{n::n}"),
+        ~e as Seen => print("seen [{e::at}]"),
+    };
+}

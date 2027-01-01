@@ -434,9 +434,13 @@ impl<'a> Lower<'a> {
             for st in rest {
                 self.lower_stmt(st)?;
             }
-            if let Some(tail) = tail {
+            if self.is_closed() {
+                // Every path has left: neither the tail nor success is reached.
+            } else if let Some(tail) = tail {
                 let tail_ty = self.expr_type(tail);
-                if let Some(Ty::Optional(inner, _)) = tail_ty {
+                if never {
+                    self.lowered_as(tail, Access::Give)?;
+                } else if let Some(Ty::Optional(inner, _)) = tail_ty {
                     let temp = self.minted();
                     self.set_binding_ty(temp, (*inner).clone());
                     self.try_into(
@@ -448,12 +452,12 @@ impl<'a> Lower<'a> {
                     let got =
                         self.read_minted(temp, "value", tail.span);
                     self.local_success_edge(got, tail.span)?;
-                } else if !self.is_closed() {
+                } else {
                     let value =
                         self.lowered_as(tail, Access::Give)?;
                     self.local_success_edge(value, tail.span)?;
                 }
-            } else if !self.is_closed() && !never {
+            } else if !never {
                 let unit = self.fresh();
                 self.lay(Instr::Set {
                     dest: unit,
@@ -473,7 +477,7 @@ impl<'a> Lower<'a> {
             .pop()
             .expect("frame pushed above");
         self.armed.truncate(armed_from);
-        self.active_undo.retain(|i| *i < armed_from);
+        self.active_undo.retain(|i, _| *i < armed_from);
         self.cell_frames = self.merge_cell_frames(
             &frame.live,
             &saved_cells,

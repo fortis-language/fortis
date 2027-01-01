@@ -1,0 +1,6 @@
+//@ expect: run-pass
+//@ stdout: "1\n"
+main() {
+    f as ~() as int = () as int { 1 };
+    print(f.then { |g| g() }.or(0));
+}

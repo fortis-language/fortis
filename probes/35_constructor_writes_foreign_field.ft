@@ -1,0 +1,20 @@
+//@ expect: run-pass
+//@ stdout: "9\n"
+entity Tag {
+    n as mut int;
+}
+
+entity Box {
+    tag as Tag;
+
+    make(given as mut Tag) as State {
+        given::n = 9;
+        State { tag = given }
+    }
+}
+
+main() {
+    one as Tag = Tag { n = 1 };
+    b as Box = Box(one);
+    print("{b::tag::n}");
+}

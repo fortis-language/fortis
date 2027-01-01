@@ -4,5 +4,9 @@ public enum Syntax {
 }
 
 public fail(line as Ref<string>, log as MutRef<List<string>>) as int ~ Syntax (pure) {
-    return ~Syntax::not_number { text = line };
+    if line.len() == 0 {
+        return ~Syntax::empty;
+    }
+    entry as Ref<string> = log[0].ref();
+    return ~Syntax::not_number { text = entry };
 }

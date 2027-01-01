@@ -235,6 +235,53 @@ impl<'a> Checker<'a> {
         Some(())
     }
 
+    /// Rejects a sort key that reads the list being sorted: the key is computed
+    /// again for each comparison, while the elements change places. The length
+    /// stays the same and may be read.
+    fn key_reads_sorted(&mut self, base: &Expr, key: &Expr, op: SearchOp) {
+        let Some(sorted) = self.place_key_expr(base) else {
+            return;
+        };
+        let mut inner = std::collections::HashSet::new();
+        let found = expr_where(key, &mut |e| {
+            let base = match &e.kind {
+                ExprKind::MethodCall { base, name, .. } if name == "len" => {
+                    inner.insert(base.id);
+                    return None;
+                }
+                ExprKind::Member { base, .. }
+                | ExprKind::Index { base, .. }
+                | ExprKind::Unary { op: UnOp::Deref, value: base } => {
+                    Some(base.id)
+                }
+                ExprKind::Name(_) => None,
+                _ => return None,
+            };
+            let part = inner.contains(&e.id);
+            inner.extend(base.filter(|_| part));
+            let place = self.place_key_expr(e)?;
+            inner.extend(base);
+            (!part && place.overlaps(&sorted)).then_some(e.span)
+        });
+        if let Some(at) = found {
+            self.sink.push(
+                Diagnostic::error(
+                    codes::E5020,
+                    format!(
+                        "the key of `.{}` reads the list being sorted",
+                        op.name()
+                    ),
+                    at,
+                )
+                .with_place(base.span, "sorted here")
+                .with_note(
+                    "the elements change places while keys are compared",
+                )
+                .with_help("take the value into a variable before the sort"),
+            );
+        }
+    }
+
     /// Checks list and map actions, including a chain of `keep`/`map`.
     pub(crate) fn search_call(
         &mut self,
@@ -244,42 +291,11 @@ impl<'a> Checker<'a> {
         at: Span,
         whole: Span,
         head: &SearchHead,
+        expected: Option<&Ty>,
     ) -> Option<Ty> {
         if matches!(op, SearchOp::Sort | SearchOp::SortDescending) {
             return self.sort_call(expr_id, base, op, at, whole, head);
         }
-        let pre = if let SearchHead::Arg(arg) = head {
-            let owner = self.expr(base, None);
-            let is_method = owner.as_ref().is_some_and(|t| {
-                match t.behind() {
-                    Ty::Data(n, _) | Ty::Cell(n) | Ty::Addr(n) => {
-                        self.types.get(n).is_some_and(|i| {
-                            i.methods.contains_key(op.name())
-                        })
-                    }
-                    _ => false,
-                }
-            });
-            if is_method {
-                let owner = owner?;
-                let got = self.method_on(
-                    &owner,
-                    base,
-                    op.name(),
-                    at,
-                    std::slice::from_ref(arg),
-                    None,
-                );
-                self.method_instance(expr_id, &owner, op.name());
-                if let Some(ty) = &got {
-                    self.typed.insert(expr_id, ty.clone());
-                }
-                return got;
-            }
-            Some(owner)
-        } else {
-            None
-        };
         let mut inner: Vec<(&Expr, SearchOp, Span, &SearchHead)> = Vec::new();
         let mut source_expr = base;
         while let ExprKind::SearchCall {
@@ -297,24 +313,42 @@ impl<'a> Checker<'a> {
             }
         }
         inner.reverse();
+        let source_ty = self.expr(source_expr, None);
+        if inner.is_empty()
+            && let SearchHead::Arg(arg) = head
+            && let Some(owner) = &source_ty
+            && let Ty::Data(n, _) | Ty::Cell(n) | Ty::Addr(n) = owner.behind()
+            && self.types.get(n).is_some_and(|i| i.methods.contains_key(op.name()))
+        {
+            let got = self.method_on(
+                owner, base, op.name(), at, std::slice::from_ref(arg), None,
+            );
+            self.method_instance(expr_id, owner, op.name());
+            if let Some(ty) = &got {
+                self.typed.insert(expr_id, ty.clone());
+            }
+            return got;
+        }
         let first_op = inner.first().map(|x| x.1).unwrap_or(op);
         let first_head = inner.first().map(|x| x.3).unwrap_or(head);
         let first_pair = matches!(
             first_head,
             SearchHead::Bind { value: Some(_), .. }
         );
-        let (_, item, value) = if pre.is_some() && std::ptr::eq(source_expr, base) {
-            self.walk_source_from(
-                pre.flatten(),
-                source_expr,
-                first_pair,
-                Some(first_op),
-            )
+        let (_, item, value_ty) = self.walk_source_from(
+            source_ty.clone(), source_expr, first_pair, Some(first_op),
+        );
+        let output_item = match expected {
+            Some(Ty::List(t)) => Some(t.as_ref()),
+            _ => None,
+        };
+        // A trailing keep preserves the item produced by the last map.
+        let contextual_map = if op == SearchOp::Keep && output_item.is_some() {
+            inner.iter().rposition(|(_, op, _, _)| *op == SearchOp::Map)
         } else {
-            self.walk_source(source_expr, first_pair, Some(first_op))
+            None
         };
         let mut item = item?;
-        let value_ty = value;
         for (idx, (stage, sop, _op_span, shead)) in inner.iter().enumerate() {
             let pair = matches!(
                 shead,
@@ -324,20 +358,17 @@ impl<'a> Checker<'a> {
                 let list_ty = Ty::List(Box::new(item.clone()));
                 self.two_names_only_map(stage.span, &list_ty);
             }
-            let stage_value = if idx == 0 {
-                value_ty.clone()
-            } else {
-                None
-            };
-            let before = item.clone();
+            let stage_value = if idx == 0 { value_ty.as_ref() } else { None };
+            let place = if contextual_map == Some(idx) { output_item } else { None };
             let out = self.search_head(
                 *sop,
                 shead,
-                &before,
-                stage_value.as_ref(),
+                &item,
+                stage_value,
                 stage.span,
                 stage.span,
-                false,
+                place,
+                source_ty.as_ref(),
             )?;
             if *sop == SearchOp::Map {
                 item = out;
@@ -354,90 +385,38 @@ impl<'a> Checker<'a> {
             let list_ty = Ty::List(Box::new(item.clone()));
             self.two_names_only_map(whole, &list_ty);
         }
-        let final_value = if has_inner { None } else { value_ty.clone() };
-        let mut is_sum = false;
+        let final_value = if has_inner { None } else { value_ty.as_ref() };
+        let place = if op == SearchOp::Map { output_item } else { None };
+        let out = self.search_head(
+            op,
+            head,
+            &item,
+            final_value,
+            at,
+            whole,
+            place,
+            source_ty.as_ref(),
+        )?;
         let result = match op {
-            SearchOp::Find => {
-                self.search_head(
-                    op,
-                    head,
-                    &item,
-                    final_value.as_ref(),
-                    at,
-                    whole,
-                    false,
-                )?;
-                Ty::optional(item.clone())
-            }
-            SearchOp::Any => {
-                self.search_head(
-                    op,
-                    head,
-                    &item,
-                    final_value.as_ref(),
-                    at,
-                    whole,
-                    false,
-                )?;
-                Ty::Bool
-            }
-            SearchOp::Count => {
-                self.search_head(
-                    op,
-                    head,
-                    &item,
-                    final_value.as_ref(),
-                    at,
-                    whole,
-                    false,
-                )?;
-                Ty::Int(IntWidth::signed(64))
-            }
+            SearchOp::Find => Ty::optional(item),
+            SearchOp::Any => Ty::Bool,
+            SearchOp::Count => Ty::Int(IntWidth::signed(64)),
             SearchOp::Keep => {
-                self.search_head(
-                    op,
-                    head,
-                    &item,
-                    final_value.as_ref(),
-                    at,
-                    whole,
-                    false,
-                )?;
-                let ty = Ty::List(Box::new(item.clone()));
+                let ty = Ty::List(Box::new(item));
                 self.refuse_list_ref(&ty, head, at);
                 ty
             }
             SearchOp::Map => {
-                let out = self.search_head(
-                    op,
-                    head,
-                    &item,
-                    final_value.as_ref(),
-                    at,
-                    whole,
-                    false,
-                )?;
                 let ty = Ty::List(Box::new(out));
                 self.refuse_list_ref(&ty, head, at);
                 ty
             }
-            SearchOp::Sum => {
-                is_sum = true;
-                self.search_head(
-                    op,
-                    head,
-                    &item,
-                    final_value.as_ref(),
-                    at,
-                    whole,
-                    true,
-                )?
-            }
+            SearchOp::Sum => out,
             SearchOp::Sort | SearchOp::SortDescending => {
                 return None;
             }
         };
-        if is_sum
+        if op == SearchOp::Sum
             && matches!(
                 result,
                 Ty::Int(_) | Ty::Decimal | Ty::Float(_)
@@ -522,14 +501,15 @@ impl<'a> Checker<'a> {
             },
             at,
         );
-        let item = match &owner {
-            Ty::Ref(_) | Ty::MutRef(_) => {
-                self.through(&owner, (*raw_item).clone())
-            }
-            _ => (*raw_item).clone(),
+        // A sort key reads an element through a shared view.
+        let item = if matches!(owner, Ty::Ref(_) | Ty::MutRef(_))
+            && moves_whole(&raw_item, self.types, self.payloads)
+        {
+            Ty::Ref(raw_item)
+        } else {
+            *raw_item
         };
-        let through = matches!(item, Ty::Ref(_) | Ty::MutRef(_))
-            .then_some(&item);
+        let through = matches!(item, Ty::Ref(_)).then_some(&item);
         let bound = self.check_pattern(
             pattern,
             Some(item.behind()),
@@ -540,8 +520,10 @@ impl<'a> Checker<'a> {
         self.bind_pattern_scope(bound, BindKind::StepParam);
         let key = self.expr(cond, None);
         self.scopes.pop();
+        self.key_reads_sorted(base, cond, op);
         if let Some(key) = key {
-            if key == Ty::Unit {
+            let key = key.behind();
+            if *key == Ty::Unit {
                 self.sink.push(
                     Diagnostic::error(
                         codes::E4028,
@@ -589,6 +571,113 @@ impl<'a> Checker<'a> {
         Some(Ty::Unit)
     }
 
+    /// Reports a search rule value whose type does not fit the element.
+    fn rule_mismatch(
+        &mut self,
+        actual: &Ty,
+        item: &Ty,
+        at: Span,
+    ) -> Option<Ty> {
+        self.sink.push(
+            Diagnostic::error(
+                codes::E4001,
+                format!(
+                    "the search rule has type `{}`, but the list \
+                     holds `{}`",
+                    actual.name(),
+                    item.name()
+                ),
+                at,
+            )
+            .with_label(format!("this is `{}`", actual.name())),
+        );
+        None
+    }
+
+    /// Recognizes a data pattern whose syntax is an ordinary expression.
+    fn search_pattern_hint(&self, e: &Expr) -> Option<String> {
+        const RECORD: &str = "bind the element and compare a field: \
+                              `xs.any[p](p::age >= 18)`";
+        const VARIANT: &str = "name the element in square brackets \
+                               and test it: \
+                               `xs.count[Shape::rect(w, h)](w < h)`";
+        match &e.kind {
+            ExprKind::StructLit { fields, .. } => {
+                for (_, _, value) in fields {
+                    if matches!(value.kind, ExprKind::Range { .. })
+                        || matches!(
+                            &value.kind,
+                            ExprKind::Name(name) if name == "_"
+                        )
+                    {
+                        return Some(RECORD.to_string());
+                    }
+                    if let Some(help) = self.search_pattern_hint(value) {
+                        return Some(help);
+                    }
+                }
+                None
+            }
+            ExprKind::VariantLit { fields, .. } => {
+                for (_, _, value) in fields {
+                    if matches!(value.kind, ExprKind::Range { .. })
+                        || matches!(
+                            &value.kind,
+                            ExprKind::Name(name) if name == "_"
+                        )
+                    {
+                        return Some(VARIANT.to_string());
+                    }
+                }
+                for (_, _, value) in fields {
+                    if let Some(help) = self.search_pattern_hint(value) {
+                        return Some(help);
+                    }
+                }
+                None
+            }
+            ExprKind::Call { callee, args, .. } => {
+                let first =
+                    callee.split("::").next().unwrap_or(callee);
+                let variant = callee.contains("::")
+                    && first
+                        .chars()
+                        .next()
+                        .is_some_and(char::is_uppercase);
+                if variant
+                    && args.iter().any(|a| {
+                        matches!(a.kind, ExprKind::Range { .. })
+                            || matches!(
+                                &a.kind,
+                                ExprKind::Name(n) if n == "_"
+                            )
+                    })
+                {
+                    return Some(VARIANT.to_string());
+                }
+                None
+            }
+            _ => None,
+        }
+    }
+
+    /// Reports whether a type has a zero-argument method used in a hint.
+    fn hint_has_method(&self, ty: &Ty, name: &str) -> bool {
+        match ty.behind() {
+            Ty::List(_) | Ty::Map(..) => {
+                matches!(name, "len" | "is_empty")
+            }
+            Ty::Str => name == "len",
+            Ty::Span(_) | Ty::MutSpan(_) => name == "len",
+            Ty::Data(ty, _) => self
+                .types
+                .get(ty)
+                .and_then(|info| info.methods.get(name))
+                .is_some_and(|m| m.params.is_empty()),
+            _ => false,
+        }
+    }
+
     /// Checks the head of one action and gives its element type.
     fn search_head(
         &mut self,
@@ -598,7 +687,8 @@ impl<'a> Checker<'a> {
         value: Option<&Ty>,
         at: Span,
         whole: Span,
-        sum: bool,
+        expected: Option<&Ty>,
+        owner: Option<&Ty>,
     ) -> Option<Ty> {
         match head {
             SearchHead::Arg(arg) => {
@@ -619,20 +709,103 @@ impl<'a> Checker<'a> {
                     );
                     return None;
                 }
-                let compare = item.behind().clone();
-                if let ExprKind::Range { start, end } = &arg.kind {
-                    let r = self.range_value(
-                        start, end.as_deref(), None, arg.span,
+                if matches!(&arg.kind, ExprKind::Name(name) if name == "_")
+                {
+                    let mut said = Diagnostic::error(
+                        codes::E2020,
+                        "a pattern is not a search rule",
+                        arg.span,
+                    )
+                    .with_label("`_` names no value to compare")
+                    .with_note(
+                        "round brackets of a search hold a value or \
+                         a condition, never a pattern",
                     );
-                    if let Some(Ty::Range(w)) = r {
-                        self.typed.insert(arg.id, Ty::Range(w));
-                        self.same_type(
-                            &Some(compare),
-                            &Some(Ty::Int(w)),
-                            arg.span,
-                        );
+                    let has_len = owner.is_some_and(|t| {
+                        self.hint_has_method(t, "len")
+                    });
+                    let has_empty = owner.is_some_and(|t| {
+                        self.hint_has_method(t, "is_empty")
+                    });
+                    if has_len || has_empty {
+                        let help = match (has_len, has_empty) {
+                            (true, true) => {
+                                "to test for elements, write \
+                                 `!xs.is_empty()` or `xs.len() > 0`"
+                            }
+                            (true, false) => {
+                                "to test for elements, write \
+                                 `xs.len() > 0`"
+                            }
+                            _ => {
+                                "to test for elements, write \
+                                 `!xs.is_empty()`"
+                            }
+                        };
+                        said = said.with_help(help);
                     }
-                } else if let ExprKind::Name(name) = &arg.kind
+                    self.sink.push(said);
+                    return None;
+                }
+                if let Some(help) = self.search_pattern_hint(arg) {
+                    self.sink.push(
+                        Diagnostic::error(
+                            codes::E2020,
+                            "a pattern is written in square brackets",
+                            arg.span,
+                        )
+                        .with_label("a round search rule is a value")
+                        .with_help(help),
+                    );
+                    return None;
+                }
+                let compare = item.behind().clone();
+                if matches!(&arg.kind, ExprKind::Range { .. }) {
+                    let ExprKind::Range { start, end } = &arg.kind
+                    else {
+                        unreachable!()
+                    };
+                    return match &compare {
+                        Ty::Int(w) => {
+                            let r = self.range_value(
+                                start.as_deref(),
+                                end.as_deref(),
+                                Some(&Ty::Range(*w)),
+                                arg.span,
+                            );
+                            if let Some(Ty::Range(w)) = r {
+                                self.typed
+                                    .insert(arg.id, Ty::Range(w));
+                                self.same_type(
+                                    &Some(compare.clone()),
+                                    &Some(Ty::Int(w)),
+                                    arg.span,
+                                );
+                                Some(Ty::Unit)
+                            } else {
+                                None
+                            }
+                        }
+                        Ty::Range(_) => {
+                            let actual =
+                                self.expr(arg, Some(&compare))?;
+                            if !self.takes(
+                                &actual, &compare, arg.id, arg.span,
+                            ) {
+                                return self.rule_mismatch(
+                                    &actual, item, arg.span,
+                                );
+                            }
+                            self.require_equatable(&compare, arg.span)?;
+                            Some(Ty::Unit)
+                        }
+                        _ => {
+                            let actual = self.expr(arg, None)?;
+                            self.rule_mismatch(&actual, item, arg.span)
+                        }
+                    };
+                }
+                if let ExprKind::Name(name) = &arg.kind
                     && self.lookup(name).is_none()
                 {
                     if let Some((refused, generics_empty, params, result)) =
@@ -671,7 +844,9 @@ impl<'a> Checker<'a> {
                                     at,
                                     Reason::StackLimitExceeded,
                                 );
-                            } else if takes_val && needs_ref {
+                                return Some(Ty::Unit);
+                            }
+                            if takes_val && needs_ref {
                                 self.sink.push(
                                     Diagnostic::error(
                                         codes::E4042,
@@ -689,73 +864,119 @@ impl<'a> Checker<'a> {
                                         item.name()
                                     )),
                                 );
-                            } else {
-                                let want = if needs_ref {
-                                    format!(
-                                        "(Ref<{}>) as bool",
-                                        item.name()
-                                    )
-                                } else {
-                                    format!("({}) as bool", item.name())
-                                };
-                                let got = {
-                                    let ps: Vec<String> = params
-                                        .iter()
-                                        .map(Ty::name)
-                                        .collect();
-                                    let ret = result
-                                        .as_ref()
-                                        .map_or("unit".to_string(), Ty::name);
-                                    format!("({}) as {ret}", ps.join(", "))
-                                };
-                                self.sink.push(Diagnostic::error(
-                                    codes::E4042,
-                                    format!(
-                                        "predicate `{name}` has type \
-                                         `{got}`, expected `{want}`"
-                                    ),
-                                    arg.span,
-                                ));
+                                return Some(Ty::Unit);
                             }
-                        }
-                    } else {
-                        self.sink.push(
-                            Diagnostic::error(
-                                codes::E3001,
-                                format!("name `{name}` is not declared"),
-                                arg.span,
-                            )
-                            .with_help(format!(
-                                "to name the current element, use \
-                                 `{}[{name}](...)`",
-                                op.name()
-                            )),
-                        );
-                    }
-                } else {
-                    let t = self.expr(arg, Some(&compare));
-                    if let Some(actual) = t
-                        && !self.takes(&actual, &compare, arg.id, arg.span)
-                    {
-                        self.sink.push(
-                            Diagnostic::error(
-                                codes::E4001,
+                            let want = if needs_ref {
+                                format!("(Ref<{}>) as bool", item.name())
+                            } else {
+                                format!("({}) as bool", item.name())
+                            };
+                            let got = {
+                                let ps: Vec<String> =
+                                    params.iter().map(Ty::name).collect();
+                                let ret = result
+                                    .as_ref()
+                                    .map_or("unit".to_string(), Ty::name);
+                                format!("({}) as {ret}", ps.join(", "))
+                            };
+                            self.sink.push(Diagnostic::error(
+                                codes::E4042,
                                 format!(
-                                    "the search rule has type `{}`, \
-                                     but the list holds `{}`",
-                                    actual.name(),
-                                    item.name()
+                                    "predicate `{name}` has type \
+                                     `{got}`, expected `{want}`"
+                                ),
+                                arg.span,
+                            ));
+                            return Some(Ty::Unit);
+                        }
+                        return Some(Ty::Unit);
+                    }
+                    self.sink.push(
+                        Diagnostic::error(
+                            codes::E3001,
+                            format!("name `{name}` is not declared"),
+                            arg.span,
+                        )
+                        .with_help(format!(
+                            "to name the current element, use \
+                             `{}[{name}](...)`",
+                            op.name()
+                        )),
+                    );
+                    return None;
+                }
+                let actual = self.expr(arg, Some(&compare))?;
+                if let Ty::Fn(sig) = &actual
+                    && !matches!(compare, Ty::Fn(_))
+                {
+                    let tables = Tables {
+                        enums: self.enums,
+                        types: self.types,
+                        payloads: self.payloads,
+                    };
+                    let needs_ref = carries_owned(&compare, &tables);
+                    let ok_sig = sig.params.len() == 1
+                        && sig.result.as_deref() == Some(&Ty::Bool);
+                    let takes_ref = ok_sig
+                        && matches!(
+                            &sig.params[0],
+                            Ty::Ref(inner) if **inner == compare
+                        );
+                    let takes_val = ok_sig && sig.params[0] == compare;
+                    if takes_ref || (takes_val && !needs_ref) {
+                        self.notes.predicates.insert(arg.id, takes_ref);
+                        self.notes.sites.note(
+                            at,
+                            Reason::StackLimitExceeded,
+                        );
+                        return Some(Ty::Unit);
+                    }
+                    if takes_val && needs_ref {
+                        self.sink.push(
+                            Diagnostic::error(
+                                codes::E4042,
+                                format!(
+                                    "a predicate takes `{}` by ownership",
+                                    compare.name()
                                 ),
                                 arg.span,
                             )
-                            .with_label(format!(
-                                "this is `{}`",
-                                actual.name()
+                            .with_help(format!(
+                                "use a reference parameter `Ref<{}>` \
+                                 so the search does not consume \
+                                 elements",
+                                compare.name()
                             )),
                         );
-                        return None;
+                        return Some(Ty::Unit);
                     }
+                    let want = if needs_ref {
+                        format!("(Ref<{}>) as bool", compare.name())
+                    } else {
+                        format!("({}) as bool", compare.name())
+                    };
+                    self.sink.push(Diagnostic::error(
+                        codes::E4042,
+                        format!(
+                            "predicate has type `{}`, expected `{want}`",
+                            actual.name()
+                        ),
+                        arg.span,
+                    ));
+                    return Some(Ty::Unit);
                 }
+                if let Ty::Range(w) = &actual
+                    && let Ty::Int(iw) = &compare
+                {
+                    if w == iw {
+                        return Some(Ty::Unit);
+                    }
+                    return self.rule_mismatch(&actual, item, arg.span);
+                }
+                if !self.takes(&actual, &compare, arg.id, arg.span) {
+                    return self.rule_mismatch(&actual, item, arg.span);
+                }
+                self.require_equatable(&compare, arg.span)?;
                 Some(Ty::Unit)
             }
             SearchHead::Pattern { pattern, .. } => {
@@ -858,8 +1079,8 @@ impl<'a> Checker<'a> {
                             },
                         );
                 }
-                if sum || op == SearchOp::Map {
-                    let t = self.expr(cond, None);
+                if matches!(op, SearchOp::Sum | SearchOp::Map) {
+                    let t = self.expr(cond, expected);
                     self.scopes.pop();
                     let Some(t) = t else { return None };
                     if t == Ty::Unit {
@@ -878,7 +1099,7 @@ impl<'a> Checker<'a> {
                         );
                         return None;
                     }
-                    if sum {
+                    if op == SearchOp::Sum {
                         let ok = matches!(
                             t,
                             Ty::Int(_)
@@ -1058,6 +1279,9 @@ impl<'a> Checker<'a> {
             if let Some(&pid) = block.param_ids.get(idx) {
                 self.typed.insert(pid, ty.clone());
             }
+            if name == "_" {
+                continue;
+            }
             if seen.contains(name) {
                 self.sink.push(
                     Diagnostic::error(
@@ -1089,7 +1313,9 @@ impl<'a> Checker<'a> {
         }
         self.scopes.push(HashMap::new());
         for ((name, _), ty) in block.params.iter().zip(params) {
-            self.bind_here(name, ty.clone(), BindKind::StepParam);
+            if name != "_" {
+                self.bind_here(name, ty.clone(), BindKind::StepParam);
+            }
         }
         let (rest, tail) = match block.body.statements.split_last() {
             Some((Stmt::Expr(e), rest)) if block.body.tail => {

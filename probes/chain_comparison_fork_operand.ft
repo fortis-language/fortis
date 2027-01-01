@@ -1,0 +1,22 @@
+//@ expect: run-pass
+//@ stdout: "true\nfalse\ntrue\n"
+// The left operand of a link survives a fork in the right one.
+pick(k as ~int) as bool {
+    s as string = "aaa{1}";
+    return "a" < s < match k {
+        v as int => "b{v}",
+        ~ => "a",
+    } <= "z";
+}
+
+main() {
+    print(pick(1));
+    none as List<int> = [];
+    print(pick(none.first()));
+    a as int = 1;
+    k as ~int = 5;
+    print(a < a + 1 < k.or(0) < match k {
+        v as int => v + 1,
+        ~ => 0,
+    });
+}

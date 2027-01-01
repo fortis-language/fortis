@@ -236,16 +236,8 @@ fn type_names_with_fault_sets_resolve_back() {
 }
 
 #[test]
-fn a_named_fault_has_a_fixed_size_and_is_not_boxed() {
-    let layout = layout(
-        "struct Node { back as ~Node; }
-         enum Card { expired }",
-    );
+fn a_named_fault_has_a_fixed_size() {
+    let layout = layout("enum Card { expired }");
     assert_eq!(size(&layout, "int ~ Card"), Size::Fixed(9));
     assert_eq!(size(&layout, "~(int ~ Card)"), Size::Fixed(10));
-    let owner = layout.resolve("Node").unwrap();
-    let boxed = |ty| layout.is_boxed_field(&owner, &layout.resolve(ty).unwrap());
-    assert!(boxed("~Node"));
-    assert!(!boxed("Node ~ Card"));
-    assert!(!boxed("Node ~ Card | ~"));
 }

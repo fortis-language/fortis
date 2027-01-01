@@ -1,4 +1,6 @@
 //@ expect: run-pass
+//@ stdout: "false branch\nor true branch\n"
+//@ stdout: not-contains "rhs evaluated"
 side(label as string, value as bool) as bool {
     print(label);
     return value;

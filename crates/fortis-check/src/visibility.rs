@@ -100,19 +100,16 @@ pub(super) fn check(
 }
 
 impl Visibility<'_> {
-    fn outside(&self, vis: Vis, at: Span, from: Span) -> bool {
+    fn outside(&self, at: Span, from: Span) -> bool {
         if at.file != from.file {
             return true;
         }
-        let in_scenario = self.program.tests.iter().any(|t| {
+        self.program.tests.iter().any(|t| {
             t.kind == TestKind::Scenario
                 && t.body.span.file == at.file
                 && t.body.span.start <= at.start
                 && at.end <= t.body.span.end
-        });
-        in_scenario
-            && (vis == Vis::Private
-                || self.program.imported_files.contains(&from.file))
+        })
     }
 
     fn ask(&self, name: &str, at: Span, sink: &mut Sink) {
@@ -136,7 +133,7 @@ impl Visibility<'_> {
         from: Span,
         sink: &mut Sink,
     ) {
-        if !vis.is_public() && self.outside(vis, at, from) {
+        if !vis.is_public() && self.outside(at, from) {
             sink.push(
                 Diagnostic::error(
                     codes::E8003,
@@ -395,6 +392,7 @@ impl Visibility<'_> {
                     self.pattern(p, sink);
                 }
             }
+            Pattern::Fault { inner, .. } => self.pattern(inner, sink),
             Pattern::Typed { ty, .. } => self.written(ty, sink),
             _ => {}
         }

@@ -1,0 +1,22 @@
+//@ expect: run-fail
+//@ stdout: "start\n"
+//@ stderr: contains "runtime trap[R1003]: StackLimitExceeded: a != b"
+// The list around the trees is the level that is one too many.
+entity Tree {
+    kids as mut List<Tree>;
+}
+tree(n as int) as Tree {
+    cur as mut Tree = Tree { kids = [] };
+    for _ in 1..n {
+        cur = Tree { kids = [cur] };
+    }
+    return cur;
+}
+main() {
+    a as List<Tree> = [tree(50_000)];
+    b as List<Tree> = [tree(50_000)];
+    print("start");
+    if a != b {
+        print("differ");
+    }
+}

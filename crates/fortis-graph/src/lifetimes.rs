@@ -3,7 +3,7 @@ use std::collections::BTreeSet;
 use fortis_tree::BindingId;
 
 use crate::ir::{BlockId, Graph, Instr, Op};
-use crate::liveness::Reach;
+use crate::liveness::{Reach, RegViews};
 
 /// Finds the last `(block, instr_index)` that reads each binding.
 ///
@@ -36,7 +36,9 @@ pub fn last_needed(
             .iter()
             .enumerate()
             .filter(|(_, i)| {
-                bindings.iter().any(|b| touches_name(i, *b))
+                bindings
+                    .iter()
+                    .any(|b| touches_direct(i, *b))
             })
             .map(|(at, _)| at)
             .next_back();
@@ -52,14 +54,37 @@ pub(crate) fn writes(instr: &Instr, binding: BindingId) -> bool {
     matches!(instr, Instr::Store { binding: to, .. } if *to == binding)
 }
 
-/// Reports whether `instr` reads or writes `binding`.
-pub(crate) fn touches_name(instr: &Instr, binding: BindingId) -> bool {
+/// Reports whether `instr` directly loads or stores `binding`.
+fn touches_direct(instr: &Instr, binding: BindingId) -> bool {
     match instr {
         Instr::Set { op, .. } => {
             matches!(op,
                 Op::Load { binding: read, .. } if *read == binding)
         }
         Instr::Store { binding: to, .. } => *to == binding,
+        Instr::Drop { .. } => false,
+    }
+}
+
+/// Reports whether `instr` reads or writes `binding`, including through
+/// registers derived from a load of the binding.
+pub(crate) fn touches_name(
+    instr: &Instr,
+    binding: BindingId,
+    views: &RegViews,
+) -> bool {
+    match instr {
+        Instr::Set { op, .. } => {
+            matches!(op,
+                Op::Load { binding: read, .. } if *read == binding)
+                || op
+                    .operands()
+                    .iter()
+                    .any(|r| views.carries(*r, binding))
+        }
+        Instr::Store {
+            binding: to, value, ..
+        } => *to == binding || views.carries(*value, binding),
         Instr::Drop { .. } => false,
     }
 }

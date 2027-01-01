@@ -10,6 +10,8 @@ Self-contained: no imports. Total, pure, constructive definitions only.
 
 namespace Formal.Cells
 
+set_option backward.match.sparseCases false
+
 /-! ## Boundary and ownership -/
 
 /-- Where a `Cell<C>` owner is placed, mirroring owner-placement checks. -/
@@ -238,20 +240,21 @@ def stepLifecycle (st : CellState) (op : MsgOp) : CellState × CellTrap :=
   | .ready, .emit => (.ready, .none)
 
 /-- Outcome of an atomic turn. -/
-inductive TurnOutcome where
-  | commit
+inductive TurnOutcome (A F : Type) where
+  | commit (answer : A)
   | rollbackEmpty
-  | fault
+  | rollbackFault (failure : F)
+  | trap (code : Nat)
   deriving DecidableEq, Repr, BEq, Inhabited
 
-/-- Resolve an atomic turn: committed state is kept and held letters are
-    delivered; empty exit or fault restores `before`, drops letters, and
-    fault stops execution. -/
-def resolveAtomicTurn {S M : Type} (before after : S) (held : List M)
-    (outcome : TurnOutcome) : S × List M × Bool :=
+/-- Resolve an atomic turn. A returned failure undoes every change of the state,
+    since the check accepts no change without an undo, and discards held letters.
+    A trap stops the turn at once: nothing is undone and no letter is sent. -/
+def resolveAtomicTurn {S M A F : Type} (before after : S) (held : List M)
+    (outcome : TurnOutcome A F) : S × List M × TurnOutcome A F :=
   match outcome with
-  | .commit => (after, held, true)
-  | .rollbackEmpty => (before, [], true)
-  | .fault => (before, [], false)
+  | .commit _ => (after, held, outcome)
+  | .rollbackEmpty | .rollbackFault _ => (before, [], outcome)
+  | .trap _ => (after, [], outcome)
 
 end Formal.Cells

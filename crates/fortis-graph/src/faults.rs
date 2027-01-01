@@ -292,10 +292,6 @@ mod tests {
         assert_eq!(Ty::optional(int()).key(), "~(i64)");
         assert_eq!(twice.key(), "~(~(i64))");
         assert_eq!(Ty::Ptr(Box::new(Ty::optional(int()))).name(), "*~i64");
-        assert_eq!(
-            twice.layout_key(),
-            "Optional(Optional(Int(IntWidth { bits: 64, signed: true })))"
-        );
         assert_eq!(set(&[FaultAtom::Unnamed]), Faults::unnamed());
     }
 
@@ -319,7 +315,7 @@ mod tests {
             fallible(Ty::List(Box::new(int())), &short),
             Ty::List(Box::new(fallible(int(), &short))),
         ];
-        for show in [Ty::name, Ty::key, Ty::layout_key] {
+        for show in [Ty::name, Ty::key] {
             for (i, a) in types.iter().enumerate() {
                 for b in &types[i + 1..] {
                     assert_ne!(show(a), show(b));

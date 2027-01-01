@@ -14,7 +14,10 @@ fn workshop() -> PathBuf {
         .duration_since(std::time::UNIX_EPOCH)
         .expect("time")
         .as_nanos();
-    let dir = std::env::temp_dir().join(format!("fortis-review-{no}-{turn}"));
+    let dir = std::env::temp_dir().join(format!(
+        "fortis-review-{}-{no}-{turn}",
+        std::process::id()
+    ));
     std::fs::create_dir_all(&dir).unwrap();
     dir
 }
@@ -55,7 +58,7 @@ fn fallible_layout_keeps_later_records_aligned_three_ways() {
 struct Bag { n as int; }
 struct Has { r as int ~ Bag; }
 struct Pt { x as int; y as int; z as int; }
-struct Node { v as int; next as ~Node; }
+entity Node { v as int; next as ~Node; }
 show(a as Pt, b as Pt) as int { return a::x + b::y + b::z; }
 v_of(n as Node) as int { return n::v; }
 main() {
@@ -299,13 +302,14 @@ main() { f::<int, int>()~; }
 }
 
 #[test]
-fn recursive_generic_type_closes_without_growing() {
+fn a_type_growing_into_itself_is_refused() {
     for src in [
-        "struct N<T> { next as ~N<List<T>>; } f(x as N<int>) {} main() {}",
+        "entity N<T> { next as ~N<List<T>>; } f(x as N<int>) {} main() {}",
         "struct N<T> { next as List<N<List<T>>>; } f(x as N<int>) {} main() {}",
     ] {
         let out = check(src);
-        assert!(out.status.success(), "{:?}", text(&out));
+        assert!(!out.status.success(), "{src}");
+        assert!(text(&out).contains("error[E4043]"), "{:?}", text(&out));
     }
 }
 
@@ -317,7 +321,9 @@ cell Counter {
     n as mut int = 0;
     make(start as int) as State { State { n = start } }
     atomic mut state.step() as int ~ Bomb {
+        old as int = state::n;
         state::n = 99;
+        ~{ state::n = old; }
         return ~Bomb { s = "boom {state::n}" };
     }
     state.get() as int { return state::n; }

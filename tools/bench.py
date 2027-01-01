@@ -10,11 +10,11 @@ compile to native machine code, so this measures the gap to native execution.
 
 `--paths` measures programs under `bench` across VM execution, native compilation,
 and standalone execution. Outputs are checked
-for agreement before timing; a mismatch aborts timing for that program. The
-summary is written to `spec/bench.txt`.
+for agreement before timing; a mismatch aborts timing for that program.
 
-Results are appended to CSV files (never overwritten). Because noise only
-slows runs down, the best time across repeated runs is reported.
+Results are appended to CSV files in `build/bench/results`, which git ignores:
+timings describe one computer and are not part of the repository. Because noise
+only slows runs down, the best time across repeated runs is reported.
 
 Memory is the process peak working set in KiB. For native executables this
 reflects the program itself; for `run` it includes the interpreter.
@@ -35,9 +35,8 @@ import time
 
 NL = chr(10)
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-# CSV results are tracked in `bench/results`, compiled executables go to `build/bench`.
-OUT = os.path.join(ROOT, "bench", "results")
 WORK = os.path.join(ROOT, "build", "bench")
+OUT = os.path.join(WORK, "results")
 LANG_EXE = os.path.join(ROOT, "target", "release", "fortis.exe" if os.name == "nt" else "fortis")
 
 # Competitor toolchains: language name, source extension, and release build
@@ -115,6 +114,19 @@ def peak_kib(process):
     return info.PeakWorkingSetSize // 1024
 
 
+def reap(process):
+    """Wait for `process` and return `(exit_code, peak_kib)`."""
+    if platform.system() == "Windows":
+        process.wait()
+        return process.returncode, peak_kib(process)
+    _, status, usage = os.wait4(process.pid, 0)
+    process.returncode = os.waitstatus_to_exitcode(status)
+    peak = usage.ru_maxrss
+    if sys.platform == "darwin":
+        peak //= 1024
+    return process.returncode, peak
+
+
 def answer(cmd, cwd=None):
     """First non-empty output line printed by the command (stdout or stderr).
 
@@ -144,15 +156,13 @@ def measure(cmd, runs, cwd=None):
             stdout=subprocess.DEVNULL,
             stderr=subprocess.DEVNULL,
         )
-        p.wait()
+        code, got = reap(p)
         spent = (time.perf_counter() - started) * 1000
-        got = peak_kib(p)
         if isinstance(got, int) and (mem == "" or got > mem):
             mem = got
-        code = p.returncode
         best = spent if best is None else min(best, spent)
         worst = spent if worst is None else max(worst, spent)
-    return round(best, 1), round(worst, 1), mem, code
+    return round(best, 1), round(worst, 1), mem if mem != "" else "н/д", code
 
 
 def have(tool):
@@ -251,6 +261,13 @@ def respond(cmd):
     return p.returncode, p.stdout.strip()
 
 
+def remove_quietly(path):
+    try:
+        os.remove(path)
+    except OSError:
+        pass
+
+
 def built(path):
     """Build an executable beside `path`; return `None` on refusal or missing linker."""
     exe = path[:-3] + ".exe"
@@ -294,7 +311,7 @@ def bench_paths(runs):
         split = agree(path, exe)
         if split:
             bad.append((task, split))
-            os.remove(exe)
+            remove_quietly(exe)
             continue
         routes = [
             ("run", [LANG_EXE, "run", path]),
@@ -320,7 +337,7 @@ def bench_paths(runs):
                 }
             )
         if exe is not None and os.path.isfile(exe):
-            os.remove(exe)
+            remove_quietly(exe)
 
     path = write(rows, "paths")
     print("программ замерено: %d" % len(programs))
@@ -347,53 +364,29 @@ def bench_paths(runs):
     for name in names:
         print("%12s" % name, end="")
     print()
-    write_bench_txt(rows, runs)
     return 1 if bad else 0
-
-
-def write_bench_txt(rows, runs):
-    """Write the summary snapshot to `spec/bench.txt`."""
-    cpu = platform.processor() or "не названа"
-    by = {(r["задача"], r["язык"]): r for r in rows}
-    names = ["run", "build", "exe"]
-    tasks = sorted({r["задача"] for r in rows})
-    lines = [
-        "пути: " + ", ".join(names),
-        "машина: %s, %d ядер" % (cpu, os.cpu_count() or 0),
-        "дата: %s" % today(),
-        "повторов на замер: %d, лучшее" % runs,
-        "память: пик рабочего набора, КиБ",
-        "",
-    ]
-    for task in tasks:
-        lines.append("%s:" % task)
-        for name in names:
-            r = by.get((task, name))
-            if r:
-                lines.append(
-                    "  %s: %s мс, %s КиБ"
-                    % (name, r["лучшее_мс"], r["память_КиБ"])
-                )
-        lines.append("")
-    target = os.path.join(ROOT, "spec", "bench.txt")
-    with io.open(target, "w", encoding="utf-8", newline="\n") as f:
-        f.write(NL.join(lines) + NL)
-    print("снимок записан в %s" % os.path.relpath(target, ROOT))
 
 
 def bench_compare(runs):
     """Run the shared task suite across Fortis and compiled languages."""
+    suite = os.path.join(ROOT, "bench", "fortis")
+    tasks = sorted(
+        n[:-3] for n in os.listdir(suite) if n.endswith(".ft")
+    ) if os.path.isdir(suite) else []
+    if not tasks:
+        print(
+            "нет набора для сравнения: %s (нужны задачи .ft и исходники "
+            "соперников в bench/<язык>)"
+            % os.path.relpath(suite, ROOT).replace(os.sep, "/"),
+            file=sys.stderr,
+        )
+        return 1
     release_build()
     work = os.path.join(WORK, "exe")
     os.makedirs(work, exist_ok=True)
-    tasks = sorted(
-        n[:-3]
-        for n in os.listdir(os.path.join(ROOT, "bench", "fortis"))
-        if n.endswith(".ft")
-    )
     rows = []
     for task in tasks:
-        source = os.path.join(ROOT, "bench", "fortis", task + ".ft")
+        source = os.path.join(suite, task + ".ft")
         want = answer([LANG_EXE, "run", source])
         best, worst, mem, code = measure(
             [LANG_EXE, "run", source], runs
@@ -555,5 +548,16 @@ def main():
     return code
 
 
+def self_check():
+    p = subprocess.Popen(
+        [sys.executable, "-c", "pass"],
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.DEVNULL,
+    )
+    code, peak = reap(p)
+    assert code == 0 and isinstance(peak, int) and peak > 0
+
+
 if __name__ == "__main__":
+    self_check()
     sys.exit(main())

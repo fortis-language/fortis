@@ -78,12 +78,15 @@ pub fn looking_names(
     params: &[BindingId],
     resolution: &Resolution,
 ) -> BTreeSet<BindingId> {
-    let when = when_params(graph, resolution);
+    let empty = crate::placeholders(graph);
+    let returned = returned_regs(graph);
+    let when = when_params(graph, resolution, &empty);
     let mut out: BTreeSet<BindingId> = when.iter().copied()
-        .filter(|b| !reads_give(graph, *b, held, &when, true))
+        .filter(|b| {
+            !reads_give(graph, *b, held, &when, true, &empty, &returned)
+        })
         .collect();
     let holding = holding_names(graph, held, params);
-    let empty = crate::placeholders(graph);
     let forks: BTreeSet<BindingId> = graph
         .blocks
         .iter()
@@ -130,7 +133,9 @@ pub fn looking_names(
         seen.extend(kept.iter().copied());
         let gone = kept.iter().copied().find(|f| {
             !borrowed_only(graph, *f, &sources, &empty)
-                || reads_give(graph, *f, held, &seen, false)
+                || reads_give(
+                    graph, *f, held, &seen, false, &empty, &returned,
+                )
         });
         match gone {
             Some(f) => {
@@ -174,8 +179,8 @@ pub fn ref_bindings(
 fn when_params(
     graph: &Graph,
     resolution: &Resolution,
+    empty: &BTreeSet<(BlockId, usize)>,
 ) -> BTreeSet<BindingId> {
-    let empty = crate::placeholders(graph);
     let mut out = BTreeSet::new();
     for (no, block) in graph.blocks.iter().enumerate() {
         let End::Branch { cond, .. } = &block.end else {
@@ -301,13 +306,14 @@ fn reads_give(
     held: &dyn Fn(Span) -> bool,
     looking: &BTreeSet<BindingId>,
     follow_parts: bool,
+    empty: &BTreeSet<(BlockId, usize)>,
+    returned: &BTreeSet<Reg>,
 ) -> bool {
-    let returned = returned_regs(graph);
     let to = Taker {
         held,
-        returned: &returned,
+        returned,
         looking,
-        empty: crate::placeholders(graph),
+        empty,
     };
     let mut parts: BTreeSet<Reg> = graph
         .blocks
@@ -368,11 +374,12 @@ pub fn given_reads(
 ) -> BTreeSet<(BlockId, usize)> {
     let mut out = BTreeSet::new();
     let returned = returned_regs(graph);
+    let empty = crate::placeholders(graph);
     let to = Taker {
         held,
         returned: &returned,
         looking,
-        empty: crate::placeholders(graph),
+        empty: &empty,
     };
     let replaced: BTreeSet<Reg> = graph
         .blocks
@@ -572,11 +579,12 @@ pub fn given_parts(
 ) -> HashSet<u32> {
     let mut out = HashSet::new();
     let returned = returned_regs(graph);
+    let empty = crate::placeholders(graph);
     let to = Taker {
         held,
         returned: &returned,
         looking,
-        empty: crate::placeholders(graph),
+        empty: &empty,
     };
     for block in &graph.blocks {
         for instr in &block.instrs {
@@ -646,7 +654,7 @@ struct Taker<'a> {
     held: &'a dyn Fn(Span) -> bool,
     returned: &'a BTreeSet<Reg>,
     looking: &'a BTreeSet<BindingId>,
-    empty: BTreeSet<(BlockId, usize)>,
+    empty: &'a BTreeSet<(BlockId, usize)>,
 }
 
 /// Whether a step's write to its binding carries only the absence of a
@@ -720,6 +728,7 @@ fn is_given_reg(
                                     | "get"
                                     | "keys"
                                     | "copy"
+                                    | "copy~"
                                     | "ref"
                                     | "mut_ref"
                                     | "find~"

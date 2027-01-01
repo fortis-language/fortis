@@ -198,7 +198,9 @@ fn record_expr_spans(e: &Expr, out: &mut NodeTable<Span>) {
             }
         }
         ExprKind::Range { start, end } => {
-            record_expr_spans(start, out);
+            if let Some(start) = start {
+                record_expr_spans(start, out);
+            }
             if let Some(end) = end {
                 record_expr_spans(end, out);
             }

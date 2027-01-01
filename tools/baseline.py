@@ -26,6 +26,11 @@ import subprocess
 import sys
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+TOOLS = os.path.dirname(os.path.abspath(__file__))
+if TOOLS not in sys.path:
+    sys.path.insert(0, TOOLS)
+from probes import directives, read
+
 CODE = ROOT
 SNAPSHOT = os.path.join(ROOT, "spec", "baseline.txt")
 EXE = os.path.join(CODE, "target", "debug",
@@ -45,20 +50,27 @@ def programs():
     return sorted(found)
 
 
+def stdin_bytes(text):
+    spec, _ = directives(text)
+    return spec.get("stdin", "").encode("utf-8")
+
+
 def answer(mode, path, compiler):
     """Full compiler response as a single text block."""
+    source = read(os.path.join(CODE, path))
     try:
         run = subprocess.run(
-            [compiler, mode, path], cwd=CODE, stdin=subprocess.DEVNULL,
-            capture_output=True, text=True, encoding="utf-8",
-            errors="replace", timeout=LIMIT,
+            [compiler, mode, path], cwd=CODE, input=stdin_bytes(source),
+            capture_output=True, timeout=LIMIT,
         )
     except subprocess.TimeoutExpired:
         return "<не уложилась в %d с>" % LIMIT
     # Diagnostics print paths; normalize separators so snapshots match
     # across operating systems.
-    out = visible((run.stdout or "").replace("\\", "/"))
-    err = visible((run.stderr or "").replace("\\", "/"))
+    out = visible((run.stdout or b"").decode("utf-8", errors="replace")
+                  .replace("\\", "/"))
+    err = visible((run.stderr or b"").decode("utf-8", errors="replace")
+                  .replace("\\", "/"))
     return "вывод:\n%sсообщения:\n%sвыход: %d" % (out, err, run.returncode)
 
 
@@ -179,6 +191,8 @@ def self_check():
     assert compare(shot, other)[0] == "~ run a.ft"
     other[("run", "a.ft")] = UNSTABLE
     assert compare(shot, other) == []
+    assert stdin_bytes('//@ stdin: "hello\\n"') == b"hello\n"
+    assert stdin_bytes("main() {}") == b""
 
 
 if __name__ == "__main__":

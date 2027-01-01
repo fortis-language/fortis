@@ -1,0 +1,26 @@
+//@ expect: run-fail
+//@ exit-code: 101
+//@ stderr: contains "CellStopped"
+// Parentheses around `~Cell<C>` do not change who closes the cell.
+cell Counter {
+    n as mut int = 0;
+    make() as ~State {
+        State { n = 0 }
+    }
+    state.get() as int {
+        return state::n;
+    }
+}
+
+main() {
+    c as (~Cell<Counter>) = create Counter();
+    a as ~Addr<Counter> = c.then { |owner| &owner };
+    match a {
+        addr as Addr<Counter> => {
+            print(addr.ask().get());
+        },
+        ~ => {
+            print("absent");
+        },
+    };
+}

@@ -1,0 +1,23 @@
+//@ expect: run-pass
+//@ stdout: "Shape::rect { w = 2, h = 3 }\n5\n1\n6\n"
+enum Shape {
+    rect(w as int, h as int),
+    dot,
+}
+
+enum Refusal {
+    too_long(size as int),
+}
+
+g() as int ~ Refusal {
+    return ~(Refusal::too_long(6));
+}
+
+main() {
+    s as Shape = Shape::rect { w = 2, h = 3 };
+    print(s);
+    print(match s { Shape::rect(w, h) => w + h, Shape::dot => 0, });
+    xs as List<Shape> = [Shape::rect { w = 2, h = 3 }];
+    print(xs.count[Shape::rect(w, h)](w < h));
+    print(match g() { v as int => v, ~Refusal::too_long(size) => size, });
+}

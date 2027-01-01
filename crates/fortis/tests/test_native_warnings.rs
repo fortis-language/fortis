@@ -42,7 +42,7 @@ fn occurrences(text: &[u8], what: &str) -> usize {
 fn a_trap_prints_the_same_warnings_as_run() {
     for rel in [
         "examples/endless_recursion.ft",
-        "probes/38_walk_exit_nearest_first.ft",
+        "probes/actions/13_walk_change.ft",
     ] {
         let path = example(rel);
         let run = compiler("run", &path);

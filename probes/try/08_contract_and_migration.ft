@@ -106,7 +106,9 @@ cell Counter {
         State { n = start }
     }
     atomic mut state.put(kind as int) as int ~ Fail {
+        old as int = state::n;
         state::n = 50;
+        ~{ state::n = old; }
         v as int = fetch(kind)?;
         return v;
     }

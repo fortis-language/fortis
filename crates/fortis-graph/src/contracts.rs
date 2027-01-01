@@ -204,21 +204,20 @@ pub type EffectSubst =
 pub struct EffectSet {
     pub mask: EffectMask,
     pub vars: std::collections::BTreeSet<EffectParamId>,
+    /// Declared contract words guaranteed by every source of this bound.
+    pub guarantees: u8,
     /// Set once the bound has been produced by substitution and already accounts
     /// for possible writes.
     pub settled: bool,
 }
 
 impl EffectSet {
-    pub fn empty() -> Self {
-        Self::default()
-    }
-
     pub fn union(&self, other: &Self) -> Self {
         Self {
             mask: self.mask.union(other.mask),
             vars: self.vars.union(&other.vars).copied().collect(),
             settled: self.settled && other.settled,
+            guarantees: self.guarantees & other.guarantees,
         }
     }
 
@@ -233,7 +232,32 @@ impl EffectSet {
             mask: self.mask.without(mask),
             vars: self.vars.clone(),
             settled: self.settled,
+            guarantees: self.guarantees,
         }
+    }
+
+    pub fn substituted(&self, subst: &EffectSubst) -> Self {
+        let mut out = Self {
+            mask: self.mask,
+            settled: self.settled,
+            guarantees: self.guarantees,
+            ..Self::default()
+        };
+        let mut common = u8::MAX;
+        for id in &self.vars {
+            if let Some(bound) = subst.get(id) {
+                out.mask = out.mask.union(bound.mask);
+                out.vars.extend(bound.vars.iter().copied());
+                common &= bound.guarantees;
+            } else {
+                out.vars.insert(*id);
+                common = 0;
+            }
+        }
+        if self.mask.is_empty() && !self.vars.is_empty() {
+            out.guarantees |= common;
+        }
+        out
     }
 
     /// Iterates over the observable catalog facts present in this bound.
@@ -340,7 +364,7 @@ impl ContractSpec {
             EffectSet {
                 mask: positive.without(spec.mask),
                 vars,
-                settled: false,
+                ..EffectSet::default()
             }
         });
         spec
@@ -353,11 +377,15 @@ impl ContractSpec {
     /// are not catalog words and are not expressed in the bound. A substituted
     /// bound is already normalized so `WIDER` does not reintroduce forbidden bits.
     pub fn boundary(&self) -> EffectSet {
+        let guarantees = CONTRACT_WORDS.iter().enumerate().fold(
+            0,
+            |bits, (i, (word, _))| bits | (u8::from(self.has(word)) << i),
+        );
         match &self.trace {
             None => EffectSet {
                 mask: EffectMask::ALL.without(self.mask),
-                vars: std::collections::BTreeSet::new(),
-                settled: false,
+                guarantees,
+                ..EffectSet::default()
             },
             Some(trace) => {
                 let mut mask = match trace.settled {
@@ -371,6 +399,7 @@ impl ContractSpec {
                     mask: mask.without(self.mask),
                     vars: trace.vars.clone(),
                     settled: trace.settled,
+                    guarantees,
                 }
             }
         }
@@ -381,33 +410,23 @@ impl ContractSpec {
         let Some(trace) = &self.trace else {
             return self.clone();
         };
-        let mut mask = match trace.settled {
-            true => trace.mask,
-            false => widen(trace.mask),
-        };
-        let mut vars = std::collections::BTreeSet::new();
-        let mut replaced = false;
-        for id in &trace.vars {
-            match subst.get(id) {
-                Some(set) => {
-                    replaced = true;
-                    mask = mask.union(set.mask);
-                    vars.extend(set.vars.iter().copied());
-                }
-                None => {
-                    vars.insert(*id);
-                }
-            }
-        }
-        if !replaced {
+        if !trace.vars.iter().any(|id| subst.contains_key(id)) {
             return self.clone();
         }
+        let mut bound = trace.substituted(subst);
+        if !trace.settled {
+            bound.mask = bound.mask.union(widen(trace.mask));
+        }
         let mut out = self.clone();
-        out.trace = Some(EffectSet {
-            mask: mask.without(self.mask),
-            vars,
-            settled: true,
-        });
+        for (i, (word, _)) in CONTRACT_WORDS.iter().enumerate().rev() {
+            if bound.guarantees & (1 << i) != 0 && !out.has(word) {
+                out.add(word);
+            }
+        }
+        bound.mask = bound.mask.without(out.mask);
+        bound.settled = true;
+        bound.guarantees = 0;
+        out.trace = Some(bound);
         out
     }
 
@@ -652,6 +671,7 @@ mod tests {
                 mask: EffectMask::EMPTY,
                 vars: std::collections::BTreeSet::new(),
                 settled: true,
+                ..EffectSet::default()
             },
         );
         let applied = spec.substituted(&subst);
@@ -690,6 +710,34 @@ mod tests {
         assert!(applied_poly.permits("ffi"));
         assert!(applied_poly.permits("fs"));
         assert!(!applied_poly.permits("alloc"));
+    }
+
+    #[test]
+    fn substituted_carries_effect_contract_words() {
+        let span = Span::new(0, 0, 0);
+        let id = EffectParamId {
+            file: 0,
+            start: 0,
+            index: 0,
+        };
+        let scope = vec![("E".to_string(), id)];
+        let wrapper = ContractSpec::from_effects(
+            Some(&[("E".to_string(), span)]),
+            &scope,
+        );
+        let mut inner = ContractSpec::from_effects(
+            Some(&[("pure".to_string(), span)]),
+            &[],
+        );
+        inner.no_capture = true;
+        let mut subst = EffectSubst::new();
+        subst.insert(id, inner.boundary());
+        let applied = wrapper.substituted(&subst);
+        assert!(applied.has("pure"));
+        assert!(applied.has("no_alloc"));
+        assert!(!applied.no_capture);
+        assert!(applied.permits("panic"));
+        assert!(!applied.permits("alloc"));
     }
 
     #[test]

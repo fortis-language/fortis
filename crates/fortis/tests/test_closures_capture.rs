@@ -52,7 +52,7 @@ fn shown(output: Output) -> String {
         .replace("\r\n", "\n")
 }
 
-#[cfg(all(windows, target_env = "msvc"))]
+#[cfg(any(target_os = "linux", all(windows, target_env = "msvc")))]
 fn exe(source: &Source) -> Output {
     let built = source.compiler("build");
     assert!(built.status.success(), "{built:?}");
@@ -66,7 +66,7 @@ fn paths(source: &Source, expected: &str) {
     let run = shown(source.compiler("run"));
     assert_eq!(run, expected);
     assert_eq!(shown(source.compiler("native")), run);
-    #[cfg(all(windows, target_env = "msvc"))]
+    #[cfg(any(target_os = "linux", all(windows, target_env = "msvc")))]
     assert_eq!(shown(exe(source)), run);
 }
 

@@ -261,8 +261,8 @@ pub struct Field {
 /// Type constructor (`make`).
 ///
 /// Unnamed and invoked via the type name (for example, `User(1)`).
-/// Returns its own type or `~` of it (`as State`) by yielding a
-/// literal of that type. Has no receiver because the instance does not
+/// Returns its own type (`as State`), `~State`, or `State ~ Fault` by yielding
+/// a literal of that type. Has no receiver because the instance does not
 /// exist yet.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Make {
@@ -274,6 +274,22 @@ pub struct Make {
     pub effects: Option<Vec<(String, Span)>>,
     pub body: Block,
     pub span: Span,
+}
+
+impl Make {
+    /// Types of the named faults the result declares, as in `State ~ Neg`.
+    pub fn faults(&self) -> impl Iterator<Item = &TypeExpr> {
+        let faults = match self.result.as_ref().map(|r| &r.ungrouped().kind) {
+            Some(TypeExprKind::Optional(_, faults)) => faults.as_slice(),
+            _ => &[],
+        };
+        faults.iter().filter_map(FaultExpr::ty)
+    }
+
+    /// The declared result when it names faults.
+    pub fn named_faults(&self) -> Option<&TypeExpr> {
+        self.result.as_ref().filter(|_| self.faults().next().is_some())
+    }
 }
 
 /// Method: a function with a receiver.
@@ -756,7 +772,7 @@ pub enum ExprKind {
     /// runs through the type's maximum value inclusive (for example,
     /// `low..` on `u8` reaches `255` without overflowing).
     Range {
-        start: Box<Expr>,
+        start: Option<Box<Expr>>,
         end: Option<Box<Expr>>,
     },
     /// Struct literal (`Point { x = 1, y = 2 }`).
@@ -1072,7 +1088,7 @@ impl Stmt {
             Stmt::Undo(b) => b.span,
             Stmt::For(f) => f.name_span.to(f.source.span),
             Stmt::Break(s) | Stmt::Continue(s) => *s,
-            Stmt::Assign(a) => a.name_span.to(a.value.span),
+            Stmt::Assign(a) => a.whole_span(),
             Stmt::Return(r) => r.span,
             Stmt::Discard(e)
             | Stmt::Post(e)
@@ -1360,7 +1376,9 @@ fn print_expr(e: &Expr, depth: usize, out: &mut String) {
         }
         ExprKind::Range { start, end } => {
             out.push_str(&format!("{pad}{}\n", "range"));
-            print_expr(start, depth + 1, out);
+            if let Some(start) = start {
+                print_expr(start, depth + 1, out);
+            }
             if let Some(end) = end {
                 print_expr(end, depth + 1, out);
             }
@@ -1674,6 +1692,9 @@ pub struct WhileStmt {
 #[derive(Debug, Clone)]
 pub struct AssignStmt {
     pub id: NodeId,
+    /// First symbol of the statement: the bracket of `(*p)::x = v`, otherwise
+    /// the start of `name_span`.
+    pub start: Span,
     pub root_id: NodeId,
     pub name: String,
     pub name_span: Span,
@@ -1687,8 +1708,8 @@ pub struct AssignStmt {
     /// Compound assignment operator (`+=`, `-=`, ...). `None` for
     /// plain `=`.
     pub op: Option<BinOp>,
-    /// End span of each step (field name or closing `]`), so trap
-    /// locations for places like `m["x"] += 1` cover the full place
+    /// The place up to and including each step, so trap locations for
+    /// places like `m["x"] += 1` and `(*p)[1] += 1` cover the full place
     /// including brackets.
     pub ends: Vec<Span>,
     pub value: Expr,
@@ -1709,6 +1730,11 @@ impl PartialEq for AssignStmt {
 impl Eq for AssignStmt {}
 
 impl AssignStmt {
+    /// Span of the statement from its first symbol through the assigned value.
+    pub fn whole_span(&self) -> Span {
+        self.start.to(self.value.span)
+    }
+
     /// Span covering the full assigned place from start through the
     /// last step (or just the variable name/`*p` when `path` is
     /// empty).
@@ -2372,7 +2398,9 @@ fn assign_expr(e: &mut Expr, bump: &mut impl FnMut() -> NodeId) {
             }
         }
         ExprKind::Range { start, end } => {
-            assign_expr(start, bump);
+            if let Some(start) = start {
+                assign_expr(start, bump);
+            }
             if let Some(end) = end {
                 assign_expr(end, bump);
             }

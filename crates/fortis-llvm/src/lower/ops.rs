@@ -1,7 +1,7 @@
 //! Operation dispatch, calls, methods, closures, and printing.
 
 use fortis_diagnostics::Span;
-use fortis_graph::{Op, Piece, Reg, Ty};
+use fortis_graph::{Instr, Op, Piece, Reg, Ty};
 use fortis_trap::Reason;
 use fortis_tree::Numeric;
 
@@ -9,7 +9,7 @@ use super::{Cx, Part};
 use super::body::Body;
 use super::fun::{Fun, I1, I64, i64v, no, null};
 use super::glue::cause_code;
-use super::types::{Val, fault_atom, plain};
+use super::types::{Val, fault_atom, plain, pointed};
 use crate::Error;
 use crate::writer::{Binary, Cast, IntPred, LlvmTy, Value};
 
@@ -152,7 +152,7 @@ impl<'a> Body<'a, '_> {
             Op::Widen { value } => {
                 let whole = typed()?.clone();
                 let (from_ty, val) = self.plain(*value)?;
-                let out = self.widen(&from_ty, &val, &whole)?;
+                let out = self.widened(&from_ty, val, &whole)?;
                 Ok((whole, out))
             }
             Op::Field { base, name } => match self.looked(dest, want)? {
@@ -182,7 +182,15 @@ impl<'a> Body<'a, '_> {
             }
             Op::Unary { op, value } => self.unary(*op, *value, span),
             Op::Binary { op, left, right } => self.binary(*op, *left, *right, span, safe),
+            Op::Join(pieces) if self.printed(self.here.1) => {
+                self.check_pieces(pieces, span)?;
+                for piece in pieces {
+                    self.piece(piece, &null())?;
+                }
+                Ok((Ty::Str, Val::One(null())))
+            }
             Op::Join(pieces) => {
+                self.check_pieces(pieces, span)?;
                 let sink = self.f.slot(16);
                 self.f.zero(&sink, 16);
                 for piece in pieces {
@@ -200,12 +208,12 @@ impl<'a> Body<'a, '_> {
             Op::Within { at, list } => flag(self.within(*at, *list)?),
             Op::Record { name, fields } => {
                 let ty = typed()?.clone();
-                let val = self.record(name, fields, &ty)?;
+                let val = self.record(name, fields, &ty, span)?;
                 Ok((ty, val))
             }
             Op::Variant { name, fields } => {
                 let ty = typed()?.clone();
-                let val = self.variant(name, fields, &ty)?;
+                let val = self.variant(name, fields, &ty, span)?;
                 Ok((ty, val))
             }
             Op::Is { value, variant } => flag(self.is_variant(*value, variant)?),
@@ -286,6 +294,38 @@ impl<'a> Body<'a, '_> {
 
     // ---- printing ----
 
+    /// Whether instruction `at` joins a text that the next instruction prints. Its
+    /// pieces go straight to the output, and no string is built.
+    fn printed(&self, at: usize) -> bool {
+        matches!(&self.graph.blocks[self.here.0.0 as usize].instrs[at..],
+            [Instr::Set { dest, op: Op::Join(_), .. },
+             Instr::Set { op: Op::Call { callee, args }, .. }, ..]
+                if callee == "print" && args[..] == [*dest])
+    }
+
+    /// Checks the nesting of every value of a text before the first one is printed.
+    fn check_pieces(&mut self, pieces: &[Piece], span: Span) -> Result<(), Error> {
+        for piece in pieces {
+            if let Piece::Value(reg) = piece {
+                let (ty, _) = self.raw(*reg)?;
+                if self.cx.deep(pointed(&ty))? {
+                    let (ty, val) = self.plain(*reg)?;
+                    self.check_nesting(&ty, &val, span)?;
+                }
+            }
+        }
+        Ok(())
+    }
+
+    fn check_nesting(&mut self, ty: &Ty, val: &Val, span: Span) -> Result<(), Error> {
+        if self.cx.deep(pointed(ty))? {
+            let at = self.mem(val, ty)?;
+            let site = self.cx.nesting_site(span);
+            self.cx.check_nesting(&mut self.f, ty, &at, &site)?;
+        }
+        Ok(())
+    }
+
     fn piece(&mut self, piece: &Piece, sink: &Value) -> Result<(), Error> {
         let reg = match piece {
             Piece::Text(text) => {
@@ -329,8 +369,11 @@ impl<'a> Body<'a, '_> {
     fn call(&mut self, callee: &str, args: &[Reg], span: Span, want: Option<&Ty>) -> Result<(Ty, Val), Error> {
         match callee {
             "print" => {
-                let (ty, val) = self.plain(args[0])?;
-                self.show(&ty, &val, &null())?;
+                if !self.here.1.checked_sub(1).is_some_and(|before| self.printed(before)) {
+                    let (ty, val) = self.plain(args[0])?;
+                    self.check_nesting(&ty, &val, span)?;
+                    self.show(&ty, &val, &null())?;
+                }
                 self.cx.put(&mut self.f, &null(), "\n");
                 return Ok(self.none());
             }
@@ -361,7 +404,7 @@ impl<'a> Body<'a, '_> {
         if is_type && !self.cx.unit.routines.contains_key(callee) {
             let ty = want.map(plain).ok_or_else(|| Error::new(format!("{callee} without a type")))?.clone();
             self.cx.types.size(&ty)?;
-            let val = self.record(callee, &[], &ty)?;
+            let val = self.record(callee, &[], &ty, span)?;
             return Ok((ty, val));
         }
         let params = self.cx.routine(callee)?.graph.params.iter().map(|(_, _, ty)| ty).collect::<Vec<_>>();
@@ -472,6 +515,10 @@ impl<'a> Body<'a, '_> {
             };
             let at = self.absence(&ty, &val, &to)?;
             return Ok((to, Val::Mem(at)));
+        }
+        if name == "copy~" {
+            let val = self.duplicate(&ty, &val)?;
+            return Ok((ty, val));
         }
         if name == "cause~" {
             let at = self.mem(&val, &ty)?;
@@ -597,12 +644,18 @@ impl Cx<'_> {
         }
         let (slots, size) = self.captured(name)?;
         let env = Value::new(LlvmTy::Ptr, "%env");
-        for (_, ty, offset) in &slots {
-            let at = f.at(&env, *offset);
-            self.drop_at(&mut f, ty, &at)?;
+        let kind = self.closure_kind(name)?;
+        if !kind.is_some_and(|k| k > 0) {
+            for (_, ty, offset) in &slots {
+                let at = f.at(&env, *offset);
+                self.drop_at(&mut f, ty, &at)?;
+            }
         }
-        f.w.ret(None);
-        self.out.push_str(&f.finish(&format!("void @ft.r{number}(ptr %env)")));
+        // In a ring of types the release reports what is left to the loop.
+        let left = kind.map(|k| Value::int(32, k));
+        f.w.ret(left.as_ref());
+        let result = left.map_or(LlvmTy::Void, |v| v.ty);
+        self.out.push_str(&f.finish(&format!("{result} @ft.r{number}(ptr %env)")));
         let mut f = Fun::new(0);
         let new = f.call(LlvmTy::Ptr, "@fortis_alloc", &[i64v(i64::from(size))]);
         f.copy(&new, &env, 16);

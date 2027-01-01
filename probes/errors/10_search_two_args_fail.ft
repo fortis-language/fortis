@@ -1,0 +1,7 @@
+//@ expect: check-fail
+//@ stderr: contains "E2001"
+//@ stderr: contains "a search takes one rule"
+main() {
+    xs as List<int> = [1, 2];
+    print("{xs.find(1, 2)}");
+}

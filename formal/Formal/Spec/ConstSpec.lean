@@ -16,6 +16,8 @@ No imports. Total, pure definitions only.
 
 namespace Formal.ConstSpec
 
+set_option backward.match.sparseCases false
+
 /-! ## Constants (`const_rules.rs`) -/
 
 structure ConstDecl where
@@ -130,13 +132,11 @@ inductive Vis where
 
 /-- Access contexts distinguished by `visibility.rs:outside`:
 - `sameModule`: same file, not inside a `scenario`;
-- `sameModuleScenarioEntry`: same file, inside a `scenario`, file is the entry file;
-- `sameModuleScenarioImported`: same file, inside a `scenario`, file is imported;
+- `sameModuleScenario`: same file, inside a `scenario`, which is a client of the module;
 - `external`: another file. -/
 inductive AccessSite where
   | sameModule
-  | sameModuleScenarioEntry
-  | sameModuleScenarioImported
+  | sameModuleScenario
   | external
   deriving DecidableEq, Repr, BEq, Inhabited
 
@@ -145,16 +145,15 @@ def Vis.isPublic : Vis → Bool
   | .unspecified => false
   | .pub => true
 
-/-- `Visibility::outside` in `visibility.rs:103-116` with file/scenario data abstracted. -/
-def outside (v : Vis) : AccessSite → Bool
+/-- `Visibility::outside` in `visibility.rs:103-113` with file/scenario data abstracted. -/
+def outside : AccessSite → Bool
   | .sameModule => false
-  | .sameModuleScenarioEntry => v == .priv
-  | .sameModuleScenarioImported => true
+  | .sameModuleScenario => true
   | .external => true
 
 /-- `Visibility::access`: visible unless non-public and outside. -/
 def canSee (v : Vis) (site : AccessSite) : Bool :=
-  v.isPublic || !outside v site
+  v.isPublic || !outside site
 
 /-- Effective visibility order: private <= unspecified <= public. -/
 def visRank : Vis → Nat

@@ -1,0 +1,14 @@
+//@ expect: check-fail
+//@ stderr: contains "error[E6007]"
+//@ stderr: contains "`state` changes here, and a later fault does not undo it"
+cell Account {
+    money as mut int = 100;
+
+    atomic mut state.take(n as int) as ~int {
+        state::money = state::money - n;
+        return state::money.when { |m| m >= 0 };
+    }
+}
+
+main() {
+}

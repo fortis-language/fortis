@@ -1,0 +1,16 @@
+//@ expect: run-pass
+//@ stdout: "1\n"
+const A as int = outer();
+const LATE as int = 5;
+outer() as int (pure) {
+    inner() as int {
+        return LATE;
+    }
+    unused as () as int (pure) = () as int (pure) {
+        return LATE;
+    };
+    return 1;
+}
+main() {
+    print(A);
+}

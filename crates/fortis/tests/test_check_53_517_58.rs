@@ -13,12 +13,12 @@ static COUNTER: std::sync::atomic::AtomicUsize =
 
 fn source(text: &str) -> PathBuf {
     let turn = COUNTER.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-    let dir = std::env::temp_dir().join("fortis-check-53-517-58");
-    std::fs::create_dir_all(&dir).unwrap();
-    let path = dir.join(format!(
-        "p{}_{turn}.ft",
+    let dir = std::env::temp_dir().join(format!(
+        "fortis-check-53-517-58-{}-{turn}",
         std::process::id()
     ));
+    std::fs::create_dir_all(&dir).unwrap();
+    let path = dir.join("probe.ft");
     std::fs::write(&path, text).unwrap();
     path
 }
@@ -51,7 +51,7 @@ fn refused(text: &str, code: &str) {
             shown(&out)
         );
     }
-    std::fs::remove_file(&path).ok();
+    std::fs::remove_dir_all(path.parent().unwrap()).ok();
 }
 
 /// `check` accepts the program; `run` and `native` produce the same output.
@@ -71,7 +71,7 @@ fn accepted(text: &str, want: &str) {
     let built = String::from_utf8_lossy(&native.stdout).to_string();
     assert_eq!(ran, want, "run: {}", shown(&run));
     assert_eq!(built, want, "native: {}", shown(&native));
-    std::fs::remove_file(&path).ok();
+    std::fs::remove_dir_all(path.parent().unwrap()).ok();
 }
 
 const REQ_FIELD: &str = r#"struct Person {
@@ -122,7 +122,7 @@ fn requires_takes_a_field_e6019() {
     let path = source(REQ_FIELD);
     let out = lang("check", &path);
     assert!(!shown(&out).contains(".ref()"), "{}", shown(&out));
-    std::fs::remove_file(&path).ok();
+    std::fs::remove_dir_all(path.parent().unwrap()).ok();
 }
 
 #[test]
@@ -221,7 +221,33 @@ fn a_growing_recursion_stops_at_the_limit() {
             "{command} считался {took:?}"
         );
     }
-    std::fs::remove_file(&path).ok();
+    std::fs::remove_dir_all(path.parent().unwrap()).ok();
+}
+
+/// Facts saved for variables that are never read again used to pile up, and
+/// the time grew with the cube of the function length.
+#[test]
+fn a_long_function_with_list_walks_is_analyzed_quickly() {
+    let steps: String = (0..8)
+        .map(|i| {
+            format!(
+                "    xs{i} as mut List<int> = [4, 1];
+    xs{i}.sort[x](x);
+    f{i} as int = xs{i}.find[x](x > 3).or(-1);
+    a{i} as bool = xs{i}.any[x](x < 0);
+    k{i} as List<int> = xs{i}.keep[x](x >= 0);
+    print(\"{{k{i}}} {{a{i}}} {{f{i}}}\");
+"
+            )
+        })
+        .collect();
+    let path = source(&format!("main() {{\n{steps}}}\n"));
+    let started = Instant::now();
+    let out = lang("graph", &path);
+    let took = started.elapsed();
+    assert!(out.status.success(), "{}", shown(&out));
+    assert!(took < Duration::from_secs(12), "{took:?}");
+    std::fs::remove_dir_all(path.parent().unwrap()).ok();
 }
 
 const DEPTH_SAME: &str = r#"depth_same<T>(x as T, steps as int) as int

@@ -10,8 +10,9 @@ pub struct TypeInfo {
     pub(crate) fields: Vec<(String, Ty, bool)>,
     /// Constructor parameter types, or `None` if no `make` constructor is declared.
     pub(crate) make: Option<Vec<Ty>>,
-    /// True if the constructor contains `.or_return()`, making construction return `~C`.
-    pub(crate) make_leaves: bool,
+    /// Faults the constructor declares, as in `State ~ Neg`; `None` when it
+    /// always builds a value.
+    pub(crate) make_faults: Option<Faults>,
     /// Methods declared on this type, keyed by name.
     pub(crate) methods: HashMap<String, MethodSig>,
     /// Fields with default expressions, which may be omitted in struct literals.
@@ -19,6 +20,18 @@ pub struct TypeInfo {
     /// Fields whose types failed to resolve (already reported). Kept present so
     /// literals and field reads do not emit false unknown-field errors.
     pub(crate) refused: Vec<String>,
+}
+
+impl TypeInfo {
+    /// What the constructor of this type, declared as `name`, gives.
+    pub(crate) fn make_type(&self, name: &str) -> Ty {
+        let own = self.generics.iter().map(|g| Ty::Var(g.clone())).collect();
+        let built = Ty::Data(name.to_string(), own);
+        match &self.make_faults {
+            Some(faults) => Ty::Optional(Box::new(built), faults.clone()),
+            None => built,
+        }
+    }
 }
 
 /// Checker metadata for a method signature.
@@ -104,7 +117,7 @@ pub(crate) fn collect_types(
                     .collect(),
                 fields: Vec::new(),
                 make: None,
-                make_leaves: false,
+                make_faults: None,
                 methods: HashMap::new(),
                 defaults: Vec::new(),
                 refused: Vec::new(),
@@ -148,6 +161,16 @@ pub(crate) fn collect_types(
                 })
                 .collect()
         });
+
+        let make_faults = d
+            .make
+            .as_ref()
+            .and_then(|m| m.result.as_ref())
+            .filter(|r| r.optional_inner().is_some())
+            .map(|r| match resolve_in(r, enums, &known, &own, &[]) {
+                Some(Ty::Optional(_, faults)) => faults,
+                _ => Faults::unnamed(),
+            });
 
         let mut methods: HashMap<String, MethodSig> = HashMap::new();
         for m in &d.methods {
@@ -202,11 +225,7 @@ pub(crate) fn collect_types(
             info.fields = fields;
             info.refused = refused;
             info.make = make;
-            info.make_leaves = d
-                .make
-                .as_ref()
-                .and_then(|m| m.result.as_ref())
-                .is_some_and(|r| matches!(r.kind, TypeExprKind::Optional(..)));
+            info.make_faults = make_faults;
             info.methods = methods;
             info.defaults = d
                 .fields
@@ -219,12 +238,12 @@ pub(crate) fn collect_types(
     known
 }
 
-/// Rejects by-value self-containment cycles (such as `struct Node { next as Node; }`),
-/// which would have infinite size. Indirections (`~`, lists, maps, entities) break cycles.
+/// Rejects by-value self-containment cycles (such as `struct Node { next as ~Node; }`),
+/// which would have infinite size. Lists, maps and entities break cycles.
 pub(crate) fn refuse_value_rings(
     program: &Program,
     types: &HashMap<String, TypeInfo>,
-    payloads: &HashMap<String, Vec<(String, Ty)>>,
+    payloads: &Payloads,
     sink: &mut Sink,
 ) {
     let records = program.types.iter().filter_map(|d| {
@@ -235,7 +254,8 @@ pub(crate) fn refuse_value_rings(
                 t.fields.iter().find(|(n, _, _)| *n == f.name)?;
             Some((ty.clone(), f.ty.span))
         });
-        Some((&d.name, own.collect::<Vec<_>>()))
+        let help = "declare it as `entity`";
+        Some((&d.name, help, own.collect::<Vec<_>>()))
     });
     let variants = program.enums.iter().map(|e| {
         let own = e.variants.iter().flat_map(|v| {
@@ -245,14 +265,18 @@ pub(crate) fn refuse_value_rings(
                 Some((found?.1.clone(), f.ty.span))
             })
         });
-        (&e.name, own.collect::<Vec<_>>())
+        (&e.name, "put the nested part into an `entity`", own.collect::<Vec<_>>())
     });
-    for (name, fields) in records.chain(variants) {
-        let mut walk = RingWalk::default();
+    for (name, help, fields) in records.chain(variants) {
+        let mut walk = Walk::default();
         let back = fields.iter().find(|(ty, _)| {
             leads_back(ty, name, types, payloads, &mut walk)
         });
-        if let Some((_, at)) = back {
+        if let Some((ty, at)) = back {
+            let mut help = help.to_string();
+            if matches!(ty, Ty::Data(n, _) if n == name) {
+                help.push_str(&format!(" and make the field `~{name}`"));
+            }
             sink.push(
                 Diagnostic::error(
                     codes::E4036,
@@ -263,10 +287,89 @@ pub(crate) fn refuse_value_rings(
                     *at,
                 )
                 .with_label(format!("this field holds `{name}` again"))
-                .with_help(
-                    "keep the inner one apart from the value: behind \
-                     `~` or in a list",
-                ),
+                .with_note(
+                    "an `entity` is one owned block, so a field holds its \
+                     handle and not the whole value",
+                )
+                .with_help(help),
+            );
+        }
+    }
+}
+
+/// Rejects a generic type that holds itself with a growing type, such as
+/// `N<List<T>>` inside `N<T>`: it would need a new type at every step.
+///
+/// A parameter flows into the parameters of every type its owner names. The
+/// types are endless exactly when a parameter comes back to itself wrapped.
+pub(crate) fn refuse_growing_types(
+    program: &Program,
+    types: &HashMap<String, TypeInfo>,
+    sink: &mut Sink,
+) {
+    type Param<'a> = (&'a str, usize);
+    fn flows<'a>(
+        owner: &'a str,
+        own: &[String],
+        ty: &'a Ty,
+        at: Span,
+        out: &mut Vec<(Param<'a>, Param<'a>, bool, Span)>,
+    ) {
+        for (i, part) in parts(ty).into_iter().enumerate() {
+            if let Ty::Data(name, _) = ty {
+                for (from, g) in own.iter().enumerate() {
+                    if part.mentions_var(Some(g)) {
+                        let bare = matches!(part, Ty::Var(v) if v == g);
+                        out.push(((owner, from), (name, i), !bare, at));
+                    }
+                }
+            }
+            flows(owner, own, part, at, out);
+        }
+    }
+    let mut edges = Vec::new();
+    for d in &program.types {
+        let Some(info) = types.get(&d.name) else { continue };
+        for f in &d.fields {
+            if let Some((_, ty, _)) =
+                info.fields.iter().find(|(n, _, _)| *n == f.name)
+            {
+                flows(&d.name, &info.generics, ty, f.ty.span, &mut edges);
+            }
+        }
+    }
+    let mut refused = BTreeSet::new();
+    for &(from, to, grows, at) in &edges {
+        if !grows || refused.contains(from.0) {
+            continue;
+        }
+        let mut reached = vec![to];
+        let mut next = 0;
+        while let Some(&now) = reached.get(next) {
+            next += 1;
+            for &(a, b, _, _) in &edges {
+                if a == now && !reached.contains(&b) {
+                    reached.push(b);
+                }
+            }
+        }
+        if reached.contains(&from) {
+            refused.insert(from.0);
+            sink.push(
+                Diagnostic::error(
+                    codes::E4043,
+                    format!(
+                        "`{}` holds itself with a growing type: such a \
+                         type never ends",
+                        from.0
+                    ),
+                    at,
+                )
+                .with_note(
+                    "a generic gets a copy for every type it is used \
+                     with",
+                )
+                .with_help("hold the same type here"),
             );
         }
     }
@@ -363,29 +466,16 @@ pub(crate) fn default_ring(
     state[at] = 2;
 }
 
-/// State for the value-cycle walk: visited full types and active type-name stack.
-#[derive(Default)]
-pub(crate) struct RingWalk {
-    /// Already-visited types do not need to be re-explored.
-    pub(crate) seen: Vec<Ty>,
-    /// Type names on the current recursion path. Guards against both unrelated
-    /// cycles and growing generic instantiations like `G<G<T>>`.
-    pub(crate) path: Vec<String>,
-}
-
 /// Returns whether `ty` contains `name` by value, substituting generic arguments
 /// into fields (so field `T` of `Box<Node>` resolves to `Node`).
 pub(crate) fn leads_back(
     ty: &Ty,
     name: &str,
     types: &HashMap<String, TypeInfo>,
-    payloads: &HashMap<String, Vec<(String, Ty)>>,
-    walk: &mut RingWalk,
+    payloads: &Payloads,
+    walk: &mut Walk,
 ) -> bool {
     if let Ty::Optional(inner, faults) = ty {
-        if faults.is_unnamed_only() {
-            return false;
-        }
         return leads_back(inner, name, types, payloads, walk)
             || faults
                 .types()
@@ -406,26 +496,22 @@ pub(crate) fn leads_back(
             (n, held.collect())
         }
         Ty::Enum(n) => {
-            let head = format!("{n}.");
-            let data =
-                payloads.iter().filter(|(k, _)| k.starts_with(&head));
-            let held = data.flat_map(|(_, v)| v.iter().map(|f| &f.1));
-            (n, held.cloned().collect())
+            let held = variant_fields(payloads, n).map(|f| f.1.clone());
+            (n, held.collect())
         }
         _ => return false,
     };
     if now == name {
         return true;
     }
-    if walk.seen.contains(ty) || walk.path.contains(now) {
+    if walk.finished(ty) || walk.repeats(ty) {
         return false;
     }
-    walk.seen.push(ty.clone());
-    walk.path.push(now.clone());
+    walk.enter(ty);
     let found = inner
         .iter()
         .any(|t| leads_back(t, name, types, payloads, walk));
-    walk.path.pop();
+    walk.leave();
     found
 }
 
@@ -436,8 +522,8 @@ pub(crate) fn collect_payloads(
     enums: &HashMap<String, Vec<String>>,
     types: &HashMap<String, TypeInfo>,
     sink: &mut Sink,
-) -> HashMap<String, Vec<(String, Ty)>> {
-    let mut out = HashMap::new();
+) -> Payloads {
+    let mut out = Payloads::new();
     for e in &program.enums {
         for v in &e.variants {
             let mut fields: Vec<(String, Ty)> = Vec::new();

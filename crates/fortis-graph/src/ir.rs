@@ -214,7 +214,8 @@ pub enum Op {
         value: Reg,
         fault: String,
     },
-    /// Moves `T ~ A` into `T ~ A | B`: same bytes, larger slot.
+    /// Moves `T ~ A` into `T ~ A | B`: same bytes, larger slot. With equal fault sets
+    /// it gives the function inside another contract: same bytes, same slot.
     Widen {
         value: Reg,
     },
@@ -486,6 +487,24 @@ impl Graph {
             End::Branch { then, other, .. } => vec![*then, *other],
             End::Return(_) | End::Stop => Vec::new(),
         }
+    }
+
+    /// Reachable blocks from the entry, every block before its successors
+    /// except along loop edges.
+    pub fn reverse_postorder(&self) -> Vec<BlockId> {
+        let mut seen = vec![false; self.blocks.len()];
+        let mut stack = vec![(self.entry(), false)];
+        let mut output = Vec::new();
+        while let Some((id, visited)) = stack.pop() {
+            if visited {
+                output.push(id);
+            } else if !std::mem::replace(&mut seen[id.0 as usize], true) {
+                stack.push((id, true));
+                stack.extend(self.after(id).into_iter().map(|next| (next, false)));
+            }
+        }
+        output.reverse();
+        output
     }
 
     /// Returns the predecessor blocks that jump directly to `at`.

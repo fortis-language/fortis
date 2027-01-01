@@ -1,6 +1,5 @@
 use super::*;
 use fortis_graph::contracts::forbidden;
-use fortis_tree::Method;
 
 impl<'a> Checker<'a> {
     /// Checks a `requires ...` precondition: must be `bool` over parameters.
@@ -601,7 +600,7 @@ pub(crate) fn signed_bodies(program: &Program) -> Vec<Function> {
                 generics: Vec::new(),
                 name_span: m.span,
                 params: m.params.clone(),
-                result: None,
+                result: m.result.clone(),
                 body: m.body.clone(),
             });
         }
@@ -785,28 +784,6 @@ pub(crate) fn contract_words_of(f: &Function) -> Vec<&'static str> {
     out
 }
 
-/// An `atomic` handler that writes and may leave empty: codegen snapshots
-/// the cell state through `@fortis_alloc` for exactly those handlers.
-pub fn is_atomic_snapshot(m: &Method) -> bool {
-    m.atomic
-        && m.writes
-        && m.result
-            .as_ref()
-            .is_some_and(|r| matches!(r.kind, TypeExprKind::Optional(..)))
-}
-
-/// Returns the handler name span when `body` is an `atomic` handler that
-/// may fail and writes state: codegen snapshots `state` through
-/// `@fortis_alloc` for exactly those handlers.
-fn deal_snapshot_alloc(body: &Block, program: &Program) -> Option<Span> {
-    program.types.iter().flat_map(|d| d.methods.iter().map(move |m| (d, m))).find_map(
-        |(_, m)| {
-            (is_atomic_snapshot(m) && m.body.span == body.span)
-                .then_some(m.name_span)
-        },
-    )
-}
-
 /// Computes the direct effects produced by a body itself, excluding its callees:
 /// allocation from cost analysis, I/O from call scanning, and external writes.
 pub(crate) fn own_effects(
@@ -836,12 +813,9 @@ pub(crate) fn own_effects(
     }
     if let Some(first) = cost::spending_in_with(&body.statements, cost)
         .iter()
-        .find(|s| s.kind.requests_memory())
+        .find(|s| cost.requests_memory(s))
     {
         used.push(("alloc", first.span, None));
-    }
-    if let Some(at) = deal_snapshot_alloc(body, program) {
-        used.push(("alloc", at, None));
     }
     let printed = first_output(&body.statements).or_else(|| {
         defaults.iter().find_map(|(d, site)| {
@@ -1059,6 +1033,35 @@ pub fn expr_where<'a>(
     })
 }
 
+/// Visits every expression `e` evaluates, including bodies of anonymous
+/// functions called immediately, recursively.
+pub(crate) fn walk_executed<'a>(
+    e: &'a Expr,
+    visit: &mut dyn FnMut(&'a Expr),
+) {
+    let mut bodies: Vec<&'a fortis_tree::Block> = Vec::new();
+    let mut mark = |x: &'a Expr, bodies: &mut Vec<&'a fortis_tree::Block>| {
+        visit(x);
+        if let ExprKind::CallValue { callee, .. } = &x.kind
+            && let ExprKind::Fn(f) = &callee.kind
+        {
+            bodies.push(&f.function.body);
+        }
+    };
+    walk_expr(e, &mut |node| {
+        if let BodyNode::Expr(x) = node {
+            mark(x, &mut bodies);
+        }
+        None
+    });
+    while let Some(body) = bodies.pop() {
+        first_where(&body.statements, &mut |x| {
+            mark(x, &mut bodies);
+            None
+        });
+    }
+}
+
 pub(crate) enum BodyNode<'a> {
     Stmt(&'a Stmt),
     Expr(&'a Expr),
@@ -1131,9 +1134,12 @@ pub(crate) fn walk_expr<'a>(
         | ExprKind::Create { args, .. }
         | ExprKind::ListLit(args) => every(args, mark),
         ExprKind::Range { start, end } => {
-            walk_expr(start, mark).or_else(|| {
-                end.as_ref().and_then(|e| walk_expr(e, mark))
-            })
+            start
+                .as_ref()
+                .and_then(|e| walk_expr(e, mark))
+                .or_else(|| {
+                    end.as_ref().and_then(|e| walk_expr(e, mark))
+                })
         }
         ExprKind::CallValue { callee: base, args }
         | ExprKind::MethodCall { base, args, .. } => {

@@ -1,0 +1,26 @@
+//@ expect: check-fail
+//@ stderr: contains "E4019"
+//@ stderr: contains "pointers to `Empty` cannot be compared"
+
+struct Empty {
+}
+
+struct Pair {
+    a as Empty;
+    b as Empty;
+}
+
+same<T>(p as *T, q as *T) as bool {
+    return match p {
+        (q) => true,
+        _ => false,
+    };
+}
+
+main() {
+    pair as Pair = Pair {
+        a = Empty { },
+        b = Empty { },
+    };
+    print(same(&pair::a, &pair::b));
+}

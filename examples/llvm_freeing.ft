@@ -1,5 +1,6 @@
 //@ печатает: длина 3
 //@ печатает: взяли 2
+//@ печатает: взяли 1
 //@ печатает: готово
 build() as List<int> {
     return [1, 2, 3];
@@ -20,5 +21,6 @@ main() {
     nums as List<int> = build();
     print("длина {nums.len()}");
     print("взяли {hold(true)}");
+    print("взяли {hold(false)}");
     print("готово");
 }

@@ -1,0 +1,7 @@
+//@ expect: check-fail
+//@ stderr: contains "E4018"
+main() {
+    xs as List<u8> = [2];
+    last as i16 = 5;
+    print(xs.any(1..last));
+}

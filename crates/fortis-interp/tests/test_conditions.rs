@@ -21,14 +21,14 @@ fn output(source: &str) -> Vec<String> {
 }
 
 const COUNTER: &str = r#"
-cell Counter {
+public cell Counter {
     count as mut int = 0;
-    make() as State { State { count = 0 } }
-    mut state.next() as ~int {
+    public make() as State { State { count = 0 } }
+    public mut state.next() as ~int (panic) {
         state::count = state::count + 1;
         return state::count;
     }
-    state.current() as int { return state::count; }
+    public state.current() as int (pure) { return state::count; }
 }
 "#;
 
@@ -256,16 +256,16 @@ fn invariant_checks_assignment_after_nested_expression_steps() {
 fn invariant_checks_the_final_false_while_condition() {
     let program = build(
         r#"
-    cell Gate {
+    public cell Gate {
         value as mut int = 1;
         calls as mut int = 0;
-        make() as State { State { value = 1, calls = 0 } }
-        mut state.next() as bool {
+        public make() as State { State { value = 1, calls = 0 } }
+        public mut state.next() as bool (panic) {
             state::calls = state::calls + 1;
             if state::calls == 2 { state::value = 2; }
             return state::calls == 1;
         }
-        state.current() as int { return state::value; }
+        public state.current() as int (pure) { return state::value; }
     }
     scenario checked {
         gate as Cell<Gate> = create Gate();

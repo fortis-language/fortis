@@ -1,0 +1,7 @@
+//@ expect: check-fail
+//@ stderr: contains "function values cannot be compared"
+main() {
+    target as () as int = () as int { 1 };
+    xs as List<() as int> = [() as int { 2 }];
+    print(xs.any(target));
+}

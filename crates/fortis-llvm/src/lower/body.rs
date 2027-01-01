@@ -63,22 +63,6 @@ pub(super) struct Body<'a, 'm> {
     pub here: (BlockId, usize),
 }
 
-fn rpo(graph: &Graph) -> Vec<BlockId> {
-    let mut seen = vec![false; graph.blocks.len()];
-    let mut stack = vec![(graph.entry(), false)];
-    let mut output = Vec::new();
-    while let Some((id, visited)) = stack.pop() {
-        if visited {
-            output.push(id);
-        } else if !std::mem::replace(&mut seen[id.0 as usize], true) {
-            stack.push((id, true));
-            stack.extend(graph.after(id).into_iter().map(|next| (next, false)));
-        }
-    }
-    output.reverse();
-    output
-}
-
 /// Emits one body into the module.
 pub(super) fn emit(cx: &mut Cx<'_>, name: &str) -> Result<(), Error> {
     let routine = cx.routine(name)?;
@@ -166,7 +150,7 @@ impl<'a> Body<'a, '_> {
     }
 
     fn function(&mut self, name: &str) -> Result<(), Error> {
-        let order = rpo(self.graph);
+        let order = self.graph.reverse_postorder();
         let captured = self.cx.captured(name)?.0;
         let mentioned = order.iter().flat_map(|id| &self.graph.blocks[id.0 as usize].instrs)
             .filter_map(|instr| match instr {
@@ -286,12 +270,12 @@ impl<'a> Body<'a, '_> {
         for id in order {
             for instr in &self.graph.blocks[id.0 as usize].instrs {
                 let Instr::Set { dest, op, .. } = instr else { continue };
-                let boxed = match op {
+                let constant = match op {
                     Op::BeforeRun { name } => self.cx.unit.constants.get(name).is_some_and(super::data::allocates),
                     _ => false,
                 };
                 let Some(ty) = self.reg_ty(*dest) else { continue };
-                if (boxed || is_fresh(self.graph, op)) && !matches!(ty, Ty::Ref(_) | Ty::MutRef(_)) && self.cx.types.owns(ty)? {
+                if (constant || is_fresh(self.graph, op)) && !matches!(ty, Ty::Ref(_) | Ty::MutRef(_)) && self.cx.types.owns(ty)? {
                     found.insert(*dest);
                 }
             }
@@ -546,13 +530,16 @@ impl<'a> Body<'a, '_> {
 
     /// Address the register was read from, when it names a place.
     pub fn place(&mut self, reg: Reg) -> Result<Option<Place>, Error> {
-        self.place_mode(reg, true)
+        self.place_mode(reg, false)
     }
 
-    fn place_mode(&mut self, reg: Reg, materialize: bool) -> Result<Option<Place>, Error> {
+    fn place_mode(&mut self, reg: Reg, moving: bool) -> Result<Option<Place>, Error> {
         let Some(op) = self.op_of(reg) else { return Ok(None) };
         Ok(match op {
             Op::Load { binding, .. } => {
+                if moving && let Some(value) = self.renamed(*binding) {
+                    return self.place_mode(value, moving);
+                }
                 let slot = &self.slots[binding];
                 let at = slot.at.clone();
                 if matches!(slot.ty, Ty::Ref(_) | Ty::MutRef(_)) {
@@ -571,13 +558,13 @@ impl<'a> Body<'a, '_> {
                 Some(Place { at, root })
             }
             Op::Field { base, name } => {
-                let Some(from) = self.owner_place(*base)? else { return Ok(None) };
+                let Some(from) = self.owner_place_mode(*base, moving)? else { return Ok(None) };
                 let ty = plain(&self.raw(*base)?.0).clone();
                 let (ty, from) = self.through_pointer(ty, from);
-                Some(self.field_place(&ty, from, name, materialize)?.1)
+                Some(self.field_place(&ty, from, name)?.1)
             }
             Op::Index { base, at } => {
-                let Some(from) = self.owner_place(*base)? else { return Ok(None) };
+                let Some(from) = self.owner_place_mode(*base, moving)? else { return Ok(None) };
                 let ty = plain(&self.raw(*base)?.0).clone();
                 Some(self.item_place(&ty, from, *at, None)?.1)
             }
@@ -596,7 +583,7 @@ impl<'a> Body<'a, '_> {
                 Some(Place { at, root: from.root.behind() })
             }
             Op::Inside(base) => {
-                let Some(from) = self.owner_place(*base)? else { return Ok(None) };
+                let Some(from) = self.owner_place_mode(*base, moving)? else { return Ok(None) };
                 let at = self.f.at(&from.at, 1);
                 Some(Place { at, root: from.root })
             }
@@ -621,9 +608,27 @@ impl<'a> Body<'a, '_> {
 
     /// Place of the value behind the references a register may hold.
     pub fn owner_place(&mut self, reg: Reg) -> Result<Option<Place>, Error> {
+        self.owner_place_mode(reg, false)
+    }
+
+    /// The load behind a hidden second name that is stored once: a part is
+    /// moved out of the owner, not out of the second name.
+    fn renamed(&self, binding: BindingId) -> Option<Reg> {
+        if !self.graph.is_minted(binding) || self.owned.bindings.contains(&binding) {
+            return None;
+        }
+        let mut stores = self.graph.blocks.iter().flat_map(|b| &b.instrs).filter_map(|i| match i {
+            Instr::Store { binding: to, value, .. } if *to == binding => Some(*value),
+            _ => None,
+        });
+        let value = stores.next().filter(|_| stores.next().is_none())?;
+        matches!(self.op_of(value), Some(Op::Load { .. })).then_some(value)
+    }
+
+    fn owner_place_mode(&mut self, reg: Reg, moving: bool) -> Result<Option<Place>, Error> {
         let (ty, val) = self.raw(reg)?;
         if !matches!(ty, Ty::Ref(_) | Ty::MutRef(_)) || matches!(self.op_of(reg), Some(Op::Load { .. })) {
-            return self.place(reg);
+            return self.place_mode(reg, moving);
         }
         let Val::One(at) = val else { return Ok(None) };
         Ok(Some(Place { at, root: Root::Alien }))
@@ -647,42 +652,14 @@ impl<'a> Body<'a, '_> {
         }
     }
 
-    /// Place of a field. A boxed absence is given a block so it has an address
-    /// when `materialize` is set; a move reads it from a stack room instead.
-    pub fn field_place(&mut self, ty: &Ty, from: Place, name: &str, materialize: bool) -> Result<(Ty, Place), Error> {
+    /// Place of a field.
+    pub fn field_place(&mut self, ty: &Ty, mut from: Place, name: &str) -> Result<(Ty, Place), Error> {
         let field = self.field_info(ty, name)?;
-        let mut from = from;
         if self.cx.types.handle(ty) {
             from = Place { at: self.f.load(LlvmTy::Ptr, &from.at), root: from.root.behind() };
         }
         let at = self.f.at(&from.at, field.offset);
-        if !field.boxed {
-            return Ok((field.ty, Place { at, root: from.root }));
-        }
-        let held = self.f.load(LlvmTy::Ptr, &at);
-        let bits = self.f.cast(Cast::Ptrtoint, &held, I64);
-        let low = self.f.bin(Binary::And, &bits, &i64v(1));
-        let tagged = self.f.icmp(IntPred::Ne, &low, &i64v(0));
-        let none = self.f.is_null(&held);
-        let absent = self.f.bin(Binary::Or, &tagged, &none);
-        let size = self.cx.types.size(&field.ty)?;
-        let room = self.f.slot(size);
-        if !materialize {
-            self.f.when(&absent, |f| {
-                self.cx.unbox(f, &field.ty, &at, &room)
-            })?;
-            let at = self.f.pick(&absent, &room, &held);
-            return Ok((field.ty, Place { at, root: from.root.behind() }));
-        }
-        self.f.when(&absent, |f| {
-            self.cx.unbox(f, &field.ty, &at, &room)?;
-            let block = f.call(LlvmTy::Ptr, "@fortis_alloc", &[i64v(i64::from(size))]);
-            f.copy(&block, &room, size);
-            f.store(&block, &at);
-            Ok::<_, Error>(())
-        })?;
-        let at = self.f.load(LlvmTy::Ptr, &at);
-        Ok((field.ty, Place { at, root: from.root.behind() }))
+        Ok((field.ty, Place { at, root: from.root }))
     }
 
     // ---- ownership ----
@@ -729,7 +706,7 @@ impl<'a> Body<'a, '_> {
             Some(Op::Widen { value }) => {
                 let (from_ty, _) = self.raw(*value)?;
                 let moved = self.consume(*value, &from_ty)?;
-                return self.widen(&from_ty, &moved, &ty);
+                return self.widened(&from_ty, moved, &ty);
             }
             Some(Op::Fault { value, cause, site }) => {
                 let (atom_ty, _) = self.plain(*value)?;
@@ -815,6 +792,23 @@ impl<'a> Body<'a, '_> {
                 self.f.w.block(done);
                 return self.read(&ty, &out);
             }
+            Some(op @ (Op::Field { base, .. } | Op::Index { base, .. })) if self.passes_on(*base)? => {
+                let (whole, _) = self.plain(*base)?;
+                let taken = self.consume(*base, &whole)?;
+                let at = self.mem(&taken, &whole)?;
+                let from = Place { at: at.clone(), root: Root::Own };
+                let place = match op {
+                    Op::Field { name, .. } => self.field_place(&whole, from, name)?.1,
+                    Op::Index { at, .. } => self.item_place(&whole, from, *at, None)?.1,
+                    _ => unreachable!(),
+                };
+                let part = self.read(&ty, &place.at)?;
+                let part = self.snapshot(&part, &ty)?;
+                let size = self.cx.types.size(&ty)?;
+                self.f.zero(&place.at, size);
+                self.cx.drop_at(&mut self.f, &whole, &at)?;
+                return Ok(part);
+            }
             Some(Op::Load { .. } | Op::Field { .. } | Op::Index { .. } | Op::Next { .. }) => {
                 return self.take_part(reg, &ty, &val);
             }
@@ -823,12 +817,30 @@ impl<'a> Body<'a, '_> {
         self.duplicate(&ty, &val)
     }
 
+    /// Whether `reg` is, or lies in, an answer of `.or` that is given away: it
+    /// has no place of its own, so a part of it is moved by taking the answer.
+    fn passes_on(&mut self, reg: Reg) -> Result<bool, Error> {
+        if self.graph.condition_calls.contains_key(&(self.here.0.0, self.here.1))
+            || matches!(self.raw(reg)?.0, Ty::Ref(_) | Ty::MutRef(_))
+        {
+            return Ok(false);
+        }
+        match self.op_of(reg) {
+            Some(Op::Field { base, .. } | Op::Index { base, .. }) => self.passes_on(*base),
+            Some(Op::MethodCall { base, name, .. }) if matches!(name.as_str(), "or" | "or_stop") => {
+                Ok(self.temps.contains_key(base) || self.passes_on(*base)?
+                    || self.place_mode(*base, true)?.is_some_and(|p| matches!(p.root, Root::Own | Root::Look(true))))
+            }
+            _ => Ok(false),
+        }
+    }
+
     /// Moves a part out of a place this function owns, or copies a borrowed one.
     /// A `requires` condition only looks: its arguments go to the call afterwards.
     fn take_part(&mut self, reg: Reg, ty: &Ty, val: &Val) -> Result<Val, Error> {
         let (block, at) = self.here;
         if !self.graph.condition_calls.contains_key(&(block.0, at))
-            && let Some(place) = self.place_mode(reg, false)?
+            && let Some(place) = self.place_mode(reg, true)?
             && matches!(place.root, Root::Own | Root::Look(true))
         {
             let val = self.read(ty, &place.at)?;
@@ -838,6 +850,17 @@ impl<'a> Body<'a, '_> {
             return Ok(val);
         }
         self.duplicate(ty, val)
+    }
+
+    /// The result of `Op::Widen`. With equal fault sets only the contract of a
+    /// function inside changes, and the value stays where it is.
+    pub fn widened(&mut self, from: &Ty, val: Val, want: &Ty) -> Result<Val, Error> {
+        if let (Ty::Optional(_, had), Ty::Optional(_, wanted)) = (from, want)
+            && had == wanted
+        {
+            return Ok(val);
+        }
+        self.widen(from, &val, want)
     }
 
     /// A widened optional occupying room for `want`, copied from `val`.
@@ -927,6 +950,30 @@ impl<'a> Body<'a, '_> {
         Ok(())
     }
 
+    /// Stops with `IndexOutOfBounds` if `bad`; the message shows the index as it was
+    /// before it was narrowed to an address.
+    pub fn guard_index(&mut self, bad: &Value, span: Span, index: Reg, count: &Value) -> Result<(), Error> {
+        let (ty, val) = self.plain(index)?;
+        let (Ty::Int(w), Val::One(index)) = (&ty, val) else {
+            return Err(Error::new(format!("{} is not an index", ty.name())));
+        };
+        let widen = if w.signed { Cast::Sext } else { Cast::Zext };
+        let site = Value::int(32, self.cx.site(span, Reason::IndexOutOfBounds)?);
+        let dbg = self.cx.dbg_location(span, &self.name);
+        let pair = self.f.index_pair();
+        self.f.when(bad, |f| {
+            let wide = if w.bits == 128 { index } else { f.cast(widen, &index, LlvmTy::Int(128)) };
+            f.store(&wide, &pair);
+            let count = f.cast(Cast::Sext, count, LlvmTy::Int(128));
+            let at = f.at(&pair, 16);
+            f.store(&count, &at);
+            let detail = f.cast(Cast::Ptrtoint, &pair, I64);
+            let table = Value::new(LlvmTy::Ptr, "@fortis_site_table");
+            f.call_at(LlvmTy::Void, "@fortis_trap", &[site, table, detail, i64v(0)], dbg);
+        });
+        Ok(())
+    }
+
     /// Calls a body by name. `args` match its parameters and are handed over.
     pub fn call_body(&mut self, name: &str, args: &[Val], span: Option<Span>) -> Result<(Ty, Val), Error> {
         let routine = self.cx.routine(name)?;
@@ -960,9 +1007,11 @@ impl<'a> Body<'a, '_> {
         let ty = scalar.unwrap_or(LlvmTy::Void);
         let got = match span {
             Some(span) => {
-                let site = self.cx.site(span, Reason::StackLimitExceeded)?;
                 let dbg = self.cx.dbg_location(span, &self.name);
-                self.f.deeper(&Value::int(32, site), dbg, |f| f.call(ty, symbol, &args))
+                match self.cx.unit.sites.index_of(span, Reason::StackLimitExceeded) {
+                    Some(site) => self.f.deeper(&Value::int(32, site), dbg, |f| f.call(ty, symbol, &args)),
+                    None => self.f.call_at(ty, symbol, &args, dbg),
+                }
             }
             None => self.f.call(ty, symbol, &args),
         };

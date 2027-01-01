@@ -54,10 +54,24 @@ fn later_root_declaration_does_not_extend_nested_binding_lifetime() {
 fn invariant_match_can_bind_a_temporary_for_its_own_evaluation() {
     ok("public enum Box { full(n as int) }
         scenario s { box as Box = Box::full { n = 7 };
-            invariant match box {
+            look as Ref<Box> = box.ref();
+            invariant match look {
                 Box::full(n) => n == 7
             }; assert true;
         }");
+}
+
+#[test]
+fn invariant_match_cannot_consume_what_it_reads_again() {
+    refused(
+        "public enum Box { full(n as int) }
+        scenario s { box as Box = Box::full { n = 7 };
+            invariant match box {
+                Box::full(n) => n == 7
+            }; assert true;
+        }",
+        "value was moved; name still needed",
+    );
 }
 
 #[test]

@@ -1,0 +1,37 @@
+//@ expect: run-pass
+//@ stdout: "0\n0\n7\n"
+// A tail after a block that always leaves is never reached.
+probe(c as bool) as int {
+    return match {
+        if c {
+            ~?;
+        } else {
+            ~?;
+        }
+        5
+    } {
+        ~ => 0,
+    };
+}
+
+optional() as int {
+    a as ~int = 1;
+    return match {
+        ~?;
+        a
+    } {
+        ~ => 0,
+    };
+}
+
+main() {
+    print(probe(true));
+    print(optional());
+    print(match {
+        x as ~int = 7;
+        x
+    } {
+        v as int => v,
+        ~ => 0,
+    });
+}

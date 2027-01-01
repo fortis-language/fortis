@@ -2,27 +2,11 @@
 
 use std::collections::BTreeMap;
 
-use fortis_check::Layout;
+use fortis_check::{Layout, grown};
 use fortis_graph::Ty;
 use fortis_tree::Program;
 
 use crate::{Error, writer::LlvmTy};
-
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum Held {
-    Flat,
-    Text,
-    Closure,
-    List(Kind, Box<Held>),
-    Map(Kind, Kind, Box<Held>, Box<Held>),
-    Record(u32, Vec<Held>),
-    Variant(u32, Vec<Vec<Held>>),
-    Object(u32, Vec<Held>),
-    Maybe(Box<Held>),
-    Again(u32),
-    Boxed(u32),
-    Fallible(u32),
-}
 
 /// Scalar at the bottom of zero or more optional layers.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -122,7 +106,6 @@ pub struct VariantCase {
     pub fields: Vec<Kind>,
     pub field_names: Vec<String>,
     pub payload_size: u32,
-    pub boxed: Vec<bool>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -132,14 +115,13 @@ pub struct Shape {
     pub field_names: Vec<String>,
     pub variants: Vec<VariantCase>,
     pub payload_bytes: u32,
-    pub boxed: Vec<bool>,
 }
 
 impl Shape {
     pub fn record(name: impl Into<String>, fields: Vec<Kind>) -> Self {
         Self {
             name: name.into(), fields, field_names: Vec::new(), variants: Vec::new(),
-            payload_bytes: 0, boxed: Vec::new(),
+            payload_bytes: 0,
         }
     }
 }
@@ -185,7 +167,7 @@ impl<'a> Sizes<'a> {
             Kind::Maybe(inner) => plus(plus(self.get(inner.leaf.into())?.max(8), 1)?, inner.depth)?,
             Kind::Record(id) => {
                 if let Some(size) = self.records.get(&id) {
-                    return size.ok_or_else(|| Error::new(format!("unboxed recursion in layout {id}")));
+                    return size.ok_or_else(|| Error::new(format!("value recursion in layout {id}")));
                 }
                 let shape = self.named(id)?;
                 self.records.insert(id, None);
@@ -319,7 +301,6 @@ impl<'a> Builder<'a> {
             field_names: Vec::new(),
             variants: Vec::new(),
             payload_bytes: slot,
-            boxed: Vec::new(),
         });
         self.fallible_shapes.insert(key, id);
         Ok(Kind::Fallible(id))
@@ -356,15 +337,11 @@ impl<'a> Builder<'a> {
         let kind = if variant { Kind::Variant } else { Kind::Record };
         if let Some(id) = self.ids.iter().position(|known| known == ty) {
             if self.active.contains(&(id as u32)) {
-                return Err(Error::new(format!("unboxed recursion in {name}")));
+                return Err(Error::new(format!("value recursion in {name}")));
             }
             return Ok(kind(id as u32));
         }
-        if self.active.iter().any(|i| matches!(
-            (&self.ids[*i as usize], ty),
-            (earlier @ Ty::Data(owner, _), Ty::Data(current, _)) if owner == current
-                && ty.layout_key().len() >= earlier.layout_key().len()
-        )) {
+        if self.active.iter().any(|&i| grown(&self.ids[i as usize], ty)) {
             return Err(Error::new(format!("non-finite packed layout for {name}")));
         }
         let id = u32::try_from(self.shapes.len()).map_err(|_| too_large())?;
@@ -379,17 +356,16 @@ impl<'a> Builder<'a> {
             for case in &decl.variants {
                 let fields = self.layout.variant_types(name, &case.name)
                     .ok_or_else(|| Error::new(format!("unresolved layout for {name}::{}", case.name)))?;
-                let case = self.fields(ty, &case.name, fields)?;
+                let case = self.fields(&case.name, fields)?;
                 shape.payload_bytes = shape.payload_bytes.max(case.payload_size);
                 shape.variants.push(case);
             }
         } else {
             let fields = self.layout.field_types(ty)
                 .ok_or_else(|| Error::new(format!("unresolved layout for {name}")))?;
-            let record = self.fields(ty, name, fields)?;
+            let record = self.fields(name, fields)?;
             shape.fields = record.fields;
             shape.field_names = record.field_names;
-            shape.boxed = record.boxed;
         }
         self.shapes[id as usize] = shape;
         self.active.pop();
@@ -397,14 +373,11 @@ impl<'a> Builder<'a> {
         Ok(kind(id))
     }
 
-    fn fields(&mut self, owner: &Ty, name: &str, fields: Vec<(String, Ty)>) -> Result<VariantCase, Error> {
+    fn fields(&mut self, name: &str, fields: Vec<(String, Ty)>) -> Result<VariantCase, Error> {
         let mut case = VariantCase { name: name.into(), ..Default::default() };
         for (name, ty) in fields {
-            let boxed = self.layout.is_boxed_field(owner, &ty);
-            let kind = if boxed { Kind::Handle } else { self.kind(&ty)? };
-            case.fields.push(kind);
+            case.fields.push(self.kind(&ty)?);
             case.field_names.push(name);
-            case.boxed.push(boxed);
         }
         case.payload_size = Sizes::new(&self.shapes).sum(&case.fields)?;
         Ok(case)

@@ -70,14 +70,14 @@ fn no_alloc_allows_optional_shared_values() {
 }
 
 #[test]
-fn no_alloc_rejects_explicit_list_copy_and_struct_copy() {
+fn no_alloc_rejects_heap_copies() {
     for src in [
         "f(m as Map<string, int>) (no_alloc) {
             m.copy()~; } main() {}",
         "f(xs as List<int>) (no_alloc) {
             xs.copy()~; } main() {}",
-        "struct P { x as int; }
-            f(p as P) as P (no_alloc) { return p.copy(); } main() {}",
+        "f(s as string) (no_alloc) {
+            s.copy()~; } main() {}",
         "struct P { x as int; }
             f(xs as List<P>) (no_alloc) {
                 for x in xs.copy() {} } main() {}",
@@ -90,6 +90,183 @@ fn no_alloc_rejects_explicit_list_copy_and_struct_copy() {
         let got = errors(src);
         assert!(got.iter().any(|e| e.contains("no_alloc")), "{got:?}");
     }
+}
+
+#[test]
+fn flat_record_copy_is_allowed_in_no_alloc_and_pure() {
+    let src = "struct P { x as int; y as int; }
+        both(a as P) as P (pure) { return a.copy(); }
+        twice(a as P) as P (no_alloc) { return a.copy(); }
+        main() { p as P = P { x = 1, y = 2 }; print(both(p)::x); }";
+    let got = errors(src);
+    assert!(got.is_empty(), "{got:?}");
+}
+
+#[test]
+fn reason_interpolation_in_a_value_allocates() {
+    let src = "absent() as ~string { return ~; }
+        f(x as ~string) as string (no_alloc) {
+            return x.or_else {
+                \"x {~}\"
+            };
+        }
+        main() { print(f(absent())); }";
+    let got = errors(src);
+    assert!(got.iter().any(|e| e.contains("no_alloc")), "{got:?}");
+}
+
+#[test]
+fn e5032_sees_an_immediately_called_default_closure() {
+    let got = errors(
+        "struct S {
+            ok as bool = ((x as int) as bool {
+                xs as List<int> = [x];
+                return xs.len() > 0;
+            })(1);
+        }
+        main() { s as S = S {}; print(\"{s::ok}\"); }",
+    );
+    assert!(
+        got.iter().any(|e| e.contains("default of field `ok`")),
+        "{got:?}"
+    );
+}
+
+#[test]
+fn writes_and_pointer_derefs_report_indirections() {
+    let src = "entity E { v as mut int; }
+main() {
+    n as int = 1;
+    p as *int = &n;
+    print(\"{*p}\");
+    xs as mut List<string> = [\"a\"];
+    xs[0] = \"b\";
+    e as mut E = E { v = 1 };
+    e::v = 2;
+    m as mut Map<int, int> = Map();
+    m[1] = 2;
+    print(\"{xs[0]} {e::v} {m[1]}\");
+}";
+    let line = |needle: &str| {
+        src.lines()
+            .position(|l| l.contains(needle))
+            .expect("line") as u32
+            + 1
+    };
+    let mut sink = Sink::new();
+    let file = SourceFile::new(0, "cost", src);
+    let tokens = Lexer::new(&file, &mut sink).tokenize();
+    let program = fortis_parser::parse(tokens, &mut sink);
+    fortis_check::check(&program, &mut sink);
+    assert!(sink.diagnostics().is_empty(), "{:?}", sink.diagnostics());
+    let spent = fortis_check::spending(&program);
+    let at = |s: &fortis_check::Spend, needle: &str| {
+        file.line_col(s.span.start).0 == line(needle)
+    };
+    let ptr_line = line("*p");
+    let pointers: Vec<_> = spent
+        .iter()
+        .filter(|s| s.what == "pointer")
+        .collect();
+    assert_eq!(pointers.len(), 2, "{pointers:?}");
+    assert!(pointers.iter().any(|s| file.line_col(s.span.start).0 == ptr_line));
+    let write = line("xs[0] =");
+    let written: Vec<_> = spent
+        .iter()
+        .filter(|s| at(s, "xs[0] =") && s.kind == fortis_check::SpendKind::Indirection)
+        .collect();
+    assert_eq!(written.len(), 2, "{written:?}");
+    assert!(written.iter().any(|s| s.ty == fortis_check::Ty::from_name("string").unwrap()));
+    assert!(written.iter().any(|s| s.ty == fortis_check::Ty::List(Box::new(fortis_check::Ty::from_name("string").unwrap()))), "{written:?}");
+    assert_eq!(file.line_col(written[0].span.start).0, write);
+    assert!(spent.iter().any(|s| at(s, "e::v =") && s.kind == fortis_check::SpendKind::Indirection && s.ty.name() == "E"), "{spent:?}");
+    assert!(spent.iter().any(|s| at(s, "m[1] =") && s.what == "growth"));
+    assert!(spent.iter().any(|s| at(s, "m[1] =") && s.kind == fortis_check::SpendKind::Indirection && s.ty.name().starts_with("Map")), "{spent:?}");
+}
+
+#[test]
+fn nested_and_anonymous_functions_cost_the_same_and_once() {
+    let nested = "main() {
+        inner() as int {
+            xs as List<int> = [1, 2, 3];
+            return xs.find[v](v > 1).or(0);
+        }
+        print(\"{inner()}\");
+    }";
+    let anonymous = "main() {
+        inner as () as int = () as int {
+            xs as List<int> = [1, 2, 3];
+            return xs.find[v](v > 1).or(0);
+        };
+        print(\"{inner()}\");
+    }";
+    let kinds = |src: &str| {
+        let mut sink = Sink::new();
+        let file = SourceFile::new(0, "cost", src);
+        let tokens = Lexer::new(&file, &mut sink).tokenize();
+        let program = fortis_parser::parse(tokens, &mut sink);
+        fortis_check::check(&program, &mut sink);
+        assert!(sink.diagnostics().is_empty(), "{:?}", sink.diagnostics());
+        let mut out: Vec<_> = fortis_check::spending(&program)
+            .into_iter()
+            .map(|s| (s.what, s.kind))
+            .collect();
+        out.sort_by_key(|(what, kind)| (*what, format!("{kind:?}")));
+        out
+    };
+    let nested = kinds(nested);
+    let anonymous = kinds(anonymous);
+    assert_eq!(nested, anonymous);
+    assert_eq!(nested.iter().filter(|(w, _)| *w == "list").count(), 1);
+    assert_eq!(
+        nested.iter().filter(|(w, _)| *w == "indirection").count(),
+        1
+    );
+}
+
+#[test]
+fn a_cell_with_make_does_not_cost_unused_field_defaults() {
+    let src = "cell C {
+    items as mut List<int> = [1];
+    make() as State { State { items = [] } }
+    state.len() as int { return state::items.len(); }
+}
+main() { c as Cell<C> = create C(); print(\"{c.ask().len()}\"); c.drain(); }";
+    let mut sink = Sink::new();
+    let file = SourceFile::new(0, "cost", src);
+    let tokens = Lexer::new(&file, &mut sink).tokenize();
+    let program = fortis_parser::parse(tokens, &mut sink);
+    fortis_check::check(&program, &mut sink);
+    assert!(sink.diagnostics().is_empty(), "{:?}", sink.diagnostics());
+    let spent = fortis_check::spending(&program);
+    let lists = spent
+        .iter()
+        .filter(|s| s.what == "list" && s.kind == fortis_check::SpendKind::Allocation)
+        .count();
+    assert_eq!(lists, 1, "{spent:?}");
+    let create_line = src.lines().position(|l| l.contains("create C")).unwrap() as u32 + 1;
+    assert!(spent.iter().all(|s| !(s.what == "list" && file.line_col(s.span.start).0 == create_line)));
+}
+
+#[test]
+fn an_entity_with_make_allocates_once() {
+    let src = "entity Box<T> {
+    value as T;
+    make(v as T) as State { State { value = v } }
+}
+main() { b as Box<int> = Box(1); print(\"{b::value}\"); }";
+    let mut sink = Sink::new();
+    let file = SourceFile::new(0, "cost", src);
+    let tokens = Lexer::new(&file, &mut sink).tokenize();
+    let program = fortis_parser::parse(tokens, &mut sink);
+    fortis_check::check(&program, &mut sink);
+    assert!(sink.diagnostics().is_empty(), "{:?}", sink.diagnostics());
+    let spent = fortis_check::spending(&program);
+    let refs: Vec<_> = spent
+        .iter()
+        .filter(|s| s.what == "reference" && s.kind == fortis_check::SpendKind::Allocation)
+        .collect();
+    assert_eq!(refs.len(), 1, "{spent:?}");
 }
 
 #[test]

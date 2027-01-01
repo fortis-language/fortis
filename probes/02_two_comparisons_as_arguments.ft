@@ -1,0 +1,16 @@
+//@ expect: run-pass
+//@ stdout: "1\n"
+both(a as bool, b as bool) as int {
+    if a && b {
+        return 1;
+    }
+    return 0;
+}
+
+main() {
+    a as int = 1;
+    b as int = 2;
+    c as int = 5;
+    d as int = 3;
+    print("{both(a<b, c>(d))}");
+}

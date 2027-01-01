@@ -1,0 +1,91 @@
+//@ expect: run-pass
+//@ stdout: "ok r0\n2 e0\ntrue\nbad new1\n20 e1\nfalse\nbad new2\n200 out\nfalse\nbad new3\n-1 out\nfalse\n"
+struct Bad {
+    name as string;
+}
+
+enum Why {
+    empty,
+    long(text as string),
+}
+
+cell Shop {
+    name as string;
+
+    make(name as string, k as int) as State ~ Bad | Why | ~ {
+        if k == 1 {
+            return ~Bad { name = name };
+        }
+        if k == 2 {
+            return ~(Why::long(name));
+        }
+        if k == 3 {
+            return ~;
+        }
+        return State { name = name };
+    }
+
+    state.about() as string {
+        return state::name.copy();
+    }
+}
+
+renamed(k as int) as string ~ Bad {
+    shop as Cell<Shop> = (create Shop("r{k}", k))? ~Bad { name = "new{k}" };
+    return shop.ask().about();
+}
+
+nested(k as int) as int {
+    n as mut int = 0;
+    if true {
+        match create Shop("n{k}", k) {
+            s as Cell<Shop> => {
+                n = s.ask().about().len();
+            },
+            ~Bad { name } => {
+                n = name.len() * 10;
+            },
+            ~Why::long(text) => {
+                n = text.len() * 100;
+            },
+            _ => {
+                n = -1;
+            },
+        };
+    }
+    return n;
+}
+
+early(k as int) as string {
+    for i in 0..3 {
+        match create Shop("e{i}", k) {
+            s as Cell<Shop> => {
+                return s.ask().about();
+            },
+            ~b as Bad => {
+                if i == 1 {
+                    return b::name;
+                }
+            },
+            _ => {
+                break;
+            },
+        };
+    }
+    return "out";
+}
+
+main() {
+    for k in [0, 1, 2, 3] {
+        match renamed(k) {
+            s as string => print("ok {s}"),
+            ~b as Bad => print("bad {b::name}"),
+        };
+        print("{nested(k)} {early(k)}");
+        has as bool = match create Shop("h{k}", k) {
+            _s as Cell<Shop> => true,
+            _ => false,
+        };
+        print("{has}");
+    }
+}

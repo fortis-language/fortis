@@ -1,0 +1,9 @@
+//@ expect: check-fail
+//@ stderr: contains "type arguments are written with `::`"
+id<T>(x as T) as T {
+    return x;
+}
+
+main() {
+    print(id<int>(1));
+}

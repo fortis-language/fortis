@@ -1,0 +1,34 @@
+//@ expect: run-pass
+//@ stdout: "true false\ntrue 1\ntrue\n"
+// An entity, a list and a map are one level each, so `tree` and `book` add two
+// levels per step.
+entity Link {
+    next as mut ~Link;
+}
+chain(n as int) as Link {
+    cur as mut Link = Link { next~ };
+    for _ in 1..n {
+        cur = Link { next = cur };
+    }
+    return cur;
+}
+entity Tree {
+    kids as mut List<Tree>;
+}
+tree(n as int) as Tree {
+    cur as mut Tree = Tree { kids = [] };
+    for _ in 1..n {
+        cur = Tree { kids = [cur] };
+    }
+    return cur;
+}
+main() {
+    a as Link = chain(100_000);
+    b as Link = chain(100_000);
+    print("{a == b} {a != b}");
+    all as List<Link> = [b];
+    print("{all.any(a)} {all.count(a)}");
+    c as Tree = tree(50_000);
+    d as Tree = tree(50_000);
+    print("{c == d}");
+}

@@ -88,7 +88,7 @@ fn expression(e: &Expr, id: BindingId, r: &Resolution) -> bool {
             args.iter().any(|e| expression(e, id, r))
         }
         ExprKind::Range { start, end } => {
-            expression(start, id, r)
+            start.as_ref().is_some_and(|e| expression(e, id, r))
                 || end.as_ref().is_some_and(|e| expression(e, id, r))
         }
         ExprKind::CallValue { callee: base, args }

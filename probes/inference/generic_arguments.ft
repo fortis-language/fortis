@@ -1,0 +1,19 @@
+//@ expect: run-pass
+//@ stdout: contains "[1, 2]\n[]\n3 5 5 5\n"
+first<T>(a as T, _b as T) as T {
+    return a;
+}
+
+show<T: printable>(a as List<T>, b as T) as T {
+    print(a);
+    return b;
+}
+
+main() {
+    n as i8 = 5;
+    a as i8 = first(1 + 2, n);
+    b as i8 = first(n, 1 + 2);
+    c as i8 = show([1, 2], n);
+    d as i8 = show([], n);
+    print("{a} {b} {c} {d}");
+}

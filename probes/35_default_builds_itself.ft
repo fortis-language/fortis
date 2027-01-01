@@ -1,6 +1,6 @@
 //@ expect: check-fail
 //@ stderr: contains "builds itself again"
-struct Node {
+entity Node {
     next as ~Node = Node {};
 }
 

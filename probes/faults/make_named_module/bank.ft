@@ -1,0 +1,18 @@
+public struct Short {
+    public need as int;
+}
+
+public cell Account {
+    sum as int;
+
+    public make(sum as int) as State ~ Short {
+        if sum < 10 {
+            return ~Short { need = 10 - sum };
+        }
+        return State { sum = sum };
+    }
+
+    public state.have() as int (pure) {
+        return state::sum;
+    }
+}

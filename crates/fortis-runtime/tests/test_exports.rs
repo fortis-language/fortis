@@ -3,14 +3,8 @@ use std::process::Command;
 
 #[test]
 fn the_library_exports_exactly_the_promised_names() {
-    let Some(library) = built_library() else {
-        assert!(
-            std::env::var("FORTIS_STRICT_EXPORTS").is_err(),
-            "библиотеки нет, а свод требует проверенных имён"
-        );
-        eprintln!("библиотеки нет: имена не проверены");
-        return;
-    };
+    let library = built_library()
+        .expect("статика fortis-runtime не найдена: проверьте имена после `cargo build`");
     let tool = fortis_llvm::toolchain::llvm_tool("llvm-nm");
     let out = Command::new(tool)
         .arg("--defined-only")
@@ -20,7 +14,12 @@ fn the_library_exports_exactly_the_promised_names() {
     let shown = String::from_utf8_lossy(&out.stdout);
     let defined: Vec<&str> = shown
         .lines()
-        .filter_map(|line| line.strip_prefix("00000000 T "))
+        .filter_map(|line| {
+            let mut fields = line.split_whitespace();
+            let symbol = fields.next_back()?;
+            let kind = fields.next_back()?;
+            (kind == "T").then_some(symbol)
+        })
         .collect();
     for name in [
         "fortis_alloc",
@@ -49,13 +48,14 @@ fn the_library_exports_exactly_the_promised_names() {
         "fortis_tree_free",
         "fortis_sort_next",
         "fortis_finish",
+        "fortis_enter",
     ] {
         let shipped = defined.contains(&name);
         assert!(shipped, "{name} не вывезен:\n{shown}");
     }
     let ours: Vec<&&str> =
         defined.iter().filter(|n| n.starts_with("fortis_")).collect();
-    assert_eq!(ours.len(), 26, "{ours:?}");
+    assert_eq!(ours.len(), 27, "{ours:?}");
 }
 
 #[test]

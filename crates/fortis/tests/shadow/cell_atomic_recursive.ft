@@ -7,8 +7,11 @@ struct Item {
     price as decimal;
 }
 enum Chain {
-    link(item as Item, next as ~Chain),
+    link(item as Item, next as ~Rest),
     end
+}
+entity Rest {
+    chain as Chain;
 }
 cell Box {
     node as mut Node;
@@ -22,17 +25,26 @@ cell Box {
             node = Node { value = 1, next = tail },
             chain = Chain::link {
                 item = Item { name = "link", price = 2.50d },
-                next = Chain::end
+                next = Rest { chain = Chain::end }
             },
             info = item,
             nums = [3.75d]
         }
     }
     atomic mut state.change(keep as bool) as ~int {
-        state::node = Node { value = 9, next~ };
         state::chain = Chain::end;
+        ~{
+            state::chain = Chain::link {
+                item = Item { name = "link", price = 2.50d },
+                next = Rest { chain = Chain::end }
+            };
+        }
+        if !keep {
+            return ~;
+        }
+        state::node = Node { value = 9, next~ };
         state::info = Item { name = "last", price = 4.00d };
-        return state::node::value.when { |x| keep };
+        return state::node::value;
     }
     state.show() as string {
         link as Ref<Chain> = state::chain.ref();

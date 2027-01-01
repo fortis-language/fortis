@@ -112,6 +112,7 @@ pub(crate) fn check_typed(
     let payloads = collect_payloads(program, &enums, &types, sink);
     let layout = Layout::new(program);
     refuse_value_rings(program, &types, &payloads, sink);
+    refuse_growing_types(program, &types, sink);
     refuse_default_rings(program, sink);
     check_ref_types(program, &enums, &types, &payloads, sink);
     check_cell_types(program, &enums, &types, sink);
@@ -137,19 +138,18 @@ pub(crate) fn check_typed(
             );
             continue;
         }
-        if builtins.contains_key(f.name.as_str()) {
+        let bare = f.name.rsplit("::").next().unwrap_or(&f.name);
+        if builtins.contains_key(bare) && !f.name.starts_with("std::") {
             sink.error(
                 codes::E3006,
                 format!(
-                    "`{}` is a builtin function and cannot be \
-                         redeclared",
-                    f.name
+                    "`{bare}` is a builtin function and cannot be \
+                         redeclared"
                 ),
                 f.name_span,
             );
             continue;
         }
-        let bare = f.name.rsplit("::").next().unwrap_or(&f.name);
         if bare.starts_with("fortis_") {
             sink.push(
                 Diagnostic::error(
@@ -247,7 +247,7 @@ printing by these names",
                 answering: false,
                 in_atomic: false,
                 in_arena: 0,
-                arena_level: 0,
+                arena_body: None,
                 floors: Vec::new(),
                 undo_frames: Vec::new(),
                 };
@@ -321,7 +321,7 @@ printing by these names",
             answering: false,
             in_atomic: false,
             in_arena: 0,
-            arena_level: 0,
+            arena_body: None,
             floors: Vec::new(),
             undo_frames: Vec::new(),
         };
@@ -369,7 +369,7 @@ printing by these names",
             answering: false,
             in_atomic: false,
             in_arena: 0,
-            arena_level: 0,
+            arena_body: None,
             floors: Vec::new(),
             undo_frames: Vec::new(),
         };
@@ -423,6 +423,7 @@ printing by these names",
     if !sink.has_errors() {
         moves::check_armed_exits(&mir, sink);
         moves::check_given(
+            program,
             &mir,
             &resolution,
             &enums,
@@ -442,30 +443,7 @@ printing by these names",
         &payloads,
         &notes.subst,
     );
-    for (key, spans) in &notes.atomic_calls {
-        for (at, callee) in
-            writes.cell_state_call_writes(key, spans)
-        {
-            sink.push(
-                Diagnostic::error(
-                    codes::E6007,
-                    format!(
-                        "not allowed in a deal: `{callee}` may \
-                         change `state` inside a matched block"
-                    ),
-                    at,
-                )
-                .with_note(
-                    "a local rollback inside the handler is invisible \
-                     to the atomic snapshot",
-                )
-                .with_help(
-                    "use `push~`/`put~`, a paired write and \
-                     `~{ ... }`, or call it after the `match`",
-                ),
-            );
-        }
-    }
+    atomic_check::check_state_writes(&notes, &writes, sink);
     let reach = graph(program, &panics, &cost, &notes.subst);
     check_public_contracts(program, &reach, &writes, sink);
     for f in &program.functions {
@@ -481,7 +459,7 @@ printing by these names",
         check_reach(f, &reach, sink);
         check_write_reach(f, &writes, sink);
     }
-    check_deals(program, &reach, &cost, sink);
+    check_transactions(program, &reach, &cost, sink);
     check_conditions(
         program,
         &cost,

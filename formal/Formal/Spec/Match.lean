@@ -11,6 +11,8 @@ matrix check over `MatchTy`/`Pat`, with exact treatment of duplicate
 Pure, total, constructive definitions only.
 -/
 
+set_option backward.match.sparseCases false
+
 namespace Formal.Match
 
 /-- Subject type for pattern matching:
@@ -25,7 +27,7 @@ inductive MatchTy where
   | infinite
   deriving Repr, Inhabited
 
-/-- Concrete runtime value for pattern denotation. -/
+/-- Abstract value used by the checker. Constant names have distinct representatives. -/
 inductive MatchVal where
   | bool (b : Bool)
   | int (n : Int)
@@ -107,8 +109,8 @@ mutual
 end
 
 mutual
-  /-- Semantic pattern matching over concrete values. -/
-  def matchesPat (v : MatchVal) : Pat → Bool
+  /-- Pattern matching for coverage. Constants are compared by declaration identity. -/
+  def symbolicMatchesPat (v : MatchVal) : Pat → Bool
     | .wild => true
     | .boolLit b =>
         match v with
@@ -148,7 +150,7 @@ mutual
         | .int _ => false
         | .constRef _ => false
         | .variant tag' args' =>
-            decide (tag = tag') && allMatches args' args
+            decide (tag = tag') && symbolicAllMatches args' args
         | .record _ => false
     | .record fields =>
         match v with
@@ -156,14 +158,14 @@ mutual
         | .int _ => false
         | .constRef _ => false
         | .variant _ _ => false
-        | .record vals => allMatches vals fields
+        | .record vals => symbolicAllMatches vals fields
 
-  /-- Semantic matching of a value list against a pattern list. -/
-  def allMatches : List MatchVal → List Pat → Bool
+  /-- Pointwise matching for coverage. -/
+  def symbolicAllMatches : List MatchVal → List Pat → Bool
     | [], [] => true
     | [], _ :: _ => false
     | _ :: _, [] => false
-    | v :: vs, p :: ps => matchesPat v p && allMatches vs ps
+    | v :: vs, p :: ps => symbolicMatchesPat v p && symbolicAllMatches vs ps
 end
 
 mutual
@@ -311,7 +313,7 @@ def specConcrete (v : MatchVal) (rows : List (List Pat)) : List (List Pat) :=
   rows.filterMap fun row =>
     match row with
     | [] => none
-    | p :: ps => if matchesPat v p then some ps else none
+    | p :: ps => if symbolicMatchesPat v p then some ps else none
 
 /-- Specialize rows by a wildcard on an infinite type: only wildcard rows
     match every infinite value. -/
@@ -582,5 +584,115 @@ def firstUnreachableGo (ty : MatchTy) : List Pat → Nat → List Pat → Option
 /-- Index of the first unreachable arm, or `none` if every arm is reachable. -/
 def firstUnreachableArm (ty : MatchTy) (arms : List Pat) : Option Nat :=
   firstUnreachableGo ty [] 0 arms
+
+/-- Concrete values contain the result of evaluating a constant, independent
+of the declaration that supplied it. -/
+inductive RuntimeVal where
+  | bool (value : Bool)
+  | int (value : Int)
+  | variant (tag : Nat) (args : List RuntimeVal)
+  | record (fields : List RuntimeVal)
+
+mutual
+  def RuntimeVal.same : RuntimeVal → RuntimeVal → Bool
+    | .bool a, .bool b => decide (a = b)
+    | .int a, .int b => decide (a = b)
+    | .variant a xs, .variant b ys => decide (a = b) && RuntimeVal.sameFields xs ys
+    | .record xs, .record ys => RuntimeVal.sameFields xs ys
+    | .bool _, .int _ | .bool _, .variant _ _ | .bool _, .record _ => false
+    | .int _, .bool _ | .int _, .variant _ _ | .int _, .record _ => false
+    | .variant _ _, .bool _ | .variant _ _, .int _ | .variant _ _, .record _ => false
+    | .record _, .bool _ | .record _, .int _ | .record _, .variant _ _ => false
+
+  def RuntimeVal.sameFields : List RuntimeVal → List RuntimeVal → Bool
+    | [], [] => true
+    | a :: xs, b :: ys => a.same b && sameFields xs ys
+    | [], _ :: _ => false
+    | _ :: _, [] => false
+end
+
+mutual
+  def matchesPat (constants : Nat → Option RuntimeVal) (v : RuntimeVal) : Pat → Bool
+    | .wild => true
+    | .boolLit b => match v with
+      | .bool value => decide (b = value)
+      | .int _ | .variant _ _ | .record _ => false
+    | .intLit n => match v with
+      | .int value => decide (n = value)
+      | .bool _ | .variant _ _ | .record _ => false
+    | .constRef name => (constants name).any v.same
+    | .range lo hi => match v with
+      | .int value => decide (lo ≤ value) && hi.all (fun h => decide (value < h))
+      | .bool _ | .variant _ _ | .record _ => false
+    | .variant tag args => match v with
+      | .variant actual values => decide (tag = actual) && matchesFields constants values args
+      | .bool _ | .int _ | .record _ => false
+    | .record fields => match v with
+      | .record values => matchesFields constants values fields
+      | .bool _ | .int _ | .variant _ _ => false
+
+  def matchesFields (constants : Nat → Option RuntimeVal) : List RuntimeVal → List Pat → Bool
+    | [], [] => true
+    | v :: vs, p :: ps => matchesPat constants v p && matchesFields constants vs ps
+    | [], _ :: _ => false
+    | _ :: _, [] => false
+end
+
+/-- The named-fault checker covers outer failure atoms independently of the
+success layers. A typed success arm starts at its resolved peel depth. -/
+structure FallibleSubject where
+  layers : Nat
+  unitSuccess : Bool
+  faults : List (Option MatchTy)
+
+inductive FalliblePat where
+  | wild
+  | success (peel : Nat)
+  | unit
+  | unnamed
+  | anyFault
+  | named (atom : Nat) (payload : Pat)
+
+def successLayers (ty : FallibleSubject) (p : FalliblePat) : List Nat :=
+  match p with
+  | .wild => List.range' 1 ty.layers
+  | .unit => if ty.unitSuccess then List.range' 1 ty.layers else []
+  | .success peel => List.range' peel (ty.layers + 1 - peel)
+  | _ => []
+
+def faultSamples (atom : Nat) (ty : Option MatchTy) (arms : List FalliblePat) : List Pat :=
+  arms.filterMap fun p => match p, ty with
+    | .wild, _ | .anyFault, _ => some .wild
+    | .unnamed, none => some .wild
+    | .named namedAtom payload, some _ => if decide (atom = namedAtom) then some payload else none
+    | _, _ => none
+
+def faultCovered (ty : Option MatchTy) (samples : List Pat) : Bool :=
+  match ty with
+  | some inner => isExhaustive inner samples
+  | none => samples.any fun | .wild => true | _ => false
+
+def fallibleExhaustive (ty : FallibleSubject) (arms : List FalliblePat) : Bool :=
+  let covered := arms.flatMap (successLayers ty)
+  (List.range' 1 ty.layers).all covered.contains &&
+    ty.faults.zipIdx.all (fun (fault, i) => faultCovered fault (faultSamples i fault arms))
+
+/-- The first E7002 arm, for patterns already resolved to the subject's types. -/
+def firstUnreachableFallible (ty : FallibleSubject) (arms : List FalliblePat) : Option Nat :=
+  arms.zipIdx.findSome? fun (arm, i) => do
+    let prior := arms.take i
+    let covered := prior.flatMap (successLayers ty)
+    let closesFaults (isRelevant : Option MatchTy → Bool) :=
+      ty.faults.zipIdx.all fun (fault, j) =>
+        !isRelevant fault || faultCovered fault (faultSamples j fault prior)
+    let dead := match arm with
+      | .wild => fallibleExhaustive ty prior
+      | .success _ | .unit => (successLayers ty arm).all covered.contains
+      | .unnamed => closesFaults Option.isNone
+      | .anyFault => closesFaults (fun _ => true)
+      | .named atom payload => match listAt? ty.faults atom with
+        | some (some inner) => !(isUseful inner (faultSamples atom (some inner) prior) payload)
+        | _ => false
+    if dead then some i else none
 
 end Formal.Match

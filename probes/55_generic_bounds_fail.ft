@@ -1,6 +1,6 @@
 //@ expect: check-fail
 //@ stderr: contains "E4019"
-//@ stderr: contains "<T: ordered>"
+//@ stderr: contains "`T` is declared `ordered`"
 struct Point {
     x as int;
 }

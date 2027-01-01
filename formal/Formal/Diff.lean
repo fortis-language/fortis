@@ -19,7 +19,7 @@ import Formal.Spec.Match
 import Formal.Spec.Rollback
 import Formal.Spec.Cells
 import Formal.Spec.Sort
-import Formal.Spec.Actions
+import Formal.Proofs.Actions
 
 namespace Formal.Diff
 
@@ -407,27 +407,25 @@ private def bindingScope (token : String) : Except String BindingScope := do
 
 private def writeProofReply (query : String) : Except String String := do
   match fields query with
-  | "WP" :: "WRITE" :: target :: params :: rawBodies =>
+  | "WP" :: "WRITE" :: target :: rawBodies =>
     let target ← number target
-    let params ← (items params ",").mapM number
     let bodies ← rawBodies.mapM writeBody
     unless target < bodies.length do throw "write target outside call graph"
     unless bodies.all (fun b => b.calls.all (fun c => c.callee.all (· < bodies.length))) do
       throw "callee outside write graph"
     let summaries := propagateFuel bodies ((bodies.length + 1) * (query.length + 1))
       (bodies.map (fun _ => WriteSummary.empty))
-    return digit (pureAllows (listGetD summaries target WriteSummary.empty) params.contains)
-  | ["WP", "CALL", place, params, signature, subst, call, body] =>
+    return digit (pureAllows (listGetD summaries target WriteSummary.empty))
+  | ["WP", "CALL", place, signature, subst, call, body] =>
     let foreign ← match place with
       | "foreign" => pure true
       | "local" => pure false
       | _ => throw s!"invalid call place: {place}"
-    let params ← (items params ",").mapM number
     let body ← writeBody body
     unless body.calls.isEmpty do throw "callee body must not call"
     let summary := applyCallWithBoundary foreign [body.direct] (← writeSignature signature)
       (← writeSubst subst) WriteSummary.empty (← writeCall call)
-    return digit (pureAllows summary params.contains)
+    return digit (pureAllows summary)
   | ["WP", "INV", root, parents, refs] =>
     let parents ← (parents.splitOn ",").zipIdx.mapM fun (parent, index) =>
       if parent == "-" then pure none else parseRegion (index, parent)
@@ -600,7 +598,12 @@ private def layeredTok : Nat → PostParser ResultExpr
   | fuel + 1 => do
     match ← nextTok with
     | "VAL" => return .val (← exprTok)
+    | "UNIT" => return .unit
     | "EMPTY" => return .empty
+    | "FAULT" =>
+      let tag ← number (← nextTok)
+      let arity ← number (← nextTok)
+      return .fault tag (← (List.range arity).mapM (fun _ => exprTok))
     | "SOME" => return .present (← layeredTok fuel)
     | tok => throw s!"invalid result: {tok}"
 
@@ -614,6 +617,14 @@ private def postTok : Nat → PostParser Post
         let x ← number (← nextTok)
         pure (.typed n x)
       | "A" => pure .absent
+      | "UNIT" => pure .unit
+      | "ANYFAULT" => pure .anyFault
+      | "FAULT" => do
+        let tag ← number (← nextTok)
+        let bindings ← (items (← nextTok) ",").mapM fun entry => do
+          let [i, x] := entry.splitOn "=" | throw s!"invalid fault binding: {entry}"
+          return (← number i, ← number x)
+        pure (.fault tag bindings)
       | "ANY" => pure .any
       | tok => throw s!"invalid arm: {tok}"
     let e ← exprTok
@@ -635,7 +646,9 @@ private def exitTok : Nat → Exit → PostParser Exit
 
 private def showLayered : Layered → String
   | .val v => s!"val {showOptVal (some v)}"
+  | .unit => "unit"
   | .empty => "empty"
+  | .fault tag fields => s!"named {tag} {csv (fields.map (showOptVal ∘ some))}"
   | .present r => s!"some {showLayered r}"
 
 private def showEval : EvalResult → String
@@ -704,6 +717,7 @@ end
 section
 open Formal.Capabilities
 
+mutual
 private def capTypeGo : Nat → List String → Except String (Ty × List String)
   | fuel + 1, "map" :: rest => do
     let (k, rest) ← capTypeGo fuel rest
@@ -718,7 +732,18 @@ private def capTypeGo : Nat → List String → Except String (Ty × List String
     return (.list t, rest)
   | fuel + 1, "opt" :: rest => do
     let (t, rest) ← capTypeGo fuel rest
-    return (.opt t, rest)
+    return (.opt t [], rest)
+  | fuel + 1, "fallible" :: n :: rest => do
+    let (success, rest) ← capTypeGo fuel rest
+    let (faults, rest) ← capTypesGo fuel (← number n) rest
+    return (.opt success faults, rest)
+  | fuel + 1, "record" :: n :: rest => do
+    let (fields, rest) ← capTypesGo fuel (← number n) rest
+    return (.record fields, rest)
+  | fuel + 1, "fn" :: nc :: n :: rest => do
+    let (params, rest) ← capTypesGo fuel (← number n) rest
+    let (ret, rest) ← capTypeGo fuel rest
+    return (.fnTy (← flag nc) params ret, rest)
   | fuel + 1, "ref" :: rest => do
     let (t, rest) ← capTypeGo fuel rest
     return (.ref t, rest)
@@ -749,6 +774,15 @@ private def capTypeGo : Nat → List String → Except String (Ty × List String
     return (t, rest)
   | _, _ => throw "missing capability type"
 
+private def capTypesGo : Nat → Nat → List String → Except String (List Ty × List String)
+  | _, 0, rest => pure ([], rest)
+  | fuel + 1, n + 1, rest => do
+    let (ty, rest) ← capTypeGo fuel rest
+    let (tys, rest) ← capTypesGo fuel n rest
+    return (ty :: tys, rest)
+  | 0, _, _ => throw "missing capability types"
+end
+
 private def capType (wire : String) : Except String Ty := do
   let tokens := wire.splitOn ":"
   let (t, []) ← capTypeGo tokens.length tokens | throw s!"trailing type tokens: {wire}"
@@ -770,6 +804,7 @@ private def capReply (query : String) : Except String String := do
       | some .pointer => "pointer"
       | some .cellOwner => "cell"
       | some .copied => "copied"
+      | some .function => "function"
   | ["CAP", "PTR", wire] => return digit (ptrAllowed (← capType wire))
   | ["CAP", "ORD", wire] => return digit (← capType wire).isOrdered
   | ["CAP", "SUBST", wire, t, u, expected] =>
@@ -930,8 +965,7 @@ private def constSpecReply (query : String) : Except String String := do
       | _ => throw s!"invalid visibility: {vis}"
     let site ← match site with
       | "same" => pure AccessSite.sameModule
-      | "entry-scenario" => pure AccessSite.sameModuleScenarioEntry
-      | "imported-scenario" => pure AccessSite.sameModuleScenarioImported
+      | "entry-scenario" | "imported-scenario" => pure AccessSite.sameModuleScenario
       | "external" => pure AccessSite.external
       | _ => throw s!"invalid access site: {site}"
     let visible ← match target with
@@ -974,6 +1008,8 @@ private partial def parseMachineKind (tok : String) : Except String MachineKind 
     return .record (← number (tok.drop 4).toString)
   if tok.startsWith "var:" then
     return .variant (← number (tok.drop 4).toString)
+  if tok.startsWith "fallible:" then
+    return .fallible (← number (tok.drop 9).toString)
   match tok with
   | "i8" => return .int 8 true
   | "i16" => return .int 16 true
@@ -1000,14 +1036,13 @@ private partial def parseMachineKind (tok : String) : Except String MachineKind 
 private def parseMachineShape (tok : String) : Except String MachineShape := do
   let parts := splitTopLevel '/' tok
   match parts with
-  | ["R", fieldsStr, boxedStr] =>
+  | ["R", fieldsStr] =>
     let fields ← if fieldsStr == "-" then pure [] else (splitTopLevel ',' fieldsStr).mapM parseMachineKind
-    let boxed ← if boxedStr == "-" then pure [] else (splitTopLevel ',' boxedStr).mapM flag
-    return { fields, boxed, variants := [], payloadBytes := 0 }
+    return { fields, variants := [], payloadBytes := 0 }
   | ["V", countStr, payloadStr] =>
     let count ← number countStr
     let payloadBytes ← number payloadStr
-    return { fields := [], boxed := [], variants := List.replicate count [], payloadBytes }
+    return { fields := [], variants := List.replicate count [], payloadBytes }
   | _ => throw s!"invalid machine shape: {tok}"
 
 private def parseMachineShapes (s : String) : Except String (List MachineShape) :=
@@ -1024,13 +1059,12 @@ private def machineLayoutReply (query : String) : Except String String := do
     let id ← number idStr
     let some shape := Formal.Layout.listAt? shapes id | throw s!"unknown shape id: {id}"
     return s!"{recordSize shapes shape} {csv (fieldOffsets shapes shape)}"
-  | ["ML", "WRITE", shapesStr, idStr, idxStr, valStr, boxStr] =>
+  | ["ML", "WRITE", shapesStr, idStr, idxStr, valStr] =>
     let shapes ← parseMachineShapes shapesStr
     let id ← number idStr
     let idx ← number idxStr
     let valKind ← parseMachineKind valStr
-    let didBox ← flag boxStr
-    let (off, slotB, valB, safe) := queryWrite shapes id idx valKind didBox
+    let (off, slotB, valB, safe) := queryWrite shapes id idx valKind
     return s!"{off} {slotB} {valB} {digit safe}"
   | _ => throw s!"invalid machine layout query: {query}"
 end
@@ -1087,17 +1121,35 @@ private partial def parseMatchPat (tok : String) : Except String Pat := do
   throw s!"invalid match pattern: {tok}"
 
 private def matchReply (query : String) : Except String String := do
+  let showCheck := fun (exhaustive : Bool) (dead : Option Nat) =>
+    s!"{digit exhaustive} {dead.map toString |>.getD "-"}"
   match fields query with
+  | ["MC", "VALUE", value, constant] =>
+    let value ← parseSignedInt value
+    let constant ← parseSignedInt constant
+    let matched := matchesPat (fun name => if name == 0 then some (.int constant) else none)
+      (.int value) (.constRef 0)
+    return digit matched
+  | "MC" :: "FALLIBLE" :: layers :: unit :: faults :: wireArms =>
+    let faultTypes ← (splitTopLevel ';' faults).mapM fun fault =>
+      if fault == "-" then pure none else some <$> parseMatchTy fault
+    let ty : FallibleSubject := ⟨← number layers, ← flag unit, faultTypes⟩
+    let arms ← wireArms.mapM fun arm => match arm with
+      | "_" => pure FalliblePat.wild
+      | "unit" => pure .unit
+      | "empty" => pure .unnamed
+      | "fault" => pure .anyFault
+      | _ => match arm.splitOn "=" with
+        | ["success", n] => do pure (.success (← number n))
+        | [tag, payload] => do pure (.named (← number tag) (← parseMatchPat payload))
+        | _ => throw s!"invalid fallible pattern: {arm}"
+    return showCheck (fallibleExhaustive ty arms) (firstUnreachableFallible ty arms)
   | "MC" :: "CHECK" :: tyStr :: armStrs =>
     let ty ← parseMatchTy tyStr
     let arms ← match armStrs with
       | ["-"] => pure []
       | xs => xs.mapM parseMatchPat
-    let exh := digit (isExhaustive ty arms)
-    let dead := match firstUnreachableArm ty arms with
-      | none => "-"
-      | some idx => toString idx
-    return s!"{exh} {dead}"
+    return showCheck (isExhaustive ty arms) (firstUnreachableArm ty arms)
   | _ => throw s!"invalid match query: {query}"
 end
 
@@ -1337,6 +1389,20 @@ private def cellsReply (query : String) : Except String String := do
       hasDeferredEmitWithRecipientIo := ← flag hasEmitIo
     }
     return showCellErrors (atomicErrors facts)
+  | ["CELL", "TURN", before, after, held, tag, payload] =>
+    let outcome : TurnOutcome Nat Nat ← match tag with
+      | "commit" => pure (.commit (← number payload))
+      | "empty" => pure .rollbackEmpty
+      | "fault" => pure (.rollbackFault (← number payload))
+      | "trap" => pure (.trap (← number payload))
+      | _ => throw s!"invalid turn outcome: {tag}"
+    let (state, letters, result) := resolveAtomicTurn (← number before) (← number after)
+      [← number held] outcome
+    match result with
+    | .trap code => return s!"trap {code}"
+    | .commit value => return s!"commit {value} {state} {letters.sum}"
+    | .rollbackEmpty => return s!"empty {state} {letters.sum}"
+    | .rollbackFault value => return s!"fault {value} {state} {letters.sum}"
   | _ => throw s!"invalid cells query: {query}"
 end
 
@@ -1446,6 +1512,9 @@ private def showRun {ρ : Type} (show_ : ρ → String) (act : Act ρ) : String 
 
 private def actionsReply (query : String) : Except String String := do
   match fields query with
+  | ["AC", "STATE", xs] =>
+    let (fused, staged) := Formal.Proofs.Actions.sharedStateMaps (← (items xs ",").mapM parseSignedInt)
+    return s!"{csv fused} {csv staged}"
   | ["AC", stages, last, how, xs] =>
     let names := if stages == "-" then [] else stages.toList
     unless names.all fun name => isCondition name || isChange name do

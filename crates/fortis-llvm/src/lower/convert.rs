@@ -7,6 +7,7 @@ use fortis_tree::Numeric;
 
 use super::body::Body;
 use super::fun::{I1, I64, yes};
+use super::release;
 use super::scalar::{Failure, float_bits, to_float};
 use super::types::{Val, plain};
 use crate::Error;
@@ -15,7 +16,7 @@ use crate::writer::{Binary, Cast, FloatPred, IntPred, LlvmTy, Value};
 /// Types with one machine form; function contracts do not affect it.
 pub(super) fn alike(a: &Ty, b: &Ty) -> bool {
     match (a, b) {
-        (Ty::Fn(_), Ty::Fn(_)) => true,
+        (Ty::Fn(_), Ty::Fn(_)) => release::key(a) == release::key(b),
         (Ty::List(x), Ty::List(y)) => alike(x, y),
         (Ty::Optional(x, from), Ty::Optional(y, to)) => from == to && alike(x, y),
         (Ty::Span(x) | Ty::MutSpan(x), Ty::Span(y) | Ty::MutSpan(y)) => alike(x, y),

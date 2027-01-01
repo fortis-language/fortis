@@ -47,7 +47,7 @@ impl Temp {
     fn run(&self, ll: &str, level: OptLevel, check_leaks: bool) -> Output {
         let obj = self.0.join("fortis.obj");
         let exe = self.0.join(format!("fortis{}", std::env::consts::EXE_SUFFIX));
-        compile_to_object(ll, level, &obj, false).unwrap_or_else(|e| panic!("{e}\n{ll}"));
+        let stack = compile_to_object(ll, level, &obj, false).unwrap_or_else(|e| panic!("{e}\n{ll}"));
         static ARCHIVE: OnceLock<PathBuf> = OnceLock::new();
         let archive = ARCHIVE.get_or_init(|| {
             // Cargo may put dependency archives in hashed build directories.
@@ -62,7 +62,7 @@ impl Temp {
             assert!(output.status.success(), "{output:?}");
             runtime_archive().unwrap()
         });
-        link_executable(&obj, archive, &exe).unwrap();
+        link_executable(&obj, archive, &exe, stack).unwrap();
         Command::new(exe).env("FORTIS_CHECK_LEAKS", if check_leaks { "1" } else { "0" })
             .output().unwrap()
     }
@@ -105,6 +105,7 @@ fn differential(source: &str, reason: Option<Reason>) {
             let operation = match fault.detail() {
                 Detail::Said(index) => fortis_interp::said(index),
                 Detail::Literal(at) => source[at.start as usize..at.end as usize].trim_matches('"').to_string(),
+                Detail::Pair(index, length) => fortis_trap::pair_detail(index, length),
                 Detail::None => source[span.start as usize..span.end as usize].to_string(),
                 detail => panic!("unexpected trap detail {detail:?}"),
             };
@@ -283,6 +284,16 @@ fn arithmetic_and_stack_traps_match_mir_vm() {
     ];
     for (source, reason) in cases {
         differential(source, reason);
+    }
+}
+
+#[test]
+fn out_of_range_indices_print_the_original_value() {
+    for source in [
+        "main() {\n    xs as List<int> = [1, 2, 3];\n    i as u64 = 18446744073709551615;\n    print(xs[i]);\n}",
+        "main() {\n    xs as List<int> = [1, 2, 3];\n    i as i128 = 170141183460469231731687303715884105727;\n    print(xs[i]);\n}",
+    ] {
+        differential(source, Some(Reason::IndexOutOfBounds));
     }
 }
 

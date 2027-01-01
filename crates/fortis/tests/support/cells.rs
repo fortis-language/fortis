@@ -23,7 +23,7 @@ fn temp_source(text: &str) -> (PathBuf, PathBuf) {
         .unwrap()
         .as_nanos();
     let dir = std::env::temp_dir()
-        .join(format!("fortis-cell-{}-{serial}-{id}", std::process::id()));
+        .join(format!("fortis-cell-{}-{serial:020}-{id:06}", std::process::id()));
     std::fs::create_dir(&dir).unwrap();
     let source = dir.join("probe.ft");
     std::fs::write(&source, text).unwrap();

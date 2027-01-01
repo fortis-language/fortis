@@ -1,0 +1,13 @@
+//@ expect: run-pass
+//@ stdout: contains "1 0"
+const LIMIT as int = 2;
+
+enum E {
+    a(x as int),
+}
+
+main() {
+    a as int = match E::a(2) { E::a(LIMIT) => 1, _ => 0, };
+    b as int = match E::a(3) { E::a(LIMIT) => 1, _ => 0, };
+    print("{a} {b}");
+}

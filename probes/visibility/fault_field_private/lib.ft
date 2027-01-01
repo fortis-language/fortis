@@ -1,0 +1,6 @@
+public struct Error {
+    private n as int;
+}
+public get() as int ~ Error (pure) {
+    return ~Error { n = 7 };
+}

@@ -94,7 +94,7 @@ impl<'a> Lower<'a> {
                     .get(&b.id)
                     .cloned()
                     .ok_or(Untranslated(b.span))?;
-                self.active_undo.insert(slot.action_index);
+                self.active_undo.insert(slot.action_index, self.region);
                 if let Some(frame) = self.frames.last() {
                     if frame.local
                         && let Some(key) = frame.key
@@ -122,6 +122,7 @@ impl<'a> Lower<'a> {
                     .ok_or(Untranslated(e.span))?;
                 let write = Stmt::Assign(fortis_tree::AssignStmt {
                     id: fortis_tree::NodeId::DUMMY,
+                    start: name_span,
                     root_id: if deref.is_none() && path.is_empty() {
                         e.id
                     } else {

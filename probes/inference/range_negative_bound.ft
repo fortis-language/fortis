@@ -1,0 +1,8 @@
+//@ expect: run-pass
+//@ stdout: contains "-2\n-1\n0\n1\n2\n"
+main() {
+    last as i16 = 3;
+    for n in -2..last {
+        print(n);
+    }
+}

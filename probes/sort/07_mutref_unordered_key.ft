@@ -1,0 +1,7 @@
+//@ expect: check-fail
+//@ stderr: contains "E4012"
+main() {
+    xs as mut List<bool> = [true, false];
+    view as MutRef<List<bool>> = xs.mut_ref();
+    view.sort[x](x);
+}

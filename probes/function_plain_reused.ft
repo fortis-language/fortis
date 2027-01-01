@@ -1,0 +1,96 @@
+//@ expect: run-pass
+//@ stdout: "7 7 7\n7 7 7\n7 7 7\n7\n7\n7 7\n14 14\n8 14 7\n7 7 7\n7 7\n7 7 7\n7\n"
+struct Flat {
+    f as () as int (no_capture);
+}
+
+struct Hold {
+    f as () as int;
+}
+
+enum Choice {
+    none,
+    some(h as () as int),
+}
+
+entity Twice {
+    f as () as int (no_capture);
+    state.sum() as int {
+        return take(state::f) + take(state::f);
+    }
+}
+
+take(f as () as int) as int {
+    return f();
+}
+
+maybe(f as ~(() as int)) as int {
+    return match f { g as () as int => g(), ~ => 0 };
+}
+
+pass(f as () as int (no_capture)) as (() as int) {
+    take(f)~;
+    return f;
+}
+
+look(r as Ref<Flat>) as int {
+    return take(r::f) + take(r::f) - (r::f)();
+}
+
+keep<T: copyable>(x as T) as List<T> {
+    return [x.copy(), x];
+}
+
+main() {
+    f as () as int (no_capture) = () as int { 7 };
+    print("{take(f)} {take(f)} {f()}");
+    print("{maybe(f)} {maybe(f)} {f()}");
+
+    a as Hold = Hold { f = f };
+    b as Hold = Hold { f = f };
+    print("{(a::f)()} {(b::f)()} {f()}");
+
+    c as Choice = Choice::some(f);
+    fs as List<() as int> = [f, f];
+    match c {
+        Choice::some(h) => {
+            print("{h()}");
+        },
+        Choice::none => {
+            print("none");
+        },
+    };
+    for g in fs {
+        print("{g()}");
+        break;
+    }
+
+    m as mut Map<int, () as int (no_capture)> = Map();
+    m.put(1, f);
+    print("{take(m[1])} {take(m[1])}");
+
+    t as Twice = Twice { f = f };
+    print("{t.sum()} {t.sum()}");
+
+    one as () as int = capture(f) () as int { f() + 1 };
+    two as () as int = capture(f) () as int { take(f) + take(f) };
+    print("{one()} {two()} {f()}");
+
+    p as () as int = pass(f);
+    q as () as int = pass(f);
+    print("{p()} {q()} {f()}");
+
+    for g in keep(f) {
+        print("{take(g)} {take(g)}");
+        break;
+    }
+
+    x as Flat = Flat { f = f };
+    r as Ref<Flat> = x.ref();
+    print("{look(r)} {look(r)} {f()}");
+
+    arena(bytes(64), "functions") { |area|
+        s as Span<() as int (no_capture)> = area.alloc(f);
+        print("{take(s.get(0).or_stop("one"))}");
+    };
+}

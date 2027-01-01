@@ -1,0 +1,16 @@
+//@ expect: check-fail
+//@ stderr: contains "error[E5020]"
+// A chained comparison reads its left operand until the link is decided.
+main() {
+    s as mut string = "aaa";
+    k as ~int = 1;
+    if s < match k {
+        v as int => {
+            s = "bbb{v}";
+            "c"
+        },
+        ~ => "d",
+    } < "z" {
+        print("yes");
+    }
+}

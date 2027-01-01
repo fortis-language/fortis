@@ -1,5 +1,7 @@
 namespace Formal.Graph
 
+set_option backward.match.sparseCases false
+
 abbrev BlockId := Nat
 abbrev RegionId := Nat
 abbrev BindingId := Nat

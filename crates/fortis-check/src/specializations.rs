@@ -7,13 +7,12 @@ use std::collections::{BTreeSet, HashMap, HashSet, VecDeque};
 
 use fortis_diagnostics::{codes, Diagnostic, Sink, Span};
 use fortis_tree::{
-    BinOp, Block, Caps, Expr, ExprKind, NodeId, Pattern, Program, TypeExpr, UnOp,
+    BinOp, Block, Caps, Expr, ExprKind, NodeId, Program, TypeExpr,
     walk,
 };
 
 use crate::{
-    boxed_field_diagnostic, capabilities, substituted, Instances, Layout, Tables,
-    Ty, Types,
+    capabilities, substituted, Instances, Layout, Tables, Ty, Types,
 };
 
 /// Matches `COPIES` in `fortis/src/bodies.rs`.
@@ -375,38 +374,49 @@ pub fn check(
         }
         scan.exprs(&body.body, body.requires, typed, injections, Some(&bound));
         let mut comparison = None;
-        let mut check_cmp = |e: &Expr| {
+        let mut compared = |e: &Expr, place: Span| {
+            let Some(ty) = typed.get(e.id) else {
+                return;
+            };
             if comparison.is_some() {
                 return;
             }
-            let operands = match &e.kind {
-                ExprKind::Binary { op: BinOp::Eq | BinOp::Ne, left, .. } => left,
-                _ => return,
-            };
-            let Some(ty) = typed.get(operands.id) else {
-                return;
-            };
             let ty = substituted(ty, &bound);
-            if capabilities::holds_fn(&ty, tables) {
-                comparison = Some(e.span);
+            comparison = if capabilities::holds_fn(&ty, tables) {
+                Some(Diagnostic::error(
+                    codes::E4019,
+                    "function values cannot be compared",
+                    at,
+                ))
+            } else {
+                layout
+                    .no_size_behind(&ty)
+                    .map(|inner| crate::infer::no_size_compared(inner, at))
             }
+            .map(|said| {
+                said.with_place(
+                    place,
+                    format!("this comparison uses `{}` here", ty.name()),
+                )
+            });
+        };
+        let mut check_cmp = |e: &Expr| match &e.kind {
+            ExprKind::Binary { op: BinOp::Eq | BinOp::Ne, left, .. } => {
+                compared(left, e.span);
+            }
+            ExprKind::Match(m) => {
+                for arm in &m.arms {
+                    arm.pattern.visit_exprs(&mut |v| compared(v, v.span));
+                }
+            }
+            _ => {}
         };
         walk::statements_with(&body.body.statements, &mut check_cmp);
         for req in body.requires {
             walk::expression_with(req, &mut check_cmp);
         }
-        if let Some(comparison) = comparison {
-            sink.push(
-                Diagnostic::error(
-                    codes::E4019,
-                    "function values cannot be compared",
-                    at,
-                )
-                .with_place(
-                    comparison,
-                    "this comparison uses the function type here",
-                ),
-            );
+        if let Some(said) = comparison {
+            sink.push(said);
             return;
         }
         let mut written = body.params.clone();
@@ -441,7 +451,6 @@ pub fn check(
                 name, *want, ty, &env, at, tables, sink,
             );
         }
-        check_boxed_places(body.body, typed, &bound, &layout, at, sink);
         enqueue_instances(
             body.body,
             body.requires,
@@ -464,131 +473,6 @@ pub fn check(
                  fault types"
             )),
         );
-    }
-}
-
-/// Rejects taking the address of a recursive boxed field after substituting `T`.
-fn check_boxed_places(
-    body: &Block,
-    typed: &Types,
-    bound: &HashMap<String, Ty>,
-    layout: &Layout,
-    at: Span,
-    sink: &mut Sink,
-) {
-    let check_place = |place: &Expr, span: Span, sink: &mut Sink| {
-        let ExprKind::Member {
-            base,
-            name,
-            path: false,
-            ..
-        } = &place.kind
-        else {
-            return;
-        };
-        let Some(raw_owner) = typed.get(base.id).map(Ty::behind) else {
-            return;
-        };
-        let sub_owner = substituted(raw_owner, bound);
-        let Some(fields) = layout.field_types(&sub_owner) else {
-            return;
-        };
-        let Some((_, sub_field)) = fields.iter().find(|(n, _)| n == name)
-        else {
-            return;
-        };
-        let already = layout
-            .field_types(raw_owner)
-            .and_then(|fs| fs.into_iter().find(|(n, _)| n == name))
-            .is_some_and(|(_, rf)| layout.is_boxed_field(raw_owner, &rf));
-        if !already && layout.is_boxed_field(&sub_owner, sub_field) {
-            sink.push(
-                boxed_field_diagnostic(name, span)
-                    .with_place(at, "when instantiated here"),
-            );
-        }
-    };
-    walk::statements_with(&body.statements, &mut |e| match &e.kind {
-        ExprKind::MethodCall {
-            base, name, args, ..
-        } if name == "mut_ref" && args.is_empty() => {
-            check_place(base, base.span, sink);
-        }
-        ExprKind::Unary {
-            op: UnOp::Addr | UnOp::AddrMut,
-            value,
-        } => {
-            check_place(value, e.span, sink);
-        }
-        ExprKind::Match(m) => {
-            let Some(raw) = typed.get(m.scrutinee.id) else {
-                return;
-            };
-            let sub = substituted(raw, bound);
-            if !matches!(sub, Ty::Ref(_) | Ty::MutRef(_)) {
-                return;
-            }
-            for arm in &m.arms {
-                check_boxed_pattern(
-                    &arm.pattern,
-                    raw.behind(),
-                    sub.behind(),
-                    layout,
-                    at,
-                    sink,
-                );
-            }
-        }
-        _ => {}
-    });
-}
-
-fn check_boxed_pattern(
-    pattern: &Pattern,
-    raw_owner: &Ty,
-    sub_owner: &Ty,
-    layout: &Layout,
-    at: Span,
-    sink: &mut Sink,
-) {
-    match pattern {
-        Pattern::Record { fields, .. } => {
-            let Some(sub_fields) = layout.field_types(sub_owner) else {
-                return;
-            };
-            let raw_fields = layout.field_types(raw_owner);
-            for f in fields {
-                let Some((_, sf)) =
-                    sub_fields.iter().find(|(n, _)| *n == f.name)
-                else {
-                    continue;
-                };
-                let rf = raw_fields
-                    .as_ref()
-                    .and_then(|fs| fs.iter().find(|(n, _)| *n == f.name))
-                    .map(|(_, t)| t);
-                if let Pattern::Bind { name, span, .. } = &f.pattern {
-                    let already = rf.is_some_and(|t| {
-                        layout.is_boxed_field(raw_owner, t)
-                    });
-                    if !already && layout.is_boxed_field(sub_owner, sf) {
-                        let diag = boxed_field_diagnostic(name, *span)
-                            .with_place(at, "when instantiated here");
-                        sink.push(diag);
-                    }
-                } else {
-                    check_boxed_pattern(
-                        &f.pattern,
-                        rf.unwrap_or(sf),
-                        sf,
-                        layout,
-                        at,
-                        sink,
-                    );
-                }
-            }
-        }
-        _ => {}
     }
 }
 

@@ -1,5 +1,9 @@
 //@ печатает: остаток 70
-spend(have as int, n as int) as ~int {
+//@ проверяет: spend_keeps_the_rest: ok
+//@ проверяет: spend_refuses_too_much: ok
+//@ проверяет: balance_never_negative: ok
+//@ проверяет: checks: 3, mismatched: 0
+public spend(have as int, n as int) as ~int (pure) {
     enough as int = have.when { |h| h >= n }.or_return();
     return enough - n;
 }

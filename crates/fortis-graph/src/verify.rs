@@ -7,6 +7,7 @@
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::fmt;
 
+use crate::contracts::CONTRACT_WORDS;
 use crate::{SiteTable, Ty};
 use fortis_tree::BindingId;
 
@@ -285,12 +286,10 @@ fn dominators(graph: &Graph, reachable: &[bool]) -> Vec<Vec<bool>> {
             }
         })
         .collect();
+    let order = graph.reverse_postorder();
     loop {
         let mut changed = false;
-        for b in 1..n {
-            if !reachable[b] {
-                continue;
-            }
+        for b in order.iter().skip(1).map(|b| b.0 as usize) {
             let mut next = reachable.to_vec();
             for &p in &preds[b] {
                 for i in 0..n {
@@ -438,10 +437,32 @@ fn ty_compat(actual: &Ty, expected: &Ty) -> bool {
         return true;
     }
     match (actual, expected) {
-        (Ty::Fn(a), Ty::Fn(b)) => a.params == b.params && a.result == b.result,
+        // A place for a function without captured state never frees one.
+        (Ty::Fn(a), Ty::Fn(b)) => {
+            a.params == b.params
+                && a.result == b.result
+                && (b.may_capture() || !a.may_capture())
+        }
         (Ty::Str, Ty::Ref(inner)) if matches!(inner.as_ref(), Ty::Str) => true,
         _ => false,
     }
+}
+
+/// Whether the types differ only in the contract of a function, or of the function
+/// inside an optional, and `actual` has every contract word `expected` asks for.
+/// Both have the same machine form.
+pub(crate) fn recontracts(actual: &Ty, expected: &Ty) -> bool {
+    actual != expected
+        && match (actual, expected) {
+            (Ty::Fn(a), Ty::Fn(b)) => {
+                a.params == b.params
+                    && a.result == b.result
+                    && CONTRACT_WORDS.iter().all(|(word, _)| !b.has(word) || a.has(word))
+                    && (b.may_capture() || !a.may_capture())
+            }
+            (Ty::Optional(a, from), Ty::Optional(b, to)) => from == to && recontracts(a, b),
+            _ => false,
+        }
 }
 
 fn check_types_and_erasure(graph: &Graph, reachable: &[bool]) -> Result<(), VerifyError> {
@@ -788,7 +809,10 @@ fn check_types_and_erasure(graph: &Graph, reachable: &[bool]) -> Result<(), Veri
                                     ),
                                 ));
                             };
-                            if vinner != dinner || !from.is_subset_of(to) || from == to {
+                            let vt = reg_ty(*value);
+                            if (vinner != dinner || !from.is_subset_of(to) || from == to)
+                                && !vt.is_some_and(|vt| recontracts(vt, dt))
+                            {
                                 return Err(VerifyError::at(
                                     bid,
                                     Some(i_idx),
@@ -803,7 +827,13 @@ fn check_types_and_erasure(graph: &Graph, reachable: &[bool]) -> Result<(), Veri
                         }
                         Op::Load { binding, .. } => {
                             if let Some(bt) = graph.binding_types.get(binding) {
-                                if !ty_compat(dt, bt) {
+                                // The type of the read decides whether the binding
+                                // is emptied, the type of the binding whether it frees.
+                                let owners_differ = matches!(
+                                    (dt, bt),
+                                    (Ty::Fn(a), Ty::Fn(b)) if a.may_capture() != b.may_capture()
+                                );
+                                if owners_differ || !ty_compat(dt, bt) {
                                     return Err(VerifyError::at(
                                         bid,
                                         Some(i_idx),
@@ -1403,7 +1433,7 @@ mod empty_maybe_tests {
 mod named_fault_verify_tests {
     use super::*;
     use crate::ir::{Block, End, RegionId};
-    use crate::{FaultAtom, Faults, IntWidth};
+    use crate::{ContractSpec, FaultAtom, Faults, FnType, IntWidth};
     use fortis_diagnostics::Span;
     use fortis_trap::Reason;
 
@@ -1870,6 +1900,40 @@ mod named_fault_verify_tests {
     }
 
     #[test]
+    fn a_function_read_agrees_with_its_place_about_captured_state() {
+        let function = |words: &[&'static str]| {
+            Ty::Fn(FnType::new(
+                Vec::new(),
+                None,
+                ContractSpec::from_words(words.iter().copied()),
+            ))
+        };
+        let (plain, holds) = (function(&["no_capture"]), function(&[]));
+        let passes = |stored: &Ty, place: &Ty, read: &Ty| {
+            let mut graph = graph(
+                vec![
+                    set(0, Op::FnValue { name: "f".into(), captured: Vec::new() }),
+                    Instr::Store {
+                        binding: BindingId(0),
+                        name: "f".into(),
+                        value: Reg(0),
+                        span: Span::new(0, 0, 0),
+                    },
+                    set(1, Op::Load { binding: BindingId(0), name: "f".into() }),
+                ],
+                vec![Some(stored.clone()), Some(read.clone())],
+            );
+            graph.binding_types.insert(BindingId(0), place.clone());
+            check(&graph).is_ok()
+        };
+        assert!(passes(&plain, &plain, &plain));
+        assert!(passes(&plain, &holds, &holds));
+        assert!(!passes(&holds, &plain, &plain));
+        assert!(!passes(&plain, &plain, &holds));
+        assert!(!passes(&plain, &holds, &plain));
+    }
+
+    #[test]
     fn widen_requires_the_same_value_and_a_strict_subset_of_faults() {
         let from = opt(int(), [atom("A")]);
         let to = opt(int(), [atom("A"), atom("B")]);
@@ -1906,6 +1970,32 @@ mod named_fault_verify_tests {
             vec![Some(fault_ty("A")), Some(from.clone()), Some(from.clone())],
         );
         assert!(check(&equal).is_err());
+
+        let function = |words: &[&'static str], result: Ty| {
+            opt(
+                Ty::Fn(FnType::new(
+                    Vec::new(),
+                    Some(Box::new(result)),
+                    ContractSpec::from_words(words.iter().copied()),
+                )),
+                [atom("A")],
+            )
+        };
+        let widened = |from: Ty, to: Ty| {
+            check(&graph(
+                vec![
+                    set(0, Op::Const("1".into())),
+                    set(1, Op::Fault { value: Reg(0), cause: None, site: 0 }),
+                    set(2, Op::Widen { value: Reg(1) }),
+                ],
+                vec![Some(fault_ty("A")), Some(from), Some(to)],
+            ))
+        };
+        let apart = function(&["no_capture"], int());
+        assert!(widened(apart.clone(), function(&[], int())).is_ok());
+        assert!(widened(apart.clone(), apart.clone()).is_err());
+        assert!(widened(function(&[], int()), apart.clone()).is_err());
+        assert!(widened(apart, function(&[], Ty::Bool)).is_err());
 
         let shrinking = graph(
             vec![

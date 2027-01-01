@@ -1,0 +1,17 @@
+//@ expect: check-fail
+//@ stderr: contains "error[E5003]"
+//@ stderr: contains "place `b` is declared outside"
+entity Box {
+    view as mut Span<int>;
+}
+
+main() {
+    arena(bytes(256), "x") { |a|
+        b as mut Box = Box { view = a.alloc(1) };
+        arena(bytes(256), "y") { |c|
+            p as *mut Box = &mut b;
+            (*p)::view = c.alloc(3);
+        };
+        print(b::view.get(0).or(-1));
+    };
+}

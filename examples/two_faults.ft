@@ -1,4 +1,5 @@
 //@ отвергается: function `zzz` is not declared
+//@ отвергается: wrong number of arguments for `print`
 main() {
     zzz("а");
     print();

@@ -1,0 +1,17 @@
+//@ expect: check-fail
+//@ stderr: contains "E5016"
+//@ stderr: contains "`string` may hold storage of its own, and `T` is declared `copyable`"
+//@ stderr: contains "declare the parameter as `<U: copyable>`"
+//@ stderr: not-contains "`<T: copyable>`"
+keep<T: copyable>(xs as List<T>) as List<T> {
+    return xs.copy();
+}
+
+again<U>(xs as List<U>) as List<U> {
+    return keep(xs);
+}
+
+main() {
+    print(keep(["a"]));
+    print(again([1]));
+}

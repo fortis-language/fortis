@@ -11,49 +11,13 @@ pub(crate) fn check_field_defaults(
         if d.kind == TypeKind::Cell {
             continue;
         }
-        let args =
-            d.generics.iter().map(|(g, _)| Ty::Var(g.clone())).collect();
-        let owner = Ty::Data(d.name.clone(), args);
         for f in &d.fields {
             let Some(default) = &f.default else {
                 continue;
             };
-            let mut allocates =
+            let allocates =
                 crate::cost::expr_requests_memory(default, cost)
-                    || cost.default_is_boxed(&owner, &f.name, default);
-            if !allocates {
-                expr_where(default, &mut |e| {
-                    let hit = match &e.kind {
-                        ExprKind::Call { callee, .. } => {
-                            reach.trace.get(callee).is_some_and(|trace| {
-                                trace.contains("alloc")
-                            })
-                        }
-                        ExprKind::MethodCall { base, name, .. } => {
-                            match cost.ty(base).behind() {
-                                Ty::Data(type_name, _) => {
-                                    let key = format!(
-                                        "{type_name}.{}",
-                                        name.trim_end_matches('~')
-                                    );
-                                    reach.trace.get(&key).is_some_and(|trace| {
-                                        trace.contains("alloc")
-                                    })
-                                }
-                                _ => false,
-                            }
-                        }
-                        ExprKind::Create { .. } => true,
-                        _ => false,
-                    };
-                    if hit {
-                        allocates = true;
-                        Some(e.span)
-                    } else {
-                        None
-                    }
-                });
-            }
+                    || default_calls_allocate(default, cost, reach);
             if allocates {
                 sink.push(
                     Diagnostic::error(
@@ -69,6 +33,51 @@ pub(crate) fn check_field_defaults(
             }
         }
     }
+}
+
+/// Reports whether a call in `e` reaches an allocation in the call graph.
+fn alloc_call(
+    e: &Expr,
+    cost: &crate::cost::Cost,
+    reach: &crate::reach::Graph,
+) -> bool {
+    match &e.kind {
+        ExprKind::Call { callee, .. } => reach
+            .trace
+            .get(callee)
+            .is_some_and(|trace| trace.contains("alloc")),
+        ExprKind::MethodCall { base, name, .. } => {
+            match cost.ty(base).behind() {
+                Ty::Data(type_name, _) => {
+                    let key = format!(
+                        "{type_name}.{}",
+                        name.trim_end_matches('~')
+                    );
+                    reach
+                        .trace
+                        .get(&key)
+                        .is_some_and(|trace| trace.contains("alloc"))
+                }
+                _ => false,
+            }
+        }
+        ExprKind::Create { .. } => true,
+        _ => false,
+    }
+}
+
+/// Reports whether `default`, or an anonymous function it calls immediately,
+/// reaches an allocating call in the effect graph.
+fn default_calls_allocate(
+    default: &Expr,
+    cost: &crate::cost::Cost,
+    reach: &crate::reach::Graph,
+) -> bool {
+    let mut hit = false;
+    crate::effects::walk_executed(default, &mut |e| {
+        hit |= alloc_call(e, cost, reach);
+    });
+    hit
 }
 
 /// Reports whether a receiver path reads through a pointer dereference.
@@ -167,20 +176,11 @@ impl<'a> Checker<'a> {
                 bound.insert(g.clone(), a.clone());
             }
         } else if !own.is_empty() {
-            for (i, (field, at, value)) in written.iter().enumerate() {
-                let Some((_, want)) =
-                    declared.iter().find(|(n, _)| n == field)
-                else {
-                    continue;
-                };
-                let before = self.sink.error_count();
-                if let Some(actual) = self.expr(value, None) {
-                    self.bind_vars(want, &actual, &mut bound, *at);
-                }
-                if self.sink.error_count() > before {
-                    said.push(i);
-                }
-            }
+            let fields = written.iter().enumerate().filter_map(|(i, (field, at, value))| {
+                let (_, want) = declared.iter().find(|(n, _)| n == field)?;
+                Some((i, value, want, *at))
+            });
+            said = self.bind_values(fields, &mut bound);
         }
         let declared: Vec<(String, Ty)> = declared
             .iter()
@@ -395,6 +395,12 @@ impl<'a> Checker<'a> {
                         self.notes
                             .sites
                             .note(prefix, Reason::KeyNotFound);
+                        // Only the last key may be new: the write looks the others up.
+                        if i + 1 < path.len() {
+                            self.notes
+                                .sites
+                                .note(root_span, Reason::KeyNotFound);
+                        }
                     }
                     continue;
                 }
@@ -532,22 +538,33 @@ impl<'a> Checker<'a> {
         self.field_ty(&t, name, span).map(|(ty, _)| ty)
     }
 
-    /// Returns `C` or `~C` depending on whether type `name`'s constructor can fail.
-    pub(crate) fn maybe_built(&self, name: &str, built: Ty) -> Ty {
-        let leaves = self
+    /// Returns `built` with the faults that type `name`'s constructor declares.
+    /// `bound` gives the type arguments of this construction.
+    pub(crate) fn maybe_built(
+        &self,
+        name: &str,
+        built: Ty,
+        bound: &HashMap<String, Ty>,
+    ) -> Ty {
+        let faults = self
             .types
             .get(name)
-            .is_some_and(|t| t.make_leaves);
-        if leaves {
-            Ty::optional(built)
-        } else {
-            built
+            .and_then(|t| t.make_faults.as_ref());
+        match faults {
+            Some(faults) => Ty::Optional(
+                Box::new(built),
+                faults.map(|ty| Self::substitute(ty, bound)),
+            ),
+            None => built,
         }
     }
 
     /// Inserts a binding into the innermost scope without duplicate checks.
 
     pub(crate) fn bind_here(&mut self, name: &str, ty: Ty, kind: BindKind) {
+        if name == "_" {
+            return;
+        }
         self.scopes.last_mut().expect("scope exists").insert(
             name.to_string(),
             Binding {
@@ -721,7 +738,7 @@ impl<'a> Checker<'a> {
             })
             .collect();
         let built = Ty::Data(name.to_string(), args);
-        Some(self.maybe_built(name, built))
+        Some(self.maybe_built(name, built, &bound))
     }
 
     /// Checks a method call such as `u.rename("alice")`.
@@ -737,6 +754,30 @@ impl<'a> Checker<'a> {
         whole: Span,
     ) -> Option<Ty> {
         let owner = self.expr(base, None)?;
+        if matches!(name, "find" | "any" | "count" | "keep")
+            && matches!(
+                owner.behind(),
+                Ty::List(_) | Ty::Map(..) | Ty::Range(_)
+            )
+        {
+            self.sink.push(
+                Diagnostic::error(
+                    codes::E2001,
+                    "a search takes one rule",
+                    args.get(1).map_or(span, |a| a.span),
+                )
+                .with_label(match args.len() {
+                    0 => "no rule here",
+                    1 => "a comma after the rule is not written",
+                    _ => "second argument here",
+                })
+                .with_note(
+                    "the rule is one value, one range or \
+                     `find[name](condition)`",
+                ),
+            );
+            return None;
+        }
         let own = matches!(owner.behind(), Ty::Data(n, _)
             if self.types.contains_key(n.as_str()));
         if let Ty::Data(ty, _) = owner.behind()
@@ -755,9 +796,16 @@ impl<'a> Checker<'a> {
             self.notes.sites.note(whole, Reason::StackLimitExceeded);
         }
         if let Some(plain) = name.strip_suffix('~') {
-            self.undoable_change(expr_id, &owner, base, plain, span);
+            let place =
+                self.undoable_change(expr_id, &owner, base, plain, span);
             let got =
                 self.method_on(&owner, base, plain, span, args, expected);
+            // The arguments run first, so their changes precede this one.
+            if let Some(place) = place
+                && !self.undoable.iter().any(|(p, _)| *p == place)
+            {
+                self.undoable.push((place, span));
+            }
             self.method_instance(expr_id, &owner, plain);
             return got;
         }
@@ -925,7 +973,9 @@ impl<'a> Checker<'a> {
                 }
             }
             ExprKind::Range { start, end } => {
-                self.scan_undo_places_expr(start, loop_span);
+                if let Some(start) = start {
+                    self.scan_undo_places_expr(start, loop_span);
+                }
                 if let Some(end) = end {
                     self.scan_undo_places_expr(end, loop_span);
                 }
@@ -1011,6 +1061,7 @@ impl<'a> Checker<'a> {
     ///
     /// The compiler can roll back `push~` (truncating the list) and `put~` (restoring
     /// the previous value for the key) on empty return from a `~T` function.
+    /// Returns the changed place, which the caller tracks after the arguments.
     pub(crate) fn undoable_change(
         &mut self,
         expr_id: NodeId,
@@ -1018,7 +1069,7 @@ impl<'a> Checker<'a> {
         base: &Expr,
         plain: &str,
         span: Span,
-    ) {
+    ) -> Option<PlaceKey> {
         let known = matches!(
             (owner.behind(), plain),
             (Ty::List(_), "push") | (Ty::Map(_, _, _), "put")
@@ -1036,7 +1087,7 @@ impl<'a> Checker<'a> {
                      a map",
                 ),
             );
-            return;
+            return None;
         }
         if self.undo_frames.is_empty()
             && !matches!(self.result, Some(Ty::Optional(..)))
@@ -1076,7 +1127,8 @@ impl<'a> Checker<'a> {
         self.notes
             .place_bases
             .insert(expr_id, self.canonical_base_expr(base));
-        if let Some(place) = self.method_place(base) {
+        let place = self.method_place(base);
+        if let Some(place) = &place {
             let dynamic_step = place.steps.iter().any(|s| {
                 matches!(s, PlaceStep::DynIndex(_))
             });
@@ -1126,13 +1178,10 @@ impl<'a> Checker<'a> {
                 && let Some(frame) = self.undo_frames.last()
             {
                 self.changed_in_undoable(
-                    &place,
+                    place,
                     span,
                     frame.undoable_len,
                 );
-            }
-            if !self.undoable.iter().any(|(p, _)| *p == place) {
-                self.undoable.push((place, span));
             }
         }
         if plain == "put"
@@ -1142,6 +1191,7 @@ impl<'a> Checker<'a> {
                 .undo_old
                 .insert(expr_id, Ty::optional(value.clone()));
         }
+        place
     }
 
     /// Rejects non-reversible mutation of a place after a reversible one, because
@@ -1188,6 +1238,10 @@ impl<'a> Checker<'a> {
             return;
         };
         let params = sig.params.clone();
+        self.arguments_change(args, &params);
+    }
+
+    fn arguments_change(&mut self, args: &[Expr], params: &[Ty]) {
         for (a, p) in args.iter().zip(params) {
             if !matches!(p, Ty::MutRef(_) | Ty::MutPtr(_)) {
                 continue;
@@ -1335,7 +1389,7 @@ impl<'a> Checker<'a> {
     }
 
     /// Root binding of a place expression, before alias canonicalization.
-    fn place_root_binding(&self, e: &Expr) -> Option<BindingId> {
+    pub(crate) fn place_root_binding(&self, e: &Expr) -> Option<BindingId> {
         match &e.kind {
             ExprKind::Unary {
                 op: UnOp::Deref,
@@ -1668,7 +1722,7 @@ impl<'a> Checker<'a> {
             owner,
             self.types,
             self.payloads,
-            &mut Vec::new(),
+            &mut Walk::default(),
         );
         if let Some(ring) = ring {
             let said = if owner.name() == ring {
@@ -1694,7 +1748,7 @@ impl<'a> Checker<'a> {
             return;
         }
         let closure = reaches(owner, self.types, self.payloads, &|t| {
-            matches!(t, Ty::Fn(sig) if !sig.has("no_capture"))
+            matches!(t, Ty::Fn(sig) if sig.may_capture())
         });
         self.sink.push(
             Diagnostic::error(
@@ -1722,59 +1776,8 @@ impl<'a> Checker<'a> {
     /// `.copy()` copies only inline values; deep copies would hide unbounded work
     /// and shallow copies would alias owned storage. Nested heap values must be
     /// copied explicitly piece by piece.
-    pub(crate) fn inline(&self, ty: &Ty, seen: &mut Vec<String>) -> bool {
-        match ty {
-            Ty::Fn(sig) => sig.has("no_capture"),
-            Ty::Str | Ty::List(_) | Ty::Map(_, _, _) | Ty::Var(_) => false,
-            Ty::Arena | Ty::Span(_) | Ty::MutSpan(_) | Ty::Cell(_) => {
-                false
-            }
-            Ty::Optional(inner, faults) => {
-                self.inline(inner, seen)
-                    && faults.types().all(|t| self.inline(t, seen))
-            }
-            Ty::Data(name, args) => {
-                let Some(t) = self.types.get(name) else {
-                    return false;
-                };
-                if t.kind == TypeKind::Entity {
-                    return false;
-                }
-                if t.kind != TypeKind::Struct {
-                    return true;
-                }
-                let whole = ty.name();
-                if seen.contains(&whole) {
-                    return false;
-                }
-                seen.push(whole);
-                let bound = bind_of(&t.generics, args);
-                let all = t.fields.iter().all(|(_, f, _)| {
-                    self.inline(&Checker::substitute(f, &bound), seen)
-                });
-                seen.pop();
-                all
-            }
-            Ty::Enum(name) => {
-                if seen.contains(name) {
-                    return false;
-                }
-                seen.push(name.clone());
-                let head = format!("{name}.");
-                let fields: Vec<Ty> = self
-                    .payloads
-                    .iter()
-                    .filter(|(k, _)| k.starts_with(&head))
-                    .flat_map(|(_, v)| {
-                        v.iter().map(|(_, t)| t.clone())
-                    })
-                    .collect();
-                let all = fields.iter().all(|f| self.inline(f, seen));
-                seen.pop();
-                all
-            }
-            _ => true,
-        }
+    pub(crate) fn inline(&self, ty: &Ty, seen: &mut Walk) -> bool {
+        self.layout.inline(ty, seen)
     }
 
     /// Finds a self-referential type inside `ty` (such as `next as ~Node` or
@@ -1782,8 +1785,8 @@ impl<'a> Checker<'a> {
     pub(crate) fn ring_in(
         ty: &Ty,
         types: &HashMap<String, TypeInfo>,
-        payloads: &HashMap<String, Vec<(String, Ty)>>,
-        seen: &mut Vec<String>,
+        payloads: &Payloads,
+        seen: &mut Walk,
     ) -> Option<String> {
         let (name, fields): (String, Vec<Ty>) = match ty {
             Ty::Optional(t, faults) => {
@@ -1814,26 +1817,24 @@ impl<'a> Checker<'a> {
                 (name.clone(), fields)
             }
             Ty::Enum(name) => {
-                let head = format!("{name}.");
-                let fields = payloads
-                    .iter()
-                    .filter(|(k, _)| k.starts_with(&head))
-                    .flat_map(|(_, v)| {
-                        v.iter().map(|(_, t)| t.clone())
-                    })
+                let fields = variant_fields(payloads, name)
+                    .map(|(_, t)| t.clone())
                     .collect();
                 (name.clone(), fields)
             }
             _ => return None,
         };
-        if seen.contains(&name) {
+        if seen.finished(ty) {
+            return None;
+        }
+        if seen.repeats(ty) {
             return Some(name);
         }
-        seen.push(name);
+        seen.enter(ty);
         let found = fields
             .iter()
             .find_map(|f| Checker::ring_in(f, types, payloads, seen));
-        seen.pop();
+        seen.leave();
         found
     }
 
@@ -1841,7 +1842,7 @@ impl<'a> Checker<'a> {
     /// have value copies; new instances are created through constructors.
     pub(crate) fn has_copy(&self, owner: &Ty) -> bool {
         match owner {
-            Ty::Str | Ty::Fn(_) => true,
+            Ty::Str | Ty::Fn(_) | Ty::Var(_) => true,
             Ty::Data(name, _) => self.types.get(name).is_some_and(|t| {
                 t.kind == TypeKind::Struct
                     && !t.methods.contains_key("copy")
@@ -1866,7 +1867,7 @@ impl<'a> Checker<'a> {
     /// out of the owner (callers use `.copy()` if they need an owned copy). Inline
     /// scalars such as `int` and `bool` are returned directly as `~V`.
     pub(crate) fn viewed_answer(&self, through: bool, item: &Ty, got: Ty) -> Ty {
-        if !through || self.inline(item, &mut Vec::new()) {
+        if !through || self.inline(item, &mut Walk::default()) {
             return got;
         }
         Ty::optional(Ty::Ref(Box::new(item.clone())))
@@ -1942,7 +1943,7 @@ impl<'a> Checker<'a> {
             let query = matches!(name, "first" | "last" | "at");
             if !through
                 && query
-                && !self.inline(&item, &mut Vec::new())
+                && !self.inline(&item, &mut Walk::default())
             {
                 self.sink.push(
                     Diagnostic::error(
@@ -1973,7 +1974,7 @@ impl<'a> Checker<'a> {
                 .map_method(&key, &value, kind, name, span, args, base)?;
             if !through
                 && name == "get"
-                && !self.inline(&value, &mut Vec::new())
+                && !self.inline(&value, &mut Walk::default())
             {
                 self.sink.push(
                     Diagnostic::error(
@@ -2056,13 +2057,20 @@ impl<'a> Checker<'a> {
             self.sink.push(
                 Diagnostic::error(
                     codes::E4012,
-                    format!("`{}` has no methods", owner.name()),
+                    if matches!(owner, Ty::Var(_)) {
+                        format!("`{}` has no such method", owner.name())
+                    } else {
+                        format!("`{}` has no methods", owner.name())
+                    },
                     span,
                 )
-                .with_note(
+                .with_note(if matches!(owner, Ty::Var(_)) {
+                    "a value of a type parameter has one method, \
+                     `copy()` without arguments, and it needs `copyable`"
+                } else {
                     "methods exist on lists, maps, `struct` and \
-`entity`",
-                ),
+`entity`"
+                }),
             );
             return None;
         };
@@ -2159,6 +2167,7 @@ impl<'a> Checker<'a> {
         params: &[Ty],
         reads: bool,
     ) {
+        self.arguments_change(args, params);
         for (a, want) in args.iter().zip(params.iter()) {
             if let Some(actual) = self.expr(a, Some(want)) {
                 let actual = if reads {
@@ -2248,7 +2257,7 @@ impl<'a> Checker<'a> {
     /// cells may only hold or receive `(no_capture)` functions.
     pub(crate) fn cell_callback_type(&mut self, ty: &Ty, span: Span) -> bool {
         if !reaches_with_growth(ty, self.types, self.payloads, false, false, &mut |t| {
-            matches!(t, Ty::Fn(sig) if !sig.has("no_capture"))
+            matches!(t, Ty::Fn(sig) if sig.may_capture())
         }) {
             return true;
         }
@@ -2310,10 +2319,11 @@ impl<'a> Checker<'a> {
             for p in params {
                 written.push((&p.ty, p.ty.span));
             }
-            for m in &d.methods {
-                if let Some(name) = &m.result {
-                    written.push((name, name.span));
-                }
+            let results = d.make.iter().filter_map(|m| m.named_faults()).chain(
+                d.methods.iter().filter_map(|m| m.result.as_ref()),
+            );
+            for name in results {
+                written.push((name, name.span));
             }
             for (name, span) in written {
                 let generics = self.generics.clone();
@@ -2436,8 +2446,8 @@ impl<'a> Checker<'a> {
                     Diagnostic::error(
                         codes::E6006,
                         format!(
-                            "a deal belongs to a cell, but `{}` is \
-                             `{}`",
+                            "a transaction belongs to a cell, but `{}` \
+                             is `{}`",
                             d.name,
                             d.kind.word()
                         ),
@@ -2481,6 +2491,10 @@ impl<'a> Checker<'a> {
     /// Reports an undeclared name (`E3001`), adding a specific hint if `state` is
     /// used inside a constructor where no receiver exists yet.
     pub(crate) fn undeclared(&mut self, name: &str, span: Span) {
+        if name == "_" {
+            self.wildcard_read(span);
+            return;
+        }
         let said = Diagnostic::error(
             codes::E3001,
             format!("name `{name}` is not declared"),
@@ -2495,7 +2509,23 @@ impl<'a> Checker<'a> {
         });
     }
 
-    /// Checks a `make` constructor: returns its own type or `~` of it, produces a
+    /// Reports a read of the wildcard `_`, which holds no value.
+    pub(crate) fn wildcard_read(&mut self, span: Span) {
+        self.sink.push(
+            Diagnostic::error(
+                codes::E3001,
+                "`_` holds no value",
+                span,
+            )
+            .with_label("`_` is a wildcard, not a name")
+            .with_help(
+                "name the value, or drop a result with `f()~;`",
+            ),
+        );
+    }
+
+    /// Checks a `make` constructor: returns its own type, `~` of it, or its type
+    /// with named faults, produces a
     /// literal of that type, and has no `state` receiver yet.
     pub(crate) fn make_decl(&mut self, d: &TypeDecl, m: &Make, owner: &Ty) {
         let written = self.make_result(d, m, owner);
@@ -2550,21 +2580,33 @@ impl<'a> Checker<'a> {
             span: d.name_span,
         });
         let written = m.result.as_ref().and_then(resolve);
-        let maybe = |t: Ty| Ty::optional(t);
         match (&own, &written) {
             (Some(o), Some(w)) if o == w => return Some(owner.clone()),
-            (Some(o), Some(w)) if maybe(o.clone()) == *w => {
-                return Some(maybe(owner.clone()));
+            (Some(o), Some(Ty::Optional(inner, faults))) if *o == **inner => {
+                return Some(Ty::Optional(
+                    Box::new(owner.clone()),
+                    faults.clone(),
+                ));
             }
             _ => {}
         }
         let at = m.result.as_ref().map_or(m.span, |ty| ty.span);
+        if written.is_none() && m.named_faults().is_some() {
+            for fault in m.faults().filter(|ty| resolve(ty).is_none()) {
+                self.sink.error(
+                    codes::E4002,
+                    format!("unknown type `{fault}`"),
+                    fault.span,
+                );
+            }
+            return Some(Ty::optional(owner.clone()));
+        }
         self.sink.push(
             Diagnostic::error(
                 codes::E4037,
                 format!(
-                    "the constructor of `{}` gives `State` or \
-                     `~State`",
+                    "the constructor of `{}` gives `State`, \
+                     `~State`, or `State ~ Fault`",
                     d.name
                 ),
                 at,

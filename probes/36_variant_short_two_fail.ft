@@ -1,0 +1,11 @@
+//@ expect: check-fail
+//@ stderr: contains "E4013"
+//@ stderr: contains "Shape::rect { w = 2, h = 3 }"
+enum Shape {
+    rect(w as int, h as int),
+}
+
+main() {
+    s as Shape = Shape::rect(2, 3);
+    print(s);
+}
