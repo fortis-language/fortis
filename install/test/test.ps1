@@ -280,7 +280,7 @@ function Check-Clean {
             if ($name -like '.tmp*' -or $name -eq '.lock') {
                 $left += $item.FullName
             } elseif ($name -like '*.fortis-old') {
-                if ($AllowExeBackup -and $name -eq 'fortis.exe.fortis-old' -and $item.DirectoryName -ieq (Join-Path $fortisDir 'bin')) {
+                if ($AllowExeBackup -and $item.FullName -like '*\.fortis\bin\fortis.exe.fortis-old') {
                     continue
                 }
                 $left += $item.FullName

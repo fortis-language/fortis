@@ -308,6 +308,17 @@ def compare_output(expected: str, actual: str, tmp: Path) -> Optional[str]:
     return "output mismatch"
 
 
+def diagnostics_only(text: str) -> str:
+    """The messages without the two lines that end every refusal alike."""
+    kept = [
+        line
+        for line in text.split("\n")
+        if not line.lstrip().startswith("= note: for more information, try `fortis --explain")
+        and not line.startswith("error: could not compile ")
+    ]
+    return "\n".join(kept).rstrip("\n")
+
+
 def env_from_attrs(attrs: Dict[str, str]) -> Dict[str, str]:
     extra: Dict[str, str] = {}
     value = attrs.get("env")
@@ -350,8 +361,8 @@ def solve_example(
     env_extra = env_from_attrs(attrs)
 
     if "fail" in attrs:
-        if expected is not None:
-            return Problem(edition, rel, block.line, "fail example must not have an output block")
+        if expected is None:
+            return Problem(edition, rel, block.line, "fail example needs an output block")
         code = attrs["fail"]
         returncode, output, error = run_fortis(
             fortis, ["check", ENTRY], tmp, stdin_text=stdin_text, env_extra=env_extra
@@ -370,6 +381,10 @@ def solve_example(
                 block.line,
                 f"expected diagnostic {code}, got: {preview}",
             )
+        shown = diagnostics_only(normalize_output(output, tmp))
+        diff = compare_output(expected, shown, tmp)
+        if diff:
+            return Problem(edition, rel, block.line, diff)
         return None
 
     if "cmd" in attrs:
