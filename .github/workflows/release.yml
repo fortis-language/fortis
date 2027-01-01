@@ -56,7 +56,7 @@ jobs:
             llvm_url: https://github.com/llvm/llvm-project/releases/download/llvmorg-21.1.1/clang%2Bllvm-21.1.1-x86_64-pc-windows-msvc.tar.xz
             llvm_sha256: 2a5b94a59270d6c60128d5cac244dc898fcf061a72de1633554e98881f8ade55
             llvm_prefix: clang+llvm-21.1.1-x86_64-pc-windows-msvc
-            llvm_tools: bin/opt.exe bin/llc.exe
+            llvm_tools: bin/opt.exe bin/llc.exe bin/llvm-nm.exe
             rustflags: -C target-feature=+crt-static
           - os: ubuntu-22.04
             platform: linux
@@ -68,7 +68,7 @@ jobs:
             llvm_url: https://github.com/llvm/llvm-project/releases/download/llvmorg-21.1.1/LLVM-21.1.1-Linux-X64.tar.xz
             llvm_sha256: fe9886992273e469fbd664851cbee2f125b383664694684923a41af1c71b9632
             llvm_prefix: LLVM-21.1.1-Linux-X64
-            llvm_tools: bin/opt bin/llc
+            llvm_tools: bin/opt bin/llc bin/llvm-nm
             rustflags: ""
     steps:
       - name: Check out the tag
