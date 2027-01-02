@@ -36,10 +36,12 @@ private def graphTheorems : List Name := [
 
 private def decimalTheorems : List Name := [
   `pow10_inI128, `add_valid, `sub_valid, `mul_valid, `rem_valid, `div_valid,
+  `div_none_iff, `div_some_iff, `divFast_valid, `nextDigit_eq, `longDiv_eq,
+  `divSlow_eq_div, `divFast_eq_div, `divRun_eq_div, `div_wide_witness,
   `add_exact, `sub_exact, `mul_exact, `div_no_min_div_neg_one, `div_bump_no_overflow,
   `keyEq_refl, `keyEq_iff_canon_eq, `keyCmp_exact, `keyCmp_swap, `keyCmp_trans,
   `keyCmp_eq_iff_keyEq, `div_by_zero_none, `rem_by_zero_none, `mul_scale_overflow_none,
-  `div_min_divisor_none, `add_tenth_fifth_exact, `div_half_away_from_zero_witness,
+  `div_min_divisor_rounds_to_zero, `add_tenth_fifth_exact, `div_half_away_from_zero_witness,
   `sticky_round_correct
 ]
 
@@ -207,7 +209,8 @@ private def freeingRegTheorems : List Name := [
   `freeingReg_no_regs_eq_freeingViews, `reg_use_delays_freeing_witness,
   `view_reg_chain_delays_freeing_witness,
   `non_view_reg_stops_chain_witness,
-  `overwrite_reg_use_delays_but_precedes_store_witness
+  `overwrite_reg_use_delays_but_precedes_store_witness,
+  `overwrite_then_return_witness, `foreign_read_delays_freeing_witness
 ]
 
 private def userContractsTheorems : List Name := [
@@ -276,6 +279,7 @@ private def matchTheorems : List Name := [
 ]
 
 private def rollbackTheorems : List Name := [
+  `mapWrite_none_iff, `mapWrite_insert, `mapWrite_after_remove, `mapWrite_keeps_keys,
   `dropLast_append_one, `applyUndoEntry_push_inverse,
   `applyUndoEntry_put_inverse, `applyUndoLog_append,
   `runRollback_commit, `runRollback_abort, `scope_commit_outer,
@@ -366,7 +370,7 @@ private def graphOperations : List Name := [
 ]
 
 private def decimalOperations : List Name := [
-  `fromInt, `rescale, `align, `add, `sub, `mul, `rem, `div,
+  `fromInt, `rescale, `align, `add, `sub, `mul, `rem, `div, `divFast, `divSlow, `divRun,
   `canonAux, `canon, `keyEq, `exactCmp, `keyCmp, `Valid, `toF64Bits, `toF32Bits
 ]
 
@@ -458,7 +462,10 @@ private def freeingRegOperations : List Name := [
   `getRegBlock, `getReachInto, `eraseInstrs, `eraseRegsBlock, `eraseRegs,
   `usedUntilStep, `usedUntilLoop, `usedUntil, `lastWriteBeforeGo,
   `lastWriteBefore, `neededUntilGo, `neededUntil, `overwriteBlockReg,
-  `overwrittenReg, `lastNeededFreeingReg, `freeingReg
+  `overwrittenReg, `lastNeededFreeingReg, `edgeFreeingReg, `freeingReg,
+  `carries, `addView, `carriedBy, `carriedByAny, `passes, `growViews, `viewsLoop,
+  `allInstrs, `regViews, `anyCarries, `lastRegTouch, `foreignReads,
+  `blockForeignReads, `touchUntil
 ]
 
 private def userContractsOperations : List Name := [
@@ -500,7 +507,7 @@ private def matchOperations : List Name := [
 ]
 
 private def rollbackOperations : List Name := [
-  `emptyStore, `listGet, `listSet, `mapLookup, `mapGet, `mapSet, `mapRemove,
+  `emptyStore, `listGet, `listSet, `mapLookup, `mapGet, `mapSet, `mapRemove, `mapWrite,
   `pushList, `dropLast, `popList, `putMap, `applyUndoEntry, `applyUndoLog,
   `recordEntry, `execOp, `execOps, `localStep, `execLocal, `direct,
   `runRollback, `Epochs, `epochStates, `rollbackEpochs,
@@ -533,6 +540,94 @@ private def actionsOperations : List Name := [
   `Final.whole
 ]
 
+private def utf8Theorems : List Name := [
+  `encode_nonempty, `encode_width, `encode_lead, `scalar_encode,
+  `encode_bytes, `encodeAll_injective, `valid_nil, `valid_append,
+  `valid_cut, `valid_around
+]
+
+private def utf8Operations : List Name := [
+  `Scalar, `encode, `encodeAll, `Valid, `continuation, `width,
+  `leadPayload, `scalar
+]
+
+private def textTheorems : List Name := [
+  `matchesAt_iff, `find_some_iff, `find_none_iff, `startsWith_iff,
+  `endsWith_iff, `slice_some_iff, `slice_valid, `stripPrefix_iff,
+  `stripSuffix_iff, `split_nonempty, `join_split, `split_parts_clean,
+  `split_valid, `split_chars, `replace_eq_join, `replace_size,
+  `replace_valid, `trimStart_chars, `trimEnd_chars, `trim_chars
+]
+
+private def textOperations : List Name := [
+  `Bytes, `cut, `matchesAt, `locate, `stopOf, `find, `startsWith,
+  `endsWith, `boundary, `slice, `stripPrefix, `stripSuffix, `charsFrom,
+  `splitFrom, `split, `hitsFrom, `replaceFrom, `replace, `join,
+  `isSpace, `trimLeftFrom, `trimLeft, `leadBefore, `trimRightFrom,
+  `trimRight, `trim, `trimStart, `trimEnd
+]
+
+private def lineTheorems : List Name := [
+  `special_encode, `put_chars, `escaped_is_plain, `escaped_is_one_line,
+  `escape_injective, `write_whole, `write_fits, `write_once, `civil_epoch,
+  `civil_next, `civil_valid, `clock_exact
+]
+
+private def lineOperations : List Name := [
+  `refused, `special, `hexDigit, `hexCount, `escape, `putFrom, `put,
+  `escapeText, `Line, `send, `raw, `write, `Date, `yearOfEra, `civil,
+  `date, `leap, `monthLength, `nextDay, `clock
+]
+
+private def parseTheorems : List Name := [
+  `int_iff, `u64_iff, `bad_radix, `valueOf_nonneg, `showNat_digits,
+  `parse_show
+]
+
+private def parseOperations : List Name := [
+  `digit, `within, `i128, `gather, `integer, `int, `u64, `valueOf,
+  `Digits, `showNat, `showInt
+]
+
+private def poolTheorems : List Name := [
+  `handle_place, `handle_generation, `handle_bits_or, `handle_bits_and,
+  `empty_good, `step_good, `run_good,
+  `insert_get, `insert_is_new, `insert_issues, `insert_keeps,
+  `insert_refused_iff, `remove_keeps, `remove_ends, `remove_twice,
+  `edit_changes_one, `issued_has_value, `step_keeps_issued,
+  `stale_stays_stale, `other_pool_refused, `forged_breaks_pool
+]
+
+private def poolOperations : List Name := [
+  `limit, `orBits, `andBits, `Slot, `Handle, `Handle.place,
+  `Handle.generation, `handleOf, `Pool, `empty, `insert, `has, `get,
+  `remove, `edit, `Op, `step, `run, `Good, `Issued, `Fair, `FairRun
+]
+
+private def typeRingsTheorems : List Name := [
+  `reach_iff, `reach_nodup, `ring_iff, `accepted_has_size,
+  `ring_has_no_size, `endless_iff, `accepted_is_bounded,
+  `refused_is_unbounded
+]
+
+private def typeRingsOperations : List Name := [
+  `Edge, `fresh, `reachFrom, `reach, `ring, `endless, `Path
+]
+
+private def treeTheorems : List Name := [
+  `at_list, `insert_ok, `remove_ok, `find_found, `find_absent,
+  `height_bound, `levels_at_most_21
+]
+
+private def treeOperations : List Name := [
+  `least, `most, `Leaf, `Inner, `Node, `total, `entries, `count,
+  `weave, `toList, `Good, `childAt, `halve, `joinNodes, `fromLeft,
+  `fromRight, `splitKid, `mergeKids, `setPair, `atRank, `search, `find,
+  `insertInto, `lastEntry, `firstEntry, `prepare, `removeFrom, `Tree,
+  `Tree.list, `Tree.Good, `Tree.at, `Tree.find, `Tree.insert,
+  `Tree.lower, `Tree.remove, `Ordered
+]
+
 private def qualified (ns : Name) (names : List Name) : List Name :=
   names.map (ns ++ ·)
 
@@ -561,7 +656,14 @@ private def specTargets : List Name :=
     qualified `Formal.Rollback rollbackOperations ++
     qualified `Formal.Cells cellsOperations ++
     qualified `Formal.Sort sortOperations ++
-    qualified `Formal.Actions actionsOperations
+    qualified `Formal.Actions actionsOperations ++
+    qualified `Formal.Utf8 utf8Operations ++
+    qualified `Formal.Text textOperations ++
+    qualified `Formal.Line lineOperations ++
+    qualified `Formal.Parse parseOperations ++
+    qualified `Formal.Pool poolOperations ++
+    qualified `Formal.TypeRings typeRingsOperations ++
+    qualified `Formal.Tree treeOperations
 
 private def trapTargets : List (Name × Bool) := [
   (`Formal.AuditTrap.trap_sorry, true),
@@ -696,6 +798,14 @@ def run (args : List String) : IO UInt32 := do
         (qualified `Formal.Proofs.Actions actionsTheorems).map (·, true)
       let metaPropsThms :=
         (qualified `Formal.Proofs.MetaProperties metaPropertiesTheorems).map (·, true)
+      let utf8Thms := (qualified `Formal.Proofs.Utf8 utf8Theorems).map (·, true)
+      let textThms := (qualified `Formal.Proofs.Text textTheorems).map (·, true)
+      let lineThms := (qualified `Formal.Proofs.Line lineTheorems).map (·, true)
+      let parseThms := (qualified `Formal.Proofs.Parse parseTheorems).map (·, true)
+      let poolThms := (qualified `Formal.Proofs.Pool poolTheorems).map (·, true)
+      let ringsThms :=
+        (qualified `Formal.Proofs.TypeRings typeRingsTheorems).map (·, true)
+      let treeThms := (qualified `Formal.Proofs.Tree treeTheorems).map (·, true)
       let specs := specTargets.map (·, false)
       pure (`Formal,
         contractsThms ++ graphThms ++ decimalThms ++ trapThms ++ layoutThms ++
@@ -704,7 +814,8 @@ def run (args : List String) : IO UInt32 := do
           writeProofThms ++ layoutRecThms ++ freeingViewsThms ++
           freeingRegThms ++ userContractsThms ++ machineLayoutThms ++
           matchThms ++ rollbackThms ++ cellsThms ++ sortThms ++
-          actionsThms ++ metaPropsThms ++ specs)
+          actionsThms ++ metaPropsThms ++ utf8Thms ++ textThms ++ lineThms ++
+          parseThms ++ poolThms ++ ringsThms ++ treeThms ++ specs)
     | ["--trap"] => pure (`Formal.AuditTrap, trapTargets)
     | _ => throw (IO.userError "usage: formal-audit [--trap]")
   initSearchPath (← findSysroot)

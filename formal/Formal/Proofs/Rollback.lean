@@ -20,6 +20,37 @@ set_option backward.match.sparseCases false
 
 /-! ## Algebraic inverses for one reversible mutation -/
 
+/-- A write has no result only when it may not insert and the key is absent. -/
+theorem mapWrite_none_iff (s : Store) (id : ObjId) (k : Key) (v : Val) (inserts : Bool) :
+    mapWrite s id k v inserts = none ↔ inserts = false ∧ mapLookup s id k = none := by
+  unfold mapWrite
+  cases inserts with
+  | true => simp
+  | false => cases mapLookup s id k <;> simp
+
+theorem mapWrite_insert (s : Store) (id : ObjId) (k : Key) (v : Val) :
+    mapWrite s id k v true = some (mapSet s id k v) := rfl
+
+/-- If the right side removed the key, the write does not bring it back. -/
+theorem mapWrite_after_remove (s : Store) (id : ObjId) (k : Key) (v : Val) :
+    mapWrite (mapRemove s id k) id k v false = none := by
+  simp [mapWrite, mapLookup, mapRemove]
+
+/-- A write that may not insert leaves the set of keys as it was. -/
+theorem mapWrite_keeps_keys (s out : Store) (id : ObjId) (k : Key) (v : Val)
+    (h : mapWrite s id k v false = some out) (j : ObjId) (key : Key) :
+    (mapLookup out j key).isSome = (mapLookup s j key).isSome := by
+  cases hk : mapLookup s id k with
+  | none => simp [mapWrite, hk] at h
+  | some old =>
+    simp only [mapWrite, hk, Bool.false_eq_true, ite_false, Option.some.injEq] at h
+    subst h
+    unfold mapLookup mapSet at *
+    by_cases hj : j = id ∧ key = k
+    · rw [hj.1, hj.2, hk]
+      simp
+    · simp [hj]
+
 theorem dropLast_append_one {α : Type} : ∀ (xs : List α) (v : α),
     dropLast (xs ++ [v]) = xs
   | [], _ => rfl

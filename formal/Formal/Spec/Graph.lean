@@ -12,10 +12,13 @@ inductive SimpleInstr where
   | other
   deriving DecidableEq, Repr, BEq, Inhabited
 
+/-- `needs` lists the bindings whose value the block reads through a register
+    made in another block, before the block stores them. -/
 structure Block where
   region : RegionId
   succs : List BlockId
   instrs : List SimpleInstr
+  needs : List BindingId := []
   deriving Repr, Inhabited
 
 structure Graph where
@@ -76,8 +79,12 @@ def outlivesFuel (g : Graph) (outer inner : RegionId) : Nat → Bool
 def outlives (g : Graph) (outer inner : RegionId) : Bool :=
   outlivesFuel g outer inner (g.regions.size + 1)
 
-/-- Collect `(reads, writes)` for a single block matching `liveness.rs:35-53`.
-    A load of `x` is counted as a read only if `x` has not already been stored in this block. -/
+/-- Insert every element of `xs` into a strictly sorted list. -/
+def insertAll (xs acc : List BindingId) : List BindingId :=
+  xs.foldl (fun acc x => insertSorted x acc) acc
+
+/-- Collect `(reads, writes)` for a single block matching `reads_and_writes` in
+    `liveness.rs`. A load of `x` is counted as a read only if `x` has not already been stored in this block. -/
 def readsAndWrites (b : Block) : List BindingId × List BindingId :=
   b.instrs.foldl
     (fun (reads, writes) instr =>
@@ -88,9 +95,9 @@ def readsAndWrites (b : Block) : List BindingId × List BindingId :=
       | .store x =>
         (reads, insertSorted x writes)
       | .other => (reads, writes))
-    ([], [])
+    (insertAll b.needs [], [])
 
-/-- Sorted list of all binding IDs mentioned in any load or store in the graph. -/
+/-- Sorted list of all binding IDs mentioned in any load, store, or `needs`. -/
 def allBindings (g : Graph) : List BindingId :=
   g.blocks.foldl
     (fun acc blk =>
@@ -100,7 +107,7 @@ def allBindings (g : Graph) : List BindingId :=
           | .load x => insertSorted x acc'
           | .store x => insertSorted x acc'
           | .other => acc')
-        acc)
+        (insertAll blk.needs acc))
     []
 
 /-- One reverse pass over block indices `n-1 .. 0`, matching `liveness.rs:76-92`. -/

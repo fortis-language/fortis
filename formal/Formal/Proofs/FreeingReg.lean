@@ -41,11 +41,26 @@ private theorem natAny_eq_any (p : Nat → Bool) (xs : List Nat) :
   | nil => rfl
   | cons x xs ih => simp [natAny, ih]
 
+private theorem anyCarries_nil (b : BindingId) (rs : List RegId) :
+    anyCarries [] b rs = false := by
+  induction rs with
+  | nil => rfl
+  | cons r rs ih => simp [anyCarries, carries, ih]
+
 private theorem regTouches_eq_any (instr : RegInstr) (bs : List BindingId) :
-    regTouches instr bs = bs.any (instrTouches instr.simple) := by
+    regTouches [] instr bs = bs.any (instrTouches instr.simple) := by
   induction bs with
   | nil => rfl
-  | cons b bs ih => simp [regTouches, ih]
+  | cons b bs ih => simp [regTouches, anyCarries_nil, ih]
+
+private theorem lastRegTouch_eq_go (bs : List BindingId) (idx : Nat) (acc : Option Nat)
+    (instrs : List RegInstr) :
+    lastRegTouch [] bs idx acc instrs =
+      lastTouchingIndex.go bs idx acc (instrs.map RegInstr.simple) := by
+  induction instrs generalizing idx acc with
+  | nil => rfl
+  | cons instr rest ih =>
+    simp only [lastRegTouch, lastTouchingIndex.go, List.map_cons, regTouches_eq_any, ih]
 
 private theorem listGetOpt_eq_getElem? {α : Type} (xs : List α) (i : Nat) :
     listGetOpt xs i = xs[i]? := by
@@ -390,11 +405,27 @@ theorem usedUntil_respects_view_use (instrs : List RegInstr) (atIdx j k endIdx :
     ⟨d, List.mem_cons_self, hvsrc⟩
     hgetk hread (Nat.le_succ atIdx)
 
+/-! ## `touchUntil` properties -/
+
+private theorem touchUntil_load {instrs : List RegInstr} {idx endIdx : Nat}
+    {instr : RegInstr} {b : BindingId} (h : instr.simple = .load b) :
+    touchUntil instrs idx endIdx instr = usedUntil instrs idx endIdx := by
+  simp only [touchUntil, h]
+
+private theorem touchUntil_lt_end (instrs : List RegInstr) (idx endIdx : Nat)
+    (instr : RegInstr) (h : idx < endIdx) :
+    touchUntil instrs idx endIdx instr < endIdx := by
+  unfold touchUntil
+  split
+  · exact usedUntil_lt_end instrs idx endIdx h
+  · exact h
+  · exact h
+
 /-! ## `neededUntil` properties -/
 
-private theorem neededUntilGo_ge_best (instrs : List RegInstr) (fromIdx last endIdx : Nat)
+private theorem neededUntilGo_ge_best (views : RegViews) (instrs : List RegInstr) (fromIdx last endIdx : Nat)
     (allBindings : List BindingId) (idx : Nat) (rest : List RegInstr) (best : Nat) :
-    best ≤ neededUntilGo instrs fromIdx last endIdx allBindings idx rest best := by
+    best ≤ neededUntilGo views instrs fromIdx last endIdx allBindings idx rest best := by
   induction rest generalizing idx best with
   | nil => exact Nat.le_refl best
   | cons instr tl ih =>
@@ -405,10 +436,10 @@ private theorem neededUntilGo_ge_best (instrs : List RegInstr) (fromIdx last end
       · exact ih (idx + 1) best
     · exact Nat.le_refl best
 
-private theorem neededUntilGo_lt_end (instrs : List RegInstr) (fromIdx last endIdx : Nat)
+private theorem neededUntilGo_lt_end (views : RegViews) (instrs : List RegInstr) (fromIdx last endIdx : Nat)
     (allBindings : List BindingId) (idx : Nat) (rest : List RegInstr) (best : Nat)
     (hlast : last < endIdx) (hbest : best < endIdx) :
-    neededUntilGo instrs fromIdx last endIdx allBindings idx rest best < endIdx := by
+    neededUntilGo views instrs fromIdx last endIdx allBindings idx rest best < endIdx := by
   induction rest generalizing idx best with
   | nil => exact hbest
   | cons instr tl ih =>
@@ -417,17 +448,17 @@ private theorem neededUntilGo_lt_end (instrs : List RegInstr) (fromIdx last endI
     · rename_i hle
       split
       · apply ih (idx + 1)
-        exact Nat.max_lt.mpr ⟨hbest, usedUntil_lt_end instrs idx endIdx (Nat.lt_of_le_of_lt hle hlast)⟩
+        exact Nat.max_lt.mpr ⟨hbest, touchUntil_lt_end instrs idx endIdx _ (Nat.lt_of_le_of_lt hle hlast)⟩
       · exact ih (idx + 1) best hbest
     · exact hbest
 
-private theorem neededUntilGo_no_dests_eq_best (instrs : List RegInstr)
+private theorem neededUntilGo_no_dests_eq_best (views : RegViews) (instrs : List RegInstr)
     (fromIdx last endIdx : Nat) (allBindings : List BindingId)
     (idx : Nat) (rest : List RegInstr) (best : Nat)
     (hnodest : ∀ i ∈ instrs, i.dest = none)
     (hrest : ∀ i ∈ rest, i.dest = none)
     (hlast : last ≤ best) :
-    neededUntilGo instrs fromIdx last endIdx allBindings idx rest best = best := by
+    neededUntilGo views instrs fromIdx last endIdx allBindings idx rest best = best := by
   induction rest generalizing idx best with
   | nil => rfl
   | cons instr tl ih =>
@@ -442,20 +473,26 @@ private theorem neededUntilGo_no_dests_eq_best (instrs : List RegInstr)
           | some i0 =>
             have hmem : i0 ∈ instrs := List.mem_of_getElem? (by rwa [← listGetOpt_eq_getElem?])
             exact usedUntil_no_dest instrs idx endIdx i0 hg (hnodest i0 hmem)
+        have ht : touchUntil instrs idx endIdx instr = idx := by
+          unfold touchUntil
+          split
+          · exact hu
+          · rfl
+          · rfl
         dsimp only
-        rw [hu, show best.max idx = best from Nat.max_eq_left (Nat.le_trans hle hlast)]
+        rw [ht, show best.max idx = best from Nat.max_eq_left (Nat.le_trans hle hlast)]
         exact ih (idx + 1) best htl hlast
       · exact ih (idx + 1) best htl hlast
     · rfl
 
-private theorem neededUntilGo_ge_touch (instrs : List RegInstr)
+private theorem neededUntilGo_ge_touch (views : RegViews) (instrs : List RegInstr)
     (fromIdx last endIdx target : Nat) (allBindings : List BindingId)
     (idx : Nat) (rest : List RegInstr) (best : Nat) (instr : RegInstr)
     (hfrom : fromIdx ≤ target) (hidx : idx ≤ target) (hlast : target ≤ last)
     (hget : rest[target - idx]? = some instr)
-    (htouch : regTouches instr allBindings = true) :
-    usedUntil instrs target endIdx ≤
-      neededUntilGo instrs fromIdx last endIdx allBindings idx rest best := by
+    (htouch : regTouches views instr allBindings = true) :
+    touchUntil instrs target endIdx instr ≤
+      neededUntilGo views instrs fromIdx last endIdx allBindings idx rest best := by
   induction rest generalizing idx best with
   | nil => simp at hget
   | cons hd tl ih =>
@@ -467,10 +504,10 @@ private theorem neededUntilGo_ge_touch (instrs : List RegInstr)
       have hhd : hd = instr := by
         simpa [Nat.sub_self] using hget
       subst hhd
-      have hcond : (fromIdx ≤ idx && regTouches hd allBindings) = true := by
+      have hcond : (fromIdx ≤ idx && regTouches views hd allBindings) = true := by
         simp [hfrom, htouch]
       rw [ite_eq_left hcond]
-      exact Nat.le_trans (Nat.le_max_right best _) (neededUntilGo_ge_best _ _ _ _ _ _ _ _)
+      exact Nat.le_trans (Nat.le_max_right best _) (neededUntilGo_ge_best _ _ _ _ _ _ _ _ _)
     · have hlt : idx < target := Nat.lt_of_le_of_ne hidx heq
       have hget' : tl[target - (idx + 1)]? = some instr := by
         rw [sub_eq_sub_succ_add_one hlt] at hget
@@ -478,51 +515,53 @@ private theorem neededUntilGo_ge_touch (instrs : List RegInstr)
       exact ih (idx + 1) _ (Nat.succ_le_of_lt hlt) hget'
 
 /-- 6. `neededUntil` is always at least `last`. -/
-theorem neededUntil_ge_last (instrs : List RegInstr) (last endIdx : Nat)
+theorem neededUntil_ge_last (views : RegViews) (instrs : List RegInstr) (last endIdx : Nat)
     (owner : BindingId) (allBindings : List BindingId) :
-    last ≤ neededUntil instrs last endIdx owner allBindings := by
+    last ≤ neededUntil views instrs last endIdx owner allBindings := by
   unfold neededUntil
-  exact neededUntilGo_ge_best _ _ _ _ _ _ _ _
+  exact neededUntilGo_ge_best _ _ _ _ _ _ _ _ _
 
 /-- 7. Whenever `last < endIdx`, `neededUntil` stays strictly below `endIdx`. -/
-theorem neededUntil_lt_end (instrs : List RegInstr) (last endIdx : Nat)
+theorem neededUntil_lt_end (views : RegViews) (instrs : List RegInstr) (last endIdx : Nat)
     (owner : BindingId) (allBindings : List BindingId) (h : last < endIdx) :
-    neededUntil instrs last endIdx owner allBindings < endIdx := by
+    neededUntil views instrs last endIdx owner allBindings < endIdx := by
   unfold neededUntil
-  exact neededUntilGo_lt_end _ _ _ _ _ _ _ _ h h
+  exact neededUntilGo_lt_end _ _ _ _ _ _ _ _ _ h h
 
 /-- 8. If no instruction in the block has a destination register, `neededUntil`
     collapses to `last`. -/
-theorem neededUntil_no_dests_eq_last (instrs : List RegInstr) (last endIdx : Nat)
+theorem neededUntil_no_dests_eq_last (views : RegViews) (instrs : List RegInstr) (last endIdx : Nat)
     (owner : BindingId) (allBindings : List BindingId)
     (hnodest : ∀ i ∈ instrs, i.dest = none) :
-    neededUntil instrs last endIdx owner allBindings = last := by
+    neededUntil views instrs last endIdx owner allBindings = last := by
   unfold neededUntil
-  exact neededUntilGo_no_dests_eq_best instrs _ last endIdx allBindings 0 instrs last
+  exact neededUntilGo_no_dests_eq_best views instrs _ last endIdx allBindings 0 instrs last
     hnodest hnodest (Nat.le_refl last)
 
-/-- 9. Every touching instruction in `[lastWriteBefore, last]` has its `usedUntil`
-    bounded by `neededUntil`. -/
-theorem usedUntil_le_neededUntil (instrs : List RegInstr) (atIdx last endIdx : Nat)
+/-- 9. Every load in `[lastWriteBefore, last]` that touches the bindings has its
+    `usedUntil` bounded by `neededUntil`. -/
+theorem usedUntil_le_neededUntil (views : RegViews) (instrs : List RegInstr) (atIdx last endIdx : Nat)
     (owner : BindingId) (allBindings : List BindingId) (instr : RegInstr)
     (hfrom : lastWriteBefore instrs last owner ≤ atIdx)
     (hlast : atIdx ≤ last)
     (hget : listGetOpt instrs atIdx = some instr)
-    (htouch : regTouches instr allBindings = true) :
-    usedUntil instrs atIdx endIdx ≤ neededUntil instrs last endIdx owner allBindings := by
+    {b : BindingId} (hload : instr.simple = .load b)
+    (htouch : regTouches views instr allBindings = true) :
+    usedUntil instrs atIdx endIdx ≤ neededUntil views instrs last endIdx owner allBindings := by
   unfold neededUntil
   rw [listGetOpt_eq_getElem?] at hget
-  exact neededUntilGo_ge_touch instrs _ last endIdx atIdx allBindings 0 instrs last instr
+  rw [← touchUntil_load hload]
+  exact neededUntilGo_ge_touch views instrs _ last endIdx atIdx allBindings 0 instrs last instr
     hfrom (Nat.zero_le atIdx) hlast (by simpa using hget) htouch
 
 /-! ## Origin lemmas for `freeingReg` -/
 
-private theorem overwriteBlockReg_origin {g : Graph} {allInstrs : List RegInstr}
+private theorem overwriteBlockReg_origin {g : Graph} {views : RegViews} {allInstrs : List RegInstr}
     {owner : BindingId} {allBindings : List BindingId} {givenPts : List (BlockId × Nat)}
     {blk start : Nat} {owned : Bool} {seen : Option Nat}
     {rest : List RegInstr} {f : Freed}
     (hseen : ∀ last, seen = some last → last < start)
-    (hf : f ∈ overwriteBlockReg g allInstrs owner allBindings givenPts blk start owned seen rest) :
+    (hf : f ∈ overwriteBlockReg g views allInstrs owner allBindings givenPts blk start owned seen rest) :
     ∃ last atStore u, f = ⟨owner, .after blk u⟩ ∧
       last ≤ u ∧ u < atStore ∧
       (∀ offset, atStore = start + offset →
@@ -536,7 +575,7 @@ private theorem overwriteBlockReg_origin {g : Graph} {allInstrs : List RegInstr}
   | cons instr tl ih =>
     have step {nextOwned : Bool} {nextSeen : Option Nat}
         (hnext : ∀ last, nextSeen = some last → last < start + 1)
-        (hmem : f ∈ overwriteBlockReg g allInstrs owner allBindings givenPts blk
+        (hmem : f ∈ overwriteBlockReg g views allInstrs owner allBindings givenPts blk
           (start + 1) nextOwned nextSeen tl) :
         ∃ last atStore u, f = ⟨owner, .after blk u⟩ ∧
           last ≤ u ∧ u < atStore ∧
@@ -572,10 +611,10 @@ private theorem overwriteBlockReg_origin {g : Graph} {allInstrs : List RegInstr}
         by_cases hemit : (owned && !(givesBinding g givenPts blk last owner)) = true
         · simp only [ite_eq_left hemit, List.mem_cons] at hf
           rcases hf with heq | htail
-          · refine ⟨last, start, neededUntil allInstrs last start owner allBindings,
+          · refine ⟨last, start, neededUntil views allInstrs last start owner allBindings,
               heq,
-              neededUntil_ge_last allInstrs last start owner allBindings,
-              neededUntil_lt_end allInstrs last start owner allBindings (hseen last rfl),
+              neededUntil_ge_last views allInstrs last start owner allBindings,
+              neededUntil_lt_end views allInstrs last start owner allBindings (hseen last rfl),
               ?_,
               ⟨0, (Nat.add_zero start).symm, by simp [hstore]⟩,
               by simpa using (Bool.and_eq_true_iff.mp hemit).2⟩
@@ -588,7 +627,7 @@ private theorem overwriteBlockReg_origin {g : Graph} {allInstrs : List RegInstr}
     · rw [overwriteBlockReg.eq_def] at hf
       dsimp only at hf
       rw [ite_eq_right hw] at hf
-      by_cases ht : (owned && regTouches instr allBindings) = true
+      by_cases ht : (owned && regTouches views instr allBindings) = true
       · exact step current (by simpa only [ite_eq_left ht] using hf)
       · apply step (fun last h => Nat.lt_succ_of_lt (hseen last h))
         simpa only [ite_eq_right ht] using hf
@@ -615,7 +654,7 @@ private theorem lastNeededFreeingReg_origin {rg : RegGraph} {r : Reach} {vm : Vi
     ∃ blk idx u, f = ⟨owner, .after blk u⟩ ∧
       (blk, idx) ∈ lastNeeded (eraseRegs rg) r (allBindingsWithViews vm owner) ∧
       givesBinding (eraseRegs rg) givenPts blk idx owner = false ∧
-      u = neededUntil (getRegBlock rg blk).instrs idx (getRegBlock rg blk).instrs.length
+      u = neededUntil (regViews rg) (getRegBlock rg blk).instrs idx (getRegBlock rg blk).instrs.length
         owner (allBindingsWithViews vm owner) := by
   obtain ⟨⟨blk, idx⟩, hlast, hf⟩ := List.mem_filterMap.mp h
   by_cases hgiven : givesBinding (eraseRegs rg) givenPts blk idx owner = true
@@ -623,17 +662,32 @@ private theorem lastNeededFreeingReg_origin {rg : RegGraph} {r : Reach} {vm : Vi
   · simp only [hgiven, Bool.false_eq_true, ↓reduceIte, Option.some.injEq] at hf
     exact ⟨blk, idx, _, hf.symm, hlast, Bool.eq_false_iff.mpr hgiven, rfl⟩
 
-private theorem edgeFreeingWithViews_origin {g : Graph} {r : Reach} {vm : ViewMap}
+/-- `List.contains_iff_mem` for `Nat` without `Classical.choice`. -/
+private theorem nat_contains_iff_mem (b : Nat) (xs : List Nat) :
+    xs.contains b = true ↔ b ∈ xs := by
+  induction xs with
+  | nil => exact ⟨(fun h => nomatch h), (fun h => nomatch h)⟩
+  | cons x rest ih =>
+    rw [List.contains_cons, Bool.or_eq_true_iff, ih, List.mem_cons]
+    constructor
+    · intro h
+      exact h.imp Nat.eq_of_beq_eq_true id
+    · intro h
+      refine h.imp (fun same => ?_) id
+      rw [same]
+      exact Nat.beq_refl x
+
+private theorem edgeFreeingReg_origin {rg : RegGraph} {r : Reach} {vm : ViewMap}
     {owner : BindingId} {givenPts : List (BlockId × Nat)} {f : Freed}
-    (h : f ∈ edgeFreeingWithViews g r vm owner givenPts) :
+    (h : f ∈ edgeFreeingReg rg r vm owner givenPts) :
     ∃ fromBlk toBlk gone, f = ⟨owner, .onEdge fromBlk toBlk⟩ ∧
-      (toBlk, gone) ∈ endsOnEdge g r fromBlk ∧
+      (toBlk, gone) ∈ endsOnEdge (eraseRegs rg) r fromBlk ∧
       (∃ b ∈ allBindingsWithViews vm owner, b ∈ gone) ∧
       (∀ b ∈ allBindingsWithViews vm owner, b ∉ r.into.getD toBlk []) := by
   obtain ⟨fromBlk, _, hf⟩ := List.mem_flatMap.mp h
   dsimp only at hf
   split at hf
-  · simp at hf
+  · exact nomatch hf
   · obtain ⟨⟨toBlk, gone⟩, hedge, hpoint⟩ := List.mem_filterMap.mp hf
     dsimp only at hpoint
     split at hpoint
@@ -641,13 +695,13 @@ private theorem edgeFreeingWithViews_origin {g : Graph} {r : Reach} {vm : ViewMa
       have ⟨hgoneB, hnotLive⟩ := Bool.and_eq_true_iff.mp hkeep
       refine ⟨fromBlk, toBlk, gone, (Option.some.inj hpoint).symm, hedge, ?_, ?_⟩
       · obtain ⟨b, hb, hmem⟩ := List.any_eq_true.mp hgoneB
-        exact ⟨b, hb, List.contains_iff_mem.mp hmem⟩
+        exact ⟨b, hb, (nat_contains_iff_mem b gone).mp hmem⟩
       · intro b hb hlive
         have htrue :
             (allBindingsWithViews vm owner).any (fun x => (r.into.getD toBlk []).contains x) = true :=
-          List.any_eq_true.mpr ⟨b, hb, List.contains_iff_mem.mpr hlive⟩
+          List.any_eq_true.mpr ⟨b, hb, (nat_contains_iff_mem b _).mpr hlive⟩
         rw [htrue] at hnotLive
-        simp at hnotLive
+        exact nomatch hnotLive
     · contradiction
 
 private theorem endsOnEdge_origin {g : Graph} {r : Reach} {fromBlk toBlk : BlockId}
@@ -672,7 +726,7 @@ private theorem mem_freeingReg_touched {rg : RegGraph} {r : Reach} {vm : ViewMap
     f ∈ freeingReg rg r vm owner givenPts ↔
       (f ∈ overwrittenReg rg r vm owner givenPts ∨
        f ∈ lastNeededFreeingReg rg r vm owner givenPts) ∨
-      f ∈ edgeFreeingWithViews (eraseRegs rg) r vm owner givenPts := by
+      f ∈ edgeFreeingReg rg r vm owner givenPts := by
   simp only [freeingReg, ht, Bool.false_eq_true, ↓reduceIte, mem_sort, List.mem_append]
 
 /-! ## Core `freeingReg` theorems -/
@@ -699,7 +753,7 @@ theorem freeingReg_entry_iff_untouched {rg : RegGraph} {r : Reach} {vm : ViewMap
         cases heq
       · obtain ⟨_, _, _, heq, _⟩ := lastNeededFreeingReg_origin hl
         cases heq
-      · obtain ⟨_, _, _, heq, _⟩ := edgeFreeingWithViews_origin he
+      · obtain ⟨_, _, _, heq, _⟩ := edgeFreeingReg_origin he
         cases heq
     · intro hfalse
       contradiction
@@ -720,7 +774,7 @@ theorem freeingReg_all_same_binding {rg : RegGraph} {r : Reach} {vm : ViewMap}
       rfl
     · obtain ⟨_, _, _, rfl, _⟩ := lastNeededFreeingReg_origin hl
       rfl
-    · obtain ⟨_, _, _, rfl, _⟩ := edgeFreeingWithViews_origin he
+    · obtain ⟨_, _, _, rfl, _⟩ := edgeFreeingReg_origin he
       rfl
 
 /-- 13. A non-overwrite block-end release never fires while `owner` or any view
@@ -755,7 +809,7 @@ theorem freeingReg_never_while_view_live {rg : RegGraph} {r : Reach} {vm : ViewM
                 (allBindingsWithViews vm owner).any (fun x => (r.out.getD blk []).contains x) = true :=
               List.any_eq_true.mpr ⟨b, hb, List.contains_iff_mem.mpr hlive⟩
             exact hout htrue
-    · obtain ⟨_, _, _, heq, _⟩ := edgeFreeingWithViews_origin he
+    · obtain ⟨_, _, _, heq, _⟩ := edgeFreeingReg_origin he
       cases heq
 
 /-- 14. An edge release fires only when `owner` or a view is live-out at `fromBlk`
@@ -773,7 +827,7 @@ theorem freeingReg_onEdge_dead_owner_and_views {rg : RegGraph} {r : Reach} {vm :
       cases heq
     · obtain ⟨_, _, _, heq, _⟩ := lastNeededFreeingReg_origin hl
       cases heq
-    · obtain ⟨_, _, gone, heq, hedge, ⟨b, hb, hgone⟩, hdead⟩ := edgeFreeingWithViews_origin he
+    · obtain ⟨_, _, gone, heq, hedge, ⟨b, hb, hgone⟩, hdead⟩ := edgeFreeingReg_origin he
       cases heq
       rw [(endsOnEdge_origin hedge).2] at hgone
       have hliveOut : b ∈ r.out.getD fromBlk [] :=
@@ -793,7 +847,7 @@ theorem freeingReg_onEdge_succ_exists {rg : RegGraph} {r : Reach} {vm : ViewMap}
       cases heq
     · obtain ⟨_, _, _, heq, _⟩ := lastNeededFreeingReg_origin hl
       cases heq
-    · obtain ⟨_, _, _, heq, hedge, _⟩ := edgeFreeingWithViews_origin he
+    · obtain ⟨_, _, _, heq, hedge, _⟩ := edgeFreeingReg_origin he
       cases heq
       exact (endsOnEdge_origin hedge).1
 
@@ -814,7 +868,7 @@ private theorem overwriteBlockReg_no_dests_eq (g : Graph) (allInstrs : List RegI
     (owner : BindingId) (allBindings : List BindingId) (givenPts : List (BlockId × Nat))
     (blk idx : Nat) (owned : Bool) (seen : Option Nat) (rest : List RegInstr)
     (hnodest : ∀ i ∈ allInstrs, i.dest = none) :
-    overwriteBlockReg g allInstrs owner allBindings givenPts blk idx owned seen rest =
+    overwriteBlockReg g [] allInstrs owner allBindings givenPts blk idx owned seen rest =
       overwriteBlockWithViews g owner allBindings givenPts blk idx owned seen
         (rest.map RegInstr.simple) := by
   induction rest generalizing idx owned seen with
@@ -829,11 +883,38 @@ private theorem overwriteBlockReg_no_dests_eq (g : Graph) (allInstrs : List RegI
       | some last =>
         dsimp only
         split
-        · rw [neededUntil_no_dests_eq_last allInstrs last idx owner allBindings hnodest]
+        · rw [neededUntil_no_dests_eq_last [] allInstrs last idx owner allBindings hnodest]
         · rfl
     · split
       · exact ih _ _ _
       · exact ih _ _ _
+
+private theorem growViews_no_dests (instrs : List RegInstr) (views : RegViews)
+    (hnodest : ∀ i ∈ instrs, i.dest = none) : growViews instrs views = views := by
+  induction instrs with
+  | nil => rfl
+  | cons instr rest ih =>
+    have hd : instr.dest = none := hnodest instr (List.mem_cons_self)
+    simp only [growViews, hd]
+    exact ih fun i hi => hnodest i (List.mem_cons_of_mem _ hi)
+
+private theorem allInstrs_no_dests (blocks : List RegBlock)
+    (hnodest : ∀ blk ∈ blocks, ∀ i ∈ blk.instrs, i.dest = none) :
+    ∀ i ∈ allInstrs blocks, i.dest = none := by
+  induction blocks with
+  | nil => exact fun i hi => nomatch hi
+  | cons blk rest ih =>
+    intro i hi
+    rcases List.mem_append.mp hi with h | h
+    · exact hnodest blk List.mem_cons_self i h
+    · exact ih (fun b hb => hnodest b (List.mem_cons_of_mem _ hb)) i h
+
+private theorem regViews_no_dests {rg : RegGraph}
+    (hnodest : ∀ blk ∈ rg.blocks.toList, ∀ i ∈ blk.instrs, i.dest = none) :
+    regViews rg = [] := by
+  simp only [regViews, viewsLoop,
+    growViews_no_dests _ _ (allInstrs_no_dests _ hnodest)]
+  rfl
 
 private theorem mem_getRegBlock_instrs_of_all {rg : RegGraph}
     (hnodest : ∀ blk ∈ rg.blocks.toList, ∀ i ∈ blk.instrs, i.dest = none)
@@ -860,10 +941,11 @@ theorem freeingReg_no_regs_eq_freeingViews (rg : RegGraph) (r : Reach) (vm : Vie
     (hnodest : ∀ blk ∈ rg.blocks.toList, ∀ i ∈ blk.instrs, i.dest = none) :
     freeingReg rg r vm owner givenPts =
       freeingWithViews (eraseRegs rg) r vm owner givenPts := by
+  have hviews : regViews rg = [] := regViews_no_dests hnodest
   have hov : overwrittenReg rg r vm owner givenPts =
       overwrittenWithViews (eraseRegs rg) r vm owner givenPts := by
     unfold overwrittenReg overwrittenWithViews
-    rw [eraseRegs_blocks_size]
+    rw [eraseRegs_blocks_size, hviews]
     dsimp only
     apply congrArg (fun f => List.flatMap f (List.range rg.blocks.size))
     funext blk
@@ -894,6 +976,7 @@ theorem freeingReg_no_regs_eq_freeingViews (rg : RegGraph) (r : Reach) (vm : Vie
       lastNeededFreeingWithViews (eraseRegs rg) r vm owner givenPts := by
     unfold lastNeededFreeingReg lastNeededFreeingWithViews
     dsimp only
+    rw [hviews]
     apply congrArg (fun f => List.filterMap f (lastNeeded (eraseRegs rg) r (allBindingsWithViews vm owner)))
     funext pair
     cases pair with
@@ -901,9 +984,17 @@ theorem freeingReg_no_regs_eq_freeingViews (rg : RegGraph) (r : Reach) (vm : Vie
       dsimp only
       split
       · rfl
-      · rw [neededUntil_no_dests_eq_last _ idx _ owner _ (mem_getRegBlock_instrs_of_all hnodest blk)]
+      · rw [neededUntil_no_dests_eq_last _ _ idx _ owner _ (mem_getRegBlock_instrs_of_all hnodest blk)]
+  have hed : edgeFreeingReg rg r vm owner givenPts =
+      edgeFreeingWithViews (eraseRegs rg) r vm owner givenPts := by
+    unfold edgeFreeingReg edgeFreeingWithViews
+    dsimp only
+    apply congrArg (fun f => List.flatMap f (List.range (eraseRegs rg).blocks.size))
+    funext fromBlk
+    rw [hviews, lastRegTouch_eq_go, getRegBlock_eq_getD, ← eraseRegs_getD_instrs]
+    rfl
   unfold freeingReg freeingWithViews
-  rw [hov, hln]
+  rw [hov, hln, hed]
 
 /-! ## Concrete witnesses -/
 
@@ -974,133 +1065,25 @@ def overwriteRegWitnessGraph : RegGraph :=
     }]
     regions := #[none] }
 
-private theorem erase_listBasics :
-    eraseRegs listBasicsWitnessGraph =
-      { blocks := #[{ region := 0, succs := [], instrs := [.load 0, .other] }],
-        regions := #[none] } := by
-  simp [eraseRegs, listBasicsWitnessGraph, eraseRegsBlock, eraseInstrs]
-
-private theorem erase_viewChain :
-    eraseRegs viewChainWitnessGraph =
-      { blocks := #[{ region := 0, succs := [], instrs := [.load 0, .other, .other] }],
-        regions := #[none] } := by
-  simp [eraseRegs, viewChainWitnessGraph, eraseRegsBlock, eraseInstrs]
-
-private theorem erase_nonViewChain :
-    eraseRegs nonViewChainWitnessGraph =
-      { blocks := #[{ region := 0, succs := [], instrs := [.load 0, .other, .other] }],
-        regions := #[none] } := by
-  simp [eraseRegs, nonViewChainWitnessGraph, eraseRegsBlock, eraseInstrs]
-
-private theorem erase_overwriteReg :
-    eraseRegs overwriteRegWitnessGraph =
-      { blocks := #[{ region := 0, succs := [], instrs := [.load 0, .other, .store 0, .load 0] }],
-        regions := #[none] } := by
-  simp [eraseRegs, overwriteRegWitnessGraph, eraseRegsBlock, eraseInstrs]
-
 /-- 18. Register use delays freeing from instruction 0 to instruction 1 (`list_basics.ft`). -/
 theorem reg_use_delays_freeing_witness :
     let r := reachable (eraseRegs listBasicsWitnessGraph)
     freeingWithViews (eraseRegs listBasicsWitnessGraph) r [] 0 [] = [⟨0, .after 0 0⟩] ∧
     freeingReg listBasicsWitnessGraph r [] 0 [] = [⟨0, .after 0 1⟩] := by
-  dsimp only
-  rw [erase_listBasics]
-  have hr : reachable { blocks := #[{ region := 0, succs := [], instrs := [.load 0, .other] }],
-                        regions := #[none] } =
-      { into := #[[0]], out := #[[]], rounds := 2 } := by
-    simp [reachable, reachableLoop, reachablePass, readsAndWrites,
-      insertSorted, unionSorted, diffSorted]
-  rw [hr]
-  constructor
-  · simp [freeingWithViews, untouchedWithViews, overwrittenWithViews, lastNeededFreeingWithViews,
-      edgeFreeingWithViews, allBindingsWithViews, viewsOf, overwriteBlockWithViews, lastNeeded,
-      lastTouchingIndex, lastTouchingIndex.go, endsOnEdge, insertFreed,
-      instrWrites, instrTouches, givesBinding]
-  · change freeingReg listBasicsWitnessGraph { into := #[[0]], out := #[[]], rounds := 2 } [] 0 [] = _
-    unfold freeingReg
-    dsimp only
-    rw [erase_listBasics]
-    have hln : lastNeededFreeingReg listBasicsWitnessGraph
-        { into := #[[0]], out := #[[]], rounds := 2 } [] 0 [] = [⟨0, .after 0 1⟩] := by
-      unfold lastNeededFreeingReg
-      dsimp only
-      rw [erase_listBasics]
-      simp [allBindingsWithViews, viewsOf, lastNeeded, lastTouchingIndex, lastTouchingIndex.go,
-        instrWrites, instrTouches, givesBinding, getRegBlock, listGetOpt, neededUntil,
-        lastWriteBefore, lastWriteBeforeGo, neededUntilGo, usedUntil, usedUntilLoop,
-        usedUntilStep, dropList, anyIn, natMem, regTouches, listBasicsWitnessGraph]
-    rw [hln]
-    simp [untouchedWithViews, overwrittenReg, edgeFreeingWithViews,
-      allBindingsWithViews, viewsOf, getRegBlock, getReachInto, listGetOpt, natAny, natMem,
-      overwriteBlockReg, endsOnEdge, insertFreed, instrWrites, instrTouches, regTouches,
-      listBasicsWitnessGraph]
+  decide +kernel
 
 /-- 19. View register chain (`Load -> Field view -> Call`) delays freeing to instruction 2. -/
 theorem view_reg_chain_delays_freeing_witness :
     let r := reachable (eraseRegs viewChainWitnessGraph)
     freeingWithViews (eraseRegs viewChainWitnessGraph) r [] 0 [] = [⟨0, .after 0 0⟩] ∧
     freeingReg viewChainWitnessGraph r [] 0 [] = [⟨0, .after 0 2⟩] := by
-  dsimp only
-  rw [erase_viewChain]
-  have hr : reachable { blocks := #[{ region := 0, succs := [], instrs := [.load 0, .other, .other] }],
-                        regions := #[none] } =
-      { into := #[[0]], out := #[[]], rounds := 2 } := by
-    simp [reachable, reachableLoop, reachablePass, readsAndWrites,
-      insertSorted, unionSorted, diffSorted]
-  rw [hr]
-  constructor
-  · simp [freeingWithViews, untouchedWithViews, overwrittenWithViews, lastNeededFreeingWithViews,
-      edgeFreeingWithViews, allBindingsWithViews, viewsOf, overwriteBlockWithViews, lastNeeded,
-      lastTouchingIndex, lastTouchingIndex.go, endsOnEdge, insertFreed,
-      instrWrites, instrTouches, givesBinding]
-  · change freeingReg viewChainWitnessGraph { into := #[[0]], out := #[[]], rounds := 2 } [] 0 [] = _
-    unfold freeingReg
-    dsimp only
-    rw [erase_viewChain]
-    have hln : lastNeededFreeingReg viewChainWitnessGraph
-        { into := #[[0]], out := #[[]], rounds := 2 } [] 0 [] = [⟨0, .after 0 2⟩] := by
-      unfold lastNeededFreeingReg
-      dsimp only
-      rw [erase_viewChain]
-      simp [allBindingsWithViews, viewsOf, lastNeeded, lastTouchingIndex, lastTouchingIndex.go,
-        instrWrites, instrTouches, givesBinding, getRegBlock, listGetOpt, neededUntil,
-        lastWriteBefore, lastWriteBeforeGo, neededUntilGo, usedUntil, usedUntilLoop,
-        usedUntilStep, dropList, anyIn, natMem, regTouches, viewChainWitnessGraph]
-    rw [hln]
-    simp [untouchedWithViews, overwrittenReg, edgeFreeingWithViews,
-      allBindingsWithViews, viewsOf, getRegBlock, getReachInto, listGetOpt, natAny, natMem,
-      overwriteBlockReg, endsOnEdge, insertFreed, instrWrites, instrTouches, regTouches,
-      viewChainWitnessGraph]
+  decide +kernel
 
 /-- 20. Without `viewSources`, a downstream read of `r1` stops tracking at instruction 1. -/
 theorem non_view_reg_stops_chain_witness :
     let r := reachable (eraseRegs nonViewChainWitnessGraph)
     freeingReg nonViewChainWitnessGraph r [] 0 [] = [⟨0, .after 0 1⟩] := by
-  dsimp only
-  rw [erase_nonViewChain]
-  have hr : reachable { blocks := #[{ region := 0, succs := [], instrs := [.load 0, .other, .other] }],
-                        regions := #[none] } =
-      { into := #[[0]], out := #[[]], rounds := 2 } := by
-    simp [reachable, reachableLoop, reachablePass, readsAndWrites,
-      insertSorted, unionSorted, diffSorted]
-  rw [hr]
-  unfold freeingReg
-  dsimp only
-  rw [erase_nonViewChain]
-  have hln : lastNeededFreeingReg nonViewChainWitnessGraph
-      { into := #[[0]], out := #[[]], rounds := 2 } [] 0 [] = [⟨0, .after 0 1⟩] := by
-    unfold lastNeededFreeingReg
-    dsimp only
-    rw [erase_nonViewChain]
-    simp [allBindingsWithViews, viewsOf, lastNeeded, lastTouchingIndex, lastTouchingIndex.go,
-      instrWrites, instrTouches, givesBinding, getRegBlock, listGetOpt, neededUntil,
-      lastWriteBefore, lastWriteBeforeGo, neededUntilGo, usedUntil, usedUntilLoop,
-      usedUntilStep, dropList, anyIn, natMem, regTouches, nonViewChainWitnessGraph]
-  rw [hln]
-  simp [untouchedWithViews, overwrittenReg, edgeFreeingWithViews,
-    allBindingsWithViews, viewsOf, getRegBlock, getReachInto, listGetOpt, natAny, natMem,
-    overwriteBlockReg, endsOnEdge, insertFreed, instrWrites, instrTouches, regTouches,
-    nonViewChainWitnessGraph]
+  decide +kernel
 
 /-- 21. Register use delays overwrite release to `after 0 1` while staying strictly `< 2`. -/
 theorem overwrite_reg_use_delays_but_precedes_store_witness :
@@ -1109,45 +1092,58 @@ theorem overwrite_reg_use_delays_but_precedes_store_witness :
       [⟨0, .after 0 0⟩, ⟨0, .after 0 3⟩] ∧
     freeingReg overwriteRegWitnessGraph r [] 0 [] =
       [⟨0, .after 0 1⟩, ⟨0, .after 0 3⟩] := by
-  dsimp only
-  rw [erase_overwriteReg]
-  have hr : reachable { blocks := #[{ region := 0, succs := [], instrs := [.load 0, .other, .store 0, .load 0] }],
-                        regions := #[none] } =
-      { into := #[[0]], out := #[[]], rounds := 2 } := by
-    simp [reachable, reachableLoop, reachablePass, readsAndWrites,
-      insertSorted, unionSorted, diffSorted]
-  rw [hr]
-  constructor
-  · simp [freeingWithViews, untouchedWithViews, overwrittenWithViews, lastNeededFreeingWithViews,
-      edgeFreeingWithViews, allBindingsWithViews, viewsOf, overwriteBlockWithViews, lastNeeded,
-      lastTouchingIndex, lastTouchingIndex.go, endsOnEdge, insertFreed,
-      instrWrites, instrTouches, givesBinding]
-    rfl
-  · change freeingReg overwriteRegWitnessGraph { into := #[[0]], out := #[[]], rounds := 2 } [] 0 [] = _
-    unfold freeingReg
-    dsimp only
-    rw [erase_overwriteReg]
-    have hov : overwrittenReg overwriteRegWitnessGraph
-        { into := #[[0]], out := #[[]], rounds := 2 } [] 0 [] = [⟨0, .after 0 1⟩] := by
-      unfold overwrittenReg
-      dsimp only
-      rw [erase_overwriteReg]
-      simp [allBindingsWithViews, viewsOf, getRegBlock, getReachInto, listGetOpt, natAny, natMem,
-        overwriteBlockReg, instrWrites, instrTouches, regTouches, givesBinding, neededUntil,
-        lastWriteBefore, lastWriteBeforeGo, neededUntilGo, usedUntil, usedUntilLoop, usedUntilStep,
-        dropList, anyIn, overwriteRegWitnessGraph]
-    have hln : lastNeededFreeingReg overwriteRegWitnessGraph
-        { into := #[[0]], out := #[[]], rounds := 2 } [] 0 [] = [⟨0, .after 0 3⟩] := by
-      unfold lastNeededFreeingReg
-      dsimp only
-      rw [erase_overwriteReg]
-      simp [allBindingsWithViews, viewsOf, lastNeeded, lastTouchingIndex, lastTouchingIndex.go,
-        instrWrites, instrTouches, givesBinding, getRegBlock, listGetOpt, neededUntil,
-        lastWriteBefore, lastWriteBeforeGo, neededUntilGo, usedUntil, usedUntilLoop,
-        dropList, regTouches, overwriteRegWitnessGraph]
-    rw [hov, hln]
-    simp [untouchedWithViews, edgeFreeingWithViews, allBindingsWithViews, viewsOf, endsOnEdge,
-      insertFreed, instrTouches]
-    rfl
+  decide +kernel
+
+/-! ## A block that writes a name and then returns it -/
+
+/-- `text = "first"; size = text.len(); if flag && size > 0 { text = "second";
+return text; } return "none";`. Binding 2 is `text`, block 1 is the branch. -/
+private def overwriteThenReturnGraph : RegGraph :=
+  { blocks := #[
+      { region := 0, succs := [4, 2], instrs := [
+        { simple := .other, dest := some 0, operands := [], viewSources := [] },
+        { simple := .store 2, dest := none, operands := [0], viewSources := [] },
+        { simple := .load 2, dest := some 1, operands := [], viewSources := [] },
+        { simple := .other, dest := some 2, operands := [1], viewSources := [] }] },
+      { region := 0, succs := [], instrs := [
+        { simple := .other, dest := some 7, operands := [], viewSources := [] },
+        { simple := .store 2, dest := none, operands := [7], viewSources := [] },
+        { simple := .load 2, dest := some 8, operands := [], viewSources := [] }] },
+      { region := 0, succs := [3], instrs := [] },
+      { region := 0, succs := [], instrs := [] },
+      { region := 0, succs := [1, 2], instrs := [] }],
+    regions := #[none] }
+
+/-- No block needs the first value, and it is freed once, after its last use.
+The load at `(1, 2)` gives the second value to the caller. -/
+theorem overwrite_then_return_witness :
+    let r := reachable (eraseRegs overwriteThenReturnGraph)
+    r.into = #[[], [], [], [], []] ∧
+    freeingReg overwriteThenReturnGraph r [] 2 [(1, 2)] = [⟨2, .after 0 3⟩] := by
+  decide +kernel
+
+/-! ## A register read in another block -/
+
+/-- Block 0 loads binding 0 into `r0`; block 1 reads `r0`, then stores a new value
+and loads it. The first value has no load or store in block 1 before the store. -/
+def foreignReadGraph : RegGraph :=
+  { blocks := #[
+      { region := 0, succs := [1], instrs := [
+        { simple := .store 0, dest := none, operands := [], viewSources := [] },
+        { simple := .load 0, dest := some 0, operands := [], viewSources := [] }] },
+      { region := 0, succs := [], instrs := [
+        { simple := .other, dest := some 1, operands := [], viewSources := [] },
+        { simple := .other, dest := some 2, operands := [0, 1], viewSources := [] },
+        { simple := .store 0, dest := none, operands := [2], viewSources := [] },
+        { simple := .load 0, dest := some 3, operands := [], viewSources := [] }] }],
+    regions := #[none] }
+
+/-- 22. Block 1 needs the first value through `r0`, and it is freed after that read,
+    before the store that replaces it. -/
+theorem foreign_read_delays_freeing_witness :
+    let r := reachable (eraseRegs foreignReadGraph)
+    r.into = #[[], [0]] ∧
+    freeingReg foreignReadGraph r [] 0 [] = [⟨0, .after 1 1⟩, ⟨0, .after 1 3⟩] := by
+  decide +kernel
 
 end Formal.Proofs.FreeingReg

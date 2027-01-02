@@ -249,7 +249,7 @@ theorem overwritten_not_given {blk idx : Nat}
   rw [isGivenLoad, hload] at hnot
   simp [hgiven] at hnot
 
-private def givenReadGraph : Graph := ⟨#[⟨0, [], [.store 0, .load 0]⟩], #[none]⟩
+private def givenReadGraph : Graph := ⟨#[⟨0, [], [.store 0, .load 0], []⟩], #[none]⟩
 
 theorem freeing_given_read_not_freed_counterexample :
     freeing givenReadGraph (reachable givenReadGraph) 0 [(0, 1)] = [] ∧
@@ -257,14 +257,14 @@ theorem freeing_given_read_not_freed_counterexample :
   decide +kernel
 
 private def overwriteGraph : Graph :=
-  ⟨#[⟨0, [], [.store 0, .load 0, .store 0, .load 0]⟩], #[none]⟩
+  ⟨#[⟨0, [], [.store 0, .load 0, .store 0, .load 0], []⟩], #[none]⟩
 
 theorem freeing_overwrite_witness :
     freeing overwriteGraph (reachable overwriteGraph) 0 [] = [⟨0, .after 0 1⟩, ⟨0, .after 0 3⟩] := by
   decide +kernel
 
 private def loopGraph : Graph :=
-  ⟨#[⟨0, [1], [.store 0]⟩, ⟨0, [1, 2], [.load 0]⟩, ⟨0, [], []⟩], #[none]⟩
+  ⟨#[⟨0, [1], [.store 0], []⟩, ⟨0, [1, 2], [.load 0], []⟩, ⟨0, [], [], []⟩], #[none]⟩
 
 theorem freeing_loop_edge_witness :
     freeing loopGraph (reachable loopGraph) 0 [] = [⟨0, .onEdge 1 2⟩] := by

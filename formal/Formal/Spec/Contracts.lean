@@ -1,8 +1,8 @@
 /-!
 Specification of contracts and effect masks, mirroring:
 - `crates/fortis-check/src/contracts.rs`
-- `crates/fortis-check/src/lib.rs` (`CONTRACT_WORDS`, `OBSERVABLE`, `WRITE`,
-  `WIDER`, `FORBIDS`, `READS`, `WRITES`, `forbidden`)
+- `crates/fortis-graph/src/contracts.rs` (`CONTRACT_WORDS`, `OBSERVABLE`,
+  `WRITE`, `EffectMask`, `forbidden`, `contract_forbids`, `EffectParamId`)
 
 No `import Lean`. Total, pure definitions only.
 -/
@@ -161,17 +161,17 @@ def widenStep (m : EffectMask) : EffectMask :=
 /-- Run five bounded passes over the four parent bits in `WIDER`. -/
 def widen (m : EffectMask) : EffectMask :=
   widenStep (widenStep (widenStep (widenStep (widenStep m))))
-/-- `READS` table from `fortis-check/src/lib.rs:18549`. -/
+/-- `READS` table from `crates/fortis-graph/src/contracts.rs`. -/
 def readsWords : List String :=
   [ "fs", "net", "env", "time", "rand", "nondet", "conc",
     "unsafe", "ffi", "asm", "hw", "irq", "block" ]
 
-/-- `WRITES` table from `fortis-check/src/lib.rs:18555`. -/
+/-- `WRITES` table from `crates/fortis-graph/src/contracts.rs`. -/
 def writesWords : List String :=
   [ "fs", "net", "env", "time", "rand", "nondet", "conc",
     "unsafe", "ffi", "asm", "hw", "irq", "block", "io", "panic", "write" ]
 
-/-- `FORBIDS` table from `fortis-check/src/lib.rs:18532`. -/
+/-- `FORBIDS` table from `crates/fortis-graph/src/contracts.rs`. -/
 def forbidsList : ContractWord → List String
   | .no_alloc => ["alloc"]
   | .pure => []  -- handled specially in `forbidden`
@@ -181,7 +181,7 @@ def forbidsList : ContractWord → List String
   | .parallel => writesWords
   | .reentrant => ["conc", "unsafe", "ffi", "asm", "hw", "irq", "block"]
 
-/-- Exact `forbidden` predicate from `fortis-check/src/lib.rs:18561`. -/
+/-- Exact `forbidden` predicate from `crates/fortis-graph/src/contracts.rs`. -/
 def forbidden (word : ContractWord) (fact : String) : Bool :=
   if sameWord fact "panic" then false
   else
@@ -189,7 +189,7 @@ def forbidden (word : ContractWord) (fact : String) : Bool :=
     | .pure => true
     | w => (forbidsList w).any (fun word => sameWord word fact)
 
-/-- Exact `contract_forbids` mask computation from `contracts.rs:78`. -/
+/-- Exact `contract_forbids` mask computation from `crates/fortis-graph/src/contracts.rs`. -/
 def contractForbids (word : ContractWord) : EffectMask :=
   let obs := observableWords ++ [writeWord]
   obs.foldl (fun acc fact =>
@@ -199,7 +199,7 @@ def contractForbids (word : ContractWord) : EffectMask :=
       | none => acc
     else acc) EffectMask.empty
 
-/-- Parameter identity `(file, start, index)` matching `contracts.rs:94`. -/
+/-- Parameter identity `(file, start, index)` matching `crates/fortis-graph/src/contracts.rs`. -/
 structure EffectParamId where
   file : Nat
   start : Nat

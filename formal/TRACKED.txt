@@ -86,7 +86,9 @@ crates/fortis-llvm/src/sites.rs
 crates/fortis-llvm/src/toolchain.rs
 crates/fortis-llvm/src/writer.rs
 crates/fortis-runtime/src/sort.rs
+crates/fortis-runtime/src/tree.rs
 crates/fortis-trap/src/lib.rs
+crates/fortis-trap/src/line.rs
 crates/fortis-tree/src/resolution.rs
 crates/fortis/src/bodies.rs
 crates/fortis/src/llvm_bridge.rs
@@ -94,3 +96,6 @@ crates/fortis/src/prepare.rs
 crates/fortis-llvm/Cargo.toml
 crates/fortis-llvm/tests/test_basic_aot.rs
 crates/fortis-llvm/tests/test_machine_layout_lean.rs
+std/pool.ft
+std/text.ft
+std/parse.ft

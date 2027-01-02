@@ -33,8 +33,9 @@ private theorem pow10_eq_some {n : Nat} {f : Int} (h : pow10 n = some f) :
   unfold pow10 at h
   split at h
   · contradiction
-  · cases h
-    exact ⟨by omega, rfl⟩
+  · rename_i hn
+    cases h
+    exact ⟨Nat.le_of_not_gt hn, rfl⟩
 
 private theorem pow10_pos {n : Nat} {f : Int} (h : pow10 n = some f) :
     f ≠ 0 := by
@@ -64,7 +65,7 @@ private theorem rescale_eq_some {d r : Decimal} {target : Nat}
         have ⟨_, hf⟩ := pow10_eq_some hp
         have ⟨hu, hin⟩ := checkedI128_eq_some hc
         subst factor u
-        exact ⟨by omega, rfl, hin, rfl⟩
+        exact ⟨Nat.le_of_not_lt hge, rfl, hin, rfl⟩
 
 private theorem align_eq_some {a b : Decimal} {au bu : Int} {scale : Nat}
     (h : a.align b = some (au, bu, scale)) :
@@ -88,48 +89,103 @@ private theorem align_eq_some {a b : Decimal} {au bu : Int} {scale : Nat}
 
 private theorem int_natAbs_le_of_inI128 {x : Int} (h : inI128 x = true) :
     x.natAbs ≤ 2 ^ 127 := by
-  rw [inI128_iff] at h
-  simp only [minI128_eq, maxI128_eq, Int.ofNat_eq_natCast] at h
+  have h' := (inI128_iff x).mp h
+  have hmin := h'.1
+  have hmax := h'.2
+  rw [minI128_eq] at hmin
+  rw [maxI128_eq] at hmax
   cases x with
   | ofNat n =>
-    simp only [Int.natAbs]
-    simp only [Int.ofNat_eq_natCast] at h
-    omega
+    have hle : Int.ofNat n ≤ Int.ofNat (2 ^ 127) :=
+      Int.le_trans hmax (Int.sub_le_self _ (by decide : (0 : Int) ≤ 1))
+    exact Int.ofNat_le.mp hle
   | negSucc n =>
-    simp only [Int.natAbs] at *
-    omega
+    have hrec : Int.negSucc n = -Int.ofNat (n + 1) :=
+      (Int.neg_ofNat_succ n).symm
+    rw [hrec] at hmin
+    have hle : Int.ofNat (n + 1) ≤ Int.ofNat (2 ^ 127) :=
+      Int.neg_le_neg_iff.mp hmin
+    exact Int.ofNat_le.mp hle
 
 private theorem int_natAbs_lt_of_inI128_ne_min {x : Int}
     (h : inI128 x = true) (hne : x ≠ minI128) :
     x.natAbs ≤ 2 ^ 127 - 1 := by
-  rw [inI128_iff] at h
-  simp only [minI128_eq, maxI128_eq, Int.ofNat_eq_natCast] at h hne
+  have h' := (inI128_iff x).mp h
+  have hmin := h'.1
+  have hmax := h'.2
+  rw [minI128_eq] at hmin
+  rw [maxI128_eq] at hmax
   cases x with
   | ofNat n =>
-    simp only [Int.natAbs]
-    simp only [Int.ofNat_eq_natCast] at h hne
-    omega
+    have hltI : Int.ofNat n < Int.ofNat (2 ^ 127) := Int.le_sub_one_iff.mp hmax
+    have hlt : n < 2 ^ 127 := Int.ofNat_lt.mp hltI
+    exact Nat.le_sub_one_of_lt hlt
   | negSucc n =>
-    simp only [Int.natAbs] at *
-    omega
+    have hrec : Int.negSucc n = -Int.ofNat (n + 1) :=
+      (Int.neg_ofNat_succ n).symm
+    rw [hrec] at hmin
+    have hleI : Int.ofNat (n + 1) ≤ Int.ofNat (2 ^ 127) :=
+      Int.neg_le_neg_iff.mp hmin
+    have hle : n + 1 ≤ 2 ^ 127 := Int.ofNat_le.mp hleI
+    have hneq : n + 1 ≠ 2 ^ 127 := by
+      intro heq
+      apply hne
+      rw [minI128_eq, hrec]
+      exact congrArg (fun k => -Int.ofNat k) heq
+    have hlt : n + 1 < 2 ^ 127 := Nat.lt_of_le_of_ne hle hneq
+    exact Nat.le_sub_one_of_lt hlt
 
 private theorem inI128_of_natAbs_le {x : Int} (h : x.natAbs ≤ 2 ^ 127 - 1) :
     inI128 x = true := by
   rw [inI128_iff]
-  simp only [minI128_eq, maxI128_eq, Int.ofNat_eq_natCast]
-  cases x with
-  | ofNat n =>
-    simp only [Int.natAbs] at h
-    rw [Int.ofNat_eq_natCast]
-    omega
-  | negSucc n =>
-    simp only [Int.natAbs] at h ⊢
-    omega
+  constructor
+  · cases x with
+    | ofNat n =>
+      rw [minI128_eq]
+      exact Int.le_trans (Int.neg_nonpos_of_nonneg (Int.natCast_nonneg _))
+        (Int.natCast_nonneg n)
+    | negSucc n =>
+      have h' : n + 1 ≤ 2 ^ 127 :=
+        Nat.le_trans h (Nat.sub_le (2 ^ 127) 1)
+      have hrec : Int.negSucc n = -Int.ofNat (n + 1) :=
+        (Int.neg_ofNat_succ n).symm
+      rw [minI128_eq, hrec]
+      exact Int.neg_le_neg_iff.mpr (Int.ofNat_le.mpr h')
+  · cases x with
+    | ofNat n =>
+      have hlt : n < 2 ^ 127 :=
+        Nat.lt_of_le_of_lt h (Nat.sub_one_lt (by decide : 2 ^ 127 ≠ 0))
+      rw [maxI128_eq]
+      exact Int.le_sub_one_of_lt (Int.ofNat_lt.mpr hlt)
+    | negSucc n =>
+      have hmax_nonneg : (0 : Int) ≤ maxI128 := by
+        rw [maxI128_eq]
+        exact Int.le_sub_one_of_lt
+          (Int.ofNat_lt.mpr (Nat.pow_pos (by decide : 0 < 2)))
+      exact Int.le_trans (Int.negSucc_le_zero n) hmax_nonneg
+
+private theorem tmod_natAbs_eq (a b : Int) :
+    (Int.tmod a b).natAbs = a.natAbs % b.natAbs := by
+  cases a with
+  | ofNat m =>
+    cases b with
+    | ofNat n => rfl
+    | negSucc n => rfl
+  | negSucc m =>
+    cases b with
+    | ofNat n =>
+      change (-Int.ofNat (m.succ % n)).natAbs = _
+      rw [Int.natAbs_neg]
+      rfl
+    | negSucc n =>
+      change (-Int.ofNat (m.succ % n.succ)).natAbs = _
+      rw [Int.natAbs_neg]
+      rfl
 
 private theorem tmod_natAbs_lt (a b : Int) (hb : b ≠ 0) :
     (Int.tmod a b).natAbs < b.natAbs := by
   have hbabs : 0 < b.natAbs := Int.natAbs_pos.mpr hb
-  rw [Int.natAbs_tmod]
+  rw [tmod_natAbs_eq]
   exact Nat.mod_lt a.natAbs hbabs
 
 private theorem tdiv_natAbs_eq (a b : Int) :
@@ -308,24 +364,22 @@ theorem div_no_min_div_neg_one : ∀ (a : Int) (scale : Nat),
   have hnat : (a * Int.ofNat (10 ^ scale)).natAbs = (minI128).natAbs :=
     congrArg Int.natAbs heq
   have hmin : (minI128).natAbs = 2 ^ 127 := by
-    simp [minI128_eq]
+    rw [minI128_eq, Int.natAbs_neg]
+    rfl
   rw [hmin, Int.natAbs_mul] at hnat
   change a.natAbs * 10 ^ scale = 2 ^ 127 at hnat
-  have hpow_pos : 1 ≤ scale := by omega
-  have hdvd : 5 ∣ 10 ^ scale := by
-    have : 10 ^ scale = 10 ^ (scale - 1) * 10 := by
-      conv => lhs; rw [show scale = (scale - 1) + 1 by omega]
-      rw [Nat.pow_succ]
-    rw [this]
-    exact ⟨10 ^ (scale - 1) * 2, by omega⟩
+  have h1 : 1 ≤ scale := Nat.le_trans (by decide : 1 ≤ 8) h8
+  have hpow : 10 ^ scale = 10 ^ (scale - 1) * 10 := by
+    calc 10 ^ scale = 10 ^ ((scale - 1) + 1) := by rw [Nat.sub_add_cancel h1]
+      _ = 10 ^ (scale - 1) * 10 := Nat.pow_succ _ _
+  have hmod10 : 10 ^ scale % 5 = 0 := by
+    rw [hpow, Nat.mul_mod]
+    have h105 : 10 % 5 = 0 := by decide
+    rw [h105, Nat.mul_zero]
   have hmod_zero : (a.natAbs * 10 ^ scale) % 5 = 0 := by
-    rcases hdvd with ⟨k, hk⟩
-    rw [hk]
-    have : a.natAbs * (5 * k) = 5 * (a.natAbs * k) := by
-      rw [← Nat.mul_assoc, Nat.mul_comm a.natAbs 5, Nat.mul_assoc]
-    rw [this, Nat.mul_mod_right]
+    rw [Nat.mul_mod, hmod10, Nat.mul_zero]
   rw [hnat, two_pow_127_mod_5] at hmod_zero
-  contradiction
+  exact Nat.succ_ne_zero 2 hmod_zero
 
 theorem div_bump_no_overflow : ∀ (numerator b : Int),
     inI128 numerator = true →
@@ -347,7 +401,8 @@ theorem div_bump_no_overflow : ∀ (numerator b : Int),
   by_cases hB1 : b.natAbs = 1
   · have hr0 : r.natAbs = 0 := by
       have hlt : r.natAbs < b.natAbs := tmod_natAbs_lt numerator b hbz
-      omega
+      rw [hB1] at hlt
+      exact Nat.lt_one_iff.mp hlt
     have hbump0 : bump = 0 := by
       simp only [bump, left, whole, hr0, hB1]
       rfl
@@ -357,7 +412,8 @@ theorem div_bump_no_overflow : ∀ (numerator b : Int),
       exact hN
     rw [hbump0, Int.add_zero]
     exact inI128_of_natAbs_le hq_abs
-  · have hB2 : 2 ≤ b.natAbs := by omega
+  · have hB2 : 2 ≤ b.natAbs :=
+      Nat.succ_le_of_lt (Nat.lt_of_le_of_ne hB_pos (fun h => hB1 h.symm))
     have hq_abs : q.natAbs ≤ (2 ^ 127 - 1) / 2 := by
       have : q.natAbs = numerator.natAbs / b.natAbs := tdiv_natAbs_eq numerator b
       rw [this]
@@ -371,12 +427,14 @@ theorem div_bump_no_overflow : ∀ (numerator b : Int),
       · decide
     have hsum_abs : (q + bump).natAbs ≤ 2 ^ 127 - 1 := by
       have htri : (q + bump).natAbs ≤ q.natAbs + bump.natAbs := Int.natAbs_add_le q bump
-      omega
+      have hbound := Nat.add_le_add hq_abs hbump_abs
+      exact Nat.le_trans htri
+        (Nat.le_trans hbound (by decide : (2 ^ 127 - 1) / 2 + 1 ≤ 2 ^ 127 - 1))
     exact inI128_of_natAbs_le hsum_abs
 
-theorem div_valid : ∀ (a b r : Decimal), a.Valid → b.Valid → a.div b = some r → r.Valid := by
+theorem divFast_valid : ∀ (a b r : Decimal), a.Valid → b.Valid → a.divFast b = some r → r.Valid := by
   intro a b r _ _ h
-  unfold Decimal.div at h
+  unfold Decimal.divFast at h
   split at h
   · contradiction
   · rename_i hbz_bool
@@ -388,7 +446,7 @@ theorem div_valid : ∀ (a b r : Decimal), a.Valid → b.Valid → a.div b = som
     | some triple =>
       rcases triple with ⟨au, bu, salign⟩
       simp only [hal] at h
-      generalize hscale_def : Nat.min (Nat.max a.scale b.scale + 8) maxScale = scale at h
+      generalize hscale_def : divScale a b = scale at h
       cases hp : pow10 scale with
       | none => simp [hp] at h
       | some factor =>
@@ -416,10 +474,10 @@ theorem div_valid : ∀ (a b r : Decimal), a.Valid → b.Valid → a.div b = som
               have ⟨hleft_eq, _⟩ := checkedI128_eq_some hleft
               have ⟨hwhole_eq, hwhole_in⟩ := checkedI128_eq_some hwhole
               have hscale_lo : 8 ≤ scale := by
-                rw [← hscale_def]
+                rw [← hscale_def, divScale]
                 exact Nat.le_min.mpr ⟨Nat.le_add_left 8 _, by decide⟩
               have hscale_hi : scale ≤ maxScale := by
-                rw [← hscale_def]
+                rw [← hscale_def, divScale]
                 exact Nat.min_le_right _ _
               have hnum_ne_min : numerator ≠ minI128 := by
                 rw [hnum_eq, hfac]
@@ -437,13 +495,13 @@ theorem div_valid : ∀ (a b r : Decimal), a.Valid → b.Valid → a.div b = som
               have hbu_ne_min : bu ≠ minI128 := by
                 intro hmin
                 rw [hmin] at hwhole_in
-                rw [inI128_iff] at hwhole_in
-                simp only [minI128_eq, maxI128_eq] at hwhole_in
-                have hnat : (Int.ofNat (-Int.ofNat (2 ^ 127)).natAbs) = Int.ofNat (2 ^ 127) := rfl
-                rw [hnat] at hwhole_in
-                have hle := hwhole_in.2
-                simp only [Int.ofNat_eq_natCast] at hle
-                omega
+                have hminabs : minI128.natAbs = 2 ^ 127 := by
+                  rw [minI128_eq, Int.natAbs_neg]
+                  rfl
+                rw [hminabs] at hwhole_in
+                have hfalse : inI128 (Int.ofNat (2 ^ 127)) = false := by decide
+                rw [hfalse] at hwhole_in
+                contradiction
               have hin : inI128 (Int.tdiv numerator bu +
                   if left ≥ whole - left then
                     if (decide (numerator < 0) != decide (bu < 0)) then -1 else 1
@@ -461,6 +519,471 @@ theorem keyEq_refl : ∀ (d : Decimal), d.Valid → d.keyEq d = true := by
   unfold Decimal.keyEq Decimal.align
   simp [hres]
 
+/-! ### Division gives the exact rounded quotient -/
+
+/-- Division has no answer only for a zero divisor or a rounded quotient out of range. -/
+theorem div_none_iff (a b : Decimal) :
+    a.div b = none ↔ b.units = 0 ∨ inI128 (divUnits a b) = false := by
+  unfold Decimal.div checkedI128
+  by_cases hz : b.units = 0
+  · simp [hz]
+  · cases hin : inI128 (divUnits a b) <;> simp [hz]
+
+theorem div_some_iff (a b r : Decimal) :
+    a.div b = some r ↔ b.units ≠ 0 ∧ inI128 (divUnits a b) = true ∧
+      r = { units := divUnits a b, scale := divScale a b } := by
+  unfold Decimal.div checkedI128
+  by_cases hz : b.units = 0
+  · simp [hz]
+  · cases hin : inI128 (divUnits a b)
+    · simp [hz]
+    · simp [hz, eq_comm]
+
+theorem div_valid : ∀ (a b r : Decimal), a.Valid → b.Valid → a.div b = some r → r.Valid := by
+  intro a b r _ _ h
+  have ⟨_, hin, hr⟩ := (div_some_iff a b r).mp h
+  subst hr
+  exact ⟨hin, Nat.min_le_right _ _⟩
+
+private theorem addRem_eq {a b m : Nat} (ha : a < m) (hb : b < m) :
+    addRem a b m = ((a + b) / m, (a + b) % m) := by
+  have ham : a ≤ m := Nat.le_of_lt ha
+  have hm_pos : 0 < m := Nat.lt_of_le_of_lt (Nat.zero_le a) ha
+  unfold addRem
+  by_cases h : m - a ≤ b
+  · have ha_sub : a + (m - a) = m := Nat.add_sub_cancel' ham
+    have hb_decomp : (m - a) + (b - (m - a)) = b := Nat.add_sub_cancel' h
+    have hs : a + b = m + (b - (m - a)) := by
+      calc a + b = a + ((m - a) + (b - (m - a))) := by rw [hb_decomp]
+        _ = (a + (m - a)) + (b - (m - a)) := by rw [Nat.add_assoc]
+        _ = m + (b - (m - a)) := by rw [ha_sub]
+    have hlt : b - (m - a) < m :=
+      Nat.lt_of_le_of_lt (Nat.sub_le b (m - a)) hb
+    rw [ite_eq_left h]
+    conv => rhs; rw [hs]
+    rw [Nat.add_mod_left, Nat.mod_eq_of_lt hlt, Nat.add_div_left _ hm_pos,
+      Nat.div_eq_of_lt hlt]
+  · have hb_lt : b < m - a := Nat.lt_of_not_le h
+    have hlt : a + b < m := by
+      have h1 : a + b < a + (m - a) := Nat.add_lt_add_left hb_lt a
+      rwa [Nat.add_sub_cancel' ham] at h1
+    rw [ite_eq_right h, Nat.mod_eq_of_lt hlt, Nat.div_eq_of_lt hlt, Nat.add_comm b a]
+
+private theorem div_mod_unique {n m q r : Nat} (hr : r < m) (h : n = m * q + r) :
+    n / m = q ∧ n % m = r := by
+  have hm : 0 < m := Nat.lt_of_le_of_lt (Nat.zero_le r) hr
+  subst h
+  constructor
+  · rw [Nat.add_comm (m * q) r, Nat.add_mul_div_left r q hm,
+      Nat.div_eq_of_lt hr, Nat.zero_add]
+  · rw [Nat.mul_add_mod, Nat.mod_eq_of_lt hr]
+
+theorem nextDigit_eq {r m : Nat} (hr : r < m) :
+    nextDigit r m = (r * 10 / m, r * 10 % m) := by
+  have hm : 0 < m := Nat.lt_of_le_of_lt (Nat.zero_le r) hr
+  unfold nextDigit
+  rw [addRem_eq hr hr]
+  have l2 := Nat.mod_lt (r + r) hm
+  have e2 := Nat.div_add_mod (r + r) m
+  generalize (r + r) / m = c2 at *
+  generalize (r + r) % m = r2 at *
+  dsimp only
+  rw [addRem_eq l2 l2]
+  have l4 := Nat.mod_lt (r2 + r2) hm
+  have e4 := Nat.div_add_mod (r2 + r2) m
+  generalize (r2 + r2) / m = c4 at *
+  generalize (r2 + r2) % m = r4 at *
+  dsimp only
+  rw [addRem_eq l4 l4]
+  have l8 := Nat.mod_lt (r4 + r4) hm
+  have e8 := Nat.div_add_mod (r4 + r4) m
+  generalize (r4 + r4) / m = c8 at *
+  generalize (r4 + r4) % m = r8 at *
+  dsimp only
+  rw [addRem_eq l8 l2]
+  have la := Nat.mod_lt (r8 + r2) hm
+  have ea := Nat.div_add_mod (r8 + r2) m
+  generalize (r8 + r2) / m = ca at *
+  generalize (r8 + r2) % m = ra at *
+  dsimp only
+  have key : r * 10 = m * (c2 * 5 + c4 * 2 + c8 + ca) + ra := by
+    have h1 : m * (c2 * 5 + c4 * 2 + c8 + ca) =
+        m * c2 * 5 + m * c4 * 2 + m * c8 + m * ca := by
+      rw [Nat.mul_add, Nat.mul_add, Nat.mul_add, Nat.mul_assoc, Nat.mul_assoc]
+    have h2 : r + r = m * c2 + r2 := e2.symm
+    have h4 : r2 + r2 = m * c4 + r4 := e4.symm
+    have h8 : r4 + r4 = m * c8 + r8 := e8.symm
+    have ha' : r8 + r2 = m * ca + ra := ea.symm
+    have h5 : ∀ x : Nat, 5 * x = 2 * (x + x) + x := by
+      intro x
+      have hconst : (5 : Nat) = 2 + 2 + 1 := by decide
+      rw [hconst, Nat.add_mul, Nat.add_mul, Nat.one_mul, Nat.mul_add 2 x x]
+    calc r * 10 = 5 * (r + r) := by
+          have h10 : (10 : Nat) = 5 + 5 := by decide
+          rw [h10, Nat.mul_add, Nat.mul_comm r 5, ← Nat.mul_add]
+      _ = 5 * (m * c2 + r2) := by rw [h2]
+      _ = 5 * (m * c2) + 5 * r2 := by rw [Nat.mul_add]
+      _ = m * c2 * 5 + 5 * r2 := by rw [Nat.mul_comm 5 (m * c2)]
+      _ = m * c2 * 5 + (2 * (r2 + r2) + r2) := by rw [h5 r2]
+      _ = m * c2 * 5 + (2 * (m * c4 + r4) + r2) := by rw [h4]
+      _ = m * c2 * 5 + (2 * (m * c4) + 2 * r4 + r2) := by rw [Nat.mul_add]
+      _ = m * c2 * 5 + (m * c4 * 2 + 2 * r4 + r2) := by rw [Nat.mul_comm 2 (m * c4)]
+      _ = m * c2 * 5 + (m * c4 * 2 + (r4 + r4) + r2) := by rw [Nat.two_mul r4]
+      _ = m * c2 * 5 + (m * c4 * 2 + (m * c8 + r8) + r2) := by rw [h8]
+      _ = ((m * c2 * 5 + m * c4 * 2) + m * c8) + r8 + r2 := by
+          rw [← Nat.add_assoc (m * c2 * 5) (m * c4 * 2 + (m * c8 + r8)) r2,
+            ← Nat.add_assoc (m * c2 * 5) (m * c4 * 2) (m * c8 + r8),
+            ← Nat.add_assoc (m * c2 * 5 + m * c4 * 2) (m * c8) r8]
+      _ = ((m * c2 * 5 + m * c4 * 2) + m * c8) + (m * ca + ra) := by
+          rw [Nat.add_assoc ((m * c2 * 5 + m * c4 * 2) + m * c8) r8 r2, ha']
+      _ = (((m * c2 * 5 + m * c4 * 2) + m * c8) + m * ca) + ra := by
+          rw [← Nat.add_assoc ((m * c2 * 5 + m * c4 * 2) + m * c8) (m * ca) ra]
+      _ = m * (c2 * 5 + c4 * 2 + c8 + ca) + ra := by rw [h1]
+  have ⟨hq, hr'⟩ := div_mod_unique la key
+  rw [hq, hr']
+
+private theorem step_div_mod {n m : Nat} (hm : 0 < m) :
+    n * 10 / m = n / m * 10 + n % m * 10 / m ∧ n * 10 % m = n % m * 10 % m := by
+  apply div_mod_unique (Nat.mod_lt _ hm)
+  have h1 := Nat.div_add_mod n m
+  have h2 := Nat.div_add_mod (n % m * 10) m
+  calc n * 10 = (m * (n / m) + n % m) * 10 := by rw [h1]
+    _ = m * (n / m) * 10 + n % m * 10 := by rw [Nat.add_mul]
+    _ = m * (n / m) * 10 +
+          (m * (n % m * 10 / m) + n % m * 10 % m) := by
+        conv => lhs; rw [← h2]
+    _ = (m * (n / m) * 10 + m * (n % m * 10 / m)) + n % m * 10 % m := by
+        rw [← Nat.add_assoc (m * (n / m) * 10) (m * (n % m * 10 / m))
+          (n % m * 10 % m)]
+    _ = m * (n / m * 10 + n % m * 10 / m) + n % m * 10 % m := by
+        rw [Nat.mul_assoc, ← Nat.mul_add]
+
+/-- The long division gives the exact quotient and remainder, and stops only
+when the quotient does not fit in 128 bits. -/
+theorem longDiv_eq {m : Nat} (hm : 0 < m) : ∀ (steps n : Nat), n / m < 2 ^ 128 →
+    longDiv m steps (n / m) (n % m) =
+      if n * 10 ^ steps / m < 2 ^ 128 then some (n * 10 ^ steps / m, n * 10 ^ steps % m)
+      else none := by
+  intro steps
+  induction steps with
+  | zero =>
+    intro n hn
+    rw [Nat.pow_zero, Nat.mul_one, ite_eq_left hn]
+    rfl
+  | succ k ih =>
+    intro n _
+    have hpow : n * 10 ^ (k + 1) = n * 10 * 10 ^ k := by
+      rw [Nat.pow_succ, Nat.mul_comm (10 ^ k) 10, Nat.mul_assoc]
+    unfold longDiv
+    rw [nextDigit_eq (Nat.mod_lt n hm)]
+    dsimp only
+    rw [← (step_div_mod hm).1, ← (step_div_mod hm).2, hpow]
+    by_cases hfit : n * 10 / m < 2 ^ 128
+    · rw [ite_eq_left hfit]
+      exact ih (n * 10) hfit
+    · have hge0 : 2 ^ 128 ≤ n * 10 / m := Nat.le_of_not_gt hfit
+      have hle : n * 10 / m ≤ n * 10 * 10 ^ k / m :=
+        Nat.div_le_div_right (Nat.le_mul_of_pos_right _ (Nat.pow_pos (by decide)))
+      have hge : 2 ^ 128 ≤ n * 10 * 10 ^ k / m := Nat.le_trans hge0 hle
+      rw [ite_eq_right hfit, ite_eq_right (Nat.not_lt.mpr hge)]
+
+private theorem checked_signed_large (neg : Bool) {size : Nat} (h : 2 ^ 128 ≤ size) :
+    checkedI128 (signed neg size) = none := by
+  have hout : inI128 (signed neg size) = false := by
+    cases hc : inI128 (signed neg size) with
+    | false => rfl
+    | true =>
+      have hb := int_natAbs_le_of_inI128 hc
+      have hs : (signed neg size).natAbs = size := by
+        cases neg <;> simp [signed]
+      rw [hs] at hb
+      exact absurd (Nat.le_trans h hb) (by decide : ¬ 2 ^ 128 ≤ 2 ^ 127)
+  simp [checkedI128, hout]
+
+private theorem div_le_self_clean (n k : Nat) : n / k ≤ n := by
+  cases k with
+  | zero =>
+    rw [Nat.div_zero]
+    exact Nat.zero_le n
+  | succ j =>
+    have hq : n / (j + 1) ≤ (j + 1) * (n / (j + 1)) := by
+      have h1 : n / (j + 1) ≤ (n / (j + 1)) * (j + 1) :=
+        Nat.le_mul_of_pos_right _ (Nat.succ_pos j)
+      rw [Nat.mul_comm (n / (j + 1)) (j + 1)] at h1
+      exact h1
+    have hdm := Nat.div_add_mod n (j + 1)
+    have h2 : (j + 1) * (n / (j + 1)) ≤ n := by
+      have hle := Nat.le_add_right ((j + 1) * (n / (j + 1))) (n % (j + 1))
+      rw [hdm] at hle
+      exact hle
+    exact Nat.le_trans hq h2
+
+private theorem sub_le_self_iff_two_le_mul {m r : Nat} (hr : r < m) :
+    m - r ≤ r ↔ m ≤ 2 * r := by
+  constructor
+  · intro h
+    have hrm : r ≤ m := Nat.le_of_lt hr
+    have h1 : r + (m - r) ≤ r + r := Nat.add_le_add_left h r
+    rw [Nat.add_sub_cancel' hrm] at h1
+    rwa [Nat.two_mul]
+  · intro h
+    have h2 : m ≤ r + r := by
+      rwa [Nat.two_mul] at h
+    have h3 : m - r ≤ (r + r) - r := Nat.sub_le_sub_right h2 r
+    rwa [Nat.add_sub_cancel] at h3
+
+/-- The long division of the compiler is the rule of the language. -/
+theorem divSlow_eq_div (a b : Decimal) (ha : a.Valid) (hb : b.units ≠ 0) :
+    a.divSlow b = a.div b := by
+  have hm : 0 < b.units.natAbs := Int.natAbs_pos.mpr hb
+  have hsmall : a.units.natAbs / b.units.natAbs < 2 ^ 128 := by
+    have h1 := div_le_self_clean a.units.natAbs b.units.natAbs
+    have h2 := int_natAbs_le_of_inI128 ha.1
+    exact Nat.lt_of_le_of_lt (Nat.le_trans h1 h2) (by decide : 2 ^ 127 < 2 ^ 128)
+  unfold Decimal.divSlow Decimal.div divUnits roundedDiv
+  simp only [hb, decide_false, Bool.false_eq_true, ite_false]
+  rw [longDiv_eq hm _ _ hsmall]
+  generalize a.units.natAbs * 10 ^ (divScale a b + b.scale - a.scale) = n
+  generalize hneg : (decide (a.units < 0) != decide (b.units < 0)) = neg
+  have hlt := Nat.mod_lt n hm
+  have hround : (if b.units.natAbs - n % b.units.natAbs ≤ n % b.units.natAbs then 1 else 0) =
+      (if b.units.natAbs ≤ 2 * (n % b.units.natAbs) then 1 else 0) := by
+    have hiff := sub_le_self_iff_two_le_mul hlt
+    by_cases h : b.units.natAbs ≤ 2 * (n % b.units.natAbs)
+    · have h' : b.units.natAbs - n % b.units.natAbs ≤ n % b.units.natAbs := hiff.mpr h
+      rw [ite_eq_left h', ite_eq_left h]
+    · have h' : ¬ b.units.natAbs - n % b.units.natAbs ≤ n % b.units.natAbs :=
+        fun hh => h (hiff.mp hh)
+      rw [ite_eq_right h', ite_eq_right h]
+  by_cases hfit : n / b.units.natAbs < 2 ^ 128
+  · rw [ite_eq_left hfit]
+    dsimp only
+    rw [hround]
+    generalize n / b.units.natAbs +
+      (if b.units.natAbs ≤ 2 * (n % b.units.natAbs) then 1 else 0) = size
+    by_cases hs : size < 2 ^ 128
+    · rw [ite_eq_left hs]
+    · rw [ite_eq_right hs, checked_signed_large neg (Nat.le_of_not_gt hs)]
+  · have hge : 2 ^ 128 ≤ n / b.units.natAbs := Nat.le_of_not_gt hfit
+    have hge' : 2 ^ 128 ≤ n / b.units.natAbs +
+        (if b.units.natAbs ≤ 2 * (n % b.units.natAbs) then 1 else 0) :=
+      Nat.le_trans hge (Nat.le_add_right _ _)
+    rw [ite_eq_right hfit, checked_signed_large neg hge']
+
+private theorem mul_mod_mul_right_clean (n m c : Nat) (hc : 0 < c) :
+    n * c % (m * c) = n % m * c := by
+  by_cases hm : m = 0
+  · subst hm
+    simp only [Nat.zero_mul, Nat.mod_zero]
+  · have hmpos : 0 < m := Nat.pos_of_ne_zero hm
+    have hlt : n % m * c < m * c :=
+      Nat.mul_lt_mul_of_pos_right (Nat.mod_lt n hmpos) hc
+    have hdecomp : n * c = (m * c) * (n / m) + n % m * c := by
+      have h1 := Nat.div_add_mod n m
+      calc n * c = (m * (n / m) + n % m) * c := by rw [h1]
+        _ = m * (n / m) * c + n % m * c := by rw [Nat.add_mul]
+        _ = (m * c) * (n / m) + n % m * c := by
+            rw [Nat.mul_assoc, Nat.mul_comm (n / m) c, ← Nat.mul_assoc]
+    exact (div_mod_unique hlt hdecomp).2
+
+private theorem roundedDiv_scale (n m c : Nat) (hc : 0 < c) :
+    roundedDiv (n * c) (m * c) = roundedDiv n m := by
+  unfold roundedDiv
+  rw [Nat.mul_div_mul_right n m hc, mul_mod_mul_right_clean n m c hc]
+  have hi : m * c ≤ 2 * (n % m * c) ↔ m ≤ 2 * (n % m) := by
+    rw [← Nat.mul_assoc]
+    exact Nat.mul_le_mul_right_iff hc
+  by_cases h : m ≤ 2 * (n % m)
+  · rw [ite_eq_left h, ite_eq_left (hi.mpr h)]
+  · rw [ite_eq_right h, ite_eq_right (fun x => h (hi.mp x))]
+
+private theorem mul_pos_neg_iff (x : Int) (c : Nat) (hc : 0 < c) :
+    decide (x * Int.ofNat c < 0) = decide (x < 0) := by
+  have hc' : (0 : Int) < Int.ofNat c := Int.ofNat_lt.mpr hc
+  by_cases h : x < 0
+  · have hmul : x * Int.ofNat c < 0 := Int.mul_neg_of_neg_of_pos h hc'
+    rw [decide_eq_true hmul, decide_eq_true h]
+  · have h0 : 0 ≤ x := Int.not_lt.mp h
+    have hmul : 0 ≤ x * Int.ofNat c := Int.mul_nonneg h0 (Int.le_of_lt hc')
+    have h1 : ¬ x * Int.ofNat c < 0 := Int.not_lt.mpr hmul
+    rw [decide_eq_false h1, decide_eq_false h]
+
+private theorem tdiv_signed (n m : Int) :
+    Int.tdiv n m = signed (decide (n < 0) != decide (m < 0)) (n.natAbs / m.natAbs) := by
+  cases n with
+  | ofNat x =>
+    cases m with
+    | ofNat y =>
+      have hx : ¬ Int.ofNat x < 0 := Int.not_lt.mpr (Int.natCast_nonneg x)
+      have hy : ¬ Int.ofNat y < 0 := Int.not_lt.mpr (Int.natCast_nonneg y)
+      rw [decide_eq_false hx, decide_eq_false hy]
+      rfl
+    | negSucc y =>
+      have hx : ¬ Int.ofNat x < 0 := Int.not_lt.mpr (Int.natCast_nonneg x)
+      have hy : Int.negSucc y < 0 := Int.negSucc_lt_zero y
+      rw [decide_eq_false hx, decide_eq_true hy]
+      rfl
+  | negSucc x =>
+    cases m with
+    | ofNat y =>
+      have hx : Int.negSucc x < 0 := Int.negSucc_lt_zero x
+      have hy : ¬ Int.ofNat y < 0 := Int.not_lt.mpr (Int.natCast_nonneg y)
+      rw [decide_eq_true hx, decide_eq_false hy]
+      rfl
+    | negSucc y =>
+      have hx : Int.negSucc x < 0 := Int.negSucc_lt_zero x
+      have hy : Int.negSucc y < 0 := Int.negSucc_lt_zero y
+      rw [decide_eq_true hx, decide_eq_true hy]
+      rfl
+
+/-- When the short path of the compiler gives an answer, it is the rule's. -/
+theorem divFast_eq_div (a b r : Decimal) (ha : a.Valid) (hb : b.Valid)
+    (h : a.divFast b = some r) : a.div b = some r := by
+  have hvalid := divFast_valid a b r ha hb h
+  unfold Decimal.divFast at h
+  split at h
+  · contradiction
+  · rename_i hz
+    have hbz : b.units ≠ 0 := by
+      intro hzero
+      simp [hzero] at hz
+    cases hal : a.align b with
+    | none => simp [hal] at h
+    | some triple =>
+      rcases triple with ⟨au, bu, top⟩
+      simp only [hal] at h
+      cases hp : pow10 (divScale a b) with
+      | none => simp [hp] at h
+      | some factor =>
+        simp only [hp] at h
+        cases hnum : checkedI128 (au * factor) with
+        | none => simp [hnum] at h
+        | some numerator =>
+          simp only [hnum] at h
+          cases hleft : checkedI128 (Int.ofNat (Int.tmod numerator bu).natAbs) with
+          | none => rw [hleft] at h; simp at h
+          | some left =>
+            cases hwhole : checkedI128 (Int.ofNat bu.natAbs) with
+            | none => rw [hleft, hwhole] at h; simp at h
+            | some whole =>
+              rw [hleft, hwhole] at h
+              simp only [Option.some.injEq] at h
+              have ⟨htop, _, _, hau, hbu⟩ := align_eq_some hal
+              have ⟨_, hfac⟩ := pow10_eq_some hp
+              have ⟨hnum_eq, _⟩ := checkedI128_eq_some hnum
+              have ⟨hleft_eq, _⟩ := checkedI128_eq_some hleft
+              have ⟨hwhole_eq, _⟩ := checkedI128_eq_some hwhole
+              have hsa := ha.2
+              have hsb := hb.2
+              have hroom : a.scale ≤ divScale a b := by
+                unfold divScale
+                exact Nat.le_min.mpr ⟨by
+                  have := Nat.le_max_left a.scale b.scale
+                  exact Nat.le_trans this (Nat.le_add_right _ 8), hsa⟩
+              have hmax_a := Nat.le_max_left a.scale b.scale
+              have hmax_b := Nat.le_max_right a.scale b.scale
+              rw [← htop] at hmax_a hmax_b
+              have hc : 0 < 10 ^ (top - b.scale) := Nat.pow_pos (by decide)
+              have hnum' : numerator =
+                  a.units * Int.ofNat (10 ^ (top - a.scale + divScale a b)) := by
+                rw [hnum_eq, hau, hfac, Int.mul_assoc]
+                congr 1
+                rw [Nat.pow_add]
+                rfl
+              have hnabs : numerator.natAbs =
+                  a.units.natAbs * 10 ^ (divScale a b + b.scale - a.scale) *
+                    10 ^ (top - b.scale) := by
+                rw [hnum', Int.natAbs_mul, Nat.mul_assoc, ← Nat.pow_add]
+                have he : top - a.scale + divScale a b =
+                    divScale a b + b.scale - a.scale + (top - b.scale) := by
+                  rcases Nat.le_total a.scale b.scale with hAB | hBA
+                  · have hT : top = b.scale := by
+                      rw [htop, Nat.max_eq_right hAB]
+                    calc top - a.scale + divScale a b
+                        = b.scale - a.scale + divScale a b := by rw [hT]
+                      _ = divScale a b + (b.scale - a.scale) :=
+                          Nat.add_comm (b.scale - a.scale) (divScale a b)
+                      _ = divScale a b + b.scale - a.scale :=
+                          (Nat.add_sub_assoc hAB (divScale a b)).symm
+                      _ = divScale a b + b.scale - a.scale +
+                            (top - b.scale) := by
+                          rw [hT, Nat.sub_self, Nat.add_zero]
+                  · have hT : top = a.scale := by
+                      rw [htop, Nat.max_eq_left hBA]
+                    calc top - a.scale + divScale a b
+                        = a.scale - a.scale + divScale a b := by rw [hT]
+                      _ = divScale a b := by rw [Nat.sub_self, Nat.zero_add]
+                      _ = divScale a b + b.scale - a.scale + (top - b.scale) := by
+                          rw [hT, Nat.sub_add_comm hroom, Nat.add_assoc,
+                            Nat.add_sub_cancel' hBA, Nat.sub_add_cancel hroom]
+                rw [he]
+                rfl
+              have hbabs : bu.natAbs = b.units.natAbs * 10 ^ (top - b.scale) := by
+                rw [hbu, Int.natAbs_mul]
+                rfl
+              have hnneg : decide (numerator < 0) = decide (a.units < 0) := by
+                rw [hnum']
+                exact mul_pos_neg_iff _ _ (Nat.pow_pos (by decide))
+              have hbneg : decide (bu < 0) = decide (b.units < 0) := by
+                rw [hbu]
+                exact mul_pos_neg_iff _ _ hc
+              have hbu_pos : 0 < bu.natAbs := by
+                rw [hbabs]
+                exact Nat.mul_pos (Int.natAbs_pos.mpr hbz) hc
+              have hunits : divUnits a b = r.units := by
+                rw [← h]
+                dsimp only
+                unfold divUnits
+                rw [← roundedDiv_scale _ _ _ hc, ← hnabs, ← hbabs, ← hnneg, ← hbneg,
+                  tdiv_signed, hleft_eq, hwhole_eq, tmod_natAbs_eq]
+                unfold roundedDiv
+                have hlt := Nat.mod_lt numerator.natAbs hbu_pos
+                generalize (decide (numerator < 0) != decide (bu < 0)) = neg
+                generalize numerator.natAbs / bu.natAbs = q
+                generalize numerator.natAbs % bu.natAbs = rest at *
+                by_cases hup : bu.natAbs ≤ 2 * rest
+                · have hup' : Int.ofNat rest ≥ Int.ofNat bu.natAbs - Int.ofNat rest := by
+                    have hupN : bu.natAbs ≤ rest + rest := by
+                      rwa [Nat.two_mul] at hup
+                    have hleI : Int.ofNat bu.natAbs ≤
+                        Int.ofNat rest + Int.ofNat rest := Int.ofNat_le.mpr hupN
+                    exact Int.sub_left_le_of_le_add hleI
+                  rw [ite_eq_left hup, ite_eq_left hup']
+                  cases neg with
+                  | false =>
+                    simp only [signed, Bool.false_eq_true, ite_false]
+                    rfl
+                  | true =>
+                    simp only [signed, ite_true]
+                    have h1 : Int.ofNat (q + 1) = Int.ofNat q + (1 : Int) := rfl
+                    rw [h1, Int.neg_add]
+                · have hup' : ¬ Int.ofNat rest ≥ Int.ofNat bu.natAbs - Int.ofNat rest := by
+                    have hltN : 2 * rest < bu.natAbs := Nat.lt_of_not_le hup
+                    have hltN' : rest + rest < bu.natAbs := by
+                      rwa [Nat.two_mul] at hltN
+                    have hltI : Int.ofNat rest + Int.ofNat rest < Int.ofNat bu.natAbs :=
+                      Int.ofNat_lt.mpr hltN'
+                    have hgt : Int.ofNat rest < Int.ofNat bu.natAbs - Int.ofNat rest :=
+                      Int.lt_sub_left_of_add_lt hltI
+                    exact Int.not_le_of_gt hgt
+                  rw [ite_eq_right hup, ite_eq_right hup', Nat.add_zero, Int.add_zero]
+              apply (div_some_iff a b r).mpr
+              refine ⟨hbz, ?_, ?_⟩
+              · rw [hunits]
+                exact hvalid.1
+              · rw [hunits, ← h]
+
+/-- What the compiler runs is the rule of the language for all valid operands. -/
+theorem divRun_eq_div (a b : Decimal) (ha : a.Valid) (hb : b.Valid) :
+    a.divRun b = a.div b := by
+  unfold Decimal.divRun
+  by_cases hz : b.units = 0
+  · simp [hz, Decimal.div]
+  · simp only [hz, decide_false, Bool.false_eq_true, ite_false]
+    cases hf : a.divFast b with
+    | none => exact divSlow_eq_div a b ha hz
+    | some r => exact (divFast_eq_div a b r ha hb hf).symm
+
 /-! ### Negative counterexamples and concrete witnesses -/
 
 theorem div_by_zero_none :
@@ -475,8 +998,16 @@ theorem mul_scale_overflow_none :
     ({ units := 1, scale := 20 } : Decimal).mul { units := 1, scale := 20 } = none := by
   decide
 
-theorem div_min_divisor_none :
-    ({ units := 1, scale := 0 } : Decimal).div { units := minI128, scale := 0 } = none := by
+theorem div_min_divisor_rounds_to_zero :
+    ({ units := 1, scale := 0 } : Decimal).div { units := minI128, scale := 0 } =
+      some { units := 0, scale := 8 } := by
+  decide
+
+/-- The quotient fits although the aligned dividend does not. -/
+theorem div_wide_witness :
+    ({ units := 33333333333333333333, scale := 28 } : Decimal).divFast { units := 3, scale := 0 } = none ∧
+    ({ units := 33333333333333333333, scale := 28 } : Decimal).divRun { units := 3, scale := 0 } =
+      some { units := 11111111111111111111, scale := 28 } := by
   decide
 
 theorem add_tenth_fifth_exact :

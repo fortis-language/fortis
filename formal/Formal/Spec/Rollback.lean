@@ -66,6 +66,16 @@ def popList (s : Store) (id : ObjId) : Store :=
 def putMap (s : Store) (id : ObjId) (k : Key) (v : Val) : Store :=
   mapSet s id k v
 
+/-- A write through a key: `m[k] = v` inserts, `m[k] op= v` and
+`m[k]::field = v` change an entry that is already there. The store is the one
+after the right side has been computed; `none` is the trap `R1005`. -/
+def mapWrite (s : Store) (id : ObjId) (k : Key) (v : Val) (inserts : Bool) : Option Store :=
+  if inserts then some (mapSet s id k v)
+  else
+    match mapLookup s id k with
+    | none => none
+    | some _ => some (mapSet s id k v)
+
 /-! ## Undo log and frames -/
 
 inductive UndoEntry where

@@ -12,26 +12,35 @@ theorem strictSorted_singleton (x : Nat) : StrictSorted [x] :=
 theorem mem_insertSorted (a x : Nat) (xs : List Nat) :
     x ∈ insertSorted a xs ↔ x = a ∨ x ∈ xs := by
   induction xs with
-  | nil => simp [insertSorted]
+  | nil => exact List.mem_cons
   | cons y ys ih =>
-    simp only [insertSorted]
+    unfold insertSorted
     split
-    · simp [List.mem_cons]
+    · exact List.mem_cons
     · split
       · rename_i heq
-        have hxy : a = y := by
-          simp only [beq_iff_eq] at heq
-          exact heq
-        subst hxy
-        simp [List.mem_cons]
-      · simp [List.mem_cons, ih, or_left_comm]
+        cases Nat.eq_of_beq_eq_true heq
+        exact ⟨Or.inr, fun h => h.elim (fun h => h ▸ List.mem_cons_self) id⟩
+      · constructor
+        · intro h
+          cases List.mem_cons.mp h with
+          | inl hy => exact Or.inr (hy ▸ List.mem_cons_self)
+          | inr hrest =>
+            exact (ih.mp hrest).elim Or.inl fun h => Or.inr (List.mem_cons_of_mem _ h)
+        · intro h
+          cases h with
+          | inl ha => exact List.mem_cons_of_mem _ (ih.mpr (Or.inl ha))
+          | inr hmem =>
+            cases List.mem_cons.mp hmem with
+            | inl hy => exact hy ▸ List.mem_cons_self
+            | inr hys => exact List.mem_cons_of_mem _ (ih.mpr (Or.inr hys))
 
 theorem strictSorted_insertSorted (a : Nat) {xs : List Nat}
     (h : StrictSorted xs) : StrictSorted (insertSorted a xs) := by
   induction xs with
   | nil => exact strictSorted_singleton a
   | cons y ys ih =>
-    simp only [insertSorted]
+    unfold insertSorted
     have ⟨hy, hys⟩ := List.pairwise_cons.mp h
     split
     · rename_i hlt
@@ -44,8 +53,9 @@ theorem strictSorted_insertSorted (a : Nat) {xs : List Nat}
       · exact h
       · rename_i hnotlt hnoteq
         have hya : y < a := by
-          simp only [beq_iff_eq] at hnoteq
-          exact Nat.lt_of_le_of_ne (Nat.le_of_not_lt hnotlt) (Ne.symm hnoteq)
+          refine Nat.lt_of_le_of_ne (Nat.le_of_not_lt hnotlt) fun same => hnoteq ?_
+          rw [same]
+          exact Nat.beq_refl a
         refine List.pairwise_cons.mpr ⟨?_, ih hys⟩
         intro z hz
         rw [mem_insertSorted] at hz
@@ -416,13 +426,40 @@ theorem readsAndWrites_foldl_sorted (instrs : List SimpleInstr)
     | other =>
       exact ih reads writes hr hw
 
+theorem insertAll_sorted (xs acc : List Nat) (h : StrictSorted acc) :
+    StrictSorted (insertAll xs acc) := by
+  unfold insertAll
+  induction xs generalizing acc with
+  | nil => exact h
+  | cons x rest ih => exact ih _ (strictSorted_insertSorted x h)
+
+theorem mem_insertAll (z : Nat) (xs acc : List Nat) :
+    z ∈ insertAll xs acc ↔ z ∈ xs ∨ z ∈ acc := by
+  unfold insertAll
+  induction xs generalizing acc with
+  | nil => exact ⟨Or.inr, fun h => h.elim (fun h => nomatch h) id⟩
+  | cons x rest ih =>
+    refine (ih (insertSorted x acc)).trans ?_
+    constructor
+    · rintro (h | h)
+      · exact Or.inl (List.mem_cons_of_mem _ h)
+      · cases (mem_insertSorted x z acc).mp h with
+        | inl same => subst same; exact Or.inl List.mem_cons_self
+        | inr old => exact Or.inr old
+    · rintro (h | h)
+      · cases h with
+        | head => exact Or.inr ((mem_insertSorted z z acc).mpr (Or.inl rfl))
+        | tail _ h => exact Or.inl h
+      · exact Or.inr ((mem_insertSorted x z acc).mpr (Or.inr h))
+
 theorem readsAndWrites_sorted (b : Block) :
     StrictSorted (readsAndWrites b).1 ∧ StrictSorted (readsAndWrites b).2 := by
-  have heq : readsAndWrites b = b.instrs.foldl rwStep ([], []) := by
+  have heq : readsAndWrites b = b.instrs.foldl rwStep (insertAll b.needs [], []) := by
     unfold readsAndWrites
     congr 1
   rw [heq]
-  exact readsAndWrites_foldl_sorted b.instrs [] [] strictSorted_nil strictSorted_nil
+  exact readsAndWrites_foldl_sorted b.instrs _ []
+    (insertAll_sorted b.needs [] strictSorted_nil) strictSorted_nil
 
 theorem insert_foldl_allBindings_sub (instrs : List SimpleInstr) (acc : List Nat) :
     ∀ z ∈ acc, z ∈ instrs.foldl abStep acc := by
@@ -485,45 +522,57 @@ theorem load_mem_foldl_allBindings (instrs : List SimpleInstr) (acc : List Nat)
 
 theorem blocks_foldl_allBindings_sub (bs : List Block) (acc : List Nat)
     (z : Nat) (hz : z ∈ acc) :
-    z ∈ bs.foldl (fun a blk => blk.instrs.foldl abStep a) acc := by
+    z ∈ bs.foldl (fun a blk => blk.instrs.foldl abStep (insertAll blk.needs a)) acc := by
   induction bs generalizing acc with
   | nil => exact hz
   | cons b rest ih =>
     simp only [List.foldl_cons]
-    exact ih _ (insert_foldl_allBindings_sub b.instrs acc z hz)
+    exact ih _ (insert_foldl_allBindings_sub b.instrs _ z
+      ((mem_insertAll z b.needs acc).mpr (Or.inr hz)))
 
-theorem mem_allBindings_of_load_mem (bs : List Block) (acc : List Nat)
-    (blk : Block) (hblk : blk ∈ bs) (z : Nat) (hz : SimpleInstr.load z ∈ blk.instrs) :
-    z ∈ bs.foldl (fun a b => b.instrs.foldl abStep a) acc := by
+theorem mem_allBindings_of_read (bs : List Block) (acc : List Nat)
+    (blk : Block) (hblk : blk ∈ bs) (z : Nat)
+    (hz : z ∈ blk.needs ∨ SimpleInstr.load z ∈ blk.instrs) :
+    z ∈ bs.foldl (fun a b => b.instrs.foldl abStep (insertAll b.needs a)) acc := by
   induction bs generalizing acc with
   | nil => cases hblk
   | cons b rest ih =>
     simp only [List.foldl_cons]
     cases hblk with
     | head =>
-      exact blocks_foldl_allBindings_sub rest _ z (load_mem_foldl_allBindings blk.instrs acc z hz)
+      apply blocks_foldl_allBindings_sub rest _ z
+      cases hz with
+      | inl need =>
+        exact insert_foldl_allBindings_sub blk.instrs _ z
+          ((mem_insertAll z blk.needs acc).mpr (Or.inl need))
+      | inr load => exact load_mem_foldl_allBindings blk.instrs _ z load
     | tail _ hrest =>
       exact ih _ hrest
 
 theorem reads_subset_allBindings (g : Graph) (i : Nat) (hi : i < g.blocks.size)
     (z : Nat) (hz : z ∈ (readsAndWrites g.blocks[i]).1) :
     z ∈ allBindings g := by
-  have hrw_eq : readsAndWrites g.blocks[i] = g.blocks[i].instrs.foldl rwStep ([], []) := by
+  have hrw_eq : readsAndWrites g.blocks[i] =
+      g.blocks[i].instrs.foldl rwStep (insertAll g.blocks[i].needs [], []) := by
     unfold readsAndWrites
     congr 1
   rw [hrw_eq] at hz
-  have hload : SimpleInstr.load z ∈ g.blocks[i].instrs := by
-    cases mem_reads_foldl_imp_instr g.blocks[i].instrs [] [] z hz with
-    | inl h => cases h
-    | inr h => exact h
-  have hab_eq : allBindings g = g.blocks.toList.foldl (fun a blk => blk.instrs.foldl abStep a) [] := by
+  have hread : z ∈ g.blocks[i].needs ∨ SimpleInstr.load z ∈ g.blocks[i].instrs := by
+    cases mem_reads_foldl_imp_instr g.blocks[i].instrs _ [] z hz with
+    | inl h =>
+      cases (mem_insertAll z g.blocks[i].needs []).mp h with
+      | inl need => exact Or.inl need
+      | inr none => cases none
+    | inr h => exact Or.inr h
+  have hab_eq : allBindings g = g.blocks.toList.foldl
+      (fun a blk => blk.instrs.foldl abStep (insertAll blk.needs a)) [] := by
     unfold allBindings
     rw [← Array.foldl_toList]
     rfl
   rw [hab_eq]
   have hmem : g.blocks[i] ∈ g.blocks.toList :=
     Array.mem_toList_iff.mpr (Array.getElem_mem hi)
-  exact mem_allBindings_of_load_mem g.blocks.toList [] g.blocks[i] hmem z hload
+  exact mem_allBindings_of_read g.blocks.toList [] g.blocks[i] hmem z hread
 
 /-! ## Array `getD` and `setIfInBounds` helpers -/
 
@@ -1106,26 +1155,31 @@ theorem reachable_least (g : Graph) (r : Reach) (hfix : IsFixpoint g r)
 
 /-! ## Store-before-load and loop witness -/
 
-theorem store_before_load_reads_writes (reg : Nat) (succs : List Nat) (b : Nat) :
-    readsAndWrites { region := reg, succs := succs, instrs := [.store b, .load b] } = ([], [b]) := by
+theorem store_before_load_reads_writes (reg : Nat) (succs needs : List Nat) (b : Nat) :
+    readsAndWrites { region := reg, succs, instrs := [.store b, .load b], needs } =
+      (insertAll needs [], [b]) := by
   simp [readsAndWrites, insertSorted]
 
-/-- 8. In a block whose instructions are `[store b, load b]`, `b` is not live-in. -/
+/-- 8. In a block whose instructions are `[store b, load b]`, `b` is not live-in,
+    unless the block reads it through a register of another block. -/
 theorem store_before_load_not_live_in (g : Graph) (i : BlockId) (hi : i < g.blocks.size)
-    (b : BindingId) (hinstrs : g.blocks[i].instrs = [.store b, .load b]) :
+    (b : BindingId) (hinstrs : g.blocks[i].instrs = [.store b, .load b])
+    (hneeds : b ∉ g.blocks[i].needs) :
     b ∉ (reachable g).into.getD i [] := by
-  have hrw : readsAndWrites g.blocks[i] = ([], [b]) := by
+  have hrw : readsAndWrites g.blocks[i] = (insertAll g.blocks[i].needs [], [b]) := by
     cases hb_eq : g.blocks[i] with
-    | mk reg succs instrs =>
-      simp [hb_eq] at hinstrs
+    | mk reg succs instrs needs =>
+      simp only [hb_eq] at hinstrs
       subst hinstrs
-      exact store_before_load_reads_writes reg succs b
+      exact store_before_load_reads_writes reg succs needs b
   intro hmem
   have hlive : LiveAlong g b i := reachable_sound g i hi b hmem
   cases hlive with
   | read _ hr =>
     rw [hrw] at hr
-    cases hr
+    cases (mem_insertAll b g.blocks[i].needs []).mp hr with
+    | inl need => exact hneeds need
+    | inr none => cases none
   | step _ _ hnotw _ =>
     rw [hrw] at hnotw
     exact hnotw (List.mem_cons_self ..)
@@ -1142,12 +1196,12 @@ private theorem loopGraph_facts :
     loopGraph.blocks.map readsAndWrites = #[([0], []), ([], [])] := by
   apply Array.toList_inj.mp
   rw [Array.toList_map]
-  simp [loopGraph, readsAndWrites, insertSorted]
+  simp [loopGraph, readsAndWrites, insertAll, insertSorted]
 
 private theorem loopGraph_allBindings : allBindings loopGraph = [0] := by
   unfold allBindings
   rw [← Array.foldl_toList]
-  simp [loopGraph, insertSorted]
+  simp [loopGraph, insertAll, insertSorted]
 
 private theorem unionSorted_nil_left (xs : List Nat) : unionSorted [] xs = xs := by
   simp [unionSorted]
@@ -1661,12 +1715,12 @@ private theorem escapeGraph_facts :
     escapeGraph.blocks.map readsAndWrites = #[([], [0]), ([0], [])] := by
   apply Array.toList_inj.mp
   rw [Array.toList_map]
-  simp [escapeGraph, readsAndWrites, insertSorted]
+  simp [escapeGraph, readsAndWrites, insertAll, insertSorted]
 
 private theorem escapeGraph_allBindings : allBindings escapeGraph = [0] := by
   unfold allBindings
   rw [← Array.foldl_toList]
-  simp [escapeGraph, insertSorted]
+  simp [escapeGraph, insertAll, insertSorted]
 
 private theorem escapeGraph_pass (into out : Array (List Nat))
     (in0 in1 out0 out1 : List Nat)

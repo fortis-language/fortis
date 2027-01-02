@@ -30,11 +30,13 @@ structure RegInstr where
   viewSources : List RegId
   deriving DecidableEq, Repr, BEq, Inhabited
 
-/-- Basic block carrying register-annotated instructions. -/
+/-- Basic block carrying register-annotated instructions. `endReads` is the
+    register read by the branch or the return that ends the block. -/
 structure RegBlock where
   region : RegionId
   succs : List BlockId
   instrs : List RegInstr
+  endReads : List RegId := []
   deriving DecidableEq, Repr, BEq, Inhabited
 
 /-- Control-flow graph carrying register-annotated instructions. -/
@@ -73,11 +75,6 @@ def dropList {α : Type} : Nat → List α → List α
   | _ + 1, [] => []
   | n + 1, _ :: xs => dropList n xs
 
-/-- Does `instr` touch (load or store) any binding in `bindings`? -/
-def regTouches (instr : RegInstr) : List BindingId → Bool
-  | [] => false
-  | b :: bs => instrTouches instr.simple b || regTouches instr bs
-
 /-- Constructive block lookup by index. -/
 def getRegBlock (rg : RegGraph) (idx : Nat) : RegBlock :=
   match listGetOpt rg.blocks.toList idx with
@@ -90,6 +87,109 @@ def getReachInto (r : Reach) (idx : Nat) : List BindingId :=
   | some xs => xs
   | none => []
 
+/-! ## Registers that carry the value of a binding (`reg_views`, `liveness.rs`) -/
+
+/-- Pairs of a register and a binding whose value it carries. -/
+abbrev RegViews := List (RegId × BindingId)
+
+def carries (r : RegId) (b : BindingId) : RegViews → Bool
+  | [] => false
+  | (r', b') :: rest => (r == r' && b == b') || carries r b rest
+
+def addView (r : RegId) (b : BindingId) (views : RegViews) : RegViews :=
+  if carries r b views then views else (r, b) :: views
+
+/-- Bindings carried by register `r`. -/
+def carriedBy (r : RegId) : RegViews → List BindingId
+  | [] => []
+  | (r', b) :: rest => if r == r' then b :: carriedBy r rest else carriedBy r rest
+
+/-- Bindings carried by any register of `rs`. -/
+def carriedByAny (views : RegViews) : List RegId → List BindingId
+  | [] => []
+  | r :: rs => carriedBy r views ++ carriedByAny views rs
+
+/-- Bindings whose value `instr` puts into its register: the loaded one and
+    those of the registers it looks into. -/
+def passes (views : RegViews) (instr : RegInstr) : List BindingId :=
+  match instr.simple with
+  | .load b => b :: carriedByAny views instr.viewSources
+  | .store _ => carriedByAny views instr.viewSources
+  | .other => carriedByAny views instr.viewSources
+
+/-- One pass over all instructions. -/
+def growViews : List RegInstr → RegViews → RegViews
+  | [], views => views
+  | instr :: rest, views =>
+    match instr.dest with
+    | none => growViews rest views
+    | some d => growViews rest ((passes views instr).foldr (addView d) views)
+
+/-- Passes until nothing is added. -/
+def viewsLoop (instrs : List RegInstr) : Nat → RegViews → RegViews
+  | 0, views => views
+  | fuel + 1, views =>
+    let next := growViews instrs views
+    if next.length == views.length then views else viewsLoop instrs fuel next
+
+def allInstrs : List RegBlock → List RegInstr
+  | [] => []
+  | blk :: rest => blk.instrs ++ allInstrs rest
+
+/-- Registers with the bindings they carry. Every pass but the last adds a pair
+    of one of the registers and one of the loaded bindings. -/
+def regViews (rg : RegGraph) : RegViews :=
+  let instrs := allInstrs rg.blocks.toList
+  viewsLoop instrs (instrs.length * instrs.length + 1) []
+
+/-- Does any register of `rs` carry the value of `b`? -/
+def anyCarries (views : RegViews) (b : BindingId) : List RegId → Bool
+  | [] => false
+  | r :: rs => carries r b views || anyCarries views b rs
+
+/-- Does `instr` load or store any binding in `bindings`, or read a register that
+    carries its value (`touches_name`, `lifetimes.rs`)? The register may come from
+    another block. -/
+def regTouches (views : RegViews) (instr : RegInstr) : List BindingId → Bool
+  | [] => false
+  | b :: bs =>
+    (instrTouches instr.simple b || anyCarries views b instr.operands) ||
+      regTouches views instr bs
+
+/-- Index of the last instruction for which `regTouches` holds. -/
+def lastRegTouch (views : RegViews) (bindings : List BindingId) :
+    Nat → Option Nat → List RegInstr → Option Nat
+  | _, acc, [] => acc
+  | idx, acc, instr :: rest =>
+    lastRegTouch views bindings (idx + 1)
+      (if regTouches views instr bindings then some idx else acc) rest
+
+/-- Bindings read by `rs` that the block has not stored yet. Registers in `made`
+    belong to this block: their loads are counted where they stand. -/
+def foreignReads (views : RegViews) (made : List RegId) (writes : List BindingId) :
+    List RegId → List BindingId
+  | [] => []
+  | r :: rs =>
+    if natMem r made then foreignReads views made writes rs
+    else (carriedBy r views).filter (fun b => !natMem b writes) ++
+      foreignReads views made writes rs
+
+/-- Bindings a block needs on entry through registers of other blocks
+    (`reads_and_writes`, `liveness.rs`). -/
+def blockForeignReads (views : RegViews) (endReads : List RegId) :
+    List RegInstr → List RegId → List BindingId → List BindingId
+  | [], made, writes => foreignReads views made writes endReads
+  | instr :: rest, made, writes =>
+    let made' := match instr.dest with
+      | some d => d :: made
+      | none => made
+    let writes' := match instr.simple with
+      | .store b => b :: writes
+      | .load _ => writes
+      | .other => writes
+    foreignReads views made writes instr.operands ++
+      blockForeignReads views endReads rest made' writes'
+
 /-! ## Erasure to `Formal.Graph.Graph` -/
 
 /-- Map register-annotated instructions to `SimpleInstr`. -/
@@ -97,15 +197,17 @@ def eraseInstrs : List RegInstr → List SimpleInstr
   | [] => []
   | i :: rest => i.simple :: eraseInstrs rest
 
-/-- Erase register metadata from a single block. -/
-def eraseRegsBlock (blk : RegBlock) : Block :=
+/-- Erase register metadata from a single block. What it read through registers
+    of other blocks stays in `needs`. -/
+def eraseRegsBlock (views : RegViews) (blk : RegBlock) : Block :=
   { region := blk.region
     succs := blk.succs
-    instrs := eraseInstrs blk.instrs }
+    instrs := eraseInstrs blk.instrs
+    needs := blockForeignReads views blk.endReads blk.instrs [] [] }
 
 /-- Erase register metadata from a `RegGraph`, preserving regions and CFG edges. -/
 def eraseRegs (rg : RegGraph) : Graph :=
-  { blocks := rg.blocks.map eraseRegsBlock
+  { blocks := rg.blocks.map (eraseRegsBlock (regViews rg))
     regions := rg.regions }
 
 /-! ## Register use & view propagation (`freeing.rs:517-602`) -/
@@ -164,19 +266,27 @@ def lastWriteBeforeGo (owner : BindingId) (limit idx acc : Nat) : List RegInstr 
 def lastWriteBefore (instrs : List RegInstr) (limit : Nat) (owner : BindingId) : Nat :=
   lastWriteBeforeGo owner limit 0 0 instrs
 
-/-- Helper taking the maximum of `usedUntil instrs idx endIdx` over `idx ∈ [fromIdx, last]`
+/-- How long the value touched by `instr` at `idx` is needed: a load puts it into a
+    register that later instructions read, any other touch ends where it stands. -/
+def touchUntil (instrs : List RegInstr) (idx endIdx : Nat) (instr : RegInstr) : Nat :=
+  match instr.simple with
+  | .load _ => usedUntil instrs idx endIdx
+  | .store _ => idx
+  | .other => idx
+
+/-- Helper taking the maximum of `touchUntil` over `idx ∈ [fromIdx, last]`
     touching `allBindings`, seeded with `best`. -/
-def neededUntilGo (instrs : List RegInstr) (fromIdx last endIdx : Nat)
+def neededUntilGo (views : RegViews) (instrs : List RegInstr) (fromIdx last endIdx : Nat)
     (allBindings : List BindingId) : Nat → List RegInstr → Nat → Nat
   | _, [], best => best
   | idx, instr :: rest, best =>
     if idx ≤ last then
       let best' :=
-        if fromIdx ≤ idx && regTouches instr allBindings then
-          Nat.max best (usedUntil instrs idx endIdx)
+        if fromIdx ≤ idx && regTouches views instr allBindings then
+          Nat.max best (touchUntil instrs idx endIdx instr)
         else
           best
-      neededUntilGo instrs fromIdx last endIdx allBindings (idx + 1) rest best'
+      neededUntilGo views instrs fromIdx last endIdx allBindings (idx + 1) rest best'
     else
       best
 
@@ -185,17 +295,17 @@ def neededUntilGo (instrs : List RegInstr) (fromIdx last endIdx : Nat)
     Seeded with `last` so it always returns at least `last`; when `last` touches
     `allBindings` (all call sites in `freeing.rs`), this is identical to taking the
     unseeded maximum with `.unwrap_or(last)`. -/
-def neededUntil (instrs : List RegInstr) (last endIdx : Nat)
+def neededUntil (views : RegViews) (instrs : List RegInstr) (last endIdx : Nat)
     (owner : BindingId) (allBindings : List BindingId) : Nat :=
   let fromIdx := lastWriteBefore instrs last owner
-  neededUntilGo instrs fromIdx last endIdx allBindings 0 instrs last
+  neededUntilGo views instrs fromIdx last endIdx allBindings 0 instrs last
 
 /-! ## Register-aware freeing plan (`freeing.rs:337-515`) -/
 
 /-- Overwrite scan for `owner` in one register-annotated block (`freeing.rs:429-467`).
     When an ungiven segment ending at `last` is overwritten by a store to `owner`
     at `idx`, release is placed at `neededUntil instrs last idx owner allBindings`. -/
-def overwriteBlockReg (g : Graph) (instrs : List RegInstr) (owner : BindingId)
+def overwriteBlockReg (g : Graph) (views : RegViews) (instrs : List RegInstr) (owner : BindingId)
     (allBindings : List BindingId) (givenPts : List (BlockId × Nat))
     (blk : BlockId) (idx : Nat) (owned : Bool) (seen : Option Nat) :
     List RegInstr → List Freed
@@ -203,18 +313,18 @@ def overwriteBlockReg (g : Graph) (instrs : List RegInstr) (owner : BindingId)
   | instr :: rest =>
     if instrWrites instr.simple owner then
       let later :=
-        overwriteBlockReg g instrs owner allBindings givenPts blk (idx + 1) true (some idx) rest
+        overwriteBlockReg g views instrs owner allBindings givenPts blk (idx + 1) true (some idx) rest
       match seen with
       | none => later
       | some last =>
         if owned && !(givesBinding g givenPts blk last owner) then
-          ⟨owner, .after blk (neededUntil instrs last idx owner allBindings)⟩ :: later
+          ⟨owner, .after blk (neededUntil views instrs last idx owner allBindings)⟩ :: later
         else later
-    else if owned && regTouches instr allBindings then
-      overwriteBlockReg g instrs owner allBindings givenPts blk (idx + 1)
+    else if owned && regTouches views instr allBindings then
+      overwriteBlockReg g views instrs owner allBindings givenPts blk (idx + 1)
         (!(givesBinding g givenPts blk idx owner)) (some idx) rest
     else
-      overwriteBlockReg g instrs owner allBindings givenPts blk (idx + 1) owned seen rest
+      overwriteBlockReg g views instrs owner allBindings givenPts blk (idx + 1) owned seen rest
 
 /-- Values replaced by another store to `owner` in the same block, respecting both
     views and register-level uses (`freeing.rs:470-515`). -/
@@ -224,7 +334,7 @@ def overwrittenReg (rg : RegGraph) (r : Reach) (vm : ViewMap) (owner : BindingId
   let allBindings := allBindingsWithViews vm owner
   (List.range rg.blocks.size).flatMap fun blk =>
     let rblk := getRegBlock rg blk
-    overwriteBlockReg g rblk.instrs owner allBindings givenPts blk 0
+    overwriteBlockReg g (regViews rg) rblk.instrs owner allBindings givenPts blk 0
       (natAny (fun b => natMem b (getReachInto r blk)) allBindings) none
       rblk.instrs
 
@@ -234,14 +344,34 @@ def lastNeededFreeingReg (rg : RegGraph) (r : Reach) (vm : ViewMap) (owner : Bin
     (givenPts : List (BlockId × Nat)) : List Freed :=
   let g := eraseRegs rg
   let allBindings := allBindingsWithViews vm owner
+  let views := regViews rg
   (lastNeeded g r allBindings).filterMap fun (blk, idx) =>
     if givesBinding g givenPts blk idx owner then none
     else
       let rblk := getRegBlock rg blk
-      some ⟨owner, .after blk (neededUntil rblk.instrs idx rblk.instrs.length owner allBindings)⟩
+      some ⟨owner, .after blk (neededUntil views rblk.instrs idx rblk.instrs.length owner allBindings)⟩
+
+/-- Edge releases when `owner` or any view ends on an outgoing edge. The block whose
+    last touch gives `owner` away has nothing left to release. -/
+def edgeFreeingReg (rg : RegGraph) (r : Reach) (vm : ViewMap) (owner : BindingId)
+    (givenPts : List (BlockId × Nat)) : List Freed :=
+  let g := eraseRegs rg
+  let allBindings := allBindingsWithViews vm owner
+  let views := regViews rg
+  (List.range g.blocks.size).flatMap fun fromBlk =>
+    if (lastRegTouch views allBindings 0 none (getRegBlock rg fromBlk).instrs).any
+        (fun idx => givesBinding g givenPts fromBlk idx owner) then
+      []
+    else
+      (endsOnEdge g r fromBlk).filterMap fun (toBlk, gone) =>
+        if (allBindings.any fun b => gone.contains b) &&
+            !(allBindings.any fun b => (r.into.getD toBlk []).contains b) then
+          some ⟨owner, .onEdge fromBlk toBlk⟩
+        else none
 
 /-- Complete register-aware and view-aware release plan for `owner`
-    (`freeing.rs:337-402`). Edge releases reuse `edgeFreeingWithViews (eraseRegs rg)`. -/
+    (`freeing.rs:337-402`). A register carries a value only after a load of it, so
+    loads and stores alone decide whether `owner` is touched at all. -/
 def freeingReg (rg : RegGraph) (r : Reach) (vm : ViewMap) (owner : BindingId)
     (givenPts : List (BlockId × Nat)) : List Freed :=
   let g := eraseRegs rg
@@ -250,7 +380,7 @@ def freeingReg (rg : RegGraph) (r : Reach) (vm : ViewMap) (owner : BindingId)
     let out :=
       overwrittenReg rg r vm owner givenPts ++
       lastNeededFreeingReg rg r vm owner givenPts ++
-      edgeFreeingWithViews g r vm owner givenPts
+      edgeFreeingReg rg r vm owner givenPts
     out.foldr insertFreed []
 
 end Formal.FreeingReg

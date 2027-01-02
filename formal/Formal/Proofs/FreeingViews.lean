@@ -436,7 +436,7 @@ theorem freeingWithViews_overwritten_precedes_store {g : Graph} {r : Reach} {vm 
     Without views, `0` is freed immediately after block 0 instruction 0 (before view `1` is read).
     With `vm = [(1, 0)]`, `0` stays alive across block 0 and is freed only after block 1 instruction 0. -/
 private def viewDelayGraph : Graph :=
-  ⟨#[⟨0, [1], [.store 0, .store 1]⟩, ⟨0, [], [.load 1]⟩], #[none]⟩
+  ⟨#[⟨0, [1], [.store 0, .store 1], []⟩, ⟨0, [], [.load 1], []⟩], #[none]⟩
 
 theorem view_delays_owner_freeing_witness :
     freeing viewDelayGraph (reachable viewDelayGraph) 0 [] = [⟨0, .after 0 0⟩] ∧

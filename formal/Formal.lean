@@ -43,3 +43,17 @@ import Formal.Proofs.Sort
 import Formal.Spec.Actions
 import Formal.Proofs.Actions
 import Formal.Proofs.MetaProperties
+import Formal.Spec.Utf8
+import Formal.Proofs.Utf8
+import Formal.Spec.Text
+import Formal.Proofs.Text
+import Formal.Spec.Line
+import Formal.Proofs.Line
+import Formal.Spec.Parse
+import Formal.Proofs.Parse
+import Formal.Spec.Pool
+import Formal.Proofs.Pool
+import Formal.Spec.TypeRings
+import Formal.Proofs.TypeRings
+import Formal.Spec.Tree
+import Formal.Proofs.Tree

@@ -29,12 +29,10 @@ Formal.FreeingReg.instReprRegGraph  # old derived Repr: core List.repr/Array.rep
 Formal.FreeingReg.instReprRegGraph.repr # pre-existing Lean proof, equation, or instance auxiliary
 Formal.FreeingReg.instReprRegInstr  # old derived Repr: core List.repr/Array.repr uses Classical.choice
 Formal.FreeingReg.instReprRegInstr.repr # pre-existing Lean proof, equation, or instance auxiliary
-Formal.Graph.blocks_foldl_allBindings_sub  # old proof: core BEq/Ord/decidability instance uses Classical.choice
 Formal.Graph.escaping_store_reported  # old proof: core BEq/Ord/decidability instance uses Classical.choice
 Formal.Graph.getD_facts  # old proof: core List.get? uses Classical.choice
 Formal.Graph.getD_setIfInBounds_ne  # old proof: core omega/grind uses Classical.choice
 Formal.Graph.getD_setIfInBounds_ne._proof_1_1 # pre-existing Lean proof, equation, or instance auxiliary
-Formal.Graph.insert_foldl_allBindings_sub  # old proof: core BEq/Ord/decidability instance uses Classical.choice
 Formal.Graph.instReprBlock  # old derived Repr: core List.repr/Array.repr uses Classical.choice
 Formal.Graph.instReprBlock.repr # pre-existing Lean proof, equation, or instance auxiliary
 Formal.Graph.instReprGraph  # old derived Repr: core List.repr/Array.repr uses Classical.choice
@@ -70,18 +68,9 @@ Formal.Graph.length_le_of_strictSorted_subset._proof_1_3 # pre-existing Lean pro
 Formal.Graph.length_lt_of_strictSorted_ssubset  # old proof: core BEq/Ord/decidability instance uses Classical.choice
 Formal.Graph.length_lt_of_strictSorted_ssubset._proof_1_1 # pre-existing Lean proof, equation, or instance auxiliary
 Formal.Graph.length_lt_of_strictSorted_subset_ne  # old proof: core BEq/Ord/decidability instance uses Classical.choice
-Formal.Graph.load_mem_foldl_allBindings  # old proof: core BEq/Ord/decidability instance uses Classical.choice
 Formal.Graph.loop_witness  # old proof: core BEq/Ord/decidability instance uses Classical.choice
-Formal.Graph.mem_allBindings_of_load_mem  # old proof: core BEq/Ord/decidability instance uses Classical.choice
 Formal.Graph.mem_diffSorted  # old proof: core BEq/Ord/decidability instance uses Classical.choice
-Formal.Graph.mem_foldl_unionSorted  # old proof: core BEq/Ord/decidability instance uses Classical.choice
-Formal.Graph.mem_foldl_unionSorted._simp_1_1 # pre-existing Lean proof, equation, or instance auxiliary
-Formal.Graph.mem_insertSorted  # old proof: core BEq/Ord/decidability instance uses Classical.choice
-Formal.Graph.mem_reads_foldl_imp_instr  # old proof: core BEq/Ord/decidability instance uses Classical.choice
 Formal.Graph.mem_stepIn  # old proof: core BEq/Ord/decidability instance uses Classical.choice
-Formal.Graph.mem_stepOut  # old proof: core BEq/Ord/decidability instance uses Classical.choice
-Formal.Graph.mem_unionSorted  # old proof: core BEq/Ord/decidability instance uses Classical.choice
-Formal.Graph.mem_unionSorted._simp_1_1 # pre-existing Lean proof, equation, or instance auxiliary
 Formal.Graph.not_eq_implies_exists_diff  # old proof: core omega/grind uses Classical.choice
 Formal.Graph.not_eq_implies_exists_diff._proof_1_3 # pre-existing Lean proof, equation, or instance auxiliary
 Formal.Graph.not_eq_implies_exists_diff._proof_1_4 # pre-existing Lean proof, equation, or instance auxiliary
@@ -133,36 +122,18 @@ Formal.Graph.reachable_is_fixpoint  # old proof: core BEq/Ord/decidability insta
 Formal.Graph.reachable_is_fixpoint._proof_1_2 # pre-existing Lean proof, equation, or instance auxiliary
 Formal.Graph.reachable_least  # old proof: core BEq/Ord/decidability instance uses Classical.choice
 Formal.Graph.reachable_sound  # old proof: core BEq/Ord/decidability instance uses Classical.choice
-Formal.Graph.readsAndWrites_foldl_sorted  # old proof: core BEq/Ord/decidability instance uses Classical.choice
-Formal.Graph.readsAndWrites_sorted  # old proof: core BEq/Ord/decidability instance uses Classical.choice
-Formal.Graph.reads_subset_allBindings  # old proof: core BEq/Ord/decidability instance uses Classical.choice
 Formal.Graph.stepIn_mono  # old proof: core BEq/Ord/decidability instance uses Classical.choice
-Formal.Graph.stepOut_mono  # old proof: core BEq/Ord/decidability instance uses Classical.choice
 Formal.Graph.store_before_load_not_live_in  # old proof: core BEq/Ord/decidability instance uses Classical.choice
 Formal.Graph.store_before_load_reads_writes  # old proof: core BEq/Ord/decidability instance uses Classical.choice
 Formal.Graph.strictSorted_eq_of_mem_iff  # old proof: core omega/grind uses Classical.choice
 Formal.Graph.strictSorted_eq_of_mem_iff._proof_1_3 # pre-existing Lean proof, equation, or instance auxiliary
 Formal.Graph.strictSorted_eq_of_mem_iff._proof_1_4 # pre-existing Lean proof, equation, or instance auxiliary
-Formal.Graph.strictSorted_foldl_unionSorted  # old proof: core BEq/Ord/decidability instance uses Classical.choice
-Formal.Graph.strictSorted_insertSorted  # old proof: core BEq/Ord/decidability instance uses Classical.choice
-Formal.Graph.strictSorted_unionSorted  # old proof: core BEq/Ord/decidability instance uses Classical.choice
 Formal.LostCost.instReprLStmt  # old derived Repr: core List.repr/Array.repr uses Classical.choice
 Formal.LostCost.instReprLStmt.repr # pre-existing Lean proof, equation, or instance auxiliary
 Formal.MachineLayout.instReprMachineShape  # old derived Repr: core List.repr/Array.repr uses Classical.choice
 Formal.MachineLayout.instReprMachineShape.repr # pre-existing Lean proof, equation, or instance auxiliary
-Formal.Proofs.Decimal.add_exact  # old proof: core omega/grind uses Classical.choice
 Formal.Proofs.Decimal.add_valid  # old proof: core omega/grind uses Classical.choice
 Formal.Proofs.Decimal.add_valid._proof_1_6 # pre-existing Lean proof, equation, or instance auxiliary
-Formal.Proofs.Decimal.div_bump_no_overflow  # old proof: core BEq/Ord/decidability instance uses Classical.choice
-Formal.Proofs.Decimal.div_bump_no_overflow._proof_1_1 # pre-existing Lean proof, equation, or instance auxiliary
-Formal.Proofs.Decimal.div_bump_no_overflow._proof_1_2 # pre-existing Lean proof, equation, or instance auxiliary
-Formal.Proofs.Decimal.div_bump_no_overflow._proof_1_3 # pre-existing Lean proof, equation, or instance auxiliary
-Formal.Proofs.Decimal.div_no_min_div_neg_one  # old proof: core omega/grind uses Classical.choice
-Formal.Proofs.Decimal.div_no_min_div_neg_one._proof_1_1 # pre-existing Lean proof, equation, or instance auxiliary
-Formal.Proofs.Decimal.div_no_min_div_neg_one._proof_1_2 # pre-existing Lean proof, equation, or instance auxiliary
-Formal.Proofs.Decimal.div_no_min_div_neg_one._proof_1_3 # pre-existing Lean proof, equation, or instance auxiliary
-Formal.Proofs.Decimal.div_valid  # old proof: core BEq/Ord/decidability instance uses Classical.choice
-Formal.Proofs.Decimal.div_valid._proof_1_12 # pre-existing Lean proof, equation, or instance auxiliary
 Formal.Proofs.Decimal.keyCmp_eq_iff_keyEq  # old proof: core BEq/Ord/decidability instance uses Classical.choice
 Formal.Proofs.Decimal.keyCmp_eq_iff_keyEq._simp_1_1 # pre-existing Lean proof, equation, or instance auxiliary
 Formal.Proofs.Decimal.keyCmp_exact  # old proof: core BEq/Ord/decidability instance uses Classical.choice
@@ -190,7 +161,6 @@ Formal.Proofs.Decimal.sticky_round_correct._proof_1_5 # pre-existing Lean proof,
 Formal.Proofs.Decimal.sticky_round_correct._proof_1_6 # pre-existing Lean proof, equation, or instance auxiliary
 Formal.Proofs.Decimal.sticky_round_correct._proof_1_7 # pre-existing Lean proof, equation, or instance auxiliary
 Formal.Proofs.Decimal.sticky_round_correct._proof_1_9 # pre-existing Lean proof, equation, or instance auxiliary
-Formal.Proofs.Decimal.sub_exact  # old proof: core omega/grind uses Classical.choice
 Formal.Proofs.Decimal.sub_valid  # old proof: core omega/grind uses Classical.choice
 Formal.Proofs.Decimal.sub_valid._proof_1_6 # pre-existing Lean proof, equation, or instance auxiliary
 Formal.Proofs.Freeing.freeing_after_from_lastNeeded_not_live_out  # old proof: core BEq/Ord/decidability instance uses Classical.choice
@@ -209,13 +179,9 @@ Formal.Proofs.FreeingReg.freeingReg_onEdge_dead_owner_and_views  # old proof: co
 Formal.Proofs.FreeingReg.freeingReg_onEdge_succ_exists  # old proof: core BEq/Ord/decidability instance uses Classical.choice
 Formal.Proofs.FreeingReg.freeingReg_overwritten_strictly_precedes_store  # old proof: core BEq/Ord/decidability instance uses Classical.choice
 Formal.Proofs.FreeingReg.neededUntil_no_dests_eq_last  # old proof: core List.get? uses Classical.choice
-Formal.Proofs.FreeingReg.non_view_reg_stops_chain_witness  # old proof: core BEq/Ord/decidability instance uses Classical.choice
-Formal.Proofs.FreeingReg.overwrite_reg_use_delays_but_precedes_store_witness  # old proof: core BEq/Ord/decidability instance uses Classical.choice
-Formal.Proofs.FreeingReg.reg_use_delays_freeing_witness  # old proof: core BEq/Ord/decidability instance uses Classical.choice
 Formal.Proofs.FreeingReg.usedUntil_le_neededUntil  # old proof: core List.get? uses Classical.choice
 Formal.Proofs.FreeingReg.usedUntil_respects_direct_use  # old proof: core BEq/Ord/decidability instance uses Classical.choice
 Formal.Proofs.FreeingReg.usedUntil_respects_view_use  # old proof: core BEq/Ord/decidability instance uses Classical.choice
-Formal.Proofs.FreeingReg.view_reg_chain_delays_freeing_witness  # old proof: core BEq/Ord/decidability instance uses Classical.choice
 Formal.Proofs.FreeingViews.empty_views_eq_plain  # old proof: core BEq/Ord/decidability instance uses Classical.choice
 Formal.Proofs.FreeingViews.freeingWithViews_all_same_binding  # old proof: core BEq/Ord/decidability instance uses Classical.choice
 Formal.Proofs.FreeingViews.freeingWithViews_entry_iff_untouched  # old proof: core BEq/Ord/decidability instance uses Classical.choice
@@ -249,7 +215,6 @@ _private.Formal.Proofs.Contracts.0.Formal.Contracts.ContractSpec.common.match_1.
 _private.Formal.Proofs.Contracts.0.Formal.Contracts.ContractSpec.common.match_1.splitter._sparseCasesOn_4 # pre-existing Lean proof, equation, or instance auxiliary
 _private.Formal.Proofs.Contracts.0.Formal.Contracts.ContractSpec.hasWord.match_1.splitter # pre-existing Lean proof, equation, or instance auxiliary
 _private.Formal.Proofs.Contracts.0.Formal.Contracts.ContractSpec.hasWord.match_1.splitter._sparseCasesOn_5 # pre-existing Lean proof, equation, or instance auxiliary
-_private.Formal.Proofs.Decimal.0.Formal.Proofs.Decimal.align_eq_some  # old proof: core omega/grind uses Classical.choice
 _private.Formal.Proofs.Decimal.0.Formal.Proofs.Decimal.align_eq_some_of_canon  # old proof: core BEq/Ord/decidability instance uses Classical.choice
 _private.Formal.Proofs.Decimal.0.Formal.Proofs.Decimal.align_eq_some_of_canon._proof_1_1 # pre-existing Lean proof, equation, or instance auxiliary
 _private.Formal.Proofs.Decimal.0.Formal.Proofs.Decimal.align_eq_some_of_canon._proof_1_10 # pre-existing Lean proof, equation, or instance auxiliary
@@ -293,15 +258,6 @@ _private.Formal.Proofs.Decimal.0.Formal.Proofs.Decimal.even_add_one_ne  # old pr
 _private.Formal.Proofs.Decimal.0.Formal.Proofs.Decimal.even_add_one_ne._proof_1_1 # pre-existing Lean proof, equation, or instance auxiliary
 _private.Formal.Proofs.Decimal.0.Formal.Proofs.Decimal.even_succ_lt  # old proof: core BEq/Ord/decidability instance uses Classical.choice
 _private.Formal.Proofs.Decimal.0.Formal.Proofs.Decimal.even_succ_lt._proof_1_1 # pre-existing Lean proof, equation, or instance auxiliary
-_private.Formal.Proofs.Decimal.0.Formal.Proofs.Decimal.inI128_of_natAbs_le  # old proof: core BEq/Ord/decidability instance uses Classical.choice
-_private.Formal.Proofs.Decimal.0.Formal.Proofs.Decimal.inI128_of_natAbs_le._proof_1_1 # pre-existing Lean proof, equation, or instance auxiliary
-_private.Formal.Proofs.Decimal.0.Formal.Proofs.Decimal.inI128_of_natAbs_le._proof_1_2 # pre-existing Lean proof, equation, or instance auxiliary
-_private.Formal.Proofs.Decimal.0.Formal.Proofs.Decimal.int_natAbs_le_of_inI128  # old proof: core omega/grind uses Classical.choice
-_private.Formal.Proofs.Decimal.0.Formal.Proofs.Decimal.int_natAbs_le_of_inI128._proof_1_1 # pre-existing Lean proof, equation, or instance auxiliary
-_private.Formal.Proofs.Decimal.0.Formal.Proofs.Decimal.int_natAbs_le_of_inI128._proof_1_2 # pre-existing Lean proof, equation, or instance auxiliary
-_private.Formal.Proofs.Decimal.0.Formal.Proofs.Decimal.int_natAbs_lt_of_inI128_ne_min  # old proof: core omega/grind uses Classical.choice
-_private.Formal.Proofs.Decimal.0.Formal.Proofs.Decimal.int_natAbs_lt_of_inI128_ne_min._proof_1_1 # pre-existing Lean proof, equation, or instance auxiliary
-_private.Formal.Proofs.Decimal.0.Formal.Proofs.Decimal.int_natAbs_lt_of_inI128_ne_min._proof_1_2 # pre-existing Lean proof, equation, or instance auxiliary
 _private.Formal.Proofs.Decimal.0.Formal.Proofs.Decimal.keyEq_true_of_canon_eq  # old proof: core BEq/Ord/decidability instance uses Classical.choice
 _private.Formal.Proofs.Decimal.0.Formal.Proofs.Decimal.mul_add_eq_iff  # old proof: core BEq/Ord/decidability instance uses Classical.choice
 _private.Formal.Proofs.Decimal.0.Formal.Proofs.Decimal.mul_add_eq_iff._proof_1_1 # pre-existing Lean proof, equation, or instance auxiliary
@@ -328,11 +284,6 @@ _private.Formal.Proofs.Decimal.0.Formal.Proofs.Decimal.overflow_side'  # old pro
 _private.Formal.Proofs.Decimal.0.Formal.Proofs.Decimal.overflow_side._proof_1_3 # pre-existing Lean proof, equation, or instance auxiliary
 _private.Formal.Proofs.Decimal.0.Formal.Proofs.Decimal.overflow_side._proof_1_4 # pre-existing Lean proof, equation, or instance auxiliary
 _private.Formal.Proofs.Decimal.0.Formal.Proofs.Decimal.overflow_side._proof_1_5 # pre-existing Lean proof, equation, or instance auxiliary
-_private.Formal.Proofs.Decimal.0.Formal.Proofs.Decimal.pow10_eq_some  # old proof: core omega/grind uses Classical.choice
-_private.Formal.Proofs.Decimal.0.Formal.Proofs.Decimal.pow10_eq_some._proof_1_1 # pre-existing Lean proof, equation, or instance auxiliary
-_private.Formal.Proofs.Decimal.0.Formal.Proofs.Decimal.pow10_pos  # old proof: core omega/grind uses Classical.choice
-_private.Formal.Proofs.Decimal.0.Formal.Proofs.Decimal.rescale_eq_some  # old proof: core omega/grind uses Classical.choice
-_private.Formal.Proofs.Decimal.0.Formal.Proofs.Decimal.rescale_eq_some._proof_1_6 # pre-existing Lean proof, equation, or instance auxiliary
 _private.Formal.Proofs.Decimal.0.Formal.Proofs.Decimal.rescale_up  # old proof: core omega/grind uses Classical.choice
 _private.Formal.Proofs.Decimal.0.Formal.Proofs.Decimal.rescale_up._proof_1_1 # pre-existing Lean proof, equation, or instance auxiliary
 _private.Formal.Proofs.Decimal.0.Formal.Proofs.Decimal.rescale_up._proof_1_2 # pre-existing Lean proof, equation, or instance auxiliary
@@ -358,7 +309,6 @@ _private.Formal.Proofs.Decimal.0.Formal.Proofs.Decimal.sameValue_of_align._proof
 _private.Formal.Proofs.Decimal.0.Formal.Proofs.Decimal.sameValue_trans  # old proof: core AC tactic uses Classical.choice
 _private.Formal.Proofs.Decimal.0.Formal.Proofs.Decimal.tmod_mul_pow10  # old proof: core BEq/Ord/decidability instance uses Classical.choice
 _private.Formal.Proofs.Decimal.0.Formal.Proofs.Decimal.tmod_mul_pow10._proof_1_1 # pre-existing Lean proof, equation, or instance auxiliary
-_private.Formal.Proofs.Decimal.0.Formal.Proofs.Decimal.tmod_natAbs_lt  # old proof: core omega/grind uses Classical.choice
 _private.Formal.Proofs.Decimal.0.Formal.Proofs.Decimal.twoPow_even_aux  # old proof: core omega/grind uses Classical.choice
 _private.Formal.Proofs.Decimal.0.Formal.Proofs.Decimal.twoPow_even_aux._proof_1_1 # pre-existing Lean proof, equation, or instance auxiliary
 _private.Formal.Proofs.Freeing.0.Formal.Proofs.Freeing.edge_origin  # old proof: core BEq/Ord/decidability instance uses Classical.choice
@@ -368,7 +318,6 @@ _private.Formal.Proofs.Freeing.0.Formal.Proofs.Freeing.overwriteBlock_origin._pr
 _private.Formal.Proofs.Freeing.0.Formal.Proofs.Freeing.overwritten_origin  # old proof: core BEq/Ord/decidability instance uses Classical.choice
 _private.Formal.Proofs.FreeingReg.0.Formal.Proofs.FreeingReg.anyIn_iff_exists  # old proof: core BEq/Ord/decidability instance uses Classical.choice
 _private.Formal.Proofs.FreeingReg.0.Formal.Proofs.FreeingReg.anyIn_iff_exists._simp_1_2 # pre-existing Lean proof, equation, or instance auxiliary
-_private.Formal.Proofs.FreeingReg.0.Formal.Proofs.FreeingReg.edgeFreeingWithViews_origin  # old proof: core BEq/Ord/decidability instance uses Classical.choice
 _private.Formal.Proofs.FreeingReg.0.Formal.Proofs.FreeingReg.eraseRegs_getD_instrs  # old proof: core List.get? uses Classical.choice
 _private.Formal.Proofs.FreeingReg.0.Formal.Proofs.FreeingReg.getElem?_toList_eq_getElem?  # old proof: core List.get? uses Classical.choice
 _private.Formal.Proofs.FreeingReg.0.Formal.Proofs.FreeingReg.getReachInto_eq_getD  # old proof: core List.get? uses Classical.choice

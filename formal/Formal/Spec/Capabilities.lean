@@ -2,10 +2,11 @@
 Specification of type capabilities, structural predicates, and reference/pointer
 validity rules, mirroring:
 - `crates/fortis-tree/src/lib.rs` (`Capability`, `Caps`)
-- `crates/fortis-check/src/ty.rs` (`Ty::is_ordered`, `FnType::substitute`)
+- `crates/fortis-graph/src/ty.rs` (`Ty::is_ordered`)
+- `crates/fortis-check/src/generics.rs` (`Checker::substitute`)
 - `crates/fortis-check/src/capabilities.rs` (`has_capability`, `equatable`,
   `copyable`, `printable`, `holds_fn`, `ref_issue`, `ptr_issue`)
-- `crates/fortis-check/src/lib.rs:15834-15927` (`moves_whole`, `holds_ref`,
+- `crates/fortis-check/src/cells.rs` (`moves_whole`, `holds_ref`,
   `holds_ptr`, `holds_cell`)
 
 No `import Lean`. Total, pure definitions only; no `Classical.choice`.
@@ -15,7 +16,7 @@ namespace Formal.Capabilities
 
 set_option backward.match.sparseCases false
 
-/-- Type parameter capabilities declared in `<T: ...>` (`fortis-tree/src/lib.rs:248`). -/
+/-- Type parameter capabilities declared in `<T: ...>` (`crates/fortis-tree/src/lib.rs` (`Capability`)). -/
 inductive Capability where
   | ordered
   | equatable
@@ -23,7 +24,7 @@ inductive Capability where
   | printable
   deriving DecidableEq, Repr, BEq, Inhabited
 
-/-- Capability bitset on a type parameter (`fortis-tree/src/lib.rs:289`). -/
+/-- Capability bitset on a type parameter (`crates/fortis-tree/src/lib.rs` (`Caps`)). -/
 structure Caps where
   ordered : Bool := false
   equatable : Bool := false
@@ -44,11 +45,11 @@ def has (c : Caps) (cap : Capability) : Bool :=
   | .copyable => c.copyable
   | .printable => c.printable
 
-/-- `ordered` implies `equatable` (`Caps::elaborate`, `fortis-tree/src/lib.rs:303`). -/
+/-- `ordered` implies `equatable` (`Caps::elaborate`, `crates/fortis-tree/src/lib.rs`). -/
 def elaborate (c : Caps) : Caps :=
   if c.ordered then { c with equatable := true } else c
 
-/-- Add `cap` and close under `ordered → equatable` (`Caps::with`, `fortis-tree/src/lib.rs:298`). -/
+/-- Add `cap` and close under `ordered → equatable` (`Caps::with`, `crates/fortis-tree/src/lib.rs`). -/
 def withCap (c : Caps) (cap : Capability) : Caps :=
   let next :=
     match cap with
@@ -60,7 +61,7 @@ def withCap (c : Caps) (cap : Capability) : Caps :=
 
 end Caps
 
-/-- Algebraic model of Fortis types (`fortis-check/src/ty.rs`).
+/-- Algebraic model of Fortis types (`crates/fortis-graph/src/ty.rs`).
 Records represent acyclic, resolved struct fields. Optional types record their
 named fault types; unnamed faults carry no type to inspect. -/
 inductive Ty where
@@ -94,7 +95,7 @@ inductive Ty where
 namespace Ty
 
 mutual
-/-- Structural substitution for type parameters `<T>` (`ty.rs:235`). -/
+/-- Structural substitution for type parameters `<T>` (`crates/fortis-graph/src/ty.rs` (`substituted`)). -/
 def subst (env : Nat → Ty) : Ty → Ty
   | .int => .int
   | .float => .float
@@ -161,7 +162,7 @@ def isClosedList : List Ty → Bool
   | t :: ts => isClosed t && isClosedList ts
 end
 
-/-- Strip outer optional wrappers (`capabilities.rs:864`). -/
+/-- Strip outer optional wrappers (`capabilities.rs` (`ref_issue`)). -/
 def unwrapOptional : Ty → Ty
   | .int => .int
   | .float => .float
@@ -217,7 +218,7 @@ def isRefHead : Ty → Bool
   | .addr => false
   | .var _ => false
 
-/-- Whether a value moves whole instead of being copied on read (`lib.rs:15834`). -/
+/-- Whether a value moves whole instead of being copied on read (`cells.rs` (`moves_whole`)). -/
 def movesWhole : Ty → Bool
   | .int => false
   | .float => false
@@ -251,7 +252,7 @@ def movesWholeList : List Ty → Bool
 end
 
 mutual
-/-- Whether a reference appears in the type or a function return (`lib.rs:15865`). -/
+/-- Whether a reference appears in the type or a function return (`cells.rs` (`holds_ref`)). -/
 def holdsRef : Ty → Bool
   | .int => false
   | .float => false
@@ -285,7 +286,7 @@ def holdsRefList : List Ty → Bool
 end
 
 mutual
-/-- Whether a raw pointer appears in the type or a function return (`lib.rs:15893`). -/
+/-- Whether a raw pointer appears in the type or a function return (`cells.rs` (`holds_ptr`)). -/
 def holdsPtr : Ty → Bool
   | .int => false
   | .float => false
@@ -319,7 +320,7 @@ def holdsPtrList : List Ty → Bool
 end
 
 mutual
-/-- Whether a `Cell` owner appears anywhere in the type (`lib.rs:15912`). -/
+/-- Whether a `Cell` owner appears anywhere in the type (`cells.rs` (`holds_cell`)). -/
 def holdsCell : Ty → Bool
   | .int => false
   | .float => false
@@ -353,7 +354,7 @@ def holdsCellList : List Ty → Bool
 end
 
 mutual
-/-- Whether a function value is reachable outside arena views (`capabilities.rs:607`). -/
+/-- Whether a function value is reachable outside arena views (`capabilities.rs` (`holds_fn`)). -/
 def holdsFn : Ty → Bool
   | .int => false
   | .float => false
@@ -386,7 +387,7 @@ def holdsFnList : List Ty → Bool
   | t :: ts => holdsFn t || holdsFnList ts
 end
 
-/-- Whether a concrete type has ordering (`ty.rs:463`). -/
+/-- Whether a concrete type has ordering (`crates/fortis-graph/src/ty.rs` (`is_ordered`)). -/
 def isOrdered : Ty → Bool
   | .int => true
   | .float => true
@@ -415,7 +416,7 @@ def isOrdered : Ty → Bool
   | .var _ => false
 
 mutual
-/-- Equality capability (`capabilities.rs:229`). -/
+/-- Equality capability (`capabilities.rs` (`equatable`)). -/
 def isEquatable (env : Nat → Caps) : Ty → Bool
   | .int => true
   | .float => true
@@ -449,7 +450,7 @@ def isEquatableList (env : Nat → Caps) : List Ty → Bool
 end
 
 mutual
-/-- Single-word copy capability (`capabilities.rs:437`). -/
+/-- Single-word copy capability (`capabilities.rs` (`copyable`)). -/
 def isCopyable (env : Nat → Caps) : Ty → Bool
   | .int => true
   | .float => true
@@ -511,7 +512,7 @@ def isMutRefPrintableHead : Ty → Bool
   | .var _ => false
 
 mutual
-/-- Printable capability (`capabilities.rs:475`). -/
+/-- Printable capability (`capabilities.rs` (`printable`)). -/
 def isPrintable (env : Nat → Caps) : Ty → Bool
   | .int => true
   | .float => true
@@ -544,7 +545,7 @@ def isPrintableList (env : Nat → Caps) : List Ty → Bool
   | t :: ts => isPrintable env t && isPrintableList env ts
 end
 
-/-- Capability check before or after `<T>` substitution (`capabilities.rs:43`). -/
+/-- Capability check before or after `<T>` substitution (`capabilities.rs` (`has_capability`)). -/
 def hasCapability (ty : Ty) (cap : Capability) (env : Nat → Caps) : Bool :=
   match cap with
   | .ordered =>
@@ -653,7 +654,7 @@ private def isPtrForbiddenLeaf : Ty → Bool
   | .var _ => false
 
 /-- Whether `*ty` / `*mut ty` is allowed (`ptr_issue(ty).is_none()`,
-`capabilities.rs:900-931`). -/
+`capabilities.rs` (`ref_issue`, `ptr_issue`)). -/
 def ptrAllowed (ty : Ty) : Bool :=
   !isFnHead ty.unwrapOptional
     && !ty.holdsRef

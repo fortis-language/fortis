@@ -19,6 +19,13 @@ import Formal.Spec.Match
 import Formal.Spec.Rollback
 import Formal.Spec.Cells
 import Formal.Spec.Sort
+import Formal.Spec.Utf8
+import Formal.Spec.Text
+import Formal.Spec.Line
+import Formal.Spec.Parse
+import Formal.Spec.Pool
+import Formal.Spec.TypeRings
+import Formal.Spec.Tree
 import Formal.Proofs.Actions
 
 namespace Formal.Diff
@@ -120,7 +127,7 @@ private def parseBlock (count regionCount : Nat) (block : String) : Except Strin
   let succs ← (items succs ",").mapM number
   unless region < regionCount && succs.length ≤ 2 && succs.all (· < count) do
     throw s!"invalid region or successors: {block}"
-  return ⟨region, succs, ← (items instrs ",").mapM parseInstr⟩
+  return { region, succs, instrs := ← (items instrs ",").mapM parseInstr }
 
 private def parseRegion (entry : Nat × String) : Except String (Option RegionId) := do
   let (index, parent) := entry
@@ -143,8 +150,7 @@ private def parseGraph (query : String) : Except String Graph := do
 private def sortedIds (ids : List Nat) : List Nat :=
   ids.mergeSort (· ≤ ·)
 
-private def graphReply (query : String) : Except String String := do
-  let graph ← parseGraph query
+private def showGraph (graph : Graph) : String :=
   let reach := reachable graph
   let ids := graph.blocks.toList.flatMap (fun block => block.instrs.filterMap (fun
     | .load id | .store id => some id
@@ -160,7 +166,10 @@ private def graphReply (query : String) : Except String String := do
     let ends := (endsOnEdge graph reach source).mergeSort (fun a b => a.1 ≤ b.1)
     ends.map (fun (to, ids) => s!"{source}->{to}:{csv (sortedIds ids)}"))
   let escapes := (leaves graph reach).map (fun l => s!"{l.binding}:{l.fromReg}->{l.toReg}")
-  return s!"IN {live reach.into} | OUT {live reach.out} | LAST {csv last} | EDGE {csv edges} | LEAVES {csv escapes}"
+  s!"IN {live reach.into} | OUT {live reach.out} | LAST {csv last} | EDGE {csv edges} | LEAVES {csv escapes}"
+
+private def graphReply (query : String) : Except String String :=
+  showGraph <$> parseGraph query
 
 private def parseSignedInt (s : String) : Except String Int := do
   if s.startsWith "-" then
@@ -477,23 +486,33 @@ private def parseRegInstr (token : String) : Except String Formal.FreeingReg.Reg
 
 private def parseRegBlock (count regionCount : Nat) (token : String) :
     Except String Formal.FreeingReg.RegBlock := do
-  let [region, succs, instrs] := token.splitOn ":" | throw s!"invalid block: {token}"
+  let [region, succs, instrs, ends] := token.splitOn ":" | throw s!"invalid block: {token}"
   let block ← parseBlock count regionCount s!"{region}:{succs}:-"
-  return ⟨block.region, block.succs, ← (items instrs ",").mapM parseRegInstr⟩
+  return ⟨block.region, block.succs, ← (items instrs ",").mapM parseRegInstr,
+    ← (items ends ".").mapM number⟩
+
+private def parseRegGraph (graphHeader : String) (rawBlocks : List String) :
+    Except String Formal.FreeingReg.RegGraph := do
+  let [count, regions] := fields graphHeader | throw s!"invalid graph header: {graphHeader}"
+  let count ← number count
+  unless count > 0 && count == rawBlocks.length do throw "invalid block count"
+  let regions ← ((regions.splitOn ",").zipIdx.map Prod.swap).mapM parseRegion
+  let blocks ← rawBlocks.mapM (parseRegBlock count regions.length)
+  return ⟨blocks.toArray, regions.toArray⟩
+
+private def regGraphReply (query : String) : Except String String := do
+  let _ :: graphHeader :: rawBlocks := query.splitOn " | " | throw "missing register graph header"
+  let graph ← parseRegGraph graphHeader rawBlocks
+  return showGraph (Formal.FreeingReg.eraseRegs graph)
 
 private def freeingRegReply (query : String) : Except String String := do
   let header :: graphHeader :: rawBlocks := query.splitOn " | " | throw "missing register graph header"
   let ["FR", "RUN", owner, given, views] := fields header
     | throw s!"invalid register graph header: {header}"
-  let [count, regions] := fields graphHeader | throw s!"invalid graph header: {graphHeader}"
   let owner ← number owner
   let given ← (items given ",").mapM parseGivenPoint
   let views ← (items views ",").mapM parseGivenPoint
-  let count ← number count
-  unless count > 0 && count == rawBlocks.length do throw "invalid block count"
-  let regions ← ((regions.splitOn ",").zipIdx.map Prod.swap).mapM parseRegion
-  let blocks ← rawBlocks.mapM (parseRegBlock count regions.length)
-  let graph : Formal.FreeingReg.RegGraph := ⟨blocks.toArray, regions.toArray⟩
+  let graph ← parseRegGraph graphHeader rawBlocks
   let reach := reachable (Formal.FreeingReg.eraseRegs graph)
   let points := Formal.FreeingReg.freeingReg graph reach views owner given
   return csv (points.map (fun p => showWhere p.atPlace))
@@ -1230,6 +1249,18 @@ private def rollbackReply (query : String) : Except String String := do
         | _ => throw s!"invalid rb probe map: {tok}"
       pure (String.intercalate "," (pairs.map fun (id, k) => showRbOpt (mapLookup finalStore id k)))
     return s!"{listOut} | {mapOut}"
+  | ["RB", "WRITE", initStr, removed, kStr, vStr, inserts, probeMaps] =>
+    let initStore ← parseRbInit initStr
+    let k ← number kStr
+    let store := if ← flag removed then mapRemove initStore 1 k else initStore
+    match mapWrite store 1 k (← parseSignedInt vStr) (← flag inserts) with
+    | none => return "stop1005"
+    | some out =>
+      let pairs ← (probeMaps.splitOn ",").mapM fun tok => do
+        match tok.splitOn ":" with
+        | [idStr, key] => pure (← number idStr, ← number key)
+        | _ => throw s!"invalid rb probe map: {tok}"
+      return String.intercalate "," (pairs.map fun (id, key) => showRbOpt (mapLookup out id key))
   | _ => throw s!"invalid rollback query: {query}"
 end
 
@@ -1544,6 +1575,268 @@ private def actionsReply (query : String) : Except String String := do
   | _ => throw s!"invalid actions query: {query}"
 end
 
+section
+private def bytesOfString (s : String) : List Nat :=
+  s.toUTF8.toList.map (fun b => b.toNat)
+
+private def boolBytes (b : Bool) : List Nat :=
+  bytesOfString (if b then "true" else "false")
+
+private def optNatBytes : Option Nat → List Nat
+  | none => bytesOfString "n"
+  | some n => bytesOfString "s" ++ bytesOfString (toString n)
+
+private def optBytesBytes : Option (List Nat) → List Nat
+  | none => bytesOfString "n"
+  | some bs => bytesOfString "s" ++ bs
+
+private def csvLines (lines : List (List Nat)) : String :=
+  if lines.isEmpty then "-" else String.intercalate ";" (lines.map csv)
+
+private def parseNatList (s : String) : Except String (List Nat) := do
+  if s == "-" then return []
+  (s.splitOn ",").mapM fun tok => number tok
+
+private def parseBytes (s : String) : Except String (List Nat) := do
+  let ns ← parseNatList s
+  unless ns.all (· < 256) do throw s!"byte out of range: {s}"
+  return ns
+
+private def nthList {α : Type} : List α → Nat → Option α
+  | [], _ => none
+  | x :: _, 0 => some x
+  | _ :: xs, n + 1 => nthList xs n
+
+private def mustSome {α : Type} (o : Option α) (msg : String) : Except String α :=
+  match o with
+  | some x => pure x
+  | none => throw msg
+end
+
+section
+open Formal.Parse
+
+private def prsTextBytes : List (List Nat) := [
+  [], bytesOfString "+", bytesOfString "-", bytesOfString "0",
+  bytesOfString "-0", bytesOfString "42", bytesOfString "-42",
+  bytesOfString "+000101", bytesOfString "aF", bytesOfString "0x10",
+  bytesOfString "1_2", bytesOfString " 1", [49, 0],
+  bytesOfString "9223372036854775807", bytesOfString "-9223372036854775808",
+  bytesOfString "9223372036854775808", bytesOfString "-9223372036854775809",
+  bytesOfString "18446744073709551615", bytesOfString "18446744073709551616",
+  bytesOfString "z", [195, 169]
+]
+
+private def showOptInt : Option Int → String
+  | none => "none"
+  | some n => toString n
+
+private def prsReply (query : String) : Except String String := do
+  match fields query with
+  | ["PRS", "RUN"] =>
+    let radices : List Int := [10, 16, 2, 36, 1, 37]
+    let lines := prsTextBytes.flatMap fun bytes =>
+      radices.map fun radix =>
+        s!"I {showOptInt (Formal.Parse.int bytes radix)} U {showOptInt (Formal.Parse.u64 bytes radix)}"
+    return String.intercalate ";" lines
+  | _ => throw s!"invalid parse query: {query}"
+end
+
+section
+private def txtInputBytes : List (List Nat) := [
+  bytesOfString "  Hello World  ",
+  Formal.Utf8.encodeAll [9, 32, 65, 160, 66, 32, 8195],
+  [],
+  Formal.Utf8.encodeAll [233, 233, 32, 233],
+  bytesOfString "   ",
+  bytesOfString "abc",
+  Formal.Utf8.encodeAll [97, 8195, 98],
+  Formal.Utf8.encodeAll [32, 8232, 32, 120, 32, 8233, 32]
+]
+
+private def txtLinesFor (t : List Nat) : List (List Nat) :=
+  let sp := bytesOfString " "
+  let a := bytesOfString "a"
+  let empty : List Nat := []
+  let comma := bytesOfString ","
+  let bar := bytesOfString "|"
+  [
+    bytesOfString "len " ++ bytesOfString (toString t.length),
+    bytesOfString "trim " ++ Formal.Text.trim t,
+    bytesOfString "l " ++ Formal.Text.trimStart t,
+    bytesOfString "r " ++ Formal.Text.trimEnd t,
+    bytesOfString "find " ++ optNatBytes (Formal.Text.find t sp) ++ sp ++
+      optNatBytes (Formal.Text.find t a) ++ sp ++
+      optNatBytes (Formal.Text.find t empty),
+    bytesOfString "ends " ++ boolBytes (Formal.Text.startsWith t a) ++ sp ++
+      boolBytes (Formal.Text.endsWith t sp),
+    bytesOfString "slice " ++
+      optBytesBytes (Formal.Text.slice t 0 t.length) ++ sp ++
+      optBytesBytes (Formal.Text.slice t 1 1),
+    bytesOfString "strip " ++
+      optBytesBytes (Formal.Text.stripPrefix t a) ++ sp ++
+      optBytesBytes (Formal.Text.stripSuffix t sp),
+    bytesOfString "split " ++ Formal.Text.join (Formal.Text.split t sp) comma,
+    bytesOfString "split0 " ++ Formal.Text.join (Formal.Text.split t a) bar,
+    bytesOfString "join0 " ++ Formal.Text.join (Formal.Text.split t empty) comma,
+    bytesOfString "rep " ++ Formal.Text.replace t a (bytesOfString "xy"),
+    bytesOfString "rep0 " ++ Formal.Text.replace t empty (bytesOfString "_")
+  ]
+
+private def txtReply (query : String) : Except String String := do
+  match fields query with
+  | ["TXT", "RUN"] =>
+    let lines := txtInputBytes.flatMap txtLinesFor
+    return csvLines lines
+  | _ => throw s!"invalid text query: {query}"
+end
+
+section
+private def lineReply (query : String) : Except String String := do
+  match fields query with
+  | ["LN", "PUT", bytesStr] =>
+    let bytes ← parseBytes bytesStr
+    return csv (Formal.Line.put bytes)
+  | ["LN", "WRITE", lengthsStr] =>
+    let lengths ← parseNatList lengthsStr
+    let pieces := lengths.map (fun n => List.replicate n (97 : Nat))
+    let chunks := Formal.Line.write 4096 pieces
+    return csv (chunks.map List.length)
+  | _ => throw s!"invalid line query: {query}"
+end
+
+section
+private def poolVal (p : Formal.Pool.Pool Nat) (h : Formal.Pool.Handle) : Int :=
+  match Formal.Pool.get p h with
+  | some v => (v : Int)
+  | none => -1
+
+private def poolReply (query : String) : Except String String := do
+  match fields query with
+  | ["POOL", "BITS", placeStr, genStr] =>
+    let place ← number placeStr
+    let generation ← number genStr
+    let bits := Formal.Pool.orBits 64 (place * Formal.Pool.limit) generation
+    let high := bits / Formal.Pool.limit
+    let low := Formal.Pool.andBits 64 bits 4294967295
+    return s!"{bits} {high} {low}"
+  | ["POOL", "RUN"] =>
+    let p0 : Formal.Pool.Pool Nat := Formal.Pool.empty 0
+    let (h1, p1) ← mustSome (Formal.Pool.insert p0 10) "i1"
+    let (h2, p2) ← mustSome (Formal.Pool.insert p1 20) "i2"
+    let v1 := poolVal p2 h1
+    let v2 := poolVal p2 h2
+    let p3 ← mustSome (Formal.Pool.edit p2 h2 (fun _ => 25)) "edit"
+    let v2b := poolVal p3 h2
+    let removed := (Formal.Pool.remove p3 h1).isSome
+    let p4 ← mustSome (Formal.Pool.remove p3 h1) "rm1"
+    let (h3, p5) ← mustSome (Formal.Pool.insert p4 30) "i3"
+    let v3 := poolVal p5 h3
+    let r2 := (Formal.Pool.remove p5 h2).isSome
+    let p6 ← mustSome (Formal.Pool.remove p5 h2) "rm2"
+    let r3 := (Formal.Pool.remove p6 h3).isSome
+    let p7 ← mustSome (Formal.Pool.remove p6 h3) "rm3"
+    let q0 : Formal.Pool.Pool Nat := Formal.Pool.empty 1
+    let (hq, q1) ← mustSome (Formal.Pool.insert q0 99) "iq"
+    let qv := poolVal q1 hq
+    let lines : List String := [
+      s!"len {p2.count}",
+      s!"has1 {Formal.Pool.has p2 h1} {Formal.Pool.has p2 h2}",
+      s!"v1 {v1}",
+      s!"v2 {v2}",
+      s!"edit true",
+      s!"v2b {v2b}",
+      s!"rm1 {removed}",
+      s!"len1 {p4.count}",
+      s!"has2 {Formal.Pool.has p4 h1} {Formal.Pool.has p4 h2}",
+      s!"old {poolVal p4 h1}",
+      s!"ins3 {decide (h3 = h1)} {decide (h3 = h2)}",
+      s!"v3 {v3}",
+      s!"rm2 {r2} {r3}",
+      s!"len0 {p7.count}",
+      s!"qhas {Formal.Pool.has q1 h1} {Formal.Pool.has q1 h3}",
+      s!"qlen {q1.count}",
+      s!"qv {qv}"
+    ]
+    return String.intercalate ";" lines
+  | _ => throw s!"invalid pool query: {query}"
+end
+
+section
+private def ringValueEdges : List (List Formal.TypeRings.Edge) := [
+  [⟨0, 0, false⟩],
+  [⟨0, 1, false⟩, ⟨1, 2, false⟩, ⟨2, 0, false⟩],
+  [⟨0, 1, false⟩],
+  [],
+  [⟨0, 0, false⟩]
+]
+
+private def ringGrowEdges : List (List Formal.TypeRings.Edge) := [
+  [⟨0, 0, true⟩],
+  [⟨0, 0, false⟩],
+  [⟨0, 1, true⟩, ⟨1, 0, false⟩],
+  [⟨0, 1, false⟩],
+  [⟨0, 1, false⟩, ⟨1, 0, false⟩]
+]
+
+private def ringReply (query : String) : Except String String := do
+  match fields query with
+  | ["RING", "V", idxStr] =>
+    let idx ← number idxStr
+    match nthList ringValueEdges idx with
+    | none => throw s!"ring index out of range: {idx}"
+    | some edges =>
+      return if Formal.TypeRings.ring edges 0 then "1" else "0"
+  | ["RING", "G", idxStr] =>
+    let idx ← number idxStr
+    match nthList ringGrowEdges idx with
+    | none => throw s!"ring index out of range: {idx}"
+    | some edges =>
+      return if Formal.TypeRings.endless edges then "1" else "0"
+  | _ => throw s!"invalid ring query: {query}"
+end
+
+section
+open Formal.Tree
+
+private partial def treeRun (tree : Tree Nat) (ops : List String) (obs : List String) :
+    Except String (Tree Nat × List String) := do
+  match ops with
+  | [] => pure (tree, obs)
+  | tok :: rest =>
+    match tok.splitOn ":" with
+    | ["I", rankStr, valStr] =>
+      let rank ← number rankStr
+      let value ← number valStr
+      match Formal.Tree.Tree.insert tree rank value with
+      | some next => treeRun next rest (obs ++ ["I ok"])
+      | none => treeRun tree rest (obs ++ ["I none"])
+    | ["R", rankStr] =>
+      let rank ← number rankStr
+      match Formal.Tree.Tree.remove tree rank with
+      | some next => treeRun next rest (obs ++ ["R ok"])
+      | none => treeRun tree rest (obs ++ ["R none"])
+    | ["A", rankStr] =>
+      let rank ← number rankStr
+      match Formal.Tree.Tree.at tree rank with
+      | some value => treeRun tree rest (obs ++ [s!"A {value}"])
+      | none => treeRun tree rest (obs ++ ["A none"])
+    | ["F", keyStr] =>
+      let key ← number keyStr
+      let (rank, found) := Formal.Tree.Tree.find (fun e => compare key e) tree
+      treeRun tree rest (obs ++ [s!"F {rank} {if found then 1 else 0}"])
+    | _ => throw s!"invalid tree operation: {tok}"
+
+private def treeReply (query : String) : Except String String := do
+  match fields query with
+  | "TREE" :: ops =>
+    let (tree, obs) ← treeRun (Formal.Tree.Tree.empty : Tree Nat) ops []
+    let values := Formal.Tree.Tree.list tree
+    let vline := s!"V {if values.isEmpty then "-" else csv values}"
+    return String.intercalate ";" (obs ++ [vline])
+  | _ => throw s!"invalid tree query: {query}"
+end
+
 def run : IO Unit := do
   let stdin ← IO.getStdin
   let stdout ← IO.getStdout
@@ -1558,6 +1851,7 @@ def run : IO Unit := do
       | some "F" => freeingReply query
       | some "FV" => freeingViewsReply query
       | some "FR" => freeingRegReply query
+      | some "GR" => regGraphReply query
       | some "UC" => userContractsReply query
       | some "LR" => layoutRecReply query
       | some "WP" => writeProofReply query
@@ -1578,6 +1872,12 @@ def run : IO Unit := do
       | some "CELL" => cellsReply query
       | some "SO" => sortReply query
       | some "AC" => actionsReply query
+      | some "PRS" => prsReply query
+      | some "TXT" => txtReply query
+      | some "POOL" => poolReply query
+      | some "LN" => lineReply query
+      | some "RING" => ringReply query
+      | some "TREE" => treeReply query
       | _ => contractReply query
     match result with
     | .error message => throw (IO.userError message)

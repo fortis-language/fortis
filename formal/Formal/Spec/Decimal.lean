@@ -1,6 +1,6 @@
 /-!
 Specification of fixed-scale decimal arithmetic, mirroring:
-- `crates/fortis-check/src/decimal.rs`
+- `crates/fortis-graph/src/decimal.rs`
 
 No `import Lean`. Total, pure definitions only.
 -/
@@ -27,7 +27,7 @@ structure Decimal where
 
 def Decimal.Valid (d : Decimal) : Prop := inI128 d.units = true ∧ d.scale ≤ maxScale
 
-/-- Exact match to `pow10` in `decimal.rs:212-221` (`10^38 < 2^127 - 1 < 10^39`). -/
+/-- Exact match to `pow10` in `crates/fortis-graph/src/decimal.rs` (`10^38 < 2^127 - 1 < 10^39`). -/
 def pow10 (n : Nat) : Option Int :=
   if n > 38 then none else some (Int.ofNat (10 ^ n))
 
@@ -87,13 +87,37 @@ def Decimal.rem (a b : Decimal) : Option Decimal :=
       | none => none
       | some units => some { units := units, scale := scale }
 
-/-- Exact match to `Decimal::div` in `decimal.rs:154-196`.
-`quotient + bump` models the unchecked `+` in Rust; `div_bump_no_overflow`
-proves it never overflows `i128`. -/
+/-- Scale of a quotient: eight more digits than the operands, at most 28. -/
+def divScale (a b : Decimal) : Nat := Nat.min (Nat.max a.scale b.scale + 8) maxScale
+
+/-- `n / m` rounded to the nearest whole number, a half away from zero. -/
+def roundedDiv (n m : Nat) : Nat := n / m + if m ≤ 2 * (n % m) then 1 else 0
+
+def signed (negative : Bool) (size : Nat) : Int :=
+  if negative then -Int.ofNat size else Int.ofNat size
+
+/-- Sign and size of the exact quotient at the scale `divScale a b`. -/
+def divUnits (a b : Decimal) : Int :=
+  signed (decide (a.units < 0) != decide (b.units < 0))
+    (roundedDiv (a.units.natAbs * 10 ^ (divScale a b + b.scale - a.scale)) b.units.natAbs)
+
+/-- The rule of the language: the rounded quotient, or no answer when the
+divisor is zero or the rounded quotient does not fit. -/
 def Decimal.div (a b : Decimal) : Option Decimal :=
   if decide (b.units = 0) then none
   else
-    let scale := Nat.min (Nat.max a.scale b.scale + 8) maxScale
+    match checkedI128 (divUnits a b) with
+    | none => none
+    | some units => some { units := units, scale := divScale a b }
+
+/-- `Decimal::div_fast` in `crates/fortis-graph/src/decimal.rs`: the steps on
+`i128`, or `none` when one of them does not fit.
+`quotient + bump` models the unchecked `+` in Rust; `div_bump_no_overflow`
+proves it never overflows `i128`. -/
+def Decimal.divFast (a b : Decimal) : Option Decimal :=
+  if decide (b.units = 0) then none
+  else
+    let scale := divScale a b
     match a.align b with
     | none => none
     | some (au, bu, _) =>
@@ -118,6 +142,46 @@ def Decimal.div (a b : Decimal) : Option Decimal :=
                 else
                   0
               some { units := quotient + bump, scale := scale }
+
+/-- `add_rem`: carry and remainder of `(a + b) / m` for `a < m` and `b < m`. -/
+def addRem (a b m : Nat) : Nat × Nat :=
+  if m - a ≤ b then (1, b - (m - a)) else (0, b + a)
+
+/-- One step of the long division: the next digit and the new remainder. -/
+def nextDigit (r m : Nat) : Nat × Nat :=
+  let s2 := addRem r r m
+  let s4 := addRem s2.2 s2.2 m
+  let s8 := addRem s4.2 s4.2 m
+  let sa := addRem s8.2 s2.2 m
+  (s2.1 * 5 + s4.1 * 2 + s8.1 + sa.1, sa.2)
+
+/-- The loop of `Decimal::div_slow`; `none` when the quotient leaves `u128`. -/
+def longDiv (m : Nat) : Nat → Nat → Nat → Option (Nat × Nat)
+  | 0, q, r => some (q, r)
+  | steps + 1, q, r =>
+    let q := q * 10 + (nextDigit r m).1
+    if q < 2 ^ 128 then longDiv m steps q (nextDigit r m).2 else none
+
+/-- `Decimal::div_slow` in `crates/fortis-graph/src/decimal.rs`. -/
+def Decimal.divSlow (a b : Decimal) : Option Decimal :=
+  let m := b.units.natAbs
+  match longDiv m (divScale a b + b.scale - a.scale) (a.units.natAbs / m) (a.units.natAbs % m) with
+  | none => none
+  | some (q, r) =>
+    let size := q + if m - r ≤ r then 1 else 0
+    if size < 2 ^ 128 then
+      match checkedI128 (signed (decide (a.units < 0) != decide (b.units < 0)) size) with
+      | none => none
+      | some units => some { units := units, scale := divScale a b }
+    else none
+
+/-- `Decimal::div` as the compiler runs it. -/
+def Decimal.divRun (a b : Decimal) : Option Decimal :=
+  if decide (b.units = 0) then none
+  else
+    match a.divFast b with
+    | some r => some r
+    | none => a.divSlow b
 
 /-- Fueled canonicalization: remove trailing decimal zeros, zero becomes `(0, 0)`. -/
 def Decimal.canonAux : Nat → Decimal → Decimal

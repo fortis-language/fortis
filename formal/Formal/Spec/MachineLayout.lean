@@ -2,9 +2,8 @@ import Formal.Spec.Layout
 
 /-!
 Machine layout specification mirroring:
-- `crates/fortis-codegen/src/lib.rs` (`Kind`, `Inner`, `Shape`, `kind_size`,
+- `crates/fortis-llvm/src/layout.rs` (`Kind`, `Inner`, `Shape`, `kind_size`,
   `tag_bytes`, `shape_of`)
-- `crates/fortis-codegen/src/body.rs` (`write_through`, `replace`)
 
 Packed struct layout (LLVM `struct_type(..., true)`): field offsets are the
 running sum of slot sizes, with no alignment padding. Every field is stored
@@ -17,7 +16,7 @@ namespace Formal.MachineLayout
 
 open Formal.Layout
 
-/-- Machine value kind mirroring `fortis_codegen::Kind` (`fortis-codegen/src/lib.rs`).
+/-- Machine value kind mirroring `fortis_llvm::layout::Kind` in `crates/fortis-llvm/src/layout.rs`.
     Nested `~(~T)` (`Inner::Nested`) is represented by nested `.maybe`
     constructors; this gives the same `kind_size` recursion
     `1 + max(kind_size inner, 8)`. -/
@@ -40,7 +39,7 @@ inductive MachineKind where
   deriving DecidableEq, Repr, BEq, Inhabited
 
 /-- Packed layout entry mirroring the geometry-relevant fields of
-    `fortis_codegen::Shape`: record `fields`, enum `variants` (one field-kind
+    `crates/fortis-llvm/src/layout.rs` (`Shape`): record `fields`, enum `variants` (one field-kind
     list per variant), and the cached widest variant payload `payloadBytes`. -/
 structure MachineShape where
   fields : List MachineKind
@@ -54,7 +53,7 @@ def fieldKind (shape : MachineShape) (idx : Nat) : MachineKind :=
   | some k => k
   | none => .other
 
-/-- Byte width of a machine kind, mirroring `fortis_codegen::kind_size`.
+/-- Byte width of a machine kind, mirroring `kind_size` in `crates/fortis-llvm/src/layout.rs`.
     `fuel` bounds recursive descent into the shape table; valid codegen shape
     tables are acyclic because the checker refuses a record or an enum that
     holds itself, and an `entity` field is a handle. -/

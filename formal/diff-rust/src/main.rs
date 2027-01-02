@@ -601,6 +601,18 @@ fn decimal_cases() -> Vec<String> {
         ((i128::MIN, 28), (i128::MIN + 1, 28)),
         ((i128::MAX, 0), (1, 28)),
         ((1, 28), (i128::MIN, 0)),
+        // The aligned dividend does not fit, the quotient does.
+        ((1986301369863010000, 20), (3, 0)),
+        ((-1986301369863010000, 20), (3, 0)),
+        ((33333333333333333333, 28), (3, 0)),
+        ((i128::MAX, 28), (7, 0)),
+        ((i128::MIN, 28), (1, 0)),
+        ((i128::MIN, 28), (-1, 0)),
+        ((i128::MAX, 28), (i128::MAX, 0)),
+        ((i128::MAX, 28), (i128::MAX, 28)),
+        ((i128::MAX, 0), (i128::MAX, 28)),
+        ((i128::MIN, 28), (i128::MAX, 0)),
+        ((10i128.pow(37), 9), (3, 28)),
     ] {
         add_pair(a, b);
     }
@@ -723,7 +735,7 @@ fn layout_desc(
         Ty::Decimal => "D".into(),
         Ty::Resource => "R".into(),
         Ty::Cause => "K".into(),
-        Ty::Str | Ty::Span(_) | Ty::MutSpan(_) => "Y".into(),
+        Ty::Str | Ty::Text | Ty::Span(_) | Ty::MutSpan(_) => "Y".into(),
         Ty::List(_) | Ty::Map(_, _, _) | Ty::Cell(_) | Ty::Addr(_) | Ty::Ref(_) | Ty::MutRef(_)
         | Ty::Ptr(_) | Ty::MutPtr(_) => "H".into(),
         Ty::Fn(_) => "S 2 H H".into(),
@@ -936,23 +948,8 @@ impl FrontEndCases {
         allowed: &[Code],
         observe: impl FnOnce(&Program, &[&Diagnostic]) -> Result<String, Failure>,
     ) -> Result<(), Failure> {
-        let mut files = vec![SourceFile::new(0, "<entry>", src)];
         let mut sink = Sink::new();
-        let tokens = Lexer::new(&files[0], &mut sink).tokenize();
-        let mut program = fortis_parser::parse(tokens, &mut sink);
-        if let Some(module) = module {
-            let file = SourceFile::new(1, "<module>", module);
-            let tokens = Lexer::new(&file, &mut sink).tokenize();
-            let mut part = fortis_parser::parse(tokens, &mut sink);
-            program.functions.append(&mut part.functions);
-            program.types.append(&mut part.types);
-            program.enums.append(&mut part.enums);
-            program.consts.append(&mut part.consts);
-            program.tests.append(&mut part.tests);
-            program.imported_files.push(file.id);
-            fortis_tree::reassign_ids(&mut program);
-            files.push(file);
-        }
+        let (files, program) = load_sources(src, module, &mut sink)?;
         let source = module.map_or_else(|| src.to_owned(), |module| format!("<entry>\n{src}\n<module>\n{module}"));
         if sink.has_errors() {
             return Err(format!("{query}: invalid differential input\n{source}\n{}",
@@ -1052,7 +1049,7 @@ fn capability_cases(cases: &mut FrontEndCases) -> Result<(), Failure> {
             cases.acceptance(format!("CAP HAS {cap} {wire} -"), &src, &cap_errors)?;
             let predicate = match cap {
                 "equatable" => format!("probe(x as {spelling}, y as {spelling}) as bool {{ x == y }}"),
-                "printable" => format!("probe(x as {spelling}) {{ print(x); }}"),
+                "printable" => format!("use std::io; probe(x as {spelling}) {{ io::print(\"{{x}}\"); }}"),
                 "copyable" => format!("{bound} probe(x as {spelling}) {{ need(x); }}"),
                 _ => continue,
             };
@@ -1138,8 +1135,8 @@ fn moves_cases(cases: &mut FrontEndCases) -> Result<(), Failure> {
         for (right, no) in moved {
             for (write, assign) in writes {
                 for (read, place) in reads {
-                    let src = format!("{PAIR} probe(c as bool) {{ x as mut Outer = outer();
-                        if c {{ {yes} }} else {{ {no} }} {assign} print({place}); }} main() {{}}");
+                    let src = format!("use std::io; {PAIR} probe(c as bool) {{ x as mut Outer = outer();
+                        if c {{ {yes} }} else {{ {no} }} {assign} io::print(\"{{{place}}}\"); }} main() {{}}");
                     cases.acceptance(format!("M FLOW {left} {right} {write} 0 {read}"), &src, &[codes::E5001])?;
                 }
             }
@@ -1147,9 +1144,9 @@ fn moves_cases(cases: &mut FrontEndCases) -> Result<(), Failure> {
     }
     for (path, give) in [("-", ""), ("0", "_items as List<int> = data::items;"),
         ("root", "_data as Bucket = data;")] {
-        let src = format!("struct Bucket {{ items as mut List<int>; }}
+        let src = format!("use std::io; struct Bucket {{ items as mut List<int>; }}
             main() {{ data as mut Bucket = Bucket {{ items = [1, 2] }}; {give}
-            data::items[0] = 5; print(data::items); }}");
+            data::items[0] = 5; io::print(\"{{data::items}}\"); }}");
         cases.acceptance(format!("M FLOW {path} - 0 1 0"), &src, &[codes::E5001])?;
     }
 
@@ -1160,13 +1157,13 @@ fn moves_cases(cases: &mut FrontEndCases) -> Result<(), Failure> {
         for (loan, loan_wire) in [("a", "f:0"), ("b", "f:1")] {
             for (touched, touch_wire) in [("a", "f:0"), ("b", "f:1")] {
                 for (action, touch, extra) in [
-                    ("read", format!("print(p::{touched}::n);"), ",f:0"),
+                    ("read", format!("io::print(\"{{p::{touched}::n}}\");"), ",f:0"),
                     ("write", format!("p::{touched}::n = 5;"), ",f:0"),
                     ("replace", format!("p::{touched} = box();"), ""),
                 ] {
-                    let src = format!("{BOX} main() {{
+                    let src = format!("use std::io; {BOX} main() {{
                         p as mut Duo = Duo {{ a = box(), b = box() }};
-                        view as {ty}<Box> = p::{loan}.{method}(); {touch} print(view::n);
+                        view as {ty}<Box> = p::{loan}.{method}(); {touch} io::print(\"{{view::n}}\");
                     }}");
                     cases.acceptance(format!("M LOAN {change} {loan_wire} {touch_wire}{extra} {action}"),
                         &src, &[codes::E5020])?;
@@ -1175,10 +1172,10 @@ fn moves_cases(cases: &mut FrontEndCases) -> Result<(), Failure> {
         }
         for (loan, loan_wire) in [("0", "n:0"), ("1", "n:1"), ("i", "x")] {
             for (touched, touch_wire) in [("0", "n:0"), ("1", "n:1"), ("i", "x")] {
-                let src = format!("{BOX} probe(i as int) {{
+                let src = format!("use std::io; {BOX} probe(i as int) {{
                     xs as mut List<Box> = [box(), box()];
                     view as {ty}<Box> = xs[{loan}].{method}();
-                    xs[{touched}] = box(); print(view::n);
+                    xs[{touched}] = box(); io::print(\"{{view::n}}\");
                 }} main() {{}}");
                 cases.acceptance(format!("M LOAN {change} {loan_wire} {touch_wire} replace"),
                     &src, &[codes::E5020])?;
@@ -1188,6 +1185,7 @@ fn moves_cases(cases: &mut FrontEndCases) -> Result<(), Failure> {
     cases.acceptance("M LOAN 1 - f:0 read".into(),
         include_str!("../../../examples/ref_lent.ft"), &[codes::E5020])?;
     let fault_loan = "
+use std::io;
 struct Box { n as mut int; }
 struct View { at as Ref<Box>; }
 hold(v as Ref<Box>) as int ~ View { return ~View { at = v }; }
@@ -1197,7 +1195,7 @@ main() {
     f as int ~ View = hold(v);
     owner::n = 5;
     n as int = match f { x as int => x, ~View { at } => at::n };
-    print(\"{n}\");
+    io::print(\"{n}\");
 }
 ";
     cases.acceptance("M LOAN 0 - f:0 write".into(), fault_loan, &[codes::E5020])?;
@@ -1240,7 +1238,7 @@ fn lost_cost_cases(cases: &mut FrontEndCases) -> Result<(), Failure> {
             let model = vec![format!("E:{ty}:0:0:-"); repetitions].join(" ");
             let body = format!("{call}; ").repeat(repetitions);
             let src = if ty == "U" {
-                format!("main() {{ arena(bytes(8), \"t\") {{ |a|
+                format!("main() {{ arena(Resource::bytes(8), \"t\") {{ |a|
                     buf as MutSpan<int> = a.alloc_zeroed(1); {body}
                 }}; }}")
             } else {
@@ -1251,7 +1249,7 @@ fn lost_cost_cases(cases: &mut FrontEndCases) -> Result<(), Failure> {
     }
     for (defn, model) in [
         ("probe() as ~int { value() }", "E:I:1:0:-"),
-        ("probe() { x as ~int = arena(bytes(8), \"t\") { |a| value() }; x~; }", "E:I:1:0:-"),
+        ("probe() { x as ~int = arena(Resource::bytes(8), \"t\") { |a| value() }; x~; }", "E:I:1:0:-"),
         ("probe() as ~int { value().or_return(); return 0; }", "E:i:0:1:- O:-"),
         ("probe() { value().or_stop(\"value\"); }", "E:i:0:1:-"),
         ("probe() { x as ~int = value(); x~; }", "L:0:I:- O:0"),
@@ -1260,12 +1258,12 @@ fn lost_cost_cases(cases: &mut FrontEndCases) -> Result<(), Failure> {
         cases.lost(model, &src)?;
     }
     for (inside, model) in [
-        ("", ""), ("seen as int = x.or(0); print(seen);", " L:1:i:0 O:1"),
+        ("", ""), ("seen as int = x.or(0); io::print(\"{seen}\");", " L:1:i:0 O:1"),
         ("x~;", " O:0"), ("elsewhere as ~int = value(); elsewhere~;", " L:1:I:- O:1"),
     ] {
         for (rhs, reads) in [("value()", "-"), ("x.or(0)", "0")] {
             for repeats in 1..=3 {
-                let src = format!("{OPTIONAL} main() {{ x as mut ~int = value(); {inside} {} x~; }}",
+                let src = format!("use std::io; {OPTIONAL} main() {{ x as mut ~int = value(); {inside} {} x~; }}",
                     format!("x = {rhs}; ").repeat(repeats));
                 let writes = format!(" W:0:I:0:0:{reads}").repeat(repeats);
                 cases.lost(&format!("L:0:I:-{model}{writes} O:0"), &src)?;
@@ -1317,7 +1315,7 @@ fn lost_cost_cases(cases: &mut FrontEndCases) -> Result<(), Failure> {
 fn arena_cases(cases: &mut FrontEndCases) -> Result<(), Failure> {
     let put = |n| format!("_v{n} as MutSpan<u8> = a.alloc_zeroed({n});");
     let check = |cases: &mut FrontEndCases, capacity, body: &str, model: &str| {
-        let src = format!("probe(c as bool) {{ arena(bytes({capacity}), \"t\") {{ |a| {body} }}; }} main() {{}}");
+        let src = format!("probe(c as bool) {{ arena(Resource::bytes({capacity}), \"t\") {{ |a| {body} }}; }} main() {{}}");
         cases.arena(capacity, model, &src)
     };
     for (cond, tag) in [("true", "1"), ("false", "0"), ("c", "dyn")] {
@@ -1336,9 +1334,9 @@ fn arena_cases(cases: &mut FrontEndCases) -> Result<(), Failure> {
             "alloc:2 [ alloc:4 while:0 alloc:8"),
         (format!("{} if c {{ return; }} else {{ {} }} {}", put(2), put(4), put(8)),
             "alloc:2 [ exit:0 [ alloc:4 if:dyn:0 alloc:8"),
-        (format!("{} arena(bytes(64), \"inner\") {{ |b| _inner as Span<int> = b.alloc(1); return; }}; {}",
+        (format!("{} arena(Resource::bytes(64), \"inner\") {{ |b| _inner as Span<int> = b.alloc(1); return; }}; {}",
             put(2), put(8)), "alloc:2 exit:0 alloc:8"),
-        (format!("{} arena(bytes(64), \"inner\") {{ |b| _inner as Span<int> = b.alloc(1); {} }}; {}",
+        (format!("{} arena(Resource::bytes(64), \"inner\") {{ |b| _inner as Span<int> = b.alloc(1); {} }}; {}",
             put(2), put(4), put(8)), "alloc:2 alloc:4 alloc:8"),
     ] {
         for cap in [0, 1, 2, 3, 9, 10, 11, 13, 14, 15] {
@@ -1347,7 +1345,7 @@ fn arena_cases(cases: &mut FrontEndCases) -> Result<(), Failure> {
     }
     for cap in [1, 2, 3, 9, 10, 11] {
         let src = format!("probe(c as bool) as ~int {{
-            arena(bytes({cap}), \"t\") {{ |a| {} ~{{ {} }} }};
+            arena(Resource::bytes({cap}), \"t\") {{ |a| {} ~{{ {} }} }};
             return 0;
         }} main() {{}}", put(2), put(8));
         cases.snippet(format!("A {cap} alloc:2 [ alloc:8 undo"), &src,
@@ -1358,7 +1356,7 @@ fn arena_cases(cases: &mut FrontEndCases) -> Result<(), Failure> {
                 Ok(digit(errors.iter().any(|d| d.code == codes::E5009)))
             })?;
         let src = format!("probe(c as bool) as ~int {{
-            ~{{ arena(bytes({cap}), \"t\") {{ |a| {} }}; }}
+            ~{{ arena(Resource::bytes({cap}), \"t\") {{ |a| {} }}; }}
             return 0;
         }} main() {{}}", put(8));
         cases.arena(cap, "alloc:8", &src)?;
@@ -1654,13 +1652,12 @@ fn freeing_reg_cases(cases: &mut FrontEndCases) -> Result<(), Failure> {
         let query = freeing_reg_query(owner, &views, &points, &reg_body);
         cases.cases.push((query, expected, format!("list_basics.ft owner {}", owner.0)));
     }
-    let interp_src = "main() {\n    g as string = \"hello\";\n    print(\"{g} {g.len()}\");\n}\n";
-    let file = SourceFile::new(0, "<reg-interp>", interp_src);
+    let interp_src = "use std::io;\nmain() {\n    g as string = \"hello\";\n    io::print(\"{g} {g.len()}\");\n}\n";
     let mut sink = Sink::new();
-    let program = fortis_parser::parse(Lexer::new(&file, &mut sink).tokenize(), &mut sink);
+    let (files, program) = load_sources(interp_src, None, &mut sink)?;
     let checked = fortis_check::check_artifact(&program, &mut sink);
     if sink.has_errors() {
-        return Err(fortis_diagnostics::render_files(&[file], sink.diagnostics()).into());
+        return Err(fortis_diagnostics::render_files(&files, sink.diagnostics()).into());
     }
     let resolution = &checked.resolution;
     let graph = fortis_graph::lower(&program.functions[0], checked.lower_meta())
@@ -1763,15 +1760,14 @@ fn guard_removal_cases(cases: &mut FrontEndCases) -> Result<(), Failure> {
     ] {
         for d in [0i64, 1, 2, -1, 5] {
             let src = format!(
-                "accept(d as int) as ~int requires {clause} {{ d }}\n\
-                 main() {{ print(accept({d}).or(0)); }}\n"
+                "use std::io;\naccept(d as int) as ~int requires {clause} {{ d }}\n\
+                 main() {{ io::print(\"{{accept({d}).or(0)}}\"); }}\n"
             );
-            let file = SourceFile::new(0, "<guard removal>", src.as_str());
             let mut sink = Sink::new();
-            let program = fortis_parser::parse(Lexer::new(&file, &mut sink).tokenize(), &mut sink);
+            let (files, program) = load_sources(&src, None, &mut sink)?;
             let checked = fortis_check::check_artifact(&program, &mut sink);
             if sink.has_errors() {
-                return Err(fortis_diagnostics::render_files(&[file], sink.diagnostics()).into());
+                return Err(fortis_diagnostics::render_files(&files, sink.diagnostics()).into());
             }
             let nodes = fortis_check::NodesBySpan::new(&program);
             let bound = std::collections::HashMap::new();
@@ -1841,12 +1837,11 @@ struct Ensured {
 
 impl Ensured {
     fn new(src: &str) -> Result<Self, Failure> {
-        let file = SourceFile::new(0, "<ensures>", src);
         let mut sink = Sink::new();
-        let program = fortis_parser::parse(Lexer::new(&file, &mut sink).tokenize(), &mut sink);
+        let (files, program) = load_sources(src, None, &mut sink)?;
         let checked = fortis_check::check_artifact(&program, &mut sink);
         if sink.has_errors() {
-            return Err(fortis_diagnostics::render_files(&[file], sink.diagnostics()).into());
+            return Err(fortis_diagnostics::render_files(&files, sink.diagnostics()).into());
         }
         let mut this = Self { program, checked, proved: true };
         for (name, contract) in this.checked.ensures.0.clone() {
@@ -1949,15 +1944,15 @@ struct EnsuresCase {
     inputs: &'static [(&'static str, &'static str)],
 }
 
-const PLAIN: &str = r#"print("val int {out}");"#;
+const PLAIN: &str = r#"io::print("val int {out}");"#;
 const OPTIONAL: &str = r#"match out {
-        v as int => { print("some val int {v}"); },
-        ~ => { print("empty {~}"); },
+        v as int => { io::print("some val int {v}"); },
+        ~ => { io::print("empty {~}"); },
     };"#;
 const LAYERS: &str = r#"match out {
-        v as int => { print("some some val int {v}"); },
-        _w as ~int => { print("some empty"); },
-        ~ => { print("empty {~}"); },
+        v as int => { io::print("some some val int {v}"); },
+        _w as ~int => { io::print("some empty"); },
+        ~ => { io::print("empty {~}"); },
     };"#;
 /// `k` is present in `show(true)` and absent in `show(false)`.
 const MAYBE: &str = "five as ~int = 5; k as ~int = five.when { |_v| has };";
@@ -1975,11 +1970,12 @@ f(n as int) out as () ~ Short | ~
 }
 show(n as int) {",
         before: "out as () ~ Short | ~ = f(n);",
-        result: r#"print(match f(n) {
+        result: r#"text as string = match f(n) {
             () => "some unit",
             ~Short { missing, .. } => "named 0 int {missing}",
             ~ => "empty",
-        });"#,
+        };
+        io::print("{text}");"#,
         places: "int {n}",
         requires: "-",
         exits: "G OP eq V 0 I 0 R SOME UNIT ; G OP eq V 0 I 1 R EMPTY ; G B 1 R FAULT 0 1 I 2",
@@ -2173,8 +2169,8 @@ fn ensures_cases(cases: &mut FrontEndCases) -> Result<(), Failure> {
                     ""
                 };
                 format!(
-                    "{}\n    {has}\n    {}\n    {}\n    print(\"{}\");\n    \
-                     held as bool = {asked};\n    print(held);\n}}\nmain() {{ {calls}}}\n",
+                    "use std::io;\n{}\n    {has}\n    {}\n    {}\n    io::print(\"{}\");\n    \
+                     held as bool = {asked};\n    io::print(\"{{held}}\");\n}}\nmain() {{ {calls}}}\n",
                     case.function.replace('@', contract), case.before, case.result, case.places,
                 )
             };
@@ -2254,7 +2250,8 @@ fn learned_fact_cases(cases: &mut FrontEndCases) -> Result<(), Failure> {
         ("b::n = z; a::n = z + 5;", "2=0,0=3,0=5"),
     ] {
         let src = format!(
-            "struct P {{ n as mut int; m as mut int; }}
+            "use std::io;
+struct P {{ n as mut int; m as mut int; }}
 set(p as MutRef<P>) ensures p::n != 0 {{
     if p::n == 0 {{ p::n = 3; }}
 }}
@@ -2266,7 +2263,7 @@ caller(z as int) as int {{
     {writes}
     return 6 / a::n;
 }}
-main() {{ print(caller(0)); }}
+main() {{ io::print(\"{{caller(0)}}\"); }}
 "
         );
         let checked = Ensured::new(&src)?;
@@ -2295,7 +2292,8 @@ fn map_remove_fact_cases(cases: &mut FrontEndCases) -> Result<(), Failure> {
         ("n = n + 1;", "1=2"),
     ] {
         let src = format!(
-            "slot(m as MutRef<Map<int, int>>) ensures m.has(4) {{
+            "use std::io;
+slot(m as MutRef<Map<int, int>>) ensures m.has(4) {{
     m.put(4, 5);
 }}
 caller(n as mut int) as int {{
@@ -2305,7 +2303,7 @@ caller(n as mut int) as int {{
     {writes}
     return m[4];
 }}
-main() {{ print(caller(0)); }}
+main() {{ io::print(\"{{caller(0)}}\"); }}
 "
         );
         let checked = Ensured::new(&src)?;
@@ -2340,7 +2338,8 @@ fn for_map_fact_cases(cases: &mut FrontEndCases) -> Result<(), Failure> {
         let value = if binders.contains(',') { " + v" } else { "" };
         let write_stmt = if write { "other.put(0, 0);" } else { "" };
         let source = format!(
-            "walk(view as Ref<Map<{key_ty}, int>>) as int {{
+            "use std::io;
+walk(view as Ref<Map<{key_ty}, int>>) as int {{
     other as mut Map<int, int> = Map();
     total as mut int = 0;
     for {binders} in view {{
@@ -2353,7 +2352,7 @@ main() {{
     m as mut Map<{key_ty}, int> = Map();
     m.put({key_lit}, 10);
     view as Ref<Map<{key_ty}, int>> = m.ref();
-    print(walk(view));
+    io::print(\"{{walk(view)}}\");
 }}
 "
         );
@@ -2488,9 +2487,10 @@ fn match_cases(cases: &mut FrontEndCases) -> Result<(), Failure> {
     }
     for n in [2, 3, 4] {
         let src = format!("
+            use std::io;
             const THREE as int = 1 + 2;
             probe(n as int) as int {{ return match n {{ THREE => 1, _ => 0 }}; }}
-            main() {{ print(probe({n})); }}
+            main() {{ io::print(\"{{probe({n})}}\"); }}
         ");
         let (lines, ended) = program_lines(&src)?;
         if ended.is_err() || lines.len() != 1 {
@@ -2585,7 +2585,8 @@ fn cells_cases(cases: &mut FrontEndCases) -> Result<(), Failure> {
         codes::E6007, codes::E6009, codes::E6010, codes::E6012, codes::E6013,
     ];
 
-    let base_cell = "cell Worker {
+    let base_cell = "use std::io;
+    cell Worker {
         n as mut int = 0;
         mut state.hit(x as int) { state::n = state::n + x; }
         state.get() as int { return state::n; }
@@ -2601,15 +2602,15 @@ fn cells_cases(cases: &mut FrontEndCases) -> Result<(), Failure> {
         ),
         (
             "CELL BOUNDARY escape plain",
-            format!("{base_cell}\nmain() {{ c as Cell<Worker> = create Worker(); xs as List<Cell<Worker>> = [c]; print(xs.len()); }}"),
+            format!("{base_cell}\nmain() {{ c as Cell<Worker> = create Worker(); xs as List<Cell<Worker>> = [c]; io::print(\"{{xs.len()}}\"); }}"),
         ),
         (
             "CELL BOUNDARY ref plain",
-            format!("{base_cell}\nmain() {{ c as Cell<Worker> = create Worker(); r as Ref<Cell<Worker>> = c.ref(); print(0); }}"),
+            format!("{base_cell}\nmain() {{ c as Cell<Worker> = create Worker(); r as Ref<Cell<Worker>> = c.ref(); io::print(\"{{0}}\"); }}"),
         ),
         (
             "CELL BOUNDARY field plain",
-            format!("{base_cell}\nmain() {{ c as Cell<Worker> = create Worker(); print(c::n); }}"),
+            format!("{base_cell}\nmain() {{ c as Cell<Worker> = create Worker(); io::print(\"{{c::n}}\"); }}"),
         ),
         (
             "CELL BOUNDARY local addr",
@@ -2619,7 +2620,8 @@ fn cells_cases(cases: &mut FrontEndCases) -> Result<(), Failure> {
         ),
         (
             "CELL BOUNDARY local nocap",
-            "cell Worker { state.run(f as (int) as int (no_capture)) { print(f(1)); } }
+            "use std::io;
+             cell Worker { state.run(f as (int) as int (no_capture)) { io::print(\"{f(1)}\"); } }
              main() { w as Cell<Worker> = create Worker(); w.post().run((x as int) as int { x + 1 }); }".into(),
         ),
         (
@@ -2703,10 +2705,11 @@ fn cells_cases(cases: &mut FrontEndCases) -> Result<(), Failure> {
         cases.snippet(query.into(), &src, cell_codes, unique_checker_codes)?;
     }
 
-    let log_cell = "cell Log {
+    let log_cell = "use std::io;
+    cell Log {
         n as mut int = 0;
         mut state.hit() { state::n = state::n + 1; }
-        state.say() { print(\"ok\"); }
+        state.say() { io::print(\"ok\"); }
     }";
     for (query, src) in [
         (
@@ -2735,7 +2738,8 @@ fn cells_cases(cases: &mut FrontEndCases) -> Result<(), Failure> {
         ),
         (
             "CELL ATOMIC 1 0 0 0 1 0 0",
-            "cell Caller { atomic state.t() as ~int { print(1); return 1; } } main() {}".into(),
+            "use std::io;
+             cell Caller { atomic state.t() as ~int { io::print(\"{1}\"); return 1; } } main() {}".into(),
         ),
     ] {
         cases.snippet(query.into(), &src, cell_codes, unique_checker_codes)?;
@@ -2747,6 +2751,7 @@ fn cells_cases(cases: &mut FrontEndCases) -> Result<(), Failure> {
         ("trap", "1002", "return 1 / zero;"),
     ] {
         let src = format!("
+            use std::io;
             struct Denied {{ code as int; }}
             cell Mail {{
                 n as mut int = 0;
@@ -2768,13 +2773,14 @@ fn cells_cases(cases: &mut FrontEndCases) -> Result<(), Failure> {
                 mail as Cell<Mail> = create Mail();
                 counter as Cell<Counter> = create Counter();
                 result as int ~ Denied | ~ = counter.ask().turn(&mail, 0);
-                print(match result {{
+                text as string = match result {{
                     x as int => \"commit {{x}}\",
                     ~e as Denied => \"fault {{e::code}}\",
                     ~ => \"empty\",
-                }});
-                print(counter.ask().read());
-                print(mail.ask().read());
+                }};
+                io::print(\"{{text}}\");
+                io::print(\"{{counter.ask().read()}}\");
+                io::print(\"{{mail.ask().read()}}\");
             }}
         ");
         let (lines, ended) = program_lines(&src)?;
@@ -2818,6 +2824,7 @@ fn const_spec_cases(cases: &mut FrontEndCases) -> Result<(), Failure> {
     for field_default in [false, true] {
         for (prior, next) in [(254, 254), (255, 255), (256, 256), (256, 0)] {
             let mut source = String::new();
+            writeln!(source, "use std::io;")?;
             for index in 0..prior.max(next + 1) {
                 writeln!(source, "value{index}<T>(x as T) as int {{ return 1; }}")?;
             }
@@ -2826,10 +2833,10 @@ fn const_spec_cases(cases: &mut FrontEndCases) -> Result<(), Failure> {
             }
             writeln!(source, "main() {{")?;
             for index in 0..prior {
-                writeln!(source, "    print(value{index}(1));")?;
+                writeln!(source, "    io::print(\"{{value{index}(1)}}\");")?;
             }
             if !field_default {
-                writeln!(source, "    print(value{next}(1));")?;
+                writeln!(source, "    io::print(\"{{value{next}(1)}}\");")?;
             }
             writeln!(source, "}}")?;
             cases.snippet(format!("CS STEP {prior} {prior} {next}"), &source, &[codes::E4043], checker_codes)?;
@@ -2841,7 +2848,7 @@ fn const_spec_cases(cases: &mut FrontEndCases) -> Result<(), Failure> {
             "public struct Box {{ {modifier}value as int = 9; }}\n\
              public fresh() as Box (pure) {{ return Box {{}}; }}"
         );
-        let main = "main() { print(fresh()::value); }";
+        let main = "use std::io;\nmain() { io::print(\"{fresh()::value}\"); }";
         let scenario = "scenario client { assert fresh()::value == 9; }";
         let entry_scenario = format!("{decl}\n{scenario}\nmain() {{}}");
         let imported_scenario = format!("{decl}\n{scenario}");
@@ -2876,19 +2883,50 @@ fn const_spec_cases(cases: &mut FrontEndCases) -> Result<(), Failure> {
     Ok(())
 }
 
+static NEXT_TEMP: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+
+/// Loads a program through the real module loader so the embedded standard
+/// library is linked. The optional module is parsed as an extra imported file.
+fn load_sources(
+    src: &str,
+    module: Option<&str>,
+    sink: &mut Sink,
+) -> Result<(Vec<SourceFile>, Program), Failure> {
+    let id = NEXT_TEMP.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    let dir = std::env::temp_dir().join(format!("fortis-diff-{}-{id}", std::process::id()));
+    let _ = fs::remove_dir_all(&dir);
+    fs::create_dir_all(&dir).map_err(|err| format!("cannot create temp dir: {err}"))?;
+    let entry = dir.join("entry.ft");
+    fs::write(&entry, src).map_err(|err| format!("cannot write temp entry: {err}"))?;
+    let (mut files, loaded) = fortis::load_path(&entry, sink);
+    let _ = fs::remove_dir_all(&dir);
+    let mut program = loaded.map_err(|_| "cannot assemble the program")?;
+    if let Some(module) = module {
+        let file_id = files.len() as u32;
+        let file = SourceFile::new(file_id, "<module>", module);
+        let tokens = Lexer::new(&file, sink).tokenize();
+        let mut part = fortis_parser::parse(tokens, sink);
+        files.push(file);
+        program.functions.append(&mut part.functions);
+        program.types.append(&mut part.types);
+        program.enums.append(&mut part.enums);
+        program.consts.append(&mut part.consts);
+        program.tests.append(&mut part.tests);
+        program.imported_files.push(file_id);
+        fortis_tree::reassign_ids(&mut program);
+    }
+    Ok((files, program))
+}
+
 fn program_lines(
     src: &str,
 ) -> Result<(Vec<String>, Result<fortis_interp::Ended, fortis_interp::Escape>), Failure> {
-    let file = SourceFile::new(0, "<program>", src);
     let mut sink = Sink::new();
-    let program = fortis_parser::parse(
-        Lexer::new(&file, &mut sink).tokenize(),
-        &mut sink,
-    );
+    let (files, program) = load_sources(src, None, &mut sink)?;
     let checked = fortis_check::check_artifact(&program, &mut sink);
     if sink.has_errors() {
         return Err(
-            fortis_diagnostics::render_files(&[file], sink.diagnostics()).into(),
+            fortis_diagnostics::render_files(&files, sink.diagnostics()).into(),
         );
     }
     let consts = fortis_interp::prepare_consts(
@@ -3017,9 +3055,9 @@ fn sort_cases(cases: &mut FrontEndCases) -> Result<(), Failure> {
         for (order, action) in [("asc", "sort"), ("desc", "sort_descending")] {
             let list = keys.iter().map(i64::to_string).collect::<Vec<_>>().join(", ");
             let src = format!(
-                "key(x as int) as int (pure) {{\n    return x % 4;\n}}\n\
+                "use std::io;\nkey(x as int) as int (pure) {{\n    return x % 4;\n}}\n\
                  main() {{\n    xs as mut List<int> = [{list}];\n    \
-                 xs.{action}[x](key(x));\n    print(\"{{xs}}\");\n}}\n"
+                 xs.{action}[x](key(x));\n    io::print(\"{{xs}}\");\n}}\n"
             );
             let (mut lines, ended) = program_lines(&src)?;
             let last = lines.pop();
@@ -3038,24 +3076,25 @@ fn sort_cases(cases: &mut FrontEndCases) -> Result<(), Failure> {
 }
 
 const ACTION_FUNCTIONS: &str = "\
+use std::io;
 a(x as int) as bool (io, panic) {
-    print(\"a{x}\");
+    io::print(\"a{x}\");
     return x % 2 == 1;
 }
 b(x as int) as bool (io, panic) {
-    print(\"b{x}\");
+    io::print(\"b{x}\");
     return 12 / (x - 3) < 5;
 }
 c(x as int) as int (io, panic) {
-    print(\"c{x}\");
+    io::print(\"c{x}\");
     return x * 3 - 4;
 }
 d(x as int) as int (io, panic) {
-    print(\"d{x}\");
+    io::print(\"d{x}\");
     return 60 / (x - 1);
 }
 e(x as int) as int (io, panic) {
-    print(\"e{x}\");
+    io::print(\"e{x}\");
     return x % 2 * 4611686018427387904;
 }
 ";
@@ -3064,6 +3103,7 @@ e(x as int) as int (io, panic) {
 /// program, and records the lines with the result or the stop code.
 fn action_cases(cases: &mut FrontEndCases) -> Result<(), Failure> {
     let src = "
+        use std::io;
         mark(seen as MutRef<List<int>>, x as int) as int {
             seen.push(x);
             return x * 10;
@@ -3073,12 +3113,12 @@ fn action_cases(cases: &mut FrontEndCases) -> Result<(), Failure> {
             first as mut List<int> = [];
             first_view as MutRef<List<int>> = first.mut_ref();
             fused as List<int> = xs.map[x](mark(first_view, x)).map[x](x + first_view.len());
-            print(fused);
+            io::print(\"{fused}\");
             second as mut List<int> = [];
             second_view as MutRef<List<int>> = second.mut_ref();
             stage as List<int> = xs.map[x](mark(second_view, x));
             staged as List<int> = stage.map[x](x + second_view.len());
-            print(staged);
+            io::print(\"{staged}\");
         }
     ";
     let (lines, ended) = program_lines(src)?;
@@ -3131,13 +3171,13 @@ fn chain_cases(chains: &[String]) -> Result<Vec<(String, String, String)>, Failu
                     let got = match last {
                         "find" => format!(
                             "    got as ~int = {chain};\n    text as string = match got {{\n        \
-                             v as int => \"{{v}}\",\n        ~ => \"none\",\n    }};\n    print(text);"
+                             v as int => \"{{v}}\",\n        ~ => \"none\",\n    }};\n    io::print(\"{{text}}\");"
                         ),
                         "keep" | "map" => {
-                            format!("    got as List<int> = {chain};\n    print(\"{{got}}\");")
+                            format!("    got as List<int> = {chain};\n    io::print(\"{{got}}\");")
                         }
-                        "any" => format!("    got as bool = {chain};\n    print(\"{{got}}\");"),
-                        _ => format!("    got as int = {chain};\n    print(\"{{got}}\");"),
+                        "any" => format!("    got as bool = {chain};\n    io::print(\"{{got}}\");"),
+                        _ => format!("    got as int = {chain};\n    io::print(\"{{got}}\");"),
                     };
                     let src = format!(
                         "{ACTION_FUNCTIONS}main() {{\n    xs as List<int> = [{list}];\n{got}\n}}\n"
@@ -3253,7 +3293,7 @@ fn rb_case(
 fn rollback_frames_cases(cases: &mut FrontEndCases) -> Result<usize, Failure> {
     let before = cases.cases.len();
     for (aborted, exit) in [(false, "return 1;"), (true, "return ~;")] {
-        let src = format!("
+        let src = format!("use std::io;
             run(xs as MutRef<List<int>>, m as MutRef<Map<int, int>>) as ~int {{
                 xs.push~(1);
                 m.put~(1, 10);
@@ -3269,9 +3309,9 @@ fn rollback_frames_cases(cases: &mut FrontEndCases) -> Result<usize, Failure> {
                 xv as MutRef<List<int>> = xs.mut_ref();
                 mv as MutRef<Map<int, int>> = m.mut_ref();
                 _result as ~int = run(xv, mv);
-                print(xs);
-                print(m.get(1).or(-999));
-                print(m.get(2).or(-999));
+                io::print(\"{{xs}}\");
+                io::print(\"{{m.get(1).or(-999)}}\");
+                io::print(\"{{m.get(2).or(-999)}}\");
             }}
         ");
         let lines = rollback_lines(&src)?;
@@ -3286,15 +3326,62 @@ fn rollback_frames_cases(cases: &mut FrontEndCases) -> Result<usize, Failure> {
             digit(aborted)
         ), expected, src));
     }
-    let mixed_epochs = "
+    for key in [1, 3] {
+        for removes in [false, true] {
+            for (write, value, inserts) in [
+                ("view[KEY] = next(view, KEY, REMOVES);", 7, true),
+                ("view[KEY] += next(view, KEY, REMOVES);", 12, false),
+            ] {
+                let src = format!("use std::io;
+                    next(m as MutRef<Map<int, int>>, key as int, removes as bool) as int {{
+                        if removes {{
+                            m.remove(key)~;
+                        }}
+                        return 7;
+                    }}
+                    main() {{
+                        m as mut Map<int, int> = Map();
+                        m.put(1, 5);
+                        m.put(2, 6);
+                        view as MutRef<Map<int, int>> = m.mut_ref();
+                        {}
+                        io::print(\"{{m.get(1).or(-999)}}\");
+                        io::print(\"{{m.get(2).or(-999)}}\");
+                        io::print(\"{{m.get(3).or(-999)}}\");
+                    }}
+                ", write.replace("KEY", &key.to_string())
+                    .replace("REMOVES", &removes.to_string()));
+                let (lines, ended) = program_lines(&src)?;
+                let expected = match ended {
+                    Ok(_) => lines
+                        .iter()
+                        .map(|v| if v == "-999" { "-" } else { v.as_str() })
+                        .collect::<Vec<_>>()
+                        .join(","),
+                    Err(fortis_interp::Escape::Fault(fault)) => {
+                        let reason = fault.reason().ok_or("a fault without a reason")?;
+                        format!("stop{}", reason.code())
+                    }
+                    Err(_) => return Err(format!("{ended:?}\n{src}").into()),
+                };
+                cases.cases.push((
+                    format!("RB WRITE M:1:1=5;M:1:2=6 {} {key} {value} {} 1:1,1:2,1:3",
+                        digit(removes), digit(inserts)),
+                    expected,
+                    src,
+                ));
+            }
+        }
+    }
+    let mixed_epochs = "use std::io;
 struct E { n as int; }
 probe(xs as MutRef<List<int>>, m as MutRef<Map<int, int>>) as int ~ E {
     xs.push~(1);
-    ~{ print(\"OBS {xs.len()}\"); }
+    ~{ io::print(\"OBS {xs.len()}\"); }
     r as int = match {
         xs.push~(2);
         m.put~(1, 20);
-        ~{ print(\"OBS {xs.len()}\"); }
+        ~{ io::print(\"OBS {xs.len()}\"); }
         xs.push~(3);
         m.put~(2, 30);
         ~E { n = 1 }?;
@@ -3312,28 +3399,28 @@ main() {
     xv as MutRef<List<int>> = xs.mut_ref();
     mv as MutRef<Map<int, int>> = m.mut_ref();
     _result as int ~ E = probe(xv, mv);
-    print(\"LEN 0 {xs.len()}\");
-    print(\"MVAL 1 1 {m.get(1).or(-999)}\");
-    if m.has(2) { print(\"MVAL 1 2 {m.get(2).or(-999)}\"); }
-    else { print(\"MVAL 1 2 -\"); }
+    io::print(\"LEN 0 {xs.len()}\");
+    io::print(\"MVAL 1 1 {m.get(1).or(-999)}\");
+    if m.has(2) { io::print(\"MVAL 1 2 {m.get(2).or(-999)}\"); }
+    else { io::print(\"MVAL 1 2 -\"); }
 }
 ";
     rb_case(cases,
         "E:0,P:0:1,O:0,E:0,P:0:2,M:1:1:20,O:0,P:0:3,M:1:2:30,X,P:0:4,M:1:1:40,F",
         "L:0=0;M:1:1=5", "0", "1:1,1:2", mixed_epochs)?;
-    let root_list = "
+    let root_list = "use std::io;
 struct E { n as int; }
 probe(xs as MutRef<List<int>>) as int ~ E {
     xs.push~(10);
-    ~{ print(\"OBS {xs.len()}\"); }
+    ~{ io::print(\"OBS {xs.len()}\"); }
     return ~E { n = 1 };
 }
 main() {
     xs as mut List<int> = [0];
     v as MutRef<List<int>> = xs.mut_ref();
     _r as int ~ E = probe(v);
-    print(\"LEN 0 {xs.len()}\");
-    print(\"MARK fault\");
+    io::print(\"LEN 0 {xs.len()}\");
+    io::print(\"MARK fault\");
 }
 ";
     rb_case(
@@ -3344,15 +3431,15 @@ main() {
         "-",
         root_list,
     )?;
-    let local_abort = "
+    let local_abort = "use std::io;
 struct E { n as int; }
 probe(xs as MutRef<List<int>>) as int {
     r as int = match {
         xs.push~(1);
-        ~{ print(\"OBS {xs.len()}\"); }
+        ~{ io::print(\"OBS {xs.len()}\"); }
         ~E { n = 2 }?;
     } {
-        ~e as E => { print(\"MARK caught\"); 7 },
+        ~e as E => { io::print(\"MARK caught\"); 7 },
     };
     return r;
 }
@@ -3360,7 +3447,7 @@ main() {
     xs as mut List<int> = [0];
     v as MutRef<List<int>> = xs.mut_ref();
     _r as int = probe(v);
-    print(\"LEN 0 {xs.len()}\");
+    io::print(\"LEN 0 {xs.len()}\");
 }
 ";
     rb_case(
@@ -3371,11 +3458,11 @@ main() {
         "-",
         local_abort,
     )?;
-    let inner_commit_outer_abort = "
+    let inner_commit_outer_abort = "use std::io;
 struct E { n as int; }
 probe(xs as MutRef<List<int>>) as int ~ E {
     xs.push~(1);
-    ~{ print(\"OBS {xs.len()}\"); }
+    ~{ io::print(\"OBS {xs.len()}\"); }
     r as int = match {
         xs.push~(2);
         if xs.len() == 999 {
@@ -3392,8 +3479,8 @@ main() {
     xs as mut List<int> = [0];
     v as MutRef<List<int>> = xs.mut_ref();
     _r as int ~ E = probe(v);
-    print(\"LEN 0 {xs.len()}\");
-    print(\"MARK fault\");
+    io::print(\"LEN 0 {xs.len()}\");
+    io::print(\"MARK fault\");
 }
 ";
     rb_case(
@@ -3404,7 +3491,7 @@ main() {
         "-",
         inner_commit_outer_abort,
     )?;
-    let missed_arming = "
+    let missed_arming = "use std::io;
 struct E { n as int; }
 probe(xs as MutRef<List<int>>) as int ~ E {
     r as int = match {
@@ -3423,8 +3510,8 @@ main() {
     xs as mut List<int> = [0];
     v as MutRef<List<int>> = xs.mut_ref();
     _r as int ~ E = probe(v);
-    print(\"LEN 0 {xs.len()}\");
-    print(\"MARK fault\");
+    io::print(\"LEN 0 {xs.len()}\");
+    io::print(\"MARK fault\");
 }
 ";
     rb_case(
@@ -3435,17 +3522,17 @@ main() {
         "-",
         missed_arming,
     )?;
-    let epochs_local = "
+    let epochs_local = "use std::io;
 struct E { n as int; }
 probe(xs as MutRef<List<int>>) as int {
     r as int = match {
         xs.push~(1);
-        ~{ print(\"OBS {xs.len()}\"); }
+        ~{ io::print(\"OBS {xs.len()}\"); }
         xs.push~(2);
-        ~{ print(\"OBS {xs.len()}\"); }
+        ~{ io::print(\"OBS {xs.len()}\"); }
         ~E { n = 0 }?;
     } {
-        ~e as E => { print(\"MARK caught\"); 0 },
+        ~e as E => { io::print(\"MARK caught\"); 0 },
     };
     return r;
 }
@@ -3453,7 +3540,7 @@ main() {
     xs as mut List<int> = [0];
     v as MutRef<List<int>> = xs.mut_ref();
     _r as int = probe(v);
-    print(\"LEN 0 {xs.len()}\");
+    io::print(\"LEN 0 {xs.len()}\");
 }
 ";
     rb_case(
@@ -3464,20 +3551,20 @@ main() {
         "-",
         epochs_local,
     )?;
-    let repeated_push = "
+    let repeated_push = "use std::io;
 struct E { n as int; }
 probe(xs as MutRef<List<int>>) as int ~ E {
     xs.push~(1);
     xs.push~(2);
-    ~{ print(\"OBS {xs.len()}\"); }
+    ~{ io::print(\"OBS {xs.len()}\"); }
     return ~E { n = 1 };
 }
 main() {
     xs as mut List<int> = [0];
     v as MutRef<List<int>> = xs.mut_ref();
     _r as int ~ E = probe(v);
-    print(\"LEN 0 {xs.len()}\");
-    print(\"MARK fault\");
+    io::print(\"LEN 0 {xs.len()}\");
+    io::print(\"MARK fault\");
 }
 ";
     rb_case(
@@ -3488,24 +3575,24 @@ main() {
         "-",
         repeated_push,
     )?;
-    let witness = "
+    let witness = "use std::io;
 struct E { n as int; }
 probe(xs as MutRef<List<int>>) as int ~ E {
     r as int = match {
         xs.push~(10);
-        ~{ print(\"OBS {xs.len()}\"); }
+        ~{ io::print(\"OBS {xs.len()}\"); }
         if xs.len() == 999 {
             ~E { n = 8 }?;
         }
         a as int = match {
             xs.push~(20);
-            ~{ print(\"OBS {xs.len()}\"); }
+            ~{ io::print(\"OBS {xs.len()}\"); }
             if xs.len() == 999 {
                 ~E { n = 8 }?;
             }
             b as int = match {
                 xs.push~(30);
-                ~{ print(\"OBS {xs.len()}\"); }
+                ~{ io::print(\"OBS {xs.len()}\"); }
                 if xs.len() == 999 {
                     ~E { n = 8 }?;
                 }
@@ -3529,8 +3616,8 @@ main() {
     xs as mut List<int> = [];
     v as MutRef<List<int>> = xs.mut_ref();
     _r as int ~ E = probe(v);
-    print(\"LEN 0 {xs.len()}\");
-    print(\"MARK fault\");
+    io::print(\"LEN 0 {xs.len()}\");
+    io::print(\"MARK fault\");
 }
 ";
     rb_case(
@@ -3541,7 +3628,7 @@ main() {
         "-",
         witness,
     )?;
-    let map_root = "
+    let map_root = "use std::io;
 struct E { n as int; }
 probe(m as MutRef<Map<int, int>>) as int ~ E {
     m.put~(1, 10);
@@ -3555,17 +3642,17 @@ main() {
     _r as int ~ E = probe(v);
     g1 as int = m.get(1).or(-999);
     if g1 == -999 {
-        print(\"MVAL 0 1 -\");
+        io::print(\"MVAL 0 1 -\");
     } else {
-        print(\"MVAL 0 1 {g1}\");
+        io::print(\"MVAL 0 1 {g1}\");
     }
     g2 as int = m.get(2).or(-999);
     if g2 == -999 {
-        print(\"MVAL 0 2 -\");
+        io::print(\"MVAL 0 2 -\");
     } else {
-        print(\"MVAL 0 2 {g2}\");
+        io::print(\"MVAL 0 2 {g2}\");
     }
-    print(\"MARK fault\");
+    io::print(\"MARK fault\");
 }
 ";
     rb_case(
@@ -3576,7 +3663,7 @@ main() {
         "0:1,0:2",
         map_root,
     )?;
-    let map_commit = "
+    let map_commit = "use std::io;
 struct E { n as int; }
 probe(m as MutRef<Map<int, int>>) as int ~ E {
     r as int = match {
@@ -3598,11 +3685,11 @@ main() {
     _r as int ~ E = probe(v);
     g1 as int = m.get(1).or(-999);
     if g1 == -999 {
-        print(\"MVAL 0 1 -\");
+        io::print(\"MVAL 0 1 -\");
     } else {
-        print(\"MVAL 0 1 {g1}\");
+        io::print(\"MVAL 0 1 {g1}\");
     }
-    print(\"MARK fault\");
+    io::print(\"MARK fault\");
 }
 ";
     rb_case(
@@ -3613,14 +3700,14 @@ main() {
         "0:1",
         map_commit,
     )?;
-    let map_abort = "
+    let map_abort = "use std::io;
 struct E { n as int; }
 probe(m as MutRef<Map<int, int>>) as int {
     r as int = match {
         m.put~(1, 10);
         ~E { n = 1 }?;
     } {
-        ~e as E => { print(\"MARK caught\"); 2 },
+        ~e as E => { io::print(\"MARK caught\"); 2 },
     };
     return r;
 }
@@ -3631,9 +3718,9 @@ main() {
     _r as int = probe(v);
     g1 as int = m.get(1).or(-999);
     if g1 == -999 {
-        print(\"MVAL 0 1 -\");
+        io::print(\"MVAL 0 1 -\");
     } else {
-        print(\"MVAL 0 1 {g1}\");
+        io::print(\"MVAL 0 1 {g1}\");
     }
 }
 ";
@@ -3645,18 +3732,18 @@ main() {
         "0:1",
         map_abort,
     )?;
-    let unnamed = "
+    let unnamed = "use std::io;
 probe(xs as MutRef<List<int>>) as ~int {
     xs.push~(3);
-    ~{ print(\"OBS {xs.len()}\"); }
+    ~{ io::print(\"OBS {xs.len()}\"); }
     return ~;
 }
 main() {
     xs as mut List<int> = [0];
     v as MutRef<List<int>> = xs.mut_ref();
     _r as ~int = probe(v);
-    print(\"LEN 0 {xs.len()}\");
-    print(\"MARK fault\");
+    io::print(\"LEN 0 {xs.len()}\");
+    io::print(\"MARK fault\");
 }
 ";
     rb_case(
@@ -3667,12 +3754,12 @@ main() {
         "-",
         unnamed,
     )?;
-    let reentry = "
+    let reentry = "use std::io;
 struct E { n as int; }
 probe(xs as MutRef<List<int>>, fail as bool) as int ~ E {
     r as int = match {
         xs.push~(1);
-        ~{ print(\"OBS {xs.len()}\"); }
+        ~{ io::print(\"OBS {xs.len()}\"); }
         if fail {
             ~E { n = 2 }?;
         }
@@ -3690,10 +3777,10 @@ main() {
     xs as mut List<int> = [0];
     v as MutRef<List<int>> = xs.mut_ref();
     _r1 as int ~ E = probe(v, true);
-    print(\"MARK caught\");
+    io::print(\"MARK caught\");
     _r2 as int ~ E = probe(v, false);
-    print(\"LEN 0 {xs.len()}\");
-    print(\"MARK reentry\");
+    io::print(\"LEN 0 {xs.len()}\");
+    io::print(\"MARK reentry\");
 }
 ";
     rb_case(
@@ -3704,7 +3791,7 @@ main() {
         "-",
         reentry,
     )?;
-    let unarmed_outer = "
+    let unarmed_outer = "use std::io;
 struct E { n as int; }
 probe(xs as MutRef<List<int>>) as int ~ E {
     r as int = match {
@@ -3730,8 +3817,8 @@ main() {
     xs as mut List<int> = [];
     v as MutRef<List<int>> = xs.mut_ref();
     _r as int ~ E = probe(v);
-    print(\"LEN 0 {xs.len()}\");
-    print(\"MARK fault\");
+    io::print(\"LEN 0 {xs.len()}\");
+    io::print(\"MARK fault\");
 }
 ";
     rb_case(
@@ -3742,7 +3829,7 @@ main() {
         "-",
         unarmed_outer,
     )?;
-    let conditional_outer = "
+    let conditional_outer = "use std::io;
 struct E { n as int; }
 probe(xs as MutRef<List<int>>, cond as bool) as int ~ E {
     if cond {
@@ -3762,8 +3849,8 @@ main() {
     xs as mut List<int> = [];
     v as MutRef<List<int>> = xs.mut_ref();
     _r as int ~ E = probe(v, COND);
-    print(\"LEN 0 {xs.len()}\");
-    print(\"MARK fault\");
+    io::print(\"LEN 0 {xs.len()}\");
+    io::print(\"MARK fault\");
 }
 ";
     rb_case(
@@ -3782,19 +3869,19 @@ main() {
         "-",
         &conditional_outer.replace("COND", "false"),
     )?;
-    let nested_in_compensation = "
+    let nested_in_compensation = "use std::io;
 struct E { n as int; }
 probe(xs as MutRef<List<int>>) as int ~ E {
     ~{
         q as int = match {
             xs.push~(1);
-            ~{ print(\"OBS {xs.len()}\"); }
+            ~{ io::print(\"OBS {xs.len()}\"); }
             xs.push~(2);
             ~E { n = 3 }?;
         } {
             ~e as E => e::n,
         };
-        if q != 3 { print(\"MARK bad\"); }
+        if q != 3 { io::print(\"MARK bad\"); }
     }
     return ~E { n = 1 };
 }
@@ -3802,8 +3889,8 @@ main() {
     xs as mut List<int> = [0];
     v as MutRef<List<int>> = xs.mut_ref();
     _r as int ~ E = probe(v);
-    print(\"LEN 0 {xs.len()}\");
-    print(\"MARK fault\");
+    io::print(\"LEN 0 {xs.len()}\");
+    io::print(\"MARK fault\");
 }
 ";
     rb_case(
@@ -3814,21 +3901,21 @@ main() {
         "-",
         nested_in_compensation,
     )?;
-    let indexed_places = "
+    let indexed_places = "use std::io;
 struct E { n as int; }
 probe(xs as MutRef<List<List<int>>>) as int ~ E {
     xs[0].push~(5);
     xs[1].push~(6);
-    ~{ print(\"OBS {xs[0].len()}\"); }
+    ~{ io::print(\"OBS {xs[0].len()}\"); }
     return ~E { n = 1 };
 }
 main() {
     xs as mut List<List<int>> = [[1], [2]];
     v as MutRef<List<List<int>>> = xs.mut_ref();
     _r as int ~ E = probe(v);
-    print(\"LEN 0 {xs[0].len()}\");
-    print(\"LEN 1 {xs[1].len()}\");
-    print(\"MARK fault\");
+    io::print(\"LEN 0 {xs[0].len()}\");
+    io::print(\"LEN 1 {xs[1].len()}\");
+    io::print(\"MARK fault\");
 }
 ";
     rb_case(
@@ -3839,13 +3926,13 @@ main() {
         "-",
         indexed_places,
     )?;
-    let shadowed_names = "
+    let shadowed_names = "use std::io;
 struct E { n as int; }
 probe(ys as MutRef<List<int>>) as int ~ E {
     r as int = match {
         shadow ys as mut List<int> = [7];
         ys.push~(1);
-        ~{ print(\"OBS {ys.len()}\"); }
+        ~{ io::print(\"OBS {ys.len()}\"); }
         ~?;
     } {
         ~ => 0,
@@ -3857,8 +3944,8 @@ main() {
     ys as mut List<int> = [0];
     v as MutRef<List<int>> = ys.mut_ref();
     _r as int ~ E = probe(v);
-    print(\"LEN 1 {ys.len()}\");
-    print(\"MARK fault\");
+    io::print(\"LEN 1 {ys.len()}\");
+    io::print(\"MARK fault\");
 }
 ";
     rb_case(
@@ -3869,22 +3956,22 @@ main() {
         "-",
         shadowed_names,
     )?;
-    let multi_epoch_depth = "
+    let multi_epoch_depth = "use std::io;
 struct E { n as int; }
 probe(xs as MutRef<List<int>>) as int ~ E {
     xs.push~(1);
-    ~{ print(\"OBS {xs.len()}\"); }
+    ~{ io::print(\"OBS {xs.len()}\"); }
     xs.push~(2);
-    ~{ print(\"OBS {xs.len()}\"); }
+    ~{ io::print(\"OBS {xs.len()}\"); }
     a as int = match {
         xs.push~(3);
-        ~{ print(\"OBS {xs.len()}\"); }
+        ~{ io::print(\"OBS {xs.len()}\"); }
         if xs.len() == 999 {
             ~E { n = 0 }?;
         }
         b as int = match {
             xs.push~(4);
-            ~{ print(\"OBS {xs.len()}\"); }
+            ~{ io::print(\"OBS {xs.len()}\"); }
             if xs.len() == 999 {
                 ~E { n = 0 }?;
             }
@@ -3903,8 +3990,8 @@ main() {
     xs as mut List<int> = [0];
     v as MutRef<List<int>> = xs.mut_ref();
     _r as int ~ E = probe(v);
-    print(\"LEN 0 {xs.len()}\");
-    print(\"MARK fault\");
+    io::print(\"LEN 0 {xs.len()}\");
+    io::print(\"MARK fault\");
 }
 ";
     rb_case(
@@ -3916,6 +4003,506 @@ main() {
         multi_epoch_depth,
     )?;
     Ok(cases.cases.len() - before)
+}
+
+unsafe extern "C" {
+    fn fortis_tree_find(
+        tree: *const std::ffi::c_void,
+        key: *const u8,
+        stride: u64,
+        cmp: unsafe extern "C" fn(*const u8, *const u8) -> i32,
+    ) -> i64;
+    fn fortis_tree_at(tree: *const std::ffi::c_void, rank: u64, stride: u64) -> *mut u8;
+    fn fortis_tree_insert(tree: *mut std::ffi::c_void, rank: u64, stride: u64) -> *mut u8;
+    fn fortis_tree_remove(tree: *mut std::ffi::c_void, rank: u64, stride: u64);
+    fn fortis_tree_free(tree: *mut std::ffi::c_void);
+}
+
+#[repr(C)]
+struct RawTree {
+    len: u64,
+    root: *mut std::ffi::c_void,
+}
+
+unsafe extern "C" fn cmp_tree_key(a: *const u8, b: *const u8) -> i32 {
+    let a = unsafe { a.cast::<i64>().read_unaligned() };
+    let b = unsafe { b.cast::<i64>().read_unaligned() };
+    match a.cmp(&b) {
+        Ordering::Less => -1,
+        Ordering::Equal => 0,
+        Ordering::Greater => 1,
+    }
+}
+
+fn fortis_literal(text: &str) -> String {
+    let mut out = String::from("\"");
+    for c in text.chars() {
+        match c {
+            '\\' => out.push_str("\\\\"),
+            '"' => out.push_str("\\\""),
+            '\n' => out.push_str("\\n"),
+            '\r' => out.push_str("\\r"),
+            '\t' => out.push_str("\\t"),
+            '\0' => out.push_str("\\0"),
+            ' '..='~' => out.push(c),
+            other => {
+                write!(out, "\\u{{{:x}}}", other as u32).unwrap();
+            }
+        }
+    }
+    out.push('"');
+    out
+}
+
+fn program_reply(src: &str, what: &str) -> Result<Vec<String>, Failure> {
+    let (lines, ended) = program_lines(src)?;
+    if !matches!(ended, Ok(_)) {
+        return Err(format!("{what} did not finish normally: {ended:?}\n{src}").into());
+    }
+    Ok(lines)
+}
+
+fn byte_lines_reply(lines: &[String]) -> String {
+    if lines.is_empty() {
+        return "-".into();
+    }
+    lines.iter().map(|line| {
+        csv(line.as_bytes().iter().map(|&b| u32::from(b)))
+    }).collect::<Vec<_>>().join(";")
+}
+
+fn prs_reply(query: &str) -> Result<String, Failure> {
+    if query != "PRS RUN" {
+        return Err(format!("invalid parse query: {query}").into());
+    }
+    let texts = [
+        "", "+", "-", "0", "-0", "42", "-42", "+000101", "aF", "0x10", "1_2",
+        " 1", "1\0", "9223372036854775807", "-9223372036854775808",
+        "9223372036854775808", "-9223372036854775809",
+        "18446744073709551615", "18446744073709551616", "z", "é",
+    ];
+    let radices = [10usize, 16, 2, 36, 1, 37];
+    let mut src = String::from(
+        "use std::parse;\n\
+         si(v as ~int) as string { return match v { x as int => \"{x}\", ~ => \"none\" }; }\n\
+         su(v as ~u64) as string { return match v { x as u64 => \"{x}\", ~ => \"none\" }; }\n\
+         main() {\n",
+    );
+    let mut n = 0;
+    for text in texts {
+        let lit = fortis_literal(text);
+        for &radix in &radices {
+            writeln!(src, "    ri{n} as ~int = parse::int({lit}, {radix});").unwrap();
+            writeln!(src, "    ru{n} as ~u64 = parse::u64({lit}, {radix});").unwrap();
+            writeln!(src, "    std::io::print(\"I {{si(ri{n})}} U {{su(ru{n})}}\");").unwrap();
+            n += 1;
+        }
+    }
+    src.push_str("}\n");
+    let lines = program_reply(&src, "parse program")?;
+    Ok(lines.join(";"))
+}
+
+fn txt_reply(query: &str) -> Result<String, Failure> {
+    if query != "TXT RUN" {
+        return Err(format!("invalid text query: {query}").into());
+    }
+    let inputs = [
+        "  Hello World  ",
+        "\t A\u{a0}B \u{2003}",
+        "",
+        "\u{e9}\u{e9} \u{e9}",
+        "   ",
+        "abc",
+        "a\u{2003}b",
+        " \u{2028} x \u{2029} ",
+    ];
+    let mut src = String::from(
+        "use std::text;\n\
+         opt_n(v as ~int) as string { return match v { x as int => \"s{x}\", ~ => \"n\" }; }\n\
+         opt_s(v as ~string) as string { return match v { x as string => \"s{x}\", ~ => \"n\" }; }\n\
+         probe(t as Ref<string>) {\n\
+             std::io::print(\"len {text::byte_len(t)}\");\n\
+             std::io::print(\"trim {text::trim(t)}\");\n\
+             std::io::print(\"l {text::trim_start(t)}\");\n\
+             std::io::print(\"r {text::trim_end(t)}\");\n\
+             std::io::print(\"find {opt_n(text::find(t, \" \"))} {opt_n(text::find(t, \"a\"))} {opt_n(text::find(t, \"\"))}\");\n\
+             std::io::print(\"ends {text::starts_with(t, \"a\")} {text::ends_with(t, \" \")}\");\n\
+             std::io::print(\"slice {opt_s(text::slice(t, 0, text::byte_len(t)))} {opt_s(text::slice(t, 1, 1))}\");\n\
+             std::io::print(\"strip {opt_s(text::strip_prefix(t, \"a\"))} {opt_s(text::strip_suffix(t, \" \"))}\");\n\
+             s1 as List<string> = text::split(t, \" \");\n\
+             j1 as Ref<List<string>> = s1.ref();\n\
+             std::io::print(\"split {text::join(j1, \",\")}\");\n\
+             s2 as List<string> = text::split(t, \"a\");\n\
+             j2 as Ref<List<string>> = s2.ref();\n\
+             std::io::print(\"split0 {text::join(j2, \"|\")}\");\n\
+             s3 as List<string> = text::split(t, \"\");\n\
+             j3 as Ref<List<string>> = s3.ref();\n\
+             std::io::print(\"join0 {text::join(j3, \",\")}\");\n\
+             std::io::print(\"rep {text::replace(t, \"a\", \"xy\")}\");\n\
+             std::io::print(\"rep0 {text::replace(t, \"\", \"_\")}\");\n\
+         }\n\
+         main() {\n",
+    );
+    for (i, text) in inputs.iter().enumerate() {
+        writeln!(src, "    a{i} as string = {};", fortis_literal(text)).unwrap();
+        writeln!(src, "    r{i} as Ref<string> = a{i}.ref();").unwrap();
+        writeln!(src, "    probe(r{i});").unwrap();
+    }
+    src.push_str("}\n");
+    let lines = program_reply(&src, "text program")?;
+    Ok(byte_lines_reply(&lines))
+}
+
+fn pool_reply(query: &str) -> Result<String, Failure> {
+    let fields: Vec<_> = query.split_ascii_whitespace().collect();
+    if let ["POOL", "BITS", place, generation] = fields.as_slice() {
+        let place: u64 = place.parse().map_err(|_| "invalid place")?;
+        let generation: u64 = generation.parse().map_err(|_| "invalid generation")?;
+        let bits = (place << 32) | generation;
+        let high = bits >> 32;
+        let low = bits & 4294967295;
+        return Ok(format!("{bits} {high} {low}"));
+    }
+    if query != "POOL RUN" {
+        return Err(format!("invalid pool query: {query}").into());
+    }
+    let src = "use std::pool;\n\
+        struct Node { value as mut int; }\n\
+        show(n as Ref<Node>) as int { return n::value; }\n\
+        look(store as Ref<pool::Pool<Node>>, h as pool::Handle<Node>) as int {\n\
+            return pool::inspect(store, h, show).or(-1);\n\
+        }\n\
+        main() {\n\
+            p as mut pool::Pool<Node> = pool::Pool();\n\
+            h1 as pool::Handle<Node> = p.insert(Node { value = 10 }).or_stop(\"i1\");\n\
+            h2 as pool::Handle<Node> = p.insert(Node { value = 20 }).or_stop(\"i2\");\n\
+            std::io::print(\"len {p.len()}\");\n\
+            std::io::print(\"has1 {p.has(h1.duplicate())} {p.has(h2.duplicate())}\");\n\
+            view1 as Ref<pool::Pool<Node>> = p.ref();\n\
+            std::io::print(\"v1 {look(view1, h1.duplicate())}\");\n\
+            std::io::print(\"v2 {look(view1, h2.duplicate())}\");\n\
+            changed as bool = p.with_mut(h2.duplicate(), (n as MutRef<Node>) { n::value = 25; }).or(false);\n\
+            std::io::print(\"edit {changed}\");\n\
+            view2 as Ref<pool::Pool<Node>> = p.ref();\n\
+            std::io::print(\"v2b {look(view2, h2.duplicate())}\");\n\
+            removed as bool = p.remove(h1.duplicate()).or(false);\n\
+            std::io::print(\"rm1 {removed}\");\n\
+            std::io::print(\"len1 {p.len()}\");\n\
+            std::io::print(\"has2 {p.has(h1.duplicate())} {p.has(h2.duplicate())}\");\n\
+            view3 as Ref<pool::Pool<Node>> = p.ref();\n\
+            std::io::print(\"old {look(view3, h1.duplicate())}\");\n\
+            h3 as pool::Handle<Node> = p.insert(Node { value = 30 }).or_stop(\"i3\");\n\
+            std::io::print(\"ins3 {h3 == h1} {h3 == h2}\");\n\
+            view4 as Ref<pool::Pool<Node>> = p.ref();\n\
+            std::io::print(\"v3 {look(view4, h3.duplicate())}\");\n\
+            r2 as bool = p.remove(h2.duplicate()).or(false);\n\
+            r3 as bool = p.remove(h3.duplicate()).or(false);\n\
+            std::io::print(\"rm2 {r2} {r3}\");\n\
+            std::io::print(\"len0 {p.len()}\");\n\
+            q as mut pool::Pool<Node> = pool::Pool();\n\
+            hq as pool::Handle<Node> = q.insert(Node { value = 99 }).or_stop(\"iq\");\n\
+            std::io::print(\"qhas {q.has(h1.duplicate())} {q.has(h3.duplicate())}\");\n\
+            std::io::print(\"qlen {q.len()}\");\n\
+            qview as Ref<pool::Pool<Node>> = q.ref();\n\
+            std::io::print(\"qv {look(qview, hq.duplicate())}\");\n\
+        }\n";
+    let lines = program_reply(src, "pool program")?;
+    Ok(lines.join(";"))
+}
+
+fn parse_nat_list(s: &str) -> Result<Vec<u32>, Failure> {
+    if s == "-" {
+        return Ok(Vec::new());
+    }
+    s.split(',').map(|tok| {
+        tok.parse::<u32>().map_err(|_| format!("invalid integer: {tok}").into())
+    }).collect()
+}
+
+fn parse_bytes(s: &str) -> Result<Vec<u8>, Failure> {
+    let numbers = parse_nat_list(s)?;
+    numbers.into_iter().map(|n| {
+        u8::try_from(n).map_err(|_| format!("byte out of range: {n}").into())
+    }).collect()
+}
+
+fn line_reply(query: &str) -> Result<String, Failure> {
+    let fields: Vec<_> = query.split_ascii_whitespace().collect();
+    match fields.as_slice() {
+        ["LN", "PUT", bytes] => {
+            let bytes = parse_bytes(bytes)?;
+            let mut sent: Vec<Vec<u8>> = Vec::new();
+            let mut out = |data: &[u8]| {
+                sent.push(data.to_vec());
+                Ok(())
+            };
+            let mut room = std::mem::MaybeUninit::uninit();
+            let line = fortis_trap::line::Line::open(
+                &mut room,
+                fortis_trap::line::Kind::Debug,
+                b"",
+                &mut out,
+            )?.ok_or("line refused")?;
+            line.put(&bytes, &mut out)?;
+            line.close(&mut out)?;
+            let mut all: Vec<u8> = sent.concat();
+            if !all.starts_with(b": ") || all.last() != Some(&b'\n') {
+                return Err(format!("unexpected escaped line: {all:?}").into());
+            }
+            all.drain(..2);
+            all.pop();
+            Ok(csv(all.into_iter().map(u32::from)))
+        }
+        ["LN", "WRITE", lengths] => {
+            let lengths = parse_nat_list(lengths)?;
+            let pieces: Vec<Vec<u8>> = lengths.iter().map(|n| vec![b'a'; *n as usize]).collect();
+            let mut chunks: Vec<usize> = Vec::new();
+            let mut out = |data: &[u8]| {
+                chunks.push(data.len());
+                Ok(())
+            };
+            let mut room = std::mem::MaybeUninit::uninit();
+            let line = fortis_trap::line::Line::open(
+                &mut room,
+                fortis_trap::line::Kind::Write,
+                b"",
+                &mut out,
+            )?.ok_or("line refused")?;
+            for piece in &pieces {
+                line.put(piece, &mut out)?;
+            }
+            line.close(&mut out)?;
+            Ok(if chunks.is_empty() {
+                "-".into()
+            } else {
+                chunks.iter().map(usize::to_string).collect::<Vec<_>>().join(",")
+            })
+        }
+        _ => Err(format!("invalid line query: {query}").into()),
+    }
+}
+
+const RING_VALUE_SNIPPETS: &[&str] = &[
+    "struct Node { next as Node ~ Node; }\nmain() { }\n",
+    "struct Box<T> { value as T; }\nstruct A { b as Box<Box<B>>; }\n\
+     struct B { c as Box<Box<C>>; }\nstruct C { a as Box<Box<A>>; }\nmain() { }\n",
+    "struct Box<T> { value as T; }\nstruct A { b as Box<Box<B>>; }\n\
+     struct B { v as int; }\nmain() { }\n",
+    "struct Box<T> { value as T; }\n\
+     entity Node { next as ~Box<Box<Node>>; }\nmain() { }\n",
+    "struct Link<T> { next as mut ~T; }\n\
+     struct Node { value as int; link as mut Link<Node>; }\nmain() { }\n",
+];
+
+const RING_GROW_SNIPPETS: &[&str] = &[
+    "entity N<T> { next as ~N<List<T>>; }\nmain() { }\n",
+    "entity N<T> { next as ~N<T>; }\nmain() { }\n",
+    "entity Swap<A, B> { next as ~Swap<B, List<A>>; }\nmain() { }\n",
+    "struct Box<T> { value as T; }\nentity A<T> { b as ~Box<T>; }\nmain() { }\n",
+    "entity A<T> { b as ~B<T>; }\nentity B<T> { a as ~A<T>; }\nmain() { }\n",
+];
+
+fn ring_has_code(src: &str, wanted: Code) -> Result<bool, Failure> {
+    let mut sink = Sink::new();
+    let (_files, program) = load_sources(src, None, &mut sink)?;
+    if sink.has_errors() {
+        return Err(format!("ring snippet parse failed: {:?}\n{src}", sink.diagnostics()).into());
+    }
+    fortis_check::check(&program, &mut sink);
+    Ok(sink.diagnostics().iter().any(|d| {
+        matches!(d.severity, Severity::Error) && d.code == wanted
+    }))
+}
+
+fn ring_reply(query: &str) -> Result<String, Failure> {
+    let fields: Vec<_> = query.split_ascii_whitespace().collect();
+    match fields.as_slice() {
+        ["RING", "V", idx] => {
+            let idx: usize = idx.parse().map_err(|_| "invalid ring index")?;
+            let src = *RING_VALUE_SNIPPETS.get(idx).ok_or("ring index out of range")?;
+            Ok(u8::from(ring_has_code(src, codes::E4036)?).to_string())
+        }
+        ["RING", "G", idx] => {
+            let idx: usize = idx.parse().map_err(|_| "invalid ring index")?;
+            let src = *RING_GROW_SNIPPETS.get(idx).ok_or("ring index out of range")?;
+            Ok(u8::from(ring_has_code(src, codes::E4043)?).to_string())
+        }
+        _ => Err(format!("invalid ring query: {query}").into()),
+    }
+}
+
+fn tree_reply(query: &str) -> Result<String, Failure> {
+    let fields: Vec<_> = query.split_ascii_whitespace().collect();
+    if fields.first().copied() != Some("TREE") {
+        return Err(format!("invalid tree query: {query}").into());
+    }
+    let raw = fortis_runtime::fortis_alloc(16).cast::<RawTree>();
+    unsafe {
+        raw.write(RawTree { len: 0, root: std::ptr::null_mut() });
+    }
+    let tree = raw.cast::<std::ffi::c_void>();
+    let result = (|| -> Result<String, Failure> {
+        let mut observed: Vec<String> = Vec::new();
+        for token in &fields[1..] {
+            let parts: Vec<_> = token.split(':').collect();
+            match parts.as_slice() {
+                ["I", rank, value] => {
+                    let rank: u64 = rank.parse().map_err(|_| "invalid insert rank")?;
+                    let key: i64 = value.parse().map_err(|_| "invalid insert key")?;
+                    let at = unsafe { fortis_tree_insert(tree, rank, 16) };
+                    if at.is_null() {
+                        return Err("fortis_tree_insert returned null".into());
+                    }
+                    unsafe { at.cast::<i64>().write_unaligned(key) };
+                    observed.push("I ok".into());
+                }
+                ["R", rank] => {
+                    let rank: u64 = rank.parse().map_err(|_| "invalid remove rank")?;
+                    let len = unsafe { (*raw).len };
+                    if rank >= len {
+                        observed.push("R none".into());
+                    } else {
+                        unsafe { fortis_tree_remove(tree, rank, 16) };
+                        observed.push("R ok".into());
+                    }
+                }
+                ["A", rank] => {
+                    let rank: u64 = rank.parse().map_err(|_| "invalid at rank")?;
+                    let at = unsafe { fortis_tree_at(tree, rank, 16) };
+                    if at.is_null() {
+                        observed.push("A none".into());
+                    } else {
+                        let value = unsafe { at.cast::<i64>().read_unaligned() };
+                        observed.push(format!("A {value}"));
+                    }
+                }
+                ["F", value] => {
+                    let key: i64 = value.parse().map_err(|_| "invalid find key")?;
+                    let found = unsafe {
+                        fortis_tree_find(tree, (&key as *const i64).cast(), 16, cmp_tree_key)
+                    };
+                    if found >= 0 {
+                        observed.push(format!("F {found} 1"));
+                    } else {
+                        let rank = !found;
+                        observed.push(format!("F {rank} 0"));
+                    }
+                }
+                _ => return Err(format!("invalid tree operation: {token}").into()),
+            }
+        }
+        let len = unsafe { (*raw).len };
+        let mut values = Vec::new();
+        for rank in 0..len {
+            let at = unsafe { fortis_tree_at(tree, rank, 16) };
+            if at.is_null() {
+                return Err("fortis_tree_at returned null inside length".into());
+            }
+            values.push(unsafe { at.cast::<i64>().read_unaligned() }.to_string());
+        }
+        observed.push(format!(
+            "V {}",
+            if values.is_empty() { "-".into() } else { values.join(",") }
+        ));
+        Ok(observed.join(";"))
+    })();
+    unsafe { fortis_tree_free(tree) };
+    result
+}
+
+fn tree_queries() -> Vec<String> {
+    let mut queries = Vec::new();
+    let mut append = |ops: &[String]| {
+        queries.push(format!("TREE {}", ops.join(" ")));
+    };
+    for n in [0usize, 1, 2, 7, 8, 15, 16, 17, 31, 64, 150] {
+        let mut ops = Vec::new();
+        let mut keys: Vec<i64> = Vec::new();
+        for i in 0..n {
+            let key = if i == 0 { 1_000_000 } else { keys[i - 1] + 1000 };
+            keys.push(key);
+            ops.push(format!("I:{i}:{key}"));
+        }
+        if n > 0 {
+            for r in [0usize, n / 2, n - 1, n] {
+                ops.push(format!("A:{}", r.min(n - 1)));
+            }
+            for k in [keys[0], keys[n / 2], keys[n - 1]] {
+                ops.push(format!("F:{k}"));
+            }
+            ops.push(format!("F:{}", keys[0] - 1));
+            ops.push(format!("F:{}", keys[n - 1] + 1));
+        } else {
+            ops.push("A:0".into());
+            ops.push("F:0".into());
+        }
+        append(&ops);
+    }
+    let mut seed = 0x1234_5678_9ABC_DEF0u64;
+    let mut random = || {
+        seed ^= seed << 13;
+        seed ^= seed >> 7;
+        seed ^= seed << 17;
+        seed
+    };
+    for steps in [20usize, 60, 120, 180] {
+        let mut ops = Vec::new();
+        let mut keys: Vec<i64> = Vec::new();
+        for _ in 0..steps {
+            let r = random();
+            let action = r % 10;
+            if keys.is_empty() || action < 4 {
+                let len = keys.len();
+                let mut rank = match random() % 4 {
+                    0 => 0,
+                    1 => len,
+                    2 => (random() as usize) % (len + 1),
+                    _ => len,
+                };
+                let key = if len == 0 {
+                    1_000_000
+                } else if rank == 0 {
+                    keys[0] - 1000
+                } else if rank == len {
+                    keys[len - 1] + 1000
+                } else {
+                    let (a, b) = (keys[rank - 1], keys[rank]);
+                    if b - a > 1 {
+                        a + (b - a) / 2
+                    } else {
+                        rank = len;
+                        keys[len - 1] + 1000
+                    }
+                };
+                if key <= 0 {
+                    rank = len;
+                    let key = if len == 0 { 1_000_000 } else { keys[len - 1] + 1000 };
+                    keys.push(key);
+                    ops.push(format!("I:{rank}:{key}"));
+                } else {
+                    keys.insert(rank, key);
+                    ops.push(format!("I:{rank}:{key}"));
+                }
+            } else if action < 7 {
+                let rank = (random() as usize) % keys.len();
+                keys.remove(rank);
+                ops.push(format!("R:{rank}"));
+            } else if action == 7 {
+                let rank = (random() as usize) % (keys.len() + 1);
+                ops.push(format!("A:{rank}"));
+            } else {
+                let key = if random() % 2 == 0 {
+                    keys[(random() as usize) % keys.len()]
+                } else {
+                    keys[(random() as usize) % keys.len()] + 1
+                };
+                ops.push(format!("F:{key}"));
+            }
+        }
+        append(&ops);
+    }
+    queries
 }
 
 fn synthetic_status(lean: bool, total: usize) -> (&'static str, usize) {
@@ -3987,7 +4574,7 @@ fn synthetic(lean: Option<LeanCommand<'_>>) -> Result<(), Failure> {
     let layouts = layout_cases();
     let (contract_count, graph_count) = (contracts.len(), graphs.len());
     let (decimal_count, trap_count, layout_count) = (decimals.len(), traps.len(), layouts.len());
-    let cases: Vec<_> = contracts.into_iter().map(|query| {
+    let mut cases: Vec<_> = contracts.into_iter().map(|query| {
         let answer = contract(&query);
         (query, answer)
     }).chain(graphs.into_iter().map(|query| {
@@ -4006,6 +4593,41 @@ fn synthetic(lean: Option<LeanCommand<'_>>) -> Result<(), Failure> {
         let answer = layout_reply(&query);
         (query, answer)
     })).collect();
+    let mut model_queries: Vec<String> = vec![
+        "PRS RUN".into(), "TXT RUN".into(), "POOL RUN".into(),
+        "LN PUT -".into(), "LN PUT 65".into(), "LN PUT 0,10,13,9,92".into(),
+        "LN PUT 127,133,159,160".into(), "LN PUT 195,169".into(),
+        "LN PUT 226,128,168".into(), "LN PUT 240,159,152,128".into(),
+        "LN PUT 194,128".into(), "LN PUT 128,191,0".into(),
+        "LN WRITE -".into(), "LN WRITE 4095".into(), "LN WRITE 4096".into(),
+        "LN WRITE 4097".into(), "LN WRITE 1,2,4093,1,4096".into(),
+        "LN WRITE 10000".into(),
+    ];
+    for place in [0u64, 1, 2_147_483_648, 4_294_967_295] {
+        for generation in [0u64, 1, 2_147_483_648, 4_294_967_295] {
+            model_queries.push(format!("POOL BITS {place} {generation}"));
+        }
+    }
+    for i in 0..RING_VALUE_SNIPPETS.len() {
+        model_queries.push(format!("RING V {i}"));
+    }
+    for i in 0..RING_GROW_SNIPPETS.len() {
+        model_queries.push(format!("RING G {i}"));
+    }
+    model_queries.extend(tree_queries());
+    for query in model_queries {
+        let head = query.split_ascii_whitespace().next();
+        let answer = match head {
+            Some("PRS") => prs_reply(&query)?,
+            Some("TXT") => txt_reply(&query)?,
+            Some("POOL") => pool_reply(&query)?,
+            Some("LN") => line_reply(&query)?,
+            Some("RING") => ring_reply(&query)?,
+            Some("TREE") => tree_reply(&query)?,
+            _ => return Err(format!("unknown model query: {query}").into()),
+        };
+        cases.push((query, answer));
+    }
     let mut front_end = FrontEndCases::default();
     let mut counts = [0; 15];
     for (count, generate) in counts.iter_mut().zip([
@@ -4093,6 +4715,7 @@ impl Verification<'_> {
             Some("RUN") if query.starts_with("G ") => 0,
             Some("RUN") if query.starts_with("FV ") => 10,
             Some("RUN") if query.starts_with("FR ") => 11,
+            Some("RUN") if query.starts_with("GR ") => 0,
             Some("RUN") => 1,
             Some("BOUND") => 2,
             Some("PERMITS") => 3,
@@ -4188,11 +4811,18 @@ impl Verification<'_> {
 
         let reach = reachable(graph);
         let body = graph_wire(graph, &successors, None);
-        self.compare(
-            at,
-            &format!("G RUN {body}"),
-            show_graph(graph, &reach, &bindings),
-        )?;
+        let foreign = reads_foreign_registers(graph, &successors);
+        if foreign && !self.has_lean {
+            self.counts.graphs_partial += 1;
+            self.counts.bindings_outside_fragment += parameters.len();
+            return Ok(());
+        }
+        let query = if foreign {
+            format!("GR RUN | {}", reg_graph_wire(graph, &successors))
+        } else {
+            format!("G RUN {body}")
+        };
+        self.compare(at, &query, show_graph(graph, &reach, &bindings))?;
 
         let mut given = returned_reads(graph);
         given.extend(placeholders(graph));
@@ -4207,7 +4837,9 @@ impl Verification<'_> {
         for owner in parameters {
             let views = fortis_graph::views_of(graph, owner, &looking, &given);
             let actual = freeing(graph, &reach, owner, &looking, &given);
-            let query = if actual != erased_freeing(&erased, &erased_reach, owner, &views, &given) {
+            let query = if foreign
+                || actual != erased_freeing(&erased, &erased_reach, owner, &views, &given)
+            {
                 if !self.has_lean {
                     self.counts.bindings_outside_fragment += 1;
                     partial = true;
@@ -4298,6 +4930,22 @@ fn freeing_registers(graph: &Graph, instr: &Instr) -> (Option<Reg>, Vec<Reg>, Ve
     }
 }
 
+/// The register read by the branch or the return that ends the block.
+fn end_register(block: &Block) -> Option<Reg> {
+    match &block.end {
+        End::Branch { cond, .. } => Some(*cond),
+        End::Return(value) => *value,
+        _ => None,
+    }
+}
+
+/// Does a block need a binding through a register made in another block?
+fn reads_foreign_registers(graph: &Graph, successors: &[Vec<BlockId>]) -> bool {
+    let (erased, bindings) = parse_graph(&graph_wire(graph, successors, None));
+    show_graph(graph, &reachable(graph), &bindings)
+        != show_graph(&erased, &reachable(&erased), &bindings)
+}
+
 fn reg_graph_wire(graph: &Graph, successors: &[Vec<BlockId>]) -> String {
     let regions = csv(graph.regions.iter().map(|parent| {
         parent.map_or_else(|| "-".into(), |id| id.0.to_string())
@@ -4319,7 +4967,8 @@ fn reg_graph_wire(graph: &Graph, successors: &[Vec<BlockId>]) -> String {
             format!("{simple}~{dest}~{}~{}", registers(operands), registers(views))
         }));
         let succs = csv(succs.iter().map(|id| id.0));
-        write!(wire, " | {}:{succs}:{instrs}", block.region.0).unwrap();
+        let ends = registers(end_register(block).into_iter().collect());
+        write!(wire, " | {}:{succs}:{instrs}:{ends}", block.region.0).unwrap();
     }
     wire
 }
@@ -4800,10 +5449,9 @@ fn write_certificate_contract(
     Ok(())
 }
 
-fn write_certificate_graph(
-    out: &mut String, index: usize, graph: &Graph, successors: &[Vec<BlockId>],
-) -> Result<bool, Failure> {
-    let name = format!("graph_{index}");
+fn write_certificate_plain_graph(
+    out: &mut String, name: &str, graph: &Graph, successors: &[Vec<BlockId>],
+) -> Result<(), Failure> {
     writeln!(out, "def {name} : Formal.Graph.Graph where\n  blocks := #[")?;
     for (index, (block, succs)) in graph.blocks.iter().zip(successors).enumerate() {
         let instrs = lean_list(block.instrs.iter().map(|instr| match binding_touch(instr) {
@@ -4813,12 +5461,26 @@ fn write_certificate_graph(
         }));
         let succs = lean_list(succs.iter().map(|id| id.0));
         let comma = if index + 1 == graph.blocks.len() { "" } else { "," };
-        writeln!(out, "    ⟨{}, {succs}, {instrs}⟩{comma}", block.region.0)?;
+        writeln!(out, "    ⟨{}, {succs}, {instrs}, []⟩{comma}", block.region.0)?;
     }
     let regions = lean_list(graph.regions.iter().map(|parent| {
         parent.map_or_else(|| "none".into(), |id| format!("some {}", id.0))
     }));
     writeln!(out, "  ]\n  regions := #{regions}\n")?;
+    Ok(())
+}
+
+fn write_certificate_graph(
+    out: &mut String, index: usize, graph: &Graph, successors: &[Vec<BlockId>],
+) -> Result<bool, Failure> {
+    let name = format!("graph_{index}");
+    let foreign = reads_foreign_registers(graph, successors);
+    if foreign {
+        write_certificate_reg_graph(out, &format!("reg_{name}"), graph, successors)?;
+        writeln!(out, "def {name} : Formal.Graph.Graph := Formal.FreeingReg.eraseRegs reg_{name}\n")?;
+    } else {
+        write_certificate_plain_graph(out, &name, graph, successors)?;
+    }
     writeln!(out, "theorem {name}_wf : Formal.Graph.WellFormed {name} :=")?;
     writeln!(out, "  checkedGraph {name} (by decide +kernel) (by decide +kernel)\n")?;
     writeln!(out, "theorem {name}_reach_fixpoint : IsFixpoint {name} (reachable {name}) :=")?;
@@ -4877,7 +5539,8 @@ fn write_certificate_freeing(
     let erased_reach = reachable(&erased);
     let reg_name = format!("reg_graph_{index}");
     let mut reg_body = None;
-    let mut reg_written = false;
+    let foreign = reads_foreign_registers(graph, successors);
+    let mut reg_written = foreign;
     let given_wire = csv(given.iter().map(|(block, at)| format!("{}:{at}", block.0)));
     let given_lean = lean_list(given.iter().map(|(block, at)| format!("({}, {at})", block.0)));
     let (mut certified, mut skipped) = (0, 0);
@@ -4885,7 +5548,7 @@ fn write_certificate_freeing(
         let views = fortis_graph::views_of(graph, owner, looking, given);
         let points = freeing(graph, &reach, owner, looking, given);
         let erased_points = erased_freeing(&erased, &erased_reach, owner, &views, given);
-        let register_aware = points != erased_points;
+        let register_aware = foreign || points != erased_points;
         if (register_aware || !views.is_empty()) && let Some(compare) = reply.as_deref_mut() {
             let query = if register_aware {
                 let reg_body = reg_body.get_or_insert_with(|| reg_graph_wire(graph, successors));
@@ -4969,7 +5632,8 @@ fn write_certificate_reg_graph(
             writeln!(out, "      ⟨{simple}, {dest}, {operands}, {views}⟩{comma}")?;
         }
         let comma = if index + 1 == graph.blocks.len() { "" } else { "," };
-        writeln!(out, "    ]⟩{comma}")?;
+        let ends = lean_list(end_register(block).map(|r| r.0));
+        writeln!(out, "    ], {ends}⟩{comma}")?;
     }
     let regions = lean_list(graph.regions.iter().map(|parent| {
         parent.map_or_else(|| "none".into(), |id| format!("some {}", id.0))
