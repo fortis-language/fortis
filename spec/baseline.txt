@@ -47807,6 +47807,22 @@ error[E5015]: what is behind `card` stays with its owner
    = note: for more information, try `fortis --explain E5015`
 error: could not compile `probes/when_ref_nocopy_struct_fail.ft` due to 1 previous error
 выход: 1
+=== check probes/when_ref_optional.ft
+вывод:
+ok
+сообщения:
+выход: 0
+=== run probes/when_ref_optional.ft
+вывод:
+6 0 0
+6 0
+6 0
+104
+text 7
+rejected
+text 7
+сообщения:
+выход: 0
 === check probes/when_ref_string_fail.ft
 вывод:
 сообщения:

@@ -706,6 +706,9 @@ impl<'a> Body<'a, '_> {
             }
             Some(Op::Widen { value }) => {
                 let (from_ty, _) = self.raw(*value)?;
+                if matches!(from_ty, Ty::Ref(_) | Ty::MutRef(_)) {
+                    return Ok(val);
+                }
                 let moved = self.consume(*value, &from_ty)?;
                 return self.widened(&from_ty, moved, &ty);
             }

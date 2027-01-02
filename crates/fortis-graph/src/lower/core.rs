@@ -607,6 +607,33 @@ impl<'a> Lower<'a> {
         dest
     }
 
+    /// The value behind the reference `held`, if it has the type of `binding`.
+    /// The value stays with its owner.
+    pub(super) fn seen_through(
+        &mut self,
+        held: Reg,
+        binding: BindingId,
+        span: Span,
+    ) -> Option<Reg> {
+        let Some(Some(Ty::Ref(inner) | Ty::MutRef(inner))) =
+            self.reg_types.get(held.0 as usize)
+        else {
+            return None;
+        };
+        if self.binding_types.get(&binding) != Some(&**inner) {
+            return None;
+        }
+        let ty = inner.as_ref().clone();
+        let seen = self.fresh();
+        self.lay(Instr::Set {
+            dest: seen,
+            op: Op::Widen { value: held },
+            span,
+        });
+        self.set_reg_ty(seen, ty);
+        Some(seen)
+    }
+
     pub(super) fn carry_empty_for_binding(
         &mut self,
         held: Reg,

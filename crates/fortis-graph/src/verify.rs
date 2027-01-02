@@ -790,6 +790,12 @@ fn check_types_and_erasure(graph: &Graph, reachable: &[bool]) -> Result<(), Veri
                                 ));
                             }
                         }
+                        Op::Widen { value }
+                            if matches!(
+                                reg_ty(*value),
+                                Some(Ty::Ref(t) | Ty::MutRef(t))
+                                    if **t == *dt && matches!(dt, Ty::Optional(..))
+                            ) => {}
                         Op::Widen { value } => {
                             let Some(Ty::Optional(vinner, from)) = reg_ty(*value) else {
                                 return Err(VerifyError::at(

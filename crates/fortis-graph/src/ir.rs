@@ -220,6 +220,8 @@ pub enum Op {
     },
     /// Moves `T ~ A` into `T ~ A | B`: same bytes, larger slot. With equal fault sets
     /// it gives the function inside another contract: same bytes, same slot.
+    /// From `Ref<T ~ A>` or `MutRef<T ~ A>` it gives the value behind, which stays
+    /// with its owner.
     Widen {
         value: Reg,
     },

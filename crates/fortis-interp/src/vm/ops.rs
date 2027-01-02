@@ -447,7 +447,8 @@ impl<'a> Vm<'a> {
                 }
             }
             Op::Widen { value } => {
-                Ok(frame.get_reg(*value))
+                let held = frame.get_reg(*value);
+                behind_with_cells(&held, Some(&self.cells))
             }
             Op::Assert(value) => {
                 let v = behind_with_cells(&frame.get_reg(*value), Some(&self.cells))?;

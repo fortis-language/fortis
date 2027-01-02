@@ -656,7 +656,12 @@ impl<'a> Lower<'a> {
             });
             self.stepped(binding, got, Layer::Produced, whole);
         } else {
-            let carried = self.carry_empty_for_binding(held, binding, span, whole);
+            let seen = (op == ChainOp::When)
+                .then(|| self.seen_through(held, binding, span))
+                .flatten();
+            let carried = seen.unwrap_or_else(|| {
+                self.carry_empty_for_binding(held, binding, span, whole)
+            });
             self.lay(Instr::Store {
                 binding,
                 name: name.to_string(),

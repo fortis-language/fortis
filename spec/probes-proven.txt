@@ -1605,5 +1605,6 @@ when_mutref_string_fail.ft
 when_opt_keep_fail.ft
 when_ref_flat_struct_fail.ft
 when_ref_nocopy_struct_fail.ft
+when_ref_optional.ft
 when_ref_string_fail.ft
 when_view_copy.ft

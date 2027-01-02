@@ -1,5 +1,5 @@
-native: 911
-programs: 995
+native: 913
+programs: 997
 faults: 84
 trapped: 84
 examples/aliases.ft
@@ -534,6 +534,7 @@ probes/ensures_call_nested_keeps_facts.ft
 probes/ensures_call_nested_pure_keeps_facts.ft
 probes/ensures_call_plain_keeps_facts.ft
 probes/ensures_call_primitives_keeps_facts.ft
+probes/ensures_call_unnamed_parameter_keeps_facts.ft
 probes/errors/06_or_default.ft
 probes/errors/08_e4006_hint_ok.ft
 probes/errors/09_e5017_mutref_hint_ok.ft
@@ -996,4 +997,5 @@ probes/unicode/02_decode_invalid.ft
 probes/unicode/03_case.ft
 probes/visibility/fault_field_public/main.ft
 probes/when_leaves_loop.ft
+probes/when_ref_optional.ft
 probes/when_view_copy.ft

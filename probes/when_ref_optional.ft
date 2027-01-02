@@ -1,0 +1,53 @@
+//@ expect: run-pass
+//@ stdout: "6 0 0\n6 0\n6 0\n104\ntext 7\nrejected\ntext 7\n"
+use std::io;
+
+struct Card {
+    name as string;
+    tags as List<string>;
+}
+
+longer(view as Ref<~string>, least as int) as int {
+    return view.when { |w| w.len() > least }.then { |w| w.len() }.or(0);
+}
+
+none() as ~string {
+    return ~;
+}
+
+main() {
+    n as int = 7;
+    full as ~string = "text {n}";
+    empty as ~string = none();
+    a as Ref<~string> = full.ref();
+    b as Ref<~string> = empty.ref();
+    io::print("{longer(a, 2)} {longer(a, 20)} {longer(b, 2)}");
+    twice as int = a.when { |w| w.len() > 2 }.when { |w| w.len() < 9 }.then { |w| w.len() }.or(0);
+    never as int = a.when { |w| w.len() > 2 }.when { |w| w.len() > 9 }.then { |w| w.len() }.or(0);
+    io::print("{twice} {never}");
+    card as mut ~Card = Card { name = "card {n}", tags = ["a{n}", "b{n}"] };
+    c as MutRef<~Card> = card.mut_ref();
+    two as int = c.when { |x| x::tags.len() == 2 }.then { |x| x::name.len() }.or(0);
+    three as int = c.when { |x| x::tags.len() == 3 }.then { |x| x::name.len() }.or(0);
+    io::print("{two} {three}");
+    list as ~List<string> = ["p{n}", "q{n}"];
+    l as Ref<~List<string>> = list.ref();
+    total as mut int = 0;
+    for i in 0..3 {
+        total += l.when { |x| x.len() > i }.then { |x| x[0].len() }.or(100);
+    }
+    io::print("{total}");
+    a.when { |w| w.len() > 2 }.then { |w|
+        io::print("{w}");
+    }~;
+    match (a.when { |w| w.len() > 9 }.then { |w| w.len() }) {
+        size as int => {
+            io::print("{size}");
+        },
+        ~ => {
+            io::print("rejected");
+        },
+    };
+    left as string = full.or("-");
+    io::print("{left}");
+}
