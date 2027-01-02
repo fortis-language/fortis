@@ -105,6 +105,49 @@ fn a_name_read_on_one_branch_only_is_alive_before_the_branch() {
 }
 
 #[test]
+fn a_returned_name_written_first_does_not_need_its_old_value() {
+    let (graph, reach) = answered(
+        "last(flag as bool) as string {
+             text as mut string = \"first\";
+             size as int = text.len();
+             if flag && size > 0 { text = \"second\"; return text; }
+             return \"none\";
+         }",
+    );
+    let text = named(&graph, "text");
+    for (no, into) in reach.into.iter().enumerate() {
+        assert!(!into.contains(&text), "block {no}: {into:?}");
+    }
+}
+
+#[test]
+fn a_condition_written_first_does_not_need_its_old_value() {
+    let (graph, reach) = answered(
+        "choose(flag as bool) as int {
+             ready as mut bool = flag;
+             if ready { ready = false; if ready { return 1; } }
+             return 2;
+         }",
+    );
+    let ready = named(&graph, "ready");
+    assert!(reach.out.iter().all(|out| !out.contains(&ready)));
+}
+
+#[test]
+fn a_returned_name_read_before_the_write_needs_its_old_value() {
+    let (graph, reach) = answered(
+        "next(flag as bool) as int {
+             n as mut int = 1;
+             if flag { n = n + 1; return n; }
+             return 0;
+         }",
+    );
+    let n = named(&graph, "n");
+    assert!(reach.out[0].contains(&n));
+    assert!(reach.into.iter().any(|into| into.contains(&n)));
+}
+
+#[test]
 fn what_is_written_and_never_read_is_needed_nowhere() {
     let (graph, reach) = answered("main() { a as int = 1; }");
     assert!(reach.into[0].is_empty());

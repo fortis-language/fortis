@@ -25,6 +25,10 @@
 - fix(diagnostics): `E4006` lists an unnamed fault as `~` in `missing
   faults:`; before, the list could be empty. Hints show the index of a place,
   as in `parts[i].copy()`, in place of `parts[…].copy()`.
+- fix(reports): `fortis live` and `fortis free` treat a name as needed only
+  until its value is replaced. Before, a block that assigned a name and then
+  returned it, or branched on it, was shown as needing the old value, and
+  `fortis free` listed releases on paths where the name had no value.
 
 ## 2027/01/02 — 0.1.30
 

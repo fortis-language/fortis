@@ -116,3 +116,27 @@ fn the_window_answers_every_body() {
     assert!(text.contains("constructor Counter"), "{text}");
     assert!(text.contains("method Counter.bump"), "{text}");
 }
+
+#[test]
+fn an_overwritten_value_ends_at_its_last_read() {
+    let source = "last(flag as bool) as string {
+        text as mut string = \"first\";
+        size as int = text.len();
+        if flag && size > 0 {
+            text = \"second\";
+            return text;
+        }
+        return \"none\";
+    }
+    main() { last(true); }";
+    let live = run("live", source);
+    assert!(
+        live.contains("block 0: needs flag#1, still needs size#3\n"),
+        "{live}"
+    );
+    assert!(live.contains("block 1: needs nothing"), "{live}");
+    let free = run("free", source);
+    let freed: Vec<&str> =
+        free.lines().filter(|line| line.contains("text#2")).collect();
+    assert_eq!(freed, ["  free text#2: block 0, after instruction 3"]);
+}

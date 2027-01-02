@@ -152,10 +152,8 @@ fn reads_and_writes(block: &Block, views: &RegViews) -> Touched {
         End::Return(Some(value)) => Some(*value),
         _ => None,
     };
-    if let Some(reg) = end_reg
-        && let Some(sources) = views.bindings(reg)
-    {
-        reads.extend(sources.iter().copied());
+    if let Some(reg) = end_reg {
+        read_reg(&mut reads, &writes, reg);
     }
     (reads, writes)
 }
