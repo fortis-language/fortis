@@ -715,6 +715,8 @@ control_flow_short_circuit_side_effect.ft
 control_flow_short_circuit_when_needed.ft
 decimal/d1_total_order.ft
 decimal/d2_list_tree_sort.ft
+decimal_div_const_and_method.ft
+decimal_div_wide.ft
 deep_calls_with_large_frames.ft
 defaults/f1_cell_default_ok.ft
 defaults/f1_default_iife_alloc_fail.ft

@@ -887,7 +887,20 @@ fail:
   ret i1 true
 }
 
+define internal { i128, i128 } @ft.dec_add_rem(i128 %a, i128 %b, i128 %bu) {
+  %gap = sub i128 %bu, %a
+  %ge = icmp uge i128 %b, %gap
+  %c = zext i1 %ge to i128
+  %subbed = sub i128 %b, %gap
+  %added = add i128 %b, %a
+  %next = select i1 %ge, i128 %subbed, i128 %added
+  %p0 = insertvalue { i128, i128 } poison, i128 %c, 0
+  %p1 = insertvalue { i128, i128 } %p0, i128 %next, 1
+  ret { i128, i128 } %p1
+}
+
 define internal i1 @ft.dec_div(ptr %out, ptr %a, ptr %b) {
+entry:
   %all = call { i128, i128, i32, i1 } @ft.dec_align(ptr %a, ptr %b)
   %x = extractvalue { i128, i128, i32, i1 } %all, 0
   %y = extractvalue { i128, i128, i32, i1 } %all, 1
@@ -903,8 +916,12 @@ define internal i1 @ft.dec_div(ptr %out, ptr %a, ptr %b) {
   %over = extractvalue { i128, i1 } %mul, 1
   %lost = or i1 %bad, %over
   %huge = icmp eq i128 %y, -170141183460469231731687303715884105728
-  %stop = or i1 %lost, %huge
-  br i1 %stop, label %fail, label %go
+  %nmin = icmp eq i128 %num, -170141183460469231731687303715884105728
+  %ym1 = icmp eq i128 %y, -1
+  %sdiv_ov = and i1 %nmin, %ym1
+  %stop0 = or i1 %lost, %huge
+  %stop = or i1 %stop0, %sdiv_ov
+  br i1 %stop, label %slow, label %go
 go:
   %pair = call { i128, i128 } @ft.sdivrem(i128 %num, i128 %y)
   %q = extractvalue { i128, i128 } %pair, 0
@@ -921,8 +938,87 @@ go:
   %negative = xor i1 %nn, %yn
   %signed = select i1 %negative, i128 -1, i128 1
   %bump = select i1 %up, i128 %signed, i128 0
-  %rounded = add i128 %q, %bump
+  %radd = call { i128, i1 } @llvm.sadd.with.overflow.i128(i128 %q, i128 %bump)
+  %rounded = extractvalue { i128, i1 } %radd, 0
+  %add_ov = extractvalue { i128, i1 } %radd, 1
+  br i1 %add_ov, label %fail, label %fast_ok
+fast_ok:
   call void @ft.dec_put(ptr %out, i128 %rounded, i32 %scale)
+  ret i1 false
+slow:
+  %ua = load i128, ptr %a, align 1
+  %ub = load i128, ptr %b, align 1
+  %sap = getelementptr i8, ptr %a, i64 16
+  %sbp = getelementptr i8, ptr %b, i64 16
+  %sa8 = load i8, ptr %sap, align 1
+  %sb8 = load i8, ptr %sbp, align 1
+  %sa = zext i8 %sa8 to i32
+  %sb = zext i8 %sb8 to i32
+  %uan = icmp slt i128 %ua, 0
+  %ubn = icmp slt i128 %ub, 0
+  %sneg = xor i1 %uan, %ubn
+  %neg_ua = sub i128 0, %ua
+  %neg_ub = sub i128 0, %ub
+  %au = select i1 %uan, i128 %neg_ua, i128 %ua
+  %bu = select i1 %ubn, i128 %neg_ub, i128 %ub
+  %spair = call { i128, i128 } @ft.udivrem(i128 %au, i128 %bu)
+  %q0 = extractvalue { i128, i128 } %spair, 0
+  %r0 = extractvalue { i128, i128 } %spair, 1
+  %e0 = add i32 %scale, %sb
+  %steps = sub i32 %e0, %sa
+  br label %slow_loop
+slow_loop:
+  %sq = phi i128 [ %q0, %slow ], [ %sq_next, %slow_step ]
+  %sr = phi i128 [ %r0, %slow ], [ %sr_next, %slow_step ]
+  %si = phi i32 [ %steps, %slow ], [ %si_next, %slow_step ]
+  %more = icmp ugt i32 %si, 0
+  br i1 %more, label %slow_body, label %slow_round
+slow_body:
+  %mq = call { i128, i1 } @llvm.umul.with.overflow.i128(i128 %sq, i128 10)
+  %sq10 = extractvalue { i128, i1 } %mq, 0
+  %mq_ov = extractvalue { i128, i1 } %mq, 1
+  br i1 %mq_ov, label %fail, label %slow_step
+slow_step:
+  %p2 = call { i128, i128 } @ft.dec_add_rem(i128 %sr, i128 %sr, i128 %bu)
+  %c2 = extractvalue { i128, i128 } %p2, 0
+  %r2 = extractvalue { i128, i128 } %p2, 1
+  %p4 = call { i128, i128 } @ft.dec_add_rem(i128 %r2, i128 %r2, i128 %bu)
+  %c4 = extractvalue { i128, i128 } %p4, 0
+  %r4 = extractvalue { i128, i128 } %p4, 1
+  %p8 = call { i128, i128 } @ft.dec_add_rem(i128 %r4, i128 %r4, i128 %bu)
+  %c8 = extractvalue { i128, i128 } %p8, 0
+  %r8 = extractvalue { i128, i128 } %p8, 1
+  %pa = call { i128, i128 } @ft.dec_add_rem(i128 %r8, i128 %r2, i128 %bu)
+  %ca = extractvalue { i128, i128 } %pa, 0
+  %sr_next = extractvalue { i128, i128 } %pa, 1
+  %c2_5 = mul i128 %c2, 5
+  %c4_2 = mul i128 %c4, 2
+  %d0 = add i128 %c2_5, %c4_2
+  %d1 = add i128 %d0, %c8
+  %d = add i128 %d1, %ca
+  %aq = call { i128, i1 } @llvm.uadd.with.overflow.i128(i128 %sq10, i128 %d)
+  %sq_next = extractvalue { i128, i1 } %aq, 0
+  %aq_ov = extractvalue { i128, i1 } %aq, 1
+  %si_next = sub i32 %si, 1
+  br i1 %aq_ov, label %fail, label %slow_loop
+slow_round:
+  %sgap = sub i128 %bu, %sr
+  %sup = icmp uge i128 %sr, %sgap
+  br i1 %sup, label %slow_bump, label %slow_fit
+slow_bump:
+  %bq = call { i128, i1 } @llvm.uadd.with.overflow.i128(i128 %sq, i128 1)
+  %sq_b = extractvalue { i128, i1 } %bq, 0
+  %bq_ov = extractvalue { i128, i1 } %bq, 1
+  br i1 %bq_ov, label %fail, label %slow_fit
+slow_fit:
+  %fq = phi i128 [ %sq, %slow_round ], [ %sq_b, %slow_bump ]
+  %lim = select i1 %sneg, i128 -170141183460469231731687303715884105728, i128 170141183460469231731687303715884105727
+  %too_big = icmp ugt i128 %fq, %lim
+  br i1 %too_big, label %fail, label %slow_ok
+slow_ok:
+  %neg_fq = sub i128 0, %fq
+  %sunits = select i1 %sneg, i128 %neg_fq, i128 %fq
+  call void @ft.dec_put(ptr %out, i128 %sunits, i32 %scale)
   ret i1 false
 fail:
   ret i1 true

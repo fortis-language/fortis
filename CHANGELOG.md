@@ -4,6 +4,10 @@
 
 ### Fixed
 
+- fix(decimal): dividing `decimal` values stops with `R1001` only when the
+  rounded quotient does not fit. Before, chained divisions such as
+  `10d / 3d / 3d / 3d` stopped although the result fits. The scale and
+  rounding of the result have not changed.
 - fix(match): a `match` without a value can be a whole arm of another
   `match`, or the last expression of an arm block. Such programs passed
   `check` and then failed with `I1001` or `I1004`.

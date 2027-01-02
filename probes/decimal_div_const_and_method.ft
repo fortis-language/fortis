@@ -1,0 +1,21 @@
+//@ expect: run-pass
+//@ stdout: "0.370370370000000000000000\n0.370370370000000000000000\n0.370370370000000000000000\n0.0066210045662100333333333333\n"
+use std::io;
+
+const RATE as decimal = 10d / 3d / 3d / 3d;
+
+main() {
+    io::print("{RATE}");
+    io::print("{10d / 3d / 3d / 3d}");
+    ten as decimal = 10d;
+    three as decimal = 3d;
+    via_method as decimal = ten.div(three).or(0d).div(three).or(0d).div(three).or(0d);
+    io::print("{via_method}");
+    net as decimal = 100.00d;
+    rate as decimal = 7.25d;
+    hundred as decimal = 100d;
+    year as decimal = 365d;
+    daily as decimal = rate.div(hundred).or(0d).div(year).or(0d);
+    net_daily as decimal = net * daily;
+    io::print("{net_daily.div(three).or(0d)}");
+}

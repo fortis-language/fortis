@@ -1,5 +1,5 @@
-native: 906
-programs: 983
+native: 908
+programs: 985
 faults: 77
 trapped: 77
 examples/aliases.ft
@@ -514,6 +514,8 @@ probes/control_flow_short_circuit_side_effect.ft
 probes/control_flow_short_circuit_when_needed.ft
 probes/decimal/d1_total_order.ft
 probes/decimal/d2_list_tree_sort.ft
+probes/decimal_div_const_and_method.ft
+probes/decimal_div_wide.ft
 probes/deep_calls_with_large_frames.ft
 probes/defaults/f1_cell_default_ok.ft
 probes/defaults/f1_plain_defaults_ok.ft
