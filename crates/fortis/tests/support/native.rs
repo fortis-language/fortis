@@ -132,6 +132,7 @@ pub fn run_native(
     build_executable(name, program, checked, files, &exe)?;
     let ran = Command::new(&exe).env("FORTIS_CHECK_LEAKS", "1").output();
     let _ = std::fs::remove_file(&exe);
+    let _ = std::fs::remove_file(exe.with_extension("pdb"));
     let ran = ran.map_err(|e| Error::Tool(e.to_string()))?;
     if ran.status.success() {
         Ok(())
