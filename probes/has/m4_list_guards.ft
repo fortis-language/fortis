@@ -16,6 +16,6 @@ after_return(xs as Ref<List<int>>, i as int) as int (pure) {
 main() {
     xs as List<int> = [10, 20, 30];
     view as Ref<List<int>> = xs.ref();
-    print("{in_if(view, 1)} {in_req(view, 2)} {after_return(view, 1)}");
-    print("{in_if(view, 5)} {after_return(view, 5)}");
+    std::io::print("{in_if(view, 1)} {in_req(view, 2)} {after_return(view, 1)}");
+    std::io::print("{in_if(view, 5)} {after_return(view, 5)}");
 }

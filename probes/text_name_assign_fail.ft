@@ -1,0 +1,10 @@
+//@ expect: check-fail
+//@ stderr: contains "E5033"
+f(t as Text) {
+    s as mut string = "a";
+    s = t;
+}
+
+main() {
+    f("x");
+}

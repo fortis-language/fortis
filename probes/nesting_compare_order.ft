@@ -40,14 +40,14 @@ pair(a as string, x as Book, b as string, y as Book) as Map<string, Book> {
 main() {
     a as Tagged = tagged(1);
     b as Tagged = tagged(2);
-    print("{a == b} {a != b}");
+    std::io::print("{a == b} {a != b}");
     longer as List<Tree> = [tree(60_000), tree(1)];
     short as List<Tree> = [tree(60_000)];
-    print("{longer == short}");
+    std::io::print("{longer == short}");
     left as List<Tree> = [tree(1), tree(60_000)];
     right as List<Tree> = [tree(2), tree(60_000)];
-    print("{left == right}");
+    std::io::print("{left == right}");
     near as Map<string, Book> = pair("near", book(1), "deep", book(60_000));
     deep as Map<string, Book> = pair("deep", book(60_000), "near", book(2));
-    print("{near == deep}");
+    std::io::print("{near == deep}");
 }

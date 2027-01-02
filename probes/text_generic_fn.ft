@@ -1,0 +1,12 @@
+//@ expect: run-pass
+//@ stdout: "a:1\nb:s\n"
+use std::io;
+
+pick<T: printable>(t as Text, x as T) (io, no_alloc) {
+    io::print("{t}:{x}");
+}
+
+main() {
+    pick::<int>("a", 1);
+    pick("b", "s");
+}

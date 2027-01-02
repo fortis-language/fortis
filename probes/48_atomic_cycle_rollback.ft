@@ -40,5 +40,5 @@ cell Ring {
 main() {
     c as Cell<Ring> = create Ring();
     c.ask().bump().or(0)~;
-    print("{c.ask().count()} {c.ask().whole()}");
+    std::io::print("{c.ask().count()} {c.ask().whole()}");
 }

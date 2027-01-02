@@ -10,5 +10,5 @@ struct R {
 
 main() {
     r as R = R { n = 1 };
-    print("{r.find(1)} {r.any(1)} {r.count(1)} {r.keep(1)}");
+    std::io::print("{r.find(1)} {r.any(1)} {r.count(1)} {r.keep(1)}");
 }

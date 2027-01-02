@@ -49,7 +49,7 @@ fn a1_a2_a4_reads_and_writes_through_pointer() {
             "show(p as *int) as int { return *p; }
              main() {
                  n as int = 42;
-                 print(show(&n));
+                 fortis_print(\"{show(&n)}\");
              }"
         ),
         ["42"]
@@ -60,7 +60,7 @@ fn a1_a2_a4_reads_and_writes_through_pointer() {
              main() {
                  n as mut int = 7;
                  zero(&mut n);
-                 print(n);
+                 fortis_print(\"{n}\");
              }"
         ),
         ["0"]
@@ -72,8 +72,8 @@ fn a1_a2_a4_reads_and_writes_through_pointer() {
              main() {
                  n as mut int = 1;
                  n = 2;
-                 print(read(&n));
-                 print(narrow(&mut n));
+                 fortis_print(\"{read(&n)}\");
+                 fortis_print(\"{narrow(&mut n)}\");
              }"
         ),
         ["2", "2"]
@@ -90,9 +90,9 @@ fn pointers_are_equal_only_at_the_same_place() {
                  p as *int = &n;
                  q as *int = &n;
                  r as *int = &m;
-                 print(p == q);
-                 print(p == r);
-                 print(p == p);
+                 fortis_print(\"{p == q}\");
+                 fortis_print(\"{p == r}\");
+                 fortis_print(\"{p == p}\");
              }"
         ),
         ["true", "false", "true"]
@@ -111,7 +111,7 @@ fn a3_a6_reborrow_and_local_pointer() {
              main() {
                  count as mut int = 0;
                  increment(&mut count);
-                 print(count);
+                 fortis_print(\"{count}\");
              }"
         ),
         ["2"]
@@ -122,7 +122,7 @@ fn a3_a6_reborrow_and_local_pointer() {
                  n as mut int = 1;
                  p as *mut int = &mut n;
                  *p += 1;
-                 print(n);
+                 fortis_print(\"{n}\");
              }"
         ),
         ["2"]
@@ -140,7 +140,7 @@ fn a8_field_and_element_writes_reach_the_place() {
                  pt as mut Point = Point { x = 1, y = 2 };
                  bump(&mut pt);
                  bump_field(&mut pt::y);
-                 print(pt::x + pt::y);
+                 fortis_print(\"{pt::x + pt::y}\");
              }"
         ),
         ["5"]
@@ -151,7 +151,7 @@ fn a8_field_and_element_writes_reach_the_place() {
              main() {
                  xs as mut List<int> = [1, 2, 3];
                  bump(&mut xs[0]);
-                 print(xs);
+                 fortis_print(\"{xs}\");
              }"
         ),
         ["[6, 2, 3]"]
@@ -164,7 +164,7 @@ fn a8_field_and_element_writes_reach_the_place() {
                  o as mut Outer = Outer { inner = Inner { v = 1 } };
                  p as *mut int = &mut o::inner::v;
                  *p += 1;
-                 print(o::inner::v);
+                 fortis_print(\"{o::inner::v}\");
              }"
         ),
         ["2"]
@@ -181,7 +181,7 @@ fn a8_field_and_element_writes_reach_the_place() {
                  xs as mut List<int> = [1, 2, 3];
                  set_at(&mut xs, 1, 9);
                  add_at(&mut xs, 2);
-                 print(xs);
+                 fortis_print(\"{xs}\");
              }"
         ),
         ["[1, 9, 4]"]
@@ -193,8 +193,8 @@ fn a8_field_and_element_writes_reach_the_place() {
                  pt as mut Point = Point { x = 1, y = 2 };
                  p as *mut Point = &mut pt;
                  *p = Point { x = 5, y = 6 };
-                 print((*p)::y);
-                 print(pt::x);
+                 fortis_print(\"{(*p)::y}\");
+                 fortis_print(\"{pt::x}\");
              }"
         ),
         ["6", "5"]
@@ -209,8 +209,8 @@ fn a10_ref_and_pointer_share_one_list() {
              main() {
                  xs as List<int> = [1, 2];
                  r as std::Ref<List<int>> = xs.ref();
-                 print(len_of(&xs));
-                 print(r.len());
+                 fortis_print(\"{len_of(&xs)}\");
+                 fortis_print(\"{r.len()}\");
              }"
         ),
         ["2", "2"]
@@ -226,8 +226,8 @@ fn r5_mutating_methods_reach_the_place() {
              main() {
                  xs as mut List<int> = [1, 2];
                  push_one(&mut xs);
-                 print(len_of(&xs));
-                 print(xs);
+                 fortis_print(\"{len_of(&xs)}\");
+                 fortis_print(\"{xs}\");
              }"
         ),
         ["3", "[1, 2, 3]"]
@@ -243,8 +243,8 @@ fn r5_mutating_methods_reach_the_place() {
                  b as mut Box = Box { value = 1 };
                  p as *mut Box = &mut b;
                  (*p).set(7);
-                 print((*p).get());
-                 print(b::value);
+                 fortis_print(\"{(*p).get()}\");
+                 fortis_print(\"{b::value}\");
              }"
         ),
         ["7", "7"]
@@ -256,13 +256,13 @@ fn element_address_is_computed_once() {
     assert_eq!(
         output(
             "pick() as int {
-                 print(\"index\");
+                 fortis_print(\"index\");
                  return 1;
              }
              take(p as *int) as int { return *p; }
              main() {
                  xs as List<int> = [7, 8, 9];
-                 print(take(&xs[pick()]));
+                 fortis_print(\"{take(&xs[pick()])}\");
              }"
         ),
         ["index", "8"]
@@ -272,7 +272,7 @@ fn element_address_is_computed_once() {
             "take(p as *int) as int { return *p; }
              main() {
                  xs as List<int> = [7, 8, 9];
-                 print(take(&xs[99]));
+                 fortis_print(\"{take(&xs[99])}\");
              }"
         ),
         "IndexOutOfBounds"
@@ -283,42 +283,42 @@ fn element_address_is_computed_once() {
 fn nested_indices_are_evaluated_left_to_right() {
     assert_eq!(
         output(
-            "f() as int { print(\"f\"); return 0; }
-             g() as int { print(\"g\"); return 1; }
-             h() as int { print(\"h\"); return 2; }
+            "f() as int { fortis_print(\"f\"); return 0; }
+             g() as int { fortis_print(\"g\"); return 1; }
+             h() as int { fortis_print(\"h\"); return 2; }
              take(p as *int) as int { return *p; }
              main() {
                  xs as List<List<List<int>>> =
                      [[[1, 2, 3], [4, 5, 6]]];
-                 print(take(&xs[f()][g()][h()]));
+                 fortis_print(\"{take(&xs[f()][g()][h()])}\");
              }"
         ),
         ["f", "g", "h", "6"]
     );
     assert_eq!(
         output(
-            "f() as int { print(\"f\"); return 0; }
-             g() as int { print(\"g\"); return 1; }
+            "f() as int { fortis_print(\"f\"); return 0; }
+             g() as int { fortis_print(\"g\"); return 1; }
              fill(p as *mut List<int>) { (*p)[2] = 9; }
              main() {
                  xs as mut List<List<List<int>>> =
                      [[[1, 2, 3], [4, 5, 6]]];
                  fill(&mut xs[f()][g()]);
-                 print(xs[0][1]);
+                 fortis_print(\"{xs[0][1]}\");
              }"
         ),
         ["f", "g", "[4, 5, 9]"]
     );
     assert_eq!(
         output(
-            "f() as int { print(\"f\"); return 0; }
-             g() as int { print(\"g\"); return 1; }
+            "f() as int { fortis_print(\"f\"); return 0; }
+             g() as int { fortis_print(\"g\"); return 1; }
              main() {
                  xs as List<List<List<int>>> =
                      [[[1, 2, 3], [4, 5, 6]]];
                  r as Ref<List<int>> = xs[f()][g()].ref();
-                 print(r[2]);
-                 print(r.len());
+                 fortis_print(\"{r[2]}\");
+                 fortis_print(\"{r.len()}\");
              }"
         ),
         ["f", "g", "6", "3"]
@@ -333,7 +333,7 @@ fn write_through_pointer_is_checked() {
                  n as mut i8 = 127;
                  p as *mut i8 = &mut n;
                  *p += 1;
-                 print(n);
+                 fortis_print(\"{n}\");
              }"
         ),
         "ArithmeticOverflow"
@@ -352,7 +352,7 @@ fn reborrow_through_several_calls_keeps_the_place() {
              main() {
                  n as mut int = 0;
                  twice(&mut n);
-                 print(n);
+                 fortis_print(\"{n}\");
              }"
         ),
         ["2"]
@@ -368,7 +368,7 @@ fn address_of_parameter_is_legal() {
                  bump(&mut n);
                  return n;
              }
-             main() { print(take(1)); }"
+             main() { fortis_print(\"{take(1)}\"); }"
         ),
         ["11"]
     );
@@ -384,7 +384,7 @@ fn pointer_dies_with_its_block_and_leaves_the_target() {
                      p as *mut int = &mut n;
                      *p += 1;
                  }
-                 print(n);
+                 fortis_print(\"{n}\");
              }"
         ),
         ["2"]
@@ -395,23 +395,23 @@ fn pointer_dies_with_its_block_and_leaves_the_target() {
 fn a_compound_place_counts_its_index_once() {
     assert_eq!(
         output(
-            "pick(i as int) as int { print(\"pick\"); return i; }
+            "pick(i as int) as int { fortis_print(\"pick\"); return i; }
              main() {
                  xs as mut List<int> = [10, 20];
                  xs[pick(1)] += 5;
-                 print(xs);
+                 fortis_print(\"{xs}\");
              }"
         ),
         ["pick", "[10, 25]"]
     );
     assert_eq!(
         output(
-            "pick(i as int) as int { print(\"pick\"); return i; }
+            "pick(i as int) as int { fortis_print(\"pick\"); return i; }
              bump(p as *mut List<int>) { (*p)[pick(0)] += 10; }
              main() {
                  xs as mut List<int> = [1, 2];
                  bump(&mut xs);
-                 print(xs);
+                 fortis_print(\"{xs}\");
              }"
         ),
         ["pick", "[11, 2]"]
@@ -422,18 +422,18 @@ fn a_compound_place_counts_its_index_once() {
 fn a_compound_map_place_counts_its_key_once() {
     assert_eq!(
         output(
-            "pick(i as int) as int { print(\"pick\"); return i; }
+            "pick(i as int) as int { fortis_print(\"pick\"); return i; }
              main() {
                  m as mut Map<int, int> = Map();
                  m[pick(0)] = 1;
                  m[pick(0)] += 2;
-                 print(m.get(pick(0)).or(0));
+                 fortis_print(\"{m.get(pick(0)).or(0)}\");
              }"
         ),
         ["pick", "pick", "pick", "3"]
     );
-    let src = "pick() as int { print(\"key\"); return 0; }
-               rhs() as int { print(\"rhs\"); return 1; }
+    let src = "pick() as int { fortis_print(\"key\"); return 0; }
+               rhs() as int { fortis_print(\"rhs\"); return 1; }
                main() {
                    m as mut Map<int, int> = Map();
                    m[pick()] += rhs();
@@ -461,8 +461,8 @@ fn cell_owner_and_pointer_live_in_one_program() {
                  p as *mut int = &mut n;
                  *p += 1;
                  owner.post().bump();
-                 print(n);
-                 print(owner.ask().get());
+                 fortis_print(\"{n}\");
+                 fortis_print(\"{owner.ask().get()}\");
              }"
         ),
         ["2", "1"]

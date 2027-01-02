@@ -8,9 +8,9 @@ struct Item {
 main() {
     a as Item = Item { name = "a" };
     b as Item = Item { name = "a" };
-    print("{a} {a == b}");
+    std::io::print("{a} {a == b}");
     name as mut string = "string";
     view as MutRef<string> = name.mut_ref();
-    print(view);
-    print("read {view}");
+    std::io::print("{view}");
+    std::io::print("read {view}");
 }

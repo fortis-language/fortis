@@ -8,5 +8,5 @@ either(n as int) out as int ensures out > 0 || out < 0 || out == 0 {
 }
 
 main() {
-    print("{either(4)}");
+    std::io::print("{either(4)}");
 }

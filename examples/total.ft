@@ -1,5 +1,6 @@
 //@ печатает: итого: 59.97
+use std::io;
 main() {
     price as decimal = 19.99d;
-    print("итого: {price * 3}");
+    io::print("итого: {price * 3}");
 }

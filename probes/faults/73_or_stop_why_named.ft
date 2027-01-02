@@ -23,5 +23,5 @@ f(k as int) as string ~ A | B {
 main() {
     k as int = 1;
     x as string = f(k).or_stop("m {k} {~}");
-    print(x);
+    std::io::print("{x}");
 }

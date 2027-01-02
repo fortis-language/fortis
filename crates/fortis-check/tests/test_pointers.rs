@@ -50,41 +50,41 @@ fn a1_a2_a3_a4_a6_canonical_pointer_programs_pass() {
     ok("show(p as *int) as int { return *p; }
         main() {
             n as int = 42;
-            print(show(&n));
+            fortis_print(\"{show(&n)}\");
         }");
 
     ok("zero(p as *mut int) { *p = 0; }
         main() {
             n as mut int = 7;
             zero(&mut n);
-            print(n);
+            fortis_print(\"{n}\");
         }");
 
     ok("read_only(q as *int) as int { return *q; }
         add_one(q as *mut int) { *q += 1; }
         increment(p as *mut int) {
-            print(read_only(&*p));
+            fortis_print(\"{read_only(&*p)}\");
             add_one(&mut *p);
             *p += 1;
         }
         main() {
             count as mut int = 0;
             increment(&mut count);
-            print(count);
+            fortis_print(\"{count}\");
         }");
 
     ok("read(p as *int) as int { return *p; }
         main() {
             n as mut int = 1;
             n = 2;
-            print(read(&n));
+            fortis_print(\"{read(&n)}\");
         }");
 
     ok("main() {
             n as mut int = 1;
             p as *mut int = &mut n;
             *p += 1;
-            print(n);
+            fortis_print(\"{n}\");
         }");
 }
 
@@ -162,7 +162,7 @@ fn l2_mut_on_a_pointer_binding_is_refused() {
         "cannot be reassigned",
     );
     fails_code(
-        "take(p as mut *int) { print(*p); }
+        "take(p as mut *int) { fortis_print(\"{*p}\"); }
          main() {
              n as int = 1;
              take(&n);
@@ -184,7 +184,7 @@ fn a8_no_auto_deref() {
         main() {
             pt as mut Point = Point { x = 1 };
             bump(&mut pt);
-            print(pt::x);
+            fortis_print(\"{pt::x}\");
         }");
     let src = "struct Point { x as mut int; }
          bump(p as *mut Point) { *p::x += 1; }
@@ -252,8 +252,8 @@ fn r1_to_r6_coexistence_with_ref_and_mut_ref() {
         main() {
             xs as mut List<int> = [1, 2];
             r as std::Ref<List<int>> = xs.ref();
-            print(len_of(&xs));
-            print(r.len());
+            fortis_print(\"{len_of(&xs)}\");
+            fortis_print(\"{r.len()}\");
         }");
 
     fails_code(
@@ -261,7 +261,7 @@ fn r1_to_r6_coexistence_with_ref_and_mut_ref() {
          main() {
              xs as mut List<int> = [1, 2];
              r as MutRef<List<int>> = xs.mut_ref();
-             print(len_of(&xs));
+             fortis_print(\"{len_of(&xs)}\");
              r.push(3);
          }",
         codes::E5020,
@@ -273,7 +273,7 @@ fn r1_to_r6_coexistence_with_ref_and_mut_ref() {
              xs as mut List<int> = [1, 2];
              r as Ref<List<int>> = xs.ref();
              add(&mut xs);
-             print(r.len());
+             fortis_print(\"{r.len()}\");
          }",
         codes::E5020,
         "lent",
@@ -317,7 +317,7 @@ fn r1_to_r6_coexistence_with_ref_and_mut_ref() {
         main() {
             xs as mut List<int> = [1, 2];
             append(&mut xs);
-            print(inspect(&xs));
+            fortis_print(\"{inspect(&xs)}\");
         }");
 
     fails_code(
@@ -378,7 +378,7 @@ fn l1_to_l12_loans_mutability_control_flow_and_pure() {
         main() {
             s as mut Pair = Pair { a = 1, b = 2 };
             swap(&mut s::a, &mut s::b);
-            print(s::a);
+            fortis_print(\"{s::a}\");
         }");
 
     fails_code(
@@ -400,19 +400,19 @@ fn l1_to_l12_loans_mutability_control_flow_and_pure() {
              xs as mut List<int> = [1, 2];
              p as *int = &xs[0];
              xs.push(3);
-             print(*p);
+             fortis_print(\"{*p}\");
          }",
         codes::E5020,
         "lent",
     );
 
     fails_code(
-        "take(xs as List<int>) { print(xs.len()); }
+        "take(xs as List<int>) { fortis_print(\"{xs.len()}\"); }
          main() {
              xs as List<int> = [1, 2];
              p as *int = &xs[0];
              take(xs);
-             print(*p);
+             fortis_print(\"{*p}\");
          }",
         codes::E5020,
         "lent",
@@ -450,14 +450,14 @@ fn l1_to_l12_loans_mutability_control_flow_and_pure() {
     );
 
     fails_code(
-        "consume(p as *int) { print(*p); }
+        "consume(p as *int) { fortis_print(\"{*p}\"); }
          main() {
              n as int = 1;
              p as *int = &n;
              if n > 0 {
                  consume(p);
              }
-             print(*p);
+             fortis_print(\"{*p}\");
          }",
         codes::E5001,
         "moved",
@@ -476,7 +476,7 @@ fn l1_to_l12_loans_mutability_control_flow_and_pure() {
             }
             return n;
         }
-        main() { print(check_loop(5)); }");
+        main() { fortis_print(\"{check_loop(5)}\"); }");
 
     fails_code(
         "bad(p as *mut int) (pure) { *p = 1; }
@@ -501,7 +501,7 @@ fn copying_a_view_keeps_the_loan() {
              r as Ref<string> = s.ref();
              r2 as Ref<string> = r;
              s = \"b\";
-             print(\"{r2}\");
+             fortis_print(\"{r2}\");
          }",
         codes::E5020,
         "lent",
@@ -513,7 +513,7 @@ fn copying_a_view_keeps_the_loan() {
              r2 as Ref<string> = r;
              r3 as Ref<string> = r2;
              s = \"b\";
-             print(\"{r3}\");
+             fortis_print(\"{r3}\");
          }",
         codes::E5020,
         "lent",
@@ -590,7 +590,7 @@ fn a_view_inside_a_step_still_lends() {
              opt.then { |_v|
                  r as Ref<string> = s.ref();
                  s = \"b\";
-                 print(\"{r}\");
+                 fortis_print(\"{r}\");
                  0
              }~;
          }",
@@ -600,10 +600,10 @@ fn a_view_inside_a_step_still_lends() {
     fails_code(
         "main() {
              xs as mut List<string> = [\"a\"];
-             arena(bytes(64), \"a\") { |_a|
+             arena(Resource::bytes(64), \"a\") { |_a|
                  p as *string = &xs[0];
                  xs.push(\"b\");
-                 print(\"{*p}\");
+                 fortis_print(\"{*p}\");
              };
          }",
         codes::E5020,
@@ -617,7 +617,7 @@ fn a_view_inside_a_step_still_lends() {
                  v as int => {
                      r as Ref<string> = s.ref();
                      s = \"b\";
-                     print(\"{r}\");
+                     fortis_print(\"{r}\");
                  },
                  ~ => {},
              };
@@ -679,7 +679,7 @@ fn o3_pointer_size_is_word_and_has_no_heap_cost() {
          main() {
              n as int = 42;
              p as *int = &n;
-             print(show(&*p));
+             fortis_print(\"{show(&*p)}\");
          }",
     );
     let layout = Layout::new(&program);

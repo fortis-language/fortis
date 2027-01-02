@@ -1,6 +1,7 @@
 //@ печатает: o = Outer { inner = Inner { n = 9 } }
 //@ печатает: copy = Outer { inner = Inner { n = 1 } }
 //@ печатает: h = Holder { link = Shared { n = 9 } }
+use std::io;
 struct Inner { n as mut int; }
 struct Outer { inner as mut Inner; }
 
@@ -11,11 +12,11 @@ main() {
     o as mut Outer = Outer { inner = Inner { n = 1 } };
     copy as Outer = o.copy();
     o::inner::n = 9;
-    print("o = {o}");
-    print("copy = {copy}");
+    io::print("o = {o}");
+    io::print("copy = {copy}");
 
     s as Shared = Shared { n = 1 };
     h as mut Holder = Holder { link = s };
     h::link::n = 9;
-    print("h = {h}");
+    io::print("h = {h}");
 }

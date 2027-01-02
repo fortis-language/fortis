@@ -4,5 +4,5 @@ use std::math;
 
 main() {
     n as int = math::clamp(0, 10, -10);
-    print("{n}");
+    std::io::print("{n}");
 }

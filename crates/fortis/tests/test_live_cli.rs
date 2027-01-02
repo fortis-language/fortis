@@ -43,7 +43,7 @@ fn the_window_names_the_binding_and_where_it_ends() {
              while i < bound { i = i + 1; }
              return mark;
          }
-         main() { print(\"{count_to(2)}\"); }",
+         main() { std::io::print(\"{count_to(2)}\"); }",
     )
     .live();
     assert!(result.status.success(), "{result:?}");
@@ -64,7 +64,7 @@ const NESTED: &str = "main() {
         ys as List<int> = [4, 5];
         return ys.len() + base;
     };
-    print(\"{inner(1)} {f()}\");
+    std::io::print(\"{inner(1)} {f()}\");
 }";
 
 fn run(command: &str, source: &str) -> String {
@@ -106,7 +106,7 @@ fn the_window_answers_every_body() {
          main() {
              c as mut Counter = Counter();
              c.bump(2);
-             print(\"{c::n}\");
+             std::io::print(\"{c::n}\");
          }",
     )
     .live();

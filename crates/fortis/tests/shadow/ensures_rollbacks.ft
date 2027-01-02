@@ -43,28 +43,28 @@ main() {
     q as MutRef<P> = p.mut_ref();
     undone as ~int = undo(q, no);
     match undone {
-        _v as int => { print("done"); },
-        ~ => { print(8 / p::n); },
+        _v as int => { std::io::print("{"done"}"); },
+        ~ => { std::io::print("{8 / p::n}"); },
     };
     some as ~int = 2;
     again as MutRef<P> = p.mut_ref();
     done as ~int = undo(again, some);
     match done {
-        _v as int => { print(14 / p::n); },
-        ~ => { print("undone"); },
+        _v as int => { std::io::print("{14 / p::n}"); },
+        ~ => { std::io::print("{"undone"}"); },
     };
     xs as mut List<int> = [];
     view as MutRef<List<int>> = xs.mut_ref();
     taken as ~int = reserve(view, some);
     match taken {
-        _v as int => { print(xs[0]); },
-        ~ => { print("undone"); },
+        _v as int => { std::io::print("{xs[0]}"); },
+        ~ => { std::io::print("{"undone"}"); },
     };
     m as mut Map<int, int> = Map();
     into as MutRef<Map<int, int>> = m.mut_ref();
     put as ~int = slot(into, 4, some);
     match put {
-        _v as int => { print(m[4]); },
-        ~ => { print("undone"); },
+        _v as int => { std::io::print("{m[4]}"); },
+        ~ => { std::io::print("{"undone"}"); },
     };
 }

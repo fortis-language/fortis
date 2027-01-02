@@ -323,7 +323,7 @@ fn both_backends_give_the_same_answer() {
     for case in CASES {
         let call = format!("{}({})", case.name, case.args.join(", "));
         let src = format!(
-            "{}\nmain() {{ print(\"{{{call}}}\"); }}",
+            "{}\nmain() {{ std::io::print(\"{{{call}}}\"); }}",
             case.program
         );
         let ours = interpreted(&src);

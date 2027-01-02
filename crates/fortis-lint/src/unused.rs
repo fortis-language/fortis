@@ -527,20 +527,6 @@ pub fn types(ctx: &LintContext<'_>, writer: &mut LintWriter<'_>) {
             }
             _ => {}
         }
-        if let ExprKind::Call { callee, args, .. } = &e.kind {
-            if callee == "print" {
-                for arg in args {
-                    if let Some(ty) = ctx.facts.ty_id(arg.id) {
-                        mark_ty_fields(
-                            ty,
-                            program,
-                            &mut read_fields,
-                            &mut HashSet::new(),
-                        );
-                    }
-                }
-            }
-        }
         if let ExprKind::Binary { op, left, right } = &e.kind {
             if matches!(op, BinOp::Eq | BinOp::Ne) {
                 let l_ty = ctx.facts.ty_id(left.id);
@@ -968,7 +954,7 @@ mod tests {
         let said = unused(
             "main() {
                 spin() as int { return spin(); }
-                print(1);
+                fortis_print(\"{1}\");
              }",
         );
         assert!(
@@ -985,7 +971,7 @@ mod tests {
              apply<T>(_f as (T) as int) as int { return 0; }
              main() {
                  n as int = apply((_h as Hidden) as int { return 0; });
-                 print(\"{n}\");
+                 fortis_print(\"{n}\");
              }",
         );
         assert!(
@@ -1000,7 +986,7 @@ mod tests {
             "struct Hidden { x as int; }
              main() {
                  take(_h as Hidden) as int { return 0; }
-                 print(1);
+                 fortis_print(\"{1}\");
              }",
         );
         assert!(
@@ -1015,7 +1001,7 @@ mod tests {
             "main() {
                 inc(x as int) as int { x + 1 }
                 f as (int) as int = inc;
-                print(\"{f(1)}\");
+                fortis_print(\"{f(1)}\");
              }",
         );
         assert!(said.is_empty(), "{said:?}");

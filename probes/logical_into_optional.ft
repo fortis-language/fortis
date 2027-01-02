@@ -18,8 +18,8 @@ either(flag as bool, n as int) as ~bool {
 
 show(b as ~bool) {
     match b {
-        v as bool => print(v),
-        ~ => print("absent"),
+        v as bool => std::io::print("{v}"),
+        ~ => std::io::print("absent"),
     };
 }
 

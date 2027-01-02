@@ -1,13 +1,14 @@
 //@ печатает: начали
 //@ печатает: -1
+use std::io;
 enum StartError { no_config }
 
 start(n as int) as ~int {
-    print("начали");
+    io::print("начали");
     return n.when { |v| v != 0 };
 }
 
 main() {
     n as int = start(0).or(-1);
-    print("{n}");
+    io::print("{n}");
 }

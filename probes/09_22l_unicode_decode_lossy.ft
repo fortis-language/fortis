@@ -12,8 +12,8 @@ main() {
     v as Ref<string> = repaired.ref();
     strict as ~string = text::decode(strict_data, encoding);
     strict.then { |value|
-        print("strict=ok: {value}");
+        std::io::print("strict=ok: {value}");
     }.or_else {
-        print("lossy={text::char_len(v)} strict=failed {~}");
+        std::io::print("lossy={text::char_len(v)} strict=failed {~}");
     };
 }

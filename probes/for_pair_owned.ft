@@ -15,7 +15,7 @@ main() {
     m.put("beta", [3]);
     view as Ref<Map<string, List<int>>> = m.ref();
     for k, v in view {
-        print("{k} {v.len()}");
+        std::io::print("{k} {v.len()}");
     }
-    print("{walk(view)}");
+    std::io::print("{walk(view)}");
 }

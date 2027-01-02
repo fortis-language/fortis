@@ -35,5 +35,5 @@ main_ok() as int (pure) {
 }
 
 main() {
-    print("{main_ok()}");
+    std::io::print("{main_ok()}");
 }

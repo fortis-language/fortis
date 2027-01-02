@@ -25,10 +25,10 @@ tree(n as int) as Tree {
 main() {
     a as Link = chain(100_000);
     b as Link = chain(100_000);
-    print("{a == b} {a != b}");
+    std::io::print("{a == b} {a != b}");
     all as List<Link> = [b];
-    print("{all.any(a)} {all.count(a)}");
+    std::io::print("{all.any(a)} {all.count(a)}");
     c as Tree = tree(50_000);
     d as Tree = tree(50_000);
-    print("{c == d}");
+    std::io::print("{c == d}");
 }

@@ -1,0 +1,11 @@
+public error(text as Text) (io, time, no_alloc, thread_safe, reentrant) {
+    fortis_log(0, text);
+}
+
+public warn(text as Text) (io, time, no_alloc, thread_safe, reentrant) {
+    fortis_log(1, text);
+}
+
+public info(text as Text) (io, time, no_alloc, thread_safe, reentrant) {
+    fortis_log(2, text);
+}

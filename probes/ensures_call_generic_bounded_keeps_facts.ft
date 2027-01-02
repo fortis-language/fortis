@@ -1,0 +1,26 @@
+//@ expect: run-pass
+//@ stdout: contains "[1]"
+//@ stdout: contains "1"
+show<T: printable>(x as Ref<T>) (io) {
+    std::io::print("{x}");
+}
+
+nonempty(xs as Ref<List<int>>) out as List<int>
+    ensures out.len() > 0
+{
+    r as mut List<int> = xs.copy();
+    if r.len() == 0 {
+        r.push(1);
+    }
+    view as Ref<List<int>> = r.ref();
+    show(view);
+    std::io::print(" done");
+    return r;
+}
+
+main() {
+    empty as List<int> = [];
+    view as Ref<List<int>> = empty.ref();
+    a as List<int> = nonempty(view);
+    std::io::print("{a[0]}");
+}

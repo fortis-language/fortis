@@ -9,5 +9,5 @@ main() {
     f as () as int = capture(k) () as int {
         return k;
     };
-    print(dup(f).len());
+    std::io::print("{dup(f).len()}");
 }

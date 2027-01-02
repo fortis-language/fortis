@@ -9,11 +9,11 @@ main() {
     }
     middle as ~int = m.remove(2);
     first_keys as List<int> = m.keys();
-    print("{first_keys}");
+    std::io::print("{first_keys}");
     first as ~int = m.remove(1);
     second_keys as List<int> = m.keys();
-    print("{second_keys}");
+    std::io::print("{second_keys}");
     last as ~int = m.remove(4);
     third_keys as List<int> = m.keys();
-    print("{third_keys} {middle.or(0)} {first.or(0)} {last.or(0)}");
+    std::io::print("{third_keys} {middle.or(0)} {first.or(0)} {last.or(0)}");
 }

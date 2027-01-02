@@ -25,13 +25,13 @@ main() {
     r as int ~ Failed = c.ask().work();
     match r {
         n as int => {
-            print("{n}");
+            std::io::print("{n}");
         },
         ~bad as Failed => {
             out as mut Failed = bad;
-            print("{out::xs[0]}");
+            std::io::print("{out::xs[0]}");
             out::xs[0] = 9;
         },
     };
-    print("{c.ask().first()}");
+    std::io::print("{c.ask().first()}");
 }

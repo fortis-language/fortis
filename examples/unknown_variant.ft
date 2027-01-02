@@ -1,7 +1,8 @@
 //@ отвергается: `ReadError` has no variant `Missing`
+use std::io;
 enum ReadError { not_found, denied }
 
 main() {
     e as ReadError = ReadError::Missing;
-    print("{e}");
+    io::print("{e}");
 }

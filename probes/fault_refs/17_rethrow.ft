@@ -27,5 +27,5 @@ main() {
         v as int => "value {v}",
         ~c as ViewErr => "{~} {c::text}",
     };
-    print("{s}");
+    std::io::print("{s}");
 }

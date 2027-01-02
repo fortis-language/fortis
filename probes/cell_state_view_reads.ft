@@ -13,10 +13,10 @@ cell A {
     }
     state.show() {
         v as Ref<string> = state::seen.ref();
-        print(v);
-        print(text::byte_len(v));
-        print(text::byte_at(v, 0).or(0));
-        print(state::known.get(v).or(0));
+        std::io::print("{v}");
+        std::io::print("{text::byte_len(v)}");
+        std::io::print("{text::byte_at(v, 0).or(0)}");
+        std::io::print("{state::known.get(v).or(0)}");
     }
 }
 

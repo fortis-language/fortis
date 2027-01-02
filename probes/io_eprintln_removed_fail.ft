@@ -1,0 +1,8 @@
+//@ expect: check-fail
+//@ stderr: contains "error[E8011]"
+//@ stderr: contains "write `io::print_error(...)`"
+use std::io;
+
+main() {
+    io::eprintln("x");
+}

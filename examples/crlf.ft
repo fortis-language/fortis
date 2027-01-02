@@ -1,4 +1,5 @@
 //@ печатает: строки CRLF
+use std::io;
 main() {
-    print("строки CRLF");
+    io::print("строки CRLF");
 }

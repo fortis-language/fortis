@@ -41,5 +41,5 @@ main() {
     b2 as Box = Box { n = 0 };
     c as int = owned_method_ok(b2);
     d as int = local_mutref_ok();
-    print("{a} {c} {d}");
+    std::io::print("{a} {c} {d}");
 }

@@ -43,25 +43,25 @@ main() {
         v as int => "value {v}",
         ~c as Payload => "{c::text} {c::owned}",
     };
-    print(a);
+    std::io::print("{a}");
     w as int ~ Payload | Other = widen(line);
     b as string = match w {
         v as int => "value {v}",
         ~Payload { text, owned } => "{text} {owned}",
         ~Other { n } => "other {n}",
     };
-    print(b);
+    std::io::print("{b}");
     r2 as int ~ Payload = replace(line);
     c as string = match r2 {
         v as int => "value {v}",
         ~Payload { text, owned } => "{text} {owned}",
     };
-    print(c);
+    std::io::print("{c}");
     d as string = match make(line) {
         v as int => "value {v}",
         ~_ => "dropped",
     };
-    print(d);
+    std::io::print("{d}");
     e as int = make(line).or(0);
-    print("{e}");
+    std::io::print("{e}");
 }

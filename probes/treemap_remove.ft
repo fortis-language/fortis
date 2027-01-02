@@ -9,15 +9,15 @@ main() {
         m.put(i, i * 10);
     }
     mid as ~int = m.remove(3);
-    print("{mid.or(-1)} {m.len()} {m.get(2).or(-1)}");
+    std::io::print("{mid.or(-1)} {m.len()} {m.get(2).or(-1)}");
     re as ~int = m.remove(2);
     m.put(2, 20);
-    print("{re.or(-1)} {m.len()} {m.get(2).or(-1)}");
+    std::io::print("{re.or(-1)} {m.len()} {m.get(2).or(-1)}");
     first as ~int = m.remove(1);
     last as ~int = m.remove(5);
     miss as ~int = m.remove(99);
-    print("{first.or(-1)} {miss.or(-1)} {m.len()} {last.or(-1)}");
+    std::io::print("{first.or(-1)} {miss.or(-1)} {m.len()} {last.or(-1)}");
     m.put(7, 70);
     m.put(4, 40);
-    print("{m.len()} {m.get(7).or(0)}");
+    std::io::print("{m.len()} {m.get(7).or(0)}");
 }

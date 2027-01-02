@@ -7,7 +7,7 @@ struct E {
 f(xs as MutRef<List<List<int>>>, i0 as int) as int ~ E {
     xs[0].push~(1);
     ~{
-        print("undo {xs[0].len()}");
+        std::io::print("undo {xs[0].len()}");
     }
     r as int = match {
         xs[i0].push~(2);
@@ -26,7 +26,7 @@ m(xs as MutRef<List<List<int>>>) as int ~ E {
     i as mut int = 0;
     xs[i].push~(1);
     ~{
-        print("undo {xs[0].len()}");
+        std::io::print("undo {xs[0].len()}");
     }
     r as int = match {
         xs[i].push~(2);
@@ -49,7 +49,7 @@ main() {
         x as int => x,
         ~e as E => e::n,
     };
-    print("{n1} {a}");
+    std::io::print("{n1} {a}");
     b as mut List<List<int>> = [[7], [7]];
     vb as MutRef<List<List<int>>> = b.mut_ref();
     r2 as int ~ E = f(vb, 1);
@@ -57,7 +57,7 @@ main() {
         x as int => x,
         ~e as E => e::n,
     };
-    print("{n2} {b}");
+    std::io::print("{n2} {b}");
     c as mut List<List<int>> = [[7], [7]];
     vc as MutRef<List<List<int>>> = c.mut_ref();
     r3 as int ~ E = m(vc);
@@ -65,5 +65,5 @@ main() {
         x as int => x,
         ~e as E => e::n,
     };
-    print("{n3} {c}");
+    std::io::print("{n3} {c}");
 }

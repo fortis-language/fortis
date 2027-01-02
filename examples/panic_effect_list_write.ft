@@ -1,4 +1,5 @@
 //@ отвергается: effect `panic` is not declared
+use std::io;
 replace() as int (alloc) {
     values as mut List<int> = [1];
     values[0] = 2;
@@ -6,5 +7,5 @@ replace() as int (alloc) {
 }
 
 main() {
-    print("{replace()}");
+    io::print("{replace()}");
 }

@@ -7,5 +7,5 @@ take(text as int) as int {
 
 main() {
     text as int = 3;
-    print("{take(text)} 4");
+    std::io::print("{take(text)} 4");
 }

@@ -1,6 +1,7 @@
 //@ авария: IndexOutOfBounds
+use std::io;
 main() {
     nums as List<int> = [1, 2];
-    print("до");
-    print("{nums[5]}");
+    io::print("до");
+    io::print("{nums[5]}");
 }

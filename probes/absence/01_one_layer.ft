@@ -10,5 +10,5 @@ main() {
     an as int = a.or(-1);
     cn as int = c.then { |v| v.or(-1) }.or(-2);
     dn as int = d.then { |v| v.or(-1) }.or(-2);
-    print("{an} {cn} {dn}");
+    std::io::print("{an} {cn} {dn}");
 }

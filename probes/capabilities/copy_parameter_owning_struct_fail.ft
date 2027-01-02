@@ -9,5 +9,6 @@ dup<T: copyable>(x as T) as List<T> {
 }
 
 main() {
-    print(dup(S { a = "x" }));
+    shown as List<S> = dup(S { a = "x" });
+    std::io::print("{shown}");
 }

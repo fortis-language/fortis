@@ -22,12 +22,12 @@ f() as ~int {
                 break;
             }
         }
-        print("undo loop");
+        std::io::print("undo loop");
     }
     x as int = 1;
     return x.div(0);
 }
 
 main() {
-    print("{f().or(0)} ok");
+    std::io::print("{f().or(0)} ok");
 }

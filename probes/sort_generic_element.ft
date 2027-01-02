@@ -19,6 +19,7 @@ longest<T>(xs as List<List<T>>) as List<List<T>> {
 }
 
 main() {
-    print(order([R { k = 3, v = "a" }, R { k = 1, v = "b" }]));
-    print(longest([[1], [1, 2, 3]]));
+    shown as List<R<string>> = order([R { k = 3, v = "a" }, R { k = 1, v = "b" }]);
+    std::io::print("{shown}");
+    std::io::print("{longest([[1], [1, 2, 3]])}");
 }

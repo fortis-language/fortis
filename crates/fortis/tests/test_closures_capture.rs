@@ -91,7 +91,7 @@ main() {
     multiply as (int) as int =
         capture(factor) (value as int) as int { value * factor };
     factor = 100;
-    print("{multiply(10)}");
+    std::io::print("{multiply(10)}");
     text as string = "hello";
     length as () as int = capture(text) () as int { text.len() };
     xs as List<int> = [1, 2, 3];
@@ -104,7 +104,7 @@ main() {
         sum = sum + length() + total();
         i = i + 1;
     }
-    print("{sum}");
+    std::io::print("{sum}");
 }"#,
     );
     paths(&source, "30\n11000\n");
@@ -118,8 +118,8 @@ fn capture_moves_an_owning_value_and_a_copy_stays_with_its_owner() {
 main() {
     tag as string = "x";
     f as () as string = capture(tag) () as string { tag.copy() };
-    print(tag);
-    print(f());
+    std::io::print("{tag}");
+    std::io::print("{f()}");
 }"#,
     )
     .failed("E5001");
@@ -134,14 +134,14 @@ main() {
     f as () as string = capture(tag.copy()) () as string {
         tag.copy()
     };
-    print(tag);
-    print(f());
+    std::io::print("{tag}");
+    std::io::print("{f()}");
     xs as mut List<int> = [1, 2];
     ys as () as int = capture(xs.copy()) () as int {
         xs.at(0).or(0) + xs.at(1).or(0)
     };
     xs.push(10);
-    print("{ys()}");
+    std::io::print("{ys()}");
 }"#,
     );
     paths(&kept, "x\nx\n3\n");
@@ -163,10 +163,10 @@ make_greeter(tag as string) as ((string) as string) {
 }
 
 main() {
-    print("{make_adder(2)(5)}");
-    print(make_greeter("hi")("world"));
+    std::io::print("{make_adder(2)(5)}");
+    std::io::print("{make_greeter("hi")("world")}");
     add2 as (int) as int = make_adder(2);
-    print("{add2(5)} {add2(7)}");
+    std::io::print("{add2(5)} {add2(7)}");
 }"#,
     );
     paths(&source, "7\nhi world\n7 9\n");
@@ -183,32 +183,32 @@ main() {
     d as decimal = 1.25d;
     dec as (decimal) as decimal =
         capture(d) (x as decimal) as decimal { d + x };
-    print("{dec(2.00d)}");
+    std::io::print("{dec(2.00d)}");
     s as string = "tag";
     size as () as int = capture(s) () as int { s.len() };
-    print("{size()}");
+    std::io::print("{size()}");
     xs as List<int> = [1, 2];
     sum as () as int = capture(xs) () as int {
         xs.at(0).or(0) + xs.at(1).or(0)
     };
-    print("{sum()}");
+    std::io::print("{sum()}");
     m as mut Map<string, int> = Map();
     m.put("a", 4);
     got as () as int = capture(m) () as int { m.get("a").or(0) };
-    print("{got()}");
+    std::io::print("{got()}");
     opt as ~int = 5;
     inside as () as int = capture(opt) () as int { opt.or(0) };
-    print("{inside()}");
+    std::io::print("{inside()}");
     h as Nested = Nested { tag = "own" };
     width as () as int = capture(h) () as int { h::tag.len() };
-    print("{width()}");
+    std::io::print("{width()}");
     inner as (int) as int = capture(d) (x as int) as int {
         x + 1
     };
     outer as (int) as int = capture(inner) (y as int) as int {
         inner(y) + inner(y)
     };
-    print("{outer(1)}");
+    std::io::print("{outer(1)}");
 }"#,
     );
     paths(&source, "3.25\n3\n3\n4\n5\n3\n4\n");
@@ -228,21 +228,21 @@ main() {
     factor as int = 10;
     p as mut Holder = Holder { cb = inc };
     p::cb = capture(factor) (x as int) as int { x + factor };
-    print("{(p::cb)(1)}");
+    std::io::print("{(p::cb)(1)}");
     p::cb = inc;
-    print("{(p::cb)(1)}");
+    std::io::print("{(p::cb)(1)}");
     xs as mut List<(int) as int> = [
         capture(factor) (x as int) as int { x + factor }
     ];
     xs[0] = inc;
-    print("{xs[0](1)}");
+    std::io::print("{xs[0](1)}");
     m as mut Map<string, (int) as int> = Map();
     m.put("a", capture(factor) (x as int) as int { x + factor });
     from_map as (int) as int = m["a"];
-    print("{from_map(2)}");
+    std::io::print("{from_map(2)}");
     opt as ~((int) as int) =
         capture(factor) (x as int) as int { x + factor };
-    print("{opt.or(inc)(3)}");
+    std::io::print("{opt.or(inc)(3)}");
     chosen as Choice = Choice::callback {
         cb = capture(factor) (x as int) as int { x + factor }
     };
@@ -250,7 +250,7 @@ main() {
         Choice::callback(cb) => cb(4),
         Choice::missing => 0,
     };
-    print("{n}");
+    std::io::print("{n}");
     f as mut (int) as int = inc;
     i as mut int = 0;
     while i < 3 {
@@ -259,7 +259,7 @@ main() {
         } else {
             f = inc;
         }
-        print("{f(5)}");
+        std::io::print("{f(5)}");
         i = i + 1;
     }
 }"#,
@@ -280,7 +280,7 @@ main() {
     ci as ((int) as int) = make_const(7);
     cs as ((string) as string) = make_const("kept");
     arg as string = "value";
-    print("{ci(1)} {cs(arg)}");
+    std::io::print("{ci(1)} {cs(arg)}");
 }"#,
     );
     paths(&source, "1 value\n");
@@ -295,7 +295,7 @@ main() {
     factor as int = 3;
     f as (int) as int =
         capture(factor) (x as int) as int { x + factor };
-    print("{f(1)}");
+    std::io::print("{f(1)}");
 }"#,
     );
     let cost = shown(source.compiler("cost"));
@@ -332,7 +332,7 @@ main() {
     f as int = 3;
     g as (int) as int (pure) =
         capture(f) (x as int) as int (pure) { x + f };
-    print("{g(2)} {use_it(g)}");
+    std::io::print("{g(2)} {use_it(g)}");
 }"#,
     );
     paths(&call, "5 4\n");
@@ -356,7 +356,7 @@ fn capture_is_refused_where_the_environment_cannot_travel() {
                xs as List<int> = [1];
                r as Ref<List<int>> = xs.ref();
                f as () as int = capture(r) () as int { 1 };
-               print("{f()}");
+               std::io::print("{f()}");
            }"#,
     )
     .failed("is a view");
@@ -367,7 +367,7 @@ fn capture_is_refused_where_the_environment_cannot_travel() {
                xs as mut List<int> = [1];
                r as MutRef<List<int>> = xs.mut_ref();
                f as () as int = capture(r) () as int { 1 };
-               print("{f()}");
+               std::io::print("{f()}");
            }"#,
     )
     .failed("is a view");
@@ -375,10 +375,10 @@ fn capture_is_refused_where_the_environment_cannot_travel() {
 
     let span = Source::new(
         r#"main() {
-               arena(bytes(64), "s") { |a|
+               arena(Resource::bytes(64), "s") { |a|
                    s as Span<int> = a.alloc(1);
                    f as () as int = capture(s) () as int { 1 };
-                   print("{f()}");
+                   std::io::print("{f()}");
                };
            }"#,
     )
@@ -392,10 +392,10 @@ fn capture_is_refused_where_the_environment_cannot_travel() {
     let arena = Source::new(
         r#"main() {
                f as int = 1;
-               arena(bytes(64), "a") { |a|
+               arena(Resource::bytes(64), "a") { |a|
                    s as Span<(int) as int> =
                        a.alloc(capture(f) (x as int) as int { x + f });
-                   print("{s.get(0).or(0)(2)}");
+                   std::io::print("{s.get(0).or(0)(2)}");
                };
            }"#,
     )
@@ -407,7 +407,7 @@ fn capture_is_refused_where_the_environment_cannot_travel() {
                f as int = 1;
                g as (int) as int (no_capture) =
                    capture(f) (x as int) as int { x + f };
-               print("{g(1)}");
+               std::io::print("{g(1)}");
            }"#,
     )
     .failed("E4001");
@@ -420,7 +420,7 @@ fn capture_syntax_and_the_stage_b_polish() {
         r#"main() {
                a as int = 1;
                f as () as int = capture(a, a) () as int { a };
-               print("{f()}");
+               std::io::print("{f()}");
            }"#,
     )
     .failed("`a` is captured twice");
@@ -429,7 +429,7 @@ fn capture_syntax_and_the_stage_b_polish() {
     let empty = Source::new(
         r#"main() {
                f as () as int = capture() () as int { 1 };
-               print("{f()}");
+               std::io::print("{f()}");
            }"#,
     )
     .failed("an empty `capture()` captures nothing");
@@ -439,7 +439,7 @@ fn capture_syntax_and_the_stage_b_polish() {
         r#"main() {
                f as (int) as int =
                    (x as int) as int (pure) requires x > 0 { x };
-               print("{f(1)}");
+               std::io::print("{f(1)}");
            }"#,
     )
     .failed("an anonymous function has no `requires`");
@@ -449,7 +449,7 @@ fn capture_syntax_and_the_stage_b_polish() {
         r#"main() {
                a as int = 1;
                f as (int) as int = capture(a) (a as int) as int { a };
-               print("{f(2)}");
+               std::io::print("{f(2)}");
            }"#,
     )
     .failed("is named like a captured name");
@@ -461,7 +461,7 @@ fn capture_syntax_and_the_stage_b_polish() {
                f as (int) as int = inc;
                g as (int) as int = f;
                h as (int) as int = f;
-               print("{g(1)} {h(2)}");
+               std::io::print("{g(1)} {h(2)}");
            }"#,
     )
     .failed("no_capture");
@@ -473,7 +473,7 @@ fn capture_syntax_and_the_stage_b_polish() {
                    x = x + 1;
                    x
                };
-               print("{f(1)}");
+               std::io::print("{f(1)}");
            }"#,
     );
     paths(&mutable, "2\n");
@@ -483,7 +483,7 @@ fn capture_syntax_and_the_stage_b_polish() {
                factor as int = 3;
                f as (int) as int =
                    capture(factor) (x as int) as int { x + factor };
-               print("{f(1)}");
+               std::io::print("{f(1)}");
            }"#,
     );
     let tree = shown(parsed.compiler("parse"));
@@ -494,7 +494,7 @@ fn capture_syntax_and_the_stage_b_polish() {
 
     let named = Source::new(
         r#"capture(x as int) as int { return x; }
-           main() { print("{capture(7)}"); }"#,
+           main() { std::io::print("{capture(7)}"); }"#,
     );
     paths(&named, "7\n");
 }
@@ -508,7 +508,7 @@ fn a_pointer_or_reference_cannot_leave_an_anonymous_function() {
                    return &s;
                };
                p as *string = f();
-               print((*p));
+               std::io::print("{(*p)}");
            }"#,
     )
     .failed("a pointer does not leave its block");
@@ -521,7 +521,7 @@ fn a_pointer_or_reference_cannot_leave_an_anonymous_function() {
                    return &s;
                };
                p as *string = f(1);
-               print((*p));
+               std::io::print("{(*p)}");
            }"#,
     )
     .failed("a pointer does not leave its block");
@@ -532,7 +532,7 @@ fn a_pointer_or_reference_cannot_leave_an_anonymous_function() {
                f as (Ref<List<int>>) as (Ref<List<int>>) =
                    (r as Ref<List<int>>) as (Ref<List<int>>) { r };
                xs as List<int> = [1];
-               print("{f(xs.ref()).at(0).or(0)}");
+               std::io::print("{f(xs.ref()).at(0).or(0)}");
            }"#,
     )
     .failed("a reference does not leave its block");
@@ -545,7 +545,7 @@ fn a_pointer_or_reference_cannot_leave_an_anonymous_function() {
                    return &s;
                }
                p as *string = inner();
-               print((*p));
+               std::io::print("{(*p)}");
            }"#,
     )
     .failed("a pointer does not leave its block");
@@ -560,7 +560,7 @@ fn or_over_a_borrowed_closure_is_refused_statically() {
            }
            main() {
                opt as ~(() as int) = make(1);
-               print("{opt.or(make(0))()}");
+               std::io::print("{opt.or(make(0))()}");
            }"#,
     )
     .failed("the answer of `.or` would be a copy");
@@ -573,7 +573,7 @@ fn or_over_a_borrowed_closure_is_refused_statically() {
            main() {
                opt as ~(() as int) = make(1);
                g as (() as int) = opt.or(make(0));
-               print("{g()}");
+               std::io::print("{g()}");
            }"#,
     );
     paths(&moved, "1\n");
@@ -605,7 +605,7 @@ fn a_cell_owner_is_not_captured_and_an_address_is() {
                c as Cell<C> = create C();
                a as Addr<C> = &c;
                f as () as int = capture(a) () as int { 1 };
-               print("{f()}");
+               std::io::print("{f()}");
            }"#,
     );
     let checked = address.compiler("check");
@@ -621,7 +621,7 @@ fn a_copy_keeps_the_snapshot_after_a_late_write() {
                    tag.len()
                };
                tag = "three";
-               print("{f()}");
+               std::io::print("{f()}");
            }"#,
     );
     paths(&source, "3\n");
@@ -635,7 +635,7 @@ fn a_captured_closure_has_no_copy() {
                n as int = 1;
                f as () as int = capture(n) () as int { n };
                g as () as int = capture(f.copy()) () as int { 1 };
-               print("{g()}");
+               std::io::print("{g()}");
            }"#,
     )
     .failed("a closure with captures has no `.copy()`");
@@ -650,7 +650,7 @@ fn parse_shows_a_mut_parameter_of_an_anonymous_function() {
                    x = x + 1;
                    x
                };
-               print("{f(1)}");
+               std::io::print("{f(1)}");
            }"#,
     );
     let tree = shown(source.compiler("parse"));
@@ -667,7 +667,7 @@ fn an_enum_with_storage_is_not_captured_by_copy() {
            main() {
                t as Tag = Tag::named { s = "x" };
                f as () as int = capture(t.copy()) () as int { 1 };
-               print("{f()}");
+               std::io::print("{f()}");
            }"#,
     )
     .failed("holds storage of its own");
@@ -679,7 +679,7 @@ fn an_enum_with_storage_is_not_captured_by_copy() {
                t as Tag = Tag::named { s = "x" };
                m as ~Tag = t;
                f as () as int = capture(m.copy()) () as int { 1 };
-               print("{f()}");
+               std::io::print("{f()}");
            }"#,
     )
     .failed("holds storage of its own");
@@ -690,7 +690,7 @@ fn an_enum_with_storage_is_not_captured_by_copy() {
            main() {
                x as Num = Num::n { n = 5 };
                f as () as int = capture(x.copy()) () as int { 1 };
-               print("{f()}");
+               std::io::print("{f()}");
            }"#,
     );
     paths(&inline, "1\n");
@@ -713,8 +713,8 @@ fn a_user_copy_method_is_called_and_counted() {
                f as () as string = capture(c.copy()) () as string {
                    c::name.copy()
                };
-               print(f());
-               print(c::name);
+               std::io::print("{f()}");
+               std::io::print("{c::name}");
            }"#,
     );
     paths(&source, "copied\norig\n");
@@ -737,7 +737,7 @@ fn an_optional_user_copy_is_absent_and_optional_scalars_copy() {
                c as Card = Card { name = "orig" };
                m as ~Card = c;
                f as () as int = capture(m.copy()) () as int { 1 };
-               print("{f()}");
+               std::io::print("{f()}");
            }"#,
     )
     .failed("may be absent");
@@ -753,7 +753,7 @@ fn an_optional_user_copy_is_absent_and_optional_scalars_copy() {
                g as () as bool = capture(b.copy()) () as bool {
                    b.or(false)
                };
-               print("{f()} {g()}");
+               std::io::print("{f()} {g()}");
            }"#,
     );
     paths(&scalar, "5 true\n");
@@ -768,7 +768,7 @@ fn a_captured_owning_value_is_copied_inside_the_body() {
                f as () as string = capture(s) () as string {
                    return s;
                };
-               print(f());
+               std::io::print("{f()}");
            }"#,
     )
     .failed("use `s.copy()` inside the body");
@@ -788,17 +788,17 @@ fn generic_captures_and_function_values_substitute_bound() {
 
            main() {
                ci as ((decimal) as decimal) = make_const_box(1.5d);
-               print("{ci(2.5d)}");
+               std::io::print("{ci(2.5d)}");
                cp as ((Pair) as Pair) = make_const_box(Pair { a = 1, b
                = 2 });
                got as Pair = cp(Pair { a = 3, b = 4 });
-               print("{got::a} {got::b}");
+               std::io::print("{got::a} {got::b}");
                fd as decimal = apply_fn(
                    (v as decimal) as decimal { v + 1.0d }, 2.5d);
-               print("{fd}");
+               std::io::print("{fd}");
                pf as (Pair) as Pair = (p as Pair) as Pair { p };
                rp as Pair = apply_fn(pf, Pair { a = 7, b = 8 });
-               print("{rp::a} {rp::b}");
+               std::io::print("{rp::a} {rp::b}");
            }"#,
     );
     paths(&source, "2.50\n3 4\n3.50\n7 8\n");
@@ -819,8 +819,8 @@ fn a_user_copy_may_return_another_type() {
                f as () as string = capture(w.copy()) () as string {
                    w.copy()
                };
-               print(f());
-               print("{w::x}");
+               std::io::print("{f()}");
+               std::io::print("{w::x}");
            }"#,
     );
     paths(&source, "copied\n1\n");
@@ -839,7 +839,7 @@ fn a_captured_closure_is_not_advised_to_copy() {
                    capture(inner) () as (() as int) {
                        return inner;
                    };
-               print("{outer()()}");
+               std::io::print("{outer()()}");
            }"#,
     )
     .failed("a closure with captures has no `.copy()`");
@@ -859,7 +859,7 @@ fn a_refused_capture_does_not_flood_the_body_with_undeclared_names() {
                f as () as int = capture(r) () as int {
                    r.len() + zzz
                };
-               print("{f()}");
+               std::io::print("{f()}");
            }"#,
     )
     .failed("`zzz` is not declared");
@@ -879,7 +879,7 @@ main() {
     c as (int) as int = inc;
     n as Pair = Pair { a = 1, b = 2 };
     f as () as int = capture(c, n) () as int { c(n::a) + n::b };
-    print(f());
+    std::io::print("{f()}");
 }"#,
     );
     let cost = shown(source.compiler("cost"));
@@ -896,7 +896,7 @@ struct P { a as int; b as u8; }
 
 main() {
     opt as ~string = "x";
-    arena(bytes(128), "a") { |a|
+    arena(Resource::bytes(128), "a") { |a|
         n as Span<int> = a.alloc(42);
         p as Span<P> = a.alloc(P { a = 1, b = 2 });
         s as Span<string> = a.alloc("x");
@@ -905,9 +905,9 @@ main() {
             a.alloc(() as int { 1 });
         sum as int = p.get(0).then { |v| v::a + v::b.to_i64() }
             .or(0);
-        print(n.get(0).or(0));
-        print(sum);
-        print(s.get(0).or("?"));
+        std::io::print("{n.get(0).or(0)}");
+        std::io::print("{sum}");
+        std::io::print("{s.get(0).or("?")}");
     };
 }"#,
     );
@@ -917,7 +917,7 @@ main() {
     let bad = Source::new(
         r#"struct S { text as string; }
 main() {
-    arena(bytes(64), "a") { |a|
+    arena(Resource::bytes(64), "a") { |a|
         s as Span<S> = a.alloc(S { text = "x" });
     };
 }"#,
@@ -935,7 +935,7 @@ fn a_container_of_closures_does_not_advise_a_copy_that_cannot_exist() {
                    capture(n) (x as int) as int { x + n };
                xs as List<(int) as int> = [f];
                ys as List<(int) as int> = xs.copy();
-               print(ys.len());
+               std::io::print("{ys.len()}");
            }"#,
     )
     .failed("holds storage of its own");
@@ -947,7 +947,7 @@ fn a_container_of_closures_does_not_advise_a_copy_that_cannot_exist() {
 fn a_generic_arena_argument_is_judged_after_substitution() {
     Source::new(
         r#"fill<T>(v as T) {
-               arena(bytes(64), "t") { |a|
+               arena(Resource::bytes(64), "t") { |a|
                    s as Span<T> = a.alloc(v);
                };
            }
@@ -957,7 +957,7 @@ fn a_generic_arena_argument_is_judged_after_substitution() {
 
     Source::new(
         r#"fill<T>(v as T) {
-               arena(bytes(64), "t") { |a|
+               arena(Resource::bytes(64), "t") { |a|
                    s as Span<T> = a.alloc(v);
                };
            }

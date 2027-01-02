@@ -14,9 +14,9 @@ make(fail as bool, n as int) as string ~ Box {
 main() {
     a as string = make(false, 1).or_else { "spare" };
     b as string = make(true, 2).or_else {
-        print("fallback");
+        std::io::print("fallback");
         "unused"
     };
-    print(a);
-    print(b);
+    std::io::print("{a}");
+    std::io::print("{b}");
 }

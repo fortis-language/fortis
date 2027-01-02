@@ -43,12 +43,12 @@ hold(shop as MutRef<Shop>, sku as int, count as int) as Ticket ~ Stock {
 }
 
 release(shop as MutRef<Shop>, h as Ticket) {
-    print("release {h::sku}");
+    std::io::print("release {h::sku}");
     shop::released += 1;
 }
 
 ship(shop as MutRef<Shop>, h as Ticket) {
-    print("ship {h::sku}");
+    std::io::print("ship {h::sku}");
     shop::shipped += 1;
 }
 
@@ -140,7 +140,7 @@ main() {
         v as int => "val {v}",
         ~c as Card => "card",
     };
-    print(line);
+    std::io::print("{line}");
     _unused as int = shop::released;
 
     shop2 as mut Shop = Shop { stock = 10, released = 0, shipped = 0 };
@@ -156,7 +156,7 @@ main() {
         v as int => "val {v}",
         ~c as Card => "card",
     };
-    print(line2);
+    std::io::print("{line2}");
 
     shop3 as mut Shop = Shop { stock = 10, released = 0, shipped = 0 };
     wallet3 as mut Wallet = Wallet { spent = 0 };
@@ -171,5 +171,5 @@ main() {
         v as int => "val {v}",
         ~c as Card => "card",
     };
-    print(line3);
+    std::io::print("{line3}");
 }

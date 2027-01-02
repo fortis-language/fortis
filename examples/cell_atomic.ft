@@ -1,6 +1,7 @@
 //@ печатает: записано 30
 //@ печатает: после удачной: 70, записей 1
 //@ печатает: после пустоты: 70, записей 1
+use std::io;
 cell Audit {
     lines as mut int;
 
@@ -10,7 +11,7 @@ cell Audit {
 
     mut state.record(n as int) {
         state::lines = state::lines + 1;
-        print("записано {n}");
+        io::print("записано {n}");
     }
 
     state.count() as int {
@@ -46,9 +47,9 @@ main() {
 
     acc.ask().take(30).or(0)~;
     after as int = acc.ask().money_left();
-    print("после удачной: {after}, записей {book.ask().count()}");
+    io::print("после удачной: {after}, записей {book.ask().count()}");
 
     acc.ask().take(500).or(0)~;
     rest as int = acc.ask().money_left();
-    print("после пустоты: {rest}, записей {book.ask().count()}");
+    io::print("после пустоты: {rest}, записей {book.ask().count()}");
 }

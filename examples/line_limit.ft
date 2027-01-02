@@ -1,18 +1,18 @@
-//@ печатает: R1017 EndOfInput: read_line(limit) — std/io.ft:2; received: examples/line_limit.ft:6
-//@ печатает: R1017 EndOfInput: read_line(limit) — std/io.ft:2; received: examples/line_limit.ft:11
+//@ печатает: R1017 EndOfInput: fortis_read_line(limit) — std/io.ft:2; received: examples/line_limit.ft:6
+//@ печатает: R1017 EndOfInput: fortis_read_line(limit) — std/io.ft:2; received: examples/line_limit.ft:11
 use std::io;
 
 main() {
-    first as string = match io::line(bytes(8)) {
+    first as string = match io::line(Resource::bytes(8)) {
         line as string => line,
         bad as ~string => "{~}",
         ~ => "{~}",
     };
-    second as string = match io::line(bytes(8)) {
+    second as string = match io::line(Resource::bytes(8)) {
         line as string => line,
         bad as ~string => "{~}",
         ~ => "{~}",
     };
-    print(first);
-    print(second);
+    io::print("{first}");
+    io::print("{second}");
 }

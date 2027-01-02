@@ -28,12 +28,12 @@ source(kind as int) as int ~ A {
 }
 
 say(label as string, why as string) as string {
-    print("{label} {why}");
+    std::io::print("{label} {why}");
     return label;
 }
 
 replace(kind as int) as int ~ B {
-    ~{ print("rollback {~}"); }
+    ~{ std::io::print("rollback {~}"); }
     good as int = source(kind)? ~B {
         second = say("second", "{~}"),
         first = say("first", "{~}"),
@@ -42,7 +42,7 @@ replace(kind as int) as int ~ B {
 }
 
 replace_enum(kind as int) as int ~ E {
-    ~{ print("enum rollback {~}"); }
+    ~{ std::io::print("enum rollback {~}"); }
     good as int = source(kind)? ~E::v {
         tag = say("tag", "{~}"),
     };
@@ -51,7 +51,7 @@ replace_enum(kind as int) as int ~ E {
 
 replace_name(kind as int) as int ~ B {
     spare as B = B { first = "first", second = "second" };
-    ~{ print("name rollback {~}"); }
+    ~{ std::io::print("name rollback {~}"); }
     good as int = source(kind)? ~spare;
     return good;
 }
@@ -79,11 +79,11 @@ describe_e(r as int ~ E) as string {
 }
 
 main() {
-    print("peek {peek_a()}");
-    print(describe(replace(0)));
-    print(describe(replace(1)));
-    print(describe_e(replace_enum(0)));
-    print(describe_e(replace_enum(1)));
-    print(describe(replace_name(0)));
-    print(describe(replace_name(1)));
+    std::io::print("peek {peek_a()}");
+    std::io::print("{describe(replace(0))}");
+    std::io::print("{describe(replace(1))}");
+    std::io::print("{describe_e(replace_enum(0))}");
+    std::io::print("{describe_e(replace_enum(1))}");
+    std::io::print("{describe(replace_name(0))}");
+    std::io::print("{describe(replace_name(1))}");
 }

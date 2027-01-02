@@ -461,7 +461,7 @@ fn a_call_puts_each_argument_in_its_own_place() {
 fn the_body_of_an_arena_gets_a_region_of_its_own() {
     let g = graph_of(
         "main() {
-             n as int = arena(bytes(64), \"счёт\") { |a|
+             n as int = arena(Resource::bytes(64), \"счёт\") { |a|
                  k as int = 4;
                  k + 1
              };
@@ -561,7 +561,7 @@ fn for_walk_positions_before_and_shifts_inside() {
         "main() {
              xs as List<int> = [1, 2];
              for x in xs {
-                 print(x);
+                 fortis_print(\"{x}\");
              }
          }",
     );

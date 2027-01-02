@@ -14,5 +14,5 @@ get() as int (pure) {
     return q::x;
 }
 main() {
-    print(A);
+    std::io::print("{A}");
 }

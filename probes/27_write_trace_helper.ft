@@ -14,5 +14,5 @@ main() {
     b as mut Box = Box { n = 0 };
     r as MutRef<Box> = b.mut_ref();
     outer(r);
-    print(b::n);
+    std::io::print("{b::n}");
 }

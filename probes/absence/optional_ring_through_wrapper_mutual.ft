@@ -8,5 +8,5 @@ main() {
     a as A = A { v = 1, b~ };
     b as B = B { v = 2, c~ };
     c as C = C { v = 3, a = Box { value = Box { value = a } } };
-    print("{b::v} {c::v}");
+    std::io::print("{b::v} {c::v}");
 }

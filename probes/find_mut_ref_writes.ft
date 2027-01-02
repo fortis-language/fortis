@@ -10,20 +10,20 @@ main() {
     v as MutRef<List<Item>> = xs.mut_ref();
     first as MutRef<Item> = v.find[i](i::n == 2).or_stop("none");
     first::n = 9;
-    print(xs);
+    std::io::print("{xs}");
     ys as mut List<string> = ["a", "bb"];
     w as MutRef<List<string>> = ys.mut_ref();
     second as MutRef<string> = w.find[s](s.len() == 2).or_stop("none");
     second = "zz";
-    print(ys);
+    std::io::print("{ys}");
     again as MutRef<List<Item>> = xs.mut_ref();
     match again.find[i](i::n == 1) {
         found as MutRef<Item> => {
             found::n = 5;
         },
         ~ => {
-            print("none");
+            std::io::print("none");
         },
     };
-    print(xs);
+    std::io::print("{xs}");
 }

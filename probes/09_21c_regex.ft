@@ -2,5 +2,5 @@
 //@ stderr: contains "unknown type `Regex`"
 main() {
     r as Regex = Regex("[0-9]+");
-    print("regex = {r}");
+    std::io::print("regex = {r}");
 }

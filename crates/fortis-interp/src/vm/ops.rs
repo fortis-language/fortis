@@ -223,10 +223,6 @@ impl<'a> Vm<'a> {
                 callee == "TreeMap",
             ));
         }
-        if callee == "print" {
-            self.out.line(&show_with_sites(&vals[0], &self.checked.sites, &self.cells)?);
-            return Ok(Value::Unit);
-        }
         if let Some(rest) = callee.strip_prefix("$inv_reg:") {
             let idx: usize = rest.parse().expect("valid invariant body index");
             let body = self.unit.body(idx);
@@ -252,7 +248,7 @@ impl<'a> Vm<'a> {
             }
             return Ok(Value::Unit);
         }
-        if callee == "bytes" {
+        if callee == "Resource::bytes" {
             let Value::Int(n, _) = &vals[0] else {
                 unreachable!("checker asked for int");
             };
@@ -499,6 +495,7 @@ impl<'a> Vm<'a> {
                 crate::binary_checked(*b, l, r, proven_safe)
             }
             Op::Join(pieces) => {
+                let text = reg_type(graph, dest) == Some(&Ty::Text);
                 let mut s = String::new();
                 for p in pieces {
                     match p {
@@ -507,7 +504,11 @@ impl<'a> Vm<'a> {
                             let is_why = find_def(graph, *r)
                                 .is_some_and(|(_, sp)| self.unit.why_spans.contains(&sp));
                             let v = behind_with_cells(&frame.get_reg(*r), Some(&self.cells))?;
-                            if is_why {
+                            if text
+                                && let Value::Text { said, .. } = &v
+                            {
+                                s.push_str(said);
+                            } else if is_why {
                                 if let Value::Opt(
                                     Opt::Empty(c)
                                     | Opt::Fault { cause: c, .. },
@@ -525,7 +526,11 @@ impl<'a> Vm<'a> {
                         }
                     }
                 }
-                Ok(Value::Str(Rc::new(s)))
+                if text {
+                    Ok(Value::Text { said: Rc::new(s), at: span })
+                } else {
+                    Ok(Value::Str(Rc::new(s)))
+                }
             }
             Op::List(items) => {
                 let mut vals = Vec::with_capacity(items.len());

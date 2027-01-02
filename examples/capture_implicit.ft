@@ -1,6 +1,7 @@
 //@ отвергается: an anonymous function cannot use `factor`
+use std::io;
 main() {
     factor as int = 3;
     scale as (int) as int = (x as int) as int { x * factor };
-    print("{scale(2)}");
+    io::print("{scale(2)}");
 }

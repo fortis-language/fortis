@@ -7,5 +7,5 @@ zero(p as *mut int) (pure) {
 main() {
     n as mut int = 7;
     zero(&mut n);
-    print(n);
+    std::io::print("{n}");
 }

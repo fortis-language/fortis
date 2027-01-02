@@ -1,8 +1,9 @@
 //@ отвергается: remove it to return the value
+use std::io;
 add(a as int, b as int) as int {
     a + b;
 }
 
 main() {
-    print("{add(1, 2)}");
+    io::print("{add(1, 2)}");
 }

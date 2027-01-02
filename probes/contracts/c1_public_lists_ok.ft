@@ -2,16 +2,16 @@
 //@ stdout: contains "1"
 public pure_value() as int (pure) { return 1; }
 public panic_div(n as int) as int (panic) { return 10 / n; }
-public io_noise() (io) { print("hi"); }
+public io_noise() (io) { std::io::print("hi"); }
 public alloc_list() as List<int> (alloc) { return [1]; }
 public entity Counter {
     public n as mut int;
     public mut state.bump() () { state::n = 1; }
     public state.get() as int (pure) { return state::n; }
-    public state.say() (io) { print("hi"); }
+    public state.say() (io) { std::io::print("hi"); }
     public state.items() as List<int> (alloc) { return [1]; }
 }
 public set_counter(c as MutRef<Counter>) () { c::n = 1; }
 main() {
-    print("{pure_value()} {alloc_list().len()}");
+    std::io::print("{pure_value()} {alloc_list().len()}");
 }

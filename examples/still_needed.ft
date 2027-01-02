@@ -1,4 +1,5 @@
 //@ печатает: сумма 6, метка 7
+use std::io;
 count_to(bound as int) as int {
     mark as int = 7;
     total as mut int = 0;
@@ -12,5 +13,5 @@ count_to(bound as int) as int {
 
 main() {
     got as int = count_to(4);
-    print("сумма {got - 7}, метка 7");
+    io::print("сумма {got - 7}, метка 7");
 }

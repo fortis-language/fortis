@@ -3,8 +3,9 @@
 main() {
     n as u8 = 2;
     last as i16 = 5;
-    print(match n {
+    shown as string = match n {
         1..last => "range",
         _ => "other",
-    });
+    };
+    std::io::print("{shown}");
 }

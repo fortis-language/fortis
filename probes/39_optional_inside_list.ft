@@ -5,5 +5,5 @@ count(xs as List<~int>) as int {
 
 main() {
     xs as List<~int> = [];
-    print("{count(xs)}");
+    std::io::print("{count(xs)}");
 }

@@ -17,5 +17,5 @@ main() {
         Tree::node(left, right) => left.then { |branch| 1 }.or(0),
         Tree::leaf(n) => n,
     };
-    print("{reached}");
+    std::io::print("{reached}");
 }

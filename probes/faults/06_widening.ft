@@ -28,10 +28,10 @@ by_arg(r as int ~ A | B) as string {
 }
 
 main() {
-    print(by_arg(narrow(false)));
-    print(by_arg(narrow(true)));
+    std::io::print("{by_arg(narrow(false))}");
+    std::io::print("{by_arg(narrow(true))}");
     n as int ~ A | B = narrow(true);
-    print(by_arg(n));
-    print(by_arg(by_return(false)));
-    print(by_arg(by_return(true)));
+    std::io::print("{by_arg(n)}");
+    std::io::print("{by_arg(by_return(false))}");
+    std::io::print("{by_arg(by_return(true))}");
 }

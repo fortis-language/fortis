@@ -11,6 +11,6 @@ main() {
         },
         ~ => "d",
     } < "z" {
-        print("yes");
+        std::io::print("yes");
     }
 }

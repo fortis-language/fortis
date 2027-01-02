@@ -12,6 +12,6 @@ again<U>(xs as List<U>) as List<U> {
 }
 
 main() {
-    print(keep(["a"]));
-    print(again([1]));
+    std::io::print("{keep(["a"])}");
+    std::io::print("{again([1])}");
 }

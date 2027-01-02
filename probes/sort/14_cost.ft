@@ -3,7 +3,7 @@
 
 sort_it(xs as mut List<int>) {
     xs.sort[x](x * 2);
-    print("{xs}");
+    std::io::print("{xs}");
 }
 
 main() {

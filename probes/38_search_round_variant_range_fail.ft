@@ -8,5 +8,5 @@ enum Shape {
 
 main() {
     xs as List<Shape> = [Shape::circle { r = 15 }];
-    print(xs.any(Shape::circle(10..20)));
+    std::io::print("{xs.any(Shape::circle(10..20))}");
 }

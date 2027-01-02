@@ -12,5 +12,5 @@ main() {
             count = count + 1;
         }
     }
-    print("{count}");
+    std::io::print("{count}");
 }

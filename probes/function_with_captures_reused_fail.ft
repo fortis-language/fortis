@@ -7,5 +7,5 @@ take(f as () as int) as int {
 main() {
     s as string = "abc";
     f as () as int = capture(s) () as int { s.len() };
-    print("{take(f)} {take(f)}");
+    std::io::print("{take(f)} {take(f)}");
 }

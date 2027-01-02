@@ -8,5 +8,5 @@ main() {
     v as Ref<List<string>> = xs.ref();
     flags as List<bool> = v.map[s](takes_ref(s));
     copies as List<string> = v.map[s](s.copy());
-    print("{flags} {copies} {xs}");
+    std::io::print("{flags} {copies} {xs}");
 }

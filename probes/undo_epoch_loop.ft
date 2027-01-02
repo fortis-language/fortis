@@ -13,7 +13,7 @@ fill(xs as MutRef<List<int>>, n as int) as ~int {
         i = i + 1;
     }
     ~{
-        print("before={xs.len()}");
+        std::io::print("before={xs.len()}");
     }
     for k in 0..n {
         xs.push~(k + 10);
@@ -25,5 +25,5 @@ fill(xs as MutRef<List<int>>, n as int) as ~int {
 main() {
     xs as mut List<int> = [];
     v as MutRef<List<int>> = xs.mut_ref();
-    print("{fill(v, 2).or(-1)} final={xs.len()}");
+    std::io::print("{fill(v, 2).or(-1)} final={xs.len()}");
 }

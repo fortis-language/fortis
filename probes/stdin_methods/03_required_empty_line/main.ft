@@ -2,9 +2,9 @@
 //@ stdin: "\n"
 //@ stdout: contains "empty line: 0"
 main() {
-    match std::io::line(bytes(0)) {
+    match std::io::line(Resource::bytes(0)) {
         line as string => {
-            print("empty line: {line.len()}");
+            std::io::print("empty line: {line.len()}");
         },
         _ => {}
     };

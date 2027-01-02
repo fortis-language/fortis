@@ -4,6 +4,6 @@ main() {
     a as int = 1;
     b as int = 2;
     if a && b {
-        print("недостижимо");
+        std::io::print("недостижимо");
     }
 }

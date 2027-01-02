@@ -3,5 +3,5 @@
 main() {
     xs as List<string> = ["b", "a"];
     view as Ref<List<string>> = xs.ref();
-    print(view.keep[x](true).keep("a"));
+    std::io::print("{view.keep[x](true).keep("a")}");
 }

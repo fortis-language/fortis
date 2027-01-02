@@ -21,7 +21,7 @@ copy_all<T: copyable>(xs as List<T>) as List<T> {
 }
 
 show_it<T: printable>(a as T) {
-    print(a);
+    std::io::print("{a}");
 }
 
 same<T: equatable>(a as T, b as T) as bool (pure) {
@@ -29,10 +29,10 @@ same<T: equatable>(a as T, b as T) as bool (pure) {
 }
 
 main() {
-    print("{min(2, 3)} {min("a", "b")}");
+    std::io::print("{min(2, 3)} {min("a", "b")}");
     p1 as Pair = Pair { a = 1, b = 2 };
     p2 as Pair = Pair { a = 1, b = 2 };
-    print("{p1::a} {p1::b} {same(1, 1)} {same(p1, p2)}");
+    std::io::print("{p1::a} {p1::b} {same(1, 1)} {same(p1, p2)}");
     xs as List<int> = [1, 2];
     ys as List<int> = copy_all(xs);
     show_it(ys);

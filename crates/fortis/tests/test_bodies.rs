@@ -71,7 +71,7 @@ fn a_call_finds_the_declaration_in_the_module() {
 fn canonical_ir_keeps_symbols_local() {
     let text = module(
         "square(x as int) as int { return x * x; }
-         main() { print(square(7)); }",
+         main() { std::io::print(\"{square(7)}\"); }",
     );
     assert!(text.contains("target triple = "));
     assert!(text.contains("target datalayout = "));
@@ -85,7 +85,7 @@ fn canonical_ir_keeps_symbols_local() {
 fn unreachable_bodies_are_omitted() {
     let text = module(
         "unused() as int { return 0; }
-         main() { print(7); }",
+         main() { std::io::print(\"{7}\"); }",
     );
     assert!(!text.contains("@ft.f1("), "{text}");
 }
@@ -113,7 +113,7 @@ fn string_in_heap_is_generated() {
 #[test]
 fn printed_substitution_runs_before_freeing() {
     let text = module(
-        "show(s as string) { print(\"ответ: {s}\"); }
+        "show(s as string) { std::io::print(\"ответ: {s}\"); }
          main() { show(\"x\"); }",
     );
     let show_fn = text
@@ -122,7 +122,7 @@ fn printed_substitution_runs_before_freeing() {
         .expect("function show есть");
     let show_body = show_fn.split("\n}").next().expect("тело есть");
     let last_write = show_body
-        .rfind("@ft.put")
+        .rfind("call void @ft.f")
         .expect("есть запись текста");
     let last_free = show_body
         .rfind("@fortis_free")
@@ -154,7 +154,7 @@ fn a_discarded_answer_is_freed_where_it_is_made() {
 fn a_wide_integer_prints_through_its_digits() {
     let text = module(
         "twice(n as i128) as i128 { return n + n; }
-         main() { x as i128 = twice(5); print(x); }",
+         main() { x as i128 = twice(5); std::io::print(\"{x}\"); }",
     );
     assert!(text.contains("@ft.put_wide"), "{text}");
 }

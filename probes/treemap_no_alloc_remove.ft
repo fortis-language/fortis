@@ -10,5 +10,5 @@ main() {
     m.put(3, 30);
     v as MutRef<TreeMap<int, int>> = m.mut_ref();
     r as ~int = take(v);
-    print("{r.or(-1)} {m.len()}");
+    std::io::print("{r.or(-1)} {m.len()}");
 }

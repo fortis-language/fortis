@@ -8,7 +8,7 @@ main() {
     changed as ~u8 = values.at(0);
     original.then { |a|
         changed.then { |b|
-            print("copy: {a} {b}");
+            std::io::print("copy: {a} {b}");
         }~;
     }~;
 }

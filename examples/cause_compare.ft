@@ -1,6 +1,8 @@
 //@ отвергается: `.or_else` takes a block without parameters
+use std::io;
 main() {
     flag as bool = true;
     a as ~bool = flag.when { |f| !f };
-    print(a.or_else { |x| false });
+    shown as bool = a.or_else { |x| false };
+    io::print("{shown}");
 }

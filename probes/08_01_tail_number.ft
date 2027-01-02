@@ -14,5 +14,5 @@ add(a as int, b as int) as int {
 
 main() {
     c as Counter = Counter { n = 4 };
-    print("{add(2, 3)} {c.get()}");
+    std::io::print("{add(2, 3)} {c.get()}");
 }

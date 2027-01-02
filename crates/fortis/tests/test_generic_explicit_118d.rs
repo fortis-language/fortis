@@ -169,10 +169,10 @@ main() {
     z as int = f(3);
     lvl as int = levels::<List<List<int>>>([]);
     fn as int = ignore::<(int) as int (no_capture)>(inc);
-    print("{n} {m.len()} {b::value} {p.len()} {xs.len()} {z}");
-    print("{lvl} {fn}");
+    std::io::print("{n} {m.len()} {b::value} {p.len()} {xs.len()} {z}");
+    std::io::print("{lvl} {fn}");
     p.with_mut(h.duplicate(), (node as MutRef<Node>) {
-        print("{node::value}");
+        std::io::print("{node::value}");
     }).or_stop("w");
 }"#;
 
@@ -196,7 +196,7 @@ public bump<T>(x as T) as T (pure) {
 main() {
     n as int = a::bump::<int>(1);
     b as a::Box<int> = a::Box::<int> { value = 2 };
-    print("{n} {b::value}");
+    std::io::print("{n} {b::value}");
 }"#;
     let out = module_agrees("module", &[("a.ft", a),
         ("main.ft", main)]);
@@ -213,17 +213,17 @@ main() {
     a as int = 1;
     b as int = 2;
     c as int = 3;
-    print("{pair(a < b, c > (a))}");
+    std::io::print("{pair(a < b, c > (a))}");
     xs as List<bool> = [a < b, c > (a)];
-    print("{xs.len()}");
+    std::io::print("{xs.len()}");
     ok as bool = a < b && c > (a);
-    print("{ok}");
+    std::io::print("{ok}");
     n as int = c >> (a);
-    print("{n}");
+    std::io::print("{n}");
     m as bool = a < c >> (a);
-    print("{m}");
+    std::io::print("{m}");
     q as bool = a < b < c >> (a);
-    print("{q}");
+    std::io::print("{q}");
 }"#;
     let out = three_ways(src, 0);
     assert_eq!(text(&out), "0\n2\ntrue\n1\nfalse\nfalse\n");
@@ -255,7 +255,7 @@ make_pool() as int (alloc, nondet, panic) {
 }
 
 main() {
-    print("{make_pool()}");
+    std::io::print("{make_pool()}");
 }"#;
     let out = three_ways(src, 0);
     assert_eq!(text(&out), "0\n");
@@ -275,7 +275,7 @@ make_pool() as int (alloc) {
 }
 
 main() {
-    print("{make_pool()}");
+    std::io::print("{make_pool()}");
 }"#;
     fails("trace", &[("main.ft", src)], "E6001");
 }
@@ -321,7 +321,7 @@ main() {
     s as mut Link<string> = Link { next~ };
     r as MutRef<Link<string>> = s.mut_ref();
     edit::<string>(r);
-    print("ok");
+    std::io::print("ok");
 }"#;
     let out = three_ways(src, 0);
     assert_eq!(text(&out), "ok\n");
@@ -336,7 +336,7 @@ fn explicit_arguments_keep_the_const_rules() {
 const FIVE as int = identity::<int>(5);
 
 main() {
-    print("{FIVE}");
+    std::io::print("{FIVE}");
 }"#;
     let out = three_ways(pure, 0);
     assert_eq!(text(&out), "5\n");
@@ -348,7 +348,7 @@ main() {
 const FIVE as int = identity::<int>(5);
 
 main() {
-    print("{FIVE}");
+    std::io::print("{FIVE}");
 }"#;
     fails("const-impure", &[("main.ft", impure)], "E9008");
 
@@ -360,7 +360,7 @@ const A as int = identity::<int>(B);
 const B as int = 2;
 
 main() {
-    print("{A}");
+    std::io::print("{A}");
 }"#;
     fails("const-later", &[("main.ft", later)], "E9007");
 
@@ -373,7 +373,7 @@ const A as int = identity::<int>(((x as int) as int {
 })(1));
 
 main() {
-    print("{A}");
+    std::io::print("{A}");
 }"#;
     fails("const-value", &[("main.ft", value)], "E9003");
 }
@@ -517,7 +517,7 @@ outer<T>() as int {
 
 main() {
     n as int = outer::<f64>();
-    print("{n}");
+    std::io::print("{n}");
 }"#;
     fails_one("instance", &[("main.ft", src)], "E4005");
     says("instance", &[("main.ft", src)], "`T` cannot be a map key");
@@ -649,7 +649,7 @@ fn a_qualified_constructor_checks_its_argument() {
 
 main() {
     e as a::Ent<int> = a::Ent::<int>("x");
-    print("{e::value}");
+    std::io::print("{e::value}");
 }"#;
     let a = r#"public struct Ent<T> {
     public value as T;
@@ -672,7 +672,7 @@ hold<T>(x as T) as T { return x; }
 
 main() {
     n as int = hold::<a::Hidden<int>>(0);
-    print("{n}");
+    std::io::print("{n}");
 }"#;
     fails(
         "hidden-arg",
@@ -683,7 +683,7 @@ main() {
 
 main() {
     h as a::Hidden<int> = a::Hidden::<int> { value = 1 };
-    print("{h::value}");
+    std::io::print("{h::value}");
 }"#;
     fails(
         "hidden-lit",
@@ -698,7 +698,7 @@ fn a_variant_takes_no_type_arguments() {
 
 main() {
     c as a::Color = a::Color::red::<int> { value = 1 };
-    print("{c}");
+    std::io::print("{c}");
 }"#;
     fails(
         "variant-args",
@@ -712,7 +712,8 @@ fn postfix_after_unqualified_explicit_literal_works() {
     let main = r#"struct Box<T> { value as T; }
 
 main() {
-    print(Box::<int> { value = 1 }::value);
+    shown as int = Box::<int> { value = 1 }::value;
+    std::io::print("{shown}");
 }"#;
     let out = module_agrees("lit-postfix", &[("main.ft", main)]);
     assert_eq!(out, "1\n");
@@ -722,12 +723,12 @@ main() {
 fn map_keys_in_consts_defaults_and_generic_wrappers() {
     let in_const = r#"f<T>() as int (pure) { return 1; }
 const A as int = f::<Map<f64, int>>();
-main() { print(A); }"#;
+main() { std::io::print("{A}"); }"#;
     fails_one("const-phantom-map", &[("main.ft", in_const)], "E4005");
 
     let in_default = r#"f<T>() as int (pure) { return 1; }
 struct Hold { n as int = f::<Map<f64, int>>(); }
-main() { h as Hold = Hold {}; print(h::n); }"#;
+main() { h as Hold = Hold {}; std::io::print("{h::n}"); }"#;
     fails_one(
         "default-phantom-map",
         &[("main.ft", in_default)],
@@ -736,7 +737,7 @@ main() { h as Hold = Hold {}; print(h::n); }"#;
 
     let unproved = r#"f<T>() as int (pure) { return 1; }
 outer<T>() as int (pure) { return f::<Map<T, int>>(); }
-main() { print(outer::<f64>()); }"#;
+main() { std::io::print("{outer::<f64>()}"); }"#;
     fails_one(
         "generic-map-unproved-single",
         &[("main.ft", unproved)],
@@ -746,7 +747,7 @@ main() { print(outer::<f64>()); }"#;
     let ok_box = r#"struct Box<T> { value as T; }
 f<T>() as int (pure) { return 1; }
 outer<T>() as int (pure) { return f::<Box<T>>(); }
-main() { print(outer::<Map<string, int>>()); }"#;
+main() { std::io::print("{outer::<Map<string, int>>()}"); }"#;
     let out =
         module_agrees("generic-box-map-ok", &[("main.ft", ok_box)]);
     assert_eq!(out, "1\n");
@@ -754,7 +755,7 @@ main() { print(outer::<Map<string, int>>()); }"#;
     let bad_box = r#"struct Box<T> { value as T; }
 f<T>() as int (pure) { return 1; }
 outer<T>() as int (pure) { return f::<Box<T>>(); }
-main() { print(outer::<Map<f64, int>>()); }"#;
+main() { std::io::print("{outer::<Map<f64, int>>()}"); }"#;
     fails_one(
         "generic-box-map-bad",
         &[("main.ft", bad_box)],

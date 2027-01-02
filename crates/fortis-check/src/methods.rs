@@ -1,4 +1,5 @@
 use super::*;
+use fortis_graph::ensures::Contract;
 
 /// Reports a `struct` or `entity` field default that may allocate.
 pub(crate) fn check_field_defaults(
@@ -213,7 +214,7 @@ impl<'a> Checker<'a> {
                                     codes::E4001,
                                     format!(
                                         "field `{field}` of type \
-                                             `{}` is assigned `{}`",
+                                         `{}` is assigned `{}`",
                                         want.name(),
                                         actual.name()
                                     ),
@@ -221,7 +222,7 @@ impl<'a> Checker<'a> {
                                 )
                                 .with_note(
                                     "the language has no implicit \
-                                            conversions",
+                                        conversions",
                                 ),
                             );
                         }
@@ -2169,28 +2170,31 @@ impl<'a> Checker<'a> {
     ) {
         self.arguments_change(args, params);
         for (a, want) in args.iter().zip(params.iter()) {
-            if let Some(actual) = self.expr(a, Some(want)) {
+            if let Some(actual) = self.arg_expr(a, Some(want)) {
                 let actual = if reads {
                     actual.behind().clone()
                 } else {
                     actual
                 };
                 if !self.takes(&actual, want, a.id, a.span) {
-                    self.sink.push(
-                        Diagnostic::error(
-                            codes::E4001,
-                            format!(
-                                "argument of type `{}`, but `{}` is \
-                                    needed",
-                                actual.name(),
-                                want.name()
-                            ),
-                            a.span,
-                        )
-                        .with_note(
-                            "the language has no implicit conversions",
+                    let said = Diagnostic::error(
+                        codes::E4001,
+                        format!(
+                            "argument of type `{}`, but `{}` is \
+                                needed",
+                            actual.name(),
+                            want.name()
                         ),
+                        a.span,
+                    )
+                    .with_note(
+                        "the language has no implicit conversions",
                     );
+                    if let Some(said) =
+                        self.mismatch(said, a, &actual, want)
+                    {
+                        self.sink.push(said);
+                    }
                 }
             }
         }
@@ -2277,6 +2281,7 @@ impl<'a> Checker<'a> {
     pub(crate) fn type_body(&mut self, d: &TypeDecl) {
         self.generics =
             d.generics.iter().map(|(g, _)| g.clone()).collect();
+        self.caps = HashMap::new();
         let args: Vec<Ty> =
             self.generics.iter().map(|g| Ty::Var(g.clone())).collect();
         let owner = Ty::Data(d.name.clone(), args);
@@ -2459,6 +2464,23 @@ impl<'a> Checker<'a> {
             if m.atomic {
                 self.no_trace(&m.body.statements);
             }
+            let writes = m.writes
+                || m.atomic
+                || self.receiver_writes(&owner)
+                || m.params.iter().any(|p| {
+                    resolve_in(
+                        &p.ty,
+                        self.enums,
+                        self.types,
+                        &self.generics,
+                        &[],
+                    )
+                    .is_some_and(|ty| self.may_write(&ty, &self.caps))
+                });
+            self.notes.ensures.0.insert(
+                format!("{}.{}", d.name, m.name),
+                Contract { writes, ..Contract::default() },
+            );
             self.in_atomic = m.atomic;
             let atomic_key = (m.atomic && d.kind == TypeKind::Cell)
                 .then(|| format!("{}.{}", d.name, m.name));
@@ -2495,11 +2517,19 @@ impl<'a> Checker<'a> {
             self.wildcard_read(span);
             return;
         }
-        let said = Diagnostic::error(
+        let mut said = Diagnostic::error(
             codes::E3001,
             format!("name `{name}` is not declared"),
             span,
         );
+        said = match name {
+            "print" => said.with_help(
+                "`print` is a function of `std::io`: `use std::io;` \
+                 and `io::print(\"...\")`",
+            ),
+            "bytes" => said.with_help("write `Resource::bytes(...)`"),
+            _ => said,
+        };
         self.sink.push(match self.making.is_some() && name == "state" {
             true => said.with_note(
                 "in `make` there is no `state` yet: build the value \

@@ -1,5 +1,5 @@
 ﻿//@ expect: run-pass
 //@ stdout: contains "bom ok"
 main() {
-    print("bom ok");
+    std::io::print("bom ok");
 }

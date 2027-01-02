@@ -19,5 +19,5 @@ cell Account {
 
 main() {
     a as Cell<Account> = create Account(-1);
-    print("{a.ask().balance()}");
+    std::io::print("{a.ask().balance()}");
 }

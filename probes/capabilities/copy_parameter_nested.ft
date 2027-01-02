@@ -31,15 +31,15 @@ nothing() as ~int {
 main() {
     items as mut List<Point> = fill(Point { x = 1 }, 3);
     items[1]::x = 50;
-    print("{items}");
+    std::io::print("{items}");
     two as Point = Point { x = 2 };
-    print("{outer(two)} {outer(3)}");
+    std::io::print("{outer(two)} {outer(3)}");
     view as Ref<List<Point>> = items.ref();
     nine as Point = Point { x = 9 };
-    print(first_or(view, nine.copy()));
+    std::io::print("{first_or(view, nine.copy())}");
     empty as List<Point> = [];
     blank as Ref<List<Point>> = empty.ref();
-    print(first_or(blank, nine));
+    std::io::print("{first_or(blank, nine)}");
     none as ~int = nothing();
-    print(fill(none, 2).len());
+    std::io::print("{fill(none, 2).len()}");
 }

@@ -24,11 +24,11 @@ main() {
     c as Cell<C> = create C();
     bad as int ~ E = c.ask().fail();
     ok as int ~ E = c.ask().ok();
-    print("bad {bad.or(-1)} ok {ok.or(-1)}");
+    std::io::print("bad {bad.or(-1)} ok {ok.or(-1)}");
 
     xs as List<int> = [1, 2, 3, 4];
     v as Ref<List<int>> = xs.ref();
     inner as List<int> = v.keep[x](v.count[y](y > x) > 0);
     nested as int = v.sum[x](v.count[y](y > x));
-    print("inner {inner} {nested}");
+    std::io::print("inner {inner} {nested}");
 }

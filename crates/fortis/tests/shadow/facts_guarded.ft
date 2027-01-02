@@ -18,12 +18,12 @@ call(d as int) as int {
 
 main() {
     xs as List<int> = [2, 4];
-    for i in 0..xs.len() { print(xs[i]); }
+    for i in 0..xs.len() { std::io::print("{xs[i]}"); }
     m as mut Map<int, int> = Map();
     m.put(5, 9);
     k as int = unproved(10, TWO);
-    if m.has(k) { print(m[k]); }
-    print(divide(12, TWO));
-    print(call(TWO));
-    print(12 / TWO);
+    if m.has(k) { std::io::print("{m[k]}"); }
+    std::io::print("{divide(12, TWO)}");
+    std::io::print("{call(TWO)}");
+    std::io::print("{12 / TWO}");
 }

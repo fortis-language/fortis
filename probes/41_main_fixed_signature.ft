@@ -2,5 +2,5 @@
 //@ stderr: contains "`main` has one signature: `main() { ... }`"
 //@ stderr: contains "|"
 main() (io) {
-    print("invalid");
+    std::io::print("invalid");
 }

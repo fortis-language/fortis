@@ -38,7 +38,7 @@ main() {
     vla as MutRef<L> = la.mut_ref();
     ra as int ~ E = f(va, false, vla);
     na as int = match ra { x as int => x, ~e as E => e::n, };
-    print("seen false {na} {a} {la::seen}");
+    std::io::print("seen false {na} {a} {la::seen}");
 
     b as mut Map<int, List<int>> = Map();
     b.put(1, [1]);
@@ -47,5 +47,5 @@ main() {
     vlb as MutRef<L> = lb.mut_ref();
     rb as int ~ E = f(vb, true, vlb);
     nb as int = match rb { x as int => x, ~e as E => e::n, };
-    print("seen true {nb} {b} {lb::seen}");
+    std::io::print("seen true {nb} {b} {lb::seen}");
 }

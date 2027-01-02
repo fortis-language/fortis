@@ -65,7 +65,7 @@ main() {
     m as mut Map<int, int> = Map();
     m.put(1, 1);
     view as Ref<Map<int, int>> = m.ref();
-    for k, k in view { print("{k}"); }
+    for k, k in view { std::io::print("{k}"); }
 }
 "#,
         "E3004",
@@ -108,7 +108,7 @@ main() {{
     view as Ref<Map<int, int>> = m.ref();
     for k, v in view {{
         {edit}
-        print("{{k}} {{v}}");
+        std::io::print("{{k}} {{v}}");
     }}
 }}
 "#
@@ -139,7 +139,7 @@ fn a_pair_walk_needs_a_read_only_map() {
 main() {
     m as mut Map<int, int> = Map();
     view as MutRef<Map<int, int>> = m.mut_ref();
-    for k, v in view { print("{k} {v}"); }
+    for k, v in view { std::io::print("{k} {v}"); }
 }
 "#,
         "E4021",
@@ -148,7 +148,7 @@ main() {
         r#"
 main() {
     xs as List<int> = [1, 2];
-    for k, v in xs { print("{k} {v}"); }
+    for k, v in xs { std::io::print("{k} {v}"); }
 }
 "#,
         "E4021",
@@ -165,7 +165,7 @@ main() {{
     m.put(1, 10);
     view as Ref<Map<int, int>> = m.ref();
     for {header} in view {{
-        print("{{view[k]}}");
+        std::io::print("{{view[k]}}");
     }}
 }}
 "#
@@ -182,7 +182,7 @@ main() {
     m.put("a", 10);
     view as Ref<Map<string, int>> = m.ref();
     for k in view {
-        print("{view[k]}");
+        std::io::print("{view[k]}");
     }
 }
 "#,
@@ -206,7 +206,7 @@ main() {
     other as mut Map<int, int> = Map();
     for k, v in view {
         other.put(0, 0);
-        print("{view[k]} {v}");
+        std::io::print("{view[k]} {v}");
     }
 }
 "#,
@@ -235,17 +235,17 @@ main() {
     m.put("beta", [3]);
     view as Ref<Map<string, List<int>>> = m.ref();
     for k, v in view {
-        print("{k} {v.len()}");
+        std::io::print("{k} {v.len()}");
     }
-    print("{walk(view)}");
+    std::io::print("{walk(view)}");
     for _, v in view {
-        print("{v.len()}");
+        std::io::print("{v.len()}");
     }
     for k, _ in view {
-        print("{k}");
+        std::io::print("{k}");
     }
     for _, _ in view {
-        print("x");
+        std::io::print("x");
     }
 }
 "#;

@@ -107,6 +107,11 @@ pub enum Value {
     /// storage is allocated only when an operation (such as interpolation)
     /// constructs a new string.
     Str(Rc<String>),
+    /// Text shown in place, rendered when the literal is made.
+    Text {
+        said: Rc<String>,
+        at: Span,
+    },
     Function {
         target: usize,
         environment: Option<Rc<[Value]>>,
@@ -233,7 +238,8 @@ pub trait Output {
     fn text(&mut self, text: &str) {
         self.line(text);
     }
-    /// Writes text without a trailing newline to stderr (used by `eprint`).
+    /// Writes text without a trailing newline to stderr (used by
+    /// `write_error`).
     fn err(&mut self, _text: &str) {}
 }
 
@@ -499,7 +505,7 @@ pub(crate) fn call_primitive_with_sites(
         None => absent(reason),
     };
     match name {
-        "read_line" => {
+        "fortis_read_line" => {
             let Value::Resource(limit) = &args[0] else {
                 unreachable!("checker asked for a Resource")
             };
@@ -517,7 +523,7 @@ pub(crate) fn call_primitive_with_sites(
             };
             Ok(Value::Opt(Opt::Some(Box::new(line))))
         }
-        "utf8_byte_len" => {
+        "fortis_utf8_byte_len" => {
             let read = behind_with_cells(&args[0], None)?;
             let Value::Str(text) = &read else {
                 unreachable!("checker asked for a string")
@@ -527,7 +533,7 @@ pub(crate) fn call_primitive_with_sites(
                 IntWidth::signed(64),
             ))
         }
-        "utf8_byte_at" => {
+        "fortis_utf8_byte_at" => {
             let read = behind_with_cells(&args[0], None)?;
             let Value::Str(text) = &read else {
                 unreachable!("checker asked for a string")
@@ -547,7 +553,7 @@ pub(crate) fn call_primitive_with_sites(
             );
             Ok(Value::Opt(Opt::Some(Box::new(byte))))
         }
-        "utf8_char_at" => {
+        "fortis_utf8_char_at" => {
             let read = behind_with_cells(&args[0], None)?;
             let Value::Str(text) = &read else {
                 unreachable!("checker asked for a string")
@@ -564,7 +570,7 @@ pub(crate) fn call_primitive_with_sites(
             };
             Ok(Value::Opt(Opt::Some(Box::new(Value::Char(c)))))
         }
-        "utf8_from_bytes" => {
+        "fortis_utf8_from_bytes" => {
             let read = behind_with_cells(&args[0], None)?;
             let Value::List(items, _) = &read else {
                 unreachable!("checker asked for a list of bytes")
@@ -586,7 +592,7 @@ pub(crate) fn call_primitive_with_sites(
             let text = Value::Str(Rc::new(text));
             Ok(Value::Opt(Opt::Some(Box::new(text))))
         }
-        "ieee_div_f64" => {
+        "fortis_ieee_div_f64" => {
             let Value::Float(a, _) = &args[0] else {
                 unreachable!("checker asked for a float")
             };
@@ -595,13 +601,13 @@ pub(crate) fn call_primitive_with_sites(
             };
             Ok(Value::Float(a / b, 64))
         }
-        "ieee_sqrt_f64" => {
+        "fortis_ieee_sqrt_f64" => {
             let Value::Float(x, _) = &args[0] else {
                 unreachable!("checker asked for a float")
             };
             Ok(Value::Float(x.sqrt(), 64))
         }
-        "parse_f64" => {
+        "fortis_parse_f64" => {
             let read = behind_with_cells(&args[0], None)?;
             let Value::Str(text) = &read else {
                 unreachable!("checker asked for a string")
@@ -614,7 +620,7 @@ pub(crate) fn call_primitive_with_sites(
                 Err(why) => Ok(make_absent(why)),
             }
         }
-        "stdin_byte" => {
+        "fortis_stdin_byte" => {
             let read = read_stdin_byte();
             match read {
                 Ok(byte) => {
@@ -627,7 +633,7 @@ pub(crate) fn call_primitive_with_sites(
                 Err(why) => Ok(make_absent(why)),
             }
         }
-        "stdin_char" => {
+        "fortis_stdin_char" => {
             let read = read_stdin_char();
             match read {
                 Ok(c) => {
@@ -644,37 +650,105 @@ pub(crate) fn call_primitive_with_sites(
                 }
             }
         }
-        "write_text" => {
-            let read = behind_with_cells(&args[0], None)?;
-            let Value::Str(text) = &read else {
-                unreachable!("checker asked for a string")
+        "fortis_print" => {
+            let Value::Text { said, .. } = &args[0] else {
+                unreachable!("checker asked for text")
             };
-            out.text(text);
+            out.line(said);
             Ok(Value::Unit)
         }
-        "ewrite_text" => {
-            let read = behind_with_cells(&args[0], None)?;
-            let Value::Str(text) = &read else {
-                unreachable!("checker asked for a string")
+        "fortis_write" => {
+            let Value::Text { said, .. } = &args[0] else {
+                unreachable!("checker asked for text")
             };
-            out.err(text);
+            out.text(said);
             Ok(Value::Unit)
         }
-        "resource_bytes" => {
+        "fortis_print_error" | "fortis_write_error" => {
+            use fortis_trap::line::Kind;
+            let Value::Text { said, .. } = &args[0] else {
+                unreachable!("checker asked for text")
+            };
+            let kind = if name == "fortis_print_error" {
+                Kind::Print
+            } else {
+                Kind::Write
+            };
+            stderr_line(out, kind, "", said)?;
+            Ok(Value::Unit)
+        }
+        "fortis_debug" => {
+            let Value::Text { said, at } = &args[0] else {
+                unreachable!("checker asked for text")
+            };
+            let place = sites
+                .and_then(|table| table.place_of(*at))
+                .unwrap_or_else(|| "unknown place".to_string());
+            stderr_line(out, fortis_trap::line::Kind::Debug, &place, said)?;
+            Ok(Value::Unit)
+        }
+        "fortis_log" => {
+            use fortis_trap::line::Kind;
+            let Value::Int(level, _) = &args[0] else {
+                unreachable!("checker asked for an integer level")
+            };
+            let Value::Text { said, .. } = &args[1] else {
+                unreachable!("checker asked for text")
+            };
+            let kind = match *level {
+                0 => Kind::Error,
+                1 => Kind::Warn,
+                _ => Kind::Info,
+            };
+            stderr_line(out, kind, "", said)?;
+            Ok(Value::Unit)
+        }
+        "fortis_resource_bytes" => {
             let Value::Resource(limit) = &args[0] else {
                 unreachable!("checker asked for a Resource")
             };
             Ok(Value::Int((*limit).max(0), IntWidth::signed(64)))
         }
-        "pool_next_id" => {
+        "fortis_pool_next_id" => {
             static NEXT: AtomicU64 = AtomicU64::new(1);
             let id = NEXT.fetch_add(1, Ordering::Relaxed);
             Ok(Value::Int(i128::from(id), IntWidth::unsigned(64)))
         }
-        "stale_handle" => Ok(make_absent(Reason::StaleHandle)),
+        "fortis_stale_handle" => Ok(make_absent(Reason::StaleHandle)),
         other => unreachable!("checker skipped `{other}`"),
     }
 }
+fn stderr_line(
+    out: &mut dyn Output,
+    kind: fortis_trap::line::Kind,
+    place: &str,
+    text: &str,
+) -> Outcome<()> {
+    use fortis_trap::line::Line;
+    let mut bytes = Vec::new();
+    let mut sink = |chunk: &[u8]| -> std::io::Result<()> {
+        bytes.extend_from_slice(chunk);
+        Ok(())
+    };
+    let mut buf = std::mem::MaybeUninit::<Line>::uninit();
+    let opened = Line::open(&mut buf, kind, place.as_bytes(), &mut sink);
+    let Ok(opened) = opened else {
+        return Ok(());
+    };
+    let Some(line) = opened else {
+        return Ok(());
+    };
+    if line.put(text.as_bytes(), &mut sink).is_err()
+        || line.close(&mut sink).is_err()
+    {
+        return Ok(());
+    }
+    let said =
+        String::from_utf8(bytes).expect("line text is valid UTF-8");
+    out.err(&said);
+    Ok(())
+}
+
 pub(crate) fn show(v: &Value) -> String {
     show_with_depth(v, Depth::Top)
 }
@@ -756,6 +830,7 @@ fn show_one(
         }
         Value::Char(c) => out.push(*c),
         Value::Str(s) => out.push_str(s),
+        Value::Text { said, .. } => out.push_str(said),
         Value::Resource(n) => out.push_str(&format!("bytes({n})")),
         Value::Cell { type_name, .. }
         | Value::Machine { type_name, .. } => {
@@ -899,7 +974,7 @@ mod tests {
     #[test]
     fn hello_prints() {
         assert_eq!(
-            output("main() { print(\"Привет\"); }"),
+            output("main() { fortis_print(\"Привет\"); }"),
             vec!["Привет"]
         );
     }
@@ -907,7 +982,7 @@ mod tests {
     #[test]
     fn statements_run_in_order() {
         assert_eq!(
-            output("main() { print(\"раз\"); print(\"два\"); }"),
+            output("main() { fortis_print(\"раз\"); fortis_print(\"два\"); }"),
             vec!["раз", "два"]
         );
     }
@@ -2203,7 +2278,7 @@ mod value_tests {
         assert_eq!(
             output(
                 "main() { a as int = 2; b as int = 3;
-                    print(\"{a + b * 4}\"); }"
+                    fortis_print(\"{a + b * 4}\"); }"
             ),
             vec!["14"]
         );
@@ -2214,15 +2289,15 @@ mod value_tests {
         assert_eq!(
             output(
                 "main() { a as i8 = 1;
-                             print(\"{a == 1} {a != 1}\"); }"
+                             fortis_print(\"{a == 1} {a != 1}\"); }"
             ),
             vec!["true false"]
         );
         assert_eq!(
             output(
                 "main() { a as i8 = 1;
-                             print(match a { 1 => \"один\",
-                                             _ => \"другое\" }); }"
+                             shown as string = match a { 1 => \"один\",
+                                             _ => \"другое\" }; fortis_print(\"{shown}\"); }"
             ),
             vec!["один"]
         );
@@ -2230,7 +2305,7 @@ mod value_tests {
             output(
                 "main() { xs as List<i8> = [1, 2];
                              ys as List<i8> = [1, 2];
-                             print(\"{xs == ys}\"); }"
+                             fortis_print(\"{xs == ys}\"); }"
             ),
             vec!["true"]
         );
@@ -2241,7 +2316,7 @@ mod value_tests {
         assert_eq!(
             fault(
                 "main() { xs as List<i8> = [127];
-                            print(\"{xs[0] + 1}\"); }"
+                            fortis_print(\"{xs[0] + 1}\"); }"
             ),
             Fault::ArithmeticOverflow
         );
@@ -2249,7 +2324,7 @@ mod value_tests {
             fault(
                 "struct P { n as i8; }
                    main() { p as P = P { n = 127 };
-                            print(\"{p::n + 1}\"); }"
+                            fortis_print(\"{p::n + 1}\"); }"
             ),
             Fault::ArithmeticOverflow
         );
@@ -2260,7 +2335,7 @@ mod value_tests {
         assert_eq!(
             output(
                 "main() { f as float = 1;
-                             print(\"{f + 0.5}\"); }"
+                             fortis_print(\"{f + 0.5}\"); }"
             ),
             vec!["1.5"]
         );
@@ -2271,7 +2346,7 @@ mod value_tests {
         assert_eq!(
             output(
                 "main() { a as decimal = 1;
-                             print(\"{a == 1} {a < 2} {a >= 1}\"); }"
+                             fortis_print(\"{a == 1} {a < 2} {a >= 1}\"); }"
             ),
             vec!["true true true"]
         );
@@ -2285,7 +2360,7 @@ mod value_tests {
                  big as decimal =
                      170141183460469231731687303715884105727d;
                  small as decimal = 0.1d;
-                 print(\"{big < small} {big > small}\");
+                 fortis_print(\"{big < small} {big > small}\");
                  }"
             ),
             vec!["false true"]
@@ -2296,12 +2371,12 @@ mod value_tests {
     fn a_decimal_remainder_takes_the_sign_of_the_dividend() {
         assert_eq!(
             output(
-                "main() { print(\"{5.0d % 2.0d} {-7.5d % 2.0d}\"); }"
+                "main() { fortis_print(\"{5.0d % 2.0d} {-7.5d % 2.0d}\"); }"
             ),
             vec!["1.00 -1.50"]
         );
         assert_eq!(
-            fault("main() { print(\"{5.0d % 0.0d}\"); }"),
+            fault("main() { fortis_print(\"{5.0d % 0.0d}\"); }"),
             Fault::DivisionByZero
         );
     }
@@ -2312,7 +2387,7 @@ mod value_tests {
             output(
                 "main() { a as i128 =
                         -170141183460469231731687303715884105728;
-                    print(\"{a}\"); }"
+                    fortis_print(\"{a}\"); }"
             ),
             vec!["-170141183460469231731687303715884105728"]
         );
@@ -2322,12 +2397,12 @@ mod value_tests {
     fn division_rounds_away_from_zero_on_both_sides() {
         assert_eq!(
             output(
-                "main() { print(\"{-2.0d / 3.0d} {2.0d / 3.0d}\"); }"
+                "main() { fortis_print(\"{-2.0d / 3.0d} {2.0d / 3.0d}\"); }"
             ),
             vec!["-0.666666667 0.666666667"]
         );
         assert_eq!(
-            output("main() { print(\"{2.0d / -3.0d}\"); }"),
+            output("main() { fortis_print(\"{2.0d / -3.0d}\"); }"),
             vec!["-0.666666667"]
         );
     }
@@ -2338,14 +2413,14 @@ mod value_tests {
             output(
                 "main() { a as f32 = 0.1;
                              b as f64 = 0.1;
-                             print(\"{a + a + a}\");
-                             print(\"{b + b + b}\"); }"
+                             fortis_print(\"{a + a + a}\");
+                             fortis_print(\"{b + b + b}\"); }"
             ),
             vec!["0.30000001192092896", "0.30000000000000004"]
         );
         assert_eq!(
             output(
-                "main() { d as f32 = 16777217.0; print(\"{d}\"); }"
+                "main() { d as f32 = 16777217.0; fortis_print(\"{d}\"); }"
             ),
             vec!["16777216"]
         );
@@ -2354,15 +2429,15 @@ mod value_tests {
     #[test]
     fn a_left_shift_loses_no_bits() {
         assert_eq!(
-            fault("main() { a as i128 = 1; print(\"{a << 127}\"); }"),
+            fault("main() { a as i128 = 1; fortis_print(\"{a << 127}\"); }"),
             Fault::ArithmeticOverflow
         );
         assert_eq!(
-            fault("main() { a as i128 = 2; print(\"{a << 127}\"); }"),
+            fault("main() { a as i128 = 2; fortis_print(\"{a << 127}\"); }"),
             Fault::ArithmeticOverflow
         );
         assert_eq!(
-            output("main() { a as int = 1; print(\"{a << 10}\"); }"),
+            output("main() { a as int = 1; fortis_print(\"{a << 10}\"); }"),
             vec!["1024"]
         );
     }
@@ -2372,14 +2447,14 @@ mod value_tests {
         assert_eq!(
             fault(
                 "main() { a as i8 = 127; b as i8 = a + 1;
-                   print(\"{b}\"); }"
+                   fortis_print(\"{b}\"); }"
             ),
             Fault::ArithmeticOverflow
         );
         assert_eq!(
             fault(
                 "main() { a as u8 = 0; b as u8 = a - 1;
-                   print(\"{b}\"); }"
+                   fortis_print(\"{b}\"); }"
             ),
             Fault::ArithmeticOverflow
         );
@@ -2390,7 +2465,7 @@ mod value_tests {
         assert_eq!(
             fault(
                 "main() { a as int = 1; b as int = 0;
-                   print(\"{a / b}\"); }"
+                   fortis_print(\"{a / b}\"); }"
             ),
             Fault::DivisionByZero
         );
@@ -2401,7 +2476,7 @@ mod value_tests {
         assert_eq!(
             output(
                 "main() { a as i32 = 127; b as i32 = a + 1;
-                    print(\"{b}\"); }"
+                    fortis_print(\"{b}\"); }"
             ),
             vec!["128"]
         );
@@ -2412,18 +2487,18 @@ mod value_tests {
         assert_eq!(
             output(
                 "main() { a as decimal = 0.10d;
-                    b as decimal = 0.20d; print(\"{a + b}\"); }"
+                    b as decimal = 0.20d; fortis_print(\"{a + b}\"); }"
             ),
             vec!["0.30"]
         );
         assert_eq!(
-            output("main() { a as decimal = 1; print(\"{a}\"); }"),
+            output("main() { a as decimal = 1; fortis_print(\"{a}\"); }"),
             vec!["1.00"]
         );
         assert_eq!(
             output(
                 "main() { p as decimal = 19.99d;
-                    print(\"{p * 3}\"); }"
+                    fortis_print(\"{p * 3}\"); }"
             ),
             vec!["59.97"]
         );
@@ -2434,14 +2509,14 @@ mod value_tests {
         assert_eq!(
             output(
                 "main() { i as int = 5; n as int = 9;
-                    print(\"{0 <= i < n}\"); }"
+                    fortis_print(\"{0 <= i < n}\"); }"
             ),
             vec!["true"]
         );
         assert_eq!(
             output(
                 "main() { i as int = 9; n as int = 9;
-                    print(\"{0 <= i < n}\"); }"
+                    fortis_print(\"{0 <= i < n}\"); }"
             ),
             vec!["false"]
         );
@@ -2452,7 +2527,7 @@ mod value_tests {
         assert_eq!(
             output(
                 "main() { a as int = 0;
-                    print(\"{false && 1 / a > 0}\"); }"
+                    fortis_print(\"{false && 1 / a > 0}\"); }"
             ),
             vec!["false"]
         );
@@ -2463,7 +2538,7 @@ mod value_tests {
         assert_eq!(
             fault(
                 "main() { a as i8 = 1; b as i8 = a << 8;
-                   print(\"{b}\"); }"
+                   fortis_print(\"{b}\"); }"
             ),
             Fault::ArithmeticOverflow
         );
@@ -2474,14 +2549,14 @@ mod value_tests {
         assert_eq!(
             fault(
                 "main() { a as f32 = 100000000000000000000.0;
-                          print(\"{a * a}\"); }"
+                          fortis_print(\"{a * a}\"); }"
             ),
             Fault::ArithmeticOverflow
         );
         assert_eq!(
             output(
                 "main() { a as f64 = 100000000000000000000.0;
-                          print(\"{a * a}\"); }"
+                          fortis_print(\"{a * a}\"); }"
             ),
             vec!["10000000000000000000000000000000000000000"]
         );
@@ -2491,7 +2566,7 @@ mod value_tests {
                           b as f64 = a * a;
                           c as f64 = b * b;
                           d as f64 = c * c;
-                          print(\"{d * d}\"); }"
+                          fortis_print(\"{d * d}\"); }"
             ),
             Fault::ArithmeticOverflow
         );
@@ -2502,21 +2577,21 @@ mod value_tests {
         assert_eq!(
             fault(
                 "main() { z as float = 0.0;
-                          print(\"{1.0 / z}\"); }"
+                          fortis_print(\"{1.0 / z}\"); }"
             ),
             Fault::DivisionByZero
         );
         assert_eq!(
             fault(
                 "main() { z as float = 0.0;
-                          print(\"{0.0 / z}\"); }"
+                          fortis_print(\"{0.0 / z}\"); }"
             ),
             Fault::DivisionByZero
         );
         assert_eq!(
             fault(
                 "main() { z as float = 0.0;
-                          print(\"{1.0 % z}\"); }"
+                          fortis_print(\"{1.0 % z}\"); }"
             ),
             Fault::DivisionByZero
         );
@@ -2549,14 +2624,14 @@ mod value_tests {
         assert_eq!(
             output(
                 "main() { a as float = 1.5;
-                          print(\"{a + 1}\"); }"
+                          fortis_print(\"{a + 1}\"); }"
             ),
             vec!["2.5"]
         );
         assert_eq!(
             output(
                 "main() { a as mut float = 1.5;
-                          a = 1; print(\"{a + 1}\"); }"
+                          a = 1; fortis_print(\"{a + 1}\"); }"
             ),
             vec!["2"]
         );
@@ -2586,8 +2661,8 @@ mod branch_tests {
         assert_eq!(
             output(
                 "main() { a as int = 1;
-                    if a > 0 { print(\"плюс\"); } else {
-                    print(\"минус\"); } }"
+                    if a > 0 { fortis_print(\"плюс\"); } else {
+                    fortis_print(\"минус\"); } }"
             ),
             vec!["плюс"]
         );
@@ -2596,9 +2671,9 @@ mod branch_tests {
     #[test]
     fn else_if_chains() {
         let src = "main() { a as int = 5;
-                   if a < 0 { print(\"мало\"); }
-                   else if a < 10 { print(\"средне\"); }
-                   else { print(\"много\"); } }";
+                   if a < 0 { fortis_print(\"мало\"); }
+                   else if a < 10 { fortis_print(\"средне\"); }
+                   else { fortis_print(\"много\"); } }";
         assert_eq!(output(src), vec!["средне"]);
     }
 }
@@ -2633,7 +2708,7 @@ mod loop_tests {
                         a as i128 =
                             170141183460469231731687303715884105726;
                         for i in a.. {
-                            print(\"{i}\");
+                            fortis_print(\"{i}\");
                         }
                     }"
             ),
@@ -2649,8 +2724,8 @@ mod loop_tests {
         assert_eq!(
             output(
                 "main() { n as mut int = 0; while n > 0 {
-                    print(\"раз\"); }
-                    print(\"конец {n}\"); }"
+                    fortis_print(\"раз\"); }
+                    fortis_print(\"конец {n}\"); }"
             ),
             vec!["конец 0"]
         );
@@ -2662,7 +2737,7 @@ mod loop_tests {
             output(
                 "main() { n as mut int = 0;
                     for i in 0..3 { n = n + 1; }
-                    print(\"{n}\"); }"
+                    fortis_print(\"{n}\"); }"
             ),
             vec!["3"]
         );
@@ -2674,7 +2749,7 @@ mod loop_tests {
             output(
                 "main() { n as mut int = 0;
                     for i in 10..0 { n = n + 1; }
-                    print(\"{n}\"); }"
+                    fortis_print(\"{n}\"); }"
             ),
             vec!["0"]
         );
@@ -2686,7 +2761,7 @@ mod loop_tests {
             output(
                 "main() { for i in 0..10 {
                     if i == 1 { continue; } if i > 2 { break; }
-                    print(\"{i}\"); } }"
+                    fortis_print(\"{i}\"); } }"
             ),
             vec!["0", "2"]
         );
@@ -2697,7 +2772,7 @@ mod loop_tests {
         assert_eq!(
             output(
                 "main() { low as u8 = 253;
-                    for b in low.. { print(\"{b}\"); } }"
+                    for b in low.. { fortis_print(\"{b}\"); } }"
             ),
             vec!["253", "254", "255"]
         );
@@ -2708,7 +2783,7 @@ mod loop_tests {
         assert_eq!(
             output(
                 "main() { r as Range<int> = 2..5; low as u8 = 7;
-                    print(\"{r} {low..}\"); }"
+                    fortis_print(\"{r} {low..}\"); }"
             ),
             vec!["2..5 7.."]
         );
@@ -2720,7 +2795,7 @@ mod loop_tests {
             output(
                 "main() { total as mut int = 0;
                     for i in 1..4 { total = total + i; }
-                    print(\"{total}\"); }"
+                    fortis_print(\"{total}\"); }"
             ),
             vec!["6"]
         );
@@ -2734,7 +2809,7 @@ mod function_tests {
     fn arguments_arrive_in_the_frame() {
         assert_eq!(
             output(
-                "main() { print(\"{add(20, 22)}\"); }
+                "main() { fortis_print(\"{add(20, 22)}\"); }
                     add(a as int, b as int) as int { return a + b; }"
             ),
             vec!["42"]
@@ -2745,7 +2820,7 @@ mod function_tests {
     fn names_of_the_caller_are_not_visible() {
         assert_eq!(
             output(
-                "main() { a as int = 1; print(\"{twice(5)} {a}\"); }
+                "main() { a as int = 1; fortis_print(\"{twice(5)} {a}\"); }
                     twice(a as int) as int { return a + a; }"
             ),
             vec!["10 1"]
@@ -2758,7 +2833,7 @@ mod function_tests {
             output(
                 "countdown(n as int) {
                     if n > 0 { countdown(n - 1); }
-                    print(\"{n}\");
+                    fortis_print(\"{n}\");
                 }
                 main() { countdown(3); }"
             ),
@@ -2770,7 +2845,7 @@ mod function_tests {
     fn return_leaves_the_function_not_just_the_block() {
         assert_eq!(
             output(
-                "main() { print(\"{first_even()}\"); }
+                "main() { fortis_print(\"{first_even()}\"); }
                     first_even() as int {
                         for i in 1..10 { if i % 2 == 0 { return
                         i; } }
@@ -2784,7 +2859,7 @@ mod function_tests {
     fn result_keeps_the_declared_width() {
         assert_eq!(
             output(
-                "main() { print(\"{small(1)}\"); }
+                "main() { fortis_print(\"{small(1)}\"); }
                     small(x as i8) as i8 { return x + 1; }"
             ),
             vec!["2"]
@@ -2796,7 +2871,7 @@ mod function_tests {
         assert_eq!(
             output(
                 "main() { greet(\"мир\"); }
-                    greet(who as string) { print(\"привет, {who}\");
+                    greet(who as string) { fortis_print(\"привет, {who}\");
                     }"
             ),
             vec!["привет, мир"]
@@ -2814,7 +2889,7 @@ mod match_tests {
                 "main() { n as int = 3;
                     s as string = match n {
                     1 => \"раз\", 3 => \"три\", _ => \"и\" };
-                    print(\"{s}\"); }"
+                    fortis_print(\"{s}\"); }"
             ),
             vec!["три"]
         );
@@ -2827,7 +2902,7 @@ mod match_tests {
                 "main() { n as int = 99;
                     s as string = match n {
                     1 => \"раз\", _ => \"иначе\" };
-                    print(\"{s}\"); }"
+                    fortis_print(\"{s}\"); }"
             ),
             vec!["иначе"]
         );
@@ -2840,7 +2915,7 @@ mod match_tests {
                 "main() { n as int = 1;
                     s as string = match n {
                     1 => \"раз\", 2 => \"два\", _ => \"и\" };
-                    print(\"{s}\"); }"
+                    fortis_print(\"{s}\"); }"
             ),
             vec!["раз"]
         );
@@ -2852,7 +2927,7 @@ mod match_tests {
             output(
                 "main() { s as string = match two() {
                     2 => \"два\", _ => \"и\" };
-                    print(\"{s}\"); }
+                    fortis_print(\"{s}\"); }
                     two() as int { return 2; }"
             ),
             vec!["два"]
@@ -2866,7 +2941,7 @@ mod match_tests {
                 "main() { x as decimal = 1.0d;
                     y as int = match x {
                         1 => 7, 1.0d => 8, _ => 0 };
-                    print(\"{y}\"); }"
+                    fortis_print(\"{y}\"); }"
             ),
             vec!["7"]
         );
@@ -2911,7 +2986,7 @@ mod recursion_tests {
     fn recursion_works_because_frames_are_separate() {
         assert_eq!(
             output(
-                "main() { print(\"{factorial(5)}\"); }
+                "main() { fortis_print(\"{factorial(5)}\"); }
                     factorial(n as int) as int {
                         if n <= 1 { return 1; }
                         return n * factorial(n - 1); }"
@@ -2924,7 +2999,7 @@ mod recursion_tests {
     fn endless_recursion_stops_with_a_fault() {
         assert_eq!(
             fault(
-                "main() { print(\"{deeper(1)}\"); }
+                "main() { fortis_print(\"{deeper(1)}\"); }
                    deeper(n as int) as int { return deeper(n + 1); }"
             ),
             Fault::StackLimitExceeded
@@ -2935,7 +3010,7 @@ mod recursion_tests {
     fn mutual_recursion_counts_too() {
         assert_eq!(
             fault(
-                "main() { print(\"{ping(1)}\"); }
+                "main() { fortis_print(\"{ping(1)}\"); }
                    ping(n as int) as int { return pong(n + 1); }
                    pong(n as int) as int { return ping(n + 1); }"
             ),
@@ -2949,7 +3024,7 @@ mod recursion_tests {
             output(
                 "main() { n as mut int = 0;
                     for i in 0..300 { n = n + one(); }
-                    print(\"{n}\"); }
+                    fortis_print(\"{n}\"); }
                     one() as int { return 1; }"
             ),
             vec!["300"]
@@ -2968,7 +3043,7 @@ mod optional_tests {
                 "main() { a_from as List<int> = []; a as ~int =
                  a_from.first(); b as ~int = 7;
                     x as int = a.or(-1); y as int = b.or(-1);
-                    print(\"{x} {y}\"); }"
+                    fortis_print(\"{x} {y}\"); }"
             ),
             vec!["-1 7"]
         );
@@ -2979,7 +3054,7 @@ mod optional_tests {
         assert_eq!(
             output(
                 "main() { a as ~int = 0; n as int = a.or(-1);
-                    print(\"{n}\"); }"
+                    fortis_print(\"{n}\"); }"
             ),
             vec!["0"]
         );
@@ -2993,7 +3068,7 @@ mod optional_tests {
                  a_from.first(); b as ~(~int) = a;
                     n as int = b.then { |inner| inner.or(-1) }
                         .or(-2);
-                    print(\"{n}\"); }"
+                    fortis_print(\"{n}\"); }"
             ),
             vec!["-1"]
         );
@@ -3008,7 +3083,7 @@ mod optional_tests {
                  a_from.first(); b as ~(~int) = keep(a);
                      n as int = b.then { |inner| inner.or(-1) }
                          .or(-2);
-                     print(\"{n}\"); }"
+                     fortis_print(\"{n}\"); }"
             ),
             vec!["-1"]
         );
@@ -3024,8 +3099,8 @@ mod optional_tests {
                  all as ~List<int> = items.all();
                  none as List<int> = [];
                  n as List<int> =
-                     all.or_else { print(\"{~}\"); none };
-                 print(\"{items.len()} {n.len()}\"); }",
+                     all.or_else { fortis_print(\"{~}\"); none };
+                 fortis_print(\"{items.len()} {n.len()}\"); }",
         );
         assert!(
             lines[0].starts_with("R1004 IndexOutOfBounds"),
@@ -3044,7 +3119,7 @@ mod optional_tests {
                      c as ~int = 3;
                      items as List<~int> = [a, b, c];
                      found as List<int> = items.found();
-                     print(\"{items.len()} {found}\"); }"
+                     fortis_print(\"{items.len()} {found}\"); }"
             ),
             vec!["3 [1, 3]"]
         );
@@ -3054,18 +3129,18 @@ mod optional_tests {
     fn or_is_eager_and_or_else_is_lazy() {
         assert_eq!(
             output(
-                "side() as int { print(\"side\"); return 5; }
+                "side() as int { fortis_print(\"side\"); return 5; }
                  main() {
                      a_from as List<int> = []; a as ~int =
                      a_from.first();
                      b as int = a.or(side());
-                     print(\"{b}\");
+                     fortis_print(\"{b}\");
                      c as ~int = 1;
                      d as int = c.or_else { side() };
-                     print(\"{d}\");
+                     fortis_print(\"{d}\");
                      e as ~int = 2;
                      f as int = e.or(side());
-                     print(\"{f}\");
+                     fortis_print(\"{f}\");
                  }"
             ),
             vec!["side", "5", "1", "side", "2"]
@@ -3076,13 +3151,13 @@ mod optional_tests {
     fn with_evaluates_other_even_when_the_first_is_empty() {
         assert_eq!(
             output(
-                "other() as ~int { print(\"other\"); return 7; }
+                "other() as ~int { fortis_print(\"other\"); return 7; }
                  main() { a_from as List<int> = []; a as ~int =
                  a_from.first();
                      pair as ~int = a.with(other()).then {
                          |x, y| x + y };
                      n as int = pair.or(0);
-                     print(\"{n}\"); }"
+                     fortis_print(\"{n}\"); }"
             ),
             vec!["other", "0"]
         );
@@ -3095,8 +3170,8 @@ mod optional_tests {
                  a as ~int = xs.first();
                  b_from as List<int> = []; b as ~int = b_from.first();
                  pair as ~int = a.with(b).then { |x, y| x + y };
-                 n as int = pair.or_else { print(\"{~}\"); 0 };
-                 print(\"{n}\"); }",
+                 n as int = pair.or_else { fortis_print(\"{~}\"); 0 };
+                 fortis_print(\"{n}\"); }",
         );
         assert!(
             lines[0].starts_with("R1004 IndexOutOfBounds"),
@@ -3111,7 +3186,7 @@ mod optional_tests {
         assert_eq!(
             output(
                 "main() { a as decimal = 1.50d; b as decimal = 1.6d;
-                    print(\"{a < b} {a == 1.5d}\"); }"
+                    fortis_print(\"{a < b} {a == 1.5d}\"); }"
             ),
             vec!["true true"]
         );
@@ -3413,7 +3488,7 @@ mod data_tests {
                   main() { p as Point = Point { x = 1, y = 2 };
                            q as mut Point = p.copy();
                            q::x = 9;
-                           print(\"{p::x} {q::x}\"); }"
+                           fortis_print(\"{p::x} {q::x}\"); }"
             ),
             vec!["1 9"]
         );
@@ -3427,7 +3502,7 @@ mod data_tests {
                   main() { a as mut Box = Box { value = 1 };
                            c as mut Box = a;
                            c::value = 9;
-                           print(\"{c::value}\"); }"
+                           fortis_print(\"{c::value}\"); }"
             ),
             vec!["9"]
         );
@@ -3444,7 +3519,7 @@ mod data_tests {
                   }
                   main() { a as Box = Box { value = 1 };
                            c as Box = bump(a);
-                           print(\"{c::value}\"); }"
+                           fortis_print(\"{c::value}\"); }"
             ),
             vec!["2"]
         );
@@ -3458,7 +3533,7 @@ mod data_tests {
                   bump(p as mut Point) { p::x = p::x + 1; }
                   main() { a as Point = Point { x = 1 };
                            bump(a.copy());
-                           print(\"{a::x}\"); }"
+                           fortis_print(\"{a::x}\"); }"
             ),
             vec!["1"]
         );
@@ -3471,7 +3546,7 @@ mod data_tests {
                 "struct Point { x as int; y as int; }
                   main() {
                       p as Point = Point { x = 1, y = 2 };
-                      print(\"{p}\");
+                      fortis_print(\"{p}\");
                   }"
             ),
             vec!["Point { x = 1, y = 2 }"]
@@ -3488,7 +3563,7 @@ mod data_tests {
                     n = 1 } };
                              copy as Outer = o.copy();
                              o::inner::n = 9;
-                             print(\"{o::inner::n} {copy::inner::n}\");
+                             fortis_print(\"{o::inner::n} {copy::inner::n}\");
                              }"
             ),
             vec!["9 1"]
@@ -3504,7 +3579,7 @@ mod data_tests {
                     main() { s as Shared = Shared { n = 1 };
                              h as mut Holder = Holder { link = s };
                              h::link::n = 9;
-                             print(\"{h::link::n}\"); }"
+                             fortis_print(\"{h::link::n}\"); }"
             ),
             vec!["9"]
         );
@@ -3614,9 +3689,9 @@ mod deep_tests {
                      for _ in 0..100_000 {
                          f = wrap(f, 7);
                      }
-                     print(\"{f()}\");
+                     fortis_print(\"{f()}\");
                      f = () as int { 1 };
-                     print(\"{f()}\");
+                     fortis_print(\"{f()}\");
                  }"
             ),
             ["7", "1"]
@@ -3644,7 +3719,7 @@ mod deep_tests {
 
     #[test]
     fn a_long_chain_is_freed() {
-        let freed = long_list(50_000, "print(\"готово\");");
+        let freed = long_list(50_000, "fortis_print(\"готово\");");
         assert_eq!(output(&freed), ["готово"]);
     }
 
@@ -3652,7 +3727,7 @@ mod deep_tests {
     fn a_long_chain_is_compared_and_printed() {
         let same = long_list(
             20_000,
-            "b as ~N = build(20000); print(\"{a == b}\");",
+            "b as ~N = build(20000); fortis_print(\"{a == b}\");",
         );
         assert_eq!(output(&same), ["true"]);
         let shown = output(&long_plain(20_000));
@@ -3674,7 +3749,7 @@ mod deep_tests {
                  }}
                  return node;
              }}
-             main() {{ a as N = build({n}); print(\"{{a}}\"); }}"
+             main() {{ a as N = build({n}); fortis_print(\"{{a}}\"); }}"
         )
     }
 }
@@ -3762,7 +3837,7 @@ mod method_tests {
                                  state.shown() as int {
                                  return state::value; } }
                     main() { b as Box = Box(7);
-                    print(\"{b.shown()}\"); }"
+                    fortis_print(\"{b.shown()}\"); }"
             ),
             vec!["7"]
         );
@@ -3781,7 +3856,7 @@ mod method_tests {
                     main() { a as mut Counter = Counter();
                              b as Counter = Counter();
                              a.bump();
-                             print(\"{a.shown()} {b.shown()}\"); }"
+                             fortis_print(\"{a.shown()} {b.shown()}\"); }"
             ),
             vec!["1 0"]
         );
@@ -3795,7 +3870,7 @@ mod method_tests {
                                    state.doubled() as int {
                                    return state::amount * 2; } }
                     main() { m as Money = Money { amount = 21 };
-                             print(\"{m.doubled()} {m::amount}\"); }"
+                             fortis_print(\"{m.doubled()} {m::amount}\"); }"
             ),
             vec!["42 21"]
         );
@@ -3813,7 +3888,7 @@ mod method_tests {
                     main() { a as mut Box = Box(1);
                              edit as MutRef<Box> = a.mut_ref();
                              edit.bump();
-                             print(\"{a::value}\"); }"
+                             fortis_print(\"{a::value}\"); }"
             ),
             vec!["2"]
         );
@@ -3833,7 +3908,7 @@ mod method_tests {
 
                  main() {
                      s as S = S();
-                     print(\"{s::n}\");
+                     fortis_print(\"{s::n}\");
                  }"
             ),
             vec!["7"]
@@ -3887,7 +3962,7 @@ mod method_tests {
                      x as int;
                      state.add(n as int) as int { return state::x + n; }
                  }
-                 loud() as int { print(\"считал\"); return 1; }
+                 loud() as int { fortis_print(\"считал\"); return 1; }
                  main() {
                      p_from as List<P> = []; p as ~P = p_from.first();
                      q as ~P = P { x = 4 };
@@ -3897,7 +3972,7 @@ mod method_tests {
                      pc as int = rp.then { |v| v.add(loud()) }.or(0);
                      qx as int = rq.then { |v| v::x }.or(0);
                      qc as int = rq.then { |v| v.add(loud()) }.or(0);
-                     print(\"{px} {pc} {qx} {qc}\");
+                     fortis_print(\"{px} {pc} {qx} {qc}\");
                  }"
             ),
             vec!["считал", "0 0 4 5"]
@@ -3923,7 +3998,7 @@ mod variant_tests {
                     Answer::no => \"нет\",
                     Answer::later(days) => \"через {{days}}\",
                 }};
-                print(s); }}"
+                fortis_print(\"{{s}}\"); }}"
             )),
             vec!["через 3"]
         );
@@ -3934,9 +4009,9 @@ mod variant_tests {
         assert_eq!(
             output(&format!(
                 "{ANSWER}main() {{
-                print(\"{{Answer::yes}}\");
+                fortis_print(\"{{Answer::yes}}\");
                 a as Answer = Answer::later {{ days = 3 }};
-                print(\"{{a}}\"); }}"
+                fortis_print(\"{{a}}\"); }}"
             )),
             vec!["Answer::yes", "Answer::later { days = 3 }"]
         );
@@ -4050,7 +4125,7 @@ mod list_tests {
         assert_eq!(
             output(
                 "main() { a as List<int> = [1, 2, 3];
-                    print(\"{a}\"); }"
+                    fortis_print(\"{a}\"); }"
             ),
             vec!["[1, 2, 3]"]
         );
@@ -4061,11 +4136,11 @@ mod list_tests {
         assert_eq!(
             output(
                 "main() { a as mut List<int> = [1, 2, 3];
-                     print(\"{a.pop().or(0)}\");
-                     print(\"{a.pop().or(0)}\");
-                     print(\"{a.pop().or(0)}\");
-                     print(\"{a.pop().or(-1)}\");
-                     print(\"{a.len()}\"); }"
+                     fortis_print(\"{a.pop().or(0)}\");
+                     fortis_print(\"{a.pop().or(0)}\");
+                     fortis_print(\"{a.pop().or(0)}\");
+                     fortis_print(\"{a.pop().or(-1)}\");
+                     fortis_print(\"{a.len()}\"); }"
             ),
             vec!["3", "2", "1", "-1", "0"]
         );
@@ -4078,7 +4153,7 @@ mod list_tests {
                 "main() { a as mut List<int> = [1];
                              b as mut List<int> = a;
                              b.push(2);
-                             print(\"{b}\"); }"
+                             fortis_print(\"{b}\"); }"
             ),
             vec!["[1, 2]"]
         );
@@ -4090,7 +4165,7 @@ mod list_tests {
             output(
                 "main() { a as mut List<int> = [1, 2];
                              for n in a.copy() { a.push(n); }
-                             print(\"{a}\"); }"
+                             fortis_print(\"{a}\"); }"
             ),
             vec!["[1, 2, 1, 2]"]
         );
@@ -4105,7 +4180,7 @@ mod list_tests {
              }
              main() { a as mut List<int> = [1, 2];
                       v as MutRef<List<int>> = a.mut_ref();
-                      print(v.count[x](grow(v) && x > 0)); }",
+                      fortis_print(\"{v.count[x](grow(v) && x > 0)}\"); }",
         );
         let mut lines: Vec<String> = Vec::new();
         assert_eq!(
@@ -4120,7 +4195,7 @@ mod list_tests {
             output(
                 "main() { a as mut List<int> = [1, 2];
                              for n in a {
-                                 print(\"{n}\");
+                                 fortis_print(\"{n}\");
                                  if n == 1 { a[1] = 9; } } }"
             ),
             vec!["1", "9"]
@@ -4134,7 +4209,7 @@ mod list_tests {
                 "main() { a as mut List<int> = [1];
                              b as mut List<int> = a.copy();
                              b.push(2);
-                             print(\"{a} {b}\"); }"
+                             fortis_print(\"{a} {b}\"); }"
             ),
             vec!["[1] [1, 2]"]
         );
@@ -4150,7 +4225,7 @@ mod list_tests {
                                  twin.push(outer[i].copy());
                              }
                              twin[0].push(5);
-                             print(\"{outer} {twin}\"); }"
+                             fortis_print(\"{outer} {twin}\"); }"
             ),
             vec!["[[1], [2]] [[1, 5], [2]]"]
         );
@@ -4162,7 +4237,7 @@ mod list_tests {
             output(
                 "main() { a as mut List<int> = [];
                              a.push(7);
-                             print(\"{a.len()} {a.is_empty()}\"); }"
+                             fortis_print(\"{a.len()} {a.is_empty()}\"); }"
             ),
             vec!["1 false"]
         );
@@ -4310,7 +4385,7 @@ mod ref_tests {
                      p as mut P = P { x = 1 };
                      edit as MutRef<P> = p.mut_ref();
                      bump(edit);
-                     print(\"{p::x}\");
+                     fortis_print(\"{p::x}\");
                  }"),
             vec!["2"]
         );
@@ -4323,7 +4398,7 @@ mod ref_tests {
                      ps as mut List<P> = [P { x = 1 }, P { x = 5 }];
                      second as MutRef<P> = ps[1].mut_ref();
                      bump(second);
-                     print(\"{ps[0]::x} {ps[1]::x}\");
+                     fortis_print(\"{ps[0]::x} {ps[1]::x}\");
                  }"),
             vec!["1 6"]
         );
@@ -4339,7 +4414,7 @@ mod ref_tests {
                          bump(p);
                      }
                      all.push(P { x = 9 });
-                     print(\"{ps}\");
+                     fortis_print(\"{ps}\");
                  }"),
             vec!["[P { x = 2 }, P { x = 6 }, P { x = 9 }]"]
         );
@@ -4354,11 +4429,11 @@ mod ref_tests {
                      m.put(\"a\", 1);
                      view as Ref<Map<string, int>> = m.ref();
                      for key in view {
-                         print(\"{key} {view.get(key).or(0)}\");
+                         fortis_print(\"{key} {view.get(key).or(0)}\");
                      }
                      s as string = \"a\";
                      r as Ref<string> = s.ref();
-                     print(\"{m.get(r).or(0)}\");
+                     fortis_print(\"{m.get(r).or(0)}\");
                  }"),
             vec!["b 2", "a 1", "1"]
         );
@@ -4371,7 +4446,7 @@ mod ref_tests {
                      p as mut P = P { x = 1 };
                      edit as MutRef<P> = p.mut_ref();
                      edit = P { x = 7 };
-                     print(\"{p::x}\");
+                     fortis_print(\"{p::x}\");
                  }"),
             vec!["7"]
         );
@@ -4387,7 +4462,7 @@ mod ref_tests {
                          bump(p);
                      }~;
                      z as P = P { x = 0 };
-                     print(\"{found.or(z)::x}\");
+                     fortis_print(\"{found.or(z)::x}\");
                  }"),
             vec!["2"]
         );
@@ -4408,7 +4483,7 @@ mod ref_tests {
                          Held::one(p) => seven(p),
                          Held::nothing => 0,
                      };
-                     print(\"{n} {h}\");
+                     fortis_print(\"{n} {h}\");
                  }"),
             vec!["7 Held::one { p = P { x = 7 } }"]
         );
@@ -4421,12 +4496,12 @@ mod index_tests {
     fn a_place_is_counted_before_a_value() {
         assert_eq!(
             output(
-                "at() as int { print(\"место\"); return 0; }
-                 what() as int { print(\"значение\"); return 7; }
+                "at() as int { fortis_print(\"место\"); return 0; }
+                 what() as int { fortis_print(\"значение\"); return 7; }
                  main() {
                      items as mut List<int> = [1];
                      items[at()] = what();
-                     print(\"{items[0]}\");
+                     fortis_print(\"{items[0]}\");
                  }"
             ),
             vec!["место", "значение", "7"]
@@ -4453,7 +4528,7 @@ mod index_tests {
                 "main() { nums as mut List<int> = [10, 20, 30];
                              nums[1] = 25;
                              nums[0] = nums[0] + 5;
-                             print(\"{nums}\"); }"
+                             fortis_print(\"{nums}\"); }"
             ),
             vec!["[15, 25, 30]"]
         );
@@ -4464,7 +4539,7 @@ mod index_tests {
         assert_eq!(
             fault(
                 "main() { nums as List<int> = [1, 2];
-                            print(\"{nums[5]}\"); }"
+                            fortis_print(\"{nums[5]}\"); }"
             ),
             Fault::IndexOutOfBounds
         );
@@ -4499,7 +4574,7 @@ mod index_tests {
         assert_eq!(
             fault(
                 "main() { nums as List<int> = [1, 2];
-                            print(\"{nums[0 - 1]}\"); }"
+                            fortis_print(\"{nums[0 - 1]}\"); }"
             ),
             Fault::IndexOutOfBounds
         );
@@ -4510,9 +4585,9 @@ mod index_tests {
         assert_eq!(
             output(
                 "main() { nums as List<int> = [1, 2];
-                             if 0 <= 1 < nums.len() { print(\"да\"); }
-                             if 0 <= 9 < nums.len() { print(\"нет\"); }
-                             else { print(\"за краем\"); } }"
+                             if 0 <= 1 < nums.len() { fortis_print(\"да\"); }
+                             if 0 <= 9 < nums.len() { fortis_print(\"нет\"); }
+                             else { fortis_print(\"за краем\"); } }"
             ),
             vec!["да", "за краем"]
         );
@@ -4523,7 +4598,7 @@ mod index_tests {
         assert_eq!(
             fault(
                 "main() { none as List<int> = [];
-                   print(\"{none[0]}\"); }"
+                   fortis_print(\"{none[0]}\"); }"
             ),
             Fault::IndexOutOfBounds
         );
@@ -4534,8 +4609,8 @@ mod index_tests {
         assert_eq!(
             output(
                 "main() { none as List<int> = [];
-                             print(\"{none.first().or(42)}\");
-                             print(\"{none.at(3).or(-1)}\"); }"
+                             fortis_print(\"{none.first().or(42)}\");
+                             fortis_print(\"{none.at(3).or(-1)}\"); }"
             ),
             vec!["42", "-1"]
         );
@@ -4547,7 +4622,7 @@ mod index_tests {
             output(
                 "main() { m as mut Map<int, int> = Map();
                           m[0] = 7; m[0] = 8;
-                          print(\"{m.len()} {m[0]}\"); }"
+                          fortis_print(\"{m.len()} {m[0]}\"); }"
             ),
             vec!["1 8"]
         );
@@ -4583,7 +4658,7 @@ mod index_tests {
                              m.put(1, 1);
                              n as mut Map<int, int> = m.copy();
                              n.put(2, 2);
-                             print(\"{m} {n}\"); }"
+                             fortis_print(\"{m} {n}\"); }"
             ),
             vec!["Map { 1 = 1 } Map { 1 = 1, 2 = 2 }"]
         );
@@ -4594,7 +4669,7 @@ mod index_tests {
         assert_eq!(
             output(
                 "main() { m as Map<int, int> = Map();
-                             print(\"[{m}]\"); }"
+                             fortis_print(\"[{m}]\"); }"
             ),
             vec!["[Map {}]"]
         );
@@ -4697,7 +4772,7 @@ mod generic_tests {
                 "identity<T>(value as T) as T { return value; }
                     main() { a as int = identity(1);
                              b as string = identity(\"раз\");
-                             print(\"{a} {b}\"); }"
+                             fortis_print(\"{a} {b}\"); }"
             ),
             vec!["1 раз"]
         );
@@ -4716,7 +4791,7 @@ mod generic_tests {
                         nums as List<int> = pair(1, 2);
                         words as List<string> =
                             pair(\"a\", \"b\");
-                        print(\"{nums} {words}\"); }"
+                        fortis_print(\"{nums} {words}\"); }"
             ),
             vec![r#"[1, 2] ["a", "b"]"#]
         );
@@ -4949,10 +5024,10 @@ mod arena_tests {
         assert_eq!(
             out_of(
                 "main() {
-                        arena(bytes(64), \"т\") { |a|
+                        arena(Resource::bytes(64), \"т\") { |a|
                             s as Span<int> = a.alloc(42);
                             v as ~int = s.get(0);
-                            v.then { |x| print(\"{x}\"); }~;
+                            v.then { |x| fortis_print(\"{x}\"); }~;
                         };
                     }"
             ),
@@ -4965,14 +5040,14 @@ mod arena_tests {
         assert_eq!(
             out_of(
                 "main() {
-                        arena(bytes(64), \"т\") { |a|
+                        arena(Resource::bytes(64), \"т\") { |a|
                             b as MutSpan<int> = a.alloc_zeroed(3);
                             b.set(1, 7)~;
                             v0 as ~int = b.get(0);
                             v1 as ~int = b.get(1);
                             v0.then { |x|
                                 v1.then { |y|
-                                    print(\"{x} {y} {b::len}\");
+                                    fortis_print(\"{x} {y} {b::len}\");
                                 }~;
                             }~;
                         };
@@ -4987,11 +5062,11 @@ mod arena_tests {
         assert_eq!(
             out_of(
                 "main() {
-                        arena(bytes(64), \"т\") { |a|
+                        arena(Resource::bytes(64), \"т\") { |a|
                             b as MutSpan<int> = a.alloc_zeroed(2);
                             far as ~int = b.get(9);
-                            far.then { |x| print(\"{x}\"); }~;
-                            print(\"дальше\");
+                            far.then { |x| fortis_print(\"{x}\"); }~;
+                            fortis_print(\"дальше\");
                         };
                     }"
             ),
@@ -5004,13 +5079,13 @@ mod arena_tests {
         assert_eq!(
             out_of(
                 "main() {
-                          arena(bytes(64), \"т\") { |a|
+                          arena(Resource::bytes(64), \"т\") { |a|
                               b as MutSpan<int> = a.alloc_zeroed(2);
                               far as int = b.set(9, 1)
                                   .then { |u| 1 }.or(0);
                               near as int = b.set(1, 1)
                                   .then { |u| 1 }.or(0);
-                              print(\"{far} {near}\");
+                              fortis_print(\"{far} {near}\");
                           };
                       }"
             ),
@@ -5020,7 +5095,7 @@ mod arena_tests {
 
     #[test]
     fn capacity_runs_out() {
-        let src = "capacity() as Resource { return bytes(4); }
+        let src = "capacity() as Resource { return Resource::bytes(4); }
                       main() {
                           arena(capacity(), \"мало\") { |a|
                               one as Span<int> = a.alloc(1);
@@ -5040,7 +5115,7 @@ mod arena_tests {
     fn a_huge_count_is_a_fault_not_an_overflow() {
         assert_eq!(
             fault_of(
-                "capacity() as Resource { return bytes(8); }
+                "capacity() as Resource { return Resource::bytes(8); }
                       main() {
                           arena(capacity(), \"т\") { |a|
                               b as MutSpan<int> =
@@ -5064,12 +5139,12 @@ mod escape_tests {
             out_of(
                 "main() {
                         xs as List<int> =
-                            arena(bytes(64), \"т\") { |a|
+                            arena(Resource::bytes(64), \"т\") { |a|
                                 b as MutSpan<int> = a.alloc_zeroed(3);
                                 b.set(0, 5)~;
                                 a.copy_out(b)
                             };
-                        print(\"{xs}\");
+                        fortis_print(\"{xs}\");
                     }"
             ),
             vec!["[5, 0, 0]"]
@@ -5085,12 +5160,12 @@ mod escape_tests {
                           b::view = s;
                       }
                       fill(b as MutRef<Box>) {
-                          arena(bytes(64), \"в\") { |a|
+                          arena(Resource::bytes(64), \"в\") { |a|
                               keep(b, a.alloc(7));
                           };
                       }
                       main() {
-                          arena(bytes(64), \"н\") { |a|
+                          arena(Resource::bytes(64), \"н\") { |a|
                               seed as Span<int> = a.alloc(1);
                               b as mut Box = Box { view = seed };
                               edit as MutRef<Box> = b.mut_ref();
@@ -5107,7 +5182,7 @@ mod escape_tests {
     fn the_arena_dies_on_a_failing_path_too() {
         assert_eq!(
             fault_of(
-                "capacity() as Resource { return bytes(4); }
+                "capacity() as Resource { return Resource::bytes(4); }
                       main() {
                           arena(capacity(), \"мало\") { |a|
                               one as Span<int> = a.alloc(1);
@@ -5139,7 +5214,7 @@ mod message_tests {
                      l.post().add(\"а\");
                      l.post().add(\"б\");
                      l.post().add(\"в\");
-                     print(l.ask().shown());
+                     fortis_print(\"{l.ask().shown()}\");
                  }"
             ),
             vec!["абв"]
@@ -5162,7 +5237,7 @@ mod message_tests {
                      b as Cell<Counter> = create Counter(100);
                      a.post().bump();
                      n as int = b.ask().current();
-                     print(\"{a.ask().current()} {n}\");
+                     fortis_print(\"{a.ask().current()} {n}\");
                  }"
             ),
             vec!["1 100"]
@@ -5209,11 +5284,11 @@ mod deliver_tests {
         make() as State { State { n = 0 } }
         mut state.later() {
             state::n = state::n + 1;
-            print(\"отложенное {state::n}\"); }
+            fortis_print(\"отложенное {state::n}\"); }
         mut state.now(me as Addr<Talker>) {
-            print(\"начал\");
+            fortis_print(\"начал\");
             me.post().later();
-            print(\"кончил\"); } }
+            fortis_print(\"кончил\"); } }
     ";
 
     #[test]
@@ -5223,7 +5298,7 @@ mod deliver_tests {
                 "{TALKER}main() {{
                      t as Cell<Talker> = create Talker();
                      t.post().now(&t);
-                     print(\"main дальше\");
+                     fortis_print(\"main дальше\");
                  }}"
             )),
             vec!["начал", "кончил", "отложенное 1", "main дальше"]
@@ -5248,7 +5323,7 @@ mod deliver_tests {
                  b as Cell<B> = create B();
                  a as Cell<A> = create A(&b);
                  n as int = a.ask().go(&a);
-                 print(\"{n}\");
+                 fortis_print(\"{n}\");
              }",
         );
         let mut out: Vec<String> = Vec::new();
@@ -5284,7 +5359,7 @@ mod deliver_tests {
                      t as Cell<Talker> = create Talker();
                      t.post().now(&t);
                      t.drain();
-                     print(\"закрыто\");
+                     fortis_print(\"закрыто\");
                  }}"
             )),
             vec!["начал", "кончил", "отложенное 1", "закрыто"]
@@ -5302,7 +5377,7 @@ mod atomic_tests {
             mut state.record(n as int) {
                 state::lines = state::lines + 1; }
             state.count() as int { return state::lines; }
-            state.shout() { print(\"письмо\"); } }
+            state.shout() { fortis_print(\"письмо\"); } }
         cell Account {
             money as mut int;
             log as mut List<int>;
@@ -5332,9 +5407,9 @@ mod atomic_tests {
                      au as Cell<Audit> = create Audit();
                      a as Cell<Account> = create Account(100, &au);
                      a.ask().take(30).or(-1)~;
-                     print(a.ask().current());
+                     fortis_print(\"{{a.ask().current()}}\");
                      a.ask().take(500).or(-1)~;
-                     print(a.ask().current());
+                     fortis_print(\"{{a.ask().current()}}\");
                  }}"
             )),
             vec!["70 1", "70 1"]
@@ -5350,7 +5425,7 @@ mod atomic_tests {
                      a as Cell<Account> = create Account(100, &au);
                      a.ask().take(30).or(-1)~;
                      a.ask().take(500).or(-1)~;
-                     print(\"{{au.ask().count()}}\");
+                     fortis_print(\"{{au.ask().count()}}\");
                  }}"
             )),
             vec!["1"]
@@ -5401,7 +5476,7 @@ mod atomic_tests {
                  main() {
                      b as Cell<Box> = create Box();
                      b.ask().outer().or(-1)~;
-                     print(b.ask().current());
+                     fortis_print(\"{b.ask().current()}\");
                  }"
             ),
             vec!["1 0"]
@@ -5440,8 +5515,8 @@ mod atomic_tests {
                  main() {
                      au as Cell<Audit> = create Audit();
                      b as Cell<Box> = create Box(&au);
-                     print(b.ask().probe());
-                     print(au.ask().count());
+                     fortis_print(\"{b.ask().probe()}\");
+                     fortis_print(\"{au.ask().count()}\");
                  }"
             ),
             vec!["0", "0"]
@@ -5472,7 +5547,7 @@ mod atomic_tests {
             main() {
                 k as Cell<Keep> = create Keep(50000);
                 k.ask().touch().or(0)~;
-                print(\"{k.ask().alive()}\");
+                fortis_print(\"{k.ask().alive()}\");
             }";
         assert_eq!(output(src), ["1"]);
     }
@@ -5483,7 +5558,7 @@ mod atomic_tests {
                 lines as mut int = 0;
                 mut state.add() {
                     state::lines = state::lines + 1;
-                    print(\"письмо дошло\");
+                    fortis_print(\"письмо дошло\");
                 }
             }
             cell Worker {

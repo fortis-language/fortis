@@ -7,5 +7,5 @@ enum Shape {
 
 main() {
     xs as List<Shape> = [Shape::dot];
-    print(xs.any(Shape::circle(_)));
+    std::io::print("{xs.any(Shape::circle(_))}");
 }

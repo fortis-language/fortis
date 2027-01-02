@@ -567,7 +567,10 @@ pub(crate) fn check_public_contracts(
         ))
     };
     for f in &program.functions {
-        if f.vis.is_public() && f.name != "main" && f.effects.is_none() {
+        if f.vis.is_public()
+            && f.name != "main"
+            && f.effects.is_none()
+        {
             let generics = Some(&f.generics[..]);
             sink.push(report(
                 "function", &f.name, f.name_span, &f.params, generics,
@@ -576,8 +579,10 @@ pub(crate) fn check_public_contracts(
     }
     for d in &program.types {
         for m in &d.methods {
-            if m.vis.is_public() && m.effects.is_none() {
-                let key = format!("{}.{}", d.name, m.name);
+            let key = format!("{}.{}", d.name, m.name);
+            if m.vis.is_public()
+                && m.effects.is_none()
+            {
                 sink.push(report("method", &key, m.name_span, &m.params, None));
             }
         }
@@ -825,6 +830,14 @@ pub(crate) fn own_effects(
     if let Some(span) = printed {
         used.push(("io", span, None));
     }
+    let timed = first_where(&body.statements, &mut timing).or_else(|| {
+        defaults.iter().find_map(|(d, site)| {
+            expr_where(d, &mut timing).map(|_| *site)
+        })
+    });
+    if let Some(span) = timed {
+        used.push(("time", span, None));
+    }
     let surprising = first_surprising(&body.statements).or_else(|| {
         defaults.iter().find_map(|(d, site)| {
             expr_where(d, &mut nondeterministic).map(|_| *site)
@@ -990,12 +1003,20 @@ pub(crate) fn built(
     }
 }
 
-/// Returns the span if `e` invokes `print` or a reading primitive.
+/// Returns the span if `e` invokes a reading primitive.
 pub(crate) fn printing(e: &Expr) -> Option<Span> {
     match &e.kind {
-        ExprKind::Call { callee, .. }
-            if callee == "print" || is_io_primitive(callee) =>
-        {
+        ExprKind::Call { callee, .. } if is_io_primitive(callee) => {
+            Some(e.span)
+        }
+        _ => None,
+    }
+}
+
+/// Returns the span if `e` invokes a primitive that reads the clock.
+pub(crate) fn timing(e: &Expr) -> Option<Span> {
+    match &e.kind {
+        ExprKind::Call { callee, .. } if is_time_primitive(callee) => {
             Some(e.span)
         }
         _ => None,

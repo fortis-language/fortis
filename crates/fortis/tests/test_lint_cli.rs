@@ -52,7 +52,7 @@ fn a_warning_is_shown_but_check_and_run_succeed() {
     let case = Case::new(
         "main() {
              unused as int = 1;
-             print(\"done\");
+             std::io::print(\"done\");
          }",
     );
 
@@ -81,7 +81,7 @@ fn deny_warnings_fails_before_the_program_runs() {
     let case = Case::new(
         "main() {
              unused as int = 1;
-             print(\"done\");
+             std::io::print(\"done\");
          }",
     );
     let result = case.run("run", &["--deny-warnings"]);
@@ -256,7 +256,7 @@ fn a_program_with_errors_shows_no_lint() {
 
 #[test]
 fn a_warning_free_program_is_silent() {
-    let case = Case::new("main() { print(\"clean\"); }");
+    let case = Case::new("main() { std::io::print(\"clean\"); }");
     let result = case.run("check", &[]);
     assert_eq!(result.status.code(), Some(0));
     assert!(stderr(&result).is_empty(), "{:?}", result);
@@ -268,7 +268,7 @@ fn a_module_nobody_names_is_reported_at_its_use() {
     let case = Case::new(
         "use prices;
          use cart;
-         main() { print(\"{cart::total(2)}\"); }",
+         main() { std::io::print(\"{cart::total(2)}\"); }",
     );
     case.write(
         "prices.ft",

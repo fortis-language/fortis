@@ -1,5 +1,6 @@
 //@ отвергается: chain links point opposite ways
+use std::io;
 main() {
     a as int = 1;
-    print("{a < a > a}");
+    io::print("{a < a > a}");
 }

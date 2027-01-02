@@ -6,5 +6,5 @@ main() {
     present as int = 3;
     ok as int = 4;
     failed as int = 5;
-    print("{within + contains + present + ok + failed}");
+    std::io::print("{within + contains + present + ok + failed}");
 }

@@ -98,6 +98,6 @@ main() {
     b as Node = build(1_000);
     left as Ref<Node> = a.ref();
     right as Ref<Node> = b.ref();
-    print("{same(left, right, 0)}");
-    print("{same(left, right, 117)}");
+    std::io::print("{same(left, right, 0)}");
+    std::io::print("{same(left, right, 117)}");
 }

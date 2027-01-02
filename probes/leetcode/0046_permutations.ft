@@ -42,7 +42,7 @@ permute(nums as List<int>) as List<List<int>> {
 }
 
 main() {
-    print("пример 1: {permute([1, 2, 3])}");
-    print("пример 2: {permute([0, 1])}");
-    print("пример 3: {permute([1])}");
+    std::io::print("пример 1: {permute([1, 2, 3])}");
+    std::io::print("пример 2: {permute([0, 1])}");
+    std::io::print("пример 3: {permute([1])}");
 }

@@ -29,9 +29,9 @@ main() {
         v as int => "value {v}",
         ~Syntax::empty => "empty",
         ~Syntax::not_number(text) => {
-            print("not {text}");
+            std::io::print("not {text}");
             "done"
         },
     };
-    print(s);
+    std::io::print("{s}");
 }

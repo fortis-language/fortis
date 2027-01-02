@@ -6,7 +6,7 @@ main() {
     parked as decimal = 2.5d;
     branch as int = 1;
     for w in walk {
-        print("{w} {place} {parked} {branch}");
+        std::io::print("{w} {place} {parked} {branch}");
     }
-    print("{place.len()} {parked}");
+    std::io::print("{place.len()} {parked}");
 }

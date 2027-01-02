@@ -14,6 +14,6 @@ main() {
         if shown == "?" {
             continue;
         }
-        print("{shown}");
+        std::io::print("{shown}");
     }
 }

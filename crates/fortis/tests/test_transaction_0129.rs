@@ -93,7 +93,7 @@ main() {
         () => "unit {xs.len()}",
         ~ => "fault",
     };
-    print("{r} {line}");
+    std::io::print("{r} {line}");
 }
 "#;
     assert_eq!(run_ok(src), "10 unit 3\n");
@@ -125,7 +125,7 @@ main() {
     v as MutRef<P> = p.mut_ref();
     a as int = probe(v, 0);
     b as int = probe(v, 1);
-    print("{a} {b} {p::n}");
+    std::io::print("{a} {b} {p::n}");
 }
 "#;
     assert_eq!(run_ok(src), "4 12 0\n");
@@ -164,7 +164,7 @@ main() {
         x as int => x,
         ~e as E => e::n,
     };
-    print("{a} {b} {c} {d}");
+    std::io::print("{a} {b} {c} {d}");
 }
 "#;
     assert_eq!(run_ok(src), "3 8 9 5\n");
@@ -179,15 +179,15 @@ deep() as int ~ E {
     xs as mut List<int> = [];
     r as int = match {
         xs.push~(1);
-        ~{ print("outer {xs.len()}"); }
+        ~{ std::io::print("outer {xs.len()}"); }
         if xs.len() == 999 { ~E { n = 0 }?; }
         a as int = match {
             xs.push~(2);
-            ~{ print("inner {xs.len()}"); }
+            ~{ std::io::print("inner {xs.len()}"); }
             if xs.len() == 999 { ~E { n = 0 }?; }
             b as int = match {
                 xs.push~(3);
-                ~{ print("inner2 {xs.len()}"); }
+                ~{ std::io::print("inner2 {xs.len()}"); }
                 if xs.len() == 999 { ~E { n = 0 }?; }
                 return ~E { n = 99 };
             } {
@@ -211,7 +211,7 @@ main() {
         v as int => "val {v}",
         ~e as E => "err {e::n}",
     };
-    print(line);
+    std::io::print("{line}");
 }
 "#;
     assert_eq!(
@@ -244,7 +244,7 @@ main() {
         n as int => "{n} len {xs.len()}",
         ~e as E => "err {e::n}",
     };
-    print(line);
+    std::io::print("{line}");
 }
 "#;
     assert_eq!(run_ok(src), "42 len 2\n");
@@ -269,7 +269,7 @@ f() as int {
     };
     return r;
 }
-main() { print(f()); }
+main() { std::io::print("{f()}"); }
 "#,
         "E5023",
     );
@@ -289,7 +289,7 @@ f() as int {
     };
     return r;
 }
-main() { print(f()); }
+main() { std::io::print("{f()}"); }
 "#,
         "E5023",
     );
@@ -309,7 +309,7 @@ f() as int {
     };
     return r;
 }
-main() { print(f()); }
+main() { std::io::print("{f()}"); }
 "#,
         "E5023",
     );
@@ -329,7 +329,7 @@ probe(c as bool, fail as bool) as () ~ E {
         v as string => v,
         ~ => "fault",
     };
-    print(line);
+    std::io::print("{line}");
     return ~E { n = 1 };
 }
 main() {
@@ -338,7 +338,7 @@ main() {
         () => "unit",
         ~e as E => "{e::n}",
     };
-    print(line);
+    std::io::print("{line}");
 }
 "#;
     assert_eq!(run_ok(ok), "unit\n");
@@ -357,7 +357,7 @@ probe(p as MutRef<P>, c as bool) as () ~ E {
         v as string => v,
         ~ => "fault",
     };
-    print(line);
+    std::io::print("{line}");
     return ~E { n = 1 };
 }
 main() {
@@ -412,7 +412,7 @@ main() {
     b as mut List<int> = [0];
     vb as MutRef<List<int>> = b.mut_ref();
     tb as int = probe_continue(vb);
-    print("{ta} {a.len()} {tb} {b.len()}");
+    std::io::print("{ta} {a.len()} {tb} {b.len()}");
 }
 "#;
     assert_eq!(run_ok(src), "1 2 2 3\n");
@@ -438,7 +438,7 @@ f() as int {
     }
     return 0;
 }
-main() { print(f()); }
+main() { std::io::print("{f()}"); }
 "#;
     refused(src, "E5023");
     let ok = r#"
@@ -481,7 +481,7 @@ probe() as int {
         v as int => v,
         ~ => 0,
     };
-    print("{r} {total} {iterations}");
+    std::io::print("{r} {total} {iterations}");
     return r;
 }
 main() { probe(); }
@@ -521,7 +521,7 @@ main() {
     n1 as int = match r1 { v as int => v, ~e as E => e::n };
     r2 as int ~ E = c.ask().run(false);
     n2 as int = match r2 { v as int => v, ~e as E => e::n };
-    print("{n1} {c.ask().get_a()} {c.ask().get_xs()} {n2}");
+    std::io::print("{n1} {c.ask().get_a()} {c.ask().get_xs()} {n2}");
 }
 "#;
     assert_eq!(run_ok(ok), "4 5 1 10\n");
@@ -691,12 +691,12 @@ main() {
     v as MutRef<Map<int, List<string>>> = m.mut_ref();
     r1 as int ~ E = f(v);
     n1 as int = match r1 { x as int => x, ~e as E => e::n, };
-    print("{n1} {m}");
+    std::io::print("{n1} {m}");
     n as mut Map<int, List<int>> = Map();
     w as MutRef<Map<int, List<int>>> = n.mut_ref();
     r2 as int ~ E = g(w);
     n2 as int = match r2 { x as int => x, ~e as E => e::n, };
-    print("{n2} {n}");
+    std::io::print("{n2} {n}");
 }
 "#;
     assert_eq!(
@@ -800,7 +800,7 @@ f() as int ~ E {
 main() {
     r as int ~ E = f();
     n as int = match r { x as int => x, ~e as E => e::n, };
-    print("{n}");
+    std::io::print("{n}");
 }
 "#;
     assert_eq!(run_ok(&format!("{pre}{fresh}")), "1\n");
@@ -872,7 +872,7 @@ main() {
     }
     let once = r#"
 struct E { n as int; }
-idx(k as int) as int { print("idx {k}"); return k; }
+idx(k as int) as int { std::io::print("idx {k}"); return k; }
 f(xs as MutRef<List<List<int>>>) as int ~ E {
     xs[idx(0)].push~(5);
     return ~E { n = 1 };
@@ -886,14 +886,14 @@ main() {
     vx as MutRef<List<List<int>>> = xs.mut_ref();
     r1 as int ~ E = f(vx);
     n1 as int = match r1 { x as int => x, ~e as E => e::n, };
-    print("{n1} {xs}");
+    std::io::print("{n1} {xs}");
     ys as mut List<List<int>> = [[1], [2], [3]];
     q as mut List<int> = [0, 1, 2];
     vy as MutRef<List<List<int>>> = ys.mut_ref();
     vq as MutRef<List<int>> = q.mut_ref();
     r2 as int ~ E = g(vy, vq);
     n2 as int = match r2 { x as int => x, ~e as E => e::n, };
-    print("{n2} {ys} q {q}");
+    std::io::print("{n2} {ys} q {q}");
 }
 "#;
     assert_eq!(
@@ -1019,7 +1019,7 @@ main() {
     c as Cell<C> = create C();
     r as int ~ E = c.ask().good(0, false);
     n as int = match r { v as int => v, ~e as E => e::n, };
-    print("{n}");
+    std::io::print("{n}");
 }
 "#;
     assert_eq!(run_ok(positive), "5\n");
@@ -1031,7 +1031,7 @@ fn review_v2_inner_epoch_and_owned_value() {
     let epoch = r#"
 f(xs as MutRef<List<List<int>>>, i0 as int) as int ~ E {
     xs[0].push~(1);
-    ~{ print("undo {xs[0].len()}"); }
+    ~{ std::io::print("undo {xs[0].len()}"); }
     r as int = match {
         xs[i0].push~(2);
         if i0 == 9 { ~?; }
@@ -1044,12 +1044,12 @@ main() {
     va as MutRef<List<List<int>>> = a.mut_ref();
     r1 as int ~ E = f(va, 0);
     n1 as int = match r1 { x as int => x, ~e as E => e::n, };
-    print("{n1} {a}");
+    std::io::print("{n1} {a}");
     b as mut List<List<int>> = [[7], [7]];
     vb as MutRef<List<List<int>>> = b.mut_ref();
     r2 as int ~ E = f(vb, 0);
     n2 as int = match r2 { x as int => x, ~e as E => e::n, };
-    print("{n2} {b}");
+    std::io::print("{n2} {b}");
 }
 "#;
     assert_eq!(
@@ -1081,8 +1081,8 @@ word(fail as bool) as string {
     return r;
 }
 main() {
-    print("{probe(false)} {probe(true)}");
-    print("{word(false)} {word(true)}");
+    std::io::print("{probe(false)} {probe(true)}");
+    std::io::print("{word(false)} {word(true)}");
 }
 "#;
     assert_eq!(run_ok(owned), "[1] [7]\nhi e 7\n");
@@ -1228,7 +1228,7 @@ cell C {
     make() as State { State { xs = [] } }
     mut state.one() as int ~ E {
         state::xs.push~(1);
-        ~{ print("undo {state::xs.len()}"); }
+        ~{ std::io::print("undo {state::xs.len()}"); }
         return ~E { n = 1 };
     }
     mut state.two() as int ~ E {
@@ -1244,11 +1244,11 @@ main() {
     c as Cell<C> = create C();
     r as int ~ E = c.ask().one();
     line as string = match r { v as int => "val {v}", ~e as E => "err {e::n}" };
-    print(line);
+    std::io::print("{line}");
     t as int ~ E = c.ask().two();
     nt as int = match t { v as int => v, ~e as E => -e::n };
-    print("two {nt}");
-    print("three {c.ask().three()}");
+    std::io::print("two {nt}");
+    std::io::print("three {c.ask().three()}");
 }
 "#;
     assert_eq!(run_ok(ok), "undo 1\nerr 1\ntwo 1\nthree 2\n");

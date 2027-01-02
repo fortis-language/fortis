@@ -5,7 +5,7 @@ entity N {
     mut state.go() {
         for s in state::xs {
             state.wipe();
-            print("{s}");
+            std::io::print("{s}");
         }
     }
     mut state.wipe() { state::xs = [7, 8]; }

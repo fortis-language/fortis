@@ -4,6 +4,6 @@ main() {
     b as int = 1;
     c as int = 1;
     if a == b == c {
-        print("should not compile");
+        std::io::print("should not compile");
     }
 }

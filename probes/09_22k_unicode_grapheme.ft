@@ -2,5 +2,5 @@
 main() {
     text as string = "AЖ💡";
     segments as List<string> = text.grapheme_segments();
-    print("{segments.len()}");
+    std::io::print("{segments.len()}");
 }

@@ -13,5 +13,5 @@ main() {
     r as MutRef<Point> = p.mut_ref();
     q as Point = keep(r);
     p::x = 5;
-    print("{p} {q}");
+    std::io::print("{p} {q}");
 }

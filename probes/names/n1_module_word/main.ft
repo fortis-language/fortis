@@ -1,4 +1,4 @@
 //@ expect: check-fail
 //@ stderr: contains "E3012"
 use BadMod;
-main() { print(BadMod::one()); }
+main() { std::io::print("{BadMod::one()}"); }

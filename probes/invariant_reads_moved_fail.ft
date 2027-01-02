@@ -6,7 +6,7 @@ scenario moved {
     invariant xs.len() == 1;
     ys as mut List<string> = xs;
     ys.push("b");
-    print("{ys.len()}");
+    std::io::print("{ys.len()}");
 }
 
 main() {

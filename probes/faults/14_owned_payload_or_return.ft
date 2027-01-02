@@ -18,6 +18,6 @@ through(fail as bool, n as int) as string ~ Box {
 }
 
 main() {
-    print(through(false, 1).or("none"));
-    print(through(true, 2).or("none"));
+    std::io::print("{through(false, 1).or("none")}");
+    std::io::print("{through(true, 2).or("none")}");
 }

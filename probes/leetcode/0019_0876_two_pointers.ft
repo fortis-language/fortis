@@ -60,9 +60,9 @@ middle(head as ~ListNode) as ~ListNode {
 }
 
 main() {
-    print("19, пример 1: {values_of(remove_nth(build([1, 2, 3, 4, 5]), 2))}");
-    print("19, пример 2: {values_of(remove_nth(build([1]), 1))}");
-    print("19, пример 3: {values_of(remove_nth(build([1, 2]), 1))}");
-    print("876, пример 1: {values_of(middle(build([1, 2, 3, 4, 5])))}");
-    print("876, пример 2: {values_of(middle(build([1, 2, 3, 4, 5, 6])))}");
+    std::io::print("19, пример 1: {values_of(remove_nth(build([1, 2, 3, 4, 5]), 2))}");
+    std::io::print("19, пример 2: {values_of(remove_nth(build([1]), 1))}");
+    std::io::print("19, пример 3: {values_of(remove_nth(build([1, 2]), 1))}");
+    std::io::print("876, пример 1: {values_of(middle(build([1, 2, 3, 4, 5])))}");
+    std::io::print("876, пример 2: {values_of(middle(build([1, 2, 3, 4, 5, 6])))}");
 }

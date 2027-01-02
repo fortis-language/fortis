@@ -29,34 +29,34 @@ through(a as Addr<C>) as int {
 main() {
     for i in 0..3 {
         if i > 0 && (create C()).ask().bump() == 1 {
-            print("temporary {i}");
+            std::io::print("{"temporary {i}"}");
         }
         if i == 1 {
             d as Cell<C> = create C();
-            print(d.ask().bump());
+            std::io::print("{d.ask().bump()}");
         }
     }
     c as Cell<C> = create C();
     a as Addr<C> = &c;
     f as () as int =
         capture(a) () as int { return a.ask().bump(); };
-    print(f());
-    print(f());
-    print(through(a));
+    std::io::print("{f()}");
+    std::io::print("{f()}");
+    std::io::print("{through(a)}");
     pair as Pair = Pair { left = a, right = a };
     list as List<Addr<C>> = [a, a];
-    print(pair::left.ask().bump());
-    print(pair::right.ask().bump());
-    print(list[1].ask().bump());
+    std::io::print("{pair::left.ask().bump()}");
+    std::io::print("{pair::right.ask().bump()}");
+    std::io::print("{list[1].ask().bump()}");
     m as mut Map<string, Addr<C>> = Map();
     m.put("c", a);
-    print(m);
+    std::io::print("{m}");
     maybe as ~Cell<C> = create C();
     maybe.then { |x|
-        print(x.ask().bump());
+        std::io::print("{x.ask().bump()}");
     }~;
     n as Cell<Nest> = create Nest();
-    print(n.ask().twice());
+    std::io::print("{n.ask().twice()}");
     c.drain();
-    print(n.ask().twice());
+    std::io::print("{n.ask().twice()}");
 }

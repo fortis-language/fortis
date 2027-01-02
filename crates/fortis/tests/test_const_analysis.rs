@@ -21,7 +21,7 @@ fn command(source: &str, mode: &str) -> Output {
 fn named_count_proves_the_same_arena_excess_as_a_literal() {
     let out = command(
         r#"const N as int = 2;
-main() { arena(bytes(8), "s") { |a|
+main() { arena(Resource::bytes(8), "s") { |a|
     x as MutSpan<int> = a.alloc_zeroed(N); 0
 }~; }"#,
         "check",
@@ -37,7 +37,7 @@ fn cost_uses_prepared_count_and_excludes_initializers() {
         r#"const N as int = 2;
 const TEXT as string = "static";
 const ALIAS as string = TEXT;
-main() { arena(bytes(16), "s") { |a|
+main() { arena(Resource::bytes(16), "s") { |a|
     x as MutSpan<int> = a.alloc_zeroed(N); 0
 }~; }"#,
         "cost",
@@ -58,10 +58,10 @@ main() { arena(bytes(16), "s") { |a|
 #[test]
 fn named_resource_is_checked_and_used_at_runtime() {
     let out = command(
-        r#"const CAP as Resource = bytes(16);
+        r#"const CAP as Resource = Resource::bytes(16);
 main() { arena(CAP, "s") { |a|
     x as MutSpan<int> = a.alloc_zeroed(2);
-    print(x.get(1).or(-1)); 0
+    std::io::print("{x.get(1).or(-1)}"); 0
 }~; }"#,
         "run",
     );
@@ -78,9 +78,9 @@ fn a_local_is_not_replaced_by_the_global_constant() {
         r#"const N as int = 2;
 main() {
     n as int = 1;
-    arena(bytes(8), "s") { |a|
+    arena(Resource::bytes(8), "s") { |a|
         x as MutSpan<int> = a.alloc_zeroed(n);
-        print(x.get(0).or(-1)); 0
+        std::io::print("{x.get(0).or(-1)}"); 0
     }~;
 }"#,
         "run",

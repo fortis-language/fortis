@@ -1,4 +1,5 @@
 //@ отвергается: an empty list has nowhere to take its type from
+use std::io;
 main() {
-    print("{[]}");
+    io::print("{[]}");
 }

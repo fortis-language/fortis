@@ -1,0 +1,27 @@
+//@ expect: run-pass
+//@ stdout: contains "2 0 0 0 bytes(8)"
+//@ stdout: contains "1"
+nonempty(xs as Ref<List<int>>) out as List<int>
+    ensures out.len() > 0
+{
+    r as mut List<int> = xs.copy();
+    if r.len() == 0 {
+        r.push(1);
+    }
+    text as string = "hi";
+    view as Ref<string> = text.ref();
+    n as int = std::text::byte_len(view);
+    m as Map<int, int> = Map();
+    t as TreeMap<int, int> = TreeMap();
+    s as Map<int, int> = Map::with_seed(1);
+    b as Resource = Resource::bytes(8);
+    std::io::print("{n} {m.len()} {t.len()} {s.len()} {b}");
+    return r;
+}
+
+main() {
+    empty as List<int> = [];
+    view as Ref<List<int>> = empty.ref();
+    a as List<int> = nonempty(view);
+    std::io::print("{a[0]}");
+}

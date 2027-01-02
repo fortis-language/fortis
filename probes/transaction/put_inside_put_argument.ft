@@ -34,8 +34,8 @@ main() {
     m as mut Map<int, int> = Map();
     v as MutRef<Map<int, int>> = m.mut_ref();
     key(v)~;
-    print(m);
+    std::io::print("{m}");
     w as MutRef<Map<int, int>> = m.mut_ref();
     value(w)~;
-    print(m);
+    std::io::print("{m}");
 }

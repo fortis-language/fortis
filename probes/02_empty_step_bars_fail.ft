@@ -2,5 +2,6 @@
 //@ stderr: contains "a step without names is written without bars"
 main() {
     a as ~int = 1;
-    print(a.or_else { || 1 });
+    shown as int = a.or_else { || 1 };
+    std::io::print("{shown}");
 }

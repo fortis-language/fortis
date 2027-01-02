@@ -1,11 +1,12 @@
 //@ печатает: nums[1] = 20
 //@ печатает: после записи: 25
 //@ печатает: [15, 25, 30]
+use std::io;
 main() {
     nums as mut List<int> = [10, 20, 30];
-    print("nums[1] = {nums[1]}");
+    io::print("nums[1] = {nums[1]}");
     nums[1] = 25;
-    print("после записи: {nums[1]}");
+    io::print("после записи: {nums[1]}");
     nums[0] = nums[0] + 5;
-    print("{nums}");
+    io::print("{nums}");
 }

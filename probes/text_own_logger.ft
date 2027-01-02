@@ -1,0 +1,20 @@
+//@ expect: run-pass
+//@ stdout: "[a1b]\ndone\n"
+//@ stderr: "(a1b)err\n"
+use std::io;
+
+own(t as Text) (io, no_alloc) {
+    std::io::write("[");
+    std::io::write("{t}");
+    std::io::write("]");
+    io::write_error("(");
+    io::write_error(t);
+    io::write_error(")");
+}
+
+main() {
+    own("a{1}b");
+    std::io::write("\n");
+    io::print("done");
+    io::print_error("err");
+}

@@ -18,7 +18,7 @@ f(k as int) as ~int {
                 empty.first().or_return()
             },
         };
-        print("{v}");
+        std::io::print("{v}");
     }
     none as List<int> = [];
     return none.first();

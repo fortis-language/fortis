@@ -1,4 +1,5 @@
 //@ печатает: наибольший 9
+use std::io;
 largest(a as int, b as int) as int {
     if a < b {
         return b;
@@ -17,7 +18,7 @@ countdown(from as int) as int {
 main() {
     best as int = largest(4, 9);
     if best > 0 && best < 100 {
-        print("наибольший {best}");
+        io::print("наибольший {best}");
     }
     countdown(3)~;
 }

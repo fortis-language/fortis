@@ -2,8 +2,9 @@
 //@ stdout: "7\n"
 use lib;
 main() {
-    print(match lib::get() {
+    shown as i64 = match lib::get() {
         n as int => n,
         ~lib::Error { n } => n,
-    });
+    };
+    std::io::print("{shown}");
 }

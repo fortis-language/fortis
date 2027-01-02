@@ -161,14 +161,14 @@ fn every_cli_failure_has_code() {
         ),
         (
             "no main to run",
-            "f() { print(\"a\"); }\n",
+            "f() { std::io::print(\"a\"); }\n",
             &["run", "main.ft"],
             1,
             "error[E3007]",
         ),
         (
             "no machine code",
-            "main() { lo as i128 = 1; hi as i128 = 3; for n in lo..hi { print(n); } }",
+            "main() { lo as i128 = 1; hi as i128 = 3; for n in lo..hi { std::io::print(\"{n}\"); } }",
             &["object", "main.ft"],
             1,
             "error[E9005]",
@@ -178,7 +178,7 @@ fn every_cli_failure_has_code() {
             "main() {
                  xs as List<int> = [];
                  n as int = xs[0];
-                 print(\"{n}\");
+                 std::io::print(\"{n}\");
              }\n",
             &["run", "main.ft"],
             101,
@@ -292,7 +292,7 @@ fn mandatory_rules_are_errors_and_cannot_be_allowed() {
             "E4007",
             concat!(
                 "main() { name as string = \"ada\"; ",
-                "n as int = name.len().or(0); print(\"{n}\"); }\n",
+                "n as int = name.len().or(0); std::io::print(\"{n}\"); }\n",
             ),
         ),
         (
@@ -307,14 +307,14 @@ fn mandatory_rules_are_errors_and_cannot_be_allowed() {
             "main() {
                  first as mut List<int> = [1];
                  second as mut List<int> = first;
-                 print(\"{first.len()}\");
+                 std::io::print(\"{first.len()}\");
              }\n",
         ),
         (
             "E5003",
             concat!(
                 "main() { s as Span<int> = ",
-                "arena(bytes(64), \"t\") { |a| a.alloc(1) }; }\n",
+                "arena(Resource::bytes(64), \"t\") { |a| a.alloc(1) }; }\n",
             ),
         ),
         (
@@ -326,7 +326,7 @@ fn mandatory_rules_are_errors_and_cannot_be_allowed() {
         ),
         (
             "E6002",
-            "f() (pure) { print(\"a\"); }\nmain() { f(); }\n",
+            "f() (pure) { std::io::print(\"a\"); }\nmain() { f(); }\n",
         ),
         (
             "E6003",
@@ -347,14 +347,14 @@ fn mandatory_rules_are_errors_and_cannot_be_allowed() {
                 "enum E { a, b }\n",
                 "main() { e as E = E::a; ",
                 "n as int = match e { E::a => 1, }; ",
-                "print(\"{n}\"); }\n",
+                "std::io::print(\"{n}\"); }\n",
             ),
         ),
         (
             "E7002",
             concat!(
                 "main() { n as int = match 1 { _ => 1, ",
-                "1 => 2, }; print(\"{n}\"); }\n",
+                "1 => 2, }; std::io::print(\"{n}\"); }\n",
             ),
         ),
         (
@@ -500,7 +500,7 @@ fn r1004_snapshot() {
         "main() {
              xs as List<int> = [];
              n as int = xs[0];
-             print(\"{n}\");
+             std::io::print(\"{n}\");
          }\n",
     )
     .run(&["run", "main.ft"]);

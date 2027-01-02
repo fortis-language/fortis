@@ -1,4 +1,5 @@
 //@ отвергается: value was moved; name still needed
+use std::io;
 mk() as ~string {
     return "корень";
 }
@@ -11,5 +12,5 @@ main() {
     m as ~string = mk();
     xs as List<string> = ["левая", "правая"];
     r as ~string = xs.find[v](m.then { |w| no() }.or(false));
-    print(r.or("пусто"));
+    io::print("{r.or("пусто")}");
 }

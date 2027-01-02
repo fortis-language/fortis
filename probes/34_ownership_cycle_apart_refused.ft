@@ -11,5 +11,5 @@ main() {
     a::next = a;
     b as mut Node = Node { n = 2, next~ };
     b::next = b;
-    print("{a == b}");
+    std::io::print("{a == b}");
 }

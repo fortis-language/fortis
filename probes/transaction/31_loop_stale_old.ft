@@ -17,11 +17,11 @@ probe() as int {
             v as int => v,
             ~e as E => e::n + m.get(0).or(-1),
         };
-        print("i {i} r {r} len {m.len()} v0 {m.get(0).or(-1)}");
+        std::io::print("i {i} r {r} len {m.len()} v0 {m.get(0).or(-1)}");
     }
     return m.get(0).or(-1);
 }
 
 main() {
-    print(probe());
+    std::io::print("{probe()}");
 }

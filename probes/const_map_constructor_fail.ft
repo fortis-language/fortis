@@ -1,0 +1,10 @@
+//@ expect: check-fail
+//@ stderr: contains "E9008"
+use std::io;
+size(m as Map<int, int>) as int (pure) {
+    return m.len();
+}
+const A as int = size(Map());
+main() {
+    io::print("{A}");
+}

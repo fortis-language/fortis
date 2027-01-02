@@ -1,6 +1,7 @@
 //@ отвергается: contract `pure`: body touches the outside world
+use std::io;
 deep() {
-    print("след");
+    io::print("след");
 }
 
 mid() {

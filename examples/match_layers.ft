@@ -1,5 +1,6 @@
 //@ печатает: есть 7
-//@ печатает: нет: R1012 Rejected: return ~ — examples/match_layers.ft:5; received: examples/match_layers.ft:20
+//@ печатает: нет: R1012 Rejected: return ~ — examples/match_layers.ft:6; received: examples/match_layers.ft:21
+use std::io;
 half(n as int) as ~int {
     if n % 2 != 0 {
         return ~;
@@ -15,7 +16,7 @@ shown(x as ~int) as string {
 }
 
 main() {
-    print(shown(half(14)));
+    io::print("{shown(half(14))}");
     odd as int = 7;
-    print(shown(half(odd)));
+    io::print("{shown(half(odd))}");
 }

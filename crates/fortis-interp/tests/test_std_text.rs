@@ -18,15 +18,15 @@ fn bytes_and_scalars_are_counted_on_the_text() {
         "main() {
             s as string = \"AЖ💡\\0\";
             v as Ref<string> = s.ref();
-            print(utf8_byte_len(v));
-            print(utf8_char_at(v, 0).or('?'));
-            print(utf8_char_at(v, 1).or('?'));
-            print(utf8_char_at(v, 3).or('?'));
-            print(utf8_char_at(v, 2).or('?'));
-            print(utf8_char_at(v, 8).or('?'));
-            print(utf8_char_at(v, -1).or('?'));
-            print(utf8_byte_at(v, 2).or(0));
-            print(utf8_byte_at(v, 7).or(1));
+            fortis_print(\"{fortis_utf8_byte_len(v)}\");
+            fortis_print(\"{fortis_utf8_char_at(v, 0).or('?')}\");
+            fortis_print(\"{fortis_utf8_char_at(v, 1).or('?')}\");
+            fortis_print(\"{fortis_utf8_char_at(v, 3).or('?')}\");
+            fortis_print(\"{fortis_utf8_char_at(v, 2).or('?')}\");
+            fortis_print(\"{fortis_utf8_char_at(v, 8).or('?')}\");
+            fortis_print(\"{fortis_utf8_char_at(v, -1).or('?')}\");
+            fortis_print(\"{fortis_utf8_byte_at(v, 2).or(0)}\");
+            fortis_print(\"{fortis_utf8_byte_at(v, 7).or(1)}\");
         }",
     );
     assert_eq!(
@@ -40,19 +40,19 @@ fn from_bytes_moves_the_list_and_rejects_bad_utf8() {
     let out = said(
         "main() {
             ok as List<u8> = [65, 208, 150];
-            s as string = utf8_from_bytes(ok).or(\"bad\");
-            print(s);
+            s as string = fortis_utf8_from_bytes(ok).or(\"bad\");
+            fortis_print(\"{s}\");
             empty as List<u8> = [];
-            e as string = utf8_from_bytes(empty).or(\"bad\");
-            print(\"[{e}]\");
+            e as string = fortis_utf8_from_bytes(empty).or(\"bad\");
+            fortis_print(\"[{e}]\");
             bad as List<u8> = [237, 160, 128];
-            b as string = utf8_from_bytes(bad).or(\"rejected\");
-            print(b);
+            b as string = fortis_utf8_from_bytes(bad).or(\"rejected\");
+            fortis_print(\"{b}\");
             p as List<u8> = [65, 208, 150, 240, 159, 146, 161, 0];
-            t as string = utf8_from_bytes(p).or(\"bad\");
+            t as string = fortis_utf8_from_bytes(p).or(\"bad\");
             view as Ref<string> = t.ref();
-            print(utf8_char_at(view, 7).or('?') == '\\0');
-            print(t.len());
+            fortis_print(\"{fortis_utf8_char_at(view, 7).or('?') == '\\0'}\");
+            fortis_print(\"{t.len()}\");
         }",
     );
     assert_eq!(out, ["AЖ", "[]", "rejected", "true", "4"]);

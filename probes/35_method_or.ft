@@ -9,5 +9,5 @@ entity Box {
 main() {
     b as Box = Box {};
     n as int = b.get().or(0);
-    print("{n}");
+    std::io::print("{n}");
 }

@@ -3,5 +3,5 @@
 main() {
     x as mut int = 1;
     x <<= 64;
-    print("{x}");
+    std::io::print("{x}");
 }

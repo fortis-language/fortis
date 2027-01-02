@@ -8,10 +8,10 @@ struct P {
 main() {
     ps as List<P> = [P { x = 1, y = 2 }];
     if ps.any(P { x = 1, y = 2 }) {
-        print("yes");
+        std::io::print("yes");
     }
     xs as List<int> = [1];
     if xs.any[n](n.when { |v| v > 0 }.or(0) == 1) {
-        print("yes2");
+        std::io::print("yes2");
     }
 }

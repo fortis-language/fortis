@@ -4,8 +4,8 @@ main() {
     xs as mut List<string> = ["c", "a", "b"];
     view as MutRef<List<string>> = xs.mut_ref();
     view.sort[x](x);
-    print(xs);
+    std::io::print("{xs}");
     again as MutRef<List<string>> = xs.mut_ref();
     again.sort_descending[x](x);
-    print(xs);
+    std::io::print("{xs}");
 }

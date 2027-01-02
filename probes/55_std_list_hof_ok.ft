@@ -23,17 +23,17 @@ parse_ten(s as string) as ~int (pure) {
 main() {
     nums as List<int> = [1, 2, 3];
     ys as List<int> = nums.map[x](double(x));
-    print("map={ys[0]} {ys[1]} {ys[2]}");
-    print("fold={list::fold([1, 2, 3], 0, add)}");
+    std::io::print("map={ys[0]} {ys[1]} {ys[2]}");
+    std::io::print("fold={list::fold([1, 2, 3], 0, add)}");
     signs as List<int> = [-1, 0, 2, 3];
     ks as List<int> = signs.keep[x](x > 0);
-    print("filter={ks.len()} {ks[0]} {ks[1]}");
+    std::io::print("filter={ks.len()} {ks[0]} {ks[1]}");
     words as List<string> = ["a", "bb", "ccc"];
     ws as List<string> = words.keep[x](x.len() > 1);
-    print("strings={ws.len()} {ws[0]} {ws[1]}");
+    std::io::print("strings={ws.len()} {ws[0]} {ws[1]}");
     ns as List<int> = list::filter_map(
         ["10", "bad", "20"],
         parse_ten,
     );
-    print("fm={ns.len()} {ns[0]} {ns[1]}");
+    std::io::print("fm={ns.len()} {ns[0]} {ns[1]}");
 }

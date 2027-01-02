@@ -1,0 +1,12 @@
+//@ expect: check-fail
+//@ stderr: contains "E5020"
+use std::io;
+
+f(t as Text, _s as string) (io, no_alloc) {
+    io::print(t);
+}
+
+main() {
+    s as string = "x";
+    f("{s}", s);
+}

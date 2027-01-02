@@ -234,7 +234,15 @@ define internal void @ft.put(ptr %sink, ptr %text) {
 entry:
   %raw = call ptr @ft.raw(ptr %text)
   %direct = icmp eq ptr %sink, null
-  br i1 %direct, label %out, label %append
+  br i1 %direct, label %out, label %check
+check:
+  %markp = getelementptr i8, ptr %sink, i64 8
+  %mark = load i64, ptr %markp, align 8
+  %line = icmp slt i64 %mark, 0
+  br i1 %line, label %lined, label %append
+lined:
+  call void @fortis_line_put(ptr %sink, ptr %raw)
+  ret void
 out:
   call void @fortis_write_text(ptr %raw)
   ret void

@@ -11,6 +11,6 @@ capture(n as int) as (() as bool) {
 main() {
     a as int = 1;
     if capture(a)() {
-        print("yes");
+        std::io::print("yes");
     }
 }

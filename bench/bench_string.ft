@@ -5,5 +5,5 @@ main() {
         text = "{text}y";
         total = total + text.len();
     }
-    print("{total}");
+    std::io::print("{total}");
 }

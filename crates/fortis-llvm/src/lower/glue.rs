@@ -26,6 +26,17 @@ pub(super) fn ptr(name: &str) -> Value {
     Value::new(LlvmTy::Ptr, name)
 }
 
+/// Calls the show function of a text record with `sink`.
+pub(super) fn show_text(f: &mut Fun, sink: &Value, record: &Value) {
+    let table = f.load(LlvmTy::Ptr, record);
+    let show = f.load(LlvmTy::Ptr, &table);
+    f.call(
+        LlvmTy::Void,
+        &show.name,
+        &[record.clone(), sink.clone()],
+    );
+}
+
 /// Length and items of a list or map header.
 pub(super) fn header(f: &mut Fun, head: &Value) -> (Value, Value) {
     let count = f.load(I64, head);
@@ -224,6 +235,10 @@ impl Cx<'_> {
                 let to = f.load(LlvmTy::Ptr, at);
                 self.show_at(f, inner, sink, &to, inside)?;
             }
+            Ty::Text => {
+                let record = f.load(LlvmTy::Ptr, at);
+                show_text(f, sink, &record);
+            }
             _ if self.types.scalar(ty)?.is_some() && !self.types.handle(ty) => {
                 let as_ty = self.types.scalar(ty)?.unwrap_or(I64);
                 let held = f.load(as_ty, at);
@@ -340,6 +355,10 @@ impl Cx<'_> {
                 let generation = f.bin(Binary::And, v, &i64v(0xffff_ffff));
                 f.call(LlvmTy::Void, "@ft.put_i64", &[sink.clone(), generation]);
                 self.put(f, sink, ")");
+                return Ok(());
+            }
+            Ty::Text => {
+                show_text(f, sink, v);
                 return Ok(());
             }
             _ => return Err(Error::new(format!("cannot print {}", ty.name()))),

@@ -5,5 +5,5 @@ use std::math;
 main() {
     unsigned as u8 = 0;
     signed as i8 = -128;
-    print("wrapping_sub: {math::wrapping_sub_u8(unsigned, 1)} {math::wrapping_sub_i8(signed, 1)}");
+    std::io::print("wrapping_sub: {math::wrapping_sub_u8(unsigned, 1)} {math::wrapping_sub_i8(signed, 1)}");
 }

@@ -33,7 +33,7 @@ main() {
         nxt as pool::Handle<Node> = pool::inspect(
             view, h.duplicate(),
             (n as Ref<Node>) as pool::Handle<Node> {
-                print("value {n::value}");
+                std::io::print("value {n::value}");
                 link as Ref<~pool::Handle<Node>> = n::next.ref();
                 return link.then { |q| q.duplicate() }
                     .or_stop("next");
@@ -41,5 +41,5 @@ main() {
         ).or_stop("look");
         h = nxt;
     }
-    print("len {p.len()}");
+    std::io::print("len {p.len()}");
 }

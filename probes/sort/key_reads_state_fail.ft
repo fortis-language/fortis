@@ -16,6 +16,6 @@ cell C {
 
 main() {
     c as Cell<C> = create C();
-    print(c.ask().order());
+    std::io::print("{c.ask().order()}");
     c.drain();
 }

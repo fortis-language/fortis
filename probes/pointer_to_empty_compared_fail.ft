@@ -10,5 +10,5 @@ struct Two {
 
 main() {
     t as Two = Two { a = Empty {}, b = Empty {} };
-    print(&t::a == &t::b);
+    std::io::print("{&t::a == &t::b}");
 }

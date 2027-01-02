@@ -44,8 +44,8 @@ pub(crate) fn diagnostics(
 
 #[test]
 fn site_table_overflow_is_e9014() {
-    let src = "main() { xs as List<int> = []; print(\"{xs[0]}\"); \
-               ys as List<int> = []; print(\"{ys[0]}\"); }";
+    let src = "main() { xs as List<int> = []; fortis_print(\"{xs[0]}\"); \
+               ys as List<int> = []; fortis_print(\"{ys[0]}\"); }";
     let file = SourceFile::new(0, "проба", src);
     let mut sink = Sink::new();
     let tokens = Lexer::new(&file, &mut sink).tokenize();
@@ -90,27 +90,27 @@ mod undo_tests {
     #[test]
     fn a_rollback_is_armed_at_the_top_of_a_body_with_an_absence() {
         ok("f(xs as List<int>) as ~int {
-                ~{ print(\"назад\"); }
+                ~{ fortis_print(\"назад\"); }
                 v as int = xs.first().or_return();
                 return v; }
-            main() { xs as List<int> = [1]; print(\"{f(xs).or(0)}\");
+            main() { xs as List<int> = [1]; fortis_print(\"{f(xs).or(0)}\");
             }");
         fails_with(
-            "f(n as int) as ~int { if n > 0 { ~{ print(\"x\"); } }
+            "f(n as int) as ~int { if n > 0 { ~{ fortis_print(\"x\"); } }
                 return n; }
-             main() { print(\"{f(1).or(0)}\"); }",
+             main() { fortis_print(\"{f(1).or(0)}\"); }",
             "a rollback is armed only at the top of the body",
         );
         fails_with(
-            "f(n as int) as int { ~{ print(\"x\"); } return n; }
-             main() { print(\"{f(1)}\"); }",
+            "f(n as int) as int { ~{ fortis_print(\"x\"); } return n; }
+             main() { fortis_print(\"{f(1)}\"); }",
             "a rollback runs on an absence, but the function answers",
         );
         fails_with(
             "f(xs as List<int>) as ~int {
                 ~{ v as int = xs.first().or_return(); }
                 return 1; }
-             main() { xs as List<int> = [1]; print(\"{f(xs).or(0)}\");
+             main() { xs as List<int> = [1]; fortis_print(\"{f(xs).or(0)}\");
              }",
             "a rollback does not leave the function",
         );
@@ -142,7 +142,7 @@ mod undo_tests {
             "f(xs as List<int>) as ~int {
                  ~{ if xs.len() > 0 {
                         v as int = xs.first().or_return();
-                        print(\"{v}\");
+                        fortis_print(\"{v}\");
                     } }
                  return 0; }
              main() { }",
@@ -186,21 +186,21 @@ mod undo_tests {
                     }
                 }
                 return 1; }
-            main() { print(\"{f().or(0)}\"); }");
+            main() { fortis_print(\"{f().or(0)}\"); }");
         ok("f() as ~int {
                 ~{
                     g as () as int = () as int { return 1; };
-                    print(\"{g()}\");
+                    fortis_print(\"{g()}\");
                 }
                 return 2; }
-            main() { print(\"{f().or(0)}\"); }");
+            main() { fortis_print(\"{f().or(0)}\"); }");
         ok("f() as ~int {
                 ~{
                     inner() as int { return 1; }
-                    print(\"{inner()}\");
+                    fortis_print(\"{inner()}\");
                 }
                 return 2; }
-            main() { print(\"{f().or(0)}\"); }");
+            main() { fortis_print(\"{f().or(0)}\"); }");
     }
 
     #[test]
@@ -211,14 +211,14 @@ mod undo_tests {
             "f(log as MutRef<List<string>>) as ~int {{
                 log.push~(\"a\"); log.push~(\"b\");
                 xs as List<int> = []; return xs.first(); }}
-             main() {{ {LOG} print(\"{{f(v).or(0)}}\"); }}"
+             main() {{ {LOG} fortis_print(\"{{f(v).or(0)}}\"); }}"
         ));
         fails_with(
             &format!(
                 "f(log as MutRef<List<string>>) as ~int {{
                     log.push~(\"a\"); log.push(\"b\");
                     xs as List<int> = []; return xs.first(); }}
-                 main() {{ {LOG} print(\"{{f(v).or(0)}}\"); }}"
+                 main() {{ {LOG} fortis_print(\"{{f(v).or(0)}}\"); }}"
             ),
             "`log` changes without `~` after an undoable change",
         );
@@ -227,7 +227,7 @@ mod undo_tests {
                 while i < 2 { m.put~(i, i); i = i + 1; } return 1; }
              main() { mm as mut Map<int, int> = Map();
                 v as MutRef<Map<int, int>> = mm.mut_ref();
-                print(\"{f(v).or(0)}\"); }",
+                fortis_print(\"{f(v).or(0)}\"); }",
             "`put~` inside a loop",
         );
         fails_with(
@@ -241,7 +241,7 @@ mod undo_tests {
             &format!(
                 "f(log as MutRef<List<string>>) as ~int {{
                     n as int = log.len~(); return n; }}
-                 main() {{ {LOG} print(\"{{f(v).or(0)}}\"); }}"
+                 main() {{ {LOG} fortis_print(\"{{f(v).or(0)}}\"); }}"
             ),
             "`len~` is not a change the compiler can undo",
         );
@@ -250,13 +250,13 @@ mod undo_tests {
     #[test]
     fn what_a_rollback_reads_stays_until_the_exit() {
         fails_with(
-            "keep(s as string) { print(s); }
+            "keep(s as string) { fortis_print(\"{s}\"); }
              f(s as string) as ~int {
-                ~{ print(\"{s}\"); }
+                ~{ fortis_print(\"{s}\"); }
                 keep(s);
                 xs as List<int> = [];
                 return xs.first(); }
-             main() { print(\"{f(\"a\").or(0)}\"); }",
+             main() { fortis_print(\"{f(\"a\").or(0)}\"); }",
             "`s` is gone before the rollback reads it",
         );
     }
@@ -272,7 +272,7 @@ mod undo_tests {
                 return xs.first(); }
              main() { log as mut List<string> = [];
                 v as MutRef<List<string>> = log.mut_ref();
-                print(\"{f(v).or(0)}\"); }",
+                fortis_print(\"{f(v).or(0)}\"); }",
             "`log` changes without `~` after an undoable change",
         );
         fails_with(
@@ -284,7 +284,7 @@ mod undo_tests {
                 return xs.first(); }
              main() { log as mut List<string> = [];
                 v as MutRef<List<string>> = log.mut_ref();
-                print(\"{f(v).or(0)}\"); }",
+                fortis_print(\"{f(v).or(0)}\"); }",
             "`log` changes without `~` after an undoable change",
         );
         fails_with(
@@ -297,7 +297,7 @@ mod undo_tests {
                 return xs.first(); }
              main() { log as mut List<string> = [];
                 v as MutRef<List<string>> = log.mut_ref();
-                print(\"{f(v).or(0)}\"); }",
+                fortis_print(\"{f(v).or(0)}\"); }",
             "`log` changes without `~` after an undoable change",
         );
         fails_with(
@@ -308,7 +308,7 @@ mod undo_tests {
                 (*p).push(\"helper\");
                 xs as List<int> = [];
                 return xs.first(); }
-             main() { print(\"{f().or(0)}\"); }",
+             main() { fortis_print(\"{f().or(0)}\"); }",
             "`log` changes without `~` after an undoable change",
         );
         fails_with(
@@ -322,7 +322,7 @@ mod undo_tests {
                 return xs.first(); }
              main() { log as mut List<string> = [];
                 v as MutRef<List<string>> = log.mut_ref();
-                print(\"{f(v).or(0)}\"); }",
+                fortis_print(\"{f(v).or(0)}\"); }",
             "`log` changes without `~` after an undoable change",
         );
         fails_with(
@@ -334,7 +334,7 @@ mod undo_tests {
                 return xs.first(); }
              main() { log as mut List<string> = [];
                 v as MutRef<List<string>> = log.mut_ref();
-                print(\"{f(v).or(0)}\"); }",
+                fortis_print(\"{f(v).or(0)}\"); }",
             "`log` changes without `~` after an undoable change",
         );
     }
@@ -354,15 +354,15 @@ mod view_tests {
                 name as Ref<string> = v.get(1).or_stop(\"нет\");
                 own as string = v.get(1).then {{ |s| s.copy()
                 }}.or(\"x\");
-                print(\"{{name}} {{own}}\"); }}"
+                fortis_print(\"{{name}} {{own}}\"); }}"
         ));
         ok("main() { xs as List<int> = [5];
             v as Ref<List<int>> = xs.ref();
-            n as int = v.at(0).or(0); print(\"{n}\"); }");
+            n as int = v.at(0).or(0); fortis_print(\"{n}\"); }");
         fails_with(
             &format!(
                 "main() {{ {MAP} w as string = v.get(1).or(3);
-                    print(w); }}"
+                    fortis_print(\"{{w}}\"); }}"
             ),
             "`i64`, but `Ref<string>` is needed",
         );
@@ -373,17 +373,17 @@ mod view_tests {
         ok(&format!(
             "main() {{ {MAP}
                 shown as Ref<string> = v.get(2).or(\"нет\");
-                print(\"{{shown}}\"); }}"
+                fortis_print(\"{{shown}}\"); }}"
         ));
         ok(&format!(
             "main() {{ {MAP}
                 shown as Ref<string> = v.get(2).or_else {{ \"нет\" }};
-                print(\"{{shown}}\"); }}"
+                fortis_print(\"{{shown}}\"); }}"
         ));
         let said = diagnostics(&format!(
             "main() {{ {MAP} id as int = 3;
                 w as Ref<string> = v.get(1).or(\"нет {{id}}\");
-                print(w); }}"
+                fortis_print(\"{{w}}\"); }}"
         ));
         assert!(
             said.iter().any(|d| d
@@ -405,7 +405,7 @@ mod view_tests {
                 "main() {{ {MAP}
                     found as Ref<string> = v.get(2).or(\"нет\");
                     m.put(2, \"Вера\");
-                    print(\"{{found}}\"); }}"
+                    fortis_print(\"{{found}}\"); }}"
             ),
             "`m` is lent to",
         );
@@ -417,7 +417,7 @@ mod view_tests {
             &format!(
                 "main() {{ {MAP}
                     name as Ref<string> = v.get(1).or_stop(\"нет\");
-                    m.put(1, \"x\"); print(\"{{name.len()}}\"); }}"
+                    m.put(1, \"x\"); fortis_print(\"{{name.len()}}\"); }}"
             ),
             "`m` is lent to `name` for reading",
         );
@@ -426,15 +426,15 @@ mod view_tests {
                 "main() {{ {MAP}
                     n as int = v.get(1).then {{ |s| m.put(2, \"c\");
                         s.len() }}.or(0);
-                    print(\"{{n}}\"); }}"
+                    fortis_print(\"{{n}}\"); }}"
             ),
             "`m` is lent to `v` for reading",
         );
         ok(&format!(
             "main() {{ {MAP}
                 name as Ref<string> = v.get(1).or_stop(\"нет\");
-                print(\"{{name.len()}}\");
-                m.put(1, \"x\"); print(\"{{m.len()}}\"); }}"
+                fortis_print(\"{{name.len()}}\");
+                m.put(1, \"x\"); fortis_print(\"{{m.len()}}\"); }}"
         ));
     }
 
@@ -445,7 +445,7 @@ mod view_tests {
                  m as mut Map<int, string> = Map();
                  m.put(1, \"a\");
                  got as ~string = m.get(1);
-                 print(\"{got.or(\"\")}\");
+                 fortis_print(\"{got.or(\"\")}\");
              }",
         );
         assert!(
@@ -458,11 +458,11 @@ mod view_tests {
         ok("main() {
                 m as mut Map<string, int> = Map();
                 m.put(\"a\", 1);
-                print(\"{m.get(\"a\").or(0)}\");
+                fortis_print(\"{m.get(\"a\").or(0)}\");
             }");
         ok(&format!(
             "main() {{ {MAP}
-                print(\"{{v.get(1).or(\"нет\")}}\"); }}"
+                fortis_print(\"{{v.get(1).or(\"нет\")}}\"); }}"
         ));
     }
 }
@@ -501,7 +501,7 @@ mod lost_tests {
         fails_with(
             &format!(
                 "{HALF} main() {{ a as ~int = 8;
-                     a.then {{ |v| print(\"{{v}}\") }}; }}"
+                     a.then {{ |v| fortis_print(\"{{v}}\") }}; }}"
             ),
             "the absence is thrown away",
         );
@@ -518,8 +518,8 @@ mod lost_tests {
                  take()~;
                  a as ~int = 8;
                  b as ~int = a.then {{ |v| half(v) }};
-                 print(\"{{b.or(0)}}\");
-                 a.then {{ |v| print(\"{{v}}\") }}~;
+                 fortis_print(\"{{b.or(0)}}\");
+                 a.then {{ |v| fortis_print(\"{{v}}\") }}~;
              }}"
         ));
     }
@@ -529,7 +529,7 @@ mod lost_tests {
         fails_with(
             &format!(
                 "{HALF} main() {{ x as mut ~int = half(3);
-                     x = half(4); print(\"{{x.or(0)}}\"); }}"
+                     x = half(4); fortis_print(\"{{x.or(0)}}\"); }}"
             ),
             "the absence is overwritten unread",
         );
@@ -537,7 +537,7 @@ mod lost_tests {
             "{HALF} struct Box {{ v as mut ~int; }}
              main() {{
                  x as mut ~int = half(3);
-                 print(\"{{x.or(0)}}\");
+                 fortis_print(\"{{x.or(0)}}\");
                  x = half(4);
                  y as mut ~int = half(3);
                  y = half(y.or(2));
@@ -547,7 +547,7 @@ mod lost_tests {
                  p::v = half(4);
                  n as mut int = 1;
                  n = 2;
-                 print(\"{{x.or(0)}} {{y.or(0)}} {{z.or(0)}} {{p::v.or(0)}} {{n}}\");
+                 fortis_print(\"{{x.or(0)}} {{y.or(0)}} {{z.or(0)}} {{p::v.or(0)}} {{n}}\");
              }}"
         ));
     }
@@ -566,7 +566,7 @@ mod refused_tests {
     fn a_refused_variable_is_not_named_again() {
         assert_eq!(
             said(
-                "main() { x as Foo = 1; print(\"{x}\");
+                "main() { x as Foo = 1; fortis_print(\"{x}\");
                           y as int = x + 1; }"
             ),
             vec![codes::E4002]
@@ -589,7 +589,7 @@ mod refused_tests {
         assert_eq!(
             said(
                 "main() { word as string = \"привет\";
-                          for letter in word { print(letter); } }"
+                          for letter in word { fortis_print(\"{letter}\"); } }"
             ),
             vec![codes::E4021]
         );
@@ -598,7 +598,7 @@ mod refused_tests {
     #[test]
     fn a_refused_constant_is_not_named_again() {
         assert_eq!(
-            said("const N as Foo = 3; main() { print(\"{N}\"); }"),
+            said("const N as Foo = 3; main() { fortis_print(\"{N}\"); }"),
             vec![codes::E4002]
         );
     }
@@ -624,7 +624,7 @@ mod refused_tests {
             said(
                 "struct Point { x as Foo; y as int; }
                  main() { p as Point = Point { x = 1, y = 2 };
-                          print(\"{p::y}\"); }"
+                          fortis_print(\"{p::y}\"); }"
             ),
             vec![codes::E4002]
         );
@@ -641,7 +641,7 @@ mod refused_tests {
     #[test]
     fn an_undeclared_name_is_still_named() {
         assert_eq!(
-            said("main() { print(\"{total}\"); }"),
+            said("main() { fortis_print(\"{total}\"); }"),
             vec![codes::E3001]
         );
     }
@@ -652,7 +652,7 @@ mod type_tests {
 
     #[test]
     fn declared_type_must_match() {
-        ok("main() { a as int = 1; print(\"{a}\"); }");
+        ok("main() { a as int = 1; fortis_print(\"{a}\"); }");
         fails_with(
             "main() { a as int = 1.5; }",
             "declared type `i64`, but the value has type `f64`",
@@ -667,23 +667,23 @@ mod type_tests {
     fn a_literal_must_be_writable_at_all() {
         fails_with(
             "main() { a as decimal = 1.123456789012345678901234567890d;
-                      print(\"{a}\"); }",
+                      fortis_print(\"{a}\"); }",
             "the number is not exact",
         );
         fails_with(
             "main() { a as decimal =
                           9999999999999999999999999999999999999999;
-                      print(\"{a}\"); }",
+                      fortis_print(\"{a}\"); }",
             "number is too long",
         );
         ok("main() { a as i128 =
                 -170141183460469231731687303715884105728;
-            print(\"{a}\"); }");
+            fortis_print(\"{a}\"); }");
     }
 
     #[test]
     fn literal_width_comes_from_declaration() {
-        ok("main() { a as i8 = 127; print(\"{a}\"); }");
+        ok("main() { a as i8 = 127; fortis_print(\"{a}\"); }");
         fails_with(
             "main() { a as i8 = 128; }",
             "128 does not fit in `i8`",
@@ -715,7 +715,7 @@ mod type_tests {
     fn the_place_types_literal_arithmetic() {
         ok("f(a as i8) as i8 { return a; }
             main() { x as i8 = 1 + 1; y as f64 = 1 + 2;
-                     print(\"{x} {y} {f(2 * 3)}\"); }");
+                     fortis_print(\"{x} {y} {f(2 * 3)}\"); }");
     }
 
     #[test]
@@ -734,7 +734,7 @@ mod type_tests {
             got.iter().any(|n| n.contains("`(a & b) > c`")),
             "{got:?}"
         );
-        let got = notes("main() { a as u8 = 20; print(200 + a); }");
+        let got = notes("main() { a as u8 = 20; fortis_print(\"{200 + a}\"); }");
         assert!(
             got.iter().any(|n| n.contains("`k as u8 = 200;`")),
             "{got:?}"
@@ -743,19 +743,19 @@ mod type_tests {
                      b as bool = (f & m) > 0; a as u8 = 20;
                      c as u8 = a + 200; d as u8 = 30 + a;
                      e as ~i8 = 1 + 1;
-                     print(\"{b} {c} {d} {e.or(0)}\"); }");
+                     fortis_print(\"{b} {c} {d} {e.or(0)}\"); }");
     }
 
     #[test]
     fn aliases_are_the_same_type() {
         ok("main() { a as int = 1; b as i64 = 2; c as int = a + b;
-            print(\"{c}\"); }");
+            fortis_print(\"{c}\"); }");
     }
 
     #[test]
     fn bit_operations_want_integers() {
         ok("main() { a as int = 6; b as int = 3; c as int = a & b;
-            print(\"{c}\"); }");
+            fortis_print(\"{c}\"); }");
         fails_with(
             "main() { a as decimal = 1.00d; b as decimal = 2.00d;
              c as decimal = a & b; }",
@@ -766,7 +766,7 @@ mod type_tests {
     #[test]
     fn logic_wants_bool() {
         ok("main() { a as bool = true; b as bool = false;
-            c as bool = a && b; print(\"{c}\"); }");
+            c as bool = a && b; fortis_print(\"{c}\"); }");
         fails_with(
             "main() { a as int = 1; b as int = 2;
                     c as bool = a && b; }",
@@ -780,14 +780,14 @@ mod scope_tests {
 
     #[test]
     fn unknown_name_rejected() {
-        fails_with("main() { print(\"{zzz}\"); }", "is not declared");
+        fails_with("main() { fortis_print(\"{zzz}\"); }", "is not declared");
     }
 
     #[test]
     fn scope_ends_with_the_block() {
         fails_with(
-            "helper() { a as int = 1; print(\"{a}\"); } main() {
-             print(\"{a}\"); }",
+            "helper() { a as int = 1; fortis_print(\"{a}\"); } main() {
+             fortis_print(\"{a}\"); }",
             "is not declared",
         );
     }
@@ -821,14 +821,14 @@ mod scope_tests {
         fails_with(
             "main() {
                  a as f64 = 170141183460469231731687303715884105727;
-                 print(\"{a}\");
+                 fortis_print(\"{a}\");
              }",
             "the number is not exact in `f64`: 39 significant digits",
         );
         fails_with(
             "main() {
                  b as f32 = 16777217;
-                 print(\"{b}\");
+                 fortis_print(\"{b}\");
              }",
             "the number is not exact in `f32`: 8 significant digits",
         );
@@ -838,12 +838,12 @@ mod scope_tests {
     fn a_float_literal_must_fit_the_declared_width() {
         let wide = "1".to_string() + &"0".repeat(300);
         fails_with(
-            &format!("main() {{ a as f32 = {wide}.0; print(a); }}"),
+            &format!("main() {{ a as f32 = {wide}.0; fortis_print(\"{{a}}\"); }}"),
             "the number does not fit in `f32`",
         );
         let wider = "1".to_string() + &"0".repeat(400);
         fails_with(
-            &format!("main() {{ a as f64 = {wider}.0; print(a); }}"),
+            &format!("main() {{ a as f64 = {wider}.0; fortis_print(\"{{a}}\"); }}"),
             "the number does not fit in `f64`",
         );
     }
@@ -852,7 +852,7 @@ mod scope_tests {
     fn float_arithmetic_carries_the_panic_effect() {
         fails_with(
             "sum() as float (io) { return 1.5 + 2.0; }
-             main() { print(\"{sum()}\"); }",
+             main() { fortis_print(\"{sum()}\"); }",
             "effect `panic` is not declared",
         );
     }
@@ -882,19 +882,19 @@ mod scope_tests {
         ok("main() {
                 x as ~int = 5;
                 y as int = x.or(0);
-                print(\"{y}\");
+                fortis_print(\"{y}\");
             }");
         ok("take(x as ~int) as ~int {
                 y as int = x.or_return();
                 return y;
             }
-            main() { print(\"{take(5).or(0)}\"); }");
+            main() { fortis_print(\"{take(5).or(0)}\"); }");
         let said = diagnostics(
             "main() {
                  x as ~int = 5;
                  n as int = 2;
                  m as ~int = x.then { |v| v } + n;
-                 print(\"{m.or(0)}\");
+                 fortis_print(\"{m.or(0)}\");
              }",
         );
         let d = said
@@ -910,7 +910,7 @@ mod scope_tests {
         ok("main() {
                 x as ~int = 5;
                 n as int = 2;
-                print(\"{x.or(0) + n}\");
+                fortis_print(\"{x.or(0) + n}\");
             }");
     }
 
@@ -950,7 +950,7 @@ mod scope_tests {
             "split(a as int, b as int) as int (io) {
                  c as int = a / b; return c;
              }
-             main() { print(split(7, 2)); }",
+             main() { fortis_print(\"{split(7, 2)}\"); }",
         );
         let d = said
             .iter()
@@ -995,7 +995,7 @@ mod scope_tests {
                  return xs[i];
              }
              main() { values as List<int> = [1];
-                      print(pick(values, 0)); }",
+                      fortis_print(\"{pick(values, 0)}\"); }",
         );
         let d = said
             .iter()
@@ -1019,7 +1019,7 @@ mod scope_tests {
                  m.put(\"a\", 1);
                  return m[\"a\"];
              }
-             main() { print(look()); }",
+             main() { fortis_print(\"{look()}\"); }",
         );
         let d = said
             .iter()
@@ -1040,7 +1040,7 @@ mod scope_tests {
         let said = diagnostics(
             "split(a as int, b as int) as int { return a / b; }
              show(a as int, b as int) (io) {
-                 print(\"{split(a, b)}\");
+                 fortis_print(\"{split(a, b)}\");
              }
              main() { show(7, 2); }",
         );
@@ -1080,7 +1080,7 @@ mod scope_tests {
         fails_with(
             "main() {
                  a as u128 = 1;
-                 print(\"{a}\");
+                 fortis_print(\"{a}\");
              }",
             "unknown type `u128`",
         );
@@ -1091,7 +1091,7 @@ mod scope_tests {
         for (what, code) in [
             (
                 "for",
-                "main() { x as int = 9; for x in 0..2 { print(x); } }",
+                "main() { x as int = 9; for x in 0..2 { fortis_print(\"{x}\"); } }",
             ),
             (
                 "step",
@@ -1100,7 +1100,7 @@ mod scope_tests {
                  main() {
                      x as int = 9;
                      half(4).then { |x| x + 1 }~;
-                     print(x);
+                     fortis_print(\"{x}\");
                  }",
             ),
             (
@@ -1110,7 +1110,7 @@ mod scope_tests {
                      x as int = 9;
                      e as E = E::a { x = 1 };
                      v as int = match e { E::a(x) => x, E::b => 0 };
-                     print(v);
+                     fortis_print(\"{v}\");
                  }",
             ),
             (
@@ -1119,7 +1119,7 @@ mod scope_tests {
                      x as int = 9;
                      xs as List<int> = [1, 2, 3];
                      found as bool = xs.any[x](x > 1);
-                     print(\"{x} {found}\");
+                     fortis_print(\"{x} {found}\");
                  }",
             ),
         ] {
@@ -1130,8 +1130,8 @@ mod scope_tests {
             );
         }
         ok("main() {
-                for x in 0..2 { print(x); }
-                for x in 0..2 { print(x); }
+                for x in 0..2 { fortis_print(\"{x}\"); }
+                for x in 0..2 { fortis_print(\"{x}\"); }
             }");
     }
 }
@@ -1144,7 +1144,7 @@ mod branch_tests {
         let said = diagnostics(
             "main() { s_from as List<string> = []; s as ~string =
              s_from.first();
-                      if s { print(\"да\"); } }",
+                      if s { fortis_print(\"да\"); } }",
         );
         let d = said
             .iter()
@@ -1161,14 +1161,14 @@ mod branch_tests {
 
     #[test]
     fn condition_must_be_bool() {
-        ok("main() { a as int = 1; if a != 0 { print(\"да\"); } }");
+        ok("main() { a as int = 1; if a != 0 { fortis_print(\"да\"); } }");
         fails_with(
-            "main() { a as int = 1; if a { print(\"да\"); } }",
+            "main() { a as int = 1; if a { fortis_print(\"да\"); } }",
             "the condition must be `bool`",
         );
         fails_with(
             "main() { a as string = \"x\"; while a {
-                    print(\"да\"); } }",
+                    fortis_print(\"да\"); } }",
             "the condition must be `bool`",
         );
     }
@@ -1177,7 +1177,7 @@ mod branch_tests {
     fn branch_is_its_own_scope() {
         fails_with(
             "main() { r as bool = true; if r { a as int = 1;
-             } print(\"{a}\"); }",
+             } fortis_print(\"{a}\"); }",
             "is not declared",
         );
     }
@@ -1201,7 +1201,7 @@ mod loop_tests {
 
     #[test]
     fn range_bounds_are_one_type() {
-        ok("main() { for i in 0..3 { print(\"{i}\"); } }");
+        ok("main() { for i in 0..3 { fortis_print(\"{i}\"); } }");
         fails_with(
             "main() { a as i32 = 0; b as i64 = 3;
              for i in a..b { } }",
@@ -1215,7 +1215,7 @@ mod loop_tests {
 
     #[test]
     fn a_range_is_a_value_with_a_written_type() {
-        ok("walk(r as Range<int>) { for i in r { print(\"{i}\"); } }
+        ok("walk(r as Range<int>) { for i in r { fortis_print(\"{i}\"); } }
             window(a as int, n as int) as Range<int> {
                 return a..a + n;
             }
@@ -1231,17 +1231,17 @@ mod loop_tests {
     fn a_literal_bound_takes_the_other_width() {
         ok("main() { n as u8 = 9;
                      for i in 0..n { x as u8 = i;
-                         print(\"{x}\"); } }");
+                         fortis_print(\"{x}\"); } }");
         ok("main() { low as u8 = 250;
                      for b in low.. { x as u8 = b;
-                         print(\"{x}\"); } }");
+                         fortis_print(\"{x}\"); } }");
     }
 
     #[test]
     fn a_refused_range_is_named_once() {
         let e = errors(
             "main() { a as i32 = 0; b as i64 = 3;
-                      for i in a..b { print(\"{i}\"); } }",
+                      for i in a..b { fortis_print(\"{i}\"); } }",
         );
         assert_eq!(e.len(), 1, "{e:?}");
     }
@@ -1265,7 +1265,7 @@ mod loop_tests {
 
     #[test]
     fn writing_needs_mut() {
-        ok("main() { a as mut int = 1; a = 2; print(\"{a}\"); }");
+        ok("main() { a as mut int = 1; a = 2; fortis_print(\"{a}\"); }");
         fails_with(
             "main() { a as int = 1; a = 2; }",
             "`a` cannot be written: declared without `mut`",
@@ -1296,7 +1296,7 @@ mod loop_tests {
         ok("entity Box { n as mut int = 1;
                          mut state.bump() { state::n = 9; } }
             main() { b as mut Box = Box {}; b.bump();
-                     print(\"{b::n}\"); }");
+                     fortis_print(\"{b::n}\"); }");
     }
 
     #[test]
@@ -1314,15 +1314,15 @@ mod function_tests {
 
     #[test]
     fn call_checks_the_signature() {
-        ok("main() { print(\"{add(1, 2)}\"); }
+        ok("main() { fortis_print(\"{add(1, 2)}\"); }
             add(a as int, b as int) as int { return a + b; }");
         fails_with(
-            "main() { print(\"{add(1)}\"); }
+            "main() { fortis_print(\"{add(1)}\"); }
                     add(a as int, b as int) as int { return a + b; }",
             "arguments for `add`: expected 2, passed 1",
         );
         fails_with(
-            "main() { s as string = \"x\"; print(\"{twice(s)}\"); }
+            "main() { s as string = \"x\"; fortis_print(\"{twice(s)}\"); }
                     twice(a as int) as int { return a + a; }",
             "argument of type `string`, parameter `i64`",
         );
@@ -1330,7 +1330,7 @@ mod function_tests {
 
     #[test]
     fn declaration_order_does_not_matter() {
-        ok("main() { print(\"{one()}\"); }
+        ok("main() { fortis_print(\"{one()}\"); }
             one() as int { return 1; }");
     }
 
@@ -1389,10 +1389,10 @@ mod function_tests {
     #[test]
     fn literal_takes_width_from_the_parameter() {
         ok("main() { small(127); }
-            small(x as i8) { print(\"{x}\"); }");
+            small(x as i8) { fortis_print(\"{x}\"); }");
         fails_with(
             "main() { small(128); }
-                    small(x as i8) { print(\"{x}\"); }",
+                    small(x as i8) { fortis_print(\"{x}\"); }",
             "128 does not fit in `i8`",
         );
     }
@@ -1409,7 +1409,7 @@ mod function_tests {
                  }
              }
 
-             main() { s as S = S(); print(\"{s::n}\"); }",
+             main() { s as S = S(); fortis_print(\"{s::n}\"); }",
             "the function must return `S`",
         );
     }
@@ -1440,7 +1440,7 @@ mod function_tests {
              main() {
                  one as S = S { n = 1 };
                  b as B = B(one);
-                 print(\"{b::s::n}\");
+                 fortis_print(\"{b::s::n}\");
              }",
             "cannot be written",
         );
@@ -1457,7 +1457,7 @@ mod function_tests {
                  }
              }
 
-             main() { print(\"готово\"); }",
+             main() { fortis_print(\"готово\"); }",
             "`state` is reserved: an argument cannot take its name",
         );
     }
@@ -1469,12 +1469,12 @@ mod function_tests {
                  n as int;
 
                  make() as State {
-                     print(\"{state::n}\");
+                     fortis_print(\"{state::n}\");
                      State { n = 1 }
                  }
              }
 
-             main() { s as S = S(); print(\"{s::n}\"); }",
+             main() { s as S = S(); fortis_print(\"{s::n}\"); }",
             "name `state` is not declared",
         );
     }
@@ -1490,7 +1490,7 @@ mod function_tests {
                  }
              }
 
-             main() { c as C = C(); print(\"{c::n}\"); }",
+             main() { c as C = C(); fortis_print(\"{c::n}\"); }",
             "field `n` is named twice",
         );
     }
@@ -1506,7 +1506,7 @@ mod function_tests {
                  }
              }
 
-             main() { d as D = D(true); print(\"{d::n}\"); }");
+             main() { d as D = D(true); fortis_print(\"{d::n}\"); }");
         fails_with(
             "entity D {
                  n as int;
@@ -1516,7 +1516,7 @@ mod function_tests {
                  }
              }
 
-             main() { d as D = D(true); print(\"{d::n}\"); }",
+             main() { d as D = D(true); fortis_print(\"{d::n}\"); }",
             "the constructor of `D` does not return a value",
         );
     }
@@ -1533,7 +1533,7 @@ mod function_tests {
                  }
              }
 
-             main() { d as D = D(); print(\"{d::n}\"); }",
+             main() { d as D = D(); fortis_print(\"{d::n}\"); }",
             "it is not built with a literal",
         );
     }
@@ -1549,7 +1549,7 @@ mod function_tests {
                  }
              }
 
-             main() { d as D = D(); print(\"{d::n}\"); }",
+             main() { d as D = D(); fortis_print(\"{d::n}\"); }",
             "the constructor of `D` gives `State`, `~State`, or `State ~ Fault`",
         );
     }
@@ -1563,7 +1563,7 @@ mod match_tests {
         fails_with(
             "main() { n as int = -1;
                 r as int = match n { -1 => 1, -1 => 2, _ => 0 };
-                print(\"{r}\"); }",
+                fortis_print(\"{r}\"); }",
             "this arm never runs",
         );
     }
@@ -1572,11 +1572,11 @@ mod match_tests {
     fn wildcard_is_required() {
         ok("main() { n as int = 1;
             s as string = match n { 1 => \"раз\", _ => \"иначе\" };
-                                           print(\"{s}\"); }");
+                                           fortis_print(\"{s}\"); }");
         fails_with(
             "main() { n as int = 1;
                     s as string = match n { 1 => \"раз\" };
-                    print(\"{s}\"); }",
+                    fortis_print(\"{s}\"); }",
             "the match is incomplete",
         );
     }
@@ -1585,12 +1585,12 @@ mod match_tests {
     fn truth_is_covered_by_its_two_values() {
         ok("main() { f as bool = true;
             n as int = match f { true => 1, false => 2 };
-            print(\"{n}\"); }");
+            fortis_print(\"{n}\"); }");
         assert_eq!(
             errors(
                 "main() { f as bool = true;
                           n as int = match f { true => 1 };
-                          print(\"{n}\"); }"
+                          fortis_print(\"{n}\"); }"
             ),
             ["the match is incomplete: not covered `false`"]
         );
@@ -1598,7 +1598,7 @@ mod match_tests {
             "main() { f as bool = true;
                     n as int = match f { true => 1, false => 2,
                                          _ => 3 };
-                    print(\"{n}\"); }",
+                    fortis_print(\"{n}\"); }",
             "never runs",
         );
     }
@@ -1610,7 +1610,7 @@ mod match_tests {
              main() { s as Phase = Phase::open;
                     n as int = match s {
                         Phase::open => 1, Phase::closed => 2, _ => 3 };
-                    print(\"{n}\"); }",
+                    fortis_print(\"{n}\"); }",
             "never runs",
         );
     }
@@ -1623,7 +1623,7 @@ mod match_tests {
                     n as int = match s {
                         Phase::open => 1, Phase::open => 3,
                         Phase::closed => 2 };
-                    print(\"{n}\"); }",
+                    fortis_print(\"{n}\"); }",
             "never runs",
         );
     }
@@ -1634,7 +1634,7 @@ mod match_tests {
             "main() { n as int = 1;
                     s as string = match n {
                     _ => \"иначе\", 1 => \"раз\" };
-                    print(\"{s}\"); }",
+                    fortis_print(\"{s}\"); }",
             "never runs",
         );
     }
@@ -1645,7 +1645,7 @@ mod match_tests {
             "main() { n as int = 1;
                     s as string = match n {
                     1 => \"раз\", 1 => \"ещё\", _ => \"и\" };
-                    print(\"{s}\"); }",
+                    fortis_print(\"{s}\"); }",
             "never runs",
         );
     }
@@ -1656,7 +1656,7 @@ mod match_tests {
             "main() {
                     s as string = match \"one\" {
                     \"one\" => 1, \"one\" => 2, _ => 3 };
-                    print(\"{s}\"); }",
+                    fortis_print(\"{s}\"); }",
             "never runs",
         );
     }
@@ -1667,7 +1667,7 @@ mod match_tests {
             "main() {
                     n as int = match \"one\" {
                     \"one\" => 1, \"two\" => 2, _ => 3 };
-                    print(\"{n}\"); }",
+                    fortis_print(\"{n}\"); }",
         );
     }
 
@@ -1679,7 +1679,7 @@ mod match_tests {
                     b as string = \"one\";
                     n as int = match a {
                     \"{a}\" => 1, \"{b}\" => 2, _ => 3 };
-                    print(\"{n}\"); }",
+                    fortis_print(\"{n}\"); }",
         );
     }
 
@@ -1688,7 +1688,7 @@ mod match_tests {
         fails_with(
             "main() { n as int = 1;
                     x as int = match n { 1 => 10, _ => \"много\" };
-                    print(\"{x}\"); }",
+                    fortis_print(\"{x}\"); }",
             "arms give different types",
         );
     }
@@ -1699,7 +1699,7 @@ mod match_tests {
             "main() { n as int = 1;
                     s as string = match n {
                     \"раз\" => \"раз\", _ => \"и\" };
-                    print(\"{s}\"); }",
+                    fortis_print(\"{s}\"); }",
             "pattern of type `string`, but the subject is `i64`",
         );
     }
@@ -1708,12 +1708,12 @@ mod match_tests {
     fn literal_in_the_arm_takes_width_from_the_place() {
         ok(
             "main() { n as int = 1;
-            x as i8 = match n { 1 => 127, _ => 0 }; print(\"{x}\"); }",
+            x as i8 = match n { 1 => 127, _ => 0 }; fortis_print(\"{x}\"); }",
         );
         fails_with(
             "main() { n as int = 1;
                     x as i8 = match n { 1 => 128, _ => 0 };
-                    print(\"{x}\"); }",
+                    fortis_print(\"{x}\"); }",
             "128 does not fit in `i8`",
         );
     }
@@ -1727,7 +1727,7 @@ mod match_tests {
                      _ => \"что-то\",
                      1 => not_defined_anywhere,
                  };
-                 print(\"{s}\");
+                 fortis_print(\"{s}\");
              }",
         );
         assert!(
@@ -1750,7 +1750,7 @@ mod match_tests {
                      E::x(n) => \"вариант\",
                      _ => \"прочее\",
                  };
-                 print(\"{s}\");
+                 fortis_print(\"{s}\");
              }",
             "pattern about `E`, but the subject is `i64`",
         );
@@ -1764,7 +1764,7 @@ mod match_tests {
                      n as int = 3;
                      s as string = match n { 1 | 2 => \"a\", _ =>
                      \"b\" };
-                     print(s);
+                     fortis_print(\"{s}\");
                  }",
                 true,
             ),
@@ -1774,7 +1774,7 @@ mod match_tests {
                      n as int = 2;
                      s as string = match n { BASE + 1 => \"a\", _ =>
                      \"b\" };
-                     print(s);
+                     fortis_print(\"{s}\");
                  }",
                 false,
             ),
@@ -1784,7 +1784,7 @@ mod match_tests {
                      flag as bool = false;
                      s as string = match flag { !READY => \"a\", _ =>
                      \"b\" };
-                     print(s);
+                     fortis_print(\"{s}\");
                  }",
                 false,
             ),
@@ -1809,7 +1809,7 @@ mod match_tests {
                     NEG => \"minus two\",
                     _ => \"other\",
                 };
-                print(s);
+                fortis_print(\"{s}\");
             }");
     }
 
@@ -1825,7 +1825,7 @@ mod match_tests {
                  main() {{
                      n as int = 5;
                      s as int = match n {{ {patterns} }};
-                     print(\"{{s}}\");
+                     fortis_print(\"{{s}}\");
                  }}"
             );
             fails_with(&src, "this arm never runs");
@@ -1840,7 +1840,7 @@ mod match_tests {
                     -5 => 4,
                     _ => 0,
                 };
-                print(\"{s}\");
+                fortis_print(\"{s}\");
             }");
         ok("const MAX as string = \"1\";
             main() {
@@ -1850,7 +1850,7 @@ mod match_tests {
                     \"1\" => 2,
                     _ => 0,
                 };
-                print(\"{n}\");
+                fortis_print(\"{n}\");
             }");
     }
 
@@ -1865,7 +1865,7 @@ mod match_tests {
                      Phase::open => 2,
                      Phase::closed => 3,
                  };
-                 print(\"{n}\");
+                 fortis_print(\"{n}\");
              }",
         );
         let dead = said
@@ -1887,7 +1887,7 @@ mod match_tests {
                     E::a(false) => 2,
                     E::b => 3,
                 };
-                print(\"{n}\");
+                fortis_print(\"{n}\");
             }");
         assert_eq!(
             errors(
@@ -1898,7 +1898,7 @@ mod match_tests {
                          E::a(true) => 1,
                          E::b => 2,
                      };
-                     print(\"{n}\");
+                     fortis_print(\"{n}\");
                  }"
             ),
             ["the match is incomplete: not covered a"]
@@ -1916,7 +1916,7 @@ mod match_tests {
                     E::a(Inner::y) => 2,
                     E::b => 3,
                 };
-                print(\"{n}\");
+                fortis_print(\"{n}\");
             }");
         assert_eq!(
             errors(
@@ -1928,7 +1928,7 @@ mod match_tests {
                          E::a(Inner::x) => 1,
                          E::b => 2,
                      };
-                     print(\"{n}\");
+                     fortis_print(\"{n}\");
                  }"
             ),
             ["the match is incomplete: not covered a"]
@@ -1946,7 +1946,7 @@ mod match_tests {
                     E::a(false, _) => 3,
                     E::b => 4,
                 };
-                print(\"{n}\");
+                fortis_print(\"{n}\");
             }");
         assert_eq!(
             errors(
@@ -1959,7 +1959,7 @@ mod match_tests {
                          E::a(false, true) => 3,
                          E::b => 4,
                      };
-                     print(\"{n}\");
+                     fortis_print(\"{n}\");
                  }"
             ),
             ["the match is incomplete: not covered a"]
@@ -1977,7 +1977,7 @@ mod match_tests {
                     E::a(P { x = _, y = false }) => 2,
                     E::b => 3,
                 };
-                print(\"{n}\");
+                fortis_print(\"{n}\");
             }");
         ok("struct P { x as int; y as bool; }
             enum E { a(p as P), b }
@@ -1987,7 +1987,7 @@ mod match_tests {
                     E::a(P { .. }) => 1,
                     E::b => 2,
                 };
-                print(\"{n}\");
+                fortis_print(\"{n}\");
             }");
         assert_eq!(
             errors(
@@ -1999,7 +1999,7 @@ mod match_tests {
                          E::a(P { x = true, y = _ }) => 1,
                          E::b => 2,
                      };
-                     print(\"{n}\");
+                     fortis_print(\"{n}\");
                  }"
             ),
             ["the match is incomplete: not covered a"]
@@ -2019,7 +2019,7 @@ mod match_tests {
                  main() {{
                      e as E = E::b;
                      n as int = match e {{ {arms} }};
-                     print(\"{{n}}\");
+                     fortis_print(\"{{n}}\");
                  }}"
             );
             fails_with(&src, "this arm never runs");
@@ -2030,7 +2030,7 @@ mod match_tests {
                  e as E = E::b;
                  n as int = match e {{
                      {} }};
-                 print(\"{{n}}\");
+                 fortis_print(\"{{n}}\");
              }}",
             "E::a(true, _) => 1, E::a(true, false) => 2, \
              E::a(false, _) => 3, E::b => 4"
@@ -2047,7 +2047,7 @@ mod match_tests {
                      E::a(Inner::y) => 3,
                      E::b => 4,
                  };
-                 print(\"{n}\");
+                 fortis_print(\"{n}\");
              }",
             "this arm never runs",
         );
@@ -2062,7 +2062,7 @@ mod match_tests {
                      E::a(_) => 3,
                      E::b => 4,
                  };
-                 print(\"{n}\");
+                 fortis_print(\"{n}\");
              }",
             "this arm never runs",
         );
@@ -2074,7 +2074,7 @@ mod match_tests {
                    main() {
                        d as decimal = 1.0d;
                        n as int = match d { ZERO..1.0d => 1, _ => 0 };
-                       print(\"{n}\");
+                       fortis_print(\"{n}\");
                    }";
         let file = fortis_diagnostics::SourceFile::new(0, "проба", src);
         let mut sink = fortis_diagnostics::Sink::new();
@@ -2115,28 +2115,25 @@ mod optional_tests {
     #[test]
     fn an_absence_is_not_shown() {
         fails_with(
-            "main() { a as ~int = 7; print(\"{a}\"); }",
+            "main() { a as ~int = 7; fortis_print(\"{a}\"); }",
             "`~i64` may be absent: a string shows a value",
         );
-        fails_with(
-            "main() { a as ~int = 7; print(a); }",
-            "`~i64` may be absent: `print` shows a value",
-        );
+
         ok("main() { a as ~int = 7; n as int = a.or(0);
-            print(\"{n}\"); }");
+            fortis_print(\"{n}\"); }");
         ok("main() { a_from as List<int> = []; a as ~int =
             a_from.first();
-                n as int = a.or_else { print(\"почему: {~}\"); 0 };
+                n as int = a.or_else { fortis_print(\"почему: {~}\"); 0 };
                 }");
         fails_with(
             "struct Node { next as ~int; }
              main() { n as Node = Node { next = 7 };
-                      print(\"{n}\"); }",
+                      fortis_print(\"{n}\"); }",
             "`Node` may hold an absence",
         );
         fails_with(
             "main() { a as ~int = 7; xs as List<~int> = [a];
-                print(\"{xs}\"); }",
+                fortis_print(\"{xs}\"); }",
             "`List<~i64>` may hold an absence",
         );
     }
@@ -2144,7 +2141,7 @@ mod optional_tests {
     #[test]
     fn a_type_parameter_may_stand_for_an_absence() {
         fails_with(
-            "same<T>(a as T) { print(\"{a}\"); }
+            "same<T>(a as T) { fortis_print(\"{a}\"); }
              main() { same(1); }",
             "`T` has no printed form",
         );
@@ -2243,15 +2240,15 @@ mod optional_tests {
     fn equality_works_but_order_does_not() {
         ok("main() { a_from as List<int> = []; a as ~int =
             a_from.first(); b as ~int = 1;
-            print(\"{a == b}\"); }");
+            fortis_print(\"{a == b}\"); }");
         fails_with(
             "main() { a_from as List<int> = []; a as ~int =
              a_from.first(); b as ~int = 1;
-                    print(\"{a < b}\"); }",
+                    fortis_print(\"{a < b}\"); }",
             "`<` does not order `~i64`",
         );
         fails_with(
-            "main() { print(\"{true < false}\"); }",
+            "main() { fortis_print(\"{true < false}\"); }",
             "`<` does not order `bool`",
         );
     }
@@ -2343,7 +2340,7 @@ mod handling_tests {
     fn a_reason_is_shown_not_compared() {
         ok("main() { a_from as List<int> = []; a as ~int =
             a_from.first();
-            b as int = a.or_else { print(\"{~}\"); 0 }; }");
+            b as int = a.or_else { fortis_print(\"{~}\"); 0 }; }");
         fails_with(
             "main() { a_from as List<int> = []; a as ~int =
              a_from.first();
@@ -2392,7 +2389,7 @@ mod handling_tests {
         ok("g(a as ~int) as int (fs) { return a.or(1); } main() { }");
         fails_with(
             "g(a as ~int) as ~int (fs) {
-                 return a.then { |v| print(\"{v}\"); v }; }
+                 return a.then { |v| fortis_print(\"{v}\"); v }; }
              main() { }",
             "effect `io` is not declared",
         );
@@ -2460,7 +2457,7 @@ mod step_hint_tests {
              main() {
                  x as Short ~ Short = take();
                  y as int = x::missing;
-                 print(\"{y}\");
+                 fortis_print(\"{y}\");
              }",
         );
         assert!(
@@ -2505,11 +2502,11 @@ mod data_tests {
     fn a_literal_names_every_field() {
         ok(&format!(
             "{POINT}main() {{ p as Point = Point {{ x = 1, y = 2 }};
-                     print(\"{{p::x}}\"); }}"
+                     fortis_print(\"{{p::x}}\"); }}"
         ));
         ok(&format!(
             "{POINT}main() {{ p as Point = Point {{ y = 2, x = 1 }};
-                     print(\"{{p::y}}\"); }}"
+                     fortis_print(\"{{p::y}}\"); }}"
         ));
         fails_with(
             &format!(
@@ -2549,7 +2546,7 @@ mod data_tests {
         ok(&format!(
             "{POINT}main() {{ p as mut Point = Point {{
                      x = 1, y = 2 }};
-                     p::x = 9; print(\"{{p::x}}\"); }}"
+                     p::x = 9; fortis_print(\"{{p::x}}\"); }}"
         ));
         fails_with(
             &format!(
@@ -2572,11 +2569,11 @@ mod data_tests {
     #[test]
     fn a_name_that_is_a_type_is_not_a_value() {
         fails_with(
-            &format!("{POINT}main() {{ print(\"{{Point::x}}\"); }}"),
+            &format!("{POINT}main() {{ fortis_print(\"{{Point::x}}\"); }}"),
             "`Point` is a type, not a value",
         );
         fails_with(
-            "main() { p as int = 1; print(\"{p::x}\"); }",
+            "main() { p as int = 1; fortis_print(\"{p::x}\"); }",
             "`i64` has no fields",
         );
     }
@@ -2613,7 +2610,7 @@ mod data_tests {
                     main() { }",
             "`string` is a built-in type",
         );
-        ok("main() { string as int = 1; print(\"{string}\"); }");
+        ok("main() { string as int = 1; fortis_print(\"{string}\"); }");
     }
 
     #[test]
@@ -2621,7 +2618,7 @@ mod data_tests {
         ok("struct Inner { n as int; }
             struct Outer { inner as Inner; }
             main() { o as Outer = Outer { inner = Inner { n = 1 } };
-                     print(\"{o::inner::n}\"); }");
+                     fortis_print(\"{o::inner::n}\"); }");
     }
 
     #[test]
@@ -2632,7 +2629,7 @@ mod data_tests {
         ok(&format!(
             "{NEST}main() {{ o as mut Outer = Outer {{
                      inner = Inner {{ n = 1 }} }};
-                     o::inner::n = 9; print(\"{{o::inner::n}}\"); }}"
+                     o::inner::n = 9; fortis_print(\"{{o::inner::n}}\"); }}"
         ));
         fails_with(
             "struct Inner { n as int; }
@@ -2702,7 +2699,7 @@ mod data_tests {
         fails_with(
             "entity Node { next as ~Node = Node { next~ };
                 tag as string = \"x\"; }
-             main() { n as Node = Node {}; print(n::tag); }",
+             main() { n as Node = Node {}; fortis_print(\"{n::tag}\"); }",
             "the default of field `next` allocates",
         );
         fails_with(
@@ -2714,7 +2711,7 @@ mod data_tests {
         ok("struct Point { x as int = 1; }
             struct Shape { at as ~Point = Point {}; }
             main() { s as Shape = Shape {};
-                n as int = s::at.then { |p| p::x }.or(0); print(n); }");
+                n as int = s::at.then { |p| p::x }.or(0); fortis_print(\"{n}\"); }");
     }
 }
 
@@ -2737,12 +2734,12 @@ mod method_tests {
     fn a_parameter_named_twice_is_refused() {
         fails_with(
             "f(x as int, x as string) as string { return x; }
-             main() { print(f(1, \"да\")); }",
+             main() { fortis_print(\"{f(1, \"да\")}\"); }",
             "is named twice",
         );
         fails_with(
             "entity B { state.f(x as int, x as int) as int { return x; } }
-             main() { b as B = B {}; print(\"{b.f(1, 2)}\"); }",
+             main() { b as B = B {}; fortis_print(\"{b.f(1, 2)}\"); }",
             "is named twice",
         );
     }
@@ -2774,7 +2771,7 @@ mod method_tests {
             main() {
                 b as B = B {};
                 n as int = b.get().or(0);
-                print(\"{n}\");
+                fortis_print(\"{n}\");
             }");
     }
 
@@ -2855,13 +2852,13 @@ mod method_tests {
                 o as mut Map<K, int> = Map();
                 k as K = K { n = 1 };
                 o[K { n = 1 }] = 4;
-                print(\"{m[[1]]} {o[k]}\");
+                fortis_print(\"{m[[1]]} {o[k]}\");
             }");
         ok("struct P { x as int; y as int; }
             main() {
                 m as mut Map<P, int> = Map();
                 m[P { x = 1, y = 2 }] = 7;
-                print(\"{m.len()}\");
+                fortis_print(\"{m.len()}\");
             }");
     }
 
@@ -2869,7 +2866,7 @@ mod method_tests {
     fn a_constructor_builds_and_a_method_reads() {
         ok(&format!(
             "{USER}main() {{ u as User = User(1, \"а\");
-                     print(u.shown()); }}"
+                     fortis_print(\"{{u.shown()}}\"); }}"
         ));
     }
 
@@ -2888,7 +2885,7 @@ mod method_tests {
              main() {
                  b as Box = Box { n = 1 };
                  Maker(b)~;
-                 print(\"{b::n}\");
+                 fortis_print(\"{b::n}\");
              }",
             "field `n` cannot be written: declared without `mut`",
         );
@@ -2898,38 +2895,38 @@ mod method_tests {
     fn a_constructor_fills_every_field() {
         fails_with(
             "entity Box { n as int; make() as State { State { } } }
-             main() { b as Box = Box(); print(\"{b::n}\"); }",
+             main() { b as Box = Box(); fortis_print(\"{b::n}\"); }",
             "unnamed fields: n",
         );
         ok("entity Box { n as int = 0; make() as State { State { } } }
-            main() { b as Box = Box(); print(\"{b::n}\"); }");
+            main() { b as Box = Box(); fortis_print(\"{b::n}\"); }");
     }
 
     #[test]
     fn a_default_is_checked_like_any_expression() {
         fails_with(
             "struct Box { n as int = \"нет \"; }
-             main() { b as Box = Box {}; print(\"{b::n}\"); }",
+             main() { b as Box = Box {}; fortis_print(\"{b::n}\"); }",
             "field `n` is declared `i64`, but the default is `string`",
         );
         assert_eq!(
             super::errors(
                 "probe() as ~int { return ~; }
                  struct S { x as int = probe().or_return(); }
-                 main() { s as S = S {}; print(\"{s::x}\"); }"
+                 main() { s as S = S {}; fortis_print(\"{s::x}\"); }"
             ),
             ["a field default cannot leave with `.or_return()`"]
         );
         ok("probe() as ~int { return ~; }
             struct S { x as int = probe().or(7); }
-            main() { s as S = S {}; print(\"{s::x}\"); }");
+            main() { s as S = S {}; fortis_print(\"{s::x}\"); }");
     }
 
     #[test]
     fn a_method_returns_on_every_path() {
         fails_with(
             "entity Box { n as int = 1; state.get() as int {} }
-             main() { b as Box = Box {}; print(\"{b.get()}\"); }",
+             main() { b as Box = Box {}; fortis_print(\"{b.get()}\"); }",
             "method `get` does not return a value on every path",
         );
         fails_with(
@@ -2937,7 +2934,7 @@ mod method_tests {
                  n as int = 1;
                  state.get(f as bool) as int { if f { return 1; } }
              }
-             main() { b as Box = Box {}; print(\"{b.get(true)}\"); }",
+             main() { b as Box = Box {}; fortis_print(\"{b.get(true)}\"); }",
             "method `get` does not return a value on every path",
         );
     }
@@ -2957,7 +2954,7 @@ mod method_tests {
     fn a_writing_method_needs_a_mut_receiver() {
         ok(&format!(
             "{USER}main() {{ u as mut User = User(1, \"а\");
-                     u.rename(\"б\"); print(u.shown()); }}"
+                     u.rename(\"б\"); fortis_print(\"{{u.shown()}}\"); }}"
         ));
         fails_with(
             &format!(
@@ -2992,7 +2989,7 @@ mod method_tests {
     #[test]
     fn a_default_may_be_left_out() {
         ok("struct Point { x as int; y as int = 0; }
-            main() { p as Point = Point { x = 1 }; print(\"{p::y}\");
+            main() { p as Point = Point { x = 1 }; fortis_print(\"{p::y}\");
             }");
         fails_with(
             "struct Point { x as int; y as int = 0; }
@@ -3059,7 +3056,7 @@ mod method_tests {
                  a as Node = Node {{ n = 1, next = [] }};
                  view as Ref<Node> = a.ref();
                  b as Node = Node {{ n = view::n, next = [] }};
-                 print(\"{{b::n}}\");
+                 fortis_print(\"{{b::n}}\");
              }}"
         ));
     }
@@ -3275,7 +3272,7 @@ mod method_tests {
                      State { name = checked.or_return() }
                  }
              }
-             main() { u as User = User(\"\"); print(\"{u::name}\"); }",
+             main() { u as User = User(\"\"); fortis_print(\"{u::name}\"); }",
             "may be absent where `User` is required",
         );
         ok("entity User {
@@ -3289,7 +3286,7 @@ mod method_tests {
             main() {
                 shown as string =
                     User(\"\").then { |u| u::name }.or(\"безымянный\");
-                print(\"{shown}\");
+                fortis_print(\"{shown}\");
             }");
     }
 
@@ -3299,7 +3296,7 @@ mod method_tests {
                 x as int;
                 make(x as int) as State { State { x = x } }
             }
-            main() { p as Point = Point(1); print(\"{p::x}\"); }");
+            main() { p as Point = Point(1); fortis_print(\"{p::x}\"); }");
     }
 
     #[test]
@@ -3322,7 +3319,7 @@ mod method_tests {
         fails_with(
             &format!(
                 "{NODE} main() {{ p as N = N {{ v = 1, next~ }};
-                         print(\"{{p?::v}}\"); }}"
+                         fortis_print(\"{{p?::v}}\"); }}"
             ),
             "`?` handles a value that may be absent, but `N` is \
              always there",
@@ -3360,7 +3357,7 @@ mod method_tests {
         }
         ok("struct P { x as int; y as ~int; }
             main() { a as P = P { x = 1, y~ };
-                     b as P = a.copy(); print(\"{b::x}\"); }");
+                     b as P = a.copy(); fortis_print(\"{b::x}\"); }");
     }
 }
 
@@ -3375,7 +3372,7 @@ mod variant_tests {
         ok(&format!(
             "{ANSWER}main() {{ a as Answer = \
              Answer::later {{ days = 3 }};
-                     print(\"{{a}}\"); }}"
+                     fortis_print(\"{{a}}\"); }}"
         ));
         fails_with(
             &format!(
@@ -3411,7 +3408,7 @@ mod variant_tests {
             "a field is read with `::`",
         );
         ok("struct P { x as int; }
-             main() { p as P = P { x = 1 }; n as int = p::x; print(\"{n}\"); }");
+             main() { p as P = P { x = 1 }; n as int = p::x; fortis_print(\"{n}\"); }");
     }
 
     #[test]
@@ -3424,7 +3421,7 @@ mod variant_tests {
         );
         ok(&format!(
             "{ANSWER}main() {{ a as Answer = Answer::yes;
-                     print(\"{{a}}\"); }}"
+                     fortis_print(\"{{a}}\"); }}"
         ));
     }
 
@@ -3438,7 +3435,7 @@ mod variant_tests {
                          Answer::no => \"нет\",
                          Answer::later(days) => \"через {{days}}\",
                      }};
-                     print(s); }}"
+                     fortis_print(\"{{s}}\"); }}"
         ));
         fails_with(
             &format!(
@@ -3448,7 +3445,7 @@ mod variant_tests {
                                 Answer::yes => \"да\", Answer::no =>
                                 \"нет\",
                                 Answer::later(d) => \"поздно\", }};
-                            print(s); }}"
+                            fortis_print(\"{{s}}\"); }}"
             ),
             "`later` has field `days` here",
         );
@@ -3462,7 +3459,7 @@ mod variant_tests {
                             s as string = match a {{
                                 Answer::yes => \"да\",
                                 Answer::later(days) => \"поздно\", }};
-                            print(s); }}"
+                            fortis_print(\"{{s}}\"); }}"
             ),
             "the match is incomplete: not covered no",
         );
@@ -3470,7 +3467,7 @@ mod variant_tests {
             "{ANSWER}main() {{ a as Answer = Answer::yes;
                      s as string = match a {{
                      Answer::yes => \"да\", _ => \"иначе\", }};
-                     print(s); }}"
+                     fortis_print(\"{{s}}\"); }}"
         ));
     }
 
@@ -3492,10 +3489,10 @@ mod list_tests {
 
     #[test]
     fn a_list_holds_one_type() {
-        ok("main() { a as List<int> = [1, 2, 3]; print(\"{a.len()}\");
+        ok("main() { a as List<int> = [1, 2, 3]; fortis_print(\"{a.len()}\");
             }");
         ok("main() { a as List<string> = [\"раз\", \"два\"];
-            print(\"{a.len()}\"); }");
+            fortis_print(\"{a.len()}\"); }");
         fails_with(
             "main() { a as List<int> = [1, \"два\"]; }",
             "list holds `i64`, but this is `string`",
@@ -3504,9 +3501,9 @@ mod list_tests {
 
     #[test]
     fn an_empty_list_takes_its_type_from_the_declaration() {
-        ok("main() { a as List<int> = []; print(\"{a.len()}\"); }");
+        ok("main() { a as List<int> = []; fortis_print(\"{a.len()}\"); }");
         fails_with(
-            "main() { print(\"{[]}\"); }",
+            "main() { fortis_print(\"{[]}\"); }",
             "an empty list has nowhere to take its type from",
         );
     }
@@ -3514,9 +3511,9 @@ mod list_tests {
     #[test]
     fn a_string_knows_its_length_in_characters() {
         ok("main() { s as string = \"привет\";
-                     print(\"{s.len()}\"); }");
+                     fortis_print(\"{s.len()}\"); }");
         fails_with(
-            "main() { s as string = \"да\"; print(\"{s.upper()}\"); }",
+            "main() { s as string = \"да\"; fortis_print(\"{s.upper()}\"); }",
             "`string` has no method `upper`",
         );
     }
@@ -3529,13 +3526,13 @@ mod list_tests {
              `List<i64>`",
         );
         ok("main() { a as List<List<int>> = [[1, 2], [3]];
-            print(\"{a.len()}\"); }");
+            fortis_print(\"{a.len()}\"); }");
     }
 
     #[test]
     fn growing_a_list_needs_mut() {
         ok("main() { a as mut List<int> = []; a.push(1);
-            print(\"{a.len()}\"); }");
+            fortis_print(\"{a.len()}\"); }");
         fails_with(
             "main() { a as List<int> = []; a.push(1); }",
             "`push` changes the list, but it is declared without \
@@ -3550,7 +3547,7 @@ mod list_tests {
     #[test]
     fn a_list_has_only_the_methods_it_has() {
         fails_with(
-            "main() { a as List<int> = [1]; print(\"{a.shuffle()}\");
+            "main() { a as List<int> = [1]; fortis_print(\"{a.shuffle()}\");
              }",
             "list has no method `shuffle`",
         );
@@ -3569,11 +3566,11 @@ mod list_tests {
         );
         fails_with(
             "main() { a as mut List<int> = [1, 2];
-             for x in a { p as ~int = a.pop(); print(\"{x}\"); } }",
+             for x in a { p as ~int = a.pop(); fortis_print(\"{x}\"); } }",
             "is walked: its length does not change",
         );
         ok("main() { a as mut List<int> = [1, 2];
-             p as ~int = a.pop(); print(\"{p.or(0)}\"); }");
+             p as ~int = a.pop(); fortis_print(\"{p.or(0)}\"); }");
     }
 
     #[test]
@@ -3581,16 +3578,16 @@ mod list_tests {
         ok("main() { a as mut List<int> = [1];
                      b as mut List<int> = a.copy();
                      b.push(2);
-                     print(\"{a} {b}\"); }");
+                     fortis_print(\"{a} {b}\"); }");
         ok("main() { a as List<int> = [1]; b as List<int> = a.copy();
-                     print(\"{b}\"); }");
+                     fortis_print(\"{b}\"); }");
     }
 
     #[test]
     fn collecting_copies_like_copy() {
         ok("main() { nothing as List<int> = [];
                      a as List<~int> = [1, nothing.first()];
-                     print(\"{a.found()} {a.all().or([])}\"); }");
+                     fortis_print(\"{a.found()} {a.all().or([])}\"); }");
         for step in ["found()", "all().or([])"] {
             fails_with(
                 &format!(
@@ -3610,7 +3607,7 @@ mod list_tests {
     #[test]
     fn a_list_is_walked_like_a_range() {
         ok("main() { a as List<int> = [1, 2];
-                     for n in a { print(\"{n}\"); } }");
+                     for n in a { fortis_print(\"{n}\"); } }");
         fails_with(
             "main() { a as List<string> = [\"раз\"];
                              for s in a { n as int = s; } }",
@@ -3640,7 +3637,7 @@ mod ref_tests {
             "main() {
                  f as mut Rect = Rect { width = 2, height = 3 };
                  view as Ref<Rect> = f.ref();
-                 print(\"{area(view)}\");
+                 fortis_print(\"{area(view)}\");
                  edit as MutRef<Rect> = f.mut_ref();
                  grow(edit);
              }",
@@ -3653,7 +3650,7 @@ mod ref_tests {
             &rect_program(
                 "main() {
                      f as Rect = Rect { width = 2, height = 3 };
-                     print(\"{area(f.ref())}\");
+                     fortis_print(\"{area(f.ref())}\");
                  }",
             ),
             "a reference is made only in a declaration",
@@ -3661,7 +3658,7 @@ mod ref_tests {
         let said = diagnostics(
             "main() {
                  m as mut Map<int, int> = Map();
-                 print(f(m.mut_ref()));
+                 fortis_print(\"{f(m.mut_ref())}\");
              }
              f(v as MutRef<Map<int, int>>) as int { return v.len(); }",
         );
@@ -3679,7 +3676,7 @@ mod ref_tests {
         ok("main() {
                 m as mut Map<int, int> = Map();
                 view as MutRef<Map<int, int>> = m.mut_ref();
-                print(f(view));
+                fortis_print(\"{f(view)}\");
             }
             f(v as MutRef<Map<int, int>>) as int { return v.len(); }");
     }
@@ -3711,7 +3708,7 @@ mod ref_tests {
                  main() {
                      f as Rect = Rect { width = 2, height = 3 };
                      view as Ref<Rect> = f.ref();
-                     print(\"{same(view)::width}\");
+                     fortis_print(\"{same(view)::width}\");
                  }",
             ),
             "a reference does not go into `T`",
@@ -3814,11 +3811,11 @@ mod ref_tests {
                     }
                     if view.has(key) {
                         if \"a\" <= key < \"z\" {
-                            print(\"{view[key]}\");
+                            fortis_print(\"{view[key]}\");
                         }
                     }
                 }
-                print(best);
+                fortis_print(\"{best}\");
             }");
         fails_with(
             "main() {
@@ -3835,7 +3832,7 @@ mod ref_tests {
             "main() {
                  m as Map<string, int> = Map();
                  for key in m {
-                     print(key);
+                     fortis_print(\"{key}\");
                  }
              }",
             "a range or a list can be walked",
@@ -3843,7 +3840,7 @@ mod ref_tests {
         fails_with(
             "main() {
                  m as Map<string, int> = Map();
-                 print(\"{m.keys()}\");
+                 fortis_print(\"{m.keys()}\");
              }",
             "`keys` would copy every `string` key",
         );
@@ -3932,7 +3929,7 @@ mod index_tests {
         ok("main() { nums as mut List<int> = [10, 20];
                      nums[1] = 25;
                      nums[0] = nums[0] + 5;
-                     print(\"{nums[0]} {nums[1]}\"); }");
+                     fortis_print(\"{nums[0]} {nums[1]}\"); }");
         fails_with(
             "main() { nums as List<int> = [1]; nums[0] = 2; }",
             "`nums` cannot be written",
@@ -3947,14 +3944,14 @@ mod index_tests {
             "a place is an integer, but this is `string`",
         );
         fails_with(
-            "main() { n as int = 1; print(\"{n[0]}\"); }",
+            "main() { n as int = 1; fortis_print(\"{n[0]}\"); }",
             "indexing takes from a list or a map, but this is `i64`",
         );
     }
 
     #[test]
     fn a_view_has_no_places() {
-        let src = "main() { arena(bytes(64), \"т\") { |a|
+        let src = "main() { arena(Resource::bytes(64), \"т\") { |a|
                          buf as MutSpan<int> = a.alloc_zeroed(2);
                          buf[1] = 7; }; }";
         fails_with(src, "but this is `MutSpan<i64>`");
@@ -3964,7 +3961,7 @@ mod index_tests {
             "{:?}",
             all.iter().map(|d| &d.message).collect::<Vec<_>>()
         );
-        ok("main() { arena(bytes(64), \"т\") { |a|
+        ok("main() { arena(Resource::bytes(64), \"т\") { |a|
                 buf as MutSpan<int> = a.alloc_zeroed(2);
                 buf.set(1, 7)~; }; }");
     }
@@ -3982,7 +3979,7 @@ mod index_tests {
     #[test]
     fn has_asks_about_a_map_key() {
         ok("main() { m as mut Map<int, int> = Map(); m.put(1, 2);
-                     if m.has(1) { print(\"{m[1]}\"); } }");
+                     if m.has(1) { fortis_print(\"{m[1]}\"); } }");
         fails_with(
             "main() { nums as List<int> = [1]; if nums.has(1) { } }",
             "list has no method `has`",
@@ -3993,7 +3990,7 @@ mod index_tests {
     fn a_list_knows_its_ends() {
         ok("main() { nums as List<int> = [1, 2];
                      a as ~int = nums.first(); b as ~int = nums.last();
-                     print(\"{nums.at(9).or(0)}\"); }");
+                     fortis_print(\"{nums.at(9).or(0)}\"); }");
         fails_with(
             "main() { nums as List<int> = [1];
                              bad as int = nums.at(0).or(\"раз\"); }",
@@ -4011,7 +4008,7 @@ mod index_tests {
         ok("struct Row { cells as mut List<int>; }
             main() { r as mut Row = Row { cells = [1, 2] };
                      r::cells[0] = 9;
-                     print(\"{r::cells[0]}\"); }");
+                     fortis_print(\"{r::cells[0]}\"); }");
     }
 
     #[test]
@@ -4019,7 +4016,7 @@ mod index_tests {
         ok("main() { m as mut Map<int, int> = Map();
                      m.put(1, 1);
                      n as Map<int, int> = m.copy();
-                     print(\"{n}\"); }");
+                     fortis_print(\"{n}\"); }");
         fails_with(
             "main() { m as Map<int, List<int>> = Map();
                       n as Map<int, List<int>> = m.copy(); }",
@@ -4044,7 +4041,7 @@ mod generic_tests {
         ok(&format!(
             "{ID}main() {{ a as int = identity(1);
                      b as string = identity(\"раз\");
-                     print(\"{{a}} {{b}}\"); }}"
+                     fortis_print(\"{{a}} {{b}}\"); }}"
         ));
     }
 
@@ -4080,7 +4077,7 @@ mod generic_tests {
                 b as Box<Box<Box<i8>>> =
                     Box { v = Box { v = Box { v = 7 } } };
                 n as i8 = deep(b);
-                print(\"{n}\");
+                fortis_print(\"{n}\");
             }");
         fails_with(
             "struct Box<T> { v as T; }
@@ -4105,7 +4102,7 @@ mod generic_tests {
                 z as i8 = same(2, x);
                 small as ~i8 = 3;
                 w as i8 = pick(small, 4);
-                print(\"{y} {z} {w}\");
+                fortis_print(\"{y} {z} {w}\");
             }");
     }
 
@@ -4130,7 +4127,7 @@ mod generic_tests {
                 result as mut List<T> = [];
                 result.push(v);
                 return result; }
-            main() { got as List<int> = hold(1); print(\"{got}\"); }");
+            main() { got as List<int> = hold(1); fortis_print(\"{got}\"); }");
     }
 
     #[test]
@@ -4138,13 +4135,13 @@ mod generic_tests {
         ok("first_of<T>(items as List<T>, fallback as T) as T {
                 if items.len() == 0 { return fallback; }
                 return items[0]; }
-            main() { n as int = first_of([1, 2], 0); print(\"{n}\");
+            main() { n as int = first_of([1, 2], 0); fortis_print(\"{n}\");
             }");
         fails_with(
             "first_of<T>(items as List<T>, fallback as T) as T {
                 if items.len() == 0 { return fallback; }
                 return items[0]; }
-            main() { s as string = first_of([1, 2], \"x\"); print(\"{s}\"); }",
+            main() { s as string = first_of([1, 2], \"x\"); fortis_print(\"{s}\"); }",
             "list holds `string`, but this is `i64`",
         );
     }
@@ -4163,7 +4160,7 @@ mod generic_tests {
         ok("struct Box<T> { value as T; }
             main() { b as Box<int> = Box { value = 1 };
                      w as Box<string> = Box { value = \"раз\" };
-                     print(\"{b::value} {w::value}\"); }");
+                     fortis_print(\"{b::value} {w::value}\"); }");
     }
 
     #[test]
@@ -4199,7 +4196,7 @@ mod generic_tests {
                 mut state.replace(value as T) { state::value = value; } }
             main() { c as mut Holder<int> = Holder(7);
                      c.replace(9);
-                     print(\"{c::value}\"); }");
+                     fortis_print(\"{c::value}\"); }");
         fails_with(
             "entity Holder<T> {
                         value as mut T;
@@ -4230,7 +4227,7 @@ mod generic_tests {
             "type parameter `Box` hides the type `Box`",
         );
         ok("keep<Item>(value as Item) as Item { return value; }
-            main() { print(\"{keep(1)}\"); }");
+            main() { fortis_print(\"{keep(1)}\"); }");
     }
 
     #[test]
@@ -4286,10 +4283,10 @@ mod generic_tests {
             main() {
                 p as mut Box<int> = Box();
                 p.fill(1);
-                print(p.ready());
+                fortis_print(\"{p.ready()}\");
                 q as mut Box<int> = boxed();
                 q.fill(2);
-                print(q.ready());
+                fortis_print(\"{q.ready()}\");
             }");
     }
 
@@ -4302,7 +4299,7 @@ mod generic_tests {
             }
             main() {
                 p as Box<int, string> = Box(1);
-                print(p::first.or(0));
+                fortis_print(\"{p::first.or(0)}\");
             }");
     }
 
@@ -4408,10 +4405,10 @@ mod cost_tests {
             vec!["string"]
         );
         assert!(
-            spent("main() { a as int = 1; print(\"{a}\"); }")
+            spent("main() { a as int = 1; fortis_print(\"{a}\"); }")
                 .is_empty()
         );
-        assert!(spent("main() { print(\"раз\"); }").is_empty());
+        assert!(spent("main() { fortis_print(\"раз\"); }").is_empty());
     }
 
     #[test]
@@ -4420,7 +4417,7 @@ mod cost_tests {
             spent(
                 "main() {
                      xs as List<int> = [1];
-                     print(\"{xs.copy()}\");
+                     fortis_print(\"{xs.copy()}\");
                  }"
             ),
             vec!["list", "copy", "indirection"]
@@ -4462,7 +4459,7 @@ mod cost_tests {
             spent(
                 "main() { a as List<int> = [1];
                                    b as List<int> = [2];
-                                   print(\"{a} {b}\"); }"
+                                   fortis_print(\"{a} {b}\"); }"
             ),
             vec![
                 "list",
@@ -4482,7 +4479,7 @@ mod cost_tests {
                  xs as mut List<int> = [1];
                  edit as MutRef<List<int>> = xs.mut_ref();
                  f(edit);
-                 print(\"{xs[0]}\");
+                 fortis_print(\"{xs[0]}\");
              }",
             "pure",
         );
@@ -4499,7 +4496,7 @@ mod cost_tests {
                  p as mut P = P { items = [1] };
                  edit as MutRef<P> = p.mut_ref();
                  f(edit);
-                 print(\"{p::items[0]}\");
+                 fortis_print(\"{p::items[0]}\");
              }",
             "pure",
         );
@@ -4509,7 +4506,7 @@ mod cost_tests {
     fn a_contract_sees_through_a_call() {
         fails_with(
             "noisy() as int {
-                 print(\"шум\");
+                 fortis_print(\"шум\");
                  return 1;
              }
 
@@ -4517,7 +4514,7 @@ mod cost_tests {
                  return noisy();
              }
 
-             main() { print(\"{quiet()}\"); }",
+             main() { fortis_print(\"{quiet()}\"); }",
             "pure",
         );
     }
@@ -4538,7 +4535,7 @@ mod cost_tests {
              }
 
              main() {
-                 got as int = arena(bytes(64), \"т\") {
+                 got as int = arena(Resource::bytes(64), \"т\") {
                      |a| a.alloc_zeroed(4)::len
                  };
                  w as Cell<W> = create W();
@@ -4560,7 +4557,7 @@ mod effect_tests {
     fn a_kept_contract_is_silence() {
         ok("add(a as int, b as int) as int (pure, no_alloc, panic)
             { return a + b; }
-            main() { print(\"add\"); }");
+            main() { fortis_print(\"add\"); }");
     }
 
     #[test]
@@ -4587,7 +4584,7 @@ mod effect_tests {
 
     #[test]
     fn no_alloc_lets_printing_through() {
-        ok("f(a as int) (no_alloc) { print(\"{a}\"); } main() {}");
+        ok("f(a as int) (no_alloc) { fortis_print(\"{a}\"); } main() {}");
     }
 
     #[test]
@@ -4599,7 +4596,7 @@ mod effect_tests {
                      y += 100;
                      return y;
                  }
-                 main() { print(\"{add_mut(1)}\"); }"
+                 main() { fortis_print(\"{add_mut(1)}\"); }"
             ),
             ["effect `panic` is not declared"]
         );
@@ -4608,7 +4605,7 @@ mod effect_tests {
                 y += 100;
                 return y;
             }
-            main() { print(\"{add_mut(1)}\"); }");
+            main() { fortis_print(\"{add_mut(1)}\"); }");
     }
 
     #[test]
@@ -4616,13 +4613,13 @@ mod effect_tests {
         ok("f(a as int) as int (no_alloc)
             { b as mut int = a; while b < 10 { b = b + 1; }
               return b; }
-            main() { print(\"f\"); }");
+            main() { fortis_print(\"f\"); }");
     }
 
     #[test]
     fn pure_forbids_printing() {
         assert_eq!(
-            errors("f() (pure) { print(\"раз\"); } main() {}"),
+            errors("f() (pure) { fortis_print(\"раз\"); } main() {}"),
             vec!["contract `pure`: body touches the outside world"]
         );
     }
@@ -4632,7 +4629,7 @@ mod effect_tests {
         assert_eq!(
             errors(
                 "f(a as int) (pure)
-                    { if a > 0 { print(\"да\"); } }
+                    { if a > 0 { fortis_print(\"да\"); } }
                     main() {}"
             ),
             vec!["contract `pure`: body touches the outside world"]
@@ -4642,11 +4639,11 @@ mod effect_tests {
     #[test]
     fn idempotent_and_parallel_both_watch_the_trail() {
         assert_eq!(
-            errors("f() (idempotent) { print(\"раз\"); } main() {}"),
+            errors("f() (idempotent) { fortis_print(\"раз\"); } main() {}"),
             vec!["contract `idempotent`: call leaves a trace"]
         );
         assert_eq!(
-            errors("f() (parallel) { print(\"раз\"); } main() {}"),
+            errors("f() (parallel) { fortis_print(\"раз\"); } main() {}"),
             vec!["contract `parallel`: call order is observable"]
         );
     }
@@ -4656,7 +4653,7 @@ mod effect_tests {
         assert_eq!(
             errors(
                 "f() (pure, no_alloc)
-                     { a as List<int> = [1]; print(\"да\"); }
+                     { a as List<int> = [1]; fortis_print(\"да\"); }
                     main() {}"
             )
             .len(),
@@ -4683,10 +4680,10 @@ mod effect_tests {
     #[test]
     fn an_effect_is_an_upper_bound() {
         assert_eq!(
-            errors("f() (alloc) { print(\"плохо\"); } main() {}"),
+            errors("f() (alloc) { fortis_print(\"плохо\"); } main() {}"),
             vec!["effect `io` is not declared"]
         );
-        ok("f() (io, alloc) { a as int = 1; print(\"{a}\"); }
+        ok("f() (io, alloc) { a as int = 1; fortis_print(\"{a}\"); }
             main() { f(); }");
     }
 
@@ -4702,14 +4699,14 @@ mod effect_tests {
 
     #[test]
     fn saying_nothing_binds_nothing() {
-        ok("f() { print(\"раз\"); } main() { f(); }");
-        ok("f() (stateless) { print(\"раз\"); } main() { f(); }");
+        ok("f() { fortis_print(\"раз\"); } main() { f(); }");
+        ok("f() (stateless) { fortis_print(\"раз\"); } main() { f(); }");
     }
 
     #[test]
     fn a_contract_and_an_effect_can_contradict() {
         assert_eq!(
-            errors("f() (pure, io) { print(\"раз\"); } main() {}"),
+            errors("f() (pure, io) { fortis_print(\"раз\"); } main() {}"),
             vec!["`pure` and `io` contradict"]
         );
         assert_eq!(
@@ -4732,7 +4729,7 @@ mod effect_tests {
     #[test]
     fn main_takes_no_list_at_all() {
         assert_eq!(
-            errors("main() (io) { print(\"раз\"); }"),
+            errors("main() (io) { fortis_print(\"раз\"); }"),
             vec![
                 "`main` has one signature: `main() { ... }`",
             ]
@@ -4785,7 +4782,7 @@ mod effect_tests {
     fn a_contextual_literal_does_not_convert_an_integer_variable() {
         assert!(!errors(
             "main() { a as float = 1.5; b as int = 1;
-                      print(\"{a + b}\"); }"
+                      fortis_print(\"{a + b}\"); }"
         )
         .is_empty());
     }
@@ -4798,7 +4795,7 @@ mod effect_tests {
                 c::n = c::n + 1;
                 return c::n;
             }
-            main() { print(\"{fresh()}\"); }");
+            main() { fortis_print(\"{fresh()}\"); }");
     }
 
     #[test]
@@ -4809,7 +4806,7 @@ mod effect_tests {
                 xs.push(6);
                 return xs;
             }
-            main() { print(\"{build().len()}\"); }");
+            main() { fortis_print(\"{build().len()}\"); }");
     }
 
     #[test]
@@ -4948,7 +4945,7 @@ mod effect_tests {
     #[test]
     fn print_needs_io_even_under_alloc() {
         fails_with(
-            "f() (alloc) { print(1); } main() {}",
+            "f() (alloc) { fortis_print(\"{1}\"); } main() {}",
             "io",
         );
     }
@@ -5025,7 +5022,7 @@ mod effect_tests {
 
     #[test]
     fn contract_words_stay_ordinary_names() {
-        ok("main() { pure as int = 1; print(\"{pure}\"); }");
+        ok("main() { pure as int = 1; fortis_print(\"{pure}\"); }");
     }
 }
 
@@ -5044,7 +5041,7 @@ mod requires_argument_tests {
                }
                main() {
                    p as Person = Person { name = "Анна" };
-                   print("{greet(p).or("нет")}");
+                   fortis_print("{greet(p).or("нет")}");
                }"#,
         );
         assert!(
@@ -5071,7 +5068,7 @@ mod requires_argument_tests {
                    return xs.then { |v| v.len() };
                }
                load(n as int) as ~List<int> { return [n]; }
-               main() { print("{guard(load(2)).or(0)}"); }"#,
+               main() { fortis_print("{guard(load(2)).or(0)}"); }"#,
         );
         assert!(
             said.iter().any(|d| d.code == codes::E6019),
@@ -5094,7 +5091,7 @@ mod requires_argument_tests {
                  }}
                  main() {{
                      o as ~Box = Box {{ s = \"hi\" }};
-                     print(f(o).or(0));
+                     fortis_print(\"{{f(o).or(0)}}\");
                  }}"
             );
             let said = diagnostics(&src);
@@ -5113,7 +5110,7 @@ mod requires_argument_tests {
                    requires count(p.copy()) > 0 {
                    return 1;
                }
-               main() { print("{f("a").or(0)}"); }"#,
+               main() { fortis_print("{f("a").or(0)}"); }"#,
         );
         assert!(
             !said.iter().any(|d| d.code == codes::E6019),
@@ -5130,7 +5127,7 @@ mod requires_argument_tests {
                f(s as string) as ~int requires eat([s]) {
                    return 1;
                }
-               main() { print("{f("a").or(0)}"); }"#,
+               main() { fortis_print("{f("a").or(0)}"); }"#,
         );
         assert!(
             said.iter().any(|d| d.code == codes::E6019),
@@ -5145,7 +5142,7 @@ mod requires_argument_tests {
                f(s as string) as ~int requires count(s) > 0 {
                    return 1;
                }
-               main() { print("{f("a").or(0)}"); }"#,
+               main() { fortis_print("{f("a").or(0)}"); }"#,
         );
         let advice: Vec<&String> = said
             .iter()
@@ -5172,13 +5169,13 @@ mod requires_argument_tests {
                    requires wrap(Box { value = s }) {
                    return 1;
                }
-               main() { print("{f("a").or(0)}"); }"#,
+               main() { fortis_print("{f("a").or(0)}"); }"#,
             r#"count(s as string) as int { return s.len(); }
                f(s as ~string) as ~int
                    requires (s.then { |v| count(v) > 0 }.or(false)) {
                    return 1;
                }
-               main() { print("{f("a").or(0)}"); }"#,
+               main() { fortis_print("{f("a").or(0)}"); }"#,
         ] {
             let said = diagnostics(src);
             assert!(
@@ -5197,7 +5194,7 @@ mod requires_argument_tests {
               }
               main() {
                   p as Person = Person { name = "Анна" };
-                  print("{greet(p).or("нет")}");
+                  fortis_print("{greet(p).or("нет")}");
               }"#);
     }
 }
@@ -5234,10 +5231,10 @@ mod reach_tests {
     #[test]
     fn a_field_default_acts_where_the_value_is_built() {
         let errs = errors(
-            "loud() as List<int> { print(\"loud\"); return [1]; }
+            "loud() as List<int> { fortis_print(\"loud\"); return [1]; }
              struct S { xs as List<int> = loud(); }
              f() as int (pure) { s as S = S {}; return 1; }
-             main() { print(f()); }",
+             main() { fortis_print(\"{f()}\"); }",
         );
         assert!(
             errs.iter().any(|e| e.contains("touches the outside")),
@@ -5247,17 +5244,17 @@ mod reach_tests {
             errors(
                 "struct S { x as int = 1 / 0; }
                  f() as int (alloc) { s as S = S {}; return s::x; }
-                 main() { print(f()); }"
+                 main() { fortis_print(\"{f()}\"); }"
             ),
             ["effect `panic` is not declared"]
         );
-        ok("loud() as int { print(\"loud\"); return 1; }
+        ok("loud() as int { fortis_print(\"loud\"); return 1; }
             struct S { n as int = loud(); m as int = 4; }
             f() as int (pure) {
                 s as S = S { n = 3 };
                 return s::m;
             }
-            main() { print(f()); }");
+            main() { fortis_print(\"{f()}\"); }");
     }
 
     #[test]
@@ -5265,14 +5262,14 @@ mod reach_tests {
         let errs = errors(
             "cell C { x as mut int = 0;
                       make(n as int) as State {
-                          print(\"made\");
+                          fortis_print(\"made\");
                           State { x = n }
                       } }
              f(n as int) as int (alloc, conc, wait, panic) {
                  c as Cell<C> = create C(n);
                  return 1;
              }
-             main() { print(f(7)); }",
+             main() { fortis_print(\"{f(7)}\"); }",
         );
         assert_eq!(errs, ["effect `io` is not declared"]);
         ok("cell C { make() as ~State { e_from as List<int> = []; e as
@@ -5282,19 +5279,19 @@ mod reach_tests {
                 c as Cell<C> = (create C()).or_return();
                 return 1;
             }
-            main() { print(f().or(2)); }");
+            main() { fortis_print(\"{f().or(2)}\"); }");
     }
 
     #[test]
     fn a_call_in_the_index_on_the_left_is_a_call() {
         let errs = errors(
-            "probe() as int { print(\"index\"); return 0; }
+            "probe() as int { fortis_print(\"index\"); return 0; }
              grow() as int (alloc, panic) {
                  xs as mut List<int> = [1, 2];
                  xs[probe()] = 9;
                  return xs[0];
              }
-             main() { print(grow()); }",
+             main() { fortis_print(\"{grow()}\"); }",
         );
         assert_eq!(errs, ["effect `io` is not declared"]);
         ok("boom() as ~int { nothing as List<int> = []; return
@@ -5304,7 +5301,7 @@ mod reach_tests {
                 xs[boom().or_return()] = 9;
                 return xs[0];
             }
-            main() { print(g().or(2)); }");
+            main() { fortis_print(\"{g().or(2)}\"); }");
     }
 
     #[test]
@@ -5317,7 +5314,7 @@ mod reach_tests {
                 e as E = E();
                 return e.inner();
             }
-            main() { print(f()); }");
+            main() { fortis_print(\"{f()}\"); }");
         assert_eq!(
             errors(
                 "entity E { n as mut int = 0;
@@ -5340,7 +5337,7 @@ mod reach_tests {
                 if n <= 0 { return 1; }
                 return ping(n - 1);
             }
-            main() { print(\"{ping(4)}\"); }");
+            main() { fortis_print(\"{ping(4)}\"); }");
     }
 
     #[test]
@@ -5355,7 +5352,7 @@ mod reach_tests {
                         list as List<int> = [n];
                         return ping(list.len());
                     }
-                    main() { print(\"{ping(4)}\"); }"
+                    main() { fortis_print(\"{ping(4)}\"); }"
             )
             .len(),
             2
@@ -5370,7 +5367,7 @@ mod reach_tests {
                     steady(v as int) as int (stateless) {
                         return plain(v);
                     }
-                    main() { print(\"{steady(1)}\"); }"
+                    main() { fortis_print(\"{steady(1)}\"); }"
             ),
             vec!["callee lacks contract `stateless`"]
         );
@@ -5382,16 +5379,16 @@ mod reach_tests {
             steady(v as int) as int (stateless) {
                 return plain(v);
             }
-            main() { print(\"{steady(1)}\"); }");
+            main() { fortis_print(\"{steady(1)}\"); }");
     }
 
     #[test]
     fn a_builtin_is_judged_by_its_effect() {
         ok("loud(v as int) as int (stateless) {
-                print(\"шум\");
+                fortis_print(\"шум\");
                 return v;
             }
-            main() { print(\"{loud(1)}\"); }");
+            main() { fortis_print(\"{loud(1)}\"); }");
     }
 
     #[test]
@@ -5406,7 +5403,7 @@ mod reach_tests {
                         return t.items().len();
                     }
                     main() { t as Thing = Thing { n = 1 };
-                             print(\"{outer(t)}\"); }"
+                             fortis_print(\"{outer(t)}\"); }"
             )
             .len(),
             1
@@ -5423,7 +5420,7 @@ mod reach_tests {
                     }
                     build() as Bag (no_alloc) { return Bag(); }
                     main() { b as Bag = build();
-                    print(\"{b::xs.len()}\"); }"
+                    fortis_print(\"{b::xs.len()}\"); }"
             )
             .len(),
             1
@@ -5435,20 +5432,20 @@ mod reach_tests {
         ok("count(xs as List<int>) as int (no_alloc) {
                 return xs.len();
             }
-            main() { print(\"{count([1, 2])}\"); }");
+            main() { fortis_print(\"{count([1, 2])}\"); }");
     }
 
     #[test]
     fn a_word_not_on_the_list_needs_no_carrier() {
         ok("quiet(v as int) as int { return v + 1; }
             outer(v as int) as int (no_alloc) { return quiet(v); }
-            main() { print(\"{outer(1)}\"); }");
+            main() { fortis_print(\"{outer(1)}\"); }");
     }
 
     #[test]
     fn parallel_and_panic_are_compatible() {
         ok("step(n as int) as int (parallel, panic) { return n + 1; }
-            main() { print(step(4)); }");
+            main() { fortis_print(\"{step(4)}\"); }");
     }
 
     #[test]
@@ -5458,7 +5455,7 @@ mod reach_tests {
              main() {}",
             "f(x as ~int) as ~int requires x.or_stop(\"no\") > 0 { return 1; }
              main() {}",
-            "f(n as int) as ~int requires arena(bytes(8), \"s\") {
+            "f(n as int) as ~int requires arena(Resource::bytes(8), \"s\") {
              |a| true } { return 1; }
              main() {}",
             "f(x as ~int) as ~int requires (x.then { |v| v > 0 }.or(false)) {
@@ -5476,7 +5473,7 @@ mod reach_tests {
             "accept(d as int) as ~int requires 3 / d > 0 { return
              d; }
              call(d as int) as int (io) { return accept(d).or(-1); }
-             main() { print(call(1)); }",
+             main() { fortis_print(\"{call(1)}\"); }",
         );
         assert!(
             caller.iter().any(|d| {
@@ -5489,7 +5486,7 @@ mod reach_tests {
             }
             call(d as int) as int (io, panic) { return
             accept(d).or(-1); }
-            main() { print(call(1)); }");
+            main() { fortis_print(\"{call(1)}\"); }");
     }
 
     #[test]
@@ -5505,7 +5502,7 @@ mod reach_tests {
              }
              go(c as Addr<C>) as int (conc, wait, alloc) { return
              c.ask().val(); }
-             main() { c as Cell<C> = create C(); print(go(&c)); }",
+             main() { c as Cell<C> = create C(); fortis_print(\"{go(&c)}\"); }",
             "cell C {
                  state.tick() {}
              }
@@ -5535,7 +5532,7 @@ mod reach_tests {
             }
             main() {
                 c as Cell<C> = create C();
-                print(go(&c));
+                fortis_print(\"{go(&c)}\");
                 c.drain();
             }");
     }
@@ -5621,34 +5618,34 @@ mod write_analysis_tests {
     fn a_nondeterministic_primitive_is_not_pure() {
         assert_eq!(
             errors(
-                "f() as u64 (pure) { return pool_next_id(); }
+                "f() as u64 (pure) { return fortis_pool_next_id(); }
                  main() { }"
             ),
             vec!["contract `pure`: body touches the outside world"]
         );
         assert_eq!(
             errors(
-                "f() as u64 (stateless) { return pool_next_id(); }
+                "f() as u64 (stateless) { return fortis_pool_next_id(); }
                  main() { }"
             ),
             vec!["contract `stateless`: body reads external state"]
         );
         assert_eq!(
             errors(
-                "f() as u64 (alloc) { return pool_next_id(); }
+                "f() as u64 (alloc) { return fortis_pool_next_id(); }
                  main() { }"
             ),
             vec!["effect `nondet` is not declared"]
         );
-        ok("f() as u64 (alloc, nondet) { return pool_next_id(); }
+        ok("f() as u64 (alloc, nondet) { return fortis_pool_next_id(); }
             main() { }");
-        ok("f() as u64 (thread_safe) { return pool_next_id(); }
+        ok("f() as u64 (thread_safe) { return fortis_pool_next_id(); }
             main() { }");
-        ok("f() as u64 (reentrant) { return pool_next_id(); }
+        ok("f() as u64 (reentrant) { return fortis_pool_next_id(); }
             main() { }");
         ok("entity Pool { n as mut u64 = 0;
-                make() as State { State { n = pool_next_id() } }
-                state.gen() as u64 { return pool_next_id(); } }
+                make() as State { State { n = fortis_pool_next_id() } }
+                state.gen() as u64 { return fortis_pool_next_id(); } }
             main() { }");
     }
 
@@ -5876,7 +5873,7 @@ mod write_analysis_tests {
     #[test]
     fn arena_local_span_is_pure_from_write_while_external_span_fails() {
         ok("fill_local() as int (alloc, panic, idempotent) {
-                arena(bytes(64), \"s\") { |a|
+                arena(Resource::bytes(64), \"s\") { |a|
                     w as MutSpan<int> = a.alloc_zeroed(4);
                     w.set(0, 42)~;
                 };
@@ -6536,10 +6533,10 @@ mod arena_tests {
     #[test]
     fn an_arena_holds_and_reads() {
         ok("main() {
-                arena(bytes(64), \"т\") { |a|
+                arena(Resource::bytes(64), \"т\") { |a|
                     s as Span<int> = a.alloc(1);
                     v as ~int = s.get(0);
-                    v.then { |x| print(\"{x}\"); }~;
+                    v.then { |x| fortis_print(\"{x}\"); }~;
                 };
             }");
     }
@@ -6551,7 +6548,7 @@ mod arena_tests {
             "capacity has type `Resource`, not `i64`",
         );
         fails_with(
-            "main() { arena(bytes(64), 1) { |a| }; }",
+            "main() { arena(Resource::bytes(64), 1) { |a| }; }",
             "the site label is a string, but here it is `i64`",
         );
     }
@@ -6559,14 +6556,14 @@ mod arena_tests {
     #[test]
     fn zeroed_takes_its_type_from_the_declaration() {
         ok("main() {
-                arena(bytes(64), \"т\") { |a|
+                arena(Resource::bytes(64), \"т\") { |a|
                     buf as MutSpan<u8> = a.alloc_zeroed(4);
                     buf.set(0, 1)~;
                 };
             }");
         fails_with(
             "main() {
-                 arena(bytes(64), \"т\") { |a|
+                 arena(Resource::bytes(64), \"т\") { |a|
                      a.alloc_zeroed(4)~;
                  };
              }",
@@ -6578,7 +6575,7 @@ mod arena_tests {
     fn a_read_only_view_refuses_writing() {
         fails_with(
             "main() {
-                 arena(bytes(64), \"т\") { |a|
+                 arena(Resource::bytes(64), \"т\") { |a|
                      s as Span<int> = a.alloc(1);
                      s.set(0, 2)~;
                  };
@@ -6591,9 +6588,9 @@ mod arena_tests {
     fn a_view_has_no_text_form() {
         fails_with(
             "main() {
-                 arena(bytes(64), \"т\") { |a|
+                 arena(Resource::bytes(64), \"т\") { |a|
                      s as Span<int> = a.alloc(1);
-                     print(\"{s}\");
+                     fortis_print(\"{s}\");
                  };
              }",
             "`Span<i64>` cannot be inserted into a string",
@@ -6604,7 +6601,7 @@ mod arena_tests {
     fn the_arena_name_lives_only_in_its_body() {
         fails_with(
             "main() {
-                 arena(bytes(64), \"т\") { |a| };
+                 arena(Resource::bytes(64), \"т\") { |a| };
                  a.alloc(1)~;
              }",
             "is not declared",
@@ -6620,7 +6617,7 @@ mod arena_tests {
                 &format!(
                     "main() {{
                          v as mut {ty} = {init};
-                         arena(bytes(64), \"т\") {{ |a|
+                         arena(Resource::bytes(64), \"т\") {{ |a|
                              s as Span<{ty}> = a.alloc(v);
                          }};
                      }}"
@@ -6631,7 +6628,7 @@ mod arena_tests {
         fails_with(
             "struct S<T> { fs as List<T>; }
              main() {
-                 arena(bytes(64), \"т\") { |a|
+                 arena(Resource::bytes(64), \"т\") { |a|
                      s as Span<S<int>> = a.alloc(S { fs = [1] });
                  };
              }",
@@ -6640,7 +6637,7 @@ mod arena_tests {
         fails_with(
             "struct S { text as string; }
              main() {
-                 arena(bytes(64), \"т\") { |a|
+                 arena(Resource::bytes(64), \"т\") { |a|
                      s as Span<S> = a.alloc(S { text = \"т\" });
                  };
              }",
@@ -6651,7 +6648,7 @@ mod arena_tests {
                  n as int = 1;
                  f as (int) as int =
                      capture(n) (x as int) as int { x + n };
-                 arena(bytes(64), \"т\") { |a|
+                 arena(Resource::bytes(64), \"т\") { |a|
                      s as Span<List<(int) as int>>
                          = a.alloc([f]);
                  };
@@ -6665,7 +6662,7 @@ mod arena_tests {
         ok("struct P { a as int; b as u8; }
             main() {
                 opt as ~string = \"\";
-                arena(bytes(128), \"т\") { |a|
+                arena(Resource::bytes(128), \"т\") { |a|
                     n as Span<int> = a.alloc(42);
                     p as Span<P> = a.alloc(P { a = 1, b = 2 });
                     s as Span<string> = a.alloc(\"x\");
@@ -6684,11 +6681,11 @@ mod escape_tests {
     #[test]
     fn a_scalar_leaves_freely() {
         ok("main() {
-                n as int = arena(bytes(64), \"т\") { |a|
+                n as int = arena(Resource::bytes(64), \"т\") { |a|
                     b as MutSpan<int> = a.alloc_zeroed(4);
                     b::len
                 };
-                print(\"{n}\");
+                fortis_print(\"{n}\");
             }");
     }
 
@@ -6697,7 +6694,7 @@ mod escape_tests {
         fails_with(
             "main() {
                  s as Span<int> =
-                     arena(bytes(64), \"т\") {
+                     arena(Resource::bytes(64), \"т\") {
                          |a| a.alloc(1)
                      };
              }",
@@ -6736,7 +6733,7 @@ mod escape_tests {
 
              main() {
                  k as Keeper =
-                     arena(bytes(64), \"т\") {
+                     arena(Resource::bytes(64), \"т\") {
                          |a| Keeper { seen = a.alloc(1) }
                      };
              }",
@@ -6751,11 +6748,11 @@ mod escape_tests {
             }
 
             main() {
-                c as Count = arena(bytes(64), \"т\") {
+                c as Count = arena(Resource::bytes(64), \"т\") {
                     |a| b as MutSpan<int> = a.alloc_zeroed(4);
                         Count { n = b::len }
                 };
-                print(\"{c::n}\");
+                fortis_print(\"{c::n}\");
             }");
     }
 
@@ -6782,7 +6779,7 @@ mod escape_tests {
 
              main() {
                  b as Box<Span<int>> =
-                     arena(bytes(64), \"т\") {
+                     arena(Resource::bytes(64), \"т\") {
                          |a| Box { x = a.alloc(1) }
                      };
              }",
@@ -6796,7 +6793,7 @@ mod escape_tests {
             "enum E { x(s as Span<int>) }
 
              main() {
-                 e as E = arena(bytes(64), \"т\") {
+                 e as E = arena(Resource::bytes(64), \"т\") {
                      |a| E::x { s = a.alloc(1) }
                  };
              }",
@@ -6809,7 +6806,7 @@ mod escape_tests {
         fails_with(
             "main() {
                  xs as mut List<Span<int>> = [];
-                 arena(bytes(64), \"т\") { |a|
+                 arena(Resource::bytes(64), \"т\") { |a|
                      xs.push(a.alloc(1));
                  };
              }",
@@ -6819,7 +6816,7 @@ mod escape_tests {
         fails_with(
             "main() {
                  m as mut Map<string, Span<int>> = Map();
-                 arena(bytes(64), \"т\") { |a|
+                 arena(Resource::bytes(64), \"т\") { |a|
                      m.put(\"x\", a.alloc(1));
                  };
              }",
@@ -6831,15 +6828,15 @@ mod escape_tests {
     #[test]
     fn a_return_inside_the_arena_returns_and_takes_no_view_out() {
         ok("first() as int {
-                arena(bytes(16), \"т\") { |a|
+                arena(Resource::bytes(16), \"т\") { |a|
                     s as Span<int> = a.alloc(7);
                     return s.get(0).or(0);
                 };
             }
-            main() { print(\"{first()}\"); }");
+            main() { fortis_print(\"{first()}\"); }");
         fails_with(
             "take(fallback as Span<int>) as Span<int> {
-                 arena(bytes(16), \"т\") { |a| return a.alloc(7); };
+                 arena(Resource::bytes(16), \"т\") { |a| return a.alloc(7); };
                  return fallback;
              }
              main() { }",
@@ -6851,10 +6848,10 @@ mod escape_tests {
     #[test]
     fn a_view_written_into_a_place_from_inside_is_fine() {
         ok("main() {
-                arena(bytes(64), \"т\") { |a|
+                arena(Resource::bytes(64), \"т\") { |a|
                     ys as mut List<Span<int>> = [];
                     ys.push(a.alloc(1));
-                    print(\"{ys.len()}\");
+                    fortis_print(\"{ys.len()}\");
                 };
             }");
     }
@@ -6901,7 +6898,7 @@ mod cell_tests {
         ok(&format!(
             "{CELL}main() {{
                  c as Cell<Counter> = create Counter(5);
-                 print(\"есть\");
+                 fortis_print(\"есть\");
              }}"
         ));
     }
@@ -6912,7 +6909,7 @@ mod cell_tests {
             &format!(
                 "{CELL}main() {{
                      c as Cell<Counter> = create Counter(1);
-                     print(\"{{c::count}}\");
+                     fortis_print(\"{{c::count}}\");
                  }}"
             ),
             "field `count` lives inside `Counter`",
@@ -6925,7 +6922,7 @@ mod cell_tests {
             &format!(
                 "{CELL}main() {{
                      c as Cell<Counter> = create Counter(1);
-                     print(\"{{c.current()}}\");
+                     fortis_print(\"{{c.current()}}\");
                  }}"
             ),
             "`current` is a handler of `Counter`",
@@ -6998,7 +6995,7 @@ mod cell_tests {
              main() {
                  x as Shared = Shared { n = 1 };
                  w as Cell<Worker> = create Worker(x);
-                 print(\"{x::n}\");
+                 fortis_print(\"{x::n}\");
                  w.drain();
              }",
             "value was moved; name still needed",
@@ -7040,7 +7037,7 @@ mod cell_tests {
              }
              main() {
                  a as Cell<Account> = create Account(-1);
-                 print(\"готово\");
+                 fortis_print(\"готово\");
              }",
             "may be absent where `Cell<Account>` is required",
         );
@@ -7068,7 +7065,7 @@ mod message_tests {
                  c as Cell<Counter> = create Counter(5);
                  c.post().bump(3);
                  n as int = c.ask().current();
-                 print(\"{{n}}\");
+                 fortis_print(\"{{n}}\");
              }}"
         ));
     }
@@ -7181,7 +7178,7 @@ mod atomic_tests {
     use super::{diagnostics, fails_with, ok};
 
     const LOG: &str = "cell Log {
-        state.hit(n as int) { print(n); }
+        state.hit(n as int) { fortis_print(\"{n}\"); }
         state.tick() {}
         state.ready() as bool { return true; }
     }";
@@ -7208,7 +7205,7 @@ mod atomic_tests {
         [
             statement.to_string(),
             in_match(statement),
-            format!("arena(bytes(8), \"s\") {{ |_a| {statement} }};"),
+            format!("arena(Resource::bytes(8), \"s\") {{ |_a| {statement} }};"),
             format!("x as ~int = 1; x.then {{ |_v| {statement} }}~;"),
             format!("if true {{ {statement} }}"),
             format!("while false {{ {statement} }}"),
@@ -7309,7 +7306,7 @@ mod atomic_tests {
     fn deferred_arguments_are_checked_inside_the_transaction() {
         let body = in_match("emit log.hit(next());");
         let said = diagnostics(&format!(
-            "{} next() as int {{ print(1); return 1; }}",
+            "{} next() as int {{ fortis_print(\"{{1}}\"); return 1; }}",
             in_transaction(&body)
         ));
         assert_eq!(said.len(), 1, "{said:?}");
@@ -7332,7 +7329,7 @@ mod atomic_tests {
     #[test]
     fn a_turn_leaves_no_trace_it_cannot_undo() {
         for (body, why) in [
-            ("print(\"след\"); state::n = 1;", "print"),
+            ("fortis_print(\"след\"); state::n = 1;", "an I/O call"),
             ("me.post().bump(); state::n = 1;", "`post`"),
             ("me.drain(); state::n = 1;", "`drain`"),
             (
@@ -7393,12 +7390,12 @@ mod atomic_tests {
         fails_with(
             "cell Box { make() as State { State { } }
                         atomic state.tick() as int { return hidden(); } }
-             hidden() as int { print(\"тут\"); return 1; }
+             hidden() as int { fortis_print(\"тут\"); return 1; }
              main() { b as Cell<Box> = create Box(); }",
             "not allowed in a transaction: a call leaves a trace",
         );
         ok("cell Log { make() as State { State { } } mut state.add() {
-            print(\"запись\"); } }
+            fortis_print(\"запись\"); } }
             cell Box {
                 log as Addr<Log>;
                 make(l as Addr<Log>) as State { State { log = l } }
@@ -7547,14 +7544,14 @@ mod constants {
     #[test]
     fn a_constant_is_a_value_like_any_other() {
         ok("const MAX as int = 3;
-            main() { print(\"{MAX}\"); }");
+            main() { fortis_print(\"{MAX}\"); }");
     }
 
     #[test]
     fn a_constant_may_lean_on_one_declared_above_it() {
         ok("const BASE as int = 10;
             const DOUBLE as int = BASE + BASE;
-            main() { print(\"{DOUBLE}\"); }");
+            main() { fortis_print(\"{DOUBLE}\"); }");
     }
 
     #[test]
@@ -7595,13 +7592,13 @@ mod constants {
         );
         ok("double(n as int) as int (pure) { return n * 2; }
             const TWICE as int = double(2);
-            main() { print(\"{TWICE}\"); }");
+            main() { fortis_print(\"{TWICE}\"); }");
     }
 
     #[test]
     fn a_direct_call_declares_pure() {
         fails_with(
-            "noisy(n as int) as int { print(\"шум\"); return n; }
+            "noisy(n as int) as int { fortis_print(\"шум\"); return n; }
              const N as int = noisy(1); main() { }",
             "`noisy` is not declared `pure`",
         );
@@ -7621,42 +7618,46 @@ mod primitive_tests {
     use super::{errors, fails_with, ok};
 
     #[test]
-    fn the_table_covers_the_fifteen_primitives() {
+    fn the_table_covers_the_nineteen_primitives() {
         let names = [
-            "read_line",
-            "utf8_byte_len",
-            "utf8_byte_at",
-            "utf8_char_at",
-            "utf8_from_bytes",
-            "ieee_div_f64",
-            "ieee_sqrt_f64",
-            "parse_f64",
-            "stdin_byte",
-            "stdin_char",
-            "write_text",
-            "ewrite_text",
-            "resource_bytes",
-            "pool_next_id",
-            "stale_handle",
+            "fortis_print",
+            "fortis_write",
+            "fortis_print_error",
+            "fortis_write_error",
+            "fortis_debug",
+            "fortis_log",
+            "fortis_read_line",
+            "fortis_utf8_byte_len",
+            "fortis_utf8_byte_at",
+            "fortis_utf8_char_at",
+            "fortis_utf8_from_bytes",
+            "fortis_ieee_div_f64",
+            "fortis_ieee_sqrt_f64",
+            "fortis_parse_f64",
+            "fortis_stdin_byte",
+            "fortis_stdin_char",
+            "fortis_resource_bytes",
+            "fortis_pool_next_id",
+            "fortis_stale_handle",
         ];
         for name in names {
             assert!(crate::primitive(name).is_some(), "{name}");
         }
-        assert_eq!(crate::builtins().len(), 17);
+        assert_eq!(crate::builtins().len(), 19);
     }
 
     #[test]
     fn a_flat_literal_is_a_static_view() {
         ok("takes(s as Ref<string>) as int { return s.len(); }
-            main() { print(takes(\"abc\")); }");
+            main() { fortis_print(\"{takes(\"abc\")}\"); }");
     }
 
     #[test]
     fn a_flat_literal_fits_a_primitive() {
         ok("main() {
-            n as int = utf8_byte_len(\"abc\");
-            b as u8 = utf8_byte_at(\"abc\", 1).or(0);
-            print(n); print(b);
+            n as int = fortis_utf8_byte_len(\"abc\");
+            b as u8 = fortis_utf8_byte_at(\"abc\", 1).or(0);
+            fortis_print(\"{n}\"); fortis_print(\"{b}\");
         }");
     }
 
@@ -7664,7 +7665,7 @@ mod primitive_tests {
     fn a_variable_is_not_a_primitive_view() {
         fails_with(
             "main() { s as string = \"abc\";
-             n as int = utf8_byte_len(s); print(n); }",
+             n as int = fortis_utf8_byte_len(s); fortis_print(\"{n}\"); }",
             "argument of type `string`, but `Ref<string>` is needed",
         );
     }
@@ -7673,7 +7674,7 @@ mod primitive_tests {
     fn a_variable_is_not_a_static_view() {
         fails_with(
             "takes(s as Ref<string>) as int { return s.len(); }
-             main() { a as string = \"abc\"; print(takes(a)); }",
+             main() { a as string = \"abc\"; fortis_print(\"{takes(a)}\"); }",
             "argument of type `string`, parameter `Ref<string>`",
         );
     }
@@ -7682,7 +7683,7 @@ mod primitive_tests {
     fn an_interpolation_is_not_a_static_view() {
         fails_with(
             "takes(s as Ref<string>) as int { return s.len(); }
-             main() { n as int = 7; print(takes(\"n={n}\")); }",
+             main() { n as int = 7; fortis_print(\"{takes(\"n={n}\")}\"); }",
             "argument of type `string`, parameter `Ref<string>`",
         );
     }
@@ -7690,7 +7691,7 @@ mod primitive_tests {
     #[test]
     fn utf8_reading_is_pure_and_takes_no_memory() {
         ok("len(text as Ref<string>) as int (pure, no_alloc)
-            { return utf8_byte_len(text); } main() {}");
+            { return fortis_utf8_byte_len(text); } main() {}");
     }
 
     #[test]
@@ -7698,7 +7699,7 @@ mod primitive_tests {
         assert_eq!(
             errors(
                 "make(xs as List<u8>) as ~string (no_alloc)
-                 { return utf8_from_bytes(xs); } main() {}"
+                 { return fortis_utf8_from_bytes(xs); } main() {}"
             ),
             vec!["contract `no_alloc`: body allocates memory"]
         );
@@ -7707,16 +7708,16 @@ mod primitive_tests {
     #[test]
     fn alloc_is_the_word_for_primitive_memory() {
         ok("make(xs as List<u8>) as ~string (alloc)
-            { return utf8_from_bytes(xs); } main() {}");
+            { return fortis_utf8_from_bytes(xs); } main() {}");
         ok("get(limit as Resource) as ~(~string) (io, alloc)
-            { return read_line(limit); } main() {}");
+            { return fortis_read_line(limit); } main() {}");
     }
 
     #[test]
     fn reading_a_line_touches_the_world() {
         fails_with(
             "get(limit as Resource) as ~(~string) (pure)
-             { return read_line(limit); } main() {}",
+             { return fortis_read_line(limit); } main() {}",
             "contract `pure`: body touches the outside world",
         );
     }
@@ -7726,8 +7727,8 @@ mod primitive_tests {
         fails_with(
             "main() {
                  xs as List<u8> = [65];
-                 s as string = utf8_from_bytes(xs).or(\"\");
-                 print(xs.len());
+                 s as string = fortis_utf8_from_bytes(xs).or(\"\");
+                 fortis_print(\"{xs.len()}\");
              }",
             "value was moved; name still needed",
         );
@@ -7826,7 +7827,7 @@ mod capability_tests {
                  xs as List<(int) as int> = [f];
                  view as Ref<List<(int) as int>> = xs.ref();
                  r as int = view.at(0).then { |g| g(1) }.or(0);
-                 print(r);
+                 fortis_print(\"{r}\");
              }",
         );
         assert!(
@@ -7843,7 +7844,7 @@ mod capability_tests {
         let said = errors(
             "main() {
                  f as (int) as int (alloc) = (x as int) as int { x };
-                 print(f(1));
+                 fortis_print(\"{f(1)}\");
              }",
         );
         assert!(
@@ -7859,7 +7860,7 @@ mod capability_tests {
             "main() {
                  f as (int) as int (nonsense) = (x as int) as int { x
                  };
-                 print(f(1));
+                 fortis_print(\"{f(1)}\");
              }",
             "unknown contract word `nonsense`",
         );
@@ -7874,7 +7875,7 @@ mod capability_tests {
                  xs as List<(int) as int> = [f];
                  view as Ref<List<(int) as int>> = xs.ref();
                  r as bool = view.at(0).then { |_g| true }.or(false);
-                 print(r);
+                 fortis_print(\"{r}\");
              }",
             "a reference to a function value is not allowed",
         );
@@ -7887,7 +7888,7 @@ mod capability_tests {
                  f as (int) as int = inc;
                  xs as List<(int) as int> = [f];
                  view as Ref<List<(int) as int>> = xs.ref();
-                 print(has_first(view));
+                 fortis_print(\"{has_first(view)}\");
              }",
             "a reference to a function value is not allowed",
         );
@@ -7900,7 +7901,8 @@ mod capability_tests {
                  k as int = 2;
                  f as ~(() as int) = capture(k) () as int { k };
                  r as Ref<~(() as int)> = f.ref();
-                 print(r.then { |_v| true }.or(false));
+                 shown as bool = r.then { |_v| true }.or(false);
+                 fortis_print(\"{shown}\");
              }",
             "a reference to a function value is not allowed",
         );
@@ -7912,7 +7914,7 @@ mod capability_tests {
              main() {
                  k as int = 2;
                  f as ~(() as int) = capture(k) () as int { k };
-                 print(peek(f));
+                 fortis_print(\"{peek(f)}\");
              }",
             "a reference to a function value is not allowed",
         );
@@ -7923,7 +7925,7 @@ mod capability_tests {
              }
              main() {
                  n as ~int = 5;
-                 print(peek(n));
+                 fortis_print(\"{peek(n)}\");
              }",
             "is copied by reading",
         );
@@ -8033,7 +8035,7 @@ mod capability_tests {
                  main() {
                      p as P = P { text = \"hi\", a = 1 };
                      f as () as int = capture(p) () as int { p::a };
-                     print(f());
+                     fortis_print(\"{f()}\");
                  }"
             ),
             Size::Fixed(24)
@@ -8044,7 +8046,7 @@ mod capability_tests {
                  main() {
                      p as ~P = P { text = \"hi\", a = 1 };
                      f as () as bool = capture(p) () as bool { true };
-                     print(f());
+                     fortis_print(\"{f()}\");
                  }"
             ),
             Size::Fixed(25)
@@ -8056,7 +8058,7 @@ mod capability_tests {
                  }
                  main() {
                      f as () as int = make(true);
-                     print(f());
+                     fortis_print(\"{f()}\");
                  }"
             ),
             Size::Unknown
@@ -8153,7 +8155,7 @@ fn type_walks_enter_named_faults() {
     use crate::*;
 
     let src = "struct Flat { n as int; }
-               struct Text { s as string; }
+               struct Txt { s as string; }
                struct Bad<T> { value as T; }
                enum Card { declined(why as string), expired }
                enum Plain { a, b }";
@@ -8176,7 +8178,7 @@ fn type_walks_enter_named_faults() {
 
     for (plain, heavy) in [
         ("int ~ Plain", "int ~ Card"),
-        ("int ~ Plain | ~", "int ~ Text | ~"),
+        ("int ~ Plain | ~", "int ~ Txt | ~"),
         ("~int", "int ~ Bad<string>"),
     ] {
         assert!(!carries_owned(&ty(plain), &tables), "{plain}");
@@ -8288,7 +8290,7 @@ mod named_fault_rules {
                    };
                }
                main() {
-                   print("{show(take(5, 2))} {show(take(1, 4))}");
+                   fortis_print("{show(take(5, 2))} {show(take(1, 4))}");
                }"#,
             r#"struct E1 { a as int; }
                struct E2 { b as int; }
@@ -8308,7 +8310,7 @@ mod named_fault_rules {
                        n as int => n,
                        ~Bad { value } => value,
                    };
-                   print("{v}");
+                   fortis_print("{v}");
                }"#,
         ] {
             ok(src);
@@ -8349,7 +8351,7 @@ mod named_fault_rules {
                    main() {
                        x as Short ~ Short = take();
                        y as int = x::missing;
-                       print("{y}");
+                       fortis_print("{y}");
                    }"#,
                 codes::E4006,
             ),
@@ -8358,7 +8360,7 @@ mod named_fault_rules {
                    f() as int ~ Short { return ~Short { missing = 1 }; }
                    main() {
                        r as ~bool = f().then { |v| v > 0 };
-                       print("{r.or(false)}");
+                       fortis_print("{r.or(false)}");
                    }"#,
                 codes::E4006,
             ),
@@ -8367,7 +8369,7 @@ mod named_fault_rules {
                    f() as int ~ Short { return ~Short { missing = 1 }; }
                    main() {
                        r as ~int = f().when { |v| v > 0 };
-                       print("{r.or(0)}");
+                       fortis_print("{r.or(0)}");
                    }"#,
                 codes::E4006,
             ),
@@ -8384,7 +8386,7 @@ mod named_fault_rules {
                    main() {
                        x as int ~ Short = f();
                        y as ~int = x?::missing;
-                       print("{y.or(0)}");
+                       fortis_print("{y.or(0)}");
                    }"#,
                 codes::E4006,
             ),
@@ -8392,7 +8394,7 @@ mod named_fault_rules {
                 r#"struct Short { missing as int; }
                    inner() as int ~ Short { return ~Short { missing = 1 }; }
                    outer() as int ~ ~ { return inner().or_return(); }
-                   main() { print("{outer().or(-1)}"); }"#,
+                   main() { fortis_print("{outer().or(-1)}"); }"#,
                 codes::E4006,
             ),
             (
@@ -8407,7 +8409,7 @@ mod named_fault_rules {
                        xs as List<int ~ Card> = [~Card::expired];
                        ys as List<int> = xs.found();
                        zs as ~List<int> = xs.all();
-                       print("{ys.len()} {zs.len()}");
+                       fortis_print("{ys.len()} {zs.len()}");
                    }"#,
                 codes::E4006,
             ),
@@ -8578,7 +8580,7 @@ mod named_fault_rules {
                            x as int ~ Boxed<int> = wrap(1);
                            y as string ~ Boxed<string> = wrap("s");
                            z as string = y.or("z");
-                           print("{h::keep.or(0)} {x.or(0)} {z}");
+                           fortis_print("{h::keep.or(0)} {x.or(0)} {z}");
                        }"#;
         let check = |limit: usize| {
             let file = SourceFile::new(0, "faults", src);

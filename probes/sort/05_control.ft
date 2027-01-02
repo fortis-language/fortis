@@ -9,4 +9,4 @@ f() as ~int {
     return 1;
 }
 
-main() { print("{f().or(0)}"); }
+main() { std::io::print("{f().or(0)}"); }

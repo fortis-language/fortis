@@ -2,7 +2,7 @@ cell Log {
     lines as mut List<string> = [];
 
     mut state.put(line as string) {
-        print("log {line}");
+        std::io::print("{"log {line}"}");
         state::lines.push(line);
     }
 }
@@ -13,7 +13,7 @@ cell Work {
 
     mut state.divide(d as int) {
         state::notes.push("by {d}");
-        print("divide by {d}");
+        std::io::print("{"divide by {d}"}");
         state::n = 100 / d;
     }
 
@@ -27,14 +27,14 @@ cell Work {
 
     mut state.start(me as Addr<Work>, log as Addr<Log>) {
         state.plan(me, log, true).or(-1)~;
-        print("planned {state::notes}");
+        std::io::print("{"planned {state::notes}"}");
     }
 }
 
 main() {
     log as Cell<Log> = create Log();
     work as Cell<Work> = create Work();
-    print(work.ask().plan(&work, &log, false).or(-1));
+    std::io::print("{work.ask().plan(&work, &log, false).or(-1)}");
     work.post().start(&work, &log);
-    print("closing");
+    std::io::print("{"closing"}");
 }

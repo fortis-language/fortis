@@ -3,5 +3,5 @@
 //@ stderr: contains "is_empty"
 main() {
     xs as List<int> = [1];
-    print(xs.any(_));
+    std::io::print("{xs.any(_)}");
 }

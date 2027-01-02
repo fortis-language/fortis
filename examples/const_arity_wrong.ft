@@ -1,4 +1,5 @@
 //@ отвергается: wrong number of arguments for `area`: expected 2, passed 0
+use std::io;
 area(w as int, h as int) as int (pure) {
     return w * h;
 }
@@ -6,5 +7,5 @@ area(w as int, h as int) as int (pure) {
 const CELLS as int = area();
 
 main() {
-    print("{CELLS}");
+    io::print("{CELLS}");
 }

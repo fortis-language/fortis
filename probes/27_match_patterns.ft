@@ -21,5 +21,5 @@ main() {
         Person { age = 18.., active = true, name, .. } => name,
         _ => "other",
     };
-    print("{classify(4)} {classify(15)} {who}");
+    std::io::print("{classify(4)} {classify(15)} {who}");
 }

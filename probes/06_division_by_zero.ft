@@ -3,7 +3,7 @@
 main() {
     a as int = 10;
     b as int = 0;
-    print("before");
+    std::io::print("before");
     c as int = a / b;
-    print("after: {c}");
+    std::io::print("after: {c}");
 }

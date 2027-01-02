@@ -630,13 +630,13 @@ mod tests {
     #[test]
     fn hello_tokenizes() {
         assert_eq!(
-            kinds("main() { print(\"Привет\"); }"),
+            kinds("main() { fortis_print(\"Привет\"); }"),
             vec![
                 TokenKind::Ident("main".into()),
                 TokenKind::LParen,
                 TokenKind::RParen,
                 TokenKind::LBrace,
-                TokenKind::Ident("print".into()),
+                TokenKind::Ident("fortis_print".into()),
                 TokenKind::LParen,
                 text("Привет"),
                 TokenKind::RParen,
@@ -670,7 +670,7 @@ mod tests {
         for bad in ["счёт_2", "λ", "Точка", "foo_счёт", "iТочка", "x₂", "Ω"] {
             assert_eq!(errors(bad), 1, "{bad}");
         }
-        assert_eq!(errors("// русский комментарий\nmain() { print(\"один\"); }"), 0);
+        assert_eq!(errors("// русский комментарий\nmain() { fortis_print(\"один\"); }"), 0);
         assert_eq!(errors("c as char = 'λ';"), 0);
         for odd in ['\u{200B}', '\u{00A0}', '\u{202E}', '\u{2028}'] {
             assert_eq!(errors(&format!("a{odd}b")), 1, "{odd:?}");

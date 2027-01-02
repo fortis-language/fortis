@@ -1,8 +1,9 @@
 //@ печатает: 3.5
+use std::io;
 sum() as float (io, panic) {
     return 1.5 + 2.0;
 }
 
 main() {
-    print("{sum()}");
+    io::print("{sum()}");
 }

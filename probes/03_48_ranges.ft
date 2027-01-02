@@ -9,5 +9,5 @@ main() {
     for i in 0..4 {
         total2 = total2 + i;
     }
-    print("{total1} {total2}");
+    std::io::print("{total1} {total2}");
 }

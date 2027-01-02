@@ -14,6 +14,6 @@ chain(n as int) as Link {
 main() {
     a as Link = chain(100_001);
     all as List<Link> = [chain(1), chain(100_001)];
-    print("start");
-    print("{all.any(a)}");
+    std::io::print("start");
+    std::io::print("{all.any(a)}");
 }

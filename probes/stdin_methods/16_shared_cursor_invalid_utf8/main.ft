@@ -6,5 +6,5 @@ main() {
     byte as u8 = raw.or_stop("byte required");
     text as ~(~char) = std::io::char();
     character as char = text.or_stop("input ended").or_stop("invalid utf8");
-    print("shared: {byte} {character}");
+    std::io::print("shared: {byte} {character}");
 }

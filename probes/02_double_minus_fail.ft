@@ -5,5 +5,5 @@
 main() {
     i as mut int = 5;
     j as int = --i;
-    print("{i} {j}");
+    std::io::print("{i} {j}");
 }

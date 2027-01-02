@@ -43,16 +43,16 @@ fn three_ways(text: &str, input: &[u8]) -> Output {
 const MATRIX: &str = r#"use std::math;
 
 report(x as f64) {
-    print("x={x}");
-    print("div={math::div_f64(1.0, x)}");
-    print("sqrt={math::sqrt_f64(x)}");
-    print("floor={math::floor_f64(x)}");
-    print("ceil={math::ceil_f64(x)}");
-    print("round={math::round_f64(x)}");
-    print("trunc={math::trunc_f64(x)}");
-    print("abs={math::abs_f64(x)}");
-    print("nan={math::is_nan_f64(x)}");
-    print("finite={math::is_finite_f64(x)}");
+    std::io::print("x={x}");
+    std::io::print("div={math::div_f64(1.0, x)}");
+    std::io::print("sqrt={math::sqrt_f64(x)}");
+    std::io::print("floor={math::floor_f64(x)}");
+    std::io::print("ceil={math::ceil_f64(x)}");
+    std::io::print("round={math::round_f64(x)}");
+    std::io::print("trunc={math::trunc_f64(x)}");
+    std::io::print("abs={math::abs_f64(x)}");
+    std::io::print("nan={math::is_nan_f64(x)}");
+    std::io::print("finite={math::is_finite_f64(x)}");
 }
 
 main() {
@@ -104,7 +104,7 @@ const TRAP: &str = "main() {
     a as f64 = 1.0;
     b as f64 = 0.0;
     c as f64 = a / b;
-    print(c);
+    std::io::print(\"{c}\");
 }";
 
 #[test]
@@ -119,13 +119,13 @@ fn division_by_zero_stops_the_same_three_ways() {
 const CONSTANTS: &str = r#"use std::math;
 
 main() {
-    print(math::INF);
-    print(math::NAN);
-    print(math::is_nan_f64(math::NAN));
-    print(math::is_zero_f64(math::NAN));
-    print(math::div_f64(1.0, math::INF));
-    print(math::sqrt_f64(-0.0));
-    print(math::div_f64(1.0, -0.0));
+    std::io::print("{math::INF}");
+    std::io::print("{math::NAN}");
+    std::io::print("{math::is_nan_f64(math::NAN)}");
+    std::io::print("{math::is_zero_f64(math::NAN)}");
+    std::io::print("{math::div_f64(1.0, math::INF)}");
+    std::io::print("{math::sqrt_f64(-0.0)}");
+    std::io::print("{math::div_f64(1.0, -0.0)}");
 }"#;
 
 #[test]
@@ -139,19 +139,19 @@ fn const_infinities_agree_three_ways() {
 const POP: &str = r#"main() {
     xs as mut List<string> = ["one", "two", "three"];
     a as ~string = xs.pop();
-    a.then { |v| print("a={v}"); }~;
-    print("len={xs.len()}");
+    a.then { |v| std::io::print("a={v}"); }~;
+    std::io::print("len={xs.len()}");
     b as ~string = xs.pop();
-    b.then { |v| print("b={v}"); }~;
+    b.then { |v| std::io::print("b={v}"); }~;
     c as ~string = xs.pop();
-    c.then { |v| print("c={v}"); }~;
+    c.then { |v| std::io::print("c={v}"); }~;
     empty as ~string = xs.pop();
     empty.then { |v|
-        print("e={v}");
+        std::io::print("e={v}");
     }.or_else {
-        print("empty={~}");
+        std::io::print("empty={~}");
     };
-    print("end={xs.len()}");
+    std::io::print("end={xs.len()}");
 }"#;
 
 #[test]
@@ -177,12 +177,12 @@ fn list_pop_leaves_no_blocks() {
         "main() {
             xs as mut List<string> = [\"alpha\", \"beta\"];
             a as ~string = xs.pop();
-            a.then { |v| print(v); }~;
+            a.then { |v| std::io::print(\"{v}\"); }~;
             b as ~string = xs.pop();
-            b.then { |v| print(v); }~;
+            b.then { |v| std::io::print(\"{v}\"); }~;
             empty as ~string = xs.pop();
-            empty.then { |v| print(v); }.or_else {
-                print(\"empty\");
+            empty.then { |v| std::io::print(\"{v}\"); }.or_else {
+                std::io::print(\"empty\");
             };
         }",
     )
@@ -207,48 +207,48 @@ use std::math;
 
 main() {
     a as f64 = parse::float("1.5").or(0.0);
-    print("a={a}");
+    std::io::print("a={a}");
     b as f64 = parse::float("9007199254740993").or(0.0);
-    print("b={b}");
+    std::io::print("b={b}");
     c as f64 = parse::float("9007199254740995").or(0.0);
-    print("c={c}");
+    std::io::print("c={c}");
     z as f64 = parse::float("-0").or(1.0);
-    print("z={math::div_f64(1.0, z) < 0.0}");
+    std::io::print("z={math::div_f64(1.0, z) < 0.0}");
     u as f64 = parse::float("-1e-400").or(1.0);
-    print("u={u == 0.0}");
+    std::io::print("u={u == 0.0}");
     over as ~f64 = parse::float("1e309");
     over.then { |v|
-        print("over=ok {v}");
+        std::io::print("over=ok {v}");
     }.or_else {
-        print("over={~}");
+        std::io::print("over={~}");
     };
     bad as ~f64 = parse::float("NaN");
     bad.then { |v|
-        print("bad=ok {v}");
+        std::io::print("bad=ok {v}");
     }.or_else {
-        print("bad={~}");
+        std::io::print("bad={~}");
     };
     d as decimal = parse::decimal("1.2300").or(0.00d);
-    print("d={d}");
+    std::io::print("d={d}");
     e as decimal = parse::decimal("+001.2300").or(0.00d);
-    print("e={e}");
+    std::io::print("e={e}");
     f as decimal = parse::decimal("-0.000").or(0.00d);
-    print("f={f}");
+    std::io::print("f={f}");
     big as ~decimal = parse::decimal(
         "170141183460469231731687303715884105728"
     );
     big.then { |v|
-        print("big=ok {v}");
+        std::io::print("big=ok {v}");
     }.or_else {
-        print("big={~}");
+        std::io::print("big={~}");
     };
     sc as ~decimal = parse::decimal(
         "0.00000000000000000000000000001"
     );
     sc.then { |v|
-        print("sc=ok {v}");
+        std::io::print("sc=ok {v}");
     }.or_else {
-        print("sc={~}");
+        std::io::print("sc={~}");
     };
 }"#;
 

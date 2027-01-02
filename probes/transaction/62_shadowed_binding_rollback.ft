@@ -9,7 +9,7 @@ probe(ys as MutRef<List<int>>) as int ~ E {
         shadow ys as mut List<int> = [7];
         ys.push~(1);
         ~{
-            print("L {ys.len()}");
+            std::io::print("L {ys.len()}");
         }
         ~?;
     } {
@@ -27,5 +27,5 @@ main() {
         x as int => x,
         ~e as E => e::n,
     };
-    print("{n} {ys.len()}");
+    std::io::print("{n} {ys.len()}");
 }

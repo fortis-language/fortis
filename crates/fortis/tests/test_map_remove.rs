@@ -52,11 +52,11 @@ remove_at(i as int) as int {
     m.put(2, 20);
     if i == 0 {
         gone as ~int = m.remove(1);
-        print("{gone.or(0)}");
+        std::io::print("{gone.or(0)}");
     }
     return m[1];
 }
-main() { print(remove_at(0)); }
+main() { std::io::print("{remove_at(0)}"); }
 "#;
     let dump = graph(source);
     assert!(
@@ -79,7 +79,7 @@ fn remove_fits_a_no_alloc_function() {
 take(m as MutRef<Map<int, int>>) (no_alloc) {
     gone as ~int = m.remove(1);
     if gone.or(0) == 0 {
-        print("none");
+        std::io::print("none");
     }
 }
 main() {
@@ -107,7 +107,7 @@ main() {
     m.put("a", "x");
     v as Ref<string> = m["a"].ref();
     gone as ~string = m.remove("a");
-    print(v.copy());
+    std::io::print("{v.copy()}");
 }
 "#;
     let case = Case::new(source);
@@ -186,7 +186,7 @@ fn remove_in_pure_across_a_module_boundary_is_refused() {
 public drop_one(m as MutRef<Map<int, int>>, k as int) (io) {
     gone as ~int = m.remove(k);
     if gone.or(0) == 0 {
-        print("none");
+        std::io::print("none");
     }
 }
 "#,
@@ -247,10 +247,10 @@ main() {
         m.put(key, val);
     }
     drop as ~string = m.remove("k1");
-    print("{drop.or("-")}");
+    std::io::print("{drop.or("-")}");
     for i in 0..3 {
         gone as ~string = m.remove("k{i}");
-        print("{gone.or("-")}");
+        std::io::print("{gone.or("-")}");
     }
     m.put("direct", "owned");
     m.remove("direct")~;
@@ -259,18 +259,18 @@ main() {
     nested.put("n", text);
     removed as ~(~string) = nested.remove("n");
     match removed {
-        v as string => { print("{v}"); },
-        _w as ~string => { print("empty value"); },
-        ~ => { print("no key"); },
+        v as string => { std::io::print("{v}"); },
+        _w as ~string => { std::io::print("empty value"); },
+        ~ => { std::io::print("no key"); },
     };
     shelf as Cell<Shelf> = create Shelf();
     shelf.post().fill();
     failed as ~string = shelf.ask().take_and_fail("a", false);
     stopped as string = failed.or("missing");
-    print("{stopped} {shelf.ask().summary()}");
+    std::io::print("{stopped} {shelf.ask().summary()}");
     committed as ~string = shelf.ask().take_and_fail("a", true);
     kept as string = committed.or("missing");
-    print("{kept} {shelf.ask().summary()}");
+    std::io::print("{kept} {shelf.ask().summary()}");
 }
 "#;
     check_clean_on_both_levels(

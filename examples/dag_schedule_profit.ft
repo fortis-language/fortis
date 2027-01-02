@@ -11,6 +11,7 @@
 
 // Schedule dependent tasks to maximize the sum of each task weight
 // multiplied by its one-based position in a valid topological order.
+use std::io;
 const MAX_TASKS as int = 20;
 
 // With up to 20 tasks and i32 weights, the total profit fits well inside +-2^39.
@@ -111,7 +112,7 @@ show_schedule(label as string, edges as List<Edge>, score as List<i32>) {
         ~ScheduleError::invalid_edge => "invalid task index",
         ~ScheduleError::cycle => "dependency cycle",
     };
-    print("{label}: {result}");
+    io::print("{label}: {result}");
 }
 
 main() {

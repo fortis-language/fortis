@@ -7,7 +7,7 @@ struct E {
 probe() as int ~ E {
     a as mut List<int> = [0];
     a.push~(1);
-    ~{ print("undo sees {a.len()}"); }
+    ~{ std::io::print("undo sees {a.len()}"); }
     r as int = match {
         b as MutRef<List<int>> = a.mut_ref();
         b.push~(2);
@@ -31,5 +31,5 @@ main() {
         v as int => "val {v}",
         ~e as E => "err {e::n}",
     };
-    print(line);
+    std::io::print("{line}");
 }

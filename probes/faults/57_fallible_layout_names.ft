@@ -32,7 +32,7 @@ main() {
     p as Pt = Pt { x = 1, y = 2, z = 3 };
     q as Pt = Pt { x = 4, y = 5, z = 6 };
     n as Node = Node { v = 5, next~ };
-    print("{show(p, q)}");
-    print("{h::r.or(8)}");
-    print("{v_of(n)}");
+    std::io::print("{show(p, q)}");
+    std::io::print("{h::r.or(8)}");
+    std::io::print("{v_of(n)}");
 }

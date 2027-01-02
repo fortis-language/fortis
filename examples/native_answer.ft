@@ -1,8 +1,9 @@
 //@ печатает: 42
+use std::io;
 twice(n as int) as int {
     return n + n;
 }
 
 main() {
-    print(twice(21));
+    io::print("{twice(21)}");
 }

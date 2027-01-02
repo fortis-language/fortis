@@ -8,19 +8,19 @@
 //@ stdout: contains "explicit len 0 empty true"
 main() {
     m as mut TreeMap<int, int> = TreeMap();
-    print("empty {m}");
+    std::io::print("empty {m}");
     m.put(2, 20);
     m.put(1, 10);
     m.put(3, 30);
-    print("len {m.len()} empty {m.is_empty()}");
-    print("{m}");
+    std::io::print("len {m.len()} empty {m.is_empty()}");
+    std::io::print("{m}");
     if m.has(2) {
-        print("within true");
+        std::io::print("within true");
     }
     m[2] = 25;
-    print("get {m.get(2).or(-1)} index {m[2]}");
+    std::io::print("get {m.get(2).or(-1)} index {m[2]}");
     removed as ~int = m.remove(2);
-    print("removed {removed.or(-1)} len {m.len()} get {m.get(2).or(-1)}");
+    std::io::print("removed {removed.or(-1)} len {m.len()} get {m.get(2).or(-1)}");
     e as mut TreeMap<string, int> = TreeMap::<string, int>();
-    print("explicit len {e.len()} empty {e.is_empty()}");
+    std::io::print("explicit len {e.len()} empty {e.is_empty()}");
 }

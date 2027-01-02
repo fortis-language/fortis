@@ -1,0 +1,25 @@
+//@ expect: check-fail
+//@ stderr: contains "E4001"
+//@ stderr: contains "write the value inside a string"
+use std::io;
+
+f(t as Text) (io, no_alloc) {
+    io::print(t);
+}
+
+g() as int {
+    return 1;
+}
+
+h(s as string) as int {
+    return s.len();
+}
+
+main() {
+    n as int = 2;
+    s as string = "x";
+    f(n);
+    f(g());
+    f(s);
+    f(h("a"));
+}

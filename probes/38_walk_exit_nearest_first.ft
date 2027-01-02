@@ -14,5 +14,5 @@ f() as ~int {
 }
 
 main() {
-    print("{f().or(-1)}");
+    std::io::print("{f().or(-1)}");
 }

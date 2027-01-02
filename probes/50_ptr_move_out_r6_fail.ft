@@ -7,5 +7,5 @@ take(p as *List<int>) as List<int> {
 main() {
     xs as List<int> = [1, 2];
     ys as List<int> = take(&xs);
-    print(ys);
+    std::io::print("{ys}");
 }

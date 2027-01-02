@@ -1,6 +1,7 @@
 //@ печатает: 120
 //@ печатает: 6
 //@ печатает: 720
+use std::io;
 fact(n as int) as int {
     step(n as int) as int {
         if n <= 1 {
@@ -19,7 +20,7 @@ local() as int {
 }
 
 main() {
-    print("{fact(5)}");
-    print("{local()}");
-    print("{fact(6)}");
+    io::print("{fact(5)}");
+    io::print("{local()}");
+    io::print("{fact(6)}");
 }

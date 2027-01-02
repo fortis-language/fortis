@@ -41,6 +41,6 @@ main() {
     rows as List<List<int>> = [[1, 2], [3, 12]];
     ev as int = nums.find(is_even).or(-1);
     hb as bool = rows.any(has_big);
-    print("{adults} {has_boris} {found.or(fallback)::age}");
-    print("{wide.or(Shape::dot)} {ev} {hb}");
+    std::io::print("{adults} {has_boris} {found.or(fallback)::age}");
+    std::io::print("{wide.or(Shape::dot)} {ev} {hb}");
 }

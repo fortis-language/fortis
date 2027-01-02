@@ -7,7 +7,7 @@ main() {
     result as ~(~char) = io::char();
     result.then { |value|
         value.then { |character|
-            print("parent namespace: {character}");
+            std::io::print("parent namespace: {character}");
         }~;
     }~;
 }

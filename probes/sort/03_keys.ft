@@ -8,17 +8,17 @@
 main() {
     is as mut List<int> = [9223372036854775807, 0, -1, -9223372036854775808];
     is.sort[x](x);
-    print("int {is}");
+    std::io::print("int {is}");
     us as mut List<u8> = [255, 0, 128];
     us.sort[x](x);
-    print("u8 {us}");
+    std::io::print("u8 {us}");
     ds as mut List<decimal> = [1.5d, 1.0d, 170141183460469231731687303715884105727d, 1.00d, 1.05d];
     ds.sort[x](x);
-    print("dec {ds}");
+    std::io::print("dec {ds}");
     cs as mut List<char> = ['é', 'z', 'a', 'm'];
     cs.sort[x](x);
-    print("char {cs}");
+    std::io::print("char {cs}");
     ss as mut List<string> = ["é", "z", "a", "ab"];
     ss.sort[x](x);
-    print("str {ss}");
+    std::io::print("str {ss}");
 }

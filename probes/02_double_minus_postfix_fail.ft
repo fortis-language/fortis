@@ -4,5 +4,5 @@
 main() {
     i as mut int = 5;
     i--;
-    print("done");
+    std::io::print("done");
 }

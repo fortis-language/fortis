@@ -1,4 +1,5 @@
 //@ отвергается: function `sign` does not return a value on every path
+use std::io;
 sign(x as int) as int {
     if x > 0 {
         return 1;
@@ -6,5 +7,5 @@ sign(x as int) as int {
 }
 
 main() {
-    print("{sign(1)}");
+    io::print("{sign(1)}");
 }

@@ -1,0 +1,36 @@
+//@ expect: check-fail
+//@ stderr: contains "E6021"
+cell C {
+    n as mut int = 0;
+
+    atomic mut state.bump() {
+        state::n = state::n + 1;
+    }
+
+    state.get() as int {
+        return state::n;
+    }
+}
+
+touch(a as Addr<C>) {
+    a.post().bump();
+}
+
+nonempty(xs as Ref<List<int>>) out as List<int>
+    ensures out.len() > 0
+{
+    r as mut List<int> = xs.copy();
+    if r.len() == 0 {
+        r.push(1);
+    }
+    c as Cell<C> = create C();
+    touch(&c);
+    return r;
+}
+
+main() {
+    empty as List<int> = [];
+    view as Ref<List<int>> = empty.ref();
+    a as List<int> = nonempty(view);
+    std::io::print("{a[0]}");
+}

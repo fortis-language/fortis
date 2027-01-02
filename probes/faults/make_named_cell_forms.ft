@@ -78,14 +78,14 @@ early(k as int) as string {
 main() {
     for k in [0, 1, 2, 3] {
         match renamed(k) {
-            s as string => print("ok {s}"),
-            ~b as Bad => print("bad {b::name}"),
+            s as string => std::io::print("ok {s}"),
+            ~b as Bad => std::io::print("bad {b::name}"),
         };
-        print("{nested(k)} {early(k)}");
+        std::io::print("{nested(k)} {early(k)}");
         has as bool = match create Shop("h{k}", k) {
             _s as Cell<Shop> => true,
             _ => false,
         };
-        print("{has}");
+        std::io::print("{has}");
     }
 }

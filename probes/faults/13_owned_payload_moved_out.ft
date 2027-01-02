@@ -19,6 +19,6 @@ take_out(r as string ~ Box) as string {
 }
 
 main() {
-    print(take_out(make(false, 1)));
-    print(take_out(make(true, 2)));
+    std::io::print("{take_out(make(false, 1))}");
+    std::io::print("{take_out(make(true, 2))}");
 }

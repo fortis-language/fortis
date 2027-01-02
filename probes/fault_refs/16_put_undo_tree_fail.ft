@@ -19,7 +19,7 @@ f(m as MutRef<TreeMap<string, string>>) as int ~ Bad {
     } {
         v as int => v,
         ~Bad { text } => {
-            print("{text}");
+            std::io::print("{text}");
             1
         },
     };

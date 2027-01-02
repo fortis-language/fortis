@@ -28,5 +28,5 @@ main() {
     xs as mut List<List<int>> = [[1], [2], [3]];
     v as MutRef<List<List<int>>> = xs.mut_ref();
     n as int = f(v);
-    print("{n} {xs}");
+    std::io::print("{n} {xs}");
 }

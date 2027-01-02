@@ -21,38 +21,38 @@ entity Hold {
 main() {
     xs as mut List<int> = [1, 2];
     xs.find[x](x > 1).then { |v| xs.push(v); }~;
-    print("{xs}");
+    std::io::print("{xs}");
 
     ps as mut List<P> = [P { x = 1 }, P { x = 2 }];
     vp as MutRef<List<P>> = ps.mut_ref();
     vp.find[x](x::x > 1).then { |e| e::x }.then { |n| vp.push(P { x = n }); }~;
-    print("{ps}");
+    std::io::print("{ps}");
 
     h as mut Hold = Hold();
     h.probe();
-    print("{h.text()}");
+    std::io::print("{h.text()}");
 
     p as *mut List<int> = &mut xs;
     (*p).find[x](x > 1).then { |v| (*p).push(v); }~;
-    print("{xs}");
+    std::io::print("{xs}");
 
     ws as mut List<int> = [1, 2];
     ws.find[x](x > 1).when { |v| v > 1 }.then { |v| ws.push(v); }~;
-    print("{ws}");
+    std::io::print("{ws}");
 
     ms as mut List<int> = [1, 2];
     match ms.find[x](x > 1) {
         v as int => { ms.push(v); },
         ~ => {},
     };
-    print("{ms}");
+    std::io::print("{ms}");
 
     ns as mut List<int> = [1, 2];
     ns.find[x](x > 1).then { |v| v + 1 }.then { |w| ns.push(w); }~;
-    print("{ns}");
+    std::io::print("{ns}");
 
     ss as mut List<string> = ["a", "bb"];
     vs as MutRef<List<string>> = ss.mut_ref();
     vs.find[x](x.len() > 1).then { |v| "{v}!" }.then { |t| vs.push(t); }~;
-    print("{ss}");
+    std::io::print("{ss}");
 }

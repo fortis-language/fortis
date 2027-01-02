@@ -6,5 +6,5 @@ main() {
     a as f32 = g.add(0.5).or(-1.0);
     n as f32 = g.neg().or(-1.0);
     d as f32 = g.div(z).or(-1.0);
-    print("{a} {n} {d}");
+    std::io::print("{a} {n} {d}");
 }

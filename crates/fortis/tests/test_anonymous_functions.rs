@@ -86,16 +86,16 @@ fn the_block_form_runs_as_a_value_and_as_an_immediate_call() {
         r#"
 main() {
     inc as (int) as int = (x as int) as int { x + 1 };
-    print("{inc(4)}");
+    std::io::print("{inc(4)}");
     answer as () as int = () as int { 42 };
-    print("{answer()}");
-    say as (int) as () = (x as int) { print("v{x}"); };
+    std::io::print("{answer()}");
+    say as (int) as () = (x as int) { std::io::print("v{x}"); };
     say(3);
     unit as () as () (pure) = () (pure) { };
     unit();
     a as int = ((x as int) as int { x + 1 })(5);
     b as int = (x as int) as int { x + 1 }(5);
-    print("{a} {b}");
+    std::io::print("{a} {b}");
 }"#,
     );
     paths(&source, "5\n42\nv3\n6 6\n");
@@ -114,36 +114,36 @@ give() as ((int) as int) { (x as int) as int { x * 2 } }
 main() {
     plus as (int) as int = (x as int) as int { x + 1 };
     aug as (int) as int = (x as int) as int { x + 1 };
-    print("{apply(aug, 6)}");
+    std::io::print("{apply(aug, 6)}");
     doubled as int = apply((x as int) as int { x * 2 }, 5);
-    print("{doubled}");
-    print("{give()(5)}");
+    std::io::print("{doubled}");
+    std::io::print("{give()(5)}");
     boxed as Box = Box { cb = (x as int) as int { x + 1 } };
-    print("{(boxed::cb)(7)}");
+    std::io::print("{(boxed::cb)(7)}");
     xs as List<(int) as int> =
         [(x as int) as int { x + 1 }, (x as int) as int { x * 10 }];
-    print("{xs[1](4)}");
+    std::io::print("{xs[1](4)}");
     m as mut Map<string, (int) as int> = Map();
     m.put("f", (x as int) as int { x + 1 });
     got as (int) as int = m["f"];
-    print("{got(9)}");
+    std::io::print("{got(9)}");
     opt as ~((int) as int) = plus;
     zero as (int) as int = (_x as int) as int { 0 };
-    print("{opt.or(zero)(11)}");
+    std::io::print("{opt.or(zero)(11)}");
     chosen as Choice =
         Choice::callback { cb = (x as int) as int { x - 1 } };
     n as int = match chosen {
         Choice::callback(cb) => cb(11),
         Choice::missing => 0,
     };
-    print("{n}");
+    std::io::print("{n}");
     mixed as (int) as int = match 0 {
         0 => (x as int) as int { x + 2 },
         _ => (x as int) as int (pure) { x + 3 },
     };
-    print("{mixed(1)}");
-    temp as (int) as () (no_capture) = (x as int) { print("a{x}"); };
-    arena(bytes(64), "a") { |_span|
+    std::io::print("{mixed(1)}");
+    temp as (int) as () (no_capture) = (x as int) { std::io::print("a{x}"); };
+    arena(Resource::bytes(64), "a") { |_span|
         temp(1);
     };
 }"#,
@@ -161,7 +161,7 @@ main() {
         inner as (int) as int = (y as int) as int { y + 1 };
         return inner(x) * 2;
     };
-    print("{f(3)}");
+    std::io::print("{f(3)}");
     g as () as int = () as int {
         fact(n as int) as int {
             if n <= 1 { return 1; }
@@ -169,16 +169,16 @@ main() {
         }
         return fact(5);
     };
-    print("{g()}");
+    std::io::print("{g()}");
     h as (int) as int = (x as int) as int {
         return (y as int) as int { y - 1 }(x);
     };
-    print("{h(9)}");
+    std::io::print("{h(9)}");
     outer() as int {
         id as (int) as int = (x as int) as int { x * 3 };
         return id(4);
     }
-    print("{outer()}");
+    std::io::print("{outer()}");
 }"#,
     );
     paths(&source, "8\n120\n8\n12\n");
@@ -199,20 +199,20 @@ main() {
     xs as mut List<int> = [1, 2];
     handle as MutRef<List<int>> = xs.mut_ref();
     set(handle);
-    print("{xs[0]}");
+    std::io::print("{xs[0]}");
     greet as (string) as string = (s as string) as string {
         return "{s}!";
     };
-    print(greet("ok"));
+    std::io::print("{greet("ok")}");
     early as (~int) as ~int = (x as ~int) as ~int {
         got as int = x.or_return();
         return got;
     };
-    print("{early(maybe(3)).or(0)}");
+    std::io::print("{early(maybe(3)).or(0)}");
     half as (int) as ~int = (x as int) as ~int {
         return (x / 2).when { |q| q > 0 }.or_return();
     };
-    print("{half(8).or(0)}");
+    std::io::print("{half(8).or(0)}");
 }"#,
     );
     paths(&source, "9\nok!\n4\n4\n");
@@ -237,7 +237,7 @@ main() {
     fi as ((int) as int) = make(0);
     fs as ((string) as string) = make("a");
     b as string = "b";
-    print("{one} {word} {fi(3)} {fs(b)}");
+    std::io::print("{one} {word} {fi(3)} {fs(b)}");
 }"#,
     );
     paths(&source, "7 ok 3 b\n");
@@ -253,7 +253,7 @@ cell Box {
     make() as State {
         State { cb = (x as int) as int { x } }
     }
-    state.call(x as int) { print("{(state::cb)(x)}"); }
+    state.call(x as int) { std::io::print("{(state::cb)(x)}"); }
 }
 main() {
     b as Cell<Box> = create Box();
@@ -269,7 +269,7 @@ fn a_body_belongs_to_its_anonymous_function_alone() {
         r#"main() {
                a as int = 1;
                f as () as int = () as int { return a; };
-               print("{f()}");
+               std::io::print("{f()}");
            }"#,
     )
     .failed(
@@ -328,10 +328,10 @@ fn contracts_are_checked_outside_and_inside_the_body() {
 pure_use(f as (int) as int (pure)) as int { f(1) }
 main() {
     noisy as (int) as int = (x as int) as int {
-        print(x);
+        std::io::print("{x}");
         return x;
     };
-    print("{pure_use(noisy)}");
+    std::io::print("{pure_use(noisy)}");
 }"#,
     )
     .failed(
@@ -344,10 +344,10 @@ main() {
         r#"main() {
                f as (int) as int (pure) =
                    (x as int) as int (pure) {
-                       print(x);
+                       std::io::print("{x}");
                        x
                    };
-               print("{f(1)}");
+               std::io::print("{f(1)}");
            }"#,
     )
     .failed("contract `pure`: body touches the outside world");
@@ -355,11 +355,11 @@ main() {
 
     let callee = Source::new(
         r#"
-noisy() as int { print(1); return 1; }
+noisy() as int { std::io::print("{1}"); return 1; }
 main() {
     f as () as int (pure) =
         () as int (pure) { return noisy(); };
-    print("{f()}");
+    std::io::print("{f()}");
 }"#,
     )
     .failed("contract `pure`: body touches the outside world");
@@ -386,7 +386,7 @@ main() {
                        xs as List<int> = [1, 2];
                        return xs[0];
                    };
-               print("{f()}");
+               std::io::print("{f()}");
            }"#,
     )
     .failed("contract `no_alloc`: body allocates memory");
@@ -401,7 +401,7 @@ cell Box {
     make() as State { State { } }
     atomic state.tick() as int {
         f as (int) as int = (x as int) as int {
-            print(x);
+            std::io::print("{x}");
             return x;
         };
         return f(1);
@@ -420,7 +420,7 @@ fn a_bare_function_result_is_refused_with_a_hint() {
         r#"main() {
                f as (int) as ((int) as int) =
                    (x as int) as (int) as int { x };
-               print("{f(1)(2)}");
+               std::io::print("{f(1)(2)}");
            }"#,
     )
     .failed("a function result of function type needs parentheses");
@@ -442,7 +442,7 @@ fn a_private_type_inside_an_anonymous_signature_is_refused() {
 use m;
 main() {
     f as (m::Hidden) as int = (h as m::Hidden) as int { 0 };
-    print("{m::ok()}");
+    std::io::print("{m::ok()}");
 }"#,
     )
     .unwrap();
@@ -460,10 +460,10 @@ maker() as ((int) as int) {
 main() {
     a as int = 1;
     b as int = 2;
-    print("{(a + b)}");
+    std::io::print("{(a + b)}");
     s as Holder = Holder { cb = maker() };
-    print("{(s::cb)(5)}");
-    print("{(maker())(5)}");
+    std::io::print("{(s::cb)(5)}");
+    std::io::print("{(maker())(5)}");
 }"#,
     );
     paths(&source, "3\n10\n10\n");

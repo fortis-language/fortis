@@ -1,4 +1,5 @@
 //@ печатает: не нашли /etc/hosts
+use std::io;
 enum ReadError {
     not_found(path as string),
     denied
@@ -10,5 +11,5 @@ main() {
         ReadError::not_found(path) => "не нашли {path}",
         ReadError::denied => "нет доступа",
     };
-    print(said);
+    io::print("{said}");
 }

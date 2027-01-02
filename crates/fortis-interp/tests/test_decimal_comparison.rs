@@ -24,7 +24,7 @@ fn comparisons_answer_across_distant_scales() {
                 a as decimal =
                     170141183460469231731687303715884105727;
                 b as decimal = 1.5d;
-                print(a {operation} b);
+                fortis_print(\"{{a {operation} b}}\");
             }}"
         );
         assert_eq!(
@@ -38,7 +38,7 @@ fn comparisons_answer_across_distant_scales() {
 #[test]
 fn equality_across_scales_still_compares_values() {
     assert_eq!(
-        run_source("main() { print(1.00d == 1); }").unwrap(),
+        run_source("main() { fortis_print(\"{1.00d == 1}\"); }").unwrap(),
         ["true"]
     );
 }
@@ -51,7 +51,7 @@ fn nested_optional_equality_answers() {
                 a as ~decimal =
                     170141183460469231731687303715884105727d;
                 b as ~decimal = 1.5d;
-                print(a == b);
+                fortis_print(\"{a == b}\");
             }"
         )
         .unwrap(),
@@ -68,8 +68,8 @@ fn map_search_treats_scale_overflow_as_not_equal() {
                 values.put(
                     170141183460469231731687303715884105727,
                     1);
-                print(values.get(1.5d).or(0));
-                print(1.0d == 1.00d);
+                fortis_print(\"{values.get(1.5d).or(0)}\");
+                fortis_print(\"{1.0d == 1.00d}\");
             }"
         )
         .unwrap(),
@@ -80,12 +80,12 @@ fn map_search_treats_scale_overflow_as_not_equal() {
 #[test]
 fn every_language_key_search_never_traps_on_scale_overflow() {
     for (operation, expected) in [
-        ("if values.has(1.5d) { print(1); }", Vec::<&str>::new()),
-        ("print(values.get(1.5d).or(0));", vec!["0"]),
-        ("values.put(1.5d, 2); print(values.len());", vec!["2"]),
+        ("if values.has(1.5d) { fortis_print(\"{1}\"); }", Vec::<&str>::new()),
+        ("fortis_print(\"{values.get(1.5d).or(0)}\");", vec!["0"]),
+        ("values.put(1.5d, 2); fortis_print(\"{values.len()}\");", vec!["2"]),
         (
             "values[1.5d] = 2;
-                if values.has(1.5d) { print(\"yes\"); }",
+                if values.has(1.5d) { fortis_print(\"yes\"); }",
             vec!["yes"],
         ),
     ] {
@@ -113,7 +113,8 @@ fn literal_patterns_answer() {
             "main() {
                 amount as decimal =
                     170141183460469231731687303715884105727;
-                print(match amount { 1.5d => 1, _ => 0 });
+                shown as int = match amount { 1.5d => 1, _ => 0 };
+                fortis_print(\"{shown}\");
             }"
         )
         .unwrap(),
@@ -132,10 +133,10 @@ fn maps_are_equal_by_contents_not_by_order() {
                 b as mut Map<int, int> = Map();
                 b.put(2, 20);
                 b.put(1, 10);
-                print(a == b);
+                fortis_print(\"{a == b}\");
                 outer as mut Map<Map<int, int>, int> = Map();
                 outer.put(a, 7);
-                print(outer.get(b).or(-1));
+                fortis_print(\"{outer.get(b).or(-1)}\");
             }"
         )
         .unwrap(),

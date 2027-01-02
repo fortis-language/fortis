@@ -1,0 +1,28 @@
+//@ expect: run-pass
+//@ stdout: "done 0\n"
+use std::io;
+
+make_s(n as int) as string {
+    return "s{n}";
+}
+
+half(n as int) as ~int {
+    if n == 0 {
+        return ~;
+    }
+    return n;
+}
+
+f(t as Text, _n as int) (io, no_alloc) {
+    io::print(t);
+}
+
+go() as ~int {
+    f("{make_s(2)}", half(0).or_return());
+    return 1;
+}
+
+main() {
+    v as int = go().or(0);
+    io::print("done {v}");
+}

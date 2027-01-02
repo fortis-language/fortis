@@ -12,7 +12,7 @@ main() {
         5
     } {
         x as int => x,
-        ~ => { print(xs); 0 },
+        ~ => { std::io::print("{xs}"); 0 },
     };
-    print(r);
+    std::io::print("{r}");
 }

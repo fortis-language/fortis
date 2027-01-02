@@ -27,8 +27,8 @@ main() {
     shelf as Cell<Shelf> = create Shelf();
     shelf.post().fill();
     _failed as ~string = shelf.ask().take_and_fail("a", false);
-    print("failed {shelf.ask().summary()}");
+    std::io::print("failed {shelf.ask().summary()}");
     committed as ~string = shelf.ask().take_and_fail("a", true);
     kept as string = committed.or("missing");
-    print("committed {kept} {shelf.ask().summary()}");
+    std::io::print("committed {kept} {shelf.ask().summary()}");
 }

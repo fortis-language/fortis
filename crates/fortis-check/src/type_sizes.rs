@@ -282,10 +282,12 @@ impl Layout {
             | Ty::Ptr(_)
             | Ty::MutPtr(_) => Size::Fixed(8),
             Ty::Fn(_) => Size::Fixed(2 * 8),
-            Ty::Str if slot => Size::Fixed(8),
+            Ty::Str | Ty::Text if slot => Size::Fixed(8),
             Ty::Span(_) | Ty::MutSpan(_) if slot => Size::Fixed(24),
             Ty::Range(_) if slot => Size::Fixed(17),
-            Ty::Str | Ty::Span(_) | Ty::MutSpan(_) => Size::Dynamic,
+            Ty::Str | Ty::Text | Ty::Span(_) | Ty::MutSpan(_) => {
+                Size::Dynamic
+            }
             Ty::Optional(_, faults) if !faults.is_unnamed_only() => {
                 let inner = match ty {
                     Ty::Optional(inner, _) => inner,
@@ -395,7 +397,8 @@ impl Layout {
     pub(crate) fn inline(&self, ty: &Ty, seen: &mut Walk) -> bool {
         match ty {
             Ty::Fn(sig) => !sig.may_capture(),
-            Ty::Str | Ty::List(_) | Ty::Map(_, _, _) | Ty::Var(_) => false,
+            Ty::Str | Ty::Text | Ty::List(_) | Ty::Map(_, _, _)
+            | Ty::Var(_) => false,
             Ty::Arena | Ty::Span(_) | Ty::MutSpan(_) | Ty::Cell(_) => {
                 false
             }

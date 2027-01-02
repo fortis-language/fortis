@@ -22,10 +22,10 @@ main() {
 
     user.then { |found|
         user~;
-        print("имя: {found::name}");
+        std::io::print("имя: {found::name}");
     }~;
 
     if !has(user) {
-        print("контейнер пуст");
+        std::io::print("контейнер пуст");
     }
 }

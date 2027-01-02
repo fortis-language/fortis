@@ -1,7 +1,8 @@
 //@ отвергается: the condition must be `bool`, but this is `i64`
+use std::io;
 main() {
     count as int = 3;
     if count {
-        print("есть");
+        io::print("есть");
     }
 }

@@ -5,14 +5,14 @@ increment(x as int) as int {
 
 main() {
     inc as (int) as int = increment;
-    print("inc(41) = {inc(41)}");
+    std::io::print("inc(41) = {inc(41)}");
 
     factor as int = 3;
     scale as (int) as int =
         capture(factor) (x as int) as int { x * factor };
-    print("scale(7) = {scale(7)}");
+    std::io::print("scale(7) = {scale(7)}");
 
     add2 as (int) as int = (x as int) as int { x + 2 };
-    print("add2(10) = {add2(10)}");
-    print("inc(add2(10)) = {inc(add2(10))}");
+    std::io::print("add2(10) = {add2(10)}");
+    std::io::print("inc(add2(10)) = {inc(add2(10))}");
 }

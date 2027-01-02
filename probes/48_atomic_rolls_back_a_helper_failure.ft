@@ -31,6 +31,6 @@ main() {
     b as Cell<Box> = create Box();
     b.ask().bump(2).or(-1)~;
     b.ask().bump(9).or(-1)~;
-    print("после отказа: {b.ask().current()}");
+    std::io::print("после отказа: {b.ask().current()}");
     b.drain();
 }

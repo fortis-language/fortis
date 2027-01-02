@@ -2,5 +2,5 @@
 main() {
     cond as bool = true;
     x as int = cond ? 1 : 2;
-    print("{x}");
+    std::io::print("{x}");
 }

@@ -2,5 +2,6 @@
 //@ stdout: "1\n"
 main() {
     f as ~() as int = () as int { 1 };
-    print(f.then { |g| g() }.or(0));
+    shown as i64 = f.then { |g| g() }.or(0);
+    std::io::print("{shown}");
 }

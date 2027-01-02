@@ -44,12 +44,12 @@ build(n as int) as N {
 main() {
     small as N = build(4);
     match small::next {
-        m as N => print(m::v),
-        ~h as Held => print("{small::v} {h::name} {h::rest.len()}"),
-        ~c as Cut => print(c::name),
+        m as N => std::io::print("{m::v}"),
+        ~h as Held => std::io::print("{small::v} {h::name} {h::rest.len()}"),
+        ~c as Cut => std::io::print("{c::name}"),
     };
     big as mut N = build(10_000);
-    print(big::v);
+    std::io::print("{big::v}");
     big = leaf(0);
-    print(big::v);
+    std::io::print("{big::v}");
 }

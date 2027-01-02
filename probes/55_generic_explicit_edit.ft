@@ -25,5 +25,5 @@ main() {
         x as Node => x::value,
         ~ => 9,
     };
-    print("{left}");
+    std::io::print("{left}");
 }

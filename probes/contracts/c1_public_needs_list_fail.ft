@@ -7,13 +7,13 @@
 //@ stderr: contains "write ()"
 public pure_value() as int { return 1; }
 public panic_div(n as int) as int { return 10 / n; }
-public io_noise() { print("x"); }
+public io_noise() { std::io::print("x"); }
 public alloc_list() as List<int> { return [1]; }
 public entity Counter {
     public n as mut int;
     public mut state.bump() { state::n = 1; }
     public state.get() as int { return state::n; }
-    public state.say() { print("hi"); }
+    public state.say() { std::io::print("hi"); }
     public state.items() as List<int> { return [1]; }
 }
 public set_counter(c as MutRef<Counter>) { c::n = 1; }

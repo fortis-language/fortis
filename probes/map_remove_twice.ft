@@ -7,9 +7,9 @@ main() {
     first as ~int = m.remove("a");
     v as int = first.or(0);
     left as int = m.len();
-    print("{v} {left}");
+    std::io::print("{v} {left}");
     second as ~int = m.remove("a");
-    z as int = second.or_else { print("empty {~}"); 0 };
+    z as int = second.or_else { std::io::print("empty {~}"); 0 };
     still as int = m.len();
-    print("{z} {still}");
+    std::io::print("{z} {still}");
 }

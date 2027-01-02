@@ -1,0 +1,18 @@
+//@ expect: check-fail
+//@ stderr: contains "E6007"
+use std::io;
+use std::log;
+
+cell C {
+    n as mut int = 0;
+
+    atomic mut state.bad() {
+        io::debug("in atomic");
+        log::info("in atomic");
+    }
+}
+
+main() {
+    c as Cell<C> = create C();
+    c.post().bad();
+}

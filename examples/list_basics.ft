@@ -4,18 +4,19 @@
 //@ печатает: 2
 //@ печатает: 3
 //@ печатает: [7, 8] 2
+use std::io;
 main() {
     given as List<int> = [1, 2, 3];
     none as List<int> = [];
-    print("{given.len()} {none.len()}");
-    print("{given}");
+    io::print("{given.len()} {none.len()}");
+    io::print("{given}");
 
     for n in given {
-        print("{n}");
+        io::print("{n}");
     }
 
     grown as mut List<int> = [];
     grown.push(7);
     grown.push(8);
-    print("{grown} {grown.len()}");
+    io::print("{grown} {grown.len()}");
 }

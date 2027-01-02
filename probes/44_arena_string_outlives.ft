@@ -2,9 +2,9 @@
 //@ stdout: contains "останется"
 main() {
     kept as mut string = "";
-    arena(bytes(64), "т") { |a|
+    arena(Resource::bytes(64), "т") { |a|
         w as Span<string> = a.alloc("останется");
         kept = w.get(0).or("?");
     };
-    print(kept);
+    std::io::print("{kept}");
 }

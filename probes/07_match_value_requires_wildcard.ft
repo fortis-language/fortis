@@ -6,5 +6,5 @@ main() {
     t as string = match n {
         1 => "один",
     };
-    print("{t}");
+    std::io::print("{t}");
 }

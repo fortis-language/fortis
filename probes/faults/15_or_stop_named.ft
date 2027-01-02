@@ -13,6 +13,6 @@ make(fail as bool) as int ~ Short {
 }
 
 main() {
-    print(make(false).or_stop("expected"));
-    print(make(true).or_stop("expected"));
+    std::io::print("{make(false).or_stop("expected")}");
+    std::io::print("{make(true).or_stop("expected")}");
 }

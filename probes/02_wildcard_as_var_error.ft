@@ -2,5 +2,5 @@
 //@ stderr: contains "E3001"
 //@ stderr: contains "`_` holds no value"
 main() {
-    print("{_}");
+    std::io::print("{_}");
 }

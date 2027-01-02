@@ -44,15 +44,15 @@ show_b(v as int ~ B) as string {
 main() {
     k as int = 0;
     x as int ~ S = gs(k).or_stop("zz {k}");
-    print(show_s(x));
-    print(show_b(gb(1).or_stop("b {k}")));
-    print(show_s(gu(2).or_stop("u {k}")));
+    std::io::print("{show_s(x)}");
+    std::io::print("{show_b(gb(1).or_stop("b {k}"))}");
+    std::io::print("{show_s(gu(2).or_stop("u {k}"))}");
     y as mut int ~ S = 0;
     i as mut int = 0;
     while i < 2 {
         y = gs(i).or_stop("loop {i}");
-        print(show_s(y));
+        std::io::print("{show_s(y)}");
         i = i + 1;
     }
-    print(show_s(gs(7).or_stop("arg {k}")));
+    std::io::print("{show_s(gs(7).or_stop("arg {k}"))}");
 }

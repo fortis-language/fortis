@@ -28,5 +28,5 @@ main() {
     p as mut P = P { n = 0 };
     v as MutRef<P> = p.mut_ref();
     x as int = probe(v);
-    print("{x} {p::n}");
+    std::io::print("{x} {p::n}");
 }

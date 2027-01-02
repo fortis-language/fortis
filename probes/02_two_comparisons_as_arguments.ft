@@ -12,5 +12,5 @@ main() {
     b as int = 2;
     c as int = 5;
     d as int = 3;
-    print("{both(a<b, c>(d))}");
+    std::io::print("{both(a<b, c>(d))}");
 }

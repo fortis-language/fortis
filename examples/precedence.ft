@@ -1,6 +1,7 @@
 //@ печатает: 14
+use std::io;
 main() {
     a as int = 2;
     b as int = 3;
-    print("{a + b * 4}");
+    io::print("{a + b * 4}");
 }

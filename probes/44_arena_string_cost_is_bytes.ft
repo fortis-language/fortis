@@ -5,10 +5,10 @@ name(n as int) as string {
 }
 
 main() {
-    arena(bytes(12), "две") { |a|
+    arena(Resource::bytes(12), "две") { |a|
         w as Span<string> = a.alloc(name(1));
-        print(w.get(0).or("?"));
+        std::io::print("{w.get(0).or("?")}");
         x as Span<string> = a.alloc(name(2));
-        print(x.get(0).or("?"));
+        std::io::print("{x.get(0).or("?")}");
     };
 }

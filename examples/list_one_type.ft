@@ -1,5 +1,6 @@
 //@ отвергается: list holds `i64`, but this is `string`
+use std::io;
 main() {
     mixed as List<int> = [1, "два", 3];
-    print("{mixed}");
+    io::print("{mixed}");
 }

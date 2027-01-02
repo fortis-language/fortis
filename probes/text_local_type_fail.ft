@@ -1,0 +1,5 @@
+//@ expect: check-fail
+//@ stderr: contains "E5033"
+main() {
+    t as Text = "";
+}

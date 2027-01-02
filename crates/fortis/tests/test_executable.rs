@@ -8,7 +8,7 @@ mod native;
 
 /// Minimal program that prints a single computed result.
 const SOURCE: &str = "twice(n as int) as int { return n + n; }
-     main() { print(\"ответ\"); print(twice(21)); }";
+     main() { std::io::print(\"ответ\"); std::io::print(\"{twice(21)}\"); }";
 
 /// Compile a program, run the interpreter, emit `.o`, link with the runtime,
 /// and compare stdout.
@@ -71,16 +71,16 @@ fn unsigned_indices_and_temporary_within_match_interp() {
              }
              i as u8 = 200;
              j as u8 = 255;
-             print(xs[i]);
-             print(xs[j]);
-             if i.to_i64() < xs.len() { print(\"in\"); }
+             std::io::print(\"{xs[i]}\");
+             std::io::print(\"{xs[j]}\");
+             if i.to_i64() < xs.len() { std::io::print(\"in\"); }
              xs[i] = 999;
-             print(xs[i]);
+             std::io::print(\"{xs[i]}\");
              h as mut Holder = Holder { xs = xs };
              h::xs[j] = 888;
-             print(h::xs[j]);
-             if 0 < ([7, 8]).len() { print(\"lit\"); }
-             if 0 <= 1 < mk().len() { print(\"call\"); }
+             std::io::print(\"{h::xs[j]}\");
+             if 0 < ([7, 8]).len() { std::io::print(\"lit\"); }
+             if 0 <= 1 < mk().len() { std::io::print(\"call\"); }
          }",
     );
     assert_eq!(said, vec!["200", "255", "in", "999", "888", "lit", "call"]);
@@ -92,11 +92,11 @@ fn empty_optional_string_arena_costs_one_byte_everywhere() {
         "empty() as ~string { return ~; }
          main() {
              e as ~string = empty();
-             n as int = arena(bytes(1), \"s\") { |a|
+             n as int = arena(Resource::bytes(1), \"s\") { |a|
                  v as Span<~string> = a.alloc(e);
                  v::len
              };
-             print(n);
+             std::io::print(\"{n}\");
          }",
     );
     assert_eq!(said, vec!["1"]);
@@ -111,7 +111,7 @@ const GENERIC: &str = "struct Box<T> {
  const OPT as ~Box<int> = Box { value = 7 };
  main() {
      opt_value as int = OPT.then { |b| b::value }.or(-1);
-     print(\"{ITEM::value} {opt_value}\");
+     std::io::print(\"{ITEM::value} {opt_value}\");
  }";
 
 /// Pattern matching on `decimal`: equal scale, differing scale, and record
@@ -124,7 +124,7 @@ const DECIMAL_MATCH: &str = "struct P { v as decimal; }
          n as int = match x { 1.0d => 42, _ => 0 };
          m as int = match y { 1.0d => 7, _ => 0 };
          k as int = match p { P { v = 1.0d } => 5, _ => 0 };
-         print(\"{n} {m} {k}\");
+         std::io::print(\"{n} {m} {k}\");
      }";
 
 #[test]
@@ -171,7 +171,7 @@ fn a_decimal_match_is_read_the_same_by_the_machine() {
 const DECIMAL_MATCH_OVERFLOW: &str = "main() {
      a as decimal = 99999999999999999999999999999999999999d;
      n as int = match a { 1.0d => 42, _ => 0 };
-     print(\"{n}\");
+     std::io::print(\"{n}\");
  }";
 
 #[test]
@@ -194,9 +194,9 @@ const FLOAT_NEG_AND_DECIMAL_REM: &str = "main() {
      f3 as f32 = 0.0;
      d as decimal = 10d;
      dz as decimal = 0d;
-     print(\"{z.neg().or(-1.0)} {-z}\");
-     print(\"{f3.neg().or(-1.0)} {-f3}\");
-     print(\"{d.rem(3d).or(-1d)} {d.rem(dz).or(-1d)}\");
+     std::io::print(\"{z.neg().or(-1.0)} {-z}\");
+     std::io::print(\"{f3.neg().or(-1.0)} {-f3}\");
+     std::io::print(\"{d.rem(3d).or(-1d)} {d.rem(dz).or(-1d)}\");
  }";
 
 #[test]
@@ -229,7 +229,7 @@ const MUTREF_SLOT: &str = "struct Pair { a as int; b as int; }
              Link { next } => next.then { |s| s.len() }.or(0),
              _ => 0,
          };
-         print(\"{v} {z} {k}\");
+         std::io::print(\"{v} {z} {k}\");
      }";
 
 #[test]
@@ -259,7 +259,7 @@ fn a_post_to_a_handler_using_a_record_method_runs() {
          cell Keep {
              state.touch() {
                  b as Box = Box { n = 1 };
-                 print(b.len());
+                 std::io::print(\"{b.len()}\");
              }
          }
          main() {
@@ -300,7 +300,7 @@ fn link_object(object: &Path) -> PathBuf {
 
 #[test]
 fn a_program_without_memory_passes_the_ledger_check() {
-    let source = "main() { print(42); }";
+    let source = "main() { std::io::print(\"{42}\"); }";
     let dir = workshop();
     let file = dir.join("probe.ft");
     std::fs::write(&file, source).unwrap();
@@ -326,9 +326,9 @@ fn a_program_without_memory_passes_the_ledger_check() {
 #[test]
 fn a_string_with_substitutions_runs_natively() {
     let source = "main() {
-        print(\"Привет, мир!\");
+        std::io::print(\"Привет, мир!\");
         a as int = 7;
-        print(\"ответ: {a}\");
+        std::io::print(\"ответ: {a}\");
     }";
     let dir = workshop();
     let file = dir.join("probe.ft");
@@ -363,7 +363,7 @@ fn passes_run_before_the_engine_and_the_object_file() {
              for i in 1..1000 {
                  total = total + i;
              }
-             print(total);
+             std::io::print(\"{total}\");
          }",
     )
     .unwrap();
@@ -410,12 +410,12 @@ fn string_program_agrees_with_interpreter() {
          main() {
              a as string = greet(\"мир\");
              b as string = a.copy();
-             print(a);
-             print(b.len());
-             print(a == b);
-             print(a < \"я\");
+             std::io::print(\"{a}\");
+             std::io::print(\"{b.len()}\");
+             std::io::print(\"{a == b}\");
+             std::io::print(\"{a < \"я\"}\");
              c as string = \"{a}!\";
-             print(c);
+             std::io::print(\"{c}\");
          }",
     )
     .unwrap();
@@ -460,19 +460,19 @@ fn list_and_range_program_agrees_with_interpreter() {
              xs as mut List<int> = [1, 2, 3];
              xs.push(4);
              xs[0] = 10;
-             print(xs.len());
-             print(xs[3]);
+             std::io::print(\"{xs.len()}\");
+             std::io::print(\"{xs[3]}\");
              view as Ref<List<int>> = xs.ref();
-             print(total(view));
+             std::io::print(\"{total(view)}\");
              names as mut List<string> = [\"a\"];
              names.push(\"{xs.len()}\");
              for n in names {
-                 print(n);
+                 std::io::print(\"{n}\");
              }
              ys as List<int> = xs.copy();
-             print(ys[0]);
+             std::io::print(\"{ys[0]}\");
              for i in 0..3 {
-                 print(i);
+                 std::io::print(\"{i}\");
              }
          }",
     )
@@ -519,12 +519,12 @@ fn struct_program_agrees_with_interpreter() {
              p as Point = Point { x = 1, y = 2 };
              q as mut Point = p.copy();
              q::x = 9;
-             print(\"{p::x} {p::y}\");
-             print(\"{q::x} {q::y}\");
+             std::io::print(\"{p::x} {p::y}\");
+             std::io::print(\"{q::x} {q::y}\");
              b as mut Box = Box { p = q, tag = \"ящик\" };
-             print(\"{b::p::x} {b::tag}\");
+             std::io::print(\"{b::p::x} {b::tag}\");
              b::p = Point { x = 42, y = 0 };
-             print(\"{b::p::x}\");
+             std::io::print(\"{b::p::x}\");
          }",
     )
     .unwrap();
@@ -574,18 +574,18 @@ fn enum_and_maybe_program_agrees_with_interpreter() {
              return 0;
          }
          main() {
-             print(describe(Answer::yes));
+             std::io::print(\"{describe(Answer::yes)}\");
              later as Answer =
                  Answer::later { days = 3, why = \"занят\" };
              desc as string = describe(later);
-             print(desc);
+             std::io::print(\"{desc}\");
              found as ~int = 7;
              a as int = found.or_else { fallback() };
-             print(\"{a}\");
+             std::io::print(\"{a}\");
              none_from as List<int> = []; none as ~int =
              none_from.first();
              b as int = none.or_else { fallback() };
-             print(\"{b}\");
+             std::io::print(\"{b}\");
          }",
     )
     .unwrap();
@@ -645,10 +645,10 @@ main() {
     xs[0] = Named { tag = 2, name = "{2}b" };
     view as Ref<List<Named>> = xs.ref();
     for x in view {
-        print(x::name);
+        std::io::print("{x::name}");
     }
     y as string = xs[0]::name;
-    print(y);
+    std::io::print("{y}");
 }"#),
         ("variant", r#"enum Mark {
     one(f as u8, s as string),
@@ -660,7 +660,7 @@ main() {
         Mark::one(f, s) => s,
         Mark::two => "",
     };
-    print(t);
+    std::io::print("{t}");
 }"#),
         ("map", r#"main() {
     m as mut Map<string, string> = Map();
@@ -670,7 +670,7 @@ main() {
     spare as string = "-";
     dash as Ref<string> = spare.ref();
     for k in view {
-        print("{k} {view.get(k).or(dash)}");
+        std::io::print("{k} {view.get(k).or(dash)}");
     }
 }"#),
         ("chain", r#"entity Node {
@@ -681,7 +681,8 @@ main() {
     a as mut Node = Node { val = 1, next~ };
     a::next = Node { val = 2, next~ };
     rest as ~Node = a::next;
-    print(rest.then { |n| n::val }.or(0));
+    shown as int = rest.then { |n| n::val }.or(0);
+    std::io::print("{shown}");
 }"#),
         ("ring", r#"enum Chain {
     link(n as int, next as ~Rest),
@@ -698,7 +699,7 @@ main() {
         Chain::link(n, next) => next.then { |_r| n + 1 }.or(n),
         Chain::end => 0,
     };
-    print(k);
+    std::io::print("{k}");
 }"#),
         ("mutual_ring", r#"enum ChainA {
     link(n as int, next as ~ChainB),
@@ -722,7 +723,7 @@ main() {
         }.or(0),
         ChainA::end => 0,
     };
-    print(k);
+    std::io::print("{k}");
 }"#),
         ("defaults", r#"entity Bag {
     n as int = 7;
@@ -731,7 +732,7 @@ main() {
 main() {
     b as mut Bag = Bag { names = [] };
     b::names.push("{1}a");
-    print("{b::n} {b::names.len()}");
+    std::io::print("{b::n} {b::names.len()}");
 }"#),
         ("wide", r#"struct Q {
     a as string;
@@ -746,7 +747,8 @@ pick(n as int) as ~Q {
 }
 main() {
     q as ~Q = pick(5);
-    print(q.then { |v| v::e }.or(0));
+    shown as int = q.then { |v| v::e }.or(0);
+    std::io::print("{shown}");
 }"#),
         ("overwrite", r#"pick(xs as Ref<List<string>>) as string {
     best as mut string = "";
@@ -758,7 +760,7 @@ main() {
 main() {
     xs as List<string> = ["{1}a", "{2}b"];
     view as Ref<List<string>> = xs.ref();
-    print(pick(view));
+    std::io::print("{pick(view)}");
 }"#),
     ];
     for (name, text) in cases {
@@ -892,11 +894,11 @@ mod static_program {
              }
              main() {
                  p as Point = Point { x = 7, tag = \"точка\" };
-                 print(\"{p::x} {p::tag}\");
+                 std::io::print(\"{p::x} {p::tag}\");
                  xs as mut List<string> = [\"а\"];
                  xs.push(\"{p::x} б\");
                  for x in xs {
-                     print(x);
+                     std::io::print(\"{x}\");
                  }
              }",
         );
@@ -913,12 +915,12 @@ mod static_program {
                    xs as List<string> = [
                        "", "a\"b", "c\\d", "e\nf", "\{g\}", "😀"
                    ];
-                   print(n);
-                   print(xs);
-                   print("{xs}");
+                   std::io::print("{n}");
+                   std::io::print("{xs}");
+                   std::io::print("{xs}");
                    shown as string = "{xs}";
-                   print(shown);
-                   print(xs[1]);
+                   std::io::print("{shown}");
+                   std::io::print("{xs[1]}");
                }"#,
         );
         assert!(ran.status.success(), "{ran:?}");
@@ -934,9 +936,9 @@ mod static_program {
     fn a_trap_stops_the_program_with_code_101_and_its_place() {
         let ran = agrees_with_run(
             "main() {
-                 print(\"до\");
+                 std::io::print(\"до\");
                  xs as List<int> = [];
-                 print(xs[0]);
+                 std::io::print(\"{xs[0]}\");
              }",
         );
         assert_eq!(ran.status.code(), Some(101));
@@ -963,7 +965,7 @@ mod static_program {
                  for _ in 0..100_000 {
                      cur = Path::step { rest = [cur] };
                  }
-                 print(cur);
+                 std::io::print(\"{cur}\");
              }",
         );
         assert!(ran.status.success(), "{:?}", ran.status);
@@ -990,7 +992,7 @@ mod static_program {
                  return deep(n + 1);
              }}
              main() {{
-                 print(deep(0));
+                 std::io::print(\"{{deep(0)}}\");
              }}"
         )
     }

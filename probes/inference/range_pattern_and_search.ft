@@ -7,5 +7,5 @@ main() {
         _ => "other",
     };
     xs as List<i8> = [-1, 0, 2];
-    print("{word} {xs.any(-2..1)} {xs.any(3..)}");
+    std::io::print("{word} {xs.any(-2..1)} {xs.any(3..)}");
 }

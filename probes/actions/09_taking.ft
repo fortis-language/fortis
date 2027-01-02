@@ -11,5 +11,5 @@ main() {
     d as List<string> = xs.keep[s](consume(s) > 0);
     e as int = xs.sum[s](consume(s));
     absent as string = "";
-    print("{a} {b} {c.or(absent)} {d} {e}");
+    std::io::print("{a} {b} {c.or(absent)} {d} {e}");
 }

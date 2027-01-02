@@ -3,5 +3,5 @@
 use math::pi;
 
 main() {
-    print("pi = {pi}");
+    std::io::print("pi = {pi}");
 }

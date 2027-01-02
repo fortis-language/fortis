@@ -9,7 +9,7 @@ cell Box {
     state.show() as int {
         node as Ref<~Node> = state::node.ref();
         return node.then { |n| n::value }.or_else {
-            print("{~}");
+            std::io::print("{"{~}"}");
             41
         };
     }
@@ -17,5 +17,5 @@ cell Box {
 
 main() {
     box as Cell<Box> = create Box();
-    print(box.ask().show());
+    std::io::print("{box.ask().show()}");
 }

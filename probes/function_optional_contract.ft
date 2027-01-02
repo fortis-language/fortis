@@ -58,10 +58,10 @@ either(b as bool, s as string) as (() as int) ~ Bad {
 show(f as ~(() as int)) {
     match f {
         g as () as int => {
-            print("{g()}");
+            std::io::print("{g()}");
         },
         ~ => {
-            print("no");
+            std::io::print("no");
         },
     };
 }
@@ -72,12 +72,12 @@ main() {
     show(kept(false));
     show(kept(true));
     f as () as int = two().or(() as int { 0 });
-    print("{f()}");
+    std::io::print("{f()}");
     fs as mut List<~(() as int)> = [plain()];
     for g in fs {
         show(g);
     }
     a as () as int = either(false, "abcd").or(seven);
     b as () as int = either(true, "abcd").or(seven);
-    print("{a()} {b()}");
+    std::io::print("{a()} {b()}");
 }

@@ -20,5 +20,5 @@ missing(handler as Handler) as bool {
 }
 
 main() {
-    print("{same(1, 1)} {same(1, 2)} {missing(Handler::missing)}");
+    std::io::print("{same(1, 1)} {same(1, 2)} {missing(Handler::missing)}");
 }

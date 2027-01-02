@@ -1,7 +1,7 @@
 //@ expect: check-fail
 //@ stderr: contains "`return` takes it outside"
 make_span(fallback as Span<int>) as Span<int> (alloc, panic) {
-    arena(bytes(16), "t") { |a|
+    arena(Resource::bytes(16), "t") { |a|
         s as Span<int> = a.alloc(7);
         return s;
     };
@@ -9,12 +9,12 @@ make_span(fallback as Span<int>) as Span<int> (alloc, panic) {
 }
 
 main() {
-    arena(bytes(16), "m") { |a|
+    arena(Resource::bytes(16), "m") { |a|
         f as Span<int> = a.alloc(0);
         out as Span<int> = make_span(f);
         v as ~int = out.get(0);
         v.then { |n|
-            print("got {n}");
+            std::io::print("got {n}");
         };
     };
 }

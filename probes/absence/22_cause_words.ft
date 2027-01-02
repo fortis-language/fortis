@@ -30,16 +30,18 @@ main() {
     xs as List<int> = [1, 2];
     marks as List<Mark> = [Mark::on { level = 1 }, Mark::off];
     other as List<Mark> = [Mark::off];
-    a.when { |v| v > 10 }.or_else { print("{~}"); 0 }~;
-    xs.find[x](x > 5).or_else { print("{~}"); 0 }~;
-    marks.find[Mark::on(level)](level > 5).or_else { print("{~}"); Mark::off }~;
-    other.find(Mark::on(9)).or_else { print("{~}"); Mark::off }~;
-    xs.find(big).or_else { print("{~}"); 0 }~;
+    a.when { |v| v > 10 }.or_else { std::io::print("{~}"); 0 }~;
+    xs.find[x](x > 5).or_else { std::io::print("{~}"); 0 }~;
+    marks.find[Mark::on(level)](level > 5).or_else { std::io::print("{~}"); Mark::off }~;
+    other.find(Mark::on(9)).or_else { std::io::print("{~}"); Mark::off }~;
+    xs.find(big).or_else { std::io::print("{~}"); 0 }~;
     tail as Node = Node { v = 2, next~ };
-    print(match tail::next { n as Node => "{n::v}", ~ => "{~}" });
+    shown as string = match tail::next { n as Node => "{n::v}", ~ => "{~}" };
+    std::io::print("{shown}");
     head as mut Node = Node { v = 1, next = Node { v = 3, next~ } };
     head::next~;
-    print(match head::next { n as Node => "{n::v}", ~ => "{~}" });
+    shown_1 as string = match head::next { n as Node => "{n::v}", ~ => "{~}" };
+    std::io::print("{shown_1}");
     odd as ~int = half(3);
-    odd.or_else { print("{~}"); 0 }~;
+    odd.or_else { std::io::print("{~}"); 0 }~;
 }

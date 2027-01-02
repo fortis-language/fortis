@@ -1,13 +1,13 @@
 //@ expect: run-pass
 //@ stdout: "load_a\nhandled = 0\nfirst\nsecond\njoined = 11\n"
 load_a() as ~int {
-    print("load_a");
+    std::io::print("load_a");
     found as List<int> = [];
     return found.first();
 }
 
 load_b() as ~int {
-    print("load_b");
+    std::io::print("load_b");
     return 2;
 }
 
@@ -16,7 +16,7 @@ call(a as int, b as int) as int {
 }
 
 mark(label as string) as int {
-    print(label);
+    std::io::print("{label}");
     return label.len();
 }
 
@@ -27,7 +27,7 @@ attempt() as int {
 
 main() {
     x as int = attempt();
-    print("handled = {x}");
+    std::io::print("handled = {x}");
     y as int = call(mark("first"), mark("second"));
-    print("joined = {y}");
+    std::io::print("joined = {y}");
 }

@@ -34,8 +34,8 @@ main() {
         return identity::<int>(y);
     };
     z as int = f(3);
-    print("{n} {m.len()} {b::value} {p.len()} {xs.len()} {z}");
+    std::io::print("{n} {m.len()} {b::value} {p.len()} {xs.len()} {z}");
     p.with_mut(h.duplicate(), (node as MutRef<Node>) {
-        print("{node::value}");
+        std::io::print("{node::value}");
     }).or_stop("w");
 }

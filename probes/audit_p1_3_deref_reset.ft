@@ -17,17 +17,17 @@ main() {
     p as *mut ~int = &mut x;
     reset_ptr(p);
     a as int = x.then { |v| v }.or(-1);
-    print("{a}");
+    std::io::print("{a}");
 
     box as mut Boxed = Boxed { b = 9 };
     q as *mut Boxed = &mut box;
     reset_field(q);
     b as int = box::b.then { |v| v }.or(-1);
-    print("{b}");
+    std::io::print("{b}");
 
     s as mut ~string = "hello";
     ps as *mut ~string = &mut s;
     (*ps)~;
     t as string = s.then { |v| v }.or("none");
-    print(t);
+    std::io::print("{t}");
 }

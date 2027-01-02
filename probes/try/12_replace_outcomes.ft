@@ -34,7 +34,7 @@ tag(fail as bool, n as int) as string ~ C {
 }
 
 run(kind as int, p as bool, q as bool) as int ~ E | C {
-    ~{ print("rollback {~}"); }
+    ~{ std::io::print("rollback {~}"); }
     v as int = source(kind)? ~E {
         a = "{~} {tag(p, 1)?}",
         b = tag(q, 2)?,
@@ -51,8 +51,8 @@ describe(r as int ~ E | C) as string {
 }
 
 main() {
-    print(describe(run(0, false, false)));
-    print(describe(run(1, false, false)));
-    print(describe(run(1, true, false)));
-    print(describe(run(1, false, true)));
+    std::io::print("{describe(run(0, false, false))}");
+    std::io::print("{describe(run(1, false, false))}");
+    std::io::print("{describe(run(1, true, false))}");
+    std::io::print("{describe(run(1, false, true))}");
 }

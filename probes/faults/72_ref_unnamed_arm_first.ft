@@ -33,25 +33,25 @@ mut_pick(r as MutRef<string ~ E | ~>) as string {
 named() {
     k as mut string ~ E | ~ = pick(1);
     r as Ref<string ~ E | ~> = k.ref();
-    print(ref_pick(r));
+    std::io::print("{ref_pick(r)}");
     m as MutRef<string ~ E | ~> = k.mut_ref();
-    print(mut_pick(m));
+    std::io::print("{mut_pick(m)}");
 }
 
 unnamed() {
     k as mut string ~ E | ~ = pick(2);
     r as Ref<string ~ E | ~> = k.ref();
-    print(ref_pick(r));
+    std::io::print("{ref_pick(r)}");
     m as MutRef<string ~ E | ~> = k.mut_ref();
-    print(mut_pick(m));
+    std::io::print("{mut_pick(m)}");
 }
 
 value() {
     k as mut string ~ E | ~ = pick(3);
     r as Ref<string ~ E | ~> = k.ref();
-    print(ref_pick(r));
+    std::io::print("{ref_pick(r)}");
     m as MutRef<string ~ E | ~> = k.mut_ref();
-    print(mut_pick(m));
+    std::io::print("{mut_pick(m)}");
 }
 
 main() {

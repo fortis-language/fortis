@@ -68,6 +68,6 @@ deep(n as int, held as D) as int {
 }
 
 main() {
-    print("start");
-    print(deep(112, mk_d(1)));
+    std::io::print("start");
+    std::io::print("{deep(112, mk_d(1))}");
 }

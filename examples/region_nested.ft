@@ -1,10 +1,11 @@
 //@ печатает: наружу 3
+use std::io;
 main() {
-    out as int = arena(bytes(64), "внешняя") { |a|
-        mid as int = arena(bytes(32), "внутренняя") { |b|
+    out as int = arena(Resource::bytes(64), "внешняя") { |a|
+        mid as int = arena(Resource::bytes(32), "внутренняя") { |b|
             1 + 1
         };
         mid + 1
     };
-    print("наружу {out}");
+    io::print("наружу {out}");
 }

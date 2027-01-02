@@ -30,7 +30,7 @@ warmer(t as List<int>) as List<int> {
 }
 
 main() {
-    print("пример 1: {warmer([73, 74, 75, 71, 69, 72, 76, 73])}");
-    print("пример 2: {warmer([30, 40, 50, 60])}");
-    print("пример 3: {warmer([30, 60, 90])}");
+    std::io::print("пример 1: {warmer([73, 74, 75, 71, 69, 72, 76, 73])}");
+    std::io::print("пример 2: {warmer([30, 40, 50, 60])}");
+    std::io::print("пример 3: {warmer([30, 60, 90])}");
 }

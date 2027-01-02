@@ -1,4 +1,5 @@
 //@ отвергается: effect `panic` is not declared
+use std::io;
 divide(value as int) as int (panic) {
     return 10 / value;
 }
@@ -8,5 +9,5 @@ relay(value as int) as int (io) {
 }
 
 main() {
-    print("{relay(2)}");
+    io::print("{relay(2)}");
 }

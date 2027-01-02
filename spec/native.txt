@@ -1,7 +1,7 @@
-native: 861
-programs: 936
-faults: 75
-trapped: 75
+native: 903
+programs: 980
+faults: 77
+trapped: 77
 examples/aliases.ft
 examples/all_one.ft
 examples/answer_variants.ft
@@ -484,6 +484,7 @@ probes/audit_p0_1_facts_div.ft
 probes/audit_p0_1_facts_index.ft
 probes/audit_p1_3_deref_reset.ft
 probes/audit_p2_1_negative_arena.ft
+probes/call_mutref_keeps_runtime_check.ft
 probes/capabilities/concrete_values.ft
 probes/capabilities/copy_parameter_behind_reference.ft
 probes/capabilities/copy_parameter_calls.ft
@@ -516,6 +517,21 @@ probes/decimal/d2_list_tree_sort.ft
 probes/deep_calls_with_large_frames.ft
 probes/defaults/f1_cell_default_ok.ft
 probes/defaults/f1_plain_defaults_ok.ft
+probes/ensures_call_entity_method_keeps_facts.ft
+probes/ensures_call_eprintln_keeps_facts.ft
+probes/ensures_call_generic_bounded_keeps_facts.ft
+probes/ensures_call_generic_method_keeps_facts.ft
+probes/ensures_call_io_debug_keeps_facts.ft
+probes/ensures_call_io_print_keeps_facts.ft
+probes/ensures_call_log_info_keeps_facts.ft
+probes/ensures_call_method_keeps_facts.ft
+probes/ensures_call_nested_generic_keeps_facts.ft
+probes/ensures_call_nested_in_two_bodies_keeps_facts.ft
+probes/ensures_call_nested_io_keeps_facts.ft
+probes/ensures_call_nested_keeps_facts.ft
+probes/ensures_call_nested_pure_keeps_facts.ft
+probes/ensures_call_plain_keeps_facts.ft
+probes/ensures_call_primitives_keeps_facts.ft
 probes/errors/06_or_default.ft
 probes/errors/08_e4006_hint_ok.ft
 probes/errors/09_e5017_mutref_hint_ok.ft
@@ -610,6 +626,8 @@ probes/for_pair.ft
 probes/for_pair_owned.ft
 probes/for_pair_wildcard.ft
 probes/for_wildcard_nested.ft
+probes/free_names_members.ft
+probes/free_names_own_functions.ft
 probes/function_optional_contract.ft
 probes/function_optional_result.ft
 probes/function_place_changes_captures.ft
@@ -735,6 +753,7 @@ probes/operations_width_in_expression.ft
 probes/operations_width_intermediate.ft
 probes/order/o1_forms_agree.ft
 probes/overflow_place_in_brackets.ft
+probes/own_print_string.ft
 probes/paths/p1_forms/main.ft
 probes/paths/p3_origin/main.ft
 probes/paths/p4_variant/main.ft
@@ -745,6 +764,7 @@ probes/patterns/const_in_variant_ok.ft
 probes/patterns/range_overlap.ft
 probes/patterns/typed_bindings.ft
 probes/patterns/variant_map_key.ft
+probes/public_io_print.ft
 probes/range_functions/01_half_open/main.ft
 probes/range_functions/02_inclusive/main.ft
 probes/range_functions/03_equal_half_open/main.ft
@@ -768,6 +788,7 @@ probes/recursive_release_deep_captured.ft
 probes/recursive_release_deep_list.ft
 probes/recursive_release_fault.ft
 probes/recursive_release_mixed.ft
+probes/resource_bytes_const.ft
 probes/slot_text_at_its_turn.ft
 probes/slot_text_no_alloc.ft
 probes/sort/01_stable.ft
@@ -826,6 +847,29 @@ probes/stdlib_bytes/17_stdin_to_end_limit/main.ft
 probes/stdlib_bytes/18_shared_cursor/main.ft
 probes/stdlib_bytes/19_chunk_large_bound/main.ft
 probes/testing_not_run_in_production.ft
+probes/text_arena_ok.ft
+probes/text_at_its_turn_ok.ft
+probes/text_borrow_free_after_call.ft
+probes/text_borrow_other_place_ok.ft
+probes/text_borrow_unrelated_ok.ft
+probes/text_cell_handler.ft
+probes/text_debug_passed.ft
+probes/text_empty_plain.ft
+probes/text_entity_make.ft
+probes/text_fault_after_temp.ft
+probes/text_function_value.ft
+probes/text_generic_fn.ft
+probes/text_loop_100k.ft
+probes/text_methods.ft
+probes/text_nested_passing.ft
+probes/text_no_alloc_ok.ft
+probes/text_own_logger.ft
+probes/text_pass_on_twice.ft
+probes/text_recursion.ft
+probes/text_slot_types.ft
+probes/text_temporaries.ft
+probes/text_trap_after_temp.ft
+probes/text_why_slot.ft
 probes/transaction/01_rows.ft
 probes/transaction/02_nested_lifo.ft
 probes/transaction/03_return_success.ft

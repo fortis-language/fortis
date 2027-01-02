@@ -4,5 +4,5 @@ unit() {
 }
 
 main() {
-    print(unit());
+    std::io::print("{unit()}");
 }

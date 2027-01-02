@@ -25,7 +25,7 @@ public cell Counter {
 
     mut state.bump_loud() {
         state::n += 1;
-        print("bump {state::n}");
+        fortis_print("bump {state::n}");
     }
 
     public state.get() as int (pure) {
@@ -99,7 +99,7 @@ fn b1_an_address_is_taken_with_the_address_sign() {
             owner as Cell<Counter> = create Counter();
             a as std::cell::Addr<Counter> = &owner;
             owner.post().bump();
-            print(read(a));
+            fortis_print(\"{{read(a)}}\");
         }}"
     );
     assert_eq!(output(&src), ["1"]);
@@ -130,7 +130,7 @@ main() {
     b as Cell<Peer> = create Peer();
     a.post().meet(&b);
     b.post().meet(&a);
-    print(a.ask().ping());
+    fortis_print("{a.ask().ping()}");
 }
 "#;
     assert_eq!(output(src), ["1"]);
@@ -175,8 +175,8 @@ open(start as int) as ~int {
 }
 
 main() {
-    print(open(7).or(-1));
-    print(open(-1).or(-2));
+    fortis_print("{open(7).or(-1)}");
+    fortis_print("{open(-1).or(-2)}");
 }
 "#;
     assert_eq!(output(src), ["7", "-2"]);
@@ -191,7 +191,7 @@ fn c4_a_move_keeps_the_address_alive() {
             a as Addr<Counter> = &owner1;
             owner2 as Cell<Counter> = owner1;
             owner2.post().bump();
-            print(read(a));
+            fortis_print(\"{{read(a)}}\");
         }}"
     );
     assert_eq!(output(&src), ["1"]);
@@ -222,8 +222,8 @@ main() {
     b as Cell<Log> = create Log();
     a.post().add("а");
     b.post().add("б");
-    print(a.ask().shown());
-    print(b.ask().shown());
+    fortis_print("{a.ask().shown()}");
+    fortis_print("{b.ask().shown()}");
 }
 "#;
     assert_eq!(output(src), ["а", "б"]);
@@ -239,7 +239,7 @@ fn c7_a_thousand_cells_reuse_one_slot() {
                 c as Cell<Counter> = create Counter();
                 c.post().bump();
             }}
-            print(\"done\");
+            fortis_print(\"done\");
         }}"
     );
     assert_eq!(output(&src), ["done"]);
@@ -270,12 +270,12 @@ open(start as int) as ~int {
     acc as Cell<Account> =
         (create Account(start)).or_return();
     n as int = acc.ask().current();
-    print(n);
+    fortis_print("{n}");
     return n;
 }
 
 main() {
-    print(open(-1).or(-9));
+    fortis_print("{open(-1).or(-9)}");
 }
 "#;
     assert_eq!(output(src), ["-9"]);
@@ -314,9 +314,9 @@ fn c11_a_message_does_not_consume_the_owner() {
         main() {{
             c as Cell<Counter> = create Counter();
             c.post().bump();
-            print(c.ask().get());
+            fortis_print(\"{{c.ask().get()}}\");
             c.post().bump();
-            print(c.ask().get());
+            fortis_print(\"{{c.ask().get()}}\");
         }}"
     );
     assert_eq!(output(&src), ["1", "2"]);
@@ -329,7 +329,7 @@ fn c12_an_early_return_closes_before_leaving() {
         main() {{
             c as Cell<Counter> = create Counter();
             c.post().bump();
-            print(read(&c));
+            fortis_print(\"{{read(&c)}}\");
         }}"
     );
     assert_eq!(output(&src), ["1"]);
@@ -348,7 +348,7 @@ fn c12_break_and_continue_close_each_pass() {
                 if i == 0 {{ continue; }}
                 c.post().bump();
             }}
-            print(\"done\");
+            fortis_print(\"done\");
         }}"
     );
     assert_eq!(output(&src), ["done"]);
@@ -362,7 +362,7 @@ cell Box {
     made as mut int = 0;
 
     make(n as int) as State {
-        print("make");
+        fortis_print("make");
         State { made = n }
     }
 }
@@ -389,7 +389,7 @@ fn c14_a_branch_without_a_cell_closes_nothing() {
             if go {{
                 c as Cell<Counter> = create Counter();
             }}
-            print(\"ok\");
+            fortis_print(\"ok\");
         }}"
     );
     assert_eq!(output(&src), ["ok"]);
@@ -458,7 +458,7 @@ fn e1_an_address_outlives_its_owner() {
 
         main() {{
             a as Addr<Counter> = leaked();
-            print(read(a));
+            fortis_print(\"{{read(a)}}\");
         }}"
     );
     assert_eq!(fault_name(&src), "CellStopped");
@@ -477,8 +477,8 @@ fn e2_a_reused_slot_kills_the_old_address() {
             old as Addr<Counter> = leaked();
             fresh as Cell<Counter> = create Counter();
             fresh.post().bump();
-            print(read(&fresh));
-            print(read(old));
+            fortis_print(\"{{read(&fresh)}}\");
+            fortis_print(\"{{read(old)}}\");
         }}"
     );
     assert_eq!(fault_name(&src), "CellStopped");
@@ -495,8 +495,8 @@ fn e2_the_old_address_is_dead_before_the_new_ask() {
             c.drain();
             c2 as Cell<Counter> = create Counter();
             c2.post().bump();
-            print(read(&c2));
-            print(read(a));
+            fortis_print(\"{{read(&c2)}}\");
+            fortis_print(\"{{read(a)}}\");
         }}"
     );
     assert_eq!(fault_name(&src), "CellStopped");
@@ -515,20 +515,20 @@ cell Talker {
 
     mut state.later() {
         state::n = state::n + 1;
-        print("later {state::n}");
+        fortis_print("later {state::n}");
     }
 
     mut state.now(me as Addr<Talker>) {
-        print("start");
+        fortis_print("start");
         me.post().later();
-        print("end");
+        fortis_print("end");
     }
 }
 
 main() {
     t as Cell<Talker> = create Talker();
     t.post().now(&t);
-    print("main");
+    fortis_print("main");
 }
 "#;
     assert_eq!(output(src), ["start", "end", "later 1", "main"]);
@@ -569,7 +569,7 @@ cell A {
 main() {
     b as Cell<B> = create B();
     a as Cell<A> = create A(&b);
-    print(a.ask().go(&a));
+    fortis_print("{a.ask().go(&a)}");
 }
 "#;
     assert_eq!(fault_name(src), "CellBusy");
@@ -589,7 +589,7 @@ cell Counter {
 
 main() {
     c as Cell<Counter> = create Counter();
-    print(c.ask().count().or(7));
+    fortis_print("{c.ask().count().or(7)}");
 }
 "#;
     assert_eq!(output(src), ["7"]);
@@ -636,9 +636,9 @@ cell Account {
 main() {
     au as Cell<Audit> = create Audit();
     a as Cell<Account> = create Account(100, &au);
-    print(a.ask().take(30).or(-1));
-    print(a.ask().take(500).or(-1));
-    print(au.ask().count());
+    fortis_print("{a.ask().take(30).or(-1)}");
+    fortis_print("{a.ask().take(500).or(-1)}");
+    fortis_print("{au.ask().count()}");
 }
 "#;
     assert_eq!(output(src), ["70", "-1", "1"]);
@@ -655,7 +655,7 @@ cell Boom {
     }
 
     mut state.later() {
-        print("later");
+        fortis_print("later");
     }
 
     mut state.go(me as Addr<Boom>) {
@@ -694,7 +694,7 @@ cell Bad {
 main() {
     b as Cell<Bad> = create Bad();
     b.post().boom();
-    print("after");
+    fortis_print("after");
 }
 "#;
     assert_eq!(fault_name(src), "ArithmeticOverflow");
@@ -717,7 +717,7 @@ fn e10_a_second_run_starts_with_an_empty_table() {
         main() {{
             c as Cell<Counter> = create Counter();
             c.post().bump();
-            print(read(&c));
+            fortis_print(\"{{read(&c)}}\");
         }}"
     );
     assert_eq!(output(&good), ["1"]);
@@ -756,11 +756,11 @@ fn d7_an_address_compares_and_serves_as_a_map_key() {
             b as Cell<Counter> = create Counter();
             x as Addr<Counter> = &a;
             y as Addr<Counter> = x;
-            print(x == y);
-            print(x == &b);
+            fortis_print(\"{{x == y}}\");
+            fortis_print(\"{{x == &b}}\");
             m as mut Map<Addr<Counter>, int> = Map();
             m.put(x, 1);
-            print(m[x]);
+            fortis_print(\"{{m[x]}}\");
         }}"
     );
     assert_eq!(output(&src), ["true", "false", "1"]);
@@ -773,7 +773,7 @@ fn d7_an_address_prints_as_a_slot_and_a_generation() {
         main() {{
             c as Cell<Counter> = create Counter();
             a as Addr<Counter> = &c;
-            print(\"{{a}}\");
+            fortis_print(\"{{a}}\");
         }}"
     );
     assert_eq!(output(&src), ["Addr<Counter>(0:1)"]);
@@ -787,7 +787,7 @@ fn e1_a_drain_closes_the_door_for_the_owner_too() {
             c as Cell<Counter> = create Counter();
             c.post().bump();
             c.drain();
-            print(\"closed\");
+            fortis_print(\"closed\");
             c.post().bump();
         }}"
     );

@@ -7,6 +7,6 @@ struct P {
 main() {
     a as P = P { x = 1 };
     if a == P { x = 1 } {
-        print("yes");
+        std::io::print("yes");
     }
 }

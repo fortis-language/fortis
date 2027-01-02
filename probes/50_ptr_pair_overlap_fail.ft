@@ -30,7 +30,7 @@ put(a as *mut int, b as *mut int) {
 }
 
 main() {
-    arena(bytes(64), "pairs") { |a|
+    arena(Resource::bytes(64), "pairs") { |a|
         s as MutSpan<int> = a.alloc_zeroed(4);
         t as MutSpan<int> = a.alloc_zeroed(4);
         again as MutSpan<int> = s;

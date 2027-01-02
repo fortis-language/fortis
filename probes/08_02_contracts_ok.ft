@@ -8,12 +8,12 @@ strict(x as int) as int
 }
 
 loud(v as int) as int (stateless) {
-    print("stateless log");
+    std::io::print("stateless log");
     return v * 2;
 }
 
 safe(v as int) as int (thread_safe, reentrant) {
-    print("thread_safe log");
+    std::io::print("thread_safe log");
     return v * 2;
 }
 
@@ -22,5 +22,5 @@ chained(v as int) as int (stateless, idempotent, parallel, reentrant) {
 }
 
 main() {
-    print("{loud(2)} {safe(3)} {chained(7)}");
+    std::io::print("{loud(2)} {safe(3)} {chained(7)}");
 }

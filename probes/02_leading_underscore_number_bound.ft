@@ -2,5 +2,5 @@
 //@ stdout: contains "42"
 main() {
     _100 as int = 42;
-    print("{_100}");
+    std::io::print("{_100}");
 }

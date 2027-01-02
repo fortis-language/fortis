@@ -105,7 +105,7 @@ related: E1003
 E1006 unterminated_substitution
 title: unterminated substitution in a string
 | main() {
-|     print("total: {a + b");
+|     std::io::print("total: {a + b");
 | }
 related: E1001
     A substitution inside a string starts with `{` and ends with `}`
@@ -115,7 +115,7 @@ related: E1001
 E1007 unknown_escape
 title: unknown escape in a literal
 | main() {
-|     print("a\qb");
+|     std::io::print("a\qb");
 | }
 related: E1008
     A backslash in a string or character literal starts an escape, and
@@ -128,7 +128,7 @@ related: E1008
 E1008 bad_unicode_escape
 title: the escape names no Unicode character
 | main() {
-|     print("\u{D800}");
+|     std::io::print("\u{D800}");
 | }
 related: E1007
     \u{...} names a character by its number: one to six hex digits in
@@ -151,7 +151,7 @@ E2001 expected_token
 title: unexpected token
 | main() {
 |     a as int = 1
-|     print(a);
+|     std::io::print("{a}");
 | }
     The grammar requires a particular token at this place, and the
     parser found another. The message names both. Look at the
@@ -200,7 +200,7 @@ related: E2001
     either: `"{a.then { |v| v * 2 }.or(0)}"` or `"{Rect { x = 1 }}"`
     reads as two nested braces, and the end of the inner one is hard
     to read. Take the value into a name first: `twice as int =
-    a.then { |v| v * 2 }.or(0); print("{twice}")`. Calls without
+    a.then { |v| v * 2 }.or(0); std::io::print("{twice}")`. Calls without
     braces stay legal: `"{xs.len()}"`, `"{xs.any(10..)}"` and
     `"{xs.find[v](v > 1).or(-1)}"`.
 
@@ -227,7 +227,7 @@ title: call arguments have no names
 | }
 |
 | main() {
-|     print(add(x = 1, 2));
+|     std::io::print("{add(x = 1, 2)}");
 | }
 related: E2001
     An argument in a call was written as `name = value`. Argument
@@ -241,7 +241,7 @@ title: equality does not chain
 |     a as int = 1;
 |     b as int = 1;
 |     c as int = 1;
-|     print(a == b == c);
+|     std::io::print("{a == b == c}");
 | }
 related: E2010
     Comparison chaining is allowed for ordering (`0 <= i < n`) but not
@@ -254,7 +254,7 @@ title: chain links point opposite ways
 | main() {
 |     i as int = 2;
 |     n as int = 3;
-|     print(0 < i > n);
+|     std::io::print("{0 < i > n}");
 | }
 related: E2009
     A comparison chain must move in one direction. `a < b > c` reads
@@ -264,7 +264,7 @@ related: E2009
 E2011 empty_substitution
 title: empty substitution
 | main() {
-|     print("total: {}");
+|     std::io::print("total: {}");
 | }
 related: E2012
     A string substitution `{...}` must contain an expression. The
@@ -275,7 +275,7 @@ E2012 substitution_extra
 title: extra text in the substitution
 | main() {
 |     a as int = 1;
-|     print("{a b}");
+|     std::io::print("{a b}");
 | }
 related: E2011
     A substitution holds exactly one expression. Text after the
@@ -286,7 +286,7 @@ related: E2011
 E2013 nesting_limit
 title: the program is nested too deeply
 | main() {
-|     print(((((((((((((((((((((((((((((((((((((((((((((((((((((((((((
+|     shown as int = ((((((((((((((((((((((((((((((((((((((((((((((((((((((((((
 |         ((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((
 |         ((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((
 |         ((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((
@@ -296,7 +296,8 @@ title: the program is nested too deeply
 |         ))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))
 |         ))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))
 |         ))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))
-|         )))))))))))))))))))));
+|         ))))))))))))))))))));
+|     std::io::print("{shown}");
 | }
     Expressions, types, and blocks may nest at most 256 levels. The
     limit protects the compiler from running out of stack while it
@@ -312,7 +313,7 @@ title: this form was removed from the language
 |
 | main() {
 |     st as Status = Status.open;
-|     print("{st}");
+|     std::io::print("{st}");
 | }
 related: E4006
     The language has one way to say that a value may be missing: the
@@ -347,7 +348,7 @@ title: `const` cannot declare a function
 | }
 |
 | main() {
-|     print("{double(2)}");
+|     std::io::print("{double(2)}");
 | }
 related: E2001
     `const` introduces a named constant, not a function. A function
@@ -383,7 +384,7 @@ title: `~` is separated from what it ends
 |
 | main() {
 |     node as Node = Node { v = 1, next ~ };
-|     print(node::v);
+|     std::io::print("{node::v}");
 | }
     The sign `~` says that the value before it is not there any more,
     and it is written right after the expression it ends: `next~` in a
@@ -395,7 +396,7 @@ E2020 search_slot_needs_a_name
 title: a search rule needs a value or a name
 | main() {
 |     xs as List<int> = [1, 2];
-|     print(xs.find[_](true).or(0));
+|     std::io::print("{xs.find[_](true).or(0)}");
 | }
 related: E2001 E2021
     Round brackets of `find`, `any`, `count` and `keep` hold an
@@ -413,7 +414,7 @@ E2021 list_pattern_not_allowed
 title: list pattern is not supported
 | main() {
 |     rows as List<List<int>> = [[1, 12]];
-|     print(rows.any([.., 10..]));
+|     std::io::print("{rows.any([.., 10..])}");
 | }
 related: E2020 E2001
     A data pattern checks one value in fixed time without hidden inner
@@ -424,8 +425,9 @@ related: E2020 E2001
 
 E3001 undeclared_name
 title: name is not declared
+| use std::io;
 | main() {
-|     print("{missing}");
+|     io::print("{missing}");
 | }
 related: E3002
     The name is used outside every scope where it is bound. Check the
@@ -473,10 +475,11 @@ related: E3002
 
 E3004 shadow_required
 title: a name is reused without `shadow`
+| use std::io;
 | main() {
 |     a as int = 1;
 |     a as int = 2;
-|     print(a);
+|     io::print("{a}");
 | }
 related: E3005
     A name already bound in this scope or an outer one cannot be
@@ -488,9 +491,10 @@ related: E3005
 
 E3005 shadow_without_name
 title: `shadow` names nothing
+| use std::io;
 | main() {
 |     shadow a as int = 1;
-|     print(a);
+|     io::print("{a}");
 | }
 related: E3004
     `shadow` says that an existing binding is deliberately replaced.
@@ -505,10 +509,10 @@ title: the name is reserved
 | main() {
 | }
 related: E3001
-    Some names are not available to declarations: builtin functions
-    and types, the `fortis_` prefix used by generated code, `state` --
-    the receiver of a method -- and `State` -- the type
-    a declaration stands in. `state` and `State` cannot name anything
+    Some names are not available to names declared in a program:
+    builtin types, names beginning with `fortis_` (they belong to the
+    standard library), `state` -- the receiver of a method -- and
+    `State` -- the type a declaration stands in. `state` and `State` cannot name anything
     else anywhere: a function, type, field, method, argument, variable
     or block parameter. Choose another name.
 
@@ -590,7 +594,7 @@ title: a variable hides a module name
 |
 | main() {
 |     io as int = 1;
-|     print(io);
+|     io::print("{io}");
 | }
 related: E3012 E8010
     A `use` gives a module its last word as a short name, and `std`
@@ -600,21 +604,24 @@ related: E3012 E8010
 
 E4001 mismatched_types
 title: mismatched types
+| use std::io;
 | main() {
 |     number as int = "text";
-|     print(number);
+|     io::print("{number}");
 | }
 related: E4006
     A value of one type is used where another type is expected. The
     expected type comes from the declaration, parameter, field, return
     type, or the surrounding expression. The two labels name the place
-    that requires the type and the value that does not have it. A
+    that requires the type and the value that does not have it. A `Text`
+    parameter takes a quoted literal, so a value is written `"{x}"`. A
     fault of a struct or enum is allowed only in a place of type
     `T ~ E` that names it; it needs a fault type, a place, and a
     matching fault in the set.
 
 E4002 unknown_type
 title: unknown type
+| use std::io;
 | struct Point {
 |     x as int;
 |     y as int;
@@ -622,7 +629,7 @@ title: unknown type
 |
 | main() {
 |     p as Piont = Point { x = 1, y = 2 };
-|     print(p);
+|     io::print("{p}");
 | }
 related: E4001 E3009
     A type name is used that nothing declares. Types are declared by
@@ -633,9 +640,10 @@ related: E4001 E3009
 
 E4003 literal_not_fit
 title: the literal does not fit its type
+| use std::io;
 | main() {
 |     small as i8 = 200;
-|     print(small);
+|     io::print("{small}");
 | }
 related: E4001
     A numeric literal is written in a place whose type fixes its width
@@ -647,9 +655,10 @@ related: E4001
 
 E4004 type_argument_count
 title: wrong number of type arguments
+| use std::io;
 | main() {
 |     empty as Map<string, int> = Map::<string>();
-|     print(empty.len());
+|     io::print("{empty.len()}");
 | }
 related: E4032
     A generic declaration has type parameters, and each one must be
@@ -660,9 +669,10 @@ related: E4032
 
 E4005 map_key
 title: the value cannot be a map key
+| use std::io;
 | main() {
 |     seen as Map<float, bool> = Map();
-|     print(seen.len());
+|     io::print("{seen.len()}");
 | }
 related: E4026
     A `Map` pair is found by its key, and the key is compared by
@@ -699,7 +709,7 @@ related: E4001
     A `~T` or `T ~ A | B` can be empty or carry a named fault.
     Handle that case before using it where a `T` is required.
 
-    A string substitution and `print` show a value, so they do not
+    A string substitution and `io::print` show a value, so they do not
     take an absence either. The same refusal reaches a struct, a
     list, a dictionary or a type parameter where `~T` may be hidden:
     a type parameter may stand for `~T` at the call site. Handle the
@@ -745,12 +755,13 @@ related: E4006
 
 E4008 chain_block_arity
 title: the step has the wrong form
+| use std::io;
 | main() {
 |     price as ~int = 10;
 |     total as ~int = price.then {
 |         |a, b| a + b
 |     };
-|     print(total.or(0));
+|     io::print("{total.or(0)}");
 | }
 related: E2005
     Each step takes a block of a fixed form. `.then` and `.when` take
@@ -776,6 +787,7 @@ related: E4001
 
 E4010 unknown_field
 title: the type has no such field
+| use std::io;
 | struct Point {
 |     x as int;
 |     y as int;
@@ -783,7 +795,7 @@ title: the type has no such field
 |
 | main() {
 |     p as Point = Point { x = 1, y = 2 };
-|     print("{p::z}");
+|     io::print("{p::z}");
 | }
 related: E4012 E4011
     A field is read or written by a name the type does not declare.
@@ -792,6 +804,7 @@ related: E4012 E4011
 
 E4011 unknown_variant
 title: the enum has no such variant or constructor
+| use std::io;
 | enum Answer {
 |     yes,
 |     no,
@@ -799,7 +812,7 @@ title: the enum has no such variant or constructor
 |
 | main() {
 |     answer as Answer = Answer::maybe;
-|     print(answer);
+|     io::print("{answer}");
 | }
 related: E4010 E4013
     The name after `::` is not a variant of the enum, a variant
@@ -823,6 +836,7 @@ related: E4010
 
 E4013 missing_field
 title: a field is not filled in
+| use std::io;
 | struct Point {
 |     x as int;
 |     y as int;
@@ -830,7 +844,7 @@ title: a field is not filled in
 |
 | main() {
 |     p as Point = Point { x = 1 };
-|     print("{p::x} {p::y}");
+|     io::print("{p::x} {p::y}");
 | }
 related: E4016
     Every field without a default must be named when a value is
@@ -844,6 +858,7 @@ related: E4016
 
 E4014 duplicate_field
 title: the field is named twice
+| use std::io;
 | struct Point {
 |     x as int;
 |     y as int;
@@ -851,7 +866,7 @@ title: the field is named twice
 |
 | main() {
 |     p as Point = Point { x = 1, x = 2, y = 3 };
-|     print(p);
+|     io::print("{p}");
 | }
 related: E4013
     A field appears twice in one literal, and the second value would
@@ -860,6 +875,7 @@ related: E4013
 
 E4016 field_count
 title: wrong number of fields
+| use std::io;
 | enum Answer {
 |     later(days as int),
 | }
@@ -869,7 +885,7 @@ title: wrong number of fields
 |     n as int = match a {
 |         Answer::later(_, _) => 0,
 |     };
-|     print(n);
+|     io::print("{n}");
 | }
 related: E4010
     A pattern that extracts fields names a different number of them
@@ -880,9 +896,10 @@ related: E4010
 
 E4017 operator_not_applicable
 title: the operator does not apply to this type
+| use std::io;
 | main() {
 |     text as string = "a" + "b";
-|     print(text);
+|     io::print("{text}");
 | }
 related: E4018 E4019
     An arithmetic, bitwise, boolean or unary operator is applied to a
@@ -893,11 +910,12 @@ related: E4018 E4019
 
 E4018 operator_operands
 title: the operands have different types
+| use std::io;
 | main() {
 |     a as i32 = 1;
 |     b as i64 = 2;
 |     c as i64 = a + b;
-|     print(c);
+|     io::print("{c}");
 | }
 related: E4017
     Both operands of a binary operator must have one type. The left
@@ -909,11 +927,12 @@ related: E4017
 
 E4019 operator_not_ordered
 title: the type has no order
+| use std::io;
 | main() {
 |     a as ~int = 1;
 |     b as ~int = 2;
 |     if a < b {
-|         print("less");
+|         io::print("less");
 |     }
 | }
 related: E4017
@@ -927,10 +946,11 @@ related: E4017
 
 E4020 condition_not_bool
 title: the condition is not `bool`
+| use std::io;
 | main() {
 |     count as int = 1;
 |     if count {
-|         print("yes");
+|         io::print("yes");
 |     }
 | }
 related: E4001 E4006
@@ -943,10 +963,11 @@ related: E4001 E4006
 
 E4021 not_iterable
 title: this value cannot be walked
+| use std::io;
 | main() {
 |     n as int = 3;
 |     for i in n {
-|         print("{i}");
+|         io::print("{i}");
 |     }
 | }
 related: E4022
@@ -961,11 +982,12 @@ related: E4022
 
 E4022 range_bounds
 title: the range bounds are not one integer type
+| use std::io;
 | main() {
 |     a as i32 = 0;
 |     b as i64 = 10;
 |     for i in a..b {
-|         print("{i}");
+|         io::print("{i}");
 |     }
 | }
 related: E4021 E4018
@@ -978,9 +1000,10 @@ related: E4021 E4018
 
 E4023 element_type
 title: the element has a different type
+| use std::io;
 | main() {
 |     xs as List<int> = [1, "two"];
-|     print(xs);
+|     io::print("{xs}");
 | }
 related: E4001 E4026
     Every element of a list has one type. The first element fixes it
@@ -990,8 +1013,9 @@ related: E4001 E4026
 
 E4024 empty_collection_type
 title: the empty value has no type to take
+| use std::io;
 | main() {
-|     print([]);
+|     io::print("{[]}");
 | }
 related: E4004
     An empty list, an empty map and a block of zeros have no element
@@ -1001,10 +1025,11 @@ related: E4004
 
 E4025 index_base
 title: indexing takes a list or a map
+| use std::io;
 | main() {
 |     text as string = "A";
 |     c as char = text[0];
-|     print(c);
+|     io::print("{c}");
 | }
 related: E4026 E4021
     Square brackets take an element from a list or a value from a map.
@@ -1013,10 +1038,11 @@ related: E4026 E4021
 
 E4026 index_type
 title: the place or key has a different type
+| use std::io;
 | main() {
 |     xs as List<int> = [1, 2];
 |     x as int = xs["zero"];
-|     print(x);
+|     io::print("{x}");
 | }
 related: E4025 E4023
     A list place is an integer, and a map key has the type the map
@@ -1026,15 +1052,16 @@ related: E4025 E4023
 
 E4027 string_insert_type
 title: this value cannot go into a string
+| use std::io;
 | main() {
-|     arena(bytes(16), "x") {
+|     arena(Resource::bytes(16), "x") {
 |         |a| s as Span<int> = a.alloc(1);
-|         print("{s}");
+|         io::print("{s}");
 |     };
 | }
 related: E4001
     A substitution in a string takes a value with a textual form. An
-    arena, a `Span` and a `MutSpan` have none: print what you read
+    arena, a `Span` and a `MutSpan` have none: show what you read
     from the span instead. A `Ref` or a `MutRef` can be inserted and
     shows the value it looks at.
 
@@ -1073,13 +1100,14 @@ related: E4028
 
 E4032 inference_conflict
 title: the type parameter is already bound
+| use std::io;
 | pair<T>(a as T, b as T) as T {
 |     return a;
 | }
 |
 | main() {
 |     x as int = pair(1, "two");
-|     print(x);
+|     io::print("{x}");
 | }
 related: E4004
     A type parameter is inferred from the arguments of one call, and
@@ -1090,12 +1118,13 @@ related: E4004
 
 E4033 type_not_value
 title: this is a type, not a value
+| use std::io;
 | struct Point {
 |     x as int;
 | }
 |
 | main() {
-|     print(Point::x);
+|     io::print("{Point::x}");
 | }
 related: E4034
     A type name stands left of `::`, where a value is needed. A field
@@ -1105,6 +1134,7 @@ related: E4034
 
 E4034 struct_with_constructor
 title: the type is built by its constructor
+| use std::io;
 | struct Point {
 |     x as int;
 |     y as int;
@@ -1116,7 +1146,7 @@ title: the type is built by its constructor
 |
 | main() {
 |     p as Point = Point { x = 1, y = 2 };
-|     print(p);
+|     io::print("{p}");
 | }
 related: E4033 E4011
     A type that declares `make` is built by calling it. A literal
@@ -1259,10 +1289,11 @@ related: E4036
 
 E4041 search_condition_not_bool
 title: the search condition is not a bool
+| use std::io;
 | main() {
 |     xs as List<int> = [1, 2];
 |     n as ~int = xs.find[v](v + 1);
-|     print(n.or(0));
+|     io::print("{n.or(0)}");
 | }
 related: E4020
     The condition of `find[name](...)`, `any[name](...)`,
@@ -1272,13 +1303,14 @@ related: E4020
 
 E4042 search_predicate_mismatch
 title: the search predicate does not fit the list element
+| use std::io;
 | take_row(row as string) as bool {
 |     return row == "a";
 | }
 |
 | main() {
 |     rows as List<string> = ["a", "b"];
-|     print(rows.find(take_row).or("none"));
+|     io::print("{rows.find(take_row).or("none")}");
 | }
 related: E4001 E5015
     A function passed to `find(pred)`, `any(pred)`, `count(pred)` or
@@ -1289,6 +1321,7 @@ related: E4001 E5015
 
 E4043 too_many_specializations
 title: the program needs too many copies of a generic
+| use std::io;
 | depth<T>(x as T, steps as int) as int {
 |     if steps == 0 {
 |         return 0;
@@ -1298,7 +1331,7 @@ title: the program needs too many copies of a generic
 | }
 |
 | main() {
-|     print("{depth(1, 3)}");
+|     io::print("{depth(1, 3)}");
 | }
 related: E4004 E9005
     A generic function and a method of a generic type get a copy for
@@ -1343,8 +1376,9 @@ related: E5003 E5015 E5016
 
 E5003 escaped_arena
 title: the value does not outlive the arena
+| use std::io;
 | main() {
-|     arena(bytes(64), "rows") {
+|     arena(Resource::bytes(64), "rows") {
 |         |a| a.alloc(1)
 |     };
 | }
@@ -1403,8 +1437,9 @@ related: E6013 E5013 E5005
 
 E5008 arena_size_unproven
 title: the size of the placement is not proven
+| use std::io;
 | put<T>(x as T) {
-|     arena(bytes(64), "rows") {
+|     arena(Resource::bytes(64), "rows") {
 |         |a| a.alloc(x);
 |     };
 | }
@@ -1420,8 +1455,9 @@ related: E5009
 
 E5009 arena_capacity
 title: the arena is too small for its placements
+| use std::io;
 | main() {
-|     arena(bytes(1), "rows") {
+|     arena(Resource::bytes(1), "rows") {
 |         |a| a.alloc(1);
 |     };
 | }
@@ -1433,9 +1469,10 @@ related: E5008
 
 E5010 cell_move_only
 title: a view does not cross a cell boundary
+| use std::io;
 | main() {
 |     items as List<int> = [1];
-|     arena(bytes(64), "rows") {
+|     arena(Resource::bytes(64), "rows") {
 |         |a| a.alloc(items);
 |     };
 | }
@@ -1465,8 +1502,9 @@ related: E5004
 
 E5012 span_not_writable
 title: a read-only view cannot be written
+| use std::io;
 | main() {
-|     arena(bytes(64), "rows") {
+|     arena(Resource::bytes(64), "rows") {
 |         |a| s as Span<int> = a.alloc(1);
 |         s.set(0, 2);
 |     };
@@ -1479,13 +1517,14 @@ related: E5003 E5013
 
 E5013 field_in_cell
 title: the field lives inside a cell
+| use std::io;
 | cell Counter {
 |     count as mut int = 0;
 | }
 |
 | main() {
 |     c as Cell<Counter> = create Counter();
-|     print("{c::count}");
+|     io::print("{c::count}");
 | }
 related: E5007 E5010
     A cell's state is private to the cell. Fields of a `Cell<T>`
@@ -1495,8 +1534,9 @@ related: E5007 E5010
 
 E5014 view_copy_type
 title: `copy_out` takes a view
+| use std::io;
 | main() {
-|     arena(bytes(64), "rows") {
+|     arena(Resource::bytes(64), "rows") {
 |         |a| a.copy_out(42);
 |     };
 | }
@@ -1531,10 +1571,11 @@ related: E5001 E5017
 
 E5016 deep_copy
 title: the copy would reach into storage of its own
+| use std::io;
 | main() {
 |     outer as List<List<int>> = [[1]];
 |     twin as List<List<int>> = outer.copy();
-|     print("{twin.len()}");
+|     io::print("{twin.len()}");
 | }
 related: E5015
     `.copy()` copies what lies in the value itself. A string, a list
@@ -1559,12 +1600,13 @@ related: E5015
 
 E5017 ref_outside_declaration
 title: a reference is made only in a declaration
+| use std::io;
 | struct Point {
 |     x as int;
 | }
 |
 | show(view as Ref<Point>) {
-|     print("{view::x}");
+|     io::print("{view::x}");
 | }
 |
 | main() {
@@ -1618,6 +1660,7 @@ related: E5017
 
 E5020 lent_place
 title: the place is lent to a reference
+| use std::io;
 | struct Point {
 |     x as mut int;
 | }
@@ -1625,7 +1668,7 @@ title: the place is lent to a reference
 | main() {
 |     point as mut Point = Point { x = 1 };
 |     edit as MutRef<Point> = point.mut_ref();
-|     print("{point::x}");
+|     io::print("{point::x}");
 |     edit::x = 2;
 | }
 related: E5001 E5017
@@ -1672,8 +1715,9 @@ related: E5020
 
 E5022 rollback_reads_gone
 title: the rollback reads a value that is gone
+| use std::io;
 | keep(s as string) {
-|     print(s);
+|     io::print("{s}");
 | }
 |
 | read() as ~int {
@@ -1682,7 +1726,7 @@ title: the rollback reads a value that is gone
 |
 | f(s as string) as ~int {
 |     ~{
-|         print(s);
+|         io::print("{s}");
 |     }
 |     keep(s);
 |     return read()?;
@@ -1699,13 +1743,14 @@ related: E5023 E5001
 
 E5023 rollback_in_branch
 title: the rollback is armed only at the top of the body
+| use std::io;
 | read() as ~int {
 |     return 1;
 | }
 |
 | f() as ~int {
 |     ~{
-|         print(read()?);
+|         io::print("{read()?}");
 |     }
 |     return 1;
 | }
@@ -1729,6 +1774,7 @@ related: E5022 E5026
 
 E5024 undo_discipline
 title: the place changes without `~` after an undoable change
+| use std::io;
 | f() as ~int {
 |     log as mut List<string> = [];
 |     log.push~("a");
@@ -1737,7 +1783,7 @@ title: the place changes without `~` after an undoable change
 | }
 |
 | main() {
-|     print(f().or(0));
+|     io::print("{f().or(0)}");
 | }
 related: E5025 E5026
     After the first `push~` or `put~` into a place, the compiler undoes
@@ -1753,6 +1799,7 @@ related: E5025 E5026
 
 E5025 undo_put_in_loop
 title: `put~` inside a loop
+| use std::io;
 | f(n as int) as ~int {
 |     m as mut Map<int, int> = Map();
 |     i as mut int = 0;
@@ -1764,7 +1811,7 @@ title: `put~` inside a loop
 | }
 |
 | main() {
-|     print(f(3).or(0));
+|     io::print("{f(3).or(0)}");
 | }
 related: E5024
     Each `put~` keeps the old value of its key until the answer. A loop
@@ -1776,15 +1823,16 @@ related: E5024
 
 E5026 undo_without_absence
 title: nothing is undone without an absence
+| use std::io;
 | f(n as int) as int {
 |     ~{
-|         print("x");
+|         io::print("x");
 |     }
 |     return n;
 | }
 |
 | main() {
-|     print("{f(1)}");
+|     io::print("{f(1)}");
 | }
 related: E5023
     A rollback and a reversible change are undone when a frame leaves
@@ -1797,10 +1845,11 @@ related: E5023
 
 E5027 undo_unknown
 title: the compiler cannot undo this change
+| use std::io;
 | main() {
 |     log as mut List<string> = ["a"];
 |     n as int = log.len~();
-|     print("{n}");
+|     io::print("{n}");
 | }
 related: E5024
     `~` before the arguments marks a change the compiler undoes on an
@@ -1810,11 +1859,12 @@ related: E5024
 
 E5028 map_get_moves
 title: getting an owning value from a map would take the map
+| use std::io;
 | main() {
 |     m as mut Map<string, string> = Map();
 |     s as ~string = m.get("a");
 |     t as string = s.or("none");
-|     print(t);
+|     io::print("{t}");
 | }
 related: E5001 E5015
     `get` returns a `~V`. When `V` owns memory, moving that value out
@@ -1865,10 +1915,30 @@ related: E6001
     such as `8080`, `true` or `"text"`. A `cell` is exempt because
     `create` builds its state.
 
+E5033 text_parameter_only
+title: `Text` is only the type of a parameter
+| f(x as Text) {
+|     a as Text = "{x}";
+| }
+|
+| main() {
+| }
+related: E4001
+    `Text` means text that is shown, not stored. It is allowed only as
+    the whole type of a parameter of a function, an anonymous function,
+    a `struct` or `entity` method, an `entity` `make`, or a parameter
+    inside a function type. A result, field, local, constant, element,
+    type argument, optional, reference, pointer, captured name, `mut`
+    parameter, cell handler parameter, and cell `make` parameter are
+    refused. Store a `string` instead: `"{text}"` builds one. A value
+    of type `Text` can be shown in `"{t}"` or passed to a `Text`
+    parameter.
+
 E6001 effect_not_declared
 title: the effect is not declared
+| use std::io;
 | f() (alloc) {
-|     print("a");
+|     io::print("a");
 | }
 |
 | main() {
@@ -1884,8 +1954,9 @@ related: E6014 E6002
 
 E6002 contract_violation
 title: the body breaks its contract
+| use std::io;
 | f() (pure) {
-|     print("a");
+|     io::print("a");
 | }
 |
 | main() {
@@ -1964,9 +2035,10 @@ related: E6003
 
 E6007 transaction_forbidden_call
 title: the call leaves a trace
+| use std::io;
 | cell C {
 |     atomic state.bump() {
-|         print("a");
+|         io::print("a");
 |     }
 | }
 |
@@ -2101,12 +2173,13 @@ related: E6013
 
 E6018 requires_false
 title: the entry condition is false for this call
+| use std::io;
 | half(n as int) as int requires n % 2 == 0 {
 |     return n / 2;
 | }
 |
 | main() {
-|     print("{half(3)}");
+|     io::print("{half(3)}");
 | }
 related: E6019
     Every argument of the call is a literal or a constant, so the
@@ -2118,6 +2191,7 @@ related: E6019
 
 E6019 requires_takes_argument
 title: the condition of `requires` takes an argument
+| use std::io;
 | keep(s as string) as bool (pure) {
 |     return true;
 | }
@@ -2127,7 +2201,7 @@ title: the condition of `requires` takes an argument
 | }
 |
 | main() {
-|     print(f("a"));
+|     io::print("{f("a")}");
 | }
 related: E6002
     The condition is checked at the call, before the arguments are
@@ -2139,12 +2213,13 @@ related: E6002
 
 E6020 requires_control_flow
 title: control flow or blocks are not allowed in `requires`
+| use std::io;
 | f(x as ~int) as ~int requires x.or_return() > 0 {
 |     return x;
 | }
 |
 | main() {
-|     print(f(1).or(0));
+|     io::print("{f(1).or(0)}");
 | }
 related: E6002
     A `requires` condition is a single pure boolean expression checked
@@ -2154,6 +2229,7 @@ related: E6002
 
 E6021 ensures_unproved
 title: a postcondition is not proved at an exit
+| use std::io;
 | size(xs as Ref<List<int>>) as int ensures xs.len() > 0 {
 |     return 1;
 | }
@@ -2161,7 +2237,7 @@ title: a postcondition is not proved at an exit
 | main() {
 |     xs as List<int> = [1];
 |     view as Ref<List<int>> = xs.ref();
-|     print("{size(view)}");
+|     io::print("{size(view)}");
 | }
 related: E6022
     Every `ensures` clause must hold at every `return`, at the tail of the
@@ -2172,12 +2248,13 @@ related: E6022
 
 E6022 ensures_unsupported
 title: this is not supported in a postcondition
+| use std::io;
 | f(xs as List<int>) out as int ensures out == xs.len() {
 |     return 1;
 | }
 |
 | main() {
-|     print("{f([1])}");
+|     io::print("{f([1])}");
 | }
 related: E6021 E6002
     A postcondition uses `true`, `false`, `!`, `&&`, `||`, comparisons
@@ -2190,12 +2267,13 @@ related: E6021 E6002
 
 E6023 return_name_in_body
 title: the result name is used outside the postconditions
+| use std::io;
 | f() out as int ensures out > 0 {
 |     return out;
 | }
 |
 | main() {
-|     print(f());
+|     io::print("{f()}");
 | }
 related: E6024 E3004
     The name before `as` in the header stands for the returned value
@@ -2205,12 +2283,13 @@ related: E6024 E3004
 
 E6024 ensures_placement
 title: `ensures` is written in the wrong place
+| use std::io;
 | f() out as int {
 |     return 1;
 | }
 |
 | main() {
-|     print(f());
+|     io::print("{f()}");
 | }
 related: E6021 E6023
     The clauses `requires condition` and `ensures condition` stand
@@ -2293,11 +2372,12 @@ related: E7001
 
 E7006 match_no_arms
 title: the match has no arms
+| use std::io;
 | main() {
 |     n as int = 1;
 |     x as int = match n {
 |     };
-|     print("{x}");
+|     io::print("{x}");
 | }
 related: E7001
     A `match` with no arms has no value to give and covers no case.
@@ -2306,13 +2386,14 @@ related: E7001
 
 E7008 match_arm_types
 title: the arms give different types
+| use std::io;
 | main() {
 |     n as int = 0;
 |     x as int = match n {
 |         0 => 1,
 |         _ => "many",
 |     };
-|     print("{x}");
+|     io::print("{x}");
 | }
 related: E4001 E7001
     A `match` is one expression, so all its arms must give one type.
@@ -2343,10 +2424,11 @@ related: E3001
 
 E7010 lost_absence
 title: the absence is thrown away
+| use std::io;
 | main() {
 |     x as ~int = 1;
 |     x.then {
-|         |v| print(v);
+|         |v| io::print("{v}");
 |     };
 | }
 related: E7009 E4039
@@ -2364,13 +2446,14 @@ related: E7009 E4039
 
 E7011 pattern_operator
 title: operators are not allowed in a pattern
+| use std::io;
 | main() {
 |     n as int = 3;
 |     s as string = match n {
 |         1 | 2 => "a",
 |         _ => "b",
 |     };
-|     print(s);
+|     io::print("{s}");
 | }
 related: E7001 E4035
     A `match` arm pattern matches a literal (including negative numbers
@@ -2474,9 +2557,10 @@ title: a short name names two modules
 | // main.ft
 | use shop::cart;
 | use bank::cart;
+| use std::io;
 |
 | main() {
-|     print("{cart::total()}");
+|     io::print("{cart::total()}");
 | }
 related: E8001 E8010
     Two used modules share a short name. Write the full path to
@@ -2485,13 +2569,13 @@ related: E8001 E8010
 E8013 library_primitive
 title: a primitive of the standard library is called directly
 | main() {
-|     read_line(bytes(8));
+|     fortis_read_line(Resource::bytes(8));
 | }
 related: E8010
     A primitive is a built-in function that cannot be written in the
     language itself; the standard library is built on primitives, and
     only its files may call them. A program calls the function of the
-    library instead: `std::io::line(bytes(64))`.
+    library instead: `std::io::line(Resource::bytes(64))`.
 
 E8014 visibility_missing
 title: an imported declaration needs explicit visibility
@@ -2535,9 +2619,10 @@ title: modules use each other in a cycle
 |
 | // main.ft
 | use a;
+| use std::io;
 |
 | main() {
-|     print("{a::fa()}");
+|     io::print("{a::fa()}");
 | }
 related: E8001 E8010
     The `use` graph must be acyclic: a module is computed after the
@@ -2553,9 +2638,10 @@ title: an imported name is written without its module
 |
 | // main.ft
 | use bank::ledger;
+| use std::io;
 |
 | main() {
-|     print("{open()}");
+|     io::print("{open()}");
 | }
 related: E8010 E8011 E8012
     A name declared in another module is written with the module the
@@ -2565,10 +2651,11 @@ related: E8010 E8011 E8012
 
 E9001 const_overflow
 title: the constant arithmetic does not fit the type
+| use std::io;
 | const LIMIT as u8 = 200 + 100;
 |
 | main() {
-|     print("{LIMIT}");
+|     io::print("{LIMIT}");
 | }
 related: E9002 E9003
     A constant is computed before the run, and its arithmetic follows
@@ -2579,6 +2666,7 @@ related: E9002 E9003
 
 E9002 const_budget
 title: the constant computation exceeds the step budget
+| use std::io;
 | count() as int (pure) {
 |     n as mut int = 0;
 |     while n < 300000 {
@@ -2590,7 +2678,7 @@ title: the constant computation exceeds the step budget
 | const LIMIT as int = count();
 |
 | main() {
-|     print("{LIMIT}");
+|     io::print("{LIMIT}");
 | }
 related: E9001 E9003
     Constants are computed with a bounded number of steps so that a
@@ -2614,11 +2702,12 @@ related: E9008 E9007
 
 E9004 const_duplicate
 title: the constant is declared twice
+| use std::io;
 | const LIMIT as int = 1;
 | const LIMIT as int = 2;
 |
 | main() {
-|     print("{LIMIT}");
+|     io::print("{LIMIT}");
 | }
 related: E3002
     Two constants share one name. A constant is a single immutable
@@ -2637,11 +2726,12 @@ related: E9003
 
 E9007 const_not_declared_above
 title: the name is not a constant declared above
+| use std::io;
 | const A as int = B;
 | const B as int = 1;
 |
 | main() {
-|     print("{A} {B}");
+|     io::print("{A} {B}");
 | }
 related: E9009
     A constant may use only constants declared before it. The value is
@@ -2651,6 +2741,7 @@ related: E9009
 
 E9008 const_not_pure
 title: the called function is not declared `pure`
+| use std::io;
 | f() as int {
 |     return 1;
 | }
@@ -2658,7 +2749,7 @@ title: the called function is not declared `pure`
 | const X as int = f();
 |
 | main() {
-|     print("{X}");
+|     io::print("{X}");
 | }
 related: E9003
     A constant is computed before the run, so a call in it must have
@@ -2668,6 +2759,7 @@ related: E9003
 
 E9009 const_type_not_allowed
 title: the type is not allowed for a constant
+| use std::io;
 | struct Config {
 |     n as mut int;
 | }
@@ -2675,7 +2767,7 @@ title: the type is not allowed for a constant
 | const START as Config = Config { n = 1 };
 |
 | main() {
-|     print("{START::n}");
+|     io::print("{START::n}");
 | }
 related: E5003 E9003
     A constant must be an ordinary immutable value. Use a scalar, a
@@ -2794,9 +2886,10 @@ related: W1001
 
 W1004 unused_mut
 title: name is declared `mut` but never written
+| use std::io;
 | main() {
 |     count as mut int = 0;
-|     print("{count}");
+|     io::print("{count}");
 | }
 related: W1001 E5005
     A local name or a parameter is declared `mut`, but nothing assigns
@@ -2805,11 +2898,26 @@ related: W1001 E5005
     reader then knows the value stays as it was bound. A call of a
     method that may change the value counts as a write.
 
+W1005 debug_left
+title: `io::debug` is still called here
+| use std::io;
+|
+| main() {
+|     io::debug("left in");
+| }
+related: W1003
+    `io::debug` writes a line meant to be removed when the mistake is
+    found. Before delivery a call should be deleted, or the message
+    should use `io::print_error` or `std::log`. One warning names the
+    first call in each file; the message gives the number of calls when
+    there is more than one.
+
 W2001 unreachable_statement
 title: unreachable statement
+| use std::io;
 | main() {
 |     return;
-|     print(1);
+|     io::print("{1}");
 | }
 related: E0005
     A statement follows `return`, `break`, or `continue` in the same
@@ -2818,12 +2926,13 @@ related: E0005
 
 W2002 unconditional_recursion
 title: the function calls itself on every path
+| use std::io;
 | deep(n as int) as int {
 |     return deep(n + 1);
 | }
 |
 | main() {
-|     print("{deep(0)}");
+|     io::print("{deep(0)}");
 | }
 related: W2001
     Every path through the function reaches a call to the function
@@ -2835,9 +2944,10 @@ related: W2001
 
 W3001 constant_condition
 title: constant condition
+| use std::io;
 | main() {
 |     if false {
-|         print(1);
+|         io::print("{1}");
 |     }
 | }
 related: E0005
@@ -2848,10 +2958,11 @@ related: E0005
 
 W3002 self_comparison
 title: comparison with itself
+| use std::io;
 | main() {
 |     x as int = 1;
 |     same as bool = x == x;
-|     print("{same}");
+|     io::print("{same}");
 | }
 related: E0005
     Both sides of a comparison name the same binding. Such a
@@ -2862,8 +2973,9 @@ related: E0005
 
 W3004 unconditional_trap
 title: the operation always stops the program
+| use std::io;
 | main() {
-|     print(10 / 0);
+|     io::print("{10 / 0}");
 | }
 related: W3001
     A division or a remainder by the literal zero does not depend on

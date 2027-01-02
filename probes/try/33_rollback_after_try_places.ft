@@ -91,7 +91,7 @@ describe_str(r as string ~ E) as string {
 
 mut_opt_fail() as ~int {
     x as mut ~int = empty_int();
-    ~{ print("opt rollback {~}"); x = 5; }
+    ~{ std::io::print("opt rollback {~}"); x = 5; }
     return x?;
 }
 
@@ -121,7 +121,7 @@ mut_list_ret() as ~int {
 
 mut_field_h() as int ~ Box {
     h as mut H = H { x = make(true, 11) };
-    ~{ print("field rollback {~}"); h::x = 7; }
+    ~{ std::io::print("field rollback {~}"); h::x = 7; }
     return h::x?;
 }
 
@@ -163,21 +163,21 @@ local_box_ok() as int ~ Box {
 
 owning_box() as int ~ Box {
     x as mut Good ~ Box = ~Box { s = "old" };
-    ~{ print("owning rollback {~}"); x = Good { s = "made" }; }
+    ~{ std::io::print("owning rollback {~}"); x = Good { s = "made" }; }
     g as Good = x?;
     return g::s.len();
 }
 
 owning_box_ret() as int ~ Box {
     x as mut Good ~ Box = ~Box { s = "old2" };
-    ~{ print("owning rollback ret {~}"); x = Good { s = "made2" }; }
+    ~{ std::io::print("owning rollback ret {~}"); x = Good { s = "made2" }; }
     g as Good = x.or_return();
     return g::s.len();
 }
 
 unit_rollback() as () ~ E {
     x as mut () ~ E = ~E { s = "old" };
-    ~{ print("unit rollback {~}"); x = present_unit(); }
+    ~{ std::io::print("unit rollback {~}"); x = present_unit(); }
     x?;
     return;
 }
@@ -198,7 +198,7 @@ unit_ok() as () ~ E {
 
 discard_rollback() as string ~ E {
     x as mut string ~ E = ~E { s = "old" };
-    ~{ print("discard rollback {~}"); x = "made"; }
+    ~{ std::io::print("discard rollback {~}"); x = "made"; }
     x?~;
     return "after";
 }
@@ -240,26 +240,26 @@ ensured_fault_ret() out as int ~ E
 }
 
 main() {
-    print("mut_opt {describe_plain(mut_opt_fail())}");
-    print("mut_opt_ret {describe_plain(mut_opt_ret())}");
-    print("mut_opt_ok {describe_plain(mut_opt_ok())}");
-    print("mut_list {describe_plain(mut_list())}");
-    print("mut_list_ret {describe_plain(mut_list_ret())}");
-    print("mut_field {describe_box(mut_field_h())}");
-    print("mut_field_ret {describe_box(mut_field_h_ret())}");
-    print("local_box_value {describe_box(local_box_set_value())}");
-    print("local_box_value_ret {describe_box(local_box_set_value_ret())}");
-    print("local_box_fault {describe_box(local_box_set_fault())}");
-    print("local_box_fault_ret {describe_box(local_box_set_fault_ret())}");
-    print("local_box_ok {describe_box(local_box_ok())}");
-    print("owning_box {describe_box(owning_box())}");
-    print("owning_box_ret {describe_box(owning_box_ret())}");
-    print("unit_rollback {describe_unit(unit_rollback())}");
-    print("unit_rollback_ret {describe_unit(unit_rollback_ret())}");
-    print("unit_ok {describe_unit(unit_ok())}");
-    print("discard_rollback {describe_str(discard_rollback())}");
-    print("discard_rollback_ret {describe_str(discard_rollback_ret())}");
-    print("discard_ok {describe_str(discard_ok())}");
-    print("ensured {describe_e(ensured_fault())}");
-    print("ensured_ret {describe_e(ensured_fault_ret())}");
+    std::io::print("mut_opt {describe_plain(mut_opt_fail())}");
+    std::io::print("mut_opt_ret {describe_plain(mut_opt_ret())}");
+    std::io::print("mut_opt_ok {describe_plain(mut_opt_ok())}");
+    std::io::print("mut_list {describe_plain(mut_list())}");
+    std::io::print("mut_list_ret {describe_plain(mut_list_ret())}");
+    std::io::print("mut_field {describe_box(mut_field_h())}");
+    std::io::print("mut_field_ret {describe_box(mut_field_h_ret())}");
+    std::io::print("local_box_value {describe_box(local_box_set_value())}");
+    std::io::print("local_box_value_ret {describe_box(local_box_set_value_ret())}");
+    std::io::print("local_box_fault {describe_box(local_box_set_fault())}");
+    std::io::print("local_box_fault_ret {describe_box(local_box_set_fault_ret())}");
+    std::io::print("local_box_ok {describe_box(local_box_ok())}");
+    std::io::print("owning_box {describe_box(owning_box())}");
+    std::io::print("owning_box_ret {describe_box(owning_box_ret())}");
+    std::io::print("unit_rollback {describe_unit(unit_rollback())}");
+    std::io::print("unit_rollback_ret {describe_unit(unit_rollback_ret())}");
+    std::io::print("unit_ok {describe_unit(unit_ok())}");
+    std::io::print("discard_rollback {describe_str(discard_rollback())}");
+    std::io::print("discard_rollback_ret {describe_str(discard_rollback_ret())}");
+    std::io::print("discard_ok {describe_str(discard_ok())}");
+    std::io::print("ensured {describe_e(ensured_fault())}");
+    std::io::print("ensured_ret {describe_e(ensured_fault_ret())}");
 }

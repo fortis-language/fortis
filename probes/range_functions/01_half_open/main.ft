@@ -5,5 +5,5 @@ main() {
     for value in 1..4 {
         total += value;
     }
-    print("half-open: {total}");
+    std::io::print("half-open: {total}");
 }

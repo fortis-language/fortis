@@ -1,6 +1,7 @@
 //@ отвергается: indexing takes from a list or a map, but this is `string`
+use std::io;
 main() {
     text as string = "AЖ";
     c as char = text[0];
-    print("{c}");
+    io::print("{c}");
 }

@@ -1,5 +1,5 @@
 //@ expect: check-fail
 const N as int = "hello";
 main() {
-    print("{N}");
+    std::io::print("{N}");
 }

@@ -4,8 +4,8 @@ struct Point {
 }
 
 main() {
-    arena(bytes(64), "склад") { |a|
+    arena(Resource::bytes(64), "склад") { |a|
         view as MutSpan<Point> = a.alloc_zeroed(1);
-        print("{view::len}");
+        std::io::print("{view::len}");
     };
 }

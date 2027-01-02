@@ -4,11 +4,11 @@
 use std::text;
 
 main() {
-    result as ~(~string) = std::io::line(bytes(64));
+    result as ~(~string) = std::io::line(Resource::bytes(64));
     line as string = result.or_stop("end of input").or_stop("line rejected");
     view as Ref<string> = line.ref();
-    print("line: {line} len {text::char_len(view)}");
+    std::io::print("line: {line} len {text::char_len(view)}");
     plain as string = "hi\n";
     pview as Ref<string> = plain.ref();
-    print("plain len {text::char_len(pview)}");
+    std::io::print("plain len {text::char_len(pview)}");
 }

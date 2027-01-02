@@ -11,6 +11,26 @@ use fortis_diagnostics::SourceFile;
 use fortis_llvm::{Error, OptLevel};
 use fortis_tree::Program;
 
+/// Returns the LLVM symbol (`@ft.fN`) of a Fortis routine by its debug name.
+pub fn routine_symbol(llvm: &str, name: &str) -> String {
+    let scope = llvm
+        .lines()
+        .find_map(|line| {
+            let (id, rest) = line.split_once(" = ")?;
+            let head = format!("distinct !DISubprogram(name: \"{name}\",");
+            rest.starts_with(&head).then(|| id.to_string())
+        })
+        .unwrap_or_else(|| panic!("no debug scope for `{name}`:\n{llvm}"));
+    let dbg = format!("!dbg {scope} ");
+    let body = llvm
+        .lines()
+        .find(|line| line.starts_with("define internal ") && line.contains(&dbg))
+        .unwrap_or_else(|| panic!("no body for `{name}`:\n{llvm}"));
+    let start = body.find("@ft.f").expect("routine symbol");
+    let end = start + body[start..].find('(').expect("symbol end");
+    body[start..end].to_string()
+}
+
 pub fn cli(command: &str, source: &Path, input: &[u8], level: &str) -> Output {
     if matches!(command, "build" | "native") {
         runtime();

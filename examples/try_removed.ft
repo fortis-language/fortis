@@ -1,5 +1,6 @@
 //@ отвергается: `try` was removed
+use std::io;
 main() {
     n as int = try { 1 }.or_value(0);
-    print(n);
+    io::print("{n}");
 }

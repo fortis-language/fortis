@@ -1,6 +1,7 @@
 //@ отвергается: `WIDTH` is declared as `i64`, but `string` is assigned
+use std::io;
 const WIDTH as int = "восемьдесят";
 
 main() {
-    print("{WIDTH}");
+    io::print("{WIDTH}");
 }

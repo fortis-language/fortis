@@ -3,5 +3,5 @@
 //@ stderr: contains "`math` is not a module this file uses"
 main() {
     p as float = math::pi;
-    print("pi = {p}");
+    std::io::print("pi = {p}");
 }

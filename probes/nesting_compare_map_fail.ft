@@ -17,6 +17,6 @@ book(n as int) as Book {
 main() {
     a as List<Book> = [book(50_000)];
     b as List<Book> = [book(50_000)];
-    print("start");
-    print("{a == b}");
+    std::io::print("start");
+    std::io::print("{a == b}");
 }

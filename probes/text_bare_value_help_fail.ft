@@ -1,0 +1,13 @@
+//@ expect: check-fail
+//@ stderr: contains "error[E4001]"
+//@ stderr: contains "write `\"{n}\"`"
+use std::io;
+
+f(t as Text) (io, no_alloc) {
+    io::print(t);
+}
+
+main() {
+    n as int = 1;
+    f(n);
+}

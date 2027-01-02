@@ -85,7 +85,7 @@ fn nested_invariant_can_use_enum_symbols() {
 fn nested_arena_invariant_cannot_capture_local_binding() {
     refused(
         "scenario s {
-            x as int = arena(bytes(16), \"test\") {
+            x as int = arena(Resource::bytes(16), \"test\") {
                 |a| n as int = 1; invariant n == 1; 1
             };
         }",
@@ -97,7 +97,7 @@ fn nested_arena_invariant_cannot_capture_local_binding() {
 fn invariant_in_test_arena_is_rejected() {
     refused(
         "test t {
-            x as int = arena(bytes(16), \"test\") {
+            x as int = arena(Resource::bytes(16), \"test\") {
                 |a| invariant true; 1
             };
         }",
@@ -118,7 +118,7 @@ fn function_cannot_register_a_callee_local_invariant() {
 fn invariant_in_function_arena_is_rejected() {
     refused(
         "public f() as int (alloc) {
-            return arena(bytes(16), \"test\") {
+            return arena(Resource::bytes(16), \"test\") {
                 |a| invariant true; 1
             };
         } scenario s { n as int = f(); assert true; }",

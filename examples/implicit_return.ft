@@ -1,5 +1,6 @@
 //@ печатает: 5
 //@ печатает: -1 0 1
+use std::io;
 add(a as int, b as int) as int {
     a + b
 }
@@ -15,6 +16,6 @@ sign(x as int) as int {
 }
 
 main() {
-    print("{add(2, 3)}");
-    print("{sign(-7)} {sign(0)} {sign(4)}");
+    io::print("{add(2, 3)}");
+    io::print("{sign(-7)} {sign(0)} {sign(4)}");
 }

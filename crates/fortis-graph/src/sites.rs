@@ -27,6 +27,8 @@ pub struct SiteTable {
     /// Resolved source locations: file name, line number, and operation text.
     /// Empty until source files are provided via `locate`.
     places: Vec<(String, u32, String)>,
+    /// Source files supplied to `locate`, kept for spans outside the table.
+    files: Vec<SourceFile>,
     limit: usize,
     overflow: Option<Span>,
 }
@@ -37,6 +39,7 @@ impl Default for SiteTable {
             entries: Vec::new(),
             keys: BTreeMap::new(),
             places: Vec::new(),
+            files: Vec::new(),
             limit: fortis_trap::MAX_SITES,
             overflow: None,
         }
@@ -125,6 +128,7 @@ impl SiteTable {
     /// Populates file names, line numbers, and source snippets for recorded sites.
     /// The checker does not retain source files; callers supply them here.
     pub fn locate(&mut self, files: &[SourceFile]) {
+        self.files = files.to_vec();
         self.places = self
             .entries
             .iter()
@@ -151,7 +155,13 @@ impl SiteTable {
             .collect();
     }
 
-    /// Formats a trap cause as text (for example, `R1012 Rejected: n > 0 — shop.ft:3`).
+    /// File and 1-based line of a source span, as `file:line`.
+    pub fn place_of(&self, at: Span) -> Option<String> {
+        let file = self.files.iter().find(|f| f.id == at.file)?;
+        Some(format!("{}:{}", file.name, file.line_col(at.start).0))
+    }
+
+    /// Formats a trap cause as text (for example, `R1012 Rejected: n > 0 - shop.ft:3`).
     ///
     /// If the site was not located, formats a placeholder word rather than inventing a location.
     pub fn show(&self, cause: fortis_trap::Cause) -> String {

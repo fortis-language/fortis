@@ -1,5 +1,6 @@
 //@ печатает: пусто: -1
 //@ печатает: есть: 7
+use std::io;
 half(n as int) as ~int {
     if n % 2 != 0 {
         return ~;
@@ -11,6 +12,6 @@ main() {
     odd as int = 7;
     none as ~int = half(odd);
     some as ~int = half(14);
-    print("пусто: {none.or(-1)}");
-    print("есть: {some.or(-1)}");
+    io::print("пусто: {none.or(-1)}");
+    io::print("есть: {some.or(-1)}");
 }

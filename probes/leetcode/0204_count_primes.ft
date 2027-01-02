@@ -23,8 +23,8 @@ count_primes(n as int) as int {
 }
 
 main() {
-    print("пример 1: {count_primes(10)}");
-    print("пример 2: {count_primes(0)}");
-    print("пример 3: {count_primes(1)}");
-    print("до десяти тысяч: {count_primes(10000)}");
+    std::io::print("пример 1: {count_primes(10)}");
+    std::io::print("пример 2: {count_primes(0)}");
+    std::io::print("пример 3: {count_primes(1)}");
+    std::io::print("до десяти тысяч: {count_primes(10000)}");
 }

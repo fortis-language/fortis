@@ -3,7 +3,7 @@
 //@ stdout: contains "text\n"
 //@ stdout: contains "true\n"
 show<T: printable>(item as T) {
-    print("{item}");
+    std::io::print("{item}");
 }
 
 main() {

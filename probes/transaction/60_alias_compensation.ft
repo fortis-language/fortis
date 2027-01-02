@@ -10,7 +10,7 @@ top() as int ~ E {
     b as MutRef<List<int>> = a.mut_ref();
     b.push~(2);
     ~{
-        print("L {b.len()}");
+        std::io::print("L {b.len()}");
     }
     return ~E { n = 1 };
 }
@@ -22,7 +22,7 @@ nested(fail as bool) as int ~ E {
         b as MutRef<List<int>> = a.mut_ref();
         b.push~(2);
         ~{
-            print("L {b.len()}");
+            std::io::print("L {b.len()}");
         }
         if fail {
             ~?;
@@ -46,5 +46,5 @@ main() {
         x as int => x,
         ~e as E => e::n,
     };
-    print("n {n1} {n2}");
+    std::io::print("n {n1} {n2}");
 }

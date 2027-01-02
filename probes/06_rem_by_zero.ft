@@ -4,5 +4,5 @@ main() {
     a as int = 10;
     b as int = 0;
     c as int = a % b;
-    print("after: {c}");
+    std::io::print("after: {c}");
 }

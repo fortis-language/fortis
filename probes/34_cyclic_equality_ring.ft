@@ -9,5 +9,5 @@ main() {
     a::next = a;
     b as mut Node = Node { next~ };
     b::next = b;
-    print("{a == b}");
+    std::io::print("{a == b}");
 }

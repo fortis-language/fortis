@@ -54,7 +54,7 @@ main() {
         nxt as pool::Handle<Node> = pool::inspect(
             view, keep(h.duplicate()),
             (n as Ref<Node>) as pool::Handle<Node> {
-                print("{n::name.copy()} {n::value} {n::xs.len()}");
+                std::io::print("{n::name.copy()} {n::value} {n::xs.len()}");
                 link as Ref<~pool::Handle<Node>> = n::next.ref();
                 return link.then { |q| q.duplicate() }
                     .or_stop("next");
@@ -62,7 +62,7 @@ main() {
         ).or_stop("look");
         h = nxt;
     }
-    print("len {p.len()}");
+    std::io::print("len {p.len()}");
 }"#;
 
 #[test]
@@ -87,7 +87,7 @@ main() {
             r = root.duplicate();
         },
     ).or_stop("edit");
-    print("{done}");
+    std::io::print("{done}");
 }"#;
     let out = three_ways(src, 0);
     assert_eq!(String::from_utf8_lossy(&out.stdout), "true\n");
@@ -112,7 +112,7 @@ parent_of(
 ) as ~pool::Handle<Node> {
     return pool::inspect(
         store, h, (n as Ref<Node>) as pool::Handle<Node> {
-            print(n::name.copy());
+            std::io::print("{n::name.copy()}");
             link as Ref<~pool::Handle<Node>> = n::parent.ref();
             return link.then { |q| q.duplicate() }.or_stop("top");
         },
@@ -137,13 +137,13 @@ main() {
         .or_stop("up2");
     rooted as bool = pool::inspect(
         view, up2, (n as Ref<Node>) as bool {
-            print(n::name.copy());
+            std::io::print("{n::name.copy()}");
             link as Ref<~pool::Handle<Node>> = n::parent.ref();
             return link.then { |_q| false }.or(true);
         },
     ).or_stop("root");
     assert rooted;
-    print("len {p.len()}");
+    std::io::print("len {p.len()}");
 }"#;
 
 #[test]
@@ -172,20 +172,20 @@ main() {
     h as pool::Handle<Node> = p.insert(
         Node { value = 7 },
     ).or_stop("h");
-    print("removed {p.remove(h.duplicate()).or_stop("gone")}");
-    print("has {p.has(h.duplicate())}");
-    print("len {p.len()}");
+    std::io::print("removed {p.remove(h.duplicate()).or_stop("gone")}");
+    std::io::print("has {p.has(h.duplicate())}");
+    std::io::print("len {p.len()}");
     p.remove(h.duplicate()).or_else {
-        print("remove {~}");
+        std::io::print("remove {~}");
         false
     }~;
     p.with_mut(h.duplicate(), touch).or_else {
-        print("with_mut {~}");
+        std::io::print("with_mut {~}");
         false
     }~;
     view as Ref<pool::Pool<Node>> = p.ref();
     pool::inspect(view, h.duplicate(), show).or_else {
-        print("inspect {~}");
+        std::io::print("inspect {~}");
         -1
     }~;
     main_aba();
@@ -207,14 +207,14 @@ main_aba() {
             return n::value;
         },
     ).or_stop("shown");
-    print("aba value {shown}");
+    std::io::print("aba value {shown}");
     p.remove(old.duplicate()).or_stop("take");
     fresh as pool::Handle<Other> = p.insert(
         Other { value = 2 },
     ).or_stop("fresh");
-    print("same {fresh == old}");
-    print("old has {p.has(old.duplicate())}");
-    print("fresh has {p.has(fresh.duplicate())}");
+    std::io::print("same {fresh == old}");
+    std::io::print("old has {p.has(old.duplicate())}");
+    std::io::print("fresh has {p.has(fresh.duplicate())}");
 }
 
 main_foreign() {
@@ -226,13 +226,13 @@ main_foreign() {
     hb as pool::Handle<Other> = b.insert(
         Other { value = 9 },
     ).or_stop("hb");
-    print("equal {ha == hb}");
-    print("b has a {b.has(ha.duplicate())}");
+    std::io::print("equal {ha == hb}");
+    std::io::print("b has a {b.has(ha.duplicate())}");
     b.remove(ha.duplicate()).or_else {
-        print("foreign remove {~}");
+        std::io::print("foreign remove {~}");
         false
     }~;
-    print("intact {b.len()}");
+    std::io::print("intact {b.len()}");
 }"#;
 
 #[test]
@@ -273,18 +273,18 @@ main() {
         } else {
             p.remove(h.duplicate()).or_stop("remove");
         }
-        print("step {i} len {p.len()}");
+        std::io::print("step {i} len {p.len()}");
     }
     first as pool::Handle<Node> = kept.first().or_stop("keep");
     view as Ref<pool::Pool<Node>> = p.ref();
     pool::inspect(view, first.duplicate(), (n as Ref<Node>) as int {
-        print("name {n::name.copy()}");
-        print("xs {n::xs.at(0).or(-1)} {n::xs.len()}");
+        std::io::print("name {n::name.copy()}");
+        std::io::print("xs {n::xs.at(0).or(-1)} {n::xs.len()}");
         return n::xs.len();
     }).or_stop("look")~;
-    print("kept {p.len()}");
+    std::io::print("kept {p.len()}");
     p.remove(first.duplicate()).or_stop("drop");
-    print("after remove {p.len()}");
+    std::io::print("after remove {p.len()}");
 }"#;
 
 #[test]
@@ -303,7 +303,7 @@ const USER_TEST: &str = "use std::pool;
 
 main() {
     p as pool::Pool<List<int>> = pool::Pool();
-    print(p.len());
+    std::io::print(\"{p.len()}\");
 }
 
 test a_full_generation_is_retired {
@@ -351,14 +351,14 @@ show(n as Ref<Edge>) as int {
 
 check_stale(tag as string, cause as string) {
     text as Ref<string> = cause.ref();
-    assert utf8_char_at(text, 0).or('?') == 'R';
-    assert utf8_char_at(text, 1).or('?') == '1';
-    assert utf8_char_at(text, 2).or('?') == '0';
-    assert utf8_char_at(text, 3).or('?') == '2';
-    assert utf8_char_at(text, 4).or('?') == '3';
-    assert utf8_char_at(text, 5).or('?') == ' ';
-    assert utf8_char_at(text, 6).or('?') == 'S';
-    print("{tag} {cause}");
+    assert fortis_utf8_char_at(text, 0).or('?') == 'R';
+    assert fortis_utf8_char_at(text, 1).or('?') == '1';
+    assert fortis_utf8_char_at(text, 2).or('?') == '0';
+    assert fortis_utf8_char_at(text, 3).or('?') == '2';
+    assert fortis_utf8_char_at(text, 4).or('?') == '3';
+    assert fortis_utf8_char_at(text, 5).or('?') == ' ';
+    assert fortis_utf8_char_at(text, 6).or('?') == 'S';
+    fortis_print("{tag} {cause}");
 }
 
 main() {
@@ -491,7 +491,7 @@ main() {
         .or_stop(\"l\");
     hr as pool::Handle<Right> = r.insert(Right { n = 2 })
         .or_stop(\"r\");
-    print(hl == hr);
+    std::io::print(\"{hl == hr}\");
     r.remove(hl)~;
 }";
 
@@ -534,7 +534,7 @@ main() {
     h as pool::Handle<Node> = p.insert(
         Node { value = 1 },
     ).or_stop(\"h\");
-    print(h::pool_id);
+    std::io::print(\"{h::pool_id}\");
 }";
 
 #[test]
@@ -620,9 +620,9 @@ const SCALAR_POOL: &str = r#"use std::pool;
 main() {
     p as mut pool::Pool<int> = pool::Pool();
     h as pool::Handle<int> = p.insert(5).or_stop("insert");
-    print("{p.has(h.duplicate())} {p.len()}");
+    std::io::print("{p.has(h.duplicate())} {p.len()}");
     p.remove(h.duplicate()).or_stop("remove")~;
-    print("{p.len()}");
+    std::io::print("{p.len()}");
 }"#;
 
 const FN_POOL: &str = r#"use std::pool;
@@ -633,9 +633,9 @@ main() {
     p as mut pool::Pool<(int) as int> = pool::Pool();
     h as pool::Handle<(int) as int> =
         p.insert(inc).or_stop("insert");
-    print("{p.has(h.duplicate())} {p.len()}");
+    std::io::print("{p.has(h.duplicate())} {p.len()}");
     p.remove(h.duplicate()).or_stop("remove")~;
-    print("{p.len()}");
+    std::io::print("{p.len()}");
 }"#;
 
 #[test]

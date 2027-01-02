@@ -22,5 +22,5 @@ main() {
         ~ViewErr { text } => text.len(),
         ~Other { n } => n,
     };
-    print("{n} {k}");
+    std::io::print("{n} {k}");
 }

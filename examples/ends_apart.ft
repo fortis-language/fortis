@@ -1,10 +1,11 @@
 //@ печатает: внутри 2
 //@ печатает: снаружи 1
+use std::io;
 main() {
     x as int = 1;
     if x == 1 {
         shadow x as int = 2;
-        print("внутри {x}");
+        io::print("внутри {x}");
     }
-    print("снаружи {x}");
+    io::print("снаружи {x}");
 }

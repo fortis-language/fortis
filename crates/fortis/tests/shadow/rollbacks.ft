@@ -1,12 +1,12 @@
 fill(xs as MutRef<List<string>>, m as MutRef<Map<string, int>>, k as int) as ~int {
     ~{
-        print("outer {xs.len()} {m.len()}");
+        std::io::print("{"outer {xs.len()} {m.len()}"}");
     }
     xs.push~("one {k}");
     m.put~("a", k);
     m.put~("b", k);
     ~{
-        print("inner {xs.len()} {m.len()}");
+        std::io::print("{"inner {xs.len()} {m.len()}"}");
     }
     first as int = k.when { |v| v > 0 }.or_return();
     xs.push~("two {k}");
@@ -21,7 +21,7 @@ main() {
     for k in 0..3 {
         view as MutRef<List<string>> = xs.mut_ref();
         table as MutRef<Map<string, int>> = m.mut_ref();
-        print(fill(view, table, k).or(-1));
-        print("{xs} {m}");
+        std::io::print("{fill(view, table, k).or(-1)}");
+        std::io::print("{"{xs} {m}"}");
     }
 }

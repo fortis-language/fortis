@@ -43,23 +43,23 @@ fn three_ways(text: &str, input: &[u8]) -> Output {
 const TEXT: &str = "main() {
     s as string = \"AЖ💡\\0\";
     v as Ref<string> = s.ref();
-    print(std::text::byte_len(v));
-    print(std::text::char_len(v));
-    print(std::text::char_at(v, 0).or('?'));
-    print(std::text::char_at(v, 1).or('?'));
-    print(std::text::char_at(v, 3).or('?'));
-    print(std::text::char_at(v, 7).or('?') == '\\0');
-    print(std::text::char_at(v, 2).or('?'));
-    print(std::text::char_at(v, 4).or('?'));
-    print(std::text::char_at(v, 5).or('?'));
-    print(std::text::char_at(v, 6).or('?'));
-    print(std::text::char_at(v, 8).or('?'));
-    print(std::text::char_at(v, -1).or('?'));
-    print(std::text::byte_at(v, 2).or(0));
-    print(std::text::byte_at(v, 7).or(1));
-    print(std::text::byte_at(v, 8).or(99));
-    print(std::text::byte_len(\"abc\"));
-    print(std::text::byte_at(\"abc\", 1).or(0));
+    std::io::print(\"{std::text::byte_len(v)}\");
+    std::io::print(\"{std::text::char_len(v)}\");
+    std::io::print(\"{std::text::char_at(v, 0).or('?')}\");
+    std::io::print(\"{std::text::char_at(v, 1).or('?')}\");
+    std::io::print(\"{std::text::char_at(v, 3).or('?')}\");
+    std::io::print(\"{std::text::char_at(v, 7).or('?') == '\\0'}\");
+    std::io::print(\"{std::text::char_at(v, 2).or('?')}\");
+    std::io::print(\"{std::text::char_at(v, 4).or('?')}\");
+    std::io::print(\"{std::text::char_at(v, 5).or('?')}\");
+    std::io::print(\"{std::text::char_at(v, 6).or('?')}\");
+    std::io::print(\"{std::text::char_at(v, 8).or('?')}\");
+    std::io::print(\"{std::text::char_at(v, -1).or('?')}\");
+    std::io::print(\"{std::text::byte_at(v, 2).or(0)}\");
+    std::io::print(\"{std::text::byte_at(v, 7).or(1)}\");
+    std::io::print(\"{std::text::byte_at(v, 8).or(99)}\");
+    std::io::print(\"{std::text::byte_len(\"abc\")}\");
+    std::io::print(\"{std::text::byte_at(\"abc\", 1).or(0)}\");
 }";
 
 #[test]
@@ -74,18 +74,18 @@ fn utf8_text_reads_the_same_three_ways() {
 const FROM_BYTES: &str = "main() {
     ok as List<u8> = [65, 208, 150];
     s as string = std::text::from_bytes(ok).or(\"bad\");
-    print(s);
+    std::io::print(\"{s}\");
     empty as List<u8> = [];
     e as string = std::text::from_bytes(empty).or(\"bad\");
-    print(\"[{e}]\");
+    std::io::print(\"[{e}]\");
     bad as List<u8> = [237, 160, 128];
     b as string = std::text::from_bytes(bad).or(\"rejected\");
-    print(b);
+    std::io::print(\"{b}\");
     p as List<u8> = [65, 208, 150, 240, 159, 146, 161, 0];
     t as string = std::text::from_bytes(p).or(\"bad\");
     view as Ref<string> = t.ref();
-    print(std::text::char_at(view, 7).or('?') == '\\0');
-    print(t.len());
+    std::io::print(\"{std::text::char_at(view, 7).or('?') == '\\0'}\");
+    std::io::print(\"{t.len()}\");
 }";
 
 #[test]
@@ -98,15 +98,15 @@ fn from_bytes_answers_the_same_three_ways() {
 
 const LIMITS: &str = "report(v as ~(~string)) {
     match v {
-        s as string => { print(\"line {s}\"); },
-        bad as ~string => { print(\"long\"); },
-        ~ => { print(\"eof\"); },
+        s as string => { std::io::print(\"line {s}\"); },
+        bad as ~string => { std::io::print(\"long\"); },
+        ~ => { std::io::print(\"eof\"); },
     };
 }
 main() {
-    report(std::io::line(bytes(-5)));
-    report(std::io::line(bytes(-1)));
-    report(std::io::line(bytes(9223372036854775807)));
+    report(std::io::line(Resource::bytes(-5)));
+    report(std::io::line(Resource::bytes(-1)));
+    report(std::io::line(Resource::bytes(9223372036854775807)));
 }";
 
 #[test]
@@ -135,10 +135,10 @@ fn from_bytes_leaves_no_blocks() {
         "main() {
             ok as List<u8> = [65];
             s as string = std::text::from_bytes(ok).or(\"bad\");
-            print(s);
+            std::io::print(\"{s}\");
             bad as List<u8> = [237, 160, 128];
             t as string = std::text::from_bytes(bad).or(\"no\");
-            print(t);
+            std::io::print(\"{t}\");
         }",
     )
     .unwrap();
@@ -178,7 +178,7 @@ main() {
     assert text::slice("Ж", 2, 2).or("bad") == "";
     assert text::slice("Ж", -1, 1).or("bad") == "bad";
     assert text::slice("Ж", 1, 2).or("bad") == "bad";
-    print("slice=ok");
+    std::io::print("slice=ok");
 
     parts as List<string> = text::split(",a,,b,", ",");
     assert parts.len() == 5;
@@ -190,7 +190,7 @@ main() {
     empty as List<string> = [];
     empty_view as Ref<List<string>> = empty.ref();
     assert text::join(empty_view, "-") == "";
-    print("split_join=ok");
+    std::io::print("split_join=ok");
 
     assert text::replace("aaa", "aa", "x") == "xa";
     assert text::replace("Ж💡", "", "-") == "-Ж-💡-";
@@ -198,29 +198,29 @@ main() {
     assert text::repeat("ab", 0).or("bad") == "";
     assert text::repeat("ab", -1).or("bad") == "bad";
     assert text::concat("Ж", "💡") == "Ж💡";
-    print("replace_repeat_concat=ok");
+    std::io::print("replace_repeat_concat=ok");
 
     assert text::trim("\u{85}\u{2009}a\u{3000}") == "a";
     assert text::trim("\0") == "\0";
     assert text::trim_start("  a  ") == "a  ";
     assert text::trim_end("  a  ") == "  a";
-    print("trim=ok");
+    std::io::print("trim=ok");
 
     assert roundtrip("AЖ💡", text::Encoding::utf8) == 7;
     assert roundtrip("AЖ💡", text::Encoding::utf16_le) == 8;
     assert roundtrip("AЖ💡", text::Encoding::utf16_be) == 8;
     assert roundtrip("AЖ💡", text::Encoding::utf32_le) == 12;
     assert roundtrip("AЖ💡", text::Encoding::utf32_be) == 12;
-    print("codecs=ok");
+    std::io::print("codecs=ok");
 
     strict_a as List<u8> = [0, 216, 65, 0];
     strict as ~string = text::decode(
         strict_a, text::Encoding::utf16_le,
     );
     strict.then { |value|
-        print("strict=ok:{value}");
+        std::io::print("strict=ok:{value}");
     }.or_else {
-        print("strict={~}");
+        std::io::print("strict={~}");
     };
     lossy_a as List<u8> = [0, 216, 65, 0];
     repaired as string = text::decode_lossy(
@@ -256,7 +256,7 @@ main() {
     valid_b as List<u8> = text::encode("AЖ", text::Encoding::utf32_be);
     assert text::decode_lossy(valid_b, text::Encoding::utf32_be)
         == "AЖ";
-    print("lossy=ok");
+    std::io::print("lossy=ok");
 
     assert text::case_fold("Straße") == "strasse";
     assert text::case_fold("Σς") == "σσ";
@@ -266,7 +266,7 @@ main() {
     assert !same("a", "");
     assert !same("", "a");
     assert text::case_fold("") == "";
-    print("fold=ok");
+    std::io::print("fold=ok");
 
     low as int = -9223372036854775808;
     high as int = 9223372036854775807;
@@ -279,25 +279,25 @@ main() {
     assert parse::int("111", 2).or(0) == 7;
     assert parse::int("z", 36).or(0) == 35;
     assert parse::int("af", 16).or(0) == 175;
-    print("int=ok");
+    std::io::print("int=ok");
 
     too_big as ~int = parse::int("9223372036854775808", 10);
     too_big.then { |n|
-        print("int_overflow=ok:{n}");
+        std::io::print("int_overflow=ok:{n}");
     }.or_else {
-        print("int_overflow={~}");
+        std::io::print("int_overflow={~}");
     };
     bad_syntax as ~int = parse::int("9", 8);
     bad_syntax.then { |n|
-        print("int_syntax=ok:{n}");
+        std::io::print("int_syntax=ok:{n}");
     }.or_else {
-        print("int_syntax={~}");
+        std::io::print("int_syntax={~}");
     };
     bad_radix as ~int = parse::int("1", 37);
     bad_radix.then { |n|
-        print("int_radix=ok:{n}");
+        std::io::print("int_radix=ok:{n}");
     }.or_else {
-        print("int_radix={~}");
+        std::io::print("int_radix={~}");
     };
 
     unsigned_high as u64 = 18446744073709551615;
@@ -306,17 +306,17 @@ main() {
     assert parse::u64("+000101", 2).or(0) == 5;
     negative as ~u64 = parse::u64("-0", 10);
     negative.then { |n|
-        print("u64_minus=ok:{n}");
+        std::io::print("u64_minus=ok:{n}");
     }.or_else {
-        print("u64_minus={~}");
+        std::io::print("u64_minus={~}");
     };
     u64_over as ~u64 = parse::u64("18446744073709551616", 10);
     u64_over.then { |n|
-        print("u64_overflow=ok:{n}");
+        std::io::print("u64_overflow=ok:{n}");
     }.or_else {
-        print("u64_overflow={~}");
+        std::io::print("u64_overflow={~}");
     };
-    print("done");
+    std::io::print("done");
 }"#;
 
 #[test]
@@ -352,8 +352,9 @@ fn prepared(
     text: &str,
 ) -> (fortis_diagnostics::SourceFile, fortis_tree::Program, fortis_check::CheckArtifact)
 {
+    let text = text.replace("std::io::print(", "fortis_print(");
     let mut sink = fortis_diagnostics::Sink::new();
-    let file = fortis_diagnostics::SourceFile::new(0, "проба", text);
+    let file = fortis_diagnostics::SourceFile::new(0, "проба", &text);
     let tokens = fortis_lexer::Lexer::new(&file, &mut sink).tokenize();
     let program = fortis_parser::parse(tokens, &mut sink);
     let prepared = fortis::prepare(&program, &mut sink)
@@ -362,21 +363,21 @@ fn prepared(
 }
 
 const POOL_PARTS: &str = "main() {
-    first as u64 = pool_next_id();
-    second as u64 = pool_next_id();
+    first as u64 = fortis_pool_next_id();
+    second as u64 = fortis_pool_next_id();
     assert first > 0;
     assert second > first;
-    stale as ~bool = stale_handle();
-    stale.then { |yes| print(\"present {yes}\"); }.or_else {
+    stale as ~bool = fortis_stale_handle();
+    stale.then { |yes| std::io::print(\"present {yes}\"); }.or_else {
         shown as string = \"{~}\";
         view as Ref<string> = shown.ref();
-        assert utf8_char_at(view, 0).or('?') == 'R';
-        assert utf8_char_at(view, 1).or('?') == '1';
-        assert utf8_char_at(view, 2).or('?') == '0';
-        assert utf8_char_at(view, 3).or('?') == '2';
-        assert utf8_char_at(view, 4).or('?') == '3';
-        assert utf8_char_at(view, 5).or('?') == ' ';
-        assert utf8_char_at(view, 6).or('?') == 'S';
+        assert fortis_utf8_char_at(view, 0).or('?') == 'R';
+        assert fortis_utf8_char_at(view, 1).or('?') == '1';
+        assert fortis_utf8_char_at(view, 2).or('?') == '0';
+        assert fortis_utf8_char_at(view, 3).or('?') == '2';
+        assert fortis_utf8_char_at(view, 4).or('?') == '3';
+        assert fortis_utf8_char_at(view, 5).or('?') == ' ';
+        assert fortis_utf8_char_at(view, 6).or('?') == 'S';
     };
 }";
 
@@ -419,14 +420,14 @@ make_box() as Box<Node> {
 main() {
     p as mut Box<Node> = Box();
     n as Node = Node { value = 7 };
-    print(n::value);
+    std::io::print(\"{n::value}\");
     p.fill(n);
-    print(p.ready());
+    std::io::print(\"{p.ready()}\");
     q as mut Box<Node> = make_box();
     m as Node = Node { value = 9 };
-    print(m::value);
+    std::io::print(\"{m::value}\");
     q.fill(m);
-    print(q.ready());
+    std::io::print(\"{q.ready()}\");
 }";
 
 /// Empty constructor of a generic type infers `T` from binding or return type.
@@ -465,7 +466,7 @@ entity Pool<T> {
 
 bump(node as MutRef<Node>) {
     node::value = node::value + 1;
-    print(\"bumped {node::value}\");
+    std::io::print(\"bumped {node::value}\");
 }
 
 main() {
@@ -473,8 +474,8 @@ main() {
     n as Node = Node { value = 41 };
     p.put(n);
     ok as ~bool = p.edit(0, bump);
-    ok.then { |done| print(\"edited {done}\"); }.or_else {
-        print(\"failed {~}\");
+    ok.then { |done| std::io::print(\"edited {done}\"); }.or_else {
+        std::io::print(\"failed {~}\");
     };
 }";
 
@@ -525,8 +526,8 @@ main() {
     p as mut Pool<Node> = Pool();
     p::slots.push(Slot { value~ });
     ok as ~bool = p.edit(0, bump);
-    ok.then { |done| print(\"edited {done}\"); }.or_else {
-        print(\"empty {~}\");
+    ok.then { |done| std::io::print(\"edited {done}\"); }.or_else {
+        std::io::print(\"empty {~}\");
     };
 }";
 
@@ -602,10 +603,10 @@ main() {
     v as mut ~Node = Node { value = 7 };
     edit as MutRef<~Node> = v.mut_ref();
     a as ~int = edit.then { |n| n::value };
-    print(a.or(0));
+    std::io::print(\"{a.or(0)}\");
     view as Ref<~Node> = v.ref();
     b as ~int = view.then { |n| n::value };
-    print(b.or(0));
+    std::io::print(\"{b.or(0)}\");
 }";
 
 #[test]
@@ -630,10 +631,10 @@ main() {
     xs.push(Slot { value = Node { value = 5 } });
     edit as MutRef<~Node> = xs[0]::value.mut_ref();
     a as ~int = edit.then { |n| n::value };
-    print(a.or(0));
+    std::io::print(\"{a.or(0)}\");
     view as Ref<~Node> = xs[0]::value.ref();
     b as ~int = view.then { |n| n::value };
-    print(b.or(0));
+    std::io::print(\"{b.or(0)}\");
 }";
 
 #[test]

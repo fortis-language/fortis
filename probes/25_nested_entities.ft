@@ -29,8 +29,8 @@ entity Contact {
 
 main() {
     c as mut Contact = Contact(1, "alice");
-    print(c.describe());
+    std::io::print("{c.describe()}");
 
     c.attach(Address { city = "Москва", street = "Тверская" });
-    print(c.describe());
+    std::io::print("{c.describe()}");
 }

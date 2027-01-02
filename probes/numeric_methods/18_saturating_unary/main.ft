@@ -7,6 +7,6 @@ main() {
     minimum as i8 = -128;
     negative as i8 = -42;
     one as u8 = 1;
-    print("saturating_abs: {math::saturating_abs_i8(minimum)} {math::saturating_abs_i8(negative)}");
-    print("saturating_neg: {math::saturating_neg_i8(minimum)} {math::saturating_neg_u8(one)}");
+    std::io::print("saturating_abs: {math::saturating_abs_i8(minimum)} {math::saturating_abs_i8(negative)}");
+    std::io::print("saturating_neg: {math::saturating_neg_i8(minimum)} {math::saturating_neg_u8(one)}");
 }

@@ -1,9 +1,10 @@
 //@ печатает: 42
 //@ авария: ArithmeticOverflow
+use std::io;
 twice(n as int) as int {
     return n + n;
 }
 main() {
-    print("{twice(21)}");
-    print("{twice(9223372036854775807)}");
+    io::print("{twice(21)}");
+    io::print("{twice(9223372036854775807)}");
 }

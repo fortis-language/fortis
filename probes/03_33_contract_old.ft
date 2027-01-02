@@ -8,5 +8,5 @@ process(x as int) as int
 }
 
 main() {
-    print("{process(1)}");
+    std::io::print("{process(1)}");
 }

@@ -6,5 +6,5 @@ main() {
     _x as int = 1;
     x1 as int = 2;
     b as Box<int> = Box { value = _x + 1 };
-    print("{_x} {b::value} {MAX_TASKS + x1 - x1}");
+    std::io::print("{_x} {b::value} {MAX_TASKS + x1 - x1}");
 }

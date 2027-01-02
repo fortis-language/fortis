@@ -18,5 +18,5 @@ main() {
     any as string = match 1 { (_) => "any", };
     fv as int = f(1, 2);
     gv as int = g("x");
-    print("{fv} {gv} {step} {n} {any}");
+    std::io::print("{fv} {gv} {step} {n} {any}");
 }

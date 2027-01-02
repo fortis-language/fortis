@@ -1,9 +1,10 @@
 //@ отвергается: name `inside` is not declared
+use std::io;
 main() {
     ready as bool = true;
     if ready {
         inside as int = 1;
-        print("{inside}");
+        io::print("{inside}");
     }
-    print("{inside}");
+    io::print("{inside}");
 }

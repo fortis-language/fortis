@@ -1,6 +1,7 @@
-//@ печатает: почему: R1012 Rejected: failed: v > 10 — examples/cause.ft:13
-//@ печатает: почему: R1012 Rejected: return ~ — examples/cause.ft:6; received: examples/cause.ft:20
+//@ печатает: почему: R1012 Rejected: failed: v > 10 — examples/cause.ft:14
+//@ печатает: почему: R1012 Rejected: return ~ — examples/cause.ft:7; received: examples/cause.ft:21
 //@ печатает: 0 0
+use std::io;
 half(n as int) as ~int {
     if n % 2 != 0 {
         return ~;
@@ -12,14 +13,14 @@ main() {
     found as int = 7;
     big as ~int = found.when { |v| v > 10 };
     a as int = big.or_else {
-        print("почему: {~}");
+        io::print("почему: {~}");
         0
     };
 
     odd as int = 7;
     b as int = half(odd).or_else {
-        print("почему: {~}");
+        io::print("почему: {~}");
         0
     };
-    print("{a} {b}");
+    io::print("{a} {b}");
 }

@@ -21,8 +21,8 @@ cell C {
 
 main() {
     c as Cell<C> = create C();
-    print(c.ask().try_set(0).or(-1));
-    print(c.ask().read().or(-1));
-    print(c.ask().try_set(1).or(-1));
+    std::io::print("{c.ask().try_set(0).or(-1)}");
+    std::io::print("{c.ask().read().or(-1)}");
+    std::io::print("{c.ask().try_set(1).or(-1)}");
     c.post().set();
 }

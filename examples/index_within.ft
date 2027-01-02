@@ -1,15 +1,16 @@
 //@ печатает: взяли 20
 //@ печатает: 99 за краем
+use std::io;
 main() {
     nums as List<int> = [10, 20, 30];
     i as int = 1;
     if 0 <= i < nums.len() {
-        print("взяли {nums[i]}");
+        io::print("взяли {nums[i]}");
     }
     far as int = 99;
     if 0 <= far < nums.len() {
-        print("сюда не дойдёт");
+        io::print("сюда не дойдёт");
     } else {
-        print("{far} за краем");
+        io::print("{far} за краем");
     }
 }

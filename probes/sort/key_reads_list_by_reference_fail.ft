@@ -5,5 +5,5 @@ main() {
     xs as mut List<int> = [3, 1, 2];
     edit as MutRef<List<int>> = xs.mut_ref();
     edit.sort[x](x * (edit[0] - 2));
-    print(xs);
+    std::io::print("{xs}");
 }

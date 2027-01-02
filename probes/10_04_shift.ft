@@ -3,5 +3,5 @@
 main() {
     x as int = 1;
     y as int = x << 64;
-    print("y = {y}");
+    std::io::print("y = {y}");
 }

@@ -84,11 +84,11 @@ main() {
         join(2, leaf(4), leaf(3)),
     );
     first as Ref<~TreeNode> = one.ref();
-    print("101, пример 1: {symmetric(first)}");
+    std::io::print("101, пример 1: {symmetric(first)}");
     two as ~TreeNode =
         join(1, right_only(2, leaf(3)), right_only(2, leaf(3)));
     second as Ref<~TreeNode> = two.ref();
-    print("101, пример 2: {symmetric(second)}");
+    std::io::print("101, пример 2: {symmetric(second)}");
 
     big as ~TreeNode = join(
         5,
@@ -96,11 +96,11 @@ main() {
         join(8, leaf(13), right_only(4, leaf(1))),
     );
     whole as Ref<~TreeNode> = big.ref();
-    print("112, пример 1: {path(whole, 0, 22)}");
+    std::io::print("112, пример 1: {path(whole, 0, 22)}");
     small as ~TreeNode = join(1, leaf(2), leaf(3));
     part as Ref<~TreeNode> = small.ref();
-    print("112, пример 2: {path(part, 0, 5)}");
+    std::io::print("112, пример 2: {path(part, 0, 5)}");
     none as ~TreeNode = empty_tree();
     nothing as Ref<~TreeNode> = none.ref();
-    print("112, пример 3: {path(nothing, 0, 0)}");
+    std::io::print("112, пример 3: {path(nothing, 0, 0)}");
 }

@@ -17,5 +17,5 @@ show(r as int ~ Bad<int>) as string {
 
 main() {
     r as int ~ Bad<int> = make::<int, int>(5);
-    print(show(r));
+    std::io::print("{show(r)}");
 }

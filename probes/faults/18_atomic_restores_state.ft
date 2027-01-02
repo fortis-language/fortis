@@ -30,6 +30,6 @@ main() {
         v as int => "value {v}",
         ~b as Bomb => b::s,
     };
-    print(line);
-    print(c.ask().get());
+    std::io::print("{line}");
+    std::io::print("{c.ask().get()}");
 }

@@ -4,11 +4,11 @@ main() {
     x as mut int = 0;
     k as int = 1;
     match k {
-        1 => arena(bytes(8), "m") { |a|
+        1 => arena(Resource::bytes(8), "m") { |a|
             x = 7;
             0
         },
         _ => 0,
     }~;
-    print(x);
+    std::io::print("{x}");
 }

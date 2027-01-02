@@ -13,7 +13,7 @@ maybe(fail as bool) as int ~ E {
 
 probe(fail as bool) as int ~ E {
     r as int = match {
-        v as int = arena(bytes(64), "a") { |a|
+        v as int = arena(Resource::bytes(64), "a") { |a|
             item as Span<int> = a.alloc(7);
             w as int = maybe(fail)?;
             w + item.get(0).or(0)
@@ -37,6 +37,6 @@ main() {
         x as int => "{x}",
         ~e as E => "{e::n}",
     };
-    print(la);
-    print(lb);
+    std::io::print("{la}");
+    std::io::print("{lb}");
 }

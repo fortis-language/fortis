@@ -9,5 +9,5 @@ main() {
     m.put(2, 99);
     keys as List<int> = m.keys();
     val as int = m[2];
-    print("{keys} {val} {gone.or(0)}");
+    std::io::print("{keys} {val} {gone.or(0)}");
 }

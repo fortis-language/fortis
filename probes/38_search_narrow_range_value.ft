@@ -3,18 +3,18 @@
 main() {
     a as Range<i8> = -5..3;
     xs as List<i8> = [-6, -5, 0, 2, 3, 127];
-    print("{xs.count(a)}");
+    std::io::print("{xs.count(a)}");
     o as Range<i8> = 2..;
-    print("{xs.count(o)}");
+    std::io::print("{xs.count(o)}");
     u as Range<u64> = 9223372036854775807..18446744073709551615;
     ys as List<u64> = [1, 9223372036854775808, 18446744073709551615];
-    print("{ys.count(u)} {ys.count(9223372036854775807..)}");
+    std::io::print("{ys.count(u)} {ys.count(9223372036854775807..)}");
     b as Range<u8> = 100..;
     zs as List<u8> = [99, 100, 255];
-    print("{zs.count(b)} {zs.count(..100)}");
+    std::io::print("{zs.count(b)} {zs.count(..100)}");
     for i in a {
         if i == 1 {
-            print("{xs.count(a)}");
+            std::io::print("{xs.count(a)}");
         }
     }
 }

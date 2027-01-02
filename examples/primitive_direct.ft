@@ -1,5 +1,6 @@
-//@ отвергается: `read_line` is a primitive of the standard library
+//@ отвергается: `fortis_read_line` is a primitive of the standard library
+use std::io;
 main() {
-    name as ~(~string) = read_line(bytes(64));
-    print(name.or_stop("нет").or("нет"));
+    name as ~(~string) = fortis_read_line(Resource::bytes(64));
+    io::print("{name.or_stop("нет").or("нет")}");
 }

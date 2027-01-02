@@ -23,7 +23,7 @@ public entity Pool<T> {
 
     public make() as State (alloc, nondet) {
         State {
-            id = pool_next_id(),
+            id = fortis_pool_next_id(),
             slots = [],
             free = [],
             count = 0,
@@ -72,7 +72,7 @@ public entity Pool<T> {
         at as int = (h::bits >> 32).to_i64().or_return();
         gen as u64 = h::bits & 4294967295;
         if !state.has(h) {
-            stale_handle().or_return()~;
+            fortis_stale_handle().or_return()~;
         }
         state::slots[at]::value~;
         state::count -= 1;
@@ -90,7 +90,7 @@ public entity Pool<T> {
     ) as ~bool (alloc, asm, block, conc, crypto, env, ffi, fs, hw, io, irq, net, nondet, panic, proc, rand, signal, time, unsafe, wait) {
         at as int = (h::bits >> 32).to_i64().or_return();
         if !state.has(h) {
-            stale_handle().or_return()~;
+            fortis_stale_handle().or_return()~;
         }
         place as MutRef<~T> = state::slots[at]::value.mut_ref();
         return place.then { |node| edit(node); true };
@@ -107,7 +107,7 @@ public inspect<T, R, (E)>(
 ) as ~R (panic, E) {
     at as int = (h::bits >> 32).to_i64().or_return();
     if !pool.has(h) {
-        stale_handle().or_return()~;
+        fortis_stale_handle().or_return()~;
     }
     place as Ref<~T> = pool::slots[at]::value.ref();
     return place.then { |node| visit(node) };

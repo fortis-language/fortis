@@ -1,4 +1,5 @@
 //@ отвергается: value was moved; name still needed
+use std::io;
 eat(s as string) as bool {
     return s.len() > 100;
 }
@@ -13,5 +14,5 @@ main() {
             break;
         }
     }
-    print("{i}");
+    io::print("{i}");
 }

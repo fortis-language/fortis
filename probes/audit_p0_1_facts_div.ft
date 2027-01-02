@@ -12,5 +12,5 @@ bad() as int {
 }
 
 main() {
-    print("{bad()}");
+    std::io::print("{bad()}");
 }

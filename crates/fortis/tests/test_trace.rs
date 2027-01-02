@@ -121,7 +121,7 @@ fn a_division_by_zero_trace_matches_the_vm_at_both_levels() {
     let case = Case::new();
     let source = case.write(
         "main.ft",
-        "low(x as int) as int {\n    return 10 / x;\n}\nmid(x as int) as int {\n    return low(x);\n}\nmain() {\n    print(\"{mid(0)}\");\n}\n",
+        "low(x as int) as int {\n    return 10 / x;\n}\nmid(x as int) as int {\n    return low(x);\n}\nmain() {\n    std::io::print(\"{mid(0)}\");\n}\n",
     );
     check(&source, &["mid", "main"], "R1002");
 }
@@ -131,7 +131,7 @@ fn an_index_out_of_bounds_trace_matches_the_vm_at_both_levels() {
     let case = Case::new();
     let source = case.write(
         "main.ft",
-        "low(x as int) as int {\n    xs as List<int> = [1, 2];\n    return xs[x];\n}\nmid(x as int) as int {\n    return low(x);\n}\nmain() {\n    print(\"{mid(5)}\");\n}\n",
+        "low(x as int) as int {\n    xs as List<int> = [1, 2];\n    return xs[x];\n}\nmid(x as int) as int {\n    return low(x);\n}\nmain() {\n    std::io::print(\"{mid(5)}\");\n}\n",
     );
     check(&source, &["mid", "main"], "R1004");
 }
@@ -141,7 +141,7 @@ fn a_missing_map_key_trace_matches_the_vm_at_both_levels() {
     let case = Case::new();
     let source = case.write(
         "main.ft",
-        "low(x as int) as int {\n    m as Map<int, int> = Map();\n    return m[x];\n}\nmid(x as int) as int {\n    return low(x);\n}\nmain() {\n    print(\"{mid(0)}\");\n}\n",
+        "low(x as int) as int {\n    m as Map<int, int> = Map();\n    return m[x];\n}\nmid(x as int) as int {\n    return low(x);\n}\nmain() {\n    std::io::print(\"{mid(0)}\");\n}\n",
     );
     check(&source, &["mid", "main"], "R1005");
 }
@@ -155,7 +155,7 @@ fn a_multimodule_trace_names_the_module_function() {
     );
     let source = case.write(
         "main.ft",
-        "use depot::stock;\nmain() {\n    print(\"{stock::go(0)}\");\n}\n",
+        "use depot::stock;\nmain() {\n    std::io::print(\"{stock::go(0)}\");\n}\n",
     );
     check(&source, &["depot::stock::go", "main"], "R1002");
 }
@@ -165,7 +165,7 @@ fn an_ask_trace_matches_the_vm_at_both_levels() {
     let case = Case::new();
     let source = case.write(
         "main.ft",
-        "cell Counter {\n    state.current(x as int) as int {\n        return 10 / x;\n    }\n}\nmain() {\n    c as Cell<Counter> = create Counter();\n    result as ~int = c.ask().current(0);\n    print(\"{result.or(0)}\");\n}\n",
+        "cell Counter {\n    state.current(x as int) as int {\n        return 10 / x;\n    }\n}\nmain() {\n    c as Cell<Counter> = create Counter();\n    result as ~int = c.ask().current(0);\n    std::io::print(\"{result.or(0)}\");\n}\n",
     );
     check(&source, &["main"], "R1002");
 }
@@ -175,7 +175,7 @@ fn an_atomic_ask_trace_matches_the_vm_at_both_levels() {
     let case = Case::new();
     let source = case.write(
         "main.ft",
-        "cell Counter {\n    atomic state.current(x as int) as int {\n        return 10 / x;\n    }\n}\nmain() {\n    c as Cell<Counter> = create Counter();\n    result as ~int = c.ask().current(0);\n    print(\"{result.or(0)}\");\n}\n",
+        "cell Counter {\n    atomic state.current(x as int) as int {\n        return 10 / x;\n    }\n}\nmain() {\n    c as Cell<Counter> = create Counter();\n    result as ~int = c.ask().current(0);\n    std::io::print(\"{result.or(0)}\");\n}\n",
     );
     check(&source, &["main"], "R1002");
 }
@@ -185,7 +185,7 @@ fn a_nested_ask_handler_trace_matches_the_vm_at_both_levels() {
     let case = Case::new();
     let source = case.write(
         "main.ft",
-        "boom(x as int) as int {\n    return 10 / x;\n}\ncell Counter {\n    state.current(x as int) as int {\n        return boom(x);\n    }\n}\nmain() {\n    c as Cell<Counter> = create Counter();\n    r as ~int = c.ask().current(0);\n    print(\"{r.or(0)}\");\n}\n",
+        "boom(x as int) as int {\n    return 10 / x;\n}\ncell Counter {\n    state.current(x as int) as int {\n        return boom(x);\n    }\n}\nmain() {\n    c as Cell<Counter> = create Counter();\n    r as ~int = c.ask().current(0);\n    std::io::print(\"{r.or(0)}\");\n}\n",
     );
     check(&source, &["Counter.current", "main"], "R1002");
 }
@@ -195,7 +195,7 @@ fn a_single_line_ask_trace_matches_the_vm_at_both_levels() {
     let case = Case::new();
     let source = case.write(
         "main.ft",
-        "cell C { state.f(x as int) as int { return 10 / x; } } main() { c as Cell<C> = create C(); r as ~int = c.ask().f(0); print(\"{r.or(0)}\"); }\n",
+        "cell C { state.f(x as int) as int { return 10 / x; } } main() { c as Cell<C> = create C(); r as ~int = c.ask().f(0); std::io::print(\"{r.or(0)}\"); }\n",
     );
     check(&source, &["main"], "R1002");
 }
@@ -205,7 +205,7 @@ fn a_single_line_atomic_ask_trace_matches_the_vm_at_both_levels() {
     let case = Case::new();
     let source = case.write(
         "main.ft",
-        "cell C { atomic state.f(x as int) as int { return 10 / x; } } main() { c as Cell<C> = create C(); r as ~int = c.ask().f(0); print(\"{r.or(0)}\"); }\n",
+        "cell C { atomic state.f(x as int) as int { return 10 / x; } } main() { c as Cell<C> = create C(); r as ~int = c.ask().f(0); std::io::print(\"{r.or(0)}\"); }\n",
     );
     check(&source, &["main"], "R1002");
 }
@@ -215,7 +215,7 @@ fn a_lang_extension_trace_matches_the_vm_at_both_levels() {
     let case = Case::new();
     let source = case.write(
         "main.lang",
-        "low(x as int) as int {\n    return 10 / x;\n}\nmid(x as int) as int {\n    return low(x);\n}\nmain() {\n    print(\"{mid(0)}\");\n}\n",
+        "low(x as int) as int {\n    return 10 / x;\n}\nmid(x as int) as int {\n    return low(x);\n}\nmain() {\n    std::io::print(\"{mid(0)}\");\n}\n",
     );
     check(&source, &["mid", "main"], "R1002");
 }
@@ -225,7 +225,7 @@ fn a_recursive_trace_keeps_every_level() {
     let case = Case::new();
     let source = case.write(
         "main.ft",
-        "down(n as int, x as int) as int {\n    if n == 0 {\n        return 10 / x;\n    }\n    r as int = down(n - 1, x);\n    return r;\n}\nmain() {\n    print(\"{down(3, 0)}\");\n}\n",
+        "down(n as int, x as int) as int {\n    if n == 0 {\n        return 10 / x;\n    }\n    r as int = down(n - 1, x);\n    return r;\n}\nmain() {\n    std::io::print(\"{down(3, 0)}\");\n}\n",
     );
     check(&source, &["down", "down", "down", "main"], "R1002");
 }
@@ -235,7 +235,7 @@ fn a_requires_trap_trace_matches_the_vm_at_both_levels() {
     let case = Case::new();
     let source = case.write(
         "main.ft",
-        "half(n as int) as int requires n % 2 == 0 {\n    return n / 2;\n}\nmid(n as int) as int {\n    return half(n);\n}\nmain() {\n    print(\"{mid(7)}\");\n}\n",
+        "half(n as int) as int requires n % 2 == 0 {\n    return n / 2;\n}\nmid(n as int) as int {\n    return half(n);\n}\nmain() {\n    std::io::print(\"{mid(7)}\");\n}\n",
     );
     check(&source, &["main"], "R1020");
 }
@@ -245,7 +245,7 @@ fn a_default_field_value_keeps_the_trace() {
     let case = Case::new();
     let source = case.write(
         "main.ft",
-        "struct Box {\n    n as int = 7;\n}\npick(xs as List<int>, i as int) as int {\n    return xs[i];\n}\nmain() {\n    b as Box = Box { };\n    print(pick([1, 2], b::n));\n}\n",
+        "struct Box {\n    n as int = 7;\n}\npick(xs as List<int>, i as int) as int {\n    return xs[i];\n}\nmain() {\n    b as Box = Box { };\n    std::io::print(\"{pick([1, 2], b::n)}\");\n}\n",
     );
     check(&source, &["main"], "R1004");
 }
@@ -255,7 +255,7 @@ fn a_trace_names_only_the_call_that_executed() {
     let case = Case::new();
     let source = case.write(
         "main.ft",
-        "low(x as int) as int {\n    return 10 / x;\n}\nmain() {\n    xs as List<int> = [1, 2, 0];\n    print(low(xs[2]));\n    print(low(xs[0]));\n}\n",
+        "low(x as int) as int {\n    return 10 / x;\n}\nmain() {\n    xs as List<int> = [1, 2, 0];\n    std::io::print(\"{low(xs[2])}\");\n    std::io::print(\"{low(xs[0])}\");\n}\n",
     );
     check(&source, &["main"], "R1002");
 }
@@ -265,7 +265,7 @@ fn a_depth_trap_trace_matches_the_vm() {
     let case = Case::new();
     let source = case.write(
         "main.ft",
-        "down(n as int) as int {\n    if n < 0 {\n        return 0;\n    }\n    return down(n + 1);\n}\nmain() {\n    print(down(0));\n}\n",
+        "down(n as int) as int {\n    if n < 0 {\n        return 0;\n    }\n    return down(n + 1);\n}\nmain() {\n    std::io::print(\"{down(0)}\");\n}\n",
     );
     let mut expected = vec!["down"; 118];
     expected.push("main");
@@ -299,7 +299,7 @@ fn decimal_comparison_in_map_equality_answers_everywhere() {
     let case = Case::new();
     let source = case.write(
         "main.ft",
-        "eq_map(a as TreeMap<int, decimal>, b as TreeMap<int, decimal>) as bool {\n    return a == b;\n}\nmid(a as TreeMap<int, decimal>, b as TreeMap<int, decimal>) as bool {\n    return eq_map(a, b);\n}\nmain() {\n    a as mut TreeMap<int, decimal> = TreeMap();\n    a.put(1, 170141183460469231731687303715884105727d);\n    a.put(2, 1d);\n    b as mut TreeMap<int, decimal> = TreeMap();\n    b.put(1, 1.5d);\n    b.put(3, 1d);\n    print(\"{mid(a, b)}\");\n}\n",
+        "eq_map(a as TreeMap<int, decimal>, b as TreeMap<int, decimal>) as bool {\n    return a == b;\n}\nmid(a as TreeMap<int, decimal>, b as TreeMap<int, decimal>) as bool {\n    return eq_map(a, b);\n}\nmain() {\n    a as mut TreeMap<int, decimal> = TreeMap();\n    a.put(1, 170141183460469231731687303715884105727d);\n    a.put(2, 1d);\n    b as mut TreeMap<int, decimal> = TreeMap();\n    b.put(1, 1.5d);\n    b.put(3, 1d);\n    std::io::print(\"{mid(a, b)}\");\n}\n",
     );
     let vm = run_vm(&source, false);
     assert_eq!(vm.status.code(), Some(0), "{vm:?}");

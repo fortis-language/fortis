@@ -5,8 +5,8 @@ entity Money {
 
 main() {
     money as int = 5;
-    print("Money value = {money}");
+    std::io::print("Money value = {money}");
 
     m as Money = Money { amount = 10 };
-    print("entity amount = {m::amount}");
+    std::io::print("entity amount = {m::amount}");
 }

@@ -20,7 +20,7 @@ fn a_price_set_by_a_declaration_names_it() {
         main() {
             b as Box = Box { v = 1 };
             p as Point = Point { x = 2 };
-            print(\"{b::v} {p::x}\");
+            fortis_print(\"{b::v} {p::x}\");
         }";
     let mut sink = Sink::new();
     let file = SourceFile::new(0, "cost", src);
@@ -97,7 +97,7 @@ fn flat_record_copy_is_allowed_in_no_alloc_and_pure() {
     let src = "struct P { x as int; y as int; }
         both(a as P) as P (pure) { return a.copy(); }
         twice(a as P) as P (no_alloc) { return a.copy(); }
-        main() { p as P = P { x = 1, y = 2 }; print(both(p)::x); }";
+        main() { p as P = P { x = 1, y = 2 }; fortis_print(\"{both(p)::x}\"); }";
     let got = errors(src);
     assert!(got.is_empty(), "{got:?}");
 }
@@ -110,7 +110,7 @@ fn reason_interpolation_in_a_value_allocates() {
                 \"x {~}\"
             };
         }
-        main() { print(f(absent())); }";
+        main() { fortis_print(\"{f(absent())}\"); }";
     let got = errors(src);
     assert!(got.iter().any(|e| e.contains("no_alloc")), "{got:?}");
 }
@@ -124,7 +124,7 @@ fn e5032_sees_an_immediately_called_default_closure() {
                 return xs.len() > 0;
             })(1);
         }
-        main() { s as S = S {}; print(\"{s::ok}\"); }",
+        main() { s as S = S {}; fortis_print(\"{s::ok}\"); }",
     );
     assert!(
         got.iter().any(|e| e.contains("default of field `ok`")),
@@ -138,14 +138,14 @@ fn writes_and_pointer_derefs_report_indirections() {
 main() {
     n as int = 1;
     p as *int = &n;
-    print(\"{*p}\");
+    fortis_print(\"{*p}\");
     xs as mut List<string> = [\"a\"];
     xs[0] = \"b\";
     e as mut E = E { v = 1 };
     e::v = 2;
     m as mut Map<int, int> = Map();
     m[1] = 2;
-    print(\"{xs[0]} {e::v} {m[1]}\");
+    fortis_print(\"{xs[0]} {e::v} {m[1]}\");
 }";
     let line = |needle: &str| {
         src.lines()
@@ -191,14 +191,14 @@ fn nested_and_anonymous_functions_cost_the_same_and_once() {
             xs as List<int> = [1, 2, 3];
             return xs.find[v](v > 1).or(0);
         }
-        print(\"{inner()}\");
+        fortis_print(\"{inner()}\");
     }";
     let anonymous = "main() {
         inner as () as int = () as int {
             xs as List<int> = [1, 2, 3];
             return xs.find[v](v > 1).or(0);
         };
-        print(\"{inner()}\");
+        fortis_print(\"{inner()}\");
     }";
     let kinds = |src: &str| {
         let mut sink = Sink::new();
@@ -231,7 +231,7 @@ fn a_cell_with_make_does_not_cost_unused_field_defaults() {
     make() as State { State { items = [] } }
     state.len() as int { return state::items.len(); }
 }
-main() { c as Cell<C> = create C(); print(\"{c.ask().len()}\"); c.drain(); }";
+main() { c as Cell<C> = create C(); fortis_print(\"{c.ask().len()}\"); c.drain(); }";
     let mut sink = Sink::new();
     let file = SourceFile::new(0, "cost", src);
     let tokens = Lexer::new(&file, &mut sink).tokenize();
@@ -254,7 +254,7 @@ fn an_entity_with_make_allocates_once() {
     value as T;
     make(v as T) as State { State { value = v } }
 }
-main() { b as Box<int> = Box(1); print(\"{b::value}\"); }";
+main() { b as Box<int> = Box(1); fortis_print(\"{b::value}\"); }";
     let mut sink = Sink::new();
     let file = SourceFile::new(0, "cost", src);
     let tokens = Lexer::new(&file, &mut sink).tokenize();
@@ -321,7 +321,7 @@ fn arena_reports_declared_capacity_and_typed_placements() {
         0,
         "cost",
         "main() {
-        arena(bytes(8), \"s\") { |a|
+        arena(Resource::bytes(8), \"s\") { |a|
             buf as MutSpan<u16> = a.alloc_zeroed(4);
             a.copy_out(buf)~;
             0
@@ -346,7 +346,7 @@ fn arena_reports_declared_capacity_and_typed_placements() {
 
 #[test]
 fn printing_a_plain_string_allocates_nothing() {
-    let src = "say() (io, no_alloc) { print(\"ok\"); }
+    let src = "say() (io, no_alloc) { fortis_print(\"ok\"); }
 main() { say(); }";
     let mut sink = Sink::new();
     let file = SourceFile::new(0, "cost", src);
@@ -363,9 +363,9 @@ main() { say(); }";
 #[test]
 fn reading_a_line_records_allocation() {
     let src = "main() {
-    s as ~(~string) = read_line(bytes(16));
+    s as ~(~string) = fortis_read_line(Resource::bytes(16));
     out as string = s.then { |q| q.or(\"?\") }.or(\"?\");
-    print(\"{out}\");
+    fortis_print(\"{out}\");
 }";
     let mut sink = Sink::new();
     let file = SourceFile::new(0, "cost", src);

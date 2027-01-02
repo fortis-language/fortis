@@ -1,8 +1,9 @@
 //@ печатает: 127
 //@ печатает: 128
+use std::io;
 main() {
     small as i8 = 127;
     wide as i32 = 128;
-    print("{small}");
-    print("{wide}");
+    io::print("{small}");
+    io::print("{wide}");
 }

@@ -13,5 +13,5 @@ main() {
         Color::green => "green",
         Color::blue => "blue",
     };
-    print(name);
+    std::io::print("{name}");
 }

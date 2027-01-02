@@ -1,6 +1,7 @@
 //@ печатает: 7
 //@ печатает: замена
 //@ печатает: 0
+use std::io;
 half(n as int) as ~int {
     if n % 2 != 0 {
         return ~;
@@ -9,7 +10,7 @@ half(n as int) as ~int {
 }
 
 fallback() as int {
-    print("замена");
+    io::print("замена");
     return 0;
 }
 
@@ -19,8 +20,8 @@ main() {
     none as ~int = half(odd);
 
     a as int = found.or_else { fallback() };
-    print("{a}");
+    io::print("{a}");
 
     b as int = none.or_else { fallback() };
-    print("{b}");
+    io::print("{b}");
 }

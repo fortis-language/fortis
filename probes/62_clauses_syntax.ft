@@ -33,9 +33,9 @@ checked(n as int) out as ~int
 }
 
 main() {
-    print("names: {requires(9)} {ensures(2)} {use_names()}");
+    std::io::print("names: {requires(9)} {ensures(2)} {use_names()}");
     xs as List<int> = [3, 4, 5];
     view as Ref<List<int>> = xs.ref();
-    print("pick: {pick(view, 1).or(-1)}");
-    print("checked: {checked(3).or(-1)} {checked(-5).or(-1)}");
+    std::io::print("pick: {pick(view, 1).or(-1)}");
+    std::io::print("checked: {checked(3).or(-1)} {checked(-5).or(-1)}");
 }

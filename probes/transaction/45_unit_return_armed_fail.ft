@@ -25,7 +25,7 @@ probe(p as MutRef<P>, c as bool) as () ~ E {
         v as string => v,
         ~ => "fault",
     };
-    print(line);
+    std::io::print("{line}");
     return ~E { n = 1 };
 }
 

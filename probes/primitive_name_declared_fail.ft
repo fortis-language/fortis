@@ -1,0 +1,9 @@
+//@ expect: check-fail
+//@ stderr: contains "E3006"
+//@ stderr: not-contains "std/io.ft"
+use std::io;
+fortis_print(x as int) {
+}
+main() {
+    io::print("a");
+}

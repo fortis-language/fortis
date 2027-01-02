@@ -1,17 +1,18 @@
 //@ печатает: по умолчанию 0
 //@ печатает: ключ на месте
 //@ авария: KeyNotFound
+use std::io;
 main() {
     cfg as mut Map<string, int> = Map();
     cfg.put("port", 8080);
 
     none as int = cfg.get("host").or(0);
-    print("по умолчанию {none}");
+    io::print("по умолчанию {none}");
 
     if cfg.has("port") {
-        print("ключ на месте");
+        io::print("ключ на месте");
     }
 
     gone as int = cfg["host"];
-    print("{gone}");
+    io::print("{gone}");
 }

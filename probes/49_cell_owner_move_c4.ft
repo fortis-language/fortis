@@ -25,5 +25,5 @@ main() {
     a as Addr<Counter> = &owner1;
     owner2 as Cell<Counter> = owner1;
     owner2.post().bump();
-    print(read(a));
+    std::io::print("{read(a)}");
 }

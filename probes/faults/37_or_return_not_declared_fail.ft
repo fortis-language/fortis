@@ -4,4 +4,4 @@
 struct Short { missing as int; }
 inner() as int ~ Short { return ~Short { missing = 1 }; }
 outer() as int ~ ~ { return inner().or_return(); }
-main() { print("{outer().or(-1)}"); }
+main() { std::io::print("{outer().or(-1)}"); }

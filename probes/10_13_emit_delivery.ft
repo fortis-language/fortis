@@ -37,5 +37,5 @@ main() {
     l.ask().record(5)~;
     count as int = l.ask().current();
     logged as int = log.ask().current();
-    print("count = {count} logged = {logged}");
+    std::io::print("count = {count} logged = {logged}");
 }

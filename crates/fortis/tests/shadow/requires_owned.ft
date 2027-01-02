@@ -21,8 +21,8 @@ main() {
     for i in 0..2 {
         x as string = "a{i}";
         y as string = "a1";
-        print(pass(x, y).or("no"));
-        print(called("c{i}", "c1").or("no"));
-        print(pass(i, 1).or(-1));
+        std::io::print("{pass(x, y).or("no")}");
+        std::io::print("{called("c{i}", "c1").or("no")}");
+        std::io::print("{pass(i, 1).or(-1)}");
     }
 }

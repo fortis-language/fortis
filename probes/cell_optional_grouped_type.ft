@@ -17,10 +17,10 @@ main() {
     a as ~Addr<Counter> = c.then { |owner| &owner };
     match a {
         addr as Addr<Counter> => {
-            print(addr.ask().get());
+            std::io::print("{addr.ask().get()}");
         },
         ~ => {
-            print("absent");
+            std::io::print("absent");
         },
     };
 }

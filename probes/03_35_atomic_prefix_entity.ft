@@ -5,5 +5,5 @@ atomic entity Foo {
 }
 
 main() {
-    print("ok");
+    std::io::print("ok");
 }

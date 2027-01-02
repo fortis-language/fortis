@@ -4,5 +4,5 @@ main() {
     m as mut TreeMap<int, int> = TreeMap();
     m.put(1, 1);
     got as ~int = m.remove~(1);
-    print("{got.or(0)}");
+    std::io::print("{got.or(0)}");
 }

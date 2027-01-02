@@ -35,5 +35,5 @@ main() {
     s as int = add(3);
     t as int = public(1);
     u as int = private();
-    print("sum={s + p::public + sectioned() + hidden() + t + u}");
+    std::io::print("sum={s + p::public + sectioned() + hidden() + t + u}");
 }

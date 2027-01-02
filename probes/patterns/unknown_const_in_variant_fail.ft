@@ -5,5 +5,6 @@ enum E {
 }
 
 main() {
-    print(match E::a(2) { E::a(MISSING) => 1, _ => 0, });
+    shown as i64 = match E::a(2) { E::a(MISSING) => 1, _ => 0, };
+    std::io::print("{shown}");
 }

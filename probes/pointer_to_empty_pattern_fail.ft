@@ -22,5 +22,5 @@ main() {
         a = Empty { },
         b = Empty { },
     };
-    print(same(&pair::a, &pair::b));
+    std::io::print("{same(&pair::a, &pair::b)}");
 }

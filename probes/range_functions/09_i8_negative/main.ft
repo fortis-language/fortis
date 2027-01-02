@@ -7,5 +7,5 @@ main() {
     for value in lo..hi {
         total = total + value;
     }
-    print("i8: {total}");
+    std::io::print("i8: {total}");
 }

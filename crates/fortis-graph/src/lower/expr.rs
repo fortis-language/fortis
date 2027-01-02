@@ -339,7 +339,8 @@ impl<'a> Lower<'a> {
             ExprKind::Str(parts)
                 if parts
                     .iter()
-                    .all(|p| matches!(p, StrPart::Text(_))) =>
+                    .all(|p| matches!(p, StrPart::Text(_)))
+                    && self.meta.types.get(e.id) != Some(&Ty::Text) =>
             {
                 let mut text = String::from("\"");
                 for p in parts {

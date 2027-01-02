@@ -4,9 +4,9 @@
 use std::io;
 
 test reads_stdin {
-    result as ~(~string) = io::line(bytes(64));
+    result as ~(~string) = io::line(Resource::bytes(64));
     line as string = result.or_stop("end of input").or_stop("line rejected");
-    print("got {line}");
+    std::io::print("got {line}");
     assert line == "hello";
 }
 

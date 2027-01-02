@@ -66,5 +66,5 @@ main() {
         },
         _ => 0,
     };
-    print("{first} {n} {via_ref} {hv} {iv} {ib}");
+    std::io::print("{first} {n} {via_ref} {hv} {iv} {ib}");
 }

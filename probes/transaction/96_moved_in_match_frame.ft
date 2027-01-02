@@ -35,7 +35,7 @@ work(n as int, kept as MutRef<List<string>>) as int {
 main() {
     kept as mut List<string> = ["z"];
     r as MutRef<List<string>> = kept.mut_ref();
-    print("{work(1, r)} len {r.len()}");
-    print("{work(9, r)} len {r.len()}");
-    print("{work(4, r)} len {r.len()}");
+    std::io::print("{work(1, r)} len {r.len()}");
+    std::io::print("{work(9, r)} len {r.len()}");
+    std::io::print("{work(4, r)} len {r.len()}");
 }

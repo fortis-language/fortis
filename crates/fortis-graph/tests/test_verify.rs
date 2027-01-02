@@ -617,7 +617,7 @@ fn bodiless_from_tracks_direct_fn_value_and_message_reachability() {
             Instr::Set {
                 dest: Reg(0),
                 op: Op::Call {
-                    callee: "read_line".into(),
+                    callee: "fortis_read_line".into(),
                     args: Vec::new(),
                 },
                 span: sp(),
@@ -765,7 +765,7 @@ fn typed_lowering_verifies_undo_push_put_and_rollback() {
             m as MutRef<Map<string, int>>,
             xs as List<int>,
         ) as ~int {
-            ~{ print(\"rollback\"); }
+            ~{ fortis_print(\"rollback\"); }
             log.push~(1);
             m.put~(\"a\", 2);
             v as int = xs.first().or_return();

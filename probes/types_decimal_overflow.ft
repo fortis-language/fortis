@@ -2,5 +2,5 @@
 //@ stderr: contains "ArithmeticOverflow"
 main() {
     a as decimal = 170141183460469231731687303715.00d;
-    print("{a * a}");
+    std::io::print("{a * a}");
 }

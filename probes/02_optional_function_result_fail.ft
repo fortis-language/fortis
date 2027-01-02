@@ -6,5 +6,6 @@ make() as ~() as int {
 }
 
 main() {
-    print(make().then { |g| g() }.or(0));
+    shown as int = make().then { |g| g() }.or(0);
+    std::io::print("{shown}");
 }

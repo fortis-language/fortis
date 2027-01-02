@@ -1,7 +1,8 @@
 //@ печатает: 12
 use constmod::left;
 use constmod::limits;
+use std::io;
 
 main() {
-    print("{left::RESULT}");
+    io::print("{left::RESULT}");
 }

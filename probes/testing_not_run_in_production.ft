@@ -1,7 +1,7 @@
 //@ expect: run-pass
 //@ stdout: contains "продуктовый код"
 main() {
-    print("продуктовый код");
+    std::io::print("продуктовый код");
 }
 
 test never_runs_in_production {

@@ -1,5 +1,5 @@
 //@ expect: check-fail
 main() {
-    cap as Resource = bytes("три");
-    print("{cap}");
+    cap as Resource = Resource::bytes("три");
+    std::io::print("{cap}");
 }

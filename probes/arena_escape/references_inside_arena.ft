@@ -6,7 +6,7 @@ entity Box {
 }
 
 main() {
-    arena(bytes(256), "x") { |a|
+    arena(Resource::bytes(256), "x") { |a|
         xs as mut List<Span<int>> = [];
         edit as MutRef<List<Span<int>>> = xs.mut_ref();
         edit.push(a.alloc(7));
@@ -15,6 +15,6 @@ main() {
         e::view = a.alloc(2);
         p as *mut Box = &mut b;
         (*p)::view = a.alloc(3);
-        print("{xs[0].get(0).or(-1)} {b::view.get(0).or(-1)}");
+        std::io::print("{xs[0].get(0).or(-1)} {b::view.get(0).or(-1)}");
     };
 }

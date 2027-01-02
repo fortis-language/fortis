@@ -4,8 +4,8 @@
 main() {
     xs as List<string> = ["a"];
     match xs.find[x](true) {
-        v as string => { print(v); },
+        v as string => { std::io::print("{v}"); },
         ~ => {},
     };
-    print("{xs}");
+    std::io::print("{xs}");
 }

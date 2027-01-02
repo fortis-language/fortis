@@ -17,5 +17,5 @@ main() {
         L { next } => next.then { |q| q::a + q::b }.or(0),
         _ => 0,
     };
-    print("{v}");
+    std::io::print("{v}");
 }

@@ -3,5 +3,5 @@
 
 main() {
     value as int = 42;
-    print("проверено компилятором: {value}");
+    std::io::print("проверено компилятором: {value}");
 }

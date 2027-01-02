@@ -17,5 +17,5 @@ main() {
     m.put(9, 9);
     v as MutRef<Map<int, int>> = m.mut_ref();
     r as ~int = step(v, 1);
-    print("{m} {r.or(-1)}");
+    std::io::print("{m} {r.or(-1)}");
 }

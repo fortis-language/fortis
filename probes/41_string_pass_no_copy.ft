@@ -5,5 +5,5 @@ same(s as string) as string (no_alloc) {
 }
 
 main() {
-    print("{same("abc")}");
+    std::io::print("{same("abc")}");
 }

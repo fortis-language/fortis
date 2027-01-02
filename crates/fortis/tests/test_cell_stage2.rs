@@ -49,8 +49,8 @@ fn stopped_and_busy_cells_report_the_same_fault() {
 }
 main() {
     c as Cell<C> = create C();
-    print("started");
-    print(c.ask().again(&c));
+    std::io::print("started");
+    std::io::print("{c.ask().again(&c)}");
 }"#,
         101,
     );
@@ -67,9 +67,9 @@ main() {
     c as Cell<C> = create C();
     a as Addr<C> = &c;
     read as () as int = capture(a) () as int { a.ask().get() };
-    print("{read()}");
+    std::io::print("{read()}");
     c.drain();
-    print("{read()}");
+    std::io::print("{read()}");
 }"#;
     let out = three_ways(text, 101);
     assert_eq!(out.stdout, b"7\n");
@@ -78,11 +78,11 @@ main() {
 
 #[test]
 fn the_handler_counts_as_a_call_at_the_message_site() {
-    for message in ["a.post().touch();", "print(a.ask().get());"] {
+    for message in ["a.post().touch();", "std::io::print(\"{a.ask().get()}\");"] {
         let text = format!(
             "cell C {{
     n as int = 3;
-    state.touch() {{ print(state::n); }}
+    state.touch() {{ std::io::print(\"{{state::n}}\"); }}
     state.get() as int {{ return state::n; }}
 }}
 visit(a as Addr<C>, n as int) {{
@@ -116,7 +116,7 @@ cell C {
     mut state.later(flag as bool, wide as i128, price as decimal, item as "#,
             r#"Packet) {
         state::seen += 1;
-        print("{state::seen} {flag} {wide} {price} {item}");
+        std::io::print("{state::seen} {flag} {wide} {price} {item}");
     }
     state.send(me as Addr<C>) as Packet {
         wide as i128 = 18446744073709551616;
@@ -131,8 +131,8 @@ cell C {
 }
 main() {
     c as Cell<C> = create C();
-    print("{c.ask().send(&c)}");
-    print("{c.ask().count()}");
+    std::io::print("{c.ask().send(&c)}");
+    std::io::print("{c.ask().count()}");
 }"#,
         ),
         0,
@@ -155,15 +155,15 @@ struct Box { a as Addr<C>; }
 main() {
     c as Cell<C> = create C();
     a as Addr<C> = &c;
-    print("{a}");
+    std::io::print("{a}");
     c.drain();
     newer as Cell<C> = create C();
     b as Addr<C> = &newer;
     both as List<Addr<C>> = [a, b];
-    print("{both}");
+    std::io::print("{both}");
     maybe as ~Addr<C> = b;
     box as Box = Box { a = maybe.or(a) };
-    print("{box}");
+    std::io::print("{box}");
 }"#,
         0,
     );

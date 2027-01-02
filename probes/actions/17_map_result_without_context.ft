@@ -2,5 +2,5 @@
 //@ stderr: contains "E4024"
 main() {
     xs as List<int> = [1, 2];
-    print(xs.map[x]([]));
+    std::io::print("{xs.map[x]([])}");
 }

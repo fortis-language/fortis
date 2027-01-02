@@ -11,8 +11,8 @@ zero(p as *mut int) {
 
 main() {
     n as int = 42;
-    print(show(&n));
+    std::io::print("{show(&n)}");
     m as mut int = 7;
     zero(&mut m);
-    print("zero {m}");
+    std::io::print("zero {m}");
 }

@@ -61,6 +61,7 @@ pub fn read_source(path: &Path) -> Result<String, ReadError> {
 /// Standard library modules embedded in the compiler binary.
 const STD: &[(&str, &str)] = &[
     ("std/io.ft", include_str!("../../../std/io.ft")),
+    ("std/log.ft", include_str!("../../../std/log.ft")),
     ("std/text.ft", include_str!("../../../std/text.ft")),
     ("std/parse.ft", include_str!("../../../std/parse.ft")),
     ("std/math.ft", include_str!("../../../std/math.ft")),

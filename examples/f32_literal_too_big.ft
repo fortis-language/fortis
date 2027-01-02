@@ -1,5 +1,6 @@
 //@ отвергается: the number does not fit in `f32`
+use std::io;
 main() {
     a as f32 = 1000000000000000000000000000000000000000.0;
-    print("{a}");
+    io::print("{a}");
 }

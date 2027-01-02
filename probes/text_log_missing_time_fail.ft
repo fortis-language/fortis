@@ -1,0 +1,11 @@
+//@ expect: check-fail
+//@ stderr: contains "E6001"
+use std::log;
+
+f(t as Text) (io, no_alloc) {
+    log::info(t);
+}
+
+main() {
+    f("x");
+}

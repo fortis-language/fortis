@@ -1,6 +1,6 @@
 //@ expect: check-fail
 report() (alloc) {
-    print("bad");
+    std::io::print("bad");
 }
 
 main() {

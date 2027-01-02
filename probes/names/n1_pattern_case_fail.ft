@@ -4,7 +4,7 @@
 main() {
     x as ~int = 1;
     match x {
-        BadPattern as int => print("{BadPattern}"),
+        BadPattern as int => std::io::print("{BadPattern}"),
         ~ => {},
     };
 }

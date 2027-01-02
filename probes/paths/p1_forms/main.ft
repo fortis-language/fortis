@@ -33,13 +33,13 @@ show_name(p as *User) as string {
 
 main() {
     u as mut User = make_user("Ann");
-    print("{helper::twice(3)} {u::age} {u::name.len()}");
+    std::io::print("{helper::twice(3)} {u::age} {u::name.len()}");
     r as Rule = Rule { apply = double };
-    print("{r::apply(5)} {Colour::red == Colour::red} {Colour::blue.copy() == Colour::blue}");
+    std::io::print("{r::apply(5)} {Colour::red == Colour::red} {Colour::blue.copy() == Colour::blue}");
     rows as mut List<User> = [make_user("A"), make_user("B")];
     rows[1]::age = 22;
     rows[0]::name = "B";
-    print("{rows[0]::name} {rows[1]::age} {make_user("C")::name.len()}");
+    std::io::print("{rows[0]::name} {rows[1]::age} {make_user("C")::name.len()}");
     u::age = 0;
-    print("{show_name(&u)} {u::age}");
+    std::io::print("{show_name(&u)} {u::age}");
 }

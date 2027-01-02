@@ -27,7 +27,7 @@ work(n as int) as int ~ Bad {
 }
 
 main() {
-    print(work(1).or(0));
-    print(work(9).or(0));
-    print(work(5).or(0));
+    std::io::print("{work(1).or(0)}");
+    std::io::print("{work(9).or(0)}");
+    std::io::print("{work(5).or(0)}");
 }

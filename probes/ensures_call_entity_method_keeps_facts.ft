@@ -1,0 +1,34 @@
+//@ expect: run-pass
+//@ stdout: "1\n1\n"
+entity Counter {
+    n as mut int = 0;
+
+    state.get() as int {
+        return state::n;
+    }
+
+    state.total(xs as Ref<List<int>>) as int {
+        return xs.len() + state::n;
+    }
+}
+
+nonempty(xs as Ref<List<int>>) out as List<int>
+    ensures out.len() > 0
+{
+    r as mut List<int> = xs.copy();
+    if r.len() == 0 {
+        r.push(1);
+    }
+    c as Counter = Counter {};
+    view as Ref<List<int>> = r.ref();
+    n as int = c.get() + c.total(view);
+    std::io::print("{n}");
+    return r;
+}
+
+main() {
+    empty as List<int> = [];
+    view as Ref<List<int>> = empty.ref();
+    a as List<int> = nonempty(view);
+    std::io::print("{a[0]}");
+}

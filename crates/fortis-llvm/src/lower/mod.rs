@@ -34,6 +34,7 @@ use fortis_tree::{BindingId, Program, Resolution};
 use crate::layout::ConstLit;
 use crate::writer::{LlvmTy, LlvmWriter, Value, byte_literal};
 use crate::{Error, Target, abi, sites};
+use fun::{Fun, I1, I64, no};
 use glue::Glue;
 use types::Types;
 
@@ -66,10 +67,26 @@ pub fn lower(unit: &Unit<'_>, target: Target) -> Result<String, Error> {
     if !main.params.is_empty() || !matches!(main.result, None | Some(Ty::Unit)) {
         return Err(Error::new("main must take no parameters and return no value"));
     }
+    let routines = || {
+        unit.routines.iter().map(|(name, routine)| {
+            (name.as_str(), routine.graph, Some(routine.targets))
+        })
+    };
+    let has_log = fortis_graph::reaches_primitive(
+        routines(),
+        &["main"],
+        "fortis_log",
+    );
+    let has_debug = fortis_graph::reaches_primitive(
+        routines(),
+        &["main"],
+        "fortis_debug",
+    );
     let mut cx = Cx {
         unit, types: Types::new(unit.program), target, texts: BTreeMap::new(),
         known: Vec::new(), requested: BTreeSet::new(), pending: Vec::new(), out: String::new(),
-        queue: vec![(Part::Body, "main".into())], causes: false,
+        queue: vec![(Part::Body, "main".into())], causes: false, has_debug,
+        has_log, text_show: 0,
         faults: BTreeMap::new(),
         captured_as: captured_types(unit),
         closures: closure_types(unit),
@@ -139,6 +156,12 @@ enum Part {
     Deal,
 }
 
+/// One displayed part of a `Text` literal.
+pub(super) enum TextPiece {
+    Text(String),
+    Value { ty: Ty, why: bool },
+}
+
 /// Module state shared by all bodies.
 struct Cx<'a> {
     unit: &'a Unit<'a>,
@@ -159,6 +182,9 @@ struct Cx<'a> {
     /// Places of the checker and those that only the machine code needs.
     sites: SiteTable,
     causes: bool,
+    has_debug: bool,
+    has_log: bool,
+    text_show: usize,
     /// Cause codes of named fault types, starting at `NAMED_FAULT`.
     faults: BTreeMap<String, u16>,
     debug: debug::DebugInfo,
@@ -184,6 +210,72 @@ impl<'a> Cx<'a> {
         let next = self.texts.len();
         let id = *self.texts.entry(text.to_owned()).or_insert(next);
         Value::new(LlvmTy::Ptr, format!("getelementptr (i8, ptr @str{id}, i64 1)"))
+    }
+
+    /// Emits one show function and table for a `Text` literal and returns
+    /// the table symbol.
+    pub(super) fn text_literal(
+        &mut self,
+        pieces: Vec<TextPiece>,
+        span: Span,
+    ) -> Result<String, Error> {
+        let id = self.text_show;
+        self.text_show += 1;
+        let mut f = Fun::new(0);
+        let record = Value::new(LlvmTy::Ptr, "%record");
+        let sink = Value::new(LlvmTy::Ptr, "%sink");
+        let mut slot = 0usize;
+        for piece in &pieces {
+            match piece {
+                TextPiece::Text(t) => {
+                    self.put(&mut f, &sink, t);
+                }
+                TextPiece::Value { ty, why } => {
+                    let at = f.at(&record, 8 * (slot as u64 + 1));
+                    let slot_at = f.load(LlvmTy::Ptr, &at);
+                    slot += 1;
+                    if *why && matches!(ty, Ty::Optional(..)) {
+                        let present = f.load(I1, &slot_at);
+                        let absent = f.not(&present);
+                        self.causes = true;
+                        f.when(&absent, |f| {
+                            let cause_at = f.at(&slot_at, 1);
+                            let cause = f.load(I64, &cause_at);
+                            f.call(
+                                LlvmTy::Void,
+                                "@ft.put_cause",
+                                &[sink.clone(), cause],
+                            );
+                        });
+                        f.when(&present, |f| {
+                            self.show_at(f, ty, &sink, &slot_at, &no())
+                        })?;
+                    } else {
+                        self.show_at(&mut f, ty, &sink, &slot_at, &no())?;
+                    }
+                }
+            }
+        }
+        f.w.ret(None);
+        self.out.push_str(&f.finish(&format!(
+            "void @ft.s{id}(ptr %record, ptr %sink)"
+        )));
+        let place = if self.has_debug {
+            let file = self.unit.files.iter().find(|f| f.id == span.file);
+            let place = format!(
+                "{}:{}",
+                file.map_or("", |f| f.name.as_str()),
+                file.map_or(0, |f| f.line_col(span.start).0)
+            );
+            self.text(&place).to_string()
+        } else {
+            "ptr null".to_string()
+        };
+        let table = format!("@ft.t{id}");
+        self.out.push_str(&format!(
+            "{table} = private constant {{ ptr, ptr }} {{ ptr @ft.s{id}, {place} }}, align 8\n\n"
+        ));
+        Ok(table)
     }
 
     /// Address of a static cell holding the literal's handle, for a view of the literal.
@@ -222,7 +314,7 @@ impl<'a> Cx<'a> {
             ));
         }
         writer.line(format_args!("{causes}\n{}", self.out));
-        abi::entry(&mut writer, self.debug.entry_dbg());
+        abi::entry(&mut writer, self.debug.entry_dbg(), self.has_log);
         let mut text = prelude::complete(writer.finish());
         if !text.ends_with('\n') {
             text.push('\n');

@@ -1,4 +1,5 @@
 //@ отвергается: the match is incomplete: not covered refused
+use std::io;
 enum DbError { timeout, refused }
 
 main() {
@@ -6,5 +7,5 @@ main() {
     x as int = match e {
         DbError::timeout => 0,
     };
-    print("{x}");
+    io::print("{x}");
 }

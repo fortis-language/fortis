@@ -1,8 +1,13 @@
 //@ expect: run-fail
 //@ stderr: contains "ArithmeticOverflow"
+show<T: printable>(p as T) as string {
+    return "{p}";
+}
+
 main() {
     k as int = 2;
     nothing as List<i8> = [];
     x as ~i8 = nothing.first();
-    print(match k { 1 => x.or(1), _ => x.or(127), } + 1);
+    shown as string = show(match k { 1 => x.or(1), _ => x.or(127), } + 1);
+    std::io::print("{shown}");
 }

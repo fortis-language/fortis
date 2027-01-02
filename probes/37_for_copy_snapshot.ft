@@ -6,5 +6,5 @@ main() {
         numbers.push(n);
     }
 
-    print("{numbers}");
+    std::io::print("{numbers}");
 }

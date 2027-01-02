@@ -1,0 +1,39 @@
+//@ expect: run-pass
+//@ stdout: "1\n2\ndone\n"
+first(xs as Ref<List<int>>) out as List<int>
+    ensures out.len() > 0
+{
+    r as mut List<int> = xs.copy();
+    if r.len() == 0 {
+        r.push(1);
+    }
+    k(x as int) as int (pure) {
+        return x;
+    }
+    std::io::print("{k(1)}");
+    return r;
+}
+
+second(xs as Ref<List<int>>) out as List<int>
+    ensures out.len() > 0
+{
+    r as mut List<int> = xs.copy();
+    if r.len() == 0 {
+        r.push(1);
+    }
+    k(x as int) as int (pure) {
+        return x + 1;
+    }
+    std::io::print("{k(1)}");
+    return r;
+}
+
+main() {
+    empty as List<int> = [];
+    view as Ref<List<int>> = empty.ref();
+    a as List<int> = first(view);
+    more as List<int> = [];
+    view2 as Ref<List<int>> = more.ref();
+    b as List<int> = second(view2);
+    std::io::print("done");
+}

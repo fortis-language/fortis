@@ -71,7 +71,7 @@ const BOTH: &str = r#"
     both(a as MutRef<List<int>>, b as MutRef<List<int>>) {
         a.push(1);
         b.push(2);
-        print("{a[0]} {b[0]}");
+        std::io::print("{a[0]} {b[0]}");
     }
 "#;
 
@@ -131,12 +131,12 @@ fn inline_record_fields_are_mutated_in_place() {
             a as MutRef<Inner> = o::inner::a.mut_ref();
             b as MutRef<Inner> = o::inner::b.mut_ref();
             both(a, b);
-            print("{o::inner::a::value} {o::inner::b::value}");
+            std::io::print("{o::inner::a::value} {o::inner::b::value}");
             inner as MutRef<Pair> = o::inner.mut_ref();
             left as MutRef<Inner> = inner::a.mut_ref();
             right as MutRef<Inner> = inner::b.mut_ref();
             both(left, right);
-            print("{o::inner::a::value} {o::inner::b::value}");
+            std::io::print("{o::inner::a::value} {o::inner::b::value}");
         }
         "#,
         "11 22\n21 42\n",
@@ -164,7 +164,7 @@ fn mutable_field_references_work_across_native_representations() {
             text as string = t.copy();
             maybe as ~string = v.copy();
             flag as Flag = f.copy();
-            print("{text} {maybe.or("none")} {flag}");
+            std::io::print("{text} {maybe.or("none")} {flag}");
         }
         main() {
             s as mut Fields = Fields {
@@ -178,7 +178,7 @@ fn mutable_field_references_work_across_native_representations() {
             v as MutRef<~string> = s::maybe.mut_ref();
             f as MutRef<Flag> = s::flag.mut_ref();
             edit(n, t, m, v, f);
-            print("{s::node::value} {s::table.get(0).or(0)}");
+            std::io::print("{s::node::value} {s::table.get(0).or(0)}");
         }
         "#,
         "1 old 4 old Flag::on { value = 5 }\n2 3\n",
@@ -191,7 +191,7 @@ fn a_shared_field_and_a_mutable_sibling_can_be_used_together() {
         &format!("{LIST_FIELDS}
             mix(a as Ref<List<int>>, b as MutRef<List<int>>) {{
                 b.push(2);
-                print(\"{{a[0]}} {{b[0]}}\");
+                std::io::print(\"{{a[0]}} {{b[0]}}\");
             }}
             main() {{
                 s as mut S = S {{ a = [1], b = [] }};
@@ -218,13 +218,13 @@ fn rejected(text: &str, diagnostic: &str) {
 fn conflicting_access_names_the_lent_field() {
     for access in [
         "other as MutRef<List<int>> = s::a.mut_ref();
-         print(other.len());",
-        "other as Ref<List<int>> = s::a.ref(); print(other.len());",
+         std::io::print(\"{other.len()}\");",
+        "other as Ref<List<int>> = s::a.ref(); std::io::print(\"{other.len()}\");",
         "s::a = [];",
-        "print(s::a.len());",
+        "std::io::print(\"{s::a.len()}\");",
         "s = S { a = [], b = [] };",
-        "print(s);",
-        "other as MutRef<S> = s.mut_ref(); print(other::b.len());",
+        "std::io::print(\"{s}\");",
+        "other as MutRef<S> = s.mut_ref(); std::io::print(\"{other::b.len()}\");",
     ] {
         rejected(
             &format!("{LIST_FIELDS}
@@ -273,7 +273,7 @@ fn a_reborrow_still_blocks_writing_or_moving_its_owner() {
     for access in ["s::a.push(9);", "take(s);"] {
         rejected(
             &format!("{LIST_FIELDS}
-                take(s as S) {{ print(s::a.len()); }}
+                take(s as S) {{ std::io::print(\"{{s::a.len()}}\"); }}
                 main() {{
                     s as mut S = S {{ a = [], b = [] }};
                     r as MutRef<S> = s.mut_ref();
@@ -331,11 +331,11 @@ fn whole_writes_through_text_references() {
             s as mut string = "{1} old";
             r as MutRef<string> = s.mut_ref();
             change(r);
-            print(s);
+            std::io::print("{s}");
             o as mut Field = Field { text = "{3} old" };
             r2 as MutRef<string> = o::text.mut_ref();
             r2 = "{4} local";
-            print(o::text);
+            std::io::print("{o::text}");
         }
         "#,
         "2 new\n4 local\n",
@@ -358,7 +358,7 @@ fn whole_writes_through_record_and_enum_references() {
             r as MutRef<Pair> = p.mut_ref();
             e as MutRef<Choice> = c.mut_ref();
             change(r, e);
-            print("{p::text} {p::items[0]} {c}");
+            std::io::print("{p::text} {p::items[0]} {c}");
         }
         "#,
         "2 new 9 Choice::text { value = \"4 new\" }\n",
@@ -383,14 +383,14 @@ fn whole_writes_through_optional_references() {
             s as mut ~string = "{1} old";
             r as MutRef<~string> = s.mut_ref();
             change(r);
-            print(s.or("none"));
+            std::io::print("{s.or("none")}");
             r2 as MutRef<~string> = s.mut_ref();
             v as ~string = "{3} new";
             set(r2, v);
-            print(s.or("none"));
+            std::io::print("{s.or("none")}");
             r3 as MutRef<~string> = s.mut_ref();
             set(r3, missing(0));
-            print(s.or("none"));
+            std::io::print("{s.or("none")}");
         }
         "#,
         "2 new\n3 new\nnone\n",
@@ -409,7 +409,7 @@ fn whole_writes_through_list_map_and_entity_references() {
             m = Map();
             m.put(1, 2);
             n = Node { value = "{2} new" };
-            print(n::value);
+            std::io::print("{n::value}");
         }
         main() {
             l as mut List<int> = [0];
@@ -420,8 +420,8 @@ fn whole_writes_through_list_map_and_entity_references() {
             mr as MutRef<Map<int, int>> = m.mut_ref();
             nr as MutRef<Node> = n.mut_ref();
             change(lr, mr, nr);
-            print("{l[0]} {l[2]} {m.get(0).or(0)}");
-            print("{m.get(1).or(0)} {n::value}");
+            std::io::print("{l[0]} {l[2]} {m.get(0).or(0)}");
+            std::io::print("{m.get(1).or(0)} {n::value}");
         }
         "#,
         "2 new\n9 8 0\n2 2 new\n",
@@ -439,12 +439,12 @@ fn whole_writes_through_references_to_collection_elements() {
             lists as mut List<List<int>> = [[1]];
             lr as MutRef<List<int>> = lists[0].mut_ref();
             replace(lr);
-            print(lists[0][0]);
+            std::io::print("{lists[0][0]}");
             table as mut Map<string, List<int>> = Map();
             table.put("{1} key", [2]);
             mr as MutRef<List<int>> = table["{1} key"].mut_ref();
             replace(mr);
-            print(table["{1} key"][0]);
+            std::io::print("{table["{1} key"][0]}");
         }
         "#,
         "9\n9\n",
@@ -464,14 +464,14 @@ fn a_recursive_field_is_read_and_written_through_references() {
         }
         show(r as MutRef<Node>) {
             first as Ref<~Node> = r::next.ref();
-            print("{value_of(first)}");
+            std::io::print("{value_of(first)}");
             r::next = Node { value = 5, next~ };
             second as Ref<~Node> = r::next.ref();
-            print("{value_of(second)}");
+            std::io::print("{value_of(second)}");
         }
         look(r as Ref<Node>) {
             third as Ref<~Node> = r::next.ref();
-            print("{value_of(third)}");
+            std::io::print("{value_of(third)}");
         }
         main() {
             tail as Node = Node { value = 2, next~ };
@@ -479,10 +479,10 @@ fn a_recursive_field_is_read_and_written_through_references() {
             hr as MutRef<Node> = head.mut_ref();
             show(hr);
             fourth as Ref<~Node> = head::next.ref();
-            print("{value_of(fourth)}");
+            std::io::print("{value_of(fourth)}");
             rr as Ref<Node> = head.ref();
             look(rr);
-            print("{head::value}");
+            std::io::print("{head::value}");
         }
         "#,
         "2\n5\n5\n5\n1\n",
@@ -504,7 +504,7 @@ fn a_recursive_field_is_changed_through_its_reference() {
             r = Node { value = 3, next~ };
             seen as Ref<~Node> = head::next.ref();
             v as int = seen.then { |n| n::value }.or(0);
-            print("{v}");
+            std::io::print("{v}");
         }
         "#,
         "3\n",
@@ -524,7 +524,7 @@ fn a_reference_to_a_recursive_field_is_allowed() {
             head as Node = Node { value = 1, next = tail };
             r as Ref<~Node> = head::next.ref();
             v as int = r.then { |n| n::value }.or(0);
-            print("{v}");
+            std::io::print("{v}");
         }
         "#,
         "2\n",
@@ -537,7 +537,7 @@ fn a_record_that_holds_itself_is_refused_by_every_command() {
         struct Node { value as int; next as mut ~Node; }
         main() {
             head as Node = Node { value = 1, next~ };
-            print("{head::value}");
+            std::io::print("{head::value}");
         }
     "#);
     for command in ["check", "run", "llvm", "native", "build"] {
@@ -564,12 +564,12 @@ fn nested_recursive_reads_through_references_agree_three_ways() {
         show_mut(r as MutRef<Node>) {
             step as Ref<~Node> = r::next.ref();
             v as int = step.then { |n| after(n) }.or(0);
-            print("{v}");
+            std::io::print("{v}");
         }
         show_ref(r as Ref<Node>) {
             step as Ref<~Node> = r::next.ref();
             v as int = step.then { |n| after(n) }.or(0);
-            print("{v}");
+            std::io::print("{v}");
         }
         main() {
             a as mut Node = Node { value = 1, next~ };
@@ -622,7 +622,7 @@ fn nested_match_patterns_look_into_a_recursive_value() {
                     Outer::wrap(Tree::node(left)) => 1,
                     _ => 0,
                 }};
-                print("{{n}}");
+                std::io::print("{{n}}");
             }}
             "#
             ),
@@ -640,7 +640,7 @@ fn nested_match_patterns_look_into_a_recursive_value() {
                 Root { part = Part { back } } => 1,
                 _ => 0,
             };
-            print("{n}");
+            std::io::print("{n}");
         }
         "#,
     );
@@ -696,7 +696,7 @@ fn a_generic_takes_the_address_of_a_recursive_field() {
                 link = Link { next~ },
             };
             r as Ref<Link<Node>> = n::link.ref();
-            print("{peek(r)}");
+            std::io::print("{peek(r)}");
         }
         "#,
     ];
@@ -714,7 +714,7 @@ fn a_generic_takes_the_address_of_a_recursive_field() {
             l as mut Link<string> = Link { next~ };
             r as MutRef<Link<string>> = l.mut_ref();
             set_next(r, "ok");
-            print(l::next.or("no"));
+            std::io::print("{l::next.or("no")}");
         }
         "#,
         "ok\n",

@@ -5,7 +5,7 @@
 
 main() {
     xs as mut List<int> = [1, 100, 2];
-    print("start");
+    std::io::print("start");
     xs.sort[x](x * 1000000000000000000);
-    print("{xs}");
+    std::io::print("{xs}");
 }

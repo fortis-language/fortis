@@ -13,8 +13,8 @@ main() {
     a as (int) as int = increment;
     b as (int) as int = decrement;
     if a == b {
-        print("equal");
+        std::io::print("equal");
     } else {
-        print("not equal");
+        std::io::print("not equal");
     }
 }

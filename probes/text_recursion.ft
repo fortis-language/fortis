@@ -1,0 +1,15 @@
+//@ expect: run-pass
+//@ stdout: "end [(1:(2:(3:(4:start))))]\n"
+use std::io;
+
+walk(t as Text, n as int) (io, panic, no_alloc) {
+    if n == 0 {
+        io::print("end [{t}]");
+        return;
+    }
+    walk("({n}:{t})", n - 1);
+}
+
+main() {
+    walk("start", 4);
+}

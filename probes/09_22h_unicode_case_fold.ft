@@ -6,6 +6,6 @@ use std::text;
 main() {
     input as string = "Lang";
     v as Ref<string> = input.ref();
-    print(text::case_fold(v));
-    print(text::case_fold("Straße"));
+    std::io::print("{text::case_fold(v)}");
+    std::io::print("{text::case_fold("Straße")}");
 }

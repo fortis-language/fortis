@@ -8,5 +8,5 @@ enum Shape {
 main() {
     xs as List<Shape> = [Shape::dot];
     hit as bool = xs.any[Shape::circle(_)](true);
-    print("{hit}");
+    std::io::print("{hit}");
 }

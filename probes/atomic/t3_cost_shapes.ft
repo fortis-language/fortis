@@ -30,5 +30,5 @@ main() {
     b as Cell<Bag> = create Bag();
     grew as int ~ Fail = c.ask().bump();
     added as int ~ Fail = b.ask().add();
-    print("{grew.or(0)} {added.or(0)}");
+    std::io::print("{grew.or(0)} {added.or(0)}");
 }

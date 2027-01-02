@@ -33,9 +33,9 @@ main() {
             ~b as Bomb => b::s,
         };
         if line.len() == 0 {
-            print("bad");
+            std::io::print("bad");
         }
         i = i + 1;
     }
-    print(c.ask().get());
+    std::io::print("{c.ask().get()}");
 }

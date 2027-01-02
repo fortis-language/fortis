@@ -1,4 +1,5 @@
 //@ отвергается: the function must return `~i64`
+use std::io;
 half(n as int) as ~int {
     if n % 2 != 0 {
         return;
@@ -7,5 +8,5 @@ half(n as int) as ~int {
 }
 
 main() {
-    print("{half(4).or(0)}");
+    io::print("{half(4).or(0)}");
 }

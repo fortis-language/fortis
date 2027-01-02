@@ -46,10 +46,10 @@ cell Store {
 main() {
     s as Cell<Store> = create Store();
     s.post().fill();
-    print(s.ask().undone(90).or(-1));
-    print(s.ask().show());
-    print(s.ask().checked(500).or(-1));
-    print(s.ask().show());
-    print(s.ask().undone(0).or(-1));
-    print(s.ask().show());
+    std::io::print("{s.ask().undone(90).or(-1)}");
+    std::io::print("{s.ask().show()}");
+    std::io::print("{s.ask().checked(500).or(-1)}");
+    std::io::print("{s.ask().show()}");
+    std::io::print("{s.ask().undone(0).or(-1)}");
+    std::io::print("{s.ask().show()}");
 }

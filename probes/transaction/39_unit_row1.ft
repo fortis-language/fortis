@@ -11,5 +11,5 @@ main() {
         () => "unit {xs.len()}",
         ~ => "fault",
     };
-    print(line);
+    std::io::print("{line}");
 }

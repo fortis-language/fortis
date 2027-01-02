@@ -6,42 +6,42 @@
 //@ stdout: contains "t1\nt2\nt3\n3"
 
 p(x as int) as bool {
-    print("p{x}");
+    std::io::print("p{x}");
     return x > 1;
 }
 
 f(x as int) as int {
-    print("f{x}");
+    std::io::print("f{x}");
     return x * 10;
 }
 
 s(x as int) as int {
-    print("s{x}");
+    std::io::print("s{x}");
     return x;
 }
 
 a(x as int) as bool {
-    print("a{x}");
+    std::io::print("a{x}");
     return x == 2;
 }
 
 n(x as int) as bool {
-    print("n{x}");
+    std::io::print("n{x}");
     return x > 5;
 }
 
 t(x as int) as int {
-    print("t{x}");
+    std::io::print("t{x}");
     return x;
 }
 
 main() {
     xs as List<int> = [1, 2, 3];
     ys as List<int> = xs.keep[x](p(x)).map[y](f(y));
-    print(ys);
-    print(xs.sum[x](s(x)));
-    print(xs.any[x](a(x)));
-    print(xs.any[x](n(x)));
+    std::io::print("{ys}");
+    std::io::print("{xs.sum[x](s(x))}");
+    std::io::print("{xs.any[x](a(x))}");
+    std::io::print("{xs.any[x](n(x))}");
     xs.count[x](t(x) > 0)~;
-    print("{xs.count[x](x > 0)}");
+    std::io::print("{xs.count[x](x > 0)}");
 }

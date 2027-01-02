@@ -12,5 +12,5 @@ cell Counter {
 main() {
     c as Cell<Counter> = create Counter();
     n as int = c.ask().count().or(7);
-    print("{n}");
+    std::io::print("{n}");
 }

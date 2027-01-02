@@ -6,5 +6,5 @@ main() {
     for x in xs {
         ys.push(x);
     }
-    print(ys);
+    std::io::print("{ys}");
 }

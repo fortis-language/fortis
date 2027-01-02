@@ -5,6 +5,6 @@ main() {
     view as MutRef<Map<string, int>> = m.mut_ref();
     for k in view {
         view.put("b", 2);
-        print(k);
+        std::io::print("{k}");
     }
 }

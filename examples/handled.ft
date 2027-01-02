@@ -1,6 +1,7 @@
 //@ печатает: 5
 //@ печатает: 0
 //@ печатает: сюда дошли
+use std::io;
 divide(a as int, b as int) as ~int {
     if b == 0 {
         return ~;
@@ -17,8 +18,8 @@ strict(a as int, b as int) as ~int {
 }
 
 main() {
-    print("{safe(10, 2)}");
-    print("{safe(10, 0)}");
+    io::print("{safe(10, 2)}");
+    io::print("{safe(10, 0)}");
     strict(1, 0)~;
-    print("сюда дошли");
+    io::print("сюда дошли");
 }

@@ -10,8 +10,8 @@ open(sum as int) as int ~ bank::Short {
 main() {
     for sum in [3, 12] {
         match open(sum) {
-            n as int => print("have {n}"),
-            ~e as bank::Short => print("need {e::need}"),
+            n as int => std::io::print("have {n}"),
+            ~e as bank::Short => std::io::print("need {e::need}"),
         };
     }
 }

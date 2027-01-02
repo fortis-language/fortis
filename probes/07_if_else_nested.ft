@@ -14,8 +14,8 @@ classify(n as int) as string {
 }
 
 main() {
-    print(classify(-5));
-    print(classify(0));
-    print(classify(3));
-    print(classify(100));
+    std::io::print("{classify(-5)}");
+    std::io::print("{classify(0)}");
+    std::io::print("{classify(3)}");
+    std::io::print("{classify(100)}");
 }

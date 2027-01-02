@@ -10,14 +10,14 @@ value_of(n as Ref<~Node>) as int {
 }
 show(r as MutRef<Node>) {
     a as Ref<~Node> = r::next.ref();
-    print("{value_of(a)}");
+    std::io::print("{value_of(a)}");
     r::next = Node { value = 5, next~ };
     b as Ref<~Node> = r::next.ref();
-    print("{value_of(b)}");
+    std::io::print("{value_of(b)}");
 }
 look(r as Ref<Node>) {
     c as Ref<~Node> = r::next.ref();
-    print("{value_of(c)}");
+    std::io::print("{value_of(c)}");
 }
 main() {
     tail as Node = Node { value = 2, next~ };
@@ -25,7 +25,7 @@ main() {
     hr as MutRef<Node> = head.mut_ref();
     show(hr);
     d as Ref<~Node> = head::next.ref();
-    print("{value_of(d)}");
+    std::io::print("{value_of(d)}");
     rr as Ref<Node> = head.ref();
     look(rr);
 }

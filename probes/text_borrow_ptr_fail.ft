@@ -1,0 +1,13 @@
+//@ expect: check-fail
+//@ stderr: contains "E5020"
+use std::io;
+
+f(t as Text, _p as *mut string) (io, no_alloc) {
+    io::print(t);
+}
+
+main() {
+    s as mut string = "x";
+    p as *mut string = &mut s;
+    f("{s}", p);
+}

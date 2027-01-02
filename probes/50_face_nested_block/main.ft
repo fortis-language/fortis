@@ -4,7 +4,7 @@
 use lib;
 
 main() {
-    arena(bytes(8), "a") { |a|
+    arena(Resource::bytes(8), "a") { |a|
         nothing as List<lib::Secret> = [];
         s as ~lib::Secret = nothing.first();
     };

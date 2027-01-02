@@ -25,13 +25,14 @@ optional() as int {
 }
 
 main() {
-    print(probe(true));
-    print(optional());
-    print(match {
+    std::io::print("{probe(true)}");
+    std::io::print("{optional()}");
+    shown as i64 = match {
         x as ~int = 7;
         x
     } {
         v as int => v,
         ~ => 0,
-    });
+    };
+    std::io::print("{shown}");
 }

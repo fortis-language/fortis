@@ -2,6 +2,6 @@
 //@ stderr: contains "no `;` is written after an `if` block"
 main() {
     if true {
-        print(1);
+        std::io::print("{1}");
     };
 }

@@ -95,11 +95,11 @@ fn undo_loop() {
 main() {
     log as mut List<string> = ["start"];
     first as MutRef<List<string>> = log.mut_ref();
-    print("{fill(first, 3, false).or(-1)} {log.len()} {log}");
+    std::io::print("{fill(first, 3, false).or(-1)} {log.len()} {log}");
     zero as MutRef<List<string>> = log.mut_ref();
-    print("{fill(zero, 0, false).or(-1)} {log.len()} {log}");
+    std::io::print("{fill(zero, 0, false).or(-1)} {log.len()} {log}");
     second as MutRef<List<string>> = log.mut_ref();
-    print("{fill(second, 2, true).or(-1)} {log.len()} {log}");
+    std::io::print("{fill(second, 2, true).or(-1)} {log.len()} {log}");
 }"#,
         "-1 1 [\"start\"]\n-1 1 [\"start\"]\n1 3 [\"start\", \"item 0\", \"item 1\"]\n",
     );
@@ -120,9 +120,9 @@ main() {
     n as int = 7;
     log as mut List<string> = ["start {n}", "keep"];
     first as MutRef<List<string>> = log.mut_ref();
-    print("{fill(first, false, n).or(-1)} {log}");
+    std::io::print("{fill(first, false, n).or(-1)} {log}");
     second as MutRef<List<string>> = log.mut_ref();
-    print("{fill(second, true, n).or(-1)} {log}");
+    std::io::print("{fill(second, true, n).or(-1)} {log}");
 }"#,
         "-1 [\"start 7\", \"keep\"]\n-1 [\"start 7\", \"keep\"]\n",
     );
@@ -136,7 +136,7 @@ fn undo_push_follows_the_first_executed_site() {
         log.push~("before {yes}");
     }
     ~{
-        print("{log}");
+        std::io::print("{log}");
     }
     log.push~("after {yes}");
     none as List<int> = [];
@@ -145,9 +145,9 @@ fn undo_push_follows_the_first_executed_site() {
 main() {
     log as mut List<string> = ["start"];
     first as MutRef<List<string>> = log.mut_ref();
-    print("{fill(first, false).or(-1)} {log}");
+    std::io::print("{fill(first, false).or(-1)} {log}");
     second as MutRef<List<string>> = log.mut_ref();
-    print("{fill(second, true).or(-1)} {log}");
+    std::io::print("{fill(second, true).or(-1)} {log}");
 }"#,
         "[\"start\"]\n-1 [\"start\"]\n\
          [\"start\", \"before true\"]\n-1 \
@@ -170,7 +170,7 @@ fn undo_branch_local_receiver() {
     return none.first();
 }
 main() {
-    print("{work(false, 1).or(-1)} {work(true, 2).or(-1)}");
+    std::io::print("{work(false, 1).or(-1)} {work(true, 2).or(-1)}");
 }"#,
         "-1 -1\n",
     );
@@ -191,7 +191,7 @@ fn undo_from_a_later_iteration() {
 main() {
     log as mut List<string> = ["start"];
     view as MutRef<List<string>> = log.mut_ref();
-    print("{fill(view, 2).or(-1)} {log}");
+    std::io::print("{fill(view, 2).or(-1)} {log}");
 }"#,
         "-1 [\"start\"]\n",
     );
@@ -216,7 +216,7 @@ fn undo_for_exits() {
 main() {{
     log as mut List<string> = ["start"];
     view as MutRef<List<string>> = log.mut_ref();
-    print("{{fill(view).or(-1)}} {{log}}");
+    std::io::print("{{fill(view).or(-1)}} {{log}}");
 }}"#,
         );
         check(&text, "-1 [\"start\"]\n");
@@ -244,7 +244,7 @@ show(key as int, yes as bool, ok as bool) {{
     map as mut Map<int, {ty}> = Map();
     map.put(1, {old});
     view as MutRef<Map<int, {ty}>> = map.mut_ref();
-    print("{{change(view, key, yes, ok, n).or(-1)}} {{map}}");
+    std::io::print("{{change(view, key, yes, ok, n).or(-1)}} {{map}}");
 }}
 main() {{
     show(1, false, false);
@@ -276,7 +276,7 @@ pick(a as ~string, b as ~string) as ~string {
 }
 main() {
     n as int = 2;
-    print(pick(empty(), "right {n}").or("empty"));
+    std::io::print("{pick(empty(), "right {n}").or("empty")}");
 }"#,
         "empty\n",
     );
@@ -313,17 +313,17 @@ fn with_receivers_and_answers() {
         for (body, full, absent) in [
             (format!("result as ~{ty} = a.with(b).then {{ |v, u| v }};\n\
                       spare as {ty} =
-                      {spare};\nprint(\"{{result.or(spare)}}\");"),
+                      {spare};\nstd::io::print(\"{{result.or(spare)}}\");"),
              left.to_string(), missing),
             (format!("result as ~{ty} = a.with(b).then {{ |v, u| u }};\n\
                       spare as {ty} =
-                      {spare};\nprint(\"{{result.or(spare)}}\");"),
+                      {spare};\nstd::io::print(\"{{result.or(spare)}}\");"),
              right.to_string(), missing),
             (r#"result as ~string = a.with(b).then { |v, u| "{v}{u}" };
-                print(result.or("none"));"#.to_string(),
+                std::io::print("{result.or("none")}");"#.to_string(),
              format!("{left}{right}"), "none"),
-            (r#"a.with(b).then { |v, u| print("{v}{u}") }~;
-                print("end");"#.to_string(),
+            (r#"a.with(b).then { |v, u| std::io::print("{v}{u}") }~;
+                std::io::print("end");"#.to_string(),
              format!("{left}{right}\nend"), "end"),
             (r#"a.with(b).then { |v, u| "{v}{u}" }~;"#.to_string(),
              String::new(), ""),
@@ -360,15 +360,15 @@ fn with_named_or_spare() {
     ] {
         for (body, full, absent) in [
             (format!("value as {ty} = a.with(b).then {{ |v, u| v }}.or(spare);\n\
-                      print(\"{{value.len()}} {{value}}\");"),
+                      std::io::print(\"{{value.len()}} {{value}}\");"),
              format!("{} {left}", if ty == "string" { 6 } else { 1 }),
              format!("{len} {fallback}")),
             (r#"len as int = a.with(b).then { |v, u| v
                 }.or(spare).len();
-                print("{len}");"#.to_string(),
+                std::io::print("{len}");"#.to_string(),
              if ty == "string" { "6" } else { "1" }.to_string(), len.to_string()),
             (format!("value as {ty} = a.with(b).then {{ |v, u| v }}.or(spare);\n\
-                      print(\"{{value}}\");"),
+                      std::io::print(\"{{value}}\");"),
              left.to_string(), fallback.to_string()),
         ] {
             let text = optional_value(ty, value) + &format!(

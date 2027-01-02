@@ -2,13 +2,13 @@ take(i as int) as ~int {
     xs as mut List<int> = [];
     empty as List<int> = [];
     absent as ~int = empty.first();
-    ~{ print(xs[i]); }
+    ~{ std::io::print("{xs[i]}"); }
     xs.push~(1);
-    print(xs[0]);
+    std::io::print("{xs[0]}");
     if 0 <= i < xs.len() {
-        print(xs[i]);
+        std::io::print("{xs[i]}");
         return absent;
     }
     return 2;
 }
-main() { print(take(0).or(0)); }
+main() { std::io::print("{take(0).or(0)}"); }

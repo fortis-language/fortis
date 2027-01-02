@@ -7,5 +7,6 @@ main() {
     x as mut ~string = "text {n}";
     r as MutRef<~string> = x.mut_ref();
     clear(r);
-    print(x.then { |value| value.len() }.or(-1));
+    shown as i64 = x.then { |value| value.len() }.or(-1);
+    std::io::print("{shown}");
 }

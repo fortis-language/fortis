@@ -11,9 +11,9 @@ main() {
     for f in all {
         f::n = 5;
     }
-    print("{xs[0]::n}");
+    std::io::print("{xs[0]::n}");
     first as MutRef<Box> = xs[0].mut_ref();
     first::n = 7;
     m as int = first::n;
-    print("{xs[0]::n} {m}");
+    std::io::print("{xs[0]::n} {m}");
 }

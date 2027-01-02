@@ -23,10 +23,10 @@ main() {
     store.post().add(2, "walk");
 
     total as int = store.ask().count();
-    print("tasks: {total}");
+    std::io::print("tasks: {total}");
 
     title as ~string = store.ask().lookup(2);
     title.then { |t|
-        print("task 2: {t}");
+        std::io::print("task 2: {t}");
     }~;
 }

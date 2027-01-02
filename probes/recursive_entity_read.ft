@@ -12,12 +12,12 @@ after(n as Ref<Node>) as int {
 show_mut(r as MutRef<Node>) {
     step as Ref<~Node> = r::next.ref();
     v as int = step.then { |n| after(n) }.or(0);
-    print("{v}");
+    std::io::print("{v}");
 }
 show_ref(r as Ref<Node>) {
     step as Ref<~Node> = r::next.ref();
     v as int = step.then { |n| after(n) }.or(0);
-    print("{v}");
+    std::io::print("{v}");
 }
 main() {
     a as mut Node = Node { value = 1, next~ };

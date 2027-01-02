@@ -4,5 +4,5 @@ main() {
     a as List<int> = [1, 2, 3];
     b as List<int> = [];
     c as List<int> = [1, 2, 3,];
-    print("{a.len()} {b.len()} {c.len()}");
+    std::io::print("{a.len()} {b.len()} {c.len()}");
 }

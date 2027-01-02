@@ -3,6 +3,7 @@
 //@ печатает: отложенное 1
 //@ печатает: main дальше
 //@ печатает: закрыто
+use std::io;
 cell Talker {
     n as mut int = 0;
 
@@ -12,20 +13,20 @@ cell Talker {
 
     mut state.later() {
         state::n = state::n + 1;
-        print("отложенное {state::n}");
+        io::print("отложенное {state::n}");
     }
 
     mut state.now(me as Addr<Talker>) {
-        print("начал");
+        io::print("начал");
         me.post().later();
-        print("кончил");
+        io::print("кончил");
     }
 }
 
 main() {
     t as Cell<Talker> = create Talker();
     t.post().now(&t);
-    print("main дальше");
+    io::print("main дальше");
     t.drain();
-    print("закрыто");
+    io::print("закрыто");
 }

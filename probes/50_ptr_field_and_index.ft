@@ -31,11 +31,11 @@ main() {
     pt as mut Point = Point { x = 1, y = 2 };
     bump(&mut pt);
     bump_field(&mut pt::y);
-    print("sum {pt::x + pt::y}");
+    std::io::print("sum {pt::x + pt::y}");
     xs as mut List<int> = [1, 2, 3];
     bump_first(&mut xs[0]);
-    print(xs);
+    std::io::print("{xs}");
     set_at(&mut xs, 1, 9);
     add_at(&mut xs, 2);
-    print(xs);
+    std::io::print("{xs}");
 }

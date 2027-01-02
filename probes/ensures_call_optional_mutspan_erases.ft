@@ -1,0 +1,26 @@
+//@ expect: check-fail
+//@ stderr: contains "E6021"
+touch(slots as ~MutSpan<int>) {
+}
+
+nonempty(xs as Ref<List<int>>) out as List<int>
+    ensures out.len() > 0
+{
+    r as mut List<int> = xs.copy();
+    if r.len() == 0 {
+        r.push(1);
+    }
+    arena(Resource::bytes(64), "a") { |a|
+        slots as MutSpan<int> = a.alloc_zeroed(3);
+        o as ~MutSpan<int> = slots;
+        touch(o);
+    };
+    return r;
+}
+
+main() {
+    empty as List<int> = [];
+    view as Ref<List<int>> = empty.ref();
+    a as List<int> = nonempty(view);
+    std::io::print("{a[0]}");
+}

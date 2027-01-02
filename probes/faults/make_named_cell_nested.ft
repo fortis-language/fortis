@@ -48,8 +48,8 @@ try_all(name as string) as string {
 }
 
 main() {
-    print(try_all("a"));
-    print(try_all("ab"));
-    print(try_all("abc"));
-    print(try_all("abcd"));
+    std::io::print("{try_all("a")}");
+    std::io::print("{try_all("ab")}");
+    std::io::print("{try_all("abc")}");
+    std::io::print("{try_all("abcd")}");
 }

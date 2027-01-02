@@ -4,5 +4,5 @@ use sa;
 use sb;
 
 main() {
-    print("{sa::from_shop()} {sb::from_bank()}");
+    std::io::print("{sa::from_shop()} {sb::from_bank()}");
 }

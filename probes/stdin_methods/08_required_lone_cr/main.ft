@@ -2,9 +2,9 @@
 //@ stdin: "a\rb\n"
 //@ stdout: contains "lone cr: 3"
 main() {
-    match std::io::line(bytes(3)) {
+    match std::io::line(Resource::bytes(3)) {
         line as string => {
-            print("lone cr: {line.len()}");
+            std::io::print("lone cr: {line.len()}");
         },
         _ => {}
     };

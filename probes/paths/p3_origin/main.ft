@@ -5,5 +5,5 @@ use limits;
 const LOCAL as limits::Point = limits::Point { x = 3, y = 4 };
 
 main() {
-    print("{limits::ORIGIN::x} {limits::ORIGIN::y} {LOCAL::x} {LOCAL::y}");
+    std::io::print("{limits::ORIGIN::x} {limits::ORIGIN::y} {LOCAL::x} {LOCAL::y}");
 }

@@ -12,7 +12,7 @@ check(x as int) as int ~ Bad {
 }
 
 eat(s as string) {
-    print("ate {s}");
+    std::io::print("ate {s}");
 }
 
 main() {
@@ -24,5 +24,5 @@ main() {
         () => 0,
         ~b as Bad => x.len() + b::n,
     };
-    print(n);
+    std::io::print("{n}");
 }

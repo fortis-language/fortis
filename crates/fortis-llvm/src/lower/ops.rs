@@ -1,13 +1,13 @@
 //! Operation dispatch, calls, methods, closures, and printing.
 
 use fortis_diagnostics::Span;
-use fortis_graph::{Instr, Op, Piece, Reg, Ty};
+use fortis_graph::{Op, Piece, Reg, Ty};
 use fortis_trap::Reason;
 use fortis_tree::Numeric;
 
 use super::{Cx, Part};
 use super::body::Body;
-use super::fun::{Fun, I1, I64, i64v, no, null};
+use super::fun::{Fun, I1, I64, i64v, no};
 use super::glue::cause_code;
 use super::types::{Val, fault_atom, plain, pointed};
 use crate::Error;
@@ -182,12 +182,46 @@ impl<'a> Body<'a, '_> {
             }
             Op::Unary { op, value } => self.unary(*op, *value, span),
             Op::Binary { op, left, right } => self.binary(*op, *left, *right, span, safe),
-            Op::Join(pieces) if self.printed(self.here.1) => {
+            Op::Join(pieces)
+                if want.map(plain) == Some(&Ty::Text) =>
+            {
                 self.check_pieces(pieces, span)?;
+                let mut desc = Vec::new();
+                let mut addrs = Vec::new();
                 for piece in pieces {
-                    self.piece(piece, &null())?;
+                    match piece {
+                        Piece::Text(t) => {
+                            desc.push(super::TextPiece::Text(t.clone()));
+                        }
+                        Piece::Value(reg) => {
+                            let why = self.defs.get(reg).is_some_and(
+                                |(_, sp)| {
+                                    self.cx.unit.why_spans.contains(sp)
+                                },
+                            );
+                            let (ty, val) = self.plain(*reg)?;
+                            let addr = self.mem(&val, &ty)?;
+                            desc.push(super::TextPiece::Value {
+                                ty: ty.clone(),
+                                why,
+                            });
+                            addrs.push(addr);
+                        }
+                    }
                 }
-                Ok((Ty::Str, Val::One(null())))
+                let table = self.cx.text_literal(desc, span)?;
+                let record =
+                    self.f.slot(8 * (addrs.len() as u32 + 1));
+                self.f.store(
+                    &Value::new(LlvmTy::Ptr, table),
+                    &record,
+                );
+                for (i, addr) in addrs.iter().enumerate() {
+                    let at =
+                        self.f.at(&record, 8 * (i as u64 + 1));
+                    self.f.store(addr, &at);
+                }
+                Ok((Ty::Text, Val::One(record)))
             }
             Op::Join(pieces) => {
                 self.check_pieces(pieces, span)?;
@@ -294,15 +328,6 @@ impl<'a> Body<'a, '_> {
 
     // ---- printing ----
 
-    /// Whether instruction `at` joins a text that the next instruction prints. Its
-    /// pieces go straight to the output, and no string is built.
-    fn printed(&self, at: usize) -> bool {
-        matches!(&self.graph.blocks[self.here.0.0 as usize].instrs[at..],
-            [Instr::Set { dest, op: Op::Join(_), .. },
-             Instr::Set { op: Op::Call { callee, args }, .. }, ..]
-                if callee == "print" && args[..] == [*dest])
-    }
-
     /// Checks the nesting of every value of a text before the first one is printed.
     fn check_pieces(&mut self, pieces: &[Piece], span: Span) -> Result<(), Error> {
         for piece in pieces {
@@ -368,16 +393,9 @@ impl<'a> Body<'a, '_> {
 
     fn call(&mut self, callee: &str, args: &[Reg], span: Span, want: Option<&Ty>) -> Result<(Ty, Val), Error> {
         match callee {
-            "print" => {
-                if !self.here.1.checked_sub(1).is_some_and(|before| self.printed(before)) {
-                    let (ty, val) = self.plain(args[0])?;
-                    self.check_nesting(&ty, &val, span)?;
-                    self.show(&ty, &val, &null())?;
-                }
-                self.cx.put(&mut self.f, &null(), "\n");
-                return Ok(self.none());
+            "Resource::bytes" => {
+                return Ok((Ty::Resource, Val::One(self.index(args[0])?)))
             }
-            "bytes" => return Ok((Ty::Resource, Val::One(self.index(args[0])?))),
             "Map" => {
                 let ty = want.map(plain).ok_or_else(|| Error::new("a map without a type"))?.clone();
                 let head = self.f.call(LlvmTy::Ptr, "@ft.map_new", &[i64v(0)]);

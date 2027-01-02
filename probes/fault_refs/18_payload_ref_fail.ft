@@ -10,7 +10,7 @@ fail() as int ~ E {
 }
 
 consume(x as E) {
-    print(x::s);
+    std::io::print("{x::s}");
 }
 
 main() {

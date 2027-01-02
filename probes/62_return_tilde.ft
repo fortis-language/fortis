@@ -11,8 +11,8 @@ half(n as int) as ~int {
 main() {
     no as ~int = half(3);
     no.or_else {
-        print("{~}");
+        std::io::print("{~}");
         0
     }~;
-    print("{half(8).or(-1)}");
+    std::io::print("{half(8).or(-1)}");
 }

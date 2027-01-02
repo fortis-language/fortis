@@ -3,6 +3,6 @@
 main() {
     top as u8 = 255;
     for value in top.. {
-        print("inclusive max: {value}");
+        std::io::print("inclusive max: {value}");
     }
 }

@@ -12,9 +12,9 @@ main() {
     xs as List<int>= [1];
     ys as List<List<int>>= [[1]];
     p as P = P {};
-    print("{xs} {ys} {p}");
-    print(f([1]));
+    std::io::print("{xs} {ys} {p}");
+    std::io::print("{f([1])}");
     i as mut int = 4;
     i >>= 1;
-    print("{i} {3 >= 2}");
+    std::io::print("{i} {3 >= 2}");
 }

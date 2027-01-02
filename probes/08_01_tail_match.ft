@@ -12,5 +12,5 @@ grade(score as int) as string {
 }
 
 main() {
-    print("{grade(95)} {grade(-1)} {grade(40)}");
+    std::io::print("{grade(95)} {grade(-1)} {grade(40)}");
 }

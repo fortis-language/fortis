@@ -15,5 +15,5 @@ main() {
     for value in start_bound()..end_bound() {
         total += value;
     }
-    print("sum: {total}");
+    std::io::print("sum: {total}");
 }

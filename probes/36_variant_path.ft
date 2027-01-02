@@ -18,5 +18,5 @@ main() {
     s as Shape = Shape::circle { r = 3 };
     st as Status = Status::open;
     c as Shape = Shape::circle { r = 3 };
-    print("{s} {area(c)} {st}");
+    std::io::print("{s} {area(c)} {st}");
 }

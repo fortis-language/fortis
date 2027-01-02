@@ -5,5 +5,5 @@ id<T>(x as T) as T {
 }
 
 main() {
-    print(id<int>(1));
+    std::io::print("{id<int>(1)}");
 }

@@ -19,5 +19,5 @@ cell Account {
 
 main() {
     shown as string = (create Account(-1)).then { |a| "есть" }.or("пусто");
-    print("{shown}");
+    std::io::print("{shown}");
 }

@@ -7,5 +7,5 @@ main() {
     v as Ref<string> = input.ref();
     data as List<u8> = text::encode(v, text::Encoding::utf16_le);
     first as u8 = data.at(0).or_stop("первый байт");
-    print("bytes={data.len()} first={first}");
+    std::io::print("bytes={data.len()} first={first}");
 }

@@ -1,6 +1,7 @@
 //@ отвергается: `invariant` only appears in a scenario
+use std::io;
 main() {
-    print("пусто");
+    io::print("пусто");
 }
 
 test wrong {

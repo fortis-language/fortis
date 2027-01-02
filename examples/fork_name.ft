@@ -1,8 +1,9 @@
 //@ печатает: true
+use std::io;
 in_range(a as int) as bool {
     return a > 0 && a < 9;
 }
 
 main() {
-    print("{in_range(4)}");
+    io::print("{in_range(4)}");
 }

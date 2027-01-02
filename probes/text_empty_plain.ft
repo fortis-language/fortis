@@ -1,0 +1,9 @@
+//@ expect: run-pass
+//@ stdout: "\nplain\n"
+use std::io;
+
+main() {
+    io::print("");
+    std::io::write("");
+    io::print("plain");
+}

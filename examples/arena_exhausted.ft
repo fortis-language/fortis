@@ -1,7 +1,7 @@
 //@ авария: ArenaExhausted
 main() {
     capacity as int = 8;
-    arena(bytes(capacity), "тесная") { |a|
+    arena(Resource::bytes(capacity), "тесная") { |a|
         _one as Span<int> = a.alloc(1);
         _two as Span<int> = a.alloc(2);
     };

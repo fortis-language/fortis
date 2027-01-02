@@ -8,5 +8,5 @@ struct Row {
 
 main() {
     row as Row = Row { len = 4, raw = "abc" };
-    print("{row::len} {row::raw.len()} {row::len}");
+    std::io::print("{row::len} {row::raw.len()} {row::len}");
 }

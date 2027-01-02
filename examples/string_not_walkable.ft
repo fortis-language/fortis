@@ -1,7 +1,8 @@
 //@ отвергается: a range or a list can be walked, but this is `string`
+use std::io;
 main() {
     word as string = "привет";
     for letter in word {
-        print(letter);
+        io::print("{letter}");
     }
 }

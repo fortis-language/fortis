@@ -4,5 +4,5 @@ main() {
     fail as int = 1;
     try as mut int = 2;
     try = try + fail - 1;
-    print("{fail} {try} {fail + try}");
+    std::io::print("{fail} {try} {fail + try}");
 }

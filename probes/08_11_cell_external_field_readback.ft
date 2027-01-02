@@ -14,5 +14,5 @@ main() {
     c as Cell<Counter> = create Counter();
     c.ask().set(42)~;
     v as int = c.ask().current();
-    print("v = {v}");
+    std::io::print("v = {v}");
 }

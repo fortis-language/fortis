@@ -12,7 +12,7 @@ port(line as Ref<string>) as int ~ Syntax {
 }
 
 peek(line as Ref<string>) as int ~ Syntax {
-    arena(bytes(64), "a") { |_a|
+    arena(Resource::bytes(64), "a") { |_a|
         return port(line)?;
     };
     return 0;
@@ -27,5 +27,5 @@ main() {
         ~Syntax::empty => 0,
         ~Syntax::not_number(text) => text.len(),
     };
-    print("{n}");
+    std::io::print("{n}");
 }

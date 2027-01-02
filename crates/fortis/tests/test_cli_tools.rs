@@ -39,7 +39,7 @@ fn an_untranslated_function_is_checked_for_moves() {
         "main() {
              first as mut List<int> = [1];
              second as mut List<int> = first;
-             for x in first { print(\"{x}\"); }
+             for x in first { std::io::print(\"{x}\"); }
          }",
     )
     .run("check");
@@ -58,10 +58,10 @@ fn an_untranslated_function_allows_a_move_whose_source_dies() {
                  _ => 1,
              };
              ys as List<int> = xs;
-             print(\"{ys.len()}\");
+             std::io::print(\"{ys.len()}\");
              return v;
          }
-         main() { xs as List<int> = [1, 2]; print(\"{pick(xs)}\"); }",
+         main() { xs as List<int> = [1, 2]; std::io::print(\"{pick(xs)}\"); }",
     )
     .run("check");
     assert_eq!(result.status.code(), Some(0), "{:?}", result);
@@ -97,7 +97,7 @@ fn a_move_inside_a_find_block_is_still_refused() {
              xs as List<string> = [\"2b\", \"3c\"];
              r as ~string =
                  xs.find[v](m.then { |w| no() }.or(false));
-             print(r.or(\"none\"));
+             std::io::print(\"{r.or(\"none\")}\");
          }",
     )
     .run("check");
@@ -116,7 +116,7 @@ fn a_find_block_that_only_reads_outer_names_passes() {
              m as ~string = mk();
              xs as List<string> = [\"2b\", \"3c\"];
              r as ~string = xs.find[v](m.or(\"x\").len() > 5);
-             print(r.or(\"none\"));
+             std::io::print(\"{r.or(\"none\")}\");
          }",
     )
     .run("check");
@@ -135,7 +135,7 @@ fn a_record_and_an_object_both_move() {
              q as P = p;
              a as E = E { v = 2 };
              b as E = a;
-             print(\"{q::x} {b::v}\");
+             std::io::print(\"{q::x} {b::v}\");
          }",
     )
     .run("check");
@@ -150,7 +150,7 @@ fn a_chain_or_runs_in_machine_code() {
         "main() {
              x as ~int = 1;
              y as int = x.or(-1);
-             print(\"{y}\");
+             std::io::print(\"{y}\");
          }",
     );
     let interpreted = case.run("run");
@@ -171,27 +171,27 @@ fn composite_values_are_equal_by_contents_in_machine_code() {
              a as P = P { x = 1, name = \"{1}a\", tag = 5 };
              b as P = P { x = 1, name = \"1a\", tag = 5 };
              c as P = P { x = 1, name = \"1a\", tag~ };
-             print(\"{a == b} {a == c}\");
+             std::io::print(\"{a == b} {a == c}\");
              xs as List<string> = [\"a\", \"b\"];
              ys as List<string> = [\"a\"];
-             print(\"{xs == ys} {xs != ys}\");
+             std::io::print(\"{xs == ys} {xs != ys}\");
              m as mut Map<string, int> = Map();
              m.put(\"a\", 1);
              m.put(\"b\", 2);
              n as mut Map<string, int> = Map();
              n.put(\"b\", 2);
              n.put(\"a\", 1);
-             print(\"{m == n}\");
+             std::io::print(\"{m == n}\");
              o as Box = Box { v = 1 };
              q as Box = Box { v = 2 };
-             print(\"{o == q}\");
+             std::io::print(\"{o == q}\");
              p as ~P = P { x = 2, name = \"q\", tag~ };
              r as ~P = empty_p();
-             print(\"{p == r}\");
+             std::io::print(\"{p == r}\");
              i1 as Item = Item { d = 1.50d, r = 1..5 };
              i2 as Item = Item { d = 1.5d, r = 1..5 };
              i3 as Item = Item { d = 1.5d, r = 1..6 };
-             print(\"{i1 == i2} {i1 == i3}\");
+             std::io::print(\"{i1 == i2} {i1 == i3}\");
          }",
     );
     let interpreted = case.run("run");
@@ -214,11 +214,11 @@ fn a_list_of_maybe_collects_in_machine_code() {
         "main() {
              nothing as List<int> = [];
              xs as List<~int> = [1, nothing.first(), 3];
-             print(\"{xs.found()}\");
+             std::io::print(\"{xs.found()}\");
              whole as ~List<int> = xs.all();
              size as int = whole.then { |w| w.len() }.or(-1);
              ys as List<~int> = [4, 5];
-             print(\"{size} {ys.all().or([])}\");
+             std::io::print(\"{size} {ys.all().or([])}\");
          }",
     );
     let interpreted = case.run("run");
@@ -238,11 +238,11 @@ fn an_arena_runs_in_machine_code_like_the_interpreter() {
              return s.get(1).or(0) + s::len;
          }
          main() {
-             n as int = arena(bytes(64), \"т\") { |a|
+             n as int = arena(Resource::bytes(64), \"т\") { |a|
                  one as Span<int> = a.alloc(40);
                  one.get(0).or(0) + count(a)
              };
-             print(\"{n}\");
+             std::io::print(\"{n}\");
          }",
     );
     let native = runs.run("native");
@@ -257,7 +257,7 @@ fn an_arena_runs_in_machine_code_like_the_interpreter() {
             .collect::<Vec<_>>()
     };
     let faults = [
-        "capacity() as Resource { return bytes(8); }
+        "capacity() as Resource { return Resource::bytes(8); }
          main() { arena(capacity(), \"мало\") { |a|
              _s as Span<int> = a.alloc(1);
              _t as Span<int> = a.alloc(2);
@@ -265,13 +265,13 @@ fn an_arena_runs_in_machine_code_like_the_interpreter() {
         "entity Box { view as mut Span<int>; }
          keep(b as MutRef<Box>, s as Span<int>) { b::view = s; }
          fill(b as MutRef<Box>) {
-             arena(bytes(64), \"вн\") { |a| keep(b, a.alloc(7)); };
+             arena(Resource::bytes(64), \"вн\") { |a| keep(b, a.alloc(7)); };
          }
-         main() { arena(bytes(64), \"нар\") { |a|
+         main() { arena(Resource::bytes(64), \"нар\") { |a|
              b as mut Box = Box { view = a.alloc(1) };
              edit as MutRef<Box> = b.mut_ref();
              fill(edit);
-             print(\"{b::view.get(0).or(0)}\");
+             std::io::print(\"{b::view.get(0).or(0)}\");
          }; }",
     ];
     for source in faults {
@@ -309,7 +309,7 @@ fn a_string_literal_runs_in_machine_code_without_memory() {
         "main() {
              a as string = \"привет\";
              b as string = a;
-             print(b);
+             std::io::print(\"{b}\");
          }",
     );
     let interpreted = case.run("run");
@@ -393,7 +393,7 @@ fn free_keeps_a_sorted_list_alive_through_the_loop() {
         "main() {
              xs as mut List<int> = [3, 1, 2];
              xs.sort[x](x);
-             print(\"done\");
+             std::io::print(\"done\");
          }",
     );
     let result = case.run("free");
@@ -474,18 +474,20 @@ fn an_enum_of_257_variants_runs_in_machine_code() {
              }};
          }}
          main() {{
-             print(describe(Big::v0));
-             print(describe(Big::last {{ n = 7 }}));
-             print(describe(Big::v254));
+             std::io::print(\"{{describe(Big::v0)}}\");
+             shown as string = describe(Big::last {{ n = 7 }});
+             std::io::print(\"{{shown}}\");
+             std::io::print(\"{{describe(Big::v254)}}\");
              word as string = \"w{{1}}\";
-             print(describe(Big::named {{ text = word }}));
+             shown_1 as string = describe(Big::named {{ text = word }});
+             std::io::print(\"{{shown_1}}\");
              last as Big = Big::last {{ n = 7 }};
-             print(\"{{last}} {{Big::v254}}\");
+             std::io::print(\"{{last}} {{Big::v254}}\");
              same as bool = last == Big::last {{ n = 7 }};
-             print(\"{{same}} {{Big::v254 == Big::v0}}\");
+             std::io::print(\"{{same}} {{Big::v254 == Big::v0}}\");
              h as Holder =
                  Holder {{ big = Big::last {{ n = 9 }}, tail = 4 }};
-             print(\"{{h::tail}} {{h::big}}\");
+             std::io::print(\"{{h::tail}} {{h::big}}\");
          }}",
         names.join(" ")
     ));
@@ -513,7 +515,7 @@ fn an_enum_of_257_variants_runs_in_machine_code() {
 fn a_computed_default_runs_at_every_build_in_machine_code() {
     let case = Case::new(
         "next() as int {
-             print(\"default\");
+             std::io::print(\"default\");
              return 7;
          }
          struct Point {
@@ -537,7 +539,7 @@ fn a_computed_default_runs_at_every_build_in_machine_code() {
              c as ~Point = Point { x = 1 };
              d as Box = Box(1);
              y as int = c.then { |p| p::y }.or(0);
-             print(\"{a::x} {a::y} {b::x} {b::y} {y} {d.shown()}\");
+             std::io::print(\"{a::x} {a::y} {b::x} {b::y} {y} {d.shown()}\");
          }",
     );
     let interpreted = case.run("run");
@@ -554,7 +556,7 @@ fn a_computed_default_runs_at_every_build_in_machine_code() {
 fn a_computed_default_of_a_generic_type_runs_per_copy() {
     let case = Case::new(
         "next() as int {
-             print(\"default\");
+             std::io::print(\"default\");
              return 7;
          }
          struct Box<T> {
@@ -586,8 +588,8 @@ fn a_computed_default_of_a_generic_type_runs_per_copy() {
              f as Box<string> = wrap(\"w\");
              h as Holder<string> = Holder(\"x\");
              k as int = e.then { |x| x::n }.or(0);
-             print(\"{a::n} {b::n} {c::n} {d::n} {k} {f::n} {h.shown()}\");
-             print(\"{a::slots.len()} {c::slots.len()} {c::v} {f::v}\");
+             std::io::print(\"{a::n} {b::n} {c::n} {d::n} {k} {f::n} {h.shown()}\");
+             std::io::print(\"{a::slots.len()} {c::slots.len()} {c::v} {f::v}\");
          }",
     );
     let interpreted = case.run("run");
@@ -624,16 +626,16 @@ main() {
         lines as MutRef<List<string>> = log.mut_ref();
         got as int = rename(view, lines, 1 + i % 2, \"Имя {i}\", i ==
         1).or(-1);
-        print(\"{got}\");
+        std::io::print(\"{got}\");
         i = i + 1;
     }
-    print(\"{log.len()} {names.len()}\");
+    std::io::print(\"{log.len()} {names.len()}\");
     seen as Ref<Map<int, string>> = names.ref();
     spare as string = \"нет\";
     none as Ref<string> = spare.ref();
     one as Ref<string> = seen.get(1).or(none);
     two as Ref<string> = seen.get(2).or(none);
-    print(\"{one} {two}\");
+    std::io::print(\"{one} {two}\");
 }
 ";
     let case = Case::new(source);
@@ -674,7 +676,7 @@ int) as ~int {
     got as int = take(shelf, want).or_return();
     ~{
         shelf::count = shelf::count + got;
-        print(\"вернули на полку {got}\");
+        std::io::print(\"вернули на полку {got}\");
     }
     paid as int = charge(wallet, got * 120).or_return();
     return paid;
@@ -690,8 +692,8 @@ main() {
         said as string = order_tea(shelf, wallet, 2)
             .then { |p| \"оплачено {p}\" }
             .or_else { \"не вышло: {~}\" };
-        print(said);
-        print(\"на полке {store::count}, в кошельке {purse::money}\");
+        std::io::print(\"{said}\");
+        std::io::print(\"на полке {store::count}, в кошельке {purse::money}\");
         i = i + 1;
     }
 }
@@ -728,22 +730,22 @@ fn a_step_through_a_recursive_field_leaves_it_to_its_owner() {
              head as Node = Node { v = 1, next = tail };
              first as Ref<~Node> = head::next.ref();
              v1 as int = first.then { |n| n::v }.or(0);
-             print(\"{v1}\");
+             std::io::print(\"{v1}\");
              v2 as int = first.then { |n| after(n) }.or(-1);
-             print(\"{v2}\");
+             std::io::print(\"{v2}\");
              shown as string = match head::next {
                  n as Node => \"{n::v}\",
                  ~ => \"нет\",
              };
-             print(shown);
+             std::io::print(\"{shown}\");
              last as Node = Node { v = 3, next~ };
              same as Node = Node { v = 3, next~ };
-             print(\"{last == same}\");
+             std::io::print(\"{last == same}\");
              gone as string = match last::next {
                  n as Node => \"{n::v}\",
                  ~ => \"конец: {~}\",
              };
-             print(gone);
+             std::io::print(\"{gone}\");
          }";
     let case = Case::new(source);
     let interpreted = case.run("run");
@@ -777,16 +779,16 @@ fn a_record_ring_through_maybe_runs_in_machine_code() {
              b as Node = Node { v = 2, next = c };
              a as mut Node = Node { v = 1, next = b };
              view as Ref<Node> = a.ref();
-             print(\"{total(view)}\");
+             std::io::print(\"{total(view)}\");
              a::next = Node { v = 5, next~ };
              whole as Ref<Node> = a.ref();
-             print(\"{total(whole)}\");
+             std::io::print(\"{total(whole)}\");
              same as Node = Node { v = 1, next = Node { v = 5, next~ }
              };
-             print(\"{a == same}\");
+             std::io::print(\"{a == same}\");
              last as ~Node = a::next;
              tail as int = last.then { |n| n::v }.or(0);
-             print(\"{tail}\");
+             std::io::print(\"{tail}\");
          }",
         "6\n6\ntrue\n5\n",
     );
@@ -801,7 +803,7 @@ fn a_record_ring_through_maybe_runs_in_machine_code() {
          main() {
              x as A = A { n = 1, b~ };
              y as A = A { n = 2, b = B { a = x } };
-             print(\"{y::n}\");
+             std::io::print(\"{y::n}\");
          }",
         "2\n",
     );
@@ -838,17 +840,17 @@ fn a_maybe_nested_three_and_four_deep_runs_in_machine_code() {
              n1 as List<int> = [];
              n2 as List<~int> = [];
              n3 as List<~(~int)> = [];
-             print(\"{c.or(n2.first()).or(n1.first()).or(0)}\");
+             std::io::print(\"{c.or(n2.first()).or(n1.first()).or(0)}\");
              d as ~(~(~(~int))) = deeper(wrap(n2.first()));
              inner as ~(~(~int)) = d.or(n3.first());
-             print(\"{inner.or(n2.first()).or(n1.first()).or(-1)}\");
+             std::io::print(\"{inner.or(n2.first()).or(n1.first()).or(-1)}\");
              one as ~string = \"слово {1}\";
              two as ~(~string) = one;
              three as ~(~(~string)) = word(two);
              none2 as ~(~string) = empty_two();
              none1 as ~string = empty_one();
-             print(three.or(none2).or(none1).or(\"нет\"));
-             print(\"{three == word(none2)}\");
+             std::io::print(\"{three.or(none2).or(none1).or(\"нет\")}\");
+             std::io::print(\"{three == word(none2)}\");
          }",
     );
     let interpreted = case.run("run");
@@ -883,7 +885,7 @@ fn a_step_answer_gets_its_own_layer_in_machine_code() {
              f2 as ~(~int) = ys.find[x](x.or(0) == 0);
              zs as List<~int> = [1, nothing.first(), 3];
              f3 as ~(~(~int)) = zs.find[x](x.or(0) > 9);
-             print(\"{two(f1)} {two(f2)} {three(f3)}\");
+             std::io::print(\"{two(f1)} {two(f2)} {three(f3)}\");
              a as ~int = 5;
              e_from as List<int> = []; e as ~int = e_from.first();
              b_from as List<int> = []; b as ~int = b_from.first();
@@ -892,17 +894,17 @@ fn a_step_answer_gets_its_own_layer_in_machine_code() {
              dd as ~(~int) = a;
              t3 as ~(~int) = e.then { |v| dd };
              t4 as ~(~(~int)) = e.then { |v| dd };
-             print(\"{two(t1)} {two(t2)} {two(t3)} {three(t4)}\");
+             std::io::print(\"{two(t1)} {two(t2)} {two(t3)} {three(t4)}\");
              w as ~(~int) = a.when { |v| v > 9 };
              o as ~(~int) = dd.or_else { b };
              h as ~(~int) = a.with(e).then { |x, y| b };
              k as ~Bag = Bag { note = b };
              q as ~(~int) = k.then { |x| x::note };
-             print(\"{two(w)} {two(o)} {two(h)} {two(q)}\");
+             std::io::print(\"{two(w)} {two(o)} {two(h)} {two(q)}\");
              one as ~string = \"{1}a\";
              none as ~string = empty_string();
              s as ~(~string) = one.then { |v| none };
-             print(s.or(\"снаружи\").or(\"внутри\"));
+             std::io::print(\"{s.or(\"снаружи\").or(\"внутри\")}\");
          }",
     );
     let interpreted = case.run("run");
@@ -935,46 +937,46 @@ fn a_step_that_only_looks_frees_nothing_twice() {
     let bodies = [
         "x as ~List<string> = [\"{1}a\", \"{2}b\"];
          y as ~List<string> = x.when { |v| v.len() > 1 };
-         print(\"{y.or_stop(\"none\").len()}\");",
+         std::io::print(\"{y.or_stop(\"none\").len()}\");",
         "b as ~Bag = Bag { tags = [1], name = \"{1}k\" };
          s as Ref<~Bag> = b.ref();
          n1 as int = s.then { |bag| bag::tags.len() }.or_stop(\"x\");
-         print(\"{n1}\");
+         std::io::print(\"{n1}\");
          n2 as int = s.then { |bag| bag::tags.len() }.or_stop(\"y\");
-         print(\"{n2}\");
+         std::io::print(\"{n2}\");
          text as string = s.then { |bag| bag::name.copy() }.or_stop(\"z\");
-         print(\"{text}\");",
+         std::io::print(\"{text}\");",
         "x as ~List<string> = [\"a\", \"b\"];
          y as ~List<string> = x.then { |v| v };
          z as ~List<string> = [\"c\"];
          w as ~List<string> = z.then { |v| [\"d\"] };
-         print(\"{y.or_stop(\"none\").len()}\");",
+         std::io::print(\"{y.or_stop(\"none\").len()}\");",
         "b as ~Box = Box { tags = [1, 2] };
          i as mut int = 0;
          while i < 3 {
              s as Ref<~Box> = b.ref();
              n as int = s.then { |bag| bag::tags.len() }.or_stop(\"x\");
-             print(\"{n}\");
+             std::io::print(\"{n}\");
              i = i + 1;
          }
          t as ~List<int> = b.then { |x| x::tags };
-         print(\"{t.or_stop(\"y\").len()}\");",
+         std::io::print(\"{t.or_stop(\"y\").len()}\");",
         "o as ~Outer = Outer {
              inner = Bag { tags = [1, 2], name = \"n\" }
          };
          t as ~List<int> = outer_tags(o);
          r as Ref<~List<int>> = t.ref();
          n1 as int = r.then { |xs| xs.len() }.or_stop(\"x\");
-         print(\"{n1}\");
+         std::io::print(\"{n1}\");
          n2 as int = r.then { |xs| xs.len() }.or_stop(\"y\");
-         print(\"{n2}\");",
+         std::io::print(\"{n2}\");",
         "xs as List<List<string>> = [[\"a\"], [\"b\", \"c\"]];
          view as Ref<List<List<string>>> = xs.ref();
          n as int = view.find[v](v.len() > 1)
              .or_stop(\"none\").len();
-         print(\"{n} {view.at(1).or_stop(\"none\").len()}\");
+         std::io::print(\"{n} {view.at(1).or_stop(\"none\").len()}\");
          a as string = \"{1}a\";
-         print(\"{a < mid() < \"{3}c\"}\");",
+         std::io::print(\"{a < mid() < \"{3}c\"}\");",
     ];
     for body in bodies {
         let case = Case::new(&format!("{shapes} main() {{ {body} }}"));
@@ -1007,21 +1009,21 @@ fn a_field_write_through_a_mut_ref_frees_the_old_value() {
             "h as mut Holder = Holder { items = [1, 2] };
              r as MutRef<Holder> = h.mut_ref();
              set(r);
-             print(\"{h::items.len()}\");",
+             std::io::print(\"{h::items.len()}\");",
             "1\n",
         ),
         (
             "l as mut Label = Label { text = \"{1}a\" };
              r as MutRef<Label> = l.mut_ref();
              rename(r);
-             print(l::text);",
+             std::io::print(\"{l::text}\");",
             "2b\n",
         ),
         (
             "n as mut Node = Node { point = Point { x = 1 } };
              r as MutRef<Node> = n.mut_ref();
              move_point(r);
-             print(\"{n::point::x}\");",
+             std::io::print(\"{n::point::x}\");",
             "9\n",
         ),
     ];
@@ -1071,21 +1073,21 @@ fn a_refused_step_frees_its_source_when_the_answer_is_inline() {
         (
             "m as ~string = mk();
              t as string = m.when { |v| false }.or(\"пусто\");
-             print(t);",
+             std::io::print(\"{t}\");",
             "пусто\n",
         ),
         (
             "m as ~string = mk();
              w as ~string = m.when { |v| false };
              t as string = w.or(\"пусто\");
-             print(t);",
+             std::io::print(\"{t}\");",
             "пусто\n",
         ),
         (
             "m as ~Box = ob();
              k as ~int = 5;
              r as ~string = m.with(k).then { |v, u| \"{u} {sh(v)}\" };
-             print(r.or(\"пусто\"));",
+             std::io::print(\"{r.or(\"пусто\")}\");",
             "5 1\n",
         ),
     ];
@@ -1114,8 +1116,8 @@ fn an_or_over_a_condition_answer_runs_in_machine_code() {
              y as ~List<string> = empty_list();
              a as int = x.when { |v| v.len() > 0 }.or([\"в\"]).len();
              b as int = y.when { |v| v.len() > 0 }.or([\"в\"]).len();
-             print(\"{a}\");
-             print(\"{b}\");
+             std::io::print(\"{a}\");
+             std::io::print(\"{b}\");
          }",
     );
     let interpreted = case.run("run");
@@ -1144,7 +1146,7 @@ fn an_or_over_a_step_answer_matches_the_interpreter() {
              y as ~List<string> = empty_list();
              a as int = x.then { |v| v }.or([\"в\"]).len();
              b as int = y.then { |v| v }.or([\"в\"]).len();
-             print(\"{a} {b}\");",
+             std::io::print(\"{a} {b}\");",
             "2 1\n",
         ),
         (
@@ -1157,7 +1159,7 @@ fn an_or_over_a_step_answer_matches_the_interpreter() {
              x as int = a.with(b).then { |v, _w| v }.or([\"ж\"]).len();
              y as int = c.with(d).then { |v, _w| v }.or([\"ж\"]).len();
              z as int = e.with(f).then { |v, _w| v }.or([\"ж\"]).len();
-             print(\"{x} {y} {z}\");",
+             std::io::print(\"{x} {y} {z}\");",
             "2 1 1\n",
         ),
         (
@@ -1165,7 +1167,7 @@ fn an_or_over_a_step_answer_matches_the_interpreter() {
              y as ~Box = empty_box();
              a as int = x.then { |box| box::items }.or([3]).len();
              b as int = y.then { |box| box::items }.or([3]).len();
-             print(\"{a} {b}\");",
+             std::io::print(\"{a} {b}\");",
             "2 1\n",
         ),
         (
@@ -1173,7 +1175,7 @@ fn an_or_over_a_step_answer_matches_the_interpreter() {
              y as ~string = empty_string();
              a as int = x.when { |v| v.len() > 0 }.or(\"{1}b\").len();
              b as int = y.when { |v| v.len() > 0 }.or(\"{1}b\").len();
-             print(\"{a} {b}\");",
+             std::io::print(\"{a} {b}\");",
             "3 2\n",
         ),
         (
@@ -1183,7 +1185,7 @@ fn an_or_over_a_step_answer_matches_the_interpreter() {
                  .or(Bag { text = \"b\" })::text.len();
              b as int = y.when { |v| v::text.len() > 0 }
                  .or(Bag { text = \"b\" })::text.len();
-             print(\"{a} {b}\");",
+             std::io::print(\"{a} {b}\");",
             "3 1\n",
         ),
         (
@@ -1193,7 +1195,7 @@ fn an_or_over_a_step_answer_matches_the_interpreter() {
              a as int = x.when { |v| v.len() > 0 }.or(spare).len();
              b as int = y.when { |v| v.len() > 0 }.or(spare).len();
              spare.push(\"г\");
-             print(\"{a} {b} {spare.len()}\");",
+             std::io::print(\"{a} {b} {spare.len()}\");",
             "2 1 2\n",
         ),
         (
@@ -1203,7 +1205,7 @@ fn an_or_over_a_step_answer_matches_the_interpreter() {
              spare_view as Ref<List<int>> = spare.ref();
              a as int = view.at(0).when { |v| v.len() > 0 }
                  .or(spare_view).len();
-             print(\"{a}\");",
+             std::io::print(\"{a}\");",
             "2\n",
         ),
     ];
@@ -1230,7 +1232,7 @@ fn an_or_over_a_borrowed_step_answer_is_refused_during_check() {
              xs as List<List<string>> = [[\"а\"]];
              n as int = xs.at(0).when { |v| v.len() > 0 }
                  .or([\"в\"]).len();
-             print(\"{n}\");
+             std::io::print(\"{n}\");
          }",
     );
     let out = case.run("check");
@@ -1248,11 +1250,11 @@ fn a_map_view_can_be_written_after_its_walk() {
                m.put("a", 1);
                view as MutRef<Map<string, int>> = m.mut_ref();
                for k in view {
-                   print("{k} {view.get(k).or(0)}");
+                   std::io::print("{k} {view.get(k).or(0)}");
                }
                view.put("b", 2);
                view["c"] = 3;
-               print("{view.get("b").or(0)} {view.get("c").or(0)}");
+               std::io::print("{view.get("b").or(0)} {view.get("c").or(0)}");
            }"#,
     );
     let expected = b"a 1\n2 3\n";
@@ -1290,11 +1292,11 @@ fn a_walk_over_any_list_ends_in_machine_code() {
          main() {
              nothing as List<int> = [];
              xs as List<~int> = [1, nothing.first(), 3];
-             for x in xs { print(\"{x.or(0)}\"); }
+             for x in xs { std::io::print(\"{x.or(0)}\"); }
              ss as List<~string> = [\"а\", empty_string(), \"в\"];
              for s in ss {
                  if s.or(\"\") == \"а\" { continue; }
-                 print(\"{s.or(\"-\")}\");
+                 std::io::print(\"{s.or(\"-\")}\");
              }
              no_ps as List<P> = [];
              ps as List<~P> = [P { a = 1 }, no_ps.first(), P { a = 3
@@ -1302,7 +1304,7 @@ fn a_walk_over_any_list_ends_in_machine_code() {
              for p in ps {
                  n as int = p.then { |q| q::a }.or(-1);
                  if n == 3 { break; }
-                 print(\"{n}\");
+                 std::io::print(\"{n}\");
              }
              a as ~int = 1;
              e_from as List<int> = []; e as ~int = e_from.first();
@@ -1310,16 +1312,16 @@ fn a_walk_over_any_list_ends_in_machine_code() {
              oo as List<~(~int)> = [a, e, no_layers.first()];
              for o in oo {
                  n as int = o.then { |v| v.or(-1) }.or(-2);
-                 print(\"{n}\");
+                 std::io::print(\"{n}\");
              }
              ds as List<decimal> = [1.5d, 2d];
-             for d in ds { print(\"{d}\"); }
+             for d in ds { std::io::print(\"{d}\"); }
              ys as List<~int> = [4, nothing.first(), 3];
              v as Ref<List<~int>> = ys.ref();
              for y in v {
-                 for z in v { print(\"{y.or(0)}{z.or(0)}\"); }
+                 for z in v { std::io::print(\"{y.or(0)}{z.or(0)}\"); }
              }
-             print(\"{index(v)}\");
+             std::io::print(\"{index(v)}\");
          }",
     );
     let edits = Case::new(
@@ -1332,7 +1334,7 @@ fn a_walk_over_any_list_ends_in_machine_code() {
              xs as mut List<~int> = [1, nothing.first()];
              view as MutRef<List<~int>> = xs.mut_ref();
              n as int = view.count[x](grow(view, 3) && x.or(0) > 0);
-             print(\"{n}\");
+             std::io::print(\"{n}\");
          }",
     );
     let timed = |case: &Case, command: &str| {
@@ -1401,7 +1403,7 @@ fn an_enum_of_65_537_variants_goes_through_in_linear_time() {
          }}
          main() {{
              last as Big = Big::v65536;
-             print(\"{{last}} {{last == Big::v0}}\");
+             std::io::print(\"{{last}} {{last == Big::v0}}\");
          }}",
         names.join("\n")
     ));
@@ -1424,7 +1426,7 @@ fn a_record_with_a_place_keeps_its_slot() {
          main() {
              p as mut P = P { x = 1 };
              p::x = 2;
-             print(p::x);
+             std::io::print(\"{p::x}\");
          }",
     );
     let interpreted = case.run("run");
@@ -1443,7 +1445,7 @@ fn a_local_name_without_an_address_lives_in_ssa() {
         "main() {
              x as mut int = 40;
              x = x + 2;
-             print(x);
+             std::io::print(\"{x}\");
          }",
     );
     let interpreted = case.run("run");
@@ -1463,8 +1465,8 @@ fn a_name_changed_in_two_branches_gets_a_phi() {
              return x;
          }
          main() {
-             print(choose(40, true));
-             print(choose(40, false));
+             std::io::print(\"{choose(40, true)}\");
+             std::io::print(\"{choose(40, false)}\");
          }",
     );
     let interpreted = case.run("run");
@@ -1489,7 +1491,7 @@ fn a_loop_carries_ssa_values_over_its_back_edge() {
              }
              return total;
          }
-         main() { print(sum_to(4)); }",
+         main() { std::io::print(\"{sum_to(4)}\"); }",
     );
     let interpreted = case.run("run");
     assert_eq!(interpreted.status.code(), Some(0));
@@ -1534,7 +1536,7 @@ fn a_borrowed_step_answer_keeps_its_owner_alive() {
                    view as Ref<List<string>> = xs.ref();
                    s as string = view.at(0).then { |r| r.copy() }
                        .or("none");
-                   print(s);
+                   std::io::print("{s}");
                }"#,
             "alpha\n",
         ),
@@ -1546,7 +1548,7 @@ fn a_borrowed_step_answer_keeps_its_owner_alive() {
                    view as Ref<List<string>> = parts.ref();
                    s as string = view.at(1).then { |r| r.copy() }
                        .or("none");
-                   print(s);
+                   std::io::print("{s}");
                }"#,
             "alpha\n",
         ),
@@ -1556,7 +1558,7 @@ fn a_borrowed_step_answer_keeps_its_owner_alive() {
                    view as Ref<List<string>> = xs.ref();
                    s as string = view.at(5).then { |r| r.copy() }
                        .or("none");
-                   print(s);
+                   std::io::print("{s}");
                }"#,
             "none\n",
         ),
@@ -1566,7 +1568,7 @@ fn a_borrowed_step_answer_keeps_its_owner_alive() {
                    view as Ref<List<string>> = xs.ref();
                    s as string = view.last().then { |r| r.copy() }
                        .or("none");
-                   print(s);
+                   std::io::print("{s}");
                }"#,
             "beta\n",
         ),
@@ -1575,7 +1577,7 @@ fn a_borrowed_step_answer_keeps_its_owner_alive() {
                    xs as List<string> = ["alpha", "beta"];
                    view as Ref<List<string>> = xs.ref();
                    n as int = view.at(0).then { |r| r.len() }.or(-1);
-                   print("{n}");
+                   std::io::print("{n}");
                }"#,
             "5\n",
         ),
@@ -1585,7 +1587,7 @@ fn a_borrowed_step_answer_keeps_its_owner_alive() {
                    ml as MutRef<List<string>> = xs.mut_ref();
                    s as string = ml.at(0).then { |r| r.copy() }
                        .or("none");
-                   print(s);
+                   std::io::print("{s}");
                }"#,
             "alpha\n",
         ),
@@ -1596,7 +1598,7 @@ fn a_borrowed_step_answer_keeps_its_owner_alive() {
                    view as Ref<Map<string, string>> = m.ref();
                    s as string = view.get("k").then { |r| r.copy() }
                        .or("none");
-                   print(s);
+                   std::io::print("{s}");
                }"#,
             "value\n",
         ),
@@ -1607,7 +1609,7 @@ fn a_borrowed_step_answer_keeps_its_owner_alive() {
                    view as Ref<Map<string, string>> = m.ref();
                    s as string = view.get("miss").then { |r| r.copy() }
                        .or("none");
-                   print(s);
+                   std::io::print("{s}");
                }"#,
             "none\n",
         ),
@@ -1621,32 +1623,32 @@ fn a_borrowed_step_answer_keeps_its_owner_alive() {
 fn a_view_is_equal_when_it_views_the_same_slots() {
     checked_and_both_answer(
         r#"main() {
-               arena(bytes(16), "t") { |a|
+               arena(Resource::bytes(16), "t") { |a|
                    one as Span<int> = a.alloc(1);
                    same as Span<int> = one;
                    other as Span<int> = a.alloc(2);
-                   print("{one == same} {one == other} {one != other}");
+                   std::io::print("{one == same} {one == other} {one != other}");
                };
            }"#,
         "true false true\n",
     );
     checked_and_both_answer(
         r#"main() {
-               arena(bytes(32), "t") { |a|
+               arena(Resource::bytes(32), "t") { |a|
                    one as MutSpan<int> = a.alloc_zeroed(2);
                    same as MutSpan<int> = one;
                    other as MutSpan<int> = a.alloc_zeroed(2);
-                   print("{one == same} {one == other} {one != other}");
+                   std::io::print("{one == same} {one == other} {one != other}");
                };
            }"#,
         "true false true\n",
     );
     checked_and_both_answer(
         r#"main() {
-               arena(bytes(16), "t") { |a|
+               arena(Resource::bytes(16), "t") { |a|
                    one as Span<u8> = a.alloc(7);
                    same as Span<u8> = one;
-                   print("{one == same} {one != same}");
+                   std::io::print("{one == same} {one != same}");
                };
            }"#,
         "true false\n",
@@ -1665,17 +1667,17 @@ fn a_built_program_agrees_on_steps_and_views() {
                    view as Ref<List<string>> = parts.ref();
                    s as string = view.at(1).then { |r| r.copy() }
                        .or("none");
-                   print(s);
+                   std::io::print("{s}");
                }"#,
             "alpha\n",
         ),
         (
             r#"main() {
-                   arena(bytes(32), "t") { |a|
+                   arena(Resource::bytes(32), "t") { |a|
                        one as MutSpan<int> = a.alloc_zeroed(2);
                        same as MutSpan<int> = one;
                        other as MutSpan<int> = a.alloc_zeroed(2);
-                       print("{one == same} {one == other}");
+                       std::io::print("{one == same} {one == other}");
                    };
                }"#,
             "true false\n",
@@ -1707,9 +1709,9 @@ fn quoted_text_reparses_and_prints_the_same_bytes() {
     let raw = "a'\"\\\n\t\r\0{ж}😀\\n ";
     let source = format!(
         "main() {{ xs as List<string> = [{literal}, \"\"]; \
-         print(xs); print(\"{{xs}}\"); \
-         saved as string = \"<{{xs}}>\"; print(saved); \
-         print(xs[0]); }}"
+         std::io::print(\"{{xs}}\"); std::io::print(\"{{xs}}\"); \
+         saved as string = \"<{{xs}}>\"; std::io::print(\"{{saved}}\"); \
+         std::io::print(\"{{xs[0]}}\"); }}"
     );
     let list = format!("[{literal}, \"\"]");
     both_answer(
@@ -1722,14 +1724,14 @@ fn quoted_text_reparses_and_prints_the_same_bytes() {
     let output = String::from_utf8(report.stdout).unwrap();
     let shown = output.lines().next().unwrap();
     let again = format!(
-        "main() {{ xs as List<string> = {shown}; print(xs[0]); }}"
+        "main() {{ xs as List<string> = {shown}; std::io::print(\"{{xs[0]}}\"); }}"
     );
     both_answer(&again, &format!("{raw}\n"));
 
     let chars = r#"['\"', '\'', '\\', '\n', '\t', '\r', '\0', '\{', '\}', 'ю', '😀']"#;
     let show = format!(
-        "main() {{ cs as List<char> = {chars}; print(cs); \
-         print(cs[6]); }}"
+        "main() {{ cs as List<char> = {chars}; std::io::print(\"{{cs}}\"); \
+         std::io::print(\"{{cs[6]}}\"); }}"
     );
     both_answer(&show, &format!("{chars}\n\0\n"));
 }
@@ -1742,8 +1744,8 @@ fn quoted_chunks_preserve_unicode_and_escape_boundaries() {
         let case = format!(
             "main() {{ s as string = \"{leaf}\"; \
              xs as List<string> = [\"{{s}}\"]; \
-             print(xs); copy as string = \"{{xs}} {{xs}}\"; \
-             print(copy); }}"
+             std::io::print(\"{{xs}}\"); copy as string = \"{{xs}} {{xs}}\"; \
+             std::io::print(\"{{copy}}\"); }}"
         );
         let list = format!("[\"{leaf}\"]");
         both_answer(&case, &format!("{list}\n{list} {list}\n"));
@@ -1758,14 +1760,14 @@ fn quotes_follow_the_type_of_fields_and_map_entries() {
            enum V { one(s as string), end }
            main() {
                s as S = S { s = "1", n = 1, c = '1' };
-               print(s);
-               e as E = E { v = "x" }; print(e);
-               v as V = V::one { s = "x" }; print(v);
+               std::io::print("{s}");
+               e as E = E { v = "x" }; std::io::print("{e}");
+               v as V = V::one { s = "x" }; std::io::print("{v}");
                m as mut Map<char, string> = Map();
-               print(m); m.put('!', "x"); print(m);
-               print(m['!']);
+               std::io::print("{m}"); m.put('!', "x"); std::io::print("{m}");
+               std::io::print("{m['!']}");
                xs as List<List<string>> = [["a, b"], ["a", "b"]];
-               print(xs);
+               std::io::print("{xs}");
            }"#,
         "S { s = \"1\", n = 1, c = '1' }\nE { v = \"x\" }\n\
          V::one { s = \"x\" }\nMap {}\nMap { '!' = \"x\" }\nx\n\
@@ -1787,7 +1789,7 @@ fn absent_fields_are_checked_before_display() {
          "x as Node = Node { next~ };"),
     ];
     for (decl, bind) in cases {
-        for show in ["print(x);", "print(\"{x}\");"] {
+        for show in ["std::io::print(\"{x}\");", "std::io::print(\"{x}\");"] {
             let source = format!("{decl} main() {{ {bind} {show} }}");
             let out = Case::new(&source).run("check");
             assert!(!out.status.success(), "{source}");
@@ -1800,9 +1802,10 @@ fn absent_fields_are_checked_before_display() {
         r#"main() {
             a as ~char = 'x'; b as ~char = 'y';
             xs as List<~char> = [a, b];
-            print(xs.found());
+            std::io::print("{xs.found()}");
             ys as ~List<char> = xs.all();
-            print(ys.or_else { [] });
+            shown as List<char> = ys.or_else { [] };
+            std::io::print("{shown}");
         }"#,
         "['x', 'y']\n['x', 'y']\n",
     );
@@ -1828,8 +1831,8 @@ fn optional_constant_fields_keep_the_cause_and_quote_the_payload() {
 fn quoted_composites_respect_the_no_alloc_contract() {
     both_answer(
         r#"show_it(xs as List<string>) (no_alloc) {
-               print(xs);
-               print("{xs}");
+               std::io::print("{xs}");
+               std::io::print("{xs}");
            }
            main() {
                xs as List<string> = ["a, b", "c"];
@@ -1865,10 +1868,10 @@ fn a_variant_copies_by_word_in_machine_code() {
                 b as O = a.copy();
                 c as I = I::y;
                 d as I = c.copy();
-                print(\"{{b}} {{d}} {{a}}\");
+                std::io::print(\"{{b}} {{d}} {{a}}\");
                 e as mut O = a.copy();
                 e = O::r;
-                print(\"{{e}} {{a}}\");
+                std::io::print(\"{{e}} {{a}}\");
             }}"
         ),
         "O::p { i = I::x { v = 7 }, w = true } I::y \
@@ -1887,13 +1890,14 @@ fn a_maybe_over_a_variant_copies_in_machine_code() {
                 b as ~I = a.copy();
                 n_from as List<I> = []; n as ~I = n_from.first();
                 c as ~I = n.copy();
-                print(\"{{b.or(I::y)}} {{c.or(I::y)}}\");
+                std::io::print(\"{{b.or(I::y)}} {{c.or(I::y)}}\");
                 q as Q = Q::h {{ m = I::x {{ v = 3 }} }};
                 r as Q = q.copy();
-                print(match r {{
+                shown as bool = match r {{
                     Q::h(m) => m.or(I::y) == I::x {{ v = 3 }},
                     Q::n => false,
-                }});
+                }};
+                std::io::print(\"{{shown}}\");
             }}"
         ),
         "I::x { v = 1 } I::y\ntrue\n",
@@ -1910,15 +1914,15 @@ fn a_record_and_a_list_of_variants_copy_in_machine_code() {
                 t as S = s.copy();
                 s::k = 2;
                 f as O = s::o.copy();
-                print(\"{{t}} {{f}} {{s::k}}\");
+                std::io::print(\"{{t}} {{f}} {{s::k}}\");
                 xs as List<I> = [I::x {{ v = 1 }}, I::y];
                 ys as mut List<I> = xs.copy();
                 ys.push(xs[0].copy());
-                print(\"{{xs}} {{ys}}\");
+                std::io::print(\"{{xs}} {{ys}}\");
                 no_is as List<I> = [];
                 ms as List<~I> = [I::y, no_is.first()];
                 ns as List<~I> = ms.copy();
-                print(ns.len());
+                std::io::print(\"{{ns.len()}}\");
             }}"
         ),
         "S { o = O::r, k = 1 } O::r 2\n\
@@ -1948,7 +1952,7 @@ fn a_copy_through_a_mut_ref_reads_the_place() {
                 o as mut ~string = \"{{2}}b\";
                 ro as MutRef<~string> = o.mut_ref();
                 p as ~string = ro.copy();
-                print(\"{{b}} {{n.or(a)}} {{t}} {{x}} {{p.or(w)}}\");
+                std::io::print(\"{{b}} {{n.or(a)}} {{t}} {{x}} {{p.or(w)}}\");
             }}"
         ),
         "I::x { v = 1 } I::y S { o = O::r, k = 1 } 1a 2b\n",
@@ -1962,7 +1966,7 @@ fn a_variant_with_memory_of_its_own_stays_refused_by_the_check() {
          main() {
              a as T = T::n;
              b as T = a.copy();
-             print(\"{b}\");
+             std::io::print(\"{b}\");
          }",
     );
     for command in ["run", "native"] {
@@ -1982,10 +1986,10 @@ fn a_join_frees_the_parts_computed_for_it() {
          struct P { x as int; y as string; }
          main() {
              a as string = \"{name(1)} {name(2)}\";
-             print(a);
+             std::io::print(\"{a}\");
              p as P = P { x = 1, y = name(3) };
              b as string = \"{p}\";
-             print(b);
+             std::io::print(\"{b}\");
          }",
         "n1 n2\nP { x = 1, y = \"n3\" }\n",
     );
@@ -2005,7 +2009,7 @@ fn listed(case: &Case) -> Vec<String> {
 #[test]
 #[cfg(any(target_os = "linux", all(windows, target_env = "msvc")))]
 fn the_build_command_writes_a_program_that_runs_alone() {
-    let case = Case::new("main() { print(\"готово\"); }");
+    let case = Case::new("main() { std::io::print(\"готово\"); }");
     fs::write(case.0.join("main.o"), "мой").unwrap();
     let built = case.run("build");
     assert_eq!(built.status.code(), Some(0), "{built:?}");
@@ -2028,7 +2032,7 @@ fn the_build_command_writes_a_program_that_runs_alone() {
 #[test]
 #[cfg(any(target_os = "linux", all(windows, target_env = "msvc")))]
 fn an_executable_write_error_names_the_output_path() {
-    let case = Case::new("main() { print(\"готово\"); }");
+    let case = Case::new("main() { std::io::print(\"готово\"); }");
     fs::create_dir(case.0.join("main.exe")).unwrap();
     let built = case.run("build");
     assert_eq!(built.status.code(), Some(1), "{built:?}");
@@ -2041,7 +2045,7 @@ fn an_executable_write_error_names_the_output_path() {
 #[test]
 #[cfg(not(any(target_os = "linux", all(windows, target_env = "msvc"))))]
 fn the_build_command_refuses_on_a_target_it_does_not_link_for() {
-    let case = Case::new("main() { print(\"готово\"); }");
+    let case = Case::new("main() { std::io::print(\"готово\"); }");
     let built = case.run("build");
     assert_eq!(built.status.code(), Some(1), "{built:?}");
     let text = String::from_utf8(built.stderr).unwrap();
@@ -2082,8 +2086,8 @@ fn numbers_change_their_kind_by_a_method() {
              c as decimal = 2.75d;
              q as ~i32 = c.to_i32();
              w as f64 = c.to_f64();
-             print(\"{y} {n} {s.or(-1)} {k.or(0)} {f} {d}\");
-             print(\"{g.or(0)} {u.or(9)} {q.or(0)} {w}\");
+             std::io::print(\"{y} {n} {s.or(-1)} {k.or(0)} {f} {d}\");
+             std::io::print(\"{g.or(0)} {u.or(9)} {q.or(0)} {w}\");
          }",
         "100 200 -1 200 200 200.00\n-2 9 2 2.75\n",
     );
@@ -2095,7 +2099,7 @@ fn a_fraction_does_not_become_a_decimal() {
         "main() {
              x as f64 = 0.1;
              d as decimal = x.to_decimal();
-             print(\"{d}\");
+             std::io::print(\"{d}\");
          }",
     )
     .run("check");
@@ -2111,33 +2115,33 @@ fn a_part_of_a_temporary_record_is_freed_in_machine_code() {
         mk() as P {\n    n as int = 2;\n    return P { x = 1, \
         y = \"{n}b\" };\n}\n";
     both_answer(
-        &format!("{makers}main() {{\n    print(\"{{mk()::y}}\");\n}}"),
+        &format!("{makers}main() {{\n    std::io::print(\"{{mk()::y}}\");\n}}"),
         "2b\n",
     );
     both_answer(
         &format!(
             "{makers}main() {{\n    n as int = mk()::x;\n    \
-             print(\"{{n}}\");\n}}"
+             std::io::print(\"{{n}}\");\n}}"
         ),
         "1\n",
     );
     both_answer(
         &format!(
             "{makers}main() {{\n    s as string = mk()::y;\n    \
-             print(s);\n}}"
+             std::io::print(\"{{s}}\");\n}}"
         ),
         "2b\n",
     );
     let lists = "mk() as List<string> {\n    n as int = 2;\n    \
         return [\"{n}b\", \"{n}c\"];\n}\n";
     both_answer(
-        &format!("{lists}main() {{\n    print(\"{{mk()[0]}}\");\n}}"),
+        &format!("{lists}main() {{\n    std::io::print(\"{{mk()[0]}}\");\n}}"),
         "2b\n",
     );
     both_answer(
         &format!(
             "{lists}main() {{\n    s as string = mk()[0];\n    \
-             print(s);\n}}"
+             std::io::print(\"{{s}}\");\n}}"
         ),
         "2b\n",
     );
@@ -2151,7 +2155,7 @@ fn a_map_question_frees_its_temporary_in_machine_code() {
         &format!(
             "main() {{\n    {map}    \
              f as int = m.get(\"{{1}}a\").or(0);\n    \
-             print(\"{{f}}\");\n}}"
+             std::io::print(\"{{f}}\");\n}}"
         ),
         "0\n",
     );
@@ -2159,7 +2163,7 @@ fn a_map_question_frees_its_temporary_in_machine_code() {
         &format!(
             "main() {{\n    m as mut Map<string, int> = Map();\n    \
              m.put(\"{{1}}a\", 1);\n    f as int = \
-             m[\"{{1}}a\"];\n    print(\"{{f}}\");\n}}"
+             m[\"{{1}}a\"];\n    std::io::print(\"{{f}}\");\n}}"
         ),
         "1\n",
     );
@@ -2167,7 +2171,7 @@ fn a_map_question_frees_its_temporary_in_machine_code() {
         &format!(
             "main() {{\n    {map}    \
              if m.has(\"{{1}}k\") {{\n        \
-             print(\"yes\");\n    }}\n    print(\"end\");\n}}"
+             std::io::print(\"yes\");\n    }}\n    std::io::print(\"end\");\n}}"
         ),
         "end\n",
     );
@@ -2175,7 +2179,7 @@ fn a_map_question_frees_its_temporary_in_machine_code() {
     both_answer(
         &format!(
             "{mkl}main() {{\n    e as bool = mkl().is_empty();\n    \
-             print(\"{{e}}\");\n}}"
+             std::io::print(\"{{e}}\");\n}}"
         ),
         "false\n",
     );
@@ -2186,7 +2190,7 @@ fn a_map_question_frees_its_temporary_in_machine_code() {
         &format!(
             "{mkm}main() {{\n    f as ~int = \
              mkm().get(\"{{1}}k\");\n    n as int = f.or(0);\n    \
-             print(\"{{n}}\");\n}}"
+             std::io::print(\"{{n}}\");\n}}"
         ),
         "7\n",
     );
@@ -2196,14 +2200,13 @@ fn a_map_question_frees_its_temporary_in_machine_code() {
 fn a_name_lives_while_any_of_its_reads_is_used() {
     both_answer(
         "main() {\n    g as List<int> = [7, 8];\n    \
-         print(\"{g} {g.len()}\");\n}",
+         std::io::print(\"{g} {g.len()}\");\n}",
         "[7, 8] 2\n",
     );
     let os = "os() as ~string {\n    return \"{1}a\";\n}\n";
     both_answer(
         &format!(
-            "{os}main() {{\n    x as ~string = os();\n    \
-             print(x.or(\"no\"));\n}}"
+            "{os}main() {{\n    x as ~string = os();\n    std::io::print(\"{{x.or(\"no\")}}\");\n}}"
         ),
         "1a\n",
     );
@@ -2216,7 +2219,7 @@ fn or_over_a_part_of_a_temporary_owns_it_in_machine_code() {
         return [\"{n}a\", empty_string()];\n}\n";
     both_answer(
         &format!(
-            "{list}main() {{\n    print(mk()[0].or(\"no\"));\n}}"
+            "{list}main() {{\n    std::io::print(\"{{mk()[0].or(\"no\")}}\");\n}}"
         ),
         "2a\n",
     );
@@ -2225,7 +2228,7 @@ fn or_over_a_part_of_a_temporary_owns_it_in_machine_code() {
         t = \"{n}t\" };\n}\n";
     both_answer(
         &format!(
-            "{rec}main() {{\n    print(mk()::o.or(\"no\"));\n}}"
+            "{rec}main() {{\n    std::io::print(\"{{mk()::o.or(\"no\")}}\");\n}}"
         ),
         "2o\n",
     );
@@ -2245,12 +2248,12 @@ fn a_found_value_of_a_temporary_map_is_taken_in_machine_code() {
     both_answer(
         &format!(
             "{strings}{lists}{ints}main() {{
-    print(mkm()[1]);
-    print(\"{{mkm()[1]}}\");
+    std::io::print(\"{{mkm()[1]}}\");
+    std::io::print(\"{{mkm()[1]}}\");
     n as int = mkm()[1].len();
-    print(\"{{n}}\");
-    print(\"{{mkml()[1].len()}}\");
-    print(\"{{mkmi().get(1).or(0)}}\");
+    std::io::print(\"{{n}}\");
+    std::io::print(\"{{mkml()[1].len()}}\");
+    std::io::print(\"{{mkmi().get(1).or(0)}}\");
 }}"
         ),
         "1a\n1a\n2\n2\n9\n",
@@ -2264,21 +2267,21 @@ fn map_keys_compare_by_content_in_machine_code() {
         "{k_struct}main() {{
     m as mut Map<decimal, int> = Map();
     m.put(1.50d, 1);
-    print(\"{{m.get(1.5d).or(0)}}\");
+    std::io::print(\"{{m.get(1.5d).or(0)}}\");
     l as mut Map<List<int>, int> = Map();
     l.put([1, 2], 3);
-    print(\"{{l.get([1, 2]).or(0)}}\");
+    std::io::print(\"{{l.get([1, 2]).or(0)}}\");
     o as mut Map<~int, int> = Map();
     nothing as List<int> = [];
     o.put(nothing.first(), 4);
-    print(\"{{o.get(nothing.first()).or(0)}}\");
+    std::io::print(\"{{o.get(nothing.first()).or(0)}}\");
     r as mut Map<K, int> = Map();
     r.put(K {{ a = 1, d = 2.0d }}, 5);
     k as K = K {{ a = 1, d = 2.00d }};
-    print(\"{{r.get(k).or(0)}}\");
+    std::io::print(\"{{r.get(k).or(0)}}\");
     s as mut Map<List<string>, int> = Map();
     s.put([\"{{1}}a\"], 6);
-    print(\"{{s.get([\"{{1}}a\"]).or(0)}}\");
+    std::io::print(\"{{s.get([\"{{1}}a\"]).or(0)}}\");
 }}"
     );
     both_answer(&src, "1\n3\n4\n5\n6\n");
@@ -2286,7 +2289,7 @@ fn map_keys_compare_by_content_in_machine_code() {
 
 #[test]
 fn llvm_emits_the_canonical_module_without_running_native_tools() {
-    let case = Case::new("main() { print(7); }");
+    let case = Case::new("main() { std::io::print(\"{7}\"); }");
     let bin = case.0.join("tools");
     fs::create_dir(&bin).unwrap();
     for tool in ["opt", "llc"] {
@@ -2339,7 +2342,7 @@ fn cost_shows_search_walk_forms() {
              b as bool = xs.any(10..);
              c as int = xs.count[v](v % 2 == 1);
              d as ~List<int> = rows.find[r](r.any(10..));
-             print(\"{a.or(-1)} {b} {c} {d.or([]).len()}\");
+             std::io::print(\"{a.or(-1)} {b} {c} {d.or([]).len()}\");
          }",
     );
     let result = case.run("cost");
@@ -2365,7 +2368,7 @@ fn undeclared_search_rule_name_suggests_slot() {
         "main() {
              xs as List<int> = [1, 4];
              a as ~int = xs.find(v);
-             print(\"{a.or(-1)}\");
+             std::io::print(\"{a.or(-1)}\");
          }",
     );
     let result = case.run("check");
@@ -2389,16 +2392,16 @@ fn search_predicates_run_and_native_agree() {
             words as List<string> = [\"hi\", \"{1}teas\"];
             ps as List<Pair> = [Pair { x = 1, y = 2 }, Pair { x = 3, y
             = 4 }];
-            print(\"{xs.find(is_even).or(-1)}\");
-            print(\"{xs.any(is_even)} {xs.count(is_even)}\");
-            print(\"{rows.any(has_big)} {rows.count(has_big)}\");
+            std::io::print(\"{xs.find(is_even).or(-1)}\");
+            std::io::print(\"{xs.any(is_even)} {xs.count(is_even)}\");
+            std::io::print(\"{rows.any(has_big)} {rows.count(has_big)}\");
             found as ~List<int> = rows.find(has_big);
-            print(\"{found.or([]).len()}\");
+            std::io::print(\"{found.or([]).len()}\");
             w as ~string = words.find(long_word);
-            print(\"{w.or(\"no\")}\");
+            std::io::print(\"{w.or(\"no\")}\");
             z as Pair = Pair { x = 0, y = 0 };
             px as int = ps.find(wide_pair).or(z)::x;
-            print(\"{px}\");
+            std::io::print(\"{px}\");
         }
     ";
     both_answer(src, "4\ntrue 2\ntrue 2\n2\n1teas\n3\n");
@@ -2411,7 +2414,7 @@ fn search_predicate_ownership_and_signature_are_checked() {
          main() {
              rows as List<List<int>> = [[1], [2]];
              a as bool = rows.any(take_row);
-             print(\"{a}\");
+             std::io::print(\"{a}\");
          }",
     )
     .run("check");
@@ -2425,7 +2428,7 @@ fn search_predicate_ownership_and_signature_are_checked() {
          main() {
              xs as List<int> = [1, 2];
              a as bool = xs.any(bad);
-             print(\"{a}\");
+             std::io::print(\"{a}\");
          }",
     )
     .run("check");
@@ -2437,10 +2440,10 @@ fn search_predicate_ownership_and_signature_are_checked() {
 #[test]
 fn search_predicate_respects_pure_and_lint_used() {
     let impure = Case::new(
-        "noisy(n as int) as bool { print(\"{n}\"); return n > 0; }
+        "noisy(n as int) as bool { std::io::print(\"{n}\"); return n > 0; }
          f(xs as Ref<List<int>>) as bool (pure) { return
          xs.any(noisy); }
-         main() { xs as List<int> = [1]; print(\"{f(xs.ref())}\"); }",
+         main() { xs as List<int> = [1]; std::io::print(\"{f(xs.ref())}\"); }",
     )
     .run("check");
     assert!(!impure.status.success(), "{impure:?}");
@@ -2449,7 +2452,7 @@ fn search_predicate_respects_pure_and_lint_used() {
 
     let used = Case::new(
         "is_pos(n as int) as bool { return n > 0; }
-         main() { xs as List<int> = [1]; print(\"{xs.any(is_pos)}\");
+         main() { xs as List<int> = [1]; std::io::print(\"{xs.any(is_pos)}\");
          }",
     )
     .run("check");
@@ -2498,20 +2501,20 @@ fn search_data_patterns_run_and_native_agree() {
                 id = 0, name = \"\", age = 0, exp = 0, active = false
             };
             n_adult as int = people.count[p](p::age >= 18);
-            print(\"{n_adult}\");
+            std::io::print(\"{n_adult}\");
             adult_named as bool = people.any[Person { name, age, ..
             }](name.len() > 3 && age >= 18);
-            print(\"{adult_named}\");
+            std::io::print(\"{adult_named}\");
             target_id as int = 2;
             by_id as ~Person = make_people().find[p](p::id ==
             target_id);
-            print(\"{by_id.or(fallback)::age}\");
+            std::io::print(\"{by_id.or(fallback)::age}\");
             senior as ~Person = make_people().find[Person { active =
             true, age, exp, .. }](age + exp > 40);
-            print(\"{senior.or(fallback)::name}\");
+            std::io::print(\"{senior.or(fallback)::name}\");
             adult as ~Person = people.find[p](p::age >= 18 &&
             p::active);
-            print(\"{adult.or(fallback)::id}\");
+            std::io::print(\"{adult.or(fallback)::id}\");
 
             shapes as List<Shape> = [
                 Shape::dot,
@@ -2528,18 +2531,18 @@ fn search_data_patterns_run_and_native_agree() {
             c_any as ~Shape = shapes.copy().find[Shape::circle(r)](
                 r >= 0);
             c_wide as ~Shape = shapes.find[Shape::circle(r)](r > 10);
-            print(\"{c_any.or(Shape::dot)}\");
-            print(\"{c_wide.or(Shape::dot)}\");
-            print(\"{has_r} {has_range} {big_box}\");
+            std::io::print(\"{c_any.or(Shape::dot)}\");
+            std::io::print(\"{c_wide.or(Shape::dot)}\");
+            std::io::print(\"{has_r} {has_range} {big_box}\");
 
-            print(\"{classify(-1)} {classify(0)} {classify(5)} {classify(12)}\");
+            std::io::print(\"{classify(-1)} {classify(0)} {classify(5)} {classify(12)}\");
             p as Person = Person { id = 9, name = \"Kate\", age = 22,
             exp = 4, active = true };
             msg as string = match p {
                 Person { age = 18.., name, .. } => name,
                 _ => \"kid\",
             };
-            print(msg);
+            std::io::print(\"{msg}\");
             sh as Shape = Shape::circle { r = 7 };
             sz as string = match sh {
                 Shape::circle(1..10) => \"mid\",
@@ -2548,7 +2551,7 @@ fn search_data_patterns_run_and_native_agree() {
                 Shape::box(_) => \"narrow\",
                 Shape::dot => \"dot\",
             };
-            print(sz);
+            std::io::print(\"{sz}\");
         }
     ";
     both_answer(
@@ -2562,7 +2565,7 @@ fn search_data_pattern_errors() {
     let list_pat = Case::new(
         "main() {
              rows as List<List<int>> = [[1, 12]];
-             print(\"{rows.any([.., 10..])}\");
+             std::io::print(\"{rows.any([.., 10..])}\");
          }",
     )
     .run("check");
@@ -2574,7 +2577,7 @@ fn search_data_pattern_errors() {
         "enum Shape { dot, circle(r as int) }
          main() {
              xs as List<Shape> = [Shape::dot];
-             print(\"{xs.any[Shape::circle(_)](true)}\");
+             std::io::print(\"{xs.any[Shape::circle(_)](true)}\");
          }",
     )
     .run("check");
@@ -2586,7 +2589,7 @@ fn search_data_pattern_errors() {
         "enum Shape { dot, circle(r as int) }
          main() {
              xs as List<Shape> = [Shape::dot];
-             print(\"{xs.any(Shape::circle(_))}\");
+             std::io::print(\"{xs.any(Shape::circle(_))}\");
          }",
     )
     .run("check");
@@ -2598,7 +2601,7 @@ fn search_data_pattern_errors() {
         "struct Person { age as int; }
          main() {
              ps as List<Person> = [Person { age = 20 }];
-             print(\"{ps.any(Person { age, .. })}\");
+             std::io::print(\"{ps.any(Person { age, .. })}\");
          }",
     )
     .run("check");
@@ -2610,7 +2613,7 @@ fn search_data_pattern_errors() {
         "enum Pair { both(a as int, b as int) }
          main() {
              ps as List<Pair> = [Pair::both { a = 1, b = 2 }];
-             print(\"{ps.any[Pair::both(a, b)](a == b)}\");
+             std::io::print(\"{ps.any[Pair::both(a, b)](a == b)}\");
          }
          struct Two { x as int; y as int; }",
     )
@@ -2625,7 +2628,7 @@ fn search_data_pattern_errors() {
              }];
              hit as bool = xs.any[Outer { a, b = Inner { a, .. }, ..
              }](a > 0);
-             print(\"{hit}\");
+             std::io::print(\"{hit}\");
          }",
     )
     .run("check");

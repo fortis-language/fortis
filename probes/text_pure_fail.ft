@@ -1,0 +1,22 @@
+//@ expect: check-fail
+//@ stderr: contains "E6002"
+use std::io;
+use std::log;
+
+f(t as Text) (pure) {
+    io::print(t);
+}
+
+g(t as Text) (pure) {
+    io::debug(t);
+}
+
+h(t as Text) (pure) {
+    log::info(t);
+}
+
+main() {
+    f("x");
+    g("x");
+    h("x");
+}

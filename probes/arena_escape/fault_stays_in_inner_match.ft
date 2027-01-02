@@ -10,7 +10,7 @@ g(s as Span<int>) as int ~ Kept {
 }
 
 main() {
-    r as int = arena(bytes(64), "x") { |a|
+    r as int = arena(Resource::bytes(64), "x") { |a|
         n as int = match {
             s as Span<int> = a.alloc(7);
             g(s)?
@@ -20,5 +20,5 @@ main() {
         };
         n
     };
-    print(r);
+    std::io::print("{r}");
 }

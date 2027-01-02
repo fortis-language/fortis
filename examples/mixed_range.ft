@@ -1,8 +1,9 @@
 //@ отвергается: range bounds of different types: `i32` and `i64`
+use std::io;
 main() {
     from as i32 = 0;
     to as i64 = 10;
     for i in from..to {
-        print("{i}");
+        io::print("{i}");
     }
 }

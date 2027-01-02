@@ -60,5 +60,5 @@ main() {
         v as int => v,
         ~e as E => e::n,
     };
-    print("{n1} {n2}");
+    std::io::print("{n1} {n2}");
 }

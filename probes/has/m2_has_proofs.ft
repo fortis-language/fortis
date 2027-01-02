@@ -19,5 +19,5 @@ main() {
     tree as mut TreeMap<int, int> = TreeMap();
     tree.put(4, 9);
     tview as Ref<TreeMap<int, int>> = tree.ref();
-    print("{read_if(view, 4)} {read_req(view, 4)} {read_tree(tview, 4)}");
+    std::io::print("{read_if(view, 4)} {read_req(view, 4)} {read_tree(tview, 4)}");
 }

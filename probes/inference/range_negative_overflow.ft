@@ -3,6 +3,6 @@
 main() {
     last as i8 = 3;
     for n in -129..last {
-        print(n);
+        std::io::print("{n}");
     }
 }

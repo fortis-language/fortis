@@ -1891,16 +1891,22 @@ impl<'a> Analysis<'a> {
             | Op::Message { .. }
             | Op::Drain { .. }
             | Op::Create { .. } => self.write(s),
-            Op::Call { callee, args }
-                if !matches!(
-                    callee.as_str(),
-                    "print" | "bytes" | "Map" | "TreeMap" | "Map::with_seed"
-                ) =>
-            {
+            Op::Call { callee, args } => {
                 let contract = self.contracts.of(callee);
                 let given: Vec<_> =
                     args.iter().map(|r| s.place(*r)).collect();
-                if contract.is_none_or(|c| c.writes) {
+                let writes = match contract {
+                    Some(c) => c.writes,
+                    None => {
+                        // Primitives and built-in constructors write
+                        // nothing through their arguments.
+                        let constructor =
+                            crate::builtin_constructor(callee, Some(args.len()));
+                        let primitive = crate::primitive(callee).is_some();
+                        !(primitive || constructor)
+                    }
+                };
+                if writes {
                     self.write(s);
                 }
                 s.owned.insert(dest);
@@ -2132,7 +2138,17 @@ impl<'a> Analysis<'a> {
                 }
             }
             "or" if fixed(self.ty(base)) => {}
-            _ => self.change(s, dest, base, name, args),
+            _ => {
+                if let Some(Ty::Data(data, _)) = ty
+                    && self
+                        .contracts
+                        .of(&format!("{data}.{name}"))
+                        .is_some_and(|c| !c.writes)
+                {
+                    return;
+                }
+                self.change(s, dest, base, name, args);
+            }
         }
     }
 
@@ -2552,5 +2568,60 @@ mod tests {
         assert!(known.proves(Predicate::Is(place, variant_a), true));
         assert!(known.proves(Predicate::Is(place, variant_b), false));
         assert!(!known.proves(Predicate::Is(place, variant_b), true));
+    }
+
+    #[test]
+    fn primitives_and_read_only_calls_keep_facts() {
+        use crate::ir::{Block, End, RegionId};
+        use fortis_diagnostics::Span;
+
+        let at = Span::new(0, 0, 0);
+        let keeps = |callee: &str, args: Vec<Reg>| {
+            let graph = Graph {
+                kind: "function",
+                name: "test".into(),
+                blocks: vec![Block {
+                    instrs: vec![Instr::Set {
+                        dest: Reg(2),
+                        op: Op::Call { callee: callee.into(), args },
+                        span: at,
+                    }],
+                    end: End::Stop,
+                    region: RegionId(0),
+                }],
+                regions: vec![None],
+                stepped: vec![],
+                minted_from: 0,
+                condition_calls: Default::default(),
+                params: vec![],
+                result: None,
+                reg_types: vec![Some(Ty::Bool); 3],
+                binding_types: BTreeMap::new(),
+                site_ids: BTreeMap::new(),
+            };
+            let meta = MirMeta::default();
+            let contracts = Contracts::default();
+            let analysis =
+                Analysis::new(&graph, &meta, &|_| None, &contracts);
+            let mut state = analysis.entry();
+            let place = Place::bound(BindingId(1));
+            state.known.record(Predicate::Is(place, 1), true);
+            analysis.transfer(
+                &mut state,
+                &graph.blocks[0].instrs[0],
+                (BlockId(0), 0),
+            );
+            state.known.proves(Predicate::Is(place, 1), true)
+        };
+        assert!(keeps("fortis_utf8_byte_len", vec![Reg(0)]));
+        assert!(keeps("Resource::bytes", vec![Reg(0)]));
+        assert!(keeps("Map", Vec::new()));
+        assert!(keeps("TreeMap", Vec::new()));
+        assert!(keeps("Map::with_seed", vec![Reg(0)]));
+        assert!(!keeps("print", vec![Reg(0)]));
+        assert!(!keeps("bytes", vec![Reg(0)]));
+        assert!(!keeps("Map", vec![Reg(0)]));
+        assert!(!keeps("unknown_call", vec![Reg(0)]));
+        assert!(!keeps("no_args_call", Vec::new()));
     }
 }

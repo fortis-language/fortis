@@ -7,5 +7,5 @@ main() {
     got as ~int = m.remove("a");
     left as int = m.len();
     other as int = m["b"];
-    print("{got.or(0)} {left} {other}");
+    std::io::print("{got.or(0)} {left} {other}");
 }

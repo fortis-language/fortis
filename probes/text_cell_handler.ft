@@ -1,0 +1,17 @@
+//@ expect: run-pass
+//@ stdout: "n=2\ngot 2\n"
+use std::io;
+
+cell C {
+    n as mut int = 2;
+    state.show() as int (io, no_alloc) {
+        io::print("n={state::n}");
+        return state::n;
+    }
+}
+
+main() {
+    c as Cell<C> = create C();
+    n as int = c.ask().show();
+    io::print("got {n}");
+}

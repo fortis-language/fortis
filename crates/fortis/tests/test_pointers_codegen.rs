@@ -41,7 +41,7 @@ fn s5_a1_a2_a3_a6_scalar_pointers_and_reborrow_ir() {
         "show(p as *int) as int { return *p; }
          main() {
              n as int = 42;
-             print(show(&n));
+             std::io::print(\"{show(&n)}\");
          }",
     );
     assert!(a1.contains("define internal i64 @ft.f1(ptr"), "{a1}");
@@ -53,10 +53,11 @@ fn s5_a1_a2_a3_a6_scalar_pointers_and_reborrow_ir() {
          main() {
              n as mut int = 7;
              zero(&mut n);
-             print(n);
+             std::io::print(\"{n}\");
          }",
     );
-    assert!(a2.contains("define internal void @ft.f1(ptr"), "{a2}");
+    let zero = native::routine_symbol(&a2, "zero");
+    assert!(a2.contains(&format!("define internal void {zero}(ptr")), "{a2}");
     assert!(a2.contains("store i64"), "{a2}");
 
     let a3 = module(
@@ -68,7 +69,7 @@ fn s5_a1_a2_a3_a6_scalar_pointers_and_reborrow_ir() {
          main() {
              count as mut int = 0;
              increment(&mut count);
-             print(count);
+             std::io::print(\"{count}\");
          }",
     );
     assert!(a3.contains("call void @ft.f0(ptr"), "{a3}");
@@ -79,7 +80,7 @@ fn s5_a1_a2_a3_a6_scalar_pointers_and_reborrow_ir() {
              n as mut int = 1;
              p as *mut int = &mut n;
              *p += 1;
-             print(n);
+             std::io::print(\"{n}\");
          }",
     );
     assert!(a6.contains("alloca [8 x i8]"), "{a6}");
@@ -96,7 +97,7 @@ fn s5_a8_a10_struct_field_and_list_index_pointers_ir() {
              pt as mut Point = Point { x = 1, y = 2 };
              bump(&mut pt);
              bump_field(&mut pt::y);
-             print(pt::x + pt::y);
+             std::io::print(\"{pt::x + pt::y}\");
          }",
     );
     assert!(a8.contains("define internal void @ft.f0(ptr"), "{a8}");
@@ -111,8 +112,8 @@ fn s5_a8_a10_struct_field_and_list_index_pointers_ir() {
              set_first(&mut xs, 10);
              push_one(&mut xs);
              r as std::Ref<List<int>> = xs.ref();
-             print(len_of(&xs));
-             print(r.len());
+             std::io::print(\"{len_of(&xs)}\");
+             std::io::print(\"{r.len()}\");
          }",
     );
     assert!(a10.contains("define internal i64 @ft.f0(ptr"), "{a10}");
@@ -147,18 +148,18 @@ fn exec(src: &str, command: &str) -> String {
 
 #[test]
 fn a_compound_place_counts_its_index_once() {
-    let src = "pick(i as int) as int { print(\"pick\"); return i; }
+    let src = "pick(i as int) as int { std::io::print(\"pick\"); return i; }
                bump(p as *mut List<int>) { (*p)[pick(0)] += 10; }
                main() {
                    xs as mut List<int> = [1, 2];
                    xs[pick(1)] += 5;
-                   print(xs);
+                   std::io::print(\"{xs}\");
                    bump(&mut xs);
-                   print(xs);
+                   std::io::print(\"{xs}\");
                    m as mut Map<int, int> = Map();
                    m[pick(0)] = 1;
                    m[pick(0)] += 2;
-                   print(m.get(pick(0)).or(0));
+                   std::io::print(\"{m.get(pick(0)).or(0)}\");
                }";
     let want =
         "pick\n[1, 7]\npick\n[11, 7]\npick\npick\npick\n3\n";
@@ -172,7 +173,7 @@ fn uaf_a_pointer_to_a_freed_list_reads_its_length() {
         "len_of(p as *List<int>) as int { return (*p).len(); }
          main() {
              xs as List<int> = [1, 2];
-             print(\"{len_of(&xs)}\");
+             std::io::print(\"{len_of(&xs)}\");
          }",
     );
     assert_eq!(said, "2\n");
@@ -184,7 +185,7 @@ fn uaf_a_pointer_to_a_local_list_reads_its_length() {
         "main() {
              xs as List<int> = [1, 2, 3];
              p as *List<int> = &xs;
-             print((*p).len());
+             std::io::print(\"{(*p).len()}\");
          }",
     );
     assert_eq!(said, "3\n");
@@ -197,8 +198,8 @@ fn uaf_ref_and_pointer_to_one_list_agree() {
          main() {
              xs as List<int> = [1, 2];
              r as std::Ref<List<int>> = xs.ref();
-             print(r.len());
-             print(len_of(&xs));
+             std::io::print(\"{r.len()}\");
+             std::io::print(\"{len_of(&xs)}\");
          }",
     );
     assert_eq!(said, "2\n2\n");

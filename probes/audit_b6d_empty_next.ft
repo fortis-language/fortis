@@ -14,5 +14,5 @@ main() {
     n as N = N { v = 1, next~ };
     m as ~N = get(n);
     v as int = m.then { |x| x::v }.or(-1);
-    print("{v}");
+    std::io::print("{v}");
 }

@@ -554,6 +554,7 @@ fn printable(
         | Ty::Decimal
         | Ty::Char
         | Ty::Str
+        | Ty::Text
         | Ty::Range(_)
         | Ty::Addr(_)
         | Ty::Resource

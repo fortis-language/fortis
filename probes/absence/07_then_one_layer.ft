@@ -12,5 +12,5 @@ main() {
     c as ~int = b.then { |v| v + 1 };
     d as ~int = a.then { |v| v + 1 };
     e as ~int = a.then { |v| half(v) };
-    print("{d.or(-1)} {e.or(-1)} {c.or(-1)}");
+    std::io::print("{d.or(-1)} {e.or(-1)} {c.or(-1)}");
 }

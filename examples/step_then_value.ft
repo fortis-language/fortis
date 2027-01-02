@@ -1,5 +1,6 @@
 //@ печатает: 6
 //@ печатает: -1
+use std::io;
 half(n as int) as ~int {
     if n % 2 != 0 {
         return ~;
@@ -10,10 +11,10 @@ half(n as int) as ~int {
 main() {
     found as ~int = 3;
     doubled as ~int = found.then { |v| v * 2 };
-    print("{doubled.or(-1)}");
+    io::print("{doubled.or(-1)}");
 
     odd as int = 7;
     none as ~int = half(odd);
     skipped as ~int = none.then { |v| v * 2 };
-    print("{skipped.or(-1)}");
+    io::print("{skipped.or(-1)}");
 }

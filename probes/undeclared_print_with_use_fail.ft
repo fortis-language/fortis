@@ -1,0 +1,8 @@
+//@ expect: check-fail
+//@ stderr: contains "error[E8017]"
+//@ stderr: contains "`print` belongs to module `std::io`"
+use std::io;
+
+main() {
+    print("hi");
+}

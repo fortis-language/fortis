@@ -15,8 +15,8 @@ tree(n as int) as Tree {
 main() {
     a as List<Tree> = [tree(50_000)];
     b as List<Tree> = [tree(50_000)];
-    print("start");
+    std::io::print("start");
     if a != b {
-        print("differ");
+        std::io::print("differ");
     }
 }

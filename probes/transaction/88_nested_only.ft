@@ -7,7 +7,7 @@ struct E {
 f(m as MutRef<Map<int, List<string>>>, c as bool) as int ~ E {
     m[1].push~("o");
     ~{
-        print("obs {m}");
+        std::io::print("obs {m}");
     }
     seen as mut int = 0;
     if c {
@@ -42,12 +42,12 @@ main() {
     va as MutRef<Map<int, List<string>>> = a.mut_ref();
     ra as int ~ E = f(va, false);
     na as int = match ra { x as int => x, ~e as E => e::n, };
-    print("nested false {na} {a}");
+    std::io::print("nested false {na} {a}");
 
     b as mut Map<int, List<string>> = Map();
     b.put(1, ["a1", "b1"]);
     vb as MutRef<Map<int, List<string>>> = b.mut_ref();
     rb as int ~ E = f(vb, true);
     nb as int = match rb { x as int => x, ~e as E => e::n, };
-    print("nested true {nb} {b}");
+    std::io::print("nested true {nb} {b}");
 }

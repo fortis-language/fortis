@@ -1,4 +1,5 @@
 //@ отвергается: `main` has one signature: `main() { ... }`
+use std::io;
 main() (io) {
-    print("раз");
+    io::print("раз");
 }

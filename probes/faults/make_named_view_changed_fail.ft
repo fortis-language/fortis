@@ -21,7 +21,7 @@ main() {
     got as Name ~ Seen = Name(line);
     text = "changed {1}";
     match got {
-        n as Name => print("{n::n}"),
-        ~e as Seen => print("seen [{e::at}]"),
+        n as Name => std::io::print("{n::n}"),
+        ~e as Seen => std::io::print("seen [{e::at}]"),
     };
 }

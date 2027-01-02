@@ -19,5 +19,5 @@ leaked() as Addr<Counter> {
 
 main() {
     a as Addr<Counter> = leaked();
-    print(a.ask().get());
+    std::io::print("{a.ask().get()}");
 }

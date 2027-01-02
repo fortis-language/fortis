@@ -4,7 +4,7 @@
 use std::io;
 
 main() {
-    result as ~(~string) = io::line(bytes(2));
+    result as ~(~string) = io::line(Resource::bytes(2));
     line as string = result.or_stop("input ended").or_stop("line limit exceeded");
-    print("required: {line}");
+    std::io::print("required: {line}");
 }

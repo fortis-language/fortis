@@ -52,7 +52,7 @@ three_sum(input as List<int>) as List<List<int>> {
 }
 
 main() {
-    print("пример 1: {three_sum([-1, 0, 1, 2, -1, -4])}");
-    print("пример 2: {three_sum([0, 1, 1])}");
-    print("пример 3: {three_sum([0, 0, 0])}");
+    std::io::print("пример 1: {three_sum([-1, 0, 1, 2, -1, -4])}");
+    std::io::print("пример 2: {three_sum([0, 1, 1])}");
+    std::io::print("пример 3: {three_sum([0, 0, 0])}");
 }

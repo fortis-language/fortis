@@ -1,0 +1,16 @@
+//@ expect: run-pass
+//@ stdout: "make hello 2\n1\n"
+use std::io;
+
+entity E {
+    n as int;
+    make(t as Text) as E (io, alloc) {
+        io::print("make {t}");
+        return E { n = 1 };
+    }
+}
+
+main() {
+    e as E = E("hello {2}");
+    io::print("{e::n}");
+}

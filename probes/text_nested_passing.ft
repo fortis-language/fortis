@@ -1,0 +1,15 @@
+//@ expect: run-pass
+//@ stdout: "inner [outer(base 1)]\n"
+use std::io;
+
+inner(t as Text) (io, no_alloc) {
+    io::print("inner [{t}]");
+}
+
+outer(t as Text) (io, no_alloc) {
+    inner("outer({t})");
+}
+
+main() {
+    outer("base {1}");
+}

@@ -15,7 +15,7 @@ parent_of(
 ) as ~pool::Handle<Node> {
     return pool::inspect(
         store, h, (n as Ref<Node>) as pool::Handle<Node> {
-        print(n::name.copy());
+        std::io::print("{n::name.copy()}");
         link as Ref<~pool::Handle<Node>> = n::parent.ref();
         return link.then { |q| q.duplicate() }.or_stop("top");
     });
@@ -39,13 +39,13 @@ main() {
         .or_stop("up2");
     rooted as bool = pool::inspect(
         view, up2, (n as Ref<Node>) as bool {
-            print(n::name.copy());
+            std::io::print("{n::name.copy()}");
             link as Ref<~pool::Handle<Node>> = n::parent.ref();
             return link.then { |_q| false }.or(true);
         },
     ).or_stop("root check");
     if rooted {
-        print("root has no parent");
+        std::io::print("root has no parent");
     }
-    print("len {p.len()}");
+    std::io::print("len {p.len()}");
 }

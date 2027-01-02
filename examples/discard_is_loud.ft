@@ -1,9 +1,10 @@
 //@ печатает: посчитали
+use std::io;
 log(n as int) as ~int requires n >= 0 {
     return n;
 }
 
 main() {
     log(1)~;
-    print("посчитали");
+    io::print("посчитали");
 }

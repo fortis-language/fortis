@@ -4,25 +4,25 @@
 pair(ev as Ref<List<string>>, v as MutRef<List<string>>) {
     s as Ref<string> = ev.first().or(v.first().or_stop("z"));
     v.pop()~;
-    print(s);
+    std::io::print("{s}");
 }
 
 nested(ev as Ref<List<string>>, v as MutRef<List<string>>) {
     s as Ref<string> = ev.first().or(ev.first().or(v.first().or_stop("z")));
     v.pop()~;
-    print(s);
+    std::io::print("{s}");
 }
 
 map_get(v as MutRef<Map<string, string>>) {
     s as Ref<string> = v.get("a").or_stop("z");
     v.put("a", "q");
-    print(s);
+    std::io::print("{s}");
 }
 
 map_or(ev as Ref<List<string>>, m as MutRef<Map<string, string>>) {
     s as Ref<string> = ev.first().or(m.get("a").or_stop("z"));
     m.put("a", "q");
-    print(s);
+    std::io::print("{s}");
 }
 
 main() {

@@ -2,9 +2,9 @@
 //@ stdin: "Привет\n"
 //@ stdout: contains "required: Привет"
 main() {
-    match std::io::line(bytes(64)) {
+    match std::io::line(Resource::bytes(64)) {
         line as string => {
-            print("required: {line}");
+            std::io::print("required: {line}");
         },
         _ => {}
     };

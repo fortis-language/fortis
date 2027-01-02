@@ -1,4 +1,5 @@
 //@ печатает: 7
+use std::io;
 struct Box { v as int; }
 
 value_of(b as ~Box) as int {
@@ -7,5 +8,5 @@ value_of(b as ~Box) as int {
 
 main() {
     b as ~Box = Box { v = 7 };
-    print("{value_of(b)}");
+    io::print("{value_of(b)}");
 }

@@ -15,8 +15,8 @@ struct Money {
 main() {
     p as Point = Point { x = 1.5, y = -2.0 };
     q as Point = p.copy();
-    print("p = ({p::x}, {p::y}), q = ({q::x}, {q::y})");
+    std::io::print("p = ({p::x}, {p::y}), q = ({q::x}, {q::y})");
 
     m as Money = Money { amount = 100.00d };
-    print("doubled = {m.doubled()}");
+    std::io::print("doubled = {m.doubled()}");
 }

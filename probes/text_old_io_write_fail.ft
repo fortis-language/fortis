@@ -1,0 +1,10 @@
+//@ expect: check-fail
+//@ stderr: contains "E4001"
+use std::io;
+
+main() {
+    s as string = "x";
+    v as Ref<string> = s.ref();
+    io::print(s);
+    std::io::write(v);
+}

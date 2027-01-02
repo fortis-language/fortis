@@ -6,12 +6,12 @@ entity Box {
 }
 
 main() {
-    arena(bytes(256), "x") { |a|
+    arena(Resource::bytes(256), "x") { |a|
         bs as mut List<Box> = [Box { view = a.alloc(1) }];
         r as MutRef<List<Box>> = bs.mut_ref();
         for b in r {
             b::view = a.alloc(5);
         }
-        print(bs[0]::view.get(0).or(-1));
+        std::io::print("{bs[0]::view.get(0).or(-1)}");
     };
 }

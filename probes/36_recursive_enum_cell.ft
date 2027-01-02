@@ -19,6 +19,6 @@ main() {
     k as Cell<Keeper> = create Keeper();
     k.post().take(E::x { n~ });
     if k.ask().count() == 1 {
-        print("принято");
+        std::io::print("принято");
     }
 }

@@ -1,5 +1,6 @@
 //@ печатает: Status::open
 //@ печатает: Status::closed
+use std::io;
 enum Status { open, closed }
 
 next(s as Status) as Status {
@@ -11,6 +12,6 @@ next(s as Status) as Status {
 
 main() {
     s as Status = Status::open;
-    print("{s}");
-    print("{next(s)}");
+    io::print("{s}");
+    io::print("{next(s)}");
 }

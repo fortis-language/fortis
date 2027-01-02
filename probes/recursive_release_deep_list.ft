@@ -22,7 +22,7 @@ build(n as int) as T {
 
 main() {
     root as mut T = build(320_000);
-    print("built {root::kids.len()}");
+    std::io::print("built {root::kids.len()}");
     root = leaf();
-    print("freed {root::kids.len()}");
+    std::io::print("freed {root::kids.len()}");
 }

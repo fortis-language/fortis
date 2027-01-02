@@ -59,8 +59,8 @@ main() {
         },
         _ => 0,
     };
-    print("out={got} {o::inner::n} {o::inner::s} {o::inner::xs.len()}");
-    print("map={o::inner::m.len()}");
+    std::io::print("out={got} {o::inner::n} {o::inner::s} {o::inner::xs.len()}");
+    std::io::print("map={o::inner::m.len()}");
     t as mut Top = Top {
         mid = Mid {
             leaf = Leaf {
@@ -76,7 +76,7 @@ main() {
         },
         _ => 0,
     };
-    print("depth={depth} {t::mid::leaf::text}");
+    std::io::print("depth={depth} {t::mid::leaf::text}");
     w as mut Wrap = Wrap::node {
         inner = Inner {
             n = 1,
@@ -101,7 +101,7 @@ main() {
         Wrap::node(Inner { xs, m, .. }) => xs.len() + m.len(),
         _ => 0,
     };
-    print("wrap={vn} {sum}");
+    std::io::print("wrap={vn} {sum}");
     rv as Ref<Outer> = o.ref();
     seen as int = match rv {
         Outer { inner = Inner { xs, m, .. } } => xs.len() + m.len(),
@@ -126,5 +126,5 @@ main() {
         },
         _ => 0,
     };
-    print("tail={seen} {dead}");
+    std::io::print("tail={seen} {dead}");
 }

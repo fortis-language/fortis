@@ -1,9 +1,10 @@
 //@ отвергается: the match is incomplete: not every value is covered
+use std::io;
 main() {
     n as int = 1;
     name as string = match n {
         1 => "один",
         2 => "два",
     };
-    print("{name}");
+    io::print("{name}");
 }

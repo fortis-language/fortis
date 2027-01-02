@@ -8,5 +8,5 @@ struct ViewErr {
 main() {
     r as int ~ ViewErr = 0;
     f as () as int = capture(r) () as int { return 1; };
-    print("{f()}");
+    std::io::print("{f()}");
 }

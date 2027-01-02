@@ -3,5 +3,5 @@
 use lib;
 
 main() {
-    print("{open()}");
+    std::io::print("{open()}");
 }

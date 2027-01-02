@@ -5,5 +5,5 @@ main() {
     factor as int = 3;
     multiply as (int) as int =
         (value as int) as int { value * factor };
-    print("{multiply(10)}");
+    std::io::print("{multiply(10)}");
 }

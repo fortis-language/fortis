@@ -1,5 +1,6 @@
 //@ печатает: 1: alicia (10)
 //@ печатает: 200.000
+use std::io;
 entity User {
     id as int;
     name as mut string;
@@ -34,8 +35,8 @@ main() {
     u as mut User = User(1, "alice");
     u.award(10);
     u.rename("alicia");
-    print(u.display());
+    io::print("{u.display()}");
 
     m as Money = Money { amount = 100.00d };
-    print("{m.doubled()}");
+    io::print("{m.doubled()}");
 }

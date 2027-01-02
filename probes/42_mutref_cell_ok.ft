@@ -35,5 +35,5 @@ cell Counter {
 }
 
 main() {
-    print("ok");
+    std::io::print("ok");
 }

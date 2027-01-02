@@ -38,7 +38,7 @@ show(r as (int ~ E2) ~ E1) as string {
 }
 
 main() {
-    print(show(outer(5)));
-    print(show(outer(0)));
-    print(show(outer_fail()));
+    std::io::print("{show(outer(5))}");
+    std::io::print("{show(outer(0))}");
+    std::io::print("{show(outer_fail())}");
 }

@@ -7,7 +7,7 @@
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet, VecDeque};
 
 use fortis_diagnostics::{Diagnostic, Sink, Span, codes};
-use fortis_graph::{ARMED, Access, BlockId, Graph, Instr, Op, PARKED, Part, PlaceUse, Reg, StoreRole};
+use fortis_graph::{ARMED, Access, BlockId, Graph, Instr, Op, PARKED, Part, Piece, PlaceUse, Reg, StoreRole};
 use fortis_tree::{BinOp, BindingId, BindingKind, Program, Resolution, TypeKind, UnOp};
 
 use crate::{capabilities, Checker, Payloads, Tables, Ty, TypeInfo, Walk, carries_owned, is_fallible_view, is_view, mir::{MirBody, ProgramMir}, moves_whole, reaches, variant_fields};
@@ -1133,6 +1133,25 @@ impl GiveCheck<'_> {
                 }
                 v
             }
+            Op::Join(pieces)
+                if body.ty(dest) == Some(&Ty::Text) =>
+            {
+                let mut loans = BTreeSet::new();
+                for piece in pieces {
+                    let Piece::Value(r) = piece else { continue };
+                    let copied = body.ty(*r).is_some_and(|t| {
+                        t.is_number()
+                            || matches!(*t, Ty::Bool | Ty::Char)
+                    });
+                    if copied {
+                        continue;
+                    }
+                    if let Some(v) = regs.get(r) {
+                        loans.extend(self.sources(body, v));
+                    }
+                }
+                Value { loans, ..Value::default() }
+            }
             Op::Unary { op: UnOp::Deref, value } => {
                 let mut v = reg(value);
                 v.deref = true;
@@ -1479,7 +1498,8 @@ impl Point<'_> {
 fn carries_loan(ty: &Ty) -> bool {
     match ty {
         Ty::Optional(inner, _) => carries_loan(inner),
-        Ty::Ref(_) | Ty::MutRef(_) | Ty::Ptr(_) | Ty::MutPtr(_) => true,
+        Ty::Ref(_) | Ty::MutRef(_) | Ty::Ptr(_) | Ty::MutPtr(_)
+        | Ty::Text => true,
         _ => false,
     }
 }
@@ -2474,7 +2494,7 @@ mod tests {
 
     const POINT: &str = "struct Point { x as mut int; y as int; }
         struct Line { start as Point; end as Point; }
-        take(p as Point) { print(\"{p::x}\"); }";
+        take(p as Point) { fortis_print(\"{p::x}\"); }";
 
     fn said(body: &str) -> Vec<Code> {
         diagnostics(&format!("{POINT} main() {{ {body} }}"))
@@ -2677,7 +2697,7 @@ mod tests {
     #[test]
     fn assignment_gives_the_value_away() {
         assert_eq!(
-            said(&format!("{P} q as Point = p; print(\"{{p::x}}\");")),
+            said(&format!("{P} q as Point = p; fortis_print(\"{{p::x}}\");")),
             vec![codes::E5001]
         );
     }
@@ -2686,8 +2706,8 @@ mod tests {
     fn one_move_is_refused_once() {
         assert_eq!(
             said(&format!(
-                "{P} q as Point = p; print(\"{{p::x}}\");
-                 print(\"{{p::y}}\");"
+                "{P} q as Point = p; fortis_print(\"{{p::x}}\");
+                 fortis_print(\"{{p::y}}\");"
             )),
             vec![codes::E5001]
         );
@@ -2711,17 +2731,17 @@ mod tests {
     fn a_copy_is_asked_for_by_name() {
         fine(&format!(
             "{P} q as mut Point = p.copy(); q::x = 5;
-             print(\"{{p::x}} {{q::x}}\");"
+             fortis_print(\"{{p::x}} {{q::x}}\");"
         ));
     }
 
     #[test]
     fn an_argument_gives_the_value_away() {
         assert_eq!(
-            said(&format!("{P} take(p); print(\"{{p::x}}\");")),
+            said(&format!("{P} take(p); fortis_print(\"{{p::x}}\");")),
             vec![codes::E5001]
         );
-        fine(&format!("{P} take(p.copy()); print(\"{{p::x}}\");"));
+        fine(&format!("{P} take(p.copy()); fortis_print(\"{{p::x}}\");"));
     }
 
     #[test]
@@ -2729,7 +2749,7 @@ mod tests {
         assert_eq!(
             said(&format!(
                 "{P} ps as mut List<Point> = []; ps.push(p);
-                 print(\"{{p::x}}\");"
+                 fortis_print(\"{{p::x}}\");"
             )),
             vec![codes::E5001]
         );
@@ -2740,13 +2760,13 @@ mod tests {
         assert_eq!(
             said(&format!(
                 "{P} m as mut Map<Point, int> = Map(); m[p] = 1;
-                 print(\"{{p::x}}\");"
+                 fortis_print(\"{{p::x}}\");"
             )),
             vec![codes::E5001]
         );
         fine(&format!(
             "{P} m as mut Map<Point, int> = Map(); m[p.copy()] = 1;
-             print(\"{{p::x}}\");"
+             fortis_print(\"{{p::x}}\");"
         ));
     }
 
@@ -2757,12 +2777,12 @@ mod tests {
             end = Point { x = 3, y = 4 } };";
         fine(&format!(
             "{line} s as Point = line::start;
-             print(\"{{s::x}} {{line::end::x}}\");"
+             fortis_print(\"{{s::x}} {{line::end::x}}\");"
         ));
         assert_eq!(
             said(&format!(
                 "{line} s as Point = line::start;
-                 print(\"{{line::start::x}}\");"
+                 fortis_print(\"{{line::start::x}}\");"
             )),
             vec![codes::E5001]
         );
@@ -2775,7 +2795,7 @@ mod tests {
         );
         fine(&format!(
             "{line} s as Point = line::start.copy();
-             print(\"{{s::x}} {{line::end::x}}\");"
+             fortis_print(\"{{s::x}} {{line::end::x}}\");"
         ));
     }
 
@@ -2806,7 +2826,7 @@ mod tests {
             )),
             vec![codes::E5015]
         );
-        let eat = "eat(p as Point) as bool { print(\"{p::x}\"); return
+        let eat = "eat(p as Point) as bool { fortis_print(\"{p::x}\"); return
                    true; }";
         let got: Vec<Code> = diagnostics(&format!(
             "{POINT} {eat} main() {{ {ps} q as ~Point =
@@ -2828,13 +2848,13 @@ mod tests {
         assert_eq!(
             said(&format!(
                 "{ps} for p in ps {{ take(p); }}
-                 print(\"{{ps.len()}}\");"
+                 fortis_print(\"{{ps.len()}}\");"
             )),
             vec![codes::E5001]
         );
         fine(&format!(
             "{ps} for p in ps.copy() {{ take(p); }}
-             print(\"{{ps.len()}}\");"
+             fortis_print(\"{{ps.len()}}\");"
         ));
     }
 
@@ -2844,13 +2864,13 @@ mod tests {
         assert_eq!(
             said(&format!(
                 "{ps} p as ~Point = ps.first();
-                 print(\"{{ps.len()}}\");"
+                 fortis_print(\"{{ps.len()}}\");"
             )),
             vec![codes::E5001]
         );
         fine(&format!(
             "{ps} p as ~Point = ps.copy().first();
-             print(\"{{ps.len()}}\");"
+             fortis_print(\"{{ps.len()}}\");"
         ));
     }
 
@@ -2858,7 +2878,7 @@ mod tests {
     fn a_branch_that_gives_gives_for_good() {
         assert_eq!(
             said(&format!(
-                "{P} if p::x > 0 {{ take(p); }} print(\"{{p::x}}\");"
+                "{P} if p::x > 0 {{ take(p); }} fortis_print(\"{{p::x}}\");"
             )),
             vec![codes::E5001]
         );
@@ -2903,7 +2923,7 @@ mod tests {
     fn a_new_value_makes_the_name_good_again() {
         fine(&format!(
             "{P} take(p); p = Point {{ x = 7, y = 8 }};
-             print(\"{{p::x}}\");"
+             fortis_print(\"{{p::x}}\");"
         ));
     }
 
@@ -2932,13 +2952,13 @@ mod tests {
         fine(
             "line as Line = Line { start = Point { x = 1, y = 2 },
                                    end = Point { x = 3, y = 4 } };
-             twin as Line = line.copy(); print(\"{line::start::x}\");",
+             twin as Line = line.copy(); fortis_print(\"{line::start::x}\");",
         );
         ok("struct Box<T> { value as T; }
             main() {
                 b as Box<int> = Box { value = 2 };
                 c as Box<int> = b.copy();
-                print(\"{b::value}\");
+                fortis_print(\"{b::value}\");
             }");
     }
 
@@ -2985,7 +3005,7 @@ mod tests {
         assert_eq!(
             lend(&format!(
                 "{HELD} w as MutRef<Box> = b.mut_ref();
-                 print(\"{{b::n}}\"); bump(w);"
+                 fortis_print(\"{{b::n}}\"); bump(w);"
             )),
             vec![codes::E5020]
         );
@@ -2997,7 +3017,7 @@ mod tests {
             lend(
                 "xs as mut List<Box> = [Box { n = 1 }];
                  v as Ref<Box> = xs[0].ref();
-                 xs.push(Box { n = 2 }); print(\"{v::n}\");"
+                 xs.push(Box { n = 2 }); fortis_print(\"{v::n}\");"
             ),
             vec![codes::E5020]
         );
@@ -3007,8 +3027,8 @@ mod tests {
     fn a_ref_keeps_the_place_unchanged() {
         assert_eq!(
             lend(&format!(
-                "{HELD} r as Ref<Box> = b.ref(); print(\"{{b::n}}\");
-                 b::n = 5; print(\"{{r::n}}\");"
+                "{HELD} r as Ref<Box> = b.ref(); fortis_print(\"{{b::n}}\");
+                 b::n = 5; fortis_print(\"{{r::n}}\");"
             )),
             vec![codes::E5020]
         );
@@ -3028,7 +3048,7 @@ mod tests {
     fn after_the_last_use_the_place_is_free() {
         assert!(lend(&format!(
             "{HELD} w as MutRef<Box> = b.mut_ref(); bump(w);
-             print(\"{{b::n}}\");"
+             fortis_print(\"{{b::n}}\");"
         ))
         .is_empty());
     }
@@ -3041,7 +3061,7 @@ mod tests {
                  n as mut int = 0;
                  while n < 2 {{
                      bump(w);
-                     print(\"{{b::n}}\");
+                     fortis_print(\"{{b::n}}\");
                      n = n + 1;
                  }}"
             )),
@@ -3056,7 +3076,7 @@ mod tests {
              c as bool = true;
              if c {{
                  bump(w);
-                 print(\"{{b::n}}\");
+                 fortis_print(\"{{b::n}}\");
              }} else {{
                  bump(w);
              }}"
@@ -3071,7 +3091,7 @@ mod tests {
                 "{HELD} w as MutRef<Box> = b.mut_ref();
                  c as bool = true;
                  if c {{
-                     print(\"{{b::n}}\");
+                     fortis_print(\"{{b::n}}\");
                  }}
                  bump(w);"
             )),
@@ -3087,7 +3107,7 @@ mod tests {
                  n as mut int = 0;
                  while n < 2 {{
                      if n == 0 {{
-                         print(\"{{b::n}}\");
+                         fortis_print(\"{{b::n}}\");
                      }} else {{
                          bump(w);
                      }}
@@ -3120,7 +3140,7 @@ mod tests {
 
     fn spans(body: &str) -> Vec<Code> {
         diagnostics(&format!(
-            "{SPANS} main() {{ arena(bytes(256), \"t\") {{ |a|
+            "{SPANS} main() {{ arena(Resource::bytes(256), \"t\") {{ |a|
                  s as MutSpan<int> = a.alloc_zeroed(4);
                  t as MutSpan<int> = a.alloc_zeroed(4);
                  {body}
@@ -3218,7 +3238,7 @@ mod tests {
                  w as MutRef<~Box> = f.mut_ref();
                  w.then { |b|
                      bump(b);
-                     print(\"{f.or(z)::n}\");
+                     fortis_print(\"{f.or(z)::n}\");
                  }~;"
             ),
             vec![codes::E5020]
@@ -3237,14 +3257,14 @@ mod tests {
         assert_eq!(
             said(&format!(
                 "{xs} s as string = xs.first().or(\"\");
-                 print(\"{{xs}}\");"
+                 fortis_print(\"{{xs}}\");"
             )),
             vec![codes::E5028]
         );
         fine(&format!(
             "{xs} view as Ref<List<string>> = xs.ref();
              s as string = view.first().then {{ |r| r.copy() }}.or(\"\");
-             print(\"{{s}} {{xs}}\");"
+             fortis_print(\"{{s}} {{xs}}\");"
         ));
     }
 
@@ -3256,13 +3276,13 @@ mod tests {
         assert_eq!(
             said(&format!(
                 "{x} p as Point = x.or(spare);
-                 print(\"{{spare::x}}\");"
+                 fortis_print(\"{{spare::x}}\");"
             )),
             vec![codes::E5001]
         );
         fine(&format!(
-            "{x} print(\"{{x.or(spare)::y}}\");
-             print(\"{{spare::x}}\");"
+            "{x} fortis_print(\"{{x.or(spare)::y}}\");
+             fortis_print(\"{{spare::x}}\");"
         ));
     }
 
@@ -3272,7 +3292,7 @@ mod tests {
                      view as Ref<List<List<string>>> = names.ref();";
         assert_eq!(
             said(&format!(
-                "{names} print(\"{{view.at(0).or([\"б\"]).len()}}\");"
+                "{names} fortis_print(\"{{view.at(0).or([\"б\"]).len()}}\");"
             )),
             vec![codes::E4001]
         );
@@ -3285,13 +3305,13 @@ mod tests {
         fine(&format!(
             "{names} spare as List<string> = [\"б\"];
              spare_view as Ref<List<string>> = spare.ref();
-             print(\"{{view.at(0).or(spare_view).len()}} {{names}}\");"
+             fortis_print(\"{{view.at(0).or(spare_view).len()}} {{names}}\");"
         ));
         fine(
             "words as List<string> = [\"а\"]; k as int = 1;
              nums as List<int> = [1];
-             print(\"{nums.at(5).or(k)}\");
-             print(\"{nums.at(0).or(k)} {words} {nums}\");",
+             fortis_print(\"{nums.at(5).or(k)}\");
+             fortis_print(\"{nums.at(0).or(k)} {words} {nums}\");",
         );
     }
 
@@ -3304,7 +3324,7 @@ mod tests {
         );
         fine(&format!(
             "{xs} for x in xs {{ xs[0] = x + 1; }}
-             xs = [9]; print(\"{{xs}}\");"
+             xs = [9]; fortis_print(\"{{xs}}\");"
         ));
     }
 
@@ -3325,7 +3345,7 @@ mod tests {
                  walk(view as MutRef<Map<{key}, int>>) {{
                      for k in view {{
                          {edit}
-                         print(\"{{k}}\");
+                         fortis_print(\"{{k}}\");
                      }}
                  }}
                  main() {{}}"
@@ -3340,14 +3360,14 @@ mod tests {
             said(
                 "xs as mut List<string> = [\"a\"];
                  view as MutRef<List<string>> = xs.mut_ref();
-                 for s in view { view.push(\"b\"); print(s); }",
+                 for s in view { view.push(\"b\"); fortis_print(\"{s}\"); }",
             ),
             vec![codes::E5020]
         );
         fine(
             "xs as mut List<string> = [\"a\"];
              view as MutRef<List<string>> = xs.mut_ref();
-             for s in view { print(view); print(s); }",
+             for s in view { fortis_print(\"{view}\"); fortis_print(\"{s}\"); }",
         );
     }
 
@@ -3374,7 +3394,7 @@ mod tests {
                      alias as MutRef<Map<string, int>> = view;
                      for k in view {{
                          {edit}
-                         print(\"{{k}}\");
+                         fortis_print(\"{{k}}\");
                      }}
                  }}
                  main() {{}}"
@@ -3434,19 +3454,19 @@ mod tests {
                 r#"r::ys.push("z");"#,
                 "r::ys = [];",
                 "grow(r);",
-                "print(r::ys.len());",
+                "fortis_print(\"{r::ys.len()}\");",
             ] {
-                let used = matched(&format!("{edit} print(ys.len());"));
+                let used = matched(&format!("{edit} fortis_print(\"{{ys.len()}}\");"));
                 assert_eq!(
                     bag(params, &format!("{head} {used}")),
                     vec![codes::E5020],
                     "{head} {used}"
                 );
-                let last = matched(&format!("print(ys.len()); {edit}"));
+                let last = matched(&format!("fortis_print(\"{{ys.len()}}\"); {edit}"));
                 assert_eq!(bag(params, &format!("{head} {last}")), vec![], "{head} {last}");
             }
             for edit in [
-                r#"r::zs.push("z"); print(ys.len());"#,
+                r#"r::zs.push("z"); fortis_print("{ys.len()}");"#,
                 r#"ys.push("a"); zs.push("b"); ys.push("c");"#,
             ] {
                 assert_eq!(bag(params, &format!("{head} {}", matched(edit))), vec![], "{edit}");
@@ -3459,13 +3479,13 @@ mod tests {
         ] {
             let view = if make == "ref" { "Ref" } else { "MutRef" };
             let head = format!("{owner} r as {view}<Bag> = b.{make}();");
-            let used = matched(&format!("{edit} print(ys.len());"));
+            let used = matched(&format!("{edit} fortis_print(\"{{ys.len()}}\");"));
             assert_eq!(bag("", &format!("{head} {used}")), vec![codes::E5020], "{head} {used}");
-            let last = matched(&format!("print(ys.len()); {edit}"));
+            let last = matched(&format!("fortis_print(\"{{ys.len()}}\"); {edit}"));
             assert_eq!(bag("", &format!("{head} {last}")), vec![], "{head} {last}");
         }
         assert_eq!(
-            bag("r as Ref<Bag>", &matched("print(r::ys.len()); print(ys.len());")),
+            bag("r as Ref<Bag>", &matched("fortis_print(\"{r::ys.len()}\"); fortis_print(\"{ys.len()}\");")),
             vec![]
         );
     }
@@ -3474,28 +3494,28 @@ mod tests {
     fn every_way_through_a_reference_keeps_the_place() {
         for (params, body) in [
             ("r as MutRef<Wrap>", "match r {
-                Wrap::full(bag) => { r = Wrap::empty; print(bag::ys.len()); }, _ => {}, };"),
+                Wrap::full(bag) => { r = Wrap::empty; fortis_print(\"{bag::ys.len()}\"); }, _ => {}, };"),
             ("r as MutRef<~Bag>", "match r {
-                bag as Bag => { r = none(); print(bag::ys.len()); }, ~ => {}, };"),
-            ("r as MutRef<~Bag>", "r.then { |bag| r = none(); print(bag::ys.len()); }~;"),
+                bag as Bag => { r = none(); fortis_print(\"{bag::ys.len()}\"); }, ~ => {}, };"),
+            ("r as MutRef<~Bag>", "r.then { |bag| r = none(); fortis_print(\"{bag::ys.len()}\"); }~;"),
             ("r as MutRef<List<string>>",
-                r#"r.first().then { |s| r.push("z"); print(s); }~;"#),
+                r#"r.first().then { |s| r.push("z"); fortis_print("{s}"); }~;"#),
             ("r as MutRef<Map<string, string>>",
-                r#"r.get("a").then { |s| r.put("a", "z"); print(s); }~;"#),
+                r#"r.get("a").then { |s| r.put("a", "z"); fortis_print("{s}"); }~;"#),
             ("r as MutRef<Bag>", r#"v as MutRef<Bag> = r; w as MutRef<Bag> = v;
-                s as Ref<string> = w::ys[0].ref(); r::ys.push("z"); print(s);"#),
+                s as Ref<string> = w::ys[0].ref(); r::ys.push("z"); fortis_print("{s}");"#),
             ("", r#"b as mut Bag = Bag { ys = ["a"], zs = [] };
                 r as MutRef<Bag> = b.mut_ref(); v as MutRef<Bag> = r;
-                s as Ref<string> = v::ys[0].ref(); r::ys.push("z"); print(s);"#),
+                s as Ref<string> = v::ys[0].ref(); r::ys.push("z"); fortis_print("{s}");"#),
         ] {
             assert_eq!(bag(params, body), vec![codes::E5020], "{body}");
         }
         for (params, body) in [
-            ("r as MutRef<~Bag>", "r.then { |bag| print(bag::ys.len()); r = none(); }~;"),
+            ("r as MutRef<~Bag>", "r.then { |bag| fortis_print(\"{bag::ys.len()}\"); r = none(); }~;"),
             ("r as MutRef<List<string>>",
-                r#"r.first().then { |s| print(s); r.push("z"); }~;"#),
+                r#"r.first().then { |s| fortis_print("{s}"); r.push("z"); }~;"#),
             ("r as MutRef<List<int>>",
-                "r.first().then { |n| r.push(n + 1); print(n); }~;"),
+                "r.first().then { |n| r.push(n + 1); fortis_print(\"{n}\"); }~;"),
             ("r as MutRef<Bag>", r#"v as MutRef<Bag> = r; v::ys.push("a");
                 r::ys.push("z");"#),
         ] {
@@ -3515,13 +3535,13 @@ mod tests {
                         Bag {{ ys }} => {{
                             for s in ys {{
                                 {edit}
-                                print("{{s.len()}}");
+                                fortis_print("{{s.len()}}");
                             }}
                             1
                         }},
                         _ => 0,
                     }};
-                    print("{{b::ys.len()}} {{u}}");
+                    fortis_print("{{b::ys.len()}} {{u}}");
                 }}"#
             );
             refuses_walk_change(&src);
@@ -3548,13 +3568,13 @@ mod tests {
                             {decl}
                             for k in {walk} {{
                                 {edit}
-                                print(k);
+                                fortis_print("{{k}}");
                             }}
                             1
                         }},
                         _ => 0,
                     }};
-                    print(u);
+                    fortis_print("{{u}}");
                 }}"#
             );
             refuses_walk_change(&src);
@@ -3575,14 +3595,14 @@ mod tests {
                 Bag { a, b } => {
                     for k in a {
                         b.put("b", 2);
-                        print(k);
+                        fortis_print("{k}");
                     }
                     r::a.put("a", 4);
                     1
                 },
                 _ => 0,
             };
-            print(u);
+            fortis_print("{u}");
         }"#;
         ok(source);
     }
@@ -3602,13 +3622,13 @@ mod tests {
                     Slot { wrap = Wrap::full(Bag { xs }) } => {
                         for s in xs {
                             slot::wrap = Wrap::empty;
-                            print("{s.len()}");
+                            fortis_print("{s.len()}");
                         }
                         1
                     },
                     _ => 0,
                 };
-                print(u);
+                fortis_print("{u}");
             }"#,
         );
     }
@@ -3624,7 +3644,7 @@ mod tests {
                 xs as mut List<string> = ["x"];
                 v as MutRef<List<string>> = xs.mut_ref();
                 hit as bool = v.any[s](grow(v) && s.len() > 0);
-                print(hit);
+                fortis_print("{hit}");
             }"#,
         );
     }
@@ -3639,7 +3659,7 @@ mod tests {
                 v as MutRef<List<Word>> = xs.mut_ref();
                 hit as bool = v.any[Word { text, .. }](
                     text.len() > 0 && query(v) >= 0);
-                print(hit);
+                fortis_print("{hit}");
             }"#,
         );
     }
@@ -3656,26 +3676,26 @@ mod tests {
         );
         fine(
             "xs as mut List<int> = [1, 2];
-             for n in xs { xs[0] = 9; print(n); }
+             for n in xs { xs[0] = 9; fortis_print(\"{n}\"); }
              v as MutRef<List<int>> = xs.mut_ref();
-             for n in v { v[0] = 9; print(n); }",
+             for n in v { v[0] = 9; fortis_print(\"{n}\"); }",
         );
     }
 
     #[test]
     fn numbers_are_copied_by_reading() {
-        fine("a as int = 1; b as int = a; print(\"{a} {b}\");");
+        fine("a as int = 1; b as int = a; fortis_print(\"{a} {b}\");");
     }
 
     #[test]
     fn a_string_is_given_away_like_a_list() {
         assert_eq!(
-            said("a as string = \"x\"; b as string = a; print(a);"),
+            said("a as string = \"x\"; b as string = a; fortis_print(\"{a}\");"),
             vec![codes::E5001]
         );
         fine(
             "a as string = \"x\"; b as string = a.copy();
-             print(\"{a} {b}\");",
+             fortis_print(\"{a} {b}\");",
         );
     }
 
@@ -3695,7 +3715,7 @@ mod tests {
                                end = Point { x = 3, y = 4 } };
              s as Point = l::start;
              take(s);
-             print(\"{l::start::x}\");",
+             fortis_print(\"{l::start::x}\");",
         );
         assert!(
             got.iter().any(|n| n.contains("`l::start.copy()`")),
@@ -3708,7 +3728,7 @@ mod tests {
         let got = notes(
             "ps as List<Point> = [Point { x = 1, y = 2 }];
              for p in ps { take(p); }
-             print(\"{ps.len()}\");",
+             fortis_print(\"{ps.len()}\");",
         );
         assert!(
             got.iter().any(|n| n.contains(
@@ -3724,7 +3744,7 @@ mod tests {
             "struct Pair<A> { left as A;
                  state.first() as A { return state::left; } }
              main() { p as Pair<int> = Pair { left = 1 };
-                 print(\"{p.first()}\"); }",
+                 fortis_print(\"{p.first()}\"); }",
         );
         let help: Vec<&String> = found
             .iter()
@@ -3743,7 +3763,7 @@ mod tests {
 
     #[test]
     fn the_note_names_no_assignment() {
-        let got = notes(&format!("{P} take(p); print(\"{{p::x}}\");"));
+        let got = notes(&format!("{P} take(p); fortis_print(\"{{p::x}}\");"));
         assert!(
             got.iter().any(|n| n.contains("`p.copy()`")),
             "{got:?}"
@@ -3766,11 +3786,11 @@ mod tests {
     fn no_copy_is_offered_where_one_word_does_not_copy() {
         let got = advice(
             "struct Holder { items as List<int>; tag as int; }
-             keep(h as Holder) { print(\"{h::tag}\"); }
+             keep(h as Holder) { fortis_print(\"{h::tag}\"); }
              main() {
                  h as Holder = Holder { items = [1], tag = 7 };
                  keep(h);
-                 print(\"{h::tag}\");
+                 fortis_print(\"{h::tag}\");
              }",
         );
         assert!(
@@ -3782,7 +3802,7 @@ mod tests {
             "main() {
                  a as ~List<int> = [1];
                  b as ~List<int> = a;
-                 print(\"{a.or([])}\");
+                 fortis_print(\"{a.or([])}\");
              }",
         );
         assert!(got.iter().all(|n| !n.contains(".copy()")), "{got:?}");
@@ -3892,7 +3912,7 @@ mod tests {
              main() {{
                  w as Cell<Keeper> = create Keeper();
                  s as Shared = w.ask().give();
-                 print(\"{{s::n}}\");
+                 fortis_print(\"{{s::n}}\");
                  w.drain();
              }}"
         ));
@@ -3915,7 +3935,7 @@ mod tests {
     fn a_walked_field_is_not_replaced() {
         assert_eq!(
             walk(&format!(
-                "{BOX} for n in b::items {{ print(\"{{n}}\");
+                "{BOX} for n in b::items {{ fortis_print(\"{{n}}\");
                  b::items = [7, 8]; }}"
             )),
             vec![codes::E5020]
@@ -3929,7 +3949,7 @@ mod tests {
                 "xs as mut List<int> = [1, 2];
                  f as ~int = xs.find[n]((Group { items = xs,
                      other = [] })::items.len() > n);
-                 print(\"{f.or(-1)}\");"
+                 fortis_print(\"{f.or(-1)}\");"
             ),
             vec![codes::E5020, codes::E5001]
         );
@@ -3937,7 +3957,7 @@ mod tests {
             walk(&format!(
                 "{BOX} f as ~int = b::items.find[n]((Group {{
                  items = b::items, other = [] }})::items.len() > n);
-                 print(\"{{f.or(-1)}}\");"
+                 fortis_print(\"{{f.or(-1)}}\");"
             )),
             vec![codes::E5020, codes::E5001]
         );
@@ -3948,7 +3968,7 @@ mod tests {
         assert_eq!(
             walk(&format!(
                 "{BOX} for n in b::items {{ b::items[1] = 8; b::other = [n]; }}
-                 b::items = [7]; print(\"{{b::items.len()}} {{b::other.len()}}\");"
+                 b::items = [7]; fortis_print(\"{{b::items.len()}} {{b::other.len()}}\");"
             )),
             vec![]
         );
@@ -3957,14 +3977,14 @@ mod tests {
     #[test]
     fn break_flows_to_the_exit_and_continue_flows_to_the_header() {
         fine(&format!(
-            "{P} while true {{ take(p); break; }} p = Point {{ x = 3, y = 4 }}; print(p::x);"
+            "{P} while true {{ take(p); break; }} p = Point {{ x = 3, y = 4 }}; fortis_print(\"{{p::x}}\");"
         ));
         assert_eq!(
-            said(&format!("{P} while true {{ take(p); break; }} print(p::x);")),
+            said(&format!("{P} while true {{ take(p); break; }} fortis_print(\"{{p::x}}\");")),
             vec![codes::E5001]
         );
         fine(&format!(
-            "{P} while p::x < 2 {{ take(p); p = Point {{ x = 3, y = 4 }}; continue; }} print(p::x);"
+            "{P} while p::x < 2 {{ take(p); p = Point {{ x = 3, y = 4 }}; continue; }} fortis_print(\"{{p::x}}\");"
         ));
         assert_eq!(
             said(&format!("{P} while p::x < 2 {{ take(p); continue; }}")),
@@ -3974,19 +3994,19 @@ mod tests {
 
     #[test]
     fn only_paths_that_reach_the_join_contribute_moves() {
-        fine(&format!("{P} if p::x == 1 {{ take(p); return; }} print(p::x);"));
+        fine(&format!("{P} if p::x == 1 {{ take(p); return; }} fortis_print(\"{{p::x}}\");"));
         assert_eq!(
-            said(&format!("{P} if p::x == 1 {{ take(p); }} print(p::x);")),
+            said(&format!("{P} if p::x == 1 {{ take(p); }} fortis_print(\"{{p::x}}\");")),
             vec![codes::E5001]
         );
     }
 
     #[test]
     fn rollback_reads_the_absence_edge_in_reverse_registration_order() {
-        let head = "keep(s as string) { print(s); }";
+        let head = "keep(s as string) { fortis_print(\"{s}\"); }";
         ok(&format!(
             "{head} f(s as string, n as ~int) as ~int {{
-                ~{{ print(s); }}
+                ~{{ fortis_print(\"{{s}}\"); }}
                 x as int = n.or_return();
                 keep(s);
                 return x;
@@ -3995,7 +4015,7 @@ mod tests {
         ok(&format!(
             "{head} f(n as ~int) as ~int {{
                 s as mut string = \"first\";
-                ~{{ print(s); }}
+                ~{{ fortis_print(\"{{s}}\"); }}
                 ~{{ s = \"restored\"; }}
                 keep(s);
                 return n;
@@ -4006,7 +4026,7 @@ mod tests {
                 "{head} f(n as ~int) as ~int {{
                     s as mut string = \"first\";
                     ~{{ s = \"restored\"; }}
-                    ~{{ print(s); }}
+                    ~{{ fortis_print(\"{{s}}\"); }}
                     keep(s);
                     return n;
                 }} main() {{}}"
@@ -4019,9 +4039,9 @@ mod tests {
     fn a_rollback_cannot_read_a_string_taken_by_or() {
         let said = diagnostics(
             r#"f(s as ~string) as ~string {
-                   ~{ print("u {s.or("z")}"); }
+                   ~{ fortis_print("u {s.or("z")}"); }
                    a as string = s.or("q");
-                   print("{a}");
+                   fortis_print("{a}");
                    return ~;
                }
                main() { }"#,
@@ -4041,7 +4061,7 @@ mod tests {
             walk(
                 "rows as mut List<List<int>> = [[1, 2], [3]];
                  for n in rows[0] { rows[1] = [n]; }
-                 print(\"{rows.len()}\");"
+                 fortis_print(\"{rows.len()}\");"
             ),
             vec![]
         );
@@ -4050,7 +4070,7 @@ mod tests {
                 "rows as mut List<List<int>> = [[1, 2], [3]];
                  i as int = 0;
                  for n in rows[i] { rows[1] = [n]; }
-                 print(\"{rows.len()}\");"
+                 fortis_print(\"{rows.len()}\");"
             ),
             vec![codes::E5020]
         );

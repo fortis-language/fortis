@@ -46,7 +46,7 @@ fn going(src: &str) -> Vec<(String, u32, u32)> {
 fn a_scalar_read_after_the_arena_leaves_its_region() {
     let out = going(
         "main() {
-             filled as int = arena(bytes(64), \"т\") { |a|
+             filled as int = arena(Resource::bytes(64), \"т\") { |a|
                  1 + 1
              };
              twice(filled)~;
@@ -59,7 +59,7 @@ fn a_scalar_read_after_the_arena_leaves_its_region() {
 fn a_name_written_and_read_inside_the_arena_does_not_leave() {
     let out = going(
         "main() {
-             done as int = arena(bytes(64), \"т\") { |a|
+             done as int = arena(Resource::bytes(64), \"т\") { |a|
                  k as int = 2;
                  twice(k)~;
                  0
@@ -78,7 +78,7 @@ fn a_name_written_and_read_inside_the_arena_does_not_leave() {
 fn the_arena_itself_is_written_outside_and_so_never_leaves() {
     let graph = graph_of(
         "main() {
-             n as int = arena(bytes(64), \"т\") { |a|
+             n as int = arena(Resource::bytes(64), \"т\") { |a|
                  2 + 2
              };
              twice(n)~;
@@ -96,9 +96,9 @@ fn the_arena_itself_is_written_outside_and_so_never_leaves() {
 fn nested_arenas_hand_the_value_out_one_step_at_a_time() {
     let out = going(
         "main() {
-             outer as int = arena(bytes(64), \"в\") { |a|
+             outer as int = arena(Resource::bytes(64), \"в\") { |a|
                  mid as int =
-                     arena(bytes(32), \"н\") { |b|
+                     arena(Resource::bytes(32), \"н\") { |b|
                      1 + 1
                  };
                  mid + 1
@@ -116,10 +116,10 @@ fn nested_arenas_hand_the_value_out_one_step_at_a_time() {
 fn two_arenas_in_a_row_are_neighbours_and_not_one_inside_the_other() {
     let out = going(
         "main() {
-             first as int = arena(bytes(64), \"п\") { |a|
+             first as int = arena(Resource::bytes(64), \"п\") { |a|
                  2 + 3
              };
-             second as int = arena(bytes(32), \"в\") { |b|
+             second as int = arena(Resource::bytes(32), \"в\") { |b|
                  first + 1
              };
              twice(second)~;
@@ -145,7 +145,7 @@ fn a_program_without_regions_has_nothing_to_report() {
 fn the_answer_names_the_place_of_the_store() {
     let graph = graph_of(
         "main() {
-             filled as int = arena(bytes(64), \"т\") { |a|
+             filled as int = arena(Resource::bytes(64), \"т\") { |a|
                  1 + 1
              };
              twice(filled)~;
@@ -171,7 +171,7 @@ fn overwritten_inside_and_outside_arena_does_not_leave() {
     let out = going(
         "main() {
              x as mut int = 0;
-             arena(bytes(64), \"т\") { |a|
+             arena(Resource::bytes(64), \"т\") { |a|
                  x = 1;
                  x = 2;
                  twice(x)~;
@@ -189,12 +189,12 @@ fn two_sibling_arenas_that_overwrite_binding_do_not_leave() {
     let out = going(
         "main() {
              x as mut int = 0;
-             arena(bytes(64), \"п\") { |a|
+             arena(Resource::bytes(64), \"п\") { |a|
                  x = 1;
                  twice(x)~;
                  0
              }~;
-             arena(bytes(64), \"в\") { |b|
+             arena(Resource::bytes(64), \"в\") { |b|
                  x = 2;
                  twice(x)~;
                  0

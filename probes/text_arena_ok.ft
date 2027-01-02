@@ -1,0 +1,13 @@
+//@ expect: run-pass
+//@ stdout: "inside 1\n"
+use std::io;
+
+f(t as Text) (io, no_alloc) {
+    io::print(t);
+}
+
+main() {
+    arena(Resource::bytes(64), "a") { |_a|
+        f("inside {1}");
+    };
+}

@@ -49,8 +49,8 @@
             ("main() { f(x = 1); }", codes::E2008),
             ("main() { a as bool = b == c == d; }", codes::E2009),
             ("main() { a as bool = 0 < i > n; }", codes::E2010),
-            ("main() { print(\"{}\"); }", codes::E2011),
-            ("main() { print(\"{a b}\"); }", codes::E2012),
+            ("main() { fortis_print(\"{}\"); }", codes::E2011),
+            ("main() { fortis_print(\"{a b}\"); }", codes::E2012),
             (deep.as_str(), codes::E2013),
             ("main() { n as int = f()? ~{ }; }", codes::E2001),
             ("main() { x as int = try f(); }", codes::E2015),
@@ -270,7 +270,7 @@
 
     #[test]
     fn hello_builds_tree() {
-        let (program, errors) = build("main() { print(\"Привет\"); }");
+        let (program, errors) = build("main() { fortis_print(\"Привет\"); }");
         assert_eq!(errors, 0);
         assert_eq!(program.functions.len(), 1);
         assert_eq!(program.functions[0].name, "main");
@@ -278,21 +278,21 @@
 
     #[test]
     fn missing_semicolon_reported() {
-        let (_, errors) = build("main() { print(\"a\") }");
+        let (_, errors) = build("main() { fortis_print(\"a\") }");
         assert_eq!(errors, 1);
     }
 
     #[test]
     fn parsing_continues_after_error() {
         let (_, errors) =
-            build("main() { print(\"a\") print(\"b\") }");
+            build("main() { fortis_print(\"a\") fortis_print(\"b\") }");
         assert_eq!(errors, 2);
     }
 
     #[test]
     fn broken_function_does_not_block_next() {
         let (program, errors) =
-            build("broken( { } main() { print(\"a\"); }");
+            build("broken( { } main() { fortis_print(\"a\"); }");
         assert!(errors > 0);
         assert!(program.functions.iter().any(|f| f.name == "main"));
     }
@@ -300,7 +300,7 @@
     #[test]
     fn a_break_inside_braces_stays_inside() {
         let (program, errors) = build(
-            "main() { x as int = match 1 { 1 => , }; print(\"a\"); }
+            "main() { x as int = match 1 { 1 => , }; fortis_print(\"a\"); }
              other() { }",
         );
         assert_eq!(errors, 1);
@@ -311,7 +311,7 @@
     #[test]
     fn a_broken_branch_keeps_the_next_statement() {
         let (program, errors) =
-            build("main() { if a b { print(\"x\"); } y as int = 1; }");
+            build("main() { if a b { fortis_print(\"x\"); } y as int = 1; }");
         assert_eq!(errors, 1);
         assert_eq!(program.functions[0].body.statements.len(), 1);
     }
@@ -319,7 +319,7 @@
     #[test]
     fn the_rest_of_a_statement_is_not_a_new_one() {
         let (program, errors) =
-            build("main() { x as int = 1.; print(\"a\"); }");
+            build("main() { x as int = 1.; fortis_print(\"a\"); }");
         assert_eq!(errors, 1);
         assert_eq!(program.functions[0].body.statements.len(), 2);
     }
@@ -407,14 +407,14 @@
     #[test]
     fn a_block_is_not_written_inside_a_substitution() {
         let src = "main() { a as ~int = 7;
-                    print(\"{a.then { |v| v * 2 }.or(0)}\"); }";
+                    fortis_print(\"{a.then { |v| v * 2 }.or(0)}\"); }";
         let found = found_codes(src);
         assert_eq!(found, [codes::E2005]);
         let lit = "struct Rect { width as int; }
-                   main() { print(\"{Rect { width = 1 }}\"); }";
+                   main() { fortis_print(\"{Rect { width = 1 }}\"); }";
         assert_eq!(found_codes(lit), [codes::E2005]);
         let var = "enum Shape { circle(r as int) }
-                   main() { print(\"{Shape::circle { r = 1 }}\"); }";
+                   main() { fortis_print(\"{Shape::circle { r = 1 }}\"); }";
         assert_eq!(found_codes(var), [codes::E2005]);
     }
 
@@ -422,8 +422,8 @@
     fn calls_without_blocks_still_fit_a_substitution() {
         let src = "main() { xs as List<int> = [1, 2];
                     a as ~int = 7;
-                    print(\"{xs.len()} {a.or(0)}\");
-                    print(\"{xs.any(10..)} {xs.find[v](v > 1).or(-1)}\");
+                    fortis_print(\"{xs.len()} {a.or(0)}\");
+                    fortis_print(\"{xs.any(10..)} {xs.find[v](v > 1).or(-1)}\");
                     }";
         let (_, errors) = build(src);
         assert_eq!(errors, 0);
@@ -447,7 +447,7 @@
         let src = r#"main() {
             a as (int) as int = (x as int) as int { x + 1 };
             b as () as int = () as int { 42 };
-            c as (int) as () = (x as int) { print("{x}"); };
+            c as (int) as () = (x as int) { fortis_print("{x}"); };
             d as () as () = () (pure) { };
             e as int = ((x as int) as int { x + 1 })(5);
             f as int = (x as int) as int { x + 1 }(5);
@@ -538,7 +538,7 @@ mod shape_tests {
     #[test]
     fn declaration_is_told_from_expression_by_the_second_token() {
         let (program, errors) =
-            build("main() { a as int = 1; print(\"{a}\"); }");
+            build("main() { a as int = 1; fortis_print(\"{a}\"); }");
         assert_eq!(errors, 0);
         assert!(matches!(
             program.functions[0].body.statements[0],
@@ -553,7 +553,7 @@ mod shape_tests {
     #[test]
     fn substitution_becomes_an_expression() {
         let (program, errors) =
-            build("main() { print(\"итого: {1 + 2}\"); }");
+            build("main() { fortis_print(\"итого: {1 + 2}\"); }");
         assert_eq!(errors, 0);
         let Stmt::Expr(e) = &program.functions[0].body.statements[0]
         else {
@@ -571,7 +571,7 @@ mod shape_tests {
 
     #[test]
     fn an_empty_substitution_is_one_message() {
-        let (_, errors) = build("main() { print(\"{}\"); }");
+        let (_, errors) = build("main() { fortis_print(\"{}\"); }");
         assert_eq!(errors, 1);
     }
 
@@ -769,7 +769,7 @@ mod nesting_tests {
     #[test]
     fn nested_blocks_are_deep_too() {
         let blocks = format!(
-            "main() {{ {} print(\"да\"); {} }}",
+            "main() {{ {} fortis_print(\"да\"); {} }}",
             "if true {".repeat(1000),
             "}".repeat(1000)
         );
@@ -827,7 +827,7 @@ mod nesting_tests {
         assert!(errors > 0, "цепочка else if обязана быть замечена");
 
         let nested = format!(
-            "main() {{ print({}x{}); }}",
+            "main() {{ fortis_print(\"{{{}x{}}}\"); }}",
             "\"{".repeat(1000),
             "}\"".repeat(1000)
         );
@@ -954,7 +954,7 @@ mod removed_tests {
     fn fail_and_try_are_plain_names() {
         for src in [
             "f() { fail as int = 1; try as mut int = 2; }",
-            "f() { try = fail + 1; print(\"{try} {fail}\"); }",
+            "f() { try = fail + 1; fortis_print(\"{try} {fail}\"); }",
             "f() { fail(1); x = try::next; }",
             "f() { n as int = match k { fail => 1, _ => 2 }; }",
             "f() { while try { try = false; } }",
@@ -1061,7 +1061,7 @@ mod qualified_tests {
                     v as Answer => match v {
                         Answer::yes => inner(f(1)),
                         Answer::later(d) => {
-                            print("d={d + 1}");
+                            fortis_print("d={d + 1}");
                             d
                         },
                     },
@@ -1264,9 +1264,9 @@ mod ensures {
             "struct S { n as int; state.f() out as int { return 1; } }",
             "struct S { n as int; make() ensures true { } }",
             "struct S { n as int; make() out as S { return S { n = 1 }; } }",
-            "main() { f() as int ensures true { return 1; } print(f()); }",
-            "main() { f() as int requires true { return 1; } print(f()); }",
-            "main() { f() out as int { return 1; } print(f()); }",
+            "main() { f() as int ensures true { return 1; } fortis_print(\"{f()}\"); }",
+            "main() { f() as int requires true { return 1; } fortis_print(\"{f()}\"); }",
+            "main() { f() out as int { return 1; } fortis_print(\"{f()}\"); }",
             "main() { f as () as int = () out as int { return 1; }; }",
             "main() { f as () as int = () as int ensures true { return 1; }; }",
             "main() { f as () as int = () as int requires true { return 1; }; }",
@@ -1308,23 +1308,23 @@ mod ensures {
             "cell Box<T, List<int>> { n as mut int = 0; }\nmain() { }",
             "cell Box<struct> { n as mut int = 0; }\nmain() { }",
             "cell Box<T { n as mut int = 0; }\nmain() { }",
-            "cell Box<T>\nmain() { print(\"ok\"); }",
-            "cell Box<T\nmain() { print(\"ok\"); }",
-            "cell Box<T> main() { print(\"ok\"); }",
+            "cell Box<T>\nmain() { fortis_print(\"ok\"); }",
+            "cell Box<T\nmain() { fortis_print(\"ok\"); }",
+            "cell Box<T> main() { fortis_print(\"ok\"); }",
             "cell Box<T",
-            "public {\n    cell Box<T>\n}\nmain() { print(\"ok\"); }",
-            "public {\n    cell Box<T\n}\nmain() { print(\"ok\"); }",
+            "public {\n    cell Box<T>\n}\nmain() { fortis_print(\"ok\"); }",
+            "public {\n    cell Box<T\n}\nmain() { fortis_print(\"ok\"); }",
             "cell Box<T>\nstruct S { x as int; }\nmain() { }",
             "cell Box<T\nstruct S { x as int; }\nmain() { }",
         ] {
             assert_eq!(found_codes(src), [codes::E2001], "{src}");
         }
         for src in [
-            "cell Box<T>\nmain() { print(,); }",
-            "cell Box<T>\nhelper<U>() { print(,); }",
-            "cell Box<T\nhelper<U>() { print(,); }",
-            "cell Box<T>;\nhelper<U>() { print(,); }",
-            "cell Box<T;\nhelper<U>() { print(,); }",
+            "cell Box<T>\nmain() { fortis_print(\"{,}\"); }",
+            "cell Box<T>\nhelper<U>() { fortis_print(\"{,}\"); }",
+            "cell Box<T\nhelper<U>() { fortis_print(\"{,}\"); }",
+            "cell Box<T>;\nhelper<U>() { fortis_print(\"{,}\"); }",
+            "cell Box<T;\nhelper<U>() { fortis_print(\"{,}\"); }",
         ] {
             assert_eq!(found_codes(src), [codes::E2001, codes::E2001], "{src}");
         }
@@ -1348,10 +1348,10 @@ mod ensures {
             prog.functions.iter().map(|f| f.name.as_str()).collect();
         assert_eq!(names, ["item", "main"]);
         for src in [
-            "cell Box<T>\nmain() { print(\"ok\"); }",
-            "cell Box<T\nmain() { print(\"ok\"); }",
-            "public {\n    cell Box<T>\n}\nmain() { print(\"ok\"); }",
-            "public {\n    cell Box<T\n}\nmain() { print(\"ok\"); }",
+            "cell Box<T>\nmain() { fortis_print(\"ok\"); }",
+            "cell Box<T\nmain() { fortis_print(\"ok\"); }",
+            "public {\n    cell Box<T>\n}\nmain() { fortis_print(\"ok\"); }",
+            "public {\n    cell Box<T\n}\nmain() { fortis_print(\"ok\"); }",
         ] {
             let (prog, errors) = build(src);
             assert_eq!(errors, 1, "{src}");
@@ -1540,7 +1540,7 @@ mod ensures {
                  n as Node = Node { next~ };
                  x as mut ~int = 1;
                  x~;
-                 if f() == ~E::a { print(\"hit\"); }
+                 if f() == ~E::a { fortis_print(\"hit\"); }
              }",
         );
         assert_eq!(errors, 0);
@@ -1600,7 +1600,7 @@ mod ensures {
 
     #[test]
     fn an_unclosed_failed_declaration_reports_the_missing_brace() {
-        let src = "struct A { }\nf(x as int ~ A |) {\nmain() { print(\"hi\"); }\n";
+        let src = "struct A { }\nf(x as int ~ A |) {\nmain() { fortis_print(\"hi\"); }\n";
         let (_, errors) = build(src);
         assert_eq!(errors, 2, "{src}");
         let file = SourceFile::new(0, "проба", src);
@@ -1614,7 +1614,7 @@ mod ensures {
             "{:?}",
             sink.diagnostics()
         );
-        let (_, errors) = build("main() { print(\"hi\");\n");
+        let (_, errors) = build("main() { fortis_print(\"hi\");\n");
         assert_eq!(errors, 1);
     }
 
@@ -1660,13 +1660,13 @@ main() {
         1 => Point { x = 1 },
         _ => Point { x = 2 },
     } == p {
-        print("ok");
+        fortis_print("ok");
     }
     for x in match 1 {
         1 => p.then { Point { x = 1 } }.or_else { Point { x = 2 } },
         _ => { Point { x = 2 } },
     } {
-        print("x");
+        fortis_print("x");
     }
 }"#;
         let (_, errors) = build(src);
@@ -1731,7 +1731,7 @@ main() {
     fn nested_interpolation_keeps_quoted_braces() {
         let src = r#"main() {
     s as string = "}";
-    print("{ "{s == "}"}" }");
+    fortis_print("{ "{s == "}"}" }");
 }"#;
         let (_, errors) = build(src);
         assert_eq!(errors, 0);

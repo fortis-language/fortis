@@ -56,7 +56,7 @@ fn b1_and_s6_addr_identity_and_operations() {
              m.put(a, 1);
              h as Holder = Holder {{ target = b }};
              h::target.post().bump();
-             print(\"{{a}} {{same}} {{diff}} {{read(a)}}\");
+             fortis_print(\"{{a}} {{same}} {{diff}} {{read(a)}}\");
          }}"
     ));
     fails_code(
@@ -66,7 +66,7 @@ fn b1_and_s6_addr_identity_and_operations() {
                  c as Cell<Counter> = create Counter();
                  a as Addr<Counter> = &c;
                  b as Addr<Counter> = &c;
-                 print(a < b);
+                 fortis_print(\"{{a < b}}\");
              }}"
         ),
         codes::E4019,
@@ -116,7 +116,7 @@ fn b2_peer_ring_checks_cleanly() {
             b as Cell<Peer> = create Peer();
             a.post().meet(&b);
             b.post().meet(&a);
-            print(a.ask().ping());
+            fortis_print(\"{a.ask().ping()}\");
         }");
 }
 
@@ -128,10 +128,10 @@ fn s7_ref_and_std_ref_are_identical_types() {
         main() {
             p as mut Point = Point { x = 1 };
             r as std::Ref<Point> = p.ref();
-            print(read(r));
+            fortis_print(\"{read(r)}\");
             m as std::MutRef<Point> = p.mut_ref();
             bump(m);
-            print(p::x);
+            fortis_print(\"{p::x}\");
         }");
 }
 
@@ -144,7 +144,7 @@ fn c1_c2_c9_c11_owner_lifecycle_and_optional_create() {
              c as Cell<Counter> = create Counter();
              c.post().bump();
              c.post().bump();
-             print(c.ask().get());
+             fortis_print(\"{{c.ask().get()}}\");
          }}"
     ));
     ok("positive(v as int) as ~int {
@@ -165,10 +165,10 @@ fn c1_c2_c9_c11_owner_lifecycle_and_optional_create() {
         main() {
             maybe as ~Cell<Account> = create Account(10);
             match maybe {
-                a as Cell<Account> => { print(a.ask().balance()); },
-                ~ => { print(\"empty\"); },
+                a as Cell<Account> => { fortis_print(\"{a.ask().balance()}\"); },
+                ~ => { fortis_print(\"empty\"); },
             };
-            print(open_acc(5).or(-1));
+            fortis_print(\"{open_acc(5).or(-1)}\");
         }");
 }
 
@@ -269,7 +269,7 @@ fn c4_move_within_block_with_live_addr_no_loan() {
              a as Addr<Counter> = &first;
              owner as Cell<Counter> = first;
              a.post().bump();
-             print(owner.ask().get());
+             fortis_print(\"{{owner.ask().get()}}\");
          }}"
     ));
     fails_code(
@@ -321,12 +321,12 @@ fn c5_c8_c10_forbid_copy_mut_addr_reassign_and_bad_targets() {
         codes::E5019,
         "reference to cell owner",
     );
-    ok("main() { n as int = 1; p as *int = &n; print(*p); }");
+    ok("main() { n as int = 1; p as *int = &n; fortis_print(\"{*p}\"); }");
     ok("main() { n as mut int = 1; p as *mut int = &mut n; *p = 2; }");
     for bad in [
-        "main() { print(&42); }".to_string(),
-        "main() { print(&(1 + 2)); }".to_string(),
-        format!("{COUNTER} main() {{ print(&create Counter()); }}"),
+        "main() { fortis_print(\"{&42}\"); }".to_string(),
+        "main() { fortis_print(\"{&(1 + 2)}\"); }".to_string(),
+        format!("{COUNTER} main() {{ fortis_print(\"{{&create Counter()}}\"); }}"),
     ] {
         fails_code(&bad, codes::E4017, "requires a place");
     }
@@ -381,7 +381,7 @@ fn c12_c14_early_exits_and_branches_check_cleanly() {
              }}
              return outer.ask().get();
          }}
-         main() {{ print(step(true)); }}"
+         main() {{ fortis_print(\"{{step(true)}}\"); }}"
     ));
 }
 
@@ -436,7 +436,7 @@ fn e9_create_and_closing_effects_enforce_contracts() {
              c as Cell<Counter> = create Counter();
              return 1;
          }}
-         main() {{ print(f()); }}"
+         main() {{ fortis_print(\"{{f()}}\"); }}"
     ));
 }
 
@@ -482,7 +482,7 @@ fn o3_addr_has_no_heap_cost_and_is_8_bytes() {
              c as Cell<Counter> = create Counter();
              a as Addr<Counter> = &c;
              b as Addr<Counter> = a;
-             print(b.ask().get());
+             fortis_print(\"{{b.ask().get()}}\");
          }}"
     );
     let file = SourceFile::new(0, "cost", &src);

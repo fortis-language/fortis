@@ -19,16 +19,16 @@ main() {
     } {
         v as int => v,
         ~e as E => {
-            print("replaced {e::n} len {xs.len()}");
+            std::io::print("replaced {e::n} len {xs.len()}");
             e::n
         },
     };
-    print("r {r}");
+    std::io::print("r {r}");
     r2 as int = match {
         pick(false)? ~E { n = 9 }
     } {
         v as int => v,
         ~e as E => e::n,
     };
-    print("r2 {r2}");
+    std::io::print("r2 {r2}");
 }

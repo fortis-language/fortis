@@ -62,8 +62,8 @@ cell Box {
 }
 main() {
     box as Cell<Box> = create Box();
-    print(box.ask().change(false).or(0));
-    print(box.ask().show());
-    print(box.ask().change(true).or(0));
-    print(box.ask().show());
+    std::io::print("{box.ask().change(false).or(0)}");
+    std::io::print("{box.ask().show()}");
+    std::io::print("{box.ask().change(true).or(0)}");
+    std::io::print("{box.ask().show()}");
 }

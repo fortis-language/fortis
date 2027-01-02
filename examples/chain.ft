@@ -1,6 +1,7 @@
 //@ печатает: true
+use std::io;
 main() {
     i as int = 5;
     n as int = 9;
-    print("{0 <= i < n}");
+    io::print("{0 <= i < n}");
 }

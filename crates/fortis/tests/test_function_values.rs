@@ -63,8 +63,8 @@ fn function_values_keep_abi_and_ownership_across_execution_paths() {
         r#"
 inc(x as int) as int (pure) { x + 1 }
 twice(x as int) as int { x * 2 }
-give() as ((int) as int) { print("give"); inc }
-arg() as int { print("arg"); 3 }
+give() as ((int) as int) { std::io::print("give"); inc }
+arg() as int { std::io::print("arg"); 3 }
 apply<T>(f as (T) as T, x as T) as T { f(x) }
 relay<T>(f as T) as T { f }
 wide(a as int, b as int, c as int, d as int,
@@ -84,13 +84,13 @@ main() {
     same as (int) as int (no_capture) = f.copy();
     g as (int) as int = same;
     answer as int = give()(arg());
-    print("{f(1)} {g(2)} {answer}");
+    std::io::print("{f(1)} {g(2)} {answer}");
     p as mut Box = Box { cb = inc };
     xs as mut List<(int) as int> = [inc, twice];
-    print("{(p::cb)(4)} {xs[1](5)}");
+    std::io::print("{(p::cb)(4)} {xs[1](5)}");
     p::cb = twice;
     xs[0] = twice;
-    print("{(p::cb)(4)} {xs[0](5)}");
+    std::io::print("{(p::cb)(4)} {xs[0](5)}");
     chosen as Choice = Choice::callback { cb = inc };
     n as int = match chosen {
         Choice::callback(cb) => cb(11),
@@ -100,28 +100,28 @@ main() {
     m.put("f", inc);
     opt as ~((int) as int) = twice;
     mapped as int = m["f"](11);
-    print("{n} {mapped} {opt.or(inc)(11)}");
+    std::io::print("{n} {mapped} {opt.or(inc)(11)}");
     plain as (int) as int = twice;
     clean as (int) as int (pure) = inc;
     a as (int) as int = relay(plain);
     b as (int) as int (pure) = relay(clean);
-    print("{apply(a, 6)} {apply(b, 6)}");
+    std::io::print("{apply(a, 6)} {apply(b, 6)}");
     w as (int, int, int, int, int, int, int, int) as int = wide;
     d as (decimal) as decimal = amount;
     md as (decimal) as ~decimal = maybe_amount;
-    print("{w(1, 2, 3, 4, 5, 6, 7, 8)} {d(1.25d)} {md(2.75d).or(0.0d)}");
+    std::io::print("{w(1, 2, 3, 4, 5, 6, 7, 8)} {d(1.25d)} {md(2.75d).or(0.0d)}");
     q as (string) as string = greet;
     k as (List<string>) as List<string> = keep;
     update as (MutRef<List<string>>, string) as () = set_first;
     words as mut List<string> = k([q("callback")]);
     view as MutRef<List<string>> = words.mut_ref();
     update(view, q("changed"));
-    print(words);
-    inside as int = arena(bytes(64), "callback") { |a|
+    std::io::print("{words}");
+    inside as int = arena(Resource::bytes(64), "callback") { |a|
         slot as Span<(int) as int (no_capture)> = a.alloc(f);
         slot.get(0).or(f)(8)
     };
-    print(inside);
+    std::io::print("{inside}");
 }"#,
     );
     let expected = "give\narg\n2 3 4\n5 10\n8 10\n12 12 22\n12 7\n36 1.25 2.75\n[\"changed!\"]\n9\n";
@@ -150,7 +150,7 @@ main() {
     o as ~int = c;
     h as (int) as int (no_capture) = match o { ~ => inc, _ => twice };
     n as int = (match c { 1 => twice, _ => inc }).copy()(4);
-    print("{f(3)} {g(3)} {h(3)} {n}");
+    std::io::print("{f(3)} {g(3)} {h(3)} {n}");
 }
 "#,
     );
@@ -166,7 +166,7 @@ twice(x as int) as int { x * 2 }
 main() {
     c as int = 1;
     f as (int) as int (pure) = match c { 1 => inc, _ => twice };
-    print(f(3));
+    std::io::print("{f(3)}");
 }
 "#,
     );
@@ -192,7 +192,7 @@ main() {
     b as Box = Box { cb = callbacks::inc };
     xs as List<(int) as int (no_capture)> = [callbacks::inc];
     ys as List<(int) as int (no_capture)> = xs.copy();
-    print("{f(1)} {(b::cb)(2)} {xs[0](3)} {ys[0](4)} {apply(callbacks::inc, 5)}");
+    std::io::print("{f(1)} {(b::cb)(2)} {xs[0](3)} {ys[0](4)} {apply(callbacks::inc, 5)}");
 }
 "#,
     );
@@ -221,7 +221,7 @@ again(n as int) as int {
     f as (int) as int = again;
     f(n)
 }
-main() { print(again(0)); }
+main() { std::io::print("{again(0)}"); }
 "#,
     );
     let run = source.compiler("run");
@@ -251,7 +251,7 @@ use callbacks;
 main() {
     f as (int) as int (no_alloc) = callbacks::inc;
     g as (int) as int (thread_safe) = callbacks::independent;
-    print("{f(2)} {g(4)}");
+    std::io::print("{f(2)} {g(4)}");
 }
 "#,
     );
@@ -270,7 +270,7 @@ private _hidden(x as int) as int { x }
         &source.0,
         r#"
 use callbacks;
-main() { f as (int) as int = callbacks::_hidden; print(f(2)); }
+main() { f as (int) as int = callbacks::_hidden; std::io::print("{f(2)}"); }
 "#,
     )
     .unwrap();
@@ -295,7 +295,7 @@ cell Worker {
 }
 main() {
     worker as Cell<Worker> = create Worker(inc);
-    print(worker.ask().apply(3));
+    std::io::print("{worker.ask().apply(3)}");
 }
 "#,
     );
@@ -349,7 +349,7 @@ fn unsupported_forms_are_rejected_by_the_compiler() {
         ),
         (
             concat!(
-                "main() { arena(bytes(64), \"callback\") { |a| ",
+                "main() { arena(Resource::bytes(64), \"callback\") { |a| ",
                 "zero as MutSpan<(int) as int (no_capture)> = ",
                 "a.alloc_zeroed(1); }; }",
             ),
@@ -369,7 +369,7 @@ fn unsupported_forms_are_rejected_by_the_compiler() {
                  ",
                 "inc(x as int) as int { x } ",
                 "main() { f as (int) as int (no_capture) = inc; ",
-                "print(same(f, f)); }",
+                "std::io::print(\"{same(f, f)}\"); }",
             ),
             "function values cannot be compared",
         ),

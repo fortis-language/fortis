@@ -4,22 +4,16 @@
 //! the standard library invokes them, and this table is the single source of
 //! their signatures, argument ownership modes, return types, causes, and costs.
 
-use std::collections::HashMap;
-
 use fortis_trap::Reason;
 
 use crate::{IntWidth, Ty};
 
 /// Signature of a built-in operation, one expected type per argument slot.
 ///
-/// An argument count alone would not check types, letting `bytes("three")`
+/// An argument count alone would not check types, letting `Resource::bytes("three")`
 /// pass checking and fail at runtime where execution expects a narrower
 /// type than checking proved.
-///
-/// `None` accepts any type. For printing, any Fortis value is accepted
-/// except optionals, which printing rejects with its own rule. For range
-/// bounds, types depend on the sibling bound rather than the slot index.
-pub type Builtin = Vec<Option<Ty>>;
+pub type Builtin = Vec<Ty>;
 
 /// How a primitive uses an argument.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -46,6 +40,8 @@ pub struct StdPrimitive {
     pub result: fn() -> Ty,
     pub reasons: &'static [Reason],
     pub io: bool,
+    /// Reads the clock.
+    pub time: bool,
     /// Nondeterministic operation (e.g. identifier or counter generation).
     pub nondet: bool,
     pub alloc: Option<PrimAlloc>,
@@ -67,8 +63,16 @@ fn text_ref() -> Ty {
     Ty::Ref(Box::new(Ty::Str))
 }
 
+fn one_text_value() -> Builtin {
+    vec![Ty::Text]
+}
+
+fn level_and_text() -> Builtin {
+    vec![int(), Ty::Text]
+}
+
 fn read_line_params() -> Builtin {
-    vec![Some(Ty::Resource)]
+    vec![Ty::Resource]
 }
 
 fn read_line_result() -> Ty {
@@ -76,11 +80,11 @@ fn read_line_result() -> Ty {
 }
 
 fn one_text() -> Builtin {
-    vec![Some(text_ref())]
+    vec![text_ref()]
 }
 
 fn text_and_at() -> Builtin {
-    vec![Some(text_ref()), Some(int())]
+    vec![text_ref(), int()]
 }
 
 fn byte_len_result() -> Ty {
@@ -96,7 +100,7 @@ fn char_at_result() -> Ty {
 }
 
 fn bytes() -> Builtin {
-    vec![Some(Ty::List(Box::new(byte())))]
+    vec![Ty::List(Box::new(byte()))]
 }
 
 fn from_bytes_result() -> Ty {
@@ -104,7 +108,7 @@ fn from_bytes_result() -> Ty {
 }
 
 fn two_floats() -> Builtin {
-    vec![Some(Ty::Float(64)), Some(Ty::Float(64))]
+    vec![Ty::Float(64), Ty::Float(64)]
 }
 
 fn float() -> Ty {
@@ -112,7 +116,7 @@ fn float() -> Ty {
 }
 
 fn one_float() -> Builtin {
-    vec![Some(Ty::Float(64))]
+    vec![Ty::Float(64)]
 }
 
 fn parse_f64_result() -> Ty {
@@ -144,12 +148,84 @@ fn unsigned64() -> Ty {
 }
 
 fn one_resource() -> Builtin {
-    vec![Some(Ty::Resource)]
+    vec![Ty::Resource]
 }
 
-static STD_PRIMITIVES: [StdPrimitive; 15] = [
+pub static STD_PRIMITIVES: [StdPrimitive; 19] = [
     StdPrimitive {
-        name: "read_line",
+        name: "fortis_print",
+        public_hint: "std::io::print(...)",
+        params: one_text_value,
+        arg_modes: &[ArgMode::Read],
+        result: unit_result,
+        reasons: &[],
+        io: true,
+        time: false,
+        alloc: None,
+        nondet: false,
+    },
+    StdPrimitive {
+        name: "fortis_write",
+        public_hint: "std::io::write(...)",
+        params: one_text_value,
+        arg_modes: &[ArgMode::Read],
+        result: unit_result,
+        reasons: &[],
+        io: true,
+        time: false,
+        alloc: None,
+        nondet: false,
+    },
+    StdPrimitive {
+        name: "fortis_print_error",
+        public_hint: "std::io::print_error(...)",
+        params: one_text_value,
+        arg_modes: &[ArgMode::Read],
+        result: unit_result,
+        reasons: &[],
+        io: true,
+        time: false,
+        alloc: None,
+        nondet: false,
+    },
+    StdPrimitive {
+        name: "fortis_write_error",
+        public_hint: "std::io::write_error(...)",
+        params: one_text_value,
+        arg_modes: &[ArgMode::Read],
+        result: unit_result,
+        reasons: &[],
+        io: true,
+        time: false,
+        alloc: None,
+        nondet: false,
+    },
+    StdPrimitive {
+        name: "fortis_debug",
+        public_hint: "std::io::debug(...)",
+        params: one_text_value,
+        arg_modes: &[ArgMode::Read],
+        result: unit_result,
+        reasons: &[],
+        io: true,
+        time: false,
+        alloc: None,
+        nondet: false,
+    },
+    StdPrimitive {
+        name: "fortis_log",
+        public_hint: "std::log::...",
+        params: level_and_text,
+        arg_modes: &[ArgMode::Read, ArgMode::Read],
+        result: unit_result,
+        reasons: &[],
+        io: true,
+        time: true,
+        alloc: None,
+        nondet: false,
+    },
+    StdPrimitive {
+        name: "fortis_read_line",
         public_hint: "std::io::line(...)",
         params: read_line_params,
         arg_modes: &[ArgMode::Read],
@@ -160,160 +236,151 @@ static STD_PRIMITIVES: [StdPrimitive; 15] = [
             Reason::NotUtf8,
         ],
         io: true,
+        time: false,
         alloc: Some(PrimAlloc::String),
         nondet: false,
     },
     StdPrimitive {
-        name: "utf8_byte_len",
+        name: "fortis_utf8_byte_len",
         public_hint: "std::text::byte_len(...)",
         params: one_text,
         arg_modes: &[ArgMode::Read],
         result: byte_len_result,
         reasons: &[],
         io: false,
+        time: false,
         alloc: None,
         nondet: false,
     },
     StdPrimitive {
-        name: "utf8_byte_at",
+        name: "fortis_utf8_byte_at",
         public_hint: "std::text::byte_at(...)",
         params: text_and_at,
         arg_modes: &[ArgMode::Read, ArgMode::Read],
         result: byte_at_result,
         reasons: &[Reason::IndexOutOfBounds],
         io: false,
+        time: false,
         alloc: None,
         nondet: false,
     },
     StdPrimitive {
-        name: "utf8_char_at",
+        name: "fortis_utf8_char_at",
         public_hint: "std::text::char_at(...)",
         params: text_and_at,
         arg_modes: &[ArgMode::Read, ArgMode::Read],
         result: char_at_result,
         reasons: &[Reason::IndexOutOfBounds],
         io: false,
+        time: false,
         alloc: None,
         nondet: false,
     },
     StdPrimitive {
-        name: "utf8_from_bytes",
+        name: "fortis_utf8_from_bytes",
         public_hint: "std::text::from_bytes(...)",
         params: bytes,
         arg_modes: &[ArgMode::Give],
         result: from_bytes_result,
         reasons: &[Reason::NotUtf8],
         io: false,
+        time: false,
         alloc: Some(PrimAlloc::String),
         nondet: false,
     },
     StdPrimitive {
-        name: "ieee_div_f64",
+        name: "fortis_ieee_div_f64",
         public_hint: "std::math::div_f64(...)",
         params: two_floats,
         arg_modes: &[ArgMode::Read, ArgMode::Read],
         result: float,
         reasons: &[],
         io: false,
+        time: false,
         alloc: None,
         nondet: false,
     },
     StdPrimitive {
-        name: "ieee_sqrt_f64",
+        name: "fortis_ieee_sqrt_f64",
         public_hint: "std::math::sqrt_f64(...)",
         params: one_float,
         arg_modes: &[ArgMode::Read],
         result: float,
         reasons: &[],
         io: false,
+        time: false,
         alloc: None,
         nondet: false,
     },
     StdPrimitive {
-        name: "parse_f64",
+        name: "fortis_parse_f64",
         public_hint: "std::parse::float(...)",
         params: one_text,
         arg_modes: &[ArgMode::Read],
         result: parse_f64_result,
         reasons: &[Reason::ArithmeticOverflow, Reason::Rejected],
         io: false,
+        time: false,
         alloc: None,
         nondet: false,
     },
     StdPrimitive {
-        name: "stdin_byte",
+        name: "fortis_stdin_byte",
         public_hint: "std::io::byte()",
         params: no_params,
         arg_modes: &[],
         result: byte_result,
         reasons: &[Reason::EndOfInput],
         io: true,
+        time: false,
         alloc: None,
         nondet: false,
     },
     StdPrimitive {
-        name: "stdin_char",
+        name: "fortis_stdin_char",
         public_hint: "std::io::char()",
         params: no_params,
         arg_modes: &[],
         result: char_result,
         reasons: &[Reason::EndOfInput, Reason::NotUtf8],
         io: true,
+        time: false,
         alloc: None,
         nondet: false,
     },
     StdPrimitive {
-        name: "write_text",
-        public_hint: "std::io::write(...)",
-        params: one_text,
-        arg_modes: &[ArgMode::Read],
-        result: unit_result,
-        reasons: &[],
-        io: true,
-        alloc: None,
-        nondet: false,
-    },
-    StdPrimitive {
-        name: "ewrite_text",
-        public_hint: "std::io::eprint(...)",
-        params: one_text,
-        arg_modes: &[ArgMode::Read],
-        result: unit_result,
-        reasons: &[],
-        io: true,
-        alloc: None,
-        nondet: false,
-    },
-    StdPrimitive {
-        name: "resource_bytes",
-        public_hint: "bytes(...)",
+        name: "fortis_resource_bytes",
+        public_hint: "Resource::bytes(...)",
         params: one_resource,
         arg_modes: &[ArgMode::Read],
         result: int,
         reasons: &[],
         io: false,
+        time: false,
         alloc: None,
         nondet: false,
     },
     StdPrimitive {
-        name: "pool_next_id",
+        name: "fortis_pool_next_id",
         public_hint: "std::pool::Pool()",
         params: no_params,
         arg_modes: &[],
         result: unsigned64,
         reasons: &[],
         io: false,
+        time: false,
         alloc: None,
         nondet: true,
     },
     StdPrimitive {
-        name: "stale_handle",
+        name: "fortis_stale_handle",
         public_hint: "std::pool",
         params: no_params,
         arg_modes: &[],
         result: stale_handle_result,
         reasons: &[Reason::StaleHandle],
         io: false,
+        time: false,
         alloc: None,
         nondet: false,
     },
@@ -324,12 +391,23 @@ pub fn primitive(name: &str) -> Option<&'static StdPrimitive> {
     STD_PRIMITIVES.iter().find(|p| p.name == name)
 }
 
+/// Reports whether `callee` is a built-in constructor taking `argc` arguments.
+/// With `None` the argument count is not checked.
+pub fn builtin_constructor(callee: &str, argc: Option<usize>) -> bool {
+    let expected = match callee {
+        "Map" | "TreeMap" => 0,
+        "Map::with_seed" | "Resource::bytes" => 1,
+        _ => return false,
+    };
+    argc.is_none_or(|n| n == expected)
+}
+
 /// Reports whether argument `idx` is borrowed in place.
 ///
-/// Built-in `print` and `bytes` borrow; ordinary functions and primitives
-/// marked `ArgMode::Give` take ownership.
+/// Built-in constructors and primitives marked `ArgMode::Read` borrow;
+/// ordinary functions and primitives marked `ArgMode::Give` take ownership.
 pub fn builtin_reads(callee: &str, idx: usize) -> bool {
-    if callee == "print" || callee == "bytes" || callee == "Map::with_seed" {
+    if builtin_constructor(callee, None) {
         return true;
     }
     primitive(callee).is_some_and(|p| {
@@ -340,6 +418,11 @@ pub fn builtin_reads(callee: &str, idx: usize) -> bool {
 /// Reports whether the primitive performs external I/O.
 pub fn is_io_primitive(callee: &str) -> bool {
     primitive(callee).is_some_and(|p| p.io)
+}
+
+/// Reports whether the primitive reads the clock.
+pub fn is_time_primitive(callee: &str) -> bool {
+    primitive(callee).is_some_and(|p| p.time)
 }
 
 /// Reports whether the primitive is nondeterministic.
@@ -353,47 +436,39 @@ pub fn is_pure_primitive(callee: &str) -> bool {
         .is_some_and(|p| !p.io && !p.nondet && p.alloc.is_none())
 }
 
-/// Extends the built-in function table with standard library primitives.
-pub fn with_std(
-    mut map: HashMap<&'static str, Builtin>,
-) -> HashMap<&'static str, Builtin> {
-    for p in &STD_PRIMITIVES {
-        map.insert(p.name, (p.params)());
-    }
-    map
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
 
     #[test]
     fn the_table_keeps_ownership_and_effects_apart() {
-        assert_eq!(STD_PRIMITIVES.len(), 15);
-        assert!(builtin_reads("print", 0));
-        assert!(builtin_reads("read_line", 0));
-        assert!(!builtin_reads("utf8_from_bytes", 0));
-        assert!(builtin_reads("utf8_byte_at", 1));
-        assert!(builtin_reads("ieee_div_f64", 1));
-        assert!(builtin_reads("parse_f64", 0));
-        assert!(builtin_reads("write_text", 0));
-        assert!(builtin_reads("resource_bytes", 0));
-        assert!(is_io_primitive("read_line"));
-        assert!(is_io_primitive("stdin_byte"));
-        assert!(is_io_primitive("stdin_char"));
-        assert!(is_io_primitive("ewrite_text"));
-        assert!(!is_io_primitive("utf8_byte_len"));
-        assert!(!is_io_primitive("resource_bytes"));
-        assert!(!is_io_primitive("ieee_sqrt_f64"));
-        assert!(is_pure_primitive("utf8_char_at"));
-        assert!(is_pure_primitive("parse_f64"));
-        assert!(is_pure_primitive("resource_bytes"));
-        assert!(!is_pure_primitive("pool_next_id"));
-        assert!(is_nondet_primitive("pool_next_id"));
-        assert!(!is_nondet_primitive("stale_handle"));
-        assert!(is_pure_primitive("stale_handle"));
-        assert!(!is_pure_primitive("utf8_from_bytes"));
-        assert!(!is_pure_primitive("write_text"));
+        assert_eq!(STD_PRIMITIVES.len(), 19);
+        assert!(is_time_primitive("fortis_log"));
+        assert!(!is_time_primitive("fortis_print"));
+        assert!(is_io_primitive("fortis_print"));
+        assert!(is_io_primitive("fortis_debug"));
+        assert!(builtin_reads("Resource::bytes", 0));
+        assert!(builtin_reads("Map::with_seed", 0));
+        assert!(builtin_reads("fortis_read_line", 0));
+        assert!(!builtin_reads("fortis_utf8_from_bytes", 0));
+        assert!(builtin_reads("fortis_utf8_byte_at", 1));
+        assert!(builtin_reads("fortis_ieee_div_f64", 1));
+        assert!(builtin_reads("fortis_parse_f64", 0));
+        assert!(builtin_reads("fortis_resource_bytes", 0));
+        assert!(is_io_primitive("fortis_read_line"));
+        assert!(is_io_primitive("fortis_stdin_byte"));
+        assert!(is_io_primitive("fortis_stdin_char"));
+        assert!(!is_io_primitive("fortis_utf8_byte_len"));
+        assert!(!is_io_primitive("fortis_resource_bytes"));
+        assert!(!is_io_primitive("fortis_ieee_sqrt_f64"));
+        assert!(is_pure_primitive("fortis_utf8_char_at"));
+        assert!(is_pure_primitive("fortis_parse_f64"));
+        assert!(is_pure_primitive("fortis_resource_bytes"));
+        assert!(!is_pure_primitive("fortis_pool_next_id"));
+        assert!(is_nondet_primitive("fortis_pool_next_id"));
+        assert!(!is_nondet_primitive("fortis_stale_handle"));
+        assert!(is_pure_primitive("fortis_stale_handle"));
+        assert!(!is_pure_primitive("fortis_utf8_from_bytes"));
         assert!(primitive("no_such").is_none());
     }
 }

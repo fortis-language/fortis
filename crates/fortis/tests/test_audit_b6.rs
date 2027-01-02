@@ -154,21 +154,21 @@ find_nested(p as *mut List<List<int>>) as int {
 
 main() {
     xs as mut List<int> = [1, 2];
-    print("{walk(&mut xs)} {anyq(&mut xs)}");
+    std::io::print("{walk(&mut xs)} {anyq(&mut xs)}");
     b as mut Box = Box { xs = [3] };
-    print("{field(&mut b)}");
+    std::io::print("{field(&mut b)}");
     ss as mut List<string> = ["ab"];
-    print("{firstq(&mut ss)}");
+    std::io::print("{firstq(&mut ss)}");
     nested as mut List<List<int>> = [[1, 2]];
-    print("{walk_nested(&mut nested)} {find_nested(&mut nested)}");
+    std::io::print("{walk_nested(&mut nested)} {find_nested(&mut nested)}");
     m as mut Map<int, List<int>> = Map();
     m.put(1, [4]);
-    print("{walk_map(&mut m)}");
+    std::io::print("{walk_map(&mut m)}");
     bs as mut List<Box> = [Box { xs = [5] }];
-    print("{walk_field(&mut bs)} {find_box(&mut bs)}");
+    std::io::print("{walk_field(&mut bs)} {find_box(&mut bs)}");
     tb as mut TBox = TBox { xs = ["ab"] };
-    print("{field_index(&mut tb)}");
-    print("{any_text(&mut ss)} {find_text(&mut ss)}");
+    std::io::print("{field_index(&mut tb)}");
+    std::io::print("{any_text(&mut ss)} {find_text(&mut ss)}");
 }"#;
     let (ir, dir) = module(src);
     assert!(!ir.contains("@ft.copy"), "hidden copy in IR:\n{ir}");
@@ -184,7 +184,7 @@ main() {
     p as *mut List<int> = &mut xs;
     for x in *p {
         (*p).push(9);
-        print("{x}");
+        std::io::print("{x}");
     }
 }"#,
         ),
@@ -195,7 +195,7 @@ main() {
     p as *mut List<List<int>> = &mut xs;
     for x in (*p)[0] {
         (*p)[0].push(9);
-        print("{x}");
+        std::io::print("{x}");
     }
 }"#,
         ),
@@ -221,7 +221,7 @@ fn audit_n2_find_no_copy_and_pointer_escape_rejected() {
     let good = r#"struct Bag { text as string; }
     struct Holder { xs as List<string>; }
     eat(s as string) as ~string (no_alloc) {
-        print(s);
+        std::io::print("{s}");
         return s;
     }
     find_text(xs as List<string>) as ~string (no_alloc) {
@@ -238,15 +238,15 @@ fn audit_n2_find_no_copy_and_pointer_escape_rejected() {
     }
     main() {
         k as string = find_text(["1", "2{2}"]).or("no");
-        print("{k}");
+        std::io::print("{k}");
         e as string = find_eat(["1", "2{2}"]).or("no");
-        print("{e}");
+        std::io::print("{e}");
         b as Bag = find_bag([Bag { text = "a" },
             Bag { text = "bb" }]).or(Bag { text = "no" });
-        print("{b::text}");
+        std::io::print("{b::text}");
         h as Holder = Holder { xs = ["1", "2{2}"] };
         v as string = find_field(h).or("no");
-        print("{v}");
+        std::io::print("{v}");
     }"#;
     let (ir, module_dir) = module(good);
     std::fs::remove_dir_all(&module_dir).ok();
@@ -274,7 +274,7 @@ fn audit_n2_find_no_copy_and_pointer_escape_rejected() {
             main() {
                 xs as mut List<string> = ["1", "2{2}"];
                 k as string = f(&mut xs).or("no");
-                print("{k}");
+                std::io::print("{k}");
             }"#,
         ),
         (
@@ -287,7 +287,7 @@ fn audit_n2_find_no_copy_and_pointer_escape_rejected() {
             }
             main() {
                 xs as mut List<string> = ["1", "2{2}"];
-                print(f(&mut xs));
+                std::io::print("{f(&mut xs)}");
             }"#,
         ),
     ];
@@ -319,7 +319,7 @@ main() {
     n as N = N { v = 1, next~ };
     m as ~N = get(n);
     v as int = m.then { |x| x::v }.or(-1);
-    print("{v}");
+    std::io::print("{v}");
 }"#;
     let (ir, dir) = module(src);
     let start = ir
@@ -351,7 +351,7 @@ fn audit_m1_find_part_give_no_copy() {
 struct I { n as string; }
 struct H { i as I; }
 eat(s as string) as ~string (no_alloc) {
-    print(s);
+    std::io::print("{s}");
     return s;
 }
 g(xs as List<S>) as ~string (no_alloc) {
@@ -374,18 +374,18 @@ gwhenfind(xs as List<S>) as ~string (no_alloc) {
 }
 main() {
     j as string = g([S { n = "a{1}", k = 2, xs = ["x"] }]).or("no");
-    print("{j}");
+    std::io::print("{j}");
     ys as List<string> = gxs([S { n = "a", k = 2, xs = ["y"] }]).or([]);
-    print("{ys}");
+    std::io::print("{ys}");
     k as string = gin([H { i = I { n = "z" } }]).or("no");
-    print("{k}");
+    std::io::print("{k}");
     e as string = geat([S { n = "q", k = 2, xs = [] }]).or("no");
-    print("{e}");
+    std::io::print("{e}");
     a as ~S = S { n = "w", k = 2, xs = [] };
     w as string = gwhen(a).or("no");
-    print("{w}");
+    std::io::print("{w}");
     f as string = gwhenfind([S { n = "r", k = 2, xs = [] }]).or("no");
-    print("{f}");
+    std::io::print("{f}");
 }"#;
     let (ir, dir) = module(src);
     assert!(!ir.contains("@ft.copy"), "hidden copy in IR:\n{ir}");
@@ -424,7 +424,7 @@ fn find_match_on_state_and_pointer_rejected_with_e5015() {
 }
 main() {
     h as mut Holder = Holder();
-    print("{h.escape()}");
+    std::io::print("{h.escape()}");
 }"#,
         ),
         (
@@ -437,7 +437,7 @@ main() {
 }
 main() {
     xs as mut List<string> = ["1", "2{2}"];
-    print(f(&mut xs));
+    std::io::print("{f(&mut xs)}");
 }"#,
         ),
     ];
@@ -467,7 +467,7 @@ fn audit_state_find_escape_rejected() {
 main() {
     h as mut Holder = Holder();
     a as string = h.direct().or("no");
-    print("{a}");
+    std::io::print("{a}");
 }"#,
         ),
         (
@@ -482,7 +482,7 @@ main() {
 main() {
     h as mut Holder = Holder();
     a as string = h.escape().or("no");
-    print("{a}");
+    std::io::print("{a}");
 }"#,
         ),
         (
@@ -499,7 +499,7 @@ main() {
 }
 main() {
     h as mut Holder = Holder();
-    print("{h.escape()}");
+    std::io::print("{h.escape()}");
 }"#,
         ),
     ];

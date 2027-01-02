@@ -1,6 +1,7 @@
 //@ авария: ExpectationFailed
+use std::io;
 main() {
     id as int = 4;
     found as ~int = id.when { |v| v > 10 };
-    print(found.or_stop("нет записи {id}"));
+    io::print("{found.or_stop("нет записи {id}")}");
 }

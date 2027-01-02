@@ -6,5 +6,5 @@ take(f as () as int) as int {
 
 main() {
     f as () as int = () as int { 7 };
-    print("{take(f)} {take(f)}");
+    std::io::print("{take(f)} {take(f)}");
 }

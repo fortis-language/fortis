@@ -14,5 +14,5 @@ len_of(r as Ref<int ~ Bag>) as int (no_alloc) {
 main() {
     x as int ~ Bag = ~Bag { s = "hi" };
     view as Ref<int ~ Bag> = x.ref();
-    print("{len_of(view)}");
+    std::io::print("{len_of(view)}");
 }

@@ -15,8 +15,8 @@ use_ref(xs as Ref<List<string>>) as string {
 main() {
     xs as List<string> = ["a", "bb", "ccc"];
     xv as Ref<List<string>> = xs.ref();
-    print(use_ref(xv));
-    print("after {xs}");
+    std::io::print("{use_ref(xv)}");
+    std::io::print("after {xs}");
     ys as List<int> = [1, 2, 3, 4];
     total as mut int = 0;
     for y in ys.keep[v](v > 1).map[w](w + 1) {
@@ -25,5 +25,5 @@ main() {
             break;
         }
     }
-    print("broke {total}");
+    std::io::print("broke {total}");
 }

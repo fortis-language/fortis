@@ -91,6 +91,8 @@ pub enum Ty {
     Decimal,
     Char,
     Str,
+    /// Text shown rather than stored; valid only as a parameter type.
+    Text,
     /// Integer range defined by two bounds.
     Range(IntWidth),
     /// Value or one of the listed faults; `~T` carries [`Faults::unnamed`]. A
@@ -333,6 +335,7 @@ impl Ty {
                 Ty::Data(..) => 23,
                 Ty::Fn(_) => 24,
                 Ty::Unit => 25,
+                Ty::Text => 26,
             }
         }
         fn cmp_slice(a: &[Ty], b: &[Ty]) -> Ordering {
@@ -571,6 +574,7 @@ impl Ty {
             Ty::Decimal => "decimal".to_string(),
             Ty::Char => "char".to_string(),
             Ty::Str => "string".to_string(),
+            Ty::Text => "Text".to_string(),
             Ty::Range(w) => format!("Range<{}>", w.name()),
             Ty::Optional(t, faults) => {
                 let inner = match **t {

@@ -1,7 +1,8 @@
 //@ печатает: 3
+use std::io;
 main() {
     a as int = 1;
     b as i64 = 2;
     c as int = a + b;
-    print("{c}");
+    io::print("{c}");
 }

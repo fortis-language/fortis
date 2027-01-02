@@ -4,8 +4,8 @@ main() {
     data as List<u8> = [10];
     value as ~u8 = data.at(1);
     value.then { |byte|
-        print("unexpected: {byte}");
+        std::io::print("unexpected: {byte}");
     }.or_else {
-        print("get: empty");
+        std::io::print("get: empty");
     };
 }

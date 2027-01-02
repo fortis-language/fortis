@@ -10,5 +10,5 @@ connect(good as bool) as ~int {
 main() {
     good as int = connect(true).or(42);
     bad as int = connect(false).or(42);
-    print("good={good} bad={bad}");
+    std::io::print("good={good} bad={bad}");
 }

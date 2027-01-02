@@ -54,12 +54,12 @@ fn listed(dir: &Path) -> Vec<String> {
     names
 }
 
-const HELLO: &str = "main() {\n    print(\"hello\");\n}\n";
+const HELLO: &str = "main() {\n    std::io::print(\"hello\");\n}\n";
 
 #[test]
 fn an_entry_file_under_std_is_read_from_disk() {
     let case = Case::new();
-    case.write("std/math.ft", "main() {\n    print(42);\n}\n");
+    case.write("std/math.ft", "main() {\n    std::io::print(\"{42}\");\n}\n");
     let run = case.command("run", "std/math.ft").output().unwrap();
     assert_eq!(run.status.code(), Some(0), "{run:?}");
     assert_eq!(run.stdout, b"42\n");
@@ -67,7 +67,7 @@ fn an_entry_file_under_std_is_read_from_disk() {
     case.write("std/helper.ft", "public seven() as int (pure) {\n    return 7;\n}\n");
     case.write(
         "std/prog.ft",
-        "use helper;\n\nmain() {\n    print(helper::seven());\n}\n",
+        "use helper;\n\nmain() {\n    std::io::print(\"{helper::seven()}\");\n}\n",
     );
     let run = case.command("run", "std/prog.ft").output().unwrap();
     assert_eq!(run.status.code(), Some(0), "{run:?}");
@@ -339,13 +339,13 @@ fn a_backslash_is_an_ordinary_name_character() {
 fn rebuilding_replaces_the_file_and_keeps_hard_links() {
     native::runtime();
     let case = Case::new();
-    let source = case.write("prog.ft", "main() {\n    print(\"one\");\n}\n");
+    let source = case.write("prog.ft", "main() {\n    std::io::print(\"one\");\n}\n");
     let first = case.command("build", "prog.ft").output().unwrap();
     assert_eq!(first.status.code(), Some(0), "{first:?}");
     let exe = case.0.join("prog.exe");
     let linked = case.0.join("release-1.0");
     fs::hard_link(&exe, &linked).unwrap();
-    fs::write(&source, "main() {\n    print(\"two\");\n}\n").unwrap();
+    fs::write(&source, "main() {\n    std::io::print(\"two\");\n}\n").unwrap();
     let second = case.command("build", "prog.ft").output().unwrap();
     assert_eq!(second.status.code(), Some(0), "{second:?}");
     let old = Command::new(&linked).output().unwrap();
@@ -397,7 +397,7 @@ fn an_interrupted_build_removes_its_temporary_directory() {
 #[test]
 fn a_module_name_with_other_case_is_reported() {
     let case = Case::new();
-    case.write("module-case.ft", "use shop::cart;\n\nmain() {\n    print(cart::n());\n}\n");
+    case.write("module-case.ft", "use shop::cart;\n\nmain() {\n    std::io::print(\"{cart::n()}\");\n}\n");
     case.write("Shop/cart.ft", "public n() as int (pure) {\n    return 5;\n}\n");
     let run = case.command("check", "module-case.ft").output().unwrap();
     assert_eq!(run.status.code(), Some(1), "{run:?}");

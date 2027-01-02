@@ -9,13 +9,13 @@ main() {
     m.put(2, 20);
     view as Ref<TreeMap<int, int>> = m.ref();
     for k in view {
-        print("{k}");
+        std::io::print("{k}");
     }
     for k, v in view {
-        print("{k}={v}");
+        std::io::print("{k}={v}");
     }
     mut_view as MutRef<TreeMap<int, int>> = m.mut_ref();
     for k in mut_view {
-        print("mut {k}");
+        std::io::print("mut {k}");
     }
 }

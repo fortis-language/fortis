@@ -3,11 +3,11 @@
 //@ stdout: "byte: 65\nbyte: 208\nbyte: 150\neof\n"
 main() {
     first as ~u8 = std::io::byte();
-    first.then { |b| print("byte: {b}"); }.or_else { print("eof"); };
+    first.then { |b| std::io::print("byte: {b}"); }.or_else { std::io::print("eof"); };
     second as ~u8 = std::io::byte();
-    second.then { |b| print("byte: {b}"); }.or_else { print("eof"); };
+    second.then { |b| std::io::print("byte: {b}"); }.or_else { std::io::print("eof"); };
     third as ~u8 = std::io::byte();
-    third.then { |b| print("byte: {b}"); }.or_else { print("eof"); };
+    third.then { |b| std::io::print("byte: {b}"); }.or_else { std::io::print("eof"); };
     fourth as ~u8 = std::io::byte();
-    fourth.then { |b| print("byte: {b}"); }.or_else { print("eof"); };
+    fourth.then { |b| std::io::print("byte: {b}"); }.or_else { std::io::print("eof"); };
 }

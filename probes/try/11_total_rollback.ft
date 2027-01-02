@@ -15,7 +15,7 @@ make(fail as bool) as int ~ Box {
 
 assign(fail as bool) as int ~ Box {
     total as mut int = 99;
-    ~{ print("rollback sees {total}"); }
+    ~{ std::io::print("rollback sees {total}"); }
     total = make(fail)?;
     return total;
 }
@@ -28,6 +28,6 @@ describe(r as int ~ Box) as string {
 }
 
 main() {
-    print(describe(assign(false)));
-    print(describe(assign(true)));
+    std::io::print("{describe(assign(false))}");
+    std::io::print("{describe(assign(true))}");
 }

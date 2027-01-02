@@ -1,12 +1,13 @@
 //@ печатает: открыли
-//@ печатает: откат: R1012 Rejected: failed: c > 0 — examples/rollback.ft:11
+//@ печатает: откат: R1012 Rejected: failed: c > 0 — examples/rollback.ft:12
 //@ печатает: -1
 //@ печатает: открыли
 //@ печатает: 6
+use std::io;
 step(count as int) as ~int {
-    print("открыли");
+    io::print("открыли");
     ~{
-        print("откат: {~}");
+        io::print("откат: {~}");
     }
     checked as int = count.when { |c| c > 0 }.or_return();
     return checked * 2;
@@ -14,7 +15,7 @@ step(count as int) as ~int {
 
 main() {
     zero as int = 0;
-    print("{step(zero).or(-1)}");
+    io::print("{step(zero).or(-1)}");
     three as int = 3;
-    print("{step(three).or(-1)}");
+    io::print("{step(three).or(-1)}");
 }

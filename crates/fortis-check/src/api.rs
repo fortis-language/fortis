@@ -7,10 +7,10 @@ use super::*;
 /// the checker knows names and signatures while execution knows behavior.
 /// Keeping them separate preserves the boundary between compiler layers.
 pub fn builtins() -> HashMap<&'static str, Builtin> {
-    with_std(HashMap::from([
-        ("print", vec![None]),
-        ("bytes", vec![Some(Ty::Int(IntWidth::signed(64)))]),
-    ]))
+    fortis_graph::STD_PRIMITIVES
+        .iter()
+        .map(|p| (p.name, (p.params)()))
+        .collect()
 }
 
 /// Checks a parsed program and returns its name resolution.
@@ -104,6 +104,7 @@ pub(crate) fn check_typed(
     let resolution = Resolution::resolve(program);
     refuse_reserved_names(program, &resolution, sink);
     names::check(program, &resolution, sink);
+    check_text_types(program, sink);
     contracts::check_program(program, sink);
     let builtins = builtins();
     let enums = collect_enums(program, sink);
@@ -123,6 +124,9 @@ pub(crate) fn check_typed(
     let one_name = kinds_share_no_name(program, sink);
     let mut declared: HashMap<&str, Signature> = HashMap::new();
     for f in &program.functions {
+        if crate::primitive(&f.name).is_some() {
+            continue;
+        }
         if declared.contains_key(f.name.as_str()) {
             sink.push(
                 Diagnostic::error(
@@ -135,36 +139,6 @@ pub(crate) fn check_typed(
                 )
                 .with_label("this function is declared twice")
                 .with_note("a program must declare a single entry"),
-            );
-            continue;
-        }
-        let bare = f.name.rsplit("::").next().unwrap_or(&f.name);
-        if builtins.contains_key(bare) && !f.name.starts_with("std::") {
-            sink.error(
-                codes::E3006,
-                format!(
-                    "`{bare}` is a builtin function and cannot be \
-                         redeclared"
-                ),
-                f.name_span,
-            );
-            continue;
-        }
-        if bare.starts_with("fortis_") {
-            sink.push(
-                Diagnostic::error(
-                    codes::E3006,
-                    format!(
-                        "name `{}` is taken: the `fortis_` prefix \
-belongs to the runtime",
-                        f.name
-                    ),
-                    f.name_span,
-                )
-                .with_note(
-                    "generated code calls freeing, memory, traps and \
-printing by these names",
-                ),
             );
             continue;
         }
@@ -250,6 +224,7 @@ printing by these names",
                 arena_body: None,
                 floors: Vec::new(),
                 undo_frames: Vec::new(),
+                text_name_ok: false,
                 };
             let got = k.expr(&c.value, Some(&want));
             got.filter(|got| {
@@ -324,6 +299,7 @@ printing by these names",
             arena_body: None,
             floors: Vec::new(),
             undo_frames: Vec::new(),
+            text_name_ok: false,
         };
         c.type_body(d);
     }
@@ -372,6 +348,7 @@ printing by these names",
             arena_body: None,
             floors: Vec::new(),
             undo_frames: Vec::new(),
+            text_name_ok: false,
         };
         c.function(f);
     }

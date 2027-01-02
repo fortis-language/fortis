@@ -1,0 +1,13 @@
+//@ expect: check-fail
+//@ stderr: contains "E6002"
+use std::io;
+
+show(c as MutRef<List<int>>) (io, no_alloc) {
+    io::print("{c} {c.pop().or(0)}");
+}
+
+main() {
+    c as mut List<int> = [1, 2];
+    r as MutRef<List<int>> = c.mut_ref();
+    show(r);
+}

@@ -15,7 +15,7 @@ make(fail as bool) as string ~ Box {
 }
 
 main() {
-    print("before");
+    std::io::print("before");
     value as string = make(true).or_stop("stop {1}");
-    print("after {value}");
+    std::io::print("after {value}");
 }

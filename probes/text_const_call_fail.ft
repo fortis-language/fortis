@@ -1,0 +1,14 @@
+//@ expect: check-fail
+//@ stderr: contains "E9008"
+use std::log;
+
+f(t as Text) as int (io, time, no_alloc) {
+    log::info(t);
+    return 1;
+}
+
+const X as int = f("hi");
+
+main() {
+    std::io::print("{X}");
+}

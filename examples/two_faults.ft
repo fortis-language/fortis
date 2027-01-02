@@ -1,6 +1,7 @@
 //@ отвергается: function `zzz` is not declared
-//@ отвергается: wrong number of arguments for `print`
+//@ отвергается: wrong number of arguments for `std::io::print`
+use std::io;
 main() {
     zzz("а");
-    print();
+    io::print();
 }

@@ -36,7 +36,7 @@ f(kind as int) out as int ~ B | C
     }
 {
     bad as int ~ C = ~C { c = 20 };
-    ~{ print("ensures rollback {~}"); }
+    ~{ std::io::print("ensures rollback {~}"); }
     x as int = base(kind)? ~B {
         b = match kind {
             2 => bad?,
@@ -76,13 +76,13 @@ empty_int() as ~int {
 
 old_local(src as ~int) as ~int {
     held as ~int = src;
-    print("old continues");
+    std::io::print("old continues");
     return held;
 }
 
 early(src as ~int) as ~int {
     x as int = src?;
-    print("early continues");
+    std::io::print("early continues");
     return x;
 }
 
@@ -125,20 +125,20 @@ describe_atomic(r as int ~ Fail) as string {
 }
 
 main() {
-    print(describe(f(0)));
-    print(describe(f(1)));
-    print(describe(f(2)));
-    print(describe_c(plain(0)));
-    print(describe_c(plain(1)));
-    print(describe_opt(old_local(empty_int())));
-    print(describe_opt(early(empty_int())));
-    print(describe_opt(old_local(4)));
-    print(describe_opt(early(4)));
+    std::io::print("{describe(f(0))}");
+    std::io::print("{describe(f(1))}");
+    std::io::print("{describe(f(2))}");
+    std::io::print("{describe_c(plain(0))}");
+    std::io::print("{describe_c(plain(1))}");
+    std::io::print("{describe_opt(old_local(empty_int()))}");
+    std::io::print("{describe_opt(early(empty_int()))}");
+    std::io::print("{describe_opt(old_local(4))}");
+    std::io::print("{describe_opt(early(4))}");
     d as Cell<Counter> = create Counter(3);
     r as int ~ Fail = d.ask().put(1);
-    print(describe_atomic(r));
-    print("atomic state {d.ask().get()}");
+    std::io::print("{describe_atomic(r)}");
+    std::io::print("atomic state {d.ask().get()}");
     s as int ~ Fail = d.ask().put(0);
-    print(describe_atomic(s));
-    print("atomic state {d.ask().get()}");
+    std::io::print("{describe_atomic(s)}");
+    std::io::print("atomic state {d.ask().get()}");
 }

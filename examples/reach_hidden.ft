@@ -1,4 +1,5 @@
 //@ отвергается: contract `no_alloc`: body allocates memory
+use std::io;
 collect(n as int) as List<int> {
     items as mut List<int> = [];
     items.push(n);
@@ -10,5 +11,5 @@ sum_of(n as int) as int (no_alloc) {
 }
 
 main() {
-    print("{sum_of(5)}");
+    io::print("{sum_of(5)}");
 }

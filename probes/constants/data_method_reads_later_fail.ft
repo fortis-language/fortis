@@ -13,5 +13,5 @@ get() as int (pure) {
     return p.or(Point { x = 0 });
 }
 main() {
-    print(A);
+    std::io::print("{A}");
 }

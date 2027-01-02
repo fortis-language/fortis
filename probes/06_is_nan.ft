@@ -4,5 +4,5 @@ use std::math;
 
 main() {
     z as float = math::div_f64(0.0, 0.0);
-    print("is_nan = {math::is_nan_f64(z)}");
+    std::io::print("is_nan = {math::is_nan_f64(z)}");
 }

@@ -17,5 +17,5 @@ main() {
     r as string ~ ViewErr = maybe(line, true);
     s as string = r.or_else { "fallback" };
     k = "changed";
-    print("{s} {k}");
+    std::io::print("{s} {k}");
 }

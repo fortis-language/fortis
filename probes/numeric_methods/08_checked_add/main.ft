@@ -5,13 +5,13 @@ main() {
     value as u8 = 250;
     present_sum as ~u8 = value.add(5);
     present_sum.then { |sum|
-        print("checked_add present: {sum}");
+        std::io::print("checked_add present: {sum}");
     }~;
 
     overflow as ~u8 = value.add(6);
     overflow.then { |sum|
-        print("unexpected: {sum}");
+        std::io::print("unexpected: {sum}");
     }.or_else {
-        print("checked_add overflow: empty");
+        std::io::print("checked_add overflow: empty");
     };
 }

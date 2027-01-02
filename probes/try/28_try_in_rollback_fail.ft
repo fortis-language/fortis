@@ -11,7 +11,7 @@ source() as int ~ E {
 f() as int ~ E {
     ~{
         x as int = source()?;
-        print("{x}");
+        std::io::print("{x}");
     }
     return 1;
 }

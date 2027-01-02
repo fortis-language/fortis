@@ -10,5 +10,5 @@ main() {
     for _k in 1..2000 {
         total = total + xs[100] + xs[400000];
     }
-    print("{total}");
+    std::io::print("{total}");
 }

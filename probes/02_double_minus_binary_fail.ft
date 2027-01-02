@@ -4,5 +4,5 @@
 main() {
     a as int = 5;
     b as int = 2;
-    print(a--b);
+    std::io::print("{a--b}");
 }

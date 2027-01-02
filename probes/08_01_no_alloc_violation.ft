@@ -8,5 +8,5 @@ build(x as int) as List<int>
 }
 
 main() {
-    print("{build(5)}");
+    std::io::print("{build(5)}");
 }

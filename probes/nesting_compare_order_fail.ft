@@ -19,6 +19,6 @@ entity Tagged {
 main() {
     a as Tagged = Tagged { tree = tree(60_000), tag = 1 };
     b as Tagged = Tagged { tree = tree(60_000), tag = 2 };
-    print("start");
-    print("{a == b}");
+    std::io::print("start");
+    std::io::print("{a == b}");
 }

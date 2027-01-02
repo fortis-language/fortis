@@ -4,5 +4,5 @@ use std::math;
 
 main() {
     y as float = 3.7;
-    print("round = {math::round_f64(y)}");
+    std::io::print("round = {math::round_f64(y)}");
 }

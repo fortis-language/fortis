@@ -1,7 +1,8 @@
 //@ отвергается: argument of type `string`, parameter `i64`
+use std::io;
 main() {
     word as string = "два";
-    print("{double(word)}");
+    io::print("{double(word)}");
 }
 
 double(x as int) as int {

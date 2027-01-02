@@ -10,5 +10,5 @@ attach<(E)>(_cb as (int) as int (E), value as int) as ((int) as int (E)) {
 }
 main() {
     cb as (int) as int (pure, no_capture) = attach(identity, 9);
-    print(cb(2));
+    std::io::print("{cb(2)}");
 }

@@ -21,6 +21,8 @@
 A statically typed language that compiles to native code, with no garbage collector and no lifetime annotations.
 
 ```text
+use std::io;
+
 struct Shortage {
     missing as int;
 }
@@ -35,8 +37,8 @@ withdraw(balance as int, amount as int) as int ~ Shortage {
 main() {
     for amount in [30, 500] {
         match withdraw(100, amount) {
-            left as int => print("left: {left}"),
-            ~s as Shortage => print("short by {s::missing}"),
+            left as int => io::print("left: {left}"),
+            ~s as Shortage => io::print("short by {s::missing}"),
         };
     }
 }

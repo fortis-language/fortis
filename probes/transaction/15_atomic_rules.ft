@@ -61,11 +61,11 @@ main() {
         v as int => v,
         ~e as E => e::n,
     };
-    print("{n1} {c.ask().get_a()} {c.ask().get_xs()} {c.ask().get_m()}");
+    std::io::print("{n1} {c.ask().get_a()} {c.ask().get_xs()} {c.ask().get_m()}");
     r2 as int ~ E = c.ask().run(false);
     n2 as int = match r2 {
         v as int => v,
         ~e as E => e::n,
     };
-    print("{n2} {c.ask().get_a()} {c.ask().get_xs()} {c.ask().get_m()}");
+    std::io::print("{n2} {c.ask().get_a()} {c.ask().get_xs()} {c.ask().get_m()}");
 }

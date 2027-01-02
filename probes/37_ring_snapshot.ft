@@ -34,6 +34,6 @@ main() {
     k as Cell<Keeper> = create Keeper();
     k.post().touch();
     if k.ask().whole() {
-        print("{k.ask().shown()} цело");
+        std::io::print("{k.ask().shown()} цело");
     }
 }

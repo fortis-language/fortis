@@ -1,0 +1,12 @@
+//@ expect: check-fail
+//@ stderr: contains "E6002"
+use std::io;
+
+f(t as Text) (no_alloc) {
+    s as string = "{t}";
+    io::print("{s}");
+}
+
+main() {
+    f("hi");
+}

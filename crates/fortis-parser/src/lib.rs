@@ -3381,7 +3381,7 @@ fn parse_fragment(
             .with_label("nested braces start here")
             .with_note(
                 "take the value into a name first: \
-                 `v as ... = ...; print(\"{v}\")`",
+                 `v as ... = ...; std::io::print(\"{v}\")`",
             ),
         );
     }

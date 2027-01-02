@@ -33,7 +33,7 @@ use_it(n as int) as int (no_alloc) {
 }
 
 main() {
-    print("{use_it(2)}");
-    print("{use_it(-5)}");
-    print("{relay(take(1)).or(-9)}");
+    std::io::print("{use_it(2)}");
+    std::io::print("{use_it(-5)}");
+    std::io::print("{relay(take(1)).or(-9)}");
 }

@@ -43,6 +43,6 @@ main() {
             s as string => s,
             ~Neg { got } => "neg {got}",
         };
-        print("{text} seen {view.len()}");
+        std::io::print("{text} seen {view.len()}");
     }
 }

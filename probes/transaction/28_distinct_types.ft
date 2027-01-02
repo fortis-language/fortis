@@ -39,6 +39,6 @@ main() {
         x as int => "{x} {xs.len()}",
         ~e as E => "err {e::n}",
     };
-    print(la);
-    print(lb);
+    std::io::print("{la}");
+    std::io::print("{lb}");
 }

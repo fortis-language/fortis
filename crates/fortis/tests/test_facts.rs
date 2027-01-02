@@ -45,14 +45,14 @@ call(d as int) as int {
 
 main() {
     xs as List<int> = [2, 4];
-    for i in 0..xs.len() { print(xs[i]); }
+    for i in 0..xs.len() { std::io::print("{xs[i]}"); }
     m as mut Map<int, int> = Map();
     m.put(5, 9);
     k as int = unproved(10, TWO);
-    if m.has(k) { print(m[k]); }
-    print(divide(12, TWO));
-    print(call(TWO));
-    print(12 / TWO);
+    if m.has(k) { std::io::print("{m[k]}"); }
+    std::io::print("{divide(12, TWO)}");
+    std::io::print("{call(TWO)}");
+    std::io::print("{12 / TWO}");
 }
 "#;
 
@@ -68,8 +68,10 @@ fn graph_and_execution_share_proven_guards() {
     let llvm = run_compiler("llvm", GUARDED);
     assert!(llvm.status.success(), "{llvm:?}");
     let llvm = String::from_utf8(llvm.stdout).unwrap();
-    let routine = |name| {
-        llvm.split_once(name)
+    let routine = |name: &str| {
+        let symbol = native::routine_symbol(&llvm, name);
+        let head = format!("define internal i64 {symbol}(");
+        llvm.split_once(&head)
             .unwrap()
             .1
             .split_once("\n}")
@@ -77,23 +79,16 @@ fn graph_and_execution_share_proven_guards() {
             .0
     };
     assert_eq!(
-        routine("define internal i64 @ft.f3(")
-            .matches("call void @fortis_trap")
-            .count(),
+        routine("divide").matches("call void @fortis_trap").count(),
         1
     );
     assert_eq!(
-        routine("define internal i64 @ft.f5(")
-            .matches("call void @fortis_trap")
-            .count(),
+        routine("unproved").matches("call void @fortis_trap").count(),
         2
     );
     // One branch for the caller's if, one for the stack check, and two
     // for handling the returned optional. The proven clause adds none.
-    assert_eq!(
-        routine("define internal i64 @ft.f2(").matches("br i1").count(),
-        4
-    );
+    assert_eq!(routine("call").matches("br i1").count(), 4);
     let out = three_ways(GUARDED, 0);
     assert_eq!(out.stdout, b"2\n4\n9\n6\n2\n6\n");
 }
@@ -116,8 +111,8 @@ divide(x as int, d as int) as int {
     return 1;
 }
 main() {
-    print(remainder(-9223372036854775808, -1));
-    print(divide(-9223372036854775808, -1));
+    std::io::print("{remainder(-9223372036854775808, -1)}");
+    std::io::print("{divide(-9223372036854775808, -1)}");
 }
 "#;
     let dump = graph(source);
@@ -133,7 +128,7 @@ fn requires_keeps_a_possible_trap_during_condition_evaluation() {
     let source = r#"
 accept(d as int) as int requires 3 / d > 0 { return d; }
 call(d as int) as int { return accept(d); }
-main() { print(call(0)); }
+main() { std::io::print("{call(0)}"); }
 "#;
     let dump = graph(source);
     checked(&dump, " / ", "[checked: runtime R1002]");
@@ -155,9 +150,9 @@ call(d as int, ok as bool) as int {
 constant() as int { return accept(TWO, YES).or(-1) + math::clamp(5, 0, TWO); }
 open(d as int) as int { return accept(d, true).or(-1); }
 main() {
-    print(constant());
-    print(call(TWO, YES));
-    print(open(0));
+    std::io::print("{constant()}");
+    std::io::print("{call(TWO, YES)}");
+    std::io::print("{open(0)}");
 }
 "#;
     let dump = graph(source);
@@ -189,7 +184,7 @@ call(d as int) as int {
     if d == 0 { return accept(d); }
     return 1;
 }
-main() { print(call(0)); }
+main() { std::io::print("{call(0)}"); }
 "#;
     checked(&graph(source), "require", "[checked: runtime R1020]");
     let out = three_ways(source, 101);
@@ -201,13 +196,13 @@ main() { print(call(0)); }
 #[test]
 fn collection_changes_invalidate_membership() {
     for change in [
-        "print(xs.pop().or(0));",
-        "view as MutRef<List<int>> = xs.mut_ref(); print(view.pop().or(0));",
+        "std::io::print(\"{xs.pop().or(0)}\");",
+        "view as MutRef<List<int>> = xs.mut_ref(); std::io::print(\"{view.pop().or(0)}\");",
         "view as MutRef<List<int>> = xs.mut_ref(); shorten(view);",
         "p as *mut List<int> = &mut xs; *p = [];",
     ] {
         let declaration = if change.contains("shorten") {
-            "shorten(view as MutRef<List<int>>) { print(view.pop().or(0)); }"
+            "shorten(view as MutRef<List<int>>) { std::io::print(\"{view.pop().or(0)}\"); }"
         } else {
             ""
         };
@@ -218,7 +213,7 @@ take(i as int) {{
     xs as mut List<int> = [1];
     if 0 <= i < xs.len() {{
         {change}
-        print(xs[i]);
+        std::io::print("{{xs[i]}}");
     }}
 }}
 main() {{ take(0); }}
@@ -236,16 +231,16 @@ take(i as int) as ~int {
     xs as mut List<int> = [];
     empty as List<int> = [];
     absent as ~int = empty.first();
-    ~{ print(xs[i]); }
+    ~{ std::io::print("{xs[i]}"); }
     xs.push~(1);
-    print(xs[0]);
+    std::io::print("{xs[0]}");
     if 0 <= i < xs.len() {
-        print(xs[i]);
+        std::io::print("{xs[i]}");
         return absent;
     }
     return 2;
 }
-main() { print(take(0).or(0)); }
+main() { std::io::print("{take(0).or(0)}"); }
 "#;
     let dump = graph(source);
     assert_eq!(dump.matches("[checked: static]").count(), 2, "{dump}");
@@ -268,7 +263,7 @@ take(i as int) {
     if 0 <= i < xs.len() {
         view as MutRef<List<int>> = xs.mut_ref();
         writer::shorten(view);
-        print(xs[i]);
+        std::io::print("{xs[i]}");
     }
 }
 main() { take(0); }
@@ -278,7 +273,7 @@ main() { take(0); }
     std::fs::write(
         folder.join("writer.ft"),
         r#"
-public shorten(xs as MutRef<List<int>>) (io) { print(xs.pop().or(0)); }
+public shorten(xs as MutRef<List<int>>) (io) { std::io::print("{xs.pop().or(0)}"); }
 "#,
     )
     .unwrap();
@@ -320,7 +315,7 @@ main() {
     k as mut int = 1;
     if m.has(k) {
         k = 2;
-        print(m[k]);
+        std::io::print("{m[k]}");
     }
 }
 "#;
@@ -337,7 +332,7 @@ main() {
     h as pool::Handle<int> = p.insert(7).or_stop("insert");
     if p.has(h.duplicate()) {
         p.remove(h.duplicate()).or_stop("remove");
-        p.remove(h.duplicate()).or_else { print("{~}"); false }~;
+        p.remove(h.duplicate()).or_else { std::io::print("{~}"); false }~;
     }
 }
 "#;
@@ -375,11 +370,11 @@ via_when(d as int) as int {
     return maybe.when { |n| n != 0 }.then { |n| 12 / n }.or(0);
 }
 main() {
-    print(via_loop(2));
-    print(via_match(2));
-    print(via_and(2, true));
-    print(via_when(2));
-    print(via_when(0));
+    std::io::print("{via_loop(2)}");
+    std::io::print("{via_match(2)}");
+    std::io::print("{via_and(2, true)}");
+    std::io::print("{via_when(2)}");
+    std::io::print("{via_when(0)}");
 }
 "#;
     let dump = graph(source);
@@ -426,7 +421,7 @@ check(xs as List<int>, i as int) as int requires i < 5 {
 main() {
     xs as List<int> = [1];
     r as int = check(xs, 1);
-    print("{r}");
+    std::io::print("{r}");
 }
 "#;
     checked(&graph(source), "require", "[checked: static]");
@@ -439,7 +434,7 @@ check(xs as List<int>, i as int) as int requires i < 5 {
 }
 call(n as int) {
     xs as List<int> = [1, 2];
-    print(check(xs, n));
+    std::io::print("{check(xs, n)}");
 }
 "#;
 
@@ -473,8 +468,8 @@ main() {
     xs as List<int> = [10, 20];
     one as int = 1;
     five as int = 5;
-    print(check(xs.copy(), one));
-    print(check(xs, five));
+    std::io::print("{check(xs.copy(), one)}");
+    std::io::print("{check(xs, five)}");
 }
 "#;
     let out = three_ways(source, 101);
@@ -510,7 +505,7 @@ fn every_backend(source: &str, code: i32) -> (Vec<u8>, Vec<u8>) {
 fn requires_has_three_outcomes() {
     let proven = r#"
 half(n as int) as int requires n % 2 == 0 { return n / 2; }
-main() { print("{half(8)}"); }
+main() { std::io::print("{half(8)}"); }
 "#;
     checked(&graph(proven), "require", "[checked: static]");
     let (stdout, _) = every_backend(proven, 0);
@@ -518,7 +513,7 @@ main() { print("{half(8)}"); }
 
     let disproved = r#"
 half(n as int) as int (pure) requires n % 2 == 0 { return n / 2; }
-main() { print("{half(3)}"); }
+main() { std::io::print("{half(3)}"); }
 "#;
     let out = run_compiler("check", disproved);
     assert!(!out.status.success(), "{out:?}");
@@ -527,7 +522,7 @@ main() { print("{half(3)}"); }
 
     let runtime = r#"
 half(n as int) as int requires n % 2 == 0 { return n / 2; }
-main() { n as int = 3; print("{half(n)}"); }
+main() { n as int = 3; std::io::print("{half(n)}"); }
 "#;
     checked(&graph(runtime), "require", "[checked: runtime R1020]");
     let (stdout, stderr) = every_backend(runtime, 101);
@@ -554,7 +549,7 @@ divide(d as int) as int requires d != 0 {
 main() {
     xs as List<int> = [7];
     view as Ref<List<int>> = xs.ref();
-    print("{at_pos(view, 0)} {divide(2)}");
+    std::io::print("{at_pos(view, 0)} {divide(2)}");
 }
 "#;
     let dump = graph(source);
@@ -587,7 +582,7 @@ f(k as int) as int {
     return 10 / k + n;
 }
 main() {
-    print("{f(2)}");
+    std::io::print("{f(2)}");
 }
 "#;
     let dump = graph(after_call);
@@ -616,7 +611,7 @@ take(xs as MutRef<List<int>>) as int {
 main() {
     xs as mut List<int> = [1];
     view as MutRef<List<int>> = xs.mut_ref();
-    print("{take(view)}");
+    std::io::print("{take(view)}");
 }
 "#;
     let dump = graph(mutating);
@@ -641,7 +636,7 @@ main() {
 fn requires_allows_pure_and_demands_panic_effect() {
     let pure = r#"
 half(n as int) as int (pure) requires n > 0 { return n; }
-main() { print("{half(1)}"); }
+main() { std::io::print("{half(1)}"); }
 "#;
     let out = run_compiler("check", pure);
     assert!(out.status.success(), "{out:?}");
@@ -666,7 +661,7 @@ main() { print("{half(1)}"); }
 fn void_function_with_requires_runs_on_every_backend() {
     let source = r#"
 log(n as int) requires n > 0 {
-    print("{n}");
+    std::io::print("{n}");
 }
 main() {
     log(3);
@@ -714,7 +709,7 @@ use std::math;
 main() {
     v as f64 = math::div_f64(0.0, 0.0);
     n as f64 = math::clamp_f64(v, 0.0, 1.0);
-    print("{math::is_nan_f64(n)}");
+    std::io::print("{math::is_nan_f64(n)}");
 }
 "#;
     let (stdout, _) = every_backend(value_nan, 0);
@@ -724,7 +719,7 @@ use std::math;
 main() {
     v as f64 = math::div_f64(0.0, 0.0);
     n as f64 = math::clamp_f64(0.5, v, 1.0);
-    print("{n}");
+    std::io::print("{n}");
 }
 "#;
     let (stdout, stderr) = every_backend(bound_nan, 101);

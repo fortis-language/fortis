@@ -2,5 +2,5 @@
 //@ stderr: contains "unknown type `File`"
 main() {
     f as File = File("test.txt");
-    print("file = {f}");
+    std::io::print("file = {f}");
 }

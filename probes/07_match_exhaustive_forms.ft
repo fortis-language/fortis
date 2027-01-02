@@ -21,5 +21,5 @@ main() {
     bad_source as List<int> = [];
     bad as ~int = bad_source.first();
     caught as string = bad.then { |v| "ok" }.or_else { "caught" };
-    print("{full} {wild} {s} {e} {caught}");
+    std::io::print("{full} {wild} {s} {e} {caught}");
 }

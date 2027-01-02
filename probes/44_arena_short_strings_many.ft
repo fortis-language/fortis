@@ -5,11 +5,11 @@ name(n as int) as string {
 }
 
 main() {
-    arena(bytes(240), "много") { |a|
+    arena(Resource::bytes(240), "много") { |a|
         i as mut int = 0;
         while i < 20 {
             w as Span<string> = a.alloc(name(i));
-            print(w.get(0).or("?"));
+            std::io::print("{w.get(0).or("?")}");
             i = i + 1;
         }
     };

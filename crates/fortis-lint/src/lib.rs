@@ -7,6 +7,7 @@
 mod atomic;
 mod config;
 mod context;
+mod debug;
 mod facts;
 mod flow;
 mod recursion;
@@ -56,6 +57,11 @@ pub static RULES: &[LintSpec] = &[
         code: codes::W1004,
         default: Level::Warn,
         run: unused::mutability,
+    },
+    LintSpec {
+        code: codes::W1005,
+        default: Level::Warn,
+        run: debug::left,
     },
     LintSpec {
         code: codes::W2001,

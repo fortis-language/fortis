@@ -8,5 +8,5 @@ main() {
         _ => "any",
         Color::red => "red",
     };
-    print("{t}");
+    std::io::print("{t}");
 }

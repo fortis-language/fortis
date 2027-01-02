@@ -315,7 +315,7 @@ impl<'a> Builder<'a> {
             Ty::Float(bits) => Kind::Float { bits: *bits },
             Ty::Bool => Kind::Bool,
             Ty::Decimal => Kind::Decimal,
-            Ty::Str => Kind::Text,
+            Ty::Str | Ty::Text => Kind::Text,
             Ty::Range(_) => Kind::Range,
             Ty::Span(_) | Ty::MutSpan(_) => Kind::View,
             Ty::Fn(_) => Kind::Closure,

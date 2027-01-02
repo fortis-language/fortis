@@ -15,6 +15,6 @@ tree(n as int) as Tree {
 main() {
     a as List<Tree> = [tree(50_000)];
     b as int = 1;
-    print("start");
-    print("{b} {a}");
+    std::io::print("start");
+    std::io::print("{b} {a}");
 }

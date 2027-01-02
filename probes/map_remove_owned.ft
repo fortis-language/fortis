@@ -11,10 +11,10 @@ main() {
     }
     for i in 0..2 {
         got as ~string = m.remove("a{i}");
-        print("{got.or("-")}");
+        std::io::print("{got.or("-")}");
     }
     for i in 0..2 {
         none as ~string = m.remove("missing{i}");
-        print("{none.or("-")}");
+        std::io::print("{none.or("-")}");
     }
 }

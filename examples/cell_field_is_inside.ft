@@ -1,9 +1,10 @@
 //@ отвергается: field `count` lives inside `Counter`
+use std::io;
 cell Counter {
     count as mut int = 0;
 }
 
 main() {
     c as Cell<Counter> = create Counter();
-    print("{c::count}");
+    io::print("{c::count}");
 }

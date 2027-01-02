@@ -2,16 +2,16 @@
 //@ stdin: "Alice\n"
 //@ stdout: contains "Привет, Alice!"
 main() {
-    print("Как тебя зовут?");
-    match std::io::line(bytes(64)) {
+    std::io::print("Как тебя зовут?");
+    match std::io::line(Resource::bytes(64)) {
         n as string => {
-            print("Привет, {n}!");
+            std::io::print("Привет, {n}!");
         },
         bad as ~string => {
-            print("Строка негодна.");
+            std::io::print("Строка негодна.");
         },
         ~ => {
-            print("Нет ввода.");
+            std::io::print("Нет ввода.");
         }
     };
 }

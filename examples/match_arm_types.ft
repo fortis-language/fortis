@@ -1,9 +1,10 @@
 //@ отвергается: arms give different types: `i64` and `string`
+use std::io;
 main() {
     n as int = 1;
     x as int = match n {
         1 => 10,
         _ => "много",
     };
-    print("{x}");
+    io::print("{x}");
 }

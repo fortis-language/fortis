@@ -1,4 +1,5 @@
 //@ печатает: было 1, стало 9
+use std::io;
 struct Box {
     n as mut int;
 }
@@ -7,5 +8,5 @@ main() {
     b as mut Box = Box { n = 1 };
     was as int = b::n;
     b::n = 9;
-    print("было {was}, стало {b::n}");
+    io::print("было {was}, стало {b::n}");
 }

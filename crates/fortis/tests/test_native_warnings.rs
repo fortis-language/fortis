@@ -68,7 +68,7 @@ fn a_trap_prints_the_same_warnings_as_run() {
 fn a_clean_native_prints_each_warning_once() {
     let (dir, path) = source(
         "clean",
-        "main() { unused as int = 1; print(\"ok\"); }",
+        "main() { unused as int = 1; std::io::print(\"ok\"); }",
     );
     let native = compiler("native", &path);
     assert_eq!(native.status.code(), Some(0), "{native:?}");
@@ -86,7 +86,7 @@ fn a_refusal_keeps_each_warning_once() {
              unused as int = 1;
              lo as i128 = 1;
              hi as i128 = 3;
-             for n in lo..hi { print(n); }
+             for n in lo..hi { std::io::print(\"{n}\"); }
          }",
     );
     let built = compiler("build", &path);

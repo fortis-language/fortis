@@ -1,6 +1,6 @@
 //@ expect: run-pass
 use_arena() (alloc, panic) {
-    _x as int = arena(bytes(16), "t") { |a|
+    _x as int = arena(Resource::bytes(16), "t") { |a|
         1
     };
 }

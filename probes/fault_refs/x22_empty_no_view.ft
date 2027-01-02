@@ -22,5 +22,5 @@ main() {
         ~Syntax::empty => "empty",
         ~Syntax::not_number(text) => "not {text}",
     };
-    print(s);
+    std::io::print("{s}");
 }

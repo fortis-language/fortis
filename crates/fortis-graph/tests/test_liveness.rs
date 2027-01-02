@@ -275,7 +275,7 @@ fn a_name_needed_after_the_outer_loop_lives_through_the_inner_one() {
                  while j < 2 { j = j + 1; }
                  i = i + 1;
              }
-             print(\"{keep}\");
+             fortis_print(\"{keep}\");
          }",
     );
     let keep = named(&graph, "keep");
@@ -303,7 +303,7 @@ fn a_name_read_after_the_loop_stays_alive_on_the_break_path() {
                  if i == 2 { break; }
                  i = i + 1;
              }
-             print(\"{mark}\");
+             fortis_print(\"{mark}\");
          }",
     );
     let mark = BTreeSet::from([named(&graph, "mark")]);
@@ -326,7 +326,7 @@ fn the_fixed_point_equations_hold_for_every_block() {
                  c as int = b;
                  b = b + c;
              }
-             print(\"{a} {b}\");
+             fortis_print(\"{a} {b}\");
          }",
     );
     for (no, block) in graph.blocks.iter().enumerate() {
@@ -372,7 +372,7 @@ fn a_name_ends_where_the_register_still_carries_the_value() {
              value as int = 7;
              return value;
          }
-         main() { print(\"{give()}\"); }",
+         main() { fortis_print(\"{give()}\"); }",
     );
     let value = named(&graph, "value");
     let val_set = BTreeSet::from([value]);

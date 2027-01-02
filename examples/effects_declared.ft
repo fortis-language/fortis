@@ -1,6 +1,7 @@
 //@ печатает: привет, Ada
+use std::io;
 greet(name as string) (io, alloc) {
-    print("привет, {name}");
+    io::print("привет, {name}");
 }
 
 main() {

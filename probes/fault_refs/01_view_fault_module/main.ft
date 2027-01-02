@@ -11,7 +11,7 @@ main() {
         ~syntax::Syntax::empty => "empty",
         ~syntax::Syntax::not_number(text) => "not {text}",
     };
-    print("fail {sa}");
+    std::io::print("fail {sa}");
     good as string = "42";
     okline as Ref<string> = good.ref();
     b as int ~ syntax::Syntax = syntax::port(okline);
@@ -20,5 +20,5 @@ main() {
         ~syntax::Syntax::empty => "empty",
         ~syntax::Syntax::not_number(text) => "not {text}",
     };
-    print("ok {sb}");
+    std::io::print("ok {sb}");
 }

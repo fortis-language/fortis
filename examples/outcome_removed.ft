@@ -1,4 +1,5 @@
 //@ отвергается: `Outcome` was removed
+use std::io;
 enum ReadError {
     not_found
 }
@@ -8,5 +9,5 @@ give() as Outcome<int ! ReadError> {
 }
 
 main() {
-    print("{give()}");
+    io::print("{give()}");
 }

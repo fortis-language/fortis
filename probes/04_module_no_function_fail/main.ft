@@ -4,5 +4,5 @@ use a;
 
 main() {
     x as int = a::missing();
-    print("x={x}");
+    std::io::print("x={x}");
 }

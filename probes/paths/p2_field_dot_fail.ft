@@ -17,9 +17,9 @@ double(n as int) as int (pure) {
 
 main() {
     u as mut User = User { name = "Ann" };
-    print(u.name);
+    std::io::print("{u.name}");
     u.name = "B";
-    print("{u.name}");
+    std::io::print("{u.name}");
     r as Rule = Rule { apply = double };
-    print((r.apply)(5));
+    std::io::print("{(r.apply)(5)}");
 }

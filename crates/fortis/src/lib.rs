@@ -396,7 +396,7 @@ mod tests {
         .unwrap();
         std::fs::write(
             root.join("main.ft"),
-            "use shop::cart;\n\nmain() { print(cart::n()); }\n",
+            "use shop::cart;\n\nmain() { std::io::print(\"{cart::n()}\"); }\n",
         )
         .unwrap();
 
@@ -511,7 +511,7 @@ mod tests {
         let b = "use base;
             public const B as int = base::bump(2);";
         let main = "use a; use b;
-            main() { print(\"{a::A + b::B}\"); }";
+            main() { std::io::print(\"{a::A + b::B}\"); }";
         let files = [
             ("base.ft", base),
             ("a.ft", a),
@@ -541,7 +541,7 @@ mod tests {
             public const RESULT as int = limits::get_base() + 1;";
         let main = format!(
             "{uses} const TOTAL as int = left::RESULT + \
-             limits::get_base(); main() {{ print(\"{{TOTAL}}\"); }}"
+             limits::get_base(); main() {{ std::io::print(\"{{TOTAL}}\"); }}"
         );
         let files = [
             ("limits.ft", limits),
@@ -593,7 +593,7 @@ mod tests {
     #[test]
     fn a_path_inside_a_substitution_is_found() {
         let found = paths(
-            "main() { print(\"{std::text::byte_len(s)}\"); }",
+            "main() { fortis_print(\"{std::text::byte_len(s)}\"); }",
         );
         assert_eq!(
             found,

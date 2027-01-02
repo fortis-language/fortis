@@ -7,7 +7,7 @@ main() {
     r1.then { |byte|
         r2.then { |text|
             text.then { |character|
-                print("shared: {byte} {character}");
+                std::io::print("shared: {byte} {character}");
             }~;
         }~;
     }~;

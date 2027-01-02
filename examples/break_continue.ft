@@ -1,5 +1,6 @@
 //@ печатает: 1
 //@ печатает: 3
+use std::io;
 main() {
     for i in 0..10 {
         if i == 0 {
@@ -11,6 +12,6 @@ main() {
         if i > 3 {
             break;
         }
-        print("{i}");
+        io::print("{i}");
     }
 }

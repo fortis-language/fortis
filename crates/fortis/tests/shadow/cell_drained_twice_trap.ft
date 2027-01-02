@@ -3,7 +3,7 @@ cell C {
 
     mut state.add(name as string) {
         state::names.push(name);
-        print(state::names);
+        std::io::print("{state::names}");
     }
 }
 
@@ -12,6 +12,6 @@ main() {
     a as Addr<C> = &c;
     c.post().add("b");
     c.drain();
-    print("drained");
+    std::io::print("{"drained"}");
     a.post().add("c");
 }

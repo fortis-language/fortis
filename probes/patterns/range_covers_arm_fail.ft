@@ -2,11 +2,12 @@
 //@ stderr: contains "E7002"
 main() {
     n as int = 2;
-    print(match n {
+    shown as string = match n {
         1..3 => "lower",
         3..10 => "upper",
         2..8 => "covered",
         2 => "also covered",
         _ => "other",
-    });
+    };
+    std::io::print("{shown}");
 }

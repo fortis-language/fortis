@@ -5,5 +5,5 @@ main() {
     view as Ref<List<string>> = xs.ref();
     count as int = view.keep[x](x == "a").count("a");
     found as bool = view.keep("a").any("a");
-    print("{count} {found}");
+    std::io::print("{count} {found}");
 }

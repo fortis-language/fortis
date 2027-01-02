@@ -13,7 +13,7 @@ ne(a as decimal, b as decimal) as bool (pure) { return a != b; }
 main() {
     big as decimal = 170141183460469231731687303715884105727d;
     small as decimal = 1.5d;
-    print("{big > small} {small < big} {big >= small} {small <= big} {big != small} {1.0d == 1.00d}");
-    print("{small > big} {big < small} {small >= big} {big <= small} {small == big} {1.0d != 1.00d}");
-    print("{gt(big, small)} {lt(small, big)} {ge(big, small)} {le(small, big)} {eq(1.0d, 1.00d)} {ne(big, small)}");
+    std::io::print("{big > small} {small < big} {big >= small} {small <= big} {big != small} {1.0d == 1.00d}");
+    std::io::print("{small > big} {big < small} {small >= big} {big <= small} {small == big} {1.0d != 1.00d}");
+    std::io::print("{gt(big, small)} {lt(small, big)} {ge(big, small)} {le(small, big)} {eq(1.0d, 1.00d)} {ne(big, small)}");
 }

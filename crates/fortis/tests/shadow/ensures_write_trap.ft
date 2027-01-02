@@ -6,9 +6,9 @@ main() {
     xs as mut List<int> = [];
     view as MutRef<List<int>> = xs.mut_ref();
     ensure(view);
-    print(xs[0]);
+    std::io::print("{xs[0]}");
     second as MutRef<List<int>> = xs.mut_ref();
     ensure(second);
     touch(second);
-    print(xs[0]);
+    std::io::print("{xs[0]}");
 }

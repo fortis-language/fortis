@@ -1,13 +1,13 @@
 //@ expect: run-pass
 //@ stdout: contains "[\"a, b\"]\n[\"a\", \"b\"]\na, b"
 show(xs as List<string>) (no_alloc) {
-    print("{xs}");
+    std::io::print("{xs}");
 }
 
 main() {
     one as List<string> = ["a, b"];
     two as List<string> = ["a", "b"];
-    print(one);
+    std::io::print("{one}");
     show(two);
-    print(one[0]);
+    std::io::print("{one[0]}");
 }

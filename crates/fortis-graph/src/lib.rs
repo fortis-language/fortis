@@ -14,8 +14,9 @@ mod faults;
 pub use contracts::{ContractSpec, EffectMask, EffectParamId, EffectScope, EffectSet, EffectSubst};
 pub use decimal::Decimal;
 pub use primitives::{
-    ArgMode, Builtin, PrimAlloc, StdPrimitive, builtin_reads, is_io_primitive,
-    is_nondet_primitive, is_pure_primitive, primitive, with_std,
+    ArgMode, Builtin, PrimAlloc, STD_PRIMITIVES, StdPrimitive, builtin_constructor,
+    builtin_reads, is_io_primitive, is_nondet_primitive, is_pure_primitive,
+    is_time_primitive, primitive,
 };
 pub use sites::{Site, SiteTable};
 pub use faults::{FaultAtom, Faults};
@@ -69,6 +70,93 @@ pub use owning::{
 mod verify;
 
 pub use verify::{VerifiedMir, VerifyError, bodiless_from, reachable_blocks, verify_graph, verify_graph_analysis};
+
+/// Resolves a body's `Op::MethodCall` sites to specialized routine names.
+pub type MethodTargets = std::collections::HashMap<(u32, usize), String>;
+
+/// Whether a body reachable from `starts` or from a field default calls the
+/// named primitive.
+pub fn reaches_primitive<'a>(
+    bodies: impl IntoIterator<
+        Item = (&'a str, &'a Graph, Option<&'a MethodTargets>),
+    >,
+    starts: &[&str],
+    primitive: &str,
+) -> bool {
+    let bodies: std::collections::HashMap<&str, (&Graph, Option<&MethodTargets>)> =
+        bodies.into_iter().map(|(name, graph, methods)| (name, (graph, methods))).collect();
+    let mut seen = std::collections::HashSet::new();
+    let mut queue: Vec<String> =
+        starts.iter().filter(|s| bodies.contains_key(*s)).map(|s| (*s).to_string()).collect();
+    queue.extend(
+        bodies
+            .iter()
+            .filter(|(_, (graph, _))| graph.kind == "default")
+            .map(|(name, _)| (*name).to_string()),
+    );
+    while let Some(name) = queue.pop() {
+        if !seen.insert(name.clone()) {
+            continue;
+        }
+        let Some((graph, methods)) = bodies.get(name.as_str()) else { continue };
+        for (block, entry) in graph.blocks.iter().enumerate() {
+            for (index, instr) in entry.instrs.iter().enumerate() {
+                let Instr::Set { op, .. } = instr else { continue };
+                let target = match op {
+                    Op::Call { callee, .. } => {
+                        if callee == primitive {
+                            return true;
+                        }
+                        Some(callee.clone())
+                    }
+                    Op::FnValue { name, .. } => Some(name.clone()),
+                    Op::MethodCall { base, name, .. } => {
+                        methods
+                            .and_then(|m| {
+                                m.get(&(block as u32, index)).cloned()
+                            })
+                            .or_else(|| {
+                                let ty = graph
+                                    .reg_types
+                                    .get(base.0 as usize)?
+                                    .as_ref()?;
+                                Some(format!(
+                                    "{}.{name}",
+                                    owner_name(ty)?,
+                                ))
+                            })
+                    }
+                    Op::Create { name, .. } => Some(name.clone()),
+                    Op::Message { base, name, .. } => graph
+                        .reg_types
+                        .get(base.0 as usize)
+                        .and_then(Option::as_ref)
+                        .and_then(owner_name)
+                        .map(|owner| format!("{owner}.{name}")),
+                    _ => None,
+                };
+                if let Some(target) = target
+                    && bodies.contains_key(target.as_str())
+                {
+                    queue.push(target);
+                }
+            }
+        }
+    }
+    false
+}
+
+/// The type whose methods a receiver value carries.
+fn owner_name(ty: &Ty) -> Option<&str> {
+    match ty {
+        Ty::Data(name, _) | Ty::Enum(name) | Ty::Cell(name) | Ty::Addr(name) => {
+            Some(name)
+        }
+        Ty::Ref(inner) | Ty::MutRef(inner) => owner_name(inner),
+        Ty::Optional(inner, _) => owner_name(inner),
+        _ => None,
+    }
+}
 
 /// Decodes a character literal from its MIR spelling.
 pub fn parse_char_literal(text: &str) -> Option<char> {

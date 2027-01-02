@@ -1,4 +1,5 @@
 //@ печатает: взято 1
+use std::io;
 entity Shared {
     n as mut int;
 }
@@ -23,6 +24,6 @@ main() {
     w as Cell<Worker> = create Worker();
     s as Shared = Shared { n = 1 };
     w.post().take(s);
-    print("взято {w.ask().seen_count()}");
+    io::print("взято {w.ask().seen_count()}");
     w.drain();
 }

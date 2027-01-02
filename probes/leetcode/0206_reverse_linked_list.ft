@@ -56,8 +56,8 @@ reverse(head as ~ListNode) as ~ListNode {
 }
 
 main() {
-    print("пример 1: {values_of(reverse(build([1, 2, 3, 4, 5])))}");
-    print("пример 2: {values_of(reverse(build([1, 2])))}");
+    std::io::print("пример 1: {values_of(reverse(build([1, 2, 3, 4, 5])))}");
+    std::io::print("пример 2: {values_of(reverse(build([1, 2])))}");
     none as List<int> = [];
-    print("пример 3: {values_of(reverse(build(none)))}");
+    std::io::print("пример 3: {values_of(reverse(build(none)))}");
 }

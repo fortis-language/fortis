@@ -19,7 +19,7 @@ cell Name {
 
 main() {
     match create Name(0) {
-        n as Cell<Name> => print("cell"),
-        ~e as Seen => print("seen [{e::at}]"),
+        n as Cell<Name> => std::io::print("cell"),
+        ~e as Seen => std::io::print("seen [{e::at}]"),
     };
 }

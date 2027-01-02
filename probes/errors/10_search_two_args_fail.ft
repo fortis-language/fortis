@@ -3,5 +3,5 @@
 //@ stderr: contains "a search takes one rule"
 main() {
     xs as List<int> = [1, 2];
-    print("{xs.find(1, 2)}");
+    std::io::print("{xs.find(1, 2)}");
 }

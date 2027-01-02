@@ -12,5 +12,5 @@ give() as ~int {
 
 main() {
     n as int = try give();
-    print("{n}");
+    std::io::print("{n}");
 }

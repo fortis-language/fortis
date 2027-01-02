@@ -7,17 +7,21 @@ use std::text;
 main() {
     xs as List<string> = text::split("alpha,b", ",");
     v as Ref<List<string>> = xs.ref();
-    print(v.at(0).then { |r| r.copy() }.then { |s| s.len() }.or(-1));
+    shown as i64 = v.at(0).then { |r| r.copy() }.then { |s| s.len() }.or(-1);
+    std::io::print("{shown}");
     ys as List<string> = text::split("alpha,b", ",");
     w as Ref<List<string>> = ys.ref();
-    print(w.at(5).then { |r| r.copy() }.then { |s| s.len() }.or(-1));
+    shown_1 as i64 = w.at(5).then { |r| r.copy() }.then { |s| s.len() }.or(-1);
+    std::io::print("{shown_1}");
     zs as List<string> = text::split("alpha,b", ",");
     u as Ref<List<string>> = zs.ref();
-    print(u.at(0).then { |r| r }.then { |s| s.len() }.or(-1));
+    shown_2 as i64 = u.at(0).then { |r| r }.then { |s| s.len() }.or(-1);
+    std::io::print("{shown_2}");
     es as mut List<string> = text::split("a,b", ",");
     for _i in 0..2 {
         es = text::split("e,f", ",");
         q as Ref<List<string>> = es.ref();
-        print(q.at(1).then { |r| r.copy() }.or("none"));
+        shown_3 as string = q.at(1).then { |r| r.copy() }.or("none");
+        std::io::print("{shown_3}");
     }
 }

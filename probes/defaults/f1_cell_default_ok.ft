@@ -6,5 +6,5 @@ cell Bag {
 }
 main() {
     b as Cell<Bag> = create Bag();
-    print("{b.ask().size()}");
+    std::io::print("{b.ask().size()}");
 }

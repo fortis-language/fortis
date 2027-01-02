@@ -6,13 +6,13 @@
 
 main() {
     ds as List<decimal> = [1.5d, 2.25d];
-    print("decimal {ds.sum[x](x)}");
+    std::io::print("decimal {ds.sum[x](x)}");
     fs as List<f64> = [0.1, 0.2, 0.3];
-    print("f64 {fs.sum[x](x)}");
+    std::io::print("f64 {fs.sum[x](x)}");
     e as List<int> = [];
     ef as List<f64> = [];
     ed as List<decimal> = [];
-    print("empty {e.sum[x](x)} {ef.sum[x](x)} {ed.sum[x](x)}");
+    std::io::print("empty {e.sum[x](x)} {ef.sum[x](x)} {ed.sum[x](x)}");
     neg as List<decimal> = [1.0d, 3.0d, -1.0d, 0.75d];
-    print("neg {neg.sum[x](x)}");
+    std::io::print("neg {neg.sum[x](x)}");
 }

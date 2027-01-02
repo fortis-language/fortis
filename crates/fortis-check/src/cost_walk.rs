@@ -252,9 +252,10 @@ pub(crate) fn spend_expr(e: &Expr, ctx: &Cost, out: &mut Vec<Spend>) {
             }
         }
         ExprKind::Str(parts) => {
-            if parts
-                .iter()
-                .any(|p| matches!(p, StrPart::Expr(_) | StrPart::Why(_)))
+            if ctx.ty(e) != Ty::Text
+                && parts
+                    .iter()
+                    .any(|p| matches!(p, StrPart::Expr(_) | StrPart::Why(_)))
             {
                 ctx.add(
                     e,
@@ -394,12 +395,6 @@ pub(crate) fn spend_expr(e: &Expr, ctx: &Cost, out: &mut Vec<Spend>) {
                         Some(Size::Dynamic),
                         out,
                     );
-                }
-            }
-            if callee == "print" && args.len() == 1 {
-                if let ExprKind::Str(parts) = &args[0].kind {
-                    spend_slots(parts, ctx, out);
-                    return;
                 }
             }
             for a in args {

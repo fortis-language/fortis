@@ -4,5 +4,5 @@ use lib::hidden;
 
 main() {
     g as Cell<hidden::Gate> = create hidden::Gate();
-    print(g.ask().give()::n);
+    std::io::print("{g.ask().give()::n}");
 }

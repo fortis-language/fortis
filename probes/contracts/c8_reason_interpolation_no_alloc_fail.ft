@@ -11,5 +11,5 @@ label(x as ~string) as string (no_alloc) {
 }
 
 main() {
-    print(label(absent()));
+    std::io::print("{label(absent())}");
 }

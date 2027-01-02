@@ -8,5 +8,5 @@ main() {
         Phase::running => "running",
         _ => "other",
     };
-    print(label);
+    std::io::print("{label}");
 }

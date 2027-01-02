@@ -9,11 +9,11 @@ take(text as int) as int {
 main() {
     text as int = 1;
     for text in 0..2 {
-        print("{text}");
+        std::io::print("{text}");
     }
     match 1 {
-        text as int => print("{text}"),
+        text as int => std::io::print("{text}"),
     };
     xs as List<int> = [1, 2];
-    print("{xs.find[text](text > 0).or(0)}");
+    std::io::print("{xs.find[text](text > 0).or(0)}");
 }

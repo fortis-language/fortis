@@ -3,5 +3,5 @@
 main() {
     x as int = 9223372036854775807;
     y as int = x + 1;
-    print("y = {y}");
+    std::io::print("y = {y}");
 }

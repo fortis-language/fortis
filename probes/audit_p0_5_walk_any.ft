@@ -12,5 +12,5 @@ any_bug(s as MutRef<List<List<int>>>) as bool {
 main() {
     xs as mut List<List<int>> = [[1, 2]];
     r as MutRef<List<List<int>>> = xs.mut_ref();
-    print("{any_bug(r)}");
+    std::io::print("{any_bug(r)}");
 }

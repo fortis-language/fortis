@@ -16,9 +16,9 @@ fn execute(source: &str) -> Result<Vec<String>, Escape> {
 
 #[test]
 fn a_semicolon_takes_the_answer_away_from_the_arena() {
-    let source = "side() as int (io) { print(9); return 2; }
+    let source = "side() as int (io) { fortis_print(\"{9}\"); return 2; }
         main() {
-            print(arena(bytes(8), \"tail\") { |a| side(); });
+            fortis_print(arena(Resource::bytes(8), \"tail\") { |a| side(); });
         }";
     let file = SourceFile::new(0, "arena-sizes", source);
     let mut sink = Sink::new();
@@ -30,7 +30,7 @@ fn a_semicolon_takes_the_answer_away_from_the_arena() {
 
 #[test]
 fn zeroed_slots_charge_the_declared_width() {
-    let source = "capacity() as Resource { return bytes(8); }
+    let source = "capacity() as Resource { return Resource::bytes(8); }
         main() {
             arena(capacity(), \"zeroed\") { |a|
                 values as MutSpan<int> = a.alloc_zeroed(2);
@@ -47,12 +47,12 @@ fn zeroed_floats_and_decimals_keep_their_types() {
     assert_eq!(
         execute(
             "main() {
-                arena(bytes(28), \"typed\") { |a|
+                arena(Resource::bytes(28), \"typed\") { |a|
                     floats as mut MutSpan<f32> = a.alloc_zeroed(2);
                     decimals as MutSpan<decimal> = a.alloc_zeroed(1);
                     floats.set(0, 1.0)~;
-                    floats.get(0).then { |x| print(x + 0.5); }~;
-                    decimals.get(0).then { |x| print(x + 1.5d); }~;
+                    floats.get(0).then { |x| fortis_print(\"{x + 0.5}\"); }~;
+                    decimals.get(0).then { |x| fortis_print(\"{x + 1.5d}\"); }~;
                 };
             }"
         )
@@ -66,9 +66,9 @@ fn allocating_a_literal_uses_its_contextual_width() {
     assert_eq!(
         execute(
             "main() {
-                arena(bytes(1), \"byte\") { |a|
+                arena(Resource::bytes(1), \"byte\") { |a|
                     value as Span<u8> = a.alloc(255);
-                    value.get(0).then { |x| print(x); }~;
+                    value.get(0).then { |x| fortis_print(\"{x}\"); }~;
                 };
             }"
         )
@@ -82,7 +82,7 @@ fn aggregate_slots_follow_the_declared_layout() {
     assert_eq!(
         execute(
             "struct Pair { first as i32; second as i32; }
-            capacity() as Resource { return bytes(7); }
+            capacity() as Resource { return Resource::bytes(7); }
             main() {
                 arena(capacity(), \"pair\") { |a|
                     value as Span<Pair> =
@@ -98,7 +98,7 @@ fn aggregate_slots_follow_the_declared_layout() {
 fn optional_empty_slots_still_charge_the_payload_width() {
     assert_eq!(
         execute(
-            "capacity() as Resource { return bytes(8); }
+            "capacity() as Resource { return Resource::bytes(8); }
             main() {
                 arena(capacity(), \"optional\") { |a|
                     value as Span<~int> = a.alloc((0).when { |k| k > 0
@@ -128,7 +128,7 @@ fn every_numeric_zero_uses_its_declared_byte_count() {
         ("Resource", 8),
     ] {
         let source = format!(
-            "capacity() as Resource {{ return bytes({bytes}); }}
+            "capacity() as Resource {{ return Resource::bytes({bytes}); }}
             main() {{
                 byte as u8 = 0;
                 arena(capacity(), \"numeric\") {{ |a|
@@ -150,7 +150,7 @@ fn enum_slots_charge_the_largest_declared_payload() {
     assert_eq!(
         execute(
             "enum Message { empty, full(value as i128) }
-            capacity() as Resource { return bytes(15); }
+            capacity() as Resource { return Resource::bytes(15); }
             main() {
                 arena(capacity(), \"enum\") { |a|
                     value as Span<Message> = a.alloc(Message::empty);
@@ -164,10 +164,10 @@ fn enum_slots_charge_the_largest_declared_payload() {
 #[test]
 fn a_string_field_does_not_cross_into_the_arena() {
     let source =
-        "struct Text { content as string; byte as u8; }
+        "struct Txt { content as string; byte as u8; }
         main() {
-            arena(bytes(3), \"text\") { |a|
-                value as Span<Text> = a.alloc(Text {
+            arena(Resource::bytes(3), \"text\") { |a|
+                value as Span<Txt> = a.alloc(Txt {
                     content = \"abc\", byte = 0
                 });
             };
@@ -194,13 +194,13 @@ fn argument_and_result_contexts_supply_zeroed_element_types() {
                 return a.alloc_zeroed(1);
             }
             read(values as MutSpan<f32>) {
-                values.get(0).then { |x| print(x + 0.5); }~;
+                values.get(0).then { |x| fortis_print(\"{x + 0.5}\"); }~;
             }
             main() {
-                arena(bytes(24), \"context\") { |a|
+                arena(Resource::bytes(24), \"context\") { |a|
                     read(a.alloc_zeroed(1));
                     values as MutSpan<decimal> = fill(a);
-                    values.get(0).then { |x| print(x + 1.5d); }~;
+                    values.get(0).then { |x| fortis_print(\"{x + 1.5d}\"); }~;
                 };
             }"
         )
@@ -225,7 +225,7 @@ fn dynamic_slot_growth_consumes_only_the_size_delta() {
     assert_eq!(
         execute_unchecked(
             "main() {
-                arena(bytes(5), \"growth\") { |a|
+                arena(Resource::bytes(5), \"growth\") { |a|
                     value as mut MutSpan<string> = a.alloc(\"abc\");
                     value.set(0, \"abcdef\")~;
                 };
@@ -240,12 +240,12 @@ fn shrinking_a_dynamic_slot_returns_the_size_difference() {
     assert_eq!(
         execute_unchecked(
             "main() {
-                arena(bytes(6), \"shrink\") { |a|
+                arena(Resource::bytes(6), \"shrink\") { |a|
                     value as mut MutSpan<string> =
                         a.alloc(\"abcdef\");
                     value.set(0, \"a\")~;
                     extra as Span<string> = a.alloc(\"12345\");
-                    print(extra::len);
+                    fortis_print(\"{extra::len}\");
                 };
             }"
         )
@@ -262,7 +262,7 @@ fn unresolved_generic_slot_sizes_are_named_faults() {
                 return a.alloc_zeroed(1);
             }
             main() {
-                arena(bytes(16), \"generic\") { |a|
+                arena(Resource::bytes(16), \"generic\") { |a|
                     value as MutSpan<int> = fill(a);
                 };
             }"
@@ -276,7 +276,7 @@ fn counts_beyond_the_host_address_domain_are_named_faults() {
     assert_eq!(
         execute_unchecked(
             "main() {
-                arena(bytes(16), \"huge\") { |a|
+                arena(Resource::bytes(16), \"huge\") { |a|
                     value as MutSpan<int> = a.alloc_zeroed(
                         170141183460469231731687303715884105727);
                 };
@@ -291,9 +291,9 @@ fn zeroed_resource_uses_the_declared_eight_byte_cost() {
     assert_eq!(
         execute(
             "main() {
-                arena(bytes(8), \"resource\") { |a|
+                arena(Resource::bytes(8), \"resource\") { |a|
                     values as MutSpan<Resource> = a.alloc_zeroed(1);
-                    values.get(0).then { |value| print(value); }~;
+                    values.get(0).then { |value| fortis_print(\"{value}\"); }~;
                 };
             }"
         )

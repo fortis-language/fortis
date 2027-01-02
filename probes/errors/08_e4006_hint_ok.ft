@@ -3,5 +3,5 @@
 main() {
     x as ~int = 5;
     y as int = x.or(0);
-    print("{y}");
+    std::io::print("{y}");
 }

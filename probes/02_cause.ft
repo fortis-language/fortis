@@ -10,9 +10,9 @@ main() {
     big as i8 = 100;
     over as i8 = big.add(20).or(0);
     past as i8 = big.add(100).or(-1);
-    print("{over} {past}");
+    std::io::print("{over} {past}");
 
     zero as int = 0;
-    q as int = divide(7, zero).or_else { print("{~}"); 0 };
-    print("ноль: {q}");
+    q as int = divide(7, zero).or_else { std::io::print("{~}"); 0 };
+    std::io::print("ноль: {q}");
 }

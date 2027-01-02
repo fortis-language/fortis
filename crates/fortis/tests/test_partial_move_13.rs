@@ -86,7 +86,7 @@ fn refused(text: &str, code: &str) {
 
 #[test]
 fn a_field_is_given_apart_from_its_neighbour() {
-    let text = r#"struct Text {
+    let text = r#"struct Txt {
     a as string;
     b as mut string;
 }
@@ -104,27 +104,27 @@ struct Line {
     end as Point;
 }
 main() {
-    p as mut Text = Text { a = "left", b = "right" };
+    p as mut Txt = Txt { a = "left", b = "right" };
     x as string = p::a;
     p::b = "changed";
-    print("{x} {p::b}");
+    std::io::print("{x} {p::b}");
     y as string = p::b;
-    print("{x} {y}");
+    std::io::print("{x} {y}");
 
     b as mut Nums = Nums { items = [1, 2], tag = "t", n = 1 };
     xs as List<int> = b::items;
     b::n += 2;
-    print("{xs} {b::tag} {b::n}");
+    std::io::print("{xs} {b::tag} {b::n}");
     b::items = [3];
-    print("{b::items}");
+    std::io::print("{b::items}");
 
     line as Line = Line {
         start = Point { x = 1, y = 2 },
         end = Point { x = 3, y = 4 } };
     s as Point = line::start;
-    print("{s::x} {line::end::x}");
+    std::io::print("{s::x} {line::end::x}");
     e as Point = line::end;
-    print("{e::x} {s::y}");
+    std::io::print("{e::x} {s::y}");
 }"#;
     assert_eq!(
         shown(text),
@@ -142,11 +142,11 @@ fn an_entity_frees_what_a_part_move_leaves() {
 main() {
     one as Box = Box { a = "a1", b = "b1" };
     x as string = one::a;
-    print("{x} {one::b}");
+    std::io::print("{x} {one::b}");
     both as Box = Box { a = "a2", b = "b2" };
     y as string = both::a;
     z as string = both::b;
-    print("{y} {z}");
+    std::io::print("{y} {z}");
 }"#;
     assert_eq!(shown(text), "a1 b1\na2 b2\n");
     native_is_clean(text);
@@ -174,11 +174,11 @@ main() {
         inner = Inner { a = "ia", b = "ib" },
         tag = "t" };
     x as string = o::inner::a;
-    print("{x} {o::inner::b} {o::tag}");
+    std::io::print("{x} {o::inner::b} {o::tag}");
 
     p as Pair<int, string> = Pair { a = 1, b = "один" };
     q as Pair<string, int> = swapped(p);
-    print("{q::a} {q::b}");
+    std::io::print("{q::a} {q::b}");
 }"#;
     assert_eq!(shown(text), "ia ib t\nодин 1\n");
     native_is_clean(text);
@@ -191,13 +191,13 @@ fn a_part_given_in_a_branch_leaves_the_rest_free() {
     b as string;
 }
 take(s as string) {
-    print("took {s}");
+    std::io::print("took {s}");
 }
 pick(p as Pair, flag as bool) {
     if flag {
         take(p::a);
     }
-    print("{p::b}");
+    std::io::print("{p::b}");
 }
 main() {
     yes as Pair = Pair { a = "y1", b = "y2" };
@@ -216,13 +216,13 @@ fn a_given_field_is_refilled() {
     b as string;
 }
 take(s as string) {
-    print("took {s}");
+    std::io::print("took {s}");
 }
 main() {
     p as mut Pair = Pair { a = "old", b = "stay" };
     take(p::a);
     p::a = "new";
-    print("{p}");
+    std::io::print("{p}");
 
     q as mut Pair = Pair { a = "one", b = "two" };
     flag as bool = true;
@@ -230,7 +230,7 @@ main() {
         take(q::a);
     }
     q::a = "re";
-    print("{q}");
+    std::io::print("{q}");
 }"#;
     assert_eq!(
         shown(text),
@@ -249,19 +249,19 @@ fn indexed_and_walked_list_fields_leave_neighbours_alone() {
 main() {
     b as mut Bag = Bag { items = ["x", "y"], tag = "t" };
     first as string = b::items[0];
-    print("{first} {b::tag}");
+    std::io::print("{first} {b::tag}");
     b::items = ["z"];
     view as Ref<List<string>> = b::items.ref();
     head as string = view.first().then { |r| r.copy() }.or("none");
-    print("{head} {b::tag}");
+    std::io::print("{head} {b::tag}");
     b::items = ["p", "q"];
     for s in b::items {
-        print("{s} {b::tag}");
+        std::io::print("{s} {b::tag}");
     }
     b::items = ["r"];
-    print("{b::items}");
+    std::io::print("{b::items}");
     b::tag = "u";
-    print("{b::tag}");
+    std::io::print("{b::tag}");
 }"#;
     assert_eq!(
         shown(text),
@@ -280,11 +280,11 @@ main() {
     m as mut Matrix = Matrix {
         grid = [["a", "b"], ["c", "d"]], tag = "t" };
     cell as string = m::grid[0][1];
-    print("{cell}");
+    std::io::print("{cell}");
     m::tag = "u";
-    print("{m::tag}");
+    std::io::print("{m::tag}");
     m::grid = [["z"]];
-    print("{m}");
+    std::io::print("{m}");
 }"#;
     assert_eq!(
         shown(text),
@@ -300,14 +300,14 @@ fn a_neighbour_is_given_beside_a_live_mut_ref() {
     b as string;
 }
 keep(s as string) {
-    print("keep {s}");
+    std::io::print("keep {s}");
 }
 main() {
     p as mut Pair = Pair { a = [1, 2], b = "bee" };
     ra as MutRef<List<int>> = p::a.mut_ref();
     keep(p::b);
     ra.push(42);
-    print("{p::a}");
+    std::io::print("{p::a}");
     q as mut Pair = Pair { a = [3], b = "see" };
     rq as MutRef<List<int>> = q::a.mut_ref();
     keep(q::b);
@@ -332,9 +332,9 @@ extract(w as Wrap) as ~string {
 }
 main() {
     filled as Wrap = Wrap { opt = "ok", other = "o" };
-    print(extract(filled).or("none"));
+    std::io::print("{extract(filled).or("none")}");
     missing as Wrap = Wrap { opt = none(), other = "e" };
-    print(extract(missing).or("none"));
+    std::io::print("{extract(missing).or("none")}");
 }"#;
     assert_eq!(shown(text), "ok:o\nnone\n");
     native_is_clean(text);
@@ -356,18 +356,18 @@ struct Deep {
 main() {
     w as mut W = W { opt = "x", other = "y" };
     a as ~string = w::opt.then { |s| "{s}!" };
-    print("{a.or("no")} {w::other}");
+    std::io::print("{a.or("no")} {w::other}");
     w::opt = "z";
     b as string = w::opt.or("none");
-    print("{b} {w::other}");
+    std::io::print("{b} {w::other}");
 
     d as mut Deep = Deep {
         opt = Inner { s = "deep" }, other = "o" };
     c as ~string = d::opt.then { |inner| inner::s };
-    print("{c.or("no")} {d::other}");
+    std::io::print("{c.or("no")} {d::other}");
     d::opt = Inner { s = "again" };
     e as ~string = d::opt.then { |inner| inner::s };
-    print("{e.or("no")} {d::other}");
+    std::io::print("{e.or("no")} {d::other}");
 }"#;
     assert_eq!(shown(text), "x! y\nz y\ndeep o\nagain o\n");
     native_is_clean(text);
@@ -380,19 +380,19 @@ fn methods_and_addresses_touch_the_live_neighbour() {
     items as mut List<int>;
 }
 keep(s as string) {
-    print("keep {s}");
+    std::io::print("keep {s}");
 }
 main() {
     p as mut Pair = Pair { a = "x", items = [1, 2] };
     keep(p::a);
-    print("{p::items.len()}");
+    std::io::print("{p::items.len()}");
     p::items.push(3);
-    print("{p::items}");
+    std::io::print("{p::items}");
     r as MutRef<List<int>> = p::items.mut_ref();
     r.push(4);
-    print("{p::items}");
+    std::io::print("{p::items}");
     q as *List<int> = &p::items;
-    print("{(*q).len()}");
+    std::io::print("{(*q).len()}");
 }"#;
     assert_eq!(
         shown(text),
@@ -409,12 +409,12 @@ fn a_given_part_cannot_be_read_or_given_again() {
     b as string;
 }
 take(s as string) {
-    print("{s}");
+    std::io::print("{s}");
 }
 main() {
     p as Pair = Pair { a = "x", b = "y" };
     take(p::a);
-    print("{p::a}");
+    std::io::print("{p::a}");
 }"#,
         "E5001",
     );
@@ -424,7 +424,7 @@ main() {
     b as string;
 }
 take(s as string) {
-    print("{s}");
+    std::io::print("{s}");
 }
 main() {
     p as Pair = Pair { a = "x", b = "y" };
@@ -439,7 +439,7 @@ main() {
     b as string;
 }
 take(p as Pair) {
-    print("{p::b}");
+    std::io::print("{p::b}");
 }
 main() {
     p as Pair = Pair { a = "x", b = "y" };
@@ -457,7 +457,7 @@ struct Outer {
     inner as Inner;
 }
 take(i as Inner) {
-    print("{i::b}");
+    std::io::print("{i::b}");
 }
 main() {
     o as Outer = Outer {
@@ -473,7 +473,7 @@ main() {
     b as string;
 }
 take(s as string) {
-    print("{s}");
+    std::io::print("{s}");
 }
 main() {
     p as Pair = Pair { a = "x", b = "y" };
@@ -481,7 +481,7 @@ main() {
     if flag {
         take(p::a);
     }
-    print("{p::a}");
+    std::io::print("{p::a}");
 }"#,
         "E5001",
     );
@@ -491,7 +491,7 @@ main() {
     b as string;
 }
 take(s as string) {
-    print("{s}");
+    std::io::print("{s}");
 }
 main() {
     p as Pair = Pair { a = "x", b = "y" };
@@ -518,7 +518,7 @@ main() {
     o as mut Outer = Outer { inner = Inner { x = "a" } };
     taken as Inner = o::inner;
     o::inner::x = "b";
-    print("{taken::x}");
+    std::io::print("{taken::x}");
 }"#,
         "E5001",
     );
@@ -530,7 +530,7 @@ main() {
     b as mut Bag = Bag { items = ["a"] };
     taken as List<string> = b::items;
     b::items[0] = "b";
-    print("{taken}");
+    std::io::print("{taken}");
 }"#,
         "E5001",
     );
@@ -540,7 +540,7 @@ main() {
     n as mut int;
 }
 take(p as Pair) {
-    print("{p::a}");
+    std::io::print("{p::a}");
 }
 main() {
     p as mut Pair = Pair { a = "x", n = 1 };
@@ -562,7 +562,7 @@ fn a_part_of_the_receiver_or_of_a_reference_stays_with_its_owner() {
 }
 main() {
     b as Box = Box { value = "v" };
-    print("{b.give()}");
+    std::io::print("{b.give()}");
 }"#,
         "E5015",
     );
@@ -572,7 +572,7 @@ main() {
     b as string;
 }
 take(s as string) {
-    print("{s}");
+    std::io::print("{s}");
 }
 main() {
     p as Pair = Pair { a = "x", b = "y" };
@@ -594,7 +594,7 @@ main() {
     m as mut Matrix = Matrix {
         grid = [["a", "b"], ["c", "d"]], tag = "t" };
     cell as string = m::grid[0][1];
-    print("{cell} {m::grid[0][0]}");
+    std::io::print("{cell} {m::grid[0][0]}");
 }"#,
         "E5001",
     );
@@ -607,7 +607,7 @@ main() {
     m as mut Matrix = Matrix {
         grid = [["a", "b"], ["c", "d"]], tag = "t" };
     cell as string = m::grid[0][1];
-    print("{m}");
+    std::io::print("{m}");
 }"#,
         "E5001",
     );
@@ -621,7 +621,7 @@ fn a_field_held_by_a_mut_ref_is_not_given_at_the_same_time() {
     b as string;
 }
 hold(xs as List<int>) {
-    print("{xs.len()}");
+    std::io::print("{xs.len()}");
 }
 main() {
     p as mut Pair = Pair { a = [1, 2], b = "bee" };
@@ -637,7 +637,7 @@ main() {
     b as string;
 }
 hold(q as Pair) {
-    print("{q::b}");
+    std::io::print("{q::b}");
 }
 main() {
     p as mut Pair = Pair { a = [1, 2], b = "bee" };
@@ -658,12 +658,12 @@ fn a_field_given_through_or_return_is_not_read_again() {
 }
 extract(w as Wrap) as ~string {
     v as string = w::opt.or_return();
-    print("{w::opt.or("x")}");
+    std::io::print("{w::opt.or("x")}");
     return v;
 }
 main() {
     filled as Wrap = Wrap { opt = "ok", other = "o" };
-    print(extract(filled).or("none"));
+    std::io::print("{extract(filled).or("none")}");
 }"#,
         "E5001",
     );
@@ -673,7 +673,7 @@ main() {
     other as string;
 }
 show(x as Wrap) {
-    print("{x::other}");
+    std::io::print("{x::other}");
 }
 extract(w as Wrap) as ~string {
     v as string = w::opt.or_return();
@@ -682,7 +682,7 @@ extract(w as Wrap) as ~string {
 }
 main() {
     filled as Wrap = Wrap { opt = "ok", other = "o" };
-    print(extract(filled).or("none"));
+    std::io::print("{extract(filled).or("none")}");
 }"#,
         "E5001",
     );
@@ -696,18 +696,18 @@ fn a_rollback_that_reads_a_moved_field_on_absence_is_refused() {
     b as string;
 }
 take(s as string) {
-    print("{s}");
+    std::io::print("{s}");
 }
 work(p as Pair, answer as ~string) as ~string {
     ~{
-        print("{p::a}");
+        std::io::print("{p::a}");
     }
     take(p::a);
     return answer;
 }
 main() {
     p as Pair = Pair { a = "x", b = "y" };
-    print("{work(p, "done").or("no")}");
+    std::io::print("{work(p, "done").or("no")}");
 }"#,
         "E5022",
     );

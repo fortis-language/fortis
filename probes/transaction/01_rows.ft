@@ -28,7 +28,7 @@ main() {
         v as int => v,
         ~ => -1,
     };
-    print("ok {r1} len {xs.len()}");
+    std::io::print("ok {r1} len {xs.len()}");
 
     r2 as int = match {
         xs.push~(2);
@@ -37,7 +37,7 @@ main() {
         v as int => v,
         ~e as E => e::n,
     };
-    print("tail {r2} len {xs.len()}");
+    std::io::print("tail {r2} len {xs.len()}");
 
     r3 as int = match {
         xs.push~(3);
@@ -47,7 +47,7 @@ main() {
         v as int => v,
         ~e as E => e::n + 2,
     };
-    print("local {r3} len {xs.len()}");
+    std::io::print("local {r3} len {xs.len()}");
 
     r4 as int = match {
         xs.push~(4);
@@ -55,7 +55,7 @@ main() {
     } {
         ~e as E => e::n,
     };
-    print("local2 {r4} len {xs.len()}");
+    std::io::print("local2 {r4} len {xs.len()}");
 
     r5 as int = match {
         xs.push~(5);
@@ -63,5 +63,5 @@ main() {
     } {
         ~f as F => f::m - 9,
     };
-    print("local3 {r5} len {xs.len()}");
+    std::io::print("local3 {r5} len {xs.len()}");
 }

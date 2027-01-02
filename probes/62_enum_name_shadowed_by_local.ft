@@ -27,14 +27,15 @@ main() {
     card as int = 1;
     full as Card = Card::d { code = 7 };
     unit as Card = Card::unit;
-    print("{full} {unit} {card}");
-    print(match full {
+    std::io::print("{full} {unit} {card}");
+    shown as string = match full {
         Card::d(code) => "d {code}",
         Card::unit => "unit",
-    });
-    print("{unit == Card::unit} {say(unit)}");
-    print(say(pack(5)));
+    };
+    std::io::print("{shown}");
+    std::io::print("{unit == Card::unit} {say(unit)}");
+    std::io::print("{say(pack(5))}");
     color as Paint = Paint { red = 4 };
     red as Color = Color::red;
-    print("field {color::red} {red}");
+    std::io::print("field {color::red} {red}");
 }

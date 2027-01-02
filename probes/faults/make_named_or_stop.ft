@@ -23,7 +23,7 @@ cell Inner {
 
 main() {
     a as Cell<Inner> = (create Inner(4)).or_stop("cell {~}");
-    print("{a.ask().get()}");
+    std::io::print("{a.ask().get()}");
     b as Cell<Inner> = (create Inner(-4)).or_stop("cell {~}");
-    print("{b.ask().get()}");
+    std::io::print("{b.ask().get()}");
 }

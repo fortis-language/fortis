@@ -104,7 +104,7 @@ fn a_cell_without_make_frees_its_defaults() {
 
     main() {
         _b as Cell<Bag> = create Bag();
-        print(\"есть\");
+        std::io::print(\"есть\");
     }
 ";
     assert_eq!(shown(text), "есть\n");
@@ -139,7 +139,7 @@ fn an_optional_make_and_lifo_closing_run_the_same_three_ways() {
         first.drain();
         _third as Cell<Account> =
             (create Account(3)).or_stop(\"область\");
-        print(\"есть\");
+        std::io::print(\"есть\");
     }
 ";
     assert_eq!(shown(text), "есть\n");
@@ -157,7 +157,7 @@ fn explicit_and_conditional_drains_run_the_same_three_ways() {
             if cond {{
                 b.drain();
             }}
-            print(\"есть\");
+            std::io::print(\"есть\");
         }}"
     );
     assert_eq!(shown(&base), "есть\n");
@@ -169,7 +169,7 @@ fn explicit_and_conditional_drains_run_the_same_three_ways() {
             if cond {{
                 b.drain();
             }}
-            print(\"есть\");
+            std::io::print(\"есть\");
         }}"
     );
     assert_eq!(shown(&other), "есть\n");
@@ -223,9 +223,9 @@ fn early_exits_close_the_cell_they_leave() {
         }}
 
         main() {{
-            print(\"{{early(true)}} {{early(false)}}\");
+            std::io::print(\"{{early(true)}} {{early(false)}}\");
             spinning();
-            print(\"{{open(5).or(-1)}}\");
+            std::io::print(\"{{open(5).or(-1)}}\");
         }}"
     );
     assert_eq!(shown(&text), "1 2\n5\n");
@@ -252,7 +252,7 @@ fn a_wildcard_match_closes_the_cell_it_moved() {
             n as int = match m {{
                 _ => 1,
             }};
-            print(\"{{n}}\");
+            std::io::print(\"{{n}}\");
         }}"
     );
     assert_eq!(shown(&named), "1\n");
@@ -265,7 +265,7 @@ fn a_wildcard_match_closes_the_cell_it_moved() {
                 ~ => 0,
                 _ => 3,
             }};
-            print(\"{{n}}\");
+            std::io::print(\"{{n}}\");
         }}"
     );
     assert_eq!(shown(&layered), "3\n");
@@ -276,7 +276,7 @@ fn a_wildcard_match_closes_the_cell_it_moved() {
             n as int = match create Holder() {{
                 _ => 2,
             }};
-            print(\"{{n}}\");
+            std::io::print(\"{{n}}\");
         }}"
     );
     assert_eq!(shown(&temporary), "2\n");
@@ -300,7 +300,7 @@ fn an_addr_move_and_a_hundred_cells_stay_clean() {
                 _inner as Cell<Counter> = create Counter(i);
                 i = i + 1;
             }}
-            print(\"есть\");
+            std::io::print(\"есть\");
         }}"
     );
     assert_eq!(shown(&text), "есть\n");

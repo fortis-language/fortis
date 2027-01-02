@@ -4,9 +4,9 @@ main() {
     lambda as char = 'λ';
     emoji as char = '💡';
 
-    print("letter = {letter}, lambda = {lambda}, emoji = {emoji}");
+    std::io::print("letter = {letter}, lambda = {lambda}, emoji = {emoji}");
 
     if letter == 'Ж' {
-        print("это Ж");
+        std::io::print("это Ж");
     }
 }

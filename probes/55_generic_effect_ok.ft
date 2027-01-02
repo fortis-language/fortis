@@ -49,14 +49,14 @@ empty() () {
 }
 
 main() {
-    print(apply(1, pass));
+    std::io::print("{apply(1, pass)}");
     a as List<int> = keep([1, 2, 3], odd);
     b as List<int> = keep([1, 2, 3], (v as int) as int (io, panic) {
-        print(v);
+        std::io::print("{v}");
         return v % 2;
     });
-    print("{a.len()} {b.len()}");
-    print(fold(2, add));
-    print(echo(pick(twice)));
+    std::io::print("{a.len()} {b.len()}");
+    std::io::print("{fold(2, add)}");
+    std::io::print("{echo(pick(twice))}");
     empty();
 }

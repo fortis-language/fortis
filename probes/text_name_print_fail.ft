@@ -1,0 +1,11 @@
+//@ expect: check-fail
+//@ stderr: contains "E5033"
+f(t as Text) {
+    print(t);
+}
+
+main() {
+    f("x");
+}
+
+print(x as int) {}

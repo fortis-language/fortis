@@ -6,7 +6,7 @@ struct Problem {
 
 undo(xs as MutRef<List<int>>) as () ~ Problem {
     xs.push~(1);
-    ~{ print("rolled"); }
+    ~{ std::io::print("rolled"); }
     return ~Problem { s = "bad" };
 }
 
@@ -14,10 +14,10 @@ main() {
     xs as mut List<int> = [];
     xv as MutRef<List<int>> = xs.mut_ref();
     r as () ~ Problem = undo(xv);
-    print("{xs.len()}");
+    std::io::print("{xs.len()}");
     line as string = match r {
         () => "ok",
         ~p as Problem => p::s,
     };
-    print(line);
+    std::io::print("{line}");
 }

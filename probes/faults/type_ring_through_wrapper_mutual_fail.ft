@@ -6,5 +6,5 @@ struct B { c as Box<Box<C>>; }
 struct C { a as Box<Box<A>>; }
 main() {
     xs as List<A> = [];
-    print(xs.len());
+    std::io::print("{xs.len()}");
 }

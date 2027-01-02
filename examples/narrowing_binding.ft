@@ -1,8 +1,9 @@
 //@ печатает: значение 7, а контейнер теперь -1
+use std::io;
 main() {
     box as mut ~int = 7;
     box.then { |value|
         box~;
-        print("значение {value}, а контейнер теперь {box.or(-1)}");
+        io::print("значение {value}, а контейнер теперь {box.or(-1)}");
     }~;
 }

@@ -1,9 +1,10 @@
 //@ отвергается: this arm never runs
+use std::io;
 main() {
     n as int = 1;
     name as string = match n {
         _ => "что-то",
         1 => "один",
     };
-    print("{name}");
+    io::print("{name}");
 }

@@ -23,7 +23,7 @@ main() {
     assert text::strip_prefix(v, "miss").or("нет") == "нет";
     part as ~string = text::slice(v, 0, 3);
     shown as string = part.or_stop("срез");
-    print("slice = {shown}");
+    std::io::print("slice = {shown}");
     assert text::byte_at(v, 0).or(0) == 97;
     assert text::char_at(v, 0).or('?') == 'a';
     assert text::ascii_upper(v) == "ADD BANANA";
@@ -33,7 +33,7 @@ main() {
     assert parts.len() == 5;
     items as Ref<List<string>> = parts.ref();
     joined as string = text::join(items, ":");
-    print("join = {joined}");
+    std::io::print("join = {joined}");
     assert text::split("", ",").len() == 1;
     assert text::split("", "").len() == 0;
     assert text::split("Ж💡", "").len() == 2;

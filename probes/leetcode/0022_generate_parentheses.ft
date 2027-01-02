@@ -25,6 +25,6 @@ generate(n as int) as List<string> {
 }
 
 main() {
-    print("пример 1: {generate(3)}");
-    print("пример 2: {generate(1)}");
+    std::io::print("пример 1: {generate(3)}");
+    std::io::print("пример 2: {generate(1)}");
 }

@@ -3,5 +3,5 @@
 use lib;
 
 main() {
-    print("{lib::seven()}");
+    std::io::print("{lib::seven()}");
 }

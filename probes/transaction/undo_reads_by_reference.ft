@@ -7,7 +7,7 @@ main() {
     match {
         edit as MutRef<List<int>> = xs.mut_ref();
         ~{
-            print("restored: {edit.len()}");
+            std::io::print("restored: {edit.len()}");
         }
         edit.push~(2);
         if late {
@@ -17,5 +17,5 @@ main() {
         () => {},
         ~ => {},
     };
-    print(xs);
+    std::io::print("{xs}");
 }

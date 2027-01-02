@@ -3,5 +3,5 @@
 main() {
     u as uint = 0;
     v as uint = u - 1;
-    print("v = {v}");
+    std::io::print("v = {v}");
 }

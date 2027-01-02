@@ -1,0 +1,19 @@
+//@ expect: run-pass
+//@ stdout: "v=1\n9\n"
+use std::io;
+
+struct Box {
+    v as mut int;
+}
+
+f(t as Text, b as MutRef<Box>) (io, no_alloc) {
+    io::print(t);
+    b::v = 9;
+}
+
+main() {
+    b as mut Box = Box { v = 1 };
+    r as MutRef<Box> = b.mut_ref();
+    f("v={1}", r);
+    io::print("{b::v}");
+}

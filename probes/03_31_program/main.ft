@@ -6,5 +6,5 @@ const GREETING as string = "hi";
 
 main() {
     x as int = utils::double(2);
-    print("{GREETING}{x}");
+    std::io::print("{GREETING}{x}");
 }

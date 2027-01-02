@@ -3,5 +3,5 @@
 main() {
     x as int = 5;
     assert x == 5;
-    print("assert passed");
+    std::io::print("assert passed");
 }

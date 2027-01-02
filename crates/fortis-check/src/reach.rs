@@ -1159,15 +1159,21 @@ pub(crate) fn check_transactions(
             let mut path = vec![name.to_string()];
             path.extend(rest);
             let (shown, source) = path_notes(g, file, fact, &path);
-            sink.push(
-                Diagnostic::error(
-                    codes::E6007,
-                    "not allowed in a transaction: a call leaves a trace",
-                    at,
-                )
-                .with_note(shown)
-                .with_note(source),
-            );
+            let mut said = Diagnostic::error(
+                codes::E6007,
+                "not allowed in a transaction: a call leaves a trace",
+                at,
+            )
+            .with_note(shown)
+            .with_note(source);
+            if fact == "io" {
+                said = said.with_note(
+                    "there is nothing to roll this back with; a \
+                     message can be deferred to the end of the \
+                     transaction with `emit`",
+                );
+            }
+            sink.push(said);
         }
     }
 }
@@ -1220,7 +1226,7 @@ pub(crate) fn transaction_default_issue(
             {
                 Some("`create`")
             }
-            BodyNode::Expr(e) if printing(e).is_some() => Some("print"),
+            BodyNode::Expr(e) if printing(e).is_some() => Some("an I/O call"),
             BodyNode::Expr(e) if nondeterministic(e).is_some() => {
                 Some("a nondeterministic call")
             }
@@ -1437,7 +1443,9 @@ pub(crate) fn check_conditions(
         let called = calls.iter().find_map(|(callee, at, subst)| {
             let facts = g.facts_of(file, callee, subst);
             let fact = facts.iter().find(|fact| **fact != "panic")?;
-            Some((callee, *fact, *at))
+            // `io` covers other effects; name the one that is written.
+            let fact = if facts.contains("io") { "io" } else { *fact };
+            Some((callee, fact, *at))
         });
         if let Some((callee, fact, at)) = called {
             refuse(

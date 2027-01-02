@@ -476,12 +476,10 @@ impl<'a> Checker<'a> {
                 }
                 return;
             }
-            ExprKind::Call { callee, args, .. } => {
-                if callee != "print" {
-                    self.record_protected_call(
-                        e.span, stack, body_key,
-                    );
-                }
+            ExprKind::Call { args, .. } => {
+                self.record_protected_call(
+                    e.span, stack, body_key,
+                );
                 for arg in args {
                     self.protected_expr(
                         arg, stack, None, body_key,

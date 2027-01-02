@@ -1,12 +1,12 @@
 //@ expect: run-pass
 //@ stdout: "mk_a\nmk_b\na=1 b=2\n"
 mk_a() as int {
-    print("mk_a");
+    std::io::print("mk_a");
     return 1;
 }
 
 mk_b() as int {
-    print("mk_b");
+    std::io::print("mk_b");
     return 2;
 }
 
@@ -17,5 +17,5 @@ entity Pair {
 
 main() {
     p as Pair = Pair { a = mk_a(), b = mk_b() };
-    print("a={p::a} b={p::b}");
+    std::io::print("a={p::a} b={p::b}");
 }

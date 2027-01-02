@@ -14,5 +14,5 @@ main() {
     r as int ~ ViewErr = maybe(line);
     r~;
     k = "changed";
-    print("{k}");
+    std::io::print("{k}");
 }

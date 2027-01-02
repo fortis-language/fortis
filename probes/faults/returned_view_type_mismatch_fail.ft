@@ -6,5 +6,6 @@ g(l as Ref<string>) as string ~ V { return f(l); }
 main() {
     s as string = "abc";
     r as Ref<string> = s.ref();
-    print(match g(r) { t as string => t, ~V { text } => text.copy(), });
+    shown as string = match g(r) { t as string => t, ~V { text } => text.copy(), };
+    std::io::print("{shown}");
 }

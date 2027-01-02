@@ -26,5 +26,5 @@ f() as int {
 }
 
 main() {
-    print(f());
+    std::io::print("{f()}");
 }

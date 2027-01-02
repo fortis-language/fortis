@@ -4,5 +4,5 @@
 use a;
 
 main() {
-    print("{a::ping()}");
+    std::io::print("{a::ping()}");
 }

@@ -1,4 +1,5 @@
 //@ печатает: 5 42
+use std::io;
 count(n as int) as int {
     i as mut int = 0;
     while i < n {
@@ -12,5 +13,5 @@ twice(n as int) as int {
 }
 
 main() {
-    print("{count(5)} {twice(21)}");
+    io::print("{count(5)} {twice(21)}");
 }

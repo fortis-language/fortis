@@ -20,7 +20,7 @@ probe(fail_at as int) as int ~ E {
         };
         sum += r;
     }
-    print("done {sum} len {m.len()}");
+    std::io::print("done {sum} len {m.len()}");
     return ~E { n = 1 };
 }
 
@@ -30,5 +30,5 @@ main() {
         v as int => "val {v}",
         ~e as E => "err {e::n}",
     };
-    print(line);
+    std::io::print("{line}");
 }

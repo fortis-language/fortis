@@ -7,5 +7,5 @@ found(id as int) as ~int requires id == 1 {
 
 main() {
     x as int = found(1);
-    print("{x}");
+    std::io::print("{x}");
 }
