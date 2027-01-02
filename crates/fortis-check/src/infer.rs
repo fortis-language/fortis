@@ -2385,6 +2385,7 @@ impl<'a> Checker<'a> {
             a.name_span,
             root_ty,
             &a.ends,
+            a.op.is_some(),
         ) else {
             self.expr(&a.value, None);
             return;
@@ -2661,6 +2662,7 @@ impl<'a> Checker<'a> {
             a.name_span,
             root_ty,
             &a.ends,
+            a.op.is_some(),
         ) else {
             return;
         };

@@ -1,0 +1,10 @@
+//@ expect: run-fail
+//@ stderr: contains "R1005"
+use std::io;
+
+main() {
+    m as mut Map<string, int> = Map();
+    k as string = "missing";
+    m[k] += 1;
+    io::print("{k}");
+}

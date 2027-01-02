@@ -149,7 +149,7 @@ pub fn shown_op(op: &Op) -> String {
                 .collect();
             format!("{name} {{ {} }}", each.join(", "))
         }
-        Op::Replace { base, path, value } => {
+        Op::Replace { base, path, value, .. } => {
             let mut at = format!("r{}", base.0);
             for p in path {
                 let step = match p {
@@ -160,7 +160,7 @@ pub fn shown_op(op: &Op) -> String {
             }
             format!("replace {at} with r{}", value.0)
         }
-        Op::WriteThrough { ptr, path, value } => {
+        Op::WriteThrough { ptr, path, value, .. } => {
             if path.is_empty() {
                 format!("*r{} = r{}", ptr.0, value.0)
             } else {

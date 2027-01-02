@@ -298,7 +298,7 @@ impl<'a> Body<'a, '_> {
     }
 
     /// Replaces the part of the value at `place` that `path` leads to.
-    pub fn assign(&mut self, mut ty: Ty, mut place: Place, path: &[Part], value: Reg, span: Span) -> Result<(), Error> {
+    pub fn assign(&mut self, mut ty: Ty, mut place: Place, path: &[Part], value: Reg, span: Span, inserts: bool) -> Result<(), Error> {
         let leaf = self.leaf(&ty, path)?;
         let val = self.consume(value, &leaf)?;
         let val = self.snapshot(&val, &leaf)?;
@@ -310,7 +310,7 @@ impl<'a> Body<'a, '_> {
             (ty, place) = self.through_pointer(ty, place);
             (ty, place) = match part {
                 Part::Field(name) => self.field_place(&ty, place, name)?,
-                Part::Index(at) if i + 1 == path.len() && matches!(ty, Ty::Map(..)) => {
+                Part::Index(at) if inserts && i + 1 == path.len() && matches!(ty, Ty::Map(..)) => {
                     let Ty::Map(key, _, _) = &ty else { unreachable!("matched above") };
                     let head = self.f.load(LlvmTy::Ptr, &place.at);
                     let key = self.consume(*at, key)?;

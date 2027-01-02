@@ -374,6 +374,7 @@ impl<'a> Checker<'a> {
         root_span: Span,
         root_ty: Ty,
         ends: &[Span],
+        compound: bool,
     ) -> Option<Ty> {
         self.typed.insert(root_id, root_ty);
         for (i, step) in path.iter().enumerate() {
@@ -396,8 +397,9 @@ impl<'a> Checker<'a> {
                         self.notes
                             .sites
                             .note(prefix, Reason::KeyNotFound);
-                        // Only the last key may be new: the write looks the others up.
-                        if i + 1 < path.len() {
+                        // Only the last key of a simple assignment may be new:
+                        // compound updates and non-final keys look the key up.
+                        if compound || i + 1 < path.len() {
                             self.notes
                                 .sites
                                 .note(root_span, Reason::KeyNotFound);

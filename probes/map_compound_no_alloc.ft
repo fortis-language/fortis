@@ -1,0 +1,53 @@
+//@ expect: run-pass
+//@ stdout: "4\n12\n14\n22\n"
+use std::io;
+
+struct Box {
+    n as mut int;
+}
+
+bump_map(m as MutRef<Map<string, int>>, key as string) as int (no_alloc, panic) {
+    m[key] += 3;
+    return m[key];
+}
+
+bump_map_field(m as MutRef<Map<string, Box>>, key as string) as int (no_alloc, panic) {
+    m[key]::n = 5;
+    m[key]::n += 7;
+    return m[key]::n;
+}
+
+bump_tree(m as MutRef<TreeMap<string, int>>, key as string) as int (no_alloc, panic) {
+    m[key] += 3;
+    return m[key];
+}
+
+bump_tree_field(m as MutRef<TreeMap<string, Box>>, key as string) as int (no_alloc, panic) {
+    m[key]::n = 15;
+    m[key]::n += 7;
+    return m[key]::n;
+}
+
+main() {
+    m as mut Map<string, int> = Map();
+    m.put("a", 1);
+    mv as MutRef<Map<string, int>> = m.mut_ref();
+    r1 as int = bump_map(mv, "a");
+    io::print("{r1}");
+    mb as mut Map<string, Box> = Map();
+    mb.put("b", Box { n = 1 });
+    mbv as MutRef<Map<string, Box>> = mb.mut_ref();
+    r2 as int = bump_map_field(mbv, "b");
+    io::print("{r2}");
+
+    tm as mut TreeMap<string, int> = TreeMap();
+    tm.put("a", 11);
+    tmv as MutRef<TreeMap<string, int>> = tm.mut_ref();
+    r3 as int = bump_tree(tmv, "a");
+    io::print("{r3}");
+    tmb as mut TreeMap<string, Box> = TreeMap();
+    tmb.put("b", Box { n = 1 });
+    tmbv as MutRef<TreeMap<string, Box>> = tmb.mut_ref();
+    r4 as int = bump_tree_field(tmbv, "b");
+    io::print("{r4}");
+}

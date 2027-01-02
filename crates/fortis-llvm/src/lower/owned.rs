@@ -81,7 +81,7 @@ fn rename(op: &mut Op, alias: &BTreeMap<Reg, Reg>) {
             one(at);
             one(before);
         }
-        Op::Replace { base: root, path, value } | Op::WriteThrough { ptr: root, path, value } => {
+        Op::Replace { base: root, path, value, .. } | Op::WriteThrough { ptr: root, path, value, .. } => {
             one(root);
             for part in path {
                 if let Part::Index(at) = part {

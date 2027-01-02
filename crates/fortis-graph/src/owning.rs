@@ -764,11 +764,11 @@ fn is_given_reg(
                     {
                         return true;
                     }
-                    Op::Replace { value, path, .. }
+                    Op::Replace { value, path, inserts, .. }
                         if *value == reg
-                            || path.contains(
-                                &crate::Part::Index(reg),
-                            ) =>
+                            || (*inserts
+                                && path.last()
+                                    == Some(&crate::Part::Index(reg))) =>
                     {
                         return true;
                     }

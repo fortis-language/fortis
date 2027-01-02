@@ -3270,6 +3270,7 @@ pub(crate) fn descend_with_cells(
     owner: &mut Value,
     path: &[Place],
     value: Value,
+    inserts: bool,
     mut cells: Option<&mut CellTable<CellState, Letter>>,
 ) -> Outcome<()> {
     let (first, rest) = path.split_first().expect("path is not empty");
@@ -3280,7 +3281,18 @@ pub(crate) fn descend_with_cells(
                 None => key.clone(),
             };
             if rest.is_empty() {
-                put_pair(program, pairs, types.as_ref(), key, value, *sorted)?;
+                if inserts {
+                    put_pair(program, pairs, types.as_ref(), key, value, *sorted)?;
+                } else {
+                    let value = match types {
+                        Some((_, v)) => retag_spelling(value, v, program),
+                        None => value,
+                    };
+                    let Ok(i) = slot(&pairs.borrow(), &key, *sorted)? else {
+                        return Err(Fault::KeyNotFound.into());
+                    };
+                    pairs.borrow_mut()[i].1 = value;
+                }
             } else {
                 let taken = {
                     let seen = pairs.borrow();
@@ -3290,11 +3302,11 @@ pub(crate) fn descend_with_cells(
                     seen[i].1.clone()
                 };
                 let mut inner = taken;
-                descend_with_cells(program, &mut inner, rest, value, cells)?;
-                let index = slot(&pairs.borrow(), &key, *sorted)?;
-                if let Ok(i) = index {
-                    pairs.borrow_mut()[i].1 = inner;
-                }
+                descend_with_cells(program, &mut inner, rest, value, inserts, cells)?;
+                let Ok(i) = slot(&pairs.borrow(), &key, *sorted)? else {
+                    return Err(Fault::KeyNotFound.into());
+                };
+                pairs.borrow_mut()[i].1 = inner;
             }
         }
         (Value::List(items, _), Place::Index(Value::Int(at, _))) => {
@@ -3315,7 +3327,7 @@ pub(crate) fn descend_with_cells(
                 items.borrow_mut()[i] = fixed;
             } else {
                 let mut inner = was;
-                descend_with_cells(program, &mut inner, rest, value, cells)?;
+                descend_with_cells(program, &mut inner, rest, value, inserts, cells)?;
                 let mut back = items.borrow_mut();
                 if i < back.len() {
                     back[i] = inner;
@@ -3336,7 +3348,7 @@ pub(crate) fn descend_with_cells(
                     .find(|(n, _)| n == name)
                     .map(|(_, v)| v)
                     .expect("checker found this field");
-                descend_with_cells(program, slot, rest, value, cells)?;
+                descend_with_cells(program, slot, rest, value, inserts, cells)?;
             }
         }
         (
@@ -3357,7 +3369,7 @@ pub(crate) fn descend_with_cells(
                         .map(|(_, v)| v.clone())
                         .expect("checker found this field")
                 };
-                descend_with_cells(program, &mut inner, rest, value, cells)?;
+                descend_with_cells(program, &mut inner, rest, value, inserts, cells)?;
                 let mut back = fields.borrow_mut();
                 if let Some(slot) =
                     back.iter_mut().find(|(n, _)| n == name)
@@ -3389,6 +3401,7 @@ pub(crate) fn descend_with_cells(
                     slot,
                     rest,
                     value,
+                    inserts,
                     cells.as_deref_mut(),
                 )?;
             }
@@ -3402,7 +3415,7 @@ pub(crate) fn descend_with_cells(
             if rest.is_empty() {
                 **inner = value;
             } else {
-                descend_with_cells(program, inner, rest, value, cells)?;
+                descend_with_cells(program, inner, rest, value, inserts, cells)?;
             }
         }
         (
@@ -3412,7 +3425,7 @@ pub(crate) fn descend_with_cells(
             if rest.is_empty() {
                 **inner = value;
             } else {
-                descend_with_cells(program, inner, rest, value, cells)?;
+                descend_with_cells(program, inner, rest, value, inserts, cells)?;
             }
         }
         (Value::Variant { fields, .. }, Place::Payload(name)) => {
@@ -3424,7 +3437,7 @@ pub(crate) fn descend_with_cells(
             if rest.is_empty() {
                 *slot = value;
             } else {
-                descend_with_cells(program, slot, rest, value, cells)?;
+                descend_with_cells(program, slot, rest, value, inserts, cells)?;
             }
         }
         _ => {
@@ -4354,6 +4367,7 @@ pub(crate) fn write_at_with_cells(
     at: &Rc<RefCell<Value>>,
     path: &[Place],
     value: Value,
+    inserts: bool,
     cells: Option<&mut CellTable<CellState, Letter>>,
 ) -> Outcome<()> {
     if path.is_empty() {
@@ -4362,7 +4376,7 @@ pub(crate) fn write_at_with_cells(
         return Ok(());
     }
     let mut inner = at.borrow().clone();
-    descend_with_cells(program, &mut inner, path, value, cells)?;
+    descend_with_cells(program, &mut inner, path, value, inserts, cells)?;
     *at.borrow_mut() = inner;
     Ok(())
 }

@@ -553,6 +553,7 @@ impl<'a> Lower<'a> {
         if let Some(op) = a.op {
             return self.lower_part_compound(a, binding, op);
         }
+        let inserts = matches!(a.path.last(), Some(Step::Index(_)));
         let mut all: Vec<&Expr> = a
             .path
             .iter()
@@ -562,7 +563,18 @@ impl<'a> Lower<'a> {
             })
             .collect();
         all.push(&a.value);
-        let mut got = self.operands_as(&all, |_| Access::Give, false)?;
+        let len = all.len();
+        let mut got = self.operands_as(
+            &all,
+            |i| {
+                if i + 1 == len || (inserts && i + 2 == len) {
+                    Access::Give
+                } else {
+                    Access::Read
+                }
+            },
+            false,
+        )?;
         let value = got.pop().ok_or(Untranslated(a.name_span))?;
         let mut keys = got.into_iter();
         let mut path = Vec::new();
@@ -578,7 +590,12 @@ impl<'a> Lower<'a> {
         let replaced = self.fresh();
         self.lay(Instr::Set {
             dest: replaced,
-            op: Op::Replace { base, path, value },
+            op: Op::Replace {
+                base,
+                path,
+                value,
+                inserts,
+            },
             span: a.name_span,
         });
         if !a.path.is_empty() {
@@ -604,6 +621,7 @@ impl<'a> Lower<'a> {
         if let Some(op) = a.op {
             return self.lower_deref_compound(a, ptr_expr, op);
         }
+        let inserts = matches!(a.path.last(), Some(Step::Index(_)));
         let mut all: Vec<&Expr> = vec![ptr_expr];
         for step in &a.path {
             if let Step::Index(at) = step {
@@ -611,7 +629,20 @@ impl<'a> Lower<'a> {
             }
         }
         all.push(&a.value);
-        let mut got = self.operands_as(&all, |i| if i == 0 { Access::Read } else { Access::Give }, false)?;
+        let len = all.len();
+        let mut got = self.operands_as(
+            &all,
+            |i| {
+                if i == 0 {
+                    Access::Read
+                } else if i + 1 == len || (inserts && i + 2 == len) {
+                    Access::Give
+                } else {
+                    Access::Read
+                }
+            },
+            false,
+        )?;
         let value = got.pop().ok_or(Untranslated(a.name_span))?;
         let mut iter = got.into_iter();
         let ptr = iter.next().ok_or(Untranslated(a.name_span))?;
@@ -627,7 +658,12 @@ impl<'a> Lower<'a> {
         let dest = self.fresh();
         self.lay(Instr::Set {
             dest,
-            op: Op::WriteThrough { ptr, path, value },
+            op: Op::WriteThrough {
+                ptr,
+                path,
+                value,
+                inserts,
+            },
             span: a.name_span,
         });
         Ok(())
@@ -694,6 +730,7 @@ impl<'a> Lower<'a> {
                 base,
                 path,
                 value: sum,
+                inserts: false,
             },
             span: a.name_span,
         });
@@ -751,6 +788,7 @@ impl<'a> Lower<'a> {
                 ptr,
                 path,
                 value: sum,
+                inserts: false,
             },
             span: a.name_span,
         });

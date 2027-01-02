@@ -1072,7 +1072,7 @@ impl<'a> MirWalker<'a> {
                             {
                                 reach(value)
                             }
-                            Op::Replace { base, path, value } => {
+                            Op::Replace { base, path, value, .. } => {
                                 let target = reach(base);
                                 let stored = carried(&[*value]);
                                 let rebound = (path.is_empty()

@@ -1,0 +1,8 @@
+//@ expect: check-fail
+//@ stderr: contains "error[E6002]: contract `no_alloc`: body allocates memory"
+insert(m as MutRef<Map<string, int>>, key as string) (no_alloc, panic) {
+    m[key] = 3;
+}
+
+main() {
+}

@@ -237,11 +237,12 @@ fn read_places(block: &Block) -> Vec<Reg> {
                 Op::Record { fields, .. } => {
                     out.extend(fields.iter().map(|(_, r)| *r))
                 }
-                Op::Replace { base, path, value }
+                Op::Replace { base, path, value, .. }
                 | Op::WriteThrough {
                     ptr: base,
                     path,
                     value,
+                    ..
                 } => {
                     out.push(*base);
                     for p in path {

@@ -251,19 +251,19 @@ impl<'a> Body<'a, '_> {
                 Ok((ty, val))
             }
             Op::Is { value, variant } => flag(self.is_variant(*value, variant)?),
-            Op::Replace { base, path, value } => {
+            Op::Replace { base, path, value, inserts } => {
                 let (ty, _) = self.raw(*base)?;
                 let place = self.owner_place(*base)?.ok_or_else(|| Error::new("assignment to a value without a place"))?;
-                self.assign(plain(&ty).clone(), place, path, *value, span)?;
+                self.assign(plain(&ty).clone(), place, path, *value, span, *inserts)?;
                 Ok(self.none())
             }
-            Op::WriteThrough { ptr, path, value } => {
+            Op::WriteThrough { ptr, path, value, inserts } => {
                 let (ty, val) = self.plain(*ptr)?;
                 let (Ty::Ptr(inner) | Ty::MutPtr(inner), Val::One(at)) = (&ty, val) else {
                     return Err(Error::new(format!("{} is not a pointer", ty.name())));
                 };
                 let place = super::body::Place { at, root: super::body::Root::Alien };
-                self.assign((**inner).clone(), place, path, *value, span)?;
+                self.assign((**inner).clone(), place, path, *value, span, *inserts)?;
                 Ok(self.none())
             }
             Op::Arena { cap, site } => self.arena(*cap, *site, span),

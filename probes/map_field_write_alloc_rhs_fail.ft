@@ -1,0 +1,12 @@
+//@ expect: check-fail
+//@ stderr: contains "error[E6002]: contract `no_alloc`: body allocates memory"
+struct Label {
+    text as mut string;
+}
+
+update(m as MutRef<Map<string, Label>>, key as string, n as int) (no_alloc, panic) {
+    m[key]::text = "{n}";
+}
+
+main() {
+}

@@ -4,6 +4,13 @@
 
 ### Fixed
 
+- fix(maps): `m[k] op= v` and `m[k]::field = v` on a `Map` or `TreeMap`
+  only read the key. Before, a built program freed a `string` or `List`
+  key during the assignment, and a field assignment reported `E5001` when
+  the key was used again. Both forms change an existing entry, so they do
+  not need `alloc` and have no `growth` line in `fortis cost`. If the right
+  side removes the key, the write stops with `R1005`; before, it put the key
+  back.
 - fix(decimal): dividing `decimal` values stops with `R1001` only when the
   rounded quotient does not fit. Before, chained divisions such as
   `10d / 3d / 3d / 3d` stopped although the result fits. The scale and

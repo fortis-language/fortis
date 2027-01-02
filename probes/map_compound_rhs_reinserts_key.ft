@@ -1,0 +1,20 @@
+//@ expect: run-pass
+//@ stdout: "6 1\n"
+use std::io;
+
+reinsert(m as MutRef<Map<string, int>>) as int (alloc, panic) {
+    m.remove("a")~;
+    m.put("a", 99);
+    return 5;
+}
+
+main() {
+    m as mut Map<string, int> = Map();
+    m["a"] = 1;
+    view as MutRef<Map<string, int>> = m.mut_ref();
+    if view.has("a") {
+        view["a"] += reinsert(view);
+    }
+    got as int = view["a"];
+    io::print("{got} {view.len()}");
+}

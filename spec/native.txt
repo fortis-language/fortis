@@ -1,7 +1,7 @@
-native: 908
-programs: 985
-faults: 77
-trapped: 77
+native: 911
+programs: 995
+faults: 84
+trapped: 84
 examples/aliases.ft
 examples/all_one.ft
 examples/answer_variants.ft
@@ -689,7 +689,15 @@ probes/lexis_contextual_words.ft
 probes/lexis_delimiters.ft
 probes/logical_into_optional.ft
 probes/main.ft
+probes/map_compound_absent_key_fail.ft
+probes/map_compound_and_field.ft
+probes/map_compound_no_alloc.ft
+probes/map_compound_proven_key_removed_fail.ft
+probes/map_compound_rhs_reinserts_key.ft
+probes/map_compound_rhs_removes_key_fail.ft
+probes/map_compound_walk_key_removed_fail.ft
 probes/map_decimal_key_no_overflow.ft
+probes/map_field_write_rhs_removes_key_fail.ft
 probes/map_index_growth.ft
 probes/map_list_index_write.ft
 probes/map_list_index_write_no_key.ft
@@ -938,6 +946,8 @@ probes/transaction/undo_reads_by_reference.ft
 probes/transaction/unreached_tail.ft
 probes/treemap_atomic.ft
 probes/treemap_basic.ft
+probes/treemap_compound_absent_key_fail.ft
+probes/treemap_compound_rhs_removes_key_fail.ft
 probes/treemap_decimal_extreme.ft
 probes/treemap_eq_copy.ft
 probes/treemap_for_pair.ft

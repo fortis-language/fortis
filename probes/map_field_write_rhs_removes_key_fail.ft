@@ -1,0 +1,20 @@
+//@ expect: run-fail
+//@ stderr: contains "R1005"
+use std::io;
+
+struct Box {
+    n as mut int;
+}
+
+two(m as MutRef<Map<string, Box>>) as int (alloc, panic) {
+    m.remove("a")~;
+    return 5;
+}
+
+main() {
+    m as mut Map<string, Box> = Map();
+    m.put("a", Box { n = 1 });
+    view as MutRef<Map<string, Box>> = m.mut_ref();
+    view["a"]::n = two(view);
+    io::print("{view.len()}");
+}

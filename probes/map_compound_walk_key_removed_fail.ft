@@ -1,0 +1,21 @@
+//@ expect: run-fail
+//@ stderr: contains "R1005"
+use std::io;
+
+two(m as MutRef<Map<int, int>>, k as int) as int (alloc, panic) {
+    m.remove(k)~;
+    return 5;
+}
+
+main() {
+    m as mut Map<int, int> = Map();
+    m[1] = 10;
+    view as MutRef<Map<int, int>> = m.mut_ref();
+    keys as List<int> = view.keys();
+    for k in keys {
+        if view.has(k) {
+            view[k] += two(view, k);
+        }
+    }
+    io::print("{view.len()}");
+}

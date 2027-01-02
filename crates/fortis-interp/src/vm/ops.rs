@@ -883,7 +883,7 @@ impl<'a> Vm<'a> {
             Op::CallValue { .. } | Op::Call { .. } | Op::MethodCall { .. } => {
                 unreachable!("dispatched in exec_op")
             }
-            Op::Replace { base, path, value } => {
+            Op::Replace { base, path, value, inserts } => {
                 let mut steps = Vec::with_capacity(path.len());
                 for p in path {
                     steps.push(match p {
@@ -904,6 +904,7 @@ impl<'a> Vm<'a> {
                                 &at,
                                 &steps,
                                 val,
+                                *inserts,
                                 Some(&mut self.cells),
                             )?;
                             return Ok(Value::Pinned(at));
@@ -918,6 +919,7 @@ impl<'a> Vm<'a> {
                                 &at,
                                 &whole,
                                 val,
+                                *inserts,
                                 Some(&mut self.cells),
                             )?;
                             return Ok(Value::Ref(at, start));
@@ -926,10 +928,10 @@ impl<'a> Vm<'a> {
                     }
                 }
                 let mut owner = behind_with_cells(&frame.get_reg(*base), Some(&self.cells))?;
-                descend_with_cells(self.program, &mut owner, &steps, val, Some(&mut self.cells))?;
+                descend_with_cells(self.program, &mut owner, &steps, val, *inserts, Some(&mut self.cells))?;
                 Ok(owner)
             }
-            Op::WriteThrough { ptr, path, value } => {
+            Op::WriteThrough { ptr, path, value, inserts } => {
                 let mut steps = Vec::with_capacity(path.len());
                 for p in path {
                     steps.push(match p {
@@ -944,7 +946,7 @@ impl<'a> Vm<'a> {
                 };
                 let mut whole = base_path.as_ref().clone();
                 whole.extend(steps);
-                write_at_with_cells(self.program, at, &whole, val, Some(&mut self.cells))?;
+                write_at_with_cells(self.program, at, &whole, val, *inserts, Some(&mut self.cells))?;
                 Ok(Value::Unit)
             }
             Op::Arena { cap, site } => {

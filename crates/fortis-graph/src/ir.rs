@@ -171,16 +171,20 @@ pub enum Op {
     ///
     /// There is no separate field-store instruction: bindings are always written as a
     /// whole so liveness and overwrite freeing treat field updates uniformly.
+    /// `inserts` is true only for a simple assignment whose path ends with an index.
     Replace {
         base: Reg,
         path: Vec<Part>,
         value: Reg,
+        inserts: bool,
     },
     /// Write through a raw pointer: `*p = v`, `(*p).x = v`, `(*p)[i] = v`.
+    /// `inserts` is true only for a simple assignment whose path ends with an index.
     WriteThrough {
         ptr: Reg,
         path: Vec<Part>,
         value: Reg,
+        inserts: bool,
     },
     /// Creates an arena with the given byte capacity and site tag.
     ///
@@ -312,7 +316,7 @@ impl Op {
                 out
             }
             Op::Drain { cell, .. } => vec![*cell],
-            Op::Replace { base, path, value } => {
+            Op::Replace { base, path, value, .. } => {
                 let mut out = vec![*base];
                 for p in path {
                     if let Part::Index(at) = p {
@@ -322,7 +326,7 @@ impl Op {
                 out.push(*value);
                 out
             }
-            Op::WriteThrough { ptr, path, value } => {
+            Op::WriteThrough { ptr, path, value, .. } => {
                 let mut out = vec![*ptr];
                 for p in path {
                     if let Part::Index(at) = p {

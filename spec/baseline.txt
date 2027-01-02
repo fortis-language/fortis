@@ -34943,6 +34943,95 @@ warning[W1003]: field `address` of `User` is never read
    = note: it is written but never read, shown or compared
 warning: `probes/main.ft` compiled with 4 warnings
 выход: 0
+=== check probes/map_compound_absent_key_fail.ft
+вывод:
+ok
+сообщения:
+выход: 0
+=== run probes/map_compound_absent_key_fail.ft
+вывод:
+сообщения:
+runtime trap[R1005]: KeyNotFound: m[k] — probes/map_compound_absent_key_fail.ft:8
+выход: 101
+=== check probes/map_compound_and_field.ft
+вывод:
+ok
+сообщения:
+выход: 0
+=== run probes/map_compound_and_field.ft
+вывод:
+a 2
+list 2
+alice 2
+word0 2
+5 12
+r 7
+9
+3
+hello! 2
+t_a 2
+t_alice 2
+t_word0 2
+15 22
+tr 17
+19
+3
+world! 2
+сообщения:
+выход: 0
+=== check probes/map_compound_no_alloc.ft
+вывод:
+ok
+сообщения:
+выход: 0
+=== run probes/map_compound_no_alloc.ft
+вывод:
+4
+12
+14
+22
+сообщения:
+выход: 0
+=== check probes/map_compound_proven_key_removed_fail.ft
+вывод:
+ok
+сообщения:
+выход: 0
+=== run probes/map_compound_proven_key_removed_fail.ft
+вывод:
+сообщения:
+runtime trap[R1005]: KeyNotFound: view — probes/map_compound_proven_key_removed_fail.ft:15
+выход: 101
+=== check probes/map_compound_rhs_reinserts_key.ft
+вывод:
+ok
+сообщения:
+выход: 0
+=== run probes/map_compound_rhs_reinserts_key.ft
+вывод:
+6 1
+сообщения:
+выход: 0
+=== check probes/map_compound_rhs_removes_key_fail.ft
+вывод:
+ok
+сообщения:
+выход: 0
+=== run probes/map_compound_rhs_removes_key_fail.ft
+вывод:
+сообщения:
+runtime trap[R1005]: KeyNotFound: view — probes/map_compound_rhs_removes_key_fail.ft:14
+выход: 101
+=== check probes/map_compound_walk_key_removed_fail.ft
+вывод:
+ok
+сообщения:
+выход: 0
+=== run probes/map_compound_walk_key_removed_fail.ft
+вывод:
+сообщения:
+runtime trap[R1005]: KeyNotFound: view — probes/map_compound_walk_key_removed_fail.ft:17
+выход: 101
 === check probes/map_decimal_key_no_overflow.ft
 вывод:
 ok
@@ -34956,6 +35045,76 @@ true
 11 10 -1
 сообщения:
 выход: 0
+=== check probes/map_field_write_alloc_rhs_fail.ft
+вывод:
+сообщения:
+error[E6002]: contract `no_alloc`: body allocates memory
+ --> probes/map_field_write_alloc_rhs_fail.ft:8:20
+  |
+8 |     m[key]::text = "{n}";
+  |                    ^^^^^
+  |
+  = note: here the body has effect `alloc`
+  = note: for more information, try `fortis --explain E6002`
+
+error[E6001]: effect `alloc` is not declared
+ --> probes/map_field_write_alloc_rhs_fail.ft:8:20
+  |
+8 |     m[key]::text = "{n}";
+  |                    ^^^^^
+  |
+  = note: declared: panic
+  = note: for more information, try `fortis --explain E6001`
+error: could not compile `probes/map_field_write_alloc_rhs_fail.ft` due to 2 previous errors
+выход: 1
+=== run probes/map_field_write_alloc_rhs_fail.ft
+вывод:
+сообщения:
+error[E6002]: contract `no_alloc`: body allocates memory
+ --> probes/map_field_write_alloc_rhs_fail.ft:8:20
+  |
+8 |     m[key]::text = "{n}";
+  |                    ^^^^^
+  |
+  = note: here the body has effect `alloc`
+  = note: for more information, try `fortis --explain E6002`
+
+error[E6001]: effect `alloc` is not declared
+ --> probes/map_field_write_alloc_rhs_fail.ft:8:20
+  |
+8 |     m[key]::text = "{n}";
+  |                    ^^^^^
+  |
+  = note: declared: panic
+  = note: for more information, try `fortis --explain E6001`
+error: could not compile `probes/map_field_write_alloc_rhs_fail.ft` due to 2 previous errors
+выход: 1
+=== check probes/map_field_write_rhs_removes_key_fail.ft
+вывод:
+ok
+сообщения:
+warning[W1003]: field `n` of `Box` is never read
+ --> probes/map_field_write_rhs_removes_key_fail.ft:6:5
+  |
+6 |     n as mut int;
+  |     ^
+  |
+  = note: it is written but never read, shown or compared
+warning: `probes/map_field_write_rhs_removes_key_fail.ft` compiled with 1 warning
+выход: 0
+=== run probes/map_field_write_rhs_removes_key_fail.ft
+вывод:
+сообщения:
+warning[W1003]: field `n` of `Box` is never read
+ --> probes/map_field_write_rhs_removes_key_fail.ft:6:5
+  |
+6 |     n as mut int;
+  |     ^
+  |
+  = note: it is written but never read, shown or compared
+warning: `probes/map_field_write_rhs_removes_key_fail.ft` compiled with 1 warning
+runtime trap[R1005]: KeyNotFound: view — probes/map_field_write_rhs_removes_key_fail.ft:18
+выход: 101
 === check probes/map_index_growth.ft
 вывод:
 ok
@@ -34971,6 +35130,50 @@ ok
 100 10
 сообщения:
 выход: 0
+=== check probes/map_insert_no_alloc_fail.ft
+вывод:
+сообщения:
+error[E6002]: contract `no_alloc`: body allocates memory
+ --> probes/map_insert_no_alloc_fail.ft:4:5
+  |
+4 |     m[key] = 3;
+  |     ^
+  |
+  = note: here the body has effect `alloc`
+  = note: for more information, try `fortis --explain E6002`
+
+error[E6001]: effect `alloc` is not declared
+ --> probes/map_insert_no_alloc_fail.ft:4:5
+  |
+4 |     m[key] = 3;
+  |     ^
+  |
+  = note: declared: panic
+  = note: for more information, try `fortis --explain E6001`
+error: could not compile `probes/map_insert_no_alloc_fail.ft` due to 2 previous errors
+выход: 1
+=== run probes/map_insert_no_alloc_fail.ft
+вывод:
+сообщения:
+error[E6002]: contract `no_alloc`: body allocates memory
+ --> probes/map_insert_no_alloc_fail.ft:4:5
+  |
+4 |     m[key] = 3;
+  |     ^
+  |
+  = note: here the body has effect `alloc`
+  = note: for more information, try `fortis --explain E6002`
+
+error[E6001]: effect `alloc` is not declared
+ --> probes/map_insert_no_alloc_fail.ft:4:5
+  |
+4 |     m[key] = 3;
+  |     ^
+  |
+  = note: declared: panic
+  = note: for more information, try `fortis --explain E6001`
+error: could not compile `probes/map_insert_no_alloc_fail.ft` due to 2 previous errors
+выход: 1
 === check probes/map_list_index_write.ft
 вывод:
 ok
@@ -43954,6 +44157,26 @@ warning[W1004]: `e` is declared `mut` but never written
    = help: remove `mut`
 warning: `probes/treemap_basic.ft` compiled with 1 warning
 выход: 0
+=== check probes/treemap_compound_absent_key_fail.ft
+вывод:
+ok
+сообщения:
+выход: 0
+=== run probes/treemap_compound_absent_key_fail.ft
+вывод:
+сообщения:
+runtime trap[R1005]: KeyNotFound: m[k] — probes/treemap_compound_absent_key_fail.ft:8
+выход: 101
+=== check probes/treemap_compound_rhs_removes_key_fail.ft
+вывод:
+ok
+сообщения:
+выход: 0
+=== run probes/treemap_compound_rhs_removes_key_fail.ft
+вывод:
+сообщения:
+runtime trap[R1005]: KeyNotFound: view — probes/treemap_compound_rhs_removes_key_fail.ft:14
+выход: 101
 === check probes/treemap_decimal_extreme.ft
 вывод:
 ok

@@ -1077,8 +1077,18 @@ lexis_contextual_words.ft
 lexis_delimiters.ft
 logical_into_optional.ft
 main.ft
+map_compound_absent_key_fail.ft
+map_compound_and_field.ft
+map_compound_no_alloc.ft
+map_compound_proven_key_removed_fail.ft
+map_compound_rhs_reinserts_key.ft
+map_compound_rhs_removes_key_fail.ft
+map_compound_walk_key_removed_fail.ft
 map_decimal_key_no_overflow.ft
+map_field_write_alloc_rhs_fail.ft
+map_field_write_rhs_removes_key_fail.ft
 map_index_growth.ft
+map_insert_no_alloc_fail.ft
 map_list_index_write.ft
 map_list_index_write_no_key.ft
 map_list_index_write_outside.ft
@@ -1486,6 +1496,8 @@ transaction/undo_reads_by_reference.ft
 transaction/unreached_tail.ft
 treemap_atomic.ft
 treemap_basic.ft
+treemap_compound_absent_key_fail.ft
+treemap_compound_rhs_removes_key_fail.ft
 treemap_decimal_extreme.ft
 treemap_discard_absence_fail.ft
 treemap_eq_copy.ft

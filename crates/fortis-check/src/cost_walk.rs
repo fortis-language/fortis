@@ -62,7 +62,8 @@ pub(super) fn spend_in(
                         spend_expr(at, ctx, out);
                     }
                 }
-                if let Some(root) = ctx.ty_id(a.root_id)
+                if a.op.is_none()
+                    && let Some(root) = ctx.ty_id(a.root_id)
                     && let Some(owner) = path_owners(ctx, &root, &a.path)
                     && matches!(owner, Ty::Map(..))
                     && matches!(a.path.last(), Some(fortis_tree::Step::Index(_)))

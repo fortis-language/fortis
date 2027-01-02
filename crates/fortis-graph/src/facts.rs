@@ -1881,7 +1881,7 @@ impl<'a> Analysis<'a> {
             Op::MethodCall { base, name, args } => {
                 self.method(s, dest, *base, name, args);
             }
-            Op::Replace { base, path, value } => {
+            Op::Replace { base, path, value, .. } => {
                 self.replace(s, dest, *base, path, *value);
             }
             // An opaque operation can write through arguments, captures, or cell
