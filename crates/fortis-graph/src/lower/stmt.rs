@@ -199,43 +199,8 @@ impl<'a> Lower<'a> {
                 self.store_target = prev_role;
                 res?;
             }
-            Stmt::Expr(e)
-                if matches!(e.kind, ExprKind::ChainCall { .. }) =>
-            {
-                self.chain_stmt(e)?
-            }
-            Stmt::Expr(e)
-                if matches!(e.kind, ExprKind::Match(_)) =>
-            {
-                if let ExprKind::Match(m) = &e.kind
-                    && let ExprKind::Block(b) = &m.scrutinee.kind
-                {
-                    self.match_block_into(None, e, m, b)?;
-                } else if let ExprKind::Match(m) = &e.kind {
-                    self.match_into(None, m)?;
-                }
-            }
-            Stmt::Expr(e)
-                if matches!(e.kind, ExprKind::SearchCall { .. }) =>
-            {
-                let ExprKind::SearchCall {
-                    base,
-                    op,
-                    op_span,
-                    head,
-                } = &e.kind
-                else {
-                    return Err(Untranslated(e.span));
-                };
-                self.search_into(
-                    e.id,
-                    None,
-                    base,
-                    *op,
-                    head,
-                    (*op_span, e.span),
-                    None,
-                )?
+            Stmt::Expr(e) => {
+                self.lower_expr_stmt(e, Access::Read)?;
             }
             Stmt::Discard(e)
                 if matches!(
@@ -246,7 +211,7 @@ impl<'a> Lower<'a> {
             {
                 self.chain_stmt(e)?
             }
-            Stmt::Expr(e) | Stmt::Discard(e) => {
+            Stmt::Discard(e) => {
                 if let ExprKind::Match(m) = &e.kind {
                     if let ExprKind::Block(b) = &m.scrutinee.kind {
                         self.match_block_into(None, e, m, b)?;
@@ -258,7 +223,7 @@ impl<'a> Lower<'a> {
                 } else if let ExprKind::Block(b) = &e.kind {
                     self.block_into(None, b)?;
                 } else {
-                    let use_as = if matches!(s, Stmt::Discard(e) if matches!(e.kind, ExprKind::Name(_))) {
+                    let use_as = if matches!(e.kind, ExprKind::Name(_)) {
                         Access::Give
                     } else { Access::Read };
                     self.lowered_as(e, use_as)?;
@@ -854,6 +819,45 @@ impl<'a> Lower<'a> {
         Ok(path)
     }
 
+    /// Lowers a statement-form expression whose result is not bound.
+    /// Keeps `fallback` access for ordinary expressions.
+    pub(super) fn lower_expr_stmt(
+        &mut self,
+        e: &Expr,
+        fallback: Access,
+    ) -> Result<(), Untranslated> {
+        match &e.kind {
+            ExprKind::ChainCall { .. } => self.chain_stmt(e),
+            ExprKind::Match(m) => {
+                if let ExprKind::Block(b) = &m.scrutinee.kind {
+                    self.match_block_into(None, e, m, b)
+                } else {
+                    self.match_into(None, m)
+                }
+            }
+            ExprKind::SearchCall {
+                base,
+                op,
+                op_span,
+                head,
+            } => self.search_into(
+                e.id,
+                None,
+                base,
+                *op,
+                head,
+                (*op_span, e.span),
+                None,
+            ),
+            ExprKind::Arena(a) => self.arena_into(None, a),
+            ExprKind::Block(b) => self.block_into(None, b),
+            _ => {
+                self.lowered_as(e, fallback)?;
+                Ok(())
+            }
+        }
+    }
+
     /// Lowers a branch or `match` arm block into a target binding from its trailing
     /// expression; `break`, `continue`, or `return` closes the block early so no
     /// trailing store is emitted.
@@ -877,7 +881,7 @@ impl<'a> Lower<'a> {
                     self.lower_into(id, name, span, e)?
                 }
                 (Some(e), None) => {
-                    self.lowered(e)?;
+                    self.lower_expr_stmt(e, Access::Read)?;
                 }
                 (None, _) => {}
             }

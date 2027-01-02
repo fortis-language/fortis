@@ -1092,6 +1092,7 @@ map_remove_reinsert.ft
 map_remove_twice.ft
 map_remove_undo_fail.ft
 map_with_seed.ft
+match_nested_statement.ft
 methods/h1_combinations_ok.ft
 methods/h2_wrong_order_fail.ft
 methods/h3_body_checked_fail.ft

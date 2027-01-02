@@ -1,0 +1,190 @@
+//@ expect: run-pass
+//@ stdout: "direct\ntail\nthree\nfault\nret\ncont\nbrk\ntx\nthen 7\nwhen 7\ntail-then 7\ntail-when 7\nowned\n"
+use std::io;
+
+enum Step {
+    a,
+    b,
+}
+
+may_fail(flag as bool) as ~() {
+    if flag {
+        return ~;
+    }
+    return;
+}
+
+returns_early(a as int, b as int) as string {
+    match a {
+        1 => match b {
+            2 => {
+                return "ret";
+            },
+            _ => {},
+        },
+        _ => {},
+    };
+    return "fall";
+}
+
+breaks_and_continues() {
+    i as mut int = 0;
+    while i < 3 {
+        i += 1;
+        match i {
+            1 => match i {
+                1 => {
+                    io::print("cont");
+                    continue;
+                },
+                _ => {},
+            },
+            2 => match i {
+                2 => {
+                    io::print("brk");
+                    break;
+                },
+                _ => {},
+            },
+            _ => {},
+        };
+        io::print("bad");
+    }
+}
+
+main() {
+    a as int = 1;
+    b as int = 2;
+    c as int = 3;
+
+    // Direct inner match with block arms.
+    match a {
+        1 => match b {
+            2 => {
+                io::print("direct");
+            },
+            _ => {
+                io::print("bad");
+            },
+        },
+        _ => {},
+    };
+
+    // Inner match as the tail of an arm block.
+    match a {
+        1 => {
+            x as int = b;
+            match x {
+                2 => {
+                    io::print("tail");
+                },
+                _ => {
+                    io::print("bad");
+                },
+            }
+        },
+        _ => {},
+    };
+
+    // Three levels of nested match without target.
+    match a {
+        1 => match b {
+            2 => match c {
+                3 => {
+                    io::print("three");
+                },
+                _ => {},
+            },
+            _ => {},
+        },
+        _ => {},
+    };
+
+    // Inner match handling a fault with `~`.
+    match a {
+        1 => match may_fail(true) {
+            () => {
+                io::print("bad");
+            },
+            ~ => {
+                io::print("fault");
+            },
+        },
+        _ => {},
+    };
+
+    io::print("{returns_early(1, 2)}");
+    breaks_and_continues();
+
+    // Transactional match inside an arm.
+    match a {
+        1 => match {
+            may_fail(false)?;
+            Step::a
+        } {
+            s as Step => {
+                match s {
+                    Step::a => {
+                        io::print("tx");
+                    },
+                    Step::b => {},
+                };
+            },
+            ~ => {
+                io::print("bad");
+            },
+        },
+        _ => {},
+    };
+
+    // Chains (.then, .when) as an arm and as a block tail.
+    o as ~int = 7;
+    match a {
+        1 => o.then { |v|
+            io::print("then {v}");
+        }.or_else {
+            io::print("bad");
+        },
+        _ => {},
+    };
+    match a {
+        1 => o.when { |v| v > 2 }.then { |v|
+            io::print("when {v}");
+        }.or_else {
+            io::print("bad");
+        },
+        _ => {},
+    };
+    match a {
+        1 => {
+            o.then { |v|
+                io::print("tail-then {v}");
+            }.or_else {
+                io::print("bad");
+            }
+        },
+        _ => {},
+    };
+    match a {
+        1 => {
+            o.when { |v| v > 2 }.then { |v|
+                io::print("tail-when {v}");
+            }.or_else {
+                io::print("bad");
+            }
+        },
+        _ => {},
+    };
+
+    // Owned value in the inner subject.
+    word as string = "owned";
+    match a {
+        1 => match word {
+            "owned" => {
+                io::print("owned");
+            },
+            _ => {},
+        },
+        _ => {},
+    };
+}

@@ -35155,6 +35155,28 @@ true
 18 11
 сообщения:
 выход: 0
+=== check probes/match_nested_statement.ft
+вывод:
+ok
+сообщения:
+выход: 0
+=== run probes/match_nested_statement.ft
+вывод:
+direct
+tail
+three
+fault
+ret
+cont
+brk
+tx
+then 7
+when 7
+tail-then 7
+tail-when 7
+owned
+сообщения:
+выход: 0
 === check probes/methods/h1_combinations_ok.ft
 вывод:
 ok

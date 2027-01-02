@@ -1,5 +1,5 @@
-native: 903
-programs: 980
+native: 905
+programs: 982
 faults: 77
 trapped: 77
 examples/aliases.ft
@@ -702,6 +702,7 @@ probes/map_remove_owned.ft
 probes/map_remove_reinsert.ft
 probes/map_remove_twice.ft
 probes/map_with_seed.ft
+probes/match_nested_statement.ft
 probes/methods/h1_combinations_ok.ft
 probes/names/n4_allowed_names.ft
 probes/nesting_compare_chain_fail.ft
@@ -853,6 +854,7 @@ probes/text_borrow_free_after_call.ft
 probes/text_borrow_other_place_ok.ft
 probes/text_borrow_unrelated_ok.ft
 probes/text_cell_handler.ft
+probes/text_debug_in_field_default.ft
 probes/text_debug_passed.ft
 probes/text_empty_plain.ft
 probes/text_entity_make.ft

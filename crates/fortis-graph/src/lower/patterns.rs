@@ -332,10 +332,8 @@ impl<'a> Lower<'a> {
                 (Some((id, name, span)), _) => {
                     self.lower_into(id, name, span, &arm.value)?
                 }
-                (None, ExprKind::Block(b)) => self.block_into(None,
-                b)?,
                 (None, _) => {
-                    self.lowered_as(&arm.value, Access::Give)?;
+                    self.lower_expr_stmt(&arm.value, Access::Give)?;
                 }
             }
             if !self.is_closed() {
@@ -803,9 +801,8 @@ impl<'a> Lower<'a> {
                 (Some((id, name, span)), _) => {
                     self.lower_into(id, name, span, &arm.value)?
                 }
-                (None, ExprKind::Block(b)) => self.block_into(None, b)?,
                 (None, _) => {
-                    self.lowered_as(&arm.value, Access::Give)?;
+                    self.lower_expr_stmt(&arm.value, Access::Give)?;
                 }
             }
             if !self.is_closed() {
