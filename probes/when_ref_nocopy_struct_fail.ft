@@ -1,0 +1,18 @@
+//@ expect: check-fail
+//@ stderr: contains "error[E5015]: what is behind `card` stays with its owner"
+//@ stderr: contains "test the condition with `match`"
+//@ stderr: not-contains ".copy()"
+use std::io;
+
+struct Card {
+    name as string;
+}
+
+main() {
+    c as Card = Card {
+        name = "one",
+    };
+    card as Ref<Card> = c.ref();
+    size as int = card.when { |q| q::name.len() > 2 }.then { |q| q::name.len() }.or(0);
+    io::print("{size}");
+}

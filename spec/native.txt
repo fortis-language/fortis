@@ -1,5 +1,5 @@
-native: 905
-programs: 982
+native: 906
+programs: 983
 faults: 77
 trapped: 77
 examples/aliases.ft
@@ -984,3 +984,4 @@ probes/unicode/02_decode_invalid.ft
 probes/unicode/03_case.ft
 probes/visibility/fault_field_public/main.ft
 probes/when_leaves_loop.ft
+probes/when_view_copy.ft

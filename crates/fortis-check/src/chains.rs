@@ -50,10 +50,41 @@ impl<'a> Checker<'a> {
         {
             return self.then_through(&owner, at, block);
         }
+        let is_view = matches!(owner, Ty::Ref(_) | Ty::MutRef(_));
         let owner = owner.behind().clone();
         match op {
             ChainOp::Then => self.then_step(&owner, at, block),
             ChainOp::When => {
+                if is_view && !matches!(owner, Ty::Optional(..)) {
+                    let target = view_text(base);
+                    let said = match &target {
+                        Some(name) => format!(
+                            "what is behind `{name}` stays with its owner"
+                        ),
+                        None => "what is behind this reference stays with \
+                                 its owner"
+                            .to_string(),
+                    };
+                    let can_copy = self.has_copy(&owner)
+                        && (owner == Ty::Str || self.copyable(&owner));
+                    let help = if can_copy {
+                        match &target {
+                            Some(name) => {
+                                format!("copy it: `{name}.copy()`")
+                            }
+                            None => "copy it with `.copy()` before \
+                                     `.when`"
+                                .to_string(),
+                        }
+                    } else {
+                        "test the condition with `match`".to_string()
+                    };
+                    self.sink.push(
+                        Diagnostic::error(codes::E5015, said, base.span)
+                            .with_help(help),
+                    );
+                    return None;
+                }
                 let owner = self.when_owner(owner, base);
                 let Ty::Optional(inner, faults) = &owner else {
                     unreachable!("wrapped above");
@@ -1373,5 +1404,30 @@ impl<'a> Checker<'a> {
             .with_note("there is nothing to handle: use the value"),
         );
         None
+    }
+}
+
+fn view_text(expr: &Expr) -> Option<String> {
+    match &expr.kind {
+        ExprKind::Name(name) => Some(name.clone()),
+        ExprKind::Member { base, name, .. } => {
+            let mut text = view_text(base)?;
+            text.push_str("::");
+            text.push_str(name);
+            Some(text)
+        }
+        ExprKind::Index { base, at } => {
+            let mut text = view_text(base)?;
+            let idx = match &at.kind {
+                ExprKind::Int(n) => n.clone(),
+                ExprKind::Name(n) => n.clone(),
+                _ => return None,
+            };
+            text.push('[');
+            text.push_str(&idx);
+            text.push(']');
+            Some(text)
+        }
+        _ => None,
     }
 }

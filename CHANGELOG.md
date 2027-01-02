@@ -7,6 +7,8 @@
 - fix(match): a `match` without a value can be a whole arm of another
   `match`, or the last expression of an arm block. Such programs passed
   `check` and then failed with `I1001` or `I1004`.
+- fix(chains): `.when` on a `Ref<T>` or `MutRef<T>` whose `T` is not optional
+  is `E5015` with a hint; before, it was the internal error `I1004`.
 - fix(diagnostics): `E4006` lists an unnamed fault as `~` in `missing
   faults:`; before, the list could be empty. Hints show the index of a place,
   as in `parts[i].copy()`, in place of `parts[…].copy()`.

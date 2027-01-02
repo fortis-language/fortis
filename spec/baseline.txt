@@ -47367,6 +47367,58 @@ error[E3007]: the program has no `main` function
   = note: for more information, try `fortis --explain E3007`
 error: could not compile `probes/visibility/scenario_public.ft` due to 1 previous error
 выход: 1
+=== check probes/when_block_param_fail.ft
+вывод:
+сообщения:
+error[E5015]: what is behind `w` stays with its owner
+  --> probes/when_block_param_fail.ft:10:23
+   |
+10 |         size as int = w.when { |x| x.len() > 2 }.then { |x| x.len() }.or(0);
+   |                       ^
+   |
+   = help: copy it: `w.copy()`
+   = note: for more information, try `fortis --explain E5015`
+error: could not compile `probes/when_block_param_fail.ft` due to 1 previous error
+выход: 1
+=== run probes/when_block_param_fail.ft
+вывод:
+сообщения:
+error[E5015]: what is behind `w` stays with its owner
+  --> probes/when_block_param_fail.ft:10:23
+   |
+10 |         size as int = w.when { |x| x.len() > 2 }.then { |x| x.len() }.or(0);
+   |                       ^
+   |
+   = help: copy it: `w.copy()`
+   = note: for more information, try `fortis --explain E5015`
+error: could not compile `probes/when_block_param_fail.ft` due to 1 previous error
+выход: 1
+=== check probes/when_fn_param_fail.ft
+вывод:
+сообщения:
+error[E5015]: what is behind `param` stays with its owner
+ --> probes/when_fn_param_fail.ft:7:12
+  |
+7 |     return param.when { |w| w.len() > 2 }.then { |w| w.len() }.or_else { 0 };
+  |            ^^^^^
+  |
+  = help: copy it: `param.copy()`
+  = note: for more information, try `fortis --explain E5015`
+error: could not compile `probes/when_fn_param_fail.ft` due to 1 previous error
+выход: 1
+=== run probes/when_fn_param_fail.ft
+вывод:
+сообщения:
+error[E5015]: what is behind `param` stays with its owner
+ --> probes/when_fn_param_fail.ft:7:12
+  |
+7 |     return param.when { |w| w.len() > 2 }.then { |w| w.len() }.or_else { 0 };
+  |            ^^^^^
+  |
+  = help: copy it: `param.copy()`
+  = note: for more information, try `fortis --explain E5015`
+error: could not compile `probes/when_fn_param_fail.ft` due to 1 previous error
+выход: 1
 === check probes/when_leaves_loop.ft
 вывод:
 ok
@@ -47395,4 +47447,145 @@ warning[W2001]: unreachable statement
    |
    = help: remove this statement or move it before the exit
 warning: `probes/when_leaves_loop.ft` compiled with 1 warning
+выход: 0
+=== check probes/when_mutref_string_fail.ft
+вывод:
+сообщения:
+error[E5015]: what is behind `mutable` stays with its owner
+ --> probes/when_mutref_string_fail.ft:9:19
+  |
+9 |     size as int = mutable.when { |word| word.len() > 2 }.then { |word| word.len() }.or(0);
+  |                   ^^^^^^^
+  |
+  = help: copy it: `mutable.copy()`
+  = note: for more information, try `fortis --explain E5015`
+error: could not compile `probes/when_mutref_string_fail.ft` due to 1 previous error
+выход: 1
+=== run probes/when_mutref_string_fail.ft
+вывод:
+сообщения:
+error[E5015]: what is behind `mutable` stays with its owner
+ --> probes/when_mutref_string_fail.ft:9:19
+  |
+9 |     size as int = mutable.when { |word| word.len() > 2 }.then { |word| word.len() }.or(0);
+  |                   ^^^^^^^
+  |
+  = help: copy it: `mutable.copy()`
+  = note: for more information, try `fortis --explain E5015`
+error: could not compile `probes/when_mutref_string_fail.ft` due to 1 previous error
+выход: 1
+=== check probes/when_opt_keep_fail.ft
+вывод:
+сообщения:
+error[E5015]: what is behind `oview` stays with its owner
+ --> probes/when_opt_keep_fail.ft:8:23
+  |
+8 |     kept as ~string = oview.when { |w| w.len() > 2 };
+  |                       ^^^^^
+  |
+  = help: copy it: `oview.copy()`
+  = note: for more information, try `fortis --explain E5015`
+error: could not compile `probes/when_opt_keep_fail.ft` due to 1 previous error
+выход: 1
+=== run probes/when_opt_keep_fail.ft
+вывод:
+сообщения:
+error[E5015]: what is behind `oview` stays with its owner
+ --> probes/when_opt_keep_fail.ft:8:23
+  |
+8 |     kept as ~string = oview.when { |w| w.len() > 2 };
+  |                       ^^^^^
+  |
+  = help: copy it: `oview.copy()`
+  = note: for more information, try `fortis --explain E5015`
+error: could not compile `probes/when_opt_keep_fail.ft` due to 1 previous error
+выход: 1
+=== check probes/when_ref_flat_struct_fail.ft
+вывод:
+сообщения:
+error[E5015]: what is behind `pt` stays with its owner
+  --> probes/when_ref_flat_struct_fail.ft:17:19
+   |
+17 |     size as int = pt.when { |q| q::x > 0 }.then { |q| q::y }.or(0);
+   |                   ^^
+   |
+   = help: copy it: `pt.copy()`
+   = note: for more information, try `fortis --explain E5015`
+error: could not compile `probes/when_ref_flat_struct_fail.ft` due to 1 previous error
+выход: 1
+=== run probes/when_ref_flat_struct_fail.ft
+вывод:
+сообщения:
+error[E5015]: what is behind `pt` stays with its owner
+  --> probes/when_ref_flat_struct_fail.ft:17:19
+   |
+17 |     size as int = pt.when { |q| q::x > 0 }.then { |q| q::y }.or(0);
+   |                   ^^
+   |
+   = help: copy it: `pt.copy()`
+   = note: for more information, try `fortis --explain E5015`
+error: could not compile `probes/when_ref_flat_struct_fail.ft` due to 1 previous error
+выход: 1
+=== check probes/when_ref_nocopy_struct_fail.ft
+вывод:
+сообщения:
+error[E5015]: what is behind `card` stays with its owner
+  --> probes/when_ref_nocopy_struct_fail.ft:16:19
+   |
+16 |     size as int = card.when { |q| q::name.len() > 2 }.then { |q| q::name.len() }.or(0);
+   |                   ^^^^
+   |
+   = help: test the condition with `match`
+   = note: for more information, try `fortis --explain E5015`
+error: could not compile `probes/when_ref_nocopy_struct_fail.ft` due to 1 previous error
+выход: 1
+=== run probes/when_ref_nocopy_struct_fail.ft
+вывод:
+сообщения:
+error[E5015]: what is behind `card` stays with its owner
+  --> probes/when_ref_nocopy_struct_fail.ft:16:19
+   |
+16 |     size as int = card.when { |q| q::name.len() > 2 }.then { |q| q::name.len() }.or(0);
+   |                   ^^^^
+   |
+   = help: test the condition with `match`
+   = note: for more information, try `fortis --explain E5015`
+error: could not compile `probes/when_ref_nocopy_struct_fail.ft` due to 1 previous error
+выход: 1
+=== check probes/when_ref_string_fail.ft
+вывод:
+сообщения:
+error[E5015]: what is behind `view` stays with its owner
+ --> probes/when_ref_string_fail.ft:9:19
+  |
+9 |     size as int = view.when { |word| word.len() > 2 }.then { |word| word.len() }.or(0);
+  |                   ^^^^
+  |
+  = help: copy it: `view.copy()`
+  = note: for more information, try `fortis --explain E5015`
+error: could not compile `probes/when_ref_string_fail.ft` due to 1 previous error
+выход: 1
+=== run probes/when_ref_string_fail.ft
+вывод:
+сообщения:
+error[E5015]: what is behind `view` stays with its owner
+ --> probes/when_ref_string_fail.ft:9:19
+  |
+9 |     size as int = view.when { |word| word.len() > 2 }.then { |word| word.len() }.or(0);
+  |                   ^^^^
+  |
+  = help: copy it: `view.copy()`
+  = note: for more information, try `fortis --explain E5015`
+error: could not compile `probes/when_ref_string_fail.ft` due to 1 previous error
+выход: 1
+=== check probes/when_view_copy.ft
+вывод:
+ok
+сообщения:
+выход: 0
+=== run probes/when_view_copy.ft
+вывод:
+3
+3
+сообщения:
 выход: 0

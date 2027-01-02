@@ -1,0 +1,19 @@
+//@ expect: check-fail
+//@ stderr: contains "error[E5015]: what is behind `pt` stays with its owner"
+//@ stderr: contains "copy it: `pt.copy()`"
+use std::io;
+
+struct Point {
+    x as int;
+    y as int;
+}
+
+main() {
+    p as Point = Point {
+        x = 1,
+        y = 2,
+    };
+    pt as Ref<Point> = p.ref();
+    size as int = pt.when { |q| q::x > 0 }.then { |q| q::y }.or(0);
+    io::print("{size}");
+}

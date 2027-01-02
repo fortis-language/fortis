@@ -1,0 +1,13 @@
+//@ expect: check-fail
+//@ stderr: contains "error[E5015]: what is behind `w` stays with its owner"
+//@ stderr: contains "copy it: `w.copy()`"
+use std::io;
+
+main() {
+    words as List<string> = ["one"];
+    view as Ref<List<string>> = words.ref();
+    for w in view {
+        size as int = w.when { |x| x.len() > 2 }.then { |x| x.len() }.or(0);
+        io::print("{size}");
+    }
+}

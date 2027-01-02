@@ -1,0 +1,12 @@
+//@ expect: run-pass
+//@ stdout: "3\n3\n"
+use std::io;
+
+main() {
+    text as string = "one";
+    view as Ref<string> = text.ref();
+    a as int = view.copy().when { |w| w.len() > 2 }.then { |w| w.len() }.or(0);
+    b as int = text.when { |w| w.len() > 2 }.then { |w| w.len() }.or(0);
+    io::print("{a}");
+    io::print("{b}");
+}

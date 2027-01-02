@@ -1,0 +1,11 @@
+//@ expect: check-fail
+//@ stderr: contains "error[E5015]: what is behind `mutable` stays with its owner"
+//@ stderr: contains "copy it: `mutable.copy()`"
+use std::io;
+
+main() {
+    text as mut string = "one";
+    mutable as MutRef<string> = text.mut_ref();
+    size as int = mutable.when { |word| word.len() > 2 }.then { |word| word.len() }.or(0);
+    io::print("{size}");
+}

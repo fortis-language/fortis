@@ -1,0 +1,14 @@
+//@ expect: check-fail
+//@ stderr: contains "error[E5015]: what is behind `param` stays with its owner"
+//@ stderr: contains "copy it: `param.copy()`"
+use std::io;
+
+measure(param as Ref<string>) as int {
+    return param.when { |w| w.len() > 2 }.then { |w| w.len() }.or_else { 0 };
+}
+
+main() {
+    text as string = "one";
+    view as Ref<string> = text.ref();
+    io::print("{measure(view)}");
+}

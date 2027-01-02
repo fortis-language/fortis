@@ -1,0 +1,12 @@
+//@ expect: check-fail
+//@ stderr: contains "error[E5015]: what is behind `oview` stays with its owner"
+use std::io;
+
+main() {
+    o as ~string = "one";
+    oview as Ref<~string> = o.ref();
+    kept as ~string = oview.when { |w| w.len() > 2 };
+    k as string = kept.or("-");
+    v as string = o.or("-");
+    io::print("{k} {v}");
+}

@@ -1584,4 +1584,12 @@ visibility/fault_field_private/main.ft
 visibility/fault_field_public/main.ft
 visibility/scenario_private_default.ft
 visibility/scenario_public.ft
+when_block_param_fail.ft
+when_fn_param_fail.ft
 when_leaves_loop.ft
+when_mutref_string_fail.ft
+when_opt_keep_fail.ft
+when_ref_flat_struct_fail.ft
+when_ref_nocopy_struct_fail.ft
+when_ref_string_fail.ft
+when_view_copy.ft

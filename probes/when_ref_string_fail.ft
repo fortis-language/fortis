@@ -1,0 +1,11 @@
+//@ expect: check-fail
+//@ stderr: contains "error[E5015]: what is behind `view` stays with its owner"
+//@ stderr: contains "copy it: `view.copy()`"
+use std::io;
+
+main() {
+    text as string = "one";
+    view as Ref<string> = text.ref();
+    size as int = view.when { |word| word.len() > 2 }.then { |word| word.len() }.or(0);
+    io::print("{size}");
+}
