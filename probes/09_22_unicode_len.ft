@@ -7,5 +7,5 @@ main() {
     v as Ref<string> = input.ref();
     cl as int = text::char_len(v);
     bl as int = text::byte_len(v);
-    print("len{cl}/{bl}");
+    std::io::print("len{cl}/{bl}");
 }

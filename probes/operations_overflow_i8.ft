@@ -3,5 +3,5 @@
 main() {
     x as i8 = 127;
     y as i8 = x + 1;
-    print("{y}");
+    std::io::print("{y}");
 }

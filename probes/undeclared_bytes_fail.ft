@@ -1,0 +1,6 @@
+//@ expect: check-fail
+//@ stderr: contains "error[E3001]"
+//@ stderr: contains "write `Resource::bytes(...)`"
+main() {
+    cap as Resource = bytes(8);
+}

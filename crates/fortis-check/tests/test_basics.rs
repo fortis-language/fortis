@@ -46,7 +46,7 @@ fn diagnostics(
 #[test]
 fn left_literal_hint_allows_reordering_addition() {
     let notes = diagnostics(
-        "main() { a as u8 = 1; print(200 + a); }",
+        "main() { a as u8 = 1; fortis_print(\"{200 + a}\"); }",
     );
     assert!(notes.iter().any(|d| d.code == codes::E4018
         && d.notes.iter().any(|n| n.contains("put it on the \
@@ -57,7 +57,7 @@ fn left_literal_hint_allows_reordering_addition() {
 #[test]
 fn left_literal_hint_preserves_subtraction_order() {
     let notes = diagnostics(
-        "main() { a as u8 = 1; print(200 - a); }",
+        "main() { a as u8 = 1; fortis_print(\"{200 - a}\"); }",
     );
     assert!(notes.iter().any(|d| d.code == codes::E4018
         && d.notes.iter().any(|n| n.contains("name it")
@@ -79,7 +79,7 @@ fn a_later_argument_cannot_replace_the_borrowed_receiver() {
             missing as ~int = empty.first();
             {receiver}.push(missing.or_else {{ {receiver} = [2]; 3
             }});
-            print(xs);
+            fortis_print("{{xs}}");
         }}"#);
         let errors = diagnostics(&text);
         assert!(errors.iter().any(|d| d.code == codes::E5020),
@@ -102,29 +102,29 @@ fn equivalent_integer_indices_alias_during_traversal() {
 
 #[test]
 fn hello_passes() {
-    ok("main() { print(\"Привет\"); }");
+    ok("main() { fortis_print(\"Привет\"); }");
 }
 
 #[test]
 fn a_nested_function_is_visible_from_its_declaration() {
     ok("main() {
             inner(x as int) as int { x + 1 }
-            print(inner(1));
-            if true { print(inner(2)); }
-            while false { print(inner(3)); }
+            fortis_print(\"{inner(1)}\");
+            if true { fortis_print(\"{inner(2)}\"); }
+            while false { fortis_print(\"{inner(3)}\"); }
         }");
 }
 
 #[test]
 fn a_nested_function_is_invisible_before_and_after() {
     fails_with(
-        "main() { print(inner()); inner() as int { 1 } }",
+        "main() { fortis_print(\"{inner()}\"); inner() as int { 1 } }",
         "function `inner` is not declared",
     );
     fails_with(
         "main() {
-            if true { inner() as int { 1 } print(inner()); }
-            print(inner());
+            if true { inner() as int { 1 } fortis_print(\"{inner()}\"); }
+            fortis_print(\"{inner()}\");
          }",
         "function `inner` is not declared",
     );
@@ -136,7 +136,7 @@ fn a_nested_function_cannot_read_an_outer_local() {
         "main() {
             a as int = 1;
             inner() as int { return a; }
-            print(inner());
+            fortis_print(\"{inner()}\");
          }",
         "a nested function cannot use `a` from the enclosing \
          function",
@@ -161,7 +161,7 @@ fn a_nested_function_in_a_generic_uses_its_type() {
             id(v as T) as T { v }
             return id(x);
         }
-        main() { print(\"{wrap(1)} {wrap(true)}\"); }");
+        main() { fortis_print(\"{wrap(1)} {wrap(true)}\"); }");
 }
 
 #[test]
@@ -170,7 +170,7 @@ fn an_anonymous_function_is_a_value_without_capture() {
             f as (int) as int (no_capture) =
                 (x as int) as int { x + 1 };
             g as (int) as int = f;
-            print(\"{g(1)}\");
+            fortis_print(\"{g(1)}\");
         }");
     fails_with(
         "main() {
@@ -186,7 +186,7 @@ fn an_anonymous_body_is_isolated_like_a_nested_one() {
         "main() {
             a as int = 1;
             f as () as int = () as int { return a; };
-            print(\"{f()}\");
+            fortis_print(\"{f()}\");
          }",
         "an anonymous function cannot use `a` from the enclosing \
          function",
@@ -220,16 +220,16 @@ fn an_anonymous_contract_is_checked_by_its_body() {
     ok("main() {
             f as (int) as int (pure) =
                 (x as int) as int (pure) { x + 1 };
-            print(\"{f(1)}\");
+            fortis_print(\"{f(1)}\");
         }");
     fails_with(
         "main() {
             f as (int) as int (pure) =
                 (x as int) as int (pure) {
-                    print(x);
+                    fortis_print(\"{x}\");
                     x
                 };
-            print(\"{f(1)}\");
+            fortis_print(\"{f(1)}\");
          }",
         "contract `pure`: body touches the outside world",
     );
@@ -253,10 +253,10 @@ fn an_anonymous_value_does_not_pass_for_pure() {
         "pure_use(f as (int) as int (pure)) as int { f(1) }
          main() {
              noisy as (int) as int = (x as int) as int {
-                 print(x);
+                 fortis_print(\"{x}\");
                  return x;
              };
-             print(\"{pure_use(noisy)}\");
+             fortis_print(\"{pure_use(noisy)}\");
          }",
         "argument of type `(i64) as i64`, parameter \
          `(i64) as i64 (pure)`",
@@ -269,10 +269,10 @@ fn a_nested_contract_is_checked_by_its_body() {
             good(x as int) as int (pure) { x + 1 }
             return good(1);
         }
-        main() { print(\"{outer()}\"); }");
+        main() { fortis_print(\"{outer()}\"); }");
     fails_with(
         "outer() as int (pure) {
-            bad() as int (pure) { print(\"x\"); return 1; }
+            bad() as int (pure) { fortis_print(\"x\"); return 1; }
             return bad();
          }
          main() { }",
@@ -315,7 +315,7 @@ fn unknown_callee_rejected() {
 #[test]
 fn argument_count_checked() {
     fails_with(
-        "main() { print(); }",
-        "arguments for `print`: expected 1, passed 0",
+        "main() { fortis_print(); }",
+        "wrong number of arguments for `fortis_print`: expected 1, passed 0",
     );
 }

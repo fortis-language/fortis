@@ -4,11 +4,11 @@ public const INF as f64 = div_f64(1.0, 0.0);
 public const NAN as f64 = div_f64(0.0, 0.0);
 
 public div_f64(a as f64, b as f64) as f64 (pure) {
-    return ieee_div_f64(a, b);
+    return fortis_ieee_div_f64(a, b);
 }
 
 public sqrt_f64(x as f64) as f64 (pure) {
-    return ieee_sqrt_f64(x);
+    return fortis_ieee_sqrt_f64(x);
 }
 
 public is_nan_f64(x as f64) as bool (pure) {

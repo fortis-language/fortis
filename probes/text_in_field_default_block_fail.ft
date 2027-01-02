@@ -1,0 +1,17 @@
+//@ expect: check-fail
+//@ stderr: contains "E5033"
+use std::io;
+start() as ~int (pure) {
+    return 1;
+}
+struct S {
+    n as int = start().then { |x|
+        t as Text = "abc";
+        io::print(t);
+        x
+    }.or(0);
+}
+main() {
+    s as S = S {};
+    io::print("{s::n}");
+}

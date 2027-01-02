@@ -3,5 +3,5 @@
 main() {
     xs as List<u8> = [2];
     last as i16 = 5;
-    print(xs.any(1..last));
+    std::io::print("{xs.any(1..last)}");
 }

@@ -4,7 +4,7 @@ walk_alias(s as MutRef<List<List<int>>>) {
     for r in s[0] {
         w as MutRef<List<List<int>>> = s.mut_ref();
         w[0] = [4, 5, 6];
-        print("{r}");
+        std::io::print("{r}");
     }
 }
 
@@ -13,7 +13,7 @@ clr(v as MutRef<List<List<int>>>) { v[0] = []; }
 walk_call(s as MutRef<List<List<int>>>) {
     for r in s[0] {
         clr(s);
-        print("{r}");
+        std::io::print("{r}");
     }
 }
 
@@ -22,7 +22,7 @@ walk_ptr() {
     for r in s[0] {
         p as *mut List<List<int>> = &mut s;
         (*p)[0] = [];
-        print("{r}");
+        std::io::print("{r}");
     }
 }
 

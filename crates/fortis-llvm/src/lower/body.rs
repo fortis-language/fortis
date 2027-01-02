@@ -61,6 +61,7 @@ pub(super) struct Body<'a, 'm> {
     pub sorts: BTreeMap<BindingId, Value>,
     pub arenas: Vec<super::arena::Region>,
     pub here: (BlockId, usize),
+    line: Option<Value>,
 }
 
 /// Emits one body into the module.
@@ -77,7 +78,7 @@ pub(super) fn emit(cx: &mut Cx<'_>, name: &str) -> Result<(), Error> {
         f: Fun::new(graph.blocks.len() as u32), name: name.to_string(), graph, routine, owned,
         slots: BTreeMap::new(), regs: BTreeMap::new(), temps: BTreeMap::new(),
         last: LastUse::new(), defs, walks: BTreeMap::new(), sorts: BTreeMap::new(), arenas: Vec::new(),
-        here: (BlockId(0), 0), cx,
+        here: (BlockId(0), 0), line: None, cx,
     };
     let head = body.head(name)?;
     let head = match body.cx.dbg_scope(name) {
@@ -275,7 +276,7 @@ impl<'a> Body<'a, '_> {
                     _ => false,
                 };
                 let Some(ty) = self.reg_ty(*dest) else { continue };
-                if (constant || is_fresh(self.graph, op)) && !matches!(ty, Ty::Ref(_) | Ty::MutRef(_)) && self.cx.types.owns(ty)? {
+                if (constant || is_fresh(self.graph, op, Some(ty))) && !matches!(ty, Ty::Ref(_) | Ty::MutRef(_)) && self.cx.types.owns(ty)? {
                     found.insert(*dest);
                 }
             }
@@ -334,7 +335,7 @@ impl<'a> Body<'a, '_> {
     }
 
     fn define(&mut self, dest: Reg, op: &Op, ty: Ty, val: Val) -> Result<(), Error> {
-        let fresh = is_fresh(self.graph, op) || matches!(op, Op::BeforeRun { .. }) && self.last.contains_key(&dest);
+        let fresh = is_fresh(self.graph, op, Some(&ty)) || matches!(op, Op::BeforeRun { .. }) && self.last.contains_key(&dest);
         if fresh && !matches!(ty, Ty::Ref(_) | Ty::MutRef(_)) && self.cx.types.owns(&ty)? {
             if !self.temps.contains_key(&dest) {
                 let size = self.cx.types.size(&ty)?;
@@ -992,6 +993,16 @@ impl<'a> Body<'a, '_> {
         let symbol = self.cx.routine_entry(name);
         let val = self.call_symbol(&symbol, list, &result, span)?;
         Ok((result, val))
+    }
+
+    /// Frame slot for an output line, shared by all writes of this body.
+    pub(super) fn line_slot(&mut self) -> Value {
+        if let Some(line) = &self.line {
+            return line.clone();
+        }
+        let line = self.f.slot(fortis_trap::line::LINE_BYTES as u32);
+        self.line = Some(line.clone());
+        line
     }
 
     /// Emits a call whose arguments are already in machine form.

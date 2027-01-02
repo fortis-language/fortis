@@ -1,0 +1,22 @@
+//@ expect: run-pass
+//@ stdout: "3 1\n1\n"
+fill<T: printable>(x as T, xs as Ref<List<int>>) out as List<int>
+    ensures out.len() > 0
+{
+    r as mut List<int> = xs.copy();
+    if r.len() == 0 {
+        r.push(1);
+    }
+    k(v as int) as int (pure) {
+        return v;
+    }
+    std::io::print("{x} {k(1)}");
+    return r;
+}
+
+main() {
+    empty as List<int> = [];
+    view as Ref<List<int>> = empty.ref();
+    a as List<int> = fill(3, view);
+    std::io::print("{a[0]}");
+}

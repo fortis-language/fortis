@@ -1,8 +1,9 @@
 //@ отвергается: unknown type `Foo`
 //@ отвергается: declared type `i64`, but the value has type `string`
+use std::io;
 main() {
     x as Foo = 1;
-    print("{x}");
+    io::print("{x}");
     y as int = x + 1;
     z as int = "два";
 }

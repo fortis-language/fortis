@@ -7,5 +7,5 @@ len_of(p as *List<int>) as int {
 main() {
     xs as List<int> = [1, 2];
     r as std::Ref<List<int>> = xs.ref();
-    print("{len_of(&xs)} {r.len()}");
+    std::io::print("{len_of(&xs)} {r.len()}");
 }

@@ -22,8 +22,8 @@ build(n as int) as Held {
 
 main() {
     h as mut Held = build(200_000);
-    print("{(h::f)()}");
+    std::io::print("{(h::f)()}");
     h = empty();
-    print("{(h::f)()}");
-    print("end");
+    std::io::print("{(h::f)()}");
+    std::io::print("end");
 }

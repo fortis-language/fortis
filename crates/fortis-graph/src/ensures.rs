@@ -81,8 +81,20 @@ pub struct Contracts(pub BTreeMap<String, Contract>);
 impl Contracts {
     /// The contract of a callee, also under the name of a generic copy.
     pub(crate) fn of(&self, callee: &str) -> Option<&Contract> {
-        let name = callee.split_once('<').map_or(callee, |(n, _)| n);
-        self.0.get(name)
+        if let Some(contract) = self.0.get(callee) {
+            return Some(contract);
+        }
+        let mut name = String::with_capacity(callee.len());
+        let mut depth = 0usize;
+        for ch in callee.chars() {
+            match ch {
+                '<' => depth += 1,
+                '>' => depth = depth.saturating_sub(1),
+                _ if depth == 0 => name.push(ch),
+                _ => {}
+            }
+        }
+        self.0.get(&name)
     }
 }
 
@@ -498,4 +510,25 @@ pub fn unproved(
         }
     }
     out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn contracts_are_found_under_generic_copy_names() {
+        let mut contracts = Contracts::default();
+        for name in ["f", "f$0", "Box.get", "Box.get$0"] {
+            contracts
+                .0
+                .insert(name.to_string(), Contract::default());
+        }
+        assert!(contracts.of("f").is_some());
+        assert!(contracts.of("f<int>").is_some());
+        assert!(contracts.of("f<Map<int, string>>$0").is_some());
+        assert!(contracts.of("Box<int>.get").is_some());
+        assert!(contracts.of("Box<int>.get$0").is_some());
+        assert!(contracts.of("missing").is_none());
+    }
 }

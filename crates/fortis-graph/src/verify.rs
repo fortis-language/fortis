@@ -1328,8 +1328,8 @@ fn check_ownership(
 /// Walks `Op::Call`, `Op::FnValue`, and any extra callee resolved by
 /// `extra_callee(caller, dest_reg, op)` (such as `Op::Message` handlers,
 /// resolved methods, or constructors) across reachable [`Graph`]s.
-/// Calls to `read_line` and standard primitives are skipped because codegen
-/// lowers them directly.
+/// Calls to standard primitives and built-in constructors are skipped
+/// because codegen lowers them directly.
 pub fn bodiless_from<'a>(
     entry: &str,
     graph_of: impl Fn(&str) -> Option<&'a Graph>,
@@ -1348,8 +1348,8 @@ pub fn bodiless_from<'a>(
                     continue;
                 };
                 let callee = match op {
-                    Op::Call { callee, .. } => {
-                        if matches!(callee.as_str(), "print" | "bytes" | "Map" | "TreeMap" | "Map::with_seed" | "read_line")
+                    Op::Call { callee, args } => {
+                        if crate::builtin_constructor(callee, Some(args.len()))
                             || crate::primitive(callee).is_some()
                         {
                             None

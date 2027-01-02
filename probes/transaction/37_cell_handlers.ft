@@ -14,7 +14,7 @@ cell C {
     mut state.one() as int ~ E {
         state::xs.push~(1);
         ~{
-            print("undo {state::xs.len()}");
+            std::io::print("undo {state::xs.len()}");
         }
         return ~E { n = 1 };
     }
@@ -37,12 +37,12 @@ main() {
         v as int => "val {v}",
         ~e as E => "err {e::n}",
     };
-    print(line);
+    std::io::print("{line}");
     t as int ~ E = c.ask().two();
     nt as int = match t {
         v as int => v,
         ~e as E => -e::n,
     };
-    print("two {nt}");
-    print("three {c.ask().three()}");
+    std::io::print("two {nt}");
+    std::io::print("three {c.ask().three()}");
 }

@@ -2,5 +2,5 @@
 //@ stdout: contains "is_zero = true"
 main() {
     z as int = 0;
-    print("is_zero = {z == 0}");
+    std::io::print("is_zero = {z == 0}");
 }

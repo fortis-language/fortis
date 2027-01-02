@@ -35,18 +35,18 @@ show_wild(r as string ~ Box) as string {
 main() {
     make(false, 1)~;
     make(true, 2)~;
-    print("discard done");
+    std::io::print("discard done");
     a as string = make(false, 3).or("spare3");
     b as string = make(true, 4).or("spare4");
-    print("{a} {b}");
+    std::io::print("{a} {b}");
     c as string = make(false, 5).or_else { "lazy5" };
     d as string = make(true, 6).or_else {
-        print("fallback");
+        std::io::print("fallback");
         "lazy6"
     };
-    print("{c} {d}");
-    print(show_ignore(make(false, 7)));
-    print(show_ignore(make(true, 8)));
-    print(show_wild(make(false, 9)));
-    print(show_wild(make(true, 10)));
+    std::io::print("{c} {d}");
+    std::io::print("{show_ignore(make(false, 7))}");
+    std::io::print("{show_ignore(make(true, 8))}");
+    std::io::print("{show_wild(make(false, 9))}");
+    std::io::print("{show_wild(make(true, 10))}");
 }

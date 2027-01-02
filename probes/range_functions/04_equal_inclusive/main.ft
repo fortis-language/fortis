@@ -5,5 +5,5 @@ main() {
     for value in 5..6 {
         total += value;
     }
-    print("equal inclusive: {total}");
+    std::io::print("equal inclusive: {total}");
 }

@@ -4,7 +4,7 @@ public apply<(E)>(
     change as (int) as int (E),
     value as int
 ) as int (io, E) {
-    print("start");
+    std::io::print("start");
     return change(value);
 }
 
@@ -28,7 +28,7 @@ local<(E)>(change as (int) as int (E), value as int) as int (E) {
 }
 
 loud(n as int) as int (io) {
-    print(n);
+    std::io::print("{n}");
     return n;
 }
 
@@ -43,10 +43,10 @@ public pass<(E)>(change as (int) as int (E)) as int (E) {
 }
 
 main() {
-    print(apply(next, 4));
-    print(map_all([1], next).len());
+    std::io::print("{apply(next, 4)}");
+    std::io::print("{map_all([1], next).len()}");
     box as Box = Box { n = 3 };
-    print(box.turn(same));
-    print(pass(next));
-    print(known());
+    std::io::print("{box.turn(same)}");
+    std::io::print("{pass(next)}");
+    std::io::print("{known()}");
 }

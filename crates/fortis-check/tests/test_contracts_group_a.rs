@@ -43,11 +43,11 @@ fn b1_match_keeps_both_callback_effect_parameters() {
                  return ({match_tail})(1);
              }}
              pass(x as int) as int (pure) {{ return x; }}
-             loud(x as int) as int (io) {{ print(x); return x; }}
+             loud(x as int) as int (io) {{ fortis_print(\"{{x}}\"); return x; }}
              caller() as int (pure) {{
                  return pick(true, {first}, {second});
              }}
-             main() {{ print(\"{{caller()}}\"); }}"
+             main() {{ fortis_print(\"{{caller()}}\"); }}"
         );
         let diags = diagnostics(&src);
         assert!(
@@ -66,7 +66,7 @@ fn b1_match_keeps_both_callback_effect_parameters() {
     }
     pass(x as int) as int (pure) { return x; }
     caller() as int (pure) { return pick(true, pass, pass); }
-    main() { print("{caller()}"); }"#;
+    main() { fortis_print("{caller()}"); }"#;
     assert!(
         diagnostics(both_pure).is_empty(),
         "{:?}",
@@ -76,10 +76,10 @@ fn b1_match_keeps_both_callback_effect_parameters() {
 
 #[test]
 fn b2a_own_effects_sees_callbacks_and_messages_in_defaults() {
-    let callback = r#"noisy() as bool (io) { print(42); return true; }
+    let callback = r#"noisy() as bool (io) { fortis_print("{42}"); return true; }
         struct S { ok as bool = (noisy)(); }
         f() as bool () { s as S = S {}; return s::ok; }
-        main() { print(f()); }"#;
+        main() { fortis_print("{f()}"); }"#;
     let diags = diagnostics(callback);
     assert!(
         diags.iter().any(|d| d.code == codes::E6001
@@ -119,7 +119,7 @@ fn b2a_own_effects_sees_callbacks_and_messages_in_defaults() {
 #[test]
 fn b2b_deal_sees_defaults_and_create_and_local_callback() {
     let default_callback = r#"noisy() as bool (io) {
-            print(42);
+            fortis_print("{42}");
             return true;
         }
         struct S { ok as bool = (noisy)(); }
@@ -210,7 +210,7 @@ fn b3_direct_create_in_atomic_is_rejected() {
 
 #[test]
 fn b2c_condition_purity_sees_named_helpers_and_methods_in_defaults() {
-    let helper = r#"noisy() as bool (io) { print(1); return true; }
+    let helper = r#"noisy() as bool (io) { fortis_print("{1}"); return true; }
         struct S { ok as bool = noisy(); }
         check_it() as ~int requires (S {})::ok { return 1; }
         main() { check_it()~; }"#;
@@ -223,7 +223,7 @@ fn b2c_condition_purity_sees_named_helpers_and_methods_in_defaults() {
 
     let method = r#"struct H {
             n as int = 0;
-            state.bad() as bool { print(1); return true; }
+            state.bad() as bool { fortis_print("{1}"); return true; }
         }
         struct S { ok as bool = (H {}).bad(); }
         check_it(x as ~int) as ~int {
@@ -301,7 +301,7 @@ fn b2d_write_analysis_sees_defaults_and_capture_copy() {
             s as () as int (pure) = quiet;
             return s();
         }
-        main() { print("{f()}"); }"#;
+        main() { fortis_print("{f()}"); }"#;
     assert!(
         diagnostics(shadow_local_ok).is_empty(),
         "{:?}",
@@ -335,8 +335,8 @@ fn b2d_write_analysis_sees_defaults_and_capture_copy() {
 
 #[test]
 fn b4_wider_effect_with_narrowing_contract_stays_consistent() {
-    let allowed = r#"f() (no_alloc, ffi) { print(1); }
-        g() (stateless, io) { print(1); }
+    let allowed = r#"f() (no_alloc, ffi) { fortis_print("{1}"); }
+        g() (stateless, io) { fortis_print("{1}"); }
         main() { f(); g(); }"#;
     assert!(
         diagnostics(allowed).is_empty(),
@@ -359,7 +359,7 @@ fn b4_wider_effect_with_narrowing_contract_stays_consistent() {
         "{diags:?}"
     );
 
-    let stateless_forbidden = r#"f() (stateless, io) { print(1); }
+    let stateless_forbidden = r#"f() (stateless, io) { fortis_print("{1}"); }
         main() { f(); }"#;
     assert!(
         diagnostics(stateless_forbidden).is_empty(),

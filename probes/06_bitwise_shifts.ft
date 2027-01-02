@@ -2,9 +2,9 @@
 main() {
     a as u8 = 12;
     b as u8 = 10;
-    print("and = {a & b}");
-    print("or = {a | b}");
-    print("xor = {a ^ b}");
-    print("shl = {a << 2}");
-    print("shr = {a >> 2}");
+    std::io::print("and = {a & b}");
+    std::io::print("or = {a | b}");
+    std::io::print("xor = {a ^ b}");
+    std::io::print("shl = {a << 2}");
+    std::io::print("shr = {a >> 2}");
 }

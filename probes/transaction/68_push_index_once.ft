@@ -6,7 +6,7 @@ struct E {
 }
 
 idx(k as int) as int {
-    print("idx {k}");
+    std::io::print("idx {k}");
     return k;
 }
 
@@ -28,7 +28,7 @@ main() {
         x as int => x,
         ~e as E => e::n,
     };
-    print("{n1} {xs}");
+    std::io::print("{n1} {xs}");
 
     ys as mut List<List<int>> = [[1], [2], [3]];
     q as mut List<int> = [0, 1, 2];
@@ -39,5 +39,5 @@ main() {
         x as int => x,
         ~e as E => e::n,
     };
-    print("{n2} {ys} q {q}");
+    std::io::print("{n2} {ys} q {q}");
 }

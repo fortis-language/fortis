@@ -1,14 +1,15 @@
 //@ печатает: 4
 //@ печатает: 3
 //@ печатает: 2
+use std::io;
 half(n as int) as int requires n % 2 == 0 {
     return n / 2;
 }
 
 main() {
-    print("{half(8)}");
+    io::print("{half(8)}");
     sizes as List<int> = [6, 4];
     for n in sizes {
-        print("{half(n)}");
+        io::print("{half(n)}");
     }
 }

@@ -19,7 +19,7 @@ acts(s as List<bool>, n as bool) as List<bool> {
 
 main() {
     s as Holder = Holder { rules = [inc, plus2] };
-    print("{calls(s, 5)}");
+    std::io::print("{calls(s, 5)}");
     bs as List<bool> = [true, false];
-    print("{acts(bs, true)}");
+    std::io::print("{acts(bs, true)}");
 }

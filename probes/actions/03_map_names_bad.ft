@@ -5,5 +5,5 @@ main() {
     m as mut Map<string, int> = Map();
     m.put("a", 1);
     v as Ref<Map<string, int>> = m.ref();
-    print(v.count[_, _](true));
+    std::io::print("{v.count[_, _](true)}");
 }

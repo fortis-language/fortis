@@ -566,7 +566,7 @@ mod tests {
 
     #[test]
     fn arrow_accounts_for_wide_and_combining_characters() {
-        let src = "main() { print(\"界\"); n as int = \"a\"; }";
+        let src = "main() { fortis_print(\"界\"); n as int = \"a\"; }";
         let wide = file(src);
         let start = src.find("\"a\"").unwrap();
         let chars_before = src[..start].chars().count();

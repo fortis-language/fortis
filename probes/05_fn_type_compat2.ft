@@ -12,5 +12,5 @@ main() {
     fn_pure as (int) as int (pure) = pure_fn;
     fn_plain as (int) as int = pure_fn;
     g as (int) as int = give();
-    print("{fn_pure(1)} {fn_plain(2)} {g(3)}");
+    std::io::print("{fn_pure(1)} {fn_plain(2)} {g(3)}");
 }

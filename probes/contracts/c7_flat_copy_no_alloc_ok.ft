@@ -12,5 +12,5 @@ copy_both(a as P) as P (pure, no_alloc) {
 main() {
     p as P = P { x = 1, y = 2 };
     q as P = copy_both(p);
-    print("{q::x} {q::y}");
+    std::io::print("{q::x} {q::y}");
 }

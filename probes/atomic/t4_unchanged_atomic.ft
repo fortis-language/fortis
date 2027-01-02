@@ -18,5 +18,5 @@ main() {
     c as Cell<Counter> = create Counter();
     v as int = c.ask().read();
     after as int = c.ask().inc();
-    print("{v} {after}");
+    std::io::print("{v} {after}");
 }

@@ -1,5 +1,6 @@
 //@ печатает: 1 раз
 //@ печатает: 9
+use std::io;
 struct Box<T> {
     value as T;
 }
@@ -19,9 +20,9 @@ entity Holder<T> {
 main() {
     number as Box<int> = Box { value = 1 };
     word as Box<string> = Box { value = "раз" };
-    print("{number::value} {word::value}");
+    io::print("{number::value} {word::value}");
 
     held as mut Holder<int> = Holder(7);
     held.replace(9);
-    print("{held::value}");
+    io::print("{held::value}");
 }

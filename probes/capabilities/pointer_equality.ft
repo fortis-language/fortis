@@ -6,5 +6,5 @@ main() {
     p as *int = &n;
     q as *int = &n;
     r as *int = &m;
-    print("{p == q} {p == r} {p != r}");
+    std::io::print("{p == q} {p == r} {p != r}");
 }

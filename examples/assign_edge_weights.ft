@@ -2,6 +2,7 @@
 //@ печатает: [2, 1, 4]
 //@ печатает: [128, 8, 0, 32, 4]
 //@ печатает: неверный запрос
+use std::io;
 
 answer_for(
     query as List<int>,
@@ -137,13 +138,13 @@ main() {
     queries as List<List<int>> = [[1, 1], [1, 2]];
     first as List<int> = assign_edge_weights(edges, queries)
         .or_else { [] };
-    print("{first}");
+    io::print("{first}");
 
     branch_edges as List<List<int>> = [[1, 2], [1, 3], [3, 4], [3, 5]];
     branch_queries as List<List<int>> = [[1, 4], [3, 4], [2, 5]];
     branch as List<int> = assign_edge_weights(branch_edges, branch_queries)
         .or_else { [] };
-    print("{branch}");
+    io::print("{branch}");
 
     chain_edges as mut List<List<int>> = [];
     for vertex in 1..9 {
@@ -152,12 +153,12 @@ main() {
     chain_queries as List<List<int>> = [[9, 1], [9, 5], [4, 4], [8, 2], [6, 3]];
     chain as List<int> = assign_edge_weights(chain_edges, chain_queries)
         .or_else { [] };
-    print("{chain}");
+    io::print("{chain}");
 
     empty_edges as List<List<int>> = [];
     invalid_queries as List<List<int>> = [[0, 1]];
     invalid as string = assign_edge_weights(empty_edges, invalid_queries)
         .then { |value| "неожиданный успех" }
         .or_else { "неверный запрос" };
-    print("{invalid}");
+    io::print("{invalid}");
 }

@@ -5,6 +5,11 @@ struct Pair<T> {
     second as List<T>;
 }
 
+what<T>(_v as T) as string {
+    return "x";
+}
+
 main() {
-    print(Pair { first = [], second = [] });
+    shown as string = what(Pair { first = [], second = [] });
+    std::io::print("{shown}");
 }

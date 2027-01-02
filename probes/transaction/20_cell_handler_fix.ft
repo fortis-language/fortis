@@ -13,7 +13,7 @@ cell C {
 
     mut state.one() as int ~ E {
         state::xs.push~(1);
-        ~{ print("undo seen {state::xs.len()}"); }
+        ~{ std::io::print("undo seen {state::xs.len()}"); }
         return ~E { n = 1 };
     }
 
@@ -30,6 +30,6 @@ main() {
         v as int => "val {v}",
         ~e as E => "err {e::n}",
     };
-    print(line);
-    print("two {c.ask().two()}");
+    std::io::print("{line}");
+    std::io::print("two {c.ask().two()}");
 }

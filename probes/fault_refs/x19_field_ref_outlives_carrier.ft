@@ -20,5 +20,5 @@ main() {
             s.len()
         },
     };
-    print("{n}");
+    std::io::print("{n}");
 }

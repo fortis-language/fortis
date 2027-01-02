@@ -17,8 +17,8 @@ main() {
     m.put(9.0d, 9);
     m.put(170141183460469231731687303715884105727d, 10);
     m.put(1.00d, 11);
-    print("{m.len()} {m.get(1.000d).or(-1)} {m.get(0.0d).or(-1)} {m.get(9.0d).or(-1)} {m.get(170141183460469231731687303715884105727d).or(-1)}");
-    print("{1.0d == 1.00d}");
+    std::io::print("{m.len()} {m.get(1.000d).or(-1)} {m.get(0.0d).or(-1)} {m.get(9.0d).or(-1)} {m.get(170141183460469231731687303715884105727d).or(-1)}");
+    std::io::print("{1.0d == 1.00d}");
     n as mut Map<decimal, int> = Map();
     n.put(9.0d, 9);
     n.put(1.0d, 11);
@@ -27,7 +27,7 @@ main() {
     q.put(1.00d, 11);
     q.put(170141183460469231731687303715884105727d, 10);
     q.put(9.000d, 9);
-    print("{n == q}");
+    std::io::print("{n == q}");
     r as ~int = m.remove(1.000d);
-    print("{r.or(-1)} {m.len()} {m.get(1.0d).or(-1)}");
+    std::io::print("{r.or(-1)} {m.len()} {m.get(1.0d).or(-1)}");
 }

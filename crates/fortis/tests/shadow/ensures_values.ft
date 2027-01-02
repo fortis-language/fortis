@@ -60,17 +60,17 @@ main() {
     empty as List<int> = [];
     e as Ref<List<int>> = empty.ref();
     a as List<int> = nonempty(e);
-    print(a[0]);
-    print(10 / divisor(5));
+    std::io::print("{a[0]}");
+    std::io::print("{10 / divisor(5)}");
     s as Ref<List<int>> = a.ref();
     match clamp_index(s, 9) {
-        k as int => { print(a[k]); },
-        ~ => { print("empty"); },
+        k as int => { std::io::print("{a[k]}"); },
+        ~ => { std::io::print("{"empty"}"); },
     };
     p as P = build(3);
-    print(p::xs[0]);
-    print(6 / divisor(p::n));
-    if flag(1) { print("flag"); }
+    std::io::print("{p::xs[0]}");
+    std::io::print("{6 / divisor(p::n)}");
+    if flag(1) { std::io::print("{"flag"}"); }
 }
 later(k as int) as int {
     return match pick(k) {

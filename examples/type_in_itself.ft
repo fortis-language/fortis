@@ -1,9 +1,10 @@
 //@ отвергается: lies in itself by value
+use std::io;
 struct Node {
     value as int;
     next as Node;
 }
 
 main() {
-    print("узел");
+    io::print("узел");
 }

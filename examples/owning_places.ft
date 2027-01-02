@@ -1,4 +1,5 @@
 //@ печатает: длина 3, сумма 6
+use std::io;
 sum_of(items as List<int>) as int {
     total as mut int = 0;
     i as mut int = 0;
@@ -11,5 +12,5 @@ sum_of(items as List<int>) as int {
 
 main() {
     numbers as List<int> = [1, 2, 3];
-    print("длина {numbers.len()}, сумма {sum_of(numbers)}");
+    io::print("длина {numbers.len()}, сумма {sum_of(numbers)}");
 }

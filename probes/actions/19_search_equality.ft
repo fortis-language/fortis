@@ -7,5 +7,5 @@ has<T: equatable>(xs as Ref<List<T>>, value as T) as bool {
 main() {
     xs as List<int> = [1, 2];
     view as Ref<List<int>> = xs.ref();
-    print("{has(view, 2)} {xs.count(1)} {xs.any(3)}");
+    std::io::print("{has(view, 2)} {xs.count(1)} {xs.any(3)}");
 }

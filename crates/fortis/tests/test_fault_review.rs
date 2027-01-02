@@ -66,9 +66,9 @@ main() {
     p as Pt = Pt { x = 1, y = 2, z = 3 };
     q as Pt = Pt { x = 4, y = 5, z = 6 };
     n as Node = Node { v = 5, next~ };
-    print("{show(p, q)}");
-    print("{h::r.or(8)}");
-    print("{v_of(n)}");
+    std::io::print("{show(p, q)}");
+    std::io::print("{h::r.or(8)}");
+    std::io::print("{v_of(n)}");
 }
 "#;
     let out = check(src);
@@ -92,10 +92,10 @@ value(r as Ref<int ~ Bag>) as int {
 main() {
     x as int ~ Bag = 4;
     view as Ref<int ~ Bag> = x.ref();
-    print("{value(view)}");
+    std::io::print("{value(view)}");
     y as int ~ Bag = ~Bag { s = "abc" };
     fail as Ref<int ~ Bag> = y.ref();
-    print("{value(fail)}");
+    std::io::print("{value(fail)}");
 }
 "#;
     let out = check(src);
@@ -119,7 +119,7 @@ len_of(r as Ref<int ~ Bag>) as int (no_alloc) {
 main() {
     x as int ~ Bag = ~Bag { s = "hi" };
     view as Ref<int ~ Bag> = x.ref();
-    print("{len_of(view)}");
+    std::io::print("{len_of(view)}");
 }
 "#;
     let out = check(src);
@@ -144,7 +144,7 @@ fn named_match_through_mut_ref_checks_borrows() {
 struct Bag { s as string; xs as List<int>; }
 edit(r as MutRef<int ~ Bag>) as int {
     return match r {
-        ~Bag { s, xs } => { r = 5; print(s); xs.len() },
+        ~Bag { s, xs } => { r = 5; std::io::print("{s}"); xs.len() },
         v as int => v,
     };
 }
@@ -193,7 +193,7 @@ make(k as int) as string ~ Short {
 main() {
     k as int = 1;
     x as string = make(k).or_stop("bad {k}");
-    print(x);
+    std::io::print("{x}");
 }
 "#,
         r#"
@@ -205,7 +205,7 @@ make(k as int) as int ~ Short {
 main() {
     k as int = 1;
     r as int ~ Short = make(k).or_stop("bad {k}");
-    print("{r.or(0)}");
+    std::io::print("{r.or(0)}");
 }
 "#,
     ];
@@ -237,7 +237,8 @@ struct P { v as int ~ A; }
 main() {
     xs as List<P> = [];
     p as ~P = xs.at(0);
-    print(match p?::v { v as int => v, ~a as A => a::n });
+    shown as int = match p?::v { v as int => v, ~a as A => a::n };
+    std::io::print("{shown}");
 }
 "#;
     let out = check(src);
@@ -265,9 +266,9 @@ main() {
     a as int ~ A | ~ = project(P { v = 5 });
     b as int ~ A | ~ = project(P { v = ~A { n = 7 } });
     c as int ~ A | ~ = project(none());
-    print("{describe(a)}");
-    print("{describe(b)}");
-    print("{describe(c)}");
+    std::io::print("{describe(a)}");
+    std::io::print("{describe(b)}");
+    std::io::print("{describe(c)}");
 }
 "#;
     let out = check(src);
@@ -337,10 +338,10 @@ main() {
             v as int => "value {v}",
             ~b as Bomb => b::s,
         };
-        if line.len() == 0 { print("bad"); }
+        if line.len() == 0 { std::io::print("bad"); }
         i = i + 1;
     }
-    print(c.ask().get());
+    std::io::print("{c.ask().get()}");
 }
 "#;
     let out = check(src);

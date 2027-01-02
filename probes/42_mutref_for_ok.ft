@@ -33,5 +33,5 @@ main() {
     v as MutRef<List<Box>> = a.mut_ref();
     b as List<Box> = [Box { n = 1 }, Box { n = 2 }];
     r as Ref<List<Box>> = b.ref();
-    print("{read(v)} {count(r)} {sum()}");
+    std::io::print("{read(v)} {count(r)} {sum()}");
 }

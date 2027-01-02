@@ -3,5 +3,5 @@
 main() {
     a as float = 0.5;
     b as float = 1.0;
-    print("{a < b} {b < a}");
+    std::io::print("{a < b} {b < a}");
 }

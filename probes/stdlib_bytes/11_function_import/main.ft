@@ -8,5 +8,5 @@ main() {
     lv as Ref<List<u8>> = left.ref();
     rv as Ref<List<u8>> = right.ref();
     data as List<u8> = list::concat_u8(lv, rv);
-    print("function: {data.len()}");
+    std::io::print("function: {data.len()}");
 }

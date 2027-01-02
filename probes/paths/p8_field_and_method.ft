@@ -20,5 +20,5 @@ struct Rule {
 
 main() {
     r as Rule = Rule { rule = double, base = 10 };
-    print("{r::rule(5)} {r.act(5)} {r.from_field(5)}");
+    std::io::print("{r::rule(5)} {r.act(5)} {r.from_field(5)}");
 }

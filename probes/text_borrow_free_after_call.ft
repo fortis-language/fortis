@@ -1,0 +1,19 @@
+//@ expect: run-pass
+//@ stdout: "s=one\nnow two\ntwo\n"
+use std::io;
+
+show(t as Text) (io, no_alloc) {
+    io::print(t);
+}
+
+take_line(x as string) (io, alloc) {
+    io::print("{x}");
+}
+
+main() {
+    s as mut string = "one";
+    show("s={s}");
+    s = "two";
+    io::print("now {s}");
+    take_line(s);
+}

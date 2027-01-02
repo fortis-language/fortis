@@ -1,7 +1,7 @@
 //@ expect: check-fail
 //@ stderr: contains "E6002"
 
-log(x as int) as int { print("{x}"); return x; }
+log(x as int) as int { std::io::print("{x}"); return x; }
 
 main() {
     xs as mut List<int> = [2, 1];

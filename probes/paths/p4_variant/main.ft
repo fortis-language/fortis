@@ -4,5 +4,5 @@ use limits;
 
 main() {
     c as limits::Colour = limits::Colour::red;
-    print("{c == limits::Colour::red} {c.copy() == limits::Colour::red} {limits::make()::x}");
+    std::io::print("{c == limits::Colour::red} {c.copy() == limits::Colour::red} {limits::make()::x}");
 }

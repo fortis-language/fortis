@@ -108,8 +108,8 @@ build(n as int) as Pool {
 }
 main() {
     p as mut Pool = build(400);
-    print("{p::xs.len()} {p::seed}");
+    std::io::print("{p::xs.len()} {p::seed}");
     p::xs.pop()~;
     p::xs = [];
-    print("{p::xs.len()}");
+    std::io::print("{p::xs.len()}");
 }

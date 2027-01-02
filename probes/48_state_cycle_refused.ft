@@ -33,6 +33,6 @@ main() {
     c as Cell<Ring> = create Ring();
     c.post().touch();
     if c.ask().whole() {
-        print("кольцо цело");
+        std::io::print("кольцо цело");
     }
 }

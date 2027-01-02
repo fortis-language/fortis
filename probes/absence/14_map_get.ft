@@ -4,7 +4,7 @@
 main() {
     prices as mut Map<string, int> = Map();
     prices.put("tea", 3);
-    milk as int = prices.get("milk").or_else { print("{~}"); 0 };
+    milk as int = prices.get("milk").or_else { std::io::print("{~}"); 0 };
     tea as ~int = prices.get("tea");
-    print("{tea.or(-1)} {milk}");
+    std::io::print("{tea.or(-1)} {milk}");
 }

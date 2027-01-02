@@ -259,28 +259,28 @@ main() {
     g as float = 4.0;
     u as u64 = 18446744073709551615;
     big as i128 = 1000000000000000000000000;
-    print("sum={sum}, fact={fact(6)}, {flag}, {c}, {f + 2.5}, {g / 2.0}, {u}, {wide(big, 3, 3)}");
-    print(depth(118));
-    print(depth(118));
-    print("quote \" and slash \\");
+    fortis_print("sum={sum}, fact={fact(6)}, {flag}, {c}, {f + 2.5}, {g / 2.0}, {u}, {wide(big, 3, 3)}");
+    fortis_print("{depth(118)}");
+    fortis_print("{depth(118)}");
+    fortis_print("quote \" and slash \\");
 }"#, None);
 }
 
 #[test]
 fn arithmetic_and_stack_traps_match_mir_vm() {
     let cases = [
-        ("main() { x as i8 = 127; print(x + 1); }", Some(Reason::ArithmeticOverflow)),
-        ("main() { x as int = -9223372036854775808; print(x / -1); }", Some(Reason::ArithmeticOverflow)),
-        ("main() { x as int = -9223372036854775808; print(x % -1); }", None),
-        ("main() { x as i128 = -170141183460469231731687303715884105728; print(x % -1); }", None),
-        ("main() { z as int = 0; print(1 / z); }", Some(Reason::DivisionByZero)),
-        ("main() { z as float = -0.0; print(1.0 / z); }", Some(Reason::DivisionByZero)),
-        ("main() { x as f32 = 100000000000000000000.0; print(x * x); }", Some(Reason::ArithmeticOverflow)),
-        ("main() { x as u8 = 254; print(x << 1); }", Some(Reason::ArithmeticOverflow)),
-        ("recur(n as int) as int { return recur(n + 1); }\nmain() { print(recur(0)); }", Some(Reason::StackLimitExceeded)),
-        (r#"main() { x as mut ~int = 1; x~; print(x.or_stop("missing number")); }"#, Some(Reason::ExpectationFailed)),
+        ("main() { x as i8 = 127; fortis_print(\"{x + 1}\"); }", Some(Reason::ArithmeticOverflow)),
+        ("main() { x as int = -9223372036854775808; fortis_print(\"{x / -1}\"); }", Some(Reason::ArithmeticOverflow)),
+        ("main() { x as int = -9223372036854775808; fortis_print(\"{x % -1}\"); }", None),
+        ("main() { x as i128 = -170141183460469231731687303715884105728; fortis_print(\"{x % -1}\"); }", None),
+        ("main() { z as int = 0; fortis_print(\"{1 / z}\"); }", Some(Reason::DivisionByZero)),
+        ("main() { z as float = -0.0; fortis_print(\"{1.0 / z}\"); }", Some(Reason::DivisionByZero)),
+        ("main() { x as f32 = 100000000000000000000.0; fortis_print(\"{x * x}\"); }", Some(Reason::ArithmeticOverflow)),
+        ("main() { x as u8 = 254; fortis_print(\"{x << 1}\"); }", Some(Reason::ArithmeticOverflow)),
+        ("recur(n as int) as int { return recur(n + 1); }\nmain() { fortis_print(\"{recur(0)}\"); }", Some(Reason::StackLimitExceeded)),
+        (r#"main() { x as mut ~int = 1; x~; fortis_print("{x.or_stop("missing number")}"); }"#, Some(Reason::ExpectationFailed)),
         (r#"missing() as ~int { x as mut ~int = 1; x~; return x; }
-            main() { print(missing().or_stop("missing number")); }"#, Some(Reason::ExpectationFailed)),
+            main() { fortis_print("{missing().or_stop("missing number")}"); }"#, Some(Reason::ExpectationFailed)),
     ];
     for (source, reason) in cases {
         differential(source, reason);
@@ -290,8 +290,8 @@ fn arithmetic_and_stack_traps_match_mir_vm() {
 #[test]
 fn out_of_range_indices_print_the_original_value() {
     for source in [
-        "main() {\n    xs as List<int> = [1, 2, 3];\n    i as u64 = 18446744073709551615;\n    print(xs[i]);\n}",
-        "main() {\n    xs as List<int> = [1, 2, 3];\n    i as i128 = 170141183460469231731687303715884105727;\n    print(xs[i]);\n}",
+        "main() {\n    xs as List<int> = [1, 2, 3];\n    i as u64 = 18446744073709551615;\n    fortis_print(\"{xs[i]}\");\n}",
+        "main() {\n    xs as List<int> = [1, 2, 3];\n    i as i128 = 170141183460469231731687303715884105727;\n    fortis_print(\"{xs[i]}\");\n}",
     ] {
         differential(source, Some(Reason::IndexOutOfBounds));
     }

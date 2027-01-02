@@ -7,5 +7,5 @@ enum Shape {
 
 main() {
     s as Shape = Shape::rect(2, 3);
-    print(s);
+    std::io::print("{s}");
 }

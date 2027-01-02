@@ -5,6 +5,6 @@ struct Box {
 
 main() {
     if (Box { x = 1 })::x == 1 {
-        print("да");
+        std::io::print("да");
     }
 }

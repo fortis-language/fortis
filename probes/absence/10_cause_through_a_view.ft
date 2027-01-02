@@ -6,8 +6,8 @@ main() {
     prices.put("чай", 3);
     p as Ref<Map<string, int>> = prices.ref();
     a as int = p.get("соль").or_else {
-        print("{~}");
+        std::io::print("{~}");
         0
     };
-    print("{a}");
+    std::io::print("{a}");
 }

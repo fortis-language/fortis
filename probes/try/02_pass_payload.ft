@@ -91,18 +91,18 @@ describe_big_value(r as Big ~ Big | Other | ~) as string {
 }
 
 roll(kind as int) as () ~ Big | Other | ~ {
-    ~{ print("rollback {~}"); }
+    ~{ std::io::print("rollback {~}"); }
     _x as Big = origin(kind)?;
     return;
 }
 
 main() {
-    print(describe_big(to_unit(1)));
-    print(describe_big(to_unit(2)));
-    print(describe_small(to_small(0)));
-    print(describe_big_value(to_big(0)));
-    print(describe_small(from_unnamed(false)));
-    print(describe_big_value(to_big(1)));
-    print(describe_small(from_unnamed(true)));
-    print(describe_big(roll(1)));
+    std::io::print("{describe_big(to_unit(1))}");
+    std::io::print("{describe_big(to_unit(2))}");
+    std::io::print("{describe_small(to_small(0))}");
+    std::io::print("{describe_big_value(to_big(0))}");
+    std::io::print("{describe_small(from_unnamed(false))}");
+    std::io::print("{describe_big_value(to_big(1))}");
+    std::io::print("{describe_small(from_unnamed(true))}");
+    std::io::print("{describe_big(roll(1))}");
 }

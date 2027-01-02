@@ -70,9 +70,9 @@ main() {{
         total = total + m.get(i).or(-1);
     }}
     gone as ~int = m.remove({count} - 1);
-    print("{{m.len()}} {{total}} {{m.get({count} - 1).or(-1)}} {{gone.or(-1)}}");
+    std::io::print("{{m.len()}} {{total}} {{m.get({count} - 1).or(-1)}} {{gone.or(-1)}}");
     m.put({count} - 1, 7);
-    print("{{m.len()}} {{m.get({count} - 1).or(-1)}}");
+    std::io::print("{{m.len()}} {{m.get({count} - 1).or(-1)}}");
 }}
 "#
         );
@@ -101,7 +101,7 @@ main() {
         m.remove(i)~;
     }
     total = total + m.len();
-    print("{m.len()} {total} {m.get(99999).or(-1)} {m.get(99).or(-1)} {m.get(100).or(-1)}");
+    std::io::print("{m.len()} {total} {m.get(99999).or(-1)} {m.get(99).or(-1)} {m.get(100).or(-1)}");
 }
 "#;
     let case = Case::new(source);
@@ -148,7 +148,7 @@ stress(seed as int) as int {
     return total + view.len() * 1000;
 }
 main() {
-    print("{stress(1234567)} {stress(97)}");
+    std::io::print("{stress(1234567)} {stress(97)}");
 }
 "#;
     let got = agrees(source);
@@ -180,11 +180,11 @@ main() {
     m.put(16.0d, 16);
     m.put(17.0d, 17);
     m.put(18.0d, 18);
-    print("{m.len()} {m.get(0.0d).or(-1)} {m.get(1.000d).or(-1)}");
+    std::io::print("{m.len()} {m.get(0.0d).or(-1)} {m.get(1.000d).or(-1)}");
     r as ~int = m.remove(1.0d);
-    print("{r.or(-1)} {m.get(1.00d).or(-1)} {m.len()}");
+    std::io::print("{r.or(-1)} {m.get(1.00d).or(-1)} {m.len()}");
     m.put(1.000d, 9);
-    print("{m.get(1.0d).or(-1)} {m.len()}");
+    std::io::print("{m.get(1.0d).or(-1)} {m.len()}");
 }
 "#;
     let got = agrees(source);
@@ -211,7 +211,7 @@ main() {
     b.put(2, 20);
     b.put(1, 10);
     outer.put(a.copy(), 7);
-    print("{outer.get(b).or(-1)} {a == b}");
+    std::io::print("{outer.get(b).or(-1)} {a == b}");
 }
 "#;
     let got = agrees(source);
@@ -229,11 +229,11 @@ main() {
     }
     m.put(9576, 9576);
     m.put(129877, 129877);
-    print("{m.len()} {m.get(9576).or(-1)} {m.get(129877).or(-1)}");
+    std::io::print("{m.len()} {m.get(9576).or(-1)} {m.get(129877).or(-1)}");
     r as ~int = m.remove(9576);
-    print("{r.or(-1)} {m.get(9576).or(-1)} {m.get(129877).or(-1)} {m.len()}");
+    std::io::print("{r.or(-1)} {m.get(9576).or(-1)} {m.get(129877).or(-1)} {m.len()}");
     m.put(9576, 5);
-    print("{m.get(9576).or(-1)} {m.get(129877).or(-1)} {m.get(7).or(-1)}");
+    std::io::print("{m.get(9576).or(-1)} {m.get(129877).or(-1)} {m.get(7).or(-1)}");
 }
 "#;
     let got = agrees(source);
@@ -253,7 +253,7 @@ main() {
     b as mut Map<int, decimal> = Map();
     b.put(1, 1.5d);
     b.put(3, 1d);
-    print("{a == b}");
+    std::io::print("{a == b}");
 }
 "#;
     assert_eq!(agrees(source), "false\n");
@@ -290,7 +290,7 @@ main() {
             probe.push(b);
         }
     }
-    print("{m.len()} {m.get(probe).or(-1)}");
+    std::io::print("{m.len()} {m.get(probe).or(-1)}");
 }
 "#;
     let case = Case::new(source);
@@ -307,7 +307,7 @@ fn plain_decimal_equality_answers() {
 main() {
     a as decimal = 170141183460469231731687303715884105727;
     b as decimal = 1.5d;
-    print("{a == b}");
+    std::io::print("{a == b}");
 }
 "#;
     assert_eq!(agrees(source), "false\n");
@@ -322,7 +322,7 @@ seedfn() as int (alloc) {
     return m.len();
 }
 main() {
-    print("{seedfn()}");
+    std::io::print("{seedfn()}");
 }
 "#;
     let case = Case::new(ok);
@@ -366,7 +366,7 @@ main() {
     for _k in 0..60000 {
         total = total + cfg.get("key300").or(0);
     }
-    print("{total}");
+    std::io::print("{total}");
 }
 "#;
     let case = Case::new(source);

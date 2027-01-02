@@ -1,6 +1,7 @@
 //@ печатает: 5 x 3
 //@ печатает: 2 x 1
 //@ печатает: всего 2
+use std::io;
 struct Rect {
     width as mut int;
     height as mut int;
@@ -22,7 +23,7 @@ main() {
 
     view as Ref<List<Rect>> = frames.ref();
     for frame in view {
-        print("{frame::width} x {frame::height}");
+        io::print("{frame::width} x {frame::height}");
     }
-    print("всего {frames.len()}");
+    io::print("всего {frames.len()}");
 }

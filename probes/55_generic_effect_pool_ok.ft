@@ -17,7 +17,7 @@ look(
 }
 
 tell(n as Ref<Node>) as int (io) {
-    print("value {n::value}");
+    std::io::print("value {n::value}");
     return n::value;
 }
 
@@ -33,6 +33,6 @@ main() {
         Node { value = 7 },
     ).or_stop("h");
     view as Ref<pool::Pool<Node>> = p.ref();
-    print(look(view, h.duplicate()));
-    print(look_io(view, h.duplicate()));
+    std::io::print("{look(view, h.duplicate())}");
+    std::io::print("{look_io(view, h.duplicate())}");
 }

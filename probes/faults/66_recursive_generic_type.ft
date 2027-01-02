@@ -17,5 +17,5 @@ main() {
         s as N<string, int> => s::a.len() + 1,
         ~ => 0,
     };
-    print("{x::a} {n}");
+    std::io::print("{x::a} {n}");
 }

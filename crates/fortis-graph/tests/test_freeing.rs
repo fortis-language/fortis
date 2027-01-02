@@ -78,7 +78,7 @@ fn a_name_is_freed_after_its_value_is_used() {
         "main() {
              row as int = 7;
              twice(row)~;
-             print(\"готово\");
+             fortis_print(\"готово\");
          }",
         "row",
     );
@@ -105,7 +105,7 @@ fn a_name_read_into_a_call_lives_through_the_call() {
         "main() {
              a as int = 1;
              take(a)~;
-             print(\"готово\");
+             fortis_print(\"готово\");
          }",
         "a",
     );
@@ -148,7 +148,7 @@ fn a_reference_keeps_its_place_alive() {
              a as mut int = 1;
              v as Ref<int> = a.ref();
              f(v)~;
-             print(\"готово\");
+             fortis_print(\"готово\");
          }",
         "a",
     );
@@ -173,7 +173,7 @@ fn a_reference_keeps_its_place_alive() {
 fn an_unread_parameter_is_freed_on_entry() {
     let (graph, param) = graph_and_first_param(
         "ignore(_xs as List<int>) {
-             print(\"готово\");
+             fortis_print(\"готово\");
          }",
     );
     let id = param.expect("parked разрешён");
@@ -191,9 +191,9 @@ fn an_overwritten_value_is_freed_before_the_write() {
     let (graph, out) = places(
         "main() {
              a as mut List<int> = [1];
-             print(\"{a.len()}\");
+             fortis_print(\"{a.len()}\");
              a = [2];
-             print(\"{a.len()}\");
+             fortis_print(\"{a.len()}\");
          }",
         "a",
     );
@@ -233,8 +233,8 @@ fn a_value_given_before_the_write_is_not_freed_again() {
              a as mut List<int> = [1];
              b as List<int> = a;
              a = [2];
-             print(\"{a.len()}\");
-             print(\"{b.len()}\");
+             fortis_print(\"{a.len()}\");
+             fortis_print(\"{b.len()}\");
          }",
     );
     let reach = reachable(&graph);
@@ -265,7 +265,7 @@ fn a_name_born_in_a_loop_is_freed_inside_it() {
                  twice(row)~;
                  i = i + 1;
              }
-             print(\"готово\");
+             fortis_print(\"готово\");
          }",
         "row",
     );
@@ -286,7 +286,7 @@ fn a_name_needed_on_one_path_only_is_freed_on_the_other_edge() {
              bound as int = 3;
              i as mut int = 0;
              while i < bound { i = i + 1; }
-             print(\"готово\");
+             fortis_print(\"готово\");
          }",
         "bound",
     );
@@ -304,7 +304,7 @@ fn a_name_the_two_branches_end_differently_is_freed_in_both() {
              if flag { return left; }
              return 0;
          }
-         main() { print(\"{pick(true, 1)}\"); }",
+         main() { fortis_print(\"{pick(true, 1)}\"); }",
         "left",
     );
     assert_eq!(out.len(), 2, "{out:?}");
@@ -317,7 +317,7 @@ fn a_name_never_read_is_freed_where_it_was_written() {
     let (graph, out) = places(
         "main() {
              spare as int = 1;
-             print(\"готово\");
+             fortis_print(\"готово\");
          }",
         "spare",
     );

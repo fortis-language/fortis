@@ -11,22 +11,22 @@ struct P { key as int; id as int; }
 main() {
     xs as mut List<int> = [3, 1, 2, 1, 3];
     xs.sort[x](x);
-    print("{xs}");
+    std::io::print("{xs}");
     ys as mut List<int> = [3, 1, 2, 1, 3];
     ys.sort_descending[y](y);
-    print("{ys}");
+    std::io::print("{ys}");
     e as mut List<int> = [];
     e.sort[x](x);
-    print("{e}");
+    std::io::print("{e}");
     o as mut List<int> = [5];
     o.sort[x](x);
-    print("{o}");
+    std::io::print("{o}");
     t as mut List<int> = [2, 1];
     t.sort[x](x);
-    print("{t}");
+    std::io::print("{t}");
     ps as mut List<P> = [P { key = 2, id = 1 }, P { key = 1, id = 2 }, P { key = 1, id = 1 }, P { key = 2, id = 2 }, P { key = 3, id = 1 }];
     ps.sort[p](p::key);
     for p in ps {
-        print("{p::key}:{p::id}");
+        std::io::print("{p::key}:{p::id}");
     }
 }

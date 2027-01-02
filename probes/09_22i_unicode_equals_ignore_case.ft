@@ -7,5 +7,5 @@ main() {
     b as string = "lang";
     a_v as Ref<string> = a.ref();
     b_v as Ref<string> = b.ref();
-    print("eq={text::equals_ignore_case(a_v, b_v)} exact={a == b}");
+    std::io::print("eq={text::equals_ignore_case(a_v, b_v)} exact={a == b}");
 }

@@ -6,16 +6,16 @@ struct Header {
 }
 
 main() {
-    arena(bytes(32), "t") { |a|
+    arena(Resource::bytes(32), "t") { |a|
         item as Span<int> = a.alloc(42);
         v as ~int = item.get(0);
         v.then { |value|
-            print("alloc: {value}");
+            std::io::print("alloc: {value}");
         }~;
         hdr as Span<Header> = a.alloc(Header { magic = 51966 });
         hv as ~Header = hdr.get(0);
         hv.then { |h|
-            print("magic: {h::magic}");
+            std::io::print("magic: {h::magic}");
         }~;
     };
 }

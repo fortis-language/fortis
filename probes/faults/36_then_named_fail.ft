@@ -5,5 +5,5 @@ struct Short { missing as int; }
 f() as int ~ Short { return ~Short { missing = 1 }; }
 main() {
     r as ~bool = f().then { |v| v > 0 };
-    print("{r.or(false)}");
+    std::io::print("{r.or(false)}");
 }

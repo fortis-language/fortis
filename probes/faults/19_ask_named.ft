@@ -28,6 +28,6 @@ show(r as int ~ Short) as string {
 
 main() {
     c as Cell<Shop> = create Shop(5);
-    print(show(c.ask().buy(7)));
-    print(show(c.ask().buy(1)));
+    std::io::print("{show(c.ask().buy(7))}");
+    std::io::print("{show(c.ask().buy(1))}");
 }

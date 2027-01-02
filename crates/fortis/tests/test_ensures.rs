@@ -147,17 +147,17 @@ main() {
     empty as List<int> = [];
     e as Ref<List<int>> = empty.ref();
     a as List<int> = nonempty(e);
-    print(a[0]);
-    print(10 / divisor(5));
+    std::io::print("{a[0]}");
+    std::io::print("{10 / divisor(5)}");
     s as Ref<List<int>> = a.ref();
     match clamp_index(s, 9) {
-        k as int => { print(a[k]); },
-        ~ => { print("empty"); },
+        k as int => { std::io::print("{a[k]}"); },
+        ~ => { std::io::print("empty"); },
     };
     p as P = build(3);
-    print(p::xs[0]);
-    print(6 / divisor(p::n));
-    if flag(1) { print("flag"); }
+    std::io::print("{p::xs[0]}");
+    std::io::print("{6 / divisor(p::n)}");
+    if flag(1) { std::io::print("flag"); }
 }
 later(k as int) as int {
     return match pick(k) {
@@ -209,29 +209,29 @@ main() {
     q as MutRef<P> = p.mut_ref();
     undone as ~int = undo(q, no);
     match undone {
-        _v as int => { print("done"); },
-        ~ => { print(8 / p::n); },
+        _v as int => { std::io::print("done"); },
+        ~ => { std::io::print("{8 / p::n}"); },
     };
     some as ~int = 2;
     again as MutRef<P> = p.mut_ref();
     done as ~int = undo(again, some);
     match done {
-        _v as int => { print(14 / p::n); },
-        ~ => { print("undone"); },
+        _v as int => { std::io::print("{14 / p::n}"); },
+        ~ => { std::io::print("undone"); },
     };
     xs as mut List<int> = [];
     view as MutRef<List<int>> = xs.mut_ref();
     taken as ~int = reserve(view, some);
     match taken {
-        _v as int => { print(xs[0]); },
-        ~ => { print("undone"); },
+        _v as int => { std::io::print("{xs[0]}"); },
+        ~ => { std::io::print("undone"); },
     };
     m as mut Map<int, int> = Map();
     into as MutRef<Map<int, int>> = m.mut_ref();
     put as ~int = slot(into, 4, some);
     match put {
-        _v as int => { print(m[4]); },
-        ~ => { print("undone"); },
+        _v as int => { std::io::print("{m[4]}"); },
+        ~ => { std::io::print("undone"); },
     };
 }
 "#
@@ -482,7 +482,7 @@ layered(k as int, inner as ~int) out as ~(~int) ensures match out {
 fn layers_of_emptiness_are_told_apart() {
     let source = format!(
         "{LAYERS}{}",
-        "main() { no as ~int = 1; print(layered(1, no).or(no).or(4)); }"
+        "main() { no as ~int = 1; std::io::print(\"{layered(1, no).or(no).or(4)}\"); }"
     );
     accepted(&source);
     // An exit with an empty inner layer goes to `v as ~T`, whose clause is
@@ -511,7 +511,7 @@ main() {
     xs as mut List<int> = [];
     view as MutRef<List<int>> = xs.mut_ref();
     ensure(view);
-    print(xs[0]);
+    std::io::print("{xs[0]}");
 }
 "#;
     assert_guards(source, "main", &["static"]);
@@ -559,9 +559,9 @@ known(k as int, d as int) as int {{
     return 0;
 }}
 main() {{
-    print(known(1, 2));
-    print(known(3, 0));
-    print(blind({k}, {d}));
+    std::io::print(\"{{known(1, 2)}}\");
+    std::io::print(\"{{known(3, 0)}}\");
+    std::io::print(\"{{blind({k}, {d})}}\");
 }}"
         )
     };
@@ -590,10 +590,10 @@ through(f as (int) as int, d as int) as int { return 12 / f(d); }
 main() {
     f as (int) as int = divisor;
     g as (int) as int (pure) = divisor;
-    print(12 / divisor(4));
-    print(12 / f(3));
-    print(12 / g(2));
-    print(through(divisor, 1));
+    std::io::print("{12 / divisor(4)}");
+    std::io::print("{12 / f(3)}");
+    std::io::print("{12 / g(2)}");
+    std::io::print("{through(divisor, 1)}");
 }
 "#;
     assert_guards(
@@ -605,7 +605,7 @@ main() {
     three_ways(source, 0);
     // The word alone is not a contract on effects.
     refused(
-        "say(d as int) as int ensures true{print(d); return d; }
+        "say(d as int) as int ensures true{std::io::print(\"{d}\"); return d; }
 main() { f as (int) as int (pure) = say; f(1); }",
         &["E4001"],
     );
@@ -621,11 +621,11 @@ main() {
     xs as mut List<int> = [];
     view as MutRef<List<int>> = xs.mut_ref();
     ensure(view);
-    print(xs[0]);
+    std::io::print("{xs[0]}");
     second as MutRef<List<int>> = xs.mut_ref();
     ensure(second);
     touch(second);
-    print(xs[0]);
+    std::io::print("{xs[0]}");
 }
 "#;
     assert_guards(source, "main", &["static", "runtime R1004"]);
@@ -642,9 +642,9 @@ main() {
     xs as mut List<int> = [3];
     r as Ref<List<int>> = xs.ref();
     i as int = index(r).or_stop("empty");
-    print(xs[i]);
+    std::io::print("{xs[i]}");
     xs.pop()~;
-    print(xs[i]);
+    std::io::print("{xs[i]}");
 }
 "#;
     assert_guards(source, "main", &["static", "runtime R1004"]);
@@ -658,7 +658,7 @@ fn proofs_use_only_proved_contracts() {
 two(d as int) out as int ensures out > 1{if d > 1 { return d; }
     return 2;
 }
-main() { print(one(0)); }",
+main() { std::io::print(\"{one(0)}\"); }",
     );
     refused(
         "a(d as int) out as int ensures out > 0{if d > 5 { return d; }
@@ -667,12 +667,12 @@ main() { print(one(0)); }",
 b(d as int) out as int ensures out > 0{if d > 5 { return d; }
     return a(d + 1);
 }
-main() { print(a(0)); }",
+main() { std::io::print(\"{a(0)}\"); }",
         &["E6021", "E6021"],
     );
     refused(
         "a(d as int) out as int ensures out > 0{return a(d); }
-main() { print(a(0)); }",
+main() { std::io::print(\"{a(0)}\"); }",
         &["E6021"],
     );
 }
@@ -686,7 +686,7 @@ filled<T>(one as T, two as T) out as List<T> ensures out.len() > 0{r as mut List
 }
 main() {
     ys as List<int> = filled(7, 8);
-    print(ys[0]);
+    std::io::print("{ys[0]}");
 }
 "#;
     assert_guards(source, "main", &["static"]);
@@ -707,8 +707,8 @@ fn clauses_cross_a_module_boundary() {
         &main,
         "use m;
 main() {
-    print(12 / m::stated(3));
-    print(12 / m::silent(3));
+    std::io::print(\"{12 / m::stated(3)}\");
+    std::io::print(\"{12 / m::silent(3)}\");
 }",
     )
     .unwrap();
@@ -756,8 +756,8 @@ main() {
     p as mut P = P { n = 0, xs = [] };
     q as MutRef<P> = p.mut_ref();
     some as ~int = 2;
-    print(undo(q, some).or(0));
-    print(p::n);
+    std::io::print("{undo(q, some).or(0)}");
+    std::io::print("{p::n}");
 }
 "#;
     let written = format!("{TYPES}{VALUES}{ROLLBACKS}{tail}");
@@ -899,13 +899,13 @@ main() {{ }}"
         )
     };
     for statement in [
-        "print(out);",
+        "std::io::print(\"{out}\");",
         "out = 2;",
         "out += 2;",
-        "if out > 0 { print(1); }",
+        "if out > 0 { std::io::print(\"{1}\"); }",
         "g as () as int = capture(out) () as int { return out; }; g();",
-        "print(out.to_i32().or(1));",
-        "print(\"{out}\");",
+        "std::io::print(\"{out.to_i32().or(1)}\");",
+        "std::io::print(\"{out}\");",
     ] {
         refused(&body(statement), &["E6023"]);
     }
@@ -915,12 +915,12 @@ main() {{ }}"
         "for out in 0..3 { }",
         "xs.at(0).then { |out| 1 }~;",
         "match xs.at(0) { out as int => { }, ~ => { } };",
-        "out() { print(1); }",
+        "out() { std::io::print(\"{1}\"); }",
     ] {
         refused(&body(statement), &["E3004"]);
     }
     // A nested function has names of its own.
-    accepted(&body("own(out as int) as int { return out; } print(own(1));"));
+    accepted(&body("own(out as int) as int { return out; } std::io::print(\"{own(1)}\");"));
     refused(
         "f(out as int) out as int ensures out > 0{return 1; } main() { }",
         &["E3004"],
@@ -950,8 +950,8 @@ fn misplaced_forms_are_refused() {
     }
     refused("main() ensures true { }", &["E3008"]);
     accepted(
-        "ensures(n as int) { print(n); }
-main() { ensures(5); ensures as int = 1; print(ensures); }",
+        "ensures(n as int) { std::io::print(\"{n}\"); }
+main() { ensures(5); ensures as int = 1; std::io::print(\"{ensures}\"); }",
     );
 }
 
@@ -962,7 +962,7 @@ fn disjunctions_are_proved_and_imported() {
     if n > 0 { return n; }
     return 0;
 }
-main() { print(pick(0)); }",
+main() { std::io::print(\"{pick(0)}\"); }",
     );
     let both = r#"
 either(n as int) out as int ensures out > 0 || out < 0 {
@@ -971,8 +971,8 @@ either(n as int) out as int ensures out > 0 || out < 0 {
 }
 main() {
     x as int = either(0);
-    if x <= 0 { print("{10 / x}"); }
-    if x >= 0 { print("{10 / x}"); }
+    if x <= 0 { std::io::print("{10 / x}"); }
+    if x >= 0 { std::io::print("{10 / x}"); }
 }
 "#;
     assert_guards(both, "main", &["static", "static"]);
@@ -988,7 +988,7 @@ nonzero(n as int) out as int
 main() {
     x as int = nonzero(0);
     if x <= 10 && x >= -10 {
-        print("{10 / x}");
+        std::io::print("{10 / x}");
     }
 }
 "#;
@@ -1015,7 +1015,7 @@ main() { }",
 
 #[test]
 fn explicit_return_absence_reports_its_site() {
-    let source = "half() as ~int {\n    return ~;\n}\nmain() {\n    no as ~int = half();\n    no.or_else { print(\"{~}\"); 0 }~;\n}\n";
+    let source = "half() as ~int {\n    return ~;\n}\nmain() {\n    no as ~int = half();\n    no.or_else { std::io::print(\"{~}\"); 0 }~;\n}\n";
     let text = output("run", source);
     assert!(text.contains("R1012 Rejected: return ~ — "), "{text}");
     assert!(text.contains("probe.ft:2"), "{text}");
@@ -1068,13 +1068,13 @@ main() {
     m as mut Map<int, int> = Map();
     mv as MutRef<Map<int, int>> = m.mut_ref();
     no as ~int = undo(pv, xv, mv);
-    no.then { |_v| print("unexpected"); }~;
-    print("{p::n} {xs.len()} {m.len()}");
+    no.then { |_v| std::io::print("unexpected"); }~;
+    std::io::print("{p::n} {xs.len()} {m.len()}");
     ys as mut List<int> = [];
     yv as MutRef<List<int>> = ys.mut_ref();
     stopped as ~int = make_cell(yv);
-    stopped.then { |_v| print("unexpected"); }~;
-    print("{ys.len()}");
+    stopped.then { |_v| std::io::print("unexpected"); }~;
+    std::io::print("{ys.len()}");
 }
 "#;
     let run = three_ways(source, 0);

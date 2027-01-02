@@ -23,5 +23,5 @@ main() {
     r as string ~ ViewErr = maybe(line, true);
     mv as MutRef<string> = k.mut_ref();
     s as string = r.or(edit(mv));
-    print("{s}");
+    std::io::print("{s}");
 }

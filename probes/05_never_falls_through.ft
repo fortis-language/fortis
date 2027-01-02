@@ -2,7 +2,7 @@
 //@ stderr: contains "error[E4028]"
 //@ stderr: contains "does not return a value on every path"
 falls_through() as int {
-    print("oops");
+    std::io::print("oops");
 }
 
 breaks_out() as int {

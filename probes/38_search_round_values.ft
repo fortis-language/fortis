@@ -26,23 +26,24 @@ is_even(n as int) as bool {
 
 main() {
     xs as List<f64> = [1.0];
-    print(xs.any(math::abs_f64(-1.0)));
+    std::io::print("{xs.any(math::abs_f64(-1.0))}");
     h as H = H { f = double };
     ys as List<int> = [4];
-    print(ys.any(h::f(2)));
+    std::io::print("{ys.any(h::f(2))}");
     ps as List<P> = [P { x = 2, y = 7 }];
-    print(ps.any(P { x = 2 }));
+    shown as bool = ps.any(P { x = 2 });
+    std::io::print("{shown}");
     ss as List<Shape> = [Shape::dot];
-    print(ss.any(Shape::dot));
+    std::io::print("{ss.any(Shape::dot)}");
     ns as List<int> = [1, 2, 4];
     r as Range<int> = 1..3;
-    print(ns.any(r));
-    print(ns.any(10..));
-    print(ns.any(..3));
-    print(ns.any((..3)));
+    std::io::print("{ns.any(r)}");
+    std::io::print("{ns.any(10..)}");
+    std::io::print("{ns.any(..3)}");
+    std::io::print("{ns.any((..3))}");
     rs as List<Range<int>> = [1..3, 4..5];
-    print(rs.count(1..3));
+    std::io::print("{rs.count(1..3)}");
     pred as (int) as bool = is_even;
-    print(ns.any(is_even));
-    print(ns.any(pred));
+    std::io::print("{ns.any(is_even)}");
+    std::io::print("{ns.any(pred)}");
 }

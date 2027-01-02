@@ -16,5 +16,5 @@ make(k as int) as string ~ Short {
 main() {
     k as int = 1;
     x as string = make(k).or_stop("bad {k}");
-    print(x);
+    std::io::print("{x}");
 }

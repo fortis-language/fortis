@@ -43,11 +43,11 @@ main() {
     for i in 19..100 {
         m.put(i, i);
     }
-    print("{a} {b} {c} {d} {m.len()} {m.get(99).or(-1)}");
+    std::io::print("{a} {b} {c} {d} {m.len()} {m.get(99).or(-1)}");
     got as ~int = m.remove(50);
-    print("{m.len()} {got.or(-1)} {m.get(50).or(-1)} {m.get(51).or(-1)}");
+    std::io::print("{m.len()} {got.or(-1)} {m.get(50).or(-1)} {m.get(51).or(-1)}");
     m.put(50, 50);
-    print("{m.len()} {m.get(50).or(-1)} {m == m.copy()}");
+    std::io::print("{m.len()} {m.get(50).or(-1)} {m == m.copy()}");
     outer as mut Map<Map<int, int>, int> = Map();
     small as mut Map<int, int> = Map();
     small.put(1, 2);
@@ -58,12 +58,12 @@ main() {
     reversed.put(3, 4);
     reversed.put(1, 2);
     outer.put(small, 7);
-    print("{outer.len()} {outer.get(reversed).or(-1)}");
+    std::io::print("{outer.len()} {outer.get(reversed).or(-1)}");
     view as MutRef<Map<int, int>> = m.mut_ref();
     put_undo(view).or(-1)~;
-    print("{m.len()} {m.get(1000).or(-1)}");
+    std::io::print("{m.len()} {m.get(1000).or(-1)}");
     vault as Cell<Vault> = create Vault();
     vault.post().fill(100);
     vault.ask().drop_and_fail(10).or(-1)~;
-    print("{vault.ask().count()} {vault.ask().value(10)}");
+    std::io::print("{vault.ask().count()} {vault.ask().value(10)}");
 }

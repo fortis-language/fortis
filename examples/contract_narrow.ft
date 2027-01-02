@@ -1,8 +1,9 @@
 //@ печатает: 7
+use std::io;
 store(n as int) as int requires n != 0 {
     return n;
 }
 
 main() {
-    print("{store(7)}");
+    io::print("{store(7)}");
 }

@@ -1,0 +1,8 @@
+//@ expect: run-pass
+//@ stdout: "[1, 2] 2 [1]\n"
+use std::io;
+
+main() {
+    c as mut List<int> = [1, 2];
+    io::print("{c} {c.pop().or(7)} {c}");
+}

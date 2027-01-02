@@ -9,10 +9,10 @@ entity Holder {
     make() as Holder { Holder { xs = ["1", "2{2}"] } }
     mut state.c() { state::xs = []; }
     mut state.pop_probe() {
-        state::xs.find[x](x.len() > 1).then { |v| state::xs.pop()~; print(v); }~;
+        state::xs.find[x](x.len() > 1).then { |v| state::xs.pop()~; std::io::print("{v}"); }~;
     }
     mut state.call_probe() {
-        state::xs.find[x](x.len() > 1).then { |v| state.c(); print(v); }~;
+        state::xs.find[x](x.len() > 1).then { |v| state.c(); std::io::print("{v}"); }~;
     }
 }
 
@@ -29,53 +29,53 @@ z(p as *mut List<string>) as int {
 
 local_assign() {
     xs as mut List<string> = ["1", "2{2}"];
-    xs.find[x](x.len() > 1).then { |v| xs = []; print(v); }~;
+    xs.find[x](x.len() > 1).then { |v| xs = []; std::io::print("{v}"); }~;
 }
 
 field_assign() {
     s as mut S = S { xs = ["1", "2{2}"] };
-    s::xs.find[x](x.len() > 1).then { |v| s::xs = []; print(v); }~;
+    s::xs.find[x](x.len() > 1).then { |v| s::xs = []; std::io::print("{v}"); }~;
 }
 
 outside_entity() {
     e as mut E = E();
-    e::xs.find[x](x.len() > 1).then { |v| e.c(); print(v); }~;
+    e::xs.find[x](x.len() > 1).then { |v| e.c(); std::io::print("{v}"); }~;
 }
 
 ptr_pop() {
     xs as mut List<string> = ["1", "2{2}"];
     p as *mut List<string> = &mut xs;
-    (*p).find[x](x.len() > 1).then { |s| (*p).pop()~; print(s); }~;
+    (*p).find[x](x.len() > 1).then { |s| (*p).pop()~; std::io::print("{s}"); }~;
 }
 
 ptr_assign() {
     xs as mut List<string> = ["1", "2{2}"];
     p as *mut List<string> = &mut xs;
-    (*p).find[x](x.len() > 1).then { |s| *p = []; print(s); }~;
+    (*p).find[x](x.len() > 1).then { |s| *p = []; std::io::print("{s}"); }~;
 }
 
 owner_assign() {
     xs as mut List<string> = ["1", "2{2}"];
     p as *mut List<string> = &mut xs;
-    (*p).find[x](x.len() > 1).then { |s| xs = []; print(s); }~;
+    (*p).find[x](x.len() > 1).then { |s| xs = []; std::io::print("{s}"); }~;
 }
 
 ptr_call() {
     xs as mut List<string> = ["1", "2{2}"];
     p as *mut List<string> = &mut xs;
-    (*p).find[x](x.len() > 1).then { |s| z(p); print(s); }~;
+    (*p).find[x](x.len() > 1).then { |s| z(p); std::io::print("{s}"); }~;
 }
 
 ptr_field() {
     b as mut B = B { xs = ["1", "2{2}"] };
     p as *mut B = &mut b;
-    (*p)::xs.find[x](x.len() > 1).then { |s| (*p)::xs = []; print(s); }~;
+    (*p)::xs.find[x](x.len() > 1).then { |s| (*p)::xs = []; std::io::print("{s}"); }~;
 }
 
 ptr_index() {
     rows as mut List<List<string>> = [["1"], ["2{2}"]];
     p as *mut List<List<string>> = &mut rows;
-    (*p)[0].find[x](x.len() > 1).then { |s| (*p)[0] = []; print(s); }~;
+    (*p)[0].find[x](x.len() > 1).then { |s| (*p)[0] = []; std::io::print("{s}"); }~;
 }
 
 double_then() {

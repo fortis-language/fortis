@@ -1,4 +1,5 @@
 //@ печатает: 4
+use std::io;
 struct Box<T> {
     value as T;
 }
@@ -7,5 +8,5 @@ main() {
     key as Box<int> = Box { value = 2 };
     values as mut Map<Box<int>, int> = Map();
     values[key.copy()] = 4;
-    print("{values[key]}");
+    io::print("{values[key]}");
 }

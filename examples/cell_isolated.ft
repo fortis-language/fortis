@@ -1,10 +1,11 @@
 //@ печатает: завели со 5
 //@ печатает: область есть
+use std::io;
 cell Counter {
     count as mut int = 0;
 
     make(start as int) as State {
-        print("завели со {start}");
+        io::print("завели со {start}");
         State { count = start }
     }
 
@@ -15,5 +16,5 @@ cell Counter {
 
 main() {
     _c as Cell<Counter> = create Counter(5);
-    print("область есть");
+    io::print("область есть");
 }

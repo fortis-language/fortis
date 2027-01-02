@@ -3,9 +3,9 @@ use std::math;
 
 main() {
     a as int = -42;
-    print("abs = {math::abs_i64(a)}");
-    print("min = {math::min_i64(a, 0)}");
-    print("max = {math::max_i64(a, 0)}");
+    std::io::print("abs = {math::abs_i64(a)}");
+    std::io::print("min = {math::min_i64(a, 0)}");
+    std::io::print("max = {math::max_i64(a, 0)}");
     p as int = 2;
-    print("pow = {math::pow_int_i64(p, 10)}");
+    std::io::print("pow = {math::pow_int_i64(p, 10)}");
 }

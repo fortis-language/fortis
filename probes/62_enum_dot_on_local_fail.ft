@@ -5,5 +5,5 @@ enum Card { a, b }
 main() {
     card as int = 1;
     c as Card = card::a;
-    print("{c} {card}");
+    std::io::print("{c} {card}");
 }

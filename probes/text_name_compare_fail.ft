@@ -1,0 +1,13 @@
+//@ expect: check-fail
+//@ stderr: contains "E5033"
+use std::io;
+
+f(t as Text, u as Text) (io, no_alloc) {
+    if t == u {
+        io::print("same");
+    }
+}
+
+main() {
+    f("x", "y");
+}

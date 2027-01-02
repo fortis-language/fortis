@@ -20,10 +20,10 @@ seven() as int {
 show(f as ~(() as int)) {
     match f {
         g as () as int => {
-            print("{g()}");
+            std::io::print("{g()}");
         },
         ~ => {
-            print("no");
+            std::io::print("no");
         },
     };
 }
@@ -61,10 +61,10 @@ faulty(k as int) as (() as int) ~ Bad {
 told(k as int) {
     match faulty(k) {
         g as () as int => {
-            print("{g()}");
+            std::io::print("{g()}");
         },
         ~Bad { n } => {
-            print("bad {n}");
+            std::io::print("bad {n}");
         },
     };
 }
@@ -77,7 +77,7 @@ both(s as string) as ~int {
         f = capture(t) () as int { t.len() };
     }
     second as () as int = f?;
-    print("{first()} {second()}");
+    std::io::print("{first()} {second()}");
     return 0;
 }
 
@@ -98,7 +98,7 @@ main() {
             show(f);
         },
         Choice::none => {
-            print("none");
+            std::io::print("none");
         },
     };
 }

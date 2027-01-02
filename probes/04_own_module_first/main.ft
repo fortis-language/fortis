@@ -4,5 +4,5 @@ use a;
 use b;
 
 main() {
-    print("{a::first()} {b::parse("z")}");
+    std::io::print("{a::first()} {b::parse("z")}");
 }

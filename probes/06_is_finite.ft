@@ -4,5 +4,5 @@ use std::math;
 
 main() {
     w as float = 1.0;
-    print("is_finite = {math::is_finite_f64(w)}");
+    std::io::print("is_finite = {math::is_finite_f64(w)}");
 }

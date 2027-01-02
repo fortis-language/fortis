@@ -7,11 +7,11 @@ main() {
     m.put("key", 7);
     view as Ref<Map<string, int>> = m.ref();
     key as string = "key";
-    print("{view.has(key)} {key}");
+    std::io::print("{view.has(key)} {key}");
     m.put(key, 8);
-    print("{m.has("key")} {"key"} {m.get("key").or(0)}");
+    std::io::print("{m.has("key")} {"key"} {m.get("key").or(0)}");
     t as mut TreeMap<string, int> = TreeMap();
     t.put("a", 1);
     tv as Ref<TreeMap<string, int>> = t.ref();
-    print("{tv.has("a")} {t.has("b")}");
+    std::io::print("{tv.has("a")} {t.has("b")}");
 }

@@ -1,8 +1,9 @@
 //@ отвергается: effect `panic` is not declared
+use std::io;
 divide(value as int) as int (io) {
     return 10 / value;
 }
 
 main() {
-    print("{divide(2)}");
+    io::print("{divide(2)}");
 }

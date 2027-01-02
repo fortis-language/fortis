@@ -5,5 +5,5 @@ main() {
     xs as mut List<int> = [2, 1];
     r as Ref<List<int>> = xs.ref();
     xs.sort[x](x);
-    print("{r}");
+    std::io::print("{r}");
 }

@@ -7,7 +7,7 @@ use std::text;
 main() {
     input as string = "Привет";
     v as Ref<string> = input.ref();
-    print(input);
-    print("символов = {text::char_len(v)}");
-    print("байтов = {text::byte_len(v)}");
+    std::io::print("{input}");
+    std::io::print("символов = {text::char_len(v)}");
+    std::io::print("байтов = {text::byte_len(v)}");
 }

@@ -11,20 +11,20 @@ main() {
     m.put("none", none);
     hit as ~(~int) = m.remove("seven");
     match hit {
-        v as int => { print("value {v}"); },
-        _w as ~int => { print("inner empty"); },
-        ~ => { print("missing"); },
+        v as int => { std::io::print("value {v}"); },
+        _w as ~int => { std::io::print("inner empty"); },
+        ~ => { std::io::print("missing"); },
     };
     inner as ~(~int) = m.remove("none");
     match inner {
-        v as int => { print("value {v}"); },
-        _w as ~int => { print("inner empty"); },
-        ~ => { print("missing"); },
+        v as int => { std::io::print("value {v}"); },
+        _w as ~int => { std::io::print("inner empty"); },
+        ~ => { std::io::print("missing"); },
     };
     miss as ~(~int) = m.remove("absent");
     match miss {
-        v as int => { print("value {v}"); },
-        _w as ~int => { print("inner empty"); },
-        ~ => { print("missing"); },
+        v as int => { std::io::print("value {v}"); },
+        _w as ~int => { std::io::print("inner empty"); },
+        ~ => { std::io::print("missing"); },
     };
 }

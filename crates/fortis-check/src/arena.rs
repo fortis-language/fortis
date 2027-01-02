@@ -173,8 +173,7 @@ impl<'a> Checker<'a> {
                         a.cap.span,
                     )
                     .with_note(
-                        "the first arena argument is capacity: \
-                            `bytes(4096)`",
+                        "the first arena argument is capacity: `Resource::bytes(4096)`",
                     ),
                 );
             }
@@ -298,7 +297,7 @@ impl<'a> Checker<'a> {
                                 )
                                 .with_note(
                                     "integers, floats, decimals and \
-                                     bytes have a zero; put the rest \
+                                     resources have a zero; put the rest \
                                      yourself",
                                 ),
                             );

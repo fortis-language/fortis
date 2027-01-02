@@ -7,5 +7,5 @@ half(n as int) as ~int {
 
 main() {
     half(4);
-    print("дошли сюда");
+    std::io::print("дошли сюда");
 }

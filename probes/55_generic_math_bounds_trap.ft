@@ -3,7 +3,7 @@
 use std::math;
 
 show(low as int, high as int) {
-    print("{math::clamp(0, low, high)}");
+    std::io::print("{math::clamp(0, low, high)}");
 }
 
 main() {

@@ -39,22 +39,22 @@ absent_string() as ~string {
 }
 
 side() as string {
-    print("third ran");
+    std::io::print("third ran");
     return "third";
 }
 
 side_ok() as string {
-    print("third ok");
+    std::io::print("third ok");
     return "third ok";
 }
 
 make_payload() as List<string> {
-    print("first made");
+    std::io::print("first made");
     return ["x", "y"];
 }
 
 replace_ok(ok as bool) as int ~ B | C {
-    ~{ print("rollback {~}"); }
+    ~{ std::io::print("rollback {~}"); }
     v as int = source(ok)? ~B {
         first = make_payload(),
         second = build_c(1)?,
@@ -64,7 +64,7 @@ replace_ok(ok as bool) as int ~ B | C {
 }
 
 replace_unnamed(ok as bool) as int ~ B | ~ {
-    ~{ print("unnamed rollback {~}"); }
+    ~{ std::io::print("unnamed rollback {~}"); }
     v as int = source(ok)? ~B {
         first = make_payload(),
         second = absent_string()?,
@@ -74,7 +74,7 @@ replace_unnamed(ok as bool) as int ~ B | ~ {
 }
 
 replace_done(ok as bool) as int ~ B | C {
-    ~{ print("done rollback {~}"); }
+    ~{ std::io::print("done rollback {~}"); }
     v as int = source(ok)? ~B {
         first = make_payload(),
         second = build_c(0)?,
@@ -84,7 +84,7 @@ replace_done(ok as bool) as int ~ B | C {
 }
 
 replace_nested(ok as bool) as int ~ B | C {
-    ~{ print("nested rollback {~}"); }
+    ~{ std::io::print("nested rollback {~}"); }
     v as int = source(ok)? ~B {
         first = make_payload(),
         second = build_c(1)? ~C {
@@ -120,9 +120,9 @@ describe_nested(r as int ~ B | C) as string {
 }
 
 main() {
-    print(describe(replace_ok(true)));
-    print(describe(replace_ok(false)));
-    print(describe(replace_done(false)));
-    print(describe_unnamed(replace_unnamed(false)));
-    print(describe_nested(replace_nested(false)));
+    std::io::print("{describe(replace_ok(true))}");
+    std::io::print("{describe(replace_ok(false))}");
+    std::io::print("{describe(replace_done(false))}");
+    std::io::print("{describe_unnamed(replace_unnamed(false))}");
+    std::io::print("{describe_nested(replace_nested(false))}");
 }

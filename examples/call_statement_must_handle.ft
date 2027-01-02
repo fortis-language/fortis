@@ -1,9 +1,10 @@
 //@ отвергается: may be absent where `i64` is required
+use std::io;
 connect(port as int) as ~int requires port > 0 {
     return port;
 }
 
 main() {
     x as int = connect(80);
-    print("дошли сюда {x}");
+    io::print("дошли сюда {x}");
 }

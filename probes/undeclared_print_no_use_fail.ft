@@ -1,0 +1,6 @@
+//@ expect: check-fail
+//@ stderr: contains "error[E3001]"
+//@ stderr: contains "`print` is a function of `std::io`: `use std::io;` and `io::print(\"...\")`"
+main() {
+    print("hi");
+}

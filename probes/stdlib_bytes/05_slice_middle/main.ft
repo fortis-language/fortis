@@ -11,7 +11,7 @@ main() {
         last as ~u8 = bytes.at(1);
         first.then { |a|
             last.then { |b|
-                print("slice: {bytes.len()} {a} {b}");
+                std::io::print("slice: {bytes.len()} {a} {b}");
             }~;
         }~;
     }~;

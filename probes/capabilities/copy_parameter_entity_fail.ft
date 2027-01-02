@@ -9,5 +9,6 @@ dup<T: copyable>(x as T) as List<T> {
 }
 
 main() {
-    print(dup(E { a = 1 }).len());
+    shown as i64 = dup(E { a = 1 }).len();
+    std::io::print("{shown}");
 }

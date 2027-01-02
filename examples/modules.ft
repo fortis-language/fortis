@@ -1,8 +1,9 @@
 //@ печатает: к оплате 1080
 //@ печатает: без скидки 900
 use shop::cart;
+use std::io;
 
 main() {
-    print("к оплате {cart::to_pay(300, 4)}");
-    print("без скидки {cart::to_pay(300, 3)}");
+    io::print("к оплате {cart::to_pay(300, 4)}");
+    io::print("без скидки {cart::to_pay(300, 3)}");
 }

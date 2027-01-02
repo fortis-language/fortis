@@ -77,7 +77,7 @@ fn aggregate_sizes_use_fields_and_generic_arguments() {
 #[test]
 fn dynamic_contents_do_not_change_indirect_handle_sizes() {
     let layout = layout(
-        "struct Text { text as string; }
+        "struct Txt { text as string; }
          entity Node { next as ~Node; text as string; }
          cell Worker { state as string; }
          enum TextOrNumber { text(s as string), number(n as int) }",
@@ -85,7 +85,7 @@ fn dynamic_contents_do_not_change_indirect_handle_sizes() {
     for name in [
         "string",
         "~string",
-        "Text",
+        "Txt",
         "TextOrNumber",
         "Span<int>",
         "MutSpan<byte>",
@@ -94,7 +94,7 @@ fn dynamic_contents_do_not_change_indirect_handle_sizes() {
     }
     for name in [
         "List<string>",
-        "Map<string, Text>",
+        "Map<string, Txt>",
         "Node",
         "Worker",
         "Cell<Worker>",

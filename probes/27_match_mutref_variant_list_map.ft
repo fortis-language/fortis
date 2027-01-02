@@ -123,7 +123,7 @@ main() {
         },
         Bag::empty => 0,
     };
-    print("bag={u} {rv}");
+    std::io::print("bag={u} {rv}");
     m2 as mut Map<string, string> = Map();
     m2.put("{11}a", "{12}b");
     d as mut Dead = Dead::data {
@@ -141,5 +141,5 @@ main() {
         },
         Dead::zero => 0,
     };
-    print("dead={dead}");
+    std::io::print("dead={dead}");
 }

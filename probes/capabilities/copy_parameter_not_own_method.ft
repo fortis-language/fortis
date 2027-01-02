@@ -4,7 +4,7 @@ struct Tag {
     n as int;
 
     state.copy() as int {
-        print("own copy");
+        std::io::print("own copy");
         return 777;
     }
 }
@@ -13,7 +13,7 @@ struct Loud {
     n as int;
 
     state.copy() as State {
-        print("loud copy");
+        std::io::print("loud copy");
         return State { n = state::n + 1000 };
     }
 }
@@ -40,15 +40,15 @@ later<T: copyable>(value as T) as T {
 
 main() {
     t as Pair<Tag> = both(Tag { n = 1 });
-    print("{t::a::n} {t::b::n}");
+    std::io::print("{t::a::n} {t::b::n}");
     l as Pair<Loud> = both(Loud { n = 2 });
-    print("{l::a::n} {l::b::n}");
+    std::io::print("{l::a::n} {l::b::n}");
     m as ~Loud = maybe::<Loud>(Loud { n = 3 });
     got as int = m.then { |x| x::n }.or(0);
-    print(got);
+    std::io::print("{got}");
     four as Loud = Loud { n = 4 };
     kept as Loud = later(four);
-    print(kept::n);
+    std::io::print("{kept::n}");
     five as Tag = Tag { n = 5 };
-    print(five.copy());
+    std::io::print("{five.copy()}");
 }

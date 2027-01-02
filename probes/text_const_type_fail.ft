@@ -1,0 +1,6 @@
+//@ expect: check-fail
+//@ stderr: contains "E5033"
+const T as Text = "";
+
+main() {
+}

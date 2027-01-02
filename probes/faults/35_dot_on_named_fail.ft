@@ -6,5 +6,5 @@ take() as Short ~ Short { return ~Short { missing = 1 }; }
 main() {
     x as Short ~ Short = take();
     y as int = x::missing;
-    print("{y}");
+    std::io::print("{y}");
 }

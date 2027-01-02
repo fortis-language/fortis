@@ -5,5 +5,5 @@ main() {
     b as int = 1;
     c as int = 1;
     r as bool = a == b == c;
-    print("{r}");
+    std::io::print("{r}");
 }

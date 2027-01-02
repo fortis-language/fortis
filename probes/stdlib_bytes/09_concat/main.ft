@@ -12,7 +12,7 @@ main() {
     last as ~u8 = joined.at(2);
     first.then { |a|
         last.then { |b|
-            print("concat: {left.len()} {a} {b} {right.len()} {joined.len()}");
+            std::io::print("concat: {left.len()} {a} {b} {right.len()} {joined.len()}");
         }~;
     }~;
 }

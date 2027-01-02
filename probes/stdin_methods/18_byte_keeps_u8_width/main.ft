@@ -7,6 +7,6 @@ use std::math;
 main() {
     result as ~u8 = io::byte();
     result.then { |b|
-        print("wrapped byte: {math::wrapping_add_u8(b, 255)}");
+        std::io::print("wrapped byte: {math::wrapping_add_u8(b, 255)}");
     }~;
 }

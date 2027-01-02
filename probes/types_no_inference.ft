@@ -2,5 +2,5 @@
 //@ stderr: contains "name `x` is not declared"
 main() {
     x = 10;
-    print("{x}");
+    std::io::print("{x}");
 }

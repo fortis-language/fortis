@@ -1,6 +1,7 @@
 //@ авария: DivisionByZero
+use std::io;
 main() {
     a as int = 1;
     b as int = 0;
-    print("{a / b}");
+    io::print("{a / b}");
 }

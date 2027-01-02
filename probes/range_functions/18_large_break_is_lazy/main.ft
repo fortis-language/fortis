@@ -4,7 +4,7 @@ main() {
     lo as u64 = 0;
     top as u64 = 18446744073709551615;
     for value in lo..top {
-        print("lazy first: {value}");
+        std::io::print("lazy first: {value}");
         break;
     }
 }

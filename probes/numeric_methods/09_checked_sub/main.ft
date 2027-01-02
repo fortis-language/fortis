@@ -5,13 +5,13 @@ main() {
     value as i8 = -120;
     present_diff as ~i8 = value.sub(8);
     present_diff.then { |diff|
-        print("checked_sub present: {diff}");
+        std::io::print("checked_sub present: {diff}");
     }~;
 
     overflow as ~i8 = value.sub(9);
     overflow.then { |diff|
-        print("unexpected: {diff}");
+        std::io::print("unexpected: {diff}");
     }.or_else {
-        print("checked_sub overflow: empty");
+        std::io::print("checked_sub overflow: empty");
     };
 }

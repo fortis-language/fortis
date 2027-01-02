@@ -9,5 +9,5 @@ as ((int) as int (E, no_capture)) {
 }
 main() {
     cb as (int) as int (pure, no_capture) = keep(identity);
-    print(cb(2));
+    std::io::print("{cb(2)}");
 }

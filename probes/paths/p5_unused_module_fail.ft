@@ -3,5 +3,5 @@
 
 main() {
     x as int = a::parse();
-    print("{x}");
+    std::io::print("{x}");
 }

@@ -10,5 +10,5 @@ entity Counter {
 
 main() {
     c as Counter = Counter();
-    print("{c::n}");
+    std::io::print("{c::n}");
 }

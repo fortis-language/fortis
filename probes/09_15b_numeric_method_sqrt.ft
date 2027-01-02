@@ -4,9 +4,9 @@ use std::math;
 main() {
     v as float = 4.0;
     x as float = math::sqrt_f64(v);
-    print("sqrt = {x}");
+    std::io::print("sqrt = {x}");
     y as float = math::pow_int_f64(v, 2);
-    print("pow = {y}");
+    std::io::print("pow = {y}");
     z as int = math::abs_i64(-5);
-    print("abs = {z}");
+    std::io::print("abs = {z}");
 }

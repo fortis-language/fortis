@@ -19,6 +19,6 @@ cell Counter {
 }
 main() {
     c as Cell<Counter> = create Counter();
-    print(c.ask().again(&c));
-    print(c.ask().count());
+    std::io::print("{c.ask().again(&c)}");
+    std::io::print("{c.ask().count()}");
 }

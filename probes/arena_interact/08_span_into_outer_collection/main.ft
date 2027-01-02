@@ -2,7 +2,7 @@
 //@ stderr: contains "place `out` is declared outside"
 main() {
     out as mut List<Span<int>> = [];
-    arena(bytes(16), "t") { |a|
+    arena(Resource::bytes(16), "t") { |a|
         out.push(a.alloc(5));
     };
 }

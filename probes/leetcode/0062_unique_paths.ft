@@ -25,6 +25,6 @@ paths(m as int, n as int) as int {
 }
 
 main() {
-    print("пример 1: {paths(3, 7)}");
-    print("пример 2: {paths(3, 2)}");
+    std::io::print("пример 1: {paths(3, 7)}");
+    std::io::print("пример 2: {paths(3, 2)}");
 }

@@ -24,7 +24,7 @@ roman(s as List<char>) as int {
 }
 
 main() {
-    print("пример 1: {roman(['I', 'I', 'I'])}");
-    print("пример 2: {roman(['L', 'V', 'I', 'I', 'I'])}");
-    print("пример 3: {roman(['M', 'C', 'M', 'X', 'C', 'I', 'V'])}");
+    std::io::print("пример 1: {roman(['I', 'I', 'I'])}");
+    std::io::print("пример 2: {roman(['L', 'V', 'I', 'I', 'I'])}");
+    std::io::print("пример 3: {roman(['M', 'C', 'M', 'X', 'C', 'I', 'V'])}");
 }

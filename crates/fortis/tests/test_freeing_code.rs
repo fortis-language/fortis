@@ -66,7 +66,7 @@ const BRANCHES: &str = "build() as List<int> { return [1, 2, 3]; }
         first~;
         return 1;
     }
-    main() { print(hold(false)); print(hold(true)); }";
+    main() { std::io::print(\"{hold(false)}\"); std::io::print(\"{hold(true)}\"); }";
 
 #[test]
 fn every_named_point_releases_its_value() {
@@ -98,7 +98,8 @@ fn every_named_point_releases_its_value() {
 fn the_same_program_gives_the_same_text() {
     // Repeated loads use the same diagnostic path as well as the same source.
     let mut sink = Sink::new();
-    let file = fortis_diagnostics::SourceFile::new(0, "free.ft", BRANCHES);
+    let plain = BRANCHES.replace("std::io::print(", "fortis_print(");
+    let file = fortis_diagnostics::SourceFile::new(0, "free.ft", &plain);
     let tokens = fortis_lexer::Lexer::new(&file, &mut sink).tokenize();
     let program = fortis_parser::parse(tokens, &mut sink);
     let prepared = fortis::prepare(&program, &mut sink).unwrap();
@@ -115,7 +116,7 @@ fn a_list_is_freed_after_its_element_is_taken() {
         "main() {
              xs as List<List<int>> = [[1], [2]];
              inner as List<int> = xs[0];
-             print(\"{inner.len()}\");
+             std::io::print(\"{inner.len()}\");
          }",
     );
     let resolution = &checked.resolution;
@@ -144,7 +145,7 @@ fn a_string_is_freed_by_its_one_owner() {
         "main() {
              a as string = \"{1}\";
              b as string = a;
-             print(b);
+             std::io::print(\"{b}\");
          }",
     );
     let resolution = &checked.resolution;
@@ -171,7 +172,7 @@ fn a_part_write_keeps_the_name_whole() {
          main() {
              b as mut Box = Box { items = [1] };
              b::items = [7, 8];
-             print(\"{b::items}\");
+             std::io::print(\"{b::items}\");
          }",
     );
     let resolution = &checked.resolution;
@@ -197,7 +198,7 @@ fn a_walked_value_without_a_name_is_freed_after_the_walk() {
         "build() as List<List<int>> { return [[1], [2]]; }
          main() {
              for inner in build() {
-                 print(\"{inner}\");
+                 std::io::print(\"{inner}\");
              }
          }",
     );
@@ -225,15 +226,18 @@ fn a_walked_value_without_a_name_is_freed_after_the_walk() {
 #[test]
 fn builtin_reading_functions_match_registry() {
     let builtins = fortis_check::builtins();
-    assert!(builtins.contains_key("print"));
-    assert!(builtins.contains_key("bytes"));
-    assert!(builtins.contains_key("read_line"));
-    assert!(builtins.contains_key("parse_f64"));
-    assert!(builtins.contains_key("pool_next_id"));
-    assert!(builtins.contains_key("stale_handle"));
-    assert_eq!(builtins.len(), 17);
-    assert!(fortis_check::builtin_reads("utf8_byte_at", 1));
-    assert!(!fortis_check::builtin_reads("utf8_from_bytes", 0));
+    assert!(!builtins.contains_key("print"));
+    assert!(!builtins.contains_key("bytes"));
+    assert!(builtins.contains_key("fortis_print"));
+    assert!(builtins.contains_key("fortis_read_line"));
+    assert!(builtins.contains_key("fortis_parse_f64"));
+    assert!(builtins.contains_key("fortis_pool_next_id"));
+    assert!(builtins.contains_key("fortis_stale_handle"));
+    assert_eq!(builtins.len(), 19);
+    assert!(fortis_check::builtin_reads("fortis_utf8_byte_at", 1));
+    assert!(!fortis_check::builtin_reads("fortis_utf8_from_bytes", 0));
+    assert!(fortis_check::builtin_reads("Resource::bytes", 0));
+    assert!(fortis_check::builtin_reads("Map::with_seed", 0));
 }
 
 #[test]
@@ -248,7 +252,7 @@ fn a_compound_write_to_the_receiver_does_not_free_it() {
          main() {
              c as mut Counter = Counter { n = 0 };
              c.bump();
-             print(c::n);
+             std::io::print(\"{c::n}\");
          }",
         b"1\n",
     );
@@ -264,7 +268,7 @@ fn a_chain_of_gives_frees_once() {
              a as List<int> = build();
              b as List<int> = a;
              c as List<int> = b;
-             print(1);
+             std::io::print(\"{1}\");
          }",
         b"1\n",
     );
@@ -282,7 +286,7 @@ fn a_given_argument_is_not_freed_by_the_caller() {
          main() {
              a as List<int> = build();
              b as List<int> = keep(a);
-             print(1);
+             std::io::print(\"{1}\");
              b~;
          }",
         b"1\n",
@@ -300,7 +304,7 @@ fn an_unread_parameter_is_freed_by_its_function() {
          main() {
              a as List<int> = build();
              ignore(a);
-             print(1);
+             std::io::print(\"{1}\");
          }",
         b"1\n",
     );
@@ -315,7 +319,7 @@ fn an_overwritten_handle_is_freed() {
          main() {
              a as mut List<int> = build();
              a = build();
-             print(1);
+             std::io::print(\"{1}\");
          }",
         b"1\n",
     );

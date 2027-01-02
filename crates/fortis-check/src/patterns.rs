@@ -2006,7 +2006,7 @@ impl<'a> Checker<'a> {
                                     codes::E4001,
                                     format!(
                                         "field `{field}` of type \
-                                             `{}` is assigned `{}`",
+                                         `{}` is assigned `{}`",
                                         want.name(),
                                         actual.name()
                                     ),
@@ -2014,7 +2014,7 @@ impl<'a> Checker<'a> {
                                 )
                                 .with_note(
                                     "the language has no implicit \
-                                            conversions",
+                                        conversions",
                                 ),
                             );
                         }

@@ -26,7 +26,7 @@ show(r as int ~ Skip | Limit) as string {
 }
 
 main() {
-    print(show(pick(1)));
-    print(show(pick(2)));
-    print(show(pick(3)));
+    std::io::print("{show(pick(1))}");
+    std::io::print("{show(pick(2))}");
+    std::io::print("{show(pick(3))}");
 }

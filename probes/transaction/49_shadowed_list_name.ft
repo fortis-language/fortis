@@ -35,5 +35,5 @@ main() {
         x as int => x,
         ~e as E => -e::n,
     };
-    print("{va} {vb}");
+    std::io::print("{va} {vb}");
 }

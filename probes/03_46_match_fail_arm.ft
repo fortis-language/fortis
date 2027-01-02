@@ -7,5 +7,5 @@ compute(x as int) as ~int {
 
 main() {
     v as int = compute(-1).then { |value| value }.or_else { -999 };
-    print("{v}");
+    std::io::print("{v}");
 }

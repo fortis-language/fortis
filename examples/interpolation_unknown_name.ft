@@ -1,4 +1,5 @@
 //@ отвергается: name `zzz` is not declared
+use std::io;
 main() {
-    print("итого: {zzz}");
+    io::print("итого: {zzz}");
 }

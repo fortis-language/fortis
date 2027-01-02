@@ -11,5 +11,5 @@ main() {
     r = Node { value = 3, next~ };
     seen as Ref<~Node> = head::next.ref();
     v as int = seen.then { |n| n::value }.or(0);
-    print("{v}");
+    std::io::print("{v}");
 }

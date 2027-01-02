@@ -146,12 +146,19 @@ struct Names<'a> {
 
 impl<'a> Names<'a> {
     fn new(program: &Program, modules: &'a Modules) -> Self {
-        let builtins = fortis_check::builtins();
         let mut names = Self {
             homes: HashMap::new(),
             modules,
         };
+        // A reserved name is reported where it is declared, and a use of
+        // it means the built-in one.
         let mut add = |name: &str, at: Span, kind, vis: Vis| {
+            let ty = matches!(kind, Kind::Type | Kind::Enum);
+            if name.starts_with("fortis_")
+                || ty && fortis_check::is_builtin_type(name)
+            {
+                return;
+            }
             let homes =
                 names.homes.entry(name.to_string()).or_default();
             match homes
@@ -163,9 +170,7 @@ impl<'a> Names<'a> {
             }
         };
         for f in &program.functions {
-            if !builtins.contains_key(f.name.as_str())
-                && f.name != "main"
-            {
+            if f.name != "main" {
                 add(&f.name, f.name_span, Kind::Function, f.vis);
             }
         }
@@ -390,8 +395,7 @@ impl Rewrite<'_, '_> {
             }
         };
         self.sink.push(
-            Diagnostic::error(codes::E8017, message, at)
-                .with_note(note),
+            Diagnostic::error(codes::E8017, message, at).with_note(note),
         );
     }
 
@@ -428,37 +432,57 @@ impl Rewrite<'_, '_> {
             return None;
         }
         let Some(target) = hits.first().map(|l| l.target) else {
-            self.sink.push(
-                Diagnostic::error(
-                    codes::E8010,
-                    format!(
-                        "`{module}` is not a module this file uses"
-                    ),
-                    at,
-                )
-                .with_note(
-                    "a module is named by the last word of its `use`",
-                ),
-            );
+            let mut said = Diagnostic::error(
+                codes::E8010,
+                format!("`{module}` is not a module this file uses"),
+                at,
+            )
+            .with_note("a module is named by the last word of its `use`");
+            if crate::source::has_standard_module(&[
+                "std".to_string(),
+                module.to_string(),
+            ]) {
+                said = said.with_help(format!(
+                    "add `use std::{module};`"
+                ));
+            }
+            self.sink.push(said);
             return None;
         };
+        if bare.starts_with("fortis_")
+            || fortis_check::is_builtin_type(bare)
+                && !accept(Kind::Function)
+        {
+            return None;
+        }
         let declared =
             self.names.files(bare, &accept).contains(&target);
         if !declared {
-            self.sink.push(
-                Diagnostic::error(
-                    codes::E8011,
-                    format!(
-                        "module `{module}` does not declare \
-                             `{bare}`"
-                    ),
-                    at,
-                )
-                .with_note(
-                    "a module declares functions, types, enums \
-                            and constants",
+            let mut said = Diagnostic::error(
+                codes::E8011,
+                format!(
+                    "module `{module}` does not declare \
+                         `{bare}`"
                 ),
+                at,
+            )
+            .with_note(
+                "a module declares functions, types, enums \
+                        and constants",
             );
+            let std_io = self.names.modules.paths[target as usize]
+                .as_deref()
+                == Some("std::io");
+            if std_io && bare == "eprintln" {
+                said = said.with_help(format!(
+                    "write `{module}::print_error(...)`"
+                ));
+            } else if std_io && bare == "eprint" {
+                said = said.with_help(format!(
+                    "write `{module}::write_error(...)`"
+                ));
+            }
+            self.sink.push(said);
             return None;
         }
         Some(self.names.canonical(target, bare))
@@ -908,8 +932,10 @@ impl Rewrite<'_, '_> {
                         generic_args: Vec::new(),
                         fields,
                     };
-                } else if callee != "Map::with_seed"
-                    && let Some(name) =
+                } else if !matches!(
+                    callee.as_str(),
+                    "Map::with_seed" | "Resource::bytes"
+                ) && let Some(name) =
                         self.resolve(callee, expr.span, |k| {
                             matches!(k, Kind::Function | Kind::Type)
                         })
@@ -1220,7 +1246,7 @@ impl Rewrite<'_, '_> {
 #[cfg(test)]
 mod tests {
     use fortis_diagnostics::Sink;
-    use fortis_tree::{ExprKind, Program, Stmt};
+    use fortis_tree::{ExprKind, Program, Stmt, StrPart};
 
     /// Load a temporary multi-file program rooted at `main`.
     fn load(
@@ -1319,7 +1345,7 @@ mod tests {
     fn a_bare_private_function_explains_visibility() {
         let files = [
             ("a.ft", "private secret() as int { return 1; }"),
-            ("main.ft", "use a; main() { print(secret()); }"),
+            ("main.ft", "use a; main() { std::io::print(\"{secret()}\"); }"),
         ];
         let (sink, _) = load("e8017-private", &files);
         assert_eq!(codes(&sink), ["E8017"]);
@@ -1337,18 +1363,20 @@ mod tests {
         );
     }
 
-    /// Builtin names remain bound to the language rather than a module.
+    /// A program's own `print` is an ordinary function, not a builtin.
     #[test]
-    fn a_builtin_call_is_left_to_the_check() {
-        let m = "print(x as int) as int { return x; }";
-        let main = "use a; use b; main() { print(\"hi\"); }";
+    fn a_program_print_is_not_a_builtin() {
+        let m = "public print(x as int) as int { return x; }";
+        let main = "use a; use b;
+                    main() { std::io::print(\"{a::print(1)} {b::print(2)}\"); }";
         let files =
             [("a.ft", m), ("b.ft", m), ("main.ft", main)];
-        let (sink, p) = load("builtin", &files);
+        let (sink, p) = load("own-print", &files);
         assert_eq!(codes(&sink), Vec::<String>::new());
         let p = p.expect("связывание молчит");
         assert!(p.functions.iter().any(|f| f.name == "a::print"));
-        assert_eq!(callee(&p, "main"), "print");
+        assert!(p.functions.iter().any(|f| f.name == "b::print"));
+        assert_eq!(callee(&p, "main"), "std::io::print");
     }
 
     /// Two imported modules declaring the same name remain ambiguous unqualified.
@@ -1403,7 +1431,7 @@ mod tests {
                 x as Entry = a::Entry { n = 1 };
                 m as Mode = a::Mode::fast;
                 n as int = LIMIT;
-                print(\"{x::n}{n}\");
+                std::io::print(\"{x::n}{n}\");
             }";
         let files = [("a.ft", a), ("main.ft", main)];
         let (sink, _) = load("e8017-kinds", &files);
@@ -1481,7 +1509,7 @@ mod tests {
     /// Standard library modules need no `use` when addressed via `std::...`.
     #[test]
     fn the_library_is_named_by_its_path() {
-        let call = "std::io::line(bytes(8))";
+        let call = "std::io::line(Resource::bytes(8))";
         let main = format!("main() {{ {call}; }}");
         let (sink, p) = load("std", &[("main.ft", &main)]);
         assert_eq!(codes(&sink), Vec::<String>::new());
@@ -1490,11 +1518,11 @@ mod tests {
             "std::io::line"
         );
 
-        let short = "main() { io::line(bytes(8)); }";
+        let short = "main() { io::line(Resource::bytes(8)); }";
         let (sink, _) = load("std-short", &[("main.ft", short)]);
         assert_eq!(codes(&sink), ["E8010"]);
 
-        let used = "use std::io; main() { io::line(bytes(8)); }";
+        let used = "use std::io; main() { io::line(Resource::bytes(8)); }";
         let (sink, _) = load("std-use", &[("main.ft", used)]);
         assert_eq!(codes(&sink), Vec::<String>::new());
     }
@@ -1502,7 +1530,7 @@ mod tests {
     /// Only the standard library may invoke primitives directly.
     #[test]
     fn a_primitive_is_for_the_library() {
-        let main = "main() { read_line(bytes(8)); }";
+        let main = "main() { fortis_read_line(Resource::bytes(8)); }";
         let (sink, _) = load("e8013", &[("main.ft", main)]);
         assert_eq!(codes(&sink), ["E8013"]);
     }
@@ -1510,46 +1538,42 @@ mod tests {
     #[test]
     fn every_primitive_names_its_library_call() {
         let main = "main() {
-            n as int = utf8_byte_len(\"a\");
-            b as u8 = utf8_byte_at(\"a\", 0).or(0);
-            c as char = utf8_char_at(\"a\", 0).or('x');
+            n as int = fortis_utf8_byte_len(\"a\");
+            b as u8 = fortis_utf8_byte_at(\"a\", 0).or(0);
+            c as char = fortis_utf8_char_at(\"a\", 0).or('x');
             xs as List<u8> = [65];
-            s as string = utf8_from_bytes(xs).or(\"\");
-            q as ~(~string) = read_line(bytes(1));
-            d as f64 = ieee_div_f64(1.0, 2.0);
-            r as f64 = ieee_sqrt_f64(4.0);
-            f as ~f64 = parse_f64(\"1.5\");
-            stdin_byte();
-            stdin_char();
-            write_text(\"w\");
-            ewrite_text(\"e\");
-            resource_bytes(bytes(1));
-            pool_next_id();
-            stale_handle();
-            print(n); print(b); print(c); print(s);
-            print(d); print(r); print(f.or(0.0));
+            s as string = fortis_utf8_from_bytes(xs).or(\"\");
+            q as ~(~string) = fortis_read_line(Resource::bytes(1));
+            d as f64 = fortis_ieee_div_f64(1.0, 2.0);
+            r as f64 = fortis_ieee_sqrt_f64(4.0);
+            f as ~f64 = fortis_parse_f64(\"1.5\");
+            fortis_stdin_byte();
+            fortis_stdin_char();
+            fortis_resource_bytes(Resource::bytes(1));
+            fortis_pool_next_id();
+            fortis_stale_handle();
+            std::io::print(\"{n}\"); std::io::print(\"{b}\"); std::io::print(\"{c}\"); std::io::print(\"{s}\");
+            std::io::print(\"{d}\"); std::io::print(\"{r}\"); std::io::print(\"{f.or(0.0)}\");
         }";
         let (sink, _) = load("e8013-all", &[("main.ft", main)]);
-        assert_eq!(sink.diagnostics().len(), 15);
+        assert_eq!(sink.diagnostics().len(), 13);
         let want = [
-            ("utf8_byte_len", "call `std::text::byte_len(...)`"),
-            ("utf8_byte_at", "call `std::text::byte_at(...)`"),
-            ("utf8_char_at", "call `std::text::char_at(...)`"),
+            ("fortis_utf8_byte_len", "call `std::text::byte_len(...)`"),
+            ("fortis_utf8_byte_at", "call `std::text::byte_at(...)`"),
+            ("fortis_utf8_char_at", "call `std::text::char_at(...)`"),
             (
-                "utf8_from_bytes",
+                "fortis_utf8_from_bytes",
                 "call `std::text::from_bytes(...)`",
             ),
-            ("read_line", "call `std::io::line(...)`"),
-            ("ieee_div_f64", "call `std::math::div_f64(...)`"),
-            ("ieee_sqrt_f64", "call `std::math::sqrt_f64(...)`"),
-            ("parse_f64", "call `std::parse::float(...)`"),
-            ("stdin_byte", "call `std::io::byte()`"),
-            ("stdin_char", "call `std::io::char()`"),
-            ("write_text", "call `std::io::write(...)`"),
-            ("ewrite_text", "call `std::io::eprint(...)`"),
-            ("resource_bytes", "call `bytes(...)`"),
-            ("pool_next_id", "call `std::pool::Pool()`"),
-            ("stale_handle", "call `std::pool`"),
+            ("fortis_read_line", "call `std::io::line(...)`"),
+            ("fortis_ieee_div_f64", "call `std::math::div_f64(...)`"),
+            ("fortis_ieee_sqrt_f64", "call `std::math::sqrt_f64(...)`"),
+            ("fortis_parse_f64", "call `std::parse::float(...)`"),
+            ("fortis_stdin_byte", "call `std::io::byte()`"),
+            ("fortis_stdin_char", "call `std::io::char()`"),
+            ("fortis_resource_bytes", "call `Resource::bytes(...)`"),
+            ("fortis_pool_next_id", "call `std::pool::Pool()`"),
+            ("fortis_stale_handle", "call `std::pool`"),
         ];
         for (name, hint) in want {
             let said = sink.diagnostics().iter().find(|d| {
@@ -1587,20 +1611,23 @@ mod tests {
                 mode as a::Mode = a::Mode::wrap(right::n);
                 fast as b::Mode = b::Mode::fast;
                 c as Cell<a::Counter> = create a::Counter();
-                print(match left { a::Entry { n } => n, _ => 0 });
-                print(match mode {
+                shown as int = match left { a::Entry { n } => n, _ => 0 };
+                std::io::print(\"{shown}\");
+                shown_1 as int = match mode {
                     a::Mode::fast => 0,
                     a::Mode::wrap(n) => n,
-                });
-                print(match fast { b::Mode::fast => 1 });
-                print(c.ask().read());
+                };
+                std::io::print(\"{shown_1}\");
+                shown_2 as int = match fast { b::Mode::fast => 1 };
+                std::io::print(\"{shown_2}\");
+                std::io::print(\"{c.ask().read()}\");
             }";
         let (mut sink, p) = load(
             "qualified-values",
             &[("main.ft", main), ("a.ft", a), ("b.ft", b)],
         );
         let p = p.unwrap();
-        assert_eq!(p.imported_files, [1, 2]);
+        assert_eq!(p.imported_files, [1, 2, 3]);
         let ready = crate::prepare(&p, &mut sink);
         assert!(ready.is_some(), "{:?}", sink.diagnostics());
         let mut lines = Vec::new();
@@ -1617,7 +1644,7 @@ mod tests {
                 r as std::Ref<a::T>, w as std::MutRef<a::T>,
                 ptr as *a::T, wptr as *mut a::T, c as Cell<a::C>,
                 addr as std::cell::Addr<a::C>, m as Map<int, a::T>) {}
-            main() { LIMIT as int = 8; print(LIMIT); }";
+            main() { LIMIT as int = 8; std::io::print(\"{LIMIT}\"); }";
         let (sink, program) = load(
             "qualified-types",
             &[
@@ -1636,8 +1663,18 @@ mod tests {
         let ExprKind::Call { args, .. } = &output.kind else {
             panic!("expected print");
         };
+        let ExprKind::Str(parts) = &args[0].kind else {
+            panic!("expected text literal");
+        };
+        let slot = parts
+            .iter()
+            .find_map(|part| match part {
+                StrPart::Expr(e) => Some(e),
+                _ => None,
+            })
+            .expect("substitution");
         assert!(
-            matches!(&args[0].kind, ExprKind::Name(n) if n == "LIMIT")
+            matches!(&slot.kind, ExprKind::Name(n) if n == "LIMIT")
         );
         let sample =
             p.functions.iter().find(|f| f.name == "sample").unwrap();
@@ -1663,9 +1700,9 @@ mod tests {
     fn geo_body_errors_stay_in_geo() {
         let main = "use geo;
                     total() as int (pure) { return geo::area(); }
-                    main() { print(total()); }";
+                    main() { std::io::print(\"{total()}\"); }";
         let geo =
-            "public area() as int (pure) { print(1); return 1; }";
+            "public area() as int (pure) { std::io::print(\"{1}\"); return 1; }";
         let (mut sink, p) =
             load("geo", &[("main.ft", main), ("geo.ft", geo)]);
         fortis_check::check(&p.unwrap(), &mut sink);
@@ -1676,7 +1713,7 @@ mod tests {
     #[test]
     fn bare_types_and_constants_need_the_module() {
         let module = "public struct T {} public const N as int = 1;";
-        let main = "use a; use b; main() { x as T = T {}; print(N); }";
+        let main = "use a; use b; main() { x as T = T {}; std::io::print(\"{N}\"); }";
         let (sink, _) = load(
             "ambiguous-types",
             &[
@@ -1700,7 +1737,7 @@ mod tests {
         public make_entry() as Entry (pure) { return Entry {}; }";
         let write = "s as mut m::Entry = m::make_entry(); s::hidden = 1;";
         for body in [
-            format!(r#"arena(bytes(64), "test") {{ |a| {write} }};"#),
+            format!(r#"arena(Resource::bytes(64), "test") {{ |a| {write} }};"#),
             format!("value as int = match true {{ true => {{ {write} 0 }}, false => 1 }};"),
             format!("f as () as int = () as int {{ {write} return 0; }};"),
             format!("x as ~int = 1; x.then {{ |n| {write} n }}~;"),
@@ -1721,14 +1758,16 @@ mod tests {
         let main = "use m;
                     main() {
                         v as m::Opt = m::Opt::some(m::add(2));
-                        print(match v {
+                        shown as int = match v {
                             m::Opt::none => 0,
                             m::Opt::some(n) => n,
-                        });
-                        print(match v {
+                        };
+                        std::io::print(\"{shown}\");
+                        shown_1 as int = match v {
                             m::Opt::some { n = 3 } => 1,
                             _ => 0,
-                        });
+                        };
+                        std::io::print(\"{shown_1}\");
                     }";
         let (sink, p) = load("ids", &[("main.ft", main), ("m.ft", m)]);
         assert_eq!(codes(&sink), Vec::<String>::new());

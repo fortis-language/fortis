@@ -6,6 +6,6 @@
 main() {
     xs as List<int> = [1, 2, 3];
     zero as int = 0;
-    print("до аварии");
-    print("{xs.len() / zero}");
+    std::io::print("до аварии");
+    std::io::print("{xs.len() / zero}");
 }

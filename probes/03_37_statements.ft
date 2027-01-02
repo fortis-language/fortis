@@ -4,9 +4,9 @@ main() {
     x += 5;
     shadow x as int = 42;
     call_expr_stmt();
-    print("{x}");
+    std::io::print("{x}");
 }
 
 call_expr_stmt() {
-    print("expr-stmt call");
+    std::io::print("expr-stmt call");
 }

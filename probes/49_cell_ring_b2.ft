@@ -24,5 +24,5 @@ main() {
     b as Cell<Peer> = create Peer();
     a.post().meet(&b);
     b.post().meet(&a);
-    print(a.ask().ping());
+    std::io::print("{a.ask().ping()}");
 }

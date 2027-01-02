@@ -55,12 +55,12 @@ fn ordered_works_for_every_ordered_type() {
     let text = format!(
         "{ORDERED}
 main() {{
-    print(\"{{min(2, 3)}} {{max(2, 3)}} {{relay(2, 3)}}\");
-    print(\"{{min(\"b\", \"a\")}} {{max(\"b\", \"a\")}}\");
-    print(\"{{clamp(5, 0, 3)}}\");
-    print(\"{{clamp(\"bb\", \"aa\", \"cc\")}}\");
-    print(\"{{min('b', 'a')}} {{clamp('b', 'a', 'c')}}\");
-    print(\"{{same(\"a\", \"a\")}} {{same(1, 2)}}\");
+    std::io::print(\"{{min(2, 3)}} {{max(2, 3)}} {{relay(2, 3)}}\");
+    std::io::print(\"{{min(\"b\", \"a\")}} {{max(\"b\", \"a\")}}\");
+    std::io::print(\"{{clamp(5, 0, 3)}}\");
+    std::io::print(\"{{clamp(\"bb\", \"aa\", \"cc\")}}\");
+    std::io::print(\"{{min('b', 'a')}} {{clamp('b', 'a', 'c')}}\");
+    std::io::print(\"{{same(\"a\", \"a\")}} {{same(1, 2)}}\");
 }}
 "
     );
@@ -76,8 +76,8 @@ main() {{
     y as i8 = 2;
     c as char = 'b';
     d as char = 'a';
-    print(\"{{min(x, y)}} {{max(x, y)}}\");
-    print(\"{{min(c, d)}} {{clamp(5d, 0d, 3d)}}\");
+    std::io::print(\"{{min(x, y)}} {{max(x, y)}}\");
+    std::io::print(\"{{min(c, d)}} {{clamp(5d, 0d, 3d)}}\");
 }}
 "
     );
@@ -91,7 +91,7 @@ fn ordered_rejects_a_record_at_the_call() {
 struct Point {{ x as int; }}
 main() {{
     p as Point = Point {{ x = 1 }};
-    print(\"{{min(p, p)::x}}\");
+    std::io::print(\"{{min(p, p)::x}}\");
 }}
 "
     );
@@ -162,19 +162,19 @@ fn equatable_accepts_flat_records_and_compares_fields() {
     let text = format!(
         "{EQUATABLE}
 main() {{
-    print(\"{{same(1, 1)}}\");
+    std::io::print(\"{{same(1, 1)}}\");
     a as Box<int> = Box::<int> {{ value = 1 }};
     b as Box<int> = Box::<int> {{ value = 1 }};
-    print(\"{{same_box(a, b)}}\");
+    std::io::print(\"{{same_box(a, b)}}\");
     t1 as Tag<int> = Tag::<int> {{ n = 1 }};
     t2 as Tag<int> = Tag::<int> {{ n = 1 }};
-    print(\"{{same_tag(t1, t2)}}\");
+    std::io::print(\"{{same_tag(t1, t2)}}\");
     x as ~int = 1;
     y as ~int = 1;
-    print(\"{{same_opt(x, y)}}\");
+    std::io::print(\"{{same_opt(x, y)}}\");
     l1 as List<int> = [1, 2];
     l2 as List<int> = [1, 2];
-    print(\"{{same_list(l1, l2)}}\");
+    std::io::print(\"{{same_list(l1, l2)}}\");
 }}
 "
     );
@@ -186,7 +186,7 @@ fn equatable_rejects_a_function_argument() {
     let text = format!(
         "{EQUATABLE}
 f(x as int) as int {{ return x; }}
-main() {{ print(\"{{same(f, f)}}\"); }}
+main() {{ std::io::print(\"{{same(f, f)}}\"); }}
 "
     );
     let text = failed(&text, "E4019");
@@ -205,7 +205,7 @@ main() {{
     a as Box<(int) as int> = Box::<(int) as int> {{
         value = f,
     }};
-    print(\"{{same_box(a, a)}}\");
+    std::io::print(\"{{same_box(a, a)}}\");
 }}
 "
     );
@@ -228,20 +228,20 @@ fn span_equality_needs_no_element_capability() {
     let text = format!(
         "{EQUATABLE}
 main() {{
-    arena(bytes(256), \"s\") {{ |r|
+    arena(Resource::bytes(256), \"s\") {{ |r|
         x as Span<int> = r.alloc(1);
         y as Span<int> = r.alloc(1);
         f as () as int (no_capture) = () as int {{ return 7; }};
         p as Span<() as int (no_capture)> = r.alloc(f);
         q as Span<() as int (no_capture)> = r.alloc(f);
-        print(\"{{any_span(x, y)}} {{any_span(p, q)}}\");
+        std::io::print(\"{{any_span(x, y)}} {{any_span(p, q)}}\");
         a as ~Span<int> = x;
         b as ~Span<int> = x;
         c as ~Span<int> = a.when {{ |v| false }};
-        print(\"{{any_opt_span(a, b)}} {{any_opt_span(a, c)}}\");
+        std::io::print(\"{{any_opt_span(a, b)}} {{any_opt_span(a, c)}}\");
         xs as List<Span<int>> = [x, y];
         ys as List<Span<int>> = [x, y];
-        print(\"{{xs == ys}}\");
+        std::io::print(\"{{xs == ys}}\");
     }};
 }}
 "
@@ -260,7 +260,7 @@ same_node<T: equatable>(a as T, b as T) as bool (pure) {{
 main() {{
     a as Node = Node {{ n = 1, next~ }};
     b as Node = Node {{ n = 1, next~ }};
-    print(\"{{same_node(a, b)}}\");
+    std::io::print(\"{{same_node(a, b)}}\");
 }}
 "
     );
@@ -275,7 +275,7 @@ entity G<T> {{ n as T; next as ~G<G<T>>; }}
 main() {{
     a as G<int> = G {{ n = 1, next~ }};
     b as G<int> = G {{ n = 1, next~ }};
-    print(\"{{same(a, b)}}\");
+    std::io::print(\"{{same(a, b)}}\");
 }}
 "
     );
@@ -331,23 +331,23 @@ fn copyable_allows_a_flat_element() {
 main() {{
     xs as List<int> = [1, 2];
     ys as List<int> = copy_all(xs);
-    print(\"{{ys.len()}}\");
+    std::io::print(\"{{ys.len()}}\");
     es as List<~int> = [1];
     got as List<int> = collect(es);
-    print(\"{{got.len()}}\");
+    std::io::print(\"{{got.len()}}\");
     m as mut Map<int, int> = Map();
     m.put(1, 2);
     mc as Map<int, int> = map_copy(m);
-    print(\"{{mc.len()}}\");
+    std::io::print(\"{{mc.len()}}\");
     ps as List<Pair> = [Pair {{ a = 1, b = 2 }}];
     qs as List<Pair> = copy_all(ps);
-    print(\"{{qs.len()}}\");
+    std::io::print(\"{{qs.len()}}\");
     es2 as List<~int> = [2];
     all as ~List<int> = all_of(es2);
-    print(\"{{all.or([]).len()}}\");
+    std::io::print(\"{{all.or([]).len()}}\");
     p2 as Pair2<int> = Pair2::<int> {{ a = 3 }};
     q2 as Pair2<int> = copy_pair(p2);
-    print(\"{{q2::a}}\");
+    std::io::print(\"{{q2::a}}\");
 }}
 "
     );
@@ -397,7 +397,7 @@ struct Flat { n as int; }
 struct Held { n as ~int; }
 struct WithSpan { v as Span<int>; }
 
-show_it<T: printable>(a as T) { print(a); }
+show_it<T: printable>(a as T) { std::io::print("{a}"); }
 "#;
 
 #[test]
@@ -427,11 +427,11 @@ main() {{
 fn printable_rejects_absent_and_view_values() {
     let cases = [
         "a as ~int = 1; show_it(a);".to_string(),
-        "arena(bytes(64), \"s\") { |r| \
+        "arena(Resource::bytes(64), \"s\") { |r| \
          v as Span<int> = r.alloc(1); show_it(v); };"
             .to_string(),
         "v as Held = Held { n = 1 }; show_it(v);".to_string(),
-        "arena(bytes(64), \"s\") { |r| \
+        "arena(Resource::bytes(64), \"s\") { |r| \
          v as WithSpan = WithSpan { v = r.alloc(1) }; \
          show_it(v); };"
             .to_string(),
@@ -451,7 +451,7 @@ main() {{ {case} }}
 #[test]
 fn printable_inside_a_body_needs_the_bound() {
     let text = r#"
-show_it<T>(a as T) { print(a); }
+show_it<T>(a as T) { std::io::print("{a}"); }
 main() {}
 "#;
     let text = failed(text, "E4006");
@@ -463,14 +463,14 @@ fn printable_keeps_concrete_calls_unchanged() {
     let text = r#"
 main() {
     a as ~int = 1;
-    print("{a.or(0)}");
+    std::io::print("{a.or(0)}");
 }
 "#;
     three_ways(text, 0);
     let text = r#"
 main() {
     a as ~int = 1;
-    print(a);
+    std::io::print("{a}");
 }
 "#;
     let text = failed(text, "E4006");
@@ -488,15 +488,15 @@ same<T: equatable>(a as T, b as T) as bool (pure) {
     return a == b;
 }
 
-show_it<T: printable>(a as T) { print(a); }
+show_it<T: printable>(a as T) { std::io::print("{a}"); }
 
 main() {
     p as mut pool::Pool<Node> = pool::Pool::<Node>();
     h as pool::Handle<Node> = p.insert(Node { v = 1 }).or_stop("h");
     show_it(h.duplicate());
-    print("{same(h.duplicate(), h.duplicate())}");
+    std::io::print("{same(h.duplicate(), h.duplicate())}");
     h2 as pool::Handle<Node> = h.copy();
-    print("{same(h, h2)}");
+    std::io::print("{same(h, h2)}");
 }
 "#;
     three_ways(text, 0);
@@ -541,12 +541,12 @@ const MATH: &str = r#"
 use std::math;
 
 main() {
-    print("{math::min_i64(3, 2)} {math::max_i64(3, 2)}");
-    print("{math::clamp_i64(5, 0, 3)}");
-    print("{math::clamp_i8(5, 0, 3)}");
-    print("{math::clamp_decimal(5d, 0d, 3d)}");
-    print("{math::min(2, 3)} {math::max("a", "b")}");
-    print("{math::clamp(2, 0, 5)}");
+    std::io::print("{math::min_i64(3, 2)} {math::max_i64(3, 2)}");
+    std::io::print("{math::clamp_i64(5, 0, 3)}");
+    std::io::print("{math::clamp_i8(5, 0, 3)}");
+    std::io::print("{math::clamp_decimal(5d, 0d, 3d)}");
+    std::io::print("{math::min(2, 3)} {math::max("a", "b")}");
+    std::io::print("{math::clamp(2, 0, 5)}");
 }
 "#;
 
@@ -561,7 +561,7 @@ fn std_math_rejects_a_false_condition_before_run() {
 use std::math;
 main() {
     n as int = math::clamp(0, 10, -10);
-    print("{n}");
+    std::io::print("{n}");
 }
 "#;
     failed(text, "E6018");
@@ -573,7 +573,7 @@ fn std_math_traps_for_dynamic_bounds() {
 use std::math;
 
 show(low as int, high as int) {
-    print("{math::clamp(0, low, high)}");
+    std::io::print("{math::clamp(0, low, high)}");
 }
 
 main() {
@@ -613,7 +613,7 @@ same<T>(a as G<T>, b as G<T>) as bool { return a == b; }
 main() {
     a as G<int> = G { kids = [] };
     b as G<int> = G { kids = [] };
-    print(same(a, b));
+    std::io::print("{same(a, b)}");
 }
 "#;
     failed(eq, "E4019");
@@ -622,7 +622,7 @@ main() {
 #[test]
 fn mut_ref_to_generic_list_still_requires_printable() {
     let text = r#"
-show<T>(a as MutRef<List<T>>) { print(a); }
+show<T>(a as MutRef<List<T>>) { std::io::print("{a}"); }
 main() {
     xs as mut List<~int> = [1];
     view as MutRef<List<~int>> = xs.mut_ref();
@@ -645,7 +645,7 @@ as ~U (pure) requires before::<U>(a, b) {
 }
 
 show(a as int, b as int, s as string, t as string) {
-    print("{pass(a, b).or(99)} {pass(s, t).or("no")}");
+    std::io::print("{pass(a, b).or(99)} {pass(s, t).or("no")}");
 }
 
 main() {
@@ -671,7 +671,7 @@ as ~U (pure) requires middle::<U>(a, b).or(false) {
 }
 
 show(a as int, b as int, s as string, t as string) {
-    print("{pass(a, b).or(99)} {pass(s, t).or("no")}");
+    std::io::print("{pass(a, b).or(99)} {pass(s, t).or("no")}");
 }
 
 main() {
@@ -689,8 +689,8 @@ id<T: equatable>(x as ~T) as ~T (pure) requires x == x {
 main() {
     n as int = 4;
     miss as ~int = n.when { |v| v < 0 };
-    print("{id::<int>(4).or(9)}");
-    print("{id::<int>(miss).or(9)}");
+    std::io::print("{id::<int>(4).or(9)}");
+    std::io::print("{id::<int>(miss).or(9)}");
 }
 "#;
     two_lines(opt_req, "4", "9");
@@ -711,8 +711,8 @@ pass<U: ordered>(value as U, high as U) as ~U
 main() {
     x as int = 7;
     y as string = "text";
-    print(pass(x, 8).or(0));
-    print(pass(y, "zz").or("missing"));
+    std::io::print("{pass(x, 8).or(0)}");
+    std::io::print("{pass(y, "zz").or("missing")}");
 }
 "#;
     two_lines(source, "7", "text");
@@ -725,7 +725,7 @@ struct A<T> { x as T; }
 struct B<T> { y as A<A<A<T>>>; }
 
 same<T: equatable>(a as T, b as T) as bool { return a == b; }
-show<T: printable>(v as T) { print(v); }
+show<T: printable>(v as T) { std::io::print("{v}"); }
 
 main() {
     u as A<B<int>> = A {
@@ -737,7 +737,7 @@ main() {
     w as A<B<int>> = A {
         x = B { y = A { x = A { x = A { x = 7 } } } },
     };
-    print("{same(u, v)}");
+    std::io::print("{same(u, v)}");
     show(w);
 }
 "#;

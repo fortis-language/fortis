@@ -9,14 +9,14 @@ f(xs as MutRef<List<int>>) as int ~ E {
         q as int = match {
             xs.push~(1);
             ~{
-                print("in {xs.len()}");
+                std::io::print("in {xs.len()}");
             }
             xs.push~(2);
             ~E { n = 3 }?;
         } {
             ~e as E => e::n,
         };
-        print("q {q} {xs.len()}");
+        std::io::print("q {q} {xs.len()}");
     }
     return ~E { n = 2 };
 }
@@ -29,5 +29,5 @@ main() {
         x as int => x,
         ~e as E => e::n,
     };
-    print("end {endn} {xs.len()}");
+    std::io::print("end {endn} {xs.len()}");
 }

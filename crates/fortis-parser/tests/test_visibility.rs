@@ -75,8 +75,10 @@ fn qualified_types_values_and_patterns_parse() {
             c as Cell<m::Counter> = create m::Counter();
             e as m::Entry = m::Entry { n = m::LIMIT };
             v as m::Mode = m::Mode::Fast;
-            print(match e { m::Entry { n = x } => x, });
-            print(match v { m::Mode::Wrap(x) => x, _ => 0, });
+            shown as int = match e { m::Entry { n = x } => x, };
+            fortis_print(\"{shown}\");
+            shown_1 as int = match v { m::Mode::Wrap(x) => x, _ => 0, };
+            fortis_print(\"{shown_1}\");
         }"
         )
         .is_empty()

@@ -4,5 +4,5 @@ use std::math;
 
 main() {
     x as float = 9.0;
-    print("sqrt = {math::sqrt_f64(x)}");
+    std::io::print("sqrt = {math::sqrt_f64(x)}");
 }

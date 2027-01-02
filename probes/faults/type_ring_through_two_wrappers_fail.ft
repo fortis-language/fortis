@@ -10,5 +10,5 @@ struct Node {
 
 main() {
     xs as List<Node> = [];
-    print(xs.len());
+    std::io::print("{xs.len()}");
 }

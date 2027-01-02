@@ -1,7 +1,8 @@
 //@ печатает: мест 2
 use depot::stock;
+use std::io;
 
 main() {
     kept as List<int> = [1, 2];
-    print("мест {stock::count(kept)}");
+    io::print("мест {stock::count(kept)}");
 }

@@ -3,6 +3,6 @@
 main() {
     last as i16 = 3;
     for n in -2..last {
-        print(n);
+        std::io::print("{n}");
     }
 }

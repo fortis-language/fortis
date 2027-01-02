@@ -9,5 +9,5 @@ call(d as int) as int (io) {
 }
 
 main() {
-    print(call(1));
+    std::io::print("{call(1)}");
 }

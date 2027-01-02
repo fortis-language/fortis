@@ -1,0 +1,15 @@
+//@ expect: check-fail
+//@ stderr: contains "error[E3006]"
+//@ stderr: contains "names beginning with `fortis_` belong to the standard library"
+fortis_fn() {
+}
+
+struct S {
+    fortis_field as int;
+}
+
+main() {
+    fortis_local as int = 1;
+    s as S = S { fortis_field = 1 };
+    std::io::print("{s::fortis_field}");
+}

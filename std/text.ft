@@ -1,13 +1,13 @@
 public byte_len(text as Ref<string>) as int (pure) {
-    return utf8_byte_len(text);
+    return fortis_utf8_byte_len(text);
 }
 
 public byte_at(text as Ref<string>, at as int) as ~u8 (pure) {
-    return utf8_byte_at(text, at);
+    return fortis_utf8_byte_at(text, at);
 }
 
 public char_at(text as Ref<string>, at as int) as ~char (pure) {
-    return utf8_char_at(text, at);
+    return fortis_utf8_char_at(text, at);
 }
 
 public char_len(text as Ref<string>) as int (pure) {
@@ -15,11 +15,11 @@ public char_len(text as Ref<string>) as int (pure) {
 }
 
 public from_bytes(data as List<u8>) as ~string (alloc) {
-    return utf8_from_bytes(data);
+    return fortis_utf8_from_bytes(data);
 }
 
 private octet(text as Ref<string>, at as int) as u8 (pure) {
-    return utf8_byte_at(text, at).or(0);
+    return fortis_utf8_byte_at(text, at).or(0);
 }
 
 private append_bytes(

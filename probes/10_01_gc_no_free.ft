@@ -18,5 +18,5 @@ spin(n as int) {
 
 main() {
     spin(50);
-    print("done");
+    std::io::print("done");
 }

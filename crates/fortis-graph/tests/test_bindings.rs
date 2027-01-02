@@ -17,8 +17,8 @@ fn program(src: &str) -> fortis_tree::Program {
 fn graph_shadow_declarations_have_distinct_identities() {
     let p = program(
         "main() { x as int = 1;
-             if x == 1 { shadow x as int = 2; print(\"{x}\"); }
-             print(\"{x}\"); }",
+             if x == 1 { shadow x as int = 2; fortis_print(\"{x}\"); }
+             fortis_print(\"{x}\"); }",
     );
     let checked = fortis_check::check_artifact(&p, &mut Sink::new());
     let graph =
@@ -30,7 +30,7 @@ fn graph_shadow_declarations_have_distinct_identities() {
 
 #[test]
 fn unresolved_names_and_declarations_refuse_at_source_span() {
-    let p = program("main() { print(missing); }");
+    let p = program("main() { fortis_print(missing); }");
     let checked = fortis_check::check_artifact(&p, &mut Sink::new());
     let Stmt::Expr(e) = &p.functions[0].body.statements[0] else {
         panic!()
@@ -59,10 +59,10 @@ fn unresolved_names_and_declarations_refuse_at_source_span() {
 fn lexical_uses_follow_param_loop_and_arena_scopes() {
     let p = program(
         "f(x as int) {
-             if true { shadow x as int = x; print(x); }
-             for x in x..3 { print(x); }
-             arena(x, 1) { |a| print(a); }~;
-             print(x); }",
+             if true { shadow x as int = x; fortis_print(\"{x}\"); }
+             for x in x..3 { fortis_print(\"{x}\"); }
+             arena(x, 1) { |a| fortis_print(\"{a}\"); }~;
+             fortis_print(\"{x}\"); }",
     );
     let r = Resolution::resolve(&p);
     let f = &p.functions[0];
@@ -183,7 +183,7 @@ fn variant_fields_sharing_a_span_keep_separate_bindings() {
          main() { left as int = 99;
              match (E::v { left = 1, right = 2 }) {
                  E::v(left, right) => left + right }~;
-             print(left); }",
+             fortis_print(\"{left}\"); }",
     );
     let Stmt::Discard(e) = &mut p.functions[0].body.statements[1]
     else {
@@ -238,7 +238,14 @@ fn variant_fields_sharing_a_span_keep_separate_bindings() {
     let fortis_tree::ExprKind::Call { args, .. } = &e.kind else {
         panic!()
     };
-    assert_eq!(r.use_at(args[0].span), Some(r.bindings[0].id));
+    let fortis_tree::ExprKind::Str(parts) = &args[0].kind else {
+        panic!()
+    };
+    let slot = parts.iter().find_map(|part| match part {
+        fortis_tree::StrPart::Expr(e) => Some(e),
+        _ => None,
+    }).expect("slot");
+    assert_eq!(r.use_at(slot.span), Some(r.bindings[0].id));
 }
 
 #[test]
@@ -246,7 +253,7 @@ fn every_match_binding_stays_within_its_arm() {
     let p = program(
         "enum E { v(n as int), w }
          main() { n as int = 9; match E::v(n) {
-             E::v(m) => m, E::w => n }~; print(n); }",
+             E::v(m) => m, E::w => n }~; fortis_print(\"{n}\"); }",
     );
     let r = Resolution::resolve(&p);
     let outer = r.bindings[0].id;
@@ -275,8 +282,8 @@ fn every_match_binding_stays_within_its_arm() {
 fn inner_store_cannot_end_the_outer_binding_lifetime() {
     let p = program(
         "main() { x as int = 1;
-             if true { shadow x as int = 2; print(x); }
-             print(x); }",
+             if true { shadow x as int = 2; fortis_print(\"{x}\"); }
+             fortis_print(\"{x}\"); }",
     );
     let checked = fortis_check::check_artifact(&p, &mut Sink::new());
     let r = &checked.resolution;

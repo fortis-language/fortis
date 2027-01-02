@@ -3,7 +3,7 @@
 main() {
     items as List<int> = [1, 2, 3];
     for item in items {
-        print("item={item}");
+        std::io::print("item={item}");
     }
-    print("after={item}");
+    std::io::print("after={item}");
 }

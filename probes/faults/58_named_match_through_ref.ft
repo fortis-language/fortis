@@ -27,12 +27,12 @@ card(r as Ref<int ~ Card>) as int {
 main() {
     x as int ~ Bag = 4;
     view as Ref<int ~ Bag> = x.ref();
-    print("{value(view)}");
+    std::io::print("{value(view)}");
     y as int ~ Bag = ~Bag { s = "abc" };
     fail as Ref<int ~ Bag> = y.ref();
-    print("{value(fail)}");
+    std::io::print("{value(fail)}");
     c as Card = Card::declined { code = 7 };
     z as int ~ Card = ~c;
     done as Ref<int ~ Card> = z.ref();
-    print("{card(done)}");
+    std::io::print("{card(done)}");
 }

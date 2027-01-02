@@ -8,5 +8,5 @@ entity User {
 main() {
     u as mut User = User("a");
     u.rename("b");
-    print(u::name);
+    std::io::print("{u::name}");
 }

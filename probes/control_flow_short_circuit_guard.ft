@@ -3,8 +3,8 @@
 main() {
     n as int = 0;
     if n != 0 && (10 / n) > 1 {
-        print("unsafe");
+        std::io::print("unsafe");
     } else {
-        print("safe");
+        std::io::print("safe");
     }
 }

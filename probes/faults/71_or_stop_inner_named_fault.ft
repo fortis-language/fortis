@@ -26,7 +26,7 @@ main() {
     k as int = 1;
     x as int ~ S = gs(k).or_stop("outer {k}");
     view as Ref<int ~ S> = x.ref();
-    print(show_s(view));
+    std::io::print("{show_s(view)}");
     y as int = x.or_stop("inner {k}");
-    print("{y}");
+    std::io::print("{y}");
 }

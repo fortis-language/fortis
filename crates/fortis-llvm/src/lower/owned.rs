@@ -222,9 +222,14 @@ fn carries_absence(graph: &Graph, binding: BindingId, value: Reg) -> bool {
 }
 
 /// Whether the operation creates a value nobody else holds.
-pub(super) fn is_fresh(graph: &Graph, op: &Op) -> bool {
+pub(super) fn is_fresh(graph: &Graph, op: &Op, ty: Option<&Ty>) -> bool {
+    if matches!(op, Op::Join(_))
+        && ty.is_some_and(|t| matches!(plain(t), Ty::Text))
+    {
+        return false;
+    }
     match op {
-        Op::Call { callee, .. } => callee != "print",
+        Op::Call { .. } => true,
         Op::CallValue { .. } | Op::FnValue { .. } | Op::Join(_) | Op::Record { .. } | Op::Variant { .. }
         | Op::List(_) | Op::Binary { .. } | Op::Message { .. } | Op::Create { .. } => true,
         Op::MethodCall { base, name, .. } => {
@@ -248,7 +253,9 @@ fn points(ty: &Ty, types: &mut Types<'_>) -> Result<bool, Error> {
 fn points_in(ty: &Ty, types: &mut Types<'_>, seen: &mut Walk) -> Result<bool, Error> {
     let parts: Vec<Ty> = match ty {
         Ty::Ref(_) | Ty::MutRef(_) | Ty::Ptr(_) | Ty::MutPtr(_)
-        | Ty::Span(_) | Ty::MutSpan(_) | Ty::Fn(_) => return Ok(true),
+        | Ty::Span(_) | Ty::MutSpan(_) | Ty::Fn(_) | Ty::Text => {
+            return Ok(true)
+        }
         Ty::Optional(inner, faults) => std::iter::once(&**inner).chain(faults.types()).cloned().collect(),
         Ty::List(inner) => return points_in(inner, types, seen),
         Ty::Map(key, value, _) => vec![(**key).clone(), (**value).clone()],
@@ -277,7 +284,7 @@ fn derives(graph: &Graph, op: &Op, ty: Option<&Ty>, types: &mut Types<'_>) -> Re
     if flat {
         return Ok(false);
     }
-    if !is_fresh(graph, op) || matches!(op, Op::Join(_))
+    if !is_fresh(graph, op, ty) || matches!(op, Op::Join(_))
         || matches!(op, Op::Unary { op: UnOp::Addr | UnOp::AddrMut | UnOp::Deref, .. })
     {
         return Ok(true);

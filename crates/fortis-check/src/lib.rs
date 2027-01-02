@@ -56,9 +56,9 @@ pub use contracts::effect_scope;
 pub use fortis_graph::{
     ArgMode, Builtin, ContractSpec, Decimal, EffectMask, EffectParamId, EffectScope,
     EffectSet, EffectSubst, FaultAtom, Faults, FnType, Instances, IntWidth, MapKind, NodesBySpan, PrimAlloc,
-    Site, SiteTable, StdPrimitive, Ty, builtin_reads, is_io_primitive,
-    is_nondet_primitive, is_pure_primitive, node_spans, primitive, substituted,
-    with_std,
+    Site, SiteTable, StdPrimitive, Ty, builtin_constructor, builtin_reads,
+    is_io_primitive, is_nondet_primitive, is_pure_primitive, is_time_primitive,
+    node_spans, primitive, substituted,
 };
 pub use fortis_graph::contracts::{CONTRACT_WORDS, OBSERVABLE, WRITE};
 pub(crate) use fortis_graph::contracts::covers;

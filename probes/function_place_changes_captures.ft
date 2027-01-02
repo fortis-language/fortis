@@ -22,24 +22,24 @@ main() {
     g as mut () as int = () as int { 1 };
     first as int = g();
     g = size("abc");
-    print("{first} {g()}");
+    std::io::print("{first} {g()}");
 
     h as mut Hold = Hold { f = f };
     before as int = (h::f)();
     h::f = size("abc");
     between as int = (h::f)();
     h::f = f;
-    print("{before} {between} {(h::f)()}");
+    std::io::print("{before} {between} {(h::f)()}");
 
     for i in 0..3 {
         k as () as int = pick(i, f, "abcd");
-        print("{k()} {f()}");
+        std::io::print("{k()} {f()}");
     }
 
     fs as mut List<() as int> = [() as int { 1 }, f];
     fs[0] = size("abc");
     fs.push(size("abcd"));
     for k in fs {
-        print("{k()}");
+        std::io::print("{k()}");
     }
 }

@@ -3,5 +3,5 @@
 main() {
     nothing as List<i8> = [];
     x as ~i8 = nothing.first();
-    print(x.or(127) + 1);
+    std::io::print("{x.or(127) + 1}");
 }

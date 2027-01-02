@@ -4,5 +4,5 @@ same(n as int) as int (pure) {
 }
 const N as int = same("x");
 main() {
-    print("{N}");
+    std::io::print("{N}");
 }

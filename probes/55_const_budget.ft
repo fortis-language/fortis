@@ -8,5 +8,5 @@ upward(n as int) as int (pure) {
 }
 const LONG as int = upward(1);
 main() {
-    print("{LONG}");
+    std::io::print("{LONG}");
 }

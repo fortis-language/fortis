@@ -39,14 +39,14 @@ main() {
     till as Cell<Till> = (create Till(5)).or_stop("no till");
     for n in [3, 3, 2] {
         match till.ask().take(n) {
-            k as int => print("left {k}"),
-            ~f as Full => print("short {f::had}, sum {till.ask().have()}"),
+            k as int => std::io::print("left {k}"),
+            ~f as Full => std::io::print("short {f::had}, sum {till.ask().have()}"),
         };
     }
     for n in [-3, 4] {
         match create Till(n) {
-            t as Cell<Till> => print("sum {t.ask().have()}"),
-            ~f as Full => print("refused {f::had}"),
+            t as Cell<Till> => std::io::print("sum {t.ask().have()}"),
+            ~f as Full => std::io::print("refused {f::had}"),
         };
     }
 }

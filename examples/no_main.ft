@@ -1,4 +1,5 @@
 //@ отвергается: the program has no `main` function
+use std::io;
 other() {
-    print("а");
+    io::print("а");
 }

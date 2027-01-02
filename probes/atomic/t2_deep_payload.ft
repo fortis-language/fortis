@@ -62,19 +62,19 @@ main() {
     r as int ~ Payload = s.ask().act(&l);
     match r {
         n as int => {
-            print("ok {n}");
+            std::io::print("ok {n}");
         },
         ~bad as Payload => {
             p as mut Payload = bad;
-            print("{p::m.get("k").or(0)} {p::row[0]} {p::item::n}");
+            std::io::print("{p::m.get("k").or(0)} {p::row[0]} {p::item::n}");
             p::m.put("k", 100);
             p::row[0] = 100;
             p::item::n = 100;
             peer_after as int = p::peer.ask().bump();
-            print("bump {peer_after}");
-            print("{p::m.get("k").or(0)} {p::row[0]} {p::item::n}");
+            std::io::print("bump {peer_after}");
+            std::io::print("{p::m.get("k").or(0)} {p::row[0]} {p::item::n}");
         },
     };
-    print("{s.ask().row0()} {s.ask().item0()} {s.ask().hits()}");
-    print("peer {l.ask().get()}");
+    std::io::print("{s.ask().row0()} {s.ask().item0()} {s.ask().hits()}");
+    std::io::print("peer {l.ask().get()}");
 }

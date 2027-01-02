@@ -1,0 +1,10 @@
+//@ expect: check-fail
+//@ stderr: contains "E5033"
+id<T>(_x as T) as int {
+    return 1;
+}
+
+main() {
+    n as int = id::<Text>("x");
+    std::io::print("{n}");
+}

@@ -1,0 +1,35 @@
+//@ expect: run-pass
+//@ stdout: "1 2\n1\n"
+struct P {
+    x as int;
+
+    state.get() as int {
+        return state::x;
+    }
+
+    state.total(xs as Ref<List<int>>) as int {
+        return xs.len() + state::x;
+    }
+}
+
+nonempty(xs as Ref<List<int>>) out as List<int>
+    ensures out.len() > 0
+{
+    r as mut List<int> = xs.copy();
+    if r.len() == 0 {
+        r.push(1);
+    }
+    p as P = P { x = 1 };
+    view as Ref<List<int>> = r.ref();
+    n as int = p.get();
+    m as int = p.total(view);
+    std::io::print("{n} {m}");
+    return r;
+}
+
+main() {
+    empty as List<int> = [];
+    view as Ref<List<int>> = empty.ref();
+    a as List<int> = nonempty(view);
+    std::io::print("{a[0]}");
+}

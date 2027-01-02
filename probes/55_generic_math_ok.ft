@@ -5,14 +5,14 @@
 use std::math;
 
 show(low as int, high as int) {
-    print("{math::clamp(0, low, high)}");
+    std::io::print("{math::clamp(0, low, high)}");
 }
 
 main() {
-    print("{math::min(2, 3)} {math::max(2, 3)}");
-    print("{math::min_i64(3, 2)} {math::max_i64(3, 2)}");
-    print("{math::clamp_i64(5, 0, 3)}");
-    print("{math::clamp_decimal(5d, 0d, 3d)}");
-    print("{math::min("a", "b")}");
+    std::io::print("{math::min(2, 3)} {math::max(2, 3)}");
+    std::io::print("{math::min_i64(3, 2)} {math::max_i64(3, 2)}");
+    std::io::print("{math::clamp_i64(5, 0, 3)}");
+    std::io::print("{math::clamp_decimal(5d, 0d, 3d)}");
+    std::io::print("{math::min("a", "b")}");
     show(4, 10);
 }

@@ -1,0 +1,12 @@
+//@ expect: check-fail
+//@ stderr: contains "E5033"
+struct Box<T> {
+    v as T;
+}
+
+f(a as List<Text>, b as Map<string, Text>, c as Box<Text>,
+  d as ~Text, e as Ref<Text>, p as *Text, q as () as Text) {
+}
+
+main() {
+}

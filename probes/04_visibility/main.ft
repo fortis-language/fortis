@@ -4,5 +4,5 @@ use pkg::priv;
 
 main() {
     x as int = priv::secret();
-    print("x = {x}");
+    std::io::print("x = {x}");
 }

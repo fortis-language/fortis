@@ -7,5 +7,5 @@ down(n as int) as int (pure) {
 }
 const DEEP as int = down(5000);
 main() {
-    print("{DEEP}");
+    std::io::print("{DEEP}");
 }

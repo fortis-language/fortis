@@ -1,7 +1,8 @@
 //@ печатает: 42
 //@ печатает: привет, мир
+use std::io;
 main() {
-    print("{add(20, 22)}");
+    io::print("{add(20, 22)}");
     greet("мир");
 }
 
@@ -10,5 +11,5 @@ add(a as int, b as int) as int {
 }
 
 greet(who as string) {
-    print("привет, {who}");
+    io::print("привет, {who}");
 }

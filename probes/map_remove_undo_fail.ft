@@ -4,5 +4,5 @@ main() {
     m as mut Map<string, int> = Map();
     m.put("a", 1);
     got as ~int = m.remove~("a");
-    print("{got.or(0)}");
+    std::io::print("{got.or(0)}");
 }

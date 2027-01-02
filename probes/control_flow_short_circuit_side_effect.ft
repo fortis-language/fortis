@@ -4,14 +4,14 @@
 //@ stdout: not-contains "правая часть && выполнена"
 //@ stdout: not-contains "правая часть || выполнена"
 shout(text as string) as bool {
-    print(text);
+    std::io::print("{text}");
     return true;
 }
 
 main() {
-    print("начало");
+    std::io::print("начало");
     a as bool = false && shout("правая часть && выполнена");
     b as bool = true || shout("правая часть || выполнена");
-    print("{a} {b}");
-    print("конец");
+    std::io::print("{a} {b}");
+    std::io::print("конец");
 }

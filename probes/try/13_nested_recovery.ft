@@ -33,7 +33,7 @@ describe(r as int ~ Outer) as string {
 }
 
 main() {
-    print(describe(pick(0)));
-    print(describe(pick(2)));
-    print(describe(pick(1)));
+    std::io::print("{describe(pick(0))}");
+    std::io::print("{describe(pick(2))}");
+    std::io::print("{describe(pick(1))}");
 }

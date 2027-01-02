@@ -7,5 +7,5 @@ take_row(r as List<int>) as bool {
 main() {
     rows as List<List<int>> = [[1], [2]];
     hit as bool = rows.any(take_row);
-    print("{hit}");
+    std::io::print("{hit}");
 }

@@ -1,0 +1,19 @@
+//@ expect: run-pass
+//@ stdout: "done 100000\n"
+use std::io;
+
+make_s(n as int) as string {
+    return "v{n}";
+}
+
+sink(_t as Text) (io, no_alloc) {
+}
+
+main() {
+    i as mut int = 0;
+    while i < 100000 {
+        sink("[{make_s(i)}]");
+        i = i + 1;
+    }
+    io::print("done {i}");
+}

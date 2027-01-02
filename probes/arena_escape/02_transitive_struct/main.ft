@@ -5,7 +5,7 @@ struct PacketView {
 }
 
 main() {
-    r as PacketView = arena(bytes(16), "t") { |a|
+    r as PacketView = arena(Resource::bytes(16), "t") { |a|
         s as Span<u8> = a.alloc(0);
         PacketView { payload = s }
     };

@@ -5,8 +5,8 @@ struct Header {
 }
 
 main() {
-    arena(bytes(16), "t") { |a|
+    arena(Resource::bytes(16), "t") { |a|
         buf as MutSpan<Header> = a.alloc_zeroed(2);
-        print("{buf::len}");
+        std::io::print("{buf::len}");
     };
 }

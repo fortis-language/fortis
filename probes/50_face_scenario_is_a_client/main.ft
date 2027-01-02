@@ -3,5 +3,5 @@
 use lib::hidden;
 
 main() {
-    print(hidden::open_n());
+    std::io::print("{hidden::open_n()}");
 }

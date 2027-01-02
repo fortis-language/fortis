@@ -4,12 +4,12 @@
 //@ stdout: not-contains "hi() skipped"
 
 mid() as int {
-    print("mid() once");
+    std::io::print("mid() once");
     return 5;
 }
 
 hi() as int {
-    print("hi() skipped");
+    std::io::print("hi() skipped");
     return 10;
 }
 
@@ -20,7 +20,7 @@ main() {
     r3 as bool = 1 < 1 <= 3;
     r4 as bool = 9 > 5 >= 5 > 0;
     r5 as bool = 0 <= a < 10;
-    print("{r1} {r2} {r3} {r4} {r5}");
+    std::io::print("{r1} {r2} {r3} {r4} {r5}");
     r6 as bool = 9 < mid() < hi();
-    print("short-circuit: {r6}");
+    std::io::print("short-circuit: {r6}");
 }

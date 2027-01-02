@@ -105,6 +105,7 @@ pub(crate) fn check_proofs(
             arena_body: None,
                 floors: Vec::new(),
                 undo_frames: Vec::new(),
+                text_name_ok: false,
         };
         c.scopes.push(HashMap::new());
         c.block(&d.body.statements);

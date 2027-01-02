@@ -85,7 +85,7 @@ main() {{
     mr as MutRef<Map<int, int>> = m.mut_ref();
     step(xr, mr).or(0);
     xv as Ref<List<int>> = xs.ref();
-    print("{{show_list(xv)}} | {{show_opt(m.get(1))}},{{show_opt(m.get(2))}}");
+    fortis_print("{{show_list(xv)}} | {{show_opt(m.get(1))}},{{show_opt(m.get(2))}}");
 }}"#
             ),
             "10 | 100,-\n",
@@ -107,7 +107,7 @@ main() {{
     mr as MutRef<Map<int, int>> = m.mut_ref();
     step(xr, mr).or(0);
     xv as Ref<List<int>> = xs.ref();
-    print("{{show_list(xv)}} | {{show_opt(m.get(1))}},{{show_opt(m.get(2))}}");
+    fortis_print("{{show_list(xv)}} | {{show_opt(m.get(1))}},{{show_opt(m.get(2))}}");
 }}"#
             ),
             "10,20 | 999,55\n",
@@ -133,7 +133,7 @@ main() {{
     outer(ar, br).or(0);
     av as Ref<List<int>> = a.ref();
     bv as Ref<List<int>> = b.ref();
-    print("{{show_list(av)}};{{show_list(bv)}} | -");
+    fortis_print("{{show_list(av)}};{{show_list(bv)}} | -");
 }}"#
             ),
             "1,2;- | -\n",
@@ -158,7 +158,7 @@ main() {{
     outer(ar, br).or(0);
     av as Ref<List<int>> = a.ref();
     bv as Ref<List<int>> = b.ref();
-    print("{{show_list(av)}};{{show_list(bv)}} | -");
+    fortis_print("{{show_list(av)}};{{show_list(bv)}} | -");
 }}"#
             ),
             "5;- | -\n",
@@ -180,7 +180,7 @@ main() {{
     m.put(1, 10);
     mr as MutRef<Map<int, int>> = m.mut_ref();
     outer(mr).or(0);
-    print("- | {{show_opt(m.get(1))}}");
+    fortis_print("- | {{show_opt(m.get(1))}}");
 }}"#
             ),
             "- | 30\n",
@@ -203,7 +203,7 @@ main() {{
     mr as MutRef<Map<int, int>> = m.mut_ref();
     step(xr, mr).or(0);
     xv as Ref<List<int>> = xs.ref();
-    print("{{show_list(xv)}} | {{show_opt(m.get(1))}},{{show_opt(m.get(2))}}");
+    fortis_print("{{show_list(xv)}} | {{show_opt(m.get(1))}},{{show_opt(m.get(2))}}");
 }}"#
             ),
             "- | -,-\n",
@@ -227,7 +227,7 @@ checked(x as int) as ~int (pure) requires x > 0 {
 }
 main() {
     a as ~int = checked(5);
-    print("{a.or(-99)}");
+    fortis_print("{a.or(-99)}");
 }
 "#;
     let (res, out) = run_vm(src);
@@ -308,7 +308,7 @@ main() {
         v as int => v,
         ~ => -1,
     };
-    print("{a.or(-9)} {b.or(-9)} {c} {d} {full::value.or(-9)} {empty_box::value.or(-9)}");
+    fortis_print("{a.or(-9)} {b.or(-9)} {c} {d} {full::value.or(-9)} {empty_box::value.or(-9)}");
 }
 "#;
     let (res, out) = run_vm(src);
@@ -371,7 +371,7 @@ compute(n as int) as int {
     return acc;
 }
 main() {
-    print("{compute(0)} {compute(5)} {compute(20)}");
+    fortis_print("{compute(0)} {compute(5)} {compute(20)}");
 }
 "#;
     let (res, out) = run_vm(src);
@@ -406,7 +406,7 @@ describe(v as ~(~int)) as int {
     };
 }
 main() {
-    print("{describe(wrap(0))} {describe(wrap(1))} {describe(wrap(2))}");
+    fortis_print("{describe(wrap(0))} {describe(wrap(1))} {describe(wrap(2))}");
 }
 "#;
     let (res, out) = run_vm(src);
@@ -446,9 +446,9 @@ main() {
     r as ~int = step(r_ref, true);
     ok_ref as MutRef<List<string>> = log.mut_ref();
     ok as ~int = step(ok_ref, false);
-    print("{r.or(-1)} {ok.or(-1)} {log.len()}");
+    fortis_print("{r.or(-1)} {ok.or(-1)} {log.len()}");
     for item in log {
-        print(item);
+        fortis_print("{item}");
     }
 }
 "#;

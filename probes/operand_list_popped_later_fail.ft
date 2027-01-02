@@ -3,5 +3,5 @@
 main() {
     c as mut List<int> = [1, 2];
     x as bool = c == [1, c.pop().or(7)];
-    print("{x}");
+    std::io::print("{x}");
 }

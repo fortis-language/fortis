@@ -7,11 +7,12 @@ struct Person {
 
 go(found as ~Person, other as Person) as ~int {
     a as string = found.or(other)::name;
-    print(other::age);
-    print(a);
+    std::io::print("{other::age}");
+    std::io::print("{a}");
     return 1;
 }
 
 main() {
-    print(go(Person { name = "a {1}", age = 1 }, Person { name = "b {1}", age = 2 }).or(0));
+    shown as i64 = go(Person { name = "a {1}", age = 1 }, Person { name = "b {1}", age = 2 }).or(0);
+    std::io::print("{shown}");
 }

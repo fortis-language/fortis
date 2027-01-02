@@ -12,7 +12,7 @@ struct Holder {
 main() {
     xs as List<int ~ Card> = [1, ~Card::declined];
     ys as List<int ~ Card> = xs.copy();
-    print("{ys.len()}");
+    std::io::print("{ys.len()}");
     first as int = match ys[0] {
         v as int => v,
         ~Card::expired => -1,
@@ -23,9 +23,9 @@ main() {
         ~Card::expired => -1,
         ~Card::declined => -1,
     };
-    print("{first}");
-    print("{second}");
-    print("{xs == ys}");
+    std::io::print("{first}");
+    std::io::print("{second}");
+    std::io::print("{xs == ys}");
     h as Holder = Holder { fee = ~Card::expired };
     k as Holder = h.copy();
     fee as int = match k::fee {
@@ -33,5 +33,5 @@ main() {
         ~Card::expired => -1,
         ~Card::declined => -2,
     };
-    print("{fee}");
+    std::io::print("{fee}");
 }

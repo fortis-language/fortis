@@ -23,7 +23,7 @@ cell Shop {
 main() {
     r as Cell<Shop> ~ Bad = create Shop(1);
     match r {
-        s as Cell<Shop> => print("x"),
-        _ => print("other"),
+        s as Cell<Shop> => std::io::print("x"),
+        _ => std::io::print("other"),
     };
 }

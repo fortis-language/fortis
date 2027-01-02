@@ -1,6 +1,7 @@
 //@ отвергается: holds storage of its own
+use std::io;
 main() {
     outer as List<List<int>> = [[1], [2, 3]];
     twin as List<List<int>> = outer.copy();
-    print("{twin}");
+    io::print("{twin}");
 }

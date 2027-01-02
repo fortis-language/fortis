@@ -5,5 +5,5 @@ use b;
 
 main() {
     x as int = parse("z");
-    print("x={x}");
+    std::io::print("x={x}");
 }

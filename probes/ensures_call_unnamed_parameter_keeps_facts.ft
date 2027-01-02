@@ -1,0 +1,25 @@
+//@ expect: run-pass
+//@ stdout: "f\n1\n"
+use std::io;
+
+f(_ as int) {
+    io::print("f");
+}
+
+nonempty(xs as Ref<List<int>>) out as List<int>
+    ensures out.len() > 0
+{
+    r as mut List<int> = xs.copy();
+    if r.len() == 0 {
+        r.push(1);
+    }
+    f(1);
+    return r;
+}
+
+main() {
+    empty as List<int> = [];
+    view as Ref<List<int>> = empty.ref();
+    a as List<int> = nonempty(view);
+    io::print("{a[0]}");
+}

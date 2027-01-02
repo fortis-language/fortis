@@ -22,17 +22,17 @@ wrap<T>(a as T, b as T, ok as bool) as Pair<T> ~ Refused<T> {
 
 main() {
     match Pair(1, 2, false) {
-        p as Pair<int> => print("{p::a}"),
-        ~r as Refused<int> => print("refused {r::value}"),
+        p as Pair<int> => std::io::print("{p::a}"),
+        ~r as Refused<int> => std::io::print("refused {r::value}"),
     };
     match wrap("a", "b", false) {
-        p as Pair<string> => print("{p::a}"),
-        ~r as Refused<string> => print("refused {r::value}"),
+        p as Pair<string> => std::io::print("{p::a}"),
+        ~r as Refused<string> => std::io::print("refused {r::value}"),
     };
     first as List<string> = ["a"];
     second as List<string> = ["b"];
     match wrap(first, second, true) {
-        p as Pair<List<string>> => print("{p::b[0]}"),
-        ~r as Refused<List<string>> => print("refused {r::value.len()}"),
+        p as Pair<List<string>> => std::io::print("{p::b[0]}"),
+        ~r as Refused<List<string>> => std::io::print("refused {r::value.len()}"),
     };
 }

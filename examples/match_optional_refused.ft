@@ -1,9 +1,10 @@
 //@ отвергается: `~i64` is matched by layers
+use std::io;
 main() {
     x as ~int = 1;
     y as int = match x {
         1 => 1,
         _ => 0,
     };
-    print("{y}");
+    io::print("{y}");
 }

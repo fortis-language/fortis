@@ -19,6 +19,6 @@ show(r as string ~ Box) as string {
 }
 
 main() {
-    print(show(make(false, 1)));
-    print(show(make(true, 2)));
+    std::io::print("{show(make(false, 1))}");
+    std::io::print("{show(make(true, 2))}");
 }

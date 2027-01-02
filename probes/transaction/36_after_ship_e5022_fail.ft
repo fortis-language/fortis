@@ -9,11 +9,11 @@ struct Ticket {
 }
 
 release(h as Ticket) {
-    print("release {h::id}");
+    std::io::print("release {h::id}");
 }
 
 ship(h as Ticket) {
-    print("ship {h::id}");
+    std::io::print("ship {h::id}");
 }
 
 fail() as int ~ E {

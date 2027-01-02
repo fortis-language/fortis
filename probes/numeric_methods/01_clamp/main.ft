@@ -11,7 +11,7 @@ main() {
     c1 as i8 = math::clamp_i8(i, -5, 5);
     c2 as i8 = math::clamp_i8(middle, -5, 5);
     c3 as i8 = math::clamp_i8(high, -5, 5);
-    print("int: {c1} {c2} {c3}");
+    std::io::print("int: {c1} {c2} {c3}");
 
     f_low as f64 = -1.5;
     f_middle as f64 = 1.5;
@@ -19,7 +19,7 @@ main() {
     f1 as f64 = math::clamp_f64(f_low, 0.0, 2.0);
     f2 as f64 = math::clamp_f64(f_middle, 0.0, 2.0);
     f3 as f64 = math::clamp_f64(f_high, 0.0, 2.0);
-    print("float: {f1} {f2} {f3}");
+    std::io::print("float: {f1} {f2} {f3}");
 
     d_low as decimal = 0.25d;
     d_middle as decimal = 1.25d;
@@ -27,5 +27,5 @@ main() {
     d1 as decimal = math::clamp_decimal(d_low, 0.50d, 2.00d);
     d2 as decimal = math::clamp_decimal(d_middle, 0.50d, 2.00d);
     d3 as decimal = math::clamp_decimal(d_high, 0.50d, 2.00d);
-    print("decimal: {d1} {d2} {d3}");
+    std::io::print("decimal: {d1} {d2} {d3}");
 }

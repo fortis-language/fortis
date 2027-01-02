@@ -74,13 +74,13 @@ main() {
         TransferResult::insufficient_funds => "transfer failed",
         TransferResult::account_not_found => "transfer failed",
     };
-    print(status);
+    std::io::print("{status}");
 
     alice as ~Balance = bank.ask().balance_of(1);
     bob as ~Balance = bank.ask().balance_of(2);
     alice.then { |a|
         bob.then { |b|
-            print("alice: {a::amount}, bob: {b::amount}");
+            std::io::print("alice: {a::amount}, bob: {b::amount}");
         }~;
     }~;
 }

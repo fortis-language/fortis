@@ -3,7 +3,7 @@
 main() {
     if true {
         value as int = 10;
-        print("inner={value}");
+        std::io::print("inner={value}");
     }
-    print("outer={value}");
+    std::io::print("outer={value}");
 }

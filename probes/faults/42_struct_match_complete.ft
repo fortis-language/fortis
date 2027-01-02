@@ -8,5 +8,5 @@ show(p as Pair) as int {
 }
 main() {
     n as int = show(Pair { a = 2, b = 3 });
-    print("{n}");
+    std::io::print("{n}");
 }

@@ -74,7 +74,7 @@ impl<'a> Types<'a> {
             Ty::Float(_) => LlvmTy::F64,
             Ty::Bool => LlvmTy::Int(1),
             Ty::Unit => LlvmTy::Void,
-            Ty::Str | Ty::Arena | Ty::Ref(_) | Ty::MutRef(_) | Ty::Ptr(_) | Ty::MutPtr(_) => LlvmTy::Ptr,
+            Ty::Str | Ty::Text | Ty::Arena | Ty::Ref(_) | Ty::MutRef(_) | Ty::Ptr(_) | Ty::MutPtr(_) => LlvmTy::Ptr,
             _ if self.handle(ty) => LlvmTy::Ptr,
             _ => return Ok(None),
         }))

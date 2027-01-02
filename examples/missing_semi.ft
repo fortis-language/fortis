@@ -1,4 +1,5 @@
 //@ отвергается: expected `;`, found `}`
+use std::io;
 main() {
-    print("а")
+    io::print("а")
 }

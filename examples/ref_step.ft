@@ -1,6 +1,7 @@
 //@ печатает: 4
 //@ печатает: 5
 //@ печатает: true Shape::box { frame = Rect { width = 6, height = 3 } }
+use std::io;
 struct Rect {
     width as mut int;
     height as mut int;
@@ -21,7 +22,7 @@ main() {
 
     view as Ref<~Rect> = found.ref();
     view.then { |r|
-        print("{r::width}");
+        io::print("{r::width}");
     }~;
 
     edit as MutRef<~Rect> = found.mut_ref();
@@ -29,7 +30,7 @@ main() {
         r::width = r::width + 1;
     }~;
     spare as Rect = Rect { width = 0, height = 0 };
-    print("{found.or(spare)::width}");
+    io::print("{found.or(spare)::width}");
 
     box as Rect = Rect { width = 4, height = 3 };
     shape as mut Shape = Shape::box { frame = box };
@@ -38,5 +39,5 @@ main() {
         Shape::box(frame) => stretch(frame, 2),
         Shape::dot => false,
     };
-    print("{grown} {shape}");
+    io::print("{grown} {shape}");
 }

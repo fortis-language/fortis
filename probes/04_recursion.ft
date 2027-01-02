@@ -14,6 +14,6 @@ fibonacci(n as int) as int {
 }
 
 main() {
-    print("factorial(6) = {factorial(6)}");
-    print("fibonacci(10) = {fibonacci(10)}");
+    std::io::print("factorial(6) = {factorial(6)}");
+    std::io::print("fibonacci(10) = {fibonacci(10)}");
 }

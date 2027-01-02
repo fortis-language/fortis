@@ -130,24 +130,24 @@ summed_ret(x as int ~ Box) as int ~ Box {
 }
 
 main() {
-    print("r1 {show(twice(make(false, 4)))} / {show(twice(make(true, 4)))}");
-    print("r1r {show(twice_ret(make(false, 4)))} / {show(twice_ret(make(true, 4)))}");
+    std::io::print("r1 {show(twice(make(false, 4)))} / {show(twice(make(true, 4)))}");
+    std::io::print("r1r {show(twice_ret(make(false, 4)))} / {show(twice_ret(make(true, 4)))}");
     h1 as H = H { x = make(false, 4), k = 1 };
     h2 as H = H { x = make(true, 5), k = 1 };
-    print("r2 {show(around(h1))} / {show(around(h2))}");
+    std::io::print("r2 {show(around(h1))} / {show(around(h2))}");
     h3 as H = H { x = make(false, 4), k = 1 };
     h4 as H = H { x = make(true, 6), k = 1 };
-    print("r2r {show(around_ret(h3))} / {show(around_ret(h4))}");
-    print("loop {show(looped(make(false, 3), 3))} / {show(looped(make(true, 7), 2))}");
-    print("loopr {show(looped_ret(make(false, 3), 3))} / {show(looped_ret(make(true, 8), 2))}");
+    std::io::print("r2r {show(around_ret(h3))} / {show(around_ret(h4))}");
+    std::io::print("loop {show(looped(make(false, 3), 3))} / {show(looped(make(true, 7), 2))}");
+    std::io::print("loopr {show(looped_ret(make(false, 3), 3))} / {show(looped_ret(make(true, 8), 2))}");
     x1 as Holder = Holder { xs = [make(false, 4)] };
     x2 as Holder = Holder { xs = [make(true, 9)] };
-    print("index {show(indexed(x1))} / {show(indexed(x2))}");
+    std::io::print("index {show(indexed(x1))} / {show(indexed(x2))}");
     x3 as Holder = Holder { xs = [make(false, 4)] };
     x4 as Holder = Holder { xs = [make(true, 10)] };
-    print("indexr {show(indexed_ret(x3))} / {show(indexed_ret(x4))}");
-    print("match {show(matched(make(false, 4)))} / {show(matched(make(true, 11)))}");
-    print("matchr {show(matched_ret(make(false, 4)))} / {show(matched_ret(make(true, 12)))}");
-    print("sum {show(summed(make(false, 4)))} / {show(summed(make(true, 13)))}");
-    print("sumr {show(summed_ret(make(false, 4)))} / {show(summed_ret(make(true, 14)))}");
+    std::io::print("indexr {show(indexed_ret(x3))} / {show(indexed_ret(x4))}");
+    std::io::print("match {show(matched(make(false, 4)))} / {show(matched(make(true, 11)))}");
+    std::io::print("matchr {show(matched_ret(make(false, 4)))} / {show(matched_ret(make(true, 12)))}");
+    std::io::print("sum {show(summed(make(false, 4)))} / {show(summed(make(true, 13)))}");
+    std::io::print("sumr {show(summed_ret(make(false, 4)))} / {show(summed_ret(make(true, 14)))}");
 }

@@ -1,6 +1,7 @@
 //@ отвергается: E8003
 use bank::ledger;
+use std::io;
 
 main() {
-    print("{ledger::taxed(100)}");
+    io::print("{ledger::taxed(100)}");
 }

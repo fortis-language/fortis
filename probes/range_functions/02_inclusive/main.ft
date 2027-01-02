@@ -5,5 +5,5 @@ main() {
     for value in 1..5 {
         total += value;
     }
-    print("inclusive: {total}");
+    std::io::print("inclusive: {total}");
 }

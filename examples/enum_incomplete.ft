@@ -1,4 +1,5 @@
 //@ отвергается: the match is incomplete: not covered no
+use std::io;
 enum Answer { yes, no, later(days as int) }
 
 describe(a as Answer) as string {
@@ -9,5 +10,5 @@ describe(a as Answer) as string {
 }
 
 main() {
-    print(describe(Answer::yes));
+    io::print("{describe(Answer::yes)}");
 }

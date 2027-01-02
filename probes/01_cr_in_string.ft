@@ -2,5 +2,5 @@
 //@ stdout: contains "10"
 main() {
     s as string = "linebreak";
-    print("{s.len()}");
+    std::io::print("{s.len()}");
 }

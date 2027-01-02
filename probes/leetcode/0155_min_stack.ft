@@ -40,8 +40,8 @@ main() {
     s.push(-2);
     s.push(0);
     s.push(-3);
-    print("getMin: {s.get_min()}");
+    std::io::print("getMin: {s.get_min()}");
     s.pop();
-    print("top: {s.top()}");
-    print("getMin после pop: {s.get_min()}");
+    std::io::print("top: {s.top()}");
+    std::io::print("getMin после pop: {s.get_min()}");
 }

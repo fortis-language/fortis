@@ -1,6 +1,7 @@
 //@ печатает: 0.30
+use std::io;
 main() {
     a as decimal = 0.10d;
     b as decimal = 0.20d;
-    print("{a + b}");
+    io::print("{a + b}");
 }

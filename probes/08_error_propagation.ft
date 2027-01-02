@@ -13,13 +13,13 @@ decorate(id as int) as ~string {
 
 main() {
     decorate(42).then { |good|
-        print("decorated: {good}");
+        std::io::print("decorated: {good}");
     }.or_else {
-        print("decorate failed");
+        std::io::print("decorate failed");
     };
     decorate(-1).then { |good|
-        print("unexpected: {good}");
+        std::io::print("unexpected: {good}");
     }.or_else {
-        print("empty reached main");
+        std::io::print("empty reached main");
     };
 }

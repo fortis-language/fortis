@@ -1,4 +1,5 @@
 //@ отвергается: contract `no_alloc`: body allocates memory
+use std::io;
 digits(n as int) as int (no_alloc) {
     parts as mut List<int> = [];
     parts.push(n);
@@ -6,5 +7,5 @@ digits(n as int) as int (no_alloc) {
 }
 
 main() {
-    print("{digits(42)}");
+    io::print("{digits(42)}");
 }

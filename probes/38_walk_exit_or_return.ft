@@ -11,5 +11,5 @@ advance() as ~int {
 }
 
 main() {
-    print("{advance().or(-1)}");
+    std::io::print("{advance().or(-1)}");
 }

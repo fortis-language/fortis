@@ -20,8 +20,8 @@ reverse(x as i32) as i32 {
 }
 
 main() {
-    print("пример 1: {reverse(123)}");
-    print("пример 2: {reverse(-123)}");
-    print("пример 3: {reverse(120)}");
-    print("за краем: {reverse(1534236469)}");
+    std::io::print("пример 1: {reverse(123)}");
+    std::io::print("пример 2: {reverse(-123)}");
+    std::io::print("пример 3: {reverse(120)}");
+    std::io::print("за краем: {reverse(1534236469)}");
 }

@@ -5,7 +5,7 @@
 use std::collections::{BTreeSet, HashSet};
 
 use fortis_diagnostics::Span;
-use crate::{BlockId, End, Graph, Instr, Op, Reg};
+use crate::{BlockId, End, Graph, Instr, Op, Reg, Ty};
 use fortis_tree::{BindingId, BindingKind, Resolution, UnOp};
 
 /// Graph bindings backed by an owning heap value.
@@ -529,8 +529,14 @@ fn source_owned(
 /// Whether a slot holds a freshly constructed value rather than a borrow.
 fn new_value(graph: &Graph, reg: Reg) -> bool {
     match op_of(graph, reg) {
-        Some(Op::Call { callee, .. }) => callee != "print",
+        Some(Op::Call { .. }) => true,
         Some(Op::CallValue { .. } | Op::FnValue { .. }) => true,
+        Some(Op::Join(_))
+            if graph.reg_types.get(reg.0 as usize)
+                .and_then(Option::as_ref) == Some(&Ty::Text) =>
+        {
+            false
+        }
         Some(
             Op::Join(_) | Op::Record { .. } | Op::Variant { .. }
             | Op::List(_) | Op::Fault { .. },

@@ -42,5 +42,5 @@ main() {
     trees as string = "{b}";
     c as Book = book(50_000);
     books as string = "{c}";
-    print("{paths.len()} {trees.len()} {books.len()}");
+    std::io::print("{paths.len()} {trees.len()} {books.len()}");
 }

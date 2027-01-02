@@ -47,7 +47,7 @@ pub(crate) fn resource(
         return u64::try_from(*n).ok();
     }
     if let ExprKind::Call { callee, args, .. } = &e.kind {
-        if callee == "bytes" {
+        if callee == "Resource::bytes" {
             return args
                 .first()
                 .and_then(|e| integer(e, values, resolution));

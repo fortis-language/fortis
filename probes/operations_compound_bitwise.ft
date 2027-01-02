@@ -16,5 +16,5 @@ main() {
     e as mut int = 12;
     e >>= 2;
 
-    print("{a} {b} {c} {d} {e}");
+    std::io::print("{a} {b} {c} {d} {e}");
 }

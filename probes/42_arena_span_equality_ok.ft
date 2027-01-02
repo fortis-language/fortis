@@ -9,7 +9,7 @@ struct Hold {
 }
 
 main() {
-    arena(bytes(96), "span") { |a|
+    arena(Resource::bytes(96), "span") { |a|
         e1 as Span<Empty> = a.alloc(Empty {});
         e2 as Span<Empty> = a.alloc(Empty {});
         z1 as MutSpan<int> = a.alloc_zeroed(0);
@@ -20,8 +20,8 @@ main() {
         z3 as MutSpan<int> = a.alloc_zeroed(0);
         _n as Span<int> = a.alloc(1);
         z4 as MutSpan<int> = a.alloc_zeroed(0);
-        print("{e1 == e2} {z1 == z2} {z2 == z3}");
-        print("{z3 == z4} {t1 == t2}");
+        std::io::print("{e1 == e2} {z1 == z2} {z2 == z3}");
+        std::io::print("{z3 == z4} {t1 == t2}");
         s1 as Span<int> = a.alloc(1);
         s2 as Span<int> = a.alloc(1);
         lx as List<Span<int>> = [s1];
@@ -30,6 +30,6 @@ main() {
         h2 as Hold = Hold { view = s2 };
         o1 as ~Span<int> = s1;
         o2 as ~Span<int> = s1;
-        print("{lx == ly} {h1 == h2} {o1 == o2}");
+        std::io::print("{lx == ly} {h1 == h2} {o1 == o2}");
     };
 }

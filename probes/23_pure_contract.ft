@@ -17,10 +17,10 @@ same_name(left as Ref<string>, right as Ref<string>) as bool (pure) {
 }
 
 main() {
-    print("212F = {to_celsius(212.0)}C");
+    std::io::print("212F = {to_celsius(212.0)}C");
     normalized as string = normalize("  Hello World  ");
     assert normalized == "hello world";
     v as Ref<string> = normalized.ref();
     assert same_name(v, "Hello World");
-    print(normalized);
+    std::io::print("{normalized}");
 }

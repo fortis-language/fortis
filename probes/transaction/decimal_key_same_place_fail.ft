@@ -11,5 +11,5 @@ main() {
     m.put(1.0d, Map());
     v as MutRef<Map<decimal, Map<int, int>>> = m.mut_ref();
     f(v)~;
-    print(m);
+    std::io::print("{m}");
 }

@@ -3,5 +3,5 @@
 use lib;
 
 main() {
-    print("{lib::ok()}");
+    std::io::print("{lib::ok()}");
 }

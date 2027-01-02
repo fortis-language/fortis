@@ -7,8 +7,8 @@ main() {
     v as Ref<List<u8>> = data.ref();
     part as ~List<u8> = list::slice_u8(v, 0, 3);
     part.then { |bytes|
-        print("unexpected: {bytes.len()}");
+        std::io::print("unexpected: {bytes.len()}");
     }.or_else {
-        print("past end: empty");
+        std::io::print("past end: empty");
     };
 }

@@ -11,24 +11,24 @@ struct E {
 }
 
 reject_plain() as ~int {
-    ~{ print("plain rollback"); }
+    ~{ std::io::print("plain rollback"); }
     ~?;
 }
 
 reject_mixed() as int ~ E | ~ {
-    ~{ print("mixed rollback"); }
+    ~{ std::io::print("mixed rollback"); }
     ~?;
 }
 
 stop_named() as int ~ E {
-    ~{ print("named rollback {~}"); }
+    ~{ std::io::print("named rollback {~}"); }
     ~E { s = "stopped" }?;
 }
 
 reject_state(xs as MutRef<List<int>>, m as MutRef<Map<int, string>>) as ~int {
     xs.push~(11);
     m.put~(1, "one");
-    ~{ print("state rollback sees {xs.len()} {m[1]}"); }
+    ~{ std::io::print("state rollback sees {xs.len()} {m[1]}"); }
     ~?;
 }
 
@@ -55,13 +55,13 @@ describe_named(r as int ~ E) as string {
 }
 
 main() {
-    print(describe_plain(reject_plain()));
-    print(describe_mixed(reject_mixed()));
-    print(describe_named(stop_named()));
+    std::io::print("{describe_plain(reject_plain())}");
+    std::io::print("{describe_mixed(reject_mixed())}");
+    std::io::print("{describe_named(stop_named())}");
     xs as mut List<int> = [];
     m as mut Map<int, string> = Map();
     xr as MutRef<List<int>> = xs.mut_ref();
     mr as MutRef<Map<int, string>> = m.mut_ref();
-    print(describe_plain(reject_state(xr, mr)));
-    print("state after {xs.len()} {m.len()}");
+    std::io::print("{describe_plain(reject_state(xr, mr))}");
+    std::io::print("state after {xs.len()} {m.len()}");
 }

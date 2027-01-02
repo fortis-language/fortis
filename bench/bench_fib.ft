@@ -10,5 +10,5 @@ main() {
     for _i in 1..12000 {
         total = total + fib(15);
     }
-    print("{total}");
+    std::io::print("{total}");
 }

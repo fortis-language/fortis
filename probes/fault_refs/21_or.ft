@@ -22,5 +22,5 @@ main() {
     r2 as string ~ ViewErr = maybe(lb, true);
     s2 as string = r2.or("spare");
     b = "changed b";
-    print("{s1} {s2} {a} {b}");
+    std::io::print("{s1} {s2} {a} {b}");
 }

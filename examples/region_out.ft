@@ -1,10 +1,11 @@
 //@ печатает: заполнено 2
+use std::io;
 main() {
-    filled as int = arena(bytes(64), "счёт") { |a|
+    filled as int = arena(Resource::bytes(64), "счёт") { |a|
         slots as MutSpan<int> = a.alloc_zeroed(3);
         slots.set(0, 7)~;
         slots.set(2, 9)~;
         1 + 1
     };
-    print("заполнено {filled}");
+    io::print("заполнено {filled}");
 }

@@ -14,5 +14,5 @@ make(fail as bool, n as int) as string ~ Box {
 main() {
     make(false, 1)~;
     make(true, 2)~;
-    print("done");
+    std::io::print("done");
 }

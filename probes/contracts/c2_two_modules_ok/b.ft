@@ -1,1 +1,1 @@
-public inner() (io) { print("hi"); }
+public inner() (io) { std::io::print("hi"); }

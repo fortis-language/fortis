@@ -20,7 +20,7 @@ fn a_semicolon_takes_the_answer_away_from_a_step_block() {
              a as ~int = 8;
              b as ~int = a.when { |v| v > 0; };
              n as int = b.or(0);
-             print(\"{n}\");
+             fortis_print(\"{n}\");
          }",
     );
     assert!(
@@ -38,7 +38,7 @@ fn a_tail_without_a_semicolon_is_the_answer() {
              a as ~int = 8;
              b as ~int = a.when { |v| v > 0 };
              n as int = b.or(0);
-             print(\"{n}\");
+             fortis_print(\"{n}\");
          }",
     );
     assert!(got.is_empty(), "{got:?}");
@@ -48,7 +48,7 @@ fn a_tail_without_a_semicolon_is_the_answer() {
 fn a_semicolon_takes_the_answer_away_from_an_arena() {
     let got = found(
         "main() {
-             n as int = arena(bytes(8), \"tail\") { |a| side() };
+             n as int = arena(Resource::bytes(8), \"tail\") { |a| side() };
          }
          side() as int (io) { return 2; }",
     );
@@ -56,7 +56,7 @@ fn a_semicolon_takes_the_answer_away_from_an_arena() {
 
     let got = found(
         "main() {
-             n as int = arena(bytes(8), \"tail\") { |a| side(); };
+             n as int = arena(Resource::bytes(8), \"tail\") { |a| side(); };
          }
          side() as int (io) { return 2; }",
     );

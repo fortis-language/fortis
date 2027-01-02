@@ -21,5 +21,5 @@ main() {
         Link { next } => 1,
         _ => 0,
     };
-    print("{n} {m} {k}");
+    std::io::print("{n} {m} {k}");
 }

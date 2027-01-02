@@ -4,5 +4,5 @@ main() {
     a as int = 7 % 3;
     b as int = -7 % 3;
     c as int = 7 % -3;
-    print("{a} {b} {c}");
+    std::io::print("{a} {b} {c}");
 }

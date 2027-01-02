@@ -4,20 +4,20 @@ main() {
     for i in 0..5 {
         sum = sum + i;
     }
-    print("sum 0..5 = {sum}");
+    std::io::print("sum 0..5 = {sum}");
 
     total as mut int = 0;
     for i in 1..5 {
         total = total + i;
     }
-    print("sum 1..5 = {total}");
+    std::io::print("sum 1..5 = {total}");
 
     names as List<string> = ["a", "b", "c"];
     joined as mut int = 0;
     for _name in names {
         joined = joined + 1;
     }
-    print("joined = {joined}");
+    std::io::print("joined = {joined}");
 
     n as mut int = 0;
     while n < 20 {
@@ -28,6 +28,6 @@ main() {
         if n > 5 {
             break;
         }
-        print("odd {n}");
+        std::io::print("odd {n}");
     }
 }

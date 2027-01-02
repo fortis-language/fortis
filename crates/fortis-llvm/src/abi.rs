@@ -20,7 +20,10 @@ declare ptr @fortis_utf8_from_bytes(ptr, i64)
 declare i32 @fortis_parse_f64(ptr, ptr)
 declare i32 @fortis_read_byte()
 declare i32 @fortis_read_char(ptr)
-declare void @fortis_write_err(ptr)
+declare i32 @fortis_line_open(ptr, i32, ptr)
+declare void @fortis_line_put(ptr, ptr)
+declare void @fortis_line_close(ptr)
+declare void @fortis_log_init()
 declare i64 @fortis_cell_open(ptr)
 declare ptr @fortis_cell_get(i64)
 declare ptr @fortis_cell_close(i64)
@@ -39,9 +42,18 @@ pub fn declare(writer: &mut LlvmWriter) {
     writer.line(format_args!("{DECLARATIONS}\n"));
 }
 
-pub(crate) fn entry(writer: &mut LlvmWriter, dbg: (u32, u32)) {
+pub(crate) fn entry(
+    writer: &mut LlvmWriter,
+    dbg: (u32, u32),
+    log: bool,
+) {
     let (scope, location) = dbg;
+    let log = if log {
+        "  call void @fortis_log_init()\n"
+    } else {
+        ""
+    };
     writer.line(format_args!(
-        "define internal void @fortis_program() !dbg !{scope} {{\nentry:\n  store i32 1, ptr @fortis_depth, align 4\n  call void @fortis_main(), !dbg !{location}\n  call void @fortis_finish()\n  ret void\n}}\n\ndefine i32 @main() {{\nentry:\n  call void @fortis_enter(ptr @fortis_program)\n  ret i32 0\n}}"
+        "define internal void @fortis_program() !dbg !{scope} {{\nentry:\n  store i32 1, ptr @fortis_depth, align 4\n{log}  call void @fortis_main(), !dbg !{location}\n  call void @fortis_finish()\n  ret void\n}}\n\ndefine i32 @main() {{\nentry:\n  call void @fortis_enter(ptr @fortis_program)\n  ret i32 0\n}}"
     ));
 }

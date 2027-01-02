@@ -12,5 +12,5 @@ outer() as int (pure) {
     return 1;
 }
 main() {
-    print(A);
+    std::io::print("{A}");
 }

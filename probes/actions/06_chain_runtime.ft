@@ -8,7 +8,7 @@ val(x as int) as int { return x * 10; }
 main() {
     xs as List<int> = [1, 2, 3];
     chain as int = xs.keep[x](x > 1).map[y](val(y)).sum[z](z);
-    print("chain {chain} {xs.keep[x](x > 1).map[y](y).any[z](z == 3)} {xs.keep[x](x > 0).sum[y](y)} {xs.keep[x](x > 5).sum[y](y)}");
-    print("sum {xs.keep[x](x > 0).map[y](y).sum[z](z)}");
-    print("any {xs.keep[x](x > 0).any[y](y == 2)}");
+    std::io::print("chain {chain} {xs.keep[x](x > 1).map[y](y).any[z](z == 3)} {xs.keep[x](x > 0).sum[y](y)} {xs.keep[x](x > 5).sum[y](y)}");
+    std::io::print("sum {xs.keep[x](x > 0).map[y](y).sum[z](z)}");
+    std::io::print("any {xs.keep[x](x > 0).any[y](y == 2)}");
 }

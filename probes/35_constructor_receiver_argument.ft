@@ -7,5 +7,5 @@ entity Counter {
     }
 }
 main() {
-    print("готово");
+    std::io::print("готово");
 }

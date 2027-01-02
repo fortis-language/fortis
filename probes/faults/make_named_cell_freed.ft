@@ -23,7 +23,7 @@ pick(k as int) as string ~ Bad {
     for i in 0..5 {
         a as Cell<Shop> = (create Shop("a{i}", false))?;
         b as Cell<Shop> = (create Shop("b{i}", i == k))?;
-        print(b.ask().about());
+        std::io::print("{b.ask().about()}");
         if i == 3 {
             return a.ask().about();
         }
@@ -41,14 +41,14 @@ fallback(fail as bool) as string {
 main() {
     for k in [0, 2, 4] {
         match pick(k) {
-            s as string => print("ok {s}"),
-            ~b as Bad => print("bad {b::name}"),
+            s as string => std::io::print("ok {s}"),
+            ~b as Bad => std::io::print("bad {b::name}"),
         };
     }
-    print(fallback(true));
-    print(fallback(false));
+    std::io::print("{fallback(true)}");
+    std::io::print("{fallback(false)}");
     unused as Cell<Shop> ~ Bad = create Shop("u{1}", true);
     match unused {
-        _ => print("any"),
+        _ => std::io::print("any"),
     };
 }

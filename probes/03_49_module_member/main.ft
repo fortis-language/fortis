@@ -4,5 +4,5 @@ use app::nested::tools;
 
 main() {
     x as int = tools::triple(4);
-    print("{x}");
+    std::io::print("{x}");
 }

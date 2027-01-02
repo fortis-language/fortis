@@ -43,8 +43,8 @@ fn three_ways(text: &str, input: &[u8]) -> Output {
 }
 
 const BYTES: &str = "report(v as ~u8) {
-    v.then { |b| print(\"byte: {b}\"); }
-     .or_else { print(\"byte: eof\"); };
+    v.then { |b| std::io::print(\"byte: {b}\"); }
+     .or_else { std::io::print(\"byte: eof\"); };
 }
 main() {
     report(std::io::byte());
@@ -63,12 +63,12 @@ fn a_byte_and_its_end_agree_three_ways() {
 const BAD_CHAR: &str = "main() {
     bad as ~(~char) = std::io::char();
     bad.then { |inner|
-        inner.then { |c| print(\"char: {c}\"); }
-             .or_else { print(\"char: invalid\"); };
-    }.or_else { print(\"char: eof\"); };
+        inner.then { |c| std::io::print(\"char: {c}\"); }
+             .or_else { std::io::print(\"char: invalid\"); };
+    }.or_else { std::io::print(\"char: eof\"); };
     after as ~u8 = std::io::byte();
-    after.then { |b| print(\"after: {b}\"); }
-         .or_else { print(\"after: eof\"); };
+    after.then { |b| std::io::print(\"after: {b}\"); }
+         .or_else { std::io::print(\"after: eof\"); };
 }";
 
 /// `C3 41`: only `C3` is consumed, leaving `A` for the next read.
@@ -81,22 +81,22 @@ fn a_bad_continuation_keeps_the_next_byte_three_ways() {
 }
 
 const CURSOR: &str = "main() {
-    l as ~(~string) = std::io::line(bytes(5));
+    l as ~(~string) = std::io::line(Resource::bytes(5));
     l.then { |inner|
-        inner.then { |s| print(\"line: {s}\"); }
-             .or_else { print(\"line: long\"); };
-    }.or_else { print(\"line: eof\"); };
+        inner.then { |s| std::io::print(\"line: {s}\"); }
+             .or_else { std::io::print(\"line: long\"); };
+    }.or_else { std::io::print(\"line: eof\"); };
     b as ~u8 = std::io::byte();
-    b.then { |x| print(\"byte: {x}\"); }
-     .or_else { print(\"byte: eof\"); };
+    b.then { |x| std::io::print(\"byte: {x}\"); }
+     .or_else { std::io::print(\"byte: eof\"); };
     c as ~(~char) = std::io::char();
     c.then { |inner|
-        inner.then { |x| print(\"char: {x}\"); }
-             .or_else { print(\"char: bad\"); };
-    }.or_else { print(\"char: eof\"); };
-    k as ~List<u8> = std::io::chunk(bytes(2));
-    k.then { |xs| print(\"chunk: {xs.len()}\"); }
-     .or_else { print(\"chunk: eof\"); };
+        inner.then { |x| std::io::print(\"char: {x}\"); }
+             .or_else { std::io::print(\"char: bad\"); };
+    }.or_else { std::io::print(\"char: eof\"); };
+    k as ~List<u8> = std::io::chunk(Resource::bytes(2));
+    k.then { |xs| std::io::print(\"chunk: {xs.len()}\"); }
+     .or_else { std::io::print(\"chunk: eof\"); };
 }";
 
 /// `line`, `byte`, `char`, and `chunk` share a single cursor.
@@ -109,20 +109,20 @@ fn one_cursor_is_shared_by_all_readers_three_ways() {
 }
 
 const LIMITS: &str = "main() {
-    chunk as ~List<u8> = std::io::chunk(bytes(-5));
-    chunk.then { |xs| print(\"chunk-neg: {xs.len()}\"); }
-         .or_else { print(\"chunk-neg: eof\"); };
-    exact as ~List<u8> = std::io::exact(bytes(-5));
-    exact.then { |xs| print(\"exact-neg: {xs.len()}\"); }
-         .or_else { print(\"exact-neg: eof\"); };
+    chunk as ~List<u8> = std::io::chunk(Resource::bytes(-5));
+    chunk.then { |xs| std::io::print(\"chunk-neg: {xs.len()}\"); }
+         .or_else { std::io::print(\"chunk-neg: eof\"); };
+    exact as ~List<u8> = std::io::exact(Resource::bytes(-5));
+    exact.then { |xs| std::io::print(\"exact-neg: {xs.len()}\"); }
+         .or_else { std::io::print(\"exact-neg: eof\"); };
     big as ~List<u8> =
-        std::io::chunk(bytes(9223372036854775807));
-    big.then { |xs| print(\"chunk-max: {xs.len()}\"); }
-       .or_else { print(\"chunk-max: eof\"); };
+        std::io::chunk(Resource::bytes(9223372036854775807));
+    big.then { |xs| std::io::print(\"chunk-max: {xs.len()}\"); }
+       .or_else { std::io::print(\"chunk-max: eof\"); };
     end as ~List<u8> =
-        std::io::bytes_to_end(bytes(9223372036854775807));
-    end.then { |xs| print(\"end-max: {xs.len()}\"); }
-       .or_else { print(\"end-max: bad\"); };
+        std::io::bytes_to_end(Resource::bytes(9223372036854775807));
+    end.then { |xs| std::io::print(\"end-max: {xs.len()}\"); }
+       .or_else { std::io::print(\"end-max: bad\"); };
 }";
 
 /// Negative limit yields zero bytes; `i64::MAX` avoids preallocation.
@@ -138,9 +138,9 @@ fn resource_limits_agree_three_ways() {
 }
 
 const TO_END_NEG: &str = "main() {
-    end as ~List<u8> = std::io::bytes_to_end(bytes(-5));
-    end.then { |xs| print(\"end-neg: {xs.len()}\"); }
-       .or_else { print(\"end-neg: bad\"); };
+    end as ~List<u8> = std::io::bytes_to_end(Resource::bytes(-5));
+    end.then { |xs| std::io::print(\"end-neg: {xs.len()}\"); }
+       .or_else { std::io::print(\"end-neg: bad\"); };
 }";
 
 /// `bytes_to_end` with a zero limit rejects non-empty input.
@@ -154,14 +154,14 @@ fn to_end_with_zero_limit_agrees_three_ways() {
 
 const WRITES: &str = "use std::io;
 main() {
-    io::write(\"out1|\");
-    io::write(\"out2\\n\");
-    io::eprint(\"err1|\");
-    io::eprintln(\"err2\");
-    print(\"line\");
+    std::io::write(\"out1|\");
+    std::io::write(\"out2\\n\");
+    std::io::write_error(\"err1|\");
+    std::io::print_error(\"err2\");
+    std::io::print(\"line\");
 }";
 
-/// `write`, `eprint`, and `eprintln`: exact bytes with no extra `\n`.
+/// `write`, `write_error`, and `print_error`: exact bytes with no extra `\n`.
 #[test]
 fn writes_to_both_streams_agree_three_ways() {
     let ran = three_ways(WRITES, b"");
@@ -173,11 +173,11 @@ fn writes_to_both_streams_agree_three_ways() {
 }
 
 const TO_END_NESTED: &str = "main() {
-    result as ~List<u8> = std::io::bytes_to_end(bytes(3));
+    result as ~List<u8> = std::io::bytes_to_end(Resource::bytes(3));
     result.then { |data|
         first as ~u8 = data.at(0);
         first.then { |a|
-            print(\"to end: {data.len()} {a}\");
+            std::io::print(\"to end: {data.len()} {a}\");
         }~;
     }~;
 }";
@@ -198,9 +198,9 @@ fn to_end_nested_then_agrees_three_ways() {
 fn print_builds_no_string() {
     let source = r#"
 show(n as int, f as float, xs as Ref<List<string>>) (no_alloc) {
-    print("n = {n}, f = {f}, xs = {xs}");
-    print(f);
-    print(xs);
+    std::io::print("n = {n}, f = {f}, xs = {xs}");
+    std::io::print("{f}");
+    std::io::print("{xs}");
 }
 
 main() {

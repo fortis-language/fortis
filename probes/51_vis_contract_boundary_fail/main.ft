@@ -7,5 +7,5 @@ total() as int (pure) {
 }
 
 main() {
-    print("{total()}");
+    std::io::print("{total()}");
 }

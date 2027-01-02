@@ -19,6 +19,6 @@ show(r as int ~ Short) as string {
 }
 
 main() {
-    print(show(take(5, 2)));
-    print(show(take(1, 4)));
+    std::io::print("{show(take(5, 2))}");
+    std::io::print("{show(take(1, 4))}");
 }

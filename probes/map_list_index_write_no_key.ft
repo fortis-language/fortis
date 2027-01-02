@@ -4,7 +4,7 @@
 main() {
     m as mut Map<int, List<int>> = Map();
     m.put(1, [1, 2, 3]);
-    print("before");
+    std::io::print("before");
     m[2][0] = 8;
-    print("after");
+    std::io::print("after");
 }

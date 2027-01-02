@@ -1,9 +1,9 @@
 //@ expect: check-fail
 //@ stderr: contains "parameter `(i64) as i64 (pure)`"
 //@ stderr: contains "|"
-takes_str(s as string) as int { print(s); return 1; }
+takes_str(s as string) as int { std::io::print("{s}"); return 1; }
 takes_uint(n as uint) as uint { return n; }
-plain_fn(x as int) as int { print("side"); return x; }
+plain_fn(x as int) as int { std::io::print("side"); return x; }
 apply_pure(f as (int) as int (pure), x as int) as int { return f(x); }
 
 struct Box {

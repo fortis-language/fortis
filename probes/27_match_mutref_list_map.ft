@@ -110,9 +110,9 @@ main() {
         },
         _ => 0,
     };
-    print("bag={u} {bag::s} {bag::xs.len()} {bag::ys.len()}");
-    print("lens={bag::items.len()} {bag::m.len()} {bag::t.len()}");
-    print("obj={bag::node::value} {bag::pl.len()}");
+    std::io::print("bag={u} {bag::s} {bag::xs.len()} {bag::ys.len()}");
+    std::io::print("lens={bag::items.len()} {bag::m.len()} {bag::t.len()}");
+    std::io::print("obj={bag::node::value} {bag::pl.len()}");
     tv as Ref<Bag> = bag.ref();
     rv as int = match tv {
         Bag {
@@ -144,5 +144,5 @@ main() {
         },
         _ => 0,
     };
-    print("ref={rv}");
+    std::io::print("ref={rv}");
 }

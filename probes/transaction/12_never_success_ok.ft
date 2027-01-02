@@ -8,7 +8,7 @@ a() as int ~ E {
     xs as mut List<int> = [0];
     r as int = match {
         xs.push~(1);
-        ~{ print("no undo"); }
+        ~{ std::io::print("no undo"); }
         ~E { n = 5 }?;
     } {
         ~e as E => e::n,
@@ -26,12 +26,14 @@ b() as int ~ E {
 }
 
 main() {
-    print(match a() {
+    shown as i64 = match a() {
         v as int => v,
         ~e as E => e::n,
-    });
-    print(match b() {
+    };
+    std::io::print("{shown}");
+    shown_1 as i64 = match b() {
         v as int => v,
         ~e as E => e::n,
-    });
+    };
+    std::io::print("{shown_1}");
 }

@@ -22,9 +22,9 @@ main() {
     m.put(huge, 4);
     m.put(1.0d, 5);
     m.put(1.00d, 6);
-    print("len {m.len()}");
+    std::io::print("len {m.len()}");
     view as Ref<TreeMap<decimal, int>> = m.ref();
     for k, v in view {
-        print("{k} = {v}");
+        std::io::print("{k} = {v}");
     }
 }

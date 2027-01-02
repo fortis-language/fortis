@@ -8,19 +8,19 @@ deep(mode as int) as int ~ E {
     xs as mut List<int> = [];
     r as int = match {
         xs.push~(1);
-        ~{ print("outer {xs.len()}"); }
+        ~{ std::io::print("outer {xs.len()}"); }
         if mode == 9 {
             ~E { n = 0 }?;
         }
         a as int = match {
             xs.push~(2);
-            ~{ print("inner {xs.len()}"); }
+            ~{ std::io::print("inner {xs.len()}"); }
             if mode == 8 {
                 ~E { n = 0 }?;
             }
             b as int = match {
                 xs.push~(3);
-                ~{ print("inner2 {xs.len()}"); }
+                ~{ std::io::print("inner2 {xs.len()}"); }
                 if mode == 7 {
                     ~E { n = 0 }?;
                 }
@@ -47,5 +47,5 @@ main() {
         v as int => "val {v}",
         ~e as E => "err {e::n}",
     };
-    print(line);
+    std::io::print("{line}");
 }

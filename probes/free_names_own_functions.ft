@@ -1,0 +1,19 @@
+//@ expect: run-pass
+//@ stdout: "mine 3 5 7\n"
+use std::io;
+
+print(x as int) as string {
+    return "mine {x}";
+}
+
+bytes(x as int) as int {
+    return x + 2;
+}
+
+read_line(x as int) as int {
+    return x + 4;
+}
+
+main() {
+    io::print("{print(3)} {bytes(3)} {read_line(3)}");
+}

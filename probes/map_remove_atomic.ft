@@ -28,8 +28,8 @@ main() {
     shelf.post().fill();
     failed as ~string = shelf.ask().take_and_fail("a", false);
     stopped as string = failed.or("missing");
-    print("failed {stopped} {shelf.ask().summary()}");
+    std::io::print("failed {stopped} {shelf.ask().summary()}");
     committed as ~string = shelf.ask().take_and_fail("a", true);
     kept as string = committed.or("missing");
-    print("committed {kept} {shelf.ask().summary()}");
+    std::io::print("committed {kept} {shelf.ask().summary()}");
 }

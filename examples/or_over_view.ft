@@ -1,7 +1,8 @@
 //@ отвергается: the answer looks at an element in place
+use std::io;
 main() {
     names as List<List<string>> = [["а"], ["в", "г"]];
     view as Ref<List<List<string>>> = names.ref();
-    print("{view.at(0).or(["б"]).len()}");
-    print("{names}");
+    io::print("{view.at(0).or(["б"]).len()}");
+    io::print("{names}");
 }

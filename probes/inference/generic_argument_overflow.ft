@@ -6,5 +6,5 @@ first<T>(a as T, b as T) as T {
 
 main() {
     n as i8 = 5;
-    print(first(200 + 2, n));
+    std::io::print("{first(200 + 2, n)}");
 }

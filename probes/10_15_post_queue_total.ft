@@ -20,5 +20,5 @@ main() {
     s.post().absorb(1);
     s.post().absorb(1);
     v as int = s.ask().current();
-    print("total after 5 posts = {v}");
+    std::io::print("total after 5 posts = {v}");
 }

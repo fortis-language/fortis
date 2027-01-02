@@ -28,18 +28,18 @@ owned_step(fail as bool) as string ~ E {
 }
 
 use_unit(fail as bool) as int ~ E {
-    ~{ print("unit rollback {~}"); }
-    print("unit before");
+    ~{ std::io::print("unit rollback {~}"); }
+    std::io::print("unit before");
     unit_step(fail)?;
-    print("unit after");
+    std::io::print("unit after");
     return 1;
 }
 
 use_discard(fail as bool) as int ~ E {
-    ~{ print("discard rollback {~}"); }
-    print("discard before");
+    ~{ std::io::print("discard rollback {~}"); }
+    std::io::print("discard before");
     owned_step(fail)?~;
-    print("discard after");
+    std::io::print("discard after");
     return 2;
 }
 
@@ -58,8 +58,8 @@ describe_discard(r as int ~ E) as string {
 }
 
 main() {
-    print(describe_unit(use_unit(false)));
-    print(describe_unit(use_unit(true)));
-    print(describe_discard(use_discard(false)));
-    print(describe_discard(use_discard(true)));
+    std::io::print("{describe_unit(use_unit(false))}");
+    std::io::print("{describe_unit(use_unit(true))}");
+    std::io::print("{describe_discard(use_discard(false))}");
+    std::io::print("{describe_discard(use_discard(true))}");
 }

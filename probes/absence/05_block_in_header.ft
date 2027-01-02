@@ -3,6 +3,6 @@
 main() {
     p as ~int = 7;
     if p.or_else { 0 } > 5 {
-        print("big");
+        std::io::print("big");
     }
 }

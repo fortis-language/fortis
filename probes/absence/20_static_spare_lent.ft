@@ -7,5 +7,5 @@ main() {
     names as Ref<Map<int, string>> = m.ref();
     found as Ref<string> = names.get(2).or("нет");
     m.put(2, "Вера");
-    print("{found}");
+    std::io::print("{found}");
 }

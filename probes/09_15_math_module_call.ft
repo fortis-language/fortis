@@ -2,5 +2,5 @@
 //@ stderr: contains "name `math` is not declared"
 main() {
     x as float = math.sqrt(4.0);
-    print("sqrt = {x}");
+    std::io::print("sqrt = {x}");
 }

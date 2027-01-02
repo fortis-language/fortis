@@ -9,5 +9,5 @@ enum E {
 main() {
     a as int = match E::a(2) { E::a(LIMIT) => 1, _ => 0, };
     b as int = match E::a(3) { E::a(LIMIT) => 1, _ => 0, };
-    print("{a} {b}");
+    std::io::print("{a} {b}");
 }

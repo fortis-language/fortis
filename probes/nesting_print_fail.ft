@@ -1,6 +1,6 @@
 //@ expect: run-fail
 //@ stdout: "start\n"
-//@ stderr: contains "runtime trap[R1003]: StackLimitExceeded: print(a)"
+//@ stderr: contains "runtime trap[R1003]: StackLimitExceeded: \"{a}\""
 // Nothing of the value is printed.
 enum Path {
     end,
@@ -15,6 +15,6 @@ path(n as int) as Path {
 }
 main() {
     a as Path = path(100_001);
-    print("start");
-    print(a);
+    std::io::print("start");
+    std::io::print("{a}");
 }

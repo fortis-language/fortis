@@ -1,7 +1,7 @@
 //@ expect: check-fail
 const COUNT as int = 2;
 main() {
-    arena(bytes(8), "буфер") { |a|
+    arena(Resource::bytes(8), "буфер") { |a|
         buffer as MutSpan<int> = a.alloc_zeroed(COUNT);
         0
     }~;

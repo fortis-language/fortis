@@ -16,5 +16,5 @@ main() {
         v as int => v,
         ~Bad { text } => text.len(),
     };
-    print("{n}");
+    std::io::print("{n}");
 }

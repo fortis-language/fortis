@@ -10,5 +10,5 @@ main() {
     xs as mut List<int> = [1, 2, 3];
     v as MutRef<List<int>> = xs.mut_ref();
     n as int = v.count[x](grow(v) && x > 0);
-    print("{n}");
+    std::io::print("{n}");
 }

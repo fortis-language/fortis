@@ -15,9 +15,11 @@ g() as int ~ Refusal {
 
 main() {
     s as Shape = Shape::rect { w = 2, h = 3 };
-    print(s);
-    print(match s { Shape::rect(w, h) => w + h, Shape::dot => 0, });
+    std::io::print("{s}");
+    shown as i64 = match s { Shape::rect(w, h) => w + h, Shape::dot => 0, };
+    std::io::print("{shown}");
     xs as List<Shape> = [Shape::rect { w = 2, h = 3 }];
-    print(xs.count[Shape::rect(w, h)](w < h));
-    print(match g() { v as int => v, ~Refusal::too_long(size) => size, });
+    std::io::print("{xs.count[Shape::rect(w, h)](w < h)}");
+    shown_1 as i64 = match g() { v as int => v, ~Refusal::too_long(size) => size, };
+    std::io::print("{shown_1}");
 }

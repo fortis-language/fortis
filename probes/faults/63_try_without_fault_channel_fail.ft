@@ -12,5 +12,6 @@ struct P {
 main() {
     xs as List<P> = [];
     p as ~P = xs.at(0);
-    print(match p?::v { v as int => v, ~a as A => a::n });
+    shown as int = match p?::v { v as int => v, ~a as A => a::n };
+    std::io::print("{shown}");
 }

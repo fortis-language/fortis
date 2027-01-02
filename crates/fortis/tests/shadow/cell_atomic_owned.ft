@@ -10,7 +10,7 @@ cell Log {
     seen as mut int = 0;
     mut state.see(s as string, values as List<int>, item as Item, note as ~string) {
         state::seen += 1;
-        print("{s} {values} {item::name} {note.or("none")}");
+        std::io::print("{"{s} {values} {item::name} {note.or("none")}"}");
     }
     state.count() as int { return state::seen; }
 }
@@ -39,10 +39,10 @@ main() {
     log as Cell<Log> = create Log();
     c as Cell<Catalog> = create Catalog();
     c.post().start();
-    print(c.ask().change(&log, false).or(0));
-    print(c.ask().show());
-    print(log.ask().count());
-    print(c.ask().change(&log, true).or(0));
-    print(c.ask().show());
-    print(log.ask().count());
+    std::io::print("{c.ask().change(&log, false).or(0)}");
+    std::io::print("{c.ask().show()}");
+    std::io::print("{log.ask().count()}");
+    std::io::print("{c.ask().change(&log, true).or(0)}");
+    std::io::print("{c.ask().show()}");
+    std::io::print("{log.ask().count()}");
 }

@@ -10,5 +10,5 @@ cell Box<T> {
 
 main() {
     b as Cell<Box> = create Box();
-    print(b.ask().get());
+    std::io::print("{b.ask().get()}");
 }

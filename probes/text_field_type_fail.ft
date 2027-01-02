@@ -1,0 +1,20 @@
+//@ expect: check-fail
+//@ stderr: contains "E5033"
+struct S {
+    t as Text;
+}
+
+entity E {
+    t as Text;
+}
+
+enum V {
+    a(t as Text),
+}
+
+cell C {
+    t as Text;
+}
+
+main() {
+}

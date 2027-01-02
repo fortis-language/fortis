@@ -7,5 +7,5 @@ main() {
         v as string => v,
         ~ => "z",
     };
-    print("{r}{xs}");
+    std::io::print("{r}{xs}");
 }

@@ -1,6 +1,7 @@
 //@ отвергается: a nested function cannot use `a`
+use std::io;
 main() {
     a as int = 1;
     inner() as int { return a; }
-    print("{inner()}");
+    io::print("{inner()}");
 }

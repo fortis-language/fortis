@@ -44,5 +44,5 @@ main() {
         ~ViewErr { text, note } => "{text} {note}",
         ~Other { n } => "other {n}",
     };
-    print("{sa} / {sb}");
+    std::io::print("{sa} / {sb}");
 }

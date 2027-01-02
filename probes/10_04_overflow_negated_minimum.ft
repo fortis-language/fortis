@@ -2,5 +2,5 @@
 //@ stderr: contains "ArithmeticOverflow"
 main() {
     x as i8 = -(-128);
-    print("x = {x}");
+    std::io::print("x = {x}");
 }

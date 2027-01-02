@@ -770,6 +770,29 @@ pub fn lowered(
     lower::build_unit_with_verify(program, checked, true, Some(constants), false)
 }
 
+/// Reads `FORTIS_LOG` once before a run when a log call is reachable.
+pub(crate) fn init_log(
+    unit: &MirUnit,
+    starts: &[&str],
+    out: &mut dyn Output,
+) {
+    let bodies = unit
+        .bodies
+        .iter()
+        .map(|b| (b.name.as_str(), &b.graph, Some(&b.method_targets)));
+    if !fortis_graph::reaches_primitive(bodies, starts, "fortis_log") {
+        return;
+    }
+    if let Err(value) = fortis_trap::line::read_level() {
+        let said = format!(
+            "error: FORTIS_LOG=`{}` is not a log level: expected error, warn or info\n",
+            value.to_string_lossy()
+        );
+        out.err(&said);
+        std::process::exit(101);
+    }
+}
+
 pub(crate) fn run_prepared_inner(
     program: &Program,
     checked: &CheckArtifact,
@@ -784,6 +807,7 @@ pub(crate) fn run_prepared_inner(
     let consts = thaw_map(constants);
     let layout = Layout::new(program);
     let main_idx = unit.body_index("main").expect("`run` needs an entry point");
+    crate::vm::init_log(&unit, &["main"], out);
     let mut vm = Vm::new(program, checked, &layout, &unit, &consts, None, out);
     let res = vm.call_body(main_idx, Vec::new(), None, Vec::new());
     crate::record_cell_stats(vm.cells.alive_slots(), vm.cells.slots());
@@ -815,6 +839,16 @@ pub fn run_proofs_prepared(
     };
     let consts = thaw_map(constants);
     let layout = Layout::new(program);
+    let mut starts: Vec<&str> = vec!["main"];
+    for (_, _, steps, single) in &unit.tests {
+        if let Some(idx) = single {
+            starts.push(unit.body(*idx).name.as_str());
+        }
+        for idx in steps {
+            starts.push(unit.body(*idx).name.as_str());
+        }
+    }
+    init_log(&unit, &starts, out);
     let mut done = Vec::with_capacity(unit.tests.len());
     for (name, kind, steps, single) in &unit.tests {
         let mut vm = Vm::new(program, checked, &layout, &unit, &consts, None, out);

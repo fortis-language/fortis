@@ -29,12 +29,12 @@ puts(n as int) as int {
 main() {
     good as int = connect(true).or(42);
     bad as int = connect(false).or(42);
-    print("good={good} bad={bad}");
-    print("atoi={atoi(8)}");
-    print("exit={exit(9)}");
-    print("puts={puts(10)}");
+    std::io::print("good={good} bad={bad}");
+    std::io::print("atoi={atoi(8)}");
+    std::io::print("exit={exit(9)}");
+    std::io::print("puts={puts(10)}");
     cb as (bool) as ~int = connect;
-    print("cb={cb(true).or(0)} {cb(false).or(42)}");
+    std::io::print("cb={cb(true).or(0)} {cb(false).or(42)}");
 }"#;
 
 /// Isolated directory per test program so parallel runs never collide.
@@ -114,7 +114,7 @@ fn the_runtime_prefix_stays_out_of_user_names() {
     std::fs::write(
         &path,
         "fortis_alloc(n as int) as int { return n; }
-         main() { print(fortis_alloc(1)); }",
+         main() { std::io::print(\"{fortis_alloc(1)}\"); }",
     )
     .unwrap();
     let said = compiler("check", &path);

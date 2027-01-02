@@ -10,6 +10,6 @@ show(r as int ~ shop::Short) as string {
 }
 
 main() {
-    print(show(shop::take(1, 3)));
-    print(show(shop::take(5, 2)));
+    std::io::print("{show(shop::take(1, 3))}");
+    std::io::print("{show(shop::take(5, 2))}");
 }

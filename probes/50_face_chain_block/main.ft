@@ -10,5 +10,5 @@ main() {
         t as ~lib::Secret = nothing.first();
         v
     }.or(0);
-    print("{n}");
+    std::io::print("{n}");
 }

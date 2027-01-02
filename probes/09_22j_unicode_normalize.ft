@@ -3,5 +3,5 @@
 main() {
     text as string = "\u{00E9}";
     norm as string = text.normalize("NFC");
-    print(norm);
+    std::io::print("{norm}");
 }

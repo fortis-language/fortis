@@ -8,5 +8,5 @@ same<T>(a as T, b as T) as bool {
 }
 
 main() {
-    print(same(1, 2));
+    std::io::print("{same(1, 2)}");
 }

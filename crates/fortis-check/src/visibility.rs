@@ -113,6 +113,10 @@ impl Visibility<'_> {
     }
 
     fn ask(&self, name: &str, at: Span, sink: &mut Sink) {
+        // A reserved name is refused where it is declared.
+        if name.starts_with("fortis_") {
+            return;
+        }
         let Some(homes) = self.names.get(name) else {
             return;
         };
@@ -405,6 +409,9 @@ impl Visibility<'_> {
     }
 
     fn ask_type(&self, name: &str, at: Span, sink: &mut Sink) {
+        if crate::data::is_builtin_type(name) {
+            return;
+        }
         if self.data.contains_key(name)
             || self.program.enums.iter().any(|e| e.name == name)
         {

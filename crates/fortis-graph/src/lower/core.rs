@@ -1223,7 +1223,11 @@ impl<'a> Lower<'a> {
                 }
                 ty
             }
-            Op::Join(_) => Some(Ty::Str),
+            Op::Join(_) => Some(if at_ty() == Some(Ty::Text) {
+                Ty::Text
+            } else {
+                Ty::Str
+            }),
             _ => at_ty(),
         }
     }

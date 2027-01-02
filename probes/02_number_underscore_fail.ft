@@ -1,7 +1,7 @@
 //@ expect: check-fail
 //@ stderr: contains "E1009"
 main() {
-    print(1_);
-    print(1__0);
-    print(1_d);
+    std::io::print("{1_}");
+    std::io::print("{1__0}");
+    std::io::print("{1_d}");
 }

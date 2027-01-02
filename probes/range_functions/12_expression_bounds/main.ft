@@ -5,5 +5,5 @@ main() {
     for value in 1 + 1..6 - 1 {
         total += value;
     }
-    print("expression bounds: {total}");
+    std::io::print("expression bounds: {total}");
 }

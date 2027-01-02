@@ -5,17 +5,17 @@
 main() {
     opt as ~string = "value";
     opt.then { |v|
-        print("{v}");
+        std::io::print("{v}");
     }~;
 
     config as mut Map<string, int> = Map();
     config.put("port", 8080);
     config.get("port").then { |port|
-        print("port = {port}");
+        std::io::print("port = {port}");
     }~;
     config.get("timeout").then { |timeout|
-        print("timeout = {timeout}");
+        std::io::print("timeout = {timeout}");
     }.or_else {
-        print("timeout: none");
+        std::io::print("timeout: none");
     };
 }

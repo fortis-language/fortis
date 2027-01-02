@@ -10,5 +10,5 @@ struct Outer {
 main() {
     o as mut Outer = Outer { inner = Inner { n = 1 } };
     o::inner::n = 9;
-    print("{o::inner::n}");
+    std::io::print("{o::inner::n}");
 }

@@ -3,5 +3,5 @@
 main() {
     z as float = 0.0;
     nan as float = 0.0 / z;
-    print("{nan}");
+    std::io::print("{nan}");
 }

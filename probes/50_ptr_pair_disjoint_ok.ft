@@ -21,14 +21,14 @@ put(a as *mut int, b as *mut int) {
 }
 
 main() {
-    arena(bytes(256), "pairs") { |a|
+    arena(Resource::bytes(256), "pairs") { |a|
         s as MutSpan<int> = a.alloc_zeroed(4);
         t as MutSpan<int> = a.alloc_zeroed(4);
         fill(same(s), same(t));
-        print("{s.get(0).or(0)} {t.get(0).or(0)}");
+        std::io::print("{s.get(0).or(0)} {t.get(0).or(0)}");
         fill(a.alloc_zeroed(1), a.alloc_zeroed(1));
     };
     p as mut Point = Point { x = 1, y = 2 };
     put(&mut p::x, &mut p::y);
-    print("{p::x} {p::y}");
+    std::io::print("{p::x} {p::y}");
 }

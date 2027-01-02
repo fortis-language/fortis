@@ -29,5 +29,5 @@ use_each() as int {
         + h::within + h::has + h::keep + h::map + h::sum + h::sort;
 }
 main() {
-    print("{use_each()} {within()} {has()} {keep()} {map()} {sum()} {sort()}");
+    std::io::print("{use_each()} {within()} {has()} {keep()} {map()} {sum()} {sort()}");
 }

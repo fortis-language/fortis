@@ -7,7 +7,7 @@ main() {
     m.put("a", 1);
     m.put("bb", 2);
     v as Ref<Map<string, int>> = m.ref();
-    print("{v.count[_, val](val > 1)} {v.count[key, _](key.len() == 2)} {v.sum[_, val](val)}");
+    std::io::print("{v.count[_, val](val > 1)} {v.count[key, _](key.len() == 2)} {v.sum[_, val](val)}");
     keys as List<string> = v.map[key, _](key.copy());
-    print(keys);
+    std::io::print("{keys}");
 }

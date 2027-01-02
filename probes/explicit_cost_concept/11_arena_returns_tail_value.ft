@@ -1,8 +1,8 @@
 //@ expect: run-pass
 //@ stdout: contains "arena value: 7"
 main() {
-    value as int = arena(bytes(16), "temp") { |a|
+    value as int = arena(Resource::bytes(16), "temp") { |a|
         7
     };
-    print("arena value: {value}");
+    std::io::print("arena value: {value}");
 }

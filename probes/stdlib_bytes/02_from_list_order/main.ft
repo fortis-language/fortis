@@ -8,7 +8,7 @@ main() {
     first.then { |a|
         middle.then { |b|
             last.then { |c|
-                print("order: {data.len()} {a} {b} {c}");
+                std::io::print("order: {data.len()} {a} {b} {c}");
             }~;
         }~;
     }~;

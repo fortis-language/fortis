@@ -4,5 +4,5 @@ twice(n as i8) as i8 (pure) {
 }
 const BIG as i8 = twice(100);
 main() {
-    print("{BIG}");
+    std::io::print("{BIG}");
 }

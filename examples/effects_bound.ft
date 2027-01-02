@@ -1,6 +1,7 @@
 //@ отвергается: effect `io` is not declared
+use std::io;
 greet(name as string) (alloc) {
-    print("привет, {name}");
+    io::print("привет, {name}");
 }
 
 main() {

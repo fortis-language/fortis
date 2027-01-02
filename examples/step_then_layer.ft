@@ -1,5 +1,6 @@
 //@ печатает: 4
 //@ печатает: -1
+use std::io;
 half(n as int) as ~int {
     if n % 2 != 0 {
         return ~;
@@ -10,8 +11,8 @@ half(n as int) as ~int {
 main() {
     a as ~int = 8;
     b as ~int = a.then { |v| half(v) };
-    print("{b.or(-1)}");
+    io::print("{b.or(-1)}");
 
     c as ~int = a.then { |v| half(v + 1) };
-    print("{c.or(-1)}");
+    io::print("{c.or(-1)}");
 }

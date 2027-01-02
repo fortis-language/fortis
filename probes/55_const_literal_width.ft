@@ -6,5 +6,5 @@ pick(n as i8) as i8 (pure) {
 const X as i8 = pick(0);
 
 main() {
-    print(X);
+    std::io::print("{X}");
 }

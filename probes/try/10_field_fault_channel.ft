@@ -26,7 +26,9 @@ describe(r as int ~ A | ~) as string {
 }
 
 main() {
-    print(describe(project(P { v = 5 })));
-    print(describe(project(P { v = ~A { n = 7 } })));
-    print(describe(project(none())));
+    shown as string = describe(project(P { v = 5 }));
+    std::io::print("{shown}");
+    shown_1 as string = describe(project(P { v = ~A { n = 7 } }));
+    std::io::print("{shown_1}");
+    std::io::print("{describe(project(none()))}");
 }

@@ -1,0 +1,11 @@
+//@ expect: check-fail
+//@ stderr: contains "E5033"
+use std::io;
+
+f(t as Text) (io, no_alloc) {
+    t;
+}
+
+main() {
+    f("x");
+}

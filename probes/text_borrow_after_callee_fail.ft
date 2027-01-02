@@ -1,0 +1,18 @@
+//@ expect: check-fail
+//@ stderr: contains "E5020"
+use std::io;
+
+struct Box {
+    v as mut int;
+}
+
+show(t as Text, b as MutRef<Box>) (io, no_alloc) {
+    io::print(t);
+    b::v = 9;
+}
+
+main() {
+    b as mut Box = Box { v = 1 };
+    r as MutRef<Box> = b.mut_ref();
+    show("v={b::v}", r);
+}

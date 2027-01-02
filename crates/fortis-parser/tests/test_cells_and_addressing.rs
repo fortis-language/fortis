@@ -32,7 +32,7 @@ fn b1_and_s6_qualified_addr_types_parse() {
              owner as Cell<Counter> = create Counter();
              a as std::cell::Addr<Counter> = &owner;
              owner.post().bump();
-             print(read(forward(a)));
+             fortis_print(\"{read(forward(a))}\");
          }",
     );
     assert_eq!(errors, 0);
@@ -65,7 +65,7 @@ fn b2_peer_ring_with_optional_addr_parses() {
              b as Cell<Peer> = create Peer();
              a.post().meet(&b);
              b.post().meet(&a);
-             print(a.ask().ping());
+             fortis_print(\"{a.ask().ping()}\");
          }",
     );
     assert_eq!(errors, 0);
@@ -137,7 +137,7 @@ fn unary_addr_precedence_keeps_bitwise_and_logical_intact() {
 fn create_has_no_block_pipe_form() {
     let (_prog, errors) = build(
         "cell C { make() as State { State { } } }
-         main() { create C() { |c| print(\"no\"); }; }",
+         main() { create C() { |c| fortis_print(\"no\"); }; }",
     );
     assert!(errors > 0);
 }

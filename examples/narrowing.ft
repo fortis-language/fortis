@@ -1,6 +1,7 @@
 //@ печатает: нашли 7
 //@ печатает: увеличили: 8
 //@ печатает: ничего не нашли
+use std::io;
 half(n as int) as ~int {
     if n % 2 != 0 {
         return ~;
@@ -11,15 +12,15 @@ half(n as int) as ~int {
 main() {
     found as ~int = 7;
     found.then { |v|
-        print("нашли {v}");
-        print("увеличили: {v + 1}");
+        io::print("нашли {v}");
+        io::print("увеличили: {v + 1}");
     }~;
 
     odd as int = 7;
     none as ~int = half(odd);
-    none.then { |v| print("этого не будет"); }~;
+    none.then { |v| io::print("этого не будет"); }~;
     none.or_else {
-        print("ничего не нашли");
+        io::print("ничего не нашли");
         0
     };
 }

@@ -2,6 +2,7 @@
 //@ печатает: взяли 2
 //@ печатает: взяли 1
 //@ печатает: готово
+use std::io;
 build() as List<int> {
     return [1, 2, 3];
 }
@@ -19,8 +20,8 @@ hold(twice as bool) as int {
 
 main() {
     nums as List<int> = build();
-    print("длина {nums.len()}");
-    print("взяли {hold(true)}");
-    print("взяли {hold(false)}");
-    print("готово");
+    io::print("длина {nums.len()}");
+    io::print("взяли {hold(true)}");
+    io::print("взяли {hold(false)}");
+    io::print("готово");
 }

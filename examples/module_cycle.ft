@@ -1,6 +1,7 @@
 //@ отвергается: E8016
 use cycle::a;
+use std::io;
 
 main() {
-    print("{a::ping()}");
+    io::print("{a::ping()}");
 }

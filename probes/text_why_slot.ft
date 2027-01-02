@@ -1,0 +1,13 @@
+//@ expect: run-pass
+//@ stdout: contains "failed: R1012 Rejected"
+//@ stdout: contains "received:"
+use std::io;
+
+half() as ~int {
+    return ~;
+}
+
+main() {
+    x as ~int = half();
+    x.or_else { io::print("failed: {~}"); 0 };
+}

@@ -9,5 +9,5 @@ sum(xs as List<int>) as int (no_alloc) {
 
 main() {
     xs as List<int> = [1, 2];
-    print("{sum(xs)}");
+    std::io::print("{sum(xs)}");
 }

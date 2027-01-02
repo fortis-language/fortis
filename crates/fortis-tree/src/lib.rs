@@ -723,7 +723,7 @@ pub enum ExprKind {
         name: String,
         args: Vec<Expr>,
     },
-    /// Scoped arena expression (`arena(bytes(16), "label") { |a| ... }`).
+    /// Scoped arena expression (`arena(Resource::bytes(16), "label") { |a| ... }`).
     ///
     /// An expression form rather than a call so it introduces a scoped
     /// binding and guarantees cleanup on every exit path.

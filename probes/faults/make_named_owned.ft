@@ -71,26 +71,26 @@ open(name as string) as int ~ Bad | Why {
 
 show(name as string) {
     match open(name) {
-        n as int => print("size {n}"),
-        ~b as Bad => print("bad {b::name} {b::seen.len()}"),
-        ~Why::empty => print("empty"),
-        ~Why::long(size) => print("long {size}"),
+        n as int => std::io::print("size {n}"),
+        ~b as Bad => std::io::print("bad {b::name} {b::seen.len()}"),
+        ~Why::empty => std::io::print("empty"),
+        ~Why::long(size) => std::io::print("long {size}"),
     };
 }
 
 boxed(name as string) {
     match Box(name) {
-        b as Box => print("box {b::name}"),
-        ~b as Bad => print("bad box {b::name} {b::seen.len()}"),
-        ~w as Why => print("why box"),
+        b as Box => std::io::print("box {b::name}"),
+        ~b as Bad => std::io::print("bad box {b::name} {b::seen.len()}"),
+        ~w as Why => std::io::print("why box"),
     };
 }
 
 room(name as string) {
     match Room(name) {
-        r as Room => print("room {r::name}"),
-        ~b as Bad => print("bad room {b::name} {b::seen[0]}"),
-        ~ => print("no room"),
+        r as Room => std::io::print("room {r::name}"),
+        ~b as Bad => std::io::print("bad room {b::name} {b::seen[0]}"),
+        ~ => std::io::print("no room"),
     };
 }
 
@@ -103,8 +103,8 @@ main() {
     }
     held as Cell<Shop> ~ Bad | Why = create Shop("abc", ["z"]);
     match held {
-        s as Cell<Shop> => print("held {s.ask().total()}"),
-        ~b as Bad => print("no"),
-        ~w as Why => print("no"),
+        s as Cell<Shop> => std::io::print("held {s.ask().total()}"),
+        ~b as Bad => std::io::print("no"),
+        ~w as Why => std::io::print("no"),
     };
 }

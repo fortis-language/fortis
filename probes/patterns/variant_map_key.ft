@@ -5,5 +5,5 @@ enum Holder {
     ordered(data as TreeMap<int, int>),
 }
 main() {
-    print("item");
+    std::io::print("item");
 }

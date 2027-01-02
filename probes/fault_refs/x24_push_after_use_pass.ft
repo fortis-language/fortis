@@ -30,7 +30,7 @@ main() {
         ~Syntax::empty => 0,
         ~Syntax::not_number(text) => text.len(),
     };
-    print("{n} {xs.len()}");
+    std::io::print("{n} {xs.len()}");
     ys as mut List<string> = ["7"];
     mw as MutRef<List<string>> = ys.mut_ref();
     r2 as int ~ Syntax = f(mw, true);
@@ -39,5 +39,5 @@ main() {
         ~Syntax::empty => "empty",
         ~Syntax::not_number(text) => "not {text}",
     };
-    print("{s} {ys.len()}");
+    std::io::print("{s} {ys.len()}");
 }

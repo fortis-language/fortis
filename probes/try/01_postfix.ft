@@ -18,19 +18,19 @@ struct Outer {
     inner as ~Box;
 }
 present() as ~Box {
-    print("source present");
+    std::io::print("source present");
     return Box { value = 3, values = [4, 5] };
 }
 absent() as ~Box {
-    print("source absent");
+    std::io::print("source absent");
     return ~;
 }
 give(v as int) as int {
-    print("arg {v}");
+    std::io::print("arg {v}");
     return v;
 }
 idx(i as int) as int {
-    print("idx {i}");
+    std::io::print("idx {i}");
     return i;
 }
 wrap(b as ~Box) as ~Outer {
@@ -58,12 +58,12 @@ read_two(o as ~Outer) as ~int {
     return o?::inner?::value;
 }
 main() {
-    print("value {read_field(present()).or(-1)}");
-    print("missing {read_field(absent()).or(-1)}");
-    print("add {read_add(present()).or(-1)}");
-    print("noarg {read_add_missing(absent()).or(-1)}");
-    print("item {read_item(present()).or(-1)}");
-    print("noindex {read_item_missing(absent()).or(-1)}");
-    print("twice {read_two(wrap(present())).or(-1)}");
-    print("paren {read_field_paren(present()).or(-1)}");
+    std::io::print("value {read_field(present()).or(-1)}");
+    std::io::print("missing {read_field(absent()).or(-1)}");
+    std::io::print("add {read_add(present()).or(-1)}");
+    std::io::print("noarg {read_add_missing(absent()).or(-1)}");
+    std::io::print("item {read_item(present()).or(-1)}");
+    std::io::print("noindex {read_item_missing(absent()).or(-1)}");
+    std::io::print("twice {read_two(wrap(present())).or(-1)}");
+    std::io::print("paren {read_field_paren(present()).or(-1)}");
 }

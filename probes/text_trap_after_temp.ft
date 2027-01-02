@@ -1,0 +1,22 @@
+//@ expect: run-fail
+//@ stdout: "before\n"
+//@ stderr: contains "runtime trap[R1002]: DivisionByZero"
+use std::io;
+
+make_s(n as int) as string {
+    return "s{n}";
+}
+
+div(a as int, b as int) as int {
+    return a / b;
+}
+
+f(t as Text, _n as int) (io, no_alloc) {
+    io::print(t);
+}
+
+main() {
+    io::print("before");
+    zero as int = 0;
+    f("{make_s(2)}", div(1, zero));
+}

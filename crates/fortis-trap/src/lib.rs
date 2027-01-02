@@ -8,6 +8,8 @@
 //! This crate has no dependencies because it is linked into the
 //! runtime shipped alongside compiled programs.
 
+pub mod line;
+
 use std::mem::size_of;
 use std::sync::OnceLock;
 

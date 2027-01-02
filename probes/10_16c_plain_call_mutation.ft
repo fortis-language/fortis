@@ -7,5 +7,5 @@ absorb(data as mut List<int>) {
 main() {
     original as mut List<int> = [1];
     absorb(original.copy());
-    print("original len after mutation-in-callee = {original.len()}");
+    std::io::print("original len after mutation-in-callee = {original.len()}");
 }

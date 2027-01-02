@@ -28,5 +28,5 @@ main() {
     cut(second);
     ended as Ref<Node> = head.ref();
     b as int = after(ended);
-    print("{a} {b}");
+    std::io::print("{a} {b}");
 }

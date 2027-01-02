@@ -14,7 +14,7 @@ climb(n as int) as int {
 }
 
 main() {
-    print("пример 1: {climb(2)}");
-    print("пример 2: {climb(3)}");
-    print("сорок пять: {climb(45)}");
+    std::io::print("пример 1: {climb(2)}");
+    std::io::print("пример 2: {climb(3)}");
+    std::io::print("сорок пять: {climb(45)}");
 }

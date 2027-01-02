@@ -401,13 +401,14 @@ if [ -z "$_skip_left" ]; then ok "skip home has no temporary files"; else bad "s
 # ---- check, run, build with bundled LLVM, PATH and FORTIS_LLVM_BIN free ----
 mkdir -p "$WORK/project" "$WORK/toolbin"
 cat > "$WORK/project/prog.ft" <<'EOF'
+use std::io;
 main() {
     xs as List<int> = [1, 2, 3];
     total as mut int = 0;
     for x in xs {
         total += x;
     }
-    print(total);
+    io::print("{total}");
 }
 EOF
 for _cmd in cc gcc ld as; do

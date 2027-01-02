@@ -9,9 +9,9 @@ public u64(text as Ref<string>, radix as int) as ~u64 (pure) {
 }
 
 public float(text as Ref<string>) as ~f64 (pure) {
-    size as int = utf8_byte_len(text);
+    size as int = fortis_utf8_byte_len(text);
     size.when { |n| n > 0 }.or_return()~;
-    first as u8 = utf8_byte_at(text, 0).or(0);
+    first as u8 = fortis_utf8_byte_at(text, 0).or(0);
     start as int = match first == 43 || first == 45 {
         true => 1,
         false => 0,
@@ -24,7 +24,7 @@ public float(text as Ref<string>) as ~f64 (pure) {
     exp_signed as mut bool = false;
     exp_digits as mut int = 0;
     for at in start..size {
-        b as u8 = utf8_byte_at(text, at).or(0);
+        b as u8 = fortis_utf8_byte_at(text, at).or(0);
         if exp_seen {
             if b == 43 || b == 45 {
                 if exp_digits > 0 || exp_signed {
@@ -59,25 +59,25 @@ public float(text as Ref<string>) as ~f64 (pure) {
         ok = false;
     }
     ok.when { |v| v }.or_return()~;
-    return parse_f64(text);
+    return fortis_parse_f64(text);
 }
 
 public decimal(text as Ref<string>) as ~decimal (pure) {
-    size as int = utf8_byte_len(text);
+    size as int = fortis_utf8_byte_len(text);
     size.when { |n| n > 0 }.or_return()~;
-    first as u8 = utf8_byte_at(text, 0).or(0);
+    first as u8 = fortis_utf8_byte_at(text, 0).or(0);
     negative as bool = first == 45;
     start as int = match first == 43 || negative {
         true => 1,
         false => 0,
     };
     start.when { |at| at < size }.or_return()~;
-    lead as u8 = utf8_byte_at(text, start).or(0);
+    lead as u8 = fortis_utf8_byte_at(text, start).or(0);
     lead.when { |d| d >= 48 && d <= 57 }.or_return()~;
     scale as mut int = 0;
     dot as mut bool = false;
     for at in start..size {
-        b as u8 = utf8_byte_at(text, at).or(0);
+        b as u8 = fortis_utf8_byte_at(text, at).or(0);
         if b == 46 {
             dot.when { |seen| !seen }.or_return()~;
             dot = true;
@@ -91,7 +91,7 @@ public decimal(text as Ref<string>) as ~decimal (pure) {
     dot.when { |seen| !seen || scale > 0 }.or_return()~;
     units as mut i128 = 0;
     for at in start..size {
-        b as u8 = utf8_byte_at(text, at).or(0);
+        b as u8 = fortis_utf8_byte_at(text, at).or(0);
         if b != 46 {
             value as i128 = (b.to_i64() - 48).to_i128();
             units = units.mul(10).or_return();
@@ -128,8 +128,8 @@ private integer(
     text as Ref<string>, radix as int, signed as bool,
 ) as ~i128 (pure) {
     radix.when { |base| base >= 2 && base <= 36 }.or_return()~;
-    size as int = utf8_byte_len(text);
-    first as u8 = utf8_byte_at(text, 0).or(0);
+    size as int = fortis_utf8_byte_len(text);
+    first as u8 = fortis_utf8_byte_at(text, 0).or(0);
     negative as bool = first == 45;
     start as int = match first == 43 || (signed && negative) {
         true => 1,
@@ -137,14 +137,14 @@ private integer(
     };
     size.when { |n| n > start }.or_return()~;
     for at in start..size {
-        value as int = digit(utf8_byte_at(text, at).or(0));
+        value as int = digit(fortis_utf8_byte_at(text, at).or(0));
         value.when { |d| d >= 0 && d < radix }.or_return()~;
     }
 
     base as i128 = radix.to_i128();
     units as mut i128 = 0;
     for at in start..size {
-        value as int = digit(utf8_byte_at(text, at).or(0));
+        value as int = digit(fortis_utf8_byte_at(text, at).or(0));
         place as i128 = value.to_i128();
         units = units.mul(base).or_return();
         if negative {

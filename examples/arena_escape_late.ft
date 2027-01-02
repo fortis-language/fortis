@@ -1,4 +1,5 @@
 //@ авария: EscapedArena
+use std::io;
 entity Box {
     view as mut Span<int>;
 }
@@ -8,20 +9,20 @@ keep(b as MutRef<Box>, s as Span<int>) {
 }
 
 fill(b as MutRef<Box>) {
-    arena(bytes(64), "временная") { |a|
+    arena(Resource::bytes(64), "временная") { |a|
         keep(b, a.alloc(7));
     };
 }
 
 main() {
-    arena(bytes(64), "внешняя") { |a|
+    arena(Resource::bytes(64), "внешняя") { |a|
         first as Span<int> = a.alloc(1);
         b as mut Box = Box { view = first };
         edit as MutRef<Box> = b.mut_ref();
         fill(edit);
         v as ~int = b::view.get(0);
         v.then { |x|
-            print("достали {x}");
+            io::print("достали {x}");
         }~;
     };
 }

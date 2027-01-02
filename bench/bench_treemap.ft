@@ -7,5 +7,5 @@ main() {
     for _k in 1..60000 {
         total = total + cfg.get("key300").or(0);
     }
-    print("{total} {cfg.len()}");
+    std::io::print("{total} {cfg.len()}");
 }

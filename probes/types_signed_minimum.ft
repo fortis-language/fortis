@@ -4,5 +4,5 @@ main() {
     a as i8 = -128;
     b as i16 = -32768;
     c as i32 = -2147483648;
-    print("{a} {b} {c}");
+    std::io::print("{a} {b} {c}");
 }

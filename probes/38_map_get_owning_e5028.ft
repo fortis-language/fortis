@@ -4,5 +4,5 @@ main() {
     m as mut Map<string, string> = Map();
     m.put("a", "x");
     got as ~string = m.get("a");
-    print(got.or("-"));
+    std::io::print("{got.or("-")}");
 }

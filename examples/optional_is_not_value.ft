@@ -1,6 +1,7 @@
 //@ отвергается: operands of different types: `~i64` and `i64`
+use std::io;
 main() {
     maybe as ~int = 1;
     total as int = maybe + 1;
-    print("{total}");
+    io::print("{total}");
 }

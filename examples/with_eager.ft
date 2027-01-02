@@ -5,27 +5,28 @@
 //@ печатает: пусто
 //@ печатает: справа
 //@ печатает: -1
+use std::io;
 left() as ~int {
-    print("слева");
+    io::print("слева");
     return 7;
 }
 
 right() as ~int {
-    print("справа");
+    io::print("справа");
     return 2;
 }
 
 nothing() as ~int {
-    print("пусто");
+    io::print("пусто");
     zero as int = 0;
     return zero.when { |v| v > 0 };
 }
 
 main() {
     sum as int = left().with(right())
-        .then { |a, b| print("блок"); a + b }.or(0);
-    print("{sum}");
+        .then { |a, b| io::print("блок"); a + b }.or(0);
+    io::print("{sum}");
     none as int = nothing().with(right())
-        .then { |a, b| print("блок"); a + b }.or(-1);
-    print("{none}");
+        .then { |a, b| io::print("блок"); a + b }.or(-1);
+    io::print("{none}");
 }

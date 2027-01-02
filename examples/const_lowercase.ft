@@ -1,6 +1,7 @@
 //@ отвергается: a constant name `small` is written in capitals
+use std::io;
 const small as int = 1;
 
 main() {
-    print("{small}");
+    io::print("{small}");
 }

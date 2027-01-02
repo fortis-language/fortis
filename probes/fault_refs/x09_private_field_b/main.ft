@@ -13,5 +13,5 @@ main() {
         ~lib::Syntax::empty => 0,
         ~lib::Syntax::not_number(text) => text.len(),
     };
-    print("{n}");
+    std::io::print("{n}");
 }

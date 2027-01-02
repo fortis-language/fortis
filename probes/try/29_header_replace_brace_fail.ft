@@ -10,6 +10,6 @@ check() as int ~ E {
 
 main() {
     if check()? ~{ } {
-        print("ok");
+        std::io::print("ok");
     }
 }

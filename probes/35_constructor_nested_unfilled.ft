@@ -14,5 +14,5 @@ entity Line {
 
 main() {
     l as Line = Line();
-    print("{l::from::x}");
+    std::io::print("{l::from::x}");
 }

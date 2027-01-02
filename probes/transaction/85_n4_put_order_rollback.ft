@@ -11,7 +11,7 @@ struct P {
 }
 
 idx(k as int) as int {
-    print("idx {k}");
+    std::io::print("idx {k}");
     return k;
 }
 
@@ -40,7 +40,7 @@ main() {
     va as MutRef<List<Map<int, int>>> = a.mut_ref();
     r1 as int ~ E = order(va);
     n1 as int = match r1 { x as int => x, ~e as E => e::n, };
-    print("order {n1} {a}");
+    std::io::print("order {n1} {a}");
 
     b as mut List<Map<int, int>> = [Map(), Map()];
     vb as MutRef<List<Map<int, int>>> = b.mut_ref();
@@ -48,7 +48,7 @@ main() {
     vp1 as MutRef<P> = p1.mut_ref();
     r2 as int ~ E = write_ok(vb, vp1);
     n2 as int = match r2 { x as int => x, ~e as E => e::n, };
-    print("ok {n2} p {p1::n} {b}");
+    std::io::print("ok {n2} p {p1::n} {b}");
 
     c as mut List<Map<int, int>> = [Map(), Map()];
     vc as MutRef<List<Map<int, int>>> = c.mut_ref();
@@ -56,5 +56,5 @@ main() {
     vp2 as MutRef<P> = p2.mut_ref();
     r3 as int ~ E = write_fail(vc, vp2);
     n3 as int = match r3 { x as int => x, ~e as E => e::n, };
-    print("fail {n3} p {p2::n} {c}");
+    std::io::print("fail {n3} p {p2::n} {c}");
 }

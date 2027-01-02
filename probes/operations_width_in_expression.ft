@@ -2,5 +2,5 @@
 //@ stderr: contains "ArithmeticOverflow"
 main() {
     x as i8 = 100;
-    print("{x * 3}");
+    std::io::print("{x * 3}");
 }

@@ -6,5 +6,5 @@ impossible<T>() as int {
 
 main() {
     n as int = impossible::<Map<f64, int>>();
-    print("{n}");
+    std::io::print("{n}");
 }

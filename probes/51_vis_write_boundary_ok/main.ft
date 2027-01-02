@@ -12,5 +12,5 @@ look() as int (pure) {
 }
 
 main() {
-    print("{look()}");
+    std::io::print("{look()}");
 }

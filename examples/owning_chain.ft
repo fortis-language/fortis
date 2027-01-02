@@ -1,4 +1,5 @@
 //@ печатает: 1
+use std::io;
 entity Node {
     next as mut ~Node;
     tag as int;
@@ -12,5 +13,5 @@ main() {
     a as mut Node = Node(1);
     b as Node = Node(2);
     a::next = b;
-    print("{a::tag}");
+    io::print("{a::tag}");
 }

@@ -21,7 +21,7 @@ describe(r as () ~ Short) as string {
 }
 
 main() {
-    print(describe(check(1)));
-    print(describe(check(2)));
-    print(describe(check(3)));
+    std::io::print("{describe(check(1))}");
+    std::io::print("{describe(check(2))}");
+    std::io::print("{describe(check(3))}");
 }

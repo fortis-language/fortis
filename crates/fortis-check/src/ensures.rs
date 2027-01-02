@@ -143,9 +143,6 @@ impl<'a> Checker<'a> {
     /// Checks the `ensures` clauses, records their formulas, and reserves the
     /// result name for the body.
     pub(crate) fn postconditions(&mut self, f: &Function) {
-        if f.ensures.is_empty() && f.requires.is_empty() {
-            return;
-        }
         let entry = self.names(f, false);
         let mut contract = Contract {
             requires: f
@@ -154,11 +151,15 @@ impl<'a> Checker<'a> {
                 .filter_map(|c| self.formula(&entry, c).ok())
                 .collect(),
             ensures: Vec::new(),
-            writes: f.params.iter().any(|p| {
-                self.lookup(&p.name).is_none_or(|b| {
-                    self.may_write(&b.ty)
-                })
-            }),
+            writes: self
+                .functions
+                .get(f.name.as_str())
+                .is_none_or(|s| {
+                    s.refused
+                        || s.params
+                            .iter()
+                            .any(|ty| self.may_write(ty, &self.caps))
+                }),
         };
         let result = f.result_name.as_ref().filter(|(name, at)| {
             self.result_name_free(name, *at)
@@ -185,14 +186,30 @@ impl<'a> Checker<'a> {
     }
 
     /// Whether a call may change something of the caller through this parameter.
-    fn may_write(&self, ty: &Ty) -> bool {
-        may_mutate(ty, self.types, self.payloads, &HashMap::new())
+    pub(crate) fn may_write(
+        &self,
+        ty: &Ty,
+        bounds: &HashMap<String, Caps>,
+    ) -> bool {
+        may_mutate(ty, self.types, self.payloads, bounds)
             || reaches(ty, self.types, self.payloads, &|t| {
                 matches!(
                     t,
                     Ty::Fn(_) | Ty::Cell(_) | Ty::Addr(_) | Ty::Arena
                 )
             })
+    }
+
+    /// Whether a method may change something through its receiver's fields.
+    /// A type variable cannot be used as a place to write through inside
+    /// the declaring type's own methods.
+    pub(crate) fn receiver_writes(&self, ty: &Ty) -> bool {
+        let bounds: HashMap<String, Caps> = self
+            .generics
+            .iter()
+            .map(|g| (g.clone(), Caps::NONE.with(Capability::Printable)))
+            .collect();
+        self.may_write(ty, &bounds)
     }
 
     fn result_name_free(&mut self, name: &str, at: Span) -> bool {

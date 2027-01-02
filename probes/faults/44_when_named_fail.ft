@@ -5,5 +5,5 @@ struct Short { missing as int; }
 f() as int ~ Short { return ~Short { missing = 1 }; }
 main() {
     r as ~int = f().when { |v| v > 0 };
-    print("{r.or(0)}");
+    std::io::print("{r.or(0)}");
 }

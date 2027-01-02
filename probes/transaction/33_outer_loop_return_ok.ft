@@ -26,5 +26,5 @@ main() {
     xs as mut List<int> = [0];
     v as MutRef<List<int>> = xs.mut_ref();
     n as int = probe(v);
-    print("{n} {xs.len()}");
+    std::io::print("{n} {xs.len()}");
 }

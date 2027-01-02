@@ -27,16 +27,16 @@ main() {
         } else {
             p.remove(h.duplicate()).or_stop("remove");
         }
-        print("step {i} len {p.len()}");
+        std::io::print("step {i} len {p.len()}");
     }
     first as pool::Handle<Node> = kept.first().or_stop("keep");
     view as Ref<pool::Pool<Node>> = p.ref();
     pool::inspect(view, first.duplicate(), (n as Ref<Node>) as int {
-        print("name {n::name.copy()}");
-        print("xs {n::xs.at(0).or(-1)} {n::xs.len()}");
+        std::io::print("name {n::name.copy()}");
+        std::io::print("xs {n::xs.at(0).or(-1)} {n::xs.len()}");
         return n::xs.len();
     }).or_stop("look")~;
-    print("kept {p.len()}");
+    std::io::print("kept {p.len()}");
     p.remove(first.duplicate()).or_stop("drop");
-    print("after remove {p.len()}");
+    std::io::print("after remove {p.len()}");
 }

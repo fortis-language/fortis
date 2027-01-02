@@ -31,5 +31,5 @@ main() {
     l as Cell<Log> = create Log();
     p as Cell<Purse> = create Purse(&l);
     left as int = p.ask().take(9).or(-1);
-    print("осталось {left}, писем {l.ask().count()}");
+    std::io::print("осталось {left}, писем {l.ask().count()}");
 }

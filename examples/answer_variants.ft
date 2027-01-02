@@ -1,6 +1,7 @@
 //@ печатает: да
 //@ печатает: через 3: занят
 //@ печатает: Answer::later { days = 3, why = "занят" }
+use std::io;
 enum Answer {
     yes,
     no,
@@ -16,9 +17,9 @@ describe(a as Answer) as string {
 }
 
 main() {
-    print(describe(Answer::yes));
+    io::print("{describe(Answer::yes)}");
     later as Answer = Answer::later { days = 3, why = "занят" };
     shown as string = "{later}";
-    print(describe(later));
-    print(shown);
+    io::print("{describe(later)}");
+    io::print("{shown}");
 }

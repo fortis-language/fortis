@@ -7,5 +7,5 @@ main() {
     v as Ref<List<string>> = xs.ref();
     a as List<string> = v.keep[x](true);
     b as List<Ref<string>> = v.map[x](x);
-    print("{a} {b}");
+    std::io::print("{a} {b}");
 }

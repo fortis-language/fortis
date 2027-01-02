@@ -9,8 +9,8 @@ divide(a as int, b as int) as ~int {
 main() {
     ok as ~int = divide(10, 2);
     bad as ~int = divide(10, 0);
-    print("{ok.or(-1)} {bad.or(-1)}");
+    std::io::print("{ok.or(-1)} {bad.or(-1)}");
 
-    kept as int = bad.or_else { print("{~}"); 0 };
-    print("{kept}");
+    kept as int = bad.or_else { std::io::print("{~}"); 0 };
+    std::io::print("{kept}");
 }

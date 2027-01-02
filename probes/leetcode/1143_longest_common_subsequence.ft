@@ -28,7 +28,7 @@ lcs(one as List<char>, two as List<char>) as int {
 }
 
 main() {
-    print("пример 1: {lcs(['a', 'b', 'c', 'd', 'e'], ['a', 'c', 'e'])}");
-    print("пример 2: {lcs(['a', 'b', 'c'], ['a', 'b', 'c'])}");
-    print("пример 3: {lcs(['a', 'b', 'c'], ['d', 'e', 'f'])}");
+    std::io::print("пример 1: {lcs(['a', 'b', 'c', 'd', 'e'], ['a', 'c', 'e'])}");
+    std::io::print("пример 2: {lcs(['a', 'b', 'c'], ['a', 'b', 'c'])}");
+    std::io::print("пример 3: {lcs(['a', 'b', 'c'], ['d', 'e', 'f'])}");
 }

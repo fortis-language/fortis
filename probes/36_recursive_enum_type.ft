@@ -13,5 +13,5 @@ main() {
     reached as int = match second {
         E::x(n) => n.then { |held| 1 }.or(0),
     };
-    print("{reached}");
+    std::io::print("{reached}");
 }

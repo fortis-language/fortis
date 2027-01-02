@@ -13,7 +13,7 @@ port(line as Ref<string>) as int ~ Syntax {
 }
 
 consume(s as string) {
-    print(s);
+    std::io::print("{s}");
 }
 
 main() {

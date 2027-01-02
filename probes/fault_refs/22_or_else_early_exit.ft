@@ -38,5 +38,5 @@ main() {
         s as string => s,
         ~Other { n } => "other {n}",
     };
-    print("{sa} {sb}");
+    std::io::print("{sa} {sb}");
 }

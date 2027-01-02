@@ -1,7 +1,7 @@
 //@ expect: run-pass
 //@ stdout: contains "byte: 0 7 0 0"
 main() {
-    arena(bytes(16), "t") { |a|
+    arena(Resource::bytes(16), "t") { |a|
         buf as MutSpan<byte> = a.alloc_zeroed(4);
         buf.set(1, 7)~;
         v0 as ~byte = buf.get(0);
@@ -12,7 +12,7 @@ main() {
             v1.then { |a1|
                 v2.then { |a2|
                     v3.then { |a3|
-                        print("byte: {a0} {a1} {a2} {a3}");
+                        std::io::print("byte: {a0} {a1} {a2} {a3}");
                     }~;
                 }~;
             }~;

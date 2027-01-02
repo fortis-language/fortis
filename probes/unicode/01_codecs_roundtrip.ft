@@ -19,7 +19,7 @@ main() {
     be16 as int = roundtrip(v, text::Encoding::utf16_be);
     le32 as int = roundtrip(v, text::Encoding::utf32_le);
     be32 as int = roundtrip(v, text::Encoding::utf32_be);
-    print("utf8={u8_len} utf16le={le16} utf16be={be16} \
+    std::io::print("utf8={u8_len} utf16le={le16} utf16be={be16} \
         utf32le={le32} utf32be={be32}");
-    print("roundtrip=ok");
+    std::io::print("roundtrip=ok");
 }

@@ -25,9 +25,9 @@ count_bits(n as u32) as List<int> {
 }
 
 main() {
-    print("191, пример 1: {ones(11)}");
-    print("191, пример 2: {ones(128)}");
-    print("191, пример 3: {ones(2147483645)}");
-    print("338, пример 1: {count_bits(2)}");
-    print("338, пример 2: {count_bits(5)}");
+    std::io::print("191, пример 1: {ones(11)}");
+    std::io::print("191, пример 2: {ones(128)}");
+    std::io::print("191, пример 3: {ones(2147483645)}");
+    std::io::print("338, пример 1: {count_bits(2)}");
+    std::io::print("338, пример 2: {count_bits(5)}");
 }

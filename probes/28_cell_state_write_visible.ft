@@ -16,5 +16,5 @@ main() {
     c as Cell<C> = create C();
     c.post().bump(2);
     v as int = c.ask().get();
-    print("count after post = {v}");
+    std::io::print("count after post = {v}");
 }

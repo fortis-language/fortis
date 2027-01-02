@@ -7,6 +7,6 @@ main() {
     a as f64 = f.add(0.5).or(-1.0);
     m as f64 = f.mul(2.0).or(-1.0);
     n as f64 = f.neg().or(-1.0);
-    print("{a} {m} {n}");
-    print(f.div(z).or(-1.0));
+    std::io::print("{a} {m} {n}");
+    std::io::print("{f.div(z).or(-1.0)}");
 }

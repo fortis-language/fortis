@@ -14,7 +14,7 @@ plain(x as int ~ Box) as int ~ Box {
             v as int => "undo {v}",
             ~b as Box => "undo {b::s}",
         };
-        print(line);
+        std::io::print("{line}");
     }
     a as int = x?;
     return a;
@@ -26,7 +26,7 @@ replace(x as int ~ Box) as int ~ Box {
             v as int => "undo {v}",
             ~b as Box => "undo {b::s}",
         };
-        print(line);
+        std::io::print("{line}");
     }
     a as int = x? ~Box { s = "new" };
     return a;

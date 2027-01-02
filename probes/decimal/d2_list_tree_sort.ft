@@ -7,7 +7,7 @@ main() {
     a as List<decimal> = [1.0d, 2.50d, 170141183460469231731687303715884105727d];
     b as List<decimal> = [1.00d, 2.5d, 170141183460469231731687303715884105727d];
     found as ~decimal = a.find[x](x == 2.5d);
-    print("{a == b} {found.or(0.0d)}");
+    std::io::print("{a == b} {found.or(0.0d)}");
 
     m as mut TreeMap<decimal, int> = TreeMap();
     m.put(2.50d, 1);
@@ -16,9 +16,9 @@ main() {
     m.put(170141183460469231731687303715884105727d, 4);
     view as Ref<TreeMap<decimal, int>> = m.ref();
     keys as List<decimal> = view.map[k, _](k);
-    print("tree {keys}");
+    std::io::print("tree {keys}");
 
     xs as mut List<decimal> = [2.50d, 1.0d, 1.50d, 170141183460469231731687303715884105727d];
     xs.sort[x](x);
-    print("sort {xs}");
+    std::io::print("sort {xs}");
 }

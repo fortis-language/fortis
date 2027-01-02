@@ -3,5 +3,5 @@
 //@ stderr: contains "bad_local"
 main() {
     BadLocal as int = 1;
-    print("{BadLocal}");
+    std::io::print("{BadLocal}");
 }

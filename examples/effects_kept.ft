@@ -1,4 +1,5 @@
 //@ печатает: 10 0 7
+use std::io;
 clamp(value as int, low as int, high as int) as int (pure, no_alloc) {
     if value < low { return low; }
     if value > high { return high; }
@@ -6,5 +7,5 @@ clamp(value as int, low as int, high as int) as int (pure, no_alloc) {
 }
 
 main() {
-    print("{clamp(15, 0, 10)} {clamp(-3, 0, 10)} {clamp(7, 0, 10)}");
+    io::print("{clamp(15, 0, 10)} {clamp(-3, 0, 10)} {clamp(7, 0, 10)}");
 }

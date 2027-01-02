@@ -29,7 +29,7 @@ main() {
         x as int => x,
         ~e as E => e::n,
     };
-    print("{n1} {a}");
+    std::io::print("{n1} {a}");
 
     b as mut List<int> = [];
     vb as MutRef<List<int>> = b.mut_ref();
@@ -38,5 +38,5 @@ main() {
         x as int => x,
         ~e as E => e::n,
     };
-    print("{n2} {b}");
+    std::io::print("{n2} {b}");
 }

@@ -7,7 +7,7 @@ f_order<T: ordered>(xs as mut List<T>, k as T) {
         |n|
         xs = [];
         b as bool = n < k;
-        print("{b}");
+        std::io::print("{b}");
     }~;
 }
 
@@ -16,7 +16,7 @@ f_eq<T: equatable>(xs as mut List<T>, k as T) {
         |n|
         xs = [];
         b as bool = n == k;
-        print("{b}");
+        std::io::print("{b}");
     }~;
 }
 
@@ -25,7 +25,7 @@ f_ptr<T: ordered>(p as *mut List<T>, k as T) {
         |n|
         *p = [];
         b as bool = n < k;
-        print("{b}");
+        std::io::print("{b}");
     }~;
 }
 
@@ -38,7 +38,7 @@ f_wrap<T: ordered>(xs as mut List<W<T>>, k as T) {
         |n|
         xs = [];
         b as bool = n::v < k;
-        print("{b}");
+        std::io::print("{b}");
     }~;
 }
 

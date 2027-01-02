@@ -8,13 +8,13 @@ divide(a as int, b as int) as ~int {
 
 main() {
     divide(10, 2).then { |v|
-        print("ok path: {v}");
+        std::io::print("ok path: {v}");
     }.or_else {
-        print("failed path");
+        std::io::print("failed path");
     };
     divide(1, 0).then { |v|
-        print("unexpected: {v}");
+        std::io::print("unexpected: {v}");
     }.or_else {
-        print("failed path: -1");
+        std::io::print("failed path: -1");
     };
 }

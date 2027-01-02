@@ -6,7 +6,7 @@ use bank;
 
 main() {
     s as Cell<bank::Safe> = create bank::Safe();
-    print(s.ask().take(false).or(-1));
-    print(s.ask().size());
-    print(s.ask().take(true).or(-1));
+    std::io::print("{s.ask().take(false).or(-1)}");
+    std::io::print("{s.ask().size()}");
+    std::io::print("{s.ask().take(true).or(-1)}");
 }

@@ -17,5 +17,5 @@ main() {
         n as Node => false,
         ~ => true,
     };
-    print("{head::value} {ended}");
+    std::io::print("{head::value} {ended}");
 }

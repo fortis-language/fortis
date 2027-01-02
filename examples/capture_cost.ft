@@ -1,7 +1,8 @@
 //@ печатает: 6
+use std::io;
 main() {
     factor as int = 3;
     scale as (int) as int =
         capture(factor) (x as int) as int { x * factor };
-    print("{scale(2)}");
+    io::print("{scale(2)}");
 }

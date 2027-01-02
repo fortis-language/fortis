@@ -7,6 +7,6 @@ main() {
     v as Ref<List<u8>> = data.ref();
     part as ~List<u8> = list::slice_u8(v, 1, 1);
     part.then { |bytes|
-        print("slice empty: {bytes.len()} {bytes.is_empty()}");
+        std::io::print("slice empty: {bytes.len()} {bytes.is_empty()}");
     }~;
 }

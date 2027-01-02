@@ -5,5 +5,5 @@ name() as int {
 }
 
 main() {
-    print("{name()}");
+    std::io::print("{name()}");
 }

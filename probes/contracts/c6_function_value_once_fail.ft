@@ -22,5 +22,5 @@ over<(E)>(change as (int) as int (E)) as int (io) {
 next(n as int) as int { return n + 1; }
 
 main() {
-    print(through(next) + direct(next) + over(next));
+    std::io::print("{through(next) + direct(next) + over(next)}");
 }

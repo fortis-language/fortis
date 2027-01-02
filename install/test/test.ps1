@@ -573,13 +573,14 @@ try {
     $project = Join-Path $Work 'project'
     [void][System.IO.Directory]::CreateDirectory($project)
     $program = @(
+        'use std::io;',
         'main() {',
         '    xs as List<int> = [1, 2, 3];',
         '    total as mut int = 0;',
         '    for x in xs {',
         '        total += x;',
         '    }',
-        '    print(total);',
+        '    io::print("{total}");',
         '}'
     ) -join "`n"
     $progFile = Join-Path $project 'prog.ft'

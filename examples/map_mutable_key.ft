@@ -1,8 +1,9 @@
 //@ отвергается: value was moved; name still needed
+use std::io;
 main() {
     key as mut List<int> = [1];
     values as mut Map<List<int>, int> = Map();
     values[key] = 3;
     key.push(2);
-    print("{values[[1, 2]]}");
+    io::print("{values[[1, 2]]}");
 }

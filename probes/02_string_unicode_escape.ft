@@ -2,5 +2,5 @@
 //@ stdout: contains "letter: ABC"
 main() {
     s as string = "letter: \u{41}\u{42}\u{43}";
-    print(s);
+    std::io::print("{s}");
 }

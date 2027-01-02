@@ -17,5 +17,5 @@ struct Grow<T> {
 main() {
     m as Map<Node, int> = Map();
     g as Map<Grow<int>, int> = Map();
-    print(m.len() + g.len());
+    std::io::print("{m.len() + g.len()}");
 }

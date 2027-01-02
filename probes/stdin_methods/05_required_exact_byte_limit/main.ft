@@ -2,9 +2,9 @@
 //@ stdin: "Жa\n"
 //@ stdout: contains "exact: Жa"
 main() {
-    match std::io::line(bytes(3)) {
+    match std::io::line(Resource::bytes(3)) {
         line as string => {
-            print("exact: {line}");
+            std::io::print("exact: {line}");
         },
         _ => {}
     };

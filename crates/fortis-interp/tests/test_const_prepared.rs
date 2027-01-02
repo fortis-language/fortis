@@ -63,7 +63,7 @@ fn poison_initializer(program: &mut Program) {
 #[test]
 fn prepared_run_uses_the_saved_value_without_recomputing() {
     let (mut program, resolution) =
-        build("const N as int = 7; main() { print(N); }");
+        build("const N as int = 7; main() { fortis_print(\"{N}\"); }");
     let values = prep(&program, CONST_BUDGET).unwrap();
     poison_initializer(&mut program);
     assert_eq!(execute(&program, &resolution, &values), ["7"]);
@@ -72,9 +72,9 @@ fn prepared_run_uses_the_saved_value_without_recomputing() {
 #[test]
 fn preparing_and_running_another_program_does_not_replace_values() {
     let (first, r1) =
-        build("const N as int = 7; main() { print(N); }");
+        build("const N as int = 7; main() { fortis_print(\"{N}\"); }");
     let (second, r2) =
-        build("const N as int = 9; main() { print(N); }");
+        build("const N as int = 9; main() { fortis_print(\"{N}\"); }");
     let v1 = prep(&first, CONST_BUDGET).unwrap();
     let v2 = prep(&second, CONST_BUDGET).unwrap();
     assert_eq!(execute(&second, &r2, &v2), ["9"]);
@@ -87,7 +87,7 @@ fn prepared_values_can_be_shared_and_run_on_another_thread() {
     fn send_sync<T: Send + Sync>() {}
     send_sync::<ConstValues>();
     let (program, resolution) = build(
-        "const TEXT as string = \"ready\"; main() { print(TEXT); }",
+        "const TEXT as string = \"ready\"; main() { fortis_print(\"{TEXT}\"); }",
     );
     let values = prep(&program, CONST_BUDGET).unwrap();
     let lines = std::thread::spawn(move || {
@@ -119,7 +119,7 @@ fn prepared_proofs_use_the_saved_value() {
 fn scalars_keep_integer_resource_and_utf8_byte_counts() {
     let (program, _) = build(
         "const N as int = 2;
-         const CAP as Resource = bytes(16);
+         const CAP as Resource = Resource::bytes(16);
          const TEXT as string = \"ёж\"; main() { }",
     );
     let values = prep(&program, CONST_BUDGET).unwrap();
@@ -169,8 +169,8 @@ fn immutable_nested_values_keep_their_shapes_across_threads() {
         const V as Choice = Choice::yes { value = P };
         none() as ~int (pure) { return (0).when { |k| k > 0 }; }
         const O as ~Choice = V; const NONE as ~int = none();
-        main() { print(B); print(F); print(D); print(C);
-                 print(O.or(Choice::no)); print(NONE.or(-1)); }",
+        main() { fortis_print(\"{B}\"); fortis_print(\"{F}\"); fortis_print(\"{D}\"); fortis_print(\"{C}\");
+                 fortis_print(\"{O.or(Choice::no)}\"); fortis_print(\"{NONE.or(-1)}\"); }",
     );
     let values = prep(&program, CONST_BUDGET).unwrap();
     assert_eq!(values.shown("missing"), None);
@@ -213,9 +213,9 @@ fn a_nested_prepared_run_restores_the_outer_constant_environment() {
         }
     }
     let (outer, r1) =
-        build("const N as int = 7; main() { print(N); print(N); }");
+        build("const N as int = 7; main() { fortis_print(\"{N}\"); fortis_print(\"{N}\"); }");
     let (inner, r2) =
-        build("const N as int = 9; main() { print(N); }");
+        build("const N as int = 9; main() { fortis_print(\"{N}\"); }");
     let v1 = prep(&outer, CONST_BUDGET).unwrap();
     let v2 = prep(&inner, CONST_BUDGET).unwrap();
     let mut out = NestedOutput {
@@ -271,7 +271,7 @@ fn concrete_generic_constant_fields_keep_their_integer_width() {
         "struct Box<T> { item as T; }
          const B as Box<u8> = Box { item = 255 };
          const N as u8 = B::item + B::item;
-         main() { print(N); }",
+         main() { fortis_print(\"{N}\"); }",
     );
     assert_eq!(
         prep(&program, CONST_BUDGET).unwrap_err(),
@@ -286,8 +286,8 @@ fn concrete_generic_constant_fields_keep_their_decimal_type() {
             "struct Box<T> { item as T; }
              const B as Box<decimal> = Box { item = 1 };
              const HALF as decimal = B::item / 2;
-             main() { print(HALF == 0.50d);
-                      print(B::item / 2 == 0.50d); }"
+             main() { fortis_print(\"{HALF == 0.50d}\");
+                      fortis_print(\"{B::item / 2 == 0.50d}\"); }"
         ),
         ["true", "true"]
     );
@@ -299,7 +299,7 @@ fn constants_are_ready_by_the_time_main_starts() {
         output(
             "const MAX as int = 3;
              const DOUBLE as int = MAX + MAX;
-             main() { print(\"{MAX} {DOUBLE}\"); }"
+             main() { fortis_print(\"{MAX} {DOUBLE}\"); }"
         ),
         ["3 6"]
     );
@@ -311,7 +311,7 @@ fn an_ordinary_pure_function_runs_before_the_program_does() {
         output(
             "square(n as int) as int (pure) { return n * n; }
              const AREA as int = square(6);
-             main() { print(AREA); }"
+             main() { fortis_print(\"{AREA}\"); }"
         ),
         ["36"]
     );
@@ -390,7 +390,7 @@ fn a_guarded_call_in_a_nested_function_is_refused() {
                   { return n; }
         main() {
             inner() as int { accept(0).or(0) }
-            print(\"{inner()}\");
+            fortis_print(\"{inner()}\");
         }";
     assert_eq!(unmet(source), ["accept(0)"]);
 }
@@ -403,7 +403,7 @@ fn a_guarded_call_in_an_anonymous_function_is_refused() {
             f as (int) as int = (x as int) as int {
                 x + accept(0).or(0)
             };
-            print(\"{f(0)}\");
+            fortis_print(\"{f(0)}\");
         }";
     assert_eq!(unmet(source), ["accept(0)"]);
 }
@@ -415,7 +415,7 @@ fn a_guarded_call_in_a_field_default_is_refused() {
         struct S { x as ~int = accept(0); }
         main() {
             s as S = S {};
-            print(\"{s::x.or(0)}\");
+            fortis_print(\"{s::x.or(0)}\");
         }";
     assert_eq!(unmet(source), ["accept(0)"]);
 }
@@ -438,10 +438,10 @@ const ACCEPT: &str = "accept(n as int) as ~int (pure) requires n > 0 { return n;
 #[test]
 fn a_guarded_call_outside_every_execution_is_refused_once() {
     for body in [
-        "f() as int { return 1; print(accept(0).or(1)); } main() { print(f()); }",
-        "f() as ~int { ~{ print(accept(0).or(1)); } return 1; } main() { print(f().or(2)); }",
-        "f<T: printable>(x as T) { print(accept(0).or(1)); } main() { }",
-        "f<T: printable>(x as T) { print(accept(0).or(1)); } main() { f(1); f(true); }",
+        "f() as int { return 1; fortis_print(\"{accept(0).or(1)}\"); } main() { fortis_print(\"{f()}\"); }",
+        "f() as ~int { ~{ fortis_print(\"{accept(0).or(1)}\"); } return 1; } main() { fortis_print(\"{f().or(2)}\"); }",
+        "f<T: printable>(x as T) { fortis_print(\"{accept(0).or(1)}\"); } main() { }",
+        "f<T: printable>(x as T) { fortis_print(\"{accept(0).or(1)}\"); } main() { f(1); f(true); }",
     ] {
         assert_eq!(unmet(&format!("{ACCEPT}{body}")), ["accept(0)"], "{body}");
     }
@@ -452,10 +452,10 @@ fn a_guarded_call_outside_every_execution_is_refused_once() {
 #[test]
 fn a_call_with_an_open_argument_is_left_to_run_time() {
     for body in [
-        "main() { d as int = 1; print(accept(d).or(1)); }",
-        "zero() as int (pure) { return 1; } main() { print(accept(zero()).or(1)); }",
-        "main() { print(accept(match 1 { _ => 1 }).or(1)); }",
-        "main() { print(accept(accept(1).or(1)).or(1)); }",
+        "main() { d as int = 1; fortis_print(\"{accept(d).or(1)}\"); }",
+        "zero() as int (pure) { return 1; } main() { fortis_print(\"{accept(zero()).or(1)}\"); }",
+        "main() { shown as int = accept(match 1 { _ => 1 }).or(1); fortis_print(\"{shown}\"); }",
+        "main() { fortis_print(\"{accept(accept(1).or(1)).or(1)}\"); }",
     ] {
         let source = format!("{ACCEPT}{body}");
         assert!(unmet(&source).is_empty(), "{body}");
@@ -481,7 +481,7 @@ fn a_fault_in_an_argument_or_a_clause_is_left_to_run_time() {
         ("ratio(5)", true),
         ("ratio(2)", true),
     ] {
-        let source = format!("{guards}main() {{ print({call}.or(1)); }}");
+        let source = format!("{guards}main() {{ fortis_print(\"{{{call}.or(1)}}\"); }}");
         let expected: &[&str] = if refused { &[call] } else { &[] };
         assert_eq!(unmet(&source), expected);
     }
@@ -495,7 +495,7 @@ fn a_clause_beyond_the_budget_is_left_to_run_time() {
             return false;
         }
         accept(n as int) as ~int (pure) requires slow(n) { return n; }
-        main() { print(accept(0).or(1)); print(accept(100).or(1)); }";
+        main() { fortis_print(\"{accept(0).or(1)}\"); fortis_print(\"{accept(100).or(1)}\"); }";
     assert_eq!(unmet(source), ["accept(0)", "accept(100)"]);
     // Each call has the whole budget to itself.
     assert_eq!(unmet_with(source, 100), ["accept(100)"]);
@@ -504,7 +504,7 @@ fn a_clause_beyond_the_budget_is_left_to_run_time() {
 #[test]
 fn an_optional_parameter_reaches_the_clause_wrapped() {
     let source = "accept(n as ~int) as ~int (pure) requires n.or(0) > 5 { return 1; }
-        main() { print(accept(8).or(2)); }";
+        main() { fortis_print(\"{accept(8).or(2)}\"); }";
     assert!(unmet(source).is_empty());
     assert_eq!(output(source), ["1"]);
     assert_eq!(unmet(&source.replace("(8)", "(3)")), ["accept(3)"]);
@@ -516,11 +516,11 @@ fn a_generic_callee_needs_a_concrete_instance() {
     let guard = "accept<U>(n as int) as ~int (pure) requires n > 0 { return n; }
         ";
     let open = format!(
-        "{guard}f<T: printable>(x as T) {{ print(accept::<T>(1).or(1)); }} main() {{ f(1); }}"
+        "{guard}f<T: printable>(x as T) {{ fortis_print(\"{{accept::<T>(1).or(1)}}\"); }} main() {{ f(1); }}"
     );
     assert!(unmet(&open).is_empty());
     assert_eq!(output(&open), ["1"]);
-    let closed = format!("{guard}main() {{ print(accept::<int>(0).or(1)); }}");
+    let closed = format!("{guard}main() {{ fortis_print(\"{{accept::<int>(0).or(1)}}\"); }}");
     assert_eq!(unmet(&closed), ["accept::<int>(0)"]);
     // Instantiated only by the clause of a function nobody calls.
     let clause = format!(

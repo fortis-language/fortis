@@ -76,7 +76,7 @@ fn c1_o1_unused_cell_closes_at_block_boundary_not_last_use() {
          }
          main() {
              c as Cell<C> = create C();
-             print(\"work\");
+             fortis_print(\"work\");
          }",
         "main",
     );
@@ -89,7 +89,7 @@ fn c1_o1_unused_cell_closes_at_block_boundary_not_last_use() {
                 Instr::Set {
                     op: Op::Call { callee, .. },
                     ..
-                } if callee == "print"
+                } if callee == "fortis_print"
             )
         })
         .expect("print в блоке 0");
@@ -120,7 +120,7 @@ fn b2_lifo_order_at_block_exit() {
              b as Cell<Peer> = create Peer();
              a.post().meet(&b);
              b.post().meet(&a);
-             print(a.ask().ping());
+             fortis_print(\"{a.ask().ping()}\");
          }",
         "main",
     );
@@ -153,7 +153,7 @@ fn c4_move_within_block_closes_only_final_owner() {
              first as Cell<C> = create C();
              a as Addr<C> = &first;
              owner as Cell<C> = first;
-             print(\"work\");
+             fortis_print(\"work\");
          }",
         "main",
     );
@@ -282,7 +282,7 @@ fn c14_conditional_branch_closes_only_where_created() {
              if flag {
                  inner as Cell<C> = create C();
              }
-             print(\"done\");
+             fortis_print(\"done\");
          }",
         "pick",
     );
@@ -322,7 +322,7 @@ fn m1_nested_drain_before_return_does_not_double_drain() {
                  c.drain();
                  return;
              }
-             print(\"rest\");
+             fortis_print(\"rest\");
          }",
         "work",
     );
@@ -560,7 +560,7 @@ fn b2_conditional_drain_guards_outer_close() {
              if ok {
                  c.drain();
              }
-             print(\"rest\");
+             fortis_print(\"rest\");
          }",
         "work",
     );
@@ -580,7 +580,7 @@ fn b2_drain_in_all_branches_leaves_no_outer_drain() {
              } else {
                  c.drain();
              }
-             print(\"rest\");
+             fortis_print(\"rest\");
          }",
         "work",
     );
@@ -597,10 +597,10 @@ fn b2_match_three_arms_partial_drain() {
              c as Cell<C> = create C();
              n as int = match k {
                  1 => { c.drain(); 1 },
-                 2 => { print(\"2\"); 2 },
-                 _ => { print(\"other\"); 0 },
+                 2 => { fortis_print(\"2\"); 2 },
+                 _ => { fortis_print(\"other\"); 0 },
              };
-             print(\"{n}\");
+             fortis_print(\"{n}\");
          }",
         "work",
     );
@@ -620,7 +620,7 @@ fn b2_nested_conditional_drain_closes_once() {
                      c.drain();
                  }
              }
-             print(\"rest\");
+             fortis_print(\"rest\");
          }",
         "work",
     );
@@ -660,7 +660,7 @@ fn b2_loop_conditional_drain_arms_flag_once() {
                  }
                  i += 1;
              }
-             print(\"after\");
+             fortis_print(\"after\");
          }",
         "work",
     );

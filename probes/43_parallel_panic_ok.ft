@@ -5,5 +5,5 @@ step(n as int) as int (parallel, panic) {
 }
 
 main() {
-    print(step(4));
+    std::io::print("{step(4)}");
 }

@@ -10,5 +10,5 @@ read_n(e as types::E) as int {
 }
 
 main() {
-    print("ok");
+    std::io::print("ok");
 }

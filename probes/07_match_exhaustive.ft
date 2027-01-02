@@ -10,6 +10,6 @@ pick(c as Color) as string {
 }
 
 main() {
-    print(pick(Color::red));
-    print(pick(Color::blue));
+    std::io::print("{pick(Color::red)}");
+    std::io::print("{pick(Color::blue)}");
 }

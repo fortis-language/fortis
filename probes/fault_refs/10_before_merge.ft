@@ -27,8 +27,8 @@ main() {
             ~Syntax::empty => 0,
             ~Syntax::not_number(text) => text.len(),
         };
-        print("{n}");
+        std::io::print("{n}");
     }
     a = "changed";
-    print("{a}");
+    std::io::print("{a}");
 }

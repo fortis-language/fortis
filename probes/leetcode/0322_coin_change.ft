@@ -30,7 +30,7 @@ coins_for(coins as List<int>, amount as int) as int {
 }
 
 main() {
-    print("пример 1: {coins_for([1, 2, 5], 11)}");
-    print("пример 2: {coins_for([2], 3)}");
-    print("пример 3: {coins_for([1], 0)}");
+    std::io::print("пример 1: {coins_for([1, 2, 5], 11)}");
+    std::io::print("пример 2: {coins_for([2], 3)}");
+    std::io::print("пример 3: {coins_for([1], 0)}");
 }

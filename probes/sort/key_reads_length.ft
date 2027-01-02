@@ -9,7 +9,7 @@ struct Group {
 main() {
     g as mut Group = Group { xs = [3, 1, 2], base = 10 };
     g::xs.sort[x]((x * 2) % g::xs.len());
-    print(g::xs);
+    std::io::print("{g::xs}");
     g::xs.sort[x](g::base - x);
-    print(g::xs);
+    std::io::print("{g::xs}");
 }

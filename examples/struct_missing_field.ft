@@ -1,4 +1,5 @@
 //@ отвергается: unnamed fields: y
+use std::io;
 struct Point {
     x as int;
     y as int;
@@ -6,5 +7,5 @@ struct Point {
 
 main() {
     p as Point = Point { x = 1 };
-    print("{p}");
+    io::print("{p}");
 }

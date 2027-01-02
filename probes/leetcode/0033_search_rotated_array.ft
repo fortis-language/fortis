@@ -29,7 +29,7 @@ search(nums as List<int>, target as int) as int {
 }
 
 main() {
-    print("пример 1: {search([4, 5, 6, 7, 0, 1, 2], 0)}");
-    print("пример 2: {search([4, 5, 6, 7, 0, 1, 2], 3)}");
-    print("пример 3: {search([1], 0)}");
+    std::io::print("пример 1: {search([4, 5, 6, 7, 0, 1, 2], 0)}");
+    std::io::print("пример 2: {search([4, 5, 6, 7, 0, 1, 2], 3)}");
+    std::io::print("пример 3: {search([1], 0)}");
 }

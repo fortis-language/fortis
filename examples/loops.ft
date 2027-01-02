@@ -2,11 +2,12 @@
 //@ печатает: 2
 //@ печатает: 3
 //@ печатает: сумма 6
+use std::io;
 main() {
     total as mut int = 0;
     for i in 1..4 {
-        print("{i}");
+        io::print("{i}");
         total = total + i;
     }
-    print("сумма {total}");
+    io::print("сумма {total}");
 }

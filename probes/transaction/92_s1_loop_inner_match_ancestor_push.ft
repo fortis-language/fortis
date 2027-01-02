@@ -29,7 +29,7 @@ run_for(xs as MutRef<List<List<int>>>, c as bool) as int ~ E {
         };
         xs.push~([r]);
     }
-    print("end {xs}");
+    std::io::print("end {xs}");
     return ~E { n = 1 };
 }
 
@@ -52,7 +52,7 @@ run_while(xs as MutRef<List<List<int>>>, c as bool) as int ~ E {
         xs.push~([r]);
         i = i + 1;
     }
-    print("end {xs}");
+    std::io::print("end {xs}");
     return ~E { n = 1 };
 }
 
@@ -84,20 +84,20 @@ main() {
     a as mut List<List<int>> = [[1]];
     v1 as MutRef<List<List<int>>> = a.mut_ref();
     n1 as int = sh(run_for(v1, false));
-    print("{n1} {a}");
+    std::io::print("{n1} {a}");
 
     b as mut List<List<int>> = [[1]];
     v2 as MutRef<List<List<int>>> = b.mut_ref();
     n2 as int = sh(run_for(v2, true));
-    print("{n2} {b}");
+    std::io::print("{n2} {b}");
 
     w as mut List<List<int>> = [[1]];
     v3 as MutRef<List<List<int>>> = w.mut_ref();
     n3 as int = sh(run_while(v3, false));
-    print("{n3} {w}");
+    std::io::print("{n3} {w}");
 
     m as mut List<List<int>> = [[1]];
     v4 as MutRef<List<List<int>>> = m.mut_ref();
     n4 as int = run_in_match(v4, false);
-    print("{n4} {m}");
+    std::io::print("{n4} {m}");
 }

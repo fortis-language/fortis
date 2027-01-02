@@ -3,7 +3,7 @@ use std::collections::HashMap;
 
 use fortis_check::{CheckArtifact, Layout, Ty};
 use fortis_diagnostics::{Diagnostic, Sink, Span, codes};
-use fortis_graph::ensures::{self, Unproved};
+use fortis_graph::ensures::{self, Contract, Unproved};
 use fortis_graph::facts::CheckDisposition;
 use fortis_graph::{Graph, Instr, MirMeta, Op, TypedContext, facts};
 use fortis_trap::Reason;
@@ -92,33 +92,84 @@ pub(crate) fn prove_postconditions(
     constants: &fortis_interp::ConstValues,
     sink: &mut Sink,
 ) {
-    if checked.ensures.0.is_empty() {
-        return;
-    }
+    // Every body starts with only its `writes` fact known, so a caller never
+    // learns clauses before they are proved.
     for (name, contract) in &checked.ensures.0 {
-        if contract.ensures.is_empty() {
-            checked.contracts.0.insert(name.clone(), contract.clone());
+        if name.contains('@') {
+            continue;
+        }
+        let entry = if contract.ensures.is_empty() {
+            contract.clone()
+        } else {
+            Contract {
+                requires: Vec::new(),
+                ensures: Vec::new(),
+                writes: contract.writes,
+            }
+        };
+        checked.contracts.0.insert(name.clone(), entry);
+    }
+    let has_ensures = checked
+        .ensures
+        .0
+        .iter()
+        .any(|(name, c)| !name.contains('@') && !c.ensures.is_empty());
+    let routines = crate::routines(program, checked);
+    // A nested function is checked under its declaration name and called
+    // under the name lifting gave it.
+    let mut nested = Vec::new();
+    for r in &routines {
+        let Some(binding) = r.binding else {
+            continue;
+        };
+        let Some(info) = checked
+            .resolution
+            .bindings
+            .iter()
+            .find(|b| b.id == binding)
+        else {
+            continue;
+        };
+        let key = format!(
+            "{}@{}${}",
+            info.name, info.span.file, info.span.start
+        );
+        if let Some(contract) = checked.ensures.0.get(&key) {
+            nested.push((r.name.clone(), contract.writes));
         }
     }
-    let nodes = fortis_check::NodesBySpan::new(program);
-    let layout = Layout::new(program);
-    let signatures = typed_signatures(program);
-    let routines = crate::routines(program, checked);
-    let mut open: Vec<_> = program
-        .functions
-        .iter()
-        .zip(&routines)
-        .filter_map(|(f, r)| {
-            let contract = checked.ensures.0.get(&f.name)?;
-            if contract.ensures.is_empty() {
-                return None;
-            }
-            let body = typed_routine(
-                r, &r.name, program, &layout, checked, &nodes, &signatures, None, &HashMap::new(),
-            );
-            Some((f, body, Vec::new()))
-        })
-        .collect();
+    let mut open = Vec::new();
+    if has_ensures {
+        let nodes = fortis_check::NodesBySpan::new(program);
+        let layout = Layout::new(program);
+        let signatures = typed_signatures(program);
+        open = program
+            .functions
+            .iter()
+            .zip(&routines)
+            .filter_map(|(f, r)| {
+                let contract = checked.ensures.0.get(&f.name)?;
+                if contract.ensures.is_empty() {
+                    return None;
+                }
+                let body = typed_routine(
+                    r, &r.name, program, &layout, checked, &nodes, &signatures, None, &HashMap::new(),
+                );
+                Some((f, body, Vec::new()))
+            })
+            .collect();
+    }
+    for (name, writes) in nested {
+        let entry = checked
+            .contracts
+            .0
+            .entry(name)
+            .or_insert_with(Contract::default);
+        entry.writes |= writes;
+    }
+    if !has_ensures {
+        return;
+    }
     loop {
         let before = open.len();
         open.retain_mut(|(f, body, unproved)| {

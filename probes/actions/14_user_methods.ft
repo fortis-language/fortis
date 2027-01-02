@@ -12,7 +12,7 @@ struct Box {
 
 main() {
     b as Box = Box { n = 10 };
-    print("{b.map(2)} {b.sum(3)} {b.keep()} {b.sort(5)}");
+    std::io::print("{b.map(2)} {b.sum(3)} {b.keep()} {b.sort(5)}");
     xs as List<int> = [1, 2, 3];
-    print("{xs.keep(2)} {xs.map[x](x + 1)} {xs.sum[x](x)} {xs.keep[x](x > 1)}");
+    std::io::print("{xs.keep(2)} {xs.map[x](x + 1)} {xs.sum[x](x)} {xs.keep[x](x > 1)}");
 }

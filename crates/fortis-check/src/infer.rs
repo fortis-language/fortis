@@ -137,6 +137,8 @@ pub(crate) struct Checker<'a> {
     pub(crate) floors: Vec<(usize, bool)>,
     /// Active transactional `match { ... }` frames from outermost to innermost.
     pub(crate) undo_frames: Vec<UndoFrame>,
+    /// Announced places where a `Text` name may be read.
+    pub(crate) text_name_ok: bool,
 }
 
 /// Type-checking state of one transactional `match { ... }` frame.
@@ -164,16 +166,17 @@ impl<'a> Checker<'a> {
     ///
     /// Displaying reads a value, and absence has no value to read until handled.
     /// Type parameters are rejected for the same reason: callers may pass `~T`.
-    pub(crate) fn refuse_show(&mut self, ty: &Ty, at: Span, shows: &str) {
+    pub(crate) fn refuse_show(&mut self, ty: &Ty, at: Span) {
         let says = if matches!(ty, Ty::Optional(..) | Ty::Var(_)) {
             format!(
-                "`{}` may be absent: {shows} a value, not an absence",
+                "`{}` may be absent: a string shows a value, not an \
+                 absence",
                 ty.name()
             )
         } else {
             format!(
-                "`{}` may hold an absence: {shows} a value, not an \
-                 absence",
+                "`{}` may hold an absence: a string shows a value, not \
+                 an absence",
                 ty.name()
             )
         };
@@ -192,16 +195,16 @@ impl<'a> Checker<'a> {
         );
     }
 
-    pub(crate) fn check_printable(&mut self, ty: &Ty, at: Span, shows: &str) {
+    pub(crate) fn check_printable(&mut self, ty: &Ty, at: Span) -> bool {
         if holds_optional(ty, self.types, self.payloads) {
-            self.refuse_show(ty, at, shows);
-            return;
+            self.refuse_show(ty, at);
+            return false;
         }
         let tables = self.tables();
         let env = cap_env(&self.caps);
         let cap = Capability::Printable;
         if capabilities::has_capability(ty, cap, &env, &tables) {
-            return;
+            return true;
         }
         let mut said = Diagnostic::error(
             codes::E4006,
@@ -214,6 +217,73 @@ impl<'a> Checker<'a> {
             ));
         }
         self.sink.push(said);
+        false
+    }
+
+    /// Reports the error a string slot would give for `ty`; returns whether
+    /// the value can be shown in a string.
+    pub(crate) fn check_shown(&mut self, ty: &Ty, at: Span) -> bool {
+        if matches!(ty, Ty::Arena | Ty::Span(_) | Ty::MutSpan(_)) {
+            self.sink.push(
+                Diagnostic::error(
+                    codes::E4027,
+                    format!(
+                        "`{}` cannot be inserted into a string",
+                        ty.name()
+                    ),
+                    at,
+                )
+                .with_note("show what you read from it"),
+            );
+            return false;
+        }
+        self.check_printable(ty, at)
+    }
+
+    /// Completes an argument mismatch between `got` and `want`. When `want`
+    /// is `Text` and `got` cannot be shown in a string, reports the slot
+    /// error at the argument and returns `None`.
+    pub(crate) fn mismatch(
+        &mut self,
+        said: Diagnostic,
+        arg: &Expr,
+        got: &Ty,
+        want: &Ty,
+    ) -> Option<Diagnostic> {
+        if *want != Ty::Text {
+            return Some(said);
+        }
+        if !self.check_shown(got, arg.span) {
+            return None;
+        }
+        let help = match &arg.kind {
+            ExprKind::Name(name) => format!("write `\"{{{name}}}\"`"),
+            _ => "write the value inside a string: `\"{...}\"`".to_string(),
+        };
+        Some(said.with_help(help))
+    }
+
+    /// Checks an expression in an argument position, announcing a `Text`
+    /// argument whose parameter is `Text`.
+    pub(crate) fn arg_expr(
+        &mut self,
+        e: &Expr,
+        want: Option<&Ty>,
+    ) -> Option<Ty> {
+        if want == Some(&Ty::Text)
+            && !matches!(&e.kind, ExprKind::Name(_) | ExprKind::Str(_))
+        {
+            return self.expr(e, None);
+        }
+        let allow = matches!(&e.kind, ExprKind::Name(_))
+            && want == Some(&Ty::Text);
+        let saved = self.text_name_ok;
+        if allow {
+            self.text_name_ok = true;
+        }
+        let got = self.expr(e, want);
+        self.text_name_ok = saved;
+        got
     }
 
     /// Type-checks an expression. Returns `None` if an error was already reported.
@@ -247,30 +317,23 @@ impl<'a> Checker<'a> {
                         continue;
                     }
                     let StrPart::Expr(x) = p else { continue };
-                    let Some(t) = self.expr(x, None) else {
+                    let allow = matches!(&x.kind, ExprKind::Name(_));
+                    let saved = self.text_name_ok;
+                    if allow {
+                        self.text_name_ok = true;
+                    }
+                    let got = self.expr(x, None);
+                    self.text_name_ok = saved;
+                    let Some(t) = got else {
                         continue;
                     };
-                    if matches!(
-                        t,
-                        Ty::Arena | Ty::Span(_) | Ty::MutSpan(_)
-                    ) {
-                        self.sink.push(
-                            Diagnostic::error(
-                                codes::E4027,
-                                format!(
-                                    "`{}` cannot be inserted into a \
-                                        string",
-                                    t.name()
-                                ),
-                                x.span,
-                            )
-                            .with_note("print what you read from it"),
-                        );
-                    } else {
-                        self.check_printable(&t, x.span, "a string shows");
-                    }
+                    self.check_shown(&t, x.span);
                 }
-                Some(Ty::Str)
+                if expected == Some(&Ty::Text) {
+                    Some(Ty::Text)
+                } else {
+                    Some(Ty::Str)
+                }
             }
             ExprKind::Name(name) => {
                 if name == "_" {
@@ -281,6 +344,20 @@ impl<'a> Checker<'a> {
                     Some(b) if b.kind == BindKind::Refused => None,
                     Some(b) if b.kind == BindKind::ReturnName => {
                         self.return_name_used(name, e.span);
+                        None
+                    }
+                    Some(b) if b.ty == Ty::Text && !self.text_name_ok => {
+                        self.sink.push(
+                            Diagnostic::error(
+                                codes::E5033,
+                                "`Text` is only shown or passed on",
+                                e.span,
+                            )
+                            .with_help(format!(
+                                "write `\"{{{name}}}\"` or pass it to a \
+                                 `Text` parameter"
+                            )),
+                        );
                         None
                     }
                     Some(b) => Some(b.ty.clone()),
@@ -1790,6 +1867,14 @@ impl<'a> Checker<'a> {
             }
             Stmt::Expr(e) => {
                 if matches!(e.kind, ExprKind::Block(_)) || !acts(e) {
+                    if let ExprKind::Name(name) = &e.kind
+                        && self
+                            .lookup(name)
+                            .is_some_and(|b| b.ty == Ty::Text)
+                    {
+                        self.expr(e, None);
+                        return;
+                    }
                     self.sink.error(
                         codes::E7009,
                         "the statement does nothing",
@@ -1940,7 +2025,16 @@ impl<'a> Checker<'a> {
         } else {
             ("a nested function", "nested function's")
         };
-        let help = if anonymous {
+        let text = self.floors.last().is_some_and(|(floor, _)| {
+            self.scopes[..*floor].iter().rev().any(|s| {
+                s.get(name).is_some_and(|b| b.ty == Ty::Text)
+            })
+        });
+        let help = if text {
+            format!(
+                "build a string before the function: `\"{{{name}}}\"`"
+            )
+        } else if anonymous {
             format!(
                 "pass the value as an argument: add `{name} as ...` \
                  to the {whose} parameters, or name it in \

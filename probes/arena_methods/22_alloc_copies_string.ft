@@ -5,12 +5,12 @@ main() {
     n as int = 1;
     s as string = "hello {n}";
     o as ~string = "opt {n}";
-    arena(bytes(256), "x") { |a|
+    arena(Resource::bytes(256), "x") { |a|
         w as Span<string> = a.alloc(s);
-        print(w.get(0).or("-"));
+        std::io::print("{w.get(0).or("-")}");
         a.alloc(o);
     };
-    print(s);
-    print(o.or("-"));
-    print(o.or("-"));
+    std::io::print("{s}");
+    std::io::print("{o.or("-")}");
+    std::io::print("{o.or("-")}");
 }

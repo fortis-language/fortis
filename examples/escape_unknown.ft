@@ -1,4 +1,5 @@
 //@ отвергается: unknown escape `\q`
+use std::io;
 main() {
-    print("a\qb");
+    io::print("a\qb");
 }

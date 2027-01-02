@@ -1,5 +1,6 @@
 //@ печатает: 1 2 1
 //@ печатает: [["а"], ["в", "г"]] ["б"]
+use std::io;
 main() {
     names as List<List<string>> = [["а"], ["в", "г"]];
     spare as List<string> = ["б"];
@@ -8,6 +9,6 @@ main() {
     first as int = view.at(0).or(spare_view).len();
     second as int = view.at(1).or(spare_view).len();
     none as int = view.at(5).or(spare_view).len();
-    print("{first} {second} {none}");
-    print("{names} {spare}");
+    io::print("{first} {second} {none}");
+    io::print("{names} {spare}");
 }

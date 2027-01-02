@@ -75,12 +75,12 @@ find_user(db as Addr<Database>, id as uint) as ~User {
 main() {
     db as Cell<Database> = create Database();
     id as uint = register_user(&db, "Alice");
-    print("created user id = {id}");
+    std::io::print("created user id = {id}");
     user as ~User = find_user(&db, id);
     user.then { |found|
-        print("loaded: {found.display()}");
-        print("status: {describe_status(found::status)}");
+        std::io::print("loaded: {found.display()}");
+        std::io::print("status: {describe_status(found::status)}");
     }.or_else {
-        print("not found");
+        std::io::print("not found");
     };
 }

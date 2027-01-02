@@ -46,9 +46,9 @@ main() {
     a as mut List<int> = [0];
     va as MutRef<List<int>> = a.mut_ref();
     ta as int = probe_break(va);
-    print("{ta} {a.len()}");
+    std::io::print("{ta} {a.len()}");
     b as mut List<int> = [0];
     vb as MutRef<List<int>> = b.mut_ref();
     tb as int = probe_continue(vb);
-    print("{tb} {b.len()}");
+    std::io::print("{tb} {b.len()}");
 }

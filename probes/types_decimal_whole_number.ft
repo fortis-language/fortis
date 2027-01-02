@@ -2,5 +2,5 @@
 //@ stdout: contains "59.97"
 main() {
     price as decimal = 19.99d;
-    print("{price * 3}");
+    std::io::print("{price * 3}");
 }

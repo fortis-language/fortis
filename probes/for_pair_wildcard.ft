@@ -6,12 +6,12 @@ main() {
     m.put("b", 20);
     view as Ref<Map<string, int>> = m.ref();
     for _, v in view {
-        print("{v}");
+        std::io::print("{v}");
     }
     for k, _ in view {
-        print("{k}");
+        std::io::print("{k}");
     }
     for _, _ in view {
-        print("x");
+        std::io::print("x");
     }
 }

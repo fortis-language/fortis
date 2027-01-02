@@ -16,5 +16,5 @@ main() {
     c as mut Counter = Counter {};
     c.bump();
     c.bump();
-    print("{c.get()} {c::n}");
+    std::io::print("{c.get()} {c::n}");
 }

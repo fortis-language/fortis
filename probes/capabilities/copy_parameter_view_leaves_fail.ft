@@ -15,5 +15,5 @@ make_it() as Seen {
 }
 
 main() {
-    print("{make_it()::at}");
+    std::io::print("{make_it()::at}");
 }

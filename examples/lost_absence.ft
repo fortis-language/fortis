@@ -1,9 +1,10 @@
 //@ отвергается: the absence is thrown away
+use std::io;
 half(n as int) as ~int requires n % 2 == 0 {
     return n / 2;
 }
 
 main() {
     half(4);
-    print("посчитали");
+    io::print("посчитали");
 }

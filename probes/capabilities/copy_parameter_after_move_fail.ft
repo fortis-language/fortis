@@ -5,5 +5,5 @@ dup<T: copyable>(x as T) as List<T> {
 }
 
 main() {
-    print(dup(1));
+    std::io::print("{dup(1)}");
 }

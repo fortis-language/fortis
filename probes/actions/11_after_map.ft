@@ -4,5 +4,5 @@
 main() {
     xs as List<string> = ["a", "bb"];
     m as List<string> = xs.map[s](s.copy());
-    print("{xs}");
+    std::io::print("{xs}");
 }

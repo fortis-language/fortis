@@ -10,12 +10,12 @@ g(s as Span<int>) as int ~ Kept {
 }
 
 f() as int ~ Kept {
-    return arena(bytes(64), "x") { |a|
+    return arena(Resource::bytes(64), "x") { |a|
         s as Span<int> = a.alloc(7);
         g(s)?
     };
 }
 
 main() {
-    print(f().or(0));
+    std::io::print("{f().or(0)}");
 }

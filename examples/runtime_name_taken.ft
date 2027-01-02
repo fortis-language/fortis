@@ -1,8 +1,9 @@
-//@ отвергается: name `fortis_free` is taken: the `fortis_` prefix belongs to the runtime
+//@ отвергается: names beginning with `fortis_` belong to the standard library
+use std::io;
 fortis_free(n as int) as int {
     return n;
 }
 
 main() {
-    print(fortis_free(1));
+    io::print("{fortis_free(1)}");
 }

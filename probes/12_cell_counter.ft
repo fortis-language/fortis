@@ -18,5 +18,5 @@ main() {
     c.post().increment(5);
     c.post().increment(2);
 
-    print("counter = {c.ask().current()}");
+    std::io::print("counter = {c.ask().current()}");
 }

@@ -37,7 +37,10 @@ fn the_library_exports_exactly_the_promised_names() {
         "fortis_parse_f64",
         "fortis_read_byte",
         "fortis_read_char",
-        "fortis_write_err",
+        "fortis_line_open",
+        "fortis_line_put",
+        "fortis_line_close",
+        "fortis_log_init",
         "fortis_cell_open",
         "fortis_cell_get",
         "fortis_cell_close",
@@ -55,7 +58,7 @@ fn the_library_exports_exactly_the_promised_names() {
     }
     let ours: Vec<&&str> =
         defined.iter().filter(|n| n.starts_with("fortis_")).collect();
-    assert_eq!(ours.len(), 27, "{ours:?}");
+    assert_eq!(ours.len(), 30, "{ours:?}");
 }
 
 #[test]

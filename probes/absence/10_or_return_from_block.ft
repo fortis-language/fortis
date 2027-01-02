@@ -9,5 +9,5 @@ cost(price as ~int, count as int) as ~int {
 }
 
 main() {
-    print("{cost(10, 2).or(0)} {cost(10, 0).or(-1)}");
+    std::io::print("{cost(10, 2).or(0)} {cost(10, 0).or(-1)}");
 }

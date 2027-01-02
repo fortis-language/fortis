@@ -7,5 +7,5 @@ identity<T>(x as T) as T (pure) {
 const FIVE as int = identity::<int>(5);
 
 main() {
-    print("{FIVE}");
+    std::io::print("{FIVE}");
 }

@@ -3,6 +3,6 @@
 main() {
     x as int = 9;
     for x in 0..2 {
-        print(x);
+        std::io::print("{x}");
     }
 }

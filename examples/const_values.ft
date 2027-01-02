@@ -1,4 +1,5 @@
 //@ печатает: bytes(64) 8080 Point { x = 0, y = 0 } Phase::waiting { steps = 3 }
+use std::io;
 struct Point {
     x as int;
     y as int;
@@ -9,11 +10,11 @@ enum Phase {
     waiting(steps as int)
 }
 
-const CAPACITY as Resource = bytes(64);
+const CAPACITY as Resource = Resource::bytes(64);
 const PORT as ~int = 8080;
 const ORIGIN as Point = Point { x = 0, y = 0 };
 const PHASE as Phase = Phase::waiting { steps = 3 };
 
 main() {
-    print("{CAPACITY} {PORT.or(0)} {ORIGIN} {PHASE}");
+    io::print("{CAPACITY} {PORT.or(0)} {ORIGIN} {PHASE}");
 }

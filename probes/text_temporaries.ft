@@ -1,0 +1,20 @@
+//@ expect: run-pass
+//@ stdout: "[v3]\nlist=[1, 2]\n"
+use std::io;
+
+make(n as int) as string {
+    return "v{n}";
+}
+
+make_list() as List<int> {
+    return [1, 2];
+}
+
+show(t as Text) (io, no_alloc) {
+    io::print(t);
+}
+
+main() {
+    show("[{make(3)}]");
+    show("list={make_list()}");
+}

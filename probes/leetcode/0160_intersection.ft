@@ -75,19 +75,19 @@ main() {
     second as ~int = build(view, [5, 6, 1], common);
     found as ~int = meet(view, first, second);
     one as int = found.then { |idx| view[idx]::val }.or(-1);
-    print("пример 1: {one}");
+    std::io::print("пример 1: {one}");
 
     tail as ~int = build(view, [2, 4], empty_node());
     left as ~int = build(view, [1, 9, 1], tail);
     right as ~int = build(view, [3], tail);
     second_found as ~int = meet(view, left, right);
     two as int = second_found.then { |idx| view[idx]::val }.or(-1);
-    print("пример 2: {two}");
+    std::io::print("пример 2: {two}");
 
     left_three as ~int = build(view, [2, 6, 4], empty_node());
     right_three as ~int = build(view, [1, 5], empty_node());
     third as ~int = meet(view, left_three, right_three);
     if !has(third) {
-        print("пример 3: нет");
+        std::io::print("пример 3: нет");
     }
 }

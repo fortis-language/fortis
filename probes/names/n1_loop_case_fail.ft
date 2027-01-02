@@ -3,6 +3,6 @@
 //@ stderr: contains "bad_loop"
 main() {
     for BadLoop in 0..2 {
-        print("{BadLoop}");
+        std::io::print("{BadLoop}");
     }
 }

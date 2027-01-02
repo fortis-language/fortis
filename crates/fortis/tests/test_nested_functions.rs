@@ -86,16 +86,16 @@ fn nested_functions_are_visible_inside_the_block() {
         r#"
 classify(n as int) as int {
     sign() as int { return -1; }
-    if n > 0 { print("pos"); }
-    while n < 0 { print("never"); }
+    if n > 0 { std::io::print("pos"); }
+    while n < 0 { std::io::print("never"); }
     return sign();
 }
 tick() {
-    say() { print("tick"); }
+    say() { std::io::print("tick"); }
     say();
 }
 main() {
-    print("{classify(2)}");
+    std::io::print("{classify(2)}");
     tick();
 }"#,
     );
@@ -103,13 +103,13 @@ main() {
     clean(&source);
 
     Source::new(
-        r#"main() { print(f()); f() as int { 1 } }"#,
+        r#"main() { std::io::print("{f()}"); f() as int { 1 } }"#,
     )
     .failed("function `f` is not declared");
     Source::new(
         r#"main() {
-               if true { g() as int { 1 } print(g()); }
-               print(g());
+               if true { g() as int { 1 } std::io::print("{g()}"); }
+               std::io::print("{g()}");
            }"#,
     )
     .failed("function `g` is not declared");
@@ -121,7 +121,7 @@ fn a_nested_function_cannot_read_the_enclosing_locals() {
         r#"main() {
                a as int = 1;
                inner() as int { return a; }
-               print(inner());
+               std::io::print("{inner()}");
            }"#,
     )
     .failed("a nested function cannot use `a` from the enclosing \
@@ -144,7 +144,7 @@ fact(n as int) as int {
     }
     return step(n);
 }
-main() { print("{fact(6)}"); }"#,
+main() { std::io::print("{fact(6)}"); }"#,
     );
     paths(&source, "720\n");
     clean(&source);
@@ -152,7 +152,7 @@ main() { print("{fact(6)}"); }"#,
     let deep = Source::new(
         r#"main() {
                fall() as int { return fall(); }
-               print(fall());
+               std::io::print("{fall()}");
            }"#,
     );
     let run = deep.compiler("run");
@@ -191,7 +191,7 @@ main() {
     k as string = "f";
     mm.put(k.copy(), f.copy());
     opt as ~((int) as int) = f.copy();
-    print("{f(5)} {xs[0](6)} {(b::cb)(7)} {mm[k](8)} {opt.or(f)(9)}");
+    std::io::print("{f(5)} {xs[0](6)} {(b::cb)(7)} {mm[k](8)} {opt.or(f)(9)}");
 }"#,
     );
     paths(&source, "6 7 8 9 10\n");
@@ -212,7 +212,7 @@ cell Worker {
 main() {
     inc(x as int) as int { x + 1 }
     worker as Cell<Worker> = create Worker(inc);
-    print(worker.ask().apply(3));
+    std::io::print("{worker.ask().apply(3)}");
 }"#,
     );
     assert_eq!(shown(source.compiler("run")), "4\n");
@@ -235,7 +235,7 @@ main() {
     xs as mut List<int> = [1];
     view as MutRef<List<int>> = xs.mut_ref();
     touch(view);
-    print("{s} {xs[0]}");
+    std::io::print("{s} {xs[0]}");
 }"#,
     );
     paths(&source, "abc 2\n");
@@ -260,7 +260,7 @@ main() {
     fi as ((int) as int) = make(0);
     fs as ((string) as string) = make("a");
     b as string = "b";
-    print("{one} {word} {fi(3)} {fs(b)}");
+    std::io::print("{one} {word} {fi(3)} {fs(b)}");
 }"#,
     );
     paths(&source, "7 ok 3 b\n");
@@ -274,7 +274,7 @@ fn a_private_type_inside_a_nested_signature_is_refused() {
 use m;
 main() {
     f(h as m::Hidden) as int { return 0; }
-    print(m::ok());
+    std::io::print("{m::ok()}");
 }"#,
     );
     std::fs::write(
@@ -291,7 +291,7 @@ public ok() as int (pure) {
         &source.0,
         r#"
 use m;
-main() { print(m::ok()); }"#,
+main() { std::io::print("{m::ok()}"); }"#,
     )
     .unwrap();
     paths(&source, "1\n");
@@ -302,7 +302,7 @@ main() { print(m::ok()); }"#,
 use m;
 main() {
     f(h as m::Hidden) as int { return 0; }
-    print(m::ok());
+    std::io::print("{m::ok()}");
 }"#,
     )
     .unwrap();
@@ -317,7 +317,7 @@ outer() as int (pure) {
     quiet(x as int) as int { return x + 1; }
     return quiet(1);
 }
-main() { print("{outer()}"); }"#,
+main() { std::io::print("{outer()}"); }"#,
     );
     paths(&quiet, "2\n");
     clean(&quiet);
@@ -325,7 +325,7 @@ main() { print("{outer()}"); }"#,
     let speaking = Source::new(
         r#"
 outer() (io) {
-    quiet(x as int) as int { print("q"); return x; }
+    quiet(x as int) as int { std::io::print("q"); return x; }
     quiet(1);
 }
 main() { outer(); }"#,
@@ -343,7 +343,7 @@ outer() as int (pure) {
     f as (int) as int (pure, no_capture) = quiet;
     return f(1);
 }
-main() { print("{outer()}"); }"#,
+main() { std::io::print("{outer()}"); }"#,
     );
     paths(&pure, "2\n");
     clean(&pure);
@@ -367,7 +367,7 @@ fn a_pure_outer_refuses_a_nested_that_prints() {
     let loud = Source::new(
         r#"
 outer() as int (pure) {
-    noisy() { print("hi"); }
+    noisy() { std::io::print("hi"); }
     noisy();
     return 0;
 }
@@ -375,8 +375,8 @@ main() { }"#,
     );
     let text =
         loud.failed("contract `pure`: body touches the outside world");
-    assert!(text.contains("path: outer → noisy"), "{text}");
-    assert!(text.contains("`io` comes from `noisy`"), "{text}");
+    assert!(text.contains("path: outer → noisy → std::io::print"), "{text}");
+    assert!(text.contains("`io` is declared by `std::io::print`"), "{text}");
 }
 
 #[test]
@@ -391,7 +391,7 @@ cell Account {
     }
 
     atomic mut state.take(n as int) as int {
-        noisy() { print("inside deal"); }
+        noisy() { std::io::print("inside deal"); }
         noisy();
         state::money = state::money - n;
         return state::money;
@@ -414,7 +414,7 @@ cell Ledger {
     }
 
     atomic state.sink() as int {
-        outer() { inner() { print("x"); } inner(); }
+        outer() { inner() { std::io::print("x"); } inner(); }
         outer();
         return state::total;
     }
@@ -438,7 +438,7 @@ maker() as ((int) as int) {
 }
 main() {
     maker()(5);
-    print("done");
+    std::io::print("done");
 }"#,
     );
     paths(&source, "done\n");
@@ -455,19 +455,21 @@ fn a_nested_name_cannot_take_a_module_name() {
 probe() as int { return 1; }
 main() {
     probe() as int { return 2; }
-    print("{probe()}");
+    std::io::print("{probe()}");
 }"#,
     );
     let text =
         module.failed("name `probe` is already taken in this module");
     assert!(text.contains("E3004"), "{text}");
 
-    Source::new(
+    let printed = Source::new(
         r#"main() {
                print() as int { return 7; }
+               std::io::print("{print()}");
            }"#,
-    )
-    .failed("name `print` is already taken in this module");
+    );
+    paths(&printed, "7\n");
+    clean(&printed);
 }
 
 #[test]
@@ -477,7 +479,7 @@ fn a_nested_function_cannot_write_the_enclosing_locals() {
                a as int = 1;
                bump() { a = 2; }
                bump();
-               print("{a}");
+               std::io::print("{a}");
            }"#,
     )
     .failed("a nested function cannot use `a` from the enclosing \
@@ -508,7 +510,7 @@ outer() as int (pure) {
     good(x as int) as int (pure) { x + 1 }
     return good(1);
 }
-main() { print("{outer()}"); }"#,
+main() { std::io::print("{outer()}"); }"#,
     );
     paths(&good, "2\n");
     clean(&good);
@@ -516,7 +518,7 @@ main() { print("{outer()}"); }"#,
     Source::new(
         r#"
 outer() as int (pure) {
-    bad() as int (pure) { print("x"); return 1; }
+    bad() as int (pure) { std::io::print("x"); return 1; }
     return bad();
 }
 main() { }"#,
@@ -529,7 +531,7 @@ main() {
     spin() as int { return spin(); }
     inc(x as int) as int { x + 1 }
     f as (int) as int = inc;
-    print("{f(1)}");
+    std::io::print("{f(1)}");
 }"#,
     );
     let checked = linted.compiler("check");

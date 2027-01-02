@@ -5,7 +5,7 @@ first<T>(a as T, _b as T) as T {
 }
 
 show<T: printable>(a as List<T>, b as T) as T {
-    print(a);
+    std::io::print("{a}");
     return b;
 }
 
@@ -15,5 +15,5 @@ main() {
     b as i8 = first(n, 1 + 2);
     c as i8 = show([1, 2], n);
     d as i8 = show([], n);
-    print("{a} {b} {c} {d}");
+    std::io::print("{a} {b} {c} {d}");
 }

@@ -58,8 +58,9 @@ fn run_modules(
 fn prepared(
     text: &str,
 ) -> (fortis_tree::Program, fortis_check::CheckArtifact) {
+    let text = text.replace("std::io::print(", "fortis_print(");
     let mut sink = fortis_diagnostics::Sink::new();
-    let file = fortis_diagnostics::SourceFile::new(0, "проба", text);
+    let file = fortis_diagnostics::SourceFile::new(0, "проба", &text);
     let tokens = fortis_lexer::Lexer::new(&file, &mut sink).tokenize();
     let program = fortis_parser::parse(tokens, &mut sink);
     let prepared = fortis::prepare(&program, &mut sink)
@@ -81,7 +82,7 @@ pass(x as int) as int (pure) {
 }
 
 log(x as int) as int (io) {
-    print(x);
+    std::io::print("{x}");
     return x;
 }
 
@@ -123,7 +124,7 @@ const RETURNED_GOOD: &str = r#"pass(x as int) as int (pure) {
 }
 
 log(x as int) as int (io) {
-    print(x);
+    std::io::print("{x}");
     return x;
 }
 
@@ -185,7 +186,7 @@ main() {
 
 fn empty_bad() -> String {
     format!(
-        "{EMPTY_GOOD}\nloud() () {{\n    print(1);\n}}\n\n\
+        "{EMPTY_GOOD}\nloud() () {{\n    std::io::print(\"{{1}}\");\n}}\n\n\
          f() () {{\n    loud();\n}}\n"
     )
 }
@@ -277,7 +278,7 @@ fn a_module_boundary_sees_the_substituted_trace() {
     let head = "use ops;\n\n";
     let pass = "pass(x as int) as int (pure) { return x; }\n";
     let log = r#"log(x as int) as int (io) {
-    print(x);
+    std::io::print("{x}");
     return x;
 }
 "#;
@@ -402,7 +403,7 @@ look(
 }
 
 tell(n as Ref<Node>) as int (io) {
-    print("value {n::value}");
+    std::io::print("value {n::value}");
     return n::value;
 }
 
@@ -418,8 +419,8 @@ main() {
         Node { value = 7 },
     ).or_stop("h");
     view as Ref<pool::Pool<Node>> = p.ref();
-    print(look(view, h.duplicate()));
-    print(look_io(view, h.duplicate()));
+    std::io::print("{look(view, h.duplicate())}");
+    std::io::print("{look_io(view, h.duplicate())}");
 }
 "#;
 
@@ -441,7 +442,7 @@ pass(x as int) as int (pure) {
 }
 
 log(x as int) as int (io) {
-    print(x);
+    fortis_print("{x}");
     return x;
 }
 
@@ -499,7 +500,7 @@ fn family_parameter_errors_are_named() {
             "E6014",
         ),
         (
-            "f() () {\n    print(1);\n}\nmain() {}\n",
+            "f() () {\n    std::io::print(\"{1}\");\n}\nmain() {}\n",
             "E6001",
         ),
     ];
@@ -538,7 +539,7 @@ fn deal_bad() -> String {
     format!(
         "{DEAL_GOOD}\n\
          loud(x as int) as int (io) {{\n\
-             print(x);\n\
+             std::io::print(\"{{x}}\");\n\
              return x;\n\
          }}\n\n\
          cell Loud {{\n\
@@ -568,7 +569,7 @@ pass(x as int) as int (pure) {
 }
 
 loud(x as int) as int (io) {
-    print(x);
+    std::io::print("{x}");
     return x;
 }
 
@@ -628,7 +629,7 @@ fn a_foreign_generic_boundary_is_a_declaration() {
 }
 
 const EMPTY_ROUTES_GOOD: &str = r#"loud(x as int) as int (io) {
-    print(x);
+    std::io::print("{x}");
     return x;
 }
 
@@ -695,7 +696,7 @@ fn a_public_body_cannot_hide_its_own_io_behind_the_symbol() {
     let main = r#"use ops;
 
 loud(x as int) as int (io) {
-    print(x);
+    std::io::print("{x}");
     return x;
 }
 
@@ -1125,7 +1126,7 @@ outer<(E)>(cb as (int) as int (E)) as int (E) {
 }
 
 main() {
-    print("{outer(pass)}");
+    std::io::print("{outer(pass)}");
 }
 "#;
 
@@ -1159,7 +1160,7 @@ const EMPTY_MEMBER_GOOD: &str = r#"struct Ledger {
 
 main() {
     l as Ledger = Ledger();
-    print("{l.m()} {l::n}");
+    std::io::print("{l.m()} {l::n}");
 }
 "#;
 
@@ -1171,11 +1172,11 @@ fn an_explicit_empty_boundary_survives_on_members() {
     let bad = r#"struct Ledger {
     n as int = 0;
     state.m() as int () {
-        print(1);
+        std::io::print("{1}");
         return 1;
     }
     make() as Ledger () {
-        print(1);
+        std::io::print("{1}");
         Ledger { n = 2 }
     }
 }
@@ -1252,7 +1253,7 @@ fn the_substituted_trace_is_not_widened_again() {
 }
 
 source(x as int) as int (stateless, io) {
-    print(x);
+    std::io::print("{x}");
     return x;
 }
 
@@ -1287,7 +1288,7 @@ const DEFAULT_ITEM: &str = r#"apply<(E)>(x as int, cb as (int) as int
 pass(x as int) as int (pure) { return x; }
 
 loud(x as int) as int (io) {
-    print(x);
+    std::io::print("{x}");
     return x;
 }
 
@@ -1333,7 +1334,7 @@ fn a_condition_takes_the_substitution() {
     let out = run_modules(
         "check",
         "use ops;\n\n\
-         loud(x as int) as int (io) { print(x); return x; }\n\n\
+         loud(x as int) as int (io) { std::io::print(\"{x}\"); return x; }\n\n\
          f(n as int) as ~int requires ops::apply(n, loud) > 0 {\n\
              return n;\n\
          }\n\n\
@@ -1356,7 +1357,7 @@ fn a_constant_still_needs_a_pure_callee() {
              return cb(x);\n}\n\n\
          pass(x as int) as int (pure) { return x; }\n\n\
          const C as int = apply(1, pass);\n\n\
-         main() { print(\"{C}\"); }\n",
+         main() { std::io::print(\"{C}\"); }\n",
     );
     let text = said(&out);
     assert!(text.contains("E9008"), "{text}");
@@ -1367,13 +1368,13 @@ const MACHINE_COPIES: &str = r#"id<T>(x as T) as T { return x; }
 pass(x as int) as int (pure) { return x; }
 
 loud(x as int) as int (io) {
-    print(x);
+    std::io::print("{x}");
     return x;
 }
 
 main() {
-    print("{id(pass)(8)}");
-    print("{id(loud)(9)}");
+    std::io::print("{id(pass)(8)}");
+    std::io::print("{id(loud)(9)}");
 }
 "#;
 
@@ -1419,7 +1420,7 @@ main() {
     plain as (int) as int (no_capture) = pass;
     a as List<(int) as int> = [captured];
     b as List<(int) as int (no_capture)> = [plain];
-    print("{size(a)} {size(b)}");
+    std::io::print("{size(a)} {size(b)}");
 }
 "#;
     assert_eq!(cells::machine_copies(source, &["size<"]), [2]);
@@ -1512,7 +1513,7 @@ fn unresolved_symbol_cannot_escape_empty_pure_or_other_symbol() {
     let empty_sym = r#"apply<(E)>(cb as (int) as int (E)) as int (E) {
     return cb(1);
 }
-loud(x as int) as int (io) { print(x); return x; }
+loud(x as int) as int (io) { std::io::print("{x}"); return x; }
 silent<(E)>(cb as (int) as int (E)) () { apply(cb)~; }
 main() { silent(loud); }
 "#;
@@ -1524,7 +1525,7 @@ main() { silent(loud); }
     return cb(1);
 }
 bad<(E)>(cb as (int) as int (E)) as int (pure) { return apply(cb); }
-loud(x as int) as int (io) { print(x); return x; }
+loud(x as int) as int (io) { std::io::print("{x}"); return x; }
 main() { bad(loud)~; }
 "#;
     let out = run_compiler("check", pure_sym);
@@ -1551,7 +1552,7 @@ main() {}
                           (E) {
     return cb(1);
 }
-loud(x as int) as int (io) { print(x); return x; }
+loud(x as int) as int (io) { std::io::print("{x}"); return x; }
 pass(x as int) as int (pure) { return x; }
 outer<(E)>(cb as (int) as int (E)) as int (E) {
     apply(cb)~;
@@ -1569,21 +1570,21 @@ main() { outer(pass)~; }
 #[test]
 fn nested_function_inherits_effect_parameter_in_trace_and_writes() {
     let source = r#"pass(x as int) as int (pure) { return x; }
-loud(x as int) as int (io) { print(x); return x; }
+loud(x as int) as int (io) { std::io::print("{x}"); return x; }
 outer<(E)>(cb as (int) as int (E)) as int (E) {
     inner(f as (int) as int (E)) as int (E) { return f(1); }
     return inner(cb);
 }
 pure_ok() as int (pure) { return outer(pass); }
 main() {
-    print(pure_ok());
-    print(outer(loud));
+    std::io::print("{pure_ok()}");
+    std::io::print("{outer(loud)}");
 }
 "#;
     let out = three_ways(source, 0);
     assert_eq!(String::from_utf8_lossy(&out.stdout), "1\n1\n1\n");
 
-    let pure_bad = r#"loud(x as int) as int (io) { print(x); return x;
+    let pure_bad = r#"loud(x as int) as int (io) { std::io::print("{x}"); return x;
                       }
 outer<(E)>(cb as (int) as int (E)) as int (E) {
     inner(f as (int) as int (E)) as int (E) { return f(1); }
@@ -1635,7 +1636,7 @@ fn two_hop_symbolic_trace_is_checked_in_deals_and_requires() {
     return cb(1);
 }
 relay<(F)>(cb as (int) as int (F)) as int (F) { return apply(cb); }
-loud(x as int) as int (io) { print(x); return x; }
+loud(x as int) as int (io) { std::io::print("{x}"); return x; }
 cell Counter {
     atomic state.go() { relay(loud)~; }
 }
@@ -1671,7 +1672,7 @@ relay<(F)>(cb as (int) as int (F)) as int (F) {
     apply(safe)~;
     return middle(cb);
 }
-loud(x as int) as int (io) { print(x); return x; }
+loud(x as int) as int (io) { std::io::print("{x}"); return x; }
 cell Counter {
     atomic state.go() { relay(loud)~; }
 }
@@ -1691,7 +1692,7 @@ main() {
 
 #[test]
 fn own_callback_does_not_hide_unconditional_call_and_path_points_right() {
-    let ops = r#"private loud(x as int) as int (io) { print(x); return
+    let ops = r#"private loud(x as int) as int (io) { std::io::print("{x}"); return
                  x; }
 public outer<(E)>(cb as (int) as int (E)) as int (E) {
     cb(1)~;
@@ -1712,7 +1713,7 @@ main() { f(); }
                          {
     return cb(1);
 }
-loud(x as int) as int (io) { print(x); return x; }
+loud(x as int) as int (io) { std::io::print("{x}"); return x; }
 outer<(E)>(cb as (int) as int (E)) as int (E) {
     apply(cb)~;
     return loud(1);
@@ -1728,7 +1729,7 @@ main() {}
 
 #[test]
 fn pure_body_cannot_call_unconstrained_effect_callback_directly() {
-    let direct = r#"loud(x as int) as int (io) { print(x); return x; }
+    let direct = r#"loud(x as int) as int (io) { std::io::print("{x}"); return x; }
 outer<(E)>(cb as (int) as int (E)) as int (pure) {
     return cb(1);
 }
@@ -1739,7 +1740,7 @@ main() { outer(loud)~; }
     assert!(!out.status.success() && text.contains("E6002"), "{text}");
 
     let via_id = r#"id<T>(x as T) as T { return x; }
-loud(x as int) as int (io) { print(x); return x; }
+loud(x as int) as int (io) { std::io::print("{x}"); return x; }
 outer<(E)>(cb as (int) as int (E)) as int (pure) {
     return id::<(int) as int (E)>(cb)(1);
 }

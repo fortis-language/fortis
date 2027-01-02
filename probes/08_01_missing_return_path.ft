@@ -7,5 +7,5 @@ classify(x as int) as string {
 }
 
 main() {
-    print(classify(5));
+    std::io::print("{classify(5)}");
 }

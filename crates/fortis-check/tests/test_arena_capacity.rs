@@ -21,7 +21,7 @@ fn known_zeroed_and_placements_exceed_capacity() {
     ] {
         let src = format!(
             "main() {{
-            arena(bytes(8), \"s\") {{
+            arena(Resource::bytes(8), \"s\") {{
                 |a| {body} 0
             }}~;
         }}"
@@ -38,12 +38,12 @@ fn known_zeroed_and_placements_exceed_capacity() {
 fn branches_are_not_summed_and_unknown_counts_are_runtime_work() {
     let got = errors(
         "f(flag as bool, count as int) {
-        arena(bytes(8), \"s\") { |a|
+        arena(Resource::bytes(8), \"s\") { |a|
             if flag { a.alloc(1)~; }
             else { a.alloc(2)~; }
             0
         }~;
-        arena(bytes(8), \"s\") { |a|
+        arena(Resource::bytes(8), \"s\") { |a|
             x as MutSpan<int> = a.alloc_zeroed(count);
             0
         }~;
@@ -56,7 +56,7 @@ fn branches_are_not_summed_and_unknown_counts_are_runtime_work() {
 fn declared_alloc_width_controls_static_size() {
     let got = errors(
         "main() {
-        arena(bytes(1), \"s\") { |a|
+        arena(Resource::bytes(1), \"s\") { |a|
             x as Span<u8> = a.alloc(255);
             0
         }~;
@@ -69,8 +69,8 @@ fn declared_alloc_width_controls_static_size() {
 fn nested_arena_same_spelling_does_not_charge_outer_capacity() {
     let got = errors(
         "main() {
-        arena(bytes(1), \"s\") { |a|
-            arena(bytes(8), \"s\") { |a|
+        arena(Resource::bytes(1), \"s\") { |a|
+            arena(Resource::bytes(8), \"s\") { |a|
                 a.alloc(1)~;
                 0
             }~;
@@ -100,7 +100,7 @@ fn a_dynamic_optional_keeps_room_for_its_tag() {
     for (cap, refused) in [(0, true), (1, false)] {
         let got = errors(&format!(
             "main() {{
-            arena(bytes({cap}), \"s\") {{ |a|
+            arena(Resource::bytes({cap}), \"s\") {{ |a|
                 e_from as List<string> = []; e as ~string =
                 e_from.first();
                 a.alloc(e)~;
@@ -122,7 +122,7 @@ fn a_conditional_placement_is_not_in_the_lower_bound() {
         "main() {
         none as List<int> = [];
         opt as ~int = none.first();
-        arena(bytes(8), \"s\") { |a|
+        arena(Resource::bytes(8), \"s\") { |a|
             x as ~int = opt.then { |_v|
                 s as MutSpan<u8> = a.alloc_zeroed(16);
                 0
@@ -142,8 +142,8 @@ fn a_conditional_placement_is_not_in_the_lower_bound() {
 fn an_exit_from_nested_arena_stops_the_capacity_proof() {
     let got = errors(
         "main() {
-        arena(bytes(0), \"s\") { |a|
-            arena(bytes(0), \"s\") { |b| return; };
+        arena(Resource::bytes(0), \"s\") { |a|
+            arena(Resource::bytes(0), \"s\") { |b| return; };
             a.alloc(1)~;
         };
     }",
@@ -155,27 +155,27 @@ fn an_exit_from_nested_arena_stops_the_capacity_proof() {
 fn a_return_inside_loop_or_or_return_stops_the_capacity_proof() {
     let got = errors(
         "f(opt as ~bool) as ~int {
-        arena(bytes(8), \"s\") { |a|
+        arena(Resource::bytes(8), \"s\") { |a|
             while true {
                 return 0;
             }
             buf as MutSpan<u8> = a.alloc_zeroed(5000);
             buf::len
         };
-        arena(bytes(8), \"s\") { |a|
+        arena(Resource::bytes(8), \"s\") { |a|
             for x in [1, 2] {
                 return x;
             }
             buf as MutSpan<u8> = a.alloc_zeroed(5000);
             buf::len
         };
-        arena(bytes(8), \"s\") { |a|
+        arena(Resource::bytes(8), \"s\") { |a|
             if opt.or_return() {
                 b1 as MutSpan<u8> = a.alloc_zeroed(5000);
-                print(\"{b1::len}\");
+                fortis_print(\"{b1::len}\");
             } else {
                 b2 as MutSpan<u8> = a.alloc_zeroed(5000);
-                print(\"{b2::len}\");
+                fortis_print(\"{b2::len}\");
             }
             0
         }~;
@@ -189,7 +189,7 @@ fn a_return_inside_loop_or_or_return_stops_the_capacity_proof() {
 fn break_inside_loop_still_counts_placement_after_loop() {
     let got = errors(
         "main() {
-        arena(bytes(8), \"s\") { |a|
+        arena(Resource::bytes(8), \"s\") { |a|
             while true {
                 break;
             }

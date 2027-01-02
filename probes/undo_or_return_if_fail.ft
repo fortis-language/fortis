@@ -5,7 +5,7 @@ f(xs as List<int>) as ~int {
     ~{
         if xs.len() > 0 {
             v as int = xs.first().or_return();
-            print("{v}");
+            std::io::print("{v}");
         }
     }
     return 0;

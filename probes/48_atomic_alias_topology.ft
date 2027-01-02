@@ -28,7 +28,7 @@ cell Pair {
     }
 
     state.shown() {
-        print("{state::a::items} {state::b::items}");
+        std::io::print("{state::a::items} {state::b::items}");
     }
 }
 

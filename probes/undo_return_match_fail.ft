@@ -7,7 +7,7 @@ f(n as int) as ~int {
             1 => { return n; },
             _ => 0,
         };
-        print("{m}");
+        std::io::print("{m}");
     }
     return 0;
 }

@@ -11,5 +11,5 @@ main() {
         a::Mode::fast => 10,
         a::Mode::slow => 20,
     };
-    print("{x::n + y::n + n + a::LIMIT}");
+    std::io::print("{x::n + y::n + n + a::LIMIT}");
 }

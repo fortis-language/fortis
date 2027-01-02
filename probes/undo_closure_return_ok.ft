@@ -8,12 +8,12 @@ f() as ~int {
         inner() as int {
             return 2;
         }
-        print("{g()} {inner()}");
+        std::io::print("{g()} {inner()}");
     }
     x as int = 1;
     return x.div(0);
 }
 
 main() {
-    print("{f().or(0)}");
+    std::io::print("{f().or(0)}");
 }

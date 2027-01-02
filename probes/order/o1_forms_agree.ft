@@ -50,8 +50,8 @@ if_value(n as int) as int {
 }
 
 main() {
-    print("{describe(false)}");
-    print("{describe(true)}");
+    std::io::print("{describe(false)}");
+    std::io::print("{describe(true)}");
 
     a as ~int = (1..5).find[x](x == 3);
     b as ~int = (1..5).find[x](x == 9);
@@ -65,6 +65,6 @@ main() {
         v as int => v + 10,
         ~ => -1,
     };
-    print("{t1} {m1} {t2} {m2}");
-    print("{when_value(3)} {if_value(3)} {when_value(1)} {if_value(1)}");
+    std::io::print("{t1} {m1} {t2} {m2}");
+    std::io::print("{when_value(3)} {if_value(3)} {when_value(1)} {if_value(1)}");
 }

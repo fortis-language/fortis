@@ -5,5 +5,5 @@ add(a as int, b as int) as int {
 }
 
 main() {
-    print("{add(1, 2)}");
+    std::io::print("{add(1, 2)}");
 }

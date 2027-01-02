@@ -4,5 +4,5 @@ use a;
 use b;
 
 main() {
-    print("{a::VAL} {b::VAL}");
+    std::io::print("{a::VAL} {b::VAL}");
 }

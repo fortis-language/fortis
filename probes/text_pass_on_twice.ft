@@ -1,0 +1,26 @@
+//@ expect: run-pass
+//@ stdout: "a1ba1b|a1b|a1b|[a1b]"
+use std::io;
+
+g(t as Text) (io, no_alloc) {
+    std::io::write("{t}");
+}
+
+two(a as Text, b as Text) (io, no_alloc) {
+    std::io::write("{a}");
+    std::io::write("{b}");
+}
+
+f(t as Text) (io, no_alloc) {
+    two(t, t);
+    std::io::write("|");
+    g(t);
+    std::io::write("|");
+    g(t);
+    std::io::write("|");
+    std::io::write("[{t}]");
+}
+
+main() {
+    f("a{1}b");
+}

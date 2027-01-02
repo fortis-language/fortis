@@ -2,7 +2,7 @@
 run()
     (pure)
 {
-    print("ok new-form contract");
+    std::io::print("ok new-form contract");
 }
 
 main() {

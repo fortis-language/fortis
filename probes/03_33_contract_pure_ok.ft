@@ -8,5 +8,5 @@ add(a as int, b as int) as int (pure, no_alloc) {
 
 main() {
     x as int = add(2, 3);
-    print("{x}");
+    std::io::print("{x}");
 }

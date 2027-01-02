@@ -1,0 +1,16 @@
+//@ expect: run-pass
+//@ stderr: contains "W1005"
+//@ stderr: contains "2 calls"
+//@ stderr: contains "passed literal"
+//@ stderr: contains "with var"
+use std::io;
+
+show(t as Text) (io, no_alloc) {
+    io::debug(t);
+}
+
+main() {
+    show("passed literal");
+    s as string = "var";
+    io::debug("with {s}");
+}

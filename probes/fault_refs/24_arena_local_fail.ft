@@ -10,7 +10,7 @@ fail_with(line as Ref<string>) as int ~ ViewErr {
 }
 
 peek() as int ~ ViewErr {
-    arena(bytes(64), "a") { |_a|
+    arena(Resource::bytes(64), "a") { |_a|
         k as string = "local";
         line as Ref<string> = k.ref();
         return fail_with(line);

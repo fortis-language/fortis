@@ -14,6 +14,6 @@ chain(n as int) as Link {
 main() {
     a as Link = chain(100_001);
     b as Link = chain(100_001);
-    print("start");
-    print("{a == b}");
+    std::io::print("start");
+    std::io::print("{a == b}");
 }

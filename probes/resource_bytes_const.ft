@@ -1,0 +1,7 @@
+//@ expect: run-pass
+//@ stdout: "bytes(16)\n"
+const CAP as Resource = Resource::bytes(16);
+
+main() {
+    std::io::print("{CAP}");
+}

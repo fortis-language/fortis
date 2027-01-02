@@ -1,4 +1,5 @@
 //@ печатает: 20 true
+use std::io;
 narrow(n as i32) as i32 {
     return n + n;
 }
@@ -8,5 +9,5 @@ fits(n as i64) as bool {
 }
 
 main() {
-    print("{narrow(10)} {fits(1)}");
+    io::print("{narrow(10)} {fits(1)}");
 }

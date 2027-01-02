@@ -10,5 +10,5 @@ make() as int ~ Box {
 
 main() {
     x as int = make()?;
-    print("{x}");
+    std::io::print("{x}");
 }

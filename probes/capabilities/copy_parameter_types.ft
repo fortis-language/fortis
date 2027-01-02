@@ -29,7 +29,7 @@ cell Counter {
 
 twice<T: copyable + printable>(value as T) {
     both as List<T> = [value.copy(), value];
-    print("{both[0]} {both[1]}");
+    std::io::print("{both[0]} {both[1]}");
 }
 
 pair<T: copyable>(value as T) as Box<T> (pure, no_alloc) {
@@ -77,25 +77,25 @@ main() {
     twice(Shape::dot);
     twice(Shape::line { from = Point { x = 1, y = 2 }, to = Point { x = 3, y = 4 } });
     b as Box<Point> = pair(Point { x = 9, y = 8 });
-    print("{b::value::x}");
+    std::io::print("{b::value::x}");
     empty as ~int = nothing();
     box as Box<int> = Box { value = 1, spare = empty };
     deep as Box<Box<int>> = pair(box);
-    print("{deep::value::value}");
-    print("{maybe::<int>(5).or(0)}");
+    std::io::print("{deep::value::value}");
+    std::io::print("{maybe::<int>(5).or(0)}");
     none as ~int = nothing();
-    print("{maybe(none).or(-1)}");
+    std::io::print("{maybe(none).or(-1)}");
     p as Point = Point { x = 4, y = 5 };
     r as Ref<Point> = p.ref();
     q as mut Point = looked(r);
     q::y = 100;
-    print("{p} {q}");
+    std::io::print("{p} {q}");
     points as List<Point> = [Point { x = 1, y = 1 }, Point { x = 2, y = 2 }, Point { x = 3, y = 3 }];
     view as Ref<List<Point>> = points.ref();
-    print("{third(view)} {points.len()}");
+    std::io::print("{third(view)} {points.len()}");
     c as Cell<Counter> = create Counter();
     kept as Box<Addr<Counter>> = pair(&c);
-    print("{kept::value.ask().get()}");
+    std::io::print("{kept::value.ask().get()}");
     f as Box<(int) as int (no_capture)> = pair(inc);
-    print("{(f::value)(1)}");
+    std::io::print("{(f::value)(1)}");
 }

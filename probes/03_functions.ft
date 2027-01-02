@@ -8,11 +8,11 @@ square(x as int) as int (pure) {
 }
 
 report(value as int) {
-    print("value = {value}");
+    std::io::print("value = {value}");
 }
 
 main() {
     x as int = add(20, 22);
     report(x);
-    print("square(9) = {square(9)}");
+    std::io::print("square(9) = {square(9)}");
 }

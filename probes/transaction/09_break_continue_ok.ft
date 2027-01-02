@@ -51,7 +51,7 @@ probe() as int {
         v as int => v,
         ~ => 0,
     };
-    print("{r} {total} {iterations}");
+    std::io::print("{r} {total} {iterations}");
     return r;
 }
 

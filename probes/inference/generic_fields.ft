@@ -12,8 +12,15 @@ struct Index<T> {
     values as Map<string, T>;
 }
 
+show<T: printable>(p as T) as string {
+    return "{p}";
+}
+
 main() {
-    print(Pair { item = 1, items = [] });
-    print(Pair { items = [], item = 2 });
-    print(Index { values = Map(), item = 3 });
+    shown as string = show(Pair { item = 1, items = [] });
+    std::io::print("{shown}");
+    shown_1 as string = show(Pair { items = [], item = 2 });
+    std::io::print("{shown_1}");
+    shown_2 as string = show(Index { values = Map(), item = 3 });
+    std::io::print("{shown_2}");
 }

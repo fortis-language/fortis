@@ -1,4 +1,5 @@
 //@ отвергается: constant BIG: ArithmeticOverflow
+use std::io;
 twice(n as i8) as i8 (pure) {
     return n + n;
 }
@@ -10,5 +11,5 @@ test fine {
 }
 
 main() {
-    print("{BIG}");
+    io::print("{BIG}");
 }

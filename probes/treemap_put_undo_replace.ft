@@ -11,5 +11,5 @@ main() {
     m.put(2, 20);
     v as MutRef<TreeMap<int, int>> = m.mut_ref();
     r as ~int = step(v);
-    print("{m} {m.len()} {r.or(-1)}");
+    std::io::print("{m} {m.len()} {r.or(-1)}");
 }

@@ -23,5 +23,5 @@ f(limit as int) as int {
 }
 
 main() {
-    print(f(5));
+    std::io::print("{f(5)}");
 }

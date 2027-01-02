@@ -16,5 +16,5 @@ main() {
     box as mut Box = Box(1);
     edit as MutRef<Box> = box.mut_ref();
     bump(edit);
-    print("box.value after plain call = {box::value}");
+    std::io::print("box.value after plain call = {box::value}");
 }

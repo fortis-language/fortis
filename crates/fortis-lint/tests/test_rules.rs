@@ -50,7 +50,7 @@ fn unused_local_parameter_and_iteration_are_named() {
         "helper(param as int) { }
          main() {
              local as int = 1;
-             for step in 0..2 { print(1); }
+             for step in 0..2 { fortis_print(\"{1}\"); }
              helper(1);
          }",
     );
@@ -76,7 +76,7 @@ fn underscore_and_used_names_are_silent() {
         "main() {
              _deliberate as int = 1;
              used as int = 2;
-             for _step in 0..2 { print(used); }
+             for _step in 0..2 { fortis_print(\"{used}\"); }
          }",
     );
     assert!(sink.diagnostics().is_empty(), "{:?}", found(&sink));
@@ -99,7 +99,7 @@ fn requires_reads_are_not_unused() {
          }
          main() {
              p as Person = Person { age = 3 };
-             print(greet(p).or(\"нет\"));
+             fortis_print(\"{greet(p).or(\"нет\")}\");
          }",
     );
     assert!(sink.diagnostics().is_empty(), "{:?}", found(&sink));
@@ -123,7 +123,7 @@ fn the_stranger_is_still_named_unused() {
          }
          main() {
              p as Person = Person { age = 3, name = \"a\" };
-             print(greet(p).or(\"нет\"));
+             fortis_print(\"{greet(p).or(\"нет\")}\");
          }",
     );
     let said = found(&sink);
@@ -160,12 +160,12 @@ fn statement_after_return_break_or_continue_is_unreachable() {
     let sink = lint(
         "main() {
              return;
-             print(1);
+             fortis_print(\"{1}\");
              for _step in 0..2 {
                  break;
-                 print(2);
+                 fortis_print(\"{2}\");
                  continue;
-                 print(3);
+                 fortis_print(\"{3}\");
              }
          }",
     );
@@ -178,7 +178,7 @@ fn statement_after_return_break_or_continue_is_unreachable() {
 fn return_at_the_end_is_not_unreachable() {
     let sink = lint(
         "main() {
-             print(1);
+             fortis_print(\"{1}\");
              return;
          }",
     );
@@ -189,9 +189,9 @@ fn return_at_the_end_is_not_unreachable() {
 fn literal_conditions_are_suspicious_but_while_true_is_not() {
     let sink = lint(
         "main() {
-             if true { print(1); }
-             if false { print(2); }
-             while false { print(3); }
+             if true { fortis_print(\"{1}\"); }
+             if false { fortis_print(\"{2}\"); }
+             while false { fortis_print(\"{3}\"); }
              while true { break; }
          }",
     );
@@ -205,7 +205,7 @@ fn a_condition_that_reads_a_value_is_not_constant() {
     let sink = lint(
         "main() {
              n as int = 1;
-             if n == 1 { print(n); }
+             if n == 1 { fortis_print(\"{n}\"); }
          }",
     );
     assert!(sink.diagnostics().is_empty(), "{:?}", found(&sink));
@@ -217,8 +217,8 @@ fn comparison_with_itself_is_named_once() {
         "main() {
              x as int = 1;
              y as int = 2;
-             if x == x { print(1); }
-             if x == y { print(2); }
+             if x == x { fortis_print(\"{1}\"); }
+             if x == y { fortis_print(\"{2}\"); }
          }",
     );
     let said = found(&sink);
@@ -233,7 +233,7 @@ fn comparison_chain_finds_the_self_link() {
         "main() {
              x as int = 1;
              y as int = 2;
-             if x < x < y { print(1); }
+             if x < x < y { fortis_print(\"{1}\"); }
          }",
     );
     let said = found(&sink);
@@ -249,9 +249,9 @@ fn warnings_follow_the_text() {
         "main() {
              dead as int = 1;
              return;
-             if true { print(1); }
+             if true { fortis_print(\"{1}\"); }
              x as int = 2;
-             if x == x { print(2); }
+             if x == x { fortis_print(\"{2}\"); }
          }",
     );
     let codes: Vec<_> =
@@ -298,7 +298,7 @@ fn deny_warnings_raises_every_rule() {
         "main() {
              dead as int = 1;
              return;
-             if true { print(1); }
+             if true { fortis_print(\"{1}\"); }
          }",
         &settings,
     );
@@ -316,7 +316,7 @@ fn a_function_that_always_calls_itself_is_named() {
         "deep(n as int) as int {
              return deep(n + 1) + 1;
          }
-         main() { print(deep(0)); }",
+         main() { fortis_print(\"{deep(0)}\"); }",
     );
     let said = found(&sink);
     assert_eq!(said.len(), 1, "{said:?}");
@@ -335,7 +335,7 @@ fn recursion_with_a_way_out_is_quiet() {
              root.or_return();
              return depth(empty);
          }
-         main() { print(down(3)); print(depth(empty)); }",
+         main() { fortis_print(\"{down(3)}\"); fortis_print(\"{depth(empty)}\"); }",
     );
     let said = found(&sink);
     assert!(said.iter().all(|(code, _)| *code != "W2002"), "{said:?}");
@@ -374,7 +374,7 @@ fn a_false_assert_stops_before_the_self_call() {
              assert false;
              return spin();
          }
-         main() { print(spin()); }",
+         main() { fortis_print(\"{spin()}\"); }",
     );
     let said = found(&sink);
     assert!(
@@ -409,7 +409,7 @@ fn a_shadowing_local_in_a_nested_function_is_not_a_self_call() {
                  shadow spin as (int) as int (pure) = inc;
                  return spin(seed);
              }
-             print(spin(1));
+             fortis_print(\"{spin(1)}\");
          }",
     );
     let said = found(&sink);
@@ -440,9 +440,9 @@ fn a_literal_zero_divisor_is_an_error_by_default() {
     let sink = lint(
         "main() {
              a as int = 10;
-             print(a / 0);
-             print(a % 0);
-             print(a / -0);
+             fortis_print(\"{a / 0}\");
+             fortis_print(\"{a % 0}\");
+             fortis_print(\"{a / -0}\");
          }",
     );
     let said = found(&sink);
@@ -461,8 +461,8 @@ fn a_divisor_that_is_data_is_not_judged() {
         "main() {
              a as int = 10;
              b as int = 0;
-             print(a / b);
-             print(a / 10);
+             fortis_print(\"{a / b}\");
+             fortis_print(\"{a / 10}\");
          }",
     );
     let said = found(&sink);
@@ -474,13 +474,13 @@ fn a_zero_divisor_that_never_runs_is_not_judged() {
     let sink = lint(
         "main() {
              if false {
-                 print(10 / 0);
+                 fortis_print(\"{10 / 0}\");
              }
              if false && (10 / 0 == 1) {
-                 print(1);
+                 fortis_print(\"{1}\");
              }
              if true || (10 % 0 == 1) {
-                 print(2);
+                 fortis_print(\"{2}\");
              }
          }",
     );
@@ -493,11 +493,11 @@ fn a_zero_divisor_after_return_or_false_assert_is_not_judged() {
     let sink = lint(
         "main() {
              return;
-             print(6 / 0);
+             fortis_print(\"{6 / 0}\");
          }
          stop() {
              assert false;
-             print(6 / 0);
+             fortis_print(\"{6 / 0}\");
          }
          main2() { stop(); }",
     );
@@ -519,7 +519,7 @@ fn a_mut_name_without_a_write_is_named() {
              list as mut List<int> = [];
              grow(list);
              list.push(3);
-             print(kept + moved);
+             fortis_print(\"{kept + moved}\");
          }",
     );
     let said = found(&sink);
@@ -534,9 +534,9 @@ fn an_unreachable_function_and_an_unread_constant_are_named() {
     let sink = lint(
         "const LIMIT as int = 3;
          const USED as int = 4;
-         helper() { print(1); }
+         helper() { fortis_print(\"{1}\"); }
          lonely() { helper(); }
-         called() { print(USED); }
+         called() { fortis_print(\"{USED}\"); }
          main() { called(); }
          test checks { called(); }",
     );
@@ -554,7 +554,7 @@ fn an_unreachable_function_and_an_unread_constant_are_named() {
 
 #[test]
 fn a_library_without_main_keeps_its_functions() {
-    let sink = lint("helper() { print(1); }");
+    let sink = lint("helper() { fortis_print(\"{1}\"); }");
     let said = found(&sink);
     assert!(said.iter().all(|(code, _)| *code != "W1003"), "{said:?}");
 }
@@ -563,7 +563,7 @@ fn a_library_without_main_keeps_its_functions() {
 fn unused_type_is_named() {
     let sink = lint(
         "struct Box { v as int; }
-         main() { print(\"x\"); }",
+         main() { fortis_print(\"x\"); }",
     );
     let dead: Vec<_> = found(&sink)
         .into_iter()
@@ -579,7 +579,7 @@ fn type_used_in_literal_is_not_named() {
         "struct Box { v as int; }
          main() {
              b as Box = Box { v = 1 };
-             print(b::v);
+             fortis_print(\"{b::v}\");
          }",
     );
     let dead: Vec<_> = found(&sink)
@@ -593,7 +593,7 @@ fn type_used_in_literal_is_not_named() {
 fn type_used_only_in_signature_is_not_named() {
     let sink = lint(
         "struct Box { v as int; }
-         f(b as Box) { print(b::v); }
+         f(b as Box) { fortis_print(\"{b::v}\"); }
          main() { f(Box { v = 1 }); }",
     );
     let dead: Vec<_> = found(&sink)
@@ -607,7 +607,7 @@ fn type_used_only_in_signature_is_not_named() {
 fn type_with_only_self_reference_is_named() {
     let sink = lint(
         "entity Node { next as ~Node; }
-         main() { print(\"x\"); }",
+         main() { fortis_print(\"x\"); }",
     );
     let dead: Vec<_> = found(&sink)
         .into_iter()
@@ -621,7 +621,7 @@ fn type_with_only_self_reference_is_named() {
 fn unused_enum_is_named() {
     let sink = lint(
         "enum Mode { on, off }
-         main() { print(\"x\"); }",
+         main() { fortis_print(\"x\"); }",
     );
     let dead: Vec<_> = found(&sink)
         .into_iter()
@@ -638,8 +638,8 @@ fn enum_used_in_match_is_not_named() {
          main() {
              m as Mode = Mode::on;
              match m {
-                 Mode::on => print(1),
-                 _ => print(0),
+                 Mode::on => fortis_print(\"{1}\"),
+                 _ => fortis_print(\"{0}\"),
              };
          }",
     );
@@ -656,7 +656,7 @@ fn variable_with_type_name_does_not_save_the_type() {
         "struct Box { v as int; }
          main() {
              Box as int = 1;
-             print(Box);
+             fortis_print(\"{Box}\");
          }",
     );
     let dead: Vec<_> = found(&sink)
@@ -673,7 +673,7 @@ fn unread_field_is_named() {
         "struct P { x as int; y as int; }
          main() {
              p as P = P { x = 1, y = 2 };
-             print(p::x);
+             fortis_print(\"{p::x}\");
          }",
     );
     let dead: Vec<_> = found(&sink)
@@ -690,7 +690,7 @@ fn field_read_by_whole_display_is_not_named() {
         "struct P { x as int; y as int; }
          main() {
              p as P = P { x = 1, y = 2 };
-             print(\"{p}\");
+             fortis_print(\"{p}\");
          }",
     );
     let dead: Vec<_> = found(&sink)
@@ -707,7 +707,7 @@ fn field_read_by_whole_comparison_is_not_named() {
          main() {
              p as P = P { x = 1, y = 2 };
              q as P = P { x = 1, y = 2 };
-             print(p == q);
+             fortis_print(\"{p == q}\");
          }",
     );
     let dead: Vec<_> = found(&sink)
@@ -724,7 +724,7 @@ fn field_read_by_nested_whole_display_is_not_named() {
          struct Q { inner as P; }
          main() {
              q as Q = Q { inner = P { x = 1, y = 2 } };
-             print(\"{q}\");
+             fortis_print(\"{q}\");
          }",
     );
     let dead: Vec<_> = found(&sink)
@@ -744,7 +744,7 @@ fn field_read_in_method_is_not_named() {
          }
          main() {
              p as P = P { x = 1, y = 2 };
-             print(p::x);
+             fortis_print(\"{p::x}\");
              p.get_y();
          }",
     );
@@ -761,8 +761,10 @@ fn field_read_through_optional_chain_is_not_named() {
         "struct P { x as int; y as int; }
          main() {
              p as ~P = P { x = 1, y = 2 };
-             print(p.then { |point| point::x }.or(0));
-             print(p.then { |point| point::y }.or(0));
+             shown as int = p.then { |point| point::x }.or(0);
+             fortis_print(\"{shown}\");
+             shown_1 as int = p.then { |point| point::y }.or(0);
+             fortis_print(\"{shown_1}\");
          }",
     );
     let dead: Vec<_> = found(&sink)
@@ -794,7 +796,7 @@ fn assignment_path_reads_intermediate_fields_but_not_last() {
 fn public_type_is_not_reported() {
     let sink = lint(
         "public struct Box { public v as int; }
-         main() { print(\"x\"); }",
+         main() { fortis_print(\"x\"); }",
     );
     let dead: Vec<_> = found(&sink)
         .into_iter()
@@ -825,7 +827,7 @@ fn public_field_is_not_reported() {
         "public struct P { x as int; public y as int; }
          main() {
              p as P = P { x = 1, y = 2 };
-             print(p::x);
+             fortis_print(\"{p::x}\");
          }",
     );
     let dead: Vec<_> = found(&sink)
@@ -839,7 +841,7 @@ fn public_field_is_not_reported() {
 fn underscore_prefixed_type_and_field_are_not_named() {
     let sink = lint(
         "struct _Spare { _pad as int; }
-         main() { print(\"x\"); }",
+         main() { fortis_print(\"x\"); }",
     );
     let dead: Vec<_> = found(&sink)
         .into_iter()
@@ -864,7 +866,7 @@ fn allowing_rule_silences_types_and_fields() {
     settings.apply("unused_private_item", Level::Allow).unwrap();
     let sink = lint_with(
         "struct Box { v as int; }
-         main() { print(\"x\"); }",
+         main() { fortis_print(\"x\"); }",
         &settings,
     );
     let dead: Vec<_> = found(&sink)
@@ -881,7 +883,7 @@ fn field_read_by_enum_whole_display_is_not_named() {
          enum Shape { box(frame as Rect), dot }
          main() {
              s as mut Shape = Shape::box(Rect(10, 20));
-             print(\"{s}\");
+             fortis_print(\"{s}\");
          }",
     );
     let dead: Vec<_> = found(&sink)
@@ -945,11 +947,11 @@ fn facts_knows_member_base_in_all_four_contexts() {
         }
         test member {
             p as Point = Point { x = 1 };
-            print(\"{p::x}\");
+            fortis_print(\"{p::x}\");
         }
         main() {
             p as Point = Point { x = 2 };
-            print(\"{p::x}\");
+            fortis_print(\"{p::x}\");
         }
     ";
     let p = program(src);
@@ -979,7 +981,7 @@ fn generic_type_whole_display_marks_inner_fields_as_read() {
          struct P { x as int; y as int; }
          main() {
              b as Box<P> = Box { v = P { x = 1, y = 2 } };
-             print(\"{b}\");
+             fortis_print(\"{b}\");
          }",
     );
     let dead: Vec<_> = found(&sink)
@@ -998,7 +1000,7 @@ fn generic_type_comparison_marks_variant_fields_as_read() {
          main() {
              h as Holder<Shape> =
                  Holder { s = Shape::dot(P { x = 1, y = 2 }) };
-             print(h == h.copy());
+             fortis_print(\"{h == h.copy()}\");
          }",
     );
     let dead: Vec<_> = found(&sink)
@@ -1034,7 +1036,7 @@ fn unknown_base_marks_field_read_across_all_types() {
          main() {
              o as mut Outer = Outer { b = Inner { c = 1 } };
              o::b::c = 2;
-             print(o::b::c);
+             fortis_print(\"{o::b::c}\");
              _ot as Other = Other { b = 5 };
          }",
     );

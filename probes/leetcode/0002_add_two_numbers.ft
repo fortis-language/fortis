@@ -65,10 +65,10 @@ add(one as ~ListNode, two as ~ListNode) as ~ListNode {
 
 main() {
     one as ~ListNode = add(build([2, 4, 3]), build([5, 6, 4]));
-    print("пример 1: {values_of(one)}");
+    std::io::print("пример 1: {values_of(one)}");
     two as ~ListNode = add(build([0]), build([0]));
-    print("пример 2: {values_of(two)}");
+    std::io::print("пример 2: {values_of(two)}");
     three as ~ListNode =
         add(build([9, 9, 9, 9, 9, 9, 9]), build([9, 9, 9, 9]));
-    print("пример 3: {values_of(three)}");
+    std::io::print("пример 3: {values_of(three)}");
 }

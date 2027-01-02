@@ -8,6 +8,6 @@ main() {
     top as u8 = 128;
     positive as u8 = 128;
     negative as i8 = -128;
-    print("wrapping_shl: {math::wrapping_shl_u8(one, 8)} {math::wrapping_shl_u8(top, 1)}");
-    print("wrapping_shr: {math::wrapping_shr_u8(positive, 1)} {math::wrapping_shr_i8(negative, 1)}");
+    std::io::print("wrapping_shl: {math::wrapping_shl_u8(one, 8)} {math::wrapping_shl_u8(top, 1)}");
+    std::io::print("wrapping_shr: {math::wrapping_shr_u8(positive, 1)} {math::wrapping_shr_i8(negative, 1)}");
 }

@@ -6,5 +6,5 @@ entity Node {
 
 main() {
     _node as Node = Node {};
-    print("done");
+    std::io::print("done");
 }

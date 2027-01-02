@@ -1,6 +1,7 @@
 //@ печатает: 2
+use std::io;
 main() {
-    print("{first_even()}");
+    io::print("{first_even()}");
 }
 
 first_even() as int {

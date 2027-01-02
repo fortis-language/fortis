@@ -1,0 +1,32 @@
+//@ expect: run-pass
+//@ stdout: "E one 4\nS two 5\nN nested\n"
+use std::io;
+
+entity E {
+    n as int;
+    state.say(t as Text) (io, no_alloc) {
+        io::print("E {t} {state::n}");
+    }
+}
+
+struct S {
+    n as int;
+    state.say(t as Text) (io, no_alloc) {
+        io::print("S {t} {state::n}");
+    }
+}
+
+outer() (io, no_alloc) {
+    inner(t as Text) (io, no_alloc) {
+        io::print("N {t}");
+    }
+    inner("nested");
+}
+
+main() {
+    e as E = E { n = 4 };
+    e.say("one");
+    s as S = S { n = 5 };
+    s.say("two");
+    outer();
+}

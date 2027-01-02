@@ -57,7 +57,7 @@ fn a_cross_module_contract_is_checked_on_the_signature() {
     );
     assert_eq!(
         check(
-            "public area() as int (pure) { print(1); return 1; }",
+            "public area() as int (pure) { fortis_print(\"{1}\"); return 1; }",
             entry
         ),
         [(codes::E6002, 1)]
@@ -71,8 +71,8 @@ fn private_names_are_unavailable_in_another_file() {
                   private struct S { n as int; }
                   private enum E { x }";
     for entry in [
-        "main() { print(hidden()); }",
-        "main() { print(LIMIT); }",
+        "main() { fortis_print(\"{hidden()}\"); }",
+        "main() { fortis_print(\"{LIMIT}\"); }",
         "main() { s as S = S { n = 1 }; }",
         "main() { e as E = E::x; }",
         "guard() as ~int requires hidden() == 1 { return 1; }
@@ -95,13 +95,13 @@ fn private_fields_and_methods_are_unavailable_in_another_file() {
                   }
                   public fresh() as S (pure) { return S {}; }";
     for entry in [
-        "main() { s as S = fresh(); print(s::hidden); }",
-        "main() { s as ~S = fresh(); print(s.then { |item| item::hidden }.or(0)); }",
+        "main() { s as S = fresh(); fortis_print(\"{s::hidden}\"); }",
+        "main() { s as ~S = fresh(); shown as int = s.then { |item| item::hidden }.or(0); fortis_print(\"{shown}\"); }",
         "main() { s as mut S = fresh(); s::hidden = 3; }",
         "main() { s as S = S { hidden = 3 }; }",
-        "main() { s as S = fresh(); print(s.value()); }",
+        "main() { s as S = fresh(); fortis_print(\"{s.value()}\"); }",
         "main() { s as S = fresh();
-                  print(match s { S { hidden, .. } => hidden }); }",
+                  shown as int = match s { S { hidden, .. } => hidden }; fortis_print(\"{shown}\"); }",
     ] {
         let said = check(module, entry);
         assert!(
@@ -110,7 +110,7 @@ fn private_fields_and_methods_are_unavailable_in_another_file() {
         );
     }
     assert_eq!(
-        check(module, "main() { s as S = S {}; print(s::shown); }"),
+        check(module, "main() { s as S = S {}; fortis_print(\"{s::shown}\"); }"),
         []
     );
     assert!(
@@ -132,7 +132,7 @@ fn private_cell_make_and_handlers_are_unavailable() {
                   }";
     for entry in [
         "main() { c as Cell<C> = create C(); c.post().tick(); }",
-        "main() { c as Cell<C> = create C(); print(c.ask().read()); }",
+        "main() { c as Cell<C> = create C(); fortis_print(\"{c.ask().read()}\"); }",
         "cell Sender { make() as State { State {} }
             atomic state.send(to as Addr<C>) {
                 emit to.tick();
@@ -374,7 +374,7 @@ fn canonical_reserved_state_names_are_rejected_with_e3006() {
 #[test]
 fn a_nondeterministic_primitive_crosses_the_boundary() {
     let module = "public next_one() as u64 (nondet) {
-                      return pool_next_id();
+                      return fortis_pool_next_id();
                   }";
     assert_eq!(check(module, "main() {}"), []);
     assert_eq!(
@@ -387,7 +387,7 @@ fn a_nondeterministic_primitive_crosses_the_boundary() {
     assert_eq!(
         check(
             "public next_one() as u64 (alloc) {
-                 return pool_next_id();
+                 return fortis_pool_next_id();
              }",
             "main() {}",
         ),
@@ -396,7 +396,7 @@ fn a_nondeterministic_primitive_crosses_the_boundary() {
     assert_eq!(
         check(
             "public next_one() as u64 (alloc, nondet) {
-                 return pool_next_id();
+                 return fortis_pool_next_id();
              }",
             "main() {}",
         ),
@@ -409,25 +409,25 @@ fn a_deal_cannot_call_a_nondeterministic_primitive() {
     let direct = "cell C { n as mut u64 = 0;
                   make() as State { State { n = 0 } }
                   atomic mut state.turn() {
-                      state::n = pool_next_id();
+                      state::n = fortis_pool_next_id();
                   } }
                   main() {}";
     assert_eq!(check("", direct), [(codes::E6007, 0)]);
-    let helper = "jump() as u64 { return pool_next_id(); }
+    let helper = "jump() as u64 { return fortis_pool_next_id(); }
                   cell C { n as mut u64 = 0;
                   make() as State { State { n = 0 } }
                   atomic mut state.turn() { state::n = jump(); } }
                   main() {}";
     assert_eq!(check("", helper), [(codes::E6007, 0)]);
     let module = "public next_one() as u64 (alloc, nondet) {
-                      return pool_next_id();
+                      return fortis_pool_next_id();
                   }";
     let deal = "cell C { n as mut u64 = 0;
                  make() as State { State { n = 0 } }
                  atomic mut state.turn() { state::n = next_one(); } }
                  main() {}";
     assert_eq!(check(module, deal), [(codes::E6007, 0)]);
-    let defaulted = "struct S { id as u64 = pool_next_id(); }
+    let defaulted = "struct S { id as u64 = fortis_pool_next_id(); }
                      cell C { n as mut u64 = 0;
                      make() as State { State { n = 0 } }
                      atomic mut state.turn() {

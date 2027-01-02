@@ -10,5 +10,5 @@ check(x as int) as int {
 }
 
 main() {
-    print("{check(1)}");
+    std::io::print("{check(1)}");
 }

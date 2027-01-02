@@ -2,7 +2,7 @@
 //@ stdin: "AB"
 //@ stderr: contains "ExpectationFailed"
 main() {
-    result as ~List<u8> = std::io::exact(bytes(3));
+    result as ~List<u8> = std::io::exact(Resource::bytes(3));
     data as List<u8> = result.or_stop("exact bytes required");
-    print("exact: {data.len()}");
+    std::io::print("exact: {data.len()}");
 }

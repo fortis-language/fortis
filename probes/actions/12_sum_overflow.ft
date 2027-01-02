@@ -5,7 +5,7 @@
 
 main() {
     xs as List<u8> = [200, 100, 200];
-    print("start");
+    std::io::print("start");
     t as u8 = xs.sum[x](x);
-    print("{t}");
+    std::io::print("{t}");
 }

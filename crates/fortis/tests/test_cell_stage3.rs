@@ -93,7 +93,7 @@ cell Log {
     mut state.see(s as string, values as List<int>, item as Item, note as "#,
             r#"~string) {
         state::seen += 1;
-        print("{s} {values} {item::name} {note.or("none")}");
+        std::io::print("{s} {values} {item::name} {note.or("none")}");
     }
     state.count() as int { return state::seen; }
 }
@@ -124,12 +124,12 @@ main() {
     log as Cell<Log> = create Log();
     c as Cell<Catalog> = create Catalog();
     c.post().start();
-    print(c.ask().change(&log, false).or(0));
-    print(c.ask().show());
-    print(log.ask().count());
-    print(c.ask().change(&log, true).or(0));
-    print(c.ask().show());
-    print(log.ask().count());
+    std::io::print("{c.ask().change(&log, false).or(0)}");
+    std::io::print("{c.ask().show()}");
+    std::io::print("{log.ask().count()}");
+    std::io::print("{c.ask().change(&log, true).or(0)}");
+    std::io::print("{c.ask().show()}");
+    std::io::print("{log.ask().count()}");
 }"#,
         ),
         0,
@@ -210,10 +210,10 @@ cell Box {
 }
 main() {
     box as Cell<Box> = create Box();
-    print(box.ask().change(false).or(0));
-    print(box.ask().show());
-    print(box.ask().change(true).or(0));
-    print(box.ask().show());
+    std::io::print("{box.ask().change(false).or(0)}");
+    std::io::print("{box.ask().show()}");
+    std::io::print("{box.ask().change(true).or(0)}");
+    std::io::print("{box.ask().show()}");
 }"#,
         ),
         0,
@@ -245,8 +245,8 @@ fn self_letters_wait_in_fifo_and_direct_calls_have_separate_turns() {
 }
 main() {
     c as Cell<Counter> = create Counter();
-    print(c.ask().again(&c));
-    print(c.ask().count());
+    std::io::print("{c.ask().again(&c)}");
+    std::io::print("{c.ask().count()}");
 }"#,
         0,
     );
@@ -256,7 +256,7 @@ main() {
 #[test]
 fn stale_addresses_are_checked_only_on_commit() {
     let source = r#"cell Log {
-    state.mark() { print("delivered"); }
+    state.mark() { std::io::print("delivered"); }
 }
 cell Sender {
     atomic state.send(log as Addr<Log>, keep as bool) as ~int {
@@ -273,12 +273,12 @@ main() {
     sender as Cell<Sender> = create Sender();
     addr as Addr<Log> = &log;
     log.drain();
-    print(sender.ask().send(addr, false).or(0));
+    std::io::print("{sender.ask().send(addr, false).or(0)}");
     COMMIT
 }"#;
     assert_eq!(three_ways(&source.replace("COMMIT", ""), 0).stdout, b"0\n");
     for call in ["send(addr, true)", "forward(addr)"] {
-        let source = source.replace("COMMIT", &format!("print(sender.ask().{call}.or(0));"));
+        let source = source.replace("COMMIT", &format!("std::io::print(\"{{sender.ask().{call}.or(0)}}\");"));
         let out = three_ways(&source, 101);
         assert_eq!(out.stdout, b"0\n");
         assert!(String::from_utf8_lossy(&out.stderr).contains("R1009"));
@@ -300,7 +300,7 @@ fn rollback_preserves_the_absence_cause() {
 }
 main() {
     c as Cell<Counter> = create Counter();
-    print(c.ask().go().or_stop("rolled back"));
+    std::io::print("{c.ask().go().or_stop("rolled back")}");
 }"#,
         101,
     );
@@ -312,7 +312,7 @@ main() {
 #[test]
 fn emit_in_nested_or_anonymous_function_is_rejected() {
     for source in [
-        r#"cell Log { state.mark() { print("m"); } }
+        r#"cell Log { state.mark() { std::io::print("m"); } }
 cell Sender {
     atomic mut state.make() as ~((Addr<Log>) as int (no_capture)) {
         f as (Addr<Log>) as int (no_capture) =
@@ -321,7 +321,7 @@ cell Sender {
     }
 }
 main() {}"#,
-        r#"cell Log { state.mark() { print("m"); } }
+        r#"cell Log { state.mark() { std::io::print("m"); } }
 cell Sender {
     atomic mut state.make() as ~((Addr<Log>) as int (no_capture)) {
         step(l as Addr<Log>) as int { emit l.mark(); return 1; }
@@ -355,10 +355,10 @@ cell Reader {
 main() {
     log as Cell<Log> = create Log();
     r as Cell<Reader> = create Reader();
-    print(r.ask().peek(&log, false).or(0));
-    print(log.ask().count());
-    print(r.ask().peek(&log, true).or(0));
-    print(log.ask().count());
+    std::io::print("{r.ask().peek(&log, false).or(0)}");
+    std::io::print("{log.ask().count()}");
+    std::io::print("{r.ask().peek(&log, true).or(0)}");
+    std::io::print("{log.ask().count()}");
 }"#;
     let ir = run_compiler("llvm", source);
     assert!(ir.status.success(), "{ir:?}");

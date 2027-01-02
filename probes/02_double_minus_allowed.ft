@@ -6,7 +6,7 @@ main() {
     k as int = 5 - -2;
     l as int = -(-i);
     i -= -1;
-    print("{i} {j} {k} {l}");
+    std::io::print("{i} {j} {k} {l}");
     // -- inside comment
-    print("-- inside string");
+    std::io::print("-- inside string");
 }

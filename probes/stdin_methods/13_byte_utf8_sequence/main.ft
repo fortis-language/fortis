@@ -6,7 +6,7 @@ main() {
     r2 as ~u8 = std::io::byte();
     r1.then { |a|
         r2.then { |b|
-            print("bytes: {a} {b}");
+            std::io::print("bytes: {a} {b}");
         }~;
     }~;
 }

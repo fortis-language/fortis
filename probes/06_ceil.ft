@@ -4,5 +4,5 @@ use std::math;
 
 main() {
     y as float = 3.7;
-    print("ceil = {math::ceil_f64(y)}");
+    std::io::print("ceil = {math::ceil_f64(y)}");
 }

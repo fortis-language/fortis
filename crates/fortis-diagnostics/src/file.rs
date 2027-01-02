@@ -8,6 +8,7 @@ pub type FileId = u32;
 /// Line offsets are computed once when the file is loaded so
 /// diagnostics can map byte offsets to lines without rescanning the
 /// whole file for every message.
+#[derive(Debug, Clone)]
 pub struct SourceFile {
     pub id: FileId,
     pub name: String,

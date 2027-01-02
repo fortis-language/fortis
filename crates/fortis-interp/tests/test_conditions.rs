@@ -38,8 +38,8 @@ fn condition_extracts_the_value_from_its_only_evaluation() {
         output(&format!(
             "{COUNTER} main() {{
                 counter as Cell<Counter> = create Counter();
-                counter.ask().next().then {{ |n| print(n); }}~;
-                print(counter.ask().current());
+                counter.ask().next().then {{ |n| fortis_print(\"{{n}}\"); }}~;
+                fortis_print(\"{{counter.ask().current()}}\");
             }}"
         )),
         ["1", "1"]
@@ -56,9 +56,9 @@ fn narrowed_value_survives_container_mutation_and_shadowing() {
                 box~;
                 if true {
                     shadow box as ~int = 99;
-                    print(value);
+                    fortis_print("{value}");
                 }
-                print("{value} {box.or(-1)}");
+                fortis_print("{value} {box.or(-1)}");
             }~;
         }"#
         ),
@@ -73,7 +73,7 @@ fn invariant_is_evaluated_once_when_registered() {
             counter as Cell<Counter> = create Counter();
             invariant (counter.ask().next().then {{ |_v| true }})
                 .or(false);
-            print(counter.ask().current());
+            fortis_print(\"{{counter.ask().current()}}\");
         }}"
     ));
     let mut lines = Vec::new();
@@ -89,7 +89,7 @@ fn nested_invariant_is_evaluated_once_when_registered() {
             counter as Cell<Counter> = create Counter();
             if true {{ invariant (counter.ask().next()
                 .then {{ |_v| true }}).or(false); }}
-            print(counter.ask().current());
+            fortis_print(\"{{counter.ask().current()}}\");
         }}"
     ));
     let mut lines = Vec::new();
@@ -154,11 +154,11 @@ fn while_and_assert_each_evaluate_the_subject_once() {
             "{COUNTER} main() {{
         counter as Cell<Counter> = create Counter();
         while (counter.ask().next().then {{ |v| true }}).or(false) {{
-            print(counter.ask().current());
+            fortis_print(\"{{counter.ask().current()}}\");
             break;
         }}
         assert (counter.ask().next().then {{ |_v| true }}).or(false);
-        print(counter.ask().current());
+        fortis_print(\"{{counter.ask().current()}}\");
     }}"
         )),
         ["1", "2"]
@@ -177,8 +177,8 @@ fn failure_guard_evaluates_its_subject_once() {
             }}
             main() {{
                 counter as Cell<Counter> = create Counter();
-                print(\"{{(guarded(&counter)).or(-1)}}\");
-                print(counter.ask().current());
+                fortis_print(\"{{(guarded(&counter)).or(-1)}}\");
+                fortis_print(\"{{counter.ask().current()}}\");
             }}"
         )),
         ["1", "1"]
@@ -214,7 +214,7 @@ fn nested_invariant_checks_mutation_later_in_the_registering_step() {
 
 #[test]
 fn unresolved_runtime_names_return_a_named_fault() {
-    let program = build("main() { n as int = 1; print(n); }");
+    let program = build("main() { n as int = 1; fortis_print(\"{n}\"); }");
     let mut lines = Vec::new();
     let values = fortis_interp::prepare_consts(
         &program,
@@ -241,8 +241,8 @@ fn invariant_checks_assignment_after_nested_expression_steps() {
         r#"scenario assigned {
         n as mut int = 1;
         invariant n == 1;
-        n = arena(bytes(16), "test") {
-            |a| print("inner"); 2
+        n = arena(Resource::bytes(16), "test") {
+            |a| fortis_print("inner"); 2
         };
     }"#,
     );
@@ -270,7 +270,7 @@ fn invariant_checks_the_final_false_while_condition() {
     scenario checked {
         gate as Cell<Gate> = create Gate();
         invariant gate.ask().current() == 1;
-        while gate.ask().next() { print("body"); }
+        while gate.ask().next() { fortis_print("body"); }
     }"#,
     );
     let mut lines = Vec::new();
@@ -287,10 +287,10 @@ fn then_wraps_once_and_skips_an_empty_receiver() {
              ~int = b_from.first();
                  x as ~int = a.then { |v| v + 1 };
                  y as ~int = a.then { |v| half(v) };
-                 c as ~int = b.then { |v| print(\"never\"); v };
-                 print(\"{x.or(-1)}\");
-                 print(\"{y.or(-1)}\");
-                 print(\"{c.or(-1)}\"); }"
+                 c as ~int = b.then { |v| fortis_print(\"never\"); v };
+                 fortis_print(\"{x.or(-1)}\");
+                 fortis_print(\"{y.or(-1)}\");
+                 fortis_print(\"{c.or(-1)}\"); }"
         ),
         ["9", "4", "-1"]
     );
@@ -300,8 +300,8 @@ fn then_wraps_once_and_skips_an_empty_receiver() {
 fn or_computes_its_argument_always() {
     assert_eq!(
         output(
-            "loud() as int { print(\"computed\"); return 0; }
-             main() { a as ~int = 8; print(\"{a.or(loud())}\"); }"
+            "loud() as int { fortis_print(\"computed\"); return 0; }
+             main() { a as ~int = 8; fortis_print(\"{a.or(loud())}\"); }"
         ),
         ["computed", "8"]
     );
@@ -312,11 +312,11 @@ fn a_rejected_or_missing_value_keeps_its_reason() {
     let lines = output(
         "main() { a as ~int = 8; xs as List<int> = [1, 2];
              p as int = a.when { |v| v > 10 }.or_else {
-             print(\"{~}\"); 0 };
+             fortis_print(\"{~}\"); 0 };
              q as int = xs.find[x](x > 5).or_else {
-             print(\"{~}\"); 0 };
+             fortis_print(\"{~}\"); 0 };
              r as int = xs.find[x](x > 1).or(0);
-             print(\"{r}\"); }",
+             fortis_print(\"{r}\"); }",
     );
     assert!(lines[0].starts_with("R1012 Rejected"), "{lines:?}");
     assert!(lines[1].starts_with("R1014 NotFound"), "{lines:?}");
@@ -329,9 +329,9 @@ fn with_takes_the_first_empty_in_order() {
         "main() { a as ~int = 8; b_from as List<int> = []; b as ~int =
          b_from.first(); c as ~int = 2;
              sum as ~int = a.with(c).then { |x, y| x + y };
-             print(\"{sum.or(-1)}\");
+             fortis_print(\"{sum.or(-1)}\");
              s as int = a.when { |v| v > 9 }.with(b)
-                 .then { |x, y| x + y }.or_else { print(\"{~}\"); 0 };
+                 .then { |x, y| x + y }.or_else { fortis_print(\"{~}\"); 0 };
                  }",
     );
     assert_eq!(lines[0], "10");
@@ -347,7 +347,7 @@ fn all_and_found_build_a_new_list() {
                  none as List<int> = [];
                  found as List<int> = xs.found();
                  all as ~List<int> = xs.all();
-                 print(\"{found} {all.or(none)} {xs.len()}\"); }"
+                 fortis_print(\"{found} {all.or(none)} {xs.len()}\"); }"
         ),
         ["[1, 1] [] 3"]
     );
@@ -366,7 +366,7 @@ fn or_return_in_a_block_leaves_the_function() {
              }
              main() { a as int = cost(10, 2).or(0);
                       b as int = cost(10, 0).or(-1);
-                      print(\"{a} {b}\"); }"
+                      fortis_print(\"{a} {b}\"); }"
         ),
         ["5 -1"]
     );
@@ -379,7 +379,7 @@ fn a_generic_then_keeps_the_nesting() {
             "keep<T>(x as ~T) as ~T { return x.then { |v| v }; }
              main() { inner as ~int = 3; w as ~(~int) = keep(inner);
                  n as int = w.then { |v| v.or(-1) }.or(-2);
-                 print(\"{n}\"); }"
+                 fortis_print(\"{n}\"); }"
         ),
         ["3"]
     );
@@ -405,12 +405,12 @@ fn arithmetic_questions_answer_with_absence() {
     let lines = output(
         "main() { big as i8 = 100; zero as int = 0; n as int = 7;
              five as int = 5; one as int = 1;
-             print(\"{big.add(20).or(-1)} {big.add(100).or(-1)}\");
-             q as int = n.div(zero).or_else { print(\"{~}\"); 0 };
+             fortis_print(\"{big.add(20).or(-1)} {big.add(100).or(-1)}\");
+             q as int = n.div(zero).or_else { fortis_print(\"{~}\"); 0 };
              r as int = n.rem(2).or(-1);
              g as int = five.neg().or(-1);
              h as int = one.shl(3).or(-1);
-             print(\"{r} {g} {h}\"); }",
+             fortis_print(\"{r} {g} {h}\"); }",
     );
     assert_eq!(lines[0], "120 -1");
     assert!(lines[1].starts_with("R1002 DivisionByZero"), "{lines:?}");
@@ -421,8 +421,8 @@ fn arithmetic_questions_answer_with_absence() {
 fn a_map_answers_a_missing_key_with_absence() {
     let lines = output(
         "main() { m as mut Map<string, int> = Map(); m.put(\"tea\", 3);
-             print(\"{m.get(\"tea\").or(-1)}\");
-             n as int = m.get(\"milk\").or_else { print(\"{~}\"); 0 };
+             fortis_print(\"{m.get(\"tea\").or(-1)}\");
+             n as int = m.get(\"milk\").or_else { fortis_print(\"{~}\"); 0 };
              }",
     );
     assert_eq!(lines[0], "3");

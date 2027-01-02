@@ -10,7 +10,7 @@ same<T>(p as *T, q as *T) as bool {
 
 main() {
     n as int = 1;
-    print(same(&n, &n));
+    std::io::print("{same(&n, &n)}");
     a as Empty = Empty {};
-    print(same(&a, &a));
+    std::io::print("{same(&a, &a)}");
 }

@@ -155,5 +155,5 @@ main() {
     x as T23 = T23 { a = [], b = [], c~ };
     ws as List<W<W<W<W<W<W<W<W<W<W<W<W<W<W<W<W<W<W<W<W<W<W<W<W<int>>>>>>>>>>>>>>>>>>>>>>>>> = [];
     r as Ref<List<W<W<W<W<W<W<W<W<W<W<W<W<W<W<W<W<W<W<W<W<W<W<W<W<int>>>>>>>>>>>>>>>>>>>>>>>>>> = ws.ref();
-    print("{x::a.len()} {depth(r)}");
+    std::io::print("{x::a.len()} {depth(r)}");
 }

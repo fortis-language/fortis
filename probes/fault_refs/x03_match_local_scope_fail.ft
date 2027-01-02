@@ -18,9 +18,9 @@ main() {
     } {
         v as int => v,
         ~Bad { text } => {
-            print(text);
+            std::io::print("{text}");
             1
         },
     };
-    print("{n}");
+    std::io::print("{n}");
 }

@@ -40,14 +40,14 @@ fn ordinary_pure_functions_are_allowed_directly() {
 #[test]
 fn a_stateful_primitive_is_not_known_before_run() {
     fails(
-        "const ID as u64 = pool_next_id(); main() {}",
-        "`pool_next_id` is not declared `pure`",
+        "const ID as u64 = fortis_pool_next_id(); main() {}",
+        "`fortis_pool_next_id` is not declared `pure`",
     );
 }
 
 #[test]
 fn resource_and_optional_values_are_allowed_directly() {
-    ok("const N as int = 64; const CAP as Resource = bytes(N);
+    ok("const N as int = 64; const CAP as Resource = Resource::bytes(N);
         none() as ~int (pure) { return (0).when { |k| k > 0 }; }
         const NONE as ~int = none(); const SOME as ~int = 4;
         main() {}");
@@ -83,7 +83,7 @@ fn a_direct_user_call_must_declare_pure() {
 #[test]
 fn pure_still_requires_the_transitive_effect_proof() {
     fails(
-        "noisy() as int { print(1); return 1; } f() as int (pure) {
+        "noisy() as int { fortis_print(\"{1}\"); return 1; } f() as int (pure) {
            return noisy(); }
         const N as int = f(); main() {}",
         "pure",
@@ -136,7 +136,7 @@ fn arm_bindings_do_not_escape_to_neighboring_arms() {
 #[test]
 fn omitted_defaults_cannot_hide_external_effects() {
     fails(
-        "noisy() as int { print(1); return 1; }
+        "noisy() as int { fortis_print(\"{1}\"); return 1; }
         struct Point { x as int = noisy(); } const P as Point = Point
         {}; main() {}",
         "is not declared `pure`",
@@ -172,7 +172,7 @@ fn a_pure_call_can_use_an_unannotated_transitively_pure_body() {
 #[test]
 fn unselected_match_arms_still_need_pure_calls() {
     fails(
-        "noisy() as int { print(1); return 0; }
+        "noisy() as int { fortis_print(\"{1}\"); return 0; }
         const N as int = match true { true => 1, false => noisy(), };
         main() {}",
         "is not declared `pure`",
@@ -181,7 +181,7 @@ fn unselected_match_arms_still_need_pure_calls() {
 
 #[test]
 fn constant_checking_defers_capacity_but_returns_expression_types() {
-    let source = "main() { arena(bytes(8), \"test\") { |a|
+    let source = "main() { arena(Resource::bytes(8), \"test\") { |a|
         xs as mut MutSpan<int> = a.alloc_zeroed(2); }; }";
     let file = SourceFile::new(0, "const", source);
     let mut sink = Sink::new();
@@ -361,7 +361,7 @@ fn indirect_const_unrelated_same_name_method_is_allowed() {
         call_get(b as Clean) as int (pure) { return b.get(); }
         const A as int = call_get(Clean { v = 1 });
         const LATE as int = 7;
-        main() { o as Other = Other { v = 0 }; print(\"{A} {o.get()}\"); }";
+        main() { o as Other = Other { v = 0 }; fortis_print(\"{A} {o.get()}\"); }";
     ok(source);
 }
 

@@ -3,5 +3,6 @@
 main() {
     n as int = 99;
     result as ~int = 1;
-    print(match result { value as int => value, ~ => n });
+    shown as i64 = match result { value as int => value, ~ => n };
+    std::io::print("{shown}");
 }

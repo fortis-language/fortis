@@ -6,11 +6,11 @@ maybe(n as int) as ~string {
 }
 
 main() {
-    arena(bytes(30), "цикл") { |a|
+    arena(Resource::bytes(30), "цикл") { |a|
         i as mut int = 0;
         while i < 5 {
             w as Span<~string> = a.alloc(maybe(i));
-            print(w.get(0).or_stop("место есть").or("нет"));
+            std::io::print("{w.get(0).or_stop("место есть").or("нет")}");
             i = i + 1;
         }
     };

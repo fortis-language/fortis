@@ -9,5 +9,5 @@ struct S {
 
 main() {
     s as S = S {};
-    print("{s::ok}");
+    std::io::print("{s::ok}");
 }

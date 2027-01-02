@@ -12,5 +12,5 @@ increment(p as *mut int) {
 main() {
     count as mut int = 0;
     increment(&mut count);
-    print("count {count}");
+    std::io::print("count {count}");
 }

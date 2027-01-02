@@ -3,5 +3,5 @@
 main() {
     items as List<string> = ["a", "b", "c"];
     result as string = items.join(", ");
-    print("joined = {result}");
+    std::io::print("joined = {result}");
 }

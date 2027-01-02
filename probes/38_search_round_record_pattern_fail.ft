@@ -8,5 +8,6 @@ struct P {
 
 main() {
     ps as List<P> = [P { x = 1 }];
-    print(ps.any(P { x = 1.., .. }));
+    shown as bool = ps.any(P { x = 1.., .. });
+    std::io::print("{shown}");
 }

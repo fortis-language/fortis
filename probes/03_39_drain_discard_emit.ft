@@ -38,5 +38,5 @@ main() {
     q.ask().total_val()~;
     q.ask().push_deferred(99)~;
     q.drain();
-    print("base={base}, done");
+    std::io::print("base={base}, done");
 }

@@ -7,5 +7,5 @@ main() {
     for index in lo..hi {
         total = total + index;
     }
-    print("stored: {total}");
+    std::io::print("stored: {total}");
 }

@@ -6,5 +6,5 @@ main() {
     positive_half as f64 = 2.5;
     negative_half as f64 = -2.5;
     below_half as f64 = 2.49;
-    print("round: {math::round_f64(positive_half)} {math::round_f64(negative_half)} {math::round_f64(below_half)}");
+    std::io::print("round: {math::round_f64(positive_half)} {math::round_f64(negative_half)} {math::round_f64(below_half)}");
 }

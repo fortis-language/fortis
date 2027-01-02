@@ -1,0 +1,27 @@
+//@ expect: check-fail
+//@ stderr: contains "E6021"
+fill(xs as MutRef<List<int>>, n as int) {
+    if n > 0 {
+        xs.push(n);
+        fill(xs, n - 1);
+    }
+}
+
+nonempty(xs as Ref<List<int>>) out as List<int>
+    ensures out.len() > 0
+{
+    r as mut List<int> = xs.copy();
+    if r.len() == 0 {
+        r.push(1);
+    }
+    view as MutRef<List<int>> = r.mut_ref();
+    fill(view, 2);
+    return r;
+}
+
+main() {
+    empty as List<int> = [];
+    view as Ref<List<int>> = empty.ref();
+    a as List<int> = nonempty(view);
+    std::io::print("{a[0]}");
+}

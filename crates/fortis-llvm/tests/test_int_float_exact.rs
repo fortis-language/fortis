@@ -223,10 +223,10 @@ impl Rng {
 #[test]
 fn integer_and_decimal_conversions_match_exact_reference_and_all_backends() {
     let mut source = String::from(
-        "emit128(x as i128) {\n    print(\"{x.to_f64()} {x.to_f32()}\");\n}\n\
-         emit64(x as int) {\n    print(\"{x.to_f32()} {x.to_f64()}\");\n}\n\
-         emit_u64(x as u64) {\n    print(\"{x.to_f32()} {x.to_f64()}\");\n}\n\
-         emit_dec(d as decimal) {\n    print(\"{d.to_f64()} {d.to_f32()}\");\n}\nmain() {\n",
+        "emit128(x as i128) {\n    fortis_print(\"{x.to_f64()} {x.to_f32()}\");\n}\n\
+         emit64(x as int) {\n    fortis_print(\"{x.to_f32()} {x.to_f64()}\");\n}\n\
+         emit_u64(x as u64) {\n    fortis_print(\"{x.to_f32()} {x.to_f64()}\");\n}\n\
+         emit_dec(d as decimal) {\n    fortis_print(\"{d.to_f64()} {d.to_f32()}\");\n}\nmain() {\n",
     );
     let mut expected = String::new();
 
@@ -384,7 +384,7 @@ main() {
     b as f32 = 16777217.0000000001;
     c as f32 = 1.0000001788139343;
     d as f32 = 0.5000000298023224;
-    print("{a} {X} {b} {c} {d}");
+    fortis_print("{a} {X} {b} {c} {d}");
 }
 "#;
     let lit = |text: &str| f64::from(text.parse::<f32>().unwrap()).to_string();
@@ -419,8 +419,8 @@ main() {
     c as int = 9007199791611905;
     d as u64 = 18446744073709551615;
     e as decimal = 3908098321120.974922d;
-    print("{a.to_f64()} {a.to_f32()} {b.to_f64()} {b.to_f32()}");
-    print("{c.to_f32()} {d.to_f32()} {e.to_f64()}");
+    fortis_print("{a.to_f64()} {a.to_f32()} {b.to_f64()} {b.to_f32()}");
+    fortis_print("{c.to_f32()} {d.to_f32()} {e.to_f64()}");
 }
 "#;
     let loaded = Loaded::new(source);

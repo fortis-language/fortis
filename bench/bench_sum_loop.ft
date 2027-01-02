@@ -3,5 +3,5 @@ main() {
     for _i in 1..15000000 {
         total = total + _i;
     }
-    print("{total}");
+    std::io::print("{total}");
 }

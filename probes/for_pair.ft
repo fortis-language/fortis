@@ -6,6 +6,6 @@ main() {
     m.put(1, 10);
     view as Ref<Map<int, int>> = m.ref();
     for k, v in view {
-        print("{k} {v}");
+        std::io::print("{k} {v}");
     }
 }

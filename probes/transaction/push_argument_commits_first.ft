@@ -47,13 +47,13 @@ main() {
     xs as mut List<int> = [];
     v as MutRef<List<int>> = xs.mut_ref();
     a as int = code(flat(v, true));
-    print("{a} {xs}");
+    std::io::print("{a} {xs}");
     ys as mut List<List<int>> = [[1]];
     w as MutRef<List<List<int>>> = ys.mut_ref();
     b as int = code(nested(w, 0));
-    print("{b} {ys}");
+    std::io::print("{b} {ys}");
     zs as mut List<int> = [];
     u as MutRef<List<int>> = zs.mut_ref();
     c as int = code(flat(u, false));
-    print("{c} {zs}");
+    std::io::print("{c} {zs}");
 }

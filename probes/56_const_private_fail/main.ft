@@ -3,5 +3,5 @@
 use left;
 
 main() {
-    print("{left::X}");
+    std::io::print("{left::X}");
 }

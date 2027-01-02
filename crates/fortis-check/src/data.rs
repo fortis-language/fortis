@@ -44,7 +44,7 @@ pub struct MethodSig {
 }
 
 /// Returns whether `name` is a built-in scalar or parameterized type name.
-pub(crate) fn is_builtin_type(name: &str) -> bool {
+pub fn is_builtin_type(name: &str) -> bool {
     Ty::from_name(name).is_some()
         || matches!(
             name,
@@ -60,6 +60,7 @@ pub(crate) fn is_builtin_type(name: &str) -> bool {
                 | "MutRef"
                 | "Arena"
                 | "Resource"
+                | "Text"
         )
 }
 

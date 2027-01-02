@@ -1,7 +1,8 @@
 //@ отвергается: E8017
 use shop::cart;
 use bank::ledger;
+use std::io;
 
 main() {
-    print("{total(10, 2)}");
+    io::print("{total(10, 2)}");
 }

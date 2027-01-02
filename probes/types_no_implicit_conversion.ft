@@ -3,5 +3,5 @@
 main() {
     a as i32 = 10;
     b as i64 = a;
-    print("{b}");
+    std::io::print("{b}");
 }

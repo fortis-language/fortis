@@ -5,5 +5,5 @@ main() {
     xs as List<string> = ["a", "bb"];
     f as ~string = xs.find[s](true);
     absent as string = "";
-    print("{xs} {f.or(absent)}");
+    std::io::print("{xs} {f.or(absent)}");
 }

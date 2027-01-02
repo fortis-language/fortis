@@ -20,9 +20,10 @@ cell Counter {
 
 main() {
     d as Defaults = Defaults {};
-    print(d::count.or(0));
-    print(d::item.then { |s| s::value }.or(0));
+    std::io::print("{d::count.or(0)}");
+    shown as i64 = d::item.then { |s| s::value }.or(0);
+    std::io::print("{shown}");
     c as Cell<Counter> = create Counter();
-    print(c.ask().count_value());
-    print(c.ask().item_value());
+    std::io::print("{c.ask().count_value()}");
+    std::io::print("{c.ask().item_value()}");
 }

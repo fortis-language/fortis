@@ -2,7 +2,7 @@
 //@ stdout: contains "first failed"
 //@ stdout: contains "second: 3"
 first_attempt() as ~int {
-    arena(bytes(16), "t1") { |a|
+    arena(Resource::bytes(16), "t1") { |a|
         s as Span<int> = a.alloc(1);
         s~;
     };
@@ -13,17 +13,17 @@ first_attempt() as ~int {
 main() {
     result as ~int = first_attempt();
     result.then { |v|
-        print("first: {v}");
+        std::io::print("first: {v}");
     }.or_else {
-        print("first failed");
+        std::io::print("first failed");
     };
-    second as ~int = arena(bytes(16), "t2") { |a|
+    second as ~int = arena(Resource::bytes(16), "t2") { |a|
         s as Span<int> = a.alloc(3);
         s.get(0)
     };
     second.then { |n|
-        print("second: {n}");
+        std::io::print("second: {n}");
     }.or_else {
-        print("second failed");
+        std::io::print("second failed");
     };
 }

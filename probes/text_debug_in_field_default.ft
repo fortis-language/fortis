@@ -1,0 +1,18 @@
+//@ expect: run-pass
+//@ stdout: "3\n"
+//@ stderr: contains "text_debug_in_field_default.ft:7: default"
+use std::io;
+
+noisy() as int {
+    io::debug("default");
+    return 3;
+}
+
+struct S {
+    n as int = noisy();
+}
+
+main() {
+    s as S = S {};
+    io::print("{s::n}");
+}

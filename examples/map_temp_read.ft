@@ -1,6 +1,7 @@
 //@ печатает: a1
 //@ печатает: a1
 //@ печатает: 2
+use std::io;
 mkm() as Map<int, string> {
     m as mut Map<int, string> = Map();
     m.put(1, "a{1}");
@@ -8,7 +9,7 @@ mkm() as Map<int, string> {
 }
 
 main() {
-    print(mkm()[1]);
-    print("{mkm()[1]}");
-    print("{mkm()[1].len()}");
+    io::print("{mkm()[1]}");
+    io::print("{mkm()[1]}");
+    io::print("{mkm()[1].len()}");
 }

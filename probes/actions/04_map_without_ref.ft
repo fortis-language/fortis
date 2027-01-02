@@ -4,5 +4,5 @@
 main() {
     m as mut Map<string, int> = Map();
     m.put("a", 1);
-    print(m.count[k, v](true));
+    std::io::print("{m.count[k, v](true)}");
 }

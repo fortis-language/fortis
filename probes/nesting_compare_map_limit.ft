@@ -29,8 +29,8 @@ shelf(n as int) as Shelf {
 main() {
     a as Book = book(50_000);
     b as Book = book(50_000);
-    print("{a == b}");
+    std::io::print("{a == b}");
     c as Shelf = shelf(50_000);
     d as Shelf = shelf(50_000);
-    print("{c == d}");
+    std::io::print("{c == d}");
 }

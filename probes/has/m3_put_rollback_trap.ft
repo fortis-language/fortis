@@ -5,12 +5,12 @@ take(k as int) as ~int {
     m as mut Map<int, int> = Map();
     e as List<int> = [];
     absent as ~int = e.first();
-    ~{ print(m[k]); }
+    ~{ std::io::print("{m[k]}"); }
     m.put~(k, 5);
     if m.has(k) {
-        print(m[k]);
+        std::io::print("{m[k]}");
         return absent;
     }
     return 2;
 }
-main() { print(take(1).or(0)); }
+main() { std::io::print("{take(1).or(0)}"); }

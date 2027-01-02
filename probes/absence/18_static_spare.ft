@@ -4,7 +4,7 @@
 //@ stdout: contains "нет true 3"
 greet(book as Ref<Map<int, string>>, id as int) {
     shown as Ref<string> = book.get(id).or("без имени");
-    print("Привет, {shown}!");
+    std::io::print("Привет, {shown}!");
 }
 
 main() {
@@ -16,5 +16,5 @@ main() {
     greet(b, 2);
     names as Ref<Map<int, string>> = m.ref();
     found as Ref<string> = names.get(2).or_else { "нет" };
-    print("{found} {found == "нет"} {found.len()}");
+    std::io::print("{found} {found == "нет"} {found.len()}");
 }

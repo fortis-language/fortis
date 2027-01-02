@@ -17,5 +17,5 @@ cell C {
 main() {
     c as Cell<C> = create C();
     r as int ~ E = c.ask().run();
-    print("{r.or(0)} {c.ask().get()}");
+    std::io::print("{r.or(0)} {c.ask().get()}");
 }

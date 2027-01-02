@@ -1,0 +1,11 @@
+//@ expect: run-pass
+//@ stdout: "seven\n"
+use std::io;
+
+print() as string {
+    return "seven";
+}
+
+main() {
+    io::print("{print()}");
+}

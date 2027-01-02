@@ -1,0 +1,21 @@
+//@ expect: check-fail
+//@ stderr: contains "E5033"
+use std::io;
+
+none<T>(f as (T) as ()) as ~T {
+    return ~;
+}
+
+some<T>(x as T) as ~T {
+    return x;
+}
+
+main() {
+    k as int = 7;
+    s as mut string = "first{k}";
+    some(none(io::print).or("t {s}")).then { |x|
+        s = "second{k}{k}{k}{k}";
+        io::print("{x}");
+        1
+    }~;
+}

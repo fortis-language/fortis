@@ -70,7 +70,7 @@ main() {{
     mr as MutRef<Map<int, int>> = m.mut_ref();
     step(xr, mr).or(0);
     xv as Ref<List<int>> = xs.ref();
-    print("{{show_list(xv)}} | {{show_opt(m.get(1))}},{{show_opt(m.get(2))}}");
+    fortis_print("{{show_list(xv)}} | {{show_opt(m.get(1))}},{{show_opt(m.get(2))}}");
 }}"#
             ),
         ),
@@ -93,7 +93,7 @@ main() {{
     mr as MutRef<Map<int, int>> = m.mut_ref();
     step(xr, mr).or(0);
     xv as Ref<List<int>> = xs.ref();
-    print("{{show_list(xv)}} | {{show_opt(m.get(1))}},{{show_opt(m.get(2))}}");
+    fortis_print("{{show_list(xv)}} | {{show_opt(m.get(1))}},{{show_opt(m.get(2))}}");
 }}"#
             ),
         ),
@@ -119,7 +119,7 @@ main() {{
     outer(ar, br).or(0);
     av as Ref<List<int>> = a.ref();
     bv as Ref<List<int>> = b.ref();
-    print("{{show_list(av)}};{{show_list(bv)}} | -");
+    fortis_print("{{show_list(av)}};{{show_list(bv)}} | -");
 }}"#
             ),
         ),
@@ -144,7 +144,7 @@ main() {{
     outer(ar, br).or(0);
     av as Ref<List<int>> = a.ref();
     bv as Ref<List<int>> = b.ref();
-    print("{{show_list(av)}};{{show_list(bv)}} | -");
+    fortis_print("{{show_list(av)}};{{show_list(bv)}} | -");
 }}"#
             ),
         ),
@@ -166,7 +166,7 @@ main() {{
     m.put(1, 10);
     mr as MutRef<Map<int, int>> = m.mut_ref();
     outer(mr).or(0);
-    print("- | {{show_opt(m.get(1))}}");
+    fortis_print("- | {{show_opt(m.get(1))}}");
 }}"#
             ),
         ),
@@ -190,7 +190,7 @@ main() {{
     mr as MutRef<Map<int, int>> = m.mut_ref();
     step(xr, mr).or(0);
     xv as Ref<List<int>> = xs.ref();
-    print("{{show_list(xv)}} | {{show_opt(m.get(1))}},{{show_opt(m.get(2))}}");
+    fortis_print("{{show_list(xv)}} | {{show_opt(m.get(1))}},{{show_opt(m.get(2))}}");
 }}"#
             ),
         ),

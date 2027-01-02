@@ -10,5 +10,5 @@ enum F {
 }
 
 main() {
-    print("{F()}");
+    std::io::print("{F()}");
 }

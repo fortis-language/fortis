@@ -16,7 +16,7 @@ fn a_typed_declaration_gives_empty_its_type() {
     let found = codes(
         "main() { x_from as List<int> = []; x as ~int =
          x_from.first(); y as int = x.or(1); \
-         print(\"{y}\"); }",
+         fortis_print(\"{y}\"); }",
     );
     assert!(found.is_empty(), "{found:?}");
 }
@@ -25,7 +25,7 @@ fn a_typed_declaration_gives_empty_its_type() {
 fn two_optional_values_still_compare() {
     let found = codes(
         "main() { x as ~int = 1; y as ~int = 2; \
-         b as bool = x == y; print(\"{b}\"); }",
+         b as bool = x == y; fortis_print(\"{b}\"); }",
     );
     assert!(found.is_empty(), "{found:?}");
 }
@@ -34,13 +34,13 @@ fn two_optional_values_still_compare() {
 fn an_ended_name_cannot_be_read() {
     let found = codes(
         "main() { xs as List<int> = [1]; xs~; \
-         print(\"{xs.len()}\"); }",
+         fortis_print(\"{xs.len()}\"); }",
     );
     assert_eq!(found, vec!["E5001"]);
 }
 
 #[test]
 fn an_ended_number_is_a_plain_discard() {
-    let found = codes("main() { n as int = 1; n~; print(\"{n}\"); }");
+    let found = codes("main() { n as int = 1; n~; fortis_print(\"{n}\"); }");
     assert!(found.is_empty(), "{found:?}");
 }

@@ -22,5 +22,5 @@ main() {
         v as int => "value {v}",
         ~s as Short => "{~} {s::missing}",
     };
-    print(line);
+    std::io::print("{line}");
 }

@@ -19,7 +19,7 @@ fizz_buzz(n as int) as List<string> {
 }
 
 main() {
-    print("пример 1: {fizz_buzz(3)}");
-    print("пример 2: {fizz_buzz(5)}");
-    print("пример 3: {fizz_buzz(15)}");
+    std::io::print("пример 1: {fizz_buzz(3)}");
+    std::io::print("пример 2: {fizz_buzz(5)}");
+    std::io::print("пример 3: {fizz_buzz(15)}");
 }

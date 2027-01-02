@@ -2,9 +2,10 @@
 //@ stdout: "second\n"
 main() {
     n as int = 10;
-    print(match n {
+    shown as string = match n {
         1..10 => "first",
         5..12 => "second",
         _ => "other",
-    });
+    };
+    std::io::print("{shown}");
 }

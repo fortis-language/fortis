@@ -20,5 +20,5 @@ main() {
             r = root.duplicate();
         },
     ).or_stop("edit");
-    print("{done}");
+    std::io::print("{done}");
 }

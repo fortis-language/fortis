@@ -91,7 +91,7 @@ run_size(n as int) {{
         gone as ~int = m.remove(k);
         sumv = sumv + gone.or(-1000000000);
     }}
-    print("{{n}} {{sum1}} {{sumv}} {{sorted_ok}} {{prev}} {{m.len()}}");
+    std::io::print("{{n}} {{sum1}} {{sumv}} {{sorted_ok}} {{prev}} {{m.len()}}");
 }}
 main() {{
     run_size(0);
@@ -153,7 +153,7 @@ main() {
         total = total + gone.or(-1);
     }
     total = total + m.len();
-    print("{m.len()} {total} {m.get(99999).or(-1)} {m.get(99).or(-1)} {m.get(100).or(-1)}");
+    std::io::print("{m.len()} {total} {m.get(99999).or(-1)} {m.get(99).or(-1)} {m.get(100).or(-1)}");
 }
 "#;
     let case = Case::new(source);
@@ -211,7 +211,7 @@ stress(seed as int) as int {
     return total + view.len() * 1000;
 }
 main() {
-    print("{stress(1234567)} {stress(97)}");
+    std::io::print("{stress(1234567)} {stress(97)}");
 }
 "#;
     let got = agrees(source);
@@ -230,10 +230,10 @@ main() {
     b.put(1.00d, 3);
     b.put(0.0000000000000000000000000001d, 2);
     b.put(170141183460469231731687303715884105727d, 1);
-    print("{a == b} {a.len()} {a.get(0.0000000000000000000000000001d).or(-1)}");
+    std::io::print("{a == b} {a.len()} {a.get(0.0000000000000000000000000001d).or(-1)}");
     c as mut TreeMap<decimal, int> = a.copy();
     c.put(1.0d, 9);
-    print("{a == c} {c.get(1.00d).or(-1)}");
+    std::io::print("{a == c} {c.get(1.00d).or(-1)}");
 }
 "#;
     let got = agrees(source);
@@ -250,7 +250,7 @@ main() {
     b as mut TreeMap<int, decimal> = TreeMap();
     b.put(1, 1.5d);
     b.put(3, 1d);
-    print("{a == b}");
+    std::io::print("{a == b}");
 }
 "#;
     assert_eq!(agrees(source), "false\n");

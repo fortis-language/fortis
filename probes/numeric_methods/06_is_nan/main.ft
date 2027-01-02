@@ -5,5 +5,5 @@ use std::math;
 main() {
     nan as f64 = math::div_f64(0.0, 0.0);
     number as f64 = 42.0;
-    print("nan: {math::is_nan_f64(nan)} {math::is_nan_f64(number)}");
+    std::io::print("nan: {math::is_nan_f64(nan)} {math::is_nan_f64(number)}");
 }

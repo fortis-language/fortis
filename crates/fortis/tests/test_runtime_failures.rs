@@ -78,10 +78,10 @@ fn check_read_failure(out: &Output) {
 fn a_read_error_is_not_the_end_of_input() {
     let dir = workshop();
     let text = "main() {
-    match std::io::line(bytes(100)) {
-        s as string => { print(\"line [{s}]\"); },
-        bad as ~string => { print(\"bad: {~}\"); },
-        ~ => { print(\"end: {~}\"); },
+    match std::io::line(Resource::bytes(100)) {
+        s as string => { std::io::print(\"line [{s}]\"); },
+        bad as ~string => { std::io::print(\"bad: {~}\"); },
+        ~ => { std::io::print(\"end: {~}\"); },
     };
 }";
     let ft = source(&dir, text);
@@ -114,14 +114,14 @@ fn a_read_error_is_not_the_end_of_input() {
 fn an_oversized_arena_request_halts_with_out_of_memory() {
     let dir = workshop();
     let text = "capacity() as Resource {
-    return bytes(9223372036854775807);
+    return Resource::bytes(9223372036854775807);
 }
 
 main() {
     arena(capacity(), \"big\") { |a|
         n as int = 1152921504606846975;
         b as MutSpan<int> = a.alloc_zeroed(n);
-        print(\"done {b::len}\");
+        std::io::print(\"done {b::len}\");
     };
 }";
     let ft = source(&dir, text);
@@ -164,7 +164,7 @@ fn a_closed_output_pipe_reports_a_write_failure() {
     s as string = \"line\\n\";
     v as Ref<string> = s.ref();
     for _ in 0..100000 {
-        std::io::write(v);
+        std::io::write(\"{v}\");
     }
 }";
     let ft = source(&dir, text);
@@ -242,7 +242,7 @@ fn output_and_stderr_failures_stop_with_i1003() {
 
     let closed_ft = source(
         &dir,
-        "main() {\n    print(\"result\");\n    std::io::write(\"more\\n\");\n    std::io::eprint(\"done\\n\");\n}\n",
+        "main() {\n    std::io::print(\"result\");\n    std::io::write(\"more\\n\");\n    std::io::write_error(\"done\\n\");\n}\n",
     );
     let os_args: Vec<std::ffi::OsString> = vec![
         fortis.as_os_str().to_owned(),
@@ -270,7 +270,7 @@ fn output_and_stderr_failures_stop_with_i1003() {
 
     let eprint_ft = source(
         &dir,
-        "main() {\n    std::io::eprint(\"log line\");\n    print(\"after\");\n}\n",
+        "main() {\n    std::io::write_error(\"log line\");\n    std::io::print(\"after\");\n}\n",
     );
     let vm = Command::new(fortis)
         .arg("run")
@@ -294,7 +294,7 @@ fn output_and_stderr_failures_stop_with_i1003() {
 
     let trap_ft = source(
         &dir,
-        "main() {\n    xs as List<int> = [1];\n    print(xs[4]);\n}\n",
+        "main() {\n    xs as List<int> = [1];\n    std::io::print(\"{xs[4]}\");\n}\n",
     );
     let vm = Command::new(fortis)
         .arg("run")
@@ -334,11 +334,11 @@ fn out_of_memory_stops_with_i1003() {
     let dir = workshop();
     let text = "main() {
     s as mut string = \"x\";
-    print(\"start\");
+    std::io::print(\"start\");
     for _ in 0..40 {
         s = \"{s}{s}\";
     }
-    print(\"built {s.len()}\");
+    std::io::print(\"built {s.len()}\");
 }";
     let ft = source(&dir, text);
     let run_limited = |program: &Path, extra: &[&std::ffi::OsStr]| {

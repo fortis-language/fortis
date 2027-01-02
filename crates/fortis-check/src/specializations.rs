@@ -744,7 +744,7 @@ mod tests {
     #[test]
     fn a_single_specialization_is_not_limited() {
         let src = "value_of<T>(x as T) as int { return 1; }
-                   main() { print(\"{value_of(1)}\"); }";
+                   main() { fortis_print(\"{value_of(1)}\"); }";
         let file = SourceFile::new(0, "проба", src);
         let mut sink = Sink::new();
         let tokens = Lexer::new(&file, &mut sink).tokenize();
@@ -764,7 +764,7 @@ mod tests {
                        inner() as int { return grow(1, 3); }
                        return inner();
                    }
-                   main() { print(\"{wrap()}\"); }";
+                   main() { fortis_print(\"{wrap()}\"); }";
         let file = SourceFile::new(0, "проба", src);
         let mut sink = Sink::new();
         let tokens = Lexer::new(&file, &mut sink).tokenize();
@@ -786,7 +786,7 @@ mod tests {
                        xs as List<T> = [x];
                        return 1 + depth(xs, steps - 1);
                    }
-                   main() { print(\"{depth(1, 3)}\"); }";
+                   main() { fortis_print(\"{depth(1, 3)}\"); }";
         let file = SourceFile::new(0, "проба", src);
         let mut sink = Sink::new();
         let tokens = Lexer::new(&file, &mut sink).tokenize();
@@ -813,7 +813,7 @@ mod tests {
                    }
                    main() {
                        s as S = S {};
-                       print(\"{s::n}\");
+                       fortis_print(\"{s::n}\");
                    }";
         let file = SourceFile::new(0, "проба", src);
         let mut sink = Sink::new();
@@ -838,7 +838,7 @@ mod tests {
                        return 1 + grow(w, steps - 1);
                    }
                    const N as int = grow(1, 3);
-                   main() { print(\"{N}\"); }";
+                   main() { fortis_print(\"{N}\"); }";
         let file = SourceFile::new(0, "проба", src);
         let mut sink = Sink::new();
         let tokens = Lexer::new(&file, &mut sink).tokenize();
@@ -916,7 +916,7 @@ mod tests {
                    }
                    main() {
                        b as Box<int> = Box { v = 7 };
-                       print(\"{b::n}\");
+                       fortis_print(\"{b::n}\");
                    }";
         let file = SourceFile::new(0, "проба", src);
         let mut sink = Sink::new();

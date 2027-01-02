@@ -6,6 +6,6 @@ main() {
     view as MutRef<TreeMap<int, int>> = m.mut_ref();
     for k in view {
         gone as ~int = view.remove(k);
-        print("{gone.or(0)}");
+        std::io::print("{gone.or(0)}");
     }
 }

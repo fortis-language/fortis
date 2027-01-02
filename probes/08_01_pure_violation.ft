@@ -2,10 +2,10 @@
 noisy(x as int) as int
     (pure)
 {
-    print("side effect");
+    std::io::print("side effect");
     return x;
 }
 
 main() {
-    print("{noisy(5)}");
+    std::io::print("{noisy(5)}");
 }

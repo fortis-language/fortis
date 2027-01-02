@@ -3,6 +3,6 @@
 //@ stderr: contains "|"
 main() {
     for value in 0..=3 {
-        print(value);
+        std::io::print("{value}");
     }
 }

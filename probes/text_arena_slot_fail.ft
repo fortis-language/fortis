@@ -1,0 +1,13 @@
+//@ expect: check-fail
+//@ stderr: contains "E4027"
+use std::io;
+
+f(t as Text) (io, no_alloc) {
+    io::print(t);
+}
+
+main() {
+    arena(Resource::bytes(64), "a") { |a|
+        f("{a}");
+    };
+}

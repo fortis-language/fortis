@@ -1,5 +1,6 @@
 //@ expect: check-fail
-//@ stderr: contains "E3006"
+//@ stderr: contains "E8017"
+//@ stderr: contains "belongs to module `shop`"
 use shop;
 
 main() {

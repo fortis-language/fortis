@@ -30,5 +30,5 @@ main() {
         v as int => v,
         ~c as ViewErr => c::text::x,
     };
-    print("{n}");
+    std::io::print("{n}");
 }

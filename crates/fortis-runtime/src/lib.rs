@@ -15,6 +15,7 @@ use core::fmt::Write as _;
 use std::cell::RefCell;
 use std::collections::HashMap;
 use std::ffi::c_void;
+use std::mem::MaybeUninit;
 
 use fortis_trap::{
     BAD_SITE_CODE, FortisSiteTable, Reason, detail, pair_detail,
@@ -275,17 +276,72 @@ pub unsafe extern "C" fn fortis_write_text(text: *const c_void) {
     }
 }
 
-/// Writes a string to stderr without a trailing newline.
-///
-/// # Safety
-///
-/// `text` must be a valid Fortis string handle (8-byte length followed by bytes),
-/// either heap-allocated or a tagged literal in the program image.
+/// Reads `FORTIS_LOG` once before `main`; a bad value stops the program.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn fortis_write_err(text: *const c_void) {
-    let signs = unsafe { text_bytes(text) };
-    if fortis_trap::write_stderr(signs).is_err() {
-        fortis_trap::halt_bytes("print failed", signs.len());
+pub extern "C" fn fortis_log_init() {
+    if let Err(value) = fortis_trap::line::read_level() {
+        let said = format!(
+            "error: FORTIS_LOG=`{}` is not a log level: expected error, warn or info\n",
+            value.to_string_lossy()
+        );
+        let _ = fortis_trap::write_stderr(said.as_bytes());
+        std::process::exit(101);
+    }
+}
+
+fn line_out(bytes: &[u8]) -> std::io::Result<()> {
+    if fortis_trap::write_stderr(bytes).is_err() {
+        std::process::exit(101);
+    }
+    Ok(())
+}
+
+/// Opens a line in the frame slot `line`; returns 1 when it is written.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn fortis_line_open(
+    line: *mut c_void,
+    kind: i32,
+    place: *const c_void,
+) -> i32 {
+    use fortis_trap::line::{Kind, Line};
+    let kind = Kind::of(kind).unwrap_or(Kind::Write);
+    let place = if place.is_null() {
+        &[][..]
+    } else {
+        unsafe { text_bytes(place) }
+    };
+    let line = unsafe { &mut *(line as *mut MaybeUninit<Line>) };
+    let mut out = line_out;
+    match Line::open(line, kind, place, &mut out) {
+        Ok(None) => 0,
+        Ok(Some(_)) => 1,
+        Err(_) => std::process::exit(101),
+    }
+}
+
+/// Adds a text handle to the open line in the frame slot `line`.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn fortis_line_put(
+    line: *mut c_void,
+    text: *const c_void,
+) {
+    use fortis_trap::line::Line;
+    let line = unsafe { &mut *(line as *mut Line) };
+    let text = unsafe { text_bytes(text) };
+    let mut out = line_out;
+    if line.put(text, &mut out).is_err() {
+        std::process::exit(101);
+    }
+}
+
+/// Ends the line in the frame slot `line` and sends the rest.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn fortis_line_close(line: *mut c_void) {
+    use fortis_trap::line::Line;
+    let line = unsafe { &mut *(line as *mut Line) };
+    let mut out = line_out;
+    if line.close(&mut out).is_err() {
+        std::process::exit(101);
     }
 }
 

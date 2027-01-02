@@ -23,6 +23,6 @@ main() {
         }
         i += 1;
     }
-    print("equal {a == xs}");
-    print("ends {xs[0]} {xs[999]}");
+    std::io::print("equal {a == xs}");
+    std::io::print("ends {xs[0]} {xs[999]}");
 }

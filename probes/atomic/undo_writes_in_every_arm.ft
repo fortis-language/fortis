@@ -46,6 +46,6 @@ main() {
         x as int => x,
         ~e as E => e::n,
     };
-    print("{n} {c.ask().get()}");
+    std::io::print("{n} {c.ask().get()}");
     c.drain();
 }

@@ -9,6 +9,6 @@ main() {
     m.put('b', 2);
     view as Ref<TreeMap<char, int>> = m.ref();
     for k in view {
-        print("{k}");
+        std::io::print("{k}");
     }
 }

@@ -7,5 +7,5 @@ cell Counter {
 main() {
     c as Cell<Counter> = create Counter();
     c::count = 5;
-    print("done");
+    std::io::print("done");
 }

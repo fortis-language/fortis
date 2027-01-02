@@ -5,5 +5,5 @@ main() {
     xs as List<string> = ["a", "bb"];
     view as Ref<List<string>> = xs.ref();
     n as ~int = view.find[x](x.len() > 1).when { |s| s.len() > 1 }.then { |s| s.len() };
-    print("{n.or(0)}{xs}");
+    std::io::print("{n.or(0)}{xs}");
 }

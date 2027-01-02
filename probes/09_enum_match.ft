@@ -15,11 +15,11 @@ describe(light as TrafficLight) as string (pure) {
 
 main() {
     current as TrafficLight = TrafficLight::green;
-    print(describe(current));
+    std::io::print("{describe(current)}");
 
     next as int = match current {
         TrafficLight::red => 1,
         _ => 0,
     };
-    print("next code = {next}");
+    std::io::print("next code = {next}");
 }

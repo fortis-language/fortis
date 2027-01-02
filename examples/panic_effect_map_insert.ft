@@ -1,4 +1,5 @@
 //@ печатает: 7
+use std::io;
 insert() as int (alloc) {
     values as mut Map<int, int> = Map();
     values[0] = 7;
@@ -6,5 +7,5 @@ insert() as int (alloc) {
 }
 
 main() {
-    print("{insert()}");
+    io::print("{insert()}");
 }

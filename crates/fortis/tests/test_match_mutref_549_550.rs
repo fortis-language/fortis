@@ -91,7 +91,7 @@ main() {
         },
         _ => 0,
     };
-    print("{u} {v}");
+    std::io::print("{u} {v}");
 }
 "#;
 
@@ -152,7 +152,7 @@ main() {
         Outer { mid = Mid { node = Node { value }, .. } } => value,
         _ => 0,
     };
-    print("{got} {got_xs} {en} {en_ref}");
+    std::io::print("{got} {got_xs} {en} {en_ref}");
 }
 "#;
 
@@ -211,7 +211,7 @@ main() {
         },
         _ => 0,
     };
-    print("{v1} {v2} {v3} {v4}");
+    std::io::print("{v1} {v2} {v3} {v4}");
 }
 "#;
 
@@ -239,7 +239,7 @@ main() {
         Wrap { node = Node { value, next } } => value + 1,
         _ => 0,
     };
-    print("{n}");
+    std::io::print("{n}");
 }
 "#;
 
@@ -265,7 +265,7 @@ main() {
         Outer::wrap(Tree::node(left)) => 1,
         _ => 0,
     };
-    print("{n}");
+    std::io::print("{n}");
 }
 "#;
 

@@ -1,0 +1,18 @@
+//@ expect: run-pass
+//@ stdout: "7 8 9\n"
+use std::io;
+
+struct S {
+    print as int;
+    public state.bytes(read_line as int) as int (pure) {
+        return state::print + read_line;
+    }
+}
+
+main() {
+    print as int = 7;
+    read_line as int = 2;
+    bytes as int = 8;
+    s as S = S { print = print };
+    io::print("{s::print} {bytes} {s.bytes(read_line)}");
+}

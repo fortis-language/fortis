@@ -4,6 +4,6 @@ main() {
     a as bool = true;
     b as bool = false;
     if a && !b {
-        print("plain and works");
+        std::io::print("plain and works");
     }
 }

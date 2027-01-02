@@ -25,7 +25,7 @@ cell Account {
 
 main() {
     match create Account(0) {
-        a as Cell<Account> => print("{a.ask().get()}"),
-        ~h as Hook => print("{(h::run)()}"),
+        a as Cell<Account> => std::io::print("{a.ask().get()}"),
+        ~h as Hook => std::io::print("{(h::run)()}"),
     };
 }

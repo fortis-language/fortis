@@ -1,5 +1,6 @@
 //@ отвергается: handles a value that may be absent
+use std::io;
 main() {
     count as int = 1;
-    count.then { |v| print(v); };
+    count.then { |v| io::print("{v}"); };
 }

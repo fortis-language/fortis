@@ -5,13 +5,13 @@ main() {
     value as i16 = 200;
     present_product as ~i16 = value.mul(3);
     present_product.then { |product|
-        print("checked_mul present: {product}");
+        std::io::print("checked_mul present: {product}");
     }~;
 
     overflow as ~i16 = value.mul(200);
     overflow.then { |product|
-        print("unexpected: {product}");
+        std::io::print("unexpected: {product}");
     }.or_else {
-        print("checked_mul overflow: empty");
+        std::io::print("checked_mul overflow: empty");
     };
 }

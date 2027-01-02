@@ -10,13 +10,14 @@ pick(k as ~int) as bool {
 }
 
 main() {
-    print(pick(1));
+    std::io::print("{pick(1)}");
     none as List<int> = [];
-    print(pick(none.first()));
+    std::io::print("{pick(none.first())}");
     a as int = 1;
     k as ~int = 5;
-    print(a < a + 1 < k.or(0) < match k {
+    shown as bool = a < a + 1 < k.or(0) < match k {
         v as int => v + 1,
         ~ => 0,
-    });
+    };
+    std::io::print("{shown}");
 }

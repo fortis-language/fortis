@@ -10,5 +10,5 @@ struct Q {
 
 main() {
     q as Q = Q { n = 1 };
-    print("{q.find(1, 2)} {q.any()} {q.count(1)} {q.keep(2, 3)}");
+    std::io::print("{q.find(1, 2)} {q.any()} {q.count(1)} {q.keep(2, 3)}");
 }

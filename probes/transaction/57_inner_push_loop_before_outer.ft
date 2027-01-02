@@ -30,5 +30,5 @@ main() {
         x as int => x,
         ~e as E => e::n,
     };
-    print("{n} {xs}");
+    std::io::print("{n} {xs}");
 }

@@ -1,11 +1,12 @@
 //@ печатает: счёт открыт
 //@ печатает: на счету 130
 //@ печатает: снять 200 нечем
+use std::io;
 cell Account {
     money as mut int;
 
     make(start as int) as State {
-        print("счёт открыт");
+        io::print("счёт открыт");
         State { money = start }
     }
 
@@ -30,10 +31,10 @@ main() {
     acc.post().deposit(50);
     acc.post().deposit(-20);
 
-    print("на счету {acc.ask().balance()}");
+    io::print("на счету {acc.ask().balance()}");
 
     left as int = acc.ask().take(200).or(0);
     if left == 0 {
-        print("снять 200 нечем");
+        io::print("снять 200 нечем");
     }
 }

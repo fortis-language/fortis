@@ -108,7 +108,7 @@ impl<'a> Checker<'a> {
     }
 
     /// Checks whether a type may instantiate a generic parameter `T`, rejecting
-    /// references, raw pointers, and `Cell<C>` owners for both inferred and explicit args.
+    /// `Text`, references, raw pointers, and `Cell<C>` owners for both inferred and explicit args.
     pub(crate) fn binding_fits(
         &mut self,
         name: Option<&str>,
@@ -119,6 +119,20 @@ impl<'a> Checker<'a> {
             Some(name) => format!("`{name}`"),
             None => "a type argument".to_string(),
         };
+        if *actual == Ty::Text {
+            self.sink.push(
+                Diagnostic::error(
+                    codes::E5033,
+                    format!(
+                        "`Text` does not go into {into}: through it the \
+                         text could leave its call"
+                    ),
+                    at,
+                )
+                .with_help("take a `string` instead of `Text`"),
+            );
+            return false;
+        }
         let said = if holds_ref(actual, &self.tables()) {
             Some(format!(
                 "a reference does not go into {into}: through it \
@@ -182,7 +196,7 @@ impl<'a> Checker<'a> {
                 && !Self::has_open_var(want, &|name| !bound.contains_key(name)))
                 .then(|| Self::substitute(want, bound));
             let before = self.sink.error_count();
-            if let Some(actual) = self.expr(a, place.as_ref()) {
+            if let Some(actual) = self.arg_expr(a, place.as_ref()) {
                 self.bind_vars(want, &actual, bound, at);
             }
             if self.sink.error_count() > before {

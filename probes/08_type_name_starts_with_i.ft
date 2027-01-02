@@ -5,5 +5,5 @@ struct IPoint {
 
 main() {
     p as IPoint = IPoint { x = 1 };
-    print("{p::x}");
+    std::io::print("{p::x}");
 }

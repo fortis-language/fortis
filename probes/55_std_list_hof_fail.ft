@@ -3,7 +3,7 @@
 //@ stderr: contains "`io`"
 
 log(x as int) as int (io, panic) {
-    print(x);
+    std::io::print("{x}");
     return x;
 }
 

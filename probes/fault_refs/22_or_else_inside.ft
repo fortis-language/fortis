@@ -16,5 +16,5 @@ main() {
         k = "changed";
         "fallback"
     };
-    print("{s} {k}");
+    std::io::print("{s} {k}");
 }

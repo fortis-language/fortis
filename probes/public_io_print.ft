@@ -1,0 +1,11 @@
+//@ expect: run-pass
+//@ stdout: "public\n"
+use std::io;
+
+public announce() (io) {
+    io::print("public");
+}
+
+main() {
+    announce();
+}

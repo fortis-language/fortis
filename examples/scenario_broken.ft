@@ -1,6 +1,7 @@
 //@ печатает: 70
-//@ проверяет: balance_goes_negative: mismatch — examples/scenario_broken.ft:10:15, broken after examples/scenario_broken.ft:12:5
+//@ проверяет: balance_goes_negative: mismatch — examples/scenario_broken.ft:11:15, broken after examples/scenario_broken.ft:13:5
 //@ проверяет: checks: 1, mismatched: 1
+use std::io;
 public spend(have as int, amount as int) as int (pure) {
     return have - amount;
 }
@@ -14,5 +15,5 @@ scenario balance_goes_negative {
 }
 
 main() {
-    print("{spend(100, 30)}");
+    io::print("{spend(100, 30)}");
 }

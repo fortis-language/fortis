@@ -6,15 +6,15 @@ use std::text;
 show_char(r as ~(~char)) {
     r.then { |layer|
         layer.then { |ch|
-            print("char: {ch}");
+            std::io::print("char: {ch}");
         }.or_else {
             reason as string = "{~}";
             view as Ref<string> = reason.ref();
             bad as bool = text::contains(view, "R1019 NotUtf8");
-            print("inner bad: {bad}");
+            std::io::print("inner bad: {bad}");
         };
     }.or_else {
-        print("eof");
+        std::io::print("eof");
     };
 }
 
@@ -24,7 +24,7 @@ main() {
     second as ~(~char) = std::io::char();
     show_char(second);
     one as ~u8 = std::io::byte();
-    one.then { |b| print("byte: {b}"); }.or_else { print("eof"); };
+    one.then { |b| std::io::print("byte: {b}"); }.or_else { std::io::print("eof"); };
     third as ~(~char) = std::io::char();
     show_char(third);
     fourth as ~(~char) = std::io::char();

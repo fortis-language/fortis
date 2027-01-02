@@ -1,0 +1,20 @@
+//@ expect: run-pass
+//@ stdout: "a1\na1"
+//@ stderr: "a1\n|"
+use std::io;
+use std::log;
+
+write_all(t as Text) (io, no_alloc) {
+    io::print(t);
+    std::io::write("{t}");
+    io::print_error(t);
+    io::write_error("|");
+}
+
+public logged(t as Text) (io, time, no_alloc) {
+    log::info(t);
+}
+
+main() {
+    write_all("a{1}");
+}

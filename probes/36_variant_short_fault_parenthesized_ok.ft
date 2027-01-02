@@ -9,5 +9,6 @@ g() as int ~ Refusal {
 }
 
 main() {
-    print(match g() { v as int => v, ~Refusal::too_long(size) => size, });
+    shown as i64 = match g() { v as int => v, ~Refusal::too_long(size) => size, };
+    std::io::print("{shown}");
 }

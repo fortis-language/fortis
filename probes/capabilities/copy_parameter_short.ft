@@ -10,6 +10,7 @@ twice<T: copyable>(value as T) as List<T> {
 }
 
 main() {
-    print(twice(Point { x = 1, y = 2 }));
-    print(twice(5));
+    shown as List<Point> = twice(Point { x = 1, y = 2 });
+    std::io::print("{shown}");
+    std::io::print("{twice(5)}");
 }

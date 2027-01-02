@@ -1,0 +1,29 @@
+//@ expect: run-pass
+//@ stdout: "5 [1, 2] Map { \"k\" = 7 } P { a = 3, b = \"s\" } E::two { v = 8 } 1.25 2.5 x 9\n5 Map { \"k\" = 7 }\n"
+//@ stderr: not-contains "W1003"
+use std::io;
+
+struct P {
+    a as int;
+    b as string;
+}
+
+enum E {
+    one,
+    two(v as int),
+}
+
+main() {
+    o as ~int = 5;
+    xs as List<int> = [1, 2];
+    m as mut Map<string, int> = Map();
+    m.put("k", 7);
+    p as P = P { a = 3, b = "s" };
+    e as E = E::two { v = 8 };
+    d as decimal = 1.25d;
+    g as f64 = 2.5;
+    c as char = 'x';
+    b as u8 = 9;
+    io::print("{o.or(0)} {xs} {m} {p} {e} {d} {g} {c} {b}");
+    io::print("{o.or(0)} {m}");
+}

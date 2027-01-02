@@ -8,5 +8,5 @@ helper() as int (pure) {
 }
 
 main() {
-    print("{A}");
+    std::io::print("{A}");
 }

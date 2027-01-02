@@ -5,5 +5,5 @@ main() {
     c as ~string = "c";
     xs as List<string> = ["a"];
     a as string = c.then { |q| xs.find[x](true) }.or_else { "z" };
-    print("{a}{xs}");
+    std::io::print("{a}{xs}");
 }

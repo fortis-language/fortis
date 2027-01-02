@@ -10,7 +10,7 @@ same_opt<T>(a as ~Span<T>, b as ~Span<T>) as bool (pure) {
 }
 
 main() {
-    arena(bytes(128), "s") { |r|
+    arena(Resource::bytes(128), "s") { |r|
         x as Span<int> = r.alloc(1);
         y as Span<int> = r.alloc(1);
         f as () as int (no_capture) = () as int {
@@ -18,11 +18,11 @@ main() {
         };
         p as Span<() as int (no_capture)> = r.alloc(f);
         q as Span<() as int (no_capture)> = r.alloc(f);
-        print("{same_span(x, y)} {same_span(p, q)}");
-        print("{same_span(x, x)}");
+        std::io::print("{same_span(x, y)} {same_span(p, q)}");
+        std::io::print("{same_span(x, x)}");
         a as ~Span<int> = x;
         b as ~Span<int> = x;
         c as ~Span<int> = a.when { |v| false };
-        print("{same_opt(a, b)} {same_opt(a, c)}");
+        std::io::print("{same_opt(a, b)} {same_opt(a, c)}");
     };
 }

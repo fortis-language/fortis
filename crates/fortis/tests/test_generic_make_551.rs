@@ -104,36 +104,36 @@ main() {
     c as Box<List<int>> = Box([1, 2]);
     d as Object<int> = object(2);
     e as Object<string> = object_explicit("bye");
-    print("{a::value} {b::value} {c::value.len()} {d::value} {e::value}");
-    print("{b::tag} {b.marked()} {e::tag} {e.marked()}");
+    std::io::print("{a::value} {b::value} {c::value.len()} {d::value} {e::value}");
+    std::io::print("{b::tag} {b.marked()} {e::tag} {e.marked()}");
     renewed as Box<int> = a.renewed(6);
     other as Object<string> = e.renewed("new");
-    print("{renewed::value} {other::value}");
+    std::io::print("{renewed::value} {other::value}");
 
     names as mut Map<string, string> = Map();
     names["key"] = "value";
     p as Pair<string, int> = pass(Pair("inside", 3, names));
-    print("{p::first::value} {p::second} {p::label} {p::items.len()}");
+    std::io::print("{p::first::value} {p::second} {p::label} {p::items.len()}");
     names_view as Ref<Map<string, string>> = p::names.ref();
     size as int = names_view.get("key").then { |v| v.len() }.or(0);
-    print("{size}");
+    std::io::print("{size}");
 
     empty as Map<string, int> = Map();
     small as Pair<int, string> = Pair(4, "small", empty);
     nested as Box<Pair<int, string>> = wrap_explicit(small);
     raw as Box<PlainPair> = Box(PlainPair { left = 5, right = "raw" });
-    print("{nested::value::first::value} {nested::value::second}");
-    print("{raw::value::left} {raw::value::right}");
+    std::io::print("{nested::value::first::value} {nested::value::second}");
+    std::io::print("{raw::value::left} {raw::value::right}");
 
     slots as mut pool::Pool<string> = pool::Pool();
     h as pool::Handle<string> = slots.insert("slot").or_stop("пул");
-    print("{slots.has(h.duplicate())} {slots.len()}");
+    std::io::print("{slots.has(h.duplicate())} {slots.len()}");
     slots.remove(h).or_stop("пул")~;
-    print("{slots.len()}");
+    std::io::print("{slots.len()}");
 
     u as ~Unit<int> = Unit(1);
     uv as int = u.then { |x| x.mark() }.or(0);
-    print("{uv}");
+    std::io::print("{uv}");
 }
 "#;
 

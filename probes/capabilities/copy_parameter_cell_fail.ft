@@ -10,5 +10,5 @@ dup<T: copyable>(x as T) as List<T> {
 
 main() {
     c as Cell<C> = create C();
-    print(dup(c).len());
+    std::io::print("{dup(c).len()}");
 }

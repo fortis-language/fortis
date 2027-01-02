@@ -4,5 +4,5 @@
 main() {
     a as int = 1;
     f as () as int = capture(_) () as int { 1 };
-    print(f());
+    std::io::print("{f()}");
 }

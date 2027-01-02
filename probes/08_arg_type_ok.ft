@@ -12,5 +12,5 @@ main() {
     first as uint = 42;
     second as uint = 7;
     picked as uint = pick(first, second);
-    print("{s} {u} {a} {picked}");
+    std::io::print("{s} {u} {a} {picked}");
 }

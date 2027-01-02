@@ -1,0 +1,12 @@
+//@ expect: check-fail
+//@ stderr: contains "E6030"
+use std::io;
+public f(n as int) {
+    say(k as int) {
+        io::print("{k}");
+    }
+    say(n);
+}
+main() {
+    f(1);
+}

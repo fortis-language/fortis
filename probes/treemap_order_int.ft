@@ -11,11 +11,11 @@ main() {
     m.put(0, 0);
     view as Ref<TreeMap<int, int>> = m.ref();
     for k in view {
-        print("{k}");
+        std::io::print("{k}");
     }
     for k, v in view {
-        print("{k}:{v}");
+        std::io::print("{k}:{v}");
     }
     first as ~int = m.remove(-10);
-    print("remove first {first.or(-99)} {m.len()}");
+    std::io::print("remove first {first.or(-99)} {m.len()}");
 }

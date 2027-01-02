@@ -4,5 +4,5 @@ use a;
 
 main() {
     x as int = a::hidden();
-    print("x={x}");
+    std::io::print("x={x}");
 }

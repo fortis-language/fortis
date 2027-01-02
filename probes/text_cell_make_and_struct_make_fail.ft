@@ -1,0 +1,21 @@
+//@ expect: check-fail
+//@ stderr: contains "E5033"
+cell C {
+    n as mut int = 0;
+    make(t as Text) as State {
+        State { n = 1 }
+    }
+    state.read() as int {
+        return state::n;
+    }
+}
+
+struct S {
+    n as int;
+    make(t as Text) as S {
+        S { n = 1 }
+    }
+}
+
+main() {
+}

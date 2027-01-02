@@ -6,5 +6,5 @@ main() {
     contains as int = 8;
     ok as int = 9;
     failed as int = 10;
-    print("{present} {within} {contains} {ok} {failed}");
+    std::io::print("{present} {within} {contains} {ok} {failed}");
 }

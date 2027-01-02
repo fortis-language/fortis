@@ -6,9 +6,9 @@ struct Point {
 }
 
 main() {
-    p as Point = arena(bytes(16), "t") { |a|
+    p as Point = arena(Resource::bytes(16), "t") { |a|
         a.alloc(1)~;
         Point { x = 3, y = 4 }
     };
-    print("{p::x + p::y}");
+    std::io::print("{p::x + p::y}");
 }

@@ -15,6 +15,6 @@ main() {
     счёт as int = 1;
     नमस्ते as int = 2;
     x́ as int = 3;
-    print("{счёт} {नमस्ते} {x́}");
-    print(f(1));
+    std::io::print("{счёт} {नमस्ते} {x́}");
+    std::io::print("{f(1)}");
 }

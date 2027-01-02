@@ -7,5 +7,5 @@ main() {
     thread_safe as int = 4;
     parallel as int = 5;
     reentrant as int = 6;
-    print("{no_alloc} {pure} {stateless} {thread_safe} {parallel} {reentrant}");
+    std::io::print("{no_alloc} {pure} {stateless} {thread_safe} {parallel} {reentrant}");
 }

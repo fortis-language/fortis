@@ -6,5 +6,5 @@ main() {
     payload as List<u8> = [104, 0, 105, 0];
     result as ~string = text::decode(payload, text::Encoding::utf16_le);
     decoded as string = result.or_stop("декодирование");
-    print("decoded={decoded}");
+    std::io::print("decoded={decoded}");
 }

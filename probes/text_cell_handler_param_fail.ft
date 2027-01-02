@@ -1,0 +1,15 @@
+//@ expect: check-fail
+//@ stderr: contains "E5033"
+use std::io;
+
+cell C {
+    n as mut int = 0;
+    mut state.take(t as Text) (io, no_alloc) {
+        io::print(t);
+    }
+}
+
+main() {
+    c as Cell<C> = create C();
+    c.post().take("x");
+}

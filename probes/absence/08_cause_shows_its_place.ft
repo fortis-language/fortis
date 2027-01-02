@@ -6,7 +6,7 @@
 main() {
     a as ~int = 8;
     xs as List<int> = [1, 2];
-    p as int = a.when { |v| v > 10 }.or_else { print("{~}"); 0 };
-    q as int = xs.find[x](x > 5).or_else { print("{~}"); 0 };
-    print("{p} {q}");
+    p as int = a.when { |v| v > 10 }.or_else { std::io::print("{~}"); 0 };
+    q as int = xs.find[x](x > 5).or_else { std::io::print("{~}"); 0 };
+    std::io::print("{p} {q}");
 }

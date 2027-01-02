@@ -15,5 +15,5 @@ entity Box {
 main() {
     one as Tag = Tag { n = 1 };
     b as Box = Box(one);
-    print("{b::tag::n}");
+    std::io::print("{b::tag::n}");
 }

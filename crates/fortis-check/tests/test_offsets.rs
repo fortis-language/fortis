@@ -32,7 +32,7 @@ fn fields_lie_in_the_order_they_were_declared() {
              paid as bool;
              tag as int;
          }
-         main() { print(\"готово\"); }",
+         main() { fortis_print(\"готово\"); }",
         "Order",
     );
     assert_eq!(
@@ -52,7 +52,7 @@ fn an_optional_field_costs_a_byte_of_presence() {
              next as mut ~Node;
              tag as int;
          }
-         main() { print(\"готово\"); }",
+         main() { fortis_print(\"готово\"); }",
         "Node",
     );
     assert_eq!(out[0].2, Size::Fixed(9));
@@ -67,7 +67,7 @@ fn the_count_stops_at_the_first_field_measured_by_value() {
              title as string;
              tag as int;
          }
-         main() { print(\"готово\"); }",
+         main() { fortis_print(\"готово\"); }",
         "Card",
     );
     assert_eq!(out.len(), 2, "{out:?}");
@@ -81,7 +81,7 @@ fn a_list_field_is_a_handle_and_does_not_stop_the_count() {
              lines as mut List<int>;
              tag as int;
          }
-         main() { print(\"готово\"); }",
+         main() { fortis_print(\"готово\"); }",
         "Basket",
     );
     assert_eq!(out[0].2, Size::Fixed(8), "ручка, а не содержимое");
@@ -93,7 +93,7 @@ fn a_struct_field_takes_the_sum_of_its_own_fields() {
     let out = places(
         "struct Pair { a as int; b as int; }
          entity Holder { pair as Pair; tag as int; }
-         main() { print(\"готово\"); }",
+         main() { fortis_print(\"готово\"); }",
         "Holder",
     );
     assert_eq!(out[0].2, Size::Fixed(16), "значение лежит целиком");

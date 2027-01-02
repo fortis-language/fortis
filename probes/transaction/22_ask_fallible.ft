@@ -54,23 +54,23 @@ main() {
         v as int => v,
         ~e as E => e::n,
     };
-    print(n1);
+    std::io::print("{n1}");
     r2 as int ~ E = c.ask().step(true);
     n2 as int = match r2 {
         v as int => v,
         ~e as E => e::n,
     };
-    print(n2);
+    std::io::print("{n2}");
     r3 as int ~ E = c.ask().step(false);
     n3 as int = match r3 {
         v as int => v,
         ~e as E => e::n,
     };
-    print(n3);
+    std::io::print("{n3}");
     r4 as int ~ E = c.ask().fail();
     line as string = match r4 {
         v as int => "val {v}",
         ~e as E => "err {e::n}",
     };
-    print("{line} {c.ask().get_n()} {c.ask().get_xs()}");
+    std::io::print("{line} {c.ask().get_n()} {c.ask().get_xs()}");
 }

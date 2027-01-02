@@ -12,5 +12,5 @@ go(c as Addr<Counter>) as int (conc, wait, alloc) {
 
 main() {
     c as Cell<Counter> = create Counter();
-    print(go(&c));
+    std::io::print("{go(&c)}");
 }

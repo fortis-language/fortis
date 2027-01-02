@@ -1,0 +1,12 @@
+//@ expect: check-fail
+//@ stderr: contains "E5033"
+use std::io;
+
+take(t as Text) {
+    h as () as int = capture(t) () as int { 1 };
+    io::print("{h()}");
+}
+
+main() {
+    take("x");
+}

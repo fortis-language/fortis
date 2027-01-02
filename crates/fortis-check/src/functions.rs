@@ -1,4 +1,5 @@
 use super::*;
+use fortis_graph::ensures::Contract;
 
 impl<'a> Checker<'a> {
     /// Collects spans of top-level rollback blocks in a body.
@@ -229,6 +230,12 @@ impl<'a> Checker<'a> {
                     fault_arm: None,
                 },
             );
+            let writes =
+                params.iter().any(|ty| self.may_write(ty, &self.caps));
+            self.notes.ensures.0.insert(
+                crate::nested_key(f),
+                Contract { writes, ..Contract::default() },
+            );
             self.notes.nested.insert(f.id, (params, result.clone()));
         }
         self.body_of_nested(f, false, &[], &[]);
@@ -323,6 +330,23 @@ impl<'a> Checker<'a> {
                 continue;
             }
             let source = binding.ty;
+            if source == Ty::Text {
+                self.sink.push(
+                    Diagnostic::error(
+                        codes::E5033,
+                        "`Text` cannot be captured: it is only shown or \
+                         passed on",
+                        c.span,
+                    )
+                    .with_note(
+                        "a closure captures values, not text shown in \
+                         place",
+                    ),
+                );
+                typed = false;
+                refused.push(c.name.clone());
+                continue;
+            }
             if carried(&source, &self.tables()) == Carries::View {
                 self.sink.push(
                     Diagnostic::error(
@@ -1113,16 +1137,19 @@ impl<'a> Checker<'a> {
             {
                 self.changed_after_undoable(&place, arg.span);
             }
-            if let (Some(got), Some(want)) = (self.expr(arg, want), want)
+            if let (Some(got), Some(want)) = (self.arg_expr(arg, want), want)
                 && !self.takes(&got, want, arg.id, arg.span)
                 && !self.static_view(arg, &got, want)
             {
-                self.sink.error(
+                let said = Diagnostic::error(
                     codes::E4001,
                     format!("argument of type `{}`, parameter \
                              `{}`", got.name(), want.name()),
                     arg.span,
                 );
+                if let Some(said) = self.mismatch(said, arg, &got, want) {
+                    self.sink.push(said);
+                }
             }
         }
         Some(sig.result.as_deref().cloned().unwrap_or(Ty::Unit))
@@ -1287,6 +1314,66 @@ impl<'a> Checker<'a> {
         out
     }
 
+    /// Checks `Resource::bytes(n)`: a resource of `n` bytes.
+    pub(crate) fn bytes_resource(
+        &mut self,
+        explicit: &[TypeExpr],
+        args: &[Expr],
+        span: Span,
+    ) -> Option<Ty> {
+        if !explicit.is_empty() {
+            self.type_arity("Resource::bytes", 0, explicit, span, false);
+            for a in args {
+                self.expr(a, None);
+            }
+            return None;
+        }
+        if args.len() != 1 {
+            self.sink.push(
+                Diagnostic::error(
+                    codes::E4009,
+                    format!(
+                        "wrong number of arguments for `Resource::bytes`: \
+                         expected 1, passed {}",
+                        args.len()
+                    ),
+                    span,
+                )
+                .with_note("`Resource::bytes` takes `i64`"),
+            );
+        }
+        let want = Ty::Int(IntWidth::signed(64));
+        let wanted = std::iter::once(Some(want)).chain(
+            std::iter::repeat(None)
+                .take(args.len().saturating_sub(1)),
+        );
+        for (a, want) in args.iter().zip(wanted) {
+            let got = self.arg_expr(a, want.as_ref());
+            if let (Some(want), Some(actual)) = (want, &got)
+                && !self.takes(actual, &want, a.id, a.span)
+                && !self.static_view(a, actual, &want)
+            {
+                self.sink.push(
+                    Diagnostic::error(
+                        codes::E4001,
+                        format!(
+                            "argument of type `{}`, but `{}` \
+                             is needed",
+                            actual.name(),
+                            want.name()
+                        ),
+                        a.span,
+                    )
+                    .with_note(format!(
+                        "`Resource::bytes` takes `{}`",
+                        want.name()
+                    )),
+                );
+            }
+        }
+        Some(Ty::Resource)
+    }
+
     /// Checks that explicit type arguments either match the declared arity or are omitted.
     pub(crate) fn type_arity(
         &mut self,
@@ -1433,6 +1520,9 @@ impl<'a> Checker<'a> {
         if callee == "Map::with_seed" {
             return self.with_seed_map(explicit, args, span, expected);
         }
+        if callee == "Resource::bytes" {
+            return self.bytes_resource(explicit, args, span);
+        }
         if self.types.contains_key(callee) {
             return self.build(expr_id, callee, explicit, args, span, expected);
         }
@@ -1564,7 +1654,7 @@ impl<'a> Checker<'a> {
                     actuals.push(None);
                     continue;
                 }
-                let actual = self.expr(a, Some(want));
+                let actual = self.arg_expr(a, Some(want));
                 if let Some(actual) = &actual
                     && let Ty::Fn(want) = want
                     && want.has_trace_vars()
@@ -1625,22 +1715,25 @@ impl<'a> Checker<'a> {
                 if !self.takes(actual, want, a.id, a.span)
                     && !self.static_view(a, actual, want)
                 {
-                    self.sink.push(
-                        Diagnostic::error(
-                            codes::E4001,
-                            format!(
-                                "argument of type `{}`, \
-                                 parameter `{}`",
-                                actual.name(),
-                                want.name()
-                            ),
-                            a.span,
-                        )
-                        .with_note(
-                            "the language has no implicit \
-                             conversions",
+                    let said = Diagnostic::error(
+                        codes::E4001,
+                        format!(
+                            "argument of type `{}`, \
+                             parameter `{}`",
+                            actual.name(),
+                            want.name()
                         ),
+                        a.span,
+                    )
+                    .with_note(
+                        "the language has no implicit \
+                         conversions",
                     );
+                    if let Some(said) =
+                        self.mismatch(said, a, actual, want)
+                    {
+                        self.sink.push(said);
+                    }
                 }
             }
             return Some(result.unwrap_or(Ty::Unit));
@@ -1649,11 +1742,20 @@ impl<'a> Checker<'a> {
             if self.hidden_outer(callee) {
                 self.hidden_name(callee, span);
             } else {
-                self.sink.error(
+                let mut said = Diagnostic::error(
                     codes::E3001,
                     format!("function `{callee}` is not declared"),
                     span,
                 );
+                if callee == "print" {
+                    said = said.with_help(
+                        "`print` is a function of `std::io`: \
+                         `use std::io;` and `io::print(\"...\")`",
+                    );
+                } else if callee == "bytes" {
+                    said = said.with_help("write `Resource::bytes(...)`");
+                }
+                self.sink.push(said);
             }
             return None;
         };
@@ -1676,32 +1778,35 @@ impl<'a> Checker<'a> {
                 span,
             );
         }
-        let wanted = params.iter().chain(std::iter::repeat(&None));
+        let wanted = params
+            .iter()
+            .map(Some)
+            .chain(std::iter::repeat(None));
         for (a, want) in args.iter().zip(wanted) {
-            let got = self.expr(a, want.as_ref());
-            if callee == "print" && let Some(actual) = &got {
-                self.check_printable(actual, a.span, "`print` shows");
-            }
+            let got = self.arg_expr(a, want);
             if let (Some(want), Some(actual)) = (want, &got) {
                 if !self.takes(actual, want, a.id, a.span)
                     && !self.static_view(a, actual, want)
                 {
-                    self.sink.push(
-                        Diagnostic::error(
-                            codes::E4001,
-                            format!(
+                    let said = Diagnostic::error(
+                        codes::E4001,
+                        format!(
                             "argument of type `{}`, but `{}` \
                                 is needed",
                             actual.name(),
                             want.name()
                         ),
-                            a.span,
-                        )
-                        .with_note(format!(
-                            "`{callee}` takes `{}`",
-                            want.name()
-                        )),
-                    );
+                        a.span,
+                    )
+                    .with_note(format!(
+                        "`{callee}` takes `{}`",
+                        want.name()
+                    ));
+                    if let Some(said) =
+                        self.mismatch(said, a, actual, want)
+                    {
+                        self.sink.push(said);
+                    }
                 }
             }
         }
@@ -1713,12 +1818,8 @@ impl<'a> Checker<'a> {
         self.builtin_result(callee)
     }
 
-    /// Returns the result type of calling a built-in function (`print` returns unit;
-    /// `bytes` returns the dedicated byte-size type so raw integers cannot pass as sizes).
+    /// Returns the result type of calling a primitive.
     pub(crate) fn builtin_result(&mut self, callee: &str) -> Option<Ty> {
-        if callee == "bytes" {
-            return Some(Ty::Resource);
-        }
         if let Some(p) = primitive(callee) {
             return Some((p.result)());
         }

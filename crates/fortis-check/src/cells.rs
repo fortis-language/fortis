@@ -592,6 +592,9 @@ pub(crate) fn check_ref_types(
             sink.push(said);
             continue;
         }
+        if reaches(&ty, types, payloads, &|t| matches!(t, Ty::Text)) {
+            continue;
+        }
         if let Some(issue) = capabilities::ref_issue(&ty, &tables) {
             sink.push(issue.diagnostic(&ty, span));
         }
@@ -1535,7 +1538,7 @@ impl<'a> Checker<'a> {
                     (e.span, "`create`")
                 }
                 BodyNode::Expr(e) if printing(e).is_some() => {
-                    (e.span, "print")
+                    (e.span, "an I/O call")
                 }
                 BodyNode::Expr(e) if nondeterministic(e).is_some() => {
                     (e.span, "a nondeterministic call")

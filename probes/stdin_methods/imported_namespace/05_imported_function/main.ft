@@ -4,10 +4,10 @@
 use std::io;
 
 main() {
-    result as ~(~string) = io::line(bytes(64));
+    result as ~(~string) = io::line(Resource::bytes(64));
     result.then { |inner|
         inner.then { |line|
-            print("function import: {line}");
+            std::io::print("function import: {line}");
         }~;
     }~;
 }

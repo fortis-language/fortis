@@ -3,5 +3,5 @@
 main() {
     m as mut Map<int, int> = Map();
     view as MutRef<Map<int, int>> = m.mut_ref();
-    print("{view.len()}");
+    std::io::print("{view.len()}");
 }

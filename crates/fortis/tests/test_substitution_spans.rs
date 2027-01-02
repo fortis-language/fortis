@@ -41,8 +41,8 @@ impl Drop for Case {
 fn equal_nested_substitutions_keep_their_own_places() {
     let result = Case::new(
         "g(s as string) as string { return s; }
-         f1() { x as int = 1; print(\"{g(\"{x}\")}\"); }
-         f2() { x as int = 2; print(\"{g(\"{x}\")}\"); }
+         f1() { x as int = 1; std::io::print(\"{g(\"{x}\")}\"); }
+         f2() { x as int = 2; std::io::print(\"{g(\"{x}\")}\"); }
          main() { f1(); f2(); }",
     )
     .run();
@@ -58,7 +58,7 @@ fn equal_nested_substitutions_keep_their_own_places() {
 fn hidden_errors_in_substitution_are_kept() {
     let bad = "@ ".repeat(105);
     let result = Case::new(&format!(
-        "main() {{ print(\"{{{bad}}}\"); }}"
+        "main() {{ std::io::print(\"{{{bad}}}\"); }}"
     ))
     .run();
     let err = String::from_utf8_lossy(&result.stderr);

@@ -40,8 +40,8 @@ depth(root as Ref<~TreeNode>) as int {
 main() {
     one as ~TreeNode = join(3, leaf(9), join(20, leaf(15), leaf(7)));
     first as Ref<~TreeNode> = one.ref();
-    print("пример 1: {depth(first)}");
+    std::io::print("пример 1: {depth(first)}");
     two as ~TreeNode = right_only(1, leaf(2));
     second as Ref<~TreeNode> = two.ref();
-    print("пример 2: {depth(second)}");
+    std::io::print("пример 2: {depth(second)}");
 }

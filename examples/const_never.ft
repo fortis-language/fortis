@@ -1,4 +1,5 @@
 //@ отвергается: constant NEVER: not done in 200000 steps
+use std::io;
 forever(n as int) as int (pure) {
     m as mut int = n;
     while m > 0 {
@@ -10,5 +11,5 @@ forever(n as int) as int (pure) {
 const NEVER as int = forever(1);
 
 main() {
-    print("{NEVER}");
+    io::print("{NEVER}");
 }

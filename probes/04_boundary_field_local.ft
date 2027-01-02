@@ -8,5 +8,5 @@ entity User {
 }
 main() {
     u as User = User { name = "alice" };
-    print(u.greet());
+    std::io::print("{u.greet()}");
 }

@@ -3,8 +3,8 @@
 main() {
     result as ~u8 = std::io::byte();
     result.then { |byte|
-        print("unexpected: {byte}");
+        std::io::print("unexpected: {byte}");
     }.or_else {
-        print("byte: empty");
+        std::io::print("byte: empty");
     };
 }

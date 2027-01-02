@@ -9,5 +9,5 @@ entity Node { n as int = 1; }
 main() {
     p as Point = Point {};
     e as Node = Node {};
-    print("{p::n} {p::yes} {p::name} {e::n}");
+    std::io::print("{p::n} {p::yes} {p::name} {e::n}");
 }

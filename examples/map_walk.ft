@@ -1,6 +1,7 @@
 //@ печатает: port 9090
 //@ печатает: host 1
 //@ печатает: больше всех: port
+use std::io;
 main() {
     cfg as mut Map<string, int> = Map();
     cfg.put("port", 9090);
@@ -11,11 +12,11 @@ main() {
     view as Ref<Map<string, int>> = cfg.ref();
     for key in view {
         value as int = view.get(key).or(0);
-        print("{key} {value}");
+        io::print("{key} {value}");
         if value > top {
             top = value;
             biggest = key.copy();
         }
     }
-    print("больше всех: {biggest}");
+    io::print("больше всех: {biggest}");
 }

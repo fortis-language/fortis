@@ -25,6 +25,6 @@ main() {
     old as Addr<Counter> = leaked();
     fresh as Cell<Counter> = create Counter();
     fresh.post().bump();
-    print(fresh.ask().get());
-    print(old.ask().get());
+    std::io::print("{fresh.ask().get()}");
+    std::io::print("{old.ask().get()}");
 }

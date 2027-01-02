@@ -2,11 +2,12 @@
 //@ печатает: 2
 //@ печатает: 1
 //@ печатает: пуск
+use std::io;
 main() {
     left as mut int = 3;
     while left > 0 {
-        print("{left}");
+        io::print("{left}");
         left = left - 1;
     }
-    print("пуск");
+    io::print("пуск");
 }

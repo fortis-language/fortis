@@ -4,5 +4,5 @@
 main() {
     xs as mut List<int> = [2, 1];
     x as int = xs.sort[a](a);
-    print("{x}");
+    std::io::print("{x}");
 }

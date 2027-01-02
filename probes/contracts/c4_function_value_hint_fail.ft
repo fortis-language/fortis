@@ -6,7 +6,7 @@
 //@ stderr: contains "= help: write (io)"
 //@ stderr: contains "= help: write (E)"
 public apply(change as (int) as int, value as int) as int {
-    print("start");
+    std::io::print("start");
     return change(value);
 }
 
@@ -27,7 +27,7 @@ local<(E)>(change as (int) as int (E), value as int) as int (E) {
 }
 
 loud(n as int) as int (io) {
-    print(n);
+    std::io::print("{n}");
     return n;
 }
 

@@ -1,0 +1,14 @@
+//@ expect: run-fail
+//@ stderr: contains "R1004"
+touch(xs as MutRef<List<int>>) {
+    xs.pop().or(0);
+}
+
+main() {
+    xs as mut List<int> = [1];
+    if xs.len() > 0 {
+        view as MutRef<List<int>> = xs.mut_ref();
+        touch(view);
+        std::io::print("{xs[0]}");
+    }
+}

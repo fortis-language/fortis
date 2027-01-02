@@ -4,5 +4,5 @@
 test advance_then_read_clock {
     advance 5min;
     now as Instant = Instant.now();
-    print("{now}");
+    std::io::print("{now}");
 }

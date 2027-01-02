@@ -49,8 +49,8 @@ main() {
             [v]
         };
     }
-    print(y);
-    print("{n.or(-1)}");
-    print(b);
-    print(xs.or([]));
+    std::io::print("{y}");
+    std::io::print("{n.or(-1)}");
+    std::io::print("{b}");
+    std::io::print("{xs.or([])}");
 }

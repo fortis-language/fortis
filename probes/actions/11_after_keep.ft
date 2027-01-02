@@ -4,5 +4,5 @@
 main() {
     xs as List<string> = ["a", "bb"];
     k as List<string> = xs.keep[s](s.len() > 0);
-    print("{xs}");
+    std::io::print("{xs}");
 }

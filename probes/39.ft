@@ -3,5 +3,5 @@
 main(){
     a as int = 10;
     b as &int = &a;
-    print(b);
+    std::io::print("{b}");
 }

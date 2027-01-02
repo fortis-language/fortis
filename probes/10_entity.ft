@@ -26,5 +26,5 @@ main() {
     u as mut User = User(1, "alice");
     u.award(10);
     u.rename("alicia");
-    print(u.display());
+    std::io::print("{u.display()}");
 }

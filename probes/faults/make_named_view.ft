@@ -19,7 +19,7 @@ main() {
     text as string = "";
     line as Ref<string> = text.ref();
     match Name(line) {
-        n as Name => print("{n::n}"),
-        ~e as Seen => print("seen [{e::at}]"),
+        n as Name => std::io::print("{n::n}"),
+        ~e as Seen => std::io::print("seen [{e::at}]"),
     };
 }

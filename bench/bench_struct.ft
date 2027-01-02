@@ -11,5 +11,5 @@ main() {
                               right = base::right + i };
         total = total + step::left - step::right;
     }
-    print("{total}");
+    std::io::print("{total}");
 }

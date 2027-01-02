@@ -1,0 +1,20 @@
+//@ expect: run-pass
+//@ stderr: not-contains "INFO"
+//@ stdout: "1\n"
+use std::io;
+use std::log;
+
+public nonempty(xs as Ref<List<int>>) out as List<int> (alloc, io, time)
+    ensures out.len() > 0
+{
+    r as mut List<int> = xs.copy();
+    if r.len() == 0 {
+        r.push(1);
+    }
+    log::info("info");
+    return r;
+}
+
+main() {
+    std::io::print("1");
+}

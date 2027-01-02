@@ -4,8 +4,8 @@ main() {
     index as int = 3;
     count as int = 10;
     if 0 <= index < count {
-        print("in range");
+        std::io::print("in range");
     } else {
-        print("out of range");
+        std::io::print("out of range");
     }
 }

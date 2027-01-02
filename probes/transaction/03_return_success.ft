@@ -6,7 +6,7 @@ struct E {
 
 f(xs as MutRef<List<int>>, c as bool) as int ~ E {
     xs.push~(1);
-    ~{ print("undo kept"); }
+    ~{ std::io::print("undo kept"); }
     r as int = match {
         if c {
             return 42;
@@ -30,5 +30,5 @@ main() {
         n as int => "{n} len {xs.len()}",
         ~e as E => "err {e::n}",
     };
-    print(line);
+    std::io::print("{line}");
 }

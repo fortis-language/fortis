@@ -10,7 +10,7 @@ describe(s as Phase) as ~int {
 
 main() {
     v as int = describe(Phase::ready).or(-1);
-    print("v = {v}");
+    std::io::print("v = {v}");
     w as int = describe(Phase::invalid).or(-1);
-    print("handled: {w}");
+    std::io::print("handled: {w}");
 }

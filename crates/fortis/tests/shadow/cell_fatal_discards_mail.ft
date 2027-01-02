@@ -1,12 +1,12 @@
 cell Worker {
     mut state.later() {
-        print("LATER");
+        std::io::print("{"LATER"}");
     }
 
     state.now(self as Addr<Worker>, divisor as int) {
-        print("NOW");
+        std::io::print("{"NOW"}");
         self.post().later();
-        print(10 / divisor);
+        std::io::print("{10 / divisor}");
     }
 }
 

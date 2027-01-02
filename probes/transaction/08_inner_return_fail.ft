@@ -28,5 +28,5 @@ f(c as bool) as int {
 }
 
 main() {
-    print(f(false));
+    std::io::print("{f(false)}");
 }

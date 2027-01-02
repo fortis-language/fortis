@@ -1,9 +1,10 @@
 //@ отвергается: may be absent where `i64` is required
+use std::io;
 read(n as int) as ~int requires n != 0 {
     return n;
 }
 
 main() {
     x as int = read(1);
-    print("{x}");
+    io::print("{x}");
 }

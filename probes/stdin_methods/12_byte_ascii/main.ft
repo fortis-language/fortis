@@ -4,8 +4,8 @@
 main() {
     result as ~u8 = std::io::byte();
     result.then { |byte|
-        print("byte: {byte}");
+        std::io::print("byte: {byte}");
     }.or_else {
-        print("unexpected eof");
+        std::io::print("unexpected eof");
     };
 }

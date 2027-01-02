@@ -86,18 +86,18 @@ fn arguments_are_read_before_a_later_branch() {
         return true;
     }
     take_bool(a as int, b as bool) {
-        print("{a} {b}");
+        std::io::print("{a} {b}");
     }
     main() {
         n as mut int = 1;
         empty as List<int> = [];
         missing as ~int = empty.first();
         got as int = take(n, missing.or_else { n = 2; 3 });
-        print("{got} {n}");
+        std::io::print("{got} {n}");
         n = 1;
         yes as bool = true;
         take_bool(n, yes && bump(&mut n));
-        print(n);
+        std::io::print("{n}");
     }"#;
     assert_eq!(shown(text), "13 2\n1 true\n2\n");
 }
@@ -105,7 +105,7 @@ fn arguments_are_read_before_a_later_branch() {
 #[test]
 fn a_moved_argument_survives_reassignment_in_a_later_branch() {
     let text = r#"take_str(s as string, n as int) {
-        print("{s} {n}");
+        std::io::print("{s} {n}");
     }
     early(missing as ~int) as ~int {
         seed as string = "s";
@@ -119,8 +119,8 @@ fn a_moved_argument_survives_reassignment_in_a_later_branch() {
         empty as List<int> = [];
         missing as ~int = empty.first();
         take_str(s, missing.or_else { s = "{seed}_new"; 3 });
-        print(s);
-        print(early(missing).or(0));
+        std::io::print("{s}");
+        std::io::print("{early(missing).or(0)}");
     }"#;
     assert_eq!(shown(text), "s_old 3\ns_new\n0\n");
     native_is_clean(text);
@@ -130,7 +130,7 @@ fn a_moved_argument_survives_reassignment_in_a_later_branch() {
 fn reference_arguments_keep_their_places_across_a_later_branch() {
     let text = r#"struct Point { x as mut int; }
     see(r as Ref<Point>, n as int) {
-        print("{r::x} {n}");
+        std::io::print("{r::x} {n}");
     }
     change(r as MutRef<Point>, n as int) {
         r::x = n;
@@ -143,7 +143,7 @@ fn reference_arguments_keep_their_places_across_a_later_branch() {
         see(r, missing.or_else { 3 });
         m as MutRef<Point> = p.mut_ref();
         change(m, missing.or_else { 4 });
-        print(p::x);
+        std::io::print("{p::x}");
     }"#;
     assert_eq!(shown(text), "1 3\n4\n");
 }
@@ -155,7 +155,7 @@ fn a_later_argument_can_extend_the_same_list_in_place() {
         empty as List<int> = [];
         missing as ~int = empty.first();
         xs.push(missing.or_else { xs.push(2); 3 });
-        print(xs);
+        std::io::print("{xs}");
     }"#;
     assert_eq!(shown(text), "[1, 2, 3]\n");
     native_is_clean(text);
@@ -170,7 +170,7 @@ fn writing_an_owned_element_through_mut_ref_is_clean() {
         xs as mut List<string> = ["val_1", "val_2"];
         r as MutRef<List<string>> = xs.mut_ref();
         set_first(r, "val_3");
-        print("{xs[0]} {xs[1]}");
+        std::io::print("{xs[0]} {xs[1]}");
     }"#;
     assert_eq!(shown(text), "val_3 val_2\n");
     native_is_clean(text);
@@ -193,7 +193,7 @@ fn search_checks_length_on_the_last_step_and_on_an_early_hit() {
                 xs as mut List<int> = [1];
                 v as MutRef<List<int>> = xs.mut_ref();
                 n as {ty} = v.{search};
-                print(n);
+                std::io::print(\"{{n}}\");
             }}"
         );
         assert_search_traps(&text);
@@ -206,7 +206,7 @@ fn search_checks_length_on_the_last_step_and_on_an_early_hit() {
         xs as mut List<int> = [1];
         v as MutRef<List<int>> = xs.mut_ref();
         n as bool = v.any[k](grow(v) && k > 0);
-        print(n);
+        std::io::print("{n}");
     }"#);
     assert_search_refused(r#"main() {
         xs as mut List<int> = [1];
@@ -215,7 +215,7 @@ fn search_checks_length_on_the_last_step_and_on_an_early_hit() {
             xs.push(1);
             b && k > 0
         }.or(false));
-        print(n.or(0));
+        std::io::print("{n.or(0)}");
     }"#);
     assert_search_refused(r#"later(no as ~int) as ~int {
         xs as mut List<int> = [1];
@@ -229,7 +229,7 @@ fn search_checks_length_on_the_last_step_and_on_an_early_hit() {
     }
     main() {
         xs as List<int> = [];
-        print(later(xs.first()).or(0));
+        std::io::print("{later(xs.first()).or(0)}");
     }"#);
 }
 
@@ -263,7 +263,7 @@ fn aliases_of_walked_elements_write_to_the_original_fields() {
             r as MutRef<Box> = q;
             r::p::x = r::p::x + 1;
         }
-        print("{xs[0]::p::x} {xs[1]::p::x}");
+        std::io::print("{xs[0]::p::x} {xs[1]::p::x}");
     }"#;
     assert_eq!(shown(text), "8 8\n");
 }
@@ -278,8 +278,8 @@ fn an_early_return_inside_then_is_clean() {
     }
     main() {
         none as List<int> = [];
-        print("{work("x", 5).or("no")}");
-        print("{work("y", none.first()).or("no")}");
+        std::io::print("{work("x", 5).or("no")}");
+        std::io::print("{work("y", none.first()).or("no")}");
     }"#;
     assert_eq!(shown(text), "x:5\nno\n");
     native_is_clean(text);
@@ -301,10 +301,10 @@ fn a_nested_then_with_owning_string_and_list_is_clean() {
         };
     }
     main() {
-        print("{nested("a", "b", true).or("no")}");
-        print("{nested("a", "b", false).or("no")}");
-        print("{listed(["q"]).or("no")}");
-        print("{listed([]).or("no")}");
+        std::io::print("{nested("a", "b", true).or("no")}");
+        std::io::print("{nested("a", "b", false).or("no")}");
+        std::io::print("{listed(["q"]).or("no")}");
+        std::io::print("{listed([]).or("no")}");
     }"#;
     assert_eq!(shown(text), "b\nab\nq\nno\n");
     native_is_clean(text);
@@ -316,8 +316,8 @@ fn a_when_on_owning_string_keeps_both_paths() {
         return a.when { |x| yes };
     }
     main() {
-        print("{pick("v", true).or("nil")}");
-        print("{pick("v", false).or("nil")}");
+        std::io::print("{pick("v", true).or("nil")}");
+        std::io::print("{pick("v", false).or("nil")}");
     }"#;
     assert_eq!(shown(text), "v\nnil\n");
     native_is_clean(text);
@@ -332,12 +332,12 @@ fn writing_through_pointer_into_list_and_struct_is_clean() {
         nodes.push(Node { name = "a" });
         p as *mut List<Node> = &mut nodes;
         (*p)[0]::name = "b";
-        print("{nodes[0]::name}");
+        std::io::print("{nodes[0]::name}");
         box as mut Box = Box { items = [] };
         box::items.push(Node { name = "c" });
         q as *mut Box = &mut box;
         (*q)::items[0]::name = "d";
-        print("{box::items[0]::name}");
+        std::io::print("{box::items[0]::name}");
     }"#;
     assert_eq!(shown(text), "b\nd\n");
     native_is_clean(text);
@@ -352,12 +352,12 @@ fn mut_ref_pop_moves_the_element_and_leaves_nothing() {
         xs.push("{seed}_b");
         r as MutRef<List<string>> = xs.mut_ref();
         v as ~string = r.pop();
-        v.then { |s| print("{s}"); }~;
-        print("{xs.len()}");
+        v.then { |s| std::io::print("{s}"); }~;
+        std::io::print("{xs.len()}");
         ys as mut List<int> = [3];
         q as MutRef<List<int>> = ys.mut_ref();
         w as ~int = q.pop();
-        print("{w.or(0)} {ys.len()}");
+        std::io::print("{w.or(0)} {ys.len()}");
     }"#;
     assert_eq!(shown(text), "s_b\n1\n3 0\n");
     native_is_clean(text);
@@ -376,7 +376,7 @@ fn a_foreign_pure_declares_panic_for_a_caller_without_it() {
          no_panic(x as i64) as i64 (alloc) {
              return math::abs_i64(x);
          }
-         main() { print(\"{no_panic(1)}\"); }",
+         main() { std::io::print(\"{no_panic(1)}\"); }",
     );
     assert!(!bad.status.success(), "{bad:?}");
     let said = String::from_utf8_lossy(&bad.stderr);
@@ -387,12 +387,12 @@ fn a_foreign_pure_declares_panic_for_a_caller_without_it() {
          no_panic(x as i64) as i64 (alloc, panic) {
              return math::abs_i64(x);
          }
-         main() { print(\"{no_panic(1)}\"); }",
+         main() { std::io::print(\"{no_panic(1)}\"); }",
         "use std::math;
          no_panic(x as i64) as i64 (pure) {
              return math::abs_i64(x);
          }
-         main() { print(\"{no_panic(1)}\"); }",
+         main() { std::io::print(\"{no_panic(1)}\"); }",
         "use std::list;
          join(a as Ref<List<u8>>, b as Ref<List<u8>>) as List<u8>
              (alloc) {
@@ -425,13 +425,13 @@ fn a_deep_write_through_mut_ref_frees_the_old_heap_value() {
         b::items.push("{seed}_old");
         r as MutRef<Box> = b.mut_ref();
         set_box(r, seed);
-        print("{b::items[0]}");
+        std::io::print("{b::items[0]}");
         c as string = "c";
         xs as mut List<Node> = [];
         xs.push(Node { name = "{c}_old" });
         q as MutRef<List<Node>> = xs.mut_ref();
         set_node(q, c);
-        print("{xs[0]::name}");
+        std::io::print("{xs[0]::name}");
     }"#;
     assert_eq!(shown(text), "s_new\nc_new\n");
     native_is_clean(text);
@@ -449,7 +449,7 @@ fn an_unused_when_is_not_a_placeholder() {
         _out as ~List<string> = make().when { |xs| yes };
         return 1;
     }
-    main() { print("{unused(true)} {unused(false)}"); }"#;
+    main() { std::io::print("{unused(true)} {unused(false)}"); }"#;
     assert_eq!(shown(text), "1 1\n");
     native_is_clean(text);
 }
@@ -474,9 +474,9 @@ fn a_when_with_an_early_return_keeps_its_value_paths() {
         return v.then { |xs| xs.len() }.or(0);
     }
     main() {
-        print("{size(early(true, false, make()))}");
-        print("{size(early(false, true, make()))}");
-        print("{size(early(false, false, make()))}");
+        std::io::print("{size(early(true, false, make()))}");
+        std::io::print("{size(early(false, true, make()))}");
+        std::io::print("{size(early(false, false, make()))}");
     }"#;
     assert_eq!(shown(text), "1\n1\n0\n");
     native_is_clean(text);
@@ -489,8 +489,9 @@ fn a_borrowed_step_answer_outlives_the_step_body() {
         parts as List<string> = text::split(",alpha,,beta,", ",");
         view as Ref<List<string>> = parts.ref();
         s as string = view.at(1).then { |r| r.copy() }.or("none");
-        print(s);
-        print(view.at(5).then { |r| r.copy() }.or("none"));
+        std::io::print("{s}");
+        shown as string = view.at(5).then { |r| r.copy() }.or("none");
+        std::io::print("{shown}");
     }"#;
     assert_eq!(shown(text), "alpha\nnone\n");
     native_is_clean(text);
@@ -499,14 +500,14 @@ fn a_borrowed_step_answer_outlives_the_step_body() {
 #[test]
 fn a_view_comparison_is_clean() {
     let text = r#"main() {
-        arena(bytes(32), "t") { |a|
+        arena(Resource::bytes(32), "t") { |a|
             one as Span<int> = a.alloc(1);
             same as Span<int> = one;
             other as Span<int> = a.alloc(2);
             wide as MutSpan<int> = a.alloc_zeroed(2);
             twin as MutSpan<int> = wide;
-            print("{one == same} {one == other} {one != other}");
-            print("{wide == twin} {wide != twin}");
+            std::io::print("{one == same} {one == other} {one != other}");
+            std::io::print("{wide == twin} {wide != twin}");
         };
     }"#;
     assert_eq!(shown(text), "true false true\ntrue false\n");
@@ -519,18 +520,20 @@ fn a_chained_borrowed_step_frees_its_owner_on_hit_and_miss() {
     main() {
         xs as List<string> = text::split("alpha,b", ",");
         v as Ref<List<string>> = xs.ref();
-        print(v.at(0).then { |r| r.copy() }.then { |s| s.len()
-        }.or(-1));
+        shown as int = v.at(0).then { |r| r.copy() }.then { |s| s.len() }.or(-1);
+        std::io::print("{shown}");
         ys as List<string> = text::split("alpha,b", ",");
         w as Ref<List<string>> = ys.ref();
-        print(w.at(5).then { |r| r.copy() }.then { |s| s.len()
-        }.or(-1));
+        shown_1 as int = w.at(5).then { |r| r.copy() }.then { |s| s.len() }.or(-1);
+        std::io::print("{shown_1}");
         zs as List<string> = text::split("alpha,b", ",");
         u as Ref<List<string>> = zs.ref();
-        print(u.at(0).then { |r| r }.then { |s| s.len() }.or(-1));
+        shown_2 as int = u.at(0).then { |r| r }.then { |s| s.len() }.or(-1);
+        std::io::print("{shown_2}");
         es as List<string> = text::split("alpha,b", ",");
         q as Ref<List<string>> = es.ref();
-        print(q.at(5).then { |r| r }.then { |s| s.len() }.or(-1));
+        shown_3 as int = q.at(5).then { |r| r }.then { |s| s.len() }.or(-1);
+        std::io::print("{shown_3}");
     }"#;
     assert_eq!(shown(text), "5\n-1\n5\n-1\n");
     native_is_clean(text);
@@ -542,14 +545,17 @@ fn reassigning_an_owner_after_a_borrow_frees_the_old_value() {
     main() {
         xs as mut List<string> = text::split("a,b", ",");
         v as Ref<List<string>> = xs.ref();
-        print(v.at(0).then { |r| r.copy() }.or("none"));
+        shown as string = v.at(0).then { |r| r.copy() }.or("none");
+        std::io::print("{shown}");
         xs = text::split("c,d", ",");
         w as Ref<List<string>> = xs.ref();
-        print(w.at(0).then { |r| r.copy() }.or("none"));
+        shown_1 as string = w.at(0).then { |r| r.copy() }.or("none");
+        std::io::print("{shown_1}");
         for _i in 0..3 {
             xs = text::split("e,f", ",");
             u as Ref<List<string>> = xs.ref();
-            print(u.at(1).then { |r| r.copy() }.or("none"));
+            shown_2 as string = u.at(1).then { |r| r.copy() }.or("none");
+            std::io::print("{shown_2}");
         }
     }"#;
     assert_eq!(shown(text), "a\nc\nf\nf\nf\n");
@@ -560,7 +566,7 @@ fn reassigning_an_owner_after_a_borrow_frees_the_old_value() {
 fn zero_sized_and_text_separated_views_match_between_run_and_native() {
     let text = r#"struct Empty {}
     main() {
-        arena(bytes(64), "z") { |a|
+        arena(Resource::bytes(64), "z") { |a|
             e1 as Span<Empty> = a.alloc(Empty {});
             e2 as Span<Empty> = a.alloc(Empty {});
             z1 as MutSpan<int> = a.alloc_zeroed(0);
@@ -571,7 +577,7 @@ fn zero_sized_and_text_separated_views_match_between_run_and_native() {
             z3 as MutSpan<int> = a.alloc_zeroed(0);
             _n as Span<int> = a.alloc(1);
             z4 as MutSpan<int> = a.alloc_zeroed(0);
-            print("{e1 == e2} {z1 == z2} {z2 == z3} {z3 == z4} {t1 == t2}");
+            std::io::print("{e1 == e2} {z1 == z2} {z2 == z3} {z3 == z4} {t1 == t2}");
         };
     }"#;
     assert_eq!(shown(text), "false false true false false\n");
@@ -584,7 +590,7 @@ fn nested_and_optional_views_compare_cleanly() {
         view as Span<int>;
     }
     main() {
-        arena(bytes(64), "a") { |a|
+        arena(Resource::bytes(64), "a") { |a|
             s1 as Span<int> = a.alloc(1);
             s2 as Span<int> = a.alloc(1);
             m1 as MutSpan<int> = a.alloc_zeroed(1);
@@ -601,9 +607,9 @@ fn nested_and_optional_views_compare_cleanly() {
             o2 as ~Span<int> = a.alloc(1);
             o3 as ~Span<int> = s1;
             o4 as ~Span<int> = s1;
-            print("{lx == ly} {lx == lz} {mx == my}");
-            print("{h1 == h2} {h1 == h3}");
-            print("{o1 == o2} {o3 == o4} {o1 != o2}");
+            std::io::print("{lx == ly} {lx == lz} {mx == my}");
+            std::io::print("{h1 == h2} {h1 == h3}");
+            std::io::print("{o1 == o2} {o3 == o4} {o1 != o2}");
         };
     }"#;
     assert_eq!(
@@ -628,12 +634,12 @@ fn recursive_field_writes_through_pointer_and_lists_are_clean() {
         adjacent = 3 };
         first as Ref<~Node> = h::next.ref();
         v1 as int = first.then { |node| node::adjacent }.or(0);
-        print("{v1} {h::adjacent}");
+        std::io::print("{v1} {h::adjacent}");
         clear as *mut Node = &mut h;
         (*clear)::next = empty_node();
         second as Ref<~Node> = h::next.ref();
         v2 as int = second.then { |node| node::adjacent }.or(0);
-        print("{v2} {h::adjacent}");
+        std::io::print("{v2} {h::adjacent}");
         r as mut Root = Root {
             branch = Branch { node = Node { next~, adjacent = 43 } },
             items = [[Node { next = Node { next~, adjacent = 4 },
@@ -644,14 +650,14 @@ fn recursive_field_writes_through_pointer_and_lists_are_clean() {
         (*q)::items[0][0]::next = Node { next~, adjacent = 6 };
         third as Ref<~Node> = r::branch::node::next.ref();
         v3 as int = third.then { |node| node::adjacent }.or(0);
-        print("{v3} {r::branch::node::adjacent}");
+        std::io::print("{v3} {r::branch::node::adjacent}");
         fourth as Ref<~Node> = r::items[0][0]::next.ref();
         v4 as int = fourth.then { |node| node::adjacent }.or(0);
-        print("{v4} {r::items[0][0]::adjacent}");
+        std::io::print("{v4} {r::items[0][0]::adjacent}");
         r::items[0][0]::next = Node { next~, adjacent = 7 };
         fifth as Ref<~Node> = r::items[0][0]::next.ref();
         v5 as int = fifth.then { |node| node::adjacent }.or(0);
-        print("{v5} {r::items[0][0]::adjacent}");
+        std::io::print("{v5} {r::items[0][0]::adjacent}");
     }"#;
     assert_eq!(shown(text), "3 42\n0 42\n5 43\n6 44\n7 44\n");
     native_is_clean(text);
@@ -662,7 +668,7 @@ fn match_range_evaluates_both_bounds_and_traps_in_all_backends() {
     let trap = r#"pick(n as int, d as int) as int {
         match n { 5..(1 / d) => 1, _ => 0, }
     }
-    main() { print(pick(0, 0)); }"#;
+    main() { std::io::print("{pick(0, 0)}"); }"#;
     let out = three_ways(trap, b"");
     assert_eq!(out.status.code(), Some(101));
     assert!(
@@ -671,8 +677,8 @@ fn match_range_evaluates_both_bounds_and_traps_in_all_backends() {
         "{out:?}"
     );
 
-    let order = r#"start() as int { print("start"); return 5; }
-    end(n as int) as int { print("end"); return n; }
+    let order = r#"start() as int { std::io::print("start"); return 5; }
+    end(n as int) as int { std::io::print("end"); return n; }
     pick(n as int, high as bool) as int {
         match n {
             start()..end(match high { true => 9, false => 4, }) => 1,
@@ -680,10 +686,10 @@ fn match_range_evaluates_both_bounds_and_traps_in_all_backends() {
         }
     }
     main() {
-        print(pick(0, true));
-        print(pick(5, true));
-        print(pick(9, true));
-        print(pick(5, false));
+        std::io::print("{pick(0, true)}");
+        std::io::print("{pick(5, true)}");
+        std::io::print("{pick(9, true)}");
+        std::io::print("{pick(5, false)}");
     }"#;
     assert_eq!(
         shown(order),
@@ -713,13 +719,13 @@ fn nested_fn_cuts_do_not_leak_to_outer_loop() {
             inner(a)~;
             b as MutRef<List<string>> = log.mut_ref();
             anon(b)~;
-            print(log.len());
+            std::io::print("{log.len()}");
             i = i + 1;
         }
         none as List<int> = [];
         return none.first();
     }
-    main() { print(fill(1).or(-1)); }"#;
+    main() { std::io::print("{fill(1).or(-1)}"); }"#;
     assert_eq!(shown(text), "1\n-1\n");
     native_is_clean(text);
 }

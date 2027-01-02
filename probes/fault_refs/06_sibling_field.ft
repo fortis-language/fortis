@@ -26,5 +26,5 @@ main() {
         ~Syntax::empty => 0,
         ~Syntax::not_number(text) => text.len(),
     };
-    print("{n} {p::b}");
+    std::io::print("{n} {p::b}");
 }

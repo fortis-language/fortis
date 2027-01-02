@@ -3,5 +3,5 @@
 //@ stderr: contains "its type is `~()`"
 main() {
     x as ~int = 1;
-    x.then { |v| print("done {v}"); };
+    x.then { |v| std::io::print("done {v}"); };
 }

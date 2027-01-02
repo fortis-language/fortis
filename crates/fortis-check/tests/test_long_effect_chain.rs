@@ -27,7 +27,7 @@ fn chain(n: usize, tail: &str) -> String {
             "f{i}(x as int) as int (pure) {{ return {body}; }}\n"
         ));
     }
-    src.push_str("main() { print(\"{f0(0)}\"); }\n");
+    src.push_str("main() { fortis_print(\"{f0(0)}\"); }\n");
     src
 }
 
@@ -46,7 +46,7 @@ fn a_long_chain_of_pure_functions_is_checked_quickly() {
 fn an_effect_parameter_fault_at_the_end_of_a_chain_keeps_the_full_path() {
     let src = format!(
         "pass(x as int) as int (pure) {{ return x; }}\n\
-         loud(x as int) as int (io) {{ print(x); return x; }}\n\
+         loud(x as int) as int (io) {{ fortis_print(\"{{x}}\"); return x; }}\n\
          pick<(E)>(f as (int) as int (E)) as int {{ return f(1); }}\n\
          {}",
         chain(300, "pick(loud)")

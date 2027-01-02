@@ -23,5 +23,5 @@ main() {
         v as int => "value {v}",
         ~ViewErr { text } => text.copy(),
     };
-    print("{s} {h::b}");
+    std::io::print("{s} {h::b}");
 }

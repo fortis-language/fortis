@@ -42,7 +42,10 @@ pub(super) fn check_consts(
             );
             continue;
         };
-        if !constant_type(&ty, types, payloads, &mut Walk::default()) {
+        let is_text = |t: &Ty| matches!(t, Ty::Text);
+        if !reaches(&ty, types, payloads, &is_text)
+            && !constant_type(&ty, types, payloads, &mut Walk::default())
+        {
             sink.error(
                 codes::E9009,
                 format!(
@@ -208,7 +211,7 @@ fn before_run(
             }
         }
         ExprKind::Call { callee, args, .. } => {
-            let pure = callee == "bytes"
+            let pure = callee == "Resource::bytes"
                 || crate::is_pure_primitive(callee)
                 || program.functions.iter().any(|f| {
                     &f.name == callee
@@ -229,7 +232,7 @@ fn before_run(
                     ),
                 );
             }
-            if pure && callee != "bytes" {
+            if pure && callee != "Resource::bytes" {
                 check_indirect_consts(
                     callee, program, resolution, current_file, known,
                     e.span, sink,
@@ -399,7 +402,7 @@ fn scan_const_value_calls(
 ) {
     walk::expression_with(e, &mut |sub| match &sub.kind {
         ExprKind::Call { callee, .. } => {
-            let pure = callee != "bytes"
+            let pure = callee != "Resource::bytes"
                 && !crate::is_pure_primitive(callee)
                 && program.functions.iter().any(|f| {
                     &f.name == callee
@@ -751,7 +754,7 @@ impl<'a> ConstScan<'a> {
                 );
             }
             ExprKind::Call { callee, .. } => {
-                if callee == "bytes"
+                if callee == "Resource::bytes"
                     || crate::is_pure_primitive(callee)
                 {
                     return;

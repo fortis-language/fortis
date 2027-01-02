@@ -18,5 +18,5 @@ main() {
         v as int => v,
         ~ViewErr { text } => text.len(),
     };
-    print("{n}");
+    std::io::print("{n}");
 }

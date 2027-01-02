@@ -8,5 +8,5 @@ process(packet as int) as int
 }
 
 main() {
-    print("{process(5)}");
+    std::io::print("{process(5)}");
 }

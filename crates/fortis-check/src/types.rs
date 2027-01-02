@@ -247,6 +247,7 @@ pub(crate) fn reaches_with_growth(
             | Ty::Float(_)
             | Ty::Char
             | Ty::Str
+            | Ty::Text
             | Ty::Range(_)
             | Ty::Resource
             | Ty::Arena
@@ -424,8 +425,26 @@ pub(crate) fn refuse_reserved_names(
     sink: &mut Sink,
 ) {
     use fortis_tree::BindingKind;
-    let mut refuse = |name: &str, what: &str, at: Span| {
+    let mut seen: std::collections::HashSet<(u32, u32, u32)> =
+        std::collections::HashSet::new();
+    let mut refuse = |name: &str, what: Option<&str>, at: Span| {
         let name = name.rsplit("::").next().unwrap_or(name);
+        if name.starts_with("fortis_") {
+            if seen.insert((at.file, at.start, at.end)) {
+                sink.push(
+                    Diagnostic::error(
+                        codes::E3006,
+                        "names beginning with `fortis_` belong to the \
+                         standard library",
+                        at,
+                    )
+                    .with_label("this name is reserved")
+                    .with_note("choose another name"),
+                );
+            }
+            return;
+        }
+        let Some(what) = what else { return };
         if name != "state" && name != "State" {
             return;
         }
@@ -443,21 +462,40 @@ pub(crate) fn refuse_reserved_names(
         );
     };
     for f in &program.functions {
-        refuse(&f.name, "function", f.name_span);
+        refuse(&f.name, Some("function"), f.name_span);
     }
     for e in &program.enums {
-        refuse(&e.name, "type", e.name_span);
+        refuse(&e.name, Some("type"), e.name_span);
+        for v in &e.variants {
+            refuse(&v.name, None, v.name_span);
+            for f in &v.fields {
+                refuse(&f.name, None, f.name_span);
+            }
+        }
     }
     for d in &program.types {
-        refuse(&d.name, "type", d.name_span);
+        refuse(&d.name, Some("type"), d.name_span);
         for f in &d.fields {
-            refuse(&f.name, "field", f.name_span);
+            refuse(&f.name, Some("field"), f.name_span);
         }
         for m in &d.methods {
-            refuse(&m.name, "method", m.name_span);
+            refuse(&m.name, Some("method"), m.name_span);
         }
     }
+    for t in &program.tests {
+        refuse(&t.name, None, t.name_span);
+    }
     for b in &resolution.bindings {
+        if b.kind == BindingKind::Capture
+            && b.name.rsplit("::").next().unwrap_or(&b.name)
+                .starts_with("fortis_")
+        {
+            continue;
+        }
+        if b.kind == BindingKind::Parameter {
+            refuse(&b.name, None, b.span);
+            continue;
+        }
         let what = match b.kind {
             BindingKind::Local => "variable",
             BindingKind::Iteration => "loop variable",
@@ -470,7 +508,7 @@ pub(crate) fn refuse_reserved_names(
             | BindingKind::Receiver
             | BindingKind::Constant => continue,
         };
-        refuse(&b.name, what, b.span);
+        refuse(&b.name, Some(what), b.span);
     }
 }
 
@@ -553,6 +591,207 @@ pub(crate) fn collect_enums(
         out.insert(e.name.clone(), variants);
     }
     out
+}
+
+/// Refuses `Text` everywhere except the whole type of a parameter.
+pub(crate) fn check_text_types(program: &Program, sink: &mut Sink) {
+    use fortis_tree::{ExprKind, Pattern, SearchHead, Stmt};
+
+    fn refuse(at: Span, sink: &mut Sink) {
+        sink.push(
+            Diagnostic::error(
+                codes::E5033,
+                "`Text` is only the type of a parameter",
+                at,
+            )
+            .with_help("store a `string`: `\"{text}\"` builds one"),
+        );
+    }
+    fn ty_expr(ty: &TypeExpr, whole_param: bool, sink: &mut Sink) {
+        match &ty.kind {
+            TypeExprKind::Named { name, args, .. } => {
+                if name == "Text" {
+                    if !args.is_empty() || !whole_param {
+                        refuse(ty.span, sink);
+                    }
+                    for a in args {
+                        ty_expr(a, false, sink);
+                    }
+                    return;
+                }
+                for a in args {
+                    ty_expr(a, false, sink);
+                }
+            }
+            TypeExprKind::Optional(inner, faults) => {
+                ty_expr(inner, false, sink);
+                for fault in faults {
+                    if let FaultExpr::Type(t) = fault {
+                        ty_expr(t, false, sink);
+                    }
+                }
+            }
+            TypeExprKind::Ptr { inner, .. } => ty_expr(inner, false, sink),
+            TypeExprKind::Group(inner) => ty_expr(inner, whole_param, sink),
+            TypeExprKind::Fn { params, result, .. } => {
+                for p in params {
+                    ty_expr(p, true, sink);
+                }
+                if let Some(r) = result {
+                    ty_expr(r, false, sink);
+                }
+            }
+        }
+    }
+    fn params(ps: &[fortis_tree::Param], whole_ok: bool, sink: &mut Sink) {
+        for p in ps {
+            ty_expr(&p.ty, whole_ok && !p.is_mut, sink);
+        }
+    }
+    fn pattern_types(pat: &Pattern, sink: &mut Sink) {
+        match pat {
+            Pattern::Record { fields, .. } => {
+                for f in fields {
+                    pattern_types(&f.pattern, sink);
+                }
+            }
+            Pattern::VariantWith { args, .. } => {
+                for a in args {
+                    pattern_types(a, sink);
+                }
+            }
+            Pattern::Fault { inner, .. } => pattern_types(inner, sink),
+            Pattern::Typed { ty, .. } => ty_expr(ty, false, sink),
+            _ => {}
+        }
+    }
+    fn expr_types(e: &Expr, sink: &mut Sink) {
+        match &e.kind {
+            ExprKind::Call { generic_args, .. }
+            | ExprKind::StructLit { generic_args, .. }
+            | ExprKind::VariantLit { generic_args, .. } => {
+                for a in generic_args {
+                    ty_expr(a, false, sink);
+                }
+            }
+            ExprKind::Match(m) => {
+                for a in &m.arms {
+                    pattern_types(&a.pattern, sink);
+                }
+            }
+            ExprKind::SearchCall { head, .. } => match &**head {
+                SearchHead::Pattern { pattern, .. }
+                | SearchHead::Bind { pattern, .. } => {
+                    pattern_types(pattern, sink);
+                }
+                SearchHead::Arg(_) => {}
+            },
+            _ => {}
+        }
+    }
+    fn walk_exprs<'a>(
+        e: &'a Expr,
+        sink: &mut Sink,
+        pending: &mut Vec<&'a Block>,
+    ) {
+        walk_expr(e, &mut |node| {
+            node_types(node, sink, pending);
+            None
+        });
+    }
+    fn node_types<'a>(
+        node: BodyNode<'a>,
+        sink: &mut Sink,
+        pending: &mut Vec<&'a Block>,
+    ) {
+        match node {
+            BodyNode::Stmt(Stmt::Let(l)) => ty_expr(&l.ty, false, sink),
+            BodyNode::Stmt(Stmt::Fn(f)) => {
+                function(f, true, sink, pending);
+                pending.push(&f.body);
+            }
+            BodyNode::Expr(x) => {
+                expr_types(x, sink);
+                if let ExprKind::Fn(f) = &x.kind {
+                    function(&f.function, true, sink, pending);
+                    pending.push(&f.function.body);
+                }
+            }
+            BodyNode::Stmt(_) => {}
+        }
+    }
+    fn function<'a>(
+        f: &'a Function,
+        whole_ok: bool,
+        sink: &mut Sink,
+        pending: &mut Vec<&'a Block>,
+    ) {
+        params(&f.params, whole_ok, sink);
+        if let Some(r) = &f.result {
+            ty_expr(r, false, sink);
+        }
+        for e in &f.requires {
+            walk_exprs(e, sink, pending);
+        }
+        for clause in &f.ensures {
+            walk_exprs(&clause.condition, sink, pending);
+        }
+    }
+
+    let mut pending: Vec<&Block> = Vec::new();
+    for c in &program.consts {
+        ty_expr(&c.ty, false, sink);
+        walk_exprs(&c.value, sink, &mut pending);
+    }
+    for f in &program.functions {
+        function(f, true, sink, &mut pending);
+        pending.push(&f.body);
+    }
+    for d in &program.types {
+        for field in &d.fields {
+            ty_expr(&field.ty, false, sink);
+            if let Some(def) = &field.default {
+                walk_exprs(def, sink, &mut pending);
+            }
+        }
+        if let Some(m) = &d.make {
+            params(
+                &m.params,
+                d.kind == fortis_tree::TypeKind::Entity,
+                sink,
+            );
+            if let Some(r) = &m.result {
+                ty_expr(r, false, sink);
+            }
+            pending.push(&m.body);
+        }
+        for m in &d.methods {
+            params(&m.params, d.kind != fortis_tree::TypeKind::Cell, sink);
+            if let Some(r) = &m.result {
+                ty_expr(r, false, sink);
+            }
+            pending.push(&m.body);
+        }
+    }
+    for e in &program.enums {
+        for v in &e.variants {
+            for field in &v.fields {
+                ty_expr(&field.ty, false, sink);
+                if let Some(def) = &field.default {
+                    walk_exprs(def, sink, &mut pending);
+                }
+            }
+        }
+    }
+    for t in &program.tests {
+        pending.push(&t.body);
+    }
+    while let Some(body) = pending.pop() {
+        walk_body(&body.statements, &mut |node| {
+            node_types(node, sink, &mut pending);
+            None
+        });
+    }
 }
 
 /// Resolves a syntactic `TypeExpr` against the program's type declarations.
@@ -663,6 +902,9 @@ pub(crate) fn resolve_in(
     }
     if name == "Resource" {
         return Some(Ty::Resource);
+    }
+    if name == "Text" {
+        return Some(Ty::Text);
     }
     if let Some(builtin) = Ty::from_name(name) {
         return Some(builtin);

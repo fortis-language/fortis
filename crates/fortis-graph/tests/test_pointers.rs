@@ -125,7 +125,7 @@ fn o1_pointer_keeps_target_alive_until_last_pointer_use() {
         "main() {
              xs as List<int> = [1, 2, 3];
              p as *List<int> = &xs;
-             print((*p).len());
+             fortis_print(\"{(*p).len()}\");
          }",
         "main",
     );
@@ -141,7 +141,7 @@ fn o1_pointer_keeps_target_alive_until_last_pointer_use() {
                 Instr::Set {
                     op: Op::Call { callee, .. },
                     ..
-                } if callee == "print"
+                } if callee == "fortis_print"
             )
         })
         .expect("print в блоке 0");
@@ -176,7 +176,7 @@ fn o1_temporary_addr_in_call_keeps_target_alive_until_call_returns() {
          }
          main() {
              xs as List<int> = [1, 2];
-             print(len_of(&xs));
+             fortis_print(\"{len_of(&xs)}\");
          }",
         "main",
     );

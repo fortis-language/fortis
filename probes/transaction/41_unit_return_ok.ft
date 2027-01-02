@@ -17,7 +17,7 @@ probe(c as bool, fail as bool) as () ~ E {
         v as string => v,
         ~ => "fault",
     };
-    print(line);
+    std::io::print("{line}");
     return ~E { n = 1 };
 }
 
@@ -27,5 +27,5 @@ main() {
         () => "unit",
         ~e as E => "{e::n}",
     };
-    print(line);
+    std::io::print("{line}");
 }

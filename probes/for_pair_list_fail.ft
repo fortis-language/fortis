@@ -3,6 +3,6 @@
 main() {
     xs as List<int> = [1, 2];
     for k, v in xs {
-        print("{k} {v}");
+        std::io::print("{k} {v}");
     }
 }

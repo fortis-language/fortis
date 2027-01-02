@@ -1,0 +1,7 @@
+//@ expect: check-fail
+//@ stderr: contains "E5033"
+f(g as (Text) as Text) {
+}
+
+main() {
+}

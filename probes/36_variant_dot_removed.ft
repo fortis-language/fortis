@@ -5,5 +5,5 @@ enum Status { open, closed }
 
 main() {
     st as Status = Status.open;
-    print("{st}");
+    std::io::print("{st}");
 }

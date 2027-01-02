@@ -23,7 +23,7 @@ main() {
     xs as List<S> = [S { n = 7, tag = 1, v = "a7" }];
     xv as Ref<List<S>> = xs.ref();
     a as ~int = xv.find[x](true).then { |s| s::n };
-    print("{a.or(0)}{xs}");
+    std::io::print("{a.or(0)}{xs}");
 
     ys as List<S> = [S { n = 8, tag = 2, v = "b8" }];
     yv as Ref<List<S>> = ys.ref();
@@ -32,25 +32,25 @@ main() {
         k as int = s::n;
         k
     };
-    print("{b.or(0)}{ys}");
+    std::io::print("{b.or(0)}{ys}");
 
     zs as List<S> = [S { n = 9, tag = 3, v = "c9" }];
     zv as Ref<List<S>> = zs.ref();
     c as ~int = zv.find[x](true).then { |s| sq(s::n) };
-    print("{c.or(0)}{zs}");
+    std::io::print("{c.or(0)}{zs}");
 
     ws as List<W> = [W { s = S { n = 10, tag = 4, v = "d10" }, ls = [] }];
     wv as Ref<List<W>> = ws.ref();
     d as ~int = wv.find[x](true).then { |w| w::s::n };
-    print("{d.or(0)}{ws}");
+    std::io::print("{d.or(0)}{ws}");
 
     ls as List<W> = [W { s = S { n = 11, tag = 5, v = "e11" }, ls = [13] }];
     lv as Ref<List<W>> = ls.ref();
     e as ~int = lv.find[x](true).then { |w| w::ls[0] };
-    print("{e.or(0)}{ls}");
+    std::io::print("{e.or(0)}{ls}");
 
     empty as List<S> = [];
     ev as Ref<List<S>> = empty.ref();
     f as ~int = ev.find[x](true).then { |s| s::n };
-    print("{f.or(0)}{empty}");
+    std::io::print("{f.or(0)}{empty}");
 }
