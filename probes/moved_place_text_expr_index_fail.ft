@@ -1,0 +1,11 @@
+//@ expect: check-fail
+//@ stderr: not-contains "[…]"
+//@ stderr: contains "after the underlined place"
+use std::io;
+
+main() {
+    parts as List<string> = ["a", "b"];
+    i as int = 0;
+    name as string = parts[i + 1];
+    io::print("{name} {parts.len()}");
+}

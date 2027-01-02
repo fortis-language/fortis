@@ -1,0 +1,21 @@
+//@ expect: check-fail
+//@ stderr: contains "missing faults: B, ~"
+enum A {
+    a,
+}
+
+enum B {
+    b,
+}
+
+source() as int ~ B | ~ {
+    return 1;
+}
+
+use_it() as int ~ A {
+    return source()?;
+}
+
+main() {
+    std::io::print("{use_it().or(-1)}");
+}

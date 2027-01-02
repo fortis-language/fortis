@@ -33280,6 +33280,62 @@ error[E4036]: `C` lies in itself by value: such a value has no size
   = note: for more information, try `fortis --explain E4036`
 error: could not compile `probes/faults/type_ring_through_wrapper_mutual_fail.ft` due to 3 previous errors
 выход: 1
+=== check probes/faults_missing_named_and_unnamed_fail.ft
+вывод:
+сообщения:
+error[E4006]: `?` may leave with `i64 ~ B | ~`, but the function returns `i64 ~ A`
+  --> probes/faults_missing_named_and_unnamed_fail.ft:16:12
+   |
+16 |     return source()?;
+   |            ^^^^^^^^^ a fault does not leave here
+   |
+   = help: declare them in the result of the function, or handle them here
+   = note: missing faults: B, ~
+   = note: for more information, try `fortis --explain E4006`
+error: could not compile `probes/faults_missing_named_and_unnamed_fail.ft` due to 1 previous error
+выход: 1
+=== run probes/faults_missing_named_and_unnamed_fail.ft
+вывод:
+сообщения:
+error[E4006]: `?` may leave with `i64 ~ B | ~`, but the function returns `i64 ~ A`
+  --> probes/faults_missing_named_and_unnamed_fail.ft:16:12
+   |
+16 |     return source()?;
+   |            ^^^^^^^^^ a fault does not leave here
+   |
+   = help: declare them in the result of the function, or handle them here
+   = note: missing faults: B, ~
+   = note: for more information, try `fortis --explain E4006`
+error: could not compile `probes/faults_missing_named_and_unnamed_fail.ft` due to 1 previous error
+выход: 1
+=== check probes/faults_missing_unnamed_fail.ft
+вывод:
+сообщения:
+error[E4006]: `?` may leave with `~i64`, but the function returns `i64 ~ E`
+  --> probes/faults_missing_unnamed_fail.ft:10:12
+   |
+10 |     return xs.first()?;
+   |            ^^^^^^^^^^^ a fault does not leave here
+   |
+   = help: declare them in the result of the function, or handle them here
+   = note: missing faults: ~
+   = note: for more information, try `fortis --explain E4006`
+error: could not compile `probes/faults_missing_unnamed_fail.ft` due to 1 previous error
+выход: 1
+=== run probes/faults_missing_unnamed_fail.ft
+вывод:
+сообщения:
+error[E4006]: `?` may leave with `~i64`, but the function returns `i64 ~ E`
+  --> probes/faults_missing_unnamed_fail.ft:10:12
+   |
+10 |     return xs.first()?;
+   |            ^^^^^^^^^^^ a fault does not leave here
+   |
+   = help: declare them in the result of the function, or handle them here
+   = note: missing faults: ~
+   = note: for more information, try `fortis --explain E4006`
+error: could not compile `probes/faults_missing_unnamed_fail.ft` due to 1 previous error
+выход: 1
 === check probes/find_mut_ref_writes.ft
 вывод:
 ok
@@ -35427,6 +35483,134 @@ error[E5005]: `state` cannot be written: the method is not marked `mut`
   = note: if it must change, write `mut state.name(...)`
   = note: for more information, try `fortis --explain E5005`
 error: could not compile `probes/methods/h5_write_without_mut_fail.ft` due to 1 previous error
+выход: 1
+=== check probes/moved_place_text_expr_index_fail.ft
+вывод:
+сообщения:
+error[E5001]: value was moved; name still needed
+  --> probes/moved_place_text_expr_index_fail.ft:9:22
+   |
+ 9 |     name as string = parts[i + 1];
+   |                      ^^^^^^^^^^^^
+   |
+10 |     io::print("{name} {parts.len()}");
+   |                        ----- and it is still needed here
+   |
+   = note: a copy must be asked for by name: write `.copy()` after the underlined place
+   = note: for more information, try `fortis --explain E5001`
+error: could not compile `probes/moved_place_text_expr_index_fail.ft` due to 1 previous error
+выход: 1
+=== run probes/moved_place_text_expr_index_fail.ft
+вывод:
+сообщения:
+error[E5001]: value was moved; name still needed
+  --> probes/moved_place_text_expr_index_fail.ft:9:22
+   |
+ 9 |     name as string = parts[i + 1];
+   |                      ^^^^^^^^^^^^
+   |
+10 |     io::print("{name} {parts.len()}");
+   |                        ----- and it is still needed here
+   |
+   = note: a copy must be asked for by name: write `.copy()` after the underlined place
+   = note: for more information, try `fortis --explain E5001`
+error: could not compile `probes/moved_place_text_expr_index_fail.ft` due to 1 previous error
+выход: 1
+=== check probes/moved_place_text_index_fail.ft
+вывод:
+сообщения:
+error[E5001]: value was moved; name still needed
+ --> probes/moved_place_text_index_fail.ft:7:22
+  |
+7 |     name as string = parts[0];
+  |                      ^^^^^^^^
+  |
+8 |     count as string = parts[1];
+  |                       -------- and it is still needed here
+  |
+  = note: a copy must be asked for by name: `parts[0].copy()`
+  = note: for more information, try `fortis --explain E5001`
+error: could not compile `probes/moved_place_text_index_fail.ft` due to 1 previous error
+выход: 1
+=== run probes/moved_place_text_index_fail.ft
+вывод:
+сообщения:
+error[E5001]: value was moved; name still needed
+ --> probes/moved_place_text_index_fail.ft:7:22
+  |
+7 |     name as string = parts[0];
+  |                      ^^^^^^^^
+  |
+8 |     count as string = parts[1];
+  |                       -------- and it is still needed here
+  |
+  = note: a copy must be asked for by name: `parts[0].copy()`
+  = note: for more information, try `fortis --explain E5001`
+error: could not compile `probes/moved_place_text_index_fail.ft` due to 1 previous error
+выход: 1
+=== check probes/moved_place_text_map_key_fail.ft
+вывод:
+сообщения:
+error[E5001]: value was moved; name still needed
+ --> probes/moved_place_text_map_key_fail.ft:8:23
+  |
+8 |     taken as string = m["a/nb"];
+  |                       ^^^^^^^^^
+  |
+9 |     io::print("{taken} {m.len()}");
+  |                         - and it is still needed here
+  |
+  = note: a copy must be asked for by name: `m["a/nb"].copy()`
+  = note: for more information, try `fortis --explain E5001`
+error: could not compile `probes/moved_place_text_map_key_fail.ft` due to 1 previous error
+выход: 1
+=== run probes/moved_place_text_map_key_fail.ft
+вывод:
+сообщения:
+error[E5001]: value was moved; name still needed
+ --> probes/moved_place_text_map_key_fail.ft:8:23
+  |
+8 |     taken as string = m["a/nb"];
+  |                       ^^^^^^^^^
+  |
+9 |     io::print("{taken} {m.len()}");
+  |                         - and it is still needed here
+  |
+  = note: a copy must be asked for by name: `m["a/nb"].copy()`
+  = note: for more information, try `fortis --explain E5001`
+error: could not compile `probes/moved_place_text_map_key_fail.ft` due to 1 previous error
+выход: 1
+=== check probes/moved_place_text_var_index_fail.ft
+вывод:
+сообщения:
+error[E5001]: value was moved; name still needed
+ --> probes/moved_place_text_var_index_fail.ft:8:22
+  |
+8 |     name as string = parts[i];
+  |                      ^^^^^^^^
+  |
+9 |     io::print("{name} {parts.len()}");
+  |                        ----- and it is still needed here
+  |
+  = note: a copy must be asked for by name: `parts[i].copy()`
+  = note: for more information, try `fortis --explain E5001`
+error: could not compile `probes/moved_place_text_var_index_fail.ft` due to 1 previous error
+выход: 1
+=== run probes/moved_place_text_var_index_fail.ft
+вывод:
+сообщения:
+error[E5001]: value was moved; name still needed
+ --> probes/moved_place_text_var_index_fail.ft:8:22
+  |
+8 |     name as string = parts[i];
+  |                      ^^^^^^^^
+  |
+9 |     io::print("{name} {parts.len()}");
+  |                        ----- and it is still needed here
+  |
+  = note: a copy must be asked for by name: `parts[i].copy()`
+  = note: for more information, try `fortis --explain E5001`
+error: could not compile `probes/moved_place_text_var_index_fail.ft` due to 1 previous error
 выход: 1
 === check probes/mut_ref_field_write_fail.ft
 вывод:

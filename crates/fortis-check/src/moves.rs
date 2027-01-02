@@ -12,6 +12,34 @@ use fortis_tree::{BinOp, BindingId, BindingKind, Program, Resolution, TypeKind, 
 
 use crate::{capabilities, Checker, Payloads, Tables, Ty, TypeInfo, Walk, carries_owned, is_fallible_view, is_view, mir::{MirBody, ProgramMir}, moves_whole, reaches, variant_fields};
 
+/// Formats a quoted key literal using the escapes accepted by the lexer.
+fn format_key(raw: &str) -> String {
+    let inner = raw
+        .strip_prefix('"')
+        .and_then(|s| s.strip_suffix('"'))
+        .unwrap_or(raw);
+    let mut out = String::with_capacity(inner.len() + 2);
+    out.push('"');
+    for ch in inner.chars() {
+        match ch {
+            '\\' => out.push_str("\\\\"),
+            '"' => out.push_str("\\\""),
+            '\n' => out.push_str("\\n"),
+            '\r' => out.push_str("\\r"),
+            '\t' => out.push_str("\\t"),
+            '\0' => out.push_str("\\0"),
+            '{' => out.push_str("\\{"),
+            '}' => out.push_str("\\}"),
+            c if c.is_control() => {
+                out.push_str(&format!("\\u{{{:x}}}", c as u32));
+            }
+            c => out.push(c),
+        }
+    }
+    out.push('"');
+    out
+}
+
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
 enum Step {
     Field(String),
@@ -105,7 +133,7 @@ impl Place {
 struct Moved {
     span: Span,
     place: Place,
-    text: String,
+    text: Option<String>,
     access: Access,
 }
 
@@ -1416,11 +1444,11 @@ impl GiveCheck<'_> {
             if let Some(moved) = moved {
                 self.moved_use(place.root, use_at, moved, *rollback, sink);
             }
-            let text = self.place_text(place, value.deref);
+            let text = self.place_text(point.body, place, value.deref, Some(*reg));
             if let Some(reason) = refusal.as_ref() {
-                self.refuse_part(*span, reason.clone(), &text, *access == Access::ReturnCell, sink);
+                self.refuse_part(*span, reason.clone(), text.as_deref(), *access == Access::ReturnCell, sink);
             } else if capture {
-                self.refuse_capture(*span, &text, *access == Access::Capture, sink);
+                self.refuse_capture(*span, text.as_deref(), *access == Access::Capture, sink);
             }
         }
         if gives && refusal.is_none() && !capture {
@@ -1429,7 +1457,7 @@ impl GiveCheck<'_> {
                     state.moved.insert(Moved {
                         span: *span,
                         place: loan.place.owned(),
-                        text: self.place_text(&loan.place, false),
+                        text: self.place_text(point.body, &loan.place, false, None),
                         access: *access,
                     });
                 }
@@ -1437,7 +1465,7 @@ impl GiveCheck<'_> {
             state.moved.insert(Moved {
                 span: *span,
                 place: owned,
-                text: self.place_text(place, false),
+                text: self.place_text(point.body, place, false, Some(*reg)),
                 access: *access,
             });
             if let Some(value) = regs.get_mut(reg) {
@@ -1447,7 +1475,61 @@ impl GiveCheck<'_> {
         }
     }
 
-    fn place_text(&self, place: &Place, deref: bool) -> String {
+    fn reg_text(&self, body: &Body<'_>, reg: Reg) -> Option<String> {
+        let (op, _) = body.defs.get(&reg)?;
+        match op {
+            Op::Load { binding, name } if !body.graph().is_minted(*binding) => {
+                Some(name.clone())
+            }
+            Op::Const(n) if n.starts_with('"') => Some(format_key(n)),
+            Op::Const(n) if n.replace('_', "").parse::<i128>().is_ok() => Some(n.clone()),
+            Op::Field { base, name } => {
+                let mut base = self.reg_text(body, *base)?;
+                base.push_str("::");
+                base.push_str(name);
+                Some(base)
+            }
+            Op::Index { base, at } => {
+                let mut base = self.reg_text(body, *base)?;
+                let at = self.reg_text(body, *at)?;
+                base.push('[');
+                base.push_str(&at);
+                base.push(']');
+                Some(base)
+            }
+            Op::Inside(base) | Op::Widen { value: base } => self.reg_text(body, *base),
+            _ => None,
+        }
+    }
+
+    fn collect_index_texts(&self, body: &Body<'_>, mut reg: Reg, out: &mut Vec<Option<String>>) {
+        while let Some((op, _)) = body.defs.get(&reg) {
+            match op {
+                Op::Index { base, at } => {
+                    out.push(self.reg_text(body, *at));
+                    reg = *base;
+                }
+                Op::Field { base, .. }
+                | Op::Inside(base)
+                | Op::Widen { value: base } => reg = *base,
+                _ => break,
+            }
+        }
+        out.reverse();
+    }
+
+    fn place_text(
+        &self,
+        body: &Body<'_>,
+        place: &Place,
+        deref: bool,
+        reg: Option<Reg>,
+    ) -> Option<String> {
+        let mut indices = Vec::new();
+        if let Some(reg) = reg {
+            self.collect_index_texts(body, reg, &mut indices);
+        }
+        let mut index_iter = indices.into_iter();
         let mut text = self.name_of(place.root);
         if deref {
             text = format!("(*{text})");
@@ -1458,10 +1540,28 @@ impl GiveCheck<'_> {
                     text.push_str("::");
                     text.push_str(f);
                 }
-                Step::Number(_) | Step::Key(_) | Step::Index | Step::Tail => text.push_str("[…]"),
+                Step::Number(n) => {
+                    let _ = index_iter.next();
+                    text.push('[');
+                    text.push_str(&n.to_string());
+                    text.push(']');
+                }
+                Step::Key(k) => {
+                    let _ = index_iter.next();
+                    text.push('[');
+                    text.push_str(&format_key(k));
+                    text.push(']');
+                }
+                Step::Index => {
+                    let shown = index_iter.next().flatten()?;
+                    text.push('[');
+                    text.push_str(&shown);
+                    text.push(']');
+                }
+                Step::Tail => return None,
             }
         }
-        text
+        Some(text)
     }
 
     fn check_cell_scope(&self, body: &Body<'_>, target: BindingId, reg: Reg, value: &Value, sink: &mut Sink) {
@@ -2129,9 +2229,16 @@ impl GiveCheck<'_> {
                 (format!("`{root}` is walked: its map does not change until the walk ends"),
                     "a walk holds its place to the end of the loop")
             } else if touch == Touch::Replace && !walk.search {
-                let name = self.place_text(place, false);
-                (format!("`{name}` is walked: it is not replaced until the walk ends"),
-                    "a walk holds its place to the end of the loop; an element may be written, the whole place may not")
+                match self.place_text(point.body, place, false, None) {
+                    Some(name) => (
+                        format!("`{name}` is walked: it is not replaced until the walk ends"),
+                        "a walk holds its place to the end of the loop; an element may be written, the whole place may not",
+                    ),
+                    None => (
+                        format!("a part of `{root}` is walked: it is not replaced until the walk ends"),
+                        "a walk holds its place to the end of the loop; an element may be written, the whole place may not",
+                    ),
+                }
             } else {
                 (format!("`{root}` is walked: it is not given away or replaced until the walk ends"),
                     "a walk holds its place to the end of the loop")
@@ -2160,11 +2267,9 @@ impl GiveCheck<'_> {
         if !self.said.insert((gone.file, gone.start, gone.end)) {
             return;
         }
-        let what = if part.is_empty() {
-            self.name_of(id)
-        } else {
-            part.clone()
-        };
+        let fallback = self.name_of(id);
+        let exact = part.as_deref().filter(|t| !t.is_empty());
+        let what = exact.unwrap_or(&fallback);
         let ty = [gone, at]
             .into_iter()
             .find_map(|s| self.span_typed.get(&(s.file, s.start, s.end)))
@@ -2243,9 +2348,14 @@ impl GiveCheck<'_> {
                 )
             }
         } else {
-            format!(
-                "a copy must be asked for by name: `{what}.copy()`"
-            )
+            match exact {
+                Some(what) => format!(
+                    "a copy must be asked for by name: `{what}.copy()`"
+                ),
+                None => "a copy must be asked for by name: write \
+                         `.copy()` after the underlined place"
+                    .to_string(),
+            }
         };
         sink.push(
             Diagnostic::error(
@@ -2266,7 +2376,7 @@ impl GiveCheck<'_> {
     }
 
     /// Rejects moving a captured binding whose environment retains ownership.
-    fn refuse_capture(&mut self, at: Span, what: &str, in_capture_list: bool, sink: &mut Sink) {
+    fn refuse_capture(&mut self, at: Span, what: Option<&str>, in_capture_list: bool, sink: &mut Sink) {
         if !self.said.insert((at.file, at.start, at.end)) {
             return;
         }
@@ -2281,25 +2391,34 @@ impl GiveCheck<'_> {
              it holds, or keep a function without captures"
                 .to_string()
         } else if in_capture_list {
-            format!(
-                "copy it where it is owned and capture the copy: \
-                 `capture({what}.copy())`"
-            )
+            match what {
+                Some(what) => format!(
+                    "copy it where it is owned and capture the copy: \
+                     `capture({what}.copy())`"
+                ),
+                None => "copy it where it is owned and capture the copy"
+                    .to_string(),
+            }
         } else {
-            format!(
-                "use `{what}.copy()` inside the body if you need an \
-                 owned value"
-            )
+            match what {
+                Some(what) => format!(
+                    "use `{what}.copy()` inside the body if you need an \
+                     owned value"
+                ),
+                None => "write `.copy()` after the underlined place inside \
+                         the body if you need an owned value"
+                    .to_string(),
+            }
+        };
+        let msg = match what {
+            Some(what) => format!(
+                "`{what}` is borrowed from the closure's environment"
+            ),
+            None => "this value is borrowed from the closure's environment"
+                .to_string(),
         };
         sink.push(
-            Diagnostic::error(
-                codes::E5001,
-                format!(
-                    "`{what}` is borrowed from the closure's \
-                     environment"
-                ),
-                at,
-            )
+            Diagnostic::error(codes::E5001, msg, at)
             .with_note(
                 "the closure owns what it captured; the body only reads \
                  it",
@@ -2313,7 +2432,7 @@ impl GiveCheck<'_> {
         &mut self,
         at: Span,
         said: String,
-        name: &str,
+        name: Option<&str>,
         leaving: bool,
         sink: &mut Sink,
     ) {
@@ -2327,10 +2446,16 @@ impl GiveCheck<'_> {
             |t| t.behind().name(),
         );
         let help = match self.lacks_copy(at, &ty) {
-            Some(lacks) if behind => format!(
-                "{lacks}: look inside with a step, \
-                 `{name}.then {{ |v| ... }}`"
-            ),
+            Some(lacks) if behind => match name {
+                Some(name) => format!(
+                    "{lacks}: look inside with a step, \
+                     `{name}.then {{ |v| ... }}`"
+                ),
+                None => format!(
+                    "{lacks}: look inside with a step, \
+                     `.then {{ |v| ... }}` after the underlined place"
+                ),
+            },
             Some(lacks) if self.holds_cell(at) => format!(
                 "{lacks}: a reference to a cell owner is not allowed; \
                  take a copyable address (`Addr<...>`)"
@@ -2343,11 +2468,21 @@ impl GiveCheck<'_> {
                 "{lacks}, and a reference does not leave the cell: \
                  build a new value from its parts"
             ),
-            Some(lacks) => format!(
-                "{lacks}: leave it there and look at it through a \
-                 reference, `view as Ref<{ty}> = {name}.ref();`"
-            ),
-            None => format!("copy it: `{name}.copy()`"),
+            Some(lacks) => match name {
+                Some(name) => format!(
+                    "{lacks}: leave it there and look at it through a \
+                     reference, `view as Ref<{ty}> = {name}.ref();`"
+                ),
+                None => format!(
+                    "{lacks}: leave it there and look at it through a \
+                     reference (`.ref()`)"
+                ),
+            },
+            None => match name {
+                Some(name) => format!("copy it: `{name}.copy()`"),
+                None => "copy it: write `.copy()` after the underlined place"
+                    .to_string(),
+            },
         };
         sink.push(
             Diagnostic::error(codes::E5015, said, at).with_help(help),

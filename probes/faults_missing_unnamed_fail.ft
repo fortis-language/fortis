@@ -1,0 +1,15 @@
+//@ expect: check-fail
+//@ stderr: contains "missing faults: ~"
+use std::io;
+
+enum E {
+    a,
+}
+
+first(xs as List<int>) as int ~ E {
+    return xs.first()?;
+}
+
+main() {
+    io::print("{first([]).or(-1)}");
+}

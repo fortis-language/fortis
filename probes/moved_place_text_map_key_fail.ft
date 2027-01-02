@@ -1,0 +1,10 @@
+//@ expect: check-fail
+//@ stderr: contains "`m[\"a\\nb\"].copy()`"
+use std::io;
+
+main() {
+    m as mut Map<string, string> = Map();
+    m.put("a\nb", "value");
+    taken as string = m["a\nb"];
+    io::print("{taken} {m.len()}");
+}

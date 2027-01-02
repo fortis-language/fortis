@@ -989,6 +989,8 @@ faults/returned_view_type_mismatch_fail.ft
 faults/type_ring_behind_absence_in_wrappers.ft
 faults/type_ring_through_two_wrappers_fail.ft
 faults/type_ring_through_wrapper_mutual_fail.ft
+faults_missing_named_and_unnamed_fail.ft
+faults_missing_unnamed_fail.ft
 find_mut_ref_writes.ft
 for_pair.ft
 for_pair_list_fail.ft
@@ -1100,6 +1102,10 @@ methods/h3_old_contract_fault_fail.ft
 methods/h3_old_headers_fail.ft
 methods/h4_struct_mut_state_fail.ft
 methods/h5_write_without_mut_fail.ft
+moved_place_text_expr_index_fail.ft
+moved_place_text_index_fail.ft
+moved_place_text_map_key_fail.ft
+moved_place_text_var_index_fail.ft
 mut_ref_field_write_fail.ft
 mut_ref_map_write_fail.ft
 names/n1_const_case_fail.ft

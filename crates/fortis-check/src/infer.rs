@@ -3736,11 +3736,14 @@ impl<'a> Checker<'a> {
         };
         let to = to.clone();
         if !from.is_subset_of(&to) {
-            let missing: Vec<String> = from
+            let mut missing: Vec<String> = from
                 .types()
                 .filter(|a| !to.types().any(|b| b == *a))
                 .map(Ty::name)
                 .collect();
+            if from.has_unnamed() && !to.has_unnamed() {
+                missing.push("~".to_string());
+            }
             let want = &self.result;
             let caller = if or_return { "`.or_return()`" } else { "`?`" };
             self.sink.push(

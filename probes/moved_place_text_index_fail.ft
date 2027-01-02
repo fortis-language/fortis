@@ -1,0 +1,10 @@
+//@ expect: check-fail
+//@ stderr: contains "`parts[0].copy()`"
+use std::io;
+
+main() {
+    parts as List<string> = ["apple", "3"];
+    name as string = parts[0];
+    count as string = parts[1];
+    io::print("{name} {count}");
+}
